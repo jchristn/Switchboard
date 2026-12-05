@@ -35,6 +35,12 @@
                         return "Operation failed as it would create a conflict with an existing resource.";
                     case ApiErrorEnum.DeserializationError:
                         return "Your request body was invalid and could not be deserialized.";
+                    case ApiErrorEnum.Forbidden:
+                        return "Your request was rejected by an access policy.";
+                    case ApiErrorEnum.GatewayTimeout:
+                        return "The origin server did not respond in time.";
+                    case ApiErrorEnum.ServiceUnavailable:
+                        return "The service is temporarily unavailable. Please retry later.";
                     case ApiErrorEnum.Inactive:
                         return "Your account, credentials, or the requested resource are marked as inactive.";
                     case ApiErrorEnum.InternalError:
@@ -83,6 +89,12 @@
                         return 409;
                     case ApiErrorEnum.DeserializationError:
                         return 400;
+                    case ApiErrorEnum.Forbidden:
+                        return 403;
+                    case ApiErrorEnum.GatewayTimeout:
+                        return 504;
+                    case ApiErrorEnum.ServiceUnavailable:
+                        return 503;
                     case ApiErrorEnum.Inactive:
                         return 401;
                     case ApiErrorEnum.InternalError:

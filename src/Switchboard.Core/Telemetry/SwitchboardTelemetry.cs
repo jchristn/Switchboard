@@ -117,6 +117,23 @@ namespace Switchboard.Core.Telemetry
         private static readonly Counter<long> _FailoversTotal = Meter.CreateCounter<long>(
             "switchboard_failovers_total", "failovers", "Failed attempts that fell over to another origin, by endpoint.");
 
+        private static readonly Counter<long> _RateLimitedTotal = Meter.CreateCounter<long>(
+            "switchboard_rate_limited_total", "requests", "Requests rejected by an endpoint's per-client rate limit, by endpoint.");
+        private static readonly Counter<long> _RetryBudgetExhaustedTotal = Meter.CreateCounter<long>(
+            "switchboard_retry_budget_exhausted_total", "retries", "Retries skipped because the endpoint's retry budget was exhausted, by endpoint.");
+        private static readonly Counter<long> _AuthFailuresTotal = Meter.CreateCounter<long>(
+            "switchboard_auth_failures_total", "requests", "Requests rejected by built-in authentication, by endpoint and method (ApiKey, Jwt).");
+        private static readonly Counter<long> _TimeoutsTotal = Meter.CreateCounter<long>(
+            "switchboard_timeouts_total", "requests", "Proxy attempts that timed out, by endpoint and phase (connect, response_headers, idle).");
+        private static readonly Counter<long> _PinnedTotal = Meter.CreateCounter<long>(
+            "switchboard_pinned_requests_total", "requests", "Requests routed by an explicit pinning rule, by endpoint and origin.");
+        private static readonly Counter<long> _WebSocketConnectionsTotal = Meter.CreateCounter<long>(
+            "switchboard_websocket_connections_total", "connections", "WebSocket connections tunneled to origins, by endpoint and origin.");
+        private static readonly UpDownCounter<long> _WebSocketActive = Meter.CreateUpDownCounter<long>(
+            "switchboard_websocket_connections_active", "connections", "WebSocket connections currently open, by endpoint.");
+        private static readonly Counter<long> _WebSocketBytesTotal = Meter.CreateCounter<long>(
+            "switchboard_websocket_bytes_total", "By", "Bytes relayed over WebSocket tunnels, by endpoint and direction (client_to_origin, origin_to_client).");
+
         private static readonly Histogram<double> _RequestDurationSeconds = Meter.CreateHistogram<double>(
             "switchboard_request_duration_seconds", "s", "Proxied-request latency in seconds, by endpoint and origin.");
         private static readonly Histogram<long> _RequestBodyBytes = Meter.CreateHistogram<long>(
@@ -276,6 +293,95 @@ namespace Switchboard.Core.Telemetry
         public static void RecordFailover(string endpoint)
         {
             _FailoversTotal.Add(1, new KeyValuePair<string, object?>("endpoint", endpoint));
+        }
+
+        /// <summary>
+        /// Record a request rejected by an endpoint's per-client rate limit.
+        /// </summary>
+        /// <param name="endpoint">Endpoint identifier.</param>
+        public static void RecordRateLimited(string endpoint)
+        {
+            _RateLimitedTotal.Add(1, new KeyValuePair<string, object?>("endpoint", endpoint));
+        }
+
+        /// <summary>
+        /// Record a retry skipped because the retry budget was exhausted.
+        /// </summary>
+        /// <param name="endpoint">Endpoint identifier.</param>
+        public static void RecordRetryBudgetExhausted(string endpoint)
+        {
+            _RetryBudgetExhaustedTotal.Add(1, new KeyValuePair<string, object?>("endpoint", endpoint));
+        }
+
+        /// <summary>
+        /// Record a request rejected by built-in authentication.
+        /// </summary>
+        /// <param name="endpoint">Endpoint identifier.</param>
+        /// <param name="method">Authentication method (ApiKey, Jwt, or ApiKey+Jwt).</param>
+        public static void RecordAuthFailure(string endpoint, string method)
+        {
+            _AuthFailuresTotal.Add(1,
+                new KeyValuePair<string, object?>("endpoint", endpoint),
+                new KeyValuePair<string, object?>("method", method));
+        }
+
+        /// <summary>
+        /// Record a proxy attempt that timed out.
+        /// </summary>
+        /// <param name="endpoint">Endpoint identifier.</param>
+        /// <param name="phase">Phase: connect, response_headers, or idle.</param>
+        public static void RecordTimeout(string endpoint, string phase)
+        {
+            _TimeoutsTotal.Add(1,
+                new KeyValuePair<string, object?>("endpoint", endpoint),
+                new KeyValuePair<string, object?>("phase", phase));
+        }
+
+        /// <summary>
+        /// Record a request routed by an explicit pinning rule.
+        /// </summary>
+        /// <param name="endpoint">Endpoint identifier.</param>
+        /// <param name="origin">Origin identifier.</param>
+        public static void RecordPinned(string endpoint, string origin)
+        {
+            _PinnedTotal.Add(1,
+                new KeyValuePair<string, object?>("endpoint", endpoint),
+                new KeyValuePair<string, object?>("origin", origin));
+        }
+
+        /// <summary>
+        /// Record a WebSocket tunnel opening (delta 1) or closing (delta -1).
+        /// </summary>
+        /// <param name="endpoint">Endpoint identifier.</param>
+        /// <param name="origin">Origin identifier.</param>
+        /// <param name="delta">1 when opening, -1 when closing.</param>
+        public static void RecordWebSocket(string endpoint, string origin, int delta)
+        {
+            if (delta > 0)
+            {
+                _WebSocketConnectionsTotal.Add(1,
+                    new KeyValuePair<string, object?>("endpoint", endpoint),
+                    new KeyValuePair<string, object?>("origin", origin));
+            }
+            _WebSocketActive.Add(delta, new KeyValuePair<string, object?>("endpoint", endpoint));
+        }
+
+        /// <summary>
+        /// Record bytes relayed over a WebSocket tunnel.
+        /// </summary>
+        /// <param name="endpoint">Endpoint identifier.</param>
+        /// <param name="clientToOrigin">Bytes from client to origin.</param>
+        /// <param name="originToClient">Bytes from origin to client.</param>
+        public static void RecordWebSocketBytes(string endpoint, long clientToOrigin, long originToClient)
+        {
+            if (clientToOrigin > 0)
+                _WebSocketBytesTotal.Add(clientToOrigin,
+                    new KeyValuePair<string, object?>("endpoint", endpoint),
+                    new KeyValuePair<string, object?>("direction", "client_to_origin"));
+            if (originToClient > 0)
+                _WebSocketBytesTotal.Add(originToClient,
+                    new KeyValuePair<string, object?>("endpoint", endpoint),
+                    new KeyValuePair<string, object?>("direction", "origin_to_client"));
         }
 
         #endregion

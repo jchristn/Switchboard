@@ -10,6 +10,7 @@
     using SerializationHelper;
     using Switchboard.Core.Client;
     using Switchboard.Core.Database;
+    using Switchboard.Core.Policies;
     using Switchboard.Core.Services;
     using SyslogLogging;
     using WatsonWebserver;
@@ -402,6 +403,20 @@
                 _Callbacks,
                 _Logging,
                 _Serializer);
+            _GatewayService.IsInfrastructurePath = IsInfrastructurePath;
+
+            if (_Client != null)
+            {
+                SwitchboardClient client = _Client;
+                _GatewayService.CredentialLookup = (key, token) => client.Credentials.ValidateBearerTokenAsync(key, token);
+            }
+
+            foreach (string problem in PolicyValidator.ValidateGlobal(_Settings.Forwarding, _Settings.Cors, _Settings.ErrorResponses))
+                _Logging.Warn(_Header + "settings: " + problem);
+
+            if (String.IsNullOrEmpty(_Settings.AffinityCookieSecret)
+                && _Settings.Endpoints.Exists(e => e != null && e.Affinity.Cookie.Enabled))
+                _Logging.Warn(_Header + "AffinityCookieSecret is not set; affinity cookies use a per-process key and will not survive a restart or be shared across instances");
 
             _OpenApiService = new OpenApiService(
                 _Settings,
@@ -430,6 +445,8 @@
                         _Settings,
                         Constants.SettingsFile);
 
+                    _ManagementService.CredentialsChanged = () => _GatewayService?.ClearCredentialCache();
+
                     _Logging.Info(_Header + "management API enabled at " + _Settings.Management.BasePath);
                 }
             }
@@ -438,19 +455,25 @@
 
             #region Webserver
 
+            // CORS for gateway traffic is governed by CORS policies, so drop the web server's built-in
+            // permissive CORS defaults. Values that differ from those defaults were set deliberately and
+            // are kept. Infrastructure routes (management API, OpenAPI, Swagger) stay permissive below.
+            RemoveDefaultCorsHeaders(_Settings.Webserver);
+
             _Webserver = new Webserver(_Settings.Webserver, _GatewayService.DefaultRoute);
             _Webserver.Routes.Preflight = _GatewayService.OptionsRoute;
+            _Webserver.Routes.PreRouting = AddInfrastructureCorsHeaders;
             _Webserver.Routes.AuthenticateRequest = _GatewayService.AuthenticateRequest;
 
             _GatewayService.InitializeRoutes(_Webserver);
-            _OpenApiService.InitializeRoutes(_Webserver, _GatewayService.OptionsRoute);
+            _OpenApiService.InitializeRoutes(_Webserver, _GatewayService.PermissivePreflightRoute);
 
             if (_ManagementService != null)
             {
                 string serverUrl = (_Settings.Webserver.Ssl.Enable ? "https://" : "http://")
                     + _Settings.Webserver.Hostname
                     + ":" + _Settings.Webserver.Port;
-                _ManagementService.InitializeRoutes(_Webserver, serverUrl, _GatewayService.OptionsRoute);
+                _ManagementService.InitializeRoutes(_Webserver, serverUrl, _GatewayService.PermissivePreflightRoute);
             }
 
             _Webserver.Start();
@@ -463,6 +486,66 @@
                 + ":" + _Settings.Webserver.Port);
 
             #endregion
+        }
+
+        /// <summary>
+        /// Determine whether a path belongs to Switchboard's own surfaces (management API, OpenAPI document,
+        /// Swagger UI), which keep permissive CORS regardless of gateway CORS policies.
+        /// </summary>
+        /// <param name="path">Request path; may be null.</param>
+        /// <returns>True for an infrastructure path.</returns>
+        public bool IsInfrastructurePath(string path)
+        {
+            if (String.IsNullOrEmpty(path) || _Settings == null) return false;
+
+            if (_Settings.Management != null && _Settings.Management.Enable)
+            {
+                string basePath = _Settings.Management.BasePath ?? "/_sb/v1.0/";
+                if (path.StartsWith(basePath, StringComparison.OrdinalIgnoreCase)) return true;
+                if (path.Equals(basePath.TrimEnd('/'), StringComparison.OrdinalIgnoreCase)) return true;
+            }
+
+            if (_Settings.OpenApi != null && _Settings.OpenApi.Enable)
+            {
+                if (path.Equals(_Settings.OpenApi.DocumentPath ?? "/openapi.json", StringComparison.OrdinalIgnoreCase)) return true;
+                if (_Settings.OpenApi.EnableSwaggerUi && path.Equals(_Settings.OpenApi.SwaggerUiPath ?? "/swagger", StringComparison.OrdinalIgnoreCase)) return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Remove the web server's built-in CORS default headers when they still have their stock values.
+        /// </summary>
+        /// <param name="settings">Web server settings; may be null.</param>
+        public static void RemoveDefaultCorsHeaders(WebserverSettings settings)
+        {
+            if (settings?.Headers?.DefaultHeaders == null) return;
+            Dictionary<string, string> stock = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                { "Access-Control-Allow-Origin", "*" },
+                { "Access-Control-Allow-Methods", "OPTIONS, HEAD, GET, PUT, POST, DELETE, PATCH" },
+                { "Access-Control-Allow-Headers", "*" },
+                { "Access-Control-Expose-Headers", "" }
+            };
+
+            foreach (KeyValuePair<string, string> kvp in stock)
+            {
+                if (settings.Headers.DefaultHeaders.TryGetValue(kvp.Key, out string current)
+                    && String.Equals((current ?? "").Trim(), kvp.Value, StringComparison.Ordinal))
+                {
+                    settings.Headers.DefaultHeaders.Remove(kvp.Key);
+                }
+            }
+        }
+
+        private async Task AddInfrastructureCorsHeaders(HttpContextBase ctx)
+        {
+            if (!IsInfrastructurePath(ctx?.Request?.Url?.RawWithoutQuery)) return;
+            ctx.Response.Headers.Set("Access-Control-Allow-Origin", "*");
+            ctx.Response.Headers.Set("Access-Control-Allow-Methods", "OPTIONS, HEAD, GET, PUT, POST, DELETE, PATCH");
+            ctx.Response.Headers.Set("Access-Control-Allow-Headers", "*");
+            await Task.CompletedTask.ConfigureAwait(false);
         }
 
         #endregion

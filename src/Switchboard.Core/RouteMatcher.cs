@@ -4,6 +4,8 @@ namespace Switchboard.Core
     using System.Collections.Concurrent;
     using System.Collections.Generic;
     using System.Collections.Specialized;
+    using System.Linq;
+    using Switchboard.Core.Policies;
     using UrlMatcher;
 
     /// <summary>
@@ -81,6 +83,43 @@ namespace Switchboard.Core
                 _InvalidPatterns[pattern] = error;
                 return false;
             }
+        }
+
+        /// <summary>
+        /// Find the endpoint for a request, honoring each endpoint's <c>Hosts</c> and <c>MatchConditions</c>.
+        /// Candidates are grouped into tiers, tried in order: exact host with conditions, exact host, wildcard
+        /// host with conditions, wildcard host, any host with conditions, any host. Within a tier the usual
+        /// path precedence applies (non-catch-all routes in configuration order, then the most specific
+        /// catch-all). Endpoints whose host does not match or whose conditions fail are never considered.
+        /// </summary>
+        /// <param name="endpoints">Endpoints in configuration order; may be null.</param>
+        /// <param name="method">HTTP method.</param>
+        /// <param name="url">Request path without the query string.</param>
+        /// <param name="facts">Request facts for host and condition matching; null ignores hosts and conditions.</param>
+        /// <returns>The match, or null.</returns>
+        public static MatchingApiEndpoint FindEndpoint(IEnumerable<ApiEndpoint> endpoints, string method, string url, RequestFacts facts)
+        {
+            if (endpoints == null) return null;
+            if (facts == null) return FindEndpoint(endpoints, method, url);
+
+            List<KeyValuePair<int, ApiEndpoint>> eligible = new List<KeyValuePair<int, ApiEndpoint>>();
+            foreach (ApiEndpoint ep in endpoints)
+            {
+                if (ep == null) continue;
+                int hostScore = HostMatcher.Score(ep.Hosts, facts.Host);
+                if (hostScore == HostMatcher.NoMatch) continue;
+                bool hasConditions = ep.MatchConditions.Count > 0;
+                if (hasConditions && !MatchConditionEvaluator.All(ep.MatchConditions, facts)) continue;
+                eligible.Add(new KeyValuePair<int, ApiEndpoint>(hostScore * 2 + (hasConditions ? 1 : 0), ep));
+            }
+
+            foreach (int tier in eligible.Select(e => e.Key).Distinct().OrderByDescending(t => t))
+            {
+                MatchingApiEndpoint match = FindEndpoint(eligible.Where(e => e.Key == tier).Select(e => e.Value), method, url);
+                if (match != null) return match;
+            }
+
+            return null;
         }
 
         /// <summary>

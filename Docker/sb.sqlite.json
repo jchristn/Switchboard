@@ -33,7 +33,7 @@
     "DocumentPath": "/openapi.json",
     "SwaggerUiPath": "/swagger",
     "Title": "Switchboard API",
-    "Version": "5.0.0"
+    "Version": "6.0.0"
   },
   "Endpoints": [],
   "Origins": [],
@@ -59,6 +59,36 @@
       "Enable": false
     }
   },
+  "Forwarding": {
+    "TrustedProxies": [],
+    "TrustXForwardedHeaders": true,
+    "TrustForwardedHeader": true,
+    "SendXForwardedFor": true,
+    "SendXForwardedProto": true,
+    "SendXForwardedHost": true,
+    "SendXForwardedPort": true
+  },
+  "Cors": {
+    "Enabled": false,
+    "AllowedOrigins": [],
+    "AllowedMethods": [
+      "GET",
+      "HEAD",
+      "POST",
+      "PUT",
+      "PATCH",
+      "DELETE",
+      "OPTIONS"
+    ],
+    "AllowedHeaders": [
+      "*"
+    ],
+    "ExposedHeaders": [],
+    "AllowCredentials": false,
+    "MaxAgeSeconds": 600
+  },
+  "ErrorResponses": [],
+  "AffinityCookieSecret": null,
   "Telemetry": {
     "Enable": true,
     "ServiceName": "switchboard",

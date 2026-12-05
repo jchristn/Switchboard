@@ -9,6 +9,7 @@ namespace Switchboard.Core.Services
     using Switchboard.Core;
     using Switchboard.Core.Client;
     using Switchboard.Core.Models;
+    using Switchboard.Core.Policies;
     using SyslogLogging;
     using WatsonWebserver.Core;
 
@@ -208,6 +209,11 @@ namespace Switchboard.Core.Services
                 foreach (string invalid in RouteMatcher.FindInvalidPatterns(newEndpoints))
                     _Logging?.Warn(_Header + invalid);
 
+                // Policy problems (invalid CIDRs, regexes, templates, pinning targets) are logged, not fatal:
+                // an invalid entry is ignored at request time.
+                foreach (string problem in FindPolicyProblems(newEndpoints, newOrigins))
+                    _Logging?.Warn(_Header + problem);
+
                 _Logging?.Debug(_Header + "reloaded configuration: "
                     + newOrigins.Count + " origin(s), "
                     + newEndpoints.Count + " endpoint(s), "
@@ -262,6 +268,39 @@ namespace Switchboard.Core.Services
             }
         }
 
+        /// <summary>
+        /// Validate the policies of every endpoint and origin.
+        /// </summary>
+        /// <param name="endpoints">Endpoints; may be null.</param>
+        /// <param name="origins">Origins; may be null.</param>
+        /// <returns>Problems, each prefixed with the endpoint or origin identifier.</returns>
+        public static List<string> FindPolicyProblems(IEnumerable<ApiEndpoint> endpoints, IEnumerable<OriginServer> origins)
+        {
+            List<string> problems = new List<string>();
+            if (endpoints != null)
+            {
+                foreach (ApiEndpoint ep in endpoints)
+                {
+                    if (ep == null) continue;
+                    IEnumerable<string> bound = (ep.OriginBindings != null && ep.OriginBindings.Count > 0)
+                        ? ep.OriginBindings.Select(b => b.Identifier)
+                        : (ep.OriginServers ?? new List<string>());
+                    foreach (string error in PolicyValidator.ValidateEndpoint(ep, bound))
+                        problems.Add("endpoint '" + ep.Identifier + "': " + error);
+                }
+            }
+            if (origins != null)
+            {
+                foreach (OriginServer origin in origins)
+                {
+                    if (origin == null) continue;
+                    foreach (string error in PolicyValidator.ValidateOrigin(origin))
+                        problems.Add("origin '" + origin.Identifier + "': " + error);
+                }
+            }
+            return problems;
+        }
+
         private static void ApplyOriginConfig(OriginServer origin, OriginServerConfig cfg)
         {
             origin.Name = cfg.Name;
@@ -286,6 +325,7 @@ namespace Switchboard.Core.Services
             origin.CaptureResponseHeaders = cfg.CaptureResponseHeaders;
             origin.MaxCaptureRequestBodySize = cfg.MaxCaptureRequestBodySize;
             origin.MaxCaptureResponseBodySize = cfg.MaxCaptureResponseBodySize;
+            PolicyCloner.CopyOriginPolicies(cfg, origin);
         }
 
         private static ApiEndpoint ProjectEndpoint(
@@ -320,6 +360,7 @@ namespace Switchboard.Core.Services
             };
 
             if (!String.IsNullOrEmpty(cfg.AuthContextHeader)) ep.AuthContextHeader = cfg.AuthContextHeader;
+            PolicyCloner.CopyEndpointPolicies(cfg, ep);
 
             // Routes -> Unauthenticated/Authenticated parameterized URLs (method -> list of URL patterns).
             foreach (EndpointRoute route in routes
@@ -391,7 +432,8 @@ namespace Switchboard.Core.Services
                     .Append(o.HealthCheckIntervalMs).Append('|').Append(o.HealthyThreshold).Append('|')
                     .Append(o.UnhealthyThreshold).Append('|').Append(o.MaxParallelRequests).Append('|')
                     .Append(o.RateLimitRequestsThreshold).Append('|').Append(o.SlowStartMs).Append('|')
-                    .Append(o.MaxFailures).Append('|').Append(o.EjectionDurationMs).Append(';');
+                    .Append(o.MaxFailures).Append('|').Append(o.EjectionDurationMs).Append('|')
+                    .Append(PolicyCloner.OriginSignature(o)).Append(';');
             }
 
             foreach (ApiEndpointConfig e in endpoints.OrderBy(x => x.Identifier, StringComparer.Ordinal))
@@ -402,7 +444,7 @@ namespace Switchboard.Core.Services
                     .Append(e.IncludeAuthContextHeader).Append('|').Append(e.AuthContextHeader).Append('|')
                     .Append(e.UseGlobalBlockedHeaders).Append('|').Append(e.StickySessionEnabled).Append('|')
                     .Append(e.StickySessionHeader).Append('|').Append(e.MaxRetries).Append('|')
-                    .Append(e.RetryOn5xx).Append(';');
+                    .Append(e.RetryOn5xx).Append('|').Append(PolicyCloner.EndpointSignature(e)).Append(';');
             }
 
             foreach (EndpointRoute r in routes

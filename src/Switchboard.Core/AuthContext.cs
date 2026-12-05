@@ -57,6 +57,26 @@
         /// </summary>
         public string FailureMessage { get; set; } = null;
 
+        /// <summary>
+        /// Authenticated identity: the API key name, credential name, or JWT identity claim when built-in
+        /// authentication succeeds, or a value set by the <c>AuthenticateAndAuthorize</c> callback. Used by
+        /// rate limiting, session affinity, and pinning rules whose key source is <c>AuthIdentity</c>.
+        /// Null when the request is not authenticated.
+        /// </summary>
+        public string Identity { get; set; } = null;
+
+        /// <summary>
+        /// Built-in method that authenticated the request: <c>ApiKey</c>, <c>Credential</c>, or <c>Jwt</c>.
+        /// Null when authentication was performed only by the callback or not at all.
+        /// </summary>
+        public string Method { get; set; } = null;
+
+        /// <summary>
+        /// Claims from a validated JWT, keyed by claim type; multi-valued claims are joined with commas.
+        /// Null unless JWT authentication succeeded.
+        /// </summary>
+        public Dictionary<string, string> Claims { get; set; } = null;
+
         #endregion
 
         #region Private-Members

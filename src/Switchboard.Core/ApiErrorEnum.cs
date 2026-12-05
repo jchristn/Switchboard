@@ -40,6 +40,16 @@
         [EnumMember(Value = "DeserializationError")]
         DeserializationError,
         /// <summary>
+        /// The origin did not respond in time.
+        /// </summary>
+        [EnumMember(Value = "GatewayTimeout")]
+        GatewayTimeout,
+        /// <summary>
+        /// The request was rejected by an access policy, such as an IP filter.
+        /// </summary>
+        [EnumMember(Value = "Forbidden")]
+        Forbidden,
+        /// <summary>
         /// Inactive.
         /// </summary>
         [EnumMember(Value = "Inactive")]
@@ -74,6 +84,11 @@
         /// </summary>
         [EnumMember(Value = "SlowDown")]
         SlowDown,
+        /// <summary>
+        /// The service is temporarily unavailable, for example during maintenance.
+        /// </summary>
+        [EnumMember(Value = "ServiceUnavailable")]
+        ServiceUnavailable,
         /// <summary>
         /// Token expired.
         /// </summary>

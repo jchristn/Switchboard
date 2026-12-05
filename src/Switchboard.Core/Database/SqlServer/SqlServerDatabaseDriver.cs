@@ -11,6 +11,7 @@ namespace Switchboard.Core.Database.SqlServer
     using System.Threading.Tasks;
     using Microsoft.Data.SqlClient;
     using Switchboard.Core.Models;
+    using Switchboard.Core.Policies;
 
     /// <summary>
     /// SQL Server database driver implementation.
@@ -316,6 +317,15 @@ namespace Switchboard.Core.Database.SqlServer
 
                 @"IF NOT EXISTS (SELECT * FROM sys.columns WHERE object_id = OBJECT_ID('api_endpoints') AND name = 'retry_on_5xx')
                 ALTER TABLE api_endpoints ADD retry_on_5xx BIT NOT NULL DEFAULT 1",
+
+                @"IF NOT EXISTS (SELECT * FROM sys.columns WHERE object_id = OBJECT_ID('api_endpoints') AND name = 'policies_json')
+                ALTER TABLE api_endpoints ADD policies_json NVARCHAR(MAX)",
+
+                @"IF NOT EXISTS (SELECT * FROM sys.columns WHERE object_id = OBJECT_ID('origin_servers') AND name = 'policies_json')
+                ALTER TABLE origin_servers ADD policies_json NVARCHAR(MAX)",
+
+                @"IF NOT EXISTS (SELECT * FROM sys.columns WHERE object_id = OBJECT_ID('credentials') AND name = 'api_key_endpoints')
+                ALTER TABLE credentials ADD api_key_endpoints NVARCHAR(MAX)",
 
                 @"IF NOT EXISTS (SELECT * FROM sys.columns WHERE object_id = OBJECT_ID('endpoint_origin_mappings') AND name = 'weight')
                 ALTER TABLE endpoint_origin_mappings ADD weight INT NOT NULL DEFAULT 100",
@@ -832,6 +842,7 @@ namespace Switchboard.Core.Database.SqlServer
                     values["bearer_token_hash"] = c.BearerTokenHash;
                     values["active"] = c.Active;
                     values["is_read_only"] = c.IsReadOnly;
+                    values["api_key_endpoints"] = PolicyCloner.Serialize(c.ApiKeyEndpoints);
                     values["created_utc"] = c.CreatedUtc;
                     values["expires_utc"] = c.ExpiresUtc;
                     values["last_used_utc"] = c.LastUsedUtc;
@@ -863,6 +874,7 @@ namespace Switchboard.Core.Database.SqlServer
                     values["slow_start_ms"] = o.SlowStartMs;
                     values["max_failures"] = o.MaxFailures;
                     values["ejection_duration_ms"] = o.EjectionDurationMs;
+                    values["policies_json"] = OriginPolicySet.ToJson(o);
                     values["created_utc"] = o.CreatedUtc;
                     values["modified_utc"] = o.ModifiedUtc;
                     break;
@@ -890,6 +902,7 @@ namespace Switchboard.Core.Database.SqlServer
                     values["sticky_session_header"] = e.StickySessionHeader;
                     values["max_retries"] = e.MaxRetries;
                     values["retry_on_5xx"] = e.RetryOn5xx;
+                    values["policies_json"] = EndpointPolicySet.ToJson(e);
                     values["created_utc"] = e.CreatedUtc;
                     values["modified_utc"] = e.ModifiedUtc;
                     break;
@@ -1008,6 +1021,7 @@ namespace Switchboard.Core.Database.SqlServer
                     c.ExpiresUtc = reader.GetDateTime(reader.GetOrdinal("expires_utc"));
                 if (!reader.IsDBNull(reader.GetOrdinal("last_used_utc")))
                     c.LastUsedUtc = reader.GetDateTime(reader.GetOrdinal("last_used_utc"));
+                c.ApiKeyEndpoints = PolicyCloner.Deserialize<List<string>>(ReadNullableString(reader, "api_key_endpoints")) ?? new List<string>();
                 return (c as T)!;
             }
 
@@ -1045,6 +1059,7 @@ namespace Switchboard.Core.Database.SqlServer
                     o.Name = reader.GetString(reader.GetOrdinal("name"));
                 if (!reader.IsDBNull(reader.GetOrdinal("modified_utc")))
                     o.ModifiedUtc = reader.GetDateTime(reader.GetOrdinal("modified_utc"));
+                OriginPolicySet.ApplyJson(ReadNullableString(reader, "policies_json"), o);
                 return (o as T)!;
             }
 
@@ -1081,6 +1096,7 @@ namespace Switchboard.Core.Database.SqlServer
                     e.StickySessionHeader = reader.GetString(reader.GetOrdinal("sticky_session_header"));
                 if (!reader.IsDBNull(reader.GetOrdinal("modified_utc")))
                     e.ModifiedUtc = reader.GetDateTime(reader.GetOrdinal("modified_utc"));
+                EndpointPolicySet.ApplyJson(ReadNullableString(reader, "policies_json"), e);
                 return (e as T)!;
             }
 
@@ -1188,6 +1204,21 @@ namespace Switchboard.Core.Database.SqlServer
             }
 
             throw new NotSupportedException($"Type {type.Name} is not supported.");
+        }
+
+        private static string? ReadNullableString(System.Data.Common.DbDataReader reader, string column)
+        {
+            int ordinal;
+            try
+            {
+                ordinal = reader.GetOrdinal(column);
+            }
+            catch (IndexOutOfRangeException)
+            {
+                return null;
+            }
+            if (reader.IsDBNull(ordinal)) return null;
+            return reader.GetString(ordinal);
         }
 
         #endregion

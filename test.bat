@@ -15,10 +15,10 @@ set "PROXY_PORT=%~1"
 if "%PROXY_PORT%"=="" set "PROXY_PORT=18080"
 set "BASE=http://localhost:%PROXY_PORT%"
 set "PROJECT=%ROOT%src\SampleApplication\SampleApplication.csproj"
-set "DLL=%ROOT%src\SampleApplication\bin\Release\net8.0\SampleApplication.dll"
+set "DLL=%ROOT%src\SampleApplication\bin\Release\net10.0\SampleApplication.dll"
 
 echo Building SampleApplication...
-dotnet build "%PROJECT%" -c Release -f net8.0 -v quiet
+dotnet build "%PROJECT%" -c Release -f net10.0 -v quiet
 if errorlevel 1 ( echo Build failed. & exit /b 1 )
 
 echo Starting server on %BASE% ...

@@ -14,6 +14,7 @@
     using RestWrapper;
     using SerializationHelper;
     using Switchboard.Core.Models;
+    using Switchboard.Core.Policies;
     using Switchboard.Core.Telemetry;
     using SyslogLogging;
     using Timestamps;
@@ -233,9 +234,20 @@
         {
             _Logging.Debug(_Header + "starting health monitor for " + key);
 
-            using (HttpClient client = new HttpClient())
+            // Monitors are keyed by the probe target including its rules, so the rules are fixed for the
+            // lifetime of this loop. A configured status set disables redirects so 3xx can be matched.
+            HealthCheckRules initialRules;
+            lock (monitor.OriginsLock) initialRules = monitor.Origins.Count > 0 ? monitor.Origins[0].HealthCheckRules : new HealthCheckRules();
+            SocketsHttpHandler handler = new SocketsHttpHandler
             {
-                client.Timeout = TimeSpan.FromSeconds(1);
+                AllowAutoRedirect = HealthProbeEvaluator.FollowRedirects(initialRules),
+                UseCookies = false,
+                PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+            };
+
+            using (HttpClient client = new HttpClient(handler, true))
+            {
+                client.Timeout = TimeSpan.FromMilliseconds(initialRules.TimeoutMs);
 
                 while (!token.IsCancellationRequested)
                 {
@@ -260,7 +272,8 @@
                     }
 
                     OriginServer probe = subscribers[0];
-                    string url = (probe.Ssl ? "https://" : "http://") + probe.Hostname + ":" + probe.Port + probe.HealthCheckUrl;
+                    HealthCheckRules rules = probe.HealthCheckRules ?? new HealthCheckRules();
+                    string url = HealthProbeEvaluator.BuildUrl(probe.Ssl, probe.Hostname, probe.Port, probe.HealthCheckUrl, rules);
 
                     bool success = false;
                     bool cancelled = false;
@@ -268,10 +281,23 @@
 
                     try
                     {
-                        HttpRequestMessage request = new HttpRequestMessage(HttpMethodConverter(probe.HealthCheckMethod), url);
-                        HttpResponseMessage response = await client.SendAsync(request, token);
-                        success = response.IsSuccessStatusCode;
-                        if (!success) error = "HTTP " + (int)response.StatusCode;
+                        using (HttpRequestMessage request = new HttpRequestMessage(HttpMethodConverter(probe.HealthCheckMethod), url))
+                        {
+                            if (!String.IsNullOrWhiteSpace(rules.HostHeader)) request.Headers.Host = rules.HostHeader.Trim();
+                            foreach (KeyValuePair<string, string> header in rules.Headers)
+                            {
+                                if (String.IsNullOrWhiteSpace(header.Key)) continue;
+                                request.Headers.TryAddWithoutValidation(header.Key, header.Value ?? "");
+                            }
+
+                            using (HttpResponseMessage response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token))
+                            {
+                                string body = null;
+                                if (HealthProbeEvaluator.NeedsBody(rules))
+                                    body = await ReadBodyAsync(response, token).ConfigureAwait(false);
+                                success = HealthProbeEvaluator.Evaluate((int)response.StatusCode, body, rules, out error);
+                            }
+                        }
                     }
                     catch (HttpRequestException hre) { error = hre.Message; }
                     catch (HttpIOException ioe) { error = ioe.Message; }
@@ -312,14 +338,31 @@
             _Logging.Debug(_Header + "stopping health monitor for " + key);
         }
 
-        // Build the target signature for an origin's health check: method, scheme, host, port, and URL.
-        // Origins that produce the same signature are probed by a single shared monitor.
+        // Build the target signature for an origin's health check: method, scheme, host, port, URL, and
+        // rules. Origins that produce the same signature are probed by a single shared monitor.
         private static string MonitorKey(OriginServer origin)
         {
             string scheme = origin.Ssl ? "https" : "http";
             string host = (origin.Hostname ?? String.Empty).Trim().ToLowerInvariant();
             string path = origin.HealthCheckUrl ?? "/";
-            return origin.HealthCheckMethod + "|" + scheme + "://" + host + ":" + origin.Port + path;
+            return origin.HealthCheckMethod + "|" + scheme + "://" + host + ":" + origin.Port + path
+                + "|" + PolicyCloner.Serialize(origin.HealthCheckRules);
+        }
+
+        private static async Task<string> ReadBodyAsync(HttpResponseMessage response, CancellationToken token)
+        {
+            using (Stream stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false))
+            using (MemoryStream ms = new MemoryStream())
+            {
+                byte[] buffer = new byte[8192];
+                int read;
+                while (ms.Length < HealthProbeEvaluator.MaxBodyBytes
+                    && (read = await stream.ReadAsync(buffer, 0, (int)Math.Min(buffer.Length, HealthProbeEvaluator.MaxBodyBytes - ms.Length), token).ConfigureAwait(false)) > 0)
+                {
+                    ms.Write(buffer, 0, read);
+                }
+                return Encoding.UTF8.GetString(ms.ToArray());
+            }
         }
 
         // Copy the runtime health snapshot (state, counters, timestamps, and rolling history) from one

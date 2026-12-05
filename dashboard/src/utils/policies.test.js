@@ -1,0 +1,690 @@
+import { describe, it, expect } from 'vitest';
+import {
+  SECRET_MASK,
+  normalizeEndpointPolicies,
+  buildEndpointPayload,
+  normalizeOriginPolicies,
+  buildOriginPayload,
+  normalizeGlobalPolicies,
+  buildSettingsPayload,
+  validateEndpointPolicies,
+  validateOriginPolicies,
+  validateGlobalPolicies,
+  validateCors,
+  activePolicyBadges,
+  sectionSummary,
+  secretState,
+  generateSecret,
+  isToken,
+  isProtectedHeader,
+  unknownTemplateVariable,
+  isValidHostPattern,
+  isValidCidr,
+  isIpv4,
+  isIpv6,
+  isValidStatusCodeSet,
+  isSha256Hex,
+  signingKeyBytes,
+  isHttpUrl,
+  withDefaults,
+  setIn,
+  getIn,
+  deepEqual,
+  defaultCors,
+  defaultRateLimit,
+  ERROR_TEMPLATE_VARIABLES,
+} from './policies';
+
+// Translation stub: returns "key" or "key|{json params}" so assertions can check both.
+const t = (key, params) => (params ? `${key}|${JSON.stringify(params)}` : key);
+const keysOf = (errors) => errors.map((e) => e.split('|')[0]);
+
+const HEX64 = 'a'.repeat(64);
+const LONG_KEY = 'k'.repeat(16);
+
+describe('generic helpers', () => {
+  it('withDefaults fills missing members, recurses into objects, and keeps unknown keys', () => {
+    const out = withDefaults({ a: 1, nested: { x: 1, y: 2 }, list: [1] }, { nested: { y: 5, extra: true }, unknown: 'keep' });
+    expect(out).toEqual({ a: 1, nested: { x: 1, y: 5, extra: true }, list: [1], unknown: 'keep' });
+  });
+
+  it('withDefaults replaces null for never-null object/array members but keeps null scalars', () => {
+    const out = withDefaults({ list: [], obj: { a: 1 }, name: 'x' }, { list: null, obj: null, name: null });
+    expect(out).toEqual({ list: [], obj: { a: 1 }, name: null });
+  });
+
+  it('withDefaults returns a copy of defaults for non-objects', () => {
+    const d = { a: [1] };
+    const out = withDefaults(d, null);
+    expect(out).toEqual(d);
+    expect(out.a).not.toBe(d.a);
+  });
+
+  it('setIn is immutable and creates intermediate objects', () => {
+    const src = { a: { b: 1 }, c: [1, 2] };
+    const out = setIn(src, 'a.d.e', 3);
+    expect(out).toEqual({ a: { b: 1, d: { e: 3 } }, c: [1, 2] });
+    expect(src).toEqual({ a: { b: 1 }, c: [1, 2] });
+    expect(out.c).toBe(src.c);
+    expect(setIn([1, 2], ['1'], 5)).toEqual([1, 5]);
+  });
+
+  it('getIn reads dotted and array paths', () => {
+    expect(getIn({ a: { b: [5] } }, 'a.b.0')).toBe(5);
+    expect(getIn({ a: null }, 'a.b')).toBeUndefined();
+    expect(getIn({ a: 1 }, ['a'])).toBe(1);
+  });
+
+  it('deepEqual ignores key order and undefined members', () => {
+    expect(deepEqual({ a: 1, b: [1, { c: 2 }] }, { b: [1, { c: 2 }], a: 1 })).toBe(true);
+    expect(deepEqual({ a: 1, u: undefined }, { a: 1 })).toBe(true);
+    expect(deepEqual({ a: 1 }, { a: 2 })).toBe(false);
+    expect(deepEqual([1], { 0: 1 })).toBe(false);
+    expect(deepEqual(null, undefined)).toBe(true);
+    expect(deepEqual(null, 0)).toBe(false);
+    expect(deepEqual([1, 2], [1])).toBe(false);
+  });
+});
+
+describe('normalizeEndpointPolicies', () => {
+  it('materializes every policy with its C# default', () => {
+    const p = normalizeEndpointPolicies({ identifier: 'ep' });
+    expect(p.hosts).toEqual([]);
+    expect(p.matchConditions).toEqual([]);
+    expect(p.headerRules).toEqual([]);
+    expect(p.rateLimit).toEqual(defaultRateLimit());
+    expect(p.cors).toBeNull();
+    expect(p.affinity).toEqual({
+      keySource: null,
+      keyName: null,
+      cookie: { enabled: false, name: 'sb-affinity', ttlSeconds: 0, path: '/', secure: false, httpOnly: true, sameSite: 'Lax' },
+    });
+    expect(p.authentication.apiKey).toEqual({
+      enabled: false,
+      headerName: 'x-api-key',
+      queryParameter: null,
+      keys: [],
+      useCredentialStore: true,
+      stripFromRequest: true,
+    });
+    expect(p.authentication.jwt.clockSkewSeconds).toBe(60);
+    expect(p.authentication.jwt.identityClaim).toBe('sub');
+    expect(p.authentication.jwt.jwksRefreshSeconds).toBe(3600);
+    expect(p.authentication.invokeCallback).toBe(false);
+    expect(p.ipFilter).toEqual({ enabled: false, mode: 'Allow', cidrs: [] });
+    expect(p.maintenance).toEqual({ enabled: false, statusCode: 503, contentType: 'application/json', body: null, retryAfterSeconds: 0 });
+    expect(p.retryPolicy.backoffMaxMs).toBe(2000);
+    expect(p.retryPolicy.budgetMinRetries).toBe(3);
+    expect(p.retryPolicy.budgetWindowSeconds).toBe(10);
+    expect(p.retryPolicy.jitter).toBe(true);
+    expect(p.timeouts).toEqual({ connectTimeoutMs: 0, responseHeadersTimeoutMs: 0, idleTimeoutMs: 0 });
+    expect(p.pinningRules).toEqual([]);
+  });
+
+  it('preserves unknown fields at every level', () => {
+    const p = normalizeEndpointPolicies({
+      futureTopLevel: { x: 1 },
+      rateLimit: { enabled: true, futureNested: 'keep' },
+      authentication: { apiKey: { keys: [{ name: 'k', key: LONG_KEY, futureKeyField: 1 }] }, futureAuth: true },
+      pinningRules: [{ origin: 'o', values: ['a'], futureRule: 'x' }],
+    });
+    expect(p.futureTopLevel).toEqual({ x: 1 });
+    expect(p.rateLimit.futureNested).toBe('keep');
+    expect(p.rateLimit.permitLimit).toBe(100);
+    expect(p.authentication.futureAuth).toBe(true);
+    expect(p.authentication.apiKey.keys[0]).toEqual({ name: 'k', key: LONG_KEY, keySha256: null, active: true, futureKeyField: 1 });
+    expect(p.pinningRules[0]).toMatchObject({ origin: 'o', values: ['a'], futureRule: 'x', enabled: true, fallback: 'Pool', keySource: 'Header' });
+  });
+
+  it('fills CORS defaults only when the endpoint has its own policy', () => {
+    expect(normalizeEndpointPolicies({ cors: null }).cors).toBeNull();
+    expect(normalizeEndpointPolicies({ cors: { enabled: true } }).cors).toEqual({ ...defaultCors(), enabled: true });
+  });
+
+  it('does not mutate its input', () => {
+    const src = { rateLimit: { enabled: true } };
+    normalizeEndpointPolicies(src);
+    expect(src).toEqual({ rateLimit: { enabled: true } });
+  });
+});
+
+describe('buildEndpointPayload', () => {
+  const server = {
+    guid: 'g-1',
+    identifier: 'ep',
+    name: 'Endpoint',
+    timeoutMs: 1000,
+    createdUtc: '2026-01-01T00:00:00Z',
+    unknownServerField: { nested: [1, 2] },
+    hosts: ['api.example.com'],
+    rateLimit: { enabled: true, permitLimit: 10, windowSeconds: 1, burst: 0, keySource: 'Header', keyName: 'x-tenant', includeHeaders: false, effectiveBurst: 10 },
+    authentication: {
+      apiKey: { enabled: true, headerName: 'x-api-key', keys: [{ name: 'a', key: LONG_KEY, keySha256: null, active: true }] },
+      jwt: { enabled: false, requiredClaims: { role: 'admin' }, forwardClaims: { sub: 'x-user-id' } },
+      invokeCallback: true,
+      anyBuiltInEnabled: true,
+    },
+  };
+
+  it('round-trips the whole object, including unknown fields', () => {
+    const payload = buildEndpointPayload({ ...normalizeEndpointPolicies(server), routes: [{ id: 1 }] });
+    expect(payload.guid).toBe('g-1');
+    expect(payload.createdUtc).toBe('2026-01-01T00:00:00Z');
+    expect(payload.unknownServerField).toEqual({ nested: [1, 2] });
+    expect(payload.hosts).toEqual(['api.example.com']);
+    expect(payload.rateLimit).toMatchObject({ enabled: true, permitLimit: 10, keyName: 'x-tenant', includeHeaders: false });
+    expect(payload.authentication.jwt.requiredClaims).toEqual({ role: 'admin' });
+    expect(payload.authentication.jwt.forwardClaims).toEqual({ sub: 'x-user-id' });
+    expect(payload.authentication.invokeCallback).toBe(true);
+  });
+
+  it('drops client-only and server-computed members', () => {
+    const payload = buildEndpointPayload({ ...server, routes: [{ id: 1 }] });
+    expect(payload.routes).toBeUndefined();
+    expect(payload.rateLimit.effectiveBurst).toBeUndefined();
+    expect(payload.authentication.anyBuiltInEnabled).toBeUndefined();
+  });
+
+  it('coerces blank or invalid numbers to the defaults', () => {
+    const payload = buildEndpointPayload({
+      rateLimit: { permitLimit: '', windowSeconds: 'abc', burst: 7.9 },
+      cors: { enabled: true, maxAgeSeconds: '' },
+      retryPolicy: { backoffMaxMs: '' },
+      timeouts: { idleTimeoutMs: '' },
+      affinity: { cookie: { ttlSeconds: '' } },
+      maintenance: { statusCode: '' },
+      authentication: { jwt: { clockSkewSeconds: '' } },
+    });
+    expect(payload.rateLimit.permitLimit).toBe(100);
+    expect(payload.rateLimit.windowSeconds).toBe(60);
+    expect(payload.rateLimit.burst).toBe(7);
+    expect(payload.cors.maxAgeSeconds).toBe(600);
+    expect(payload.retryPolicy.backoffMaxMs).toBe(2000);
+    expect(payload.timeouts.idleTimeoutMs).toBe(0);
+    expect(payload.affinity.cookie.ttlSeconds).toBe(0);
+    expect(payload.maintenance.statusCode).toBe(503);
+    expect(payload.authentication.jwt.clockSkewSeconds).toBe(60);
+  });
+
+  it('keeps CORS null (inherit) when the endpoint has no policy', () => {
+    expect(buildEndpointPayload({ cors: null }).cors).toBeNull();
+    expect(buildEndpointPayload({}).cors).toBeNull();
+  });
+
+  it('turns blank optional strings into null', () => {
+    const payload = buildEndpointPayload({
+      rateLimit: { keyName: '  ' },
+      affinity: { keySource: '', keyName: '' },
+      authentication: {
+        apiKey: { queryParameter: '', keys: [{ name: '', key: '', keySha256: '' }] },
+        jwt: { jwksUrl: ' ', signingKey: '', identityClaim: '' },
+      },
+      maintenance: { body: '' },
+      pinningRules: [{ name: '', keyName: '', origin: 'o', values: ['v'] }],
+    });
+    expect(payload.rateLimit.keyName).toBeNull();
+    expect(payload.affinity.keySource).toBeNull();
+    expect(payload.affinity.keyName).toBeNull();
+    expect(payload.authentication.apiKey.queryParameter).toBeNull();
+    expect(payload.authentication.apiKey.keys[0]).toEqual({ name: 'api-key', key: null, keySha256: null, active: true });
+    expect(payload.authentication.jwt.jwksUrl).toBeNull();
+    expect(payload.authentication.jwt.signingKey).toBeNull();
+    expect(payload.authentication.jwt.identityClaim).toBe('sub');
+    expect(payload.maintenance.body).toBeNull();
+    expect(payload.pinningRules[0].name).toBeNull();
+    expect(payload.pinningRules[0].keyName).toBeNull();
+  });
+
+  it('trims hosts and drops empty ones; normalizes retry codes to numbers', () => {
+    const payload = buildEndpointPayload({ hosts: [' a.example.com ', '', '  '], retryPolicy: { retryOnStatusCodes: ['502', 503, 'x'] } });
+    expect(payload.hosts).toEqual(['a.example.com']);
+    expect(payload.retryPolicy.retryOnStatusCodes).toEqual([502, 503]);
+  });
+
+  it('sends null values for valueless operators and Remove actions', () => {
+    const payload = buildEndpointPayload({
+      matchConditions: [
+        { source: 'Header', name: ' x-a ', operator: 'Present', value: '' },
+        { source: 'Query', name: 'q', operator: 'Equals', value: null },
+      ],
+      headerRules: [
+        { phase: 'Response', action: 'Remove', name: 'x-sb-origin-id', value: '' },
+        { phase: 'Request', action: 'Set', name: 'x-b', value: null },
+      ],
+    });
+    expect(payload.matchConditions[0]).toMatchObject({ name: 'x-a', value: null });
+    expect(payload.matchConditions[1].value).toBe('');
+    expect(payload.headerRules[0].value).toBeNull();
+    expect(payload.headerRules[1].value).toBe('');
+  });
+
+  it('preserves maintenance body whitespace', () => {
+    expect(buildEndpointPayload({ maintenance: { body: '  {"a":1}\n' } }).maintenance.body).toBe('  {"a":1}\n');
+  });
+});
+
+describe('validation primitives', () => {
+  it('isToken mirrors RFC 7230 token rules', () => {
+    expect(isToken('x-api-key')).toBe(true);
+    expect(isToken("!#$%&'*+-.^_`|~")).toBe(true);
+    ['', null, 'a b', 'a:b', 'a/b', 'a{b', 'é', 'a\tb', '(x)'].forEach((v) => expect(isToken(v)).toBe(false));
+  });
+
+  it('isProtectedHeader flags hop-by-hop/framing headers case-insensitively', () => {
+    expect(isProtectedHeader('Connection')).toBe(true);
+    expect(isProtectedHeader(' content-length ')).toBe(true);
+    expect(isProtectedHeader('Transfer-Encoding')).toBe(true);
+    expect(isProtectedHeader('')).toBe(true);
+    expect(isProtectedHeader('x-custom')).toBe(false);
+  });
+
+  it('unknownTemplateVariable accepts known and prefixed variables', () => {
+    expect(unknownTemplateVariable('{client_ip} {CLIENT_IP} {timestamp} {header:X-A} {query:q} {cookie:c} {route:id} {route.id}')).toBeNull();
+    expect(unknownTemplateVariable(null)).toBeNull();
+    expect(unknownTemplateVariable('{} plain {unclosed')).toBeNull();
+    expect(unknownTemplateVariable('{nope}')).toBe('nope');
+    expect(unknownTemplateVariable('{header:}')).toBe('header:');
+    expect(unknownTemplateVariable('{bogus:x}')).toBe('bogus:x');
+    expect(unknownTemplateVariable('{ "a": 1 }')).toBeNull();
+    expect(unknownTemplateVariable('{"a":{"b":"{path}"}}')).toBeNull();
+  });
+
+  it('unknownTemplateVariable honors an explicit variable set', () => {
+    expect(unknownTemplateVariable('{status} {Message}', ERROR_TEMPLATE_VARIABLES)).toBeNull();
+    expect(unknownTemplateVariable('{client_ip}', ERROR_TEMPLATE_VARIABLES)).toBe('client_ip');
+  });
+
+  it('isValidHostPattern accepts exact, wildcard, IP, and port forms', () => {
+    ['*', 'api.example.com', '*.example.com', 'localhost', 'api.example.com:8443', '10.0.0.1', '[::1]', 'API.Example.COM'].forEach((h) =>
+      expect(isValidHostPattern(h)).toBe(true)
+    );
+    ['', ' ', null, '*.', 'a*.example.com', 'api.example.com/x', 'a b', '*.*.example.com', '-bad.example.com', '[zz]'].forEach((h) =>
+      expect(isValidHostPattern(h)).toBe(false)
+    );
+  });
+
+  it('isIpv4 / isIpv6', () => {
+    expect(isIpv4('192.168.1.1')).toBe(true);
+    expect(isIpv4('256.1.1.1')).toBe(false);
+    expect(isIpv4('1.2.3')).toBe(false);
+    expect(isIpv6('::1')).toBe(true);
+    expect(isIpv6('2001:db8::')).toBe(true);
+    expect(isIpv6('2001:0db8:0000:0000:0000:0000:0000:0001')).toBe(true);
+    expect(isIpv6('::ffff:192.168.0.1')).toBe(true);
+    expect(isIpv6('1::2::3')).toBe(false);
+    expect(isIpv6('12345::')).toBe(false);
+    expect(isIpv6('1:2:3')).toBe(false);
+    expect(isIpv6('abc')).toBe(false);
+  });
+
+  it('isValidCidr accepts addresses and ranges within the prefix bounds', () => {
+    ['10.0.0.0/8', '192.168.1.10', '0.0.0.0/0', '10.0.0.0/32', '::1', '2001:db8::/32', '::/0', 'fe80::/128'].forEach((c) =>
+      expect(isValidCidr(c)).toBe(true)
+    );
+    ['', null, '10.0.0.0/33', '::/129', '10.0.0.0/', '10.0.0.0/x', 'example.com', '10.0.0/8'].forEach((c) => expect(isValidCidr(c)).toBe(false));
+  });
+
+  it('isValidStatusCodeSet mirrors StatusCodeSet.TryParse', () => {
+    ['200', '200-299', '200-299,301', ' 200 , 204 ', '100-599'].forEach((v) => expect(isValidStatusCodeSet(v)).toBe(true));
+    ['', ' ', ',', '99', '600', '200-', '299-200', 'abc', '2xx'].forEach((v) => expect(isValidStatusCodeSet(v)).toBe(false));
+  });
+
+  it('isSha256Hex requires 64 hex characters', () => {
+    expect(isSha256Hex(HEX64)).toBe(true);
+    expect(isSha256Hex('A'.repeat(64))).toBe(true);
+    expect(isSha256Hex('a'.repeat(63))).toBe(false);
+    expect(isSha256Hex('g'.repeat(64))).toBe(false);
+    expect(isSha256Hex(null)).toBe(false);
+  });
+
+  it('signingKeyBytes counts UTF-8 bytes or decoded base64', () => {
+    expect(signingKeyBytes('a'.repeat(32))).toBe(32);
+    expect(signingKeyBytes('é')).toBe(2);
+    expect(signingKeyBytes(`base64:${btoa('x'.repeat(32))}`)).toBe(32);
+    expect(signingKeyBytes('BASE64:AAAA')).toBe(3);
+    expect(signingKeyBytes('base64:not base64!')).toBeNull();
+    expect(signingKeyBytes('')).toBeNull();
+  });
+
+  it('isHttpUrl', () => {
+    expect(isHttpUrl('https://x.example.com/jwks')).toBe(true);
+    expect(isHttpUrl('http://localhost:8080')).toBe(true);
+    expect(isHttpUrl('ftp://x')).toBe(false);
+    expect(isHttpUrl('/relative')).toBe(false);
+  });
+});
+
+describe('validateEndpointPolicies', () => {
+  it('returns no errors for the defaults', () => {
+    expect(validateEndpointPolicies({ identifier: 'ep' }, t)).toEqual([]);
+  });
+
+  it('flags invalid hosts', () => {
+    expect(keysOf(validateEndpointPolicies({ hosts: ['ok.example.com', 'bad host'] }, t))).toEqual(['policies.v.invalidHost']);
+  });
+
+  it('match conditions: name, header token, required value', () => {
+    const errors = validateEndpointPolicies(
+      {
+        matchConditions: [
+          { source: 'Header', name: '', operator: 'Equals', value: 'x' },
+          { source: 'Header', name: 'bad name', operator: 'Equals', value: 'x' },
+          { source: 'Query', name: 'bad name', operator: 'Equals', value: 'x' },
+          { source: 'Cookie', name: 'c', operator: 'Prefix', value: '' },
+          { source: 'Header', name: 'x-a', operator: 'Present', value: null },
+          { source: 'Header', name: 'x-a', operator: 'Absent' },
+          { source: 'Header', name: 'x-a', operator: 'Regex', value: '(?i)^abc$' },
+        ],
+      },
+      t
+    );
+    expect(keysOf(errors)).toEqual(['policies.v.matchName', 'policies.v.matchHeaderName', 'policies.v.matchValue']);
+    expect(errors[2]).toContain('"op":"Prefix"');
+    expect(errors[2]).toContain('"n":4');
+  });
+
+  it('header rules: token, protected, template variables, line breaks', () => {
+    const errors = validateEndpointPolicies(
+      {
+        headerRules: [
+          { phase: 'Request', action: 'Set', name: 'x-ok', value: '{client_ip} {header:x-a}' },
+          { phase: 'Request', action: 'Set', name: 'bad name', value: '' },
+          { phase: 'Request', action: 'Add', name: 'Content-Length', value: '1' },
+          { phase: 'Response', action: 'Set', name: 'x-a', value: '{bogus}' },
+          { phase: 'Response', action: 'Remove', name: 'x-b', value: '{bogus}' },
+          { phase: 'Request', action: 'Set', name: 'x-c', value: 'a\nb' },
+        ],
+      },
+      t
+    );
+    expect(keysOf(errors)).toEqual([
+      'policies.v.headerName',
+      'policies.v.headerProtected',
+      'policies.v.headerTemplate',
+      'policies.v.headerLineBreak',
+    ]);
+    expect(errors[2]).toContain('"variable":"bogus"');
+  });
+
+  it('rate limit: key names required for named sources, token for header/cookie, ranges', () => {
+    expect(keysOf(validateEndpointPolicies({ rateLimit: { keySource: 'Header', keyName: '' } }, t))).toEqual(['policies.v.keyNameRequired']);
+    expect(keysOf(validateEndpointPolicies({ rateLimit: { keySource: 'Cookie', keyName: 'bad name' } }, t))).toEqual(['policies.v.keyNameInvalid']);
+    expect(validateEndpointPolicies({ rateLimit: { keySource: 'Query', keyName: 'any name ok' } }, t)).toEqual([]);
+    expect(validateEndpointPolicies({ rateLimit: { keySource: 'RouteParameter', keyName: 'id' } }, t)).toEqual([]);
+    ['ClientIp', 'AuthIdentity', 'Global'].forEach((s) => expect(validateEndpointPolicies({ rateLimit: { keySource: s } }, t)).toEqual([]));
+    const ranges = validateEndpointPolicies({ rateLimit: { permitLimit: 0, windowSeconds: 86401, burst: -1 } }, t);
+    expect(keysOf(ranges)).toEqual(['policies.v.range', 'policies.v.range', 'policies.v.range']);
+    expect(validateEndpointPolicies({ rateLimit: { permitLimit: 1000000, windowSeconds: 86400, burst: 0 } }, t)).toEqual([]);
+    expect(validateEndpointPolicies({ rateLimit: { permitLimit: '' } }, t)).toEqual([]);
+    expect(keysOf(validateEndpointPolicies({ rateLimit: { permitLimit: 1.5 } }, t))).toEqual(['policies.v.range']);
+  });
+
+  it('CORS: credentials with star, scheme, wildcard', () => {
+    const errors = validateEndpointPolicies(
+      { cors: { enabled: true, allowCredentials: true, allowedOrigins: ['*', 'app.example.com', 'https://*.*.example.com', 'https://a*b.example.com', 'https://*.example.com'] } },
+      t
+    );
+    expect(keysOf(errors)).toEqual([
+      'policies.v.corsCredentialsStar',
+      'policies.v.corsOriginScheme',
+      'policies.v.corsOriginWildcard',
+      'policies.v.corsOriginWildcard',
+    ]);
+    expect(validateCors(null, t)).toEqual([]);
+    expect(keysOf(validateCors({ maxAgeSeconds: 86401 }, t))).toEqual(['policies.v.range']);
+  });
+
+  it('affinity: key source name and cookie name', () => {
+    expect(keysOf(validateEndpointPolicies({ affinity: { keySource: 'Header', keyName: null } }, t))).toEqual(['policies.v.keyNameRequired']);
+    expect(validateEndpointPolicies({ affinity: { keySource: null, keyName: null } }, t)).toEqual([]);
+    expect(keysOf(validateEndpointPolicies({ affinity: { cookie: { enabled: true, name: 'bad name' } } }, t))).toEqual(['policies.v.cookieName']);
+    expect(validateEndpointPolicies({ affinity: { cookie: { enabled: false, name: 'bad name' } } }, t)).toEqual([]);
+    expect(keysOf(validateEndpointPolicies({ affinity: { cookie: { ttlSeconds: 31536001 } } }, t))).toEqual(['policies.v.range']);
+  });
+
+  it('API key authentication rules', () => {
+    const errors = validateEndpointPolicies(
+      {
+        authentication: {
+          apiKey: {
+            enabled: true,
+            headerName: 'bad header',
+            keys: [
+              { name: 'none' },
+              { name: 'badhash', keySha256: 'xyz' },
+              { name: 'short', key: 'short' },
+              { name: 'ok', key: LONG_KEY },
+              { name: 'okhash', keySha256: HEX64 },
+            ],
+          },
+        },
+      },
+      t
+    );
+    expect(keysOf(errors)).toEqual(['policies.v.apiKeyHeader', 'policies.v.apiKeyMissing', 'policies.v.apiKeyHash', 'policies.v.apiKeyShort']);
+    expect(keysOf(validateEndpointPolicies({ authentication: { apiKey: { enabled: true, keys: [], useCredentialStore: false } } }, t))).toEqual([
+      'policies.v.apiKeyNoSource',
+    ]);
+    expect(validateEndpointPolicies({ authentication: { apiKey: { enabled: true, keys: [], useCredentialStore: true } } }, t)).toEqual([]);
+    // Disabled API key auth is not validated.
+    expect(validateEndpointPolicies({ authentication: { apiKey: { enabled: false, headerName: 'bad header' } } }, t)).toEqual([]);
+  });
+
+  it('JWT authentication rules', () => {
+    const jwt = (j) => validateEndpointPolicies({ authentication: { jwt: { enabled: true, ...j } } }, t);
+    expect(keysOf(jwt({}))).toEqual(['policies.v.jwtKeyMissing']);
+    expect(keysOf(jwt({ jwksUrl: 'not a url' }))).toEqual(['policies.v.jwtJwksUrl']);
+    expect(jwt({ jwksUrl: 'https://issuer.example.com/jwks' })).toEqual([]);
+    expect(keysOf(jwt({ signingKey: 'short' }))).toEqual(['policies.v.jwtSigningKeyShort']);
+    expect(keysOf(jwt({ signingKey: 'base64:%%%' }))).toEqual(['policies.v.jwtSigningKeyBase64']);
+    expect(jwt({ signingKey: 'x'.repeat(32) })).toEqual([]);
+    expect(keysOf(jwt({ signingKey: 'x'.repeat(32), allowedAlgorithms: ['HS256', 'None'] }))).toEqual(['policies.v.jwtAlgNone']);
+    expect(keysOf(jwt({ signingKey: 'x'.repeat(32), forwardClaims: { sub: 'x-user', role: 'bad header', a: 'connection' } }))).toEqual([
+      'policies.v.jwtForwardHeader',
+      'policies.v.jwtForwardHeader',
+    ]);
+    expect(keysOf(jwt({ signingKey: 'x'.repeat(32), clockSkewSeconds: 3601, jwksRefreshSeconds: 29 }))).toEqual(['policies.v.range', 'policies.v.range']);
+    expect(validateEndpointPolicies({ authentication: { jwt: { enabled: false } } }, t)).toEqual([]);
+  });
+
+  it('IP filter entries', () => {
+    expect(keysOf(validateEndpointPolicies({ ipFilter: { cidrs: ['10.0.0.0/8', '::1', 'nope'] } }, t))).toEqual(['policies.v.cidr']);
+  });
+
+  it('maintenance template and ranges', () => {
+    // JSON structure braces are literal; only {name} spans without quotes/whitespace are variables.
+    expect(validateEndpointPolicies({ maintenance: { body: '{"id":"{request_id}","at":"{timestamp}"}' } }, t)).toEqual([]);
+    expect(validateEndpointPolicies({ maintenance: { body: '{"id":"{nope}"}' } }, t)).toEqual(['policies.v.maintenanceTemplate|{"variable":"nope"}']);
+    expect(validateEndpointPolicies({ maintenance: { body: 'down for {path}' } }, t)).toEqual([]);
+    expect(keysOf(validateEndpointPolicies({ maintenance: { body: 'x {nope}' } }, t))).toEqual(['policies.v.maintenanceTemplate']);
+    expect(keysOf(validateEndpointPolicies({ maintenance: { statusCode: 199, retryAfterSeconds: 86401 } }, t))).toEqual(['policies.v.range', 'policies.v.range']);
+  });
+
+  it('retry codes, backoff ordering, and ranges', () => {
+    expect(keysOf(validateEndpointPolicies({ retryPolicy: { retryOnStatusCodes: [502, 99, 600] } }, t))).toEqual(['policies.v.retryCode', 'policies.v.retryCode']);
+    expect(keysOf(validateEndpointPolicies({ retryPolicy: { backoffBaseMs: 500, backoffMaxMs: 100 } }, t))).toEqual(['policies.v.retryBackoff']);
+    expect(validateEndpointPolicies({ retryPolicy: { backoffBaseMs: 500, backoffMaxMs: 0 } }, t)).toEqual([]);
+    expect(keysOf(validateEndpointPolicies({ retryPolicy: { budgetPercent: 101, budgetWindowSeconds: 0 } }, t))).toEqual(['policies.v.range', 'policies.v.range']);
+  });
+
+  it('timeout ranges', () => {
+    expect(keysOf(validateEndpointPolicies({ timeouts: { connectTimeoutMs: 600001, responseHeadersTimeoutMs: -1, idleTimeoutMs: 3600000 } }, t))).toEqual([
+      'policies.v.range',
+      'policies.v.range',
+    ]);
+  });
+
+  it('pinning rules: key source, values, origin, and bound origins', () => {
+    const rules = [
+      { keySource: 'Global', values: ['a'], origin: 'o1' },
+      { keySource: 'Header', keyName: '', values: ['a'], origin: 'o1' },
+      { keySource: 'Header', keyName: 'x-tenant', values: [], origin: 'o1' },
+      { keySource: 'Header', keyName: 'x-tenant', values: ['a', ''], origin: 'o1' },
+      { keySource: 'AuthIdentity', values: ['a'], origin: '' },
+      { keySource: 'AuthIdentity', values: ['a'], origin: 'o2' },
+    ];
+    expect(keysOf(validateEndpointPolicies({ pinningRules: rules }, t, ['o1']))).toEqual([
+      'policies.v.keyNameInvalid',
+      'policies.v.keyNameRequired',
+      'policies.v.pinningValues',
+      'policies.v.pinningValues',
+      'policies.v.pinningOrigin',
+      'policies.v.pinningNotBound',
+    ]);
+    // With unknown bindings (create), any origin is accepted.
+    expect(validateEndpointPolicies({ pinningRules: [{ keySource: 'ClientIp', values: ['a'], origin: 'anything' }] }, t, null)).toEqual([]);
+  });
+});
+
+describe('origin policies', () => {
+  it('normalizes defaults and preserves unknown fields', () => {
+    const p = normalizeOriginPolicies({ identifier: 'o', extra: 1, healthCheckRules: { bodyContains: 'ok', future: true } });
+    expect(p.extra).toBe(1);
+    expect(p.healthCheckRules).toEqual({ expectedStatusCodes: null, bodyContains: 'ok', headers: {}, hostHeader: null, port: 0, timeoutMs: 1000, future: true });
+    expect(p.connection).toEqual({ dnsRefreshSeconds: 300, idleConnectionSeconds: 90, maxConnections: 0 });
+  });
+
+  it('builds a payload with blank strings nulled and numbers coerced', () => {
+    const p = buildOriginPayload({
+      healthCheckRules: { expectedStatusCodes: '', bodyContains: '', hostHeader: ' ', port: '', timeoutMs: 'x', headers: { 'X-Probe': '1' } },
+      connection: { dnsRefreshSeconds: '', idleConnectionSeconds: 5, maxConnections: '' },
+    });
+    expect(p.healthCheckRules).toEqual({ expectedStatusCodes: null, bodyContains: null, headers: { 'X-Probe': '1' }, hostHeader: null, port: 0, timeoutMs: 1000 });
+    expect(p.connection).toEqual({ dnsRefreshSeconds: 300, idleConnectionSeconds: 5, maxConnections: 0 });
+  });
+
+  it('validates status codes, probe headers, host header, and ranges', () => {
+    expect(validateOriginPolicies({}, t)).toEqual([]);
+    expect(validateOriginPolicies({ healthCheckRules: { expectedStatusCodes: '200-299,301' } }, t)).toEqual([]);
+    expect(
+      keysOf(
+        validateOriginPolicies(
+          {
+            healthCheckRules: { expectedStatusCodes: '2xx', headers: { 'bad name': 'x', 'X-Ok': 'y' }, hostHeader: 'a b', port: 65536, timeoutMs: 99 },
+            connection: { dnsRefreshSeconds: 86401, idleConnectionSeconds: 0, maxConnections: 100001 },
+          },
+          t
+        )
+      )
+    ).toEqual([
+      'policies.v.statusCodes',
+      'policies.v.probeHeader',
+      'policies.v.hostHeader',
+      'policies.v.range',
+      'policies.v.range',
+      'policies.v.range',
+      'policies.v.range',
+      'policies.v.range',
+    ]);
+  });
+});
+
+describe('global settings policies', () => {
+  it('normalizes forwarding/cors/errorResponses and keeps other settings', () => {
+    const s = normalizeGlobalPolicies({ logging: { x: 1 }, forwarding: { trustedProxies: ['10.0.0.0/8'] } });
+    expect(s.logging).toEqual({ x: 1 });
+    expect(s.forwarding).toMatchObject({ trustedProxies: ['10.0.0.0/8'], trustXForwardedHeaders: true, sendXForwardedPort: true });
+    expect(s.cors).toEqual(defaultCors());
+    expect(s.errorResponses).toEqual([]);
+  });
+
+  it('validates trusted proxies, CORS, and error templates', () => {
+    expect(validateGlobalPolicies({}, t)).toEqual([]);
+    const errors = validateGlobalPolicies(
+      {
+        forwarding: { trustedProxies: ['10.0.0.0/8', 'proxy.local'] },
+        cors: { allowedOrigins: ['example.com'] },
+        errorResponses: [
+          { statusCode: 503, body: '{"status":{status}}' },
+          { statusCode: 503, body: '' },
+          { statusCode: 404, body: '{client_ip}' },
+          { statusCode: 302, body: '' },
+        ],
+      },
+      t
+    );
+    expect(keysOf(errors)).toEqual([
+      'policies.v.cidr',
+      'policies.v.corsOriginScheme',
+      'policies.v.templateDuplicate',
+      'policies.v.templateVariable',
+      'policies.v.range',
+    ]);
+  });
+
+  it('buildSettingsPayload strips metadata and coerces template fields', () => {
+    const draft = {
+      restartRequiredSettings: ['x'],
+      runtimeEditableSettings: ['y'],
+      cors: { maxAgeSeconds: '' },
+      errorResponses: [{ statusCode: '', contentType: 'text/plain', body: null }],
+      affinityCookieSecret: SECRET_MASK,
+    };
+    const p = buildSettingsPayload(draft, ['restartRequiredSettings', 'runtimeEditableSettings']);
+    expect(p.restartRequiredSettings).toBeUndefined();
+    expect(p.runtimeEditableSettings).toBeUndefined();
+    expect(p.cors.maxAgeSeconds).toBe(600);
+    expect(p.errorResponses).toEqual([{ statusCode: 500, contentType: 'text/plain', body: '' }]);
+    expect(p.affinityCookieSecret).toBe(SECRET_MASK);
+    expect(draft.restartRequiredSettings).toEqual(['x']);
+  });
+});
+
+describe('secrets', () => {
+  it('secretState classifies the masked contract', () => {
+    expect(secretState(SECRET_MASK)).toBe('stored');
+    expect(secretState('')).toBe('cleared');
+    expect(secretState(null)).toBe('unset');
+    expect(secretState(undefined)).toBe('unset');
+    expect(secretState('new-secret')).toBe('changed');
+  });
+
+  it('generateSecret returns base64 of the requested length and varies', () => {
+    const a = generateSecret();
+    const b = generateSecret();
+    expect(atob(a)).toHaveLength(32);
+    expect(atob(generateSecret(48))).toHaveLength(48);
+    expect(a).not.toBe(b);
+  });
+});
+
+describe('activePolicyBadges / sectionSummary', () => {
+  it('returns nothing for a plain endpoint', () => {
+    expect(activePolicyBadges({ identifier: 'e' })).toEqual([]);
+    expect(activePolicyBadges(null)).toEqual([]);
+  });
+
+  it('reports each active policy', () => {
+    const badges = activePolicyBadges({
+      hosts: ['a.example.com'],
+      headerRules: [{ name: 'x' }],
+      rateLimit: { enabled: true },
+      maintenance: { enabled: true },
+      cors: { enabled: true },
+      pinningRules: [{ enabled: true, origin: 'o', values: ['a'] }],
+      ipFilter: { enabled: true },
+      affinity: { cookie: { enabled: true } },
+      authentication: { apiKey: { enabled: true }, jwt: { enabled: true } },
+    }).map((b) => b.key);
+    expect(badges).toEqual(['auth', 'rateLimit', 'maintenance', 'cors', 'pinning', 'ipFilter', 'affinity', 'hosts', 'headerRules']);
+  });
+
+  it('distinguishes API key and JWT, and skips disabled CORS/pinning', () => {
+    expect(activePolicyBadges({ authentication: { apiKey: { enabled: true } } }).map((b) => b.key)).toEqual(['apiKey']);
+    expect(activePolicyBadges({ authentication: { jwt: { enabled: true } } }).map((b) => b.key)).toEqual(['jwt']);
+    expect(activePolicyBadges({ cors: { enabled: false }, pinningRules: [{ enabled: false }] })).toEqual([]);
+    expect(activePolicyBadges({ maintenance: { enabled: true } })[0].tone).toBe('warning');
+  });
+
+  it('sectionSummary counts rows and flags configured sections', () => {
+    const s = sectionSummary({
+      hosts: ['a', 'b'],
+      matchConditions: [{}],
+      retryPolicy: { budgetPercent: 10 },
+      cors: { enabled: false },
+    });
+    expect(s).toMatchObject({ hosts: 2, match: 1, headers: 0, rateLimit: false, cors: false, retry: true, timeouts: false, pinning: 0 });
+    expect(sectionSummary({}).cors).toBeNull();
+    expect(sectionSummary({ timeouts: { idleTimeoutMs: 5 } }).timeouts).toBe(true);
+  });
+});

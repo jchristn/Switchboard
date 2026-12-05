@@ -36,6 +36,26 @@ namespace Test.Shared
                 suites.AddRange(LoadBalancingSuites.All);
                 suites.AddRange(TelemetryUnitSuites.All);
                 suites.AddRange(TelemetrySuites.All);
+                suites.AddRange(V6HeaderUnitSuites.All);
+                suites.AddRange(V6CorsUnitSuites.All);
+                suites.AddRange(V6RoutingPredicateUnitSuites.All);
+                suites.AddRange(V6TrafficUnitSuites.All);
+                suites.AddRange(V6AffinityUnitSuites.All);
+                suites.AddRange(V6NetworkUnitSuites.All);
+                suites.AddRange(V6AuthUnitSuites.All);
+                suites.AddRange(V6ModelUnitSuites.All);
+                suites.AddRange(V6PersistenceSuites.All);
+                suites.AddRange(V6HeaderCorsIntegrationSuites.All);
+                suites.AddRange(V6AccessIntegrationSuites.All);
+                suites.AddRange(V6HostRoutingIntegrationSuites.All);
+                suites.AddRange(V6WebSocketIntegrationSuites.All);
+                suites.AddRange(V6TlsIntegrationSuites.All);
+                suites.AddRange(V6RateLimitIntegrationSuites.All);
+                suites.AddRange(V6AffinityIntegrationSuites.All);
+                suites.AddRange(V6ResilienceIntegrationSuites.All);
+                suites.AddRange(V6AuthIntegrationSuites.All);
+                suites.AddRange(V6ManagementIntegrationSuites.All);
+                suites.AddRange(V6HealthIntegrationSuites.All);
                 return suites;
             }
         }
@@ -56,6 +76,15 @@ namespace Test.Shared
                     .Concat(ConfigurationReloadSuites.All)
                     .Concat(ClientCrudSuites.All)
                     .Concat(RequestHistoryCaptureSuites.All)
+                    .Concat(V6HeaderUnitSuites.All)
+                    .Concat(V6CorsUnitSuites.All)
+                    .Concat(V6RoutingPredicateUnitSuites.All)
+                    .Concat(V6TrafficUnitSuites.All)
+                    .Concat(V6AffinityUnitSuites.All)
+                    .Concat(V6NetworkUnitSuites.All)
+                    .Concat(V6AuthUnitSuites.All)
+                    .Concat(V6ModelUnitSuites.All)
+                    .Concat(V6PersistenceSuites.All)
                     .ToList();
             }
         }

@@ -11,6 +11,7 @@ namespace Switchboard.Core.Database.Mysql
     using System.Threading.Tasks;
     using MySqlConnector;
     using Switchboard.Core.Models;
+    using Switchboard.Core.Policies;
 
     /// <summary>
     /// MySQL database driver implementation.
@@ -330,6 +331,9 @@ namespace Switchboard.Core.Database.Mysql
             await AddColumnIfNotExistsAsync("api_endpoints", "sticky_session_header", "VARCHAR(255)", token).ConfigureAwait(false);
             await AddColumnIfNotExistsAsync("api_endpoints", "max_retries", "INT NOT NULL DEFAULT 0", token).ConfigureAwait(false);
             await AddColumnIfNotExistsAsync("api_endpoints", "retry_on_5xx", "TINYINT NOT NULL DEFAULT 1", token).ConfigureAwait(false);
+            await AddColumnIfNotExistsAsync("api_endpoints", "policies_json", "LONGTEXT", token).ConfigureAwait(false);
+            await AddColumnIfNotExistsAsync("origin_servers", "policies_json", "LONGTEXT", token).ConfigureAwait(false);
+            await AddColumnIfNotExistsAsync("credentials", "api_key_endpoints", "LONGTEXT", token).ConfigureAwait(false);
             await AddColumnIfNotExistsAsync("endpoint_origin_mappings", "weight", "INT NOT NULL DEFAULT 100", token).ConfigureAwait(false);
             await AddColumnIfNotExistsAsync("endpoint_origin_mappings", "priority", "INT NOT NULL DEFAULT 0", token).ConfigureAwait(false);
             await AddColumnIfNotExistsAsync("endpoint_origin_mappings", "canary_header", "VARCHAR(255)", token).ConfigureAwait(false);
@@ -807,6 +811,7 @@ namespace Switchboard.Core.Database.Mysql
                     values["bearer_token_hash"] = c.BearerTokenHash;
                     values["active"] = c.Active ? 1 : 0;
                     values["is_read_only"] = c.IsReadOnly ? 1 : 0;
+                    values["api_key_endpoints"] = PolicyCloner.Serialize(c.ApiKeyEndpoints);
                     values["created_utc"] = c.CreatedUtc;
                     values["expires_utc"] = c.ExpiresUtc;
                     values["last_used_utc"] = c.LastUsedUtc;
@@ -838,6 +843,7 @@ namespace Switchboard.Core.Database.Mysql
                     values["slow_start_ms"] = o.SlowStartMs;
                     values["max_failures"] = o.MaxFailures;
                     values["ejection_duration_ms"] = o.EjectionDurationMs;
+                    values["policies_json"] = OriginPolicySet.ToJson(o);
                     values["created_utc"] = o.CreatedUtc;
                     values["modified_utc"] = o.ModifiedUtc;
                     break;
@@ -865,6 +871,7 @@ namespace Switchboard.Core.Database.Mysql
                     values["sticky_session_header"] = e.StickySessionHeader;
                     values["max_retries"] = e.MaxRetries;
                     values["retry_on_5xx"] = e.RetryOn5xx ? 1 : 0;
+                    values["policies_json"] = EndpointPolicySet.ToJson(e);
                     values["created_utc"] = e.CreatedUtc;
                     values["modified_utc"] = e.ModifiedUtc;
                     break;
@@ -983,6 +990,7 @@ namespace Switchboard.Core.Database.Mysql
                     c.ExpiresUtc = reader.GetDateTime(reader.GetOrdinal("expires_utc"));
                 if (!reader.IsDBNull(reader.GetOrdinal("last_used_utc")))
                     c.LastUsedUtc = reader.GetDateTime(reader.GetOrdinal("last_used_utc"));
+                c.ApiKeyEndpoints = PolicyCloner.Deserialize<List<string>>(ReadNullableString(reader, "api_key_endpoints")) ?? new List<string>();
                 return (c as T)!;
             }
 
@@ -1020,6 +1028,7 @@ namespace Switchboard.Core.Database.Mysql
                     o.Name = reader.GetString(reader.GetOrdinal("name"));
                 if (!reader.IsDBNull(reader.GetOrdinal("modified_utc")))
                     o.ModifiedUtc = reader.GetDateTime(reader.GetOrdinal("modified_utc"));
+                OriginPolicySet.ApplyJson(ReadNullableString(reader, "policies_json"), o);
                 return (o as T)!;
             }
 
@@ -1056,6 +1065,7 @@ namespace Switchboard.Core.Database.Mysql
                     e.StickySessionHeader = reader.GetString(reader.GetOrdinal("sticky_session_header"));
                 if (!reader.IsDBNull(reader.GetOrdinal("modified_utc")))
                     e.ModifiedUtc = reader.GetDateTime(reader.GetOrdinal("modified_utc"));
+                EndpointPolicySet.ApplyJson(ReadNullableString(reader, "policies_json"), e);
                 return (e as T)!;
             }
 
@@ -1163,6 +1173,21 @@ namespace Switchboard.Core.Database.Mysql
             }
 
             throw new NotSupportedException($"Type {type.Name} is not supported.");
+        }
+
+        private static string? ReadNullableString(System.Data.Common.DbDataReader reader, string column)
+        {
+            int ordinal;
+            try
+            {
+                ordinal = reader.GetOrdinal(column);
+            }
+            catch (IndexOutOfRangeException)
+            {
+                return null;
+            }
+            if (reader.IsDBNull(ordinal)) return null;
+            return reader.GetString(ordinal);
         }
 
         #endregion

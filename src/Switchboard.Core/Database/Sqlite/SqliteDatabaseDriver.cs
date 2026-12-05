@@ -11,6 +11,7 @@ namespace Switchboard.Core.Database.Sqlite
     using System.Threading.Tasks;
     using Microsoft.Data.Sqlite;
     using Switchboard.Core.Models;
+    using Switchboard.Core.Policies;
 
     /// <summary>
     /// SQLite database driver implementation.
@@ -331,6 +332,9 @@ namespace Switchboard.Core.Database.Sqlite
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('api_endpoints') WHERE name='sticky_session_header'", "ALTER TABLE api_endpoints ADD COLUMN sticky_session_header TEXT", token).ConfigureAwait(false);
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('api_endpoints') WHERE name='max_retries'", "ALTER TABLE api_endpoints ADD COLUMN max_retries INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('api_endpoints') WHERE name='retry_on_5xx'", "ALTER TABLE api_endpoints ADD COLUMN retry_on_5xx INTEGER NOT NULL DEFAULT 1", token).ConfigureAwait(false);
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('api_endpoints') WHERE name='policies_json'", "ALTER TABLE api_endpoints ADD COLUMN policies_json TEXT", token).ConfigureAwait(false);
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('origin_servers') WHERE name='policies_json'", "ALTER TABLE origin_servers ADD COLUMN policies_json TEXT", token).ConfigureAwait(false);
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('credentials') WHERE name='api_key_endpoints'", "ALTER TABLE credentials ADD COLUMN api_key_endpoints TEXT", token).ConfigureAwait(false);
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('endpoint_origin_mappings') WHERE name='weight'", "ALTER TABLE endpoint_origin_mappings ADD COLUMN weight INTEGER NOT NULL DEFAULT 100", token).ConfigureAwait(false);
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('endpoint_origin_mappings') WHERE name='priority'", "ALTER TABLE endpoint_origin_mappings ADD COLUMN priority INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('endpoint_origin_mappings') WHERE name='canary_header'", "ALTER TABLE endpoint_origin_mappings ADD COLUMN canary_header TEXT", token).ConfigureAwait(false);
@@ -786,6 +790,7 @@ namespace Switchboard.Core.Database.Sqlite
                     values["bearer_token_hash"] = c.BearerTokenHash;
                     values["active"] = c.Active ? 1 : 0;
                     values["is_read_only"] = c.IsReadOnly ? 1 : 0;
+                    values["api_key_endpoints"] = PolicyCloner.Serialize(c.ApiKeyEndpoints);
                     values["created_utc"] = c.CreatedUtc.ToString("o");
                     values["expires_utc"] = c.ExpiresUtc?.ToString("o");
                     values["last_used_utc"] = c.LastUsedUtc?.ToString("o");
@@ -817,6 +822,7 @@ namespace Switchboard.Core.Database.Sqlite
                     values["slow_start_ms"] = o.SlowStartMs;
                     values["max_failures"] = o.MaxFailures;
                     values["ejection_duration_ms"] = o.EjectionDurationMs;
+                    values["policies_json"] = OriginPolicySet.ToJson(o);
                     values["created_utc"] = o.CreatedUtc.ToString("o");
                     values["modified_utc"] = o.ModifiedUtc?.ToString("o");
                     break;
@@ -844,6 +850,7 @@ namespace Switchboard.Core.Database.Sqlite
                     values["sticky_session_header"] = e.StickySessionHeader;
                     values["max_retries"] = e.MaxRetries;
                     values["retry_on_5xx"] = e.RetryOn5xx ? 1 : 0;
+                    values["policies_json"] = EndpointPolicySet.ToJson(e);
                     values["created_utc"] = e.CreatedUtc.ToString("o");
                     values["modified_utc"] = e.ModifiedUtc?.ToString("o");
                     break;
@@ -962,6 +969,7 @@ namespace Switchboard.Core.Database.Sqlite
                     c.ExpiresUtc = DateTime.Parse(reader.GetString(reader.GetOrdinal("expires_utc")));
                 if (!reader.IsDBNull(reader.GetOrdinal("last_used_utc")))
                     c.LastUsedUtc = DateTime.Parse(reader.GetString(reader.GetOrdinal("last_used_utc")));
+                c.ApiKeyEndpoints = PolicyCloner.Deserialize<List<string>>(ReadNullableString(reader, "api_key_endpoints")) ?? new List<string>();
                 return (c as T)!;
             }
 
@@ -999,6 +1007,7 @@ namespace Switchboard.Core.Database.Sqlite
                     o.Name = reader.GetString(reader.GetOrdinal("name"));
                 if (!reader.IsDBNull(reader.GetOrdinal("modified_utc")))
                     o.ModifiedUtc = DateTime.Parse(reader.GetString(reader.GetOrdinal("modified_utc")));
+                OriginPolicySet.ApplyJson(ReadNullableString(reader, "policies_json"), o);
                 return (o as T)!;
             }
 
@@ -1035,6 +1044,7 @@ namespace Switchboard.Core.Database.Sqlite
                     e.StickySessionHeader = reader.GetString(reader.GetOrdinal("sticky_session_header"));
                 if (!reader.IsDBNull(reader.GetOrdinal("modified_utc")))
                     e.ModifiedUtc = DateTime.Parse(reader.GetString(reader.GetOrdinal("modified_utc")));
+                EndpointPolicySet.ApplyJson(ReadNullableString(reader, "policies_json"), e);
                 return (e as T)!;
             }
 
@@ -1149,6 +1159,21 @@ namespace Switchboard.Core.Database.Sqlite
             }
 
             throw new NotSupportedException($"Type {type.Name} is not supported.");
+        }
+
+        private static string? ReadNullableString(System.Data.Common.DbDataReader reader, string column)
+        {
+            int ordinal;
+            try
+            {
+                ordinal = reader.GetOrdinal(column);
+            }
+            catch (IndexOutOfRangeException)
+            {
+                return null;
+            }
+            if (reader.IsDBNull(ordinal)) return null;
+            return reader.GetString(ordinal);
         }
 
         #endregion

@@ -2,6 +2,7 @@
 {
     using System;
     using System.Collections.Generic;
+    using Switchboard.Core.Policies;
     using System.Text.Json;
     using System.Text.Json.Serialization;
     using System.Threading;
@@ -11,7 +12,7 @@
     /// <summary>
     /// Origin server.
     /// </summary>
-    public class OriginServer
+    public class OriginServer : IOriginPolicies
     {
         #region Public-Members
 
@@ -295,6 +296,29 @@
             }
         }
 
+#nullable enable
+
+        /// <summary>
+        /// Additional active health check criteria (expected status codes, body match, headers, Host header,
+        /// separate port, probe timeout). Never null.
+        /// </summary>
+        public HealthCheckRules HealthCheckRules
+        {
+            get => _HealthCheckRules;
+            set => _HealthCheckRules = value ?? new HealthCheckRules();
+        }
+
+        /// <summary>
+        /// Connection pooling and DNS refresh for proxied requests to this origin. Never null.
+        /// </summary>
+        public OriginConnectionSettings Connection
+        {
+            get => _Connection;
+            set => _Connection = value ?? new OriginConnectionSettings();
+        }
+
+#nullable restore
+
         #endregion
 
         #region Internal-Members
@@ -359,6 +383,10 @@
         #endregion
 
         #region Private-Members
+#nullable enable
+        private HealthCheckRules _HealthCheckRules = new HealthCheckRules();
+        private OriginConnectionSettings _Connection = new OriginConnectionSettings();
+#nullable restore
 
         private string _Hostname = "localhost";
         private int _Port = 8000;

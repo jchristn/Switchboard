@@ -5,6 +5,7 @@
     using System.Linq;
     using System.Text;
     using System.Threading.Tasks;
+    using Switchboard.Core.Policies;
     using Switchboard.Core.Settings;
     using WatsonWebserver.Core;
 
@@ -180,6 +181,65 @@
             }
         }
 
+        /// <summary>
+        /// Client identification behind other proxies (trusted proxies, forwarded headers) and the forwarding
+        /// headers sent to origins. Never null.
+        /// </summary>
+        public ForwardingSettings Forwarding
+        {
+            get
+            {
+                return _Forwarding;
+            }
+            set
+            {
+                if (value == null) value = new ForwardingSettings();
+                _Forwarding = value;
+            }
+        }
+
+        /// <summary>
+        /// Default CORS policy for endpoints that do not define their own. Disabled by default, so Switchboard
+        /// adds no CORS headers unless configured. Never null.
+        /// </summary>
+        public CorsPolicy Cors
+        {
+            get
+            {
+                return _Cors;
+            }
+            set
+            {
+                if (value == null) value = new CorsPolicy();
+                _Cors = value;
+            }
+        }
+
+        /// <summary>
+        /// Replacement bodies for responses Switchboard generates itself, keyed by status code. Responses relayed
+        /// from origins are never altered. Default is empty. Never null.
+        /// </summary>
+        public List<ErrorResponseTemplate> ErrorResponses
+        {
+            get
+            {
+                return _ErrorResponses;
+            }
+            set
+            {
+                if (value == null) value = new List<ErrorResponseTemplate>();
+                _ErrorResponses = value;
+            }
+        }
+
+        /// <summary>
+        /// Secret used to sign session-affinity cookies (HMAC-SHA256). When null or empty, a random secret is
+        /// generated at startup, so cookies issued by one process are not honored after a restart or by other
+        /// instances. Set the same value on every instance behind a load balancer. Default is null.
+        /// </summary>
+        public string AffinityCookieSecret { get; set; } = null;
+
+
         #endregion
 
         #region Private-Members
@@ -193,6 +253,9 @@
         private ManagementSettings _Management = new ManagementSettings();
         private RequestHistorySettings _RequestHistory = new RequestHistorySettings();
         private TelemetrySettings _Telemetry = new TelemetrySettings();
+        private ForwardingSettings _Forwarding = new ForwardingSettings();
+        private CorsPolicy _Cors = new CorsPolicy();
+        private List<ErrorResponseTemplate> _ErrorResponses = new List<ErrorResponseTemplate>();
         private List<string> _BlockedHeaders = new List<string>
         {
             "alt-svc",

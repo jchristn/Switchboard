@@ -2,6 +2,21 @@
 // no component calls fetch directly. The server speaks PascalCase JSON, so request bodies are
 // converted to PascalCase and responses back to camelCase at the boundary.
 
+// Dictionaries whose keys are user data (claim names, header names), not property names. Their keys
+// are passed through untouched in both directions. Each entry is [parentProperty, property]; a null
+// parent matches the property anywhere.
+const OPAQUE_DICTIONARIES = [
+  [null, 'RequiredClaims'],
+  [null, 'ForwardClaims'],
+  ['HealthCheckRules', 'Headers'],
+];
+
+function isOpaque(parentKey, key) {
+  const p = parentKey ? toPascalCase(parentKey) : null;
+  const k = toPascalCase(key);
+  return OPAQUE_DICTIONARIES.some(([parent, name]) => name === k && (parent === null || parent === p));
+}
+
 function toCamelCase(str) {
   if (str === str.toUpperCase() && str.length > 1) return str.toLowerCase();
   let result = str.charAt(0).toLowerCase() + str.slice(1);
@@ -11,30 +26,37 @@ function toCamelCase(str) {
   return result;
 }
 
+// The server spells GUID members in capitals (GUID, EndpointGUID, OriginGUID, UserGUID) but every Url
+// member with a lowercase suffix (HealthCheckUrl, JwksUrl, Url), so only the GUID/ID rewrites apply.
+// Deserialization on the server is case-sensitive: a wrong spelling silently drops the value.
 function toPascalCase(str) {
   let result = str.charAt(0).toUpperCase() + str.slice(1);
   result = result.replace(/Guid$/, 'GUID');
   result = result.replace(/Id$/, 'ID');
-  result = result.replace(/Url$/, 'URL');
   return result;
 }
 
-function keysToCamelCase(obj) {
-  if (Array.isArray(obj)) return obj.map(keysToCamelCase);
+function copyOpaque(value) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return value;
+  return { ...value };
+}
+
+export function keysToCamelCase(obj, parentKey = null) {
+  if (Array.isArray(obj)) return obj.map((item) => keysToCamelCase(item, parentKey));
   if (obj !== null && typeof obj === 'object') {
     return Object.keys(obj).reduce((result, key) => {
-      result[toCamelCase(key)] = keysToCamelCase(obj[key]);
+      result[toCamelCase(key)] = isOpaque(parentKey, key) ? copyOpaque(obj[key]) : keysToCamelCase(obj[key], key);
       return result;
     }, {});
   }
   return obj;
 }
 
-function keysToPascalCase(obj) {
-  if (Array.isArray(obj)) return obj.map(keysToPascalCase);
+export function keysToPascalCase(obj, parentKey = null) {
+  if (Array.isArray(obj)) return obj.map((item) => keysToPascalCase(item, parentKey));
   if (obj !== null && typeof obj === 'object') {
     return Object.keys(obj).reduce((result, key) => {
-      result[toPascalCase(key)] = keysToPascalCase(obj[key]);
+      result[toPascalCase(key)] = isOpaque(parentKey, key) ? copyOpaque(obj[key]) : keysToPascalCase(obj[key], key);
       return result;
     }, {});
   }

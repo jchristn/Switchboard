@@ -3,6 +3,8 @@
 namespace Switchboard.Core.Models
 {
     using System;
+    using System.Collections.Generic;
+    using Switchboard.Core.Policies;
     using System.Text.Json.Serialization;
     using Switchboard.Core;
 
@@ -11,7 +13,7 @@ namespace Switchboard.Core.Models
     /// This class contains only configuration data that is stored in the database.
     /// Runtime state is maintained separately in OriginServerState.
     /// </summary>
-    public class OriginServerConfig
+    public class OriginServerConfig : IOriginPolicies
     {
         #region Public-Members
 
@@ -307,9 +309,36 @@ namespace Switchboard.Core.Models
         [JsonIgnore]
         public string UrlPrefix => (Ssl ? "https://" : "http://") + Hostname + ":" + Port;
 
+#nullable enable
+
+        /// <summary>
+        /// Additional active health check criteria (expected status codes, body match, headers, Host header,
+        /// separate port, probe timeout). Never null.
+        /// </summary>
+        public HealthCheckRules HealthCheckRules
+        {
+            get => _HealthCheckRules;
+            set => _HealthCheckRules = value ?? new HealthCheckRules();
+        }
+
+        /// <summary>
+        /// Connection pooling and DNS refresh for proxied requests to this origin. Never null.
+        /// </summary>
+        public OriginConnectionSettings Connection
+        {
+            get => _Connection;
+            set => _Connection = value ?? new OriginConnectionSettings();
+        }
+
+#nullable restore
+
         #endregion
 
         #region Private-Members
+#nullable enable
+        private HealthCheckRules _HealthCheckRules = new HealthCheckRules();
+        private OriginConnectionSettings _Connection = new OriginConnectionSettings();
+#nullable restore
 
         private string _Identifier = Guid.NewGuid().ToString();
         private string _Hostname = "localhost";

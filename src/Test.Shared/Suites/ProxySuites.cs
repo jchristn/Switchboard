@@ -206,7 +206,7 @@ namespace Test.Shared
                         }
                     }),
 
-                    IntegrationSupport.SharedCase("ProxyCore", "CorsPreflight", "OPTIONS preflight returns allow-methods", async (h, ct) =>
+                    IntegrationSupport.SharedCase("ProxyCore", "CorsPreflight", "Without a CORS policy an OPTIONS preflight is proxied and receives no CORS headers", async (h, ct) =>
                     {
                         using (RestRequest req = new RestRequest(h.Url("/api/cors-test"), HttpMethod.Options))
                         {
@@ -215,9 +215,10 @@ namespace Test.Shared
                             req.Headers.Add("Origin", "http://example.com");
                             using (RestResponse resp = await req.SendAsync())
                             {
-                                Check.Equal(200, resp.StatusCode, "preflight status");
-                                string allow = resp.Headers.Get("Access-Control-Allow-Methods") ?? "";
-                                Check.Contains(allow, "POST", "allow methods");
+                                Check.Equal(200, resp.StatusCode, "preflight proxied to the origin's OPTIONS route");
+                                Check.True(!String.IsNullOrEmpty(resp.Headers.Get("x-sb-origin-id")), "served by an origin");
+                                Check.True(String.IsNullOrEmpty(resp.Headers.Get("Access-Control-Allow-Origin")), "no Access-Control-Allow-Origin without a policy");
+                                Check.True(String.IsNullOrEmpty(resp.Headers.Get("Access-Control-Allow-Methods")), "no Access-Control-Allow-Methods without a policy");
                             }
                         }
                     }),
@@ -378,18 +379,18 @@ namespace Test.Shared
         public static TestSuiteDescriptor LoadBalancingSuite()
         {
             return new TestSuiteDescriptor(
-                suiteId: "LoadBalancing",
+                suiteId: "ProxyLoadBalancing",
                 displayName: "Load Balancing",
                 beforeSuiteAsync: IntegrationSupport.EnsureSharedStarted,
                 cases: new List<TestCaseDescriptor>
                 {
-                    IntegrationSupport.SharedCase("LoadBalancing", "RoundRobin", "Round robin spreads requests across all origins", async (h, ct) =>
+                    IntegrationSupport.SharedCase("ProxyLoadBalancing", "RoundRobin", "Round robin spreads requests across all origins", async (h, ct) =>
                     {
                         HashSet<string> servers = await CollectServersAsync(h, 12);
                         Check.True(servers.Count >= 4, "all four origins received requests (saw " + servers.Count + ")");
                     }),
 
-                    IntegrationSupport.SharedCase("LoadBalancing", "Random", "Random load balancing spreads requests across origins", async (h, ct) =>
+                    IntegrationSupport.SharedCase("ProxyLoadBalancing", "Random", "Random load balancing spreads requests across origins", async (h, ct) =>
                     {
                         LoadBalancingMode original = h.Settings.Endpoints[0].LoadBalancing;
                         h.Settings.Endpoints[0].LoadBalancing = LoadBalancingMode.Random;

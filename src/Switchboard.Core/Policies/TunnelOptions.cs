@@ -1,0 +1,73 @@
+#nullable enable
+
+namespace Switchboard.Core.Policies
+{
+    using System;
+    using System.Collections.Specialized;
+
+    /// <summary>
+    /// Options for an upgrade tunnel to an origin.
+    /// </summary>
+    public class TunnelOptions
+    {
+        #region Public-Members
+
+        /// <summary>
+        /// Origin host name.
+        /// </summary>
+        public string Hostname { get; set; } = "localhost";
+
+        /// <summary>
+        /// Origin port.
+        /// </summary>
+        public int Port { get; set; } = 80;
+
+        /// <summary>
+        /// True to connect with TLS.
+        /// </summary>
+        public bool Ssl { get; set; } = false;
+
+        /// <summary>
+        /// The complete HTTP/1.1 request head sent to the origin, ending with an empty line.
+        /// </summary>
+        public string RequestHead { get; set; } = "";
+
+        /// <summary>
+        /// Connect timeout in milliseconds. Default is 10,000.
+        /// </summary>
+        public int ConnectTimeoutMs { get; set; } = 10000;
+
+        /// <summary>
+        /// Maximum milliseconds to wait for the origin's response head. Default is 30,000.
+        /// </summary>
+        public int HandshakeTimeoutMs { get; set; } = 30000;
+
+        /// <summary>
+        /// Close the tunnel after this many milliseconds without traffic in either direction. Zero disables.
+        /// </summary>
+        public int IdleTimeoutMs { get; set; } = 0;
+
+        /// <summary>
+        /// Headers appended to the origin's response head before it is relayed to the client. May be null.
+        /// </summary>
+        public NameValueCollection? AdditionalResponseHeaders { get; set; } = null;
+
+        /// <summary>
+        /// Maximum size of the origin's response head in bytes. Default is 65,536.
+        /// </summary>
+        public int MaxResponseHeadBytes { get; set; } = 65536;
+
+        #endregion
+
+        #region Constructors-and-Factories
+
+        /// <summary>
+        /// Instantiate.
+        /// </summary>
+        public TunnelOptions()
+        {
+        }
+
+        #endregion
+    }
+}

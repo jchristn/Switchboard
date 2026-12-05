@@ -5,6 +5,7 @@ namespace Switchboard.Core.Services
     using System.Text.Json;
     using System.Text.Json.Serialization;
     using System.Text.RegularExpressions;
+    using Switchboard.Core.Policies;
     using Switchboard.Core.Settings;
 
     /// <summary>
@@ -646,6 +647,39 @@ namespace Switchboard.Core.Services
         }
 
         private Dictionary<string, object> BuildManagementSchemas()
+        {
+            Dictionary<string, object> schemas = BuildBaseManagementSchemas();
+
+            // v6 policy schemas, generated from the policy models, plus the policy properties on
+            // endpoints, origins, and credentials.
+            PolicySchemaBuilder.AddPolicySchemas(schemas);
+            AddPolicyProperties(schemas, "ApiEndpointConfig", typeof(IEndpointPolicies));
+            AddPolicyProperties(schemas, "OriginServerConfig", typeof(IOriginPolicies));
+            if (schemas.TryGetValue("Credential", out object credential)
+                && credential is Dictionary<string, object> credentialSchema
+                && credentialSchema["properties"] is Dictionary<string, object> credentialProps)
+            {
+                credentialProps["ApiKeyEndpoints"] = new Dictionary<string, object>
+                {
+                    ["type"] = "array",
+                    ["items"] = new Dictionary<string, object> { ["type"] = "string" },
+                    ["description"] = "Endpoint identifiers (or \"*\") where this credential's token is accepted as an API key by built-in API key authentication."
+                };
+            }
+            return schemas;
+        }
+
+        private static void AddPolicyProperties(Dictionary<string, object> schemas, string schemaName, Type policyInterface)
+        {
+            if (schemas.TryGetValue(schemaName, out object schema)
+                && schema is Dictionary<string, object> dict
+                && dict["properties"] is Dictionary<string, object> props)
+            {
+                PolicySchemaBuilder.AddInterfaceProperties(props, policyInterface);
+            }
+        }
+
+        private Dictionary<string, object> BuildBaseManagementSchemas()
         {
             return new Dictionary<string, object>
             {

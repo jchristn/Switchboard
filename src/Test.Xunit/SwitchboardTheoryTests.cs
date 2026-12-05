@@ -1,16 +1,15 @@
 namespace Test.Xunit
 {
-    using System.Threading;
     using System.Threading.Tasks;
 
     using Test.Shared;
-    using Touchstone.Core;
+    using Touchstone.Xunit2Adapter;
     using global::Xunit;
     using global::Xunit.Abstractions;
 
     /// <summary>
-    /// Theory-style host: each non-skipped descriptor becomes a separate theory row for per-test
-    /// visibility in the IDE Test Explorer.
+    /// Theory-style host: each descriptor becomes a separate theory row for per-test visibility
+    /// in the IDE Test Explorer.
     /// </summary>
     public sealed class SwitchboardTheoryTests
     {
@@ -26,22 +25,12 @@ namespace Test.Xunit
         }
 
         /// <summary>
-        /// Provides non-skipped descriptors as theory data.
+        /// Provides every descriptor as theory data.
         /// </summary>
         /// <returns>Theory data rows.</returns>
-        public static TheoryData<TestCaseDescriptor> TestCases()
+        public static TheoryData<TouchstoneXunit2Case> TestCases()
         {
-            TheoryData<TestCaseDescriptor> data = new TheoryData<TestCaseDescriptor>();
-
-            foreach (TestSuiteDescriptor suite in SwitchboardSuites.All)
-            {
-                foreach (TestCaseDescriptor testCase in suite.Cases)
-                {
-                    if (!testCase.Skip) data.Add(testCase);
-                }
-            }
-
-            return data;
+            return TouchstoneXunit2Cases.From<SwitchboardSuiteProvider>();
         }
 
         /// <summary>
@@ -51,10 +40,9 @@ namespace Test.Xunit
         /// <returns>Task.</returns>
         [Theory]
         [MemberData(nameof(TestCases))]
-        public async Task RunTest(TestCaseDescriptor testCase)
+        public Task RunTest(TouchstoneXunit2Case testCase)
         {
-            _Output.WriteLine("Running: " + testCase.DisplayName);
-            await testCase.ExecuteAsync(CancellationToken.None);
+            return TouchstoneXunit2.ExecuteAsync(testCase, _Output);
         }
     }
 }

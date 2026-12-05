@@ -14,7 +14,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROXY_PORT="${1:-18080}"
 BASE="http://localhost:${PROXY_PORT}"
 PROJECT="${ROOT}/src/SampleApplication/SampleApplication.csproj"
-DLL="${ROOT}/src/SampleApplication/bin/Release/net8.0/SampleApplication.dll"
+DLL="${ROOT}/src/SampleApplication/bin/Release/net10.0/SampleApplication.dll"
 
 PASS=0
 FAIL=0
@@ -33,7 +33,7 @@ check() {
 }
 
 echo "Building SampleApplication..."
-dotnet build "$PROJECT" -c Release -f net8.0 -v quiet || { echo "Build failed."; exit 1; }
+dotnet build "$PROJECT" -c Release -f net10.0 -v quiet || { echo "Build failed."; exit 1; }
 
 WORK="$(mktemp -d 2>/dev/null || echo "${TMPDIR:-/tmp}/sb-smoke.$$")"
 mkdir -p "$WORK"

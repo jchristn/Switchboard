@@ -16,6 +16,7 @@ namespace Switchboard.Core.Services
     using Switchboard.Core.Client;
     using Switchboard.Core.Client.Interfaces;
     using Switchboard.Core.Models;
+    using Switchboard.Core.Policies;
     using Switchboard.Core.Settings;
     using SwitchboardApiErrorResponse = Switchboard.Core.ApiErrorResponse;
 
@@ -115,10 +116,20 @@ namespace Switchboard.Core.Services
             "BlockedHeaders",
             "Management.AdminToken",
             "Management.RequireAuthentication",
-            "Telemetry.Traces.PropagateToOrigin"
+            "Telemetry.Traces.PropagateToOrigin",
+            "Forwarding",
+            "Cors",
+            "ErrorResponses",
+            "AffinityCookieSecret"
         };
 
         private Action _RestartAction = () => Environment.Exit(0);
+
+        /// <summary>
+        /// Invoked after a credential or user is created, updated, regenerated, or deleted, so caches of credential
+        /// lookups (for example the gateway's API key cache) can be cleared. May be null.
+        /// </summary>
+        public Action? CredentialsChanged { get; set; } = null;
 
         private static readonly JsonSerializerOptions _JsonOptions = new JsonSerializerOptions
         {
@@ -350,6 +361,11 @@ namespace Switchboard.Core.Services
             // Validate against database credentials
             try
             {
+                // A credential scoped as a gateway API key (ApiKeyEndpoints) is gateway-only: it is handed to API
+                // clients, so it must never grant access to the management API.
+                Credential? credential = _Client.Credentials.ValidateBearerTokenAsync(token, ctx.Token).GetAwaiter().GetResult();
+                if (credential != null && credential.ApiKeyEndpoints.Count > 0) return false;
+
                 UserMaster? user = _Client.Credentials.GetUserByBearerTokenAsync(token, ctx.Token).GetAwaiter().GetResult();
                 return user != null && user.Active;
             }
@@ -519,6 +535,7 @@ namespace Switchboard.Core.Services
 
                 OriginServerConfig? config = await ReadBody<OriginServerConfig>(ctx).ConfigureAwait(false);
                 if (config == null) { await SendBadRequest(ctx, "Invalid request body").ConfigureAwait(false); return; }
+                if (!await ValidateOriginPoliciesAsync(ctx, config).ConfigureAwait(false)) return;
 
                 OriginServerConfig created = await _Client.OriginServers.CreateAsync(config, ctx.Token).ConfigureAwait(false);
 
@@ -557,6 +574,7 @@ namespace Switchboard.Core.Services
 
                 OriginServerConfig? config = await ReadBody<OriginServerConfig>(ctx).ConfigureAwait(false);
                 if (config == null) { await SendBadRequest(ctx, "Invalid request body").ConfigureAwait(false); return; }
+                if (!await ValidateOriginPoliciesAsync(ctx, config).ConfigureAwait(false)) return;
 
                 OriginServerConfig? existing = await _Client.OriginServers.GetByGuidAsync(guid, ctx.Token).ConfigureAwait(false);
                 if (existing == null) { await SendNotFound(ctx, "Origin server not found").ConfigureAwait(false); return; }
@@ -667,6 +685,7 @@ namespace Switchboard.Core.Services
 
                 ApiEndpointConfig? config = await ReadBody<ApiEndpointConfig>(ctx).ConfigureAwait(false);
                 if (config == null) { await SendBadRequest(ctx, "Invalid request body").ConfigureAwait(false); return; }
+                if (!await ValidateEndpointPoliciesAsync(ctx, config, null).ConfigureAwait(false)) return;
 
                 ApiEndpointConfig created = await _Client.ApiEndpoints.CreateAsync(config, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "created endpoint " + created.Identifier);
@@ -710,6 +729,13 @@ namespace Switchboard.Core.Services
 
                 // The identifier is the primary key; the URL GUID identifies the record to update.
                 config.Identifier = existing.Identifier;
+
+                List<EndpointOriginMapping> allMappings = await _Client.EndpointOriginMappings.GetAllAsync(0, null, ctx.Token).ConfigureAwait(false);
+                List<string> bound = allMappings
+                    .Where(m => String.Equals(m.EndpointIdentifier, existing.Identifier, StringComparison.Ordinal))
+                    .Select(m => m.OriginIdentifier)
+                    .ToList();
+                if (!await ValidateEndpointPoliciesAsync(ctx, config, bound).ConfigureAwait(false)) return;
                 ApiEndpointConfig updated = await _Client.ApiEndpoints.UpdateAsync(config, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "updated endpoint " + updated.Identifier);
                 await SendOk(ctx, updated).ConfigureAwait(false);
@@ -1123,6 +1149,7 @@ namespace Switchboard.Core.Services
 
                 UserMaster created = await _Client.Users.CreateAsync(user, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "created user " + created.Username);
+                CredentialsChanged?.Invoke();
                 await SendCreated(ctx, created).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
@@ -1161,6 +1188,7 @@ namespace Switchboard.Core.Services
                 user.GUID = guid;
                 UserMaster updated = await _Client.Users.UpdateAsync(user, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "updated user " + updated.Username);
+                CredentialsChanged?.Invoke();
                 await SendOk(ctx, updated).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
@@ -1181,6 +1209,7 @@ namespace Switchboard.Core.Services
 
                 await _Client.Users.DeleteByGuidAsync(guid, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "deleted user " + existing.Username);
+                CredentialsChanged?.Invoke();
                 await SendNoContent(ctx).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
@@ -1218,6 +1247,7 @@ namespace Switchboard.Core.Services
 
                 Credential created = await _Client.Credentials.CreateAsync(credential, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "created credential " + created.GUID);
+                CredentialsChanged?.Invoke();
                 await SendCreated(ctx, created).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
@@ -1259,6 +1289,7 @@ namespace Switchboard.Core.Services
                 credential.GUID = guid;
                 Credential updated = await _Client.Credentials.UpdateAsync(credential, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "updated credential " + updated.GUID);
+                CredentialsChanged?.Invoke();
                 await SendOk(ctx, updated).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
@@ -1279,6 +1310,7 @@ namespace Switchboard.Core.Services
 
                 await _Client.Credentials.DeleteByGuidAsync(guid, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "deleted credential " + credential.GUID);
+                CredentialsChanged?.Invoke();
                 await SendNoContent(ctx).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
@@ -1299,6 +1331,7 @@ namespace Switchboard.Core.Services
 
                 Credential updated = await _Client.Credentials.RegenerateBearerTokenAsync(guid, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "regenerated credential " + updated.GUID);
+                CredentialsChanged?.Invoke();
                 await SendOk(ctx, updated).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
@@ -1679,6 +1712,13 @@ namespace Switchboard.Core.Services
                 SwitchboardSettings? incoming = await ReadBody<SwitchboardSettings>(ctx).ConfigureAwait(false);
                 if (incoming == null) { await SendBadRequest(ctx, "Invalid request body").ConfigureAwait(false); return; }
 
+                List<string> settingsProblems = PolicyValidator.ValidateGlobal(incoming.Forwarding, incoming.Cors, incoming.ErrorResponses);
+                if (settingsProblems.Count > 0)
+                {
+                    await SendBadRequest(ctx, "Invalid settings: " + String.Join("; ", settingsProblems)).ConfigureAwait(false);
+                    return;
+                }
+
                 ApplySettings(incoming);
                 PersistSettings();
 
@@ -1710,6 +1750,9 @@ namespace Switchboard.Core.Services
 
             if (view.Telemetry != null && view.Telemetry.Otlp != null && !String.IsNullOrEmpty(view.Telemetry.Otlp.Headers))
                 view.Telemetry.Otlp.Headers = MaskValue;
+
+            if (!String.IsNullOrEmpty(view.AffinityCookieSecret))
+                view.AffinityCookieSecret = MaskValue;
 
             view.RestartRequiredSettings = _RestartRequiredSettings;
             view.RuntimeEditableSettings = _RuntimeEditableSettings;
@@ -1777,6 +1820,29 @@ namespace Switchboard.Core.Services
             if (String.Equals(incoming.Telemetry.Otlp.Headers, MaskValue, StringComparison.Ordinal))
                 incoming.Telemetry.Otlp.Headers = live.Telemetry.Otlp.Headers;
             live.Telemetry = incoming.Telemetry;
+
+            // ---- Forwarding / CORS / error templates / affinity secret (hot-swap; read per request) ----
+            live.Forwarding = incoming.Forwarding;
+            live.Cors = incoming.Cors;
+            live.ErrorResponses = incoming.ErrorResponses;
+            if (!String.Equals(incoming.AffinityCookieSecret, MaskValue, StringComparison.Ordinal))
+                live.AffinityCookieSecret = incoming.AffinityCookieSecret;
+        }
+
+        private async Task<bool> ValidateEndpointPoliciesAsync(HttpContextBase ctx, ApiEndpointConfig config, IEnumerable<string>? boundOrigins)
+        {
+            List<string> problems = PolicyValidator.ValidateEndpoint(config, boundOrigins);
+            if (problems.Count == 0) return true;
+            await SendBadRequest(ctx, "Invalid endpoint policies: " + String.Join("; ", problems)).ConfigureAwait(false);
+            return false;
+        }
+
+        private async Task<bool> ValidateOriginPoliciesAsync(HttpContextBase ctx, OriginServerConfig config)
+        {
+            List<string> problems = PolicyValidator.ValidateOrigin(config);
+            if (problems.Count == 0) return true;
+            await SendBadRequest(ctx, "Invalid origin policies: " + String.Join("; ", problems)).ConfigureAwait(false);
+            return false;
         }
 
         private void PersistSettings()
@@ -1923,6 +1989,37 @@ namespace Switchboard.Core.Services
                             code = "NoRoutes",
                             message = "Endpoint '" + endpoint.Identifier + "' has no routes defined.",
                             endpoint = endpoint.Identifier
+                        });
+                    }
+                }
+
+                // Endpoint and origin policies must be valid (CIDRs, regexes, templates, JWT and API key settings).
+                foreach (ApiEndpointConfig endpoint in endpoints)
+                {
+                    List<string> bound = mappings
+                        .Where(m => String.Equals(m.EndpointIdentifier, endpoint.Identifier, StringComparison.OrdinalIgnoreCase))
+                        .Select(m => m.OriginIdentifier)
+                        .ToList();
+                    foreach (string problem in PolicyValidator.ValidateEndpoint(endpoint, bound))
+                    {
+                        errors.Add(new
+                        {
+                            code = "InvalidEndpointPolicy",
+                            message = "Endpoint '" + endpoint.Identifier + "': " + problem,
+                            endpoint = endpoint.Identifier
+                        });
+                    }
+                }
+
+                foreach (OriginServerConfig origin in origins)
+                {
+                    foreach (string problem in PolicyValidator.ValidateOrigin(origin))
+                    {
+                        errors.Add(new
+                        {
+                            code = "InvalidOriginPolicy",
+                            message = "Origin '" + origin.Identifier + "': " + problem,
+                            origin = origin.Identifier
                         });
                     }
                 }

@@ -3,6 +3,7 @@
 namespace Switchboard.Core.Models
 {
     using System;
+    using System.Collections.Generic;
     using System.Security.Cryptography;
     using System.Text.Json.Serialization;
 
@@ -87,6 +88,18 @@ namespace Switchboard.Core.Models
         public bool IsReadOnly { get; set; } = false;
 
         /// <summary>
+        /// Gateway endpoints this credential may call as an API key (via an endpoint's built-in API key
+        /// authentication with <c>UseCredentialStore</c> enabled). Contains endpoint identifiers, or <c>*</c>
+        /// for every endpoint. Empty (the default) means the credential is not a gateway API key and only grants
+        /// management API access. Never null.
+        /// </summary>
+        public List<string> ApiKeyEndpoints
+        {
+            get => _ApiKeyEndpoints;
+            set => _ApiKeyEndpoints = value ?? new List<string>();
+        }
+
+        /// <summary>
         /// Timestamp when this credential was created.
         /// </summary>
         public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
@@ -127,6 +140,7 @@ namespace Switchboard.Core.Models
         private Guid _UserGUID = Guid.Empty;
         private string _BearerToken = string.Empty;
         private string? _BearerTokenHash = null;
+        private List<string> _ApiKeyEndpoints = new List<string>();
 
         #endregion
 

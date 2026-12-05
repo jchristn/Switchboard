@@ -1,0 +1,889 @@
+// Policy model helpers for Switchboard v6 endpoint/origin policies and the related global settings.
+//
+// The management API speaks PascalCase; the API client converts to camelCase at the boundary, so every
+// shape here is camelCase. Defaults, enum values, and ranges mirror the C# models in
+// src/Switchboard.Core/Policies. Normalizers always spread the incoming object so fields this dashboard
+// does not know about survive a load/edit/save round trip.
+
+// ---- Enums -----------------------------------------------------------------------------------------
+
+export const KEY_SOURCES = ['ClientIp', 'Header', 'Cookie', 'Query', 'RouteParameter', 'AuthIdentity', 'Global'];
+export const KEY_SOURCES_NEEDING_NAME = ['Header', 'Cookie', 'Query', 'RouteParameter'];
+export const MATCH_SOURCES = ['Header', 'Query', 'Cookie'];
+export const MATCH_OPERATORS = ['Equals', 'NotEquals', 'Present', 'Absent', 'Prefix', 'Suffix', 'Contains', 'Regex', 'In'];
+export const VALUELESS_OPERATORS = ['Present', 'Absent'];
+export const HEADER_PHASES = ['Request', 'Response'];
+export const HEADER_ACTIONS = ['Add', 'Set', 'Remove'];
+export const IP_FILTER_MODES = ['Allow', 'Deny'];
+export const PINNING_FALLBACKS = ['Pool', 'Reject'];
+export const SAME_SITE_VALUES = ['Lax', 'Strict', 'None'];
+export const HTTP_METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'];
+
+// Literal the server uses to mask stored secrets; sending it back keeps the stored value.
+export const SECRET_MASK = '********';
+
+// Variables accepted by header-rule values and the maintenance body (HeaderTemplate).
+export const TEMPLATE_VARIABLES = [
+  'client_ip',
+  'peer_ip',
+  'request_id',
+  'host',
+  'scheme',
+  'method',
+  'path',
+  'endpoint',
+  'origin',
+  'identity',
+  'timestamp',
+];
+export const TEMPLATE_PREFIXES = ['header', 'query', 'cookie', 'route'];
+
+// Variables accepted by global error response templates (ErrorResponseRenderer.TemplateVariables).
+export const ERROR_TEMPLATE_VARIABLES = ['status', 'error', 'message', 'description'];
+
+// Hop-by-hop and framing headers header rules and forwarded claims may not target.
+export const PROTECTED_HEADERS = [
+  'connection',
+  'content-length',
+  'keep-alive',
+  'proxy-connection',
+  'te',
+  'trailer',
+  'transfer-encoding',
+  'upgrade',
+];
+
+// ---- Defaults --------------------------------------------------------------------------------------
+
+export const defaultRateLimit = () => ({
+  enabled: false,
+  permitLimit: 100,
+  windowSeconds: 60,
+  burst: 0,
+  keySource: 'ClientIp',
+  keyName: null,
+  includeHeaders: true,
+});
+
+export const defaultCors = () => ({
+  enabled: false,
+  allowedOrigins: [],
+  allowedMethods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['*'],
+  exposedHeaders: [],
+  allowCredentials: false,
+  maxAgeSeconds: 600,
+});
+
+export const defaultAffinityCookie = () => ({
+  enabled: false,
+  name: 'sb-affinity',
+  ttlSeconds: 0,
+  path: '/',
+  secure: false,
+  httpOnly: true,
+  sameSite: 'Lax',
+});
+
+export const defaultAffinity = () => ({
+  keySource: null,
+  keyName: null,
+  cookie: defaultAffinityCookie(),
+});
+
+export const defaultStaticKey = () => ({ name: 'api-key', key: null, keySha256: null, active: true });
+
+export const defaultApiKey = () => ({
+  enabled: false,
+  headerName: 'x-api-key',
+  queryParameter: null,
+  keys: [],
+  useCredentialStore: true,
+  stripFromRequest: true,
+});
+
+export const defaultJwt = () => ({
+  enabled: false,
+  jwksUrl: null,
+  signingKey: null,
+  validIssuers: [],
+  validAudiences: [],
+  requiredClaims: {},
+  clockSkewSeconds: 60,
+  identityClaim: 'sub',
+  forwardClaims: {},
+  jwksRefreshSeconds: 3600,
+  allowedAlgorithms: [],
+});
+
+export const defaultAuthentication = () => ({
+  apiKey: defaultApiKey(),
+  jwt: defaultJwt(),
+  invokeCallback: false,
+});
+
+export const defaultIpFilter = () => ({ enabled: false, mode: 'Allow', cidrs: [] });
+
+export const defaultMaintenance = () => ({
+  enabled: false,
+  statusCode: 503,
+  contentType: 'application/json',
+  body: null,
+  retryAfterSeconds: 0,
+});
+
+export const defaultRetryPolicy = () => ({
+  retryOnStatusCodes: [],
+  backoffBaseMs: 0,
+  backoffMaxMs: 2000,
+  jitter: true,
+  budgetPercent: 0,
+  budgetMinRetries: 3,
+  budgetWindowSeconds: 10,
+  respectRetryAfter: true,
+  maxRetryAfterMs: 2000,
+});
+
+export const defaultTimeouts = () => ({ connectTimeoutMs: 0, responseHeadersTimeoutMs: 0, idleTimeoutMs: 0 });
+
+export const defaultMatchCondition = () => ({ source: 'Header', name: '', operator: 'Equals', value: '', ignoreCase: false });
+
+export const defaultHeaderRule = () => ({ phase: 'Request', action: 'Set', name: '', value: '' });
+
+export const defaultPinningRule = () => ({
+  enabled: true,
+  name: null,
+  keySource: 'Header',
+  keyName: '',
+  values: [],
+  origin: '',
+  fallback: 'Pool',
+});
+
+export const defaultHealthCheckRules = () => ({
+  expectedStatusCodes: null,
+  bodyContains: null,
+  headers: {},
+  hostHeader: null,
+  port: 0,
+  timeoutMs: 1000,
+});
+
+export const defaultConnection = () => ({ dnsRefreshSeconds: 300, idleConnectionSeconds: 90, maxConnections: 0 });
+
+export const defaultForwarding = () => ({
+  trustedProxies: [],
+  trustXForwardedHeaders: true,
+  trustForwardedHeader: true,
+  sendXForwardedFor: true,
+  sendXForwardedProto: true,
+  sendXForwardedHost: true,
+  sendXForwardedPort: true,
+});
+
+export const defaultErrorTemplate = () => ({ statusCode: 500, contentType: 'application/json', body: '' });
+
+// Numeric ranges (inclusive) by dotted path, mirroring the C# clamps. Used for validation and the
+// min/max attributes of number inputs.
+export const RANGES = {
+  'rateLimit.permitLimit': [1, 1000000],
+  'rateLimit.windowSeconds': [1, 86400],
+  'rateLimit.burst': [0, 1000000],
+  'cors.maxAgeSeconds': [0, 86400],
+  'affinity.cookie.ttlSeconds': [0, 31536000],
+  'authentication.jwt.clockSkewSeconds': [0, 3600],
+  'authentication.jwt.jwksRefreshSeconds': [30, 86400],
+  'maintenance.statusCode': [200, 599],
+  'maintenance.retryAfterSeconds': [0, 86400],
+  'retryPolicy.backoffBaseMs': [0, 60000],
+  'retryPolicy.backoffMaxMs': [0, 60000],
+  'retryPolicy.budgetPercent': [0, 100],
+  'retryPolicy.budgetMinRetries': [0, 10000],
+  'retryPolicy.budgetWindowSeconds': [1, 3600],
+  'retryPolicy.maxRetryAfterMs': [0, 60000],
+  'timeouts.connectTimeoutMs': [0, 600000],
+  'timeouts.responseHeadersTimeoutMs': [0, 3600000],
+  'timeouts.idleTimeoutMs': [0, 3600000],
+  'healthCheckRules.port': [0, 65535],
+  'healthCheckRules.timeoutMs': [100, 60000],
+  'connection.dnsRefreshSeconds': [0, 86400],
+  'connection.idleConnectionSeconds': [1, 3600],
+  'connection.maxConnections': [0, 100000],
+  'errorTemplate.statusCode': [400, 599],
+};
+
+// Defaults by the same dotted path; used to coerce blank number inputs on save.
+const NUMBER_DEFAULTS = {
+  'rateLimit.permitLimit': 100,
+  'rateLimit.windowSeconds': 60,
+  'rateLimit.burst': 0,
+  'cors.maxAgeSeconds': 600,
+  'affinity.cookie.ttlSeconds': 0,
+  'authentication.jwt.clockSkewSeconds': 60,
+  'authentication.jwt.jwksRefreshSeconds': 3600,
+  'maintenance.statusCode': 503,
+  'maintenance.retryAfterSeconds': 0,
+  'retryPolicy.backoffBaseMs': 0,
+  'retryPolicy.backoffMaxMs': 2000,
+  'retryPolicy.budgetPercent': 0,
+  'retryPolicy.budgetMinRetries': 3,
+  'retryPolicy.budgetWindowSeconds': 10,
+  'retryPolicy.maxRetryAfterMs': 2000,
+  'timeouts.connectTimeoutMs': 0,
+  'timeouts.responseHeadersTimeoutMs': 0,
+  'timeouts.idleTimeoutMs': 0,
+  'healthCheckRules.port': 0,
+  'healthCheckRules.timeoutMs': 1000,
+  'connection.dnsRefreshSeconds': 300,
+  'connection.idleConnectionSeconds': 90,
+  'connection.maxConnections': 0,
+};
+
+// ---- Generic helpers -------------------------------------------------------------------------------
+
+export function isPlainObject(v) {
+  return v !== null && typeof v === 'object' && !Array.isArray(v);
+}
+
+export function clone(v) {
+  return v === undefined ? undefined : JSON.parse(JSON.stringify(v));
+}
+
+// Overlay `value` on `defaults`, recursing into nested plain objects of the defaults. Every key of
+// `value` survives (unknown fields are preserved); null/undefined values fall back to the default
+// only for keys whose default is a non-null object or array (never-null members on the server).
+export function withDefaults(defaults, value) {
+  if (!isPlainObject(value)) return clone(defaults);
+  const out = { ...clone(value) };
+  for (const [k, d] of Object.entries(defaults)) {
+    const v = value[k];
+    if (v === undefined) out[k] = clone(d);
+    else if (isPlainObject(d) && Object.keys(d).length > 0) out[k] = withDefaults(d, v);
+    else if ((Array.isArray(d) || isPlainObject(d)) && v === null) out[k] = clone(d);
+  }
+  return out;
+}
+
+export function getIn(obj, path) {
+  const keys = Array.isArray(path) ? path : String(path).split('.');
+  return keys.reduce((o, k) => (o == null ? undefined : o[k]), obj);
+}
+
+// Immutable set; creates intermediate objects as needed.
+export function setIn(obj, path, value) {
+  const keys = Array.isArray(path) ? path : String(path).split('.');
+  if (keys.length === 0) return value;
+  const [head, ...rest] = keys;
+  const base = Array.isArray(obj) ? [...obj] : { ...(obj || {}) };
+  base[head] = rest.length === 0 ? value : setIn(base[head], rest, value);
+  return base;
+}
+
+export function deepEqual(a, b) {
+  if (a === b) return true;
+  if (a == null || b == null) return a == null && b == null;
+  if (typeof a !== typeof b) return false;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    return a.every((v, i) => deepEqual(v, b[i]));
+  }
+  if (typeof a === 'object') {
+    if (Array.isArray(b)) return false;
+    const ka = Object.keys(a).filter((k) => a[k] !== undefined);
+    const kb = Object.keys(b).filter((k) => b[k] !== undefined);
+    if (ka.length !== kb.length) return false;
+    return ka.every((k) => Object.prototype.hasOwnProperty.call(b, k) && deepEqual(a[k], b[k]));
+  }
+  return false;
+}
+
+const arr = (v) => (Array.isArray(v) ? v : []);
+const obj = (v) => (isPlainObject(v) ? v : {});
+
+// Blank string -> null, otherwise the trimmed-or-raw string (raw preserves intentional spacing in bodies).
+function blankToNull(v, trim = true) {
+  if (v == null) return null;
+  const s = String(v);
+  if (s.trim() === '') return null;
+  return trim ? s.trim() : s;
+}
+
+function coerceNumber(v, fallback) {
+  if (v === '' || v == null) return fallback;
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.trunc(n) : fallback;
+}
+
+// ---- Endpoint normalization ------------------------------------------------------------------------
+
+// Normalize the policy members of an endpoint record, preserving every other field.
+export function normalizeEndpointPolicies(endpoint) {
+  const e = isPlainObject(endpoint) ? endpoint : {};
+  const auth = withDefaults(defaultAuthentication(), e.authentication);
+  auth.apiKey.keys = arr(auth.apiKey.keys).map((k) => withDefaults(defaultStaticKey(), k));
+  auth.jwt.requiredClaims = { ...obj(auth.jwt.requiredClaims) };
+  auth.jwt.forwardClaims = { ...obj(auth.jwt.forwardClaims) };
+  return {
+    ...clone(e),
+    hosts: arr(e.hosts).slice(),
+    matchConditions: arr(e.matchConditions).map((c) => withDefaults(defaultMatchCondition(), c)),
+    headerRules: arr(e.headerRules).map((r) => withDefaults(defaultHeaderRule(), r)),
+    rateLimit: withDefaults(defaultRateLimit(), e.rateLimit),
+    cors: isPlainObject(e.cors) ? withDefaults(defaultCors(), e.cors) : null,
+    affinity: withDefaults(defaultAffinity(), e.affinity),
+    authentication: auth,
+    ipFilter: withDefaults(defaultIpFilter(), e.ipFilter),
+    maintenance: withDefaults(defaultMaintenance(), e.maintenance),
+    retryPolicy: withDefaults(defaultRetryPolicy(), e.retryPolicy),
+    timeouts: withDefaults(defaultTimeouts(), e.timeouts),
+    pinningRules: arr(e.pinningRules).map((r) => withDefaults(defaultPinningRule(), r)),
+  };
+}
+
+// Client-only or server-computed members that must not be sent back.
+const ENDPOINT_CLIENT_ONLY = ['routes'];
+
+// Build the PUT/POST body for an endpoint from the edited form: the whole object (unknown fields
+// included), with numbers coerced, optional strings blanked to null, and computed members dropped.
+export function buildEndpointPayload(form) {
+  const p = normalizeEndpointPolicies(form);
+  ENDPOINT_CLIENT_ONLY.forEach((k) => delete p[k]);
+
+  p.hosts = p.hosts.map((h) => String(h).trim()).filter(Boolean);
+  p.matchConditions = p.matchConditions.map((c) => ({
+    ...c,
+    name: String(c.name ?? '').trim(),
+    value: VALUELESS_OPERATORS.includes(c.operator) ? (c.value === '' ? null : c.value) : c.value ?? '',
+  }));
+  p.headerRules = p.headerRules.map((r) => ({
+    ...r,
+    name: String(r.name ?? '').trim(),
+    value: r.action === 'Remove' ? (r.value === '' ? null : r.value) : r.value ?? '',
+  }));
+
+  delete p.rateLimit.effectiveBurst;
+  p.rateLimit.keyName = blankToNull(p.rateLimit.keyName);
+  p.affinity.keySource = p.affinity.keySource || null;
+  p.affinity.keyName = blankToNull(p.affinity.keyName);
+
+  delete p.authentication.anyBuiltInEnabled;
+  const ak = p.authentication.apiKey;
+  ak.queryParameter = blankToNull(ak.queryParameter);
+  ak.keys = ak.keys.map((k) => ({
+    ...k,
+    name: String(k.name ?? '').trim() || 'api-key',
+    key: blankToNull(k.key, false),
+    keySha256: blankToNull(k.keySha256),
+  }));
+  const jwt = p.authentication.jwt;
+  jwt.jwksUrl = blankToNull(jwt.jwksUrl);
+  jwt.signingKey = blankToNull(jwt.signingKey, false);
+  jwt.identityClaim = String(jwt.identityClaim ?? '').trim() || 'sub';
+
+  p.maintenance.body = blankToNull(p.maintenance.body, false);
+  p.retryPolicy.retryOnStatusCodes = p.retryPolicy.retryOnStatusCodes.map((c) => Number(c)).filter((c) => Number.isFinite(c));
+
+  p.pinningRules = p.pinningRules.map((r) => ({
+    ...r,
+    name: blankToNull(r.name),
+    keyName: blankToNull(r.keyName),
+    values: arr(r.values).map((v) => String(v)),
+  }));
+
+  let out = p;
+  for (const [path, fallback] of Object.entries(NUMBER_DEFAULTS)) {
+    const head = path.split('.')[0];
+    if (head === 'healthCheckRules' || head === 'connection') continue;
+    if (head === 'cors' && out.cors == null) continue;
+    out = setIn(out, path, coerceNumber(getIn(out, path), fallback));
+  }
+  return out;
+}
+
+// ---- Origin normalization --------------------------------------------------------------------------
+
+export function normalizeOriginPolicies(origin) {
+  const o = isPlainObject(origin) ? origin : {};
+  const rules = withDefaults(defaultHealthCheckRules(), o.healthCheckRules);
+  rules.headers = { ...obj(rules.headers) };
+  return {
+    ...clone(o),
+    healthCheckRules: rules,
+    connection: withDefaults(defaultConnection(), o.connection),
+  };
+}
+
+export function buildOriginPayload(form) {
+  const p = normalizeOriginPolicies(form);
+  const h = p.healthCheckRules;
+  h.expectedStatusCodes = blankToNull(h.expectedStatusCodes);
+  h.bodyContains = blankToNull(h.bodyContains, false);
+  h.hostHeader = blankToNull(h.hostHeader);
+  h.port = coerceNumber(h.port, NUMBER_DEFAULTS['healthCheckRules.port']);
+  h.timeoutMs = coerceNumber(h.timeoutMs, NUMBER_DEFAULTS['healthCheckRules.timeoutMs']);
+  const c = p.connection;
+  c.dnsRefreshSeconds = coerceNumber(c.dnsRefreshSeconds, NUMBER_DEFAULTS['connection.dnsRefreshSeconds']);
+  c.idleConnectionSeconds = coerceNumber(c.idleConnectionSeconds, NUMBER_DEFAULTS['connection.idleConnectionSeconds']);
+  c.maxConnections = coerceNumber(c.maxConnections, NUMBER_DEFAULTS['connection.maxConnections']);
+  return p;
+}
+
+// ---- Global settings normalization -----------------------------------------------------------------
+
+export function normalizeGlobalPolicies(settings) {
+  const s = isPlainObject(settings) ? settings : {};
+  return {
+    ...s,
+    forwarding: withDefaults(defaultForwarding(), s.forwarding),
+    cors: withDefaults(defaultCors(), s.cors),
+    errorResponses: arr(s.errorResponses).map((t) => withDefaults(defaultErrorTemplate(), t)),
+  };
+}
+
+export function buildSettingsPayload(draft, metaKeys = []) {
+  const p = clone(draft) || {};
+  metaKeys.forEach((k) => delete p[k]);
+  if (isPlainObject(p.cors)) p.cors.maxAgeSeconds = coerceNumber(p.cors.maxAgeSeconds, 600);
+  if (Array.isArray(p.errorResponses)) {
+    p.errorResponses = p.errorResponses.map((t) => ({
+      ...t,
+      statusCode: coerceNumber(t.statusCode, 500),
+      body: t.body ?? '',
+    }));
+  }
+  return p;
+}
+
+// Secret field semantics: the server masks a stored secret as SECRET_MASK and keeps the stored value
+// when the mask comes back. These helpers keep that contract explicit.
+export function secretState(value) {
+  if (value === SECRET_MASK) return 'stored';
+  if (value === '') return 'cleared';
+  if (value == null) return 'unset';
+  return 'changed';
+}
+
+export function generateSecret(bytes = 32) {
+  const buf = new Uint8Array(bytes);
+  (globalThis.crypto || window.crypto).getRandomValues(buf);
+  let bin = '';
+  buf.forEach((b) => {
+    bin += String.fromCharCode(b);
+  });
+  return btoa(bin);
+}
+
+// ---- Validation primitives -------------------------------------------------------------------------
+
+const TOKEN_SEPARATORS = '()<>@,;:\\"/[]?={}';
+
+// RFC 7230 token (header / cookie name), matching PolicyValidator.IsToken.
+export function isToken(value) {
+  if (value == null || value === '') return false;
+  for (const ch of String(value)) {
+    const c = ch.charCodeAt(0);
+    if (c <= 32 || c >= 127) return false;
+    if (TOKEN_SEPARATORS.includes(ch)) return false;
+  }
+  return true;
+}
+
+export function isProtectedHeader(name) {
+  if (name == null || String(name).trim() === '') return true;
+  return PROTECTED_HEADERS.includes(String(name).trim().toLowerCase());
+}
+
+// First unknown {variable} in a template, or null when all are known. `extras`, when given, is the
+// complete set of accepted names (error response templates).
+export function unknownTemplateVariable(template, extras = null) {
+  if (template == null) return null;
+  const s = String(template);
+  let i = 0;
+  while (i < s.length) {
+    const open = s.indexOf('{', i);
+    if (open < 0) break;
+    const close = s.indexOf('}', open + 1);
+    if (close < 0) break;
+    const name = s.substring(open + 1, close);
+    // A span containing quotes, whitespace, or another brace is literal JSON structure (for example a
+    // maintenance body {"error":"{request_id}"}), not a variable; rescan from the next character.
+    if (/[{"'\s]/.test(name)) {
+      i = open + 1;
+      continue;
+    }
+    if (name.length > 0 && !isKnownTemplateVariable(name, extras)) return name;
+    i = close + 1;
+  }
+  return null;
+}
+
+function isKnownTemplateVariable(name, extras) {
+  if (extras) return extras.some((x) => x.toLowerCase() === name.toLowerCase());
+  if (TEMPLATE_VARIABLES.includes(name.toLowerCase())) return true;
+  let sep = name.indexOf(':');
+  if (sep < 0 && name.toLowerCase().startsWith('route.')) sep = 5;
+  if (sep <= 0 || sep === name.length - 1) return false;
+  return TEMPLATE_PREFIXES.includes(name.substring(0, sep).toLowerCase());
+}
+
+// Host pattern: exact name, '*', or '*.example.com' (HostMatcher.IsValidPattern).
+export function isValidHostPattern(pattern) {
+  if (pattern == null) return false;
+  let p = String(pattern).trim();
+  if (p === '') return false;
+  if (p === '*') return true;
+  if (p.startsWith('*.')) p = p.substring(2);
+  if (p.length === 0 || p.includes('*') || p.includes('/') || p.includes(' ')) return false;
+  // Strip an optional port, keeping bracketed IPv6 literals intact.
+  if (p.startsWith('[')) {
+    const end = p.indexOf(']');
+    if (end < 0) return false;
+    return isIpv6(p.substring(1, end));
+  }
+  const colon = p.lastIndexOf(':');
+  if (colon > 0 && p.indexOf(':') === colon) p = p.substring(0, colon);
+  if (isIpv4(p) || isIpv6(p)) return true;
+  return /^(?=.{1,253}$)([A-Za-z0-9_]([A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?)(\.[A-Za-z0-9_]([A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?)*\.?$/.test(p);
+}
+
+export function isIpv4(s) {
+  const parts = String(s).split('.');
+  if (parts.length !== 4) return false;
+  return parts.every((x) => /^\d{1,3}$/.test(x) && Number(x) <= 255);
+}
+
+export function isIpv6(s) {
+  const v = String(s);
+  if (!v.includes(':') || !/^[0-9A-Fa-f:.]+$/.test(v)) return false;
+  if ((v.match(/::/g) || []).length > 1) return false;
+  let groups = v.split(':');
+  // An embedded IPv4 tail counts as two groups.
+  const last = groups[groups.length - 1];
+  if (last.includes('.')) {
+    if (!isIpv4(last)) return false;
+    groups = [...groups.slice(0, -1), '0', '0'];
+  }
+  const compressed = v.includes('::');
+  const nonEmpty = groups.filter((g) => g !== '');
+  if (!nonEmpty.every((g) => /^[0-9A-Fa-f]{1,4}$/.test(g))) return false;
+  return compressed ? nonEmpty.length < 8 : groups.length === 8;
+}
+
+// Single address or CIDR range, IPv4 or IPv6 (IpAddressMatcher.TryParseEntry).
+export function isValidCidr(entry) {
+  if (entry == null) return false;
+  const s = String(entry).trim();
+  if (s === '') return false;
+  const slash = s.indexOf('/');
+  const addr = slash < 0 ? s : s.substring(0, slash);
+  const v4 = isIpv4(addr);
+  const v6 = !v4 && isIpv6(addr);
+  if (!v4 && !v6) return false;
+  if (slash < 0) return true;
+  const prefix = s.substring(slash + 1);
+  if (!/^\d{1,3}$/.test(prefix)) return false;
+  return Number(prefix) <= (v4 ? 32 : 128);
+}
+
+// "200-299,301" (StatusCodeSet.TryParse).
+export function isValidStatusCodeSet(text) {
+  if (text == null || String(text).trim() === '') return false;
+  let count = 0;
+  for (const raw of String(text).split(',')) {
+    const part = raw.trim();
+    if (part.length === 0) continue;
+    const dash = part.indexOf('-');
+    const code = (x) => (/^\d+$/.test(x) && Number(x) >= 100 && Number(x) <= 599 ? Number(x) : null);
+    if (dash < 0) {
+      if (code(part) == null) return false;
+    } else {
+      const lo = code(part.substring(0, dash).trim());
+      const hi = code(part.substring(dash + 1).trim());
+      if (lo == null || hi == null || hi < lo) return false;
+    }
+    count++;
+  }
+  return count > 0;
+}
+
+export function isSha256Hex(value) {
+  return value != null && /^[0-9A-Fa-f]{64}$/.test(String(value).trim());
+}
+
+// Byte length of a JWT signing key: UTF-8 bytes, or decoded bytes when prefixed with "base64:".
+// Returns null for invalid Base64.
+export function signingKeyBytes(secret) {
+  if (secret == null || secret === '') return null;
+  const s = String(secret);
+  if (s.toLowerCase().startsWith('base64:')) {
+    const b64 = s.substring(7);
+    if (!/^[A-Za-z0-9+/]*={0,2}$/.test(b64) || b64.length % 4 !== 0) return null;
+    try {
+      return atob(b64).length;
+    } catch {
+      return null;
+    }
+  }
+  return new TextEncoder().encode(s).length;
+}
+
+export function isHttpUrl(value) {
+  try {
+    const u = new URL(String(value));
+    return u.protocol === 'http:' || u.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+function checkRange(errors, t, label, value, path) {
+  const range = RANGES[path];
+  if (!range) return;
+  const [min, max] = range;
+  if (value === '' || value == null) return; // blank coerces to the default on save
+  const n = Number(value);
+  if (!Number.isFinite(n) || !Number.isInteger(n) || n < min || n > max) {
+    errors.push(t('policies.v.range', { field: label, min, max }));
+  }
+}
+
+function checkKeySource(errors, t, label, source, name) {
+  if (!KEY_SOURCES_NEEDING_NAME.includes(source)) return;
+  const n = name == null ? '' : String(name).trim();
+  if (n === '') errors.push(t('policies.v.keyNameRequired', { label, source }));
+  else if ((source === 'Header' || source === 'Cookie') && !isToken(n))
+    errors.push(t('policies.v.keyNameInvalid', { label, value: n, source: source.toLowerCase() }));
+}
+
+export function validateCors(cors, t) {
+  const errors = [];
+  if (!isPlainObject(cors)) return errors;
+  const origins = arr(cors.allowedOrigins);
+  if (cors.allowCredentials && origins.some((o) => o != null && String(o).trim() === '*'))
+    errors.push(t('policies.v.corsCredentialsStar'));
+  for (const o of origins) {
+    const s = o == null ? '' : String(o);
+    if (s.trim() === '') continue;
+    if (s.trim() !== '*' && !s.includes('://')) errors.push(t('policies.v.corsOriginScheme', { value: s }));
+    else if ((s.match(/\*/g) || []).length > 1 || (s.includes('*') && s.trim() !== '*' && !s.includes('*.')))
+      errors.push(t('policies.v.corsOriginWildcard', { value: s }));
+  }
+  checkRange(errors, t, t('policies.cors.maxAgeSeconds'), cors.maxAgeSeconds, 'cors.maxAgeSeconds');
+  return errors;
+}
+
+// ---- Endpoint validation ---------------------------------------------------------------------------
+
+// Client-side mirror of PolicyValidator.ValidateEndpoint (plus range checks). `boundOrigins` is the list
+// of origin identifiers bound to the endpoint, or null when unknown (create). Returns translated messages.
+export function validateEndpointPolicies(form, t, boundOrigins = null) {
+  const p = normalizeEndpointPolicies(form);
+  const errors = [];
+
+  p.hosts.forEach((h) => {
+    if (!isValidHostPattern(h)) errors.push(t('policies.v.invalidHost', { value: h }));
+  });
+
+  p.matchConditions.forEach((c, i) => {
+    const n = i + 1;
+    const name = String(c.name ?? '').trim();
+    if (name === '') errors.push(t('policies.v.matchName', { n }));
+    else if (c.source === 'Header' && !isToken(name)) errors.push(t('policies.v.matchHeaderName', { n }));
+    if (!VALUELESS_OPERATORS.includes(c.operator) && (c.value == null || c.value === ''))
+      errors.push(t('policies.v.matchValue', { n, op: c.operator }));
+  });
+
+  p.headerRules.forEach((r, i) => {
+    const n = i + 1;
+    const name = String(r.name ?? '').trim();
+    if (!isToken(name)) errors.push(t('policies.v.headerName', { n }));
+    else if (isProtectedHeader(name)) errors.push(t('policies.v.headerProtected', { n }));
+    if (r.action !== 'Remove') {
+      const unknown = unknownTemplateVariable(r.value);
+      if (unknown != null) errors.push(t('policies.v.headerTemplate', { n, variable: unknown }));
+    }
+    if (r.value != null && /[\r\n]/.test(String(r.value))) errors.push(t('policies.v.headerLineBreak', { n }));
+  });
+
+  const rl = p.rateLimit;
+  checkKeySource(errors, t, t('policies.sections.rateLimit'), rl.keySource, rl.keyName);
+  checkRange(errors, t, t('policies.rateLimit.permitLimit'), rl.permitLimit, 'rateLimit.permitLimit');
+  checkRange(errors, t, t('policies.rateLimit.windowSeconds'), rl.windowSeconds, 'rateLimit.windowSeconds');
+  checkRange(errors, t, t('policies.rateLimit.burst'), rl.burst, 'rateLimit.burst');
+
+  errors.push(...validateCors(p.cors, t));
+
+  const af = p.affinity;
+  if (af.keySource) checkKeySource(errors, t, t('policies.sections.affinity'), af.keySource, af.keyName);
+  if (af.cookie.enabled && !isToken(af.cookie.name)) errors.push(t('policies.v.cookieName', { value: af.cookie.name ?? '' }));
+  checkRange(errors, t, t('policies.affinity.ttlSeconds'), af.cookie.ttlSeconds, 'affinity.cookie.ttlSeconds');
+
+  const ak = p.authentication.apiKey;
+  if (ak.enabled) {
+    if (!isToken(ak.headerName)) errors.push(t('policies.v.apiKeyHeader', { value: ak.headerName ?? '' }));
+    ak.keys.forEach((k, i) => {
+      const n = i + 1;
+      const hasKey = k.key != null && k.key !== '';
+      const hasHash = k.keySha256 != null && k.keySha256 !== '';
+      if (!hasKey && !hasHash) errors.push(t('policies.v.apiKeyMissing', { n }));
+      if (hasHash && !isSha256Hex(k.keySha256)) errors.push(t('policies.v.apiKeyHash', { n }));
+      if (hasKey && String(k.key).length < 16) errors.push(t('policies.v.apiKeyShort', { n }));
+    });
+    if (ak.keys.length === 0 && !ak.useCredentialStore) errors.push(t('policies.v.apiKeyNoSource'));
+  }
+
+  const jwt = p.authentication.jwt;
+  if (jwt.enabled) {
+    const hasJwks = jwt.jwksUrl != null && String(jwt.jwksUrl).trim() !== '';
+    const hasSecret = jwt.signingKey != null && jwt.signingKey !== '';
+    if (!hasJwks && !hasSecret) errors.push(t('policies.v.jwtKeyMissing'));
+    if (hasJwks && !isHttpUrl(String(jwt.jwksUrl).trim())) errors.push(t('policies.v.jwtJwksUrl'));
+    if (hasSecret) {
+      const bytes = signingKeyBytes(jwt.signingKey);
+      if (bytes == null) errors.push(t('policies.v.jwtSigningKeyBase64'));
+      else if (bytes < 32) errors.push(t('policies.v.jwtSigningKeyShort'));
+    }
+    if (arr(jwt.allowedAlgorithms).some((a) => String(a).toLowerCase() === 'none')) errors.push(t('policies.v.jwtAlgNone'));
+    Object.entries(obj(jwt.forwardClaims)).forEach(([claim, header]) => {
+      if (!isToken(header) || isProtectedHeader(header)) errors.push(t('policies.v.jwtForwardHeader', { claim }));
+    });
+    checkRange(errors, t, t('policies.auth.clockSkewSeconds'), jwt.clockSkewSeconds, 'authentication.jwt.clockSkewSeconds');
+    checkRange(errors, t, t('policies.auth.jwksRefreshSeconds'), jwt.jwksRefreshSeconds, 'authentication.jwt.jwksRefreshSeconds');
+  }
+
+  p.ipFilter.cidrs.forEach((c) => {
+    if (!isValidCidr(c)) errors.push(t('policies.v.cidr', { value: c }));
+  });
+
+  const m = p.maintenance;
+  if (m.body != null && m.body !== '') {
+    const unknown = unknownTemplateVariable(m.body);
+    if (unknown != null) errors.push(t('policies.v.maintenanceTemplate', { variable: unknown }));
+  }
+  checkRange(errors, t, t('policies.maintenance.statusCode'), m.statusCode, 'maintenance.statusCode');
+  checkRange(errors, t, t('policies.maintenance.retryAfterSeconds'), m.retryAfterSeconds, 'maintenance.retryAfterSeconds');
+
+  const rp = p.retryPolicy;
+  rp.retryOnStatusCodes.forEach((c) => {
+    const n = Number(c);
+    if (!Number.isInteger(n) || n < 100 || n > 599) errors.push(t('policies.v.retryCode', { value: c }));
+  });
+  const base = Number(rp.backoffBaseMs) || 0;
+  const max = Number(rp.backoffMaxMs) || 0;
+  if (max > 0 && max < base) errors.push(t('policies.v.retryBackoff'));
+  [
+    ['backoffBaseMs', 'retry.backoffBaseMs'],
+    ['backoffMaxMs', 'retry.backoffMaxMs'],
+    ['budgetPercent', 'retry.budgetPercent'],
+    ['budgetMinRetries', 'retry.budgetMinRetries'],
+    ['budgetWindowSeconds', 'retry.budgetWindowSeconds'],
+    ['maxRetryAfterMs', 'retry.maxRetryAfterMs'],
+  ].forEach(([k, labelKey]) => checkRange(errors, t, t(`policies.${labelKey}`), rp[k], `retryPolicy.${k}`));
+
+  ['connectTimeoutMs', 'responseHeadersTimeoutMs', 'idleTimeoutMs'].forEach((k) =>
+    checkRange(errors, t, t(`policies.timeouts.${k}`), p.timeouts[k], `timeouts.${k}`)
+  );
+
+  const bound = Array.isArray(boundOrigins) ? new Set(boundOrigins) : null;
+  p.pinningRules.forEach((r, i) => {
+    const n = i + 1;
+    const label = t('policies.pinning.rule', { n });
+    if (r.keySource === 'Global') errors.push(t('policies.v.keyNameInvalid', { label, value: 'Global', source: 'key source' }));
+    else checkKeySource(errors, t, label, r.keySource, r.keyName);
+    const values = arr(r.values);
+    if (values.length === 0 || values.some((v) => v == null || v === '')) errors.push(t('policies.v.pinningValues', { n }));
+    const origin = String(r.origin ?? '').trim();
+    if (origin === '') errors.push(t('policies.v.pinningOrigin', { n }));
+    else if (bound && !bound.has(origin)) errors.push(t('policies.v.pinningNotBound', { n, origin }));
+  });
+
+  return errors;
+}
+
+// ---- Origin validation -----------------------------------------------------------------------------
+
+export function validateOriginPolicies(form, t) {
+  const p = normalizeOriginPolicies(form);
+  const errors = [];
+  const h = p.healthCheckRules;
+  if (h.expectedStatusCodes != null && String(h.expectedStatusCodes).trim() !== '' && !isValidStatusCodeSet(h.expectedStatusCodes))
+    errors.push(t('policies.v.statusCodes', { value: h.expectedStatusCodes }));
+  Object.keys(h.headers).forEach((name) => {
+    if (!isToken(name)) errors.push(t('policies.v.probeHeader', { value: name }));
+  });
+  if (h.hostHeader != null && h.hostHeader !== '' && (String(h.hostHeader).trim() === '' || String(h.hostHeader).includes(' ')))
+    errors.push(t('policies.v.hostHeader'));
+  checkRange(errors, t, t('policies.origin.probePort'), h.port, 'healthCheckRules.port');
+  checkRange(errors, t, t('policies.origin.probeTimeoutMs'), h.timeoutMs, 'healthCheckRules.timeoutMs');
+  const c = p.connection;
+  checkRange(errors, t, t('policies.origin.dnsRefreshSeconds'), c.dnsRefreshSeconds, 'connection.dnsRefreshSeconds');
+  checkRange(errors, t, t('policies.origin.idleConnectionSeconds'), c.idleConnectionSeconds, 'connection.idleConnectionSeconds');
+  checkRange(errors, t, t('policies.origin.maxConnections'), c.maxConnections, 'connection.maxConnections');
+  return errors;
+}
+
+// ---- Global settings validation --------------------------------------------------------------------
+
+export function validateGlobalPolicies(settings, t) {
+  const s = normalizeGlobalPolicies(settings);
+  const errors = [];
+  s.forwarding.trustedProxies.forEach((c) => {
+    if (!isValidCidr(c)) errors.push(t('policies.v.cidr', { value: c }));
+  });
+  errors.push(...validateCors(s.cors, t));
+  const seen = new Set();
+  s.errorResponses.forEach((tpl) => {
+    const status = Number(tpl.statusCode);
+    if (!Number.isInteger(status) || status < 400 || status > 599) {
+      errors.push(t('policies.v.range', { field: t('policies.settings.statusCode'), min: 400, max: 599 }));
+      return;
+    }
+    if (seen.has(status)) errors.push(t('policies.v.templateDuplicate', { status }));
+    seen.add(status);
+    const unknown = unknownTemplateVariable(tpl.body, ERROR_TEMPLATE_VARIABLES);
+    if (unknown != null) errors.push(t('policies.v.templateVariable', { status, variable: unknown }));
+  });
+  return errors;
+}
+
+// ---- Summary badges --------------------------------------------------------------------------------
+
+// Active policies of an endpoint as [{ key, tone }] for list/detail badges. Label key: policies.badges.<key>.
+export function activePolicyBadges(endpoint) {
+  if (!isPlainObject(endpoint)) return [];
+  const p = normalizeEndpointPolicies(endpoint);
+  const out = [];
+  const ak = p.authentication.apiKey.enabled;
+  const jwt = p.authentication.jwt.enabled;
+  if (ak && jwt) out.push({ key: 'auth', tone: 'success' });
+  else if (ak) out.push({ key: 'apiKey', tone: 'success' });
+  else if (jwt) out.push({ key: 'jwt', tone: 'success' });
+  if (p.rateLimit.enabled) out.push({ key: 'rateLimit', tone: 'info' });
+  if (p.maintenance.enabled) out.push({ key: 'maintenance', tone: 'warning' });
+  if (p.cors && p.cors.enabled) out.push({ key: 'cors', tone: 'accent' });
+  if (p.pinningRules.some((r) => r.enabled !== false)) out.push({ key: 'pinning', tone: 'accent' });
+  if (p.ipFilter.enabled) out.push({ key: 'ipFilter', tone: 'info' });
+  if (p.affinity.cookie.enabled) out.push({ key: 'affinity', tone: 'neutral' });
+  if (p.hosts.length > 0) out.push({ key: 'hosts', tone: 'neutral' });
+  if (p.headerRules.length > 0) out.push({ key: 'headerRules', tone: 'neutral' });
+  return out;
+}
+
+// Number of configured items per editor section; drives the counts in the section navigator.
+export function sectionSummary(form) {
+  const p = normalizeEndpointPolicies(form);
+  return {
+    hosts: p.hosts.length,
+    match: p.matchConditions.length,
+    headers: p.headerRules.length,
+    rateLimit: p.rateLimit.enabled,
+    cors: p.cors == null ? null : p.cors.enabled,
+    affinity: !!p.affinity.keySource || p.affinity.cookie.enabled,
+    auth: p.authentication.apiKey.enabled || p.authentication.jwt.enabled,
+    ipFilter: p.ipFilter.enabled,
+    maintenance: p.maintenance.enabled,
+    retry: !deepEqual(p.retryPolicy, { ...p.retryPolicy, ...defaultRetryPolicy() }),
+    timeouts: !deepEqual(p.timeouts, { ...p.timeouts, ...defaultTimeouts() }),
+    pinning: p.pinningRules.length,
+  };
+}

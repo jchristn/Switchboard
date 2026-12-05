@@ -12,7 +12,7 @@ namespace Test.Nunit
     /// Fact-style NUnit host: all descriptors run in a single test, honoring suite lifecycle hooks.
     /// </summary>
     [TestFixture]
-    public sealed class SwitchboardNunitFactTests : TouchstoneNunitBase
+    public sealed class SwitchboardNunitFactTests : TouchstoneNunitFactBase
     {
         /// <inheritdoc />
         protected override IReadOnlyList<TestSuiteDescriptor> Suites
@@ -27,7 +27,7 @@ namespace Test.Nunit
         [Test]
         public async Task RunAll()
         {
-            await RunAllAsync().ConfigureAwait(false);
+            await RunAllAsync(TestContext.CurrentContext.CancellationToken).ConfigureAwait(false);
         }
     }
 }

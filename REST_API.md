@@ -184,16 +184,41 @@ Error responses are **PascalCase**:
 | `BadRequest` | 400 | Invalid request (URL, query, or body) |
 | `Conflict` | 409 | Operation would create a conflict |
 | `DeserializationError` | 400 | Invalid request body format |
+| `Forbidden` | 403 | Rejected by an access policy (gateway: endpoint IP filter) |
+| `GatewayTimeout` | 504 | Gateway: the origin timed out connecting or sending response headers |
 | `Inactive` | 401 | Account, credentials, or resource is inactive |
 | `InternalError` | 500 | Internal server error |
 | `InvalidRange` | 400 | Invalid range specified |
 | `InUse` | 409 | Resource is currently in use |
 | `NotEmpty` | 400 | Resource is not empty |
 | `NotFound` | 404 | Resource not found |
+| `ServiceUnavailable` | 503 | Gateway: endpoint in maintenance, or a pinning rule's origin is unavailable |
 | `SlowDown` | 429 | Rate limit exceeded |
 | `TokenExpired` | 401 | Authentication token has expired |
 | `TooLarge` | 413 | Request body exceeds size limit |
 | `UnsupportedHttpVersion` | 505 | HTTP version not supported |
+
+Codes marked "Gateway" are returned on proxied routes rather than by the management API. See
+[POLICIES.md](POLICIES.md#status-codes-switchboard-generates) for every gateway status and how to replace
+its body with an error template.
+
+### Policy Validation Errors
+
+Creating or updating an endpoint or origin, and updating settings, validates the v6 policies
+([POLICIES.md](POLICIES.md#validation)). Invalid input is rejected with `400 BadRequest` and nothing is
+saved. `Description` lists every problem, separated by `; `, prefixed with `Invalid endpoint policies:`,
+`Invalid origin policies:`, or `Invalid settings:`:
+
+```json
+{
+  "Error": "BadRequest",
+  "Message": "We were unable to discern your request.  Please check your URL, query, and request body.",
+  "StatusCode": 400,
+  "Description": "Invalid endpoint policies: Host 'api example.com' is not valid; use an exact name, '*', or '*.example.com'.; Rate limit key source Header requires KeyName.; JWT authentication requires JwksUrl or SigningKey."
+}
+```
+
+Out-of-range numbers are not errors: they are clamped to the documented range.
 
 ---
 
@@ -213,7 +238,7 @@ Returns the health status of the Switchboard instance. Response fields are **cam
 {
   "status": "healthy",
   "timestamp": "2026-07-29T10:30:00.0000000Z",
-  "version": "5.2.3"
+  "version": "6.0.0"
 }
 ```
 
@@ -264,7 +289,8 @@ POST /_sb/v1.0/origins
 
 **Request Body:** [OriginServerConfig](#originserverconfig) (`GUID` is derived from `Identifier`)
 
-**Response:** `201 Created` with the created [OriginServerConfig](#originserverconfig)
+**Response:** `201 Created` with the created [OriginServerConfig](#originserverconfig); `400` when
+`HealthCheckRules` is invalid (see [Policy Validation Errors](#policy-validation-errors))
 
 #### Get / Update / Delete Origin Server
 
@@ -274,7 +300,8 @@ PUT    /_sb/v1.0/origins/{guid}
 DELETE /_sb/v1.0/origins/{guid}
 ```
 
-`GET`/`PUT` return the [OriginServerConfig](#originserverconfig); `DELETE` returns `204 No Content`.
+`GET`/`PUT` return the [OriginServerConfig](#originserverconfig); `DELETE` returns `204 No Content`. `PUT`
+returns `400` when the origin's policies are invalid.
 
 #### List Origin Server Health
 
@@ -342,7 +369,8 @@ GET  /_sb/v1.0/endpoints          (query: search, skip, take)
 POST /_sb/v1.0/endpoints
 ```
 
-**Response:** Array of / created [ApiEndpointConfig](#apiendpointconfig)
+**Response:** Array of / created [ApiEndpointConfig](#apiendpointconfig). Create returns `400` when a
+policy is invalid (see [Policy Validation Errors](#policy-validation-errors)).
 
 #### Get / Update / Delete
 
@@ -350,6 +378,37 @@ POST /_sb/v1.0/endpoints
 GET    /_sb/v1.0/endpoints/{guid}
 PUT    /_sb/v1.0/endpoints/{guid}
 DELETE /_sb/v1.0/endpoints/{guid}
+```
+
+`PUT` returns `400` when a policy is invalid. On update, pinning rules are also checked against the origins
+mapped to the endpoint: a rule whose `Origin` is not mapped is rejected. Policy changes take effect on the
+next request.
+
+**Example: create an endpoint with policies**
+
+```http
+POST /_sb/v1.0/endpoints
+Content-Type: application/json
+
+{
+  "Identifier": "orders-api",
+  "Name": "Orders API",
+  "LoadBalancingMode": "LeastConnections",
+  "MaxRetries": 2,
+  "Hosts": [ "api.example.com" ],
+  "HeaderRules": [
+    { "Phase": "Request", "Action": "Set", "Name": "x-client-ip", "Value": "{client_ip}" },
+    { "Phase": "Response", "Action": "Remove", "Name": "x-sb-origin-id" }
+  ],
+  "RateLimit": { "Enabled": true, "PermitLimit": 100, "WindowSeconds": 60, "KeySource": "ClientIp" },
+  "Cors": { "Enabled": true, "AllowedOrigins": [ "https://app.example.com" ] },
+  "Authentication": {
+    "ApiKey": { "Enabled": true, "HeaderName": "x-api-key", "UseCredentialStore": true }
+  },
+  "IpFilter": { "Enabled": true, "Mode": "Deny", "Cidrs": [ "203.0.113.0/24" ] },
+  "RetryPolicy": { "RetryOnStatusCodes": [ 502, 503 ], "BackoffBaseMs": 100, "BudgetPercent": 20 },
+  "Timeouts": { "ConnectTimeoutMs": 2000, "ResponseHeadersTimeoutMs": 10000 }
+}
 ```
 
 ---
@@ -477,6 +536,29 @@ POST   /_sb/v1.0/credentials/{guid}/regenerate
 > **Important:** `BearerToken` is only returned on creation and on `regenerate`. Store it securely.
 > Read-only credentials cannot be updated, deleted, or regenerated.
 
+**Gateway API keys.** A credential with a non-empty `ApiKeyEndpoints` list can also be presented as an API key
+to the listed gateway endpoints (endpoint identifiers, or `*` for all) when the endpoint enables
+`Authentication.ApiKey` with `UseCredentialStore`. The client sends the credential's `BearerToken` in the API
+key header (default `x-api-key`). The gateway caches credential lookups for up to 30 seconds, but every user
+or credential create, update, delete, and regenerate through this API clears that cache immediately; the TTL
+only delays changes made directly in the database or through another Switchboard instance.
+
+```http
+POST /_sb/v1.0/credentials
+Content-Type: application/json
+
+{
+  "UserGUID": "770e8400-e29b-41d4-a716-446655440002",
+  "Name": "partner-acme",
+  "IsReadOnly": true,
+  "ApiKeyEndpoints": [ "orders-api", "catalog-api" ]
+}
+```
+
+A credential with a non-empty `ApiKeyEndpoints` is **gateway-only**: this management API rejects its token
+with `401`. Credentials with an empty list are management API tokens only. Keeping gateway keys under a
+dedicated user per partner or application makes them easy to rotate and revoke.
+
 ---
 
 ### Request History
@@ -576,9 +658,10 @@ GET /_sb/v1.0/settings
 ```
 
 Returns the full server configuration with secrets (`Database.Password`, `Management.AdminToken`,
-`Telemetry.Otlp.Headers`) masked as `"********"`. The top-level configuration objects are **PascalCase**
-(`Logging`, `Endpoints`, `Origins`, `BlockedHeaders`, `Webserver`, `OpenApi`, `Database`, `Management`,
-`RequestHistory`, `Telemetry`), plus two **camelCase** metadata arrays:
+`Telemetry.Otlp.Headers`, `AffinityCookieSecret`) masked as `"********"`. The top-level configuration objects
+are **PascalCase** (`Logging`, `Endpoints`, `Origins`, `BlockedHeaders`, `Webserver`, `OpenApi`, `Database`,
+`Management`, `RequestHistory`, `Telemetry`, `Forwarding`, `Cors`, `ErrorResponses`,
+`AffinityCookieSecret`), plus two **camelCase** metadata arrays:
 
 - `restartRequiredSettings` — dotted paths that only take effect after a restart
 - `runtimeEditableSettings` — dotted paths that apply immediately
@@ -606,15 +689,51 @@ fields require a restart except `Telemetry.Traces.PropagateToOrigin`, which appl
 Switchboard exposes no metrics port of its own — metrics reach Prometheus through the OpenTelemetry
 Collector's scrape surface.
 
+The v6 policy settings apply immediately (they are read on every request). See
+[POLICIES.md](POLICIES.md#global-settings) for details.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `Forwarding.TrustedProxies` | string[] | `[]` | CIDRs or addresses whose forwarding headers are trusted |
+| `Forwarding.TrustXForwardedHeaders` | boolean | true | Read `X-Forwarded-For/-Proto/-Host/-Port` from trusted proxies |
+| `Forwarding.TrustForwardedHeader` | boolean | true | Read RFC 7239 `Forwarded` from trusted proxies (wins over `X-Forwarded-*`) |
+| `Forwarding.SendXForwardedFor` | boolean | true | Send `X-Forwarded-For` to origins |
+| `Forwarding.SendXForwardedProto` | boolean | true | Send `X-Forwarded-Proto` to origins |
+| `Forwarding.SendXForwardedHost` | boolean | true | Send `X-Forwarded-Host` to origins |
+| `Forwarding.SendXForwardedPort` | boolean | true | Send `X-Forwarded-Port` to origins |
+| `Cors` | object | disabled | Default CORS policy for endpoints whose `Cors` is null (fields as in [ApiEndpointConfig](#apiendpointconfig)) |
+| `ErrorResponses` | array | `[]` | Templates `{ "StatusCode", "ContentType", "Body" }` for responses Switchboard generates; one per status code (400-599) |
+| `AffinityCookieSecret` | string | null | HMAC secret for affinity cookies (secret; masked). Null generates a random per-process secret |
+
+```json
+{
+  "Forwarding": { "TrustedProxies": [ "10.0.0.0/8" ], "TrustXForwardedHeaders": true, "TrustForwardedHeader": true,
+                  "SendXForwardedFor": true, "SendXForwardedProto": true, "SendXForwardedHost": true, "SendXForwardedPort": true },
+  "Cors": { "Enabled": true, "AllowedOrigins": [ "https://app.example.com" ], "AllowedMethods": [ "GET", "POST" ],
+            "AllowedHeaders": [ "*" ], "ExposedHeaders": [], "AllowCredentials": false, "MaxAgeSeconds": 600 },
+  "ErrorResponses": [
+    { "StatusCode": 503, "ContentType": "application/json", "Body": "{ \"error\": \"{error}\", \"requestId\": \"{request_id}\" }" }
+  ],
+  "AffinityCookieSecret": "********"
+}
+```
+
 #### Update Settings
 
 ```
 PUT /_sb/v1.0/settings
 ```
 
-Accepts the full settings tree. Runtime-editable fields (logging severity, request-history capture,
-blocked headers, management options) apply immediately; restart-required fields are persisted but
-take effect only after a restart. A masked secret value (`"********"`) is treated as "unchanged".
+Accepts the full settings tree (send back the object from `GET /settings` with your edits; omitted
+sections are reset to their defaults). Runtime-editable fields (logging severity, request-history
+capture, blocked headers, management options, `Forwarding`, `Cors`, `ErrorResponses`,
+`AffinityCookieSecret`) apply immediately; restart-required fields (including `Webserver` protocol and TLS
+settings) are persisted but take effect only after a restart. A masked secret value (`"********"`) is
+treated as "unchanged".
+
+Returns `400` with `Invalid settings: ...` when `Forwarding.TrustedProxies` contains an invalid address,
+the global `Cors` policy is invalid (for example `*` with `AllowCredentials`), or `ErrorResponses` repeats a
+status code or uses an unknown template variable. Nothing is applied in that case.
 
 ---
 
@@ -645,7 +764,11 @@ Validates the current configuration, or a proposed one supplied in the request b
 ```json
 {
   "valid": false,
-  "errors": [ { "code": "OriginNotFound", "message": "...", "endpoint": "e1", "origin": "missing" } ],
+  "errors": [
+    { "code": "OriginNotFound", "message": "...", "endpoint": "e1", "origin": "missing" },
+    { "code": "InvalidEndpointPolicy", "message": "Endpoint 'e1': IP filter entry '10.0.0.0/33' is not a valid address or CIDR range.", "endpoint": "e1" },
+    { "code": "InvalidOriginPolicy", "message": "Origin 'o1': Health check ExpectedStatusCodes is not valid: ...", "origin": "o1" }
+  ],
   "warnings": [ { "code": "DuplicateOriginAddress", "message": "...", "address": "localhost:8001", "origins": ["a", "b"] } ]
 }
 ```
@@ -655,6 +778,8 @@ Validates the current configuration, or a proposed one supplied in the request b
 | `OriginNotFound` | error | A mapping references an origin that does not exist |
 | `NoRoutes` | error | An endpoint has no routes |
 | `InvalidRoutePattern` | error | A route's `UrlPattern` is invalid (for example a catch-all that is not the last segment); the entry also carries `endpoint` and `pattern` |
+| `InvalidEndpointPolicy` | error | An endpoint policy is invalid (CIDR, regex, template variable, CORS, API key, JWT, pinning to an unmapped origin, ...); one entry per problem, with `endpoint` |
+| `InvalidOriginPolicy` | error | An origin's `HealthCheckRules` are invalid (status list, header name, `HostHeader`); one entry per problem, with `origin` |
 | `DuplicateOriginAddress` | warning | Two origin identifiers share the same hostname and port |
 
 ---
@@ -693,8 +818,29 @@ Validates the current configuration, or a proposed one supplied in the request b
 | `CaptureResponseHeaders` | boolean | No | true | Capture response headers in history |
 | `MaxCaptureRequestBodySize` | integer | No | 65536 | Max request body capture size (bytes) |
 | `MaxCaptureResponseBodySize` | integer | No | 65536 | Max response body capture size (bytes) |
+| `HealthCheckRules` | object | No | see below | Extra health check criteria |
+| `Connection` | object | No | see below | Connection pooling and DNS refresh |
 | `CreatedUtc` | datetime | No | Current time | Creation timestamp |
 | `ModifiedUtc` | datetime | No | null | Last modification timestamp |
+
+`HealthCheckRules`:
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `ExpectedStatusCodes` | string | null | Healthy statuses, for example `"200-299,301"`; when set, redirects are not followed. Null: any 2xx after redirects |
+| `BodyContains` | string | null | Text the body must contain (first 64 KiB) |
+| `Headers` | object | `{}` | Extra probe request headers |
+| `HostHeader` | string | null | `Host` header for the probe |
+| `Port` | integer | 0 | Probe port; 0 uses `Port` (0-65535) |
+| `TimeoutMs` | integer | 1000 | Probe timeout in ms (100-60000) |
+
+`Connection`:
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `DnsRefreshSeconds` | integer | 300 | Pooled connection lifetime; the host name is re-resolved afterwards. 0 keeps connections until idle (0-86400) |
+| `IdleConnectionSeconds` | integer | 90 | Idle pooled connection lifetime (1-3600) |
+| `MaxConnections` | integer | 0 | Maximum concurrent connections; 0 is unlimited (0-100000) |
 
 **Example:**
 
@@ -711,7 +857,16 @@ Validates the current configuration, or a proposed one supplied in the request b
   "UnhealthyThreshold": 2,
   "HealthyThreshold": 1,
   "MaxParallelRequests": 20,
-  "RateLimitRequestsThreshold": 50
+  "RateLimitRequestsThreshold": 50,
+  "HealthCheckRules": {
+    "ExpectedStatusCodes": "200,204",
+    "BodyContains": "ok",
+    "Headers": { "x-health-token": "s3cret" },
+    "HostHeader": "api.internal",
+    "Port": 9090,
+    "TimeoutMs": 2000
+  },
+  "Connection": { "DnsRefreshSeconds": 60, "IdleConnectionSeconds": 90, "MaxConnections": 0 }
 }
 ```
 
@@ -767,7 +922,7 @@ A single health check result within the rolling history window.
 | `TimeoutMs` | integer | No | 60000 | Request timeout in milliseconds |
 | `LoadBalancingMode` | string | No | `"RoundRobin"` | One of `"RoundRobin"`, `"Random"`, `"LeastConnections"`, `"PowerOfTwoChoices"`, `"Weighted"`, `"LatencyBased"`. See [LOAD_BALANCING.md](LOAD_BALANCING.md) |
 | `StickySessionEnabled` | boolean | No | false | Pin clients to an origin via consistent hashing |
-| `StickySessionHeader` | string | No | null | Header whose value is the affinity key; null uses client IP |
+| `StickySessionHeader` | string | No | null | Header whose value is the affinity key; null uses client IP. Ignored when `Affinity.KeySource` is set |
 | `MaxRetries` | integer | No | 0 | Additional origins to try on failure, idempotent methods only (0 disables; max 10) |
 | `RetryOn5xx` | boolean | No | true | Treat an upstream 5xx as a retryable failure |
 | `BlockHttp10` | boolean | No | false | Block HTTP/1.0 requests |
@@ -784,8 +939,66 @@ A single health check result within the rolling history window.
 | `CaptureResponseHeaders` | boolean | No | true | Capture response headers in history |
 | `MaxCaptureRequestBodySize` | integer | No | 65536 | Max request body capture size |
 | `MaxCaptureResponseBodySize` | integer | No | 65536 | Max response body capture size |
+| `Hosts` | string[] | No | `[]` | Host names served (exact or `*.example.com`); empty means any host |
+| `MatchConditions` | array | No | `[]` | Header, query, or cookie conditions every route requires |
+| `HeaderRules` | array | No | `[]` | Request and response header add/set/remove rules |
+| `RateLimit` | object | No | disabled | Per-client token-bucket rate limit |
+| `Cors` | object | No | null | CORS policy; null inherits the global `Cors` setting |
+| `Affinity` | object | No | legacy key, cookie disabled | Sticky key source and signed affinity cookie |
+| `Authentication` | object | No | disabled | Built-in API key and JWT authentication |
+| `IpFilter` | object | No | disabled | IP allow or deny list |
+| `Maintenance` | object | No | disabled | Maintenance mode |
+| `RetryPolicy` | object | No | v5 behavior | Retry status list, backoff, budget, `Retry-After` |
+| `Timeouts` | object | No | all 0 | Connect, response-headers, and idle timeouts |
+| `PinningRules` | array | No | `[]` | Key-to-origin pinning rules |
 | `CreatedUtc` | datetime | No | Current time | Creation timestamp |
 | `ModifiedUtc` | datetime | No | null | Last modification timestamp |
+
+The policy objects are summarized below with their defaults. Every field, range, and behavior is in
+[POLICIES.md](POLICIES.md#endpoint-policies). Enum values are strings.
+
+```json
+{
+  "Hosts": [],
+  "MatchConditions": [
+    { "Source": "Header", "Name": "x-api-version", "Operator": "Equals", "Value": "2", "IgnoreCase": false }
+  ],
+  "HeaderRules": [
+    { "Phase": "Request", "Action": "Set", "Name": "x-client-ip", "Value": "{client_ip}" }
+  ],
+  "RateLimit": { "Enabled": false, "PermitLimit": 100, "WindowSeconds": 60, "Burst": 0, "KeySource": "ClientIp", "KeyName": null, "IncludeHeaders": true },
+  "Cors": null,
+  "Affinity": {
+    "KeySource": null,
+    "KeyName": null,
+    "Cookie": { "Enabled": false, "Name": "sb-affinity", "TtlSeconds": 0, "Path": "/", "Secure": false, "HttpOnly": true, "SameSite": "Lax" }
+  },
+  "Authentication": {
+    "ApiKey": { "Enabled": false, "HeaderName": "x-api-key", "QueryParameter": null, "Keys": [], "UseCredentialStore": true, "StripFromRequest": true },
+    "Jwt": { "Enabled": false, "JwksUrl": null, "SigningKey": null, "ValidIssuers": [], "ValidAudiences": [], "RequiredClaims": {},
+             "ClockSkewSeconds": 60, "IdentityClaim": "sub", "ForwardClaims": {}, "JwksRefreshSeconds": 3600, "AllowedAlgorithms": [] },
+    "InvokeCallback": false
+  },
+  "IpFilter": { "Enabled": false, "Mode": "Allow", "Cidrs": [] },
+  "Maintenance": { "Enabled": false, "StatusCode": 503, "ContentType": "application/json", "Body": null, "RetryAfterSeconds": 0 },
+  "RetryPolicy": { "RetryOnStatusCodes": [], "BackoffBaseMs": 0, "BackoffMaxMs": 2000, "Jitter": true, "BudgetPercent": 0,
+                   "BudgetMinRetries": 3, "BudgetWindowSeconds": 10, "RespectRetryAfter": true, "MaxRetryAfterMs": 2000 },
+  "Timeouts": { "ConnectTimeoutMs": 0, "ResponseHeadersTimeoutMs": 0, "IdleTimeoutMs": 0 },
+  "PinningRules": [
+    { "Enabled": true, "Name": "acme", "KeySource": "Header", "KeyName": "x-tenant", "Values": [ "acme" ], "Origin": "eu-1", "Fallback": "Pool" }
+  ]
+}
+```
+
+| Object | Values |
+|--------|--------|
+| `MatchConditions[].Source` | `Header`, `Query`, `Cookie` |
+| `MatchConditions[].Operator` | `Equals`, `NotEquals`, `Present`, `Absent`, `Prefix`, `Suffix`, `Contains`, `Regex`, `In` |
+| `HeaderRules[].Phase` / `.Action` | `Request`, `Response` / `Add`, `Set`, `Remove` |
+| `KeySource` (rate limit, affinity, pinning) | `ClientIp`, `Header`, `Cookie`, `Query`, `RouteParameter`, `AuthIdentity`, `Global` (rate limit only) |
+| `IpFilter.Mode` | `Allow`, `Deny` |
+| `PinningRules[].Fallback` | `Pool`, `Reject` |
+| `Cors` fields | `Enabled`, `AllowedOrigins`, `AllowedMethods`, `AllowedHeaders`, `ExposedHeaders`, `AllowCredentials`, `MaxAgeSeconds` |
 
 **Example:**
 
@@ -968,6 +1181,7 @@ another). See [LOAD_BALANCING.md](LOAD_BALANCING.md).
 | `Active` | boolean | No | true | Credential is active |
 | `IsReadOnly` | boolean | No | false | Cannot be modified/deleted |
 | `ExpiresUtc` | datetime | No | null | Expiration timestamp (null = never) |
+| `ApiKeyEndpoints` | string[] | No | `[]` | Gateway endpoint identifiers (or `*`) this credential may call as an API key. Non-empty makes the credential gateway-only (rejected by the management API with `401`); empty means management API only |
 | `CreatedUtc` | datetime | No | Current time | Creation timestamp |
 | `ModifiedUtc` | datetime | No | null | Last modification timestamp |
 | `LastUsedUtc` | datetime | No | null | Last usage timestamp |
@@ -985,6 +1199,7 @@ another). See [LOAD_BALANCING.md](LOAD_BALANCING.md).
   "BearerToken": "abc123xyz...",
   "Active": true,
   "IsReadOnly": false,
+  "ApiKeyEndpoints": [],
   "CreatedUtc": "2026-07-15T10:00:00.0000000Z"
 }
 ```

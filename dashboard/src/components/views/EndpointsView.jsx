@@ -21,6 +21,15 @@ import {
   Icons,
 } from '../ui';
 import { routePatternError, isCatchAllPattern } from '../../utils/routePattern';
+import {
+  normalizeEndpointPolicies,
+  buildEndpointPayload,
+  validateEndpointPolicies,
+  deepEqual,
+} from '../../utils/policies';
+import EndpointPolicyEditor from '../policies/EndpointPolicyEditor';
+import PolicyBadges from '../policies/PolicyBadges';
+import { ValidationList } from '../policies/PolicyControls';
 import './EndpointsView.css';
 import { usePersistentPageSize } from '../../hooks/usePersistentPageSize';
 
@@ -69,10 +78,13 @@ const EMPTY_ENDPOINT = {
   retryOn5xx: true,
 };
 
-// Normalize an endpoint record into the editable form shape.
-function endpointToForm(e) {
-  if (!e) return { ...EMPTY_ENDPOINT };
+// Normalize an endpoint record into the editable form shape. The whole record is kept (policies and
+// any fields this dashboard does not edit) so a save round-trips everything; the general fields are
+// normalized for the inputs.
+export function endpointToForm(e) {
+  if (!e) return normalizeEndpointPolicies({ ...EMPTY_ENDPOINT });
   return {
+    ...normalizeEndpointPolicies(e),
     identifier: e.identifier || '',
     name: e.name || '',
     loadBalancingMode: e.loadBalancingMode || 'RoundRobin',
@@ -106,8 +118,12 @@ function EndpointsView() {
   // ---- Create / edit endpoint modal ----
   const [formOpen, setFormOpen] = useState(false);
   const [editingGuid, setEditingGuid] = useState(null);
-  const [form, setForm] = useState({ ...EMPTY_ENDPOINT });
+  const [form, setForm] = useState(() => endpointToForm(null));
   const [saving, setSaving] = useState(false);
+  const [formTab, setFormTab] = useState('general');
+  const [formBoundOrigins, setFormBoundOrigins] = useState(null);
+  const [formErrors, setFormErrors] = useState([]);
+  const [formServerError, setFormServerError] = useState(null);
 
   // ---- JSON + delete ----
   const [jsonRow, setJsonRow] = useState(null);
@@ -120,8 +136,10 @@ function EndpointsView() {
   const [routes, setRoutes] = useState([]);
   const [mappings, setMappings] = useState([]);
   const [origins, setOrigins] = useState([]);
-  const [settingsForm, setSettingsForm] = useState({ ...EMPTY_ENDPOINT });
+  const [settingsForm, setSettingsForm] = useState(() => endpointToForm(null));
   const [savingSettings, setSavingSettings] = useState(false);
+  const [settingsErrors, setSettingsErrors] = useState([]);
+  const [settingsServerError, setSettingsServerError] = useState(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
 
   // ---- Route / mapping mutations ----
@@ -186,6 +204,8 @@ function EndpointsView() {
       setDetail(endpoint);
       setActiveTab('routes');
       setSettingsForm(endpointToForm(endpoint));
+      setSettingsErrors([]);
+      setSettingsServerError(null);
       setNewRoute({ httpMethod: 'GET', urlPattern: '/', requiresAuthentication: false });
       setEditingRoute(null);
       setAttachValue('');
@@ -219,32 +239,66 @@ function EndpointsView() {
   }, [total, pageSize, pageNumber]);
 
   // ---- Endpoint create / edit ----
+  const resetFormState = () => {
+    setFormTab('general');
+    setFormErrors([]);
+    setFormServerError(null);
+  };
+
   const openCreate = () => {
     setEditingGuid(null);
-    setForm({ ...EMPTY_ENDPOINT });
+    setForm(endpointToForm(null));
+    setFormBoundOrigins(null);
+    resetFormState();
     setFormOpen(true);
   };
 
   const openEdit = (endpoint) => {
     setEditingGuid(endpoint.guid);
     setForm(endpointToForm(endpoint));
+    setFormBoundOrigins(null);
+    resetFormState();
     setFormOpen(true);
+    // Pinning rules may only target origins bound to the endpoint; load them for the origin picker.
+    apiClient
+      .getMappings()
+      .then((data) => {
+        const list = (Array.isArray(data) ? data : [])
+          .filter((m) => m.endpointIdentifier === endpoint.identifier)
+          .map((m) => m.originIdentifier);
+        setFormBoundOrigins(list);
+      })
+      .catch(() => setFormBoundOrigins(null));
   };
 
   const submitForm = async (e) => {
     e.preventDefault();
+    if (!String(form.identifier || '').trim()) {
+      setFormErrors([t('policies.v.required', { field: t('endpoints.identifier') })]);
+      setFormTab('general');
+      return;
+    }
+    const problems = validateEndpointPolicies(form, t, editingGuid ? formBoundOrigins : null);
+    setFormErrors(problems);
+    setFormServerError(null);
+    if (problems.length > 0) {
+      setFormTab('policies');
+      return;
+    }
     setSaving(true);
     try {
+      const payload = buildEndpointPayload(form);
       if (editingGuid) {
-        await apiClient.updateEndpoint(editingGuid, form);
+        await apiClient.updateEndpoint(editingGuid, payload);
         showSuccess(t('endpoints.updated'));
       } else {
-        await apiClient.createEndpoint(form);
+        await apiClient.createEndpoint(payload);
         showSuccess(t('endpoints.created'));
       }
       setFormOpen(false);
       loadEndpoints();
     } catch (err) {
+      setFormServerError(err.message || t('endpoints.saveError'));
       showError((t('endpoints.saveError')) + ': ' + (err.message || ''));
     } finally {
       setSaving(false);
@@ -270,23 +324,37 @@ function EndpointsView() {
   // ---- Detail: settings ----
   const settingsDirty = useMemo(() => {
     if (!detail) return false;
-    const base = endpointToForm(detail);
-    return Object.keys(base).some((k) => base[k] !== settingsForm[k]);
+    return !deepEqual(endpointToForm(detail), settingsForm);
   }, [detail, settingsForm]);
 
-  const resetSettings = () => setSettingsForm(endpointToForm(detail));
+  const resetSettings = () => {
+    setSettingsForm(endpointToForm(detail));
+    setSettingsErrors([]);
+    setSettingsServerError(null);
+  };
 
   const saveSettings = async () => {
     if (!detail) return;
+    const problems = validateEndpointPolicies(
+      settingsForm,
+      t,
+      mappings.map((m) => m.originIdentifier)
+    );
+    setSettingsErrors(problems);
+    setSettingsServerError(null);
+    if (problems.length > 0) return;
     setSavingSettings(true);
     try {
-      const updated = await apiClient.updateEndpoint(detail.guid, settingsForm);
+      const payload = buildEndpointPayload(settingsForm);
+      const updated = await apiClient.updateEndpoint(detail.guid, payload);
       showSuccess(t('endpoints.settingsSaved'));
-      const next = updated || { ...detail, ...settingsForm };
+      // Routes are attached client-side for the master table; carry them over.
+      const next = { ...(updated || { ...detail, ...payload }), routes: detail.routes };
       setDetail(next);
       setSettingsForm(endpointToForm(next));
       setEndpoints((prev) => prev.map((e) => (e.guid === next.guid ? next : e)));
     } catch (err) {
+      setSettingsServerError(err.message || t('endpoints.saveError'));
       showError((t('endpoints.saveError')) + ': ' + (err.message || ''));
     } finally {
       setSavingSettings(false);
@@ -438,6 +506,11 @@ function EndpointsView() {
       },
     },
     {
+      key: 'policies',
+      label: t('policies.column'),
+      render: (row) => <PolicyBadges endpoint={row} emptyLabel="—" />,
+    },
+    {
       key: 'loadBalancingMode',
       label: t('endpoints.loadBalancing'),
       sortable: true,
@@ -548,8 +621,34 @@ function EndpointsView() {
           }
         >
           <form id="endpoint-form" onSubmit={submitForm}>
-            <EndpointFormFields form={form} setForm={setForm} disableIdentifier={!!editingGuid} t={t} />
-            {!editingGuid && <p className="form-hint">{t('endpoints.createHint')}</p>}
+            <Segmented
+              className="ep-tabs"
+              ariaLabel={editingGuid ? t('endpoints.editTitle') : t('endpoints.createTitle')}
+              value={formTab}
+              onChange={setFormTab}
+              options={[
+                { value: 'general', label: t('policies.general') },
+                { value: 'policies', label: t('policies.tab') },
+              ]}
+            />
+            {formTab === 'general' ? (
+              <>
+                <EndpointFormFields form={form} setForm={setForm} disableIdentifier={!!editingGuid} t={t} />
+                {!editingGuid && <p className="form-hint">{t('endpoints.createHint')}</p>}
+              </>
+            ) : (
+              <EndpointPolicyEditor
+                form={form}
+                setForm={setForm}
+                boundOrigins={editingGuid ? formBoundOrigins : null}
+              />
+            )}
+            <div className="ep-form-messages">
+              <ValidationList title={t('policies.validationTitle')} errors={formErrors} />
+              {formServerError && (
+                <ValidationList title={t('policies.serverError')} errors={[formServerError]} />
+              )}
+            </div>
           </form>
         </Modal>
       )}
@@ -561,7 +660,12 @@ function EndpointsView() {
           onClose={requestCloseDetail}
           size="xl"
           title={detail.name || detail.identifier}
-          subtitle={<CopyableId value={detail.identifier} />}
+          subtitle={
+            <span className="ep-detail-subtitle">
+              <CopyableId value={detail.identifier} />
+              <PolicyBadges endpoint={detail} />
+            </span>
+          }
           footer={
             <button type="button" className="sb-btn sb-btn--ghost" onClick={requestCloseDetail}>
               {t('common.close')}
@@ -577,6 +681,7 @@ function EndpointsView() {
               { value: 'routes', label: `${t('endpoints.tabRoutes')} (${routes.length})` },
               { value: 'origins', label: `${t('endpoints.tabOrigins')} (${mappings.length})` },
               { value: 'settings', label: t('endpoints.tabSettings') },
+              { value: 'policies', label: t('policies.tab') },
             ]}
           />
 
@@ -610,9 +715,22 @@ function EndpointsView() {
               />
             )}
 
-            {activeTab === 'settings' && (
+            {(activeTab === 'settings' || activeTab === 'policies') && (
               <div className="ep-settings">
-                <EndpointFormFields form={settingsForm} setForm={setSettingsForm} disableIdentifier readOnly={!isAdmin} t={t} />
+                {activeTab === 'settings' ? (
+                  <EndpointFormFields form={settingsForm} setForm={setSettingsForm} disableIdentifier readOnly={!isAdmin} t={t} />
+                ) : (
+                  <EndpointPolicyEditor
+                    form={settingsForm}
+                    setForm={setSettingsForm}
+                    readOnly={!isAdmin}
+                    boundOrigins={mappings.map((m) => m.originIdentifier)}
+                  />
+                )}
+                <ValidationList title={t('policies.validationTitle')} errors={settingsErrors} />
+                {settingsServerError && (
+                  <ValidationList title={t('policies.serverError')} errors={[settingsServerError]} />
+                )}
                 {isAdmin && settingsDirty && (
                   <div className="ep-settings__actions">
                     <span className="ep-settings__dirty">{t('endpoints.unsavedChanges')}</span>

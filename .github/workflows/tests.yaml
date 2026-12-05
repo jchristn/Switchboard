@@ -17,9 +17,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: |
-            8.0.x
-            10.0.x
+          dotnet-version: 10.0.x
 
       - name: Restore
         run: dotnet restore src/Switchboard.sln
@@ -28,22 +26,16 @@ jobs:
         run: dotnet build src/Switchboard.sln --configuration Debug --no-restore
 
       # Authoritative full run (unit + database + integration) through the Touchstone console runner.
-      # Integration suites bind real localhost ports, so they are not parallelized. Pinned to a single
-      # target framework so the two TFMs never contend for the same ports.
-      - name: Console runner (full, net8.0)
-        run: dotnet run --project src/Test.Automated --configuration Debug --framework net8.0 --no-build -- --results results-net8.json
+      # Integration suites bind real localhost ports, so they are not parallelized.
+      - name: Console runner (full, net10.0)
+        run: dotnet run --project src/Test.Automated --configuration Debug --no-build -- --results results-net10.json
 
-      # Verify the net10.0 runtime path with the fast, port-free subset.
-      - name: Console runner (unit-only, net10.0)
-        run: dotnet run --project src/Test.Automated --configuration Debug --framework net10.0 --no-build -- --unit --results results-net10-unit.json
+      # Exercise the xUnit and NUnit adapters over the same shared descriptors.
+      - name: xUnit adapter (net10.0)
+        run: dotnet test src/Test.Xunit --configuration Debug --no-build
 
-      # Exercise the xUnit and NUnit adapters over the same shared descriptors (single TFM to avoid
-      # port contention between frameworks).
-      - name: xUnit adapter (net8.0)
-        run: dotnet test src/Test.Xunit --configuration Debug --framework net8.0 --no-build
-
-      - name: NUnit adapter (net8.0)
-        run: dotnet test src/Test.Nunit --configuration Debug --framework net8.0 --no-build
+      - name: NUnit adapter (net10.0)
+        run: dotnet test src/Test.Nunit --configuration Debug --no-build
 
       - name: Upload results
         if: always()
@@ -51,8 +43,7 @@ jobs:
         with:
           name: test-results
           path: |
-            results-net8.json
-            results-net10-unit.json
+            results-net10.json
 
   dashboard:
     runs-on: ubuntu-latest

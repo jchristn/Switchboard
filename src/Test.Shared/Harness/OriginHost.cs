@@ -4,6 +4,7 @@ namespace Test.Shared.Harness
     using System.Collections.Generic;
     using System.Globalization;
     using System.Text;
+    using System.Threading;
     using System.Threading.Tasks;
 
     using SerializationHelper;
@@ -26,6 +27,16 @@ namespace Test.Shared.Harness
         private volatile int _ForcedStatusCode;
         private volatile int _ArtificialDelayMs;
         private volatile IReadOnlyDictionary<string, string>? _LastRequestHeaders;
+        private volatile IReadOnlyDictionary<string, string>? _LastHealthHeaders;
+        private volatile string? _LastRequestUrl;
+        private volatile string? _LastRequestBody;
+        private volatile int _HealthStatusCode = 200;
+        private volatile string? _HealthBody;
+        private volatile int _ChunkDelayMs = 50;
+        private int _RequestCount;
+        private int _HealthCheckCount;
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _ExtraResponseHeaders =
+            new System.Collections.Concurrent.ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>
         /// Initialize a new origin host.
@@ -41,6 +52,10 @@ namespace Test.Shared.Harness
             // without the ~2s IPv6 (::1) connect fallback that "localhost" incurs on Windows.
             _Settings.Hostname = "127.0.0.1";
             _Settings.Port = _Port;
+
+            // Origins in tests send no CORS headers of their own, so CORS assertions observe only what
+            // Switchboard's CORS policies add.
+            Switchboard.Core.SwitchboardDaemon.RemoveDefaultCorsHeaders(_Settings);
         }
 
         /// <summary>
@@ -83,6 +98,90 @@ namespace Test.Shared.Harness
         }
 
         /// <summary>
+        /// Headers of the most recent health check request.
+        /// </summary>
+        public IReadOnlyDictionary<string, string>? LastHealthHeaders
+        {
+            get { return _LastHealthHeaders; }
+        }
+
+        /// <summary>
+        /// Path and query of the most recent proxied (non-health) request.
+        /// </summary>
+        public string? LastRequestUrl
+        {
+            get { return _LastRequestUrl; }
+        }
+
+        /// <summary>
+        /// Body of the most recent proxied (non-health) request.
+        /// </summary>
+        public string? LastRequestBody
+        {
+            get { return _LastRequestBody; }
+        }
+
+        /// <summary>
+        /// Status code returned to health checks. Default 200.
+        /// </summary>
+        public int HealthStatusCode
+        {
+            get { return _HealthStatusCode; }
+            set { _HealthStatusCode = value; }
+        }
+
+        /// <summary>
+        /// Body returned to health checks; null sends no body.
+        /// </summary>
+        public string? HealthBody
+        {
+            get { return _HealthBody; }
+            set { _HealthBody = value; }
+        }
+
+        /// <summary>
+        /// Delay between chunks of /chunked-download. Default 50.
+        /// </summary>
+        public int ChunkDelayMs
+        {
+            get { return _ChunkDelayMs; }
+            set { _ChunkDelayMs = value; }
+        }
+
+        /// <summary>
+        /// Number of proxied (non-health) requests handled.
+        /// </summary>
+        public int RequestCount
+        {
+            get { return Volatile.Read(ref _RequestCount); }
+        }
+
+        /// <summary>
+        /// Number of health check requests handled.
+        /// </summary>
+        public int HealthCheckCount
+        {
+            get { return Volatile.Read(ref _HealthCheckCount); }
+        }
+
+        /// <summary>
+        /// Headers added to every non-health response.
+        /// </summary>
+        public System.Collections.Concurrent.ConcurrentDictionary<string, string> ExtraResponseHeaders
+        {
+            get { return _ExtraResponseHeaders; }
+        }
+
+        /// <summary>
+        /// Reset the request counter.
+        /// </summary>
+        public void ResetCounters()
+        {
+            Interlocked.Exchange(ref _RequestCount, 0);
+            Interlocked.Exchange(ref _HealthCheckCount, 0);
+        }
+
+        /// <summary>
         /// Return the value of the named header from the most recent non-health request, or null if the
         /// header (or the request) is absent. Case-insensitive.
         /// </summary>
@@ -120,13 +219,36 @@ namespace Test.Shared.Harness
         {
             if (IsHealthCheck(ctx))
             {
-                ctx.Response.StatusCode = 200;
-                await ctx.Response.Send().ConfigureAwait(false);
+                Interlocked.Increment(ref _HealthCheckCount);
+                _LastHealthHeaders = Snapshot(ctx);
+                ctx.Response.StatusCode = _HealthStatusCode;
+                string? body = _HealthBody;
+                if (body != null) await ctx.Response.Send(body).ConfigureAwait(false);
+                else await ctx.Response.Send().ConfigureAwait(false);
                 return;
             }
 
+            Interlocked.Increment(ref _RequestCount);
+            _LastRequestUrl = ctx.Request.Url.RawWithQuery;
+            if (!ctx.Request.ChunkedTransfer) _LastRequestBody = ctx.Request.DataAsString;
+            foreach (KeyValuePair<string, string> kvp in _ExtraResponseHeaders)
+                ctx.Response.Headers.Set(kvp.Key, kvp.Value);
             CaptureRequestHeaders(ctx);
             await HandleAdvancedRequest(ctx).ConfigureAwait(false);
+        }
+
+        private static Dictionary<string, string> Snapshot(HttpContextBase ctx)
+        {
+            Dictionary<string, string> snapshot = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (ctx.Request.Headers != null)
+            {
+                foreach (string? key in ctx.Request.Headers.AllKeys)
+                {
+                    if (!String.IsNullOrEmpty(key))
+                        snapshot[key] = ctx.Request.Headers.Get(key) ?? String.Empty;
+                }
+            }
+            return snapshot;
         }
 
         private void CaptureRequestHeaders(HttpContextBase ctx)
@@ -194,7 +316,7 @@ namespace Test.Shared.Harness
                 bool isFinal = (i == DownloadChunks.Length - 1);
                 byte[] chunkBytes = Encoding.UTF8.GetBytes(DownloadChunks[i]);
                 await ctx.Response.SendChunk(chunkBytes, isFinal).ConfigureAwait(false);
-                if (!isFinal) await Task.Delay(50).ConfigureAwait(false);
+                if (!isFinal) await Task.Delay(_ChunkDelayMs).ConfigureAwait(false);
             }
         }
 

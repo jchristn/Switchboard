@@ -12,7 +12,7 @@ namespace Switchboard.Core
         /// <summary>
         /// Current software version.
         /// </summary>
-        public const string SoftwareVersion = "5.2.3";
+        public const string SoftwareVersion = "6.0.0";
 
         #endregion
 

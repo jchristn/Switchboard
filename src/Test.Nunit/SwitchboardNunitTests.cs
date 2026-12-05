@@ -1,7 +1,6 @@
 namespace Test.Nunit
 {
-    using System.Collections;
-    using System.Threading;
+    using System.Collections.Generic;
     using System.Threading.Tasks;
 
     using NUnit.Framework;
@@ -15,9 +14,9 @@ namespace Test.Nunit
     [TestFixture]
     public sealed class SwitchboardNunitTests
     {
-        private static IEnumerable TestCases()
+        private static IEnumerable<TestCaseData> TestCases()
         {
-            return new TouchstoneTestCaseSource(SwitchboardSuites.All);
+            return TouchstoneNunitCases.From(SwitchboardSuites.All);
         }
 
         /// <summary>
@@ -27,9 +26,9 @@ namespace Test.Nunit
         /// <returns>Task.</returns>
         [Test]
         [TestCaseSource(nameof(TestCases))]
-        public async Task RunTest(TestCaseDescriptor testCase)
+        public Task RunTest(TestCaseDescriptor testCase)
         {
-            await testCase.ExecuteAsync(CancellationToken.None).ConfigureAwait(false);
+            return TouchstoneNunit.ExecuteAsync(testCase, null, null, TestContext.CurrentContext.CancellationToken);
         }
     }
 }

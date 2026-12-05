@@ -3,6 +3,8 @@
 namespace Switchboard.Core.Models
 {
     using System;
+    using System.Collections.Generic;
+    using Switchboard.Core.Policies;
     using Switchboard.Core;
 
     /// <summary>
@@ -11,7 +13,7 @@ namespace Switchboard.Core.Models
     /// Runtime state is maintained separately in ApiEndpointState.
     /// Routes and origin mappings are stored in separate tables.
     /// </summary>
-    public class ApiEndpointConfig
+    public class ApiEndpointConfig : IEndpointPolicies
     {
         #region Public-Members
 
@@ -216,9 +218,134 @@ namespace Switchboard.Core.Models
         /// </summary>
         public DateTime? ModifiedUtc { get; set; } = null;
 
+#nullable enable
+
+        /// <summary>
+        /// Host names this endpoint serves: exact names (<c>api.example.com</c>) or a leading wildcard
+        /// (<c>*.example.com</c>, which matches any subdomain but not the apex). Comparison is
+        /// case-insensitive and ignores the port. Empty (the default) matches any host. When several
+        /// endpoints match a request, exact hosts are preferred over wildcards, and wildcards over "any".
+        /// </summary>
+        public List<string> Hosts
+        {
+            get => _Hosts;
+            set => _Hosts = value ?? new List<string>();
+        }
+
+        /// <summary>
+        /// Conditions on request headers, query parameters, or cookies that every route of this endpoint
+        /// requires in addition to path and method. Default is empty.
+        /// </summary>
+        public List<MatchCondition> MatchConditions
+        {
+            get => _MatchConditions;
+            set => _MatchConditions = value ?? new List<MatchCondition>();
+        }
+
+        /// <summary>
+        /// Header rules applied to forwarded requests and to responses, in order. Default is empty.
+        /// </summary>
+        public List<HeaderRule> HeaderRules
+        {
+            get => _HeaderRules;
+            set => _HeaderRules = value ?? new List<HeaderRule>();
+        }
+
+        /// <summary>
+        /// Per-client rate limit. Disabled by default. Never null.
+        /// </summary>
+        public RateLimitPolicy RateLimit
+        {
+            get => _RateLimit;
+            set => _RateLimit = value ?? new RateLimitPolicy();
+        }
+
+        /// <summary>
+        /// CORS policy for this endpoint. Null (the default) inherits <c>SwitchboardSettings.Cors</c>.
+        /// </summary>
+        public CorsPolicy? Cors { get; set; } = null;
+
+        /// <summary>
+        /// Session affinity options (key source and cookie affinity). Never null.
+        /// </summary>
+        public AffinityPolicy Affinity
+        {
+            get => _Affinity;
+            set => _Affinity = value ?? new AffinityPolicy();
+        }
+
+        /// <summary>
+        /// Built-in authentication (API key, JWT) for authenticated routes. Disabled by default. Never null.
+        /// </summary>
+        public EndpointAuthenticationPolicy Authentication
+        {
+            get => _Authentication;
+            set => _Authentication = value ?? new EndpointAuthenticationPolicy();
+        }
+
+        /// <summary>
+        /// IP allow or deny list. Disabled by default. Never null.
+        /// </summary>
+        public IpFilterPolicy IpFilter
+        {
+            get => _IpFilter;
+            set => _IpFilter = value ?? new IpFilterPolicy();
+        }
+
+        /// <summary>
+        /// Maintenance mode. Disabled by default. Never null.
+        /// </summary>
+        public MaintenancePolicy Maintenance
+        {
+            get => _Maintenance;
+            set => _Maintenance = value ?? new MaintenancePolicy();
+        }
+
+        /// <summary>
+        /// Retry refinements (status codes, backoff, budget, Retry-After). Never null.
+        /// </summary>
+        public RetryPolicy RetryPolicy
+        {
+            get => _RetryPolicy;
+            set => _RetryPolicy = value ?? new RetryPolicy();
+        }
+
+        /// <summary>
+        /// Phase-specific timeouts (connect, response headers, idle). Never null.
+        /// </summary>
+        public TimeoutPolicy Timeouts
+        {
+            get => _Timeouts;
+            set => _Timeouts = value ?? new TimeoutPolicy();
+        }
+
+        /// <summary>
+        /// Explicit key-to-origin pinning rules, evaluated before all other origin selection. Default is empty.
+        /// </summary>
+        public List<PinningRule> PinningRules
+        {
+            get => _PinningRules;
+            set => _PinningRules = value ?? new List<PinningRule>();
+        }
+
+#nullable restore
+
         #endregion
 
         #region Private-Members
+#nullable enable
+        private List<string> _Hosts = new List<string>();
+        private List<MatchCondition> _MatchConditions = new List<MatchCondition>();
+        private List<HeaderRule> _HeaderRules = new List<HeaderRule>();
+        private RateLimitPolicy _RateLimit = new RateLimitPolicy();
+        private AffinityPolicy _Affinity = new AffinityPolicy();
+        private EndpointAuthenticationPolicy _Authentication = new EndpointAuthenticationPolicy();
+        private IpFilterPolicy _IpFilter = new IpFilterPolicy();
+        private MaintenancePolicy _Maintenance = new MaintenancePolicy();
+        private RetryPolicy _RetryPolicy = new RetryPolicy();
+        private TimeoutPolicy _Timeouts = new TimeoutPolicy();
+        private List<PinningRule> _PinningRules = new List<PinningRule>();
+#nullable restore
 
         private string _Identifier = Guid.NewGuid().ToString();
         private int _TimeoutMs = 60000;

@@ -8,6 +8,7 @@ namespace Switchboard.Core.Services
     using System.Threading.Tasks;
     using Switchboard.Core.Client;
     using Switchboard.Core.Models;
+    using Switchboard.Core.Policies;
     using SyslogLogging;
 
     /// <summary>
@@ -355,7 +356,7 @@ namespace Switchboard.Core.Services
 
         private OriginServerConfig MapOriginToConfig(OriginServer origin)
         {
-            return new OriginServerConfig(origin.Identifier)
+            OriginServerConfig config = new OriginServerConfig(origin.Identifier)
             {
                 Name = origin.Name,
                 Hostname = origin.Hostname,
@@ -380,11 +381,13 @@ namespace Switchboard.Core.Services
                 MaxCaptureRequestBodySize = origin.MaxCaptureRequestBodySize,
                 MaxCaptureResponseBodySize = origin.MaxCaptureResponseBodySize
             };
+            PolicyCloner.CopyOriginPolicies(origin, config);
+            return config;
         }
 
         private ApiEndpointConfig MapEndpointToConfig(ApiEndpoint endpoint)
         {
-            return new ApiEndpointConfig(endpoint.Identifier)
+            ApiEndpointConfig config = new ApiEndpointConfig(endpoint.Identifier)
             {
                 Name = endpoint.Name,
                 TimeoutMs = endpoint.TimeoutMs,
@@ -408,6 +411,8 @@ namespace Switchboard.Core.Services
                 MaxCaptureRequestBodySize = endpoint.MaxCaptureRequestBodySize,
                 MaxCaptureResponseBodySize = endpoint.MaxCaptureResponseBodySize
             };
+            PolicyCloner.CopyEndpointPolicies(endpoint, config);
+            return config;
         }
 
         #endregion

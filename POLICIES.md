@@ -1,0 +1,1025 @@
+# Switchboard Policy Reference (v6.0.0)
+
+This is the complete reference for the request policies added in Switchboard v6.0.0: what each one does,
+every field with its default and range, the order in which they run, and the status codes they produce.
+For load-balancing behavior (modes, weights, tiers, sticky sessions, pinning, retries) see
+[LOAD_BALANCING.md](LOAD_BALANCING.md). For the management API shapes see [REST_API.md](REST_API.md).
+
+## Table of Contents
+
+- [Where policies live](#where-policies-live)
+- [Request evaluation order](#request-evaluation-order)
+- [Status codes Switchboard generates](#status-codes-switchboard-generates)
+- [Template variables](#template-variables)
+- [Request key sources](#request-key-sources)
+- [Global settings](#global-settings)
+  - [Forwarding (trusted proxies)](#forwarding-trusted-proxies)
+  - [Cors (global default)](#cors-global-default)
+  - [ErrorResponses](#errorresponses)
+  - [AffinityCookieSecret](#affinitycookiesecret)
+- [Endpoint policies](#endpoint-policies)
+  - [Hosts](#hosts)
+  - [MatchConditions](#matchconditions)
+  - [HeaderRules](#headerrules)
+  - [RateLimit](#ratelimit)
+  - [Cors](#cors)
+  - [Affinity](#affinity)
+  - [Authentication](#authentication)
+  - [IpFilter](#ipfilter)
+  - [Maintenance](#maintenance)
+  - [RetryPolicy](#retrypolicy)
+  - [Timeouts](#timeouts)
+  - [PinningRules](#pinningrules)
+- [Origin policies](#origin-policies)
+  - [HealthCheckRules](#healthcheckrules)
+  - [Connection](#connection)
+- [Credential API key scoping](#credential-api-key-scoping)
+- [WebSocket proxying](#websocket-proxying)
+- [Listener protocols: HTTP/2, HTTP/3, and mTLS](#listener-protocols-http2-http3-and-mtls)
+- [Response headers Switchboard adds or removes](#response-headers-switchboard-adds-or-removes)
+- [Validation](#validation)
+- [Metrics](#metrics)
+- [Complete example](#complete-example)
+
+---
+
+## Where policies live
+
+| Scope | Object | Fields |
+|---|---|---|
+| Global | `SwitchboardSettings` (top level of `sb.json`, `PUT /settings`) | `Forwarding`, `Cors`, `ErrorResponses`, `AffinityCookieSecret` |
+| Endpoint | `ApiEndpoint` in `sb.json`, `ApiEndpointConfig` in the management API | `Hosts`, `MatchConditions`, `HeaderRules`, `RateLimit`, `Cors`, `Affinity`, `Authentication`, `IpFilter`, `Maintenance`, `RetryPolicy`, `Timeouts`, `PinningRules` |
+| Origin | `OriginServer` in `sb.json`, `OriginServerConfig` in the management API | `HealthCheckRules`, `Connection` |
+| Credential | `Credential` in the management API | `ApiKeyEndpoints` |
+
+Field names are identical in `sb.json` and in the management API, and all are PascalCase. Enum values
+are strings (`"Header"`, `"Allow"`, `"Request"`). Every policy object is optional: an omitted object takes the
+defaults listed below, which reproduce v5 behavior except where the [breaking changes](CHANGELOG.md) say
+otherwise. Endpoint `Cors` is the one nullable policy: `null` (or omitted) means "use the global default".
+
+In the database, endpoint and origin policies are stored as one JSON document in a `policies_json` column on
+`api_endpoints` and `origin_servers`, and credential scopes in `api_key_endpoints` on `credentials`. The
+columns are added by idempotent startup migrations on SQLite, MySQL, PostgreSQL, and SQL Server.
+
+Numeric fields are clamped into their documented range rather than rejected. Structural problems (an invalid
+CIDR, an unknown template variable, a regex that does not compile) are rejected by the management API with
+`400` and logged as warnings when loaded from `sb.json` or the database. See [Validation](#validation).
+
+Policy changes made through the management API or the dashboard apply on the next request; no restart is
+needed. Global `Forwarding`, `Cors`, `ErrorResponses`, and `AffinityCookieSecret` are also hot-applied by
+`PUT /settings`.
+
+---
+
+## Request evaluation order
+
+Every gateway request goes through these steps in order. The first step that produces a response ends the
+request.
+
+| # | Step | Result when it stops the request |
+|---|---|---|
+| 1 | Resolve the client IP, scheme, host, and port ([Forwarding](#forwarding-trusted-proxies)) | |
+| 2 | `OPTIONS` handling: CORS preflight from the effective [Cors](#cors) policy | `204` |
+| 3 | Endpoint match: [Hosts](#hosts) tier, then [MatchConditions](#matchconditions), then path and method | `400` `BadRequest` when nothing matches |
+| 4 | [IpFilter](#ipfilter) | `403` `Forbidden` |
+| 5 | [Maintenance](#maintenance) | `503` (or the configured status) |
+| 6 | `BlockHttp10` | `505` `UnsupportedHttpVersion` |
+| 7 | [Authentication](#authentication), on routes in the endpoint's `Authenticated` group only | `401` `AuthenticationFailed` or `TokenExpired` |
+| 8 | [RateLimit](#ratelimit) | `429` `SlowDown` |
+| 9 | `MaxRequestBodySize` | `413` `TooLarge` |
+| 10 | Read and verify the [affinity cookie](#affinity) | |
+| 11 | WebSocket upgrade: tunnel to an origin ([WebSocket proxying](#websocket-proxying)) | |
+| 12 | Origin selection: [PinningRules](#pinningrules), canary, availability, priority tier, affinity cookie, sticky (rendezvous) hash, load-balancing mode | `503` `ServiceUnavailable` when a `Reject` pinning rule's origin is unavailable |
+| 13 | Per-origin concurrency limit (`RateLimitRequestsThreshold`) | `429` `SlowDown` |
+| 14 | Build the forwarded request: forwarding headers, API key stripping, JWT claim headers, request-phase [HeaderRules](#headerrules) | |
+| 15 | Proxy, with [Timeouts](#timeouts) and the [RetryPolicy](#retrypolicy) retry loop | `504` `GatewayTimeout` (timeout) or `502` `BadGateway` (no origin answered) |
+| 16 | Decorate the response: strip hop-by-hop headers, add `x-sb-origin-id` and `x-sb-request-id`, CORS headers, `RateLimit-*` headers, affinity `Set-Cookie`, then response-phase [HeaderRules](#headerrules) | |
+
+Consequences worth knowing:
+
+- IP filtering and maintenance run before authentication, so a blocked or paused endpoint never reaches
+  your auth callback or JWKS server.
+- Rate limiting runs after authentication, so `AuthIdentity` keys are available and failed logins do not
+  consume tokens. A rejected login is not rate limited by the endpoint policy.
+- Every response Switchboard generates (steps 3 to 15) carries `x-sb-request-id`, the CORS headers of the
+  effective policy, and the endpoint's response-phase header rules, and its body can be replaced by an
+  [ErrorResponses](#errorresponses) template.
+
+---
+
+## Status codes Switchboard generates
+
+| Status | `Error` code | Produced by |
+|---|---|---|
+| 400 | `BadRequest` | No endpoint matched the request; WebSocket upgrade over HTTP/2 or HTTP/3 |
+| 401 | `AuthenticationFailed` | Built-in API key or JWT authentication failed, or the auth callback rejected the request |
+| 401 | `TokenExpired` | The JWT was well formed and correctly signed but expired |
+| 403 | `Forbidden` | The endpoint's IP filter rejected the client |
+| 413 | `TooLarge` | Request body larger than the endpoint's `MaxRequestBodySize` |
+| 429 | `SlowDown` | Endpoint rate limit exhausted, or the selected origin's concurrency threshold reached |
+| 502 | `BadGateway` | No origin was available, or every attempt failed without a timeout |
+| 503 | `ServiceUnavailable` | Endpoint in maintenance (status configurable), or a `Reject` pinning rule's origin is unavailable |
+| 504 | `GatewayTimeout` | The last attempt timed out connecting or waiting for response headers |
+| 505 | `UnsupportedHttpVersion` | HTTP/1.0 request on an endpoint with `BlockHttp10` |
+
+The default body is the standard error JSON:
+
+```json
+{
+  "Error": "Forbidden",
+  "Message": "Your request was rejected by an access policy.",
+  "StatusCode": 403,
+  "Description": "Your address is not permitted to access this endpoint"
+}
+```
+
+Responses relayed from origins are never rewritten.
+
+---
+
+## Template variables
+
+Header rule values, maintenance bodies, and error templates are expanded with these variables. Names are
+case-insensitive. A variable with no value expands to an empty string; an unknown variable is left as is
+at runtime, but the management API rejects it with `400`. Only brace pairs that look like a variable name are
+treated as variables, so literal JSON such as `{ "status": "maintenance" }` in a body is fine.
+
+| Variable | Value |
+|---|---|
+| `{client_ip}` | Resolved client IP (honors trusted proxies) |
+| `{peer_ip}` | Address of the directly connected peer |
+| `{request_id}` | The request's `x-sb-request-id` |
+| `{host}` | Client-facing host (honors trusted `X-Forwarded-Host` / `Forwarded host=`) |
+| `{scheme}` | Client-facing scheme (`http` or `https`) |
+| `{method}` | Request method |
+| `{path}` | Request path without the query string |
+| `{endpoint}` | Matched endpoint identifier |
+| `{origin}` | Selected origin identifier (empty before an origin is chosen) |
+| `{identity}` | Authenticated identity (`AuthContext.Identity`) |
+| `{timestamp}` | Current UTC time, ISO 8601 (`2026-12-04T10:30:00.000Z`) |
+| `{header:Name}` | A request header |
+| `{query:name}` | A query-string parameter |
+| `{cookie:name}` | A request cookie |
+| `{route:name}` or `{route.name}` | A route parameter, for example `tenant` in `/t/{tenant}/{*rest}` |
+
+Error templates add four more:
+
+| Variable | Value |
+|---|---|
+| `{status}` | Status code |
+| `{error}` | Error code, for example `SlowDown` |
+| `{message}` | Standard message for the error code |
+| `{description}` | Request-specific detail, for example `Rate limit exceeded; retry after 3 second(s)` |
+
+In header values, carriage returns and line feeds are removed from expanded values, so a client cannot inject
+headers. In an error template whose `ContentType` contains `json`, expanded values are JSON-escaped (for
+example `"` becomes `\"`), so place variables inside JSON string quotes: `"requestId": "{request_id}"`.
+
+---
+
+## Request key sources
+
+Rate limiting, affinity, and pinning rules read a per-request key from a `KeySource` (`RequestKeySourceEnum`)
+and, for named sources, a `KeyName`.
+
+| `KeySource` | Key | `KeyName` |
+|---|---|---|
+| `ClientIp` | Resolved client IP | ignored |
+| `Header` | Value of the request header | header name (required) |
+| `Cookie` | Value of the request cookie | cookie name (required) |
+| `Query` | Value of the query-string parameter | parameter name (required) |
+| `RouteParameter` | Value of the route parameter | parameter name (required) |
+| `AuthIdentity` | `AuthContext.Identity` set by built-in authentication or the callback | ignored |
+| `Global` | One shared key for every request | ignored; rate limiting only |
+
+For rate limiting and affinity, a source that yields no value (missing header, unauthenticated request)
+falls back to the client IP. A pinning rule whose source yields no value simply does not match.
+
+---
+
+## Global settings
+
+### Forwarding (trusted proxies)
+
+How Switchboard identifies the real client behind other proxies, and which forwarding headers it sends
+upstream. The resolved client IP is used by IP filtering, rate limiting, sticky sessions, the
+`{client_ip}` variable, request history, and logs.
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `TrustedProxies` | string[] | `[]` | CIDR ranges or addresses of proxies whose forwarding headers are trusted. Empty trusts nobody: the client IP is the connected peer |
+| `TrustXForwardedHeaders` | bool | `true` | Read `X-Forwarded-For`, `-Proto`, `-Host`, and `-Port` from trusted peers |
+| `TrustForwardedHeader` | bool | `true` | Read RFC 7239 `Forwarded` from trusted peers. When both forms are present, `Forwarded` wins |
+| `SendXForwardedFor` | bool | `true` | Send `X-Forwarded-For` upstream |
+| `SendXForwardedProto` | bool | `true` | Send `X-Forwarded-Proto` (client-facing scheme) upstream |
+| `SendXForwardedHost` | bool | `true` | Send `X-Forwarded-Host` (client-facing host, with a non-default port) upstream |
+| `SendXForwardedPort` | bool | `true` | Send `X-Forwarded-Port` (client-facing port) upstream |
+
+**Client resolution.** Forwarding headers are read only when the directly connected peer is in
+`TrustedProxies`. The address chain is walked from the right, skipping trusted hops; the first untrusted
+address is the client. A client therefore cannot spoof its address by sending its own `X-Forwarded-For`.
+
+**Headers sent upstream.**
+
+- `X-Forwarded-For`: for a trusted peer, the incoming chain with the peer address appended; for anyone
+  else, only the peer address. A client-supplied value is **replaced**, not appended to.
+- `X-Forwarded-Proto`, `X-Forwarded-Host`, `X-Forwarded-Port`: the resolved client-facing values. A
+  client-supplied value is replaced.
+- `Forwarded`: passed through only from trusted peers; stripped otherwise.
+- When a `Send*` flag is false, Switchboard does not generate that header. A client-supplied header of that
+  name is still stripped, unless the peer is a trusted proxy, in which case it passes through unchanged.
+
+IPv4-mapped IPv6 addresses (`::ffff:10.0.0.1`) are compared as IPv4. Entries accept IPv4 and IPv6 CIDRs.
+
+```json
+"Forwarding": {
+  "TrustedProxies": [ "10.0.0.0/8", "fd00::/8" ],
+  "TrustXForwardedHeaders": true,
+  "TrustForwardedHeader": true,
+  "SendXForwardedFor": true,
+  "SendXForwardedProto": true,
+  "SendXForwardedHost": true,
+  "SendXForwardedPort": true
+}
+```
+
+### Cors (global default)
+
+A [CorsPolicy](#cors) applied to every endpoint whose own `Cors` is null. **Disabled by default**, so
+Switchboard adds no CORS headers unless you opt in. The management API (`/_sb/v1.0/...`), `/openapi.json`,
+and `/swagger` are not affected: they always answer preflights permissively and send
+`Access-Control-Allow-Origin: *`, so the dashboard keeps working from another origin.
+
+```json
+"Cors": {
+  "Enabled": true,
+  "AllowedOrigins": [ "https://app.example.com", "https://*.example.com" ],
+  "AllowCredentials": true
+}
+```
+
+### ErrorResponses
+
+Replacement bodies for responses Switchboard generates itself, one per status code. Responses from origins
+are never altered.
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `StatusCode` | int | `500` | 400-599 (clamped) | Status the template applies to. Each status may appear once |
+| `ContentType` | string | `application/json` | | `Content-Type` of the body |
+| `Body` | string | `""` | | Body template; see [Template variables](#template-variables) |
+
+The template is chosen by the final status code, so a maintenance response with `StatusCode: 503` and no
+custom `Body` uses the `503` template. A maintenance policy with its own `Body` ignores templates.
+
+```json
+"ErrorResponses": [
+  {
+    "StatusCode": 429,
+    "ContentType": "application/json",
+    "Body": "{ \"code\": \"rate_limited\", \"detail\": \"{description}\", \"requestId\": \"{request_id}\" }"
+  },
+  {
+    "StatusCode": 502,
+    "ContentType": "text/html",
+    "Body": "<h1>We'll be right back</h1><p>Reference {request_id}</p>"
+  }
+]
+```
+
+### AffinityCookieSecret
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `AffinityCookieSecret` | string | `null` | Secret for signing [affinity cookies](#affinity) (HMAC-SHA256). When null or empty, a random secret is generated at startup, so cookies are not honored after a restart or by other instances (a warning is logged when any endpoint enables cookie affinity). Set the same value on every instance behind a load balancer |
+
+`GET /settings` returns it masked as `"********"`; sending the masked value back in `PUT /settings` keeps the
+stored secret.
+
+---
+
+## Endpoint policies
+
+### Hosts
+
+`string[]`, default `[]`. Host names the endpoint serves. Empty or `["*"]` means any host.
+
+| Entry | Matches |
+|---|---|
+| `api.example.com` | Exactly that host (case-insensitive, port ignored, trailing dot ignored) |
+| `*.example.com` | Any subdomain such as `a.example.com` or `a.b.example.com`, but not `example.com` itself |
+| `*` | Any host |
+
+The host comes from the `Host` header, or from a trusted `X-Forwarded-Host` / `Forwarded host=` (see
+[Forwarding](#forwarding-trusted-proxies)). Endpoints are grouped into tiers and the first tier with a
+matching route wins:
+
+1. exact host, with match conditions
+2. exact host
+3. wildcard host, with match conditions
+4. wildcard host
+5. any host, with match conditions
+6. any host
+
+Within a tier the usual path precedence applies: routes without a catch-all in configuration order, then the
+most specific catch-all. An endpoint whose host does not match is never considered, even for a catch-all.
+
+```json
+"Hosts": [ "api.example.com", "*.api.example.com" ]
+```
+
+### MatchConditions
+
+`MatchCondition[]`, default `[]`. Extra conditions every route of the endpoint requires. All conditions must
+hold. Within a host tier, endpoints with conditions are tried before endpoints without them, so a
+conditional endpoint can share paths with a general one.
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `Source` | `Header` \| `Query` \| `Cookie` | `Header` | Request attribute to inspect |
+| `Name` | string | required | Header (case-insensitive), query parameter, or cookie name |
+| `Operator` | see below | `Equals` | Comparison |
+| `Value` | string | `null` | Comparison value. Required except for `Present` and `Absent` |
+| `IgnoreCase` | bool | `false` | Case-insensitive comparison |
+
+| Operator | True when |
+|---|---|
+| `Equals` | The value equals `Value` |
+| `NotEquals` | The attribute is absent or its value differs from `Value` |
+| `Present` | The attribute is present (any value, including empty) |
+| `Absent` | The attribute is not present |
+| `Prefix` / `Suffix` / `Contains` | The value starts with, ends with, or contains `Value` |
+| `Regex` | The value matches the .NET regular expression in `Value` (100 ms timeout; a timeout is no match) |
+| `In` | The value equals one of the comma-separated entries in `Value` |
+
+```json
+"MatchConditions": [
+  { "Source": "Header", "Name": "x-api-version", "Operator": "In", "Value": "2,2.1" },
+  { "Source": "Query", "Name": "beta", "Operator": "Present" },
+  { "Source": "Cookie", "Name": "plan", "Operator": "Regex", "Value": "^(pro|enterprise)$", "IgnoreCase": true }
+]
+```
+
+### HeaderRules
+
+`HeaderRule[]`, default `[]`. Add, set, or remove headers on the request forwarded to the origin or on the
+response returned to the client. Rules run in list order.
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `Phase` | `Request` \| `Response` | `Request` | Message the rule applies to |
+| `Action` | `Add` \| `Set` \| `Remove` | `Set` | `Add` appends a value, `Set` replaces, `Remove` deletes |
+| `Name` | string | required | Header name |
+| `Value` | string | `null` | Value with [template variables](#template-variables); ignored for `Remove` |
+
+Rules:
+
+- Request rules run after blocked-header filtering, and a rule cannot set a header the endpoint's blocked
+  list removes (blocked headers win).
+- Neither phase can touch hop-by-hop or framing headers (`connection`, `content-length`, `keep-alive`,
+  `proxy-connection`, `te`, `trailer`, `transfer-encoding`, `upgrade`); validation rejects such rules.
+- Response rules run last, after CORS, rate-limit, and affinity headers, and also on responses Switchboard
+  generates (errors, maintenance, CORS preflights). They can remove `x-sb-origin-id` to hide origin
+  identifiers from clients.
+- Values must not contain line breaks.
+
+```json
+"HeaderRules": [
+  { "Phase": "Request", "Action": "Set", "Name": "x-client-ip", "Value": "{client_ip}" },
+  { "Phase": "Request", "Action": "Set", "Name": "x-tenant", "Value": "{route:tenant}" },
+  { "Phase": "Request", "Action": "Remove", "Name": "cookie" },
+  { "Phase": "Response", "Action": "Remove", "Name": "x-sb-origin-id" },
+  { "Phase": "Response", "Action": "Remove", "Name": "server" },
+  { "Phase": "Response", "Action": "Set", "Name": "strict-transport-security", "Value": "max-age=31536000" }
+]
+```
+
+### RateLimit
+
+Per-client token bucket. Each partition (one per key) holds up to `Burst` tokens and refills at
+`PermitLimit` tokens per `WindowSeconds`, continuously. A request takes one token; a request that finds the
+bucket empty is rejected with `429 SlowDown` and `Retry-After`.
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `Enabled` | bool | `false` | | Enforce the limit |
+| `PermitLimit` | int | `100` | 1-1,000,000 | Tokens added per window (steady rate) |
+| `WindowSeconds` | int | `60` | 1-86,400 | Refill window |
+| `Burst` | int | `0` | 0-1,000,000 | Bucket capacity. `0` means equal to `PermitLimit` |
+| `KeySource` | [key source](#request-key-sources) | `ClientIp` | | Partition key |
+| `KeyName` | string | `null` | | Name for `Header`, `Cookie`, `Query`, `RouteParameter` |
+| `IncludeHeaders` | bool | `true` | | Add `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset` to responses |
+
+Headers:
+
+- `RateLimit-Limit`: bucket capacity.
+- `RateLimit-Remaining`: whole tokens left after this request.
+- `RateLimit-Reset`: seconds until the bucket is full again.
+- `Retry-After` (on a `429` only, always sent): seconds until a token is available.
+
+Limits are kept in memory per Switchboard instance; N instances behind a load balancer allow up to N times
+the configured rate. Idle full buckets are evicted, and changing `PermitLimit`, `WindowSeconds`, or `Burst`
+resets the endpoint's buckets. This limit is independent of the per-origin concurrency limit
+(`RateLimitRequestsThreshold`), which protects origins rather than the service.
+
+```json
+"RateLimit": {
+  "Enabled": true,
+  "PermitLimit": 600,
+  "WindowSeconds": 60,
+  "Burst": 50,
+  "KeySource": "Header",
+  "KeyName": "x-api-key",
+  "IncludeHeaders": true
+}
+```
+
+### Cors
+
+`CorsPolicy`, default `null` (inherit the global `Cors`). Set an endpoint policy with `"Enabled": false` to
+opt one endpoint out of an enabled global policy.
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `Enabled` | bool | `false` | | Emit CORS headers |
+| `AllowedOrigins` | string[] | `[]` | | Permitted origins including the scheme (`https://app.example.com`). `*` permits any origin; `https://*.example.com` permits any subdomain. Case-insensitive |
+| `AllowedMethods` | string[] | `GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS` | | Methods for preflight responses. `*` permits any |
+| `AllowedHeaders` | string[] | `["*"]` | | Request headers for preflight responses. `*` echoes `Access-Control-Request-Headers` |
+| `ExposedHeaders` | string[] | `[]` | | Sent as `Access-Control-Expose-Headers` |
+| `AllowCredentials` | bool | `false` | | Send `Access-Control-Allow-Credentials: true`. Cannot be combined with the `*` origin |
+| `MaxAgeSeconds` | int | `600` | 0-86,400 | `Access-Control-Max-Age`; `0` omits it |
+
+Behavior:
+
+- **Preflight** (`OPTIONS` with `Origin` and `Access-Control-Request-Method`): Switchboard finds the
+  endpoint that would serve the requested method (or an `OPTIONS` route) and, when the effective policy is
+  enabled, answers `204` itself. A permitted origin gets the full set of `Access-Control-*` headers; any
+  other origin gets only `Vary: Origin`, so the browser blocks the call. Preflights are answered even when
+  the endpoint is in maintenance, and are not rate limited or authenticated.
+- When the policy is disabled, an `OPTIONS` request that matches an endpoint `OPTIONS` route is proxied to
+  the origin (so an origin can implement CORS itself); any other `OPTIONS` request receives `204` with an
+  `Allow` header listing the methods the path supports, and no CORS headers.
+- **Actual responses**: when the policy is enabled, Switchboard removes any `Access-Control-Allow-Origin`,
+  `-Allow-Credentials`, and `-Expose-Headers` from the origin, adds `Vary: Origin`, and for a permitted
+  origin adds `Access-Control-Allow-Origin` (`*` when `*` is listed without credentials, otherwise the
+  request's origin echoed), plus credentials and expose headers. When the policy is disabled, the origin's
+  CORS headers pass through untouched.
+
+Simplest opt-in, equivalent to the v5 behavior for gateway routes:
+
+```json
+"Cors": { "Enabled": true, "AllowedOrigins": [ "*" ] }
+```
+
+### Affinity
+
+Session affinity for an endpoint. Works with `StickySessionEnabled` (hash-based) and adds signed cookies.
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `KeySource` | [key source](#request-key-sources) or `null` | `null` | Where the sticky key comes from. Used only when `StickySessionEnabled` is true. `null` keeps the v5 behavior: the `StickySessionHeader` value when configured and present, else the client IP. `Global` is not allowed |
+| `KeyName` | string | `null` | Name for `Header`, `Cookie`, `Query`, `RouteParameter` |
+| `Cookie` | object | see below | Cookie-based affinity |
+
+`Affinity.Cookie`:
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `Enabled` | bool | `false` | | Issue and honor the affinity cookie. Works even when `StickySessionEnabled` is false |
+| `Name` | string | `sb-affinity` | valid cookie name | Cookie name |
+| `TtlSeconds` | int | `0` | 0-31,536,000 | `Max-Age`; `0` issues a session cookie |
+| `Path` | string | `/` | | Cookie path |
+| `Secure` | bool | `false` | | Add `Secure`. `Secure` is also added automatically when the client request is HTTPS or `SameSite` is `None` |
+| `HttpOnly` | bool | `true` | | Add `HttpOnly` |
+| `SameSite` | `Lax` \| `Strict` \| `None` | `Lax` | | Unrecognized values become `Lax` |
+
+How it works:
+
+- **Sticky hashing.** Only with `StickySessionEnabled`: the key (from `KeySource`) is mapped to an origin in
+  the active priority tier with weighted rendezvous hashing. Adding, removing, ejecting, draining, or ramping one origin moves only
+  the clients of that origin, and the result is the same on every instance and across restarts.
+- **Cookies.** The cookie value is `base64url(endpoint + "\n" + origin) + "." + base64url(HMAC-SHA256)`,
+  signed with [`AffinityCookieSecret`](#affinitycookiesecret). A cookie is bound to its endpoint, so it is
+  ignored on other endpoints; tampered or foreign cookies are ignored. A valid cookie naming an origin in the
+  active tier routes straight there. When the cookie is missing, invalid, or names an unavailable origin,
+  normal selection runs and a new cookie is issued (`Set-Cookie` is sent only when the origin changes).
+- Cookie affinity is consulted after pinning, canary, availability, and priority, and before sticky
+  hashing. It does not require `StickySessionEnabled`: an endpoint can use cookie affinity alone, and then
+  clients without a valid cookie are placed by the load-balancing mode. `KeySource` has no effect on
+  cookies. See [LOAD_BALANCING.md](LOAD_BALANCING.md#the-selection-pipeline).
+
+```json
+"StickySessionEnabled": true,
+"Affinity": {
+  "KeySource": "AuthIdentity",
+  "Cookie": { "Enabled": true, "TtlSeconds": 3600, "Secure": true, "SameSite": "Lax" }
+}
+```
+
+### Authentication
+
+Built-in authentication for the routes in an endpoint's `Authenticated` group. Routes in `Unauthenticated`
+are never authenticated.
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `ApiKey` | object | disabled | API key authentication |
+| `Jwt` | object | disabled | JWT bearer authentication |
+| `InvokeCallback` | bool | `false` | After built-in authentication succeeds, also call the `AuthenticateAndAuthorize` callback, which must succeed too (for example to apply authorization rules) |
+
+When neither `ApiKey` nor `Jwt` is enabled, the `AuthenticateAndAuthorize` callback alone decides, exactly
+as in v5. When either is enabled, a request must satisfy at least one enabled method; API key is tried first,
+then JWT. Failure returns `401 AuthenticationFailed` (`TokenExpired` for an expired JWT), with a
+`WWW-Authenticate: Bearer ...` challenge when JWT is enabled. The authenticated identity becomes
+`AuthContext.Identity` and is available to `{identity}`, `AuthIdentity` key sources, and the
+`x-sb-auth-context` header.
+
+#### Authentication.ApiKey
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `Enabled` | bool | `false` | Accept API keys |
+| `HeaderName` | string | `x-api-key` | Request header carrying the key |
+| `QueryParameter` | string | `null` | Query parameter checked when the header is absent. Query strings leak into logs and browser history; prefer the header |
+| `Keys` | `StaticApiKey[]` | `[]` | Keys declared in configuration |
+| `UseCredentialStore` | bool | `true` | Also accept credentials from the credential store scoped to this endpoint by [`ApiKeyEndpoints`](#credential-api-key-scoping). Requires a database |
+| `StripFromRequest` | bool | `true` | Remove the key header (and query parameter) before forwarding |
+
+`StaticApiKey`:
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `Name` | string | `api-key` | Key holder; becomes the identity when the key matches |
+| `Key` | string | `null` | Plaintext key, at least 16 characters |
+| `KeySha256` | string | `null` | SHA-256 of the key as 64 hex characters (keeps the secret out of `sb.json`) |
+| `Active` | bool | `true` | Accept the key |
+
+Each key needs `Key` or `KeySha256`. Comparison is constant-time over SHA-256 hashes. Credential-store
+matches use the credential's `Name` (or its GUID) as the identity. Credential lookups are cached (30 seconds
+for a hit, 5 seconds for a miss). Creating, updating, deleting, or regenerating users and credentials through
+the management API clears the cache immediately; the TTL only delays changes made directly in the database or
+through another Switchboard instance. Generate a hash with `printf '%s' 'the-key' | sha256sum`.
+
+#### Authentication.Jwt
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `Enabled` | bool | `false` | | Accept `Authorization: Bearer <jwt>` |
+| `JwksUrl` | string | `null` | absolute http(s) URL | JSON Web Key Set for RS\*, PS\*, ES\* signatures; cached and refreshed |
+| `SigningKey` | string | `null` | at least 32 bytes | Shared secret for HS256/384/512. UTF-8 text, or `base64:` followed by Base64 |
+| `ValidIssuers` | string[] | `[]` | | Accepted `iss`; empty skips the check |
+| `ValidAudiences` | string[] | `[]` | | Accepted `aud`; empty skips the check |
+| `RequiredClaims` | object | `{}` | | Claim name to required value; `*` requires presence only |
+| `ClockSkewSeconds` | int | `60` | 0-3,600 | Tolerance for `exp` and `nbf` |
+| `IdentityClaim` | string | `sub` | | Claim that becomes the identity |
+| `ForwardClaims` | object | `{}` | | Claim name to request header name, for example `{ "sub": "x-user-id" }`. A client-supplied header of that name is replaced |
+| `JwksRefreshSeconds` | int | `3600` | 30-86,400 | JWKS refresh interval. An unknown `kid` also triggers a refresh, at most every 30 seconds |
+| `AllowedAlgorithms` | string[] | `[]` | | Accepted `alg` values; empty accepts what the keys support. `none` is never accepted |
+
+`JwksUrl` and `SigningKey` can be combined. A missing required claim answers with
+`WWW-Authenticate: Bearer error="insufficient_scope"`; other failures with `error="invalid_token"`.
+
+```json
+"Authentication": {
+  "ApiKey": {
+    "Enabled": true,
+    "HeaderName": "x-api-key",
+    "Keys": [
+      { "Name": "billing-batch", "KeySha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08" }
+    ],
+    "UseCredentialStore": true,
+    "StripFromRequest": true
+  },
+  "Jwt": {
+    "Enabled": true,
+    "JwksUrl": "https://login.example.com/.well-known/jwks.json",
+    "ValidIssuers": [ "https://login.example.com/" ],
+    "ValidAudiences": [ "orders-api" ],
+    "RequiredClaims": { "scope": "orders.read" },
+    "ForwardClaims": { "sub": "x-user-id", "tenant": "x-tenant-id" },
+    "AllowedAlgorithms": [ "RS256" ]
+  },
+  "InvokeCallback": false
+}
+```
+
+### IpFilter
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `Enabled` | bool | `false` | Enforce the filter |
+| `Mode` | `Allow` \| `Deny` | `Allow` | `Allow` permits only listed clients; `Deny` rejects listed clients |
+| `Cidrs` | string[] | `[]` | CIDR ranges (`10.0.0.0/8`, `2001:db8::/32`) or single addresses |
+
+Evaluated against the resolved client IP, right after the endpoint is matched. A rejected client gets
+`403 Forbidden`. An enabled `Allow` filter with no entries rejects everyone; an enabled `Deny` filter with no
+entries permits everyone. IPv4-mapped IPv6 addresses compare as IPv4. For a listener-wide list, use Watson's
+`Webserver.AccessControl` in `sb.json`.
+
+```json
+"IpFilter": { "Enabled": true, "Mode": "Allow", "Cidrs": [ "10.0.0.0/8", "192.0.2.10" ] }
+```
+
+### Maintenance
+
+While enabled, every request that matches the endpoint is answered immediately without contacting an
+origin. CORS preflights are still answered so browsers can read the response.
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `Enabled` | bool | `false` | | Put the endpoint in maintenance |
+| `StatusCode` | int | `503` | 200-599 (clamped) | Status returned |
+| `ContentType` | string | `application/json` | | Body content type (used with `Body`) |
+| `Body` | string | `null` | | Body with [template variables](#template-variables). `null` sends the standard error JSON (`Error: ServiceUnavailable`) with `StatusCode` as its status, or the [ErrorResponses](#errorresponses) template for that status |
+| `RetryAfterSeconds` | int | `0` | 0-86,400 | `Retry-After` header; `0` omits it |
+
+```json
+"Maintenance": {
+  "Enabled": true,
+  "StatusCode": 503,
+  "ContentType": "application/json",
+  "Body": "{ \"status\": \"maintenance\", \"until\": \"02:00 UTC\", \"requestId\": \"{request_id}\" }",
+  "RetryAfterSeconds": 600
+}
+```
+
+### RetryPolicy
+
+Refines the endpoint's `MaxRetries` (0-10) and `RetryOn5xx`. Retries apply only to idempotent methods (GET,
+HEAD, OPTIONS, PUT, DELETE, TRACE), go to an origin not yet tried for the request, and never happen after
+response bytes reached the client. Transport failures and timeouts are always retryable.
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `RetryOnStatusCodes` | int[] | `[]` | 100-599 | Upstream statuses to retry. Empty keeps the v5 rule: any 5xx when `RetryOn5xx` is true |
+| `BackoffBaseMs` | int | `0` | 0-60,000 | Delay before the first retry; doubles for each further retry. `0` retries immediately |
+| `BackoffMaxMs` | int | `2000` | 0-60,000 | Cap on the backoff delay. Must be at least `BackoffBaseMs` |
+| `Jitter` | bool | `true` | | Randomize each delay between half and all of its value ("equal jitter") |
+| `BudgetPercent` | int | `0` | 0-100 | Retries may not exceed this percentage of requests in the window, plus `BudgetMinRetries`. `0` disables the budget |
+| `BudgetMinRetries` | int | `3` | 0-10,000 | Retries always allowed per window |
+| `BudgetWindowSeconds` | int | `10` | 1-3,600 | Sliding window for the budget |
+| `RespectRetryAfter` | bool | `true` | | Honor an upstream `Retry-After` (seconds or HTTP date) on a retryable response |
+| `MaxRetryAfterMs` | int | `2000` | 0-60,000 | Longest `Retry-After` honored. A longer one skips the retry and the response is forwarded to the client |
+
+Details:
+
+- The delay before retry *n* is `min(BackoffBaseMs * 2^(n-1), BackoffMaxMs)`, jittered when `Jitter` is true,
+  or the upstream `Retry-After`, whichever is longer.
+- When the budget is exhausted the retry is skipped: a retryable upstream response is forwarded to the
+  client as is, and a transport failure becomes `502` (or `504`). Each skip increments
+  `switchboard_retry_budget_exhausted_total`.
+- Streaming responses (SSE, chunked) are never deferred for a retry.
+
+```json
+"MaxRetries": 2,
+"RetryPolicy": {
+  "RetryOnStatusCodes": [ 502, 503, 504 ],
+  "BackoffBaseMs": 100,
+  "BackoffMaxMs": 1000,
+  "Jitter": true,
+  "BudgetPercent": 20,
+  "BudgetMinRetries": 3,
+  "BudgetWindowSeconds": 10,
+  "RespectRetryAfter": true,
+  "MaxRetryAfterMs": 2000
+}
+```
+
+### Timeouts
+
+Phase-specific timeouts. The endpoint's `TimeoutMs` (default 60,000) still caps the wait for response
+headers.
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `ConnectTimeoutMs` | int | `0` | 0-600,000 | Time to establish the TCP (and TLS) connection. `0` is bounded only by the overall timeout |
+| `ResponseHeadersTimeoutMs` | int | `0` | 0-3,600,000 | Time from sending the request until response headers arrive. `0` uses `TimeoutMs`; when both are set, the smaller wins |
+| `IdleTimeoutMs` | int | `0` | 0-3,600,000 | Longest gap between reads while streaming an SSE or chunked response, and between frames on a WebSocket tunnel. `0` disables it |
+
+A connect or response-headers timeout fails the attempt (and is retried when the retry policy allows). If the
+last attempt timed out, the client gets `504 GatewayTimeout` with the description `Origin connect timeout` or
+`Origin response headers timeout`. An idle timeout during a stream that already started cannot become a
+`504`, so Switchboard aborts the stream. Every timeout increments `switchboard_timeouts_total` with phase
+`connect`, `response_headers`, or `idle`.
+
+```json
+"Timeouts": { "ConnectTimeoutMs": 2000, "ResponseHeadersTimeoutMs": 10000, "IdleTimeoutMs": 60000 }
+```
+
+### PinningRules
+
+`PinningRule[]`, default `[]`. Explicit assignments of key values (users, tenants, devices) to an origin,
+evaluated before every other selection step in list order. The first enabled rule that lists the request's
+key value decides.
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `Enabled` | bool | `true` | Evaluate the rule |
+| `Name` | string | `null` | Display name, used in logs |
+| `KeySource` | [key source](#request-key-sources) | `Header` | Where the key comes from. `Global` is not allowed |
+| `KeyName` | string | `null` | Name for `Header`, `Cookie`, `Query`, `RouteParameter` |
+| `Values` | string[] | `[]` | Key values pinned by the rule (case-sensitive). At least one, none empty |
+| `Origin` | string | required | Origin identifier. Must be bound to the endpoint |
+| `Fallback` | `Pool` \| `Reject` | `Pool` | When the origin is unhealthy, ejected, drained, unbound, or already tried: `Pool` falls back to normal selection; `Reject` answers `503 ServiceUnavailable` |
+
+Pinned requests increment `switchboard_pinned_requests_total`.
+
+```json
+"PinningRules": [
+  { "Name": "acme to eu-1", "KeySource": "RouteParameter", "KeyName": "tenant", "Values": [ "acme", "globex" ], "Origin": "eu-1", "Fallback": "Pool" },
+  { "Name": "regulated", "KeySource": "Header", "KeyName": "x-tenant", "Values": [ "bank-7" ], "Origin": "dedicated-1", "Fallback": "Reject" }
+]
+```
+
+---
+
+## Origin policies
+
+### HealthCheckRules
+
+Extra criteria for the origin's active health check (`HealthCheckMethod` / `HealthCheckUrl`). With the
+defaults, any 2xx after following redirects is healthy, as in v5.
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `ExpectedStatusCodes` | string | `null` | | Healthy statuses as codes and ranges, for example `200-299,301`. When set, redirects are not followed, so 3xx can be matched |
+| `BodyContains` | string | `null` | | Text the body must contain (ordinal, first 64 KiB) |
+| `Headers` | object | `{}` | | Extra request headers sent with each probe |
+| `HostHeader` | string | `null` | | `Host` header for the probe, for origins that route by virtual host |
+| `Port` | int | `0` | 0-65,535 | Probe this port instead of the traffic port. `0` uses the origin's port |
+| `TimeoutMs` | int | `1000` | 100-60,000 | Probe timeout |
+
+Origins that share a probe target (method, scheme, host, port, URL, and rules) share a single monitor.
+
+```json
+"HealthCheckMethod": "GET",
+"HealthCheckUrl": "/healthz",
+"HealthCheckRules": {
+  "ExpectedStatusCodes": "200,204",
+  "BodyContains": "\"status\":\"ok\"",
+  "Headers": { "x-health-token": "s3cret" },
+  "HostHeader": "orders.internal",
+  "Port": 9090,
+  "TimeoutMs": 2000
+}
+```
+
+### Connection
+
+Each origin gets a pooled, keep-alive connection set (`SocketsHttpHandler`).
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `DnsRefreshSeconds` | int | `300` | 0-86,400 | Maximum lifetime of a pooled connection; afterwards the hostname is re-resolved on the next connection. `0` keeps connections until they go idle |
+| `IdleConnectionSeconds` | int | `90` | 1-3,600 | Idle time before a pooled connection is closed |
+| `MaxConnections` | int | `0` | 0-100,000 | Maximum concurrent connections; `0` is unlimited (bounded in practice by `MaxParallelRequests`) |
+
+The proxy's HTTP client does not follow redirects (a 3xx from the origin is returned to the client) and does
+not store cookies (`Set-Cookie` from the origin goes to the client; nothing is replayed on later requests).
+
+```json
+"Connection": { "DnsRefreshSeconds": 60, "IdleConnectionSeconds": 90, "MaxConnections": 200 }
+```
+
+---
+
+## Credential API key scoping
+
+`Credential.ApiKeyEndpoints` (`string[]`, default `[]`) lists the endpoint identifiers a credential may call
+as an API key, or `*` for every endpoint. An empty list means the credential is not a gateway API key. The
+endpoint must enable `Authentication.ApiKey` with `UseCredentialStore: true`, the credential must be active
+and unexpired, and Switchboard must run with a database (the credential store lives there). The client sends
+the credential's `BearerToken` in the API key header.
+
+```json
+POST /_sb/v1.0/credentials
+{
+  "UserGUID": "770e8400-e29b-41d4-a716-446655440002",
+  "Name": "partner-acme",
+  "Active": true,
+  "IsReadOnly": true,
+  "ApiKeyEndpoints": [ "orders-api", "catalog-api" ]
+}
+```
+
+A credential with a non-empty `ApiKeyEndpoints` list is **gateway-only**: the management API rejects its
+token with `401`. Credentials with an empty list are management API tokens and are never accepted as gateway
+API keys. Keeping gateway keys under a dedicated user (one per partner or application) makes them easy to
+find, rotate, and revoke together.
+
+---
+
+## WebSocket proxying
+
+No configuration is needed. A `GET` request with `Upgrade: websocket` that matches an endpoint route runs
+the full pipeline (host and condition matching, IP filter, maintenance, authentication, rate limit, origin
+selection including pinning and affinity) and is then tunneled to the chosen origin:
+
+- The upgrade request is sent to the origin with the same forwarding headers, API key stripping, JWT claim
+  headers, and request-phase header rules as any request. `Sec-WebSocket-*` headers, including the
+  subprotocol, pass through.
+- The origin's `101` response is relayed with `x-sb-origin-id`, `x-sb-request-id`, the affinity
+  `Set-Cookie`, and response-phase header rules; frames are then relayed in both directions until either
+  side closes.
+- Connect failures are retried against another origin up to `MaxRetries`; a timeout on the last attempt
+  returns `504`, other failures `502`. `Timeouts.ConnectTimeoutMs` bounds the connect (default: `TimeoutMs`,
+  else 10 seconds), `ResponseHeadersTimeoutMs`/`TimeoutMs` bound the handshake (default 30 seconds), and
+  `IdleTimeoutMs` closes a tunnel with no traffic.
+- If the origin answers the upgrade with a non-`101` status, that response (including a chunked or
+  close-delimited body) is relayed to the client.
+- WebSocket upgrades are supported over HTTP/1.1 only; an upgrade over HTTP/2 or HTTP/3 receives `400`.
+- Request history records the handshake, not the frames. Metrics:
+  `switchboard_websocket_connections_total`, `switchboard_websocket_connections_active`, and
+  `switchboard_websocket_bytes_total` (direction `client_to_origin` / `origin_to_client`).
+- Watson's own `Webserver.WebSockets` setting is unrelated and stays disabled.
+
+---
+
+## Listener protocols: HTTP/2, HTTP/3, and mTLS
+
+The `Webserver` block of `sb.json` is Watson's `WebserverSettings`. Its protocol and TLS options apply to the
+client-facing listener; Switchboard always talks HTTP/1.1 to origins.
+
+```json
+"Webserver": {
+  "Hostname": "*",
+  "Port": 8443,
+  "Ssl": {
+    "Enable": true,
+    "PfxCertificateFile": "./certs/server.pfx",
+    "PfxCertificatePassword": "changeit",
+    "MutuallyAuthenticate": false,
+    "AcceptInvalidAcertificates": false
+  },
+  "Protocols": {
+    "EnableHttp1": true,
+    "EnableHttp2": true,
+    "EnableHttp2Cleartext": false,
+    "EnableHttp3": false,
+    "MaxConcurrentStreams": 100,
+    "IdleTimeoutMs": 120000
+  },
+  "AltSvc": {
+    "Enabled": false,
+    "Port": 0,
+    "Http3Alpn": "h3",
+    "MaxAgeSeconds": 86400
+  }
+}
+```
+
+| Setting | Default | Description |
+|---|---|---|
+| `Protocols.EnableHttp1` | `true` | HTTP/1.1 |
+| `Protocols.EnableHttp2` | `false` | HTTP/2 over TLS, negotiated with ALPN (`h2`); use with `Ssl.Enable`. Verified by tests, including SSE and chunked responses |
+| `Protocols.EnableHttp2Cleartext` | `false` | HTTP/2 with prior knowledge (h2c) on a plain-text listener. Verified by tests |
+| `Protocols.EnableHttp3` | `false` | HTTP/3 over QUIC; requires TLS and QUIC support from the runtime (`System.Net.Quic`, which needs libmsquic on Linux). When QUIC is unavailable, Watson turns HTTP/3 and `Alt-Svc` off at startup. Not covered by Switchboard's tests |
+| `Protocols.MaxConcurrentStreams` | `100` | Streams per HTTP/2 or HTTP/3 connection |
+| `Protocols.IdleTimeoutMs` | `120000` | Idle connection timeout |
+| `AltSvc.Enabled` | `false` | Advertise HTTP/3 to HTTP/1.1 and HTTP/2 clients with an `Alt-Svc` header |
+| `Ssl.MutuallyAuthenticate` | `false` | Require a client certificate (mTLS). Watson 7.3.3 installs no custom validation callback, so the client certificate must chain to a CA trusted by the host operating system |
+| `Ssl.AcceptInvalidAcertificates` | `true` | Does not make self-signed or untrusted client certificates work with `MutuallyAuthenticate`; install the issuing CA in the host's trust store instead |
+
+Protocol and TLS settings require a restart. WebSocket upgrades work on HTTP/1.1 connections only.
+
+For mTLS, set `MutuallyAuthenticate: true` and make sure the client certificates' issuing CA is trusted by the
+host operating system (for example, installed in the container's CA store). Watson 7.3.3 requires a client
+certificate but performs only the platform's default chain validation; there is no setting for a custom CA
+bundle or for accepting self-signed client certificates.
+
+---
+
+## Response headers Switchboard adds or removes
+
+On proxied responses:
+
+- **Removed:** hop-by-hop headers from the origin (`connection`, `keep-alive`, `proxy-authenticate`,
+  `proxy-connection`, `te`, `trailer`, `upgrade`).
+- **Added:** `x-sb-origin-id` (the origin identifier; remove it with a response header rule) and
+  `x-sb-request-id`.
+- **CORS:** replaced from the effective policy when it is enabled; untouched when it is disabled.
+- **Rate limit:** `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset` when `IncludeHeaders` is true.
+- **Affinity:** `Set-Cookie` for the affinity cookie when the origin changes.
+- **Header rules:** response-phase rules, last.
+
+---
+
+## Validation
+
+`PolicyValidator` checks policies wherever they enter the system:
+
+| Where | Problem handling |
+|---|---|
+| `POST`/`PUT /endpoints`, `POST`/`PUT /origins` | `400 BadRequest`, description `Invalid endpoint policies: ...` / `Invalid origin policies: ...` (problems joined with `; `) |
+| `PUT /settings` | `400 BadRequest`, description `Invalid settings: ...` (forwarding, global CORS, error templates) |
+| `POST /config/validate` | Errors with codes `InvalidEndpointPolicy` and `InvalidOriginPolicy` |
+| Startup and configuration reload | Logged as warnings |
+
+Checks performed:
+
+- Hosts: an exact name, `*`, or `*.name`.
+- Match conditions: a value unless the operator is `Present`/`Absent`; regexes compile; header names are
+  valid tokens.
+- Header rules: valid header names, not a protected hop-by-hop or framing header, known template
+  variables, no line breaks.
+- Key sources: `KeyName` present (and a valid header or cookie name) for `Header`, `Cookie`, `Query`, and
+  `RouteParameter`; `Global` rejected for affinity and pinning.
+- CORS: origins include a scheme; at most one leading-label wildcard; no empty entries; `*` not combined with
+  `AllowCredentials`.
+- Affinity cookie: a valid cookie name.
+- API keys: valid header name; each key has `Key` (16+ characters) or a 64-hex `KeySha256`; at least one
+  key or the credential store.
+- JWT: `JwksUrl` or `SigningKey`; `JwksUrl` absolute http(s); `SigningKey` valid and at least 32 bytes;
+  `none` not allowed; `ForwardClaims` header names valid and not protected.
+- IP filter and trusted proxies: valid addresses or CIDRs.
+- Maintenance body and error templates: known template variables; one template per status code.
+- Retry: status codes 100-599; `BackoffMaxMs` at least `BackoffBaseMs`.
+- Pinning rules: at least one value, no empty values, origin bound to the endpoint.
+- Health checks: `ExpectedStatusCodes` parses; valid header names; `HostHeader` non-empty without spaces.
+
+Example `400`:
+
+```json
+{
+  "Error": "BadRequest",
+  "Message": "We were unable to discern your request.  Please check your URL, query, and request body.",
+  "StatusCode": 400,
+  "Description": "Invalid endpoint policies: IP filter entry '10.0.0.0/33' is not a valid address or CIDR range.; CORS AllowCredentials cannot be combined with the '*' origin; list the permitted origins explicitly."
+}
+```
+
+---
+
+## Metrics
+
+New OpenTelemetry instruments in v6.0.0 (all counters unless noted):
+
+| Metric | Labels | Meaning |
+|---|---|---|
+| `switchboard_rate_limited_total` | endpoint | Requests rejected by the endpoint rate limit |
+| `switchboard_retry_budget_exhausted_total` | endpoint | Retries skipped because the retry budget was exhausted |
+| `switchboard_auth_failures_total` | endpoint, method (`ApiKey`, `Jwt`, `ApiKey+Jwt`) | Requests rejected by built-in authentication |
+| `switchboard_timeouts_total` | endpoint, phase (`connect`, `response_headers`, `idle`) | Proxy attempts that timed out |
+| `switchboard_pinned_requests_total` | endpoint, origin | Requests routed by a pinning rule |
+| `switchboard_websocket_connections_total` | endpoint, origin | WebSocket connections tunneled |
+| `switchboard_websocket_connections_active` (up-down counter) | endpoint | WebSocket connections currently open |
+| `switchboard_websocket_bytes_total` | endpoint, direction | Bytes relayed over WebSocket tunnels |
+
+Rejections also continue to count in `switchboard_gateway_rejections_total` by status code.
+
+---
+
+## Complete example
+
+An endpoint for a multi-tenant API on its own host name: JWT or API key authentication, per-identity rate
+limit, credentialed CORS for the web app, tenant pinning, cookie affinity, retries with backoff and a budget,
+and granular timeouts.
+
+```json
+{
+  "Forwarding": { "TrustedProxies": [ "10.0.0.0/8" ] },
+  "AffinityCookieSecret": "replace-with-a-long-random-secret",
+  "ErrorResponses": [
+    { "StatusCode": 429, "ContentType": "application/json", "Body": "{ \"error\": \"{error}\", \"detail\": \"{description}\", \"requestId\": \"{request_id}\" }" }
+  ],
+  "Endpoints": [
+    {
+      "Identifier": "orders-api",
+      "LoadBalancing": "LeastConnections",
+      "TimeoutMs": 30000,
+      "MaxRetries": 2,
+      "StickySessionEnabled": true,
+      "Unauthenticated": { "ParameterizedUrls": { "GET": [ "/health" ] } },
+      "Authenticated": { "ParameterizedUrls": { "GET": [ "/t/{tenant}/{*rest}" ], "POST": [ "/t/{tenant}/{*rest}" ] } },
+      "OriginServers": [ "orders-1", "orders-2", "orders-eu" ],
+      "Hosts": [ "orders.example.com" ],
+      "HeaderRules": [
+        { "Phase": "Request", "Action": "Set", "Name": "x-tenant", "Value": "{route:tenant}" },
+        { "Phase": "Response", "Action": "Remove", "Name": "x-sb-origin-id" }
+      ],
+      "RateLimit": { "Enabled": true, "PermitLimit": 300, "WindowSeconds": 60, "KeySource": "AuthIdentity" },
+      "Cors": {
+        "Enabled": true,
+        "AllowedOrigins": [ "https://app.example.com" ],
+        "AllowCredentials": true,
+        "ExposedHeaders": [ "RateLimit-Remaining" ]
+      },
+      "Affinity": { "KeySource": "AuthIdentity", "Cookie": { "Enabled": true, "Secure": true } },
+      "Authentication": {
+        "ApiKey": { "Enabled": true, "UseCredentialStore": true },
+        "Jwt": {
+          "Enabled": true,
+          "JwksUrl": "https://login.example.com/.well-known/jwks.json",
+          "ValidAudiences": [ "orders-api" ],
+          "ForwardClaims": { "sub": "x-user-id" }
+        }
+      },
+      "RetryPolicy": { "RetryOnStatusCodes": [ 502, 503 ], "BackoffBaseMs": 100, "BudgetPercent": 20 },
+      "Timeouts": { "ConnectTimeoutMs": 2000, "ResponseHeadersTimeoutMs": 10000, "IdleTimeoutMs": 60000 },
+      "PinningRules": [
+        { "Name": "EU tenants", "KeySource": "RouteParameter", "KeyName": "tenant", "Values": [ "acme" ], "Origin": "orders-eu" }
+      ]
+    }
+  ]
+}
+```

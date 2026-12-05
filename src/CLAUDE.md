@@ -33,13 +33,24 @@ proxy and its origins), and runner parallelization is disabled. The `--unit` fla
 network-free suites (models, settings, routing and route matching, telemetry units, settings import,
 configuration reload, client CRUD, and request-history capture).
 
+Test conventions:
+
+- Suites live in `Test.Shared/Suites/` as `public static class XxxSuites` exposing
+  `IReadOnlyList<TestSuiteDescriptor> All`, and are registered in `Test.Shared/SwitchboardSuites.cs`. Suite
+  ids must be unique, and case ids unique within a suite (duplicates throw).
+- v6 policy coverage lives in `Test.Shared/Suites/V6*.cs` (one file per area, network-free unit suites and
+  integration suites kept separate). Shared helpers for policy tests are in `Suites/PolicyTestKit.cs`
+  (`Case`, `AsyncCase`, `Nvc`, `Facts`, `ManualClock`); assertions are in `Check.cs`.
+- Integration tests boot a real daemon through `Test.Shared/Harness/ProxyHarness` with `OriginHost` origins
+  on ports from `TestPorts.Next()`. Use generous timing margins; no tight timing assertions.
+
 ### Run Switchboard Server (Standalone)
 ```bash
 # Build first
 dotnet build Switchboard.Server/Switchboard.Server.csproj
 
 # Run from output directory
-cd Switchboard.Server/bin/Debug/net8.0
+cd Switchboard.Server/bin/Debug/net10.0
 dotnet Switchboard.Server.dll
 
 # Server reads configuration from sb.json in the current directory
@@ -85,9 +96,35 @@ Switchboard is a lightweight application proxy that combines reverse proxy and A
 - **SwitchboardCallbacks**: Hooks for custom authentication, authorization, and request processing
 - **ApiEndpoint**: Defines API routes with authentication requirements and URL rewriting rules
 - **OriginServer**: Backend server configuration with health checking and rate limiting
-- **GatewayService**: Handles request routing and load balancing
-- **RouteMatcher**: Parses route/rewrite patterns (cached `UrlPattern`s from UrlMatcher) and picks the endpoint for a request, including catch-all (`{*name}`) precedence
-- **HealthCheckService**: Monitors origin server availability
+- **GatewayService**: The request pipeline (`DefaultRoute`, `OptionsRoute`, `ProxyRequest`, `ProxyWebSocketAsync`)
+- **RouteMatcher**: Parses route/rewrite patterns (cached `UrlPattern`s from UrlMatcher) and picks the endpoint for a request: host tier and match conditions (`FindEndpoint(endpoints, method, url, facts)`), then catch-all (`{*name}`) precedence
+- **OriginSelector**: The origin selection pipeline (pinning, canary, availability, priority, cookie, sticky rendezvous hash, mode)
+- **HealthCheckService**: Monitors origin server availability (with `HealthProbeEvaluator` for `HealthCheckRules`)
+- **ManagementService**: The management REST API, including policy validation (`400`) and settings hot-apply
+
+### Policies (`Switchboard.Core/Policies`, namespace `Switchboard.Core.Policies`)
+
+v6 request policies. The source files are the spec; `POLICIES.md` at the repo root documents every field.
+
+- Endpoint policy surface: `IEndpointPolicies` (implemented by `ApiEndpoint` and `ApiEndpointConfig`):
+  `Hosts`, `MatchConditions`, `HeaderRules`, `RateLimit`, `Cors` (null inherits `SwitchboardSettings.Cors`),
+  `Affinity`, `Authentication` (`ApiKey`, `Jwt`, `InvokeCallback`), `IpFilter`, `Maintenance`, `RetryPolicy`,
+  `Timeouts`, `PinningRules`. Origin surface: `IOriginPolicies` (`HealthCheckRules`, `Connection`).
+- Copying between runtime and config objects goes through `PolicyCloner`; persistence serializes the whole
+  set through `EndpointPolicySet` / `OriginPolicySet` into one `policies_json` column. `Credential.ApiKeyEndpoints`
+  is stored in `api_key_endpoints`. A new policy field therefore needs no new DB column, only the model,
+  `PolicyCloner`, `PolicyValidator`, `PolicySchemaBuilder` (OpenAPI), and docs.
+- Evaluators are stateless static classes (`HostMatcher`, `MatchConditionEvaluator`, `HeaderRuleApplier`,
+  `HeaderTemplate`, `CorsEvaluator`, `ClientAddressResolver`, `IpAddressMatcher`, `RequestKeyResolver`,
+  `RendezvousHasher`, `ErrorResponseRenderer`, `HealthProbeEvaluator`, `ApiKeyAuthenticator`). Stateful,
+  thread-safe services: `RateLimiter`, `RetryBudget`, `JwtAuthenticator` (JWKS cache), `CachedCredentialLookup`,
+  `OriginHttpClientCache` (pooled `SocketsHttpHandler` per origin, no redirects, no cookies), `AffinityCookieCodec`.
+- `RequestFacts` is the per-request view (resolved client IP, peer IP, scheme, host, port, headers, query,
+  cookies, route parameters, endpoint, origin, identity) used by templates, key sources, and conditions.
+- `PolicyValidator` validates endpoint, origin, and global policies (management API `400`, `/config/validate`
+  codes `InvalidEndpointPolicy` / `InvalidOriginPolicy`, warnings at startup and reload). Numeric fields are
+  clamped in their setters, not validated.
+- `UpgradeTunnel` implements the WebSocket tunnel (raw HTTP/1.1 upgrade relay).
 
 ### Configuration
 
@@ -95,52 +132,98 @@ Settings are configured via JSON files (typically `sb.json`) or programmatically
 
 - **Endpoints**: API route definitions with authentication groups and URL rewriting
 - **Origins**: Backend server definitions with health check and rate limiting parameters
-- **Webserver**: HTTP server configuration including SSL, headers, and access control
+- **Webserver**: Watson `WebserverSettings`: SSL/mTLS, `Protocols` (HTTP/2, HTTP/3), headers, and access control
 - **Logging**: Syslog and file logging configuration
+- **Forwarding**: Trusted proxies and `X-Forwarded-*` handling
+- **Cors**: Global default CORS policy (disabled by default)
+- **ErrorResponses**: Body templates for responses Switchboard generates
+- **AffinityCookieSecret**: HMAC secret for affinity cookies (masked by the management API)
 
 ### Load Balancing
 
-Origin selection is a layered pipeline in `OriginSelector` (canary header → availability/ejection → priority
-tier → sticky affinity → mode), invoked by `GatewayService.FindOriginServer`. The `LoadBalancingMode` enum has
+Origin selection is a layered pipeline in `OriginSelector.SelectOrigin` (pinning rules → canary header →
+availability/ejection → priority tier → affinity cookie → sticky affinity via weighted rendezvous hashing
+(`RendezvousHasher`) → mode), invoked by `GatewayService.FindOriginServer`. It returns an `OriginSelection`
+(origin, `SelectionReasonEnum`, matched pinning rule, `Rejected` for a `Reject` pinning fallback). The `LoadBalancingMode` enum has
 `RoundRobin`, `Random`, `LeastConnections`, `PowerOfTwoChoices`, `Weighted`, and `LatencyBased`. Weight and
-priority are per endpoint-origin mapping; sticky/retry are per endpoint; slow-start/ejection are per origin.
-Passive ejection and EWMA latency are recorded in `GatewayService.RecordProxyOutcome`; retries/failover live in
-`DefaultRoute`. New DB columns require the three-location change in each of the four drivers plus a guarded
+priority are per endpoint-origin mapping; sticky/affinity/pinning/retry/timeouts are per endpoint; slow-start/ejection/connection settings are per origin.
+Passive ejection and EWMA latency are recorded in `GatewayService.RecordProxyOutcome`; retries/failover
+(with `RetryPolicy` backoff, `Retry-After`, and the `RetryBudget`) live in `DefaultRoute`. New DB columns require the three-location change in each of the four drivers plus a guarded
 `ALTER TABLE` startup migration. See `LOAD_BALANCING.md` for the full design.
 
 ### Health Checking
 
 Automatic health monitoring of origin servers with configurable:
-- Check intervals and URLs
+- Check intervals, URLs, and HTTP methods
 - Healthy/unhealthy thresholds
-- HTTP methods for health checks
+- `HealthCheckRules`: expected status codes (disables redirect following), body match, headers, `Host`, port, timeout
 
 ### Rate Limiting
 
-Per-origin server rate limiting with configurable:
-- Maximum parallel requests
-- Request threshold limits
+Two independent limits:
+- Per-client token bucket per endpoint (`RateLimit`, `Policies/RateLimiter.cs`), keyed by client IP, header,
+  cookie, query, route parameter, identity, or a global key; `429` with `Retry-After` and `RateLimit-*` headers.
+  In-memory, per instance.
+- Per-origin concurrency (`MaxParallelRequests`, `RateLimitRequestsThreshold`); `429` when exceeded.
 
 ### Authentication/Authorization
 
-Flexible callback-based system allowing custom authentication and authorization logic via the `AuthenticateAndAuthorize` callback in `SwitchboardCallbacks`.
+Built-in API key (`ApiKeyAuthenticator`, static keys or credential-store credentials scoped by
+`ApiKeyEndpoints`) and JWT (`JwtAuthenticator`, HMAC or JWKS) authentication per endpoint, tried in that order
+for routes in the `Authenticated` group. When neither is enabled, the `AuthenticateAndAuthorize` callback in
+`SwitchboardCallbacks` decides, as before; with `InvokeCallback` it runs after built-in authentication too.
+`AuthContext.Identity`/`Method`/`Claims` carry the result. Credentials with non-empty `ApiKeyEndpoints` are
+gateway-only (the management API rejects them); credential/user changes through the management API call
+`ManagementService.CredentialsChanged` → `GatewayService.ClearCredentialCache()`.
 
 ### Request Flow
 
-1. **Request Reception**: Watson webserver receives HTTP request
-2. **Endpoint Matching**: `GatewayService.FindApiEndpoint()` delegates to `RouteMatcher.FindEndpoint()`. Routes without a catch-all win in configuration order; catch-all routes (`/api/{*rest}`) are a fallback, most specific first (longest literal prefix, then most fixed segments, then configuration order). Invalid patterns never match
-3. **Authentication Check**: If endpoint requires auth, `AuthenticateAndAuthorize` callback is invoked
-4. **Origin Selection**: `GatewayService.FindOriginServer()` selects healthy origin using load balancing algorithm
-5. **Rate Limiting Check**: Verifies request count against origin's `RateLimitRequestsThreshold`
-6. **URL Rewriting**: `UrlTools.RewriteUrl()` applies any configured URL transformations (method-specific rules before any-method rules; within each, non-catch-all before the most specific catch-all)
-7. **Proxy Request**: `GatewayService.ProxyRequest()` forwards to origin server using RestWrapper
-8. **Response Handling**: Response (including chunked transfer and SSE) is forwarded back to client
+1. **Request Reception**: Watson webserver receives the request. `GatewayService.BuildFacts()` resolves the
+   client IP, scheme, host, and port with `ClientAddressResolver` (forwarding headers trusted only from
+   `Forwarding.TrustedProxies`)
+2. **OPTIONS**: `GatewayService.OptionsRoute()` handles every OPTIONS request. Management API, `/openapi.json`,
+   and `/swagger` get a permissive preflight. A gateway CORS preflight is answered (204) from the effective
+   `CorsPolicy` (endpoint `Cors` or global `Cors`) when enabled; otherwise an OPTIONS that matches an endpoint
+   OPTIONS route is proxied, else 204 with `Allow` and no CORS headers
+3. **Endpoint Matching**: `RouteMatcher.FindEndpoint(endpoints, method, url, facts)`: host tiers (exact,
+   wildcard, any; endpoints with `MatchConditions` first within a tier), then path precedence (non-catch-all
+   in configuration order, then the most specific catch-all). No match → 400
+4. **IP Filter** → 403 `Forbidden`
+5. **Maintenance** → `Maintenance.StatusCode` (default 503) with optional templated body and `Retry-After`
+6. **BlockHttp10** → 505
+7. **Authentication** (authenticated routes): API key, then JWT, then optional callback; or the callback alone.
+   Failure → 401 `AuthenticationFailed` / `TokenExpired` (with `WWW-Authenticate` for JWT)
+8. **Rate Limit** → 429 `SlowDown`
+9. **Body size** → 413
+10. **Affinity cookie** decoded and verified (`AffinityCookieCodec`)
+11. **WebSocket**: an upgrade request is tunneled by `ProxyWebSocketAsync()` (`UpgradeTunnel`), HTTP/1.1 only
+12. **Origin Selection and retry loop**: `FindOriginServer()` → `OriginSelector`; a `Reject` pinning rule with
+    an unavailable origin → 503. Per-origin concurrency check → 429. Idempotent methods retry up to
+    `MaxRetries` with backoff, `Retry-After`, and the retry budget
+13. **URL Rewriting**: `UrlTools.RewriteUrl()` applies any configured URL transformations (method-specific rules before any-method rules; within each, non-catch-all before the most specific catch-all)
+14. **Proxy Request**: `GatewayService.ProxyRequest()` forwards using RestWrapper over the origin's pooled
+    `HttpClient` (`OriginHttpClientCache`). Outgoing headers: `X-Forwarded-*` (client values replaced),
+    `Forwarded` stripped from untrusted peers, API key stripped, JWT claims forwarded, request `HeaderRules`
+    (blocked headers win). Timeouts → 504 `GatewayTimeout` (`connect`, `response_headers`); idle timeout aborts
+    a stream. No successful origin → 502
+15. **Response Handling**: hop-by-hop headers stripped, `x-sb-origin-id` and `x-sb-request-id` added, CORS
+    applied (replacing upstream CORS headers only when the policy is enabled), `RateLimit-*` headers, affinity
+    `Set-Cookie`, then response `HeaderRules`. Chunked and SSE responses stream through. Every error Switchboard
+    generates goes through `ErrorResponseRenderer` with `SwitchboardSettings.ErrorResponses`
 
 ### Special Request Types
 
 - **Chunked Transfer Encoding**: Switchboard forwards chunked requests/responses using `RestRequest.SendChunkAsync()` and handles streaming data
 - **Server-Sent Events (SSE)**: Detected by content-type `text/event-stream`, forwarded using `RestResponse.ReadEventAsync()`
-- **OPTIONS Requests**: Handled by `GatewayService.OptionsRoute()` for CORS preflight
+- **WebSockets**: `GET` with `Upgrade: websocket` on a matched route, tunneled after the normal policy checks
+- **OPTIONS Requests**: Handled by `GatewayService.OptionsRoute()` (see Request Flow step 2)
+
+### CORS
+
+Breaking in v6: gateway routes get no CORS headers unless a `CorsPolicy` is enabled (endpoint `Cors`, else
+global `SwitchboardSettings.Cors`, disabled by default). `SwitchboardDaemon.RemoveDefaultCorsHeaders` strips
+Watson's stock `Access-Control-*` default headers; management API and OpenAPI responses still receive
+`Access-Control-Allow-Origin: *` through a PreRouting hook (`AddInfrastructureCorsHeaders`).
 
 ## Coding Standards
 
@@ -205,11 +288,12 @@ Flexible callback-based system allowing custom authentication and authorization 
 
 ## Framework
 
-- .NET 8.0
+- .NET 10.0 (net10.0 only)
 - Uses Watson webserver framework for HTTP handling
 - SerializationHelper for JSON configuration
 - SyslogLogging for logging infrastructure
-- RestWrapper for HTTP client operations
+- RestWrapper for HTTP client operations (over a pooled `SocketsHttpHandler` per origin)
+- Microsoft.IdentityModel.JsonWebTokens for JWT validation
 
 ## Configuration File Structure (sb.json)
 
@@ -228,7 +312,7 @@ Configuration files follow this structure:
     {
       "Identifier": "unique-id",
       "Name": "Display Name",
-      "LoadBalancing": "RoundRobin",  // or "Random"
+      "LoadBalancing": "RoundRobin",  // RoundRobin, Random, LeastConnections, PowerOfTwoChoices, Weighted, LatencyBased
       "TimeoutMs": 60000,
       "BlockHttp10": false,
       "MaxRequestBodySize": 536870912,
@@ -251,7 +335,20 @@ Configuration files follow this structure:
           "/api/users/{id}": "/users/{id}"  // Rewrite before forwarding
         }
       },
-      "OriginServers": ["server1", "server2"]
+      "OriginServers": ["server1", "server2"],
+      // v6 policies (all optional; see POLICIES.md)
+      "Hosts": [],
+      "MatchConditions": [],
+      "HeaderRules": [],
+      "RateLimit": { "Enabled": false },
+      "Cors": null,                    // null inherits the global Cors
+      "Affinity": { "KeySource": null, "Cookie": { "Enabled": false } },
+      "Authentication": { "ApiKey": { "Enabled": false }, "Jwt": { "Enabled": false }, "InvokeCallback": false },
+      "IpFilter": { "Enabled": false, "Mode": "Allow", "Cidrs": [] },
+      "Maintenance": { "Enabled": false },
+      "RetryPolicy": { "RetryOnStatusCodes": [] },
+      "Timeouts": { "ConnectTimeoutMs": 0, "ResponseHeadersTimeoutMs": 0, "IdleTimeoutMs": 0 },
+      "PinningRules": []
     }
   ],
   "Origins": [
@@ -267,7 +364,9 @@ Configuration files follow this structure:
       "UnhealthyThreshold": 2,
       "HealthyThreshold": 2,
       "MaxParallelRequests": 10,
-      "RateLimitRequestsThreshold": 30
+      "RateLimitRequestsThreshold": 30,
+      "HealthCheckRules": { "ExpectedStatusCodes": null, "TimeoutMs": 1000 },
+      "Connection": { "DnsRefreshSeconds": 300, "IdleConnectionSeconds": 90, "MaxConnections": 0 }
     }
   ],
   "BlockedHeaders": ["connection", "host"],  // Global blocked headers
@@ -275,7 +374,11 @@ Configuration files follow this structure:
     "Hostname": "localhost",
     "Port": 8000,
     "Ssl": { "Enable": false }
-  }
+  },
+  "Forwarding": { "TrustedProxies": [] },
+  "Cors": { "Enabled": false },
+  "ErrorResponses": [],
+  "AffinityCookieSecret": null
 }
 ```
 
@@ -289,11 +392,17 @@ Configuration files follow this structure:
 
 ### Error Responses
 Switchboard returns structured error responses using `ApiErrorResponse`:
-- **400 Bad Request**: No matching API endpoint found (the management API also returns 400 for an invalid route or rewrite pattern)
-- **401 Unauthorized**: Authentication/authorization failed
-- **429 Too Many Requests**: Rate limit exceeded for origin server
-- **502 Bad Gateway**: No healthy origin servers available
+- **400 Bad Request**: No matching API endpoint found; WebSocket upgrade over HTTP/2 (the management API also returns 400 for an invalid route or rewrite pattern and for invalid policies)
+- **401 Unauthorized**: Authentication failed (`AuthenticationFailed`, or `TokenExpired` for an expired JWT)
+- **403 Forbidden**: Endpoint IP filter rejected the client
+- **413 Payload Too Large**: Request body over `MaxRequestBodySize`
+- **429 Too Many Requests**: Endpoint per-client rate limit, or the origin's concurrency threshold
+- **502 Bad Gateway**: No origin available, or every attempt failed
+- **503 Service Unavailable**: Endpoint in maintenance (status configurable), or a `Reject` pinning rule's origin is unavailable
+- **504 Gateway Timeout**: Connect or response-headers timeout on the last attempt
 - **505 HTTP Version Not Supported**: HTTP/1.0 blocked (if configured)
+
+Bodies can be replaced per status with `SwitchboardSettings.ErrorResponses` (`ErrorResponseRenderer`).
 
 ### Health Check Behavior
 - Health checks run continuously in background thread (`HealthCheckService`)

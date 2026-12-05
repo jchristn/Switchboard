@@ -5,14 +5,14 @@ namespace Test.Xunit
 
     using Test.Shared;
     using Touchstone.Core;
-    using Touchstone.XunitAdapter;
+    using Touchstone.Xunit2Adapter;
     using global::Xunit;
 
     /// <summary>
     /// Fact-style host: runs every shared descriptor sequentially through the Touchstone executor,
     /// honoring suite lifecycle hooks.
     /// </summary>
-    public sealed class SwitchboardFactTests : TouchstoneFactBase
+    public sealed class SwitchboardFactTests : TouchstoneXunit2FactBase
     {
         /// <inheritdoc />
         protected override IReadOnlyList<TestSuiteDescriptor> Suites

@@ -6,15 +6,16 @@ namespace Switchboard.Core.Services
     using System.Collections.Generic;
     using System.Collections.Specialized;
     using System.Linq;
-    using System.Text;
     using Switchboard.Core.Models;
+    using Switchboard.Core.Policies;
 
     /// <summary>
     /// Selects an origin server for a request according to an endpoint's load-balancing configuration.
-    /// The selection is a layered pipeline, applied in order: (1) explicit canary header match, (2)
-    /// availability filtering (healthy, not passively ejected, not drained, not already tried this
-    /// request), (3) priority tiering (lowest priority number wins; higher tiers are backups), (4) sticky
-    /// session affinity via consistent hashing when enabled, and finally (5) the base load-balancing mode.
+    /// The selection is a layered pipeline, applied in order: (0) explicit pinning rules, (1) canary header
+    /// match, (2) availability filtering (healthy, not passively ejected, not drained, not already tried this
+    /// request), (3) priority tiering (lowest priority number wins; higher tiers are backups), (4) cookie
+    /// affinity (a signed cookie naming an origin in the active tier), (5) sticky-session affinity via
+    /// weighted rendezvous hashing when enabled, and finally (6) the base load-balancing mode.
     /// The class is pure and side-effect free apart from advancing the endpoint's round-robin cursor;
     /// callers hold <c>endpoint.Lock</c> around a call so that cursor advance is serialized.
     /// </summary>
@@ -68,9 +69,38 @@ namespace Switchboard.Core.Services
             Random rng,
             DateTime nowUtc)
         {
+            RequestFacts facts = new RequestFacts { ClientIp = clientIp, PeerIp = clientIp, Headers = headers! };
+            return SelectOrigin(endpoint, allOrigins, facts, null, exclude, rng, nowUtc).Origin;
+        }
+
+        /// <summary>
+        /// Select an origin server for a request using the full pipeline, including pinning rules, cookie
+        /// affinity, and configurable affinity key sources.
+        /// </summary>
+        /// <param name="endpoint">Endpoint whose origins and load-balancing configuration are used. Cannot be null.</param>
+        /// <param name="allOrigins">All configured runtime origins. Cannot be null.</param>
+        /// <param name="facts">Request facts used for pinning, canary, and affinity keys. May be null.</param>
+        /// <param name="cookieOriginId">Origin named by a verified affinity cookie. May be null.</param>
+        /// <param name="exclude">Origin identifiers to exclude. May be null.</param>
+        /// <param name="rng">Random source. Cannot be null.</param>
+        /// <param name="nowUtc">Current UTC time.</param>
+        /// <returns>Selection result; never null.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="endpoint"/>, <paramref name="allOrigins"/>, or <paramref name="rng"/> is null.</exception>
+        public static OriginSelection SelectOrigin(
+            ApiEndpoint endpoint,
+            List<OriginServer> allOrigins,
+            RequestFacts? facts,
+            string? cookieOriginId,
+            ISet<string>? exclude,
+            Random rng,
+            DateTime nowUtc)
+        {
             if (endpoint == null) throw new ArgumentNullException(nameof(endpoint));
             if (allOrigins == null) throw new ArgumentNullException(nameof(allOrigins));
             if (rng == null) throw new ArgumentNullException(nameof(rng));
+
+            OriginSelection result = new OriginSelection();
+            NameValueCollection? headers = facts?.Headers;
 
             Dictionary<string, OriginServer> originsById = new Dictionary<string, OriginServer>(StringComparer.Ordinal);
             foreach (OriginServer origin in allOrigins)
@@ -88,39 +118,133 @@ namespace Switchboard.Core.Services
                 candidates.Add(binding);
             }
 
+            // (0) Explicit pinning rules: the first rule whose key value is listed decides.
+            PinningRule? rule = FindPinningRule(endpoint, facts);
+            if (rule != null)
+            {
+                result.MatchedRule = rule;
+                OriginBinding? target = candidates.FirstOrDefault(b => String.Equals(b.Identifier, rule.Origin, StringComparison.Ordinal));
+                if (target != null && IsAvailable(originsById[target.Identifier], target, nowUtc))
+                {
+                    result.Origin = originsById[target.Identifier];
+                    result.Reason = SelectionReasonEnum.Pinned;
+                    return result;
+                }
+
+                if (rule.Fallback == PinningFallbackEnum.Reject)
+                {
+                    result.Rejected = true;
+                    return result;
+                }
+            }
+
             // (1) Canary header match: if any candidate declares a header match that the request satisfies,
             // and at least one such origin is available, restrict routing to the matching origins.
             List<OriginBinding> canaryMatches = candidates
                 .Where(b => CanaryMatches(b, headers))
                 .ToList();
+            bool canary = false;
             if (canaryMatches.Count > 0 && canaryMatches.Any(b => IsAvailable(originsById[b.Identifier], b, nowUtc)))
+            {
                 candidates = canaryMatches;
+                canary = true;
+            }
 
             // (2) Availability filter.
             List<OriginBinding> available = candidates
                 .Where(b => IsAvailable(originsById[b.Identifier], b, nowUtc))
                 .ToList();
-            if (available.Count == 0) return null;
+            if (available.Count == 0) return result;
 
             // (3) Priority tier: keep only the lowest priority number present.
             int minPriority = available.Min(b => b.Priority);
             List<OriginBinding> tier = available.Where(b => b.Priority == minPriority).ToList();
-            if (tier.Count == 1) return originsById[tier[0].Identifier];
-
-            // (4) Sticky session affinity via consistent hashing.
-            if (endpoint.StickySessionEnabled)
+            if (tier.Count == 1)
             {
-                string? stickyKey = ResolveStickyKey(endpoint, clientIp, headers);
-                if (!String.IsNullOrEmpty(stickyKey))
+                result.Origin = originsById[tier[0].Identifier];
+                result.Reason = canary ? SelectionReasonEnum.Canary : SelectionReasonEnum.LoadBalancer;
+                return result;
+            }
+
+            // (4) Cookie affinity: a verified cookie naming an origin in the active tier wins.
+            if (!String.IsNullOrEmpty(cookieOriginId))
+            {
+                OriginBinding? fromCookie = tier.FirstOrDefault(b => String.Equals(b.Identifier, cookieOriginId, StringComparison.Ordinal));
+                if (fromCookie != null)
                 {
-                    OriginBinding sticky = ConsistentHashPick(tier, originsById, stickyKey, nowUtc);
-                    return originsById[sticky.Identifier];
+                    result.Origin = originsById[fromCookie.Identifier];
+                    result.Reason = SelectionReasonEnum.Cookie;
+                    return result;
                 }
             }
 
-            // (5) Base load-balancing mode.
+            // (5) Sticky session affinity via weighted rendezvous hashing.
+            if (endpoint.StickySessionEnabled)
+            {
+                string? stickyKey = ResolveStickyKey(endpoint, facts);
+                if (!String.IsNullOrEmpty(stickyKey))
+                {
+                    OriginBinding sticky = RendezvousPick(tier, originsById, stickyKey, nowUtc);
+                    result.Origin = originsById[sticky.Identifier];
+                    result.Reason = SelectionReasonEnum.Sticky;
+                    return result;
+                }
+            }
+
+            // (6) Base load-balancing mode.
             OriginBinding chosen = SelectByMode(endpoint, tier, originsById, rng, nowUtc);
-            return originsById[chosen.Identifier];
+            result.Origin = originsById[chosen.Identifier];
+            result.Reason = canary ? SelectionReasonEnum.Canary : SelectionReasonEnum.LoadBalancer;
+            return result;
+        }
+
+        /// <summary>
+        /// Resolve the sticky-session key for a request: the configured affinity key source when set
+        /// (falling back to the client IP when it yields nothing), otherwise the legacy behavior (the
+        /// <c>StickySessionHeader</c> value when configured, else the client IP).
+        /// </summary>
+        /// <param name="endpoint">Endpoint. Cannot be null.</param>
+        /// <param name="facts">Request facts. May be null.</param>
+        /// <returns>The key, or null when none is available.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when endpoint is null.</exception>
+        public static string? ResolveStickyKey(ApiEndpoint endpoint, RequestFacts? facts)
+        {
+            ArgumentNullException.ThrowIfNull(endpoint);
+
+            if (endpoint.Affinity.KeySource.HasValue)
+                return RequestKeyResolver.ResolveOrClientIp(facts, endpoint.Affinity.KeySource.Value, endpoint.Affinity.KeyName);
+
+            if (!String.IsNullOrEmpty(endpoint.StickySessionHeader))
+            {
+                string? headerValue = facts?.Headers.Get(endpoint.StickySessionHeader);
+                if (!String.IsNullOrEmpty(headerValue)) return headerValue;
+                return null;
+            }
+
+            return String.IsNullOrEmpty(facts?.ClientIp) ? null : facts!.ClientIp;
+        }
+
+        /// <summary>
+        /// Find the first enabled pinning rule whose key value is listed.
+        /// </summary>
+        /// <param name="endpoint">Endpoint. Cannot be null.</param>
+        /// <param name="facts">Request facts. May be null (returns null).</param>
+        /// <returns>The matching rule, or null.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when endpoint is null.</exception>
+        public static PinningRule? FindPinningRule(ApiEndpoint endpoint, RequestFacts? facts)
+        {
+            ArgumentNullException.ThrowIfNull(endpoint);
+            if (facts == null || endpoint.PinningRules.Count == 0) return null;
+
+            foreach (PinningRule rule in endpoint.PinningRules)
+            {
+                if (rule == null || !rule.Enabled || rule.Values.Count == 0) continue;
+                string? key = RequestKeyResolver.Resolve(facts, rule.KeySource, rule.KeyName);
+                if (key == null) continue;
+                if (rule.Values.Contains(key, StringComparer.Ordinal)) return rule;
+            }
+
+            return null;
         }
 
         #endregion
@@ -158,17 +282,6 @@ namespace Switchboard.Core.Services
                 if (origin.EjectedUntilUtc.HasValue && nowUtc < origin.EjectedUntilUtc.Value) return false;
             }
             return true;
-        }
-
-        private static string? ResolveStickyKey(ApiEndpoint endpoint, string? clientIp, NameValueCollection? headers)
-        {
-            if (!String.IsNullOrEmpty(endpoint.StickySessionHeader))
-            {
-                string? headerValue = headers?.Get(endpoint.StickySessionHeader);
-                if (!String.IsNullOrEmpty(headerValue)) return headerValue;
-                return null;
-            }
-            return clientIp;
         }
 
         // Effective weight = configured weight scaled by the slow-start ramp factor. Never returns less
@@ -339,41 +452,23 @@ namespace Switchboard.Core.Services
             lock (origin.Lock) { return origin.EwmaLatencyMs; }
         }
 
-        // Deterministic weight-aware pick from a stable (non-randomized) hash of the sticky key.
-        private static OriginBinding ConsistentHashPick(
+        // Weighted rendezvous pick: stable across processes, and removing or ramping one origin only
+        // moves the keys that origin owned.
+        private static OriginBinding RendezvousPick(
             List<OriginBinding> tier,
             Dictionary<string, OriginServer> originsById,
             string key,
             DateTime nowUtc)
         {
-            double total = 0.0;
-            foreach (OriginBinding binding in tier)
-                total += EffectiveWeight(originsById[binding.Identifier], binding, nowUtc);
-
-            uint hash = StableHash(key);
-            double target = (hash / (double)uint.MaxValue) * total;
-
-            double cumulative = 0.0;
+            List<string> ids = new List<string>(tier.Count);
+            List<double> weights = new List<double>(tier.Count);
             foreach (OriginBinding binding in tier)
             {
-                cumulative += EffectiveWeight(originsById[binding.Identifier], binding, nowUtc);
-                if (target < cumulative) return binding;
+                ids.Add(binding.Identifier);
+                weights.Add(EffectiveWeight(originsById[binding.Identifier], binding, nowUtc));
             }
-            return tier[tier.Count - 1];
-        }
-
-        // FNV-1a 32-bit hash. Stable across processes (unlike string.GetHashCode) so sticky affinity is
-        // consistent for the same key over time.
-        private static uint StableHash(string value)
-        {
-            byte[] bytes = Encoding.UTF8.GetBytes(value);
-            uint hash = 2166136261;
-            for (int i = 0; i < bytes.Length; i++)
-            {
-                hash ^= bytes[i];
-                hash *= 16777619;
-            }
-            return hash;
+            int index = RendezvousHasher.Pick(key, ids, weights);
+            return index < 0 ? tier[0] : tier[index];
         }
 
         #endregion

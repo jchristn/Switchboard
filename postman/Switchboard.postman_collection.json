@@ -1,8 +1,8 @@
 {
   "info": {
     "name": "Switchboard Management API",
-    "description": "Management API for Switchboard (v5.2.2). Set the `baseUrl` and `token` collection variables. All requests use bearer auth inherited from the collection. Path variables like {{guid}} / {{id}} / {{userGuid}} are collection variables you can fill in.",
-    "version": "5.2.2",
+    "description": "Management API for Switchboard (v6.0.0). Set the `baseUrl` and `token` collection variables. All requests use bearer auth inherited from the collection. Path variables like {{guid}} / {{id}} / {{userGuid}} are collection variables you can fill in.",
+    "version": "6.0.0",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -133,6 +133,37 @@
           }
         },
         {
+          "name": "Create origin with health check rules",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/origins",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "origins"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"Identifier\": \"orders-1\",\n  \"Name\": \"Orders 1\",\n  \"Hostname\": \"orders-1.internal\",\n  \"Port\": 8080,\n  \"Ssl\": false,\n  \"HealthCheckMethod\": \"GET\",\n  \"HealthCheckUrl\": \"/healthz\",\n  \"HealthCheckRules\": {\n    \"ExpectedStatusCodes\": \"200-299,301\",\n    \"BodyContains\": \"ok\",\n    \"Headers\": {\n      \"x-health-token\": \"s3cret\"\n    },\n    \"HostHeader\": \"orders.internal\",\n    \"Port\": 9090,\n    \"TimeoutMs\": 2000\n  },\n  \"Connection\": {\n    \"DnsRefreshSeconds\": 60,\n    \"IdleConnectionSeconds\": 90,\n    \"MaxConnections\": 0\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "v6.0.0: an origin with HealthCheckRules (expected status codes, body match, probe headers, Host override, separate probe port, timeout) and Connection settings (DNS refresh, idle connections, max connections). Invalid rules return 400. See POLICIES.md."
+          }
+        },
+        {
           "name": "Get origin",
           "request": {
             "method": "GET",
@@ -246,6 +277,37 @@
                 }
               }
             }
+          }
+        },
+        {
+          "name": "Create endpoint with policies",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/endpoints",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "endpoints"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"Identifier\": \"orders-api\",\n  \"Name\": \"Orders API\",\n  \"LoadBalancingMode\": \"LeastConnections\",\n  \"MaxRetries\": 2,\n  \"TimeoutMs\": 30000,\n  \"StickySessionEnabled\": true,\n  \"Hosts\": [\n    \"api.example.com\",\n    \"*.api.example.com\"\n  ],\n  \"MatchConditions\": [\n    {\n      \"Source\": \"Header\",\n      \"Name\": \"x-api-version\",\n      \"Operator\": \"In\",\n      \"Value\": \"2,2.1\"\n    }\n  ],\n  \"HeaderRules\": [\n    {\n      \"Phase\": \"Request\",\n      \"Action\": \"Set\",\n      \"Name\": \"x-client-ip\",\n      \"Value\": \"{client_ip}\"\n    },\n    {\n      \"Phase\": \"Response\",\n      \"Action\": \"Remove\",\n      \"Name\": \"x-sb-origin-id\"\n    }\n  ],\n  \"RateLimit\": {\n    \"Enabled\": true,\n    \"PermitLimit\": 100,\n    \"WindowSeconds\": 60,\n    \"Burst\": 20,\n    \"KeySource\": \"ClientIp\",\n    \"IncludeHeaders\": true\n  },\n  \"Cors\": {\n    \"Enabled\": true,\n    \"AllowedOrigins\": [\n      \"https://app.example.com\"\n    ],\n    \"AllowedMethods\": [\n      \"GET\",\n      \"POST\"\n    ],\n    \"AllowedHeaders\": [\n      \"*\"\n    ],\n    \"ExposedHeaders\": [\n      \"RateLimit-Remaining\"\n    ],\n    \"AllowCredentials\": true,\n    \"MaxAgeSeconds\": 600\n  },\n  \"Affinity\": {\n    \"KeySource\": \"AuthIdentity\",\n    \"Cookie\": {\n      \"Enabled\": true,\n      \"Name\": \"sb-affinity\",\n      \"TtlSeconds\": 3600,\n      \"Secure\": true,\n      \"HttpOnly\": true,\n      \"SameSite\": \"Lax\"\n    }\n  },\n  \"Authentication\": {\n    \"ApiKey\": {\n      \"Enabled\": true,\n      \"HeaderName\": \"x-api-key\",\n      \"Keys\": [\n        {\n          \"Name\": \"batch-job\",\n          \"Key\": \"replace-with-a-long-random-key\"\n        }\n      ],\n      \"UseCredentialStore\": true,\n      \"StripFromRequest\": true\n    },\n    \"Jwt\": {\n      \"Enabled\": true,\n      \"JwksUrl\": \"https://login.example.com/.well-known/jwks.json\",\n      \"ValidIssuers\": [\n        \"https://login.example.com/\"\n      ],\n      \"ValidAudiences\": [\n        \"orders-api\"\n      ],\n      \"ForwardClaims\": {\n        \"sub\": \"x-user-id\"\n      },\n      \"AllowedAlgorithms\": [\n        \"RS256\"\n      ]\n    },\n    \"InvokeCallback\": false\n  },\n  \"IpFilter\": {\n    \"Enabled\": true,\n    \"Mode\": \"Deny\",\n    \"Cidrs\": [\n      \"203.0.113.0/24\"\n    ]\n  },\n  \"Maintenance\": {\n    \"Enabled\": false,\n    \"StatusCode\": 503,\n    \"RetryAfterSeconds\": 600\n  },\n  \"RetryPolicy\": {\n    \"RetryOnStatusCodes\": [\n      502,\n      503,\n      504\n    ],\n    \"BackoffBaseMs\": 100,\n    \"BackoffMaxMs\": 1000,\n    \"Jitter\": true,\n    \"BudgetPercent\": 20,\n    \"BudgetMinRetries\": 3,\n    \"BudgetWindowSeconds\": 10,\n    \"RespectRetryAfter\": true,\n    \"MaxRetryAfterMs\": 2000\n  },\n  \"Timeouts\": {\n    \"ConnectTimeoutMs\": 2000,\n    \"ResponseHeadersTimeoutMs\": 10000,\n    \"IdleTimeoutMs\": 60000\n  },\n  \"PinningRules\": []\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "v6.0.0: an endpoint with host routing, match conditions, header rules, per-client rate limit, CORS, affinity cookie, API key + JWT authentication, IP deny list, retry policy, and timeouts. Pinning rules can be added with PUT once origins are mapped (a rule must target a mapped origin). Invalid policies return 400 listing every problem. See POLICIES.md."
           }
         },
         {
@@ -930,6 +992,38 @@
           }
         },
         {
+          "name": "Create API key credential (ApiKeyEndpoints)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/credentials",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "credentials"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"UserGUID\": \"{{userGuid}}\",\n  \"Name\": \"partner-acme\",\n  \"Description\": \"Gateway API key for the Acme integration\",\n  \"Active\": true,\n  \"IsReadOnly\": true,\n  \"ApiKeyEndpoints\": [\n    \"orders-api\",\n    \"catalog-api\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "v6.0.0: a credential whose BearerToken is accepted as an API key (x-api-key header by default) by the listed gateway endpoints (or \"*\" for all) that enable Authentication.ApiKey with UseCredentialStore. The token also authenticates to the management API, so use a dedicated non-admin user and IsReadOnly."
+          },
+          "description": "v6.0.0: a credential whose BearerToken is accepted as an API key (x-api-key header by default) by the listed gateway endpoints (or \"*\" for all) that enable Authentication.ApiKey with UseCredentialStore. A credential with ApiKeyEndpoints is gateway-only: the management API rejects it with 401. Creating or changing it here clears the gateway's credential cache immediately."
+        },
+        {
           "name": "Get credential",
           "request": {
             "method": "GET",
@@ -1223,6 +1317,37 @@
                 }
               }
             }
+          }
+        },
+        {
+          "name": "Update settings (Forwarding, CORS, error templates)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/settings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "settings"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"_note\": \"PUT /settings replaces the whole settings tree: start from the object returned by GET /settings and change only these blocks. Masked secrets (\\\"********\\\") are kept.\",\n  \"Forwarding\": {\n    \"TrustedProxies\": [\n      \"10.0.0.0/8\"\n    ],\n    \"TrustXForwardedHeaders\": true,\n    \"TrustForwardedHeader\": true,\n    \"SendXForwardedFor\": true,\n    \"SendXForwardedProto\": true,\n    \"SendXForwardedHost\": true,\n    \"SendXForwardedPort\": true\n  },\n  \"Cors\": {\n    \"Enabled\": true,\n    \"AllowedOrigins\": [\n      \"https://app.example.com\"\n    ],\n    \"AllowedMethods\": [\n      \"GET\",\n      \"HEAD\",\n      \"POST\",\n      \"PUT\",\n      \"PATCH\",\n      \"DELETE\",\n      \"OPTIONS\"\n    ],\n    \"AllowedHeaders\": [\n      \"*\"\n    ],\n    \"ExposedHeaders\": [],\n    \"AllowCredentials\": false,\n    \"MaxAgeSeconds\": 600\n  },\n  \"ErrorResponses\": [\n    {\n      \"StatusCode\": 503,\n      \"ContentType\": \"application/json\",\n      \"Body\": \"{ \\\"error\\\": \\\"{error}\\\", \\\"requestId\\\": \\\"{request_id}\\\" }\"\n    }\n  ],\n  \"AffinityCookieSecret\": \"********\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "v6.0.0: Forwarding, Cors, ErrorResponses, and AffinityCookieSecret apply immediately. Merge these blocks into the full object from GET /settings before sending; omitted sections reset to defaults. Invalid values return 400 (Invalid settings: ...)."
           }
         }
       ]

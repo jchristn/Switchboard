@@ -3,9 +3,10 @@
 # Switchboard
 
 Switchboard is a lightweight application proxy that combines a reverse proxy and an API gateway. It
-sits in front of your backend services and handles endpoint matching, load balancing, health
-checking, rate limiting, URL rewriting, and authentication callbacks — configured from a JSON file
-or a database, and driven at runtime through a management API and a web dashboard.
+sits in front of your backend services and handles routing, load balancing, health checking, rate
+limiting, authentication (API keys, JWT, or callbacks), CORS, header rewriting, and WebSockets —
+configured from a JSON file or a database, and driven at runtime through a management API and a web
+dashboard. It is free and open source under the MIT license, with no paid tier.
 
 Two images make up a deployment:
 
@@ -15,29 +16,45 @@ Two images make up a deployment:
 ## When to use it
 
 Reach for Switchboard when you want one front door for several backends without standing up a heavy
-gateway. It fits a small cluster of services that need round-robin or random load balancing across
-healthy origins, public and authenticated route groups on the same endpoint, per-origin rate limits,
-and request history you can actually inspect. It runs embedded in a .NET app, as a standalone
+gateway. It fits a cluster of services that need load balancing across healthy origins, public and
+authenticated route groups on the same endpoint, API keys or JWT validation at the edge, per-client
+rate limits, and request history you can actually inspect. It runs embedded in a .NET app, as a standalone
 binary, or as these containers.
 
 ## What's inside
 
-- Reverse proxy with parameterized URL matching (`/users/{id}`), catch-all routes (`/api/{*rest}`) that
-  serve a whole path prefix, and per-method route groups
+New in v6.0.0: host and header/query/cookie routing, WebSocket proxying, built-in API key and JWT
+authentication, per-client rate limiting, configurable CORS, header rules, IP allow/deny lists, trusted
+proxies, maintenance mode, custom error bodies, signed affinity cookies, pinning rules, retry budgets, and
+granular timeouts. See [POLICIES.md](https://github.com/jchristn/switchboard/blob/main/POLICIES.md).
+
+- Reverse proxy with parameterized URL matching (`/users/{id}`), catch-all routes (`/api/{*rest}`), host
+  names (`*.example.com`), and header, query, or cookie match conditions
 - Round-robin, random, least-connections, power-of-two-choices, weighted, and latency-based load
-  balancing over health-checked origin servers, with retries/failover, sticky sessions, and weighted canary
+  balancing with priority tiers, slow start, passive ejection, weighted canary, stable sticky sessions
+  (rendezvous hashing), signed affinity cookies, and explicit pinning rules
+- Retries with status lists, backoff and jitter, `Retry-After`, and retry budgets; separate connect,
+  response-header, and idle timeouts
+- Active health checks with expected status codes, body match, custom headers, `Host`, and port
+- Built-in API key authentication (static keys or scoped credentials) and JWT validation (HMAC or JWKS),
+  or a pluggable authentication callback, with an auth-context header forwarded to origins
+- Per-client token-bucket rate limiting plus per-origin concurrency caps
+- Header rules with template variables, configurable CORS, per-endpoint IP allow and deny lists, and
+  trusted-proxy handling of `X-Forwarded-*` and `Forwarded`
+- Maintenance mode and templated error responses
+- WebSockets, chunked transfer, and Server-Sent Events; HTTP/2, HTTP/3, and mTLS on the listener
+- URL rewriting before forwarding (handy for API versioning)
 - OpenTelemetry metrics and traces (OTLP); Compose bundles a turnkey Prometheus + Tempo + Loki + Grafana
   observability stack (Grafana on `:3001`)
-- Per-origin rate limiting and parallel-request caps
-- URL rewriting before forwarding (handy for API versioning)
-- Pluggable authentication/authorization via a callback, with an auth-context header forwarded to
-  origins
-- Chunked transfer and Server-Sent Events pass-through
 - Request history with retention, plus an OpenAPI document and Swagger UI
 - A management API under `/_sb/v1.0` and a full web dashboard (overview with an activity chart,
   settings editing with restart-required flags, a setup wizard, an API explorer, and
   internationalization in nine languages including right-to-left Farsi)
 - SQLite, MySQL, PostgreSQL, or SQL Server for configuration storage
+
+> **Upgrading from v5:** gateway routes send no CORS headers unless a `Cors` policy is enabled, and
+> `X-Forwarded-For` from untrusted clients is replaced. See the
+> [change log](https://github.com/jchristn/switchboard/blob/main/CHANGELOG.md).
 
 ## Quick start
 
@@ -46,7 +63,7 @@ Run the server on its own:
 ```bash
 docker run -d --name switchboard -p 8000:8000 \
   -v "$(pwd)/sb.json:/app/sb.json" \
-  jchristn77/switchboard:v5.2.2
+  jchristn77/switchboard:v6.0.0
 ```
 
 Or run the server and dashboard together with Compose (from the repository's `Docker/` directory):
@@ -80,21 +97,25 @@ one or more origin servers, and endpoints that map routes to those origins:
       "LoadBalancing": "RoundRobin",
       "Unauthenticated": { "ParameterizedUrls": { "GET": ["/health"] } },
       "Authenticated": { "ParameterizedUrls": { "GET": ["/users/{id}"] } },
-      "OriginServers": ["backend-1"]
+      "OriginServers": ["backend-1"],
+      "Authentication": { "ApiKey": { "Enabled": true, "Keys": [ { "Name": "demo", "Key": "change-me-to-a-long-key" } ] } },
+      "RateLimit": { "Enabled": true, "PermitLimit": 100, "WindowSeconds": 60 }
     }
-  ]
+  ],
+  "Cors": { "Enabled": true, "AllowedOrigins": ["https://app.example.com"] }
 }
 ```
 
 ## Tags
 
-- `v5.2.2`: current release
+- `v6.0.0`: current release
 - `latest`: most recent build
 
 ## Links
 
 - Source, full documentation, and issues: https://github.com/jchristn/switchboard
 - REST API reference: https://github.com/jchristn/switchboard/blob/main/REST_API.md
+- Policy reference: https://github.com/jchristn/switchboard/blob/main/POLICIES.md
 - Changelog: https://github.com/jchristn/switchboard/blob/main/CHANGELOG.md
 
 Licensed under the MIT license.

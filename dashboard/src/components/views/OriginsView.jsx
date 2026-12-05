@@ -21,6 +21,9 @@ import {
 } from '../ui';
 import './ResourceViews.css';
 import { usePersistentPageSize } from '../../hooks/usePersistentPageSize';
+import { normalizeOriginPolicies, buildOriginPayload, validateOriginPolicies } from '../../utils/policies';
+import OriginPolicyEditor from '../policies/OriginPolicyEditor';
+import { ValidationList } from '../policies/PolicyControls';
 
 const EMPTY_FORM = {
   identifier: '',
@@ -73,8 +76,10 @@ export default function OriginsView() {
 
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState(null);
-  const [form, setForm] = useState(EMPTY_FORM);
+  const [form, setForm] = useState(() => normalizeOriginPolicies(EMPTY_FORM));
   const [saving, setSaving] = useState(false);
+  const [formErrors, setFormErrors] = useState([]);
+  const [formServerError, setFormServerError] = useState(null);
 
   const [viewRow, setViewRow] = useState(null);
   const [jsonRow, setJsonRow] = useState(null);
@@ -130,13 +135,19 @@ export default function OriginsView() {
 
   const openCreate = () => {
     setEditing(null);
-    setForm(EMPTY_FORM);
+    setForm(normalizeOriginPolicies(EMPTY_FORM));
+    setFormErrors([]);
+    setFormServerError(null);
     setFormOpen(true);
   };
 
   const openEdit = (row) => {
     setEditing(row);
+    setFormErrors([]);
+    setFormServerError(null);
+    // Keep the whole record (policies and any fields not edited here) so a save round-trips it.
     setForm({
+      ...normalizeOriginPolicies(row),
       identifier: row.identifier || '',
       name: row.name || '',
       hostname: row.hostname || '',
@@ -160,18 +171,24 @@ export default function OriginsView() {
 
   const submit = async (e) => {
     e.preventDefault();
+    const problems = validateOriginPolicies(form, t);
+    setFormErrors(problems);
+    setFormServerError(null);
+    if (problems.length > 0) return;
     setSaving(true);
     try {
+      const payload = buildOriginPayload(form);
       if (editing) {
-        await apiClient.updateOrigin(editing.guid, form);
+        await apiClient.updateOrigin(editing.guid, payload);
         showSuccess(t('origins.updated'));
       } else {
-        await apiClient.createOrigin(form);
+        await apiClient.createOrigin(payload);
         showSuccess(t('origins.created'));
       }
       setFormOpen(false);
       await load();
     } catch (err) {
+      setFormServerError(err.message || t('origins.saveError'));
       showError(`${t('origins.saveError')}: ${err.message}`);
     } finally {
       setSaving(false);
@@ -500,6 +517,11 @@ export default function OriginsView() {
             />
             <span className="form-hint">{t('origins.ejectionDurationHint')}</span>
           </div>
+
+          <OriginPolicyEditor form={form} setForm={setForm} />
+
+          <ValidationList title={t('policies.validationTitle')} errors={formErrors} />
+          {formServerError && <ValidationList title={t('policies.serverError')} errors={[formServerError]} />}
         </form>
       </Modal>
 
@@ -543,6 +565,12 @@ export default function OriginsView() {
             <DetailItem label={t('origins.slowStart')} title={t('origins.slowStartTip')}>{viewRow.slowStartMs ?? '—'}</DetailItem>
             <DetailItem label={t('origins.maxFailures')} title={t('origins.maxFailuresTip')}>{viewRow.maxFailures ?? '—'}</DetailItem>
             <DetailItem label={t('origins.ejectionDuration')} title={t('origins.ejectionDurationTip')}>{viewRow.ejectionDurationMs ?? '—'}</DetailItem>
+            <DetailItem label={t('policies.origin.expectedStatusCodes')} mono>
+              {viewRow.healthCheckRules?.expectedStatusCodes || '—'}
+            </DetailItem>
+            <DetailItem label={t('policies.origin.maxConnections')}>
+              {viewRow.connection?.maxConnections ?? '—'}
+            </DetailItem>
           </div>
         )}
       </Modal>

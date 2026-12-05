@@ -19,13 +19,23 @@ import {
 } from '../ui';
 import './ResourceViews.css';
 import { usePersistentPageSize } from '../../hooks/usePersistentPageSize';
+import ApiKeyEndpointsPicker from '../policies/ApiKeyEndpointsPicker';
 
 const EMPTY_FORM = {
   userGuid: '',
   name: '',
   active: true,
   isReadOnly: false,
+  apiKeyEndpoints: [],
 };
+
+// Badge text for a credential's API key scope, or null when it is not usable as an API key.
+export function apiKeyScopeLabel(t, apiKeyEndpoints) {
+  const list = Array.isArray(apiKeyEndpoints) ? apiKeyEndpoints : [];
+  if (list.length === 0) return null;
+  if (list.includes('*')) return t('policies.credential.badgeAll');
+  return t('policies.credential.badgeCount', { count: list.length });
+}
 
 function maskToken(token) {
   if (!token) return '—';
@@ -60,6 +70,7 @@ export default function CredentialsView() {
 
   const [rows, setRows] = useState([]);
   const [users, setUsers] = useState([]);
+  const [endpoints, setEndpoints] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -83,9 +94,15 @@ export default function CredentialsView() {
     setLoading(true);
     setError(null);
     try {
-      const [creds, userList] = await Promise.all([apiClient.getCredentials(), apiClient.getUsers()]);
+      const [creds, userList, endpointList] = await Promise.all([
+        apiClient.getCredentials(),
+        apiClient.getUsers(),
+        // Endpoints only feed the API key scope picker; a failure must not block the page.
+        apiClient.getEndpoints().catch(() => []),
+      ]);
       setRows(Array.isArray(creds) ? creds : []);
       setUsers(Array.isArray(userList) ? userList : []);
+      setEndpoints(Array.isArray(endpointList) ? endpointList : []);
     } catch (err) {
       setError(err.message || t('credentials.loadError'));
     } finally {
@@ -118,6 +135,7 @@ export default function CredentialsView() {
       name: row.name || '',
       active: row.active !== false,
       isReadOnly: row.isReadOnly || false,
+      apiKeyEndpoints: Array.isArray(row.apiKeyEndpoints) ? [...row.apiKeyEndpoints] : [],
     });
     setFormOpen(true);
   };
@@ -129,7 +147,9 @@ export default function CredentialsView() {
     setSaving(true);
     try {
       if (editing) {
-        await apiClient.updateCredential(editing.guid, form);
+        // Send the whole record so fields not edited here (description, expiry, token) round-trip.
+        const { isExpired: _isExpired, isValid: _isValid, ...rest } = editing;
+        await apiClient.updateCredential(editing.guid, { ...rest, ...form });
         showSuccess(t('credentials.updated'));
       } else {
         const created = await apiClient.createCredential(form);
@@ -189,6 +209,11 @@ export default function CredentialsView() {
             {r.active !== false ? t('status.active') : t('status.inactive')}
           </Badge>
           {r.isReadOnly && <Badge tone="info">{t('credentials.readOnly')}</Badge>}
+          {apiKeyScopeLabel(t, r.apiKeyEndpoints) && (
+            <Badge tone="accent" title={(r.apiKeyEndpoints || []).join(', ')}>
+              {apiKeyScopeLabel(t, r.apiKeyEndpoints)}
+            </Badge>
+          )}
         </span>
       ),
     },
@@ -329,6 +354,11 @@ export default function CredentialsView() {
               <span>{t('credentials.readOnlyAccess')}</span>
             </label>
           </div>
+          <ApiKeyEndpointsPicker
+            value={form.apiKeyEndpoints}
+            endpoints={endpoints}
+            onChange={(v) => setField('apiKeyEndpoints', v)}
+          />
         </form>
       </Modal>
 
@@ -354,6 +384,9 @@ export default function CredentialsView() {
             </DetailItem>
             <DetailItem label={t('credentials.readOnly')} title={t('credentials.readOnlyTip')}>
               {viewRow.isReadOnly ? t('common.yes') : t('common.no')}
+            </DetailItem>
+            <DetailItem label={t('policies.credential.apiKeyEndpoints')} full mono>
+              {(viewRow.apiKeyEndpoints || []).length > 0 ? viewRow.apiKeyEndpoints.join(', ') : '—'}
             </DetailItem>
           </div>
         )}

@@ -11,6 +11,7 @@ namespace Switchboard.Core.Database.Postgres
     using System.Threading.Tasks;
     using Npgsql;
     using Switchboard.Core.Models;
+    using Switchboard.Core.Policies;
 
     /// <summary>
     /// PostgreSQL database driver implementation.
@@ -317,6 +318,9 @@ namespace Switchboard.Core.Database.Postgres
             await AddColumnIfNotExistsAsync("api_endpoints", "sticky_session_header", "VARCHAR(255)", token).ConfigureAwait(false);
             await AddColumnIfNotExistsAsync("api_endpoints", "max_retries", "INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
             await AddColumnIfNotExistsAsync("api_endpoints", "retry_on_5xx", "BOOLEAN NOT NULL DEFAULT TRUE", token).ConfigureAwait(false);
+            await AddColumnIfNotExistsAsync("api_endpoints", "policies_json", "TEXT", token).ConfigureAwait(false);
+            await AddColumnIfNotExistsAsync("origin_servers", "policies_json", "TEXT", token).ConfigureAwait(false);
+            await AddColumnIfNotExistsAsync("credentials", "api_key_endpoints", "TEXT", token).ConfigureAwait(false);
             await AddColumnIfNotExistsAsync("endpoint_origin_mappings", "weight", "INTEGER NOT NULL DEFAULT 100", token).ConfigureAwait(false);
             await AddColumnIfNotExistsAsync("endpoint_origin_mappings", "priority", "INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
             await AddColumnIfNotExistsAsync("endpoint_origin_mappings", "canary_header", "VARCHAR(255)", token).ConfigureAwait(false);
@@ -798,6 +802,7 @@ namespace Switchboard.Core.Database.Postgres
                     values["bearer_token_hash"] = c.BearerTokenHash;
                     values["active"] = c.Active;
                     values["is_read_only"] = c.IsReadOnly;
+                    values["api_key_endpoints"] = PolicyCloner.Serialize(c.ApiKeyEndpoints);
                     values["created_utc"] = c.CreatedUtc;
                     values["expires_utc"] = c.ExpiresUtc;
                     values["last_used_utc"] = c.LastUsedUtc;
@@ -829,6 +834,7 @@ namespace Switchboard.Core.Database.Postgres
                     values["slow_start_ms"] = o.SlowStartMs;
                     values["max_failures"] = o.MaxFailures;
                     values["ejection_duration_ms"] = o.EjectionDurationMs;
+                    values["policies_json"] = OriginPolicySet.ToJson(o);
                     values["created_utc"] = o.CreatedUtc;
                     values["modified_utc"] = o.ModifiedUtc;
                     break;
@@ -856,6 +862,7 @@ namespace Switchboard.Core.Database.Postgres
                     values["sticky_session_header"] = e.StickySessionHeader;
                     values["max_retries"] = e.MaxRetries;
                     values["retry_on_5xx"] = e.RetryOn5xx;
+                    values["policies_json"] = EndpointPolicySet.ToJson(e);
                     values["created_utc"] = e.CreatedUtc;
                     values["modified_utc"] = e.ModifiedUtc;
                     break;
@@ -974,6 +981,7 @@ namespace Switchboard.Core.Database.Postgres
                     c.ExpiresUtc = reader.GetDateTime(reader.GetOrdinal("expires_utc"));
                 if (!reader.IsDBNull(reader.GetOrdinal("last_used_utc")))
                     c.LastUsedUtc = reader.GetDateTime(reader.GetOrdinal("last_used_utc"));
+                c.ApiKeyEndpoints = PolicyCloner.Deserialize<List<string>>(ReadNullableString(reader, "api_key_endpoints")) ?? new List<string>();
                 return (c as T)!;
             }
 
@@ -1011,6 +1019,7 @@ namespace Switchboard.Core.Database.Postgres
                     o.Name = reader.GetString(reader.GetOrdinal("name"));
                 if (!reader.IsDBNull(reader.GetOrdinal("modified_utc")))
                     o.ModifiedUtc = reader.GetDateTime(reader.GetOrdinal("modified_utc"));
+                OriginPolicySet.ApplyJson(ReadNullableString(reader, "policies_json"), o);
                 return (o as T)!;
             }
 
@@ -1047,6 +1056,7 @@ namespace Switchboard.Core.Database.Postgres
                     e.StickySessionHeader = reader.GetString(reader.GetOrdinal("sticky_session_header"));
                 if (!reader.IsDBNull(reader.GetOrdinal("modified_utc")))
                     e.ModifiedUtc = reader.GetDateTime(reader.GetOrdinal("modified_utc"));
+                EndpointPolicySet.ApplyJson(ReadNullableString(reader, "policies_json"), e);
                 return (e as T)!;
             }
 
@@ -1154,6 +1164,21 @@ namespace Switchboard.Core.Database.Postgres
             }
 
             throw new NotSupportedException($"Type {type.Name} is not supported.");
+        }
+
+        private static string? ReadNullableString(System.Data.Common.DbDataReader reader, string column)
+        {
+            int ordinal;
+            try
+            {
+                ordinal = reader.GetOrdinal(column);
+            }
+            catch (IndexOutOfRangeException)
+            {
+                return null;
+            }
+            if (reader.IsDBNull(ordinal)) return null;
+            return reader.GetString(ordinal);
         }
 
         #endregion

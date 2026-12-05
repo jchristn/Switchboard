@@ -16,13 +16,18 @@ Switchboard is a **production-ready reverse proxy and API gateway** that combine
 
 **🚀 Flexible Deployment:** Embed directly into your .NET application as a library or run as a standalone server.
 
+**Free and open source.** Switchboard is released under the [MIT license](LICENSE.md). There is no paid tier,
+no enterprise edition, and no feature held back: everything in this README, including every capability in the
+[comparison table](#how-switchboard-compares), the management API, and the dashboard, is included.
+
 ---
 
 ## Table of Contents
 
 - [What is Switchboard?](#what-is-switchboard)
-- [What's New in v5.2.3](#whats-new-in-v523)
+- [New in v6.0.0](#new-in-v600)
 - [Key Features](#key-features)
+- [How Switchboard Compares](#how-switchboard-compares)
 - [Who is it for?](#who-is-it-for)
 - [When to Use Switchboard](#when-to-use-switchboard)
 - [What It Does](#what-it-does)
@@ -40,7 +45,22 @@ Switchboard is a **production-ready reverse proxy and API gateway** that combine
   - [Authentication Context Forwarding](#authentication-context-forwarding)
   - [Server-Sent Events](#server-sent-events-sse)
   - [Chunked Transfer Encoding](#chunked-transfer-encoding)
+  - [WebSocket Proxying](#websocket-proxying)
   - [OpenAPI Documentation](#openapi-documentation)
+- [Policies (v6)](#policies-v6)
+  - [Host Routing and Match Conditions](#host-routing-and-match-conditions)
+  - [Header Rules](#header-rules)
+  - [Per-Client Rate Limiting](#per-client-rate-limiting)
+  - [Trusted Proxies and Forwarded Headers](#trusted-proxies-and-forwarded-headers)
+  - [CORS](#cors)
+  - [Built-in API Key Authentication](#built-in-api-key-authentication)
+  - [JWT Validation](#jwt-validation)
+  - [IP Allow and Deny Lists](#ip-allow-and-deny-lists)
+  - [Session Affinity and Pinning](#session-affinity-and-pinning)
+  - [Retries and Timeouts](#retries-and-timeouts)
+  - [Maintenance Mode and Error Templates](#maintenance-mode-and-error-templates)
+  - [Origin Health Checks and Connections](#origin-health-checks-and-connections)
+  - [HTTP/2, HTTP/3, and mTLS](#http2-http3-and-mtls)
 - [Management API & Dashboard](#management-api--dashboard)
   - [Enabling the Management API](#enabling-the-management-api)
   - [Running the Dashboard](#running-the-dashboard)
@@ -50,6 +70,7 @@ Switchboard is a **production-ready reverse proxy and API gateway** that combine
 - [Support](#support)
 - [Contributing](#contributing)
 - [License](#license)
+- [Policy Reference](POLICIES.md)
 - [Version History](CHANGELOG.md)
 
 ---
@@ -58,15 +79,16 @@ Switchboard is a **production-ready reverse proxy and API gateway** that combine
 
 Switchboard is a **lightweight application proxy** that combines reverse proxy and API gateway functionality for .NET applications. It acts as an intelligent intermediary between your clients and backend services, providing:
 
-- **Traffic routing** to multiple origin servers
+- **Traffic routing** to multiple origin servers, by path, host name, headers, query parameters, and cookies
 - **Automatic health checking** and failover
-- **Load balancing** across healthy backends
-- **Rate limiting** to protect your services
-- **Authentication and authorization** via flexible callbacks
+- **Load balancing** across healthy backends, with stable session affinity and explicit pinning
+- **Rate limiting** per client and per origin to protect your services
+- **Authentication and authorization** with built-in API keys and JWT validation, or flexible callbacks
+- **Edge policies**: header rules, CORS, IP allow and deny lists, trusted proxies, maintenance mode, and custom error pages
 - **URL rewriting** for API versioning
-- **Protocol support** for HTTP, chunked transfer encoding, and server-sent events (SSE)
+- **Protocol support** for HTTP/1.1, HTTP/2, and HTTP/3 clients, WebSockets, chunked transfer encoding, and server-sent events (SSE)
 
-Built on **.NET 8.0** and **.NET 10.0**, Switchboard is designed for developers who need a simple, embeddable gateway without the complexity of heavyweight solutions.
+Built on **.NET 10.0**, Switchboard is designed for developers who need a simple, embeddable gateway without the complexity of heavyweight solutions.
 
 <details>
 <summary><strong>📸 Screenshots — a tour of the management dashboard</strong></summary>
@@ -101,72 +123,62 @@ Built on **.NET 8.0** and **.NET 10.0**, Switchboard is designed for developers 
 
 ---
 
-## What's New in v5.2.3
+## New in v6.0.0
 
-**Current version: `v5.2.3`.** See the [change log](CHANGELOG.md) for the complete history.
+**Current version: `v6.0.0`.** Earlier releases are described in the [change log](CHANGELOG.md), which also
+lists the v6 [breaking changes](CHANGELOG.md#breaking-changes-in-v600) and upgrade notes. Every policy below
+is documented field by field in **[POLICIES.md](POLICIES.md)**.
 
-v5.2.3 is a dependency-maintenance release: the library's NuGet dependencies (Microsoft.Data.SqlClient,
-Microsoft.Data.Sqlite, OpenTelemetry, RestWrapper, SerializationHelper, SyslogLogging, Watson) and the test
-frameworks are updated to their latest versions, with no API or behavior changes. The Docker images keep
-the `v5.2.2` tag and were rebuilt with the updated dependencies.
+**Routing**
+- Host-based routing: exact (`api.example.com`) and wildcard (`*.example.com`) host names per endpoint
+- Route match conditions on headers, query parameters, and cookies (equals, prefix, regex, in-list, present, ...)
+- WebSocket proxying through the full routing, authentication, and load-balancing pipeline
 
-### Highlights from v5.2.2
+**Security and access control**
+- Built-in API key authentication: keys in configuration (plaintext or SHA-256), or credentials scoped to endpoints
+- JWT validation: HMAC secret or JWKS URL, issuer, audience, lifetime, required claims, claim forwarding
+- Per-endpoint IP allow and deny lists (IPv4 and IPv6 CIDRs)
+- Trusted proxies: real client IP, scheme, and host from `X-Forwarded-*` or `Forwarded`, spoof-resistant
+- Configurable CORS, globally and per endpoint
 
-v5.2.2 is a dashboard release. The KPI tiles on Overview and Request History now describe the time range
-selected on the activity chart (all-time totals appear as notes), both charts query the same bucket-aligned
-window so they always agree, the chart shows a loading spinner while data loads, and Overview's origin tile
-reports real health again.
+**Traffic policy**
+- Request and response header rules (add, set, remove) with template variables such as `{client_ip}` and `{route:name}`
+- Per-client token-bucket rate limiting keyed by IP, header, cookie, query, route parameter, or identity, with `RateLimit-*` headers
+- Per-endpoint maintenance mode and templated bodies for every error Switchboard generates
 
-### Highlights from v5.2.1
+**Load balancing and resilience**
+- Stable sticky sessions with weighted rendezvous hashing; affinity keys from any request attribute
+- Signed affinity cookies and explicit pinning rules (tenant or user to origin, with `Pool` or `Reject` fallback)
+- Retries on chosen status codes, with exponential backoff, jitter, `Retry-After`, and a retry budget
+- Separate connect, response-header, and streaming idle timeouts (`504 Gateway Timeout`)
+- Richer health checks (status ranges, body match, headers, `Host`, port) and pooled origin connections that re-resolve DNS
 
-v5.2.1 makes the observability story trustworthy. Latency percentiles were computed from millisecond-sized
-histogram buckets while requests were recorded in seconds, so p95 and p99 were effectively guesses; they
-are now accurate. Origin uptime no longer reports 0% for healthy origins, Watson's HTTP-layer metrics are
-collected, and Grafana ships seven dashboards split by domain, including an **Origins** view designed for
-fleets of hundreds of backends. The management dashboard remembers rows-per-page, adds an *Edit routes*
-action and a URL-pattern legend, fixes the Request History success rate, and gains a much richer Status
-filter (`200,400-429`, `4xx`, `>=200,<=299`, `!2xx`). See [Observability](#observability) and the
-[change log](CHANGELOG.md).
+**Platform and operations**
+- HTTP/2, HTTP/3, and mTLS listener configuration documented
+- Policy validation with `400` responses in the management API and new `/config/validate` codes
+- Eight new OpenTelemetry metrics (rate limiting, retry budget, auth failures, timeouts, pinning, WebSockets)
+- .NET 10.0 only, with every dependency updated (including new major versions of all four database providers)
 
-### Highlights from v5.2.0
-
-The headline of v5.2.0 is **catch-all routing**. A route pattern ending in `{*name}` now matches its prefix and every path below it, so `/api/{*rest}` serves `/api`, `/api/users`, and `/api/users/42/orders` alike, and a single `/{*path}` route can act as a fallback for everything else. Before this release a pattern could only match a fixed number of segments, which meant every path shape had to be registered by hand.
-
-- **Catch-all routes** – `{*name}` as the entire last segment matches zero or more remaining segments and captures the raw remainder (repeated and trailing slashes kept, not URL-decoded, query string excluded). See [Route Patterns and Catch-All Routes](#route-patterns-and-catch-all-routes).
-- **Predictable precedence** – A route without a catch-all always beats a catch-all, no matter which endpoint or order it was configured in. Among catch-alls the most specific wins (longest literal prefix, then most fixed segments, then configuration order).
-- **Catch-all rewrites** – A rewrite such as `/legacy/{*rest}` to `/v2/{rest}` forwards the whole remainder to the origin.
-- **Pattern validation everywhere** – A misplaced catch-all (for example `/{*rest}/edit`) is rejected by the management API with `400`, reported by `POST /config/validate` as `InvalidRoutePattern`, skipped with a warning during `sb.json` import, flagged by the dashboard before it is saved, and logged at startup. An invalid pattern never matches a request.
-- **Dashboard support** – Routes ending in a catch-all show a *Catch-all* badge, and route and rewrite forms validate patterns in all nine languages.
-- **Library** – New public `RouteMatcher` class (`TryParsePattern`, `FindEndpoint`, `TrySelectRewrite`, `FindInvalidPatterns`) for applications embedding Switchboard. Built on Watson 7.2.1 and UrlMatcher 3.1.0.
-
-v5.1.0 refreshed dependencies across the stack and fixed forwarding of the client `Authorization` header to origins.
-
-### Highlights from v5.0.0
-
-- **Observability with OpenTelemetry** – Metrics and traces export over OTLP: request rate/latency/body sizes, per-origin load/health/ejections, load-balancer selections, and retries/failovers, plus one span per proxied request with `traceparent` propagated downstream. `docker compose up` brings up a turnkey Prometheus + Tempo + Loki + Grafana stack (Grafana on `:3001`, pre-provisioned dashboard). See the [Observability](#observability) section.
-- **Intelligent routing and load balancing** – Four new load-balancing modes (least-connections, power-of-two-choices, weighted, and latency-based) plus passive health checks with outlier ejection, automatic retries/failover, sticky sessions, slow start, and per-endpoint weighted canary with header routing. See **[LOAD_BALANCING.md](LOAD_BALANCING.md)** for the full picture.
-- **Live origin health monitoring** – Per-origin uptime, a rolling check-history histogram, and last-error surfaced through `GET /origins/health` and the dashboard.
-- **Live configuration** – Origins, endpoints, routes, and rewrites created through the dashboard or management API now take effect on the running proxy automatically, no restart required.
-- **Reworked management dashboard** – Grouped navigation, an operator overview with KPI cards and a request-activity chart, a request-history inspector, a form-based settings editor that flags restart-required changes, an OpenAPI-driven API Explorer, and a first-run setup wizard.
-- **Contextual help everywhere** – Every form control in the dashboard has a hover tooltip explaining what the field does, its effect, and valid values.
-- **Expanded internationalization** – The dashboard ships in nine languages: English, Spanish, German, French, Portuguese, Mandarin, Cantonese, Japanese, and Farsi (right-to-left).
-- **New management API endpoints** – `GET /history/timeseries`, `GET`/`PUT /settings`, `POST /config/validate`, and `POST /system/restart`.
-- **Writable default admin** – The out-of-box admin credential can create, update, and delete resources; permission failures return `403` (not `401`), so a read-only user is no longer logged out when attempting a write.
-- **Fixes** – Origin/endpoint edit and delete by GUID, setup-wizard SSL port defaulting (443/80), and whole-number activity-chart axes.
+> **Breaking:** gateway routes no longer send CORS headers unless a `Cors` policy is enabled, sticky clients
+> are remapped once, origin redirects are returned to the client instead of followed, `X-Forwarded-For` from
+> untrusted clients is replaced, and origin timeouts return `504`. See the
+> [change log](CHANGELOG.md#breaking-changes-in-v600).
 
 ---
 
 ## Key Features
 
-- ✅ **Intelligent Load Balancing** – Round-robin, random, least-connections, power-of-two-choices, weighted, and latency-based (EWMA), with priority tiers, sticky sessions, slow start, passive ejection, retries/failover, and weighted canary ([details](LOAD_BALANCING.md))
+- ✅ **Intelligent Load Balancing** – Round-robin, random, least-connections, power-of-two-choices, weighted, and latency-based (EWMA), with priority tiers, stable sticky sessions (rendezvous hashing), signed affinity cookies, pinning rules, slow start, passive ejection, retries/failover with backoff and budgets, and weighted canary ([details](LOAD_BALANCING.md))
 - ✅ **Observability** – OpenTelemetry metrics + traces over OTLP, with a bundled Prometheus/Tempo/Loki/Grafana stack ([details](#observability))
-- ✅ **Automatic Health Checks** – Continuous monitoring with configurable thresholds
-- ✅ **Rate Limiting** – Per-origin concurrent request limits and throttling
-- ✅ **Custom Authentication** – Callback-based auth/authz with context forwarding
+- ✅ **Automatic Health Checks** – Continuous monitoring with configurable thresholds, expected status codes, body match, custom headers, `Host`, and port
+- ✅ **Rate Limiting** – Per-client token buckets (by IP, header, identity, and more) plus per-origin concurrency limits
+- ✅ **Authentication** – Built-in API keys and JWT validation (HMAC or JWKS), or callback-based auth/authz, with context forwarding
+- ✅ **Access Control** – Per-endpoint IP allow and deny lists, trusted proxies, and configurable CORS
 - ✅ **URL Rewriting** – Transform URLs before proxying to backends
-- ✅ **Protocol Support** – HTTP/1.1, chunked transfer encoding, server-sent events
-- ✅ **Smart Routing** – Parameterized URLs (`/users/{id}`) and catch-all routes (`/api/{*rest}`) with predictable precedence ([details](#route-patterns-and-catch-all-routes))
-- ✅ **Header Management** – Automatic proxy headers and configurable blocking
+- ✅ **Protocol Support** – HTTP/1.1, HTTP/2, and HTTP/3 clients, WebSockets, chunked transfer encoding, server-sent events
+- ✅ **Smart Routing** – Parameterized URLs (`/users/{id}`), catch-all routes (`/api/{*rest}`), host names, and header/query/cookie conditions ([details](#route-patterns-and-catch-all-routes))
+- ✅ **Header Management** – Add, set, and remove request and response headers with template variables; forwarded headers; blocked headers
+- ✅ **Maintenance and Error Pages** – Per-endpoint maintenance mode and templated error bodies ([details](POLICIES.md))
 - ✅ **Logging** – Built-in syslog integration with multiple severity levels
 - ✅ **Docker Ready** – Server and Dashboard available on Docker Hub ([switchboard](https://hub.docker.com/r/jchristn77/switchboard), [switchboard-ui](https://hub.docker.com/r/jchristn77/switchboard-ui))
 - ✅ **Embeddable** – Integrate directly into your application via NuGet
@@ -175,6 +187,93 @@ v5.1.0 refreshed dependencies across the stack and fixed forwarding of the clien
 - ✅ **Web Dashboard** – React-based UI for configuration and monitoring
 - ✅ **Database Backend** – Store config in SQLite, MySQL, PostgreSQL, or SQL Server
 - ✅ **Request History** – Track and analyze requests with searchable history
+
+---
+
+## How Switchboard Compares
+
+Switchboard is free and open source (MIT) with no paid edition, so every ✅ in its column is available to
+everyone. The other columns describe the free, open-source edition of each product; where a capability needs
+a commercial edition, a third-party module, or custom code, it is marked ⚠️ and footnoted.
+
+✅ built in · ⚠️ partial, via configuration scripting, a plugin or third-party module, custom code, or a paid edition · ❌ not available
+
+| Capability | Switchboard | NGINX (OSS) | Traefik (OSS) | HAProxy | Envoy | Caddy | Kong Gateway OSS 3.9 [14] | YARP |
+|---|---|---|---|---|---|---|---|---|
+| Reverse proxy with multiple load-balancing modes | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Active health checks | ✅ | ⚠️ [1] | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Passive health checks / outlier ejection | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Sticky sessions with cookie affinity | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Explicit pinning rules (key to origin, with fallback) | ✅ | ✅ | ⚠️ [3] | ✅ | ⚠️ [3] | ⚠️ [3] | ⚠️ [3] | ⚠️ [3] |
+| Host, header, and query routing | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Cookie routing conditions | ✅ | ✅ | ⚠️ [4] | ✅ | ✅ | ⚠️ [4] | ⚠️ [4] | ⚠️ [4] |
+| Per-client rate limiting | ✅ [5] | ✅ | ✅ | ✅ | ✅ | ⚠️ [6] | ✅ | ✅ [7] |
+| API key authentication | ✅ | ⚠️ [8] | ⚠️ [9] | ⚠️ [8] | ✅ [24] | ⚠️ [8] | ✅ | ⚠️ [7] |
+| JWT validation | ✅ | ⚠️ [1] | ⚠️ [9] | ✅ | ✅ | ⚠️ [6] | ✅ | ✅ [7] |
+| IP allow and deny lists | ✅ | ✅ | ⚠️ [10] | ✅ | ✅ | ✅ | ✅ | ⚠️ [7] |
+| CORS policies | ✅ | ⚠️ [8] | ✅ | ⚠️ [8] | ✅ | ⚠️ [8] | ✅ | ✅ [7] |
+| Request and response header rewriting | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Retries with backoff and retry budgets | ✅ | ⚠️ [11] | ⚠️ [11] | ⚠️ [11] | ✅ | ⚠️ [11] | ⚠️ [11] | ⚠️ [12] |
+| Separate connect, header, and idle timeouts | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| WebSockets | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| SSE and chunked streaming | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| HTTP/2 to clients | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| HTTP/3 to clients | ⚠️ [13] | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ |
+| mTLS (client certificates) on the listener | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️ [15] | ✅ |
+| OpenTelemetry metrics and traces | ✅ | ⚠️ [16] | ✅ | ⚠️ [16] | ✅ | ⚠️ [16] | ⚠️ [16] | ⚠️ [7] |
+| Built-in management REST API (read and write) | ✅ | ⚠️ [1] [2] | ⚠️ [17] | ⚠️ [18] | ⚠️ [19] | ✅ | ✅ | ❌ |
+| Built-in web dashboard | ✅ | ⚠️ [1] | ⚠️ [17] | ⚠️ [20] | ❌ | ❌ | ✅ | ❌ |
+| Database-backed configuration with hot reload | ✅ | ❌ | ⚠️ [21] | ❌ | ⚠️ [19] | ❌ | ✅ | ⚠️ [12] |
+| Searchable request history | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| OpenAPI document and Swagger UI for proxied routes | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ⚠️ [22] | ⚠️ [12] |
+| Embeddable as a .NET library (NuGet) | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ |
+| Official Docker images | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️ [23] |
+
+1. Active health checks, JWT validation, the read-write `api` module, and the live dashboard are NGINX Plus
+   (commercial) features. `sticky` (cookie, route, learn) moved to NGINX OSS in 1.29.6.
+2. NGINX OSS 1.31.5+ has an opt-in, build-time control API (`--with-control-api`) that can print and
+   reload the configuration; it does not manage upstreams or servers the way the Plus API does.
+3. Achievable by routing a header or path value to a dedicated upstream or service with route rules, without
+   a key-to-origin table that falls back to the pool when the target is down. (NGINX `sticky route` with a
+   `map` and HAProxy `use-server` with a map do provide this.)
+4. No dedicated cookie matcher; match the `Cookie` header with a regular expression or expression rule.
+5. Enforced per Switchboard instance; limits are not shared across a cluster.
+6. Available through a third-party Caddy module, not in the standard build.
+7. YARP is a library: these come from ASP.NET Core middleware (rate limiting, JWT bearer, CORS) or code you
+   write (API keys, IP filtering) in the host application.
+8. Possible with configuration logic (maps, ACLs, `add_header`, Lua, `njs`, or an external auth service),
+   not a dedicated feature.
+9. Available through Traefik plugins, forward authentication to an external service, or Traefik's
+   commercial products.
+10. Traefik OSS has an IP allow list middleware; denying addresses needs a negated `ClientIP` router rule
+    or a plugin, as there is no dedicated deny list middleware.
+11. Retry counts and conditions are configurable, but there is no retry budget. Traefik's retry middleware
+    does support exponential backoff with jitter; most of the others have no backoff with jitter.
+12. Possible in code in the host application (for example Polly for retries, a custom configuration
+    provider, ASP.NET Core OpenAPI).
+13. Through Watson's listener settings; requires QUIC support from the .NET runtime (libmsquic on Linux).
+    Configuration only: HTTP/3 is not covered by Switchboard's tests (HTTP/2 over TLS and h2c are).
+14. Kong stopped publishing open-source Gateway releases after 3.9.x (latest 3.9.5); 3.10 and later are
+    Enterprise only. This column describes Kong Gateway OSS 3.9.
+15. Client-certificate authentication is a Kong Enterprise plugin (`mtls-auth`); listener TLS settings can
+    be set through custom NGINX configuration.
+16. Through an OpenTelemetry module, plugin, or separately compiled filter (HAProxy 3.4+ with the
+    haproxy-opentelemetry library), not the default build; metrics are commonly exported in Prometheus
+    format rather than OTLP.
+17. Traefik's API and dashboard are read-only; configuration comes from providers.
+18. The Runtime API changes some state (servers, weights, maps); full configuration management uses the
+    separately installed Data Plane API.
+19. Envoy's admin interface is for inspection; dynamic configuration comes from an xDS control plane you run.
+20. A statistics page, not a configuration UI.
+21. Through key-value store providers (Consul, etcd, Redis, ZooKeeper).
+22. API specifications and developer portals are Kong Konnect or Enterprise features.
+23. Microsoft publishes YARP as a NuGet package and a preview-tagged container image
+    (`mcr.microsoft.com/dotnet/nightly/yarp`); there is no stable image, so most deployments build their own.
+24. Envoy's `api_key_auth` HTTP filter (keys from a header, query parameter, or cookie) is marked alpha.
+
+This table reflects the publicly documented capabilities of each project as of late 2026 and is meant as a
+starting point. Check each project's documentation for your version. Switchboard's own column lists only
+what ships in v6.0.0; see [What It Doesn't Do](#what-it-doesnt-do) for its gaps.
 
 ---
 
@@ -201,14 +300,15 @@ Switchboard is designed for:
 - Implementing API versioning with URL rewrites
 - Protecting backends from overload with rate limiting
 - Building high-availability systems with automatic failover
-- Proxying server-sent events or chunked responses
+- Proxying server-sent events, chunked responses, or WebSockets
+- Issuing and validating API keys or JWTs at the edge
 - Embedding a gateway directly into your .NET application
 
 **Not ideal for:**
 
 - Simple single-backend scenarios (use a direct connection)
-- WebSocket proxying (use dedicated WebSocket gateways)
-- Advanced routing rules (use full-featured API gateways like Kong, Tyk, or NGINX)
+- gRPC services, or anything that needs HTTP/2 or HTTP/3 to the origin
+- Plugin-driven or scriptable gateways (use Kong, Envoy, or NGINX)
 - Layer 4 load balancing (use HAProxy or cloud load balancers)
 
 ---
@@ -217,31 +317,40 @@ Switchboard is designed for:
 
 Switchboard provides:
 
-1. **Request Routing** – Match incoming requests to API endpoints using parameterized URLs
-2. **Load Balancing** – Distribute traffic across origin servers with round-robin, random, least-connections, power-of-two-choices, weighted, or latency-based selection, plus priority tiers, sticky sessions, and weighted canary (see [LOAD_BALANCING.md](LOAD_BALANCING.md))
-3. **Health Monitoring** – Automatically detect and route around unhealthy backends
-4. **Rate Limiting** – Enforce concurrent request limits per origin server
-5. **Authentication** – Invoke custom callbacks for auth/authz decisions
-6. **Authorization Context** – Forward auth metadata to origin servers via headers
-7. **URL Transformation** – Rewrite URLs before forwarding to backends
-8. **Error Handling** – Return structured JSON error responses
-9. **Protocol Handling** – Support chunked transfer encoding and server-sent events
-10. **Logging** – Comprehensive request/response logging with syslog integration
+1. **Request Routing** – Match incoming requests to API endpoints by URL pattern, host name, and header, query, or cookie conditions
+2. **Load Balancing** – Distribute traffic across origin servers with round-robin, random, least-connections, power-of-two-choices, weighted, or latency-based selection, plus priority tiers, sticky sessions, affinity cookies, pinning rules, and weighted canary (see [LOAD_BALANCING.md](LOAD_BALANCING.md))
+3. **Health Monitoring** – Actively probe origins and passively eject misbehaving ones
+4. **Rate Limiting** – Token-bucket limits per client, and concurrency limits per origin
+5. **Authentication** – Validate API keys and JWTs, or invoke custom callbacks for auth/authz decisions
+6. **Access Control** – Allow or deny client IP ranges, answer CORS preflights, and identify clients behind trusted proxies
+7. **Header Rewriting** – Add, set, and remove request and response headers; forward auth context and JWT claims
+8. **URL Transformation** – Rewrite URLs before forwarding to backends
+9. **Error Handling** – Structured JSON errors by default, replaceable with templates; per-endpoint maintenance mode
+10. **Protocol Handling** – HTTP/1.1, HTTP/2, and HTTP/3 clients, WebSockets, chunked transfer encoding, and server-sent events
+11. **Retries and Timeouts** – Retry idempotent requests with backoff, jitter, `Retry-After`, and a retry budget; separate connect, header, and idle timeouts
+12. **Logging and Telemetry** – Request history, syslog logging, and OpenTelemetry metrics and traces
 
 ---
 
 ## What It Doesn't Do
 
-Switchboard is **intentionally lightweight** and does not include:
+Switchboard is **intentionally lightweight**. As of v6.0.0 it does not include:
 
-- ❌ WebSocket proxying
-- ❌ Advanced traffic shaping or QoS
-- ❌ Built-in caching (use Redis or CDN)
-- ❌ Request transformation/mutation (header rewriting beyond proxy headers)
-- ❌ OAuth/JWT validation (implement via callbacks)
-- ❌ GraphQL federation
-- ❌ Service mesh features (circuit breakers, retries, distributed tracing)
-For these features, consider integrating Switchboard with specialized tools or using enterprise API gateways.
+- ❌ HTTP/2 or HTTP/3 to origin servers (clients can use HTTP/2 or HTTP/3; origins are always reached over HTTP/1.1), and therefore no gRPC proxying
+- ❌ Per-origin TLS options: custom CA bundles, client certificates (mTLS) to origins, SNI override, or turning off certificate validation
+- ❌ Response caching (use a CDN, Varnish, or a cache in your service)
+- ❌ Response compression (gzip or Brotli)
+- ❌ Request or response **body** transformation (headers and URLs can be rewritten; bodies pass through unchanged)
+- ❌ Traffic mirroring or shadowing
+- ❌ Automatic TLS certificates (ACME / Let's Encrypt)
+- ❌ Distributed rate limiting: limits are enforced per Switchboard instance, not shared across a cluster
+- ❌ Service discovery (Consul, Kubernetes, DNS SRV): origins are configured explicitly, though their host names are re-resolved periodically
+- ❌ A web application firewall, bot detection, or request body inspection
+- ❌ A plugin or scripting system (extend Switchboard through its .NET callbacks when embedding it)
+- ❌ OAuth flows or token issuance (Switchboard validates JWTs; it does not issue them)
+- ❌ GraphQL federation, service mesh control planes, or Layer 4 (TCP/UDP) proxying
+
+For these, pair Switchboard with specialized tools or use a full-featured gateway.
 
 ---
 
@@ -264,7 +373,7 @@ cd switchboard/src
 dotnet build
 
 # Run the server
-cd Switchboard.Server/bin/Debug/net8.0
+cd Switchboard.Server/bin/Debug/net10.0
 dotnet Switchboard.Server.dll
 ```
 
@@ -301,10 +410,10 @@ Pull from Docker Hub:
 
 ```bash
 # Switchboard Server
-docker pull jchristn77/switchboard:v5.0.0
+docker pull jchristn77/switchboard:v6.0.0
 
 # Switchboard Dashboard (Web UI)
-docker pull jchristn77/switchboard-ui:v5.0.0
+docker pull jchristn77/switchboard-ui:v6.0.0
 ```
 
 Docker images:
@@ -522,7 +631,7 @@ dotnet Switchboard.Server.dll
  (_-< V  V / |  _/ _| ' \| '_ \/ _ \/ _` | '_/ _` |
  /__/\_/\_/|_|\__\__|_||_|_.__/\___/\__,_|_| \__,_|
 
-Switchboard Server v5.0.x
+Switchboard Server v6.0.0
 
 Loading from settings file ./sb.json
 [INFO] Webserver started on http://localhost:8000
@@ -665,7 +774,7 @@ docker run -d \
   -v $(pwd)/sb.json:/app/sb.json \
   -v $(pwd)/logs:/app/logs \
   -v $(pwd)/data:/app/data \
-  jchristn77/switchboard:v5.0.0
+  jchristn77/switchboard:v6.0.0
 ```
 
 #### Building the Dashboard Image
@@ -696,7 +805,9 @@ By default, Switchboard:
 If not explicitly configured:
 
 - **Method:** `GET /`
-- **Interval:** Every 5 seconds (`HealthCheckIntervalMs`)
+- **Interval:** Every 10 seconds (`HealthCheckIntervalMs`)
+- **Timeout:** 1 second (`HealthCheckRules.TimeoutMs`)
+- **Healthy response:** any 2xx, after following redirects (`HealthCheckRules.ExpectedStatusCodes` changes this)
 - **Unhealthy Threshold:** 2 consecutive failures (`UnhealthyThreshold`)
 - **Healthy Threshold:** 2 consecutive successes (`HealthyThreshold`)
 
@@ -706,6 +817,13 @@ If not explicitly configured:
 
 - **Max Parallel Requests:** 10 per origin (`MaxParallelRequests`)
 - **Rate Limit Threshold:** 30 total requests (active + pending) per origin (`RateLimitRequestsThreshold`)
+- **Per-client rate limit:** off (`RateLimit.Enabled` on the endpoint)
+
+### Policy Defaults
+
+Every v6 policy is off by default, so an upgraded configuration behaves like v5 except for the
+[breaking changes](CHANGELOG.md#breaking-changes-in-v600): no CORS headers on gateway routes, no trusted
+proxies (the client IP is the connected peer), and no automatic redirect following.
 
 ### Configuration File Options
 
@@ -714,8 +832,15 @@ For standalone deployment, customize `sb.json` with:
 - **Logging** – Syslog servers, severity levels, console output
 - **Endpoints** – API routes, authentication groups, URL rewrites
 - **Origins** – Backend servers, health checks, rate limits
-- **BlockedHeaders** – Headers to filter from requests/responses
-- **Webserver** – Hostname, port, SSL settings
+- **BlockedHeaders** – Headers to filter from requests forwarded to origins
+- **Webserver** – Hostname, port, SSL/mTLS, HTTP/2 and HTTP/3, and listener-wide access control
+- **Forwarding** – Trusted proxies and the `X-Forwarded-*` headers sent to origins
+- **Cors** – Default CORS policy for endpoints without their own
+- **ErrorResponses** – Templates for responses Switchboard generates (401, 403, 429, 502, 503, 504, ...)
+- **AffinityCookieSecret** – Secret for signing affinity cookies; set the same value on every instance
+
+Endpoints and origins carry their own policies (header rules, rate limits, authentication, health check
+rules, and more). See [POLICIES.md](POLICIES.md) for every field.
 
 Refer to the `Test` project for a comprehensive configuration example.
 
@@ -825,6 +950,23 @@ Switchboard transparently proxies server-sent events:
 ### Chunked Transfer Encoding
 
 Automatically handled for both requests and responses.
+
+### WebSocket Proxying
+
+WebSockets need no configuration. A `GET` with `Upgrade: websocket` that matches a route runs through the
+normal pipeline (IP filter, authentication, rate limit, origin selection with pinning and affinity) and is
+then tunneled to the selected origin, relaying frames in both directions until either side closes.
+
+```json
+"Unauthenticated": { "ParameterizedUrls": { "GET": [ "/ws/{*rest}" ] } },
+"Timeouts": { "ConnectTimeoutMs": 2000, "IdleTimeoutMs": 300000 },
+"StickySessionEnabled": true
+```
+
+Connect failures are retried against another origin up to `MaxRetries`; `Timeouts.IdleTimeoutMs` closes a
+tunnel with no traffic. Upgrades work on HTTP/1.1 connections (an upgrade over HTTP/2 receives `400`).
+Request history records the handshake, and the `switchboard_websocket_*` metrics count connections and
+bytes. See [POLICIES.md](POLICIES.md#websocket-proxying).
 
 ### OpenAPI Documentation
 
@@ -959,6 +1101,294 @@ Once enabled, access your API documentation at:
 
 - **OpenAPI JSON:** `http://localhost:8000/openapi.json`
 - **Swagger UI:** `http://localhost:8000/swagger`
+
+---
+
+## Policies (v6)
+
+v6.0.0 adds policies to endpoints, origins, and the global settings. They are plain JSON properties, so they
+work the same in `sb.json`, the management API, and the dashboard, and changes apply to the next request
+without a restart. All of them are off by default. This section shows one example per feature;
+**[POLICIES.md](POLICIES.md)** is the complete reference (every field, default, range, template variable,
+evaluation order, and status code).
+
+The order of evaluation for a request is: endpoint match (host, conditions, path) → IP filter (`403`) →
+maintenance (`503`) → authentication (`401`) → rate limit (`429`) → body size (`413`) → WebSocket upgrade →
+origin selection (pinning, canary, health, priority, affinity cookie, sticky hash, mode) → proxy with
+retries and timeouts (`502`/`504`) → response decoration (CORS, rate-limit headers, cookies, header rules).
+
+### Host Routing and Match Conditions
+
+An endpoint can be limited to host names and to requests carrying particular headers, query parameters, or
+cookies. Exact hosts beat wildcards, which beat "any host"; within a host tier, endpoints with conditions are
+tried before endpoints without them.
+
+```json
+{
+  "Identifier": "orders-v2",
+  "Hosts": [ "api.example.com", "*.api.example.com" ],
+  "MatchConditions": [
+    { "Source": "Header", "Name": "x-api-version", "Operator": "Equals", "Value": "2" },
+    { "Source": "Cookie", "Name": "beta", "Operator": "Present" }
+  ],
+  "Unauthenticated": { "ParameterizedUrls": { "GET": [ "/orders/{id}" ] } },
+  "OriginServers": [ "orders-v2-a", "orders-v2-b" ]
+}
+```
+
+Operators: `Equals`, `NotEquals`, `Present`, `Absent`, `Prefix`, `Suffix`, `Contains`, `Regex`, `In`
+(comma-separated list), each optionally `IgnoreCase`.
+
+### Header Rules
+
+Add, set, or remove headers on the request to the origin or on the response to the client. Values can use
+variables such as `{client_ip}`, `{request_id}`, `{identity}`, `{route:name}`, `{header:Name}`, and
+`{timestamp}`. Blocked headers always win, and hop-by-hop headers cannot be targeted.
+
+```json
+"HeaderRules": [
+  { "Phase": "Request", "Action": "Set", "Name": "x-client-ip", "Value": "{client_ip}" },
+  { "Phase": "Request", "Action": "Set", "Name": "x-tenant", "Value": "{route:tenant}" },
+  { "Phase": "Response", "Action": "Remove", "Name": "x-sb-origin-id" },
+  { "Phase": "Response", "Action": "Set", "Name": "strict-transport-security", "Value": "max-age=31536000" }
+]
+```
+
+### Per-Client Rate Limiting
+
+A token bucket per client. The key can be the client IP (default), a header, cookie, query parameter, route
+parameter, the authenticated identity, or one global bucket. Excess requests get `429` with `Retry-After`,
+and responses carry `RateLimit-Limit`, `RateLimit-Remaining`, and `RateLimit-Reset`. Limits are per
+Switchboard instance.
+
+```json
+"RateLimit": {
+  "Enabled": true,
+  "PermitLimit": 100,
+  "WindowSeconds": 60,
+  "Burst": 20,
+  "KeySource": "AuthIdentity"
+}
+```
+
+This is separate from the per-origin `RateLimitRequestsThreshold`, which caps concurrent requests to protect
+an origin.
+
+### Trusted Proxies and Forwarded Headers
+
+Behind a load balancer, list its addresses so Switchboard takes the client IP, scheme, and host from
+`X-Forwarded-*` or `Forwarded`. Headers from anyone else are ignored, and a client-supplied
+`X-Forwarded-For` is replaced with the real peer address. Switchboard sends `X-Forwarded-For`, `-Proto`,
+`-Host`, and `-Port` to origins.
+
+```json
+"Forwarding": {
+  "TrustedProxies": [ "10.0.0.0/8", "172.16.0.0/12" ],
+  "TrustXForwardedHeaders": true,
+  "TrustForwardedHeader": true,
+  "SendXForwardedFor": true,
+  "SendXForwardedProto": true,
+  "SendXForwardedHost": true,
+  "SendXForwardedPort": true
+}
+```
+
+### CORS
+
+Gateway routes send **no CORS headers** unless a policy is enabled (a breaking change in v6). Set a global
+default in `Cors` and override it per endpoint with the endpoint's `Cors` (`null` inherits the global
+policy). Switchboard answers preflights from the policy and adds `Access-Control-Allow-Origin` and
+`Vary: Origin` to responses for permitted origins. The management API, `/openapi.json`, and `/swagger` keep
+permissive CORS for the dashboard.
+
+```json
+"Cors": {
+  "Enabled": true,
+  "AllowedOrigins": [ "https://app.example.com", "https://*.example.com" ],
+  "AllowedMethods": [ "GET", "POST", "PUT", "DELETE" ],
+  "AllowedHeaders": [ "*" ],
+  "ExposedHeaders": [ "RateLimit-Remaining" ],
+  "AllowCredentials": true,
+  "MaxAgeSeconds": 600
+}
+```
+
+To restore the v5 allow-all behavior: `"Cors": { "Enabled": true, "AllowedOrigins": [ "*" ] }`.
+
+### Built-in API Key Authentication
+
+Protect an endpoint's `Authenticated` routes with API keys, without writing a callback. Keys can be listed in
+configuration (plaintext or SHA-256 hash) or issued as credentials through the management API and scoped to
+endpoints with `ApiKeyEndpoints` (requires a database).
+
+```json
+"Authentication": {
+  "ApiKey": {
+    "Enabled": true,
+    "HeaderName": "x-api-key",
+    "Keys": [ { "Name": "batch-job", "KeySha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08" } ],
+    "UseCredentialStore": true,
+    "StripFromRequest": true
+  }
+}
+```
+
+```bash
+# Issue a key for two endpoints (the response's BearerToken is the API key)
+curl -X POST http://localhost:8000/_sb/v1.0/credentials -H "Authorization: Bearer sbadmin" \
+  -H "Content-Type: application/json" \
+  -d '{ "UserGUID": "<user-guid>", "Name": "partner-acme", "IsReadOnly": true, "ApiKeyEndpoints": [ "orders-api", "catalog-api" ] }'
+```
+
+A credential with `ApiKeyEndpoints` is gateway-only: the management API rejects it with `401`. Keeping
+gateway keys under a dedicated user per partner or application makes them easy to rotate and revoke.
+
+### JWT Validation
+
+Validate `Authorization: Bearer` JWTs signed with a shared HMAC secret or keys from a JWKS URL, check issuer,
+audience, lifetime, and required claims, and forward claims to the origin as headers. Failures return `401`
+with `WWW-Authenticate`; expired tokens return `TokenExpired`. API key and JWT can be enabled together (either
+one succeeds), and `InvokeCallback` also runs your `AuthenticateAndAuthorize` callback afterwards.
+
+```json
+"Authentication": {
+  "Jwt": {
+    "Enabled": true,
+    "JwksUrl": "https://login.example.com/.well-known/jwks.json",
+    "ValidIssuers": [ "https://login.example.com/" ],
+    "ValidAudiences": [ "orders-api" ],
+    "RequiredClaims": { "scope": "orders.read" },
+    "IdentityClaim": "sub",
+    "ForwardClaims": { "sub": "x-user-id" },
+    "AllowedAlgorithms": [ "RS256" ]
+  },
+  "InvokeCallback": false
+}
+```
+
+### IP Allow and Deny Lists
+
+Evaluated against the resolved client IP (which honors trusted proxies). Rejected clients get `403`. For a
+listener-wide list, use Watson's `Webserver.AccessControl`.
+
+```json
+"IpFilter": { "Enabled": true, "Mode": "Allow", "Cidrs": [ "10.0.0.0/8", "2001:db8::/32" ] }
+```
+
+### Session Affinity and Pinning
+
+Sticky sessions now use weighted rendezvous hashing, so an origin change moves only that origin's clients.
+The key can come from any request attribute, and a signed cookie can pin a browser to the origin that served
+it. Pinning rules send specific tenants or users to a specific origin before any other selection step.
+
+```json
+"StickySessionEnabled": true,
+"Affinity": {
+  "KeySource": "Cookie",
+  "KeyName": "session",
+  "Cookie": { "Enabled": true, "Name": "sb-affinity", "TtlSeconds": 3600, "Secure": true, "SameSite": "Lax" }
+},
+"PinningRules": [
+  { "Name": "acme", "KeySource": "RouteParameter", "KeyName": "tenant", "Values": [ "acme" ], "Origin": "eu-1", "Fallback": "Pool" }
+]
+```
+
+`Affinity.KeySource` applies only with `StickySessionEnabled`; the cookie works with or without it and is
+marked `Secure` on HTTPS requests. Set the global `AffinityCookieSecret` to the same value on every instance
+so they all honor the same cookies. See [LOAD_BALANCING.md](LOAD_BALANCING.md) for how these layers fit the selection pipeline.
+
+### Retries and Timeouts
+
+```json
+"MaxRetries": 2,
+"RetryPolicy": {
+  "RetryOnStatusCodes": [ 502, 503, 504 ],
+  "BackoffBaseMs": 100,
+  "BackoffMaxMs": 1000,
+  "Jitter": true,
+  "BudgetPercent": 20,
+  "RespectRetryAfter": true,
+  "MaxRetryAfterMs": 2000
+},
+"Timeouts": { "ConnectTimeoutMs": 2000, "ResponseHeadersTimeoutMs": 10000, "IdleTimeoutMs": 60000 }
+```
+
+Only idempotent methods are retried, never after response bytes reached the client. The retry budget caps
+retries at a percentage of recent requests so a struggling pool is not flooded. A connect or response-header
+timeout on the last attempt returns `504 Gateway Timeout`; an idle timeout aborts a stalled stream.
+
+### Maintenance Mode and Error Templates
+
+Put one endpoint in maintenance without touching its origins, and replace the bodies of errors Switchboard
+generates:
+
+```json
+"Maintenance": {
+  "Enabled": true,
+  "StatusCode": 503,
+  "Body": "{ \"status\": \"maintenance\", \"requestId\": \"{request_id}\" }",
+  "RetryAfterSeconds": 600
+}
+```
+
+```json
+"ErrorResponses": [
+  { "StatusCode": 429, "ContentType": "application/json", "Body": "{ \"error\": \"{error}\", \"detail\": \"{description}\", \"requestId\": \"{request_id}\" }" },
+  { "StatusCode": 502, "ContentType": "text/html", "Body": "<h1>Temporarily unavailable</h1><p>Reference {request_id}</p>" }
+]
+```
+
+### Origin Health Checks and Connections
+
+```json
+{
+  "Identifier": "orders-1",
+  "Hostname": "orders-1.internal",
+  "Port": 8080,
+  "HealthCheckUrl": "/healthz",
+  "HealthCheckRules": {
+    "ExpectedStatusCodes": "200-299,301",
+    "BodyContains": "ok",
+    "Headers": { "x-health-token": "s3cret" },
+    "HostHeader": "orders.internal",
+    "Port": 9090,
+    "TimeoutMs": 2000
+  },
+  "Connection": { "DnsRefreshSeconds": 60, "IdleConnectionSeconds": 90, "MaxConnections": 0 }
+}
+```
+
+Connections to each origin are pooled and recycled every `DnsRefreshSeconds`, so a host name that moves to new
+addresses is picked up without a restart. Switchboard does not follow origin redirects and does not store
+origin cookies; both go back to the client.
+
+### HTTP/2, HTTP/3, and mTLS
+
+The `Webserver` block is Watson's `WebserverSettings`, so the listener's protocols and TLS are configured
+there. Origins are always reached over HTTP/1.1.
+
+```json
+"Webserver": {
+  "Hostname": "*",
+  "Port": 8443,
+  "Ssl": {
+    "Enable": true,
+    "PfxCertificateFile": "./certs/server.pfx",
+    "PfxCertificatePassword": "changeit",
+    "MutuallyAuthenticate": true,
+    "AcceptInvalidAcertificates": false
+  },
+  "Protocols": { "EnableHttp1": true, "EnableHttp2": true, "EnableHttp3": false },
+  "AltSvc": { "Enabled": false }
+}
+```
+
+HTTP/2 is verified by tests over TLS and, with `EnableHttp2Cleartext`, as h2c on a plain-text listener.
+HTTP/3 needs QUIC support from the runtime (libmsquic on Linux), is turned off by Watson when QUIC is
+unavailable, and is not covered by tests. `MutuallyAuthenticate` requires a client certificate that chains to a
+CA trusted by the host operating system: Watson 7.3.3 has no custom validation hook, and
+`AcceptInvalidAcertificates` does not make self-signed client certificates work. Listener settings take effect after a restart. See
+[POLICIES.md](POLICIES.md#listener-protocols-http2-http3-and-mtls).
 
 ---
 
@@ -1154,7 +1584,9 @@ Collector, Prometheus, Tempo, Loki, and Grafana — so you get dashboards with z
 
 - **Metrics** — request rate/latency (histogram) and body sizes by endpoint; per-origin request counts,
   active/pending load, health (`up`), ejections, EWMA latency, and uptime ratio; load-balancer selections;
-  retries and failovers; gateway rejections by reason; and build/config info. Series are labeled only by
+  retries and failovers; gateway rejections by reason; per-client rate-limit rejections, retry-budget
+  exhaustion, built-in authentication failures, timeouts by phase, pinned requests, and WebSocket
+  connections and bytes; and build/config info. Series are labeled only by
   bounded values (endpoint, origin, method, status code, reason) — never by raw path or client IP.
 - **HTTP server metrics from Watson**: Switchboard also subscribes to the webserver's built-in `Watson`
   meter: `http.server.request.duration` by route/method/status, active requests, connections, bytes in and

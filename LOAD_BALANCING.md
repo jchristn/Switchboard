@@ -2,46 +2,61 @@
 
 Switchboard decides where each request goes through a small, predictable pipeline rather than a single
 algorithm. A request arrives, matches an endpoint, and then the gateway works down a fixed sequence of
-decisions — is this an explicit canary, which origins are even usable right now, which priority tier is
-in play, is this client pinned to an origin, and finally which of the remaining origins the endpoint's
-load-balancing mode prefers. Every feature in this document is one layer in that sequence, so you can
+decisions — is this request explicitly pinned to an origin, is it an explicit canary, which origins are
+even usable right now, which priority tier is in play, does the client carry an affinity cookie or a
+sticky key, and finally which of the remaining origins the endpoint's load-balancing mode prefers. Every feature in this document is one layer in that sequence, so you can
 combine them freely: weighted routing with sticky sessions and passive ejection is just three layers
 turned on at once, not a special mode you have to pick.
 
 The configuration lives in three places, and knowing which is which makes everything else easier. An
 **origin server** owns properties of the backend itself — how aggressively to eject it when it misbehaves,
 how long to ramp it after it recovers. An **endpoint** owns the routing policy for a group of routes — the
-load-balancing mode, whether sessions are sticky, how many times to retry. An **endpoint-origin mapping**
+load-balancing mode, whether sessions are sticky, pinning rules, how and how often to retry, and timeouts. An **endpoint-origin mapping**
 owns the relationship between the two — this origin's weight and priority *for this endpoint*, and any
 canary header that should pin traffic to it. Weight and priority sit on the mapping deliberately: the same
 backend can be a full-weight member of one endpoint and a 5%-weight canary of another.
 
 ## The selection pipeline
 
-For every request the gateway runs `OriginSelector` over the endpoint's origins, in this order.
+For every request (and every retry attempt) the gateway runs `OriginSelector` over the endpoint's origins,
+in this order. The first step that picks an origin wins.
 
-1. **Canary header match.** If any origin bound to the endpoint declares a `canaryHeader`/`canaryValue`
+0. **Pinning rules.** The endpoint's `PinningRules` are checked in list order; the first enabled rule whose
+   key value (from a header, cookie, query parameter, route parameter, the client IP, or the authenticated
+   identity) appears in its `Values` decides, and the request goes to that rule's origin. If the origin is
+   unavailable (unhealthy, ejected, drained, not mapped to the endpoint, or already tried during this
+   request), the rule's `Fallback` applies: `Pool` continues with the steps below, `Reject` answers
+   `503 Service Unavailable`. See [Pinning rules](#pinning-rules).
+1. **Canary header match.** If any origin bound to the endpoint declares a `CanaryHeader`/`CanaryValue`
    and the incoming request carries that header with that value, routing is restricted to the matching
    origins. This is how you send a specific request — a QA client, an internal tester, a header injected by
    an upstream — to a specific build. If the matched origin happens to be unavailable, the request falls
    through to the normal pool rather than failing, so a canary target going down never takes traffic with it.
 2. **Availability filter.** Origins are dropped if they are failing active health checks, currently ejected
-   by passive health checking, drained (`weight` of 0), or already tried earlier in this same request during
+   by passive health checking, drained (`Weight` of 0), or already tried earlier in this same request during
    a retry. What remains is the set of origins that can actually serve the request right now.
-3. **Priority tier.** Among the available origins, only the lowest `priority` number present is kept.
+3. **Priority tier.** Among the available origins, only the lowest `Priority` number present is kept.
    Priority 0 is the primary tier; higher numbers are backups that see no traffic until the entire tier
    below them is gone. This gives you cold-standby and active/passive topologies without a separate feature.
-4. **Sticky-session affinity.** If the endpoint enables sticky sessions, the gateway derives an affinity key
-   (a named header's value, or the client IP when no header is configured) and consistent-hashes it across
-   the surviving tier, weighted by each origin's effective weight. The same key lands on the same origin as
-   long as that origin stays available, and the choice overrides the base mode.
-5. **Load-balancing mode.** Finally, the endpoint's mode chooses among what's left, using each origin's
+   If one origin is left, it is chosen.
+4. **Affinity cookie.** If the endpoint enables `Affinity.Cookie` and the request carries a valid, signed
+   affinity cookie naming an origin in the active tier, that origin is chosen.
+5. **Sticky-session affinity.** If the endpoint enables sticky sessions, the gateway derives an affinity key
+   (see [Affinity keys](#affinity-keys)) and maps it onto the tier with weighted rendezvous hashing, using
+   each origin's effective weight. The same key lands on the same origin as long as that origin stays
+   available, and the choice overrides the base mode.
+6. **Load-balancing mode.** Finally, the endpoint's mode chooses among what's left, using each origin's
    *effective weight* — its configured weight scaled by its slow-start ramp.
 
 Reading the pipeline top to bottom also tells you how features interact. Slow start doesn't fight with
 weighted routing; it feeds it a smaller effective weight. Ejection doesn't fight with priority tiers; it
 removes an origin before the tier is even computed. Nothing later in the list can resurrect an origin that
-an earlier layer removed.
+an earlier layer removed. Pinning is the one layer that can reach past priority tiers, because a pinned
+origin only needs to be available, not in the lowest tier.
+
+Before the pipeline runs, the endpoint has already been matched (by host, match conditions, and path) and
+the request has passed the IP filter, maintenance check, authentication, and per-client rate limit; see
+[POLICIES.md](POLICIES.md#request-evaluation-order).
 
 ## Load-balancing modes
 
@@ -94,15 +109,78 @@ POST /_sb/v1.0/mappings
 
 ## Sticky sessions
 
-Enable `stickySessionEnabled` on an endpoint and every client is pinned to one origin. Leave
-`stickySessionHeader` unset and the client IP is the affinity key; set it to a header name and that header's
-value becomes the key, which is how you pin by session cookie, tenant id, or any routing token an upstream
-adds. Affinity is computed by consistent hashing over the currently-available, weight-adjusted origins, so a
-client stays put as long as its origin does — and when that origin goes unhealthy, the client is rehashed to
-a healthy one rather than getting an error.
+Enable `StickySessionEnabled` on an endpoint and every client is pinned to one origin by a key. Sticky
+sessions sit above the load-balancing mode in the pipeline, so they work with any mode. The mode still
+governs any request that can't produce an affinity key.
 
-Sticky sessions sit above the load-balancing mode in the pipeline, so they work with any mode. The mode still
-governs brand-new keys and any request that can't produce an affinity key.
+### Rendezvous hashing
+
+Since v6.0.0 the key is mapped to an origin with **weighted rendezvous (highest random weight) hashing**.
+Each origin in the active tier scores `-weight / ln(u)`, where `u` is a uniform value derived from a stable
+64-bit FNV-1a hash of the key and the origin identifier, and the highest score wins. Two properties follow:
+
+- **Minimal movement.** When an origin is ejected, drained, removed, added, or ramps through slow start, only
+  the keys that belong to (or move to) that origin change hands. Clients on healthy origins stay put. The
+  v5 algorithm mapped the hash onto cumulative weight ranges, so a single health flap could remap about half
+  of all sessions.
+- **No shared state.** The result depends only on the key, the origin identifiers, and their weights, so
+  every Switchboard instance makes the same choice, before and after restarts.
+
+Upgrading from v5 changes the key-to-origin mapping, so sticky clients may move once.
+
+### Affinity keys
+
+`Affinity.KeySource` chooses where the key comes from. It is used only when `StickySessionEnabled` is true:
+
+| `KeySource` | Key |
+|---|---|
+| `null` (default) | v5 behavior: the `StickySessionHeader` value when configured and present, else the client IP |
+| `ClientIp` | Resolved client IP (honors `Forwarding.TrustedProxies`) |
+| `Header`, `Cookie`, `Query`, `RouteParameter` | The value named by `Affinity.KeyName` |
+| `AuthIdentity` | The identity from built-in API key or JWT authentication, or from the auth callback |
+
+When the source yields no value, the client IP is used. The client IP is only meaningful behind other proxies
+when those proxies are listed in `Forwarding.TrustedProxies`; otherwise every client behind one load
+balancer shares the load balancer's address.
+
+### Affinity cookies
+
+`Affinity.Cookie` makes Switchboard issue its own cookie (default name `sb-affinity`) naming the origin that
+served the client. The value is HMAC-SHA256 signed with the global `AffinityCookieSecret` and bound to the
+endpoint, so tampered cookies and cookies from other endpoints are ignored. On later requests a valid cookie
+routes straight to that origin while it is available in the active tier; otherwise normal selection runs and
+a new cookie is issued. `Set-Cookie` is sent only when the origin changes, and the cookie is marked `Secure`
+when `Secure` is set, the client request is HTTPS, or `SameSite` is `None`. Cookie affinity works with or
+without `StickySessionEnabled` and takes precedence over the hash. Without sticky sessions, clients that have
+no valid cookie are placed by the load-balancing mode; `Affinity.KeySource` does not affect cookies.
+
+```json
+"StickySessionEnabled": true,
+"Affinity": {
+  "KeySource": "AuthIdentity",
+  "Cookie": { "Enabled": true, "Name": "sb-affinity", "TtlSeconds": 3600, "Secure": true, "HttpOnly": true, "SameSite": "Lax" }
+}
+```
+
+Set the same `AffinityCookieSecret` on every instance. Without it, each process generates a random secret and
+cookies stop working after a restart or on another instance.
+
+## Pinning rules
+
+Canary bindings pin one header value per origin. Pinning rules generalize that into a table: "tenants acme and
+globex always go to `eu-1`", "device 42 goes to `lab-1`".
+
+```json
+"PinningRules": [
+  { "Name": "EU tenants", "KeySource": "RouteParameter", "KeyName": "tenant", "Values": [ "acme", "globex" ], "Origin": "eu-1", "Fallback": "Pool" },
+  { "Name": "regulated", "KeySource": "Header", "KeyName": "x-tenant", "Values": [ "bank-7" ], "Origin": "dedicated-1", "Fallback": "Reject" }
+]
+```
+
+Rules run before every other step, in order, and values compare case-sensitively. The target must be mapped to
+the endpoint; the management API rejects a rule that names an unmapped origin. `Fallback: Pool` sends the
+request through normal selection when the target is unavailable, while `Reject` returns `503` so pinned data
+never lands on the wrong backend. Pinned requests are counted in `switchboard_pinned_requests_total`.
 
 ## Slow start
 
@@ -128,43 +206,107 @@ payments origin might eject after two failures; a best-effort analytics origin m
 ## Retries and failover
 
 Ejection helps future requests. Retries help *this* one. When an attempt fails before any bytes have been
-sent to the client, and the request method is idempotent, Switchboard can try another origin. `maxRetries`
-on the endpoint caps the extra attempts; `retryOn5xx` decides whether an upstream 5xx counts as retryable or
-only transport errors do. Each retry excludes the origins already tried, so a request never bounces back onto
-the backend that just failed it.
+sent to the client, and the request method is idempotent, Switchboard can try another origin. `MaxRetries`
+on the endpoint caps the extra attempts (0-10). Each retry runs the full selection pipeline again but
+excludes the origins already tried, so a request never bounces back onto the backend that just failed it.
+
+What counts as a failure:
+
+- Transport errors and timeouts are always retryable.
+- Upstream status codes are retryable when `RetryPolicy.RetryOnStatusCodes` lists them. When that list is
+  empty (the default), any 5xx is retryable if `RetryOn5xx` is true, as in v5.
+
+`RetryPolicy` adds three refinements:
+
+- **Backoff with jitter.** `BackoffBaseMs` delays the first retry, doubling for each further retry up to
+  `BackoffMaxMs`. With `Jitter` (default on) each delay is randomized between half and all of its value, so
+  clients that failed together do not retry together.
+- **`Retry-After`.** With `RespectRetryAfter` (default on), a retryable response that carries `Retry-After`
+  (seconds or an HTTP date) delays the retry by that long, up to `MaxRetryAfterMs`. If the origin asks for
+  longer, Switchboard does not retry and forwards that response to the client. The wait is the longer of
+  the backoff and `Retry-After`.
+- **Retry budget.** `BudgetPercent` caps retries at that percentage of the endpoint's requests over the last
+  `BudgetWindowSeconds`, plus `BudgetMinRetries` that are always allowed. When a pool is struggling, a budget
+  stops retries from multiplying the load. A skipped retry forwards the retryable response (or returns
+  `502`/`504` for a transport failure) and increments `switchboard_retry_budget_exhausted_total`.
+
+```json
+"MaxRetries": 2,
+"RetryPolicy": {
+  "RetryOnStatusCodes": [ 502, 503, 504 ],
+  "BackoffBaseMs": 100, "BackoffMaxMs": 1000, "Jitter": true,
+  "BudgetPercent": 20, "BudgetMinRetries": 3, "BudgetWindowSeconds": 10,
+  "RespectRetryAfter": true, "MaxRetryAfterMs": 2000
+}
+```
 
 Two rules keep this safe. Only idempotent methods (GET, HEAD, OPTIONS, PUT, DELETE, TRACE) are retried;
 POST and PATCH are never silently re-sent. And a response that has already begun streaming to the client —
 server-sent events or chunked transfer — can't be retried, because the client has already seen bytes. In
-that case the request fails rather than double-delivering.
+that case the request fails rather than double-delivering. WebSocket upgrades retry only the connection to
+the origin, before the handshake completes.
+
+## Timeouts
+
+The endpoint's `TimeoutMs` (default 60000) caps the wait for an origin's response headers. `Timeouts` splits
+that into phases:
+
+| Field | Default | Meaning |
+|---|---|---|
+| `ConnectTimeoutMs` | 0 (bounded by `TimeoutMs`) | Time to open the TCP and TLS connection |
+| `ResponseHeadersTimeoutMs` | 0 (uses `TimeoutMs`) | Time from sending the request to receiving response headers; the smaller of this and `TimeoutMs` applies |
+| `IdleTimeoutMs` | 0 (off) | Longest gap between reads of a streaming (SSE or chunked) response, or between frames on a WebSocket |
+
+A connect or response-headers timeout fails the attempt like any transport error, so it is retried when the
+policy allows and counts toward passive ejection. If the last attempt timed out, the client receives
+`504 Gateway Timeout` (`Origin connect timeout` or `Origin response headers timeout`); other failures return
+`502 Bad Gateway`. An idle timeout during a stream that already started aborts the stream. Every timeout is
+counted in `switchboard_timeouts_total` by phase.
+
+## Connections and DNS
+
+Each origin has its own pool of keep-alive connections. `Connection.DnsRefreshSeconds` (default 300) is the
+longest a pooled connection lives, so an origin host name that moves to new addresses is re-resolved without
+a restart. `IdleConnectionSeconds` and `MaxConnections` bound idle and total connections. The pooled client
+does not follow redirects and does not keep cookies: both are returned to the client.
 
 ## Configuration reference
 
-Every field is exposed through the management API, the dashboard forms, `sb.json`, and the OpenAPI document,
-and all of them survive a live configuration reload — no restart. The three homes:
+Every field is exposed through the management API, `sb.json`, and the OpenAPI document, and all of them
+survive a live configuration reload — no restart. Field names are PascalCase (the management API also
+accepts camelCase for endpoints, origins, and mappings). The homes:
 
-**Origin server** (`origin_servers`): `slowStartMs` (default 0), `maxFailures` (default 5, 0 disables),
-`ejectionDurationMs` (default 30000).
+**Origin server** (`origin_servers`): `SlowStartMs` (default 0), `MaxFailures` (default 5, 0 disables),
+`EjectionDurationMs` (default 30000), `Connection` (`DnsRefreshSeconds` 300, `IdleConnectionSeconds` 90,
+`MaxConnections` 0), and `HealthCheckRules` for the active probe.
 
-**Endpoint** (`api_endpoints`): `loadBalancingMode` (default `RoundRobin`), `stickySessionEnabled`
-(default false), `stickySessionHeader` (default null → client IP), `maxRetries` (default 0),
-`retryOn5xx` (default true).
+**Endpoint** (`api_endpoints`): `LoadBalancingMode` (`LoadBalancing` in `sb.json`, default `RoundRobin`),
+`StickySessionEnabled` (default false), `StickySessionHeader` (default null → client IP), `Affinity`
+(key source and cookie), `PinningRules`, `MaxRetries` (default 0), `RetryOn5xx` (default true),
+`RetryPolicy`, `TimeoutMs` (default 60000), and `Timeouts`.
 
-**Endpoint-origin mapping** (`endpoint_origin_mappings`): `weight` (default 100, 0 drains),
-`priority` (default 0), `canaryHeader` and `canaryValue` (default null).
+**Endpoint-origin mapping** (`endpoint_origin_mappings`): `Weight` (default 100, 0 drains),
+`Priority` (default 0), `CanaryHeader` and `CanaryValue` (default null).
 
-All numeric fields clamp to sane ranges rather than rejecting out-of-band values, and the columns are added
-to existing databases by idempotent startup migrations across SQLite, MySQL, PostgreSQL, and SQL Server.
+**Global**: `AffinityCookieSecret` (default null → random per process) and `Forwarding.TrustedProxies`
+(which decides the client IP used by `ClientIp` keys).
+
+All numeric fields clamp to sane ranges rather than rejecting out-of-band values. The v6 endpoint and origin
+policies are stored in a `policies_json` column added to existing databases by idempotent startup
+migrations across SQLite, MySQL, PostgreSQL, and SQL Server. [POLICIES.md](POLICIES.md) lists every field
+with its range.
 
 ## Putting it together
 
 A realistic checkout endpoint might run latency-based routing across three same-region origins at equal
 weight, keep a fourth in a distant region at priority 1 as a cold standby, eject any origin that throws five
-consecutive 5xx for thirty seconds, retry failed reads once, and pin logged-in users to an origin by their
-session cookie. That's not five features fighting for control — it's five layers of the same pipeline, each
-handling the decision it's good at, in an order that always resolves the same way.
+consecutive 5xx for thirty seconds, retry failed reads once with backoff and a retry budget, keep
+logged-in users on their origin with a signed affinity cookie, and pin one regulated tenant to a dedicated
+origin. That's not six features fighting for control — it's six layers of the same pipeline, each handling
+the decision it's good at, in an order that always resolves the same way.
 
 Start simple. Round-robin with health checks is enough for interchangeable backends. Add weights when
 capacity differs, priority when you want standbys, ejection and retries when reliability matters more than
-simplicity, sticky sessions when the backend holds per-client state, and canary controls when you're shipping
-something you want to watch before it carries everyone.
+simplicity, sticky sessions or affinity cookies when the backend holds per-client state, pinning rules when
+specific tenants belong on specific backends, and canary controls when you're shipping something you want to
+watch before it carries everyone.

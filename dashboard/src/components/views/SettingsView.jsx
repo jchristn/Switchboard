@@ -14,6 +14,14 @@ import {
   Icons,
 } from '../ui';
 import './SettingsView.css';
+import { validateGlobalPolicies, buildSettingsPayload } from '../../utils/policies';
+import {
+  ForwardingSettingsEditor,
+  GlobalCorsEditor,
+  ErrorResponsesEditor,
+  AffinitySecretEditor,
+} from '../policies/GlobalPolicySettings';
+import { ValidationList } from '../policies/PolicyControls';
 
 // Metadata arrays the server returns alongside the config tree. They describe the
 // tree but are not part of it, so they must be stripped before PUTting settings back.
@@ -35,6 +43,11 @@ const SECTIONS = [
       { path: 'webserver.hostname', labelKey: 'settings.fieldWebserverHostname', tipKey: 'settings.fieldWebserverHostnameTip', type: 'text', placeholder: 'localhost' },
       { path: 'webserver.port', labelKey: 'settings.fieldWebserverPort', tipKey: 'settings.fieldWebserverPortTip', type: 'number' },
       { path: 'webserver.ssl.enable', restartPath: 'webserver.ssl', labelKey: 'settings.fieldSslEnable', tipKey: 'settings.fieldSslEnableTip', type: 'toggle' },
+      { path: 'webserver.ssl.mutuallyAuthenticate', restartPath: 'webserver.ssl', restartAlways: true, labelKey: 'policies.settings.mutuallyAuthenticate', type: 'toggle' },
+      // Protocol selection is read when the listener starts, so every change needs a restart.
+      { path: 'webserver.protocols.enableHttp2', restartAlways: true, labelKey: 'policies.settings.enableHttp2', type: 'toggle' },
+      { path: 'webserver.protocols.enableHttp3', restartAlways: true, labelKey: 'policies.settings.enableHttp3', type: 'toggle' },
+      { path: 'webserver.protocols.enableHttp2Cleartext', restartAlways: true, labelKey: 'policies.settings.enableHttp2Cleartext', type: 'toggle' },
     ],
   },
   {
@@ -138,11 +151,20 @@ const SECTIONS = [
   },
 ];
 
-// Every scalar field across all sections, plus the blocked-headers list, flattened
-// for change detection.
+// v6 runtime-editable settings with dedicated editors (rendered after SECTIONS).
+const POLICY_SECTIONS = [
+  { key: 'forwarding', path: 'forwarding', titleKey: 'policies.settings.forwarding' },
+  { key: 'cors', path: 'cors', titleKey: 'policies.settings.cors' },
+  { key: 'errorResponses', path: 'errorResponses', titleKey: 'policies.settings.errorResponses' },
+  { key: 'affinity', path: 'affinityCookieSecret', titleKey: 'policies.settings.affinitySecret' },
+];
+
+// Every scalar field across all sections, plus the blocked-headers list and the v6
+// policy subtrees, flattened for change detection.
 const ALL_FIELDS = [
   ...SECTIONS.flatMap((s) => s.fields),
   { path: 'blockedHeaders', restartPath: 'blockedHeaders' },
+  ...POLICY_SECTIONS.map((s) => ({ path: s.path })),
 ];
 
 // ---- nested path helpers -------------------------------------------------
@@ -185,6 +207,8 @@ function SettingsView() {
   const [saving, setSaving] = useState(false);
 
   const [newHeader, setNewHeader] = useState('');
+  const [validationErrors, setValidationErrors] = useState([]);
+  const [serverError, setServerError] = useState(null);
   const [jsonOpen, setJsonOpen] = useState(false);
 
   const [confirmRestart, setConfirmRestart] = useState(false);
@@ -228,6 +252,10 @@ function SettingsView() {
     (dottedCamelPath) => restartSet.has(String(dottedCamelPath).toLowerCase()),
     [restartSet]
   );
+  const fieldNeedsRestart = useCallback(
+    (f) => !!f.restartAlways || isRestartRequired(f.restartPath || f.path),
+    [isRestartRequired]
+  );
 
   const updateField = useCallback((path, value) => {
     setDraft((prev) => (prev ? setPath(prev, path, value) : prev));
@@ -267,13 +295,15 @@ function SettingsView() {
     if (!isAdmin || !draft) return;
     // Count changed fields that require a restart to take effect.
     const changedRestart = ALL_FIELDS.filter(
-      (f) =>
-        !valuesEqual(getPath(draft, f.path), getPath(original, f.path)) &&
-        isRestartRequired(f.restartPath || f.path)
+      (f) => !valuesEqual(getPath(draft, f.path), getPath(original, f.path)) && fieldNeedsRestart(f)
     ).length;
 
-    const payload = structuredClone(draft);
-    META_KEYS.forEach((k) => delete payload[k]);
+    const problems = validateGlobalPolicies(draft, t);
+    setValidationErrors(problems);
+    setServerError(null);
+    if (problems.length > 0) return;
+
+    const payload = buildSettingsPayload(draft, META_KEYS);
 
     setSaving(true);
     try {
@@ -286,6 +316,7 @@ function SettingsView() {
       }
       await load();
     } catch (err) {
+      if (mounted.current) setServerError(err.message || t('settings.saveError'));
       showError((t('settings.saveError')) + ': ' + (err.message || ''));
     } finally {
       if (mounted.current) setSaving(false);
@@ -403,13 +434,49 @@ function SettingsView() {
                   key={field.path}
                   field={field}
                   value={getPath(draft, field.path)}
-                  restartRequired={isRestartRequired(field.restartPath || field.path)}
+                  restartRequired={fieldNeedsRestart(field)}
                   readOnly={!isAdmin}
                   onChange={(v) => updateField(field.path, v)}
                   t={t}
                 />
               ))}
             </div>
+          </Collapsible>
+        ))}
+
+        {/* v6 runtime-editable policy settings */}
+        {POLICY_SECTIONS.map((section) => (
+          <Collapsible
+            key={section.key}
+            title={t(section.titleKey)}
+            defaultOpen={false}
+            right={<span className="settings-field__live">{t('settings.appliesLive')}</span>}
+          >
+            {section.key === 'forwarding' && (
+              <ForwardingSettingsEditor
+                value={draft.forwarding}
+                readOnly={!isAdmin}
+                onChange={(v) => updateField('forwarding', v)}
+              />
+            )}
+            {section.key === 'cors' && (
+              <GlobalCorsEditor value={draft.cors} readOnly={!isAdmin} onChange={(v) => updateField('cors', v)} />
+            )}
+            {section.key === 'errorResponses' && (
+              <ErrorResponsesEditor
+                value={draft.errorResponses}
+                readOnly={!isAdmin}
+                onChange={(v) => updateField('errorResponses', v)}
+              />
+            )}
+            {section.key === 'affinity' && (
+              <AffinitySecretEditor
+                value={draft.affinityCookieSecret ?? null}
+                originalValue={original?.affinityCookieSecret ?? null}
+                readOnly={!isAdmin}
+                onChange={(v) => updateField('affinityCookieSecret', v)}
+              />
+            )}
           </Collapsible>
         ))}
 
@@ -473,6 +540,9 @@ function SettingsView() {
           )}
         </Collapsible>
       </div>
+
+      <ValidationList title={t('policies.validationTitle')} errors={validationErrors} />
+      {serverError && <ValidationList title={t('policies.serverError')} errors={[serverError]} />}
 
       {/* Sticky save footer */}
       <div className="settings-footer">
@@ -652,6 +722,7 @@ SettingField.propTypes = {
     max: PropTypes.number,
     secret: PropTypes.bool,
     restartPath: PropTypes.string,
+    restartAlways: PropTypes.bool,
   }).isRequired,
   value: PropTypes.any,
   restartRequired: PropTypes.bool,

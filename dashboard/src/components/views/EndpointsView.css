@@ -240,3 +240,26 @@
   inline-size: 160px;
   flex: 1 1 140px;
 }
+
+/* v6 policies: detail subtitle badges + modal validation messages */
+.ep-detail-subtitle {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-2);
+}
+
+.ep-form-messages {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2);
+  margin-block-start: var(--spacing-3);
+}
+
+.ep-form-messages:empty {
+  display: none;
+}
+
+.ep-settings > .pol-errors {
+  margin-block-start: var(--spacing-3);
+}

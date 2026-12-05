@@ -1,0 +1,452 @@
+import { describe, it, expect } from 'vitest';
+import { useState } from 'react';
+import { render, screen, within, fireEvent } from '@testing-library/react';
+import EndpointPolicyEditor, { ENDPOINT_POLICY_SECTIONS } from './EndpointPolicyEditor';
+import { buildEndpointPayload } from '../../utils/policies';
+
+// Holds the edited endpoint in real React state and exposes it for assertions.
+function Harness({ initial, boundOrigins = null, readOnly = false, initialSection, onState }) {
+  const [form, setForm] = useState(initial);
+  onState(form);
+  return (
+    <EndpointPolicyEditor form={form} setForm={setForm} boundOrigins={boundOrigins} readOnly={readOnly} initialSection={initialSection} />
+  );
+}
+
+function setup(initial = { identifier: 'ep' }, opts = {}) {
+  const state = { current: null };
+  const utils = render(<Harness initial={initial} {...opts} onState={(f) => (state.current = f)} />);
+  return { ...utils, state };
+}
+
+const panel = () => screen.getByRole('tabpanel');
+const openSection = (label) => fireEvent.click(screen.getByRole('tab', { name: new RegExp(`^${label}`) }));
+const type = (el, value) => fireEvent.change(el, { target: { value } });
+
+const SECTION_LABELS = {
+  hosts: 'Hosts',
+  match: 'Match conditions',
+  headers: 'Header rules',
+  rateLimit: 'Rate limit',
+  cors: 'CORS',
+  affinity: 'Affinity',
+  auth: 'Authentication',
+  ipFilter: 'IP filter',
+  maintenance: 'Maintenance',
+  retry: 'Retry policy',
+  timeouts: 'Timeouts',
+  pinning: 'Pinning rules',
+};
+
+describe('EndpointPolicyEditor navigation', () => {
+  it('lists every section and renders each one', () => {
+    setup();
+    expect(screen.getAllByRole('tab')).toHaveLength(ENDPOINT_POLICY_SECTIONS.length);
+    for (const key of ENDPOINT_POLICY_SECTIONS) {
+      openSection(SECTION_LABELS[key]);
+      expect(screen.getByRole('tab', { name: new RegExp(`^${SECTION_LABELS[key]}`) })).toHaveAttribute('aria-selected', 'true');
+      expect(within(panel()).getByRole('heading', { name: SECTION_LABELS[key] })).toBeInTheDocument();
+    }
+  });
+
+  it('shows counts and enabled markers in the navigator', () => {
+    setup({ hosts: ['a.example.com', 'b.example.com'], rateLimit: { enabled: true } });
+    expect(screen.getByRole('tab', { name: /^Hosts/ })).toHaveTextContent('2');
+    expect(screen.getByRole('tab', { name: /^Rate limit/ })).toHaveTextContent('Enabled');
+    expect(screen.getByRole('tab', { name: /^Match conditions/ })).not.toHaveTextContent(/\d/);
+  });
+
+  it('honors initialSection', () => {
+    setup({}, { initialSection: 'timeouts' });
+    expect(within(panel()).getByRole('heading', { name: 'Timeouts' })).toBeInTheDocument();
+  });
+});
+
+describe('hosts', () => {
+  it('adds (comma separated), dedupes, and removes hosts', () => {
+    const { state } = setup();
+    type(within(panel()).getByLabelText('Hosts'), 'a.example.com, *.b.example.com');
+    fireEvent.click(within(panel()).getByRole('button', { name: /Add/ }));
+    expect(state.current.hosts).toEqual(['a.example.com', '*.b.example.com']);
+    type(within(panel()).getByLabelText('Hosts'), 'a.example.com');
+    fireEvent.keyDown(within(panel()).getByLabelText('Hosts'), { key: 'Enter' });
+    expect(state.current.hosts).toEqual(['a.example.com', '*.b.example.com']);
+    fireEvent.click(within(panel()).getByRole('button', { name: 'Remove a.example.com' }));
+    expect(state.current.hosts).toEqual(['*.b.example.com']);
+  });
+});
+
+describe('match conditions', () => {
+  it('adds a row, edits every field, and removes it', () => {
+    const { state } = setup();
+    openSection('Match conditions');
+    fireEvent.click(screen.getByRole('button', { name: /Add condition/ }));
+    const row = screen.getByTestId('match-row-0');
+    fireEvent.change(within(row).getByLabelText('Source'), { target: { value: 'Query' } });
+    type(within(row).getByLabelText('Name'), 'version');
+    fireEvent.change(within(row).getByLabelText('Operator'), { target: { value: 'In' } });
+    type(within(row).getByLabelText('Value'), 'v1,v2');
+    fireEvent.click(within(row).getByLabelText('Ignore case'));
+    expect(state.current.matchConditions).toEqual([{ source: 'Query', name: 'version', operator: 'In', value: 'v1,v2', ignoreCase: true }]);
+    fireEvent.click(within(row).getByRole('button', { name: 'Remove' }));
+    expect(state.current.matchConditions).toEqual([]);
+  });
+
+  it('disables the value for Present/Absent operators', () => {
+    setup({ matchConditions: [{ source: 'Header', name: 'x-a', operator: 'Present', value: null }] });
+    openSection('Match conditions');
+    expect(within(screen.getByTestId('match-row-0')).getByLabelText('Value')).toBeDisabled();
+  });
+});
+
+describe('header rules', () => {
+  const rules = [
+    { phase: 'Request', action: 'Set', name: 'x-one', value: '1' },
+    { phase: 'Response', action: 'Remove', name: 'x-sb-origin-id', value: null },
+  ];
+
+  it('shows template variable help and disables the value for Remove', () => {
+    setup({ headerRules: rules });
+    openSection('Header rules');
+    expect(screen.getByText('Template variables')).toBeInTheDocument();
+    expect(screen.getByText(/\{client_ip\}/)).toBeInTheDocument();
+    expect(within(screen.getByTestId('header-row-1')).getByLabelText('Value')).toBeDisabled();
+    expect(within(screen.getByTestId('header-row-0')).getByLabelText('Value')).not.toBeDisabled();
+  });
+
+  it('reorders, edits, adds, and removes rules', () => {
+    const { state } = setup({ headerRules: rules });
+    openSection('Header rules');
+    fireEvent.click(within(screen.getByTestId('header-row-1')).getByRole('button', { name: 'Move up' }));
+    expect(state.current.headerRules.map((r) => r.name)).toEqual(['x-sb-origin-id', 'x-one']);
+    expect(within(screen.getByTestId('header-row-0')).getByRole('button', { name: 'Move up' })).toBeDisabled();
+    expect(within(screen.getByTestId('header-row-1')).getByRole('button', { name: 'Move down' })).toBeDisabled();
+    fireEvent.change(within(screen.getByTestId('header-row-1')).getByLabelText('Phase'), { target: { value: 'Response' } });
+    fireEvent.change(within(screen.getByTestId('header-row-1')).getByLabelText('Action'), { target: { value: 'Add' } });
+    type(within(screen.getByTestId('header-row-1')).getByLabelText('Value'), '{request_id}');
+    expect(state.current.headerRules[1]).toEqual({ phase: 'Response', action: 'Add', name: 'x-one', value: '{request_id}' });
+    fireEvent.click(screen.getByRole('button', { name: /Add rule/ }));
+    expect(state.current.headerRules[2]).toEqual({ phase: 'Request', action: 'Set', name: '', value: '' });
+    fireEvent.click(within(screen.getByTestId('header-row-0')).getByRole('button', { name: 'Remove' }));
+    expect(state.current.headerRules.map((r) => r.name)).toEqual(['x-one', '']);
+  });
+});
+
+describe('rate limit', () => {
+  it('edits all fields and only enables the key name for named sources', () => {
+    const { state } = setup();
+    openSection('Rate limit');
+    const p = panel();
+    expect(within(p).getByLabelText('Key name')).toBeDisabled();
+    fireEvent.click(within(p).getByLabelText('Enforce rate limit'));
+    type(within(p).getByLabelText('Requests per window'), '10');
+    type(within(p).getByLabelText('Window (seconds)'), '');
+    type(within(p).getByLabelText('Burst'), '20');
+    fireEvent.change(within(p).getByLabelText('Key source'), { target: { value: 'Header' } });
+    expect(within(p).getByLabelText('Key name')).not.toBeDisabled();
+    type(within(p).getByLabelText('Key name'), 'x-tenant');
+    fireEvent.click(within(p).getByLabelText(/RateLimit-Limit/));
+    expect(state.current.rateLimit).toEqual({
+      enabled: true,
+      permitLimit: 10,
+      windowSeconds: '',
+      burst: 20,
+      keySource: 'Header',
+      keyName: 'x-tenant',
+      includeHeaders: false,
+    });
+    expect(buildEndpointPayload(state.current).rateLimit.windowSeconds).toBe(60);
+    expect(within(p).getByText('Range 1 to 1000000.')).toBeInTheDocument();
+  });
+
+  it('offers every key source', () => {
+    setup();
+    openSection('Rate limit');
+    const options = within(within(panel()).getByLabelText('Key source')).getAllByRole('option').map((o) => o.value);
+    expect(options).toEqual(['ClientIp', 'Header', 'Cookie', 'Query', 'RouteParameter', 'AuthIdentity', 'Global']);
+  });
+});
+
+describe('CORS', () => {
+  it('switches between inherit and custom and edits the custom policy', () => {
+    const { state } = setup();
+    openSection('CORS');
+    expect(screen.getByLabelText('Inherit global default')).toBeChecked();
+    expect(screen.getByText(/uses the global CORS policy/)).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('Custom for this endpoint'));
+    expect(state.current.cors).toMatchObject({ enabled: true, allowedHeaders: ['*'], maxAgeSeconds: 600 });
+    type(screen.getByLabelText('Allowed origins'), 'https://app.example.com');
+    fireEvent.keyDown(screen.getByLabelText('Allowed origins'), { key: 'Enter' });
+    type(screen.getByLabelText('Allowed methods'), 'get');
+    fireEvent.keyDown(screen.getByLabelText('Allowed methods'), { key: 'Enter' });
+    type(screen.getByLabelText('Exposed headers'), 'x-request-id');
+    fireEvent.keyDown(screen.getByLabelText('Exposed headers'), { key: 'Enter' });
+    fireEvent.click(screen.getByLabelText('Allow credentials'));
+    type(screen.getByLabelText('Preflight max age (seconds)'), '120');
+    expect(state.current.cors.allowedOrigins).toEqual(['https://app.example.com']);
+    expect(state.current.cors.allowedMethods).toEqual(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']);
+    expect(state.current.cors.exposedHeaders).toEqual(['x-request-id']);
+    expect(state.current.cors.allowCredentials).toBe(true);
+    expect(state.current.cors.maxAgeSeconds).toBe(120);
+    fireEvent.click(screen.getByLabelText('Inherit global default'));
+    expect(state.current.cors).toBeNull();
+  });
+
+  it('uppercases added methods', () => {
+    const { state } = setup({ cors: { enabled: true, allowedMethods: [] } });
+    openSection('CORS');
+    type(screen.getByLabelText('Allowed methods'), 'patch');
+    fireEvent.keyDown(screen.getByLabelText('Allowed methods'), { key: 'Enter' });
+    expect(state.current.cors.allowedMethods).toEqual(['PATCH']);
+  });
+});
+
+describe('affinity', () => {
+  it('edits key source (legacy default, no Global) and cookie settings', () => {
+    const { state } = setup();
+    openSection('Affinity');
+    const p = panel();
+    const opts = within(within(p).getByLabelText('Key source')).getAllByRole('option').map((o) => o.value);
+    expect(opts).toEqual(['', 'ClientIp', 'Header', 'Cookie', 'Query', 'RouteParameter', 'AuthIdentity']);
+    fireEvent.change(within(p).getByLabelText('Key source'), { target: { value: 'Cookie' } });
+    type(within(p).getByLabelText('Key name'), 'session');
+    fireEvent.click(within(p).getByLabelText('Issue and honor the affinity cookie'));
+    type(within(p).getByLabelText('Cookie name'), 'sb-aff');
+    type(within(p).getByLabelText('Lifetime (seconds)'), '3600');
+    type(within(p).getByLabelText('Path'), '/api');
+    fireEvent.change(within(p).getByLabelText('SameSite'), { target: { value: 'Strict' } });
+    fireEvent.click(within(p).getByLabelText('Secure'));
+    fireEvent.click(within(p).getByLabelText('HttpOnly'));
+    expect(state.current.affinity).toEqual({
+      keySource: 'Cookie',
+      keyName: 'session',
+      cookie: { enabled: true, name: 'sb-aff', ttlSeconds: 3600, path: '/api', secure: true, httpOnly: false, sameSite: 'Strict' },
+    });
+    fireEvent.change(within(p).getByLabelText('Key source'), { target: { value: '' } });
+    expect(state.current.affinity.keySource).toBeNull();
+  });
+});
+
+describe('authentication', () => {
+  it('edits API key settings and static keys', () => {
+    const { state } = setup();
+    openSection('Authentication');
+    fireEvent.click(screen.getByLabelText('Accept API keys'));
+    type(screen.getByLabelText('Header name'), 'x-key');
+    type(screen.getByLabelText('Query parameter'), 'api_key');
+    fireEvent.click(screen.getByRole('button', { name: /Add key/ }));
+    const row = screen.getByTestId('apikey-row-0');
+    type(within(row).getByLabelText('Name'), 'ci');
+    type(within(row).getByLabelText('Key'), 'k'.repeat(20));
+    type(within(row).getByLabelText('SHA-256'), 'a'.repeat(64));
+    fireEvent.click(within(row).getByLabelText('Active'));
+    fireEvent.click(screen.getByLabelText(/credential bearer tokens/));
+    fireEvent.click(screen.getByLabelText('Strip the key before forwarding'));
+    fireEvent.click(screen.getByLabelText(/Also invoke the authentication callback/));
+    const ak = state.current.authentication.apiKey;
+    expect(ak).toMatchObject({ enabled: true, headerName: 'x-key', queryParameter: 'api_key', useCredentialStore: false, stripFromRequest: false });
+    expect(ak.keys).toEqual([{ name: 'ci', key: 'k'.repeat(20), keySha256: 'a'.repeat(64), active: false }]);
+    expect(state.current.authentication.invokeCallback).toBe(true);
+    // Key input is masked until revealed.
+    expect(within(row).getByLabelText('Key')).toHaveAttribute('type', 'password');
+    fireEvent.click(within(row).getByRole('button', { name: 'Show' }));
+    expect(within(row).getByLabelText('Key')).toHaveAttribute('type', 'text');
+    fireEvent.click(within(row).getByRole('button', { name: 'Remove' }));
+    expect(state.current.authentication.apiKey.keys).toEqual([]);
+  });
+
+  it('edits JWT settings including lists and claim dictionaries', () => {
+    const { state } = setup({ authentication: { jwt: { requiredClaims: { role: 'admin' } } } });
+    openSection('Authentication');
+    fireEvent.click(screen.getByLabelText('Accept JWT bearer tokens'));
+    type(screen.getByLabelText('JWKS URL'), 'https://issuer.example.com/jwks');
+    type(screen.getByLabelText('Signing key (HMAC)'), 'x'.repeat(32));
+    type(screen.getByLabelText('Identity claim'), 'email');
+    type(screen.getByLabelText('Clock skew (seconds)'), '30');
+    type(screen.getByLabelText('JWKS refresh (seconds)'), '600');
+    type(screen.getByLabelText('Valid issuers'), 'https://issuer.example.com');
+    fireEvent.keyDown(screen.getByLabelText('Valid issuers'), { key: 'Enter' });
+    type(screen.getByLabelText('Valid audiences'), 'api');
+    fireEvent.keyDown(screen.getByLabelText('Valid audiences'), { key: 'Enter' });
+    type(screen.getByLabelText('Allowed algorithms'), 'RS256');
+    fireEvent.keyDown(screen.getByLabelText('Allowed algorithms'), { key: 'Enter' });
+
+    const required = screen.getByRole('group', { name: 'Required claims' });
+    expect(within(required).getByText('role')).toBeInTheDocument();
+    type(within(required).getByLabelText('Value role'), 'owner');
+    type(within(required).getByLabelText('Claim'), 'tenant');
+    type(within(required).getByLabelText('Value'), 'acme');
+    fireEvent.click(within(required).getByRole('button', { name: /Add/ }));
+
+    const forwarded = screen.getByRole('group', { name: 'Forwarded claims' });
+    type(within(forwarded).getByLabelText('Claim'), 'sub');
+    type(within(forwarded).getByLabelText('Header'), 'x-user-id');
+    fireEvent.keyDown(within(forwarded).getByLabelText('Header'), { key: 'Enter' });
+
+    const jwt = state.current.authentication.jwt;
+    expect(jwt).toMatchObject({
+      enabled: true,
+      jwksUrl: 'https://issuer.example.com/jwks',
+      signingKey: 'x'.repeat(32),
+      identityClaim: 'email',
+      clockSkewSeconds: 30,
+      jwksRefreshSeconds: 600,
+      validIssuers: ['https://issuer.example.com'],
+      validAudiences: ['api'],
+      allowedAlgorithms: ['RS256'],
+      requiredClaims: { role: 'owner', tenant: 'acme' },
+      forwardClaims: { sub: 'x-user-id' },
+    });
+    fireEvent.click(within(required).getByRole('button', { name: 'Remove role' }));
+    expect(state.current.authentication.jwt.requiredClaims).toEqual({ tenant: 'acme' });
+  });
+});
+
+describe('IP filter', () => {
+  it('edits mode and CIDRs and warns about an empty allow list', () => {
+    const { state } = setup();
+    openSection('IP filter');
+    fireEvent.click(screen.getByLabelText('Enforce IP filter'));
+    expect(screen.getByRole('note')).toHaveTextContent('rejects every request');
+    type(screen.getByLabelText('Addresses and CIDR ranges'), '10.0.0.0/8 ::1');
+    fireEvent.keyDown(screen.getByLabelText('Addresses and CIDR ranges'), { key: 'Enter' });
+    expect(screen.queryByRole('note')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Mode'), { target: { value: 'Deny' } });
+    expect(state.current.ipFilter).toEqual({ enabled: true, mode: 'Deny', cidrs: ['10.0.0.0/8', '::1'] });
+  });
+});
+
+describe('maintenance', () => {
+  it('edits every field', () => {
+    const { state } = setup();
+    openSection('Maintenance');
+    fireEvent.click(screen.getByLabelText('Maintenance mode'));
+    type(screen.getByLabelText('Status code'), '502');
+    type(screen.getByLabelText('Content type'), 'text/plain');
+    type(screen.getByLabelText('Body'), 'Back soon ({request_id})');
+    type(screen.getByLabelText('Retry-After (seconds)'), '120');
+    expect(state.current.maintenance).toEqual({ enabled: true, statusCode: 502, contentType: 'text/plain', body: 'Back soon ({request_id})', retryAfterSeconds: 120 });
+    expect(screen.getByLabelText('Body').tagName).toBe('TEXTAREA');
+  });
+});
+
+describe('retry and timeouts', () => {
+  it('edits the retry policy, rejecting non-numeric status codes', () => {
+    const { state } = setup();
+    openSection('Retry policy');
+    const codes = screen.getByLabelText('Retry on status codes');
+    type(codes, 'abc');
+    fireEvent.keyDown(codes, { key: 'Enter' });
+    expect(codes).toHaveClass('pol-invalid');
+    expect(state.current.retryPolicy?.retryOnStatusCodes ?? []).toEqual([]);
+    type(codes, '502, 503');
+    fireEvent.keyDown(codes, { key: 'Enter' });
+    expect(codes).not.toHaveClass('pol-invalid');
+    type(screen.getByLabelText('Backoff base (ms)'), '100');
+    type(screen.getByLabelText('Backoff max (ms)'), '1000');
+    type(screen.getByLabelText('Retry budget (%)'), '20');
+    type(screen.getByLabelText('Budget minimum retries'), '5');
+    type(screen.getByLabelText('Budget window (seconds)'), '30');
+    type(screen.getByLabelText('Max Retry-After wait (ms)'), '500');
+    fireEvent.click(screen.getByLabelText('Jitter'));
+    fireEvent.click(screen.getByLabelText('Respect upstream Retry-After'));
+    expect(state.current.retryPolicy).toEqual({
+      retryOnStatusCodes: [502, 503],
+      backoffBaseMs: 100,
+      backoffMaxMs: 1000,
+      jitter: false,
+      budgetPercent: 20,
+      budgetMinRetries: 5,
+      budgetWindowSeconds: 30,
+      respectRetryAfter: false,
+      maxRetryAfterMs: 500,
+    });
+  });
+
+  it('edits the timeouts', () => {
+    const { state } = setup();
+    openSection('Timeouts');
+    type(screen.getByLabelText('Connect timeout (ms)'), '2000');
+    type(screen.getByLabelText('Response headers timeout (ms)'), '5000');
+    type(screen.getByLabelText('Streaming idle timeout (ms)'), '30000');
+    expect(state.current.timeouts).toEqual({ connectTimeoutMs: 2000, responseHeadersTimeoutMs: 5000, idleTimeoutMs: 30000 });
+  });
+});
+
+describe('pinning rules', () => {
+  it('offers bound origins, flags an unbound current origin, and edits a rule', () => {
+    const { state } = setup({ pinningRules: [{ name: 'vip', keySource: 'Header', keyName: 'x-tenant', values: ['a'], origin: 'gone', fallback: 'Pool' }] }, { boundOrigins: ['o1', 'o2'] });
+    openSection('Pinning rules');
+    const rule = screen.getByTestId('pinning-row-0');
+    const originSelect = within(rule).getByLabelText('Origin');
+    expect(within(originSelect).getAllByRole('option').map((o) => o.textContent)).toEqual(['Select an origin…', 'o1', 'o2', 'gone (not bound)']);
+    fireEvent.change(originSelect, { target: { value: 'o2' } });
+    fireEvent.change(within(rule).getByLabelText('When the origin is unavailable'), { target: { value: 'Reject' } });
+    const values = within(rule).getByLabelText('Values');
+    type(values, 'tenant b');
+    fireEvent.keyDown(values, { key: 'Enter' });
+    fireEvent.click(within(rule).getByLabelText('Enabled'));
+    expect(state.current.pinningRules[0]).toEqual({
+      name: 'vip',
+      enabled: false,
+      keySource: 'Header',
+      keyName: 'x-tenant',
+      values: ['a', 'tenant b'],
+      origin: 'o2',
+      fallback: 'Reject',
+    });
+    const keySources = within(within(rule).getByLabelText('Key source')).getAllByRole('option').map((o) => o.value);
+    expect(keySources).not.toContain('Global');
+  });
+
+  it('adds, reorders, and removes rules; falls back to a text origin when bindings are unknown', () => {
+    const { state } = setup({}, { boundOrigins: null });
+    openSection('Pinning rules');
+    fireEvent.click(screen.getByRole('button', { name: /Add rule/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Add rule/ }));
+    type(within(screen.getByTestId('pinning-row-0')).getByLabelText('Origin'), 'first');
+    type(within(screen.getByTestId('pinning-row-1')).getByLabelText('Origin'), 'second');
+    fireEvent.click(within(screen.getByTestId('pinning-row-1')).getByRole('button', { name: 'Move up' }));
+    expect(state.current.pinningRules.map((r) => r.origin)).toEqual(['second', 'first']);
+    fireEvent.click(within(screen.getByTestId('pinning-row-0')).getByRole('button', { name: 'Remove' }));
+    expect(state.current.pinningRules.map((r) => r.origin)).toEqual(['first']);
+  });
+
+  it('hints when no origins are bound', () => {
+    setup({}, { boundOrigins: [] });
+    openSection('Pinning rules');
+    expect(screen.getByText(/Attach origins on the Origins tab/)).toBeInTheDocument();
+  });
+});
+
+describe('read-only and round trip', () => {
+  it('disables every input and hides add/remove controls when read-only', () => {
+    setup({ hosts: ['a.example.com'], headerRules: [{ name: 'x', value: '1' }], pinningRules: [{ origin: 'o', values: ['v'] }] }, { readOnly: true });
+    for (const key of ENDPOINT_POLICY_SECTIONS) {
+      openSection(SECTION_LABELS[key]);
+      const p = panel();
+      p.querySelectorAll('input, select, textarea').forEach((el) => {
+        if (el.type !== 'radio') expect(el).toBeDisabled();
+      });
+      expect(within(p).queryByRole('button', { name: /^(Add|Remove)/ })).toBeNull();
+    }
+  });
+
+  it('preserves unknown fields through edits', () => {
+    const initial = {
+      guid: 'g',
+      identifier: 'ep',
+      futureField: { a: 1 },
+      rateLimit: { enabled: false, futureLimitField: 'x' },
+      routes: [{ id: 1 }],
+    };
+    const { state } = setup(initial);
+    openSection('Rate limit');
+    fireEvent.click(screen.getByLabelText('Enforce rate limit'));
+    const payload = buildEndpointPayload(state.current);
+    expect(payload.futureField).toEqual({ a: 1 });
+    expect(payload.rateLimit).toMatchObject({ enabled: true, futureLimitField: 'x' });
+    expect(payload.guid).toBe('g');
+    expect(payload.routes).toBeUndefined();
+  });
+});
