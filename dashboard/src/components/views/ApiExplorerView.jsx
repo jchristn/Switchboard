@@ -14,6 +14,7 @@ import {
   ConfirmModal,
   Icons,
 } from '../ui';
+import { useFormatters } from '../../hooks/useFormatters';
 import { redactHeaderRows, redactJsonBody } from '../../utils/redact';
 import './ApiExplorerView.css';
 
@@ -181,6 +182,7 @@ const newHeaderRow = () => ({ id: `h${(rowSeq += 1)}`, key: '', value: '' });
 
 function ApiExplorerView() {
   const { t } = useTranslation();
+  const fmt = useFormatters();
   const { apiClient, serverUrl } = useAuth();
   const base = stripTrailingSlash(serverUrl);
 
@@ -916,10 +918,10 @@ function ApiExplorerView() {
                       title={t('apiExplorer.responseStatusTip')}
                     />
                     <span className="api-explorer__meta" title={t('apiExplorer.durationTip')}>
-                      {t('apiExplorer.duration')}: {response.durationMs} ms
+                      {t('apiExplorer.duration')}: {fmt.duration(response.durationMs)}
                     </span>
                     <span className="api-explorer__meta" title={t('apiExplorer.sizeTip')}>
-                      {t('apiExplorer.size')}: {response.bytes} B
+                      {t('apiExplorer.size')}: {fmt.bytes(response.bytes)}
                     </span>
                   </div>
 
@@ -978,11 +980,11 @@ function ApiExplorerView() {
                       </div>
                       <div>
                         <dt title={t('apiExplorer.durationTip')}>{t('apiExplorer.duration')}</dt>
-                        <dd>{response.durationMs} ms</dd>
+                        <dd>{fmt.duration(response.durationMs)}</dd>
                       </div>
                       <div>
                         <dt title={t('apiExplorer.sizeTip')}>{t('apiExplorer.size')}</dt>
-                        <dd>{response.bytes} B</dd>
+                        <dd>{fmt.bytes(response.bytes)}</dd>
                       </div>
                     </dl>
                   )}

@@ -1066,7 +1066,7 @@ function CompressionSection({ p, set, readOnly, t }) {
           <thead>
             <tr>
               <th scope="col" title={t('policies.compression.previewClientTip')}>{t('policies.compression.previewClient')}</th>
-              <th scope="col" title={t('policies.compression.previewHeaderTip')}>Accept-Encoding</th>
+              <th scope="col" title={t('policies.compression.previewHeaderTip')}>{'Accept-Encoding'}</th>
               <th scope="col" title={t('policies.compression.previewResultTip')}>{t('policies.compression.previewResult')}</th>
             </tr>
           </thead>

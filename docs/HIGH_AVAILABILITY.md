@@ -1,0 +1,350 @@
+# Running Switchboard with high availability
+
+One Switchboard process is a single point of failure for everything behind it. Restart it to apply a setting,
+patch its host, or lose the VM, and every origin it fronts goes dark at once. This guide covers running two or
+more Switchboard instances so that clients keep working when one of them goes away.
+
+Several instances need to agree about configuration, and Switchboard mostly handles that for you when they
+share a database. Clients also need one address that keeps working when an instance disappears, and that part
+is outside Switchboard: you put a floating IP managed by keepalived, a Kubernetes Service, or a cloud load
+balancer in front of it.
+
+Items marked (v7.0) describe features that ship in v7.0: the shared state store (`SharedState`), the origin
+drain API, and the management listener on its own port. Everything else describes behavior that already exists
+in v6.
+
+## Several instances on one database
+
+Point every instance at the same PostgreSQL database. SQLite is a file on one machine, so it can serve several
+processes on that machine at most, and it offers no protection against losing the machine. For more than one
+host, use PostgreSQL:
+
+```json
+"Database": {
+  "Type": "Postgres",
+  "Hostname": "db.internal",
+  "Port": 5432,
+  "DatabaseName": "switchboard",
+  "Username": "switchboard",
+  "Password": "use-a-real-password",
+  "Ssl": true
+}
+```
+
+The database becomes the component that has to stay up, so run it with its own failover: a managed service
+(RDS, Cloud SQL, Azure Database for PostgreSQL) or something like Patroni. Switchboard keeps serving with the
+configuration it last loaded when the database goes away. Each failed reload logs a warning, and the next
+successful one picks up whatever changed in the meantime. Credential checks, request history writes, and the
+management API read or write the database, so they fail until it returns.
+
+### How configuration moves between instances
+
+Every instance runs the same startup sequence. It creates the schema if needed, then copies the origins,
+endpoints, and blocked headers from its settings file into the database. That copy is insert-only: an
+identifier that already exists in the database is skipped, never overwritten. It then loads the full
+configuration from the database and starts serving.
+
+After startup, a background task in each instance (`ConfigurationReloadService`) polls the database every 3
+seconds. A change made through the management API or the dashboard on any instance, whether a new endpoint, an
+edited origin, a route, a mapping, a URL rewrite, or a blocked header, reaches every other instance within
+about 3 seconds, with no restart and no message bus. Two exceptions apply:
+
+- The poller runs only when `Management.Enable` is `true`. An instance with the management API turned off
+  reads the database once at startup and never again.
+- Objects defined in an instance's own `sb.json` are its baseline. The instance keeps them exactly as the file
+  describes them and takes only the objects that are *not* in its file from the database. If you edit a
+  file-defined endpoint through the API, the database row changes, but every instance whose file defines that
+  endpoint keeps using its file copy, even after a restart.
+
+The baseline rule decides how to organize configuration. Keep origins and endpoints in the database and
+manage them through the API or dashboard, and keep each `sb.json` down to instance-level settings
+(database, logging, listeners, secrets). If you prefer configuration in files, keep the files identical on
+every instance and change them all together.
+
+Global settings edited through the settings API (`PUT /_sb/v1.0/settings`) are written to the settings file of
+the instance that received the request, not to the database. Apply them to each instance, or distribute
+`sb.json` with your configuration management tool.
+
+On a fresh database, start one instance first and let it finish before starting the rest. Creating the schema,
+creating the default administrator, and importing the settings file are not coordinated between instances.
+
+### What must match on every instance
+
+A few values have to be identical everywhere, or traffic behaves differently depending on which instance a
+client reaches.
+
+`AffinityCookieSecret` signs the affinity cookies Switchboard issues. When it is not set, each process
+makes up a random secret at startup, and a cookie issued by instance A is ignored by instance B. The client
+then gets placed again and receives a new cookie, so it may land on a different origin. Switchboard logs a warning at
+startup when affinity cookies are enabled and the secret is missing.
+
+`Management.SecretEncryptionKey` encrypts stored credential tokens and the ACME account and certificate
+keys in the database. An instance with a different key cannot decrypt what another instance stored, so
+revealing a credential or loading the shared certificate fails on it. When the key is absent, Switchboard
+generates one and writes it back to that instance's `sb.json`, so instances that each generate their own end up with
+different keys.
+Generate one key (`openssl rand -base64 32`) and set it everywhere.
+
+The shared state store (v7.0), configured in the `SharedState` section (`Memory`, `Redis`, or `PepperX`), holds state
+that every instance needs to see: affinity learned from a response header, and rate limits with
+`RateLimit.Scope: Shared`. Point every instance at the same Redis or PepperX. With `Memory`, the default, each
+instance keeps its own copy, which is right for a single instance and wrong for several.
+`/_sb/v1.0/config/validate` warns when learned affinity is configured with the `Memory` store.
+
+Two more belong on this list even though a mismatch only costs efficiency. Endpoints with response caching
+should use the same `ResponseCache` store (Redis or PepperX) on every instance, or each instance fills and
+serves its own cache. Listener definitions (v7.0) should match too, unless you mean for instances to serve
+different ports. An endpoint bound to a listener that an instance lacks is inactive on that instance, and
+`config/validate` reports it.
+
+### What stays per instance
+
+Some state is local to each process by design. It explains most cases where two instances treat the same
+client differently.
+
+| State | Per instance | Notes |
+|---|---|---|
+| Rate limit buckets | Yes, unless `RateLimit.Scope` is `Shared` (v7.0) | With per-instance limits, N instances allow up to N times the configured rate in total. |
+| Active health checks and their history | Yes | Each instance probes every origin itself. Instances can briefly disagree about an origin that is flapping. |
+| Passive ejection | Yes | An origin ejected by A for returning 5xx may still get traffic from B until B sees the errors too. |
+| Open connections, in-flight requests, WebSockets | Yes | Lost with the instance. Clients reconnect through the shared address. |
+| Dashboard sign-in sessions | Yes | Held in memory. Point the dashboard at one instance; see below. |
+| In-memory response cache | Yes | Use a Redis or PepperX `ResponseCache` store to share it. |
+| Learned affinity with the `Memory` store (v7.0) | Yes | Use a shared `SharedState` store. |
+
+Sticky sessions based on a key (`StickySessionEnabled` with `Affinity.KeySource`) need no shared state at all.
+The key is mapped to an origin with rendezvous hashing over the origin identifiers and weights, so every
+instance makes the same choice as long as their views of origin health agree.
+
+Request history, credentials, users, and ACME certificates live in the database and are shared. Any instance can
+answer an HTTP-01 challenge that another instance requested, and an instance adopts a certificate that another
+one renewed.
+
+The dashboard talks to one instance's management API (on its own port, 9000 by default, in v7.0). Because
+sign-in sessions are per instance, a dashboard behind a round-robin balancer signs you out whenever a request
+lands on a different instance. Give the dashboard a fixed instance, or put the management port behind
+something with client affinity. Changes you make there still reach every instance through the database.
+
+## Draining an instance before a restart
+
+Switchboard stops its listeners as soon as it is told to exit. It has no drain period of its own, and its
+liveness endpoint (`/_sb/health`) answers `200 OK` for as long as the process is listening. So the drain has
+to happen in front of it: stop sending new connections to the instance, wait for the requests in flight to
+finish, then stop it.
+
+How you stop the new connections depends on the front end, and the sections below show each one. With
+keepalived, stop keepalived on the active host so the address moves. In Kubernetes, the pod leaves the Service
+endpoints when it starts terminating, and a `preStop` delay gives that time to spread. With a cloud load
+balancer, deregister the instance and wait out its deregistration delay. How long to wait is your longest
+normal request. A minute covers most APIs, while long downloads, Server-Sent Events, and WebSockets may need
+more or may simply have to reconnect.
+
+Don't confuse this with draining an *origin*. `POST /_sb/v1.0/origins/{id}/drain` (v7.0) stops
+Switchboard from sending new requests to one of your backends so you can restart that backend. Its state is
+stored in the database, so one call drains the origin on every Switchboard instance within one reload
+interval. `GET /_sb/v1.0/origins/{id}/drain` reports the requests still in flight, so a script can wait for
+zero before restarting the backend.
+
+## Active and standby with a floating address
+
+On hosts or VMs, the simplest setup is two Switchboard instances on two machines and one virtual IP that
+clients use. keepalived runs on both machines and uses VRRP to decide which one holds the address. The active
+machine answers traffic. The standby runs Switchboard too, warm: it has loaded the configuration, polls the
+database, and health-checks the origins, so it can take over the moment the address arrives.
+
+Both machines need to be on the same layer 2 network (or a cloud network that supports VRRP or a similar
+address move). Bind Switchboard's listeners to `*`, not to a specific address, so the instance accepts traffic
+for the virtual IP when it arrives. If you must bind to the virtual IP itself, set
+`net.ipv4.ip_nonlocal_bind=1` on both hosts so the standby can start without owning the address.
+
+keepalived learns whether Switchboard is up from a health script, which it runs every 2 seconds. Two
+failures in a row put that machine into the FAULT state, which hands the address to its peer. Probe the
+gateway listener that carries traffic, not just the management port, so a stuck gateway listener counts as
+down:
+
+```sh
+#!/bin/sh
+# /etc/keepalived/check_switchboard.sh
+# Exit 0 when the local Switchboard answers liveness on the gateway port.
+exec curl -fsS --max-time 2 -o /dev/null http://127.0.0.1:8000/_sb/health
+```
+
+Make it executable (`chmod 755`) and owned by root, and create the `keepalived_script` user that runs it
+(`useradd -r -s /sbin/nologin keepalived_script`). This is the reference `keepalived.conf` for the first
+machine:
+
+```conf
+# /etc/keepalived/keepalived.conf on sb-1 (10.0.0.11)
+global_defs {
+    router_id sb-1
+    enable_script_security
+    script_user keepalived_script
+}
+
+vrrp_script chk_switchboard {
+    script "/etc/keepalived/check_switchboard.sh"
+    interval 2      # seconds between checks
+    timeout 3       # a check that takes longer counts as failed
+    fall 2          # failures before this node gives up the address
+    rise 2          # successes before it may take the address again
+}
+
+vrrp_instance SWITCHBOARD {
+    state BACKUP            # both nodes start as BACKUP; priority picks the master
+    interface eth0
+    virtual_router_id 51    # same on both nodes, unique on the network segment
+    priority 150            # 100 on sb-2
+    advert_int 1
+    authentication {
+        auth_type PASS
+        auth_pass sbvrrp1   # same on both nodes, at most 8 characters
+    }
+    unicast_src_ip 10.0.0.11
+    unicast_peer {
+        10.0.0.12
+    }
+    virtual_ipaddress {
+        10.0.0.10/24 dev eth0
+    }
+    track_script {
+        chk_switchboard
+    }
+}
+```
+
+The second machine uses the same file with `router_id sb-2`, `priority 100`, `unicast_src_ip 10.0.0.12`, and
+`10.0.0.11` as its peer. Unicast keeps VRRP working on networks that drop multicast, which includes most cloud
+VPCs. Drop the `unicast_*` lines to use multicast instead.
+
+With this configuration the address moves back to sb-1 when it recovers, which is a second brief interruption.
+If you'd rather it stay where it is until the next failure, add `nopreempt` to both nodes. Both already start
+as `BACKUP`, which `nopreempt` requires.
+
+A failover takes about `fall × interval` seconds to detect (4 seconds here), plus a second or so for the
+address to move and the network to learn the new MAC address. Connections that were open on the failed
+instance are lost, and clients reconnect to the same address. To restart the active instance on purpose,
+drain it first: stop keepalived on it (`systemctl stop keepalived`), wait for its requests in flight to
+finish, restart Switchboard, then start keepalived again.
+
+Active and standby leaves half the capacity idle. If you need both machines serving, run two VRRP instances
+with two virtual IPs, each machine primary for one, and publish both addresses in DNS.
+
+### Docker Compose cannot float an address
+
+Docker Compose runs containers on one host, and a virtual IP that moves between hosts is a property of the
+host network, not of a container. Two Switchboard containers in one Compose project share their host's fate,
+so they protect you against a crashed process but not a lost machine. Compose has no way to move an address
+between machines.
+
+For a Compose deployment, pick one of these:
+
+- Two entry ports: run two Switchboard containers on one host, publish them on different ports (8000 and
+  8001, say), and let whatever sits in front, such as a cloud load balancer or a client that knows both
+  addresses, fail over between them. That covers process crashes and rolling restarts.
+- DNS with health checks: run Compose on two hosts against the same PostgreSQL, and publish both hosts
+  under one name with a DNS service that health-checks `/_sb/health` and withdraws failed records
+  (Route 53 failover or multivalue answers, Cloudflare load balancing, NS1, and so on). Failover takes as long
+  as the record TTL plus the check interval, so keep the TTL short.
+- keepalived on the hosts: run keepalived on each Docker host, as in the previous section, with Switchboard
+  in a container that publishes its ports on the host.
+
+## Kubernetes
+
+In Kubernetes, a Service in front of several replicas provides the shared address. Run Switchboard as a
+Deployment with two or more replicas, all pointing at the same PostgreSQL, and mount the shared `sb.json` from a
+Secret. Set `Management.SecretEncryptionKey` in it explicitly, because a Secret mount is read-only and
+Switchboard cannot write a generated key back.
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: switchboard
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: switchboard
+  template:
+    metadata:
+      labels:
+        app: switchboard
+    spec:
+      terminationGracePeriodSeconds: 75
+      containers:
+        - name: switchboard
+          image: jchristn77/switchboard:v7.0.0
+          ports:
+            - name: http
+              containerPort: 8000
+            - name: management
+              containerPort: 9000
+          volumeMounts:
+            - name: config
+              mountPath: /app/sb.json
+              subPath: sb.json
+          readinessProbe:
+            httpGet:
+              path: /_sb/health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 2
+          livenessProbe:
+            httpGet:
+              path: /_sb/health
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 15
+      volumes:
+        - name: config
+          secret:
+            secretName: switchboard-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: switchboard
+spec:
+  selector:
+    app: switchboard
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+```
+
+Readiness and liveness both use `/_sb/health` on the gateway port. A pod is ready once Switchboard is listening,
+and it stays ready while the process answers. Readiness does not check the database, which is deliberate:
+a database outage should not pull every replica out of the Service at once, since they keep serving the
+configuration they have.
+
+The `preStop` sleep is the drain. When a pod is deleted, Kubernetes removes it from the Service endpoints and
+runs `preStop` at the same time, but kube-proxy and any ingress controller take a few seconds to notice. The
+15-second sleep keeps Switchboard serving during that window. Only then does the container get SIGTERM.
+`terminationGracePeriodSeconds` has to cover the sleep plus your longest normal request. The `sleep` action
+needs Kubernetes 1.30 or later. On older clusters use `exec` with `command: ["sleep", "15"]`.
+
+Expose the management port with a separate Service. For the dashboard, either set
+`sessionAffinity: ClientIP` on that Service or reach one pod with `kubectl port-forward`, because dashboard
+sessions are per pod. A PodDisruptionBudget with `minAvailable: 1` and pod anti-affinity across nodes are
+worth adding too, so that node maintenance never takes every replica at once.
+
+## Checklist
+
+Before calling a deployment highly available, check that:
+
+- every instance points at the same PostgreSQL, and that database has its own failover;
+- `AffinityCookieSecret` and `Management.SecretEncryptionKey` are set, and identical everywhere;
+- `SharedState` (v7.0) and `ResponseCache` point at the same Redis or PepperX on every instance, if you use
+  learned affinity, shared rate limits, or caching;
+- `Management.Enable` is `true` on every instance that should pick up configuration changes;
+- origins and endpoints live in the database, or the settings files are identical;
+- something in front of Switchboard owns the client-facing address, and it health-checks `/_sb/health`;
+- restarts drain first: take the instance out of the front end, wait, then stop it.
+
+Then stop the active instance under load and watch what clients see: how many requests fail, for how long,
+and whether long-lived connections come back on their own.

@@ -129,3 +129,22 @@ language selector is on the login screen and in the topbar; the choice persists 
 `document.documentElement` `lang`/`dir`. Append `?lang=cimode` to see raw keys, or `?lang=de` to force a
 locale. To add a language, add an entry to `src/i18n/localeRegistry.js` and a catalog under
 `src/i18n/locales/<code>/`.
+
+CI runs three checks on every push, and you can run them locally:
+
+```bash
+npm run i18n:check # every locale has exactly the English key set and placeholders; no unused keys
+npm run lint       # also fails on JSX text with letters and on words in title, aria-label, placeholder, ...
+npm run test       # includes the pseudo-locale render tests in src/i18n/pseudo.test.jsx
+```
+
+`i18n:check` treats a key as used when it appears as a string literal in `src/` or when a template literal
+such as `` t(`policies.sections.${s}`) `` can build it. A key built some other way (string concatenation,
+for example) is reported as unused, so build dynamic keys with template literals. Product names and
+protocol constants that stay in English, such as a header name, are written as an expression
+(`{'Accept-Encoding'}`) so the lint rule lets them through and a reviewer can see the exception.
+
+Two pseudo-locales are available in the dev server and in tests, not in production builds or the
+selector. `?lang=en-XA` shows every catalog string accented, about 40% longer, and wrapped in `⟦ ⟧`, so
+clipped labels and any text that bypasses the catalog stand out. `?lang=ar-XB` keeps the English text but
+switches the page to right-to-left and wraps each string in bidi marks.

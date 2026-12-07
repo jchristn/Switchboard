@@ -135,6 +135,7 @@ one or more origin servers, and endpoints that map routes to those origins:
 - Source, full documentation, and issues: https://github.com/jchristn/switchboard
 - REST API reference: https://github.com/jchristn/switchboard/blob/main/REST_API.md
 - Policy reference: https://github.com/jchristn/switchboard/blob/main/POLICIES.md
+- High availability (several instances, keepalived, Kubernetes): https://github.com/jchristn/switchboard/blob/main/docs/HIGH_AVAILABILITY.md
 - Changelog: https://github.com/jchristn/switchboard/blob/main/CHANGELOG.md
 
 Licensed under the MIT license.

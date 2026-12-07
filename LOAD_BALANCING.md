@@ -180,6 +180,8 @@ no valid cookie are placed by the load-balancing mode; `Affinity.KeySource` does
 
 Set the same `AffinityCookieSecret` on every instance. Without it, each process generates a random secret and
 cookies stop working after a restart or on another instance.
+[docs/HIGH_AVAILABILITY.md](docs/HIGH_AVAILABILITY.md) lists the other settings that must match when you run
+several Switchboard instances, and how to put one address in front of them.
 
 ## Pinning rules
 

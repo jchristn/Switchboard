@@ -1,5 +1,27 @@
 # Change Log
 
+## v7.0.0 (in progress)
+
+Work on `feature/v7.0`, not yet released. See `V7_PLAN.md`.
+
+#### CI and repository baseline
+
+- The test workflow runs on every push to every branch and on every pull request. It runs `Test.Automated`
+  once instead of also running the xUnit and NUnit hosts (the build still compiles them), and uploads backend
+  and dashboard results even when a step fails. There is no PostgreSQL provider job yet, because the shared
+  test suites always use SQLite.
+- The README records that native AOT is not supported, and why, under `AOT support`.
+- Dashboard i18n checks run in CI: `npm run i18n:check` (every locale has the English key set and placeholders,
+  and every key is used), an ESLint rule against hard-coded UI text, and render tests in the `en-XA` and `ar-XB`
+  pseudo-locales, which are available in the dev server with `?lang=en-XA` or `?lang=ar-XB`. 41 unused keys were
+  removed from every catalog, the endpoint and origin name placeholders are translated, and the API Explorer
+  formats duration and size for the active locale.
+
+#### Documentation
+
+- `docs/HIGH_AVAILABILITY.md`: running several Switchboard instances on one database, what must match across
+  them, draining before a restart, active and standby with keepalived, and Kubernetes.
+
 ## Current Version
 
 v6.0.1
