@@ -457,6 +457,28 @@ cd switchboard/src
 dotnet build
 ```
 
+### AOT support
+
+**Not supported.** Switchboard runs on the regular .NET runtime (JIT) only, and there is no `Test.Aot` project.
+
+A trial `dotnet publish src/Switchboard.Server -f net10.0 -r osx-arm64 -p:PublishAot=true` (December 2026,
+v6.0.1 code) produced a native binary with 181 trim and AOT warnings (most call sites are reported twice, by
+the analyzer and by the ILC compiler), and that binary exits on its first
+JSON write with "Reflection-based serialization has been disabled for this application". The reasons:
+
+- Settings, API models, policies, the ACME store, cached responses, and request history are serialized with
+  reflection-based `System.Text.Json` (directly and through `SerializationHelper`), with no
+  `JsonSerializerContext` source generation. These calls account for nearly all of the IL2026 and IL3050
+  warnings, and `SerializationHelper` itself reports trim and AOT warnings (IL2104, IL3053).
+- `JsonStringEnumConverter` is used without a type argument, which needs runtime code generation.
+- `GatewayService` reads Watson's private request body field (`_DataAsBytes`) and the internal
+  `ContentLengthStream.InnerStream` property by reflection, and `PolicySchemaBuilder` builds the policy
+  schema by reflecting over policy types (IL2070, IL2075). The trimmer removes members that only
+  reflection reaches.
+
+Npgsql, Microsoft.Data.Sqlite, StackExchange.Redis, OpenTelemetry, and Watson reported no warnings in this
+trial, so the work to support AOT is mostly in Switchboard's own serialization code.
+
 ---
 
 ## Usage Examples
