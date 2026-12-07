@@ -43,7 +43,7 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 | L1 | Listener settings model and validation | E1 | M1 | Done (2026-12-07, bf4ae74) |
 | L2 | One web server per HTTP listener | E1 | L1 | Done (2026-12-07, bf4ae74) |
 | L3 | Endpoints bound to listeners | E1 | L2 | Done (2026-12-07, bf4ae74) |
-| L4 | Listeners in the API, dashboard, and telemetry | E1 | L3 | In progress (2026-12-07) |
+| L4 | Listeners in the API, dashboard, and telemetry | E1 | L3 | Done (2026-12-07, 1dc84f4); L4.4b open |
 | O1 | Origin `Type` | E2 | | Done (2026-12-07, 45163c0) |
 | O2 | Shared health and drain state (`HealthFrom`) | E2, E6 | O1 | Done (2026-12-07, 45163c0) |
 | O3 | Origin draining through the API | E6 | O2 | Merged (93bff64), verifying |
@@ -60,12 +60,13 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 | R1 | `V6_TO_V7_MIGRATION.md` | | M1, L3 | In progress: guide started with M1 and L1 to L3 |
 | R2 | Documentation | | all | Not started |
 | R3 | PepperX validation | E1, E2 | L4, T6 | Not started |
-| G1 | Readiness and graceful shutdown | E6, E13 | L2 | In progress (2026-12-07) |
+| G1 | Readiness and graceful shutdown | E6, E13 | L2 | Done (2026-12-07, 1dc84f4); G1.6 open |
 | H1 | Keep the client's `Host` header | E12 | | Done (2026-12-07, beeeb9f); follow-ups H1.5, H1.6 |
-| H2 | Request history volume controls | | L2 (for H2.2 only) | In progress: H2.2 in progress; H2.4, H2.6 open |
+| H2 | Request history volume controls | | L2 (for H2.2 only) | In progress: H2.4, H2.6 open |
 | O4 | Origin labels in telemetry | E10 | | Done (2026-12-07, 45163c0) |
 | P1 | PROXY protocol v2 to origins | E5 | T3 | In progress: TCP part (P1.1, P1.3, P1.4); HTTP part waits on Q10 |
-| R6 | High availability guide for Switchboard itself | E13 | | In progress: R6.5 after S1, O3, G1 |
+| R6 | High availability guide for Switchboard itself | E13 | | In progress: R6.5 (G1 done; remaining after S1/O3 review) |
+| U1 | Dashboard data table compliance | | | Not started |
 | B1 | Networking benchmarks | E1, E2 | L2, T3 | Not started |
 | R4 | Simulated user testing | | R1, R2 | Not started |
 | R5 | Version and artifacts | | all | Not started |
@@ -486,26 +487,36 @@ Log:
 
 ### L4. Listeners in the API, dashboard, and telemetry
 
-Status: Not started · Depends on: L3
+Status: Done · Depends on: L3
 
-- [ ] L4.1 Read-only API: `GET /_sb/v1.0/listeners` and `POST /_sb/v1.0/listeners/enumerate`
+- [x] L4.1 Read-only API: `GET /_sb/v1.0/listeners` and `POST /_sb/v1.0/listeners/enumerate`
       (`EnumerationResult`), and `GET /_sb/v1.0/listeners/{id}`. Each entry shows type, address, port, TLS,
       whether it is bound, and its endpoint count.
 - [ ] L4.4b Editing listeners in the dashboard's Settings page (today read-only; edited in `sb.json`).
-- [ ] L4.2 Dashboard: a Listeners view (read only, labeled as coming from the settings file) and a listener picker
+- [x] L4.2 Dashboard: a Listeners view (read only, labeled as coming from the settings file) and a listener picker
       on the endpoint form.
-- [ ] L4.3 Telemetry: add a `listener` label to `switchboard_requests_total`,
+- [x] L4.3 Telemetry: add a `listener` label to `switchboard_requests_total`,
       `switchboard_request_duration_seconds`, and the request body and response body histograms. Add a
       `switchboard.listener.id` attribute to server spans. Add a `listener` panel filter in Grafana.
-- [ ] L4.4 Request history: add a `listener_id` column (both drivers, with a migration), a filter in the API,
+- [x] L4.4 Request history: add a `listener_id` column (both drivers, with a migration), a filter in the API,
       and a column in the dashboard.
-- [ ] L4.5 Tests for the API (paging with `skip` and `continuationToken`), the history filter, and the dashboard
+- [x] L4.5 Tests for the API (paging with `skip` and `continuationToken`), the history filter, and the dashboard
       components.
 
 Acceptance criteria: an operator can see from the dashboard which listener served a request and which endpoints
 each listener serves.
 
 Log:
+- 2026-12-07: merged (1dc84f4). Routes `GET /_sb/v1.0/listeners`, `POST /listeners/enumerate`, `GET /listeners/{id}`.
+  Listeners come from the settings file and have no created time: every ordering sorts by `Id` (descending
+  orderings reverse it), the created filters are ignored, and the continuation token is the last `Id` on the page
+  (an unknown `Id` gives 400). A TCP listener reports `Bound`, `EndpointCount`, and `InFlight` only when its host
+  registers as an `IListenerHost` in `SwitchboardDaemon.Drainables` (T1). `listener` label (value `none` without a
+  listener) on `switchboard_requests_total`, `switchboard_request_duration_seconds`, and the body histograms;
+  `switchboard.listener.id` on server spans; Grafana listener filter. Column `request_history.listener_id` with an
+  index; history filter `listener` / `ListenerId`. Dashboard: read-only Listeners page under Provision, Listener
+  column and filter in history, and the endpoint form's picker reads `/listeners`. Suites `V7Unit_ListenerApi`,
+  `V7Int_ListenerApi`.
 
 ## Phase 2: Origins
 
@@ -793,23 +804,35 @@ Log:
 
 ### G1. Readiness and graceful shutdown
 
-Status: Not started · Depends on: L2 · PepperX: E6, E13
+Status: Done · Depends on: L2 · PepperX: E6, E13
 
 Found while writing the HA guide (R6): liveness always answers 200, and SIGTERM drains nothing, so a load
 balancer or Kubernetes in front of Switchboard cannot take an instance out of rotation before it stops.
 
-- [ ] G1.1 A readiness path (`/_sb/ready`) on every listener that answers 503 while the instance is starting,
+- [x] G1.1 A readiness path (`/_sb/ready`) on every listener that answers 503 while the instance is starting,
       draining, or shutting down, and 200 otherwise. Liveness keeps answering 200 while the process is up.
-- [ ] G1.2 On SIGTERM (and `SwitchboardDaemon.StopAsync`): report not ready, keep serving for
+- [x] G1.2 On SIGTERM (and `SwitchboardDaemon.StopAsync`): report not ready, keep serving for
       `Shutdown.ReadinessGraceMs` so load balancers notice, stop accepting, then wait for HTTP requests and TCP
       connections up to `Shutdown.DrainTimeoutMs`.
-- [ ] G1.3 A management route to drain the instance itself without stopping it (`POST /_sb/v1.0/instance/drain`
+- [x] G1.3 A management route to drain the instance itself without stopping it (`POST /_sb/v1.0/instance/drain`
       and `/undrain`), for active and standby switchover.
-- [ ] G1.4 Docker healthchecks and the Kubernetes example in `docs/HIGH_AVAILABILITY.md` use readiness.
-- [ ] G1.5 Tests: readiness flips during shutdown, in-flight requests complete, new connections are refused after
+- [x] G1.4 Docker healthchecks and the Kubernetes example in `docs/HIGH_AVAILABILITY.md` use readiness.
+- [x] G1.5 Tests: readiness flips during shutdown, in-flight requests complete, new connections are refused after
       the grace period.
+- [ ] G1.6 Dashboard: drain and undrain buttons for the instance. Compose `stop_grace_period` guidance when
+      `ReadinessGraceMs` is set.
 
 Log:
+- 2026-12-07: merged (1dc84f4). `/_sb/ready` on every listener: 200 `Ready`, or 503 with `Starting`, `Drained`, or
+  `ShuttingDown`. Routes `GET /_sb/v1.0/instance`, `POST /instance/drain`, `POST /instance/undrain` (write access;
+  409 once shutdown has started). Settings: `Shutdown.ReadinessGraceMs` (default 0) and `Shutdown.DrainTimeoutMs`
+  (default 10000), editable through `PUT /settings` without a restart. `Listeners.ShutdownTimeoutMs` from L2 is now a
+  deprecated alias that fills `Shutdown.DrainTimeoutMs` when that is unset, with a warning (R1 must say so).
+  `StopAsync` runs the full sequence; `Dispose` drains without the grace period. TCP hosts register in
+  `SwitchboardDaemon.Drainables` (`IDrainable`, `IListenerHost`). Docker healthchecks stay on liveness; the
+  keepalived script in `docs/HIGH_AVAILABILITY.md` probes readiness, so draining an instance moves the address.
+  Suites `V7Unit_Readiness`, `V7Int_Readiness`.
+
 
 
 ### H1. Keep the client's `Host` header
@@ -854,7 +877,7 @@ One history row per proxied request, written to a database PepperX shares, is to
 - [x] H2.1 Endpoint `History` policy: `Enabled` (default `true`), `SampleRate` (0.0 to 1.0, default 1.0), and
       `AlwaysRecordErrors` (default `true`, keeps 4xx and 5xx regardless of sampling). Stored in the endpoint's
       policies, with the API, OpenAPI, import, dashboard, and translations.
-- [ ] H2.2 Listener-level default (`Listeners.Http[].History`) that endpoints inherit when they do not set their
+- [x] H2.2 Listener-level default (`Listeners.Http[].History`) that endpoints inherit when they do not set their
       own. Resolve inheritance order: endpoint, then listener, then the global `RequestHistory` section.
 - [x] H2.3 Writes are batched off the request path, if they are not already, and a full queue drops records
       rather than slowing requests. Metric: `switchboard_history_records_total` (with `outcome`: `written`,
@@ -865,6 +888,7 @@ One history row per proxied request, written to a database PepperX shares, is to
 - [ ] H2.6 Batch history inserts. Each record still costs two database lookups and one insert.
 
 Log:
+- 2026-12-07: H2.2 merged (1dc84f4): `Listeners.Http[].History`, resolved endpoint, then listener, then global.
 - 2026-12-07: H2.1, H2.3, H2.5 merged (beeeb9f). `HistoryPolicy { Enabled, SampleRate, AlwaysRecordErrors }` in the
   endpoint policies (null inherits). Records go through a bounded channel to one background writer
   (`RequestHistory.QueueCapacity`, default 10000, read at startup); a full queue drops the record. Metric
@@ -906,6 +930,21 @@ Status: Not started · Depends on: T3 · PepperX: E5 (PepperX must accept the he
       and an origin that expects no header is never sent one.
 - [ ] P1.5 Coordinate with PepperX: a matching item in its plan, and R3 covers `CLIENT LIST` showing real client
       addresses.
+
+Log:
+
+### U1. Dashboard data table compliance
+
+Status: Not started · Depends on: none
+
+Found while building L4: the dashboard has no column selector on any table, which the data table rules in
+[Conventions](#conventions-for-every-item) require (`DASHBOARD_STYLE_AND_USABILITY.md`, `FRONTEND_ARCHITECTURE.md`).
+
+- [ ] U1.1 Audit every list view against the rules: server-side paging with the pager above the table, column
+      selector with pinned columns, row menu (View, Edit, View JSON, Duplicate, Delete), row click opens Edit,
+      purpose-built add forms, in-app confirm dialogs.
+- [ ] U1.2 A shared table component that provides these, and move every list view to it.
+- [ ] U1.3 Playwright visual QA at 1280, 768, and 390 px in light and dark themes.
 
 Log:
 
