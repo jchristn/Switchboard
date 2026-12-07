@@ -64,6 +64,52 @@ namespace Switchboard.Core
             return FindSource(origin, originsById) ?? origin;
         }
 
+        /// <summary>
+        /// Resolve <see cref="OriginServer.StateOwner"/> for the DNS-expanded instances of one origin (D1), after
+        /// <see cref="Resolve"/> has resolved the origin itself. When the origin has no <c>HealthFrom</c> source,
+        /// each instance owns its state. When the source is expanded too, each instance follows the source's
+        /// instance with the same address, so a node's instances follow the same node's instance; an instance with
+        /// no partner owns its state. When the source is not expanded, every instance follows the source.
+        /// </summary>
+        /// <param name="parent">The expanded origin. Cannot be null.</param>
+        /// <returns>Identifiers of instances that have a <c>HealthFrom</c> source but no instance at the same address. Never null.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="parent"/> is null.</exception>
+        public static List<string> ResolveInstances(OriginServer parent)
+        {
+            ArgumentNullException.ThrowIfNull(parent);
+            List<string> unpaired = new List<string>();
+            OriginServer? source = parent.HealthSource;
+            IReadOnlyList<OriginServer> sourceInstances = source != null ? source.Instances : Array.Empty<OriginServer>();
+            foreach (OriginServer instance in parent.Instances)
+            {
+                if (instance == null) continue;
+                if (source == null)
+                {
+                    instance.HealthSource = null;
+                    continue;
+                }
+
+                if (sourceInstances.Count == 0)
+                {
+                    instance.HealthSource = source;
+                    continue;
+                }
+
+                OriginServer? partner = null;
+                foreach (OriginServer candidate in sourceInstances)
+                {
+                    if (candidate != null && candidate.Address != null && candidate.Address.Equals(instance.Address))
+                    {
+                        partner = candidate;
+                        break;
+                    }
+                }
+                instance.HealthSource = partner;
+                if (partner == null) unpaired.Add(instance.Identifier);
+            }
+            return unpaired;
+        }
+
         #endregion
 
         #region Private-Methods

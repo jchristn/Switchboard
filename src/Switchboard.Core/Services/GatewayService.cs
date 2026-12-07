@@ -1600,6 +1600,7 @@
                 TunnelOptions options = new TunnelOptions
                 {
                     Hostname = origin.Hostname,
+                    ConnectAddress = origin.Address,
                     Port = origin.Port,
                     Ssl = origin.Ssl,
                     Tls = origin.Connection?.Tls,

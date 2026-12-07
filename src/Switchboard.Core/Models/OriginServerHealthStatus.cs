@@ -4,6 +4,7 @@ namespace Switchboard.Core.Models
 {
     using System;
     using System.Collections.Generic;
+    using System.Linq;
     using Switchboard.Core;
 
     /// <summary>
@@ -54,6 +55,34 @@ namespace Switchboard.Core.Models
         /// cannot be followed (missing source, or more than one level) is null here.
         /// </summary>
         public string? HealthFrom { get; set; } = null;
+
+        /// <summary>
+        /// True when the origin takes no new requests because a drain applies to it: its own, its <c>HealthFrom</c>
+        /// source's, or (for an instance) its expanded parent's. See <c>GET /origins/{id}/drain</c> for details.
+        /// </summary>
+        public bool Draining { get; set; } = false;
+
+        /// <summary>
+        /// When the drain that applies started (UTC); null when not draining.
+        /// </summary>
+        public DateTime? DrainStartedUtc { get; set; } = null;
+
+        /// <summary>
+        /// For an instance expanded from DNS, the configured origin it belongs to; null otherwise.
+        /// </summary>
+        public string? Parent { get; set; } = null;
+
+        /// <summary>
+        /// For an instance expanded from DNS, the address it connects to; null otherwise.
+        /// </summary>
+        public string? Address { get; set; } = null;
+
+        /// <summary>
+        /// For an origin expanded from DNS (<c>Connection.ExpandAddresses</c>), the health of each instance, ordered by
+        /// identifier (at most <c>Connection.MaxAddresses</c> plus instances still draining). The origin's own
+        /// <see cref="IsHealthy"/> is then true while any instance in DNS is healthy. Null for any other origin.
+        /// </summary>
+        public List<OriginServerHealthStatus>? Instances { get; set; } = null;
 
         /// <summary>
         /// True if the origin server is currently considered healthy.
@@ -155,6 +184,19 @@ namespace Switchboard.Core.Models
                 Type = origin.Type
             };
 
+            OriginServer? drainSource = origin.DrainSource;
+            status.Draining = drainSource != null;
+            status.DrainStartedUtc = drainSource?.DrainStartedUtc;
+            status.Parent = origin.Parent?.Identifier;
+            status.Address = origin.Address?.ToString();
+
+            IReadOnlyList<OriginServer> instances = origin.Instances;
+            if (origin.Parent == null && (instances.Count > 0 || origin.Connection.ExpandAddresses))
+            {
+                status.Instances = new List<OriginServerHealthStatus>();
+                foreach (OriginServer instance in instances) status.Instances.Add(FromOrigin(instance));
+            }
+
             // A HealthFrom follower reports its source's state, read live.
             OriginServer owner = origin.StateOwner;
             if (!ReferenceEquals(owner, origin)) status.HealthFrom = owner.Identifier;
@@ -181,6 +223,10 @@ namespace Switchboard.Core.Models
 
                 status.History = new List<HealthCheckRecord>(owner.CheckHistory);
             }
+
+            // An expanded origin is not checked itself: it is healthy while any instance still in DNS is.
+            if (instances.Count > 0 && origin.Parent == null)
+                status.IsHealthy = instances.Any(i => !i.AddressRemoved && i.StateOwner.Healthy);
 
             return status;
         }

@@ -12,8 +12,8 @@ namespace Switchboard.Core.Services
     /// <summary>
     /// Selects an origin server for a request according to an endpoint's load-balancing configuration.
     /// The selection is a layered pipeline, applied in order: (0) explicit pinning rules, (1) canary header
-    /// match, (2) availability filtering (healthy, not passively ejected, not drained, not already tried this
-    /// request), (3) priority tiering (lowest priority number wins; higher tiers are backups), (4) cookie
+    /// match, (2) availability filtering (healthy, not passively ejected, not draining, not already tried this
+    /// request; an origin expanded from DNS contributes one candidate per instance), (3) priority tiering (lowest priority number wins; higher tiers are backups), (4) cookie
     /// affinity (a signed cookie naming an origin in the active tier), (5) sticky-session affinity via
     /// weighted rendezvous hashing when enabled, and finally (6) the base load-balancing mode.
     /// The class is pure and side-effect free apart from advancing the endpoint's round-robin cursor;
@@ -108,26 +108,54 @@ namespace Switchboard.Core.Services
 
             List<OriginBinding> bindings = ResolveBindings(endpoint);
 
-            // Restrict to bindings that resolve to a known origin and are not explicitly excluded.
+            // Restrict to bindings that resolve to a known origin and are not explicitly excluded. An origin
+            // expanded from DNS (D1) stands for its instances: each one gets a copy of the binding (weight,
+            // priority, canary), so instances are peers in every step below, including rendezvous hashing.
             List<OriginBinding> candidates = new List<OriginBinding>();
             foreach (OriginBinding binding in bindings)
             {
                 if (String.IsNullOrEmpty(binding.Identifier)) continue;
-                if (exclude != null && exclude.Contains(binding.Identifier)) continue;
                 if (!originsById.TryGetValue(binding.Identifier, out OriginServer? bound)) continue;
                 // HTTP endpoints take only Http origins; validation reports the mismatch, routing skips it.
                 if (bound.Type != OriginTypeEnum.Http) continue;
-                candidates.Add(binding);
+
+                IReadOnlyList<OriginServer> instances = bound.Instances;
+                if (instances.Count == 0)
+                {
+                    if (exclude != null && exclude.Contains(binding.Identifier)) continue;
+                    candidates.Add(binding);
+                    continue;
+                }
+
+                foreach (OriginServer instance in instances)
+                {
+                    if (instance == null || String.IsNullOrEmpty(instance.Identifier)) continue;
+                    if (exclude != null && exclude.Contains(instance.Identifier)) continue;
+                    originsById[instance.Identifier] = instance;
+                    candidates.Add(new OriginBinding(instance.Identifier)
+                    {
+                        Weight = binding.Weight,
+                        Priority = binding.Priority,
+                        CanaryHeader = binding.CanaryHeader,
+                        CanaryValue = binding.CanaryValue
+                    });
+                }
             }
 
-            // (0) Explicit pinning rules: the first rule whose key value is listed decides.
+            // (0) Explicit pinning rules: the first rule whose key value is listed decides. A rule naming an expanded
+            // origin matches any of its instances; a draining origin is unavailable, so a Reject rule answers 503.
             PinningRule? rule = FindPinningRule(endpoint, facts);
             if (rule != null)
             {
                 result.MatchedRule = rule;
-                OriginBinding? target = candidates.FirstOrDefault(b => String.Equals(b.Identifier, rule.Origin, StringComparison.Ordinal));
-                if (target != null && IsAvailable(originsById[target.Identifier], target, nowUtc))
+                List<OriginBinding> targets = candidates
+                    .Where(b => String.Equals(b.Identifier, rule.Origin, StringComparison.Ordinal)
+                        || String.Equals(originsById[b.Identifier].Parent?.Identifier, rule.Origin, StringComparison.Ordinal))
+                    .Where(b => IsAvailable(originsById[b.Identifier], b, nowUtc))
+                    .ToList();
+                if (targets.Count > 0)
                 {
+                    OriginBinding target = targets.Count == 1 ? targets[0] : SelectByMode(endpoint, targets, originsById, rng, nowUtc);
                     result.Origin = originsById[target.Identifier];
                     result.Reason = SelectionReasonEnum.Pinned;
                     return result;
@@ -278,6 +306,10 @@ namespace Switchboard.Core.Services
         private static bool IsAvailable(OriginServer origin, OriginBinding binding, DateTime nowUtc)
         {
             if (binding.Weight <= 0) return false;
+
+            // A draining origin (its own drain, its HealthFrom source's, or its expanded parent's) takes no new
+            // requests, affinity-pinned ones included (Q4); requests in flight are not affected.
+            if (origin.IsDraining) return false;
 
             // Health and passive ejection belong to the state owner: the HealthFrom source, or the origin itself.
             OriginServer owner = origin.StateOwner;

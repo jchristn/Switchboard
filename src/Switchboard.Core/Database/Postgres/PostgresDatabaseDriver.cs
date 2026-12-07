@@ -192,6 +192,8 @@ namespace Switchboard.Core.Database.Postgres
                     ejection_duration_ms INTEGER NOT NULL DEFAULT 30000,
                     type VARCHAR(16) NOT NULL DEFAULT 'Http',
                     health_from VARCHAR(255),
+                    draining BOOLEAN NOT NULL DEFAULT FALSE,
+                    drain_started_utc TIMESTAMP,
                     created_utc TIMESTAMP NOT NULL,
                     modified_utc TIMESTAMP
                 );
@@ -380,6 +382,9 @@ namespace Switchboard.Core.Database.Postgres
             // v7.0.0: origin Type and HealthFrom. The origin_labels table is created with the schema above.
             await AddColumnIfNotExistsAsync("origin_servers", "type", "VARCHAR(16) NOT NULL DEFAULT 'Http'", token).ConfigureAwait(false);
             await AddColumnIfNotExistsAsync("origin_servers", "health_from", "VARCHAR(255)", token).ConfigureAwait(false);
+            // v7.0.0 (O3): origin drain state.
+            await AddColumnIfNotExistsAsync("origin_servers", "draining", "BOOLEAN NOT NULL DEFAULT FALSE", token).ConfigureAwait(false);
+            await AddColumnIfNotExistsAsync("origin_servers", "drain_started_utc", "TIMESTAMP", token).ConfigureAwait(false);
         }
 
         private async Task AddColumnIfNotExistsAsync(string tableName, string columnName, string columnDefinition, CancellationToken token)
@@ -833,6 +838,8 @@ namespace Switchboard.Core.Database.Postgres
                     values["ejection_duration_ms"] = o.EjectionDurationMs;
                     values["type"] = o.Type.ToString();
                     values["health_from"] = o.HealthFrom;
+                    values["draining"] = o.Draining;
+                    values["drain_started_utc"] = o.DrainStartedUtc?.ToUniversalTime();
                     values["policies_json"] = OriginPolicySet.ToJson(o);
                     values["created_utc"] = o.CreatedUtc;
                     values["modified_utc"] = o.ModifiedUtc;
@@ -1033,6 +1040,9 @@ namespace Switchboard.Core.Database.Postgres
                     o.ModifiedUtc = reader.GetDateTime(reader.GetOrdinal("modified_utc"));
                 o.Type = ParseOriginType(ReadNullableString(reader, "type"));
                 o.HealthFrom = ReadNullableString(reader, "health_from");
+                o.Draining = reader.GetBoolean(reader.GetOrdinal("draining"));
+                if (!reader.IsDBNull(reader.GetOrdinal("drain_started_utc")))
+                    o.DrainStartedUtc = DateTime.SpecifyKind(reader.GetDateTime(reader.GetOrdinal("drain_started_utc")), DateTimeKind.Utc);
                 OriginPolicySet.ApplyJson(ReadNullableString(reader, "policies_json"), o);
                 return (o as T)!;
             }

@@ -285,6 +285,8 @@ namespace Switchboard.Core.Policies
 
             if (secure == false && policies.Connection.Protocol == OriginProtocolEnum.Http3)
                 errors.Add("Connection Protocol Http3 requires an https origin (Ssl true); HTTP/3 runs over QUIC with TLS.");
+            if (policies.Connection.ExpandAddresses && policies.Connection.Protocol == OriginProtocolEnum.Http3)
+                errors.Add("Connection ExpandAddresses cannot be used with Protocol Http3: QUIC connections resolve the hostname themselves, so they cannot be pinned to one instance's address.");
 
             OriginTlsSettings tls = policies.Connection.Tls;
             if (tls.ServerName != null && (tls.ServerName.Contains(' ') || tls.ServerName.Contains('/') || tls.ServerName.Contains(':')))
