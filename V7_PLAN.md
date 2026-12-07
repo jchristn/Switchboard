@@ -61,8 +61,8 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 | R2 | Documentation | | all | Not started |
 | R3 | PepperX validation | E1, E2 | L4, T6 | Not started |
 | G1 | Readiness and graceful shutdown | E6, E13 | L2 | Not started |
-| H1 | Keep the client's `Host` header | E12 | | In progress (2026-12-07) |
-| H2 | Request history volume controls | | L2 (for H2.2 only) | In progress (2026-12-07) |
+| H1 | Keep the client's `Host` header | E12 | | Done (2026-12-07, beeeb9f); follow-ups H1.5, H1.6 |
+| H2 | Request history volume controls | | L2 (for H2.2 only) | In progress: H2.1, H2.3, H2.5 done; H2.2, H2.4, H2.6 open |
 | O4 | Origin labels in telemetry | E10 | | In progress (2026-12-07) |
 | P1 | PROXY protocol v2 to origins | E5 | T3 | Not started |
 | R6 | High availability guide for Switchboard itself | E13 | | In progress: R6.5 after S1, O3, G1 |
@@ -750,23 +750,36 @@ Log:
 
 ### H1. Keep the client's `Host` header
 
-Status: In progress · Depends on: none · PepperX: E12
+Status: Done (core); follow-ups open · Depends on: none · PepperX: E12
 
 v6 sends the origin's `hostname:port` as `Host`. PepperX would reject SigV4 signatures once it verifies them, and
 a PepperX listener bound to a specific host name answers 404.
 
-- [ ] H1.1 Endpoint `PreserveHost` (default `false`). When true, the client's `Host` (or `:authority`) is sent to
+- [x] H1.1 Endpoint `PreserveHost` (default `false`). When true, the client's `Host` (or `:authority`) is sent to
       the origin unchanged. Store it in both drivers, and add it to the API, OpenAPI, import, the dashboard, and
       translations.
-- [ ] H1.2 TLS origins: the handler takes SNI from the `Host` header (`src/CLAUDE.md`, `OriginTls`). With
+- [x] H1.2 TLS origins: the handler takes SNI from the `Host` header (`src/CLAUDE.md`, `OriginTls`). With
       `PreserveHost`, SNI must still be the origin's `Connection.Tls.ServerName` or host name, set explicitly
       rather than through `Host`. Certificate validation uses the same name.
-- [ ] H1.3 `X-Forwarded-Host` stays correct either way. Header rules that set `Host` still win over
+- [x] H1.3 `X-Forwarded-Host` stays correct either way. Header rules that set `Host` still win over
       `PreserveHost`; document the order.
-- [ ] H1.4 Tests: the origin sees the client's `Host` over HTTP/1.1 and HTTP/2; a TLS origin with `PreserveHost`
+- [x] H1.4 Tests: the origin sees the client's `Host` over HTTP/1.1 and HTTP/2; a TLS origin with `PreserveHost`
       still validates its certificate by its own name; WebSocket tunnels honor the setting.
+- [ ] H1.5 Send `:scheme https` on the own-TLS HTTP/2 path (today it sends `http`, which Watson accepts but
+      Kestrel without `AllowAlternateSchemes` rejects).
+- [ ] H1.6 HTTP/3 together with `PreserveHost` or a `Host` rule (today such an `Http3` origin is reached over
+      HTTP/2, with no protocol fallback).
 
 Log:
+- 2026-12-07: merged (beeeb9f). `PreserveHost` is an endpoint column (`preserve_host`, both drivers). Host sent to
+  the origin, in order: the last request header rule that sets or adds `Host`, the client's `Host` or
+  `:authority` with `PreserveHost`, `Connection.Tls.ServerName` (with the port unless 443), then
+  `Hostname:Port`; one function (`GatewayService.OriginHostOverride`) serves requests, gRPC, and WebSocket
+  tunnels. **Behavior change:** a request rule that sets `Host` used to be ignored and now applies (v6 test
+  `ReqHostRuleIgnored` updated; CHANGELOG, POLICIES.md, and R1 must say so). .NET takes SNI from `Host` with no
+  way to turn that off, so when the `Host` differs on an https origin the request uses a separate pool
+  (`OriginHttpClientCache.GetOwnTls`) that opens its own TCP and TLS connection by `ServerName` or `Hostname`.
+  Suites `V7Unit_PreserveHost`, `V7Int_PreserveHost`.
 
 ### H2. Request history volume controls
 
@@ -774,19 +787,26 @@ Status: In progress · Depends on: L2
 
 One history row per proxied request, written to a database PepperX shares, is too much for S3 traffic.
 
-- [ ] H2.1 Endpoint `History` policy: `Enabled` (default `true`), `SampleRate` (0.0 to 1.0, default 1.0), and
+- [x] H2.1 Endpoint `History` policy: `Enabled` (default `true`), `SampleRate` (0.0 to 1.0, default 1.0), and
       `AlwaysRecordErrors` (default `true`, keeps 4xx and 5xx regardless of sampling). Stored in the endpoint's
       policies, with the API, OpenAPI, import, dashboard, and translations.
 - [ ] H2.2 Listener-level default (`Listeners.Http[].History`) that endpoints inherit when they do not set their
       own. Resolve inheritance order: endpoint, then listener, then the global `RequestHistory` section.
-- [ ] H2.3 Writes are batched off the request path, if they are not already, and a full queue drops records
+- [x] H2.3 Writes are batched off the request path, if they are not already, and a full queue drops records
       rather than slowing requests. Metric: `switchboard_history_records_total` (with `outcome`: `written`,
       `sampled_out`, `disabled`, `dropped`).
 - [ ] H2.4 TCP connections follow the Q3 decision with the same controls.
-- [ ] H2.5 Tests: sampling rate within tolerance over 10,000 requests, errors always kept, disabled endpoint
-      writes nothing, listener default inherited.
+- [x] H2.5 Tests: sampling rate within tolerance over 10,000 requests, errors always kept, disabled endpoint
+      writes nothing, listener default inherited (the listener part waits for H2.2).
+- [ ] H2.6 Batch history inserts. Each record still costs two database lookups and one insert.
 
 Log:
+- 2026-12-07: H2.1, H2.3, H2.5 merged (beeeb9f). `HistoryPolicy { Enabled, SampleRate, AlwaysRecordErrors }` in the
+  endpoint policies (null inherits). Records go through a bounded channel to one background writer
+  (`RequestHistory.QueueCapacity`, default 10000, read at startup); a full queue drops the record. Metric
+  `switchboard_history_records_total`. Extension point for H2.2:
+  `HistoryPolicyResolver.Resolve(endpointPolicy, listenerDefault)`, and `RequestHistoryCaptureService.Submit`
+  takes the listener default; the gateway passes `null` today. Suites `V7Unit_History`, `V7Int_History`.
 
 ### O4. Origin labels in telemetry
 

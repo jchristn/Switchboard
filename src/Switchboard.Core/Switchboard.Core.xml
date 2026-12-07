@@ -752,6 +752,15 @@
             True to terminate HTTP/1.0 requests.
             </summary>
         </member>
+        <member name="P:Switchboard.Core.ApiEndpoint.PreserveHost">
+            <summary>
+            True to send the client's <c>Host</c> header (the <c>:authority</c> pseudo-header on HTTP/2 and HTTP/3) to
+            the origin unchanged, instead of the origin's <c>hostname:port</c>. Default is false. A request
+            <see cref="P:Switchboard.Core.ApiEndpoint.HeaderRules"/> rule that sets <c>Host</c> takes precedence. For https origins the TLS server
+            name (SNI) and the certificate check still use the origin's <c>Connection.Tls.ServerName</c>, or its
+            hostname when none is set.
+            </summary>
+        </member>
         <member name="P:Switchboard.Core.ApiEndpoint.LogRequestFull">
             <summary>
             True to enable logging of the full request.
@@ -954,6 +963,12 @@
             <summary>
             Explicit key-to-origin pinning rules, evaluated before all other origin selection. Default is empty.
             At most 64 entries (<see cref="F:Switchboard.Core.Policies.PolicyValidator.MaxPinningRules"/>); the management API rejects more with 400.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.ApiEndpoint.History">
+            <summary>
+            Request history volume controls (enabled, sample rate, errors always kept). Null (the default) inherits
+            the listener's default, else records every request (see <see cref="T:Switchboard.Core.Policies.HistoryPolicyResolver"/>).
             </summary>
         </member>
         <member name="M:Switchboard.Core.ApiEndpoint.#ctor">
@@ -4485,6 +4500,14 @@
             True to terminate HTTP/1.0 requests.
             </summary>
         </member>
+        <member name="P:Switchboard.Core.Models.ApiEndpointConfig.PreserveHost">
+            <summary>
+            True to send the client's <c>Host</c> header (the <c>:authority</c> pseudo-header on HTTP/2 and HTTP/3) to
+            the origin unchanged, instead of the origin's <c>hostname:port</c>. Default is false. A request
+            <c>HeaderRules</c> rule that sets <c>Host</c> takes precedence. For https origins the TLS server name (SNI)
+            and the certificate check still use the origin's <c>Connection.Tls.ServerName</c>, or its hostname.
+            </summary>
+        </member>
         <member name="P:Switchboard.Core.Models.ApiEndpointConfig.MaxRequestBodySize">
             <summary>
             Maximum request body size in bytes; 0 for no limit.
@@ -4671,6 +4694,12 @@
             <summary>
             Explicit key-to-origin pinning rules, evaluated before all other origin selection. Default is empty.
             At most 64 entries (<see cref="F:Switchboard.Core.Policies.PolicyValidator.MaxPinningRules"/>); the management API rejects more with 400.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.ApiEndpointConfig.History">
+            <summary>
+            Request history volume controls (enabled, sample rate, errors always kept). Null (the default) inherits
+            the listener's default, else records every request (see <see cref="T:Switchboard.Core.Policies.HistoryPolicyResolver"/>).
             </summary>
         </member>
         <member name="M:Switchboard.Core.Models.ApiEndpointConfig.#ctor">
@@ -7831,6 +7860,11 @@
         <member name="P:Switchboard.Core.Policies.EndpointPolicySet.PinningRules">
             <inheritdoc />
         </member>
+        <member name="P:Switchboard.Core.Policies.EndpointPolicySet.History">
+            <summary>
+            Request history volume controls. Null (the default) inherits.
+            </summary>
+        </member>
         <member name="M:Switchboard.Core.Policies.EndpointPolicySet.#ctor">
             <summary>
             Instantiate.
@@ -8342,6 +8376,99 @@
             <returns>URL.</returns>
             <exception cref="T:System.ArgumentNullException">Thrown when hostname is null.</exception>
         </member>
+        <member name="T:Switchboard.Core.Policies.HistoryDecisionEnum">
+            <summary>
+            What the <see cref="T:Switchboard.Core.Policies.HistoryPolicy"/> decides for one request.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.HistoryDecisionEnum.Record">
+            <summary>
+            Record the request.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.HistoryDecisionEnum.SampledOut">
+            <summary>
+            Not recorded: the request fell outside the sample.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.HistoryDecisionEnum.Disabled">
+            <summary>
+            Not recorded: history is disabled for the endpoint.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Policies.HistoryPolicy">
+            <summary>
+            Request history volume controls for an endpoint: whether its requests are recorded, the fraction kept, and
+            whether errors are kept regardless of sampling. The global <c>RequestHistory.Enable</c> setting still turns
+            all recording off. An endpoint whose <c>History</c> is null inherits the default (see
+            <see cref="T:Switchboard.Core.Policies.HistoryPolicyResolver"/>). Not thread-safe for writes; treat an instance as read-only once it is
+            in use.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.HistoryPolicy.Enabled">
+            <summary>
+            True to record this endpoint's requests. False records nothing, errors included. Default is true.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.HistoryPolicy.SampleRate">
+            <summary>
+            Fraction of requests recorded, chosen at random per request. 1.0 (the default) records every request and
+            0.0 records none, apart from errors kept by <see cref="P:Switchboard.Core.Policies.HistoryPolicy.AlwaysRecordErrors"/>. Minimum is 0.0. Maximum is
+            1.0. Values are clamped; NaN is treated as 1.0.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.HistoryPolicy.AlwaysRecordErrors">
+            <summary>
+            True to record every response with a 4xx or 5xx status, whatever the <see cref="P:Switchboard.Core.Policies.HistoryPolicy.SampleRate"/>.
+            Has no effect when <see cref="P:Switchboard.Core.Policies.HistoryPolicy.Enabled"/> is false. Default is true.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Policies.HistoryPolicy.#ctor">
+            <summary>
+            Instantiate with the defaults: enabled, every request recorded, errors always recorded.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Policies.HistoryPolicyResolver">
+            <summary>
+            Resolves the <see cref="T:Switchboard.Core.Policies.HistoryPolicy"/> that applies to a request and decides whether the request is
+            recorded. Resolution order: the endpoint's own <c>History</c>, then a default supplied by the listener the
+            request arrived on, then <see cref="P:Switchboard.Core.Policies.HistoryPolicyResolver.Default"/>. The global <c>RequestHistory.Enable</c> switch is applied by
+            the capture service before any of this. Stateless and thread-safe.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.HistoryPolicyResolver.Default">
+            <summary>
+            The policy used when neither the endpoint nor the listener sets one: enabled, every request recorded,
+            errors always recorded. A new instance on every read, so callers cannot change the default.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Policies.HistoryPolicyResolver.Resolve(Switchboard.Core.Policies.HistoryPolicy,Switchboard.Core.Policies.HistoryPolicy)">
+            <summary>
+            Resolve the effective policy.
+            </summary>
+            <param name="endpointPolicy">The endpoint's <c>History</c>; null when the endpoint does not set one.</param>
+            <param name="listenerDefault">The default of the listener the request arrived on; null when the listener
+            sets none (or listeners carry no history default).</param>
+            <returns>The first non-null of the two, else <see cref="P:Switchboard.Core.Policies.HistoryPolicyResolver.Default"/>. Never null.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Policies.HistoryPolicyResolver.Decide(Switchboard.Core.Policies.HistoryPolicy,System.Int32,System.Double)">
+            <summary>
+            Decide whether a request is recorded.
+            </summary>
+            <param name="policy">Effective policy; null is <see cref="P:Switchboard.Core.Policies.HistoryPolicyResolver.Default"/>.</param>
+            <param name="statusCode">Response status code sent to the client. 400 to 599 is an error.</param>
+            <param name="roll">A random number from 0.0 (inclusive) to 1.0 (exclusive). The request is in the sample when
+            it is below <see cref="P:Switchboard.Core.Policies.HistoryPolicy.SampleRate"/>.</param>
+            <returns>The decision.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Policies.HistoryPolicyResolver.Decide(Switchboard.Core.Policies.HistoryPolicy,System.Int32)">
+            <summary>
+            Decide whether a request is recorded, rolling with <see cref="P:System.Random.Shared"/>.
+            </summary>
+            <param name="policy">Effective policy; null is <see cref="P:Switchboard.Core.Policies.HistoryPolicyResolver.Default"/>.</param>
+            <param name="statusCode">Response status code sent to the client.</param>
+            <returns>The decision.</returns>
+        </member>
         <member name="T:Switchboard.Core.Policies.HostMatcher">
             <summary>
             Scores how specifically an endpoint's host list matches a request host. Stateless and thread-safe.
@@ -8461,6 +8588,11 @@
             <summary>
             Explicit key-to-origin pinning rules.
             At most 64 entries (<see cref="F:Switchboard.Core.Policies.PolicyValidator.MaxPinningRules"/>); the management API rejects more with 400.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.IEndpointPolicies.History">
+            <summary>
+            Request history volume controls. Null inherits the default (see <see cref="T:Switchboard.Core.Policies.HistoryPolicyResolver"/>).
             </summary>
         </member>
         <member name="T:Switchboard.Core.Policies.IOriginPolicies">
@@ -9072,6 +9204,39 @@
             <returns>Client; never null. Do not dispose it.</returns>
             <exception cref="T:System.ArgumentNullException">Thrown when origin is null.</exception>
             <exception cref="T:System.ObjectDisposedException">Thrown after disposal.</exception>
+        </member>
+        <member name="M:Switchboard.Core.Policies.OriginHttpClientCache.GetOwnTls(Switchboard.Core.OriginServer,System.Int32)">
+            <summary>
+            Get (or create) the client for requests to an https origin whose <c>Host</c> header is not the origin's
+            own name (an endpoint with <c>PreserveHost</c>, or a request header rule that sets <c>Host</c>). The
+            handler takes the TLS server name from the <c>Host</c> header, so this client makes the TLS connection
+            itself (see <see cref="M:Switchboard.Core.Policies.OriginHttpClientCache.CreateOwnTlsHandler(Switchboard.Core.Policies.OriginConnectionSettings,System.Int32,System.String)"/>): send it requests with an <c>http</c> URI, which the handler
+            then treats as cleartext, and the origin's server name is used for SNI and the certificate check whatever
+            the <c>Host</c>. HTTP/2 needs <see cref="F:System.Net.Http.HttpVersionPolicy.RequestVersionExact"/>; HTTP/3 is not
+            available on this client. One pool per origin, shared by every <c>Host</c>.
+            </summary>
+            <param name="origin">Origin.</param>
+            <param name="connectTimeoutMs">Connect timeout in milliseconds, including the TLS handshake; zero or less means none.</param>
+            <returns>Client; never null. Do not dispose it.</returns>
+            <exception cref="T:System.ArgumentNullException">Thrown when origin is null.</exception>
+            <exception cref="T:System.ObjectDisposedException">Thrown after disposal.</exception>
+            <exception cref="T:Switchboard.Core.Policies.OriginTlsException">Thrown when a certificate file in Tls cannot be read.</exception>
+        </member>
+        <member name="M:Switchboard.Core.Policies.OriginHttpClientCache.CreateOwnTlsHandler(Switchboard.Core.Policies.OriginConnectionSettings,System.Int32,System.String)">
+            <summary>
+            Build a handler whose connections are TLS connections made by Switchboard rather than by the handler: the
+            <see cref="P:System.Net.Http.SocketsHttpHandler.ConnectCallback"/> connects and authenticates with the origin's TLS settings
+            (<c>Tls.ServerName</c>, else the hostname, for SNI and the certificate check; the trusted CA; the client
+            certificate). ALPN offers <c>h2</c> when the handler opens an HTTP/2 connection (request version 2.0 with
+            <see cref="F:System.Net.Http.HttpVersionPolicy.RequestVersionExact"/> or <see cref="F:System.Net.Http.HttpVersionPolicy.RequestVersionOrHigher"/>),
+            else <c>http/1.1</c>. Requests sent through it must use an <c>http</c> URI.
+            </summary>
+            <param name="settings">Connection settings.</param>
+            <param name="connectTimeoutMs">Connect timeout in milliseconds, including the TLS handshake; zero or less means none.</param>
+            <param name="hostname">The origin's hostname, the TLS server name unless Tls.ServerName is set.</param>
+            <returns>A configured handler. The caller owns it.</returns>
+            <exception cref="T:System.ArgumentNullException">Thrown when settings or hostname is null.</exception>
+            <exception cref="T:Switchboard.Core.Policies.OriginTlsException">Thrown when a certificate file in Tls cannot be read.</exception>
         </member>
         <member name="M:Switchboard.Core.Policies.OriginHttpClientCache.CreateHandler(Switchboard.Core.Policies.OriginConnectionSettings,System.Int32,System.String)">
             <summary>
@@ -12283,12 +12448,40 @@
         <member name="T:Switchboard.Core.Services.RequestHistoryCaptureService">
             <summary>
             Service for capturing request history.
-            Captures request/response data and manages retention policies.
+            Captures request/response data and manages retention policies. The gateway hands finished requests to
+            <see cref="M:Switchboard.Core.Services.RequestHistoryCaptureService.Submit(Switchboard.Core.Services.RequestCaptureContext,Switchboard.Core.Policies.HistoryPolicy)"/>, which applies the endpoint's <see cref="T:Switchboard.Core.Policies.HistoryPolicy"/> and queues the record; a single
+            background writer stores queued records, so database writes never run on the request path. When the queue
+            (<see cref="P:Switchboard.Core.Settings.RequestHistorySettings.QueueCapacity"/>) is full, records are dropped. Thread-safe.
             </summary>
         </member>
         <member name="E:Switchboard.Core.Services.RequestHistoryCaptureService.RequestCaptured">
             <summary>
             Event raised when a request is captured.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Services.RequestHistoryCaptureService.Written">
+            <summary>
+            Records written to the database since startup.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Services.RequestHistoryCaptureService.SampledOut">
+            <summary>
+            Records not written because the request fell outside the endpoint's sample.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Services.RequestHistoryCaptureService.Disabled">
+            <summary>
+            Records not written because history is disabled for the endpoint.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Services.RequestHistoryCaptureService.Dropped">
+            <summary>
+            Records dropped because the queue was full or the write failed.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Services.RequestHistoryCaptureService.Pending">
+            <summary>
+            Records queued or being written.
             </summary>
         </member>
         <member name="P:Switchboard.Core.Services.RequestHistoryCaptureService.Logging">
@@ -12312,14 +12505,38 @@
             <param name="requestId">Request ID.</param>
             <returns>Request capture context.</returns>
         </member>
+        <member name="M:Switchboard.Core.Services.RequestHistoryCaptureService.Submit(Switchboard.Core.Services.RequestCaptureContext,Switchboard.Core.Policies.HistoryPolicy)">
+            <summary>
+            Finish a request's capture and queue its record for the background writer, if the request's history
+            policy keeps it. Returns at once and never touches the database. The policy is resolved by
+            <see cref="M:Switchboard.Core.Policies.HistoryPolicyResolver.Resolve(Switchboard.Core.Policies.HistoryPolicy,Switchboard.Core.Policies.HistoryPolicy)"/> from the endpoint's <c>History</c> (from
+            <see cref="P:Switchboard.Core.Services.RequestCaptureContext.Endpoint"/>), then <paramref name="listenerDefault"/>.
+            </summary>
+            <param name="context">Request capture context, with its status code set.</param>
+            <param name="listenerDefault">History default of the listener the request arrived on; null when there is none.</param>
+            <returns>True when the record was queued; false when it was disabled, sampled out, or dropped because the
+            queue was full, or when request history is disabled globally.</returns>
+            <exception cref="T:System.ArgumentNullException">Thrown when context is null.</exception>
+        </member>
+        <member name="M:Switchboard.Core.Services.RequestHistoryCaptureService.FlushAsync(System.TimeSpan,System.Threading.CancellationToken)">
+            <summary>
+            Wait until every queued record has been written (or dropped), or until the timeout passes.
+            </summary>
+            <param name="timeout">Longest wait.</param>
+            <param name="token">Cancellation token.</param>
+            <returns>True when the queue is empty; false on timeout.</returns>
+            <exception cref="T:System.OperationCanceledException">Thrown when the token is cancelled.</exception>
+        </member>
         <member name="M:Switchboard.Core.Services.RequestHistoryCaptureService.EndCaptureAsync(Switchboard.Core.Services.RequestCaptureContext,System.Threading.CancellationToken)">
             <summary>
-            Complete request capture and store the record.
+            Complete request capture and store the record now, on the caller's task, without the endpoint's history
+            policy or the queue. The gateway uses <see cref="M:Switchboard.Core.Services.RequestHistoryCaptureService.Submit(Switchboard.Core.Services.RequestCaptureContext,Switchboard.Core.Policies.HistoryPolicy)"/> instead.
             Per-endpoint and per-origin capture settings are read from the context.
             </summary>
             <param name="context">Request capture context with endpoint and origin configs.</param>
             <param name="token">Cancellation token. Do not pass a token that is cancelled when the response completes, or the write may be abandoned.</param>
-            <returns>Captured request history record.</returns>
+            <returns>Captured request history record, or null when history is disabled or the write failed.</returns>
+            <exception cref="T:System.ArgumentNullException">Thrown when context is null.</exception>
         </member>
         <member name="M:Switchboard.Core.Services.RequestHistoryCaptureService.RunCleanupAsync(System.Threading.CancellationToken)">
             <summary>
@@ -13307,6 +13524,14 @@
             Default is 3600 (1 hour).
             </summary>
         </member>
+        <member name="P:Switchboard.Core.Settings.RequestHistorySettings.QueueCapacity">
+            <summary>
+            Records waiting to be written. Records are written to the database by a background writer, never on the
+            request path; when this many are waiting, further records are dropped (counted as <c>dropped</c> in
+            <c>switchboard_history_records_total</c>) rather than slowing requests. Read once at startup.
+            Default is 10000. Minimum is 1. Maximum is 1000000. Values are clamped.
+            </summary>
+        </member>
         <member name="M:Switchboard.Core.Settings.RequestHistorySettings.#ctor">
             <summary>
             Instantiate.
@@ -14144,6 +14369,12 @@
             <param name="endpoint">Endpoint identifier.</param>
             <param name="seconds">Delay in seconds (zero when the retry was immediate).</param>
         </member>
+        <member name="M:Switchboard.Core.Telemetry.SwitchboardTelemetry.RecordHistoryRecord(System.String)">
+            <summary>
+            Record the outcome of one request history record.
+            </summary>
+            <param name="outcome">Outcome; see <see cref="T:Switchboard.Core.Telemetry.TelemetryLabels.HistoryOutcome"/>.</param>
+        </member>
         <member name="T:Switchboard.Core.Telemetry.TelemetryLabels">
             <summary>
             Bounded label values used by Switchboard metrics and span attributes. Every value a label can take is
@@ -14436,6 +14667,23 @@
         </member>
         <member name="F:Switchboard.Core.Telemetry.TelemetryLabels.LoginResult.BadRequest">
             <summary>The request body was missing or incomplete.</summary>
+        </member>
+        <member name="T:Switchboard.Core.Telemetry.TelemetryLabels.HistoryOutcome">
+            <summary>
+            Values of the <c>outcome</c> label on <c>switchboard_history_records_total</c>.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Telemetry.TelemetryLabels.HistoryOutcome.Written">
+            <summary>The record was written to the database.</summary>
+        </member>
+        <member name="F:Switchboard.Core.Telemetry.TelemetryLabels.HistoryOutcome.SampledOut">
+            <summary>Not recorded: the request fell outside the endpoint's History.SampleRate.</summary>
+        </member>
+        <member name="F:Switchboard.Core.Telemetry.TelemetryLabels.HistoryOutcome.Disabled">
+            <summary>Not recorded: History.Enabled is false for the endpoint.</summary>
+        </member>
+        <member name="F:Switchboard.Core.Telemetry.TelemetryLabels.HistoryOutcome.Dropped">
+            <summary>Not recorded: the write queue was full, or the database write failed.</summary>
         </member>
         <member name="T:Switchboard.Core.UrlTools">
             <summary>
