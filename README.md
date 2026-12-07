@@ -1642,6 +1642,15 @@ Connections to each origin are pooled and recycled every `DnsRefreshSeconds`, so
 addresses is picked up without a restart. Switchboard does not follow origin redirects and does not store
 origin cookies; both go back to the client.
 
+With `"Connection": { "ExpandAddresses": true }`, a host name with several A/AAAA addresses (a headless
+Kubernetes service, for example) becomes one instance per address, named `origin@address`, each with its own
+health check, ejection, drain, and connections; `Host` and TLS keep the host name. Addresses that leave DNS
+drain before they are removed. See [Origins expanded from DNS](LOAD_BALANCING.md#origins-expanded-from-dns).
+
+To take an origin out of rotation for maintenance without cutting requests in flight, drain it
+(`POST /_sb/v1.0/origins/{id}/drain`, admin only), poll `GET .../drain` until `Idle` is true, and undrain it
+afterwards. [LOAD_BALANCING.md](LOAD_BALANCING.md#rolling-restart) has a rolling-restart script.
+
 ### HTTP/2, HTTP/3, and mTLS
 
 Each `Listeners.Http` entry is Watson's `WebserverSettings` (plus an `Id`), so a listener's protocols and TLS
@@ -1802,6 +1811,11 @@ curl -H "Authorization: Bearer your-token" http://localhost:9000/_sb/v1.0/origin
 # Live health for a single origin by GUID
 curl -H "Authorization: Bearer your-token" \
   http://localhost:9000/_sb/v1.0/origins/{guid}/health
+
+# Drain an origin (admin only), check what is still in flight, then undrain it
+curl -X POST -H "Authorization: Bearer your-token" http://localhost:9000/_sb/v1.0/origins/api-1/drain
+curl -H "Authorization: Bearer your-token" http://localhost:9000/_sb/v1.0/origins/api-1/drain
+curl -X POST -H "Authorization: Bearer your-token" http://localhost:9000/_sb/v1.0/origins/api-1/undrain
 ```
 
 The management API also exposes endpoints that back the dashboard's overview, settings, and
@@ -2160,6 +2174,13 @@ to log each proxied request or response at Debug level.
 
 Origin panels treat status code `0` (connection refused, reset, or timed out) as an error alongside 5xx,
 so a backend that is down shows up even though it never returned a status.
+
+`switchboard_origin_draining` is 1 while an origin (or its `HealthFrom` source) is draining. For an origin with
+`Connection.ExpandAddresses`, the origin gauges report each instance as `origin@address` with the origin's
+labels, `switchboard_origin_instances` counts its instances, `switchboard_dns_resolutions_total{origin,outcome}`
+and `switchboard_dns_resolution_duration_seconds` cover its lookups (span `dns resolve`), and
+`switchboard_origin_instance_changes_total{origin,change}` counts instances `added`, `draining`, `restored`, and
+`removed`. Each address is a series per origin metric, so `MaxAddresses` (default 64) bounds the cardinality.
 
 **Origin labels.** An origin's `Labels` (at most 4; keys `^[a-z][a-z0-9_]{0,31}$` that are not a built-in
 attribute name such as `origin` or `endpoint`; values up to 64 characters) are added as attributes to the

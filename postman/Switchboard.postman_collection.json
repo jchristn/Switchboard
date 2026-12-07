@@ -61,11 +61,17 @@
         {
             "key": "userGuid",
             "value": ""
+        },
+        {
+            "key": "originId",
+            "value": "",
+            "description": "Origin GUID or URL-encoded identifier for the drain requests, for example backend-1 or api%4010.0.0.7."
         }
     ],
     "item": [
         {
             "name": "Origins",
+            "description": "Origin servers: the backends Switchboard proxies to. Create, read, update, and delete them; read their live health; and drain them for maintenance. Drain and undrain are admin only. A drain is stored, so other Switchboard instances sharing the database apply it on their next reload. In the drain requests, {{originId}} is the origin's GUID or identifier (URL-encoded), or an instance name such as api%4010.0.0.7 for an origin with Connection.ExpandAddresses.",
             "item": [
                 {
                     "name": "List origins",
@@ -208,6 +214,63 @@
                                 "health"
                             ]
                         }
+                    }
+                },
+                {
+                    "name": "Get origin drain status",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/origins/{{originId}}/drain",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "origins",
+                                "{{originId}}",
+                                "drain"
+                            ]
+                        },
+                        "description": "Drain state of the origin and the work still in flight on this Switchboard instance: Draining, DrainStartedUtc, InFlightRequests, TcpConnections (0 until the TCP proxy reports connections), and Idle. A rolling-restart script polls this until Idle is true. Followers lists the HealthFrom followers that drain with it; Instances lists DNS instances. Any credential. 404 when no origin matches."
+                    }
+                },
+                {
+                    "name": "Drain origin",
+                    "request": {
+                        "method": "POST",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/origins/{{originId}}/drain",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "origins",
+                                "{{originId}}",
+                                "drain"
+                            ]
+                        },
+                        "description": "Stop sending new requests to the origin; requests in flight finish. HealthFrom followers and DNS instances drain with it, affinity moves elsewhere, and a Reject pinning rule naming it answers 503. Draining a draining origin keeps the original start time. Admin only (403 otherwise). Returns the drain status."
+                    }
+                },
+                {
+                    "name": "Undrain origin",
+                    "request": {
+                        "method": "POST",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/origins/{{originId}}/undrain",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "origins",
+                                "{{originId}}",
+                                "undrain"
+                            ]
+                        },
+                        "description": "End the drain so the origin takes new requests again once healthy. Admin only (403 otherwise). Returns the drain status."
                     }
                 },
                 {

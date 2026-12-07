@@ -932,7 +932,22 @@
     "vLabelKey": "La chiave '{{key}}' deve iniziare con una lettera minuscola e contenere solo lettere minuscole, cifre e trattini bassi, fino a 32 caratteri.",
     "vLabelKeyReserved": "La chiave '{{key}}' è un nome di attributo di metrica predefinito e non può essere usata.",
     "vLabelKeyDuplicate": "La chiave '{{key}}' è usata più di una volta.",
-    "vLabelValue": "Il valore dell'etichetta '{{key}}' supera {{max}} caratteri."
+    "vLabelValue": "Il valore dell'etichetta '{{key}}' supera {{max}} caratteri.",
+    "drain": "Drena",
+    "undrain": "Annulla drenaggio",
+    "drainTip": "Non inviare nuove richieste a questa origine; le richieste in corso terminano. Solo amministratori.",
+    "undrainTip": "Consenti di nuovo nuove richieste a questa origine. Solo amministratori.",
+    "drainTitle": "Drena origine",
+    "undrainTitle": "Annulla drenaggio origine",
+    "drainMessage": "Drenare '{{name}}'? Non riceve nuove richieste (né le origini che ne seguono lo stato di salute) e le richieste in corso terminano. Le altre istanze di Switchboard che condividono il database lo applicano al prossimo ricaricamento.",
+    "undrainMessage": "Annullare il drenaggio di '{{name}}'? Riceverà di nuovo richieste quando è integra.",
+    "drained": "Origine in drenaggio",
+    "undrained": "Drenaggio annullato",
+    "drainError": "Impossibile cambiare lo stato di drenaggio",
+    "draining": "In drenaggio",
+    "drainingTip": "Questa origine non riceve nuove richieste; le richieste in corso terminano. Interroga GET /origins/{id}/drain finché Idle è true prima di riavviarla.",
+    "instancesNote": "istanze: {{count}}",
+    "instancesNoneTip": "Nessun indirizzo ancora risolto."
   },
   "endpoints": {
     "title": "Endpoint API",
@@ -2150,7 +2165,11 @@
       "clientCertificateFileTip": "Presentato all'origine per il TLS reciproco.",
       "clientKeyFile": "File della chiave client",
       "clientKeyFileHint": "La chiave privata PEM di un certificato client PEM.",
-      "clientKeyFileTip": "Lascia vuoto se la chiave è nel file del certificato o se il certificato è PKCS#12."
+      "clientKeyFileTip": "Lascia vuoto se la chiave è nel file del certificato o se il certificato è PKCS#12.",
+      "expandAddresses": "Espandi indirizzi DNS",
+      "expandAddressesHint": "Un'istanza per ogni indirizzo A/AAAA, ciascuna con il proprio controllo di salute e le proprie connessioni.",
+      "expandAddressesTip": "Risolvi il nome host a ogni aggiornamento DNS e bilancia su un'istanza per indirizzo (origine@indirizzo). Host e TLS usano ancora il nome host. Gli indirizzi che scompaiono vengono drenati; i nuovi partono con avvio graduale.",
+      "expandAddressesHttp3": "Espandi indirizzi DNS non può essere usato con HTTP/3."
     },
     "settings": {
       "forwarding": "Inoltro",

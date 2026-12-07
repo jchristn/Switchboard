@@ -115,6 +115,128 @@
             }
         }
 
+        /// <summary>
+        /// True when this origin itself has been drained, through the management API (persisted for configured
+        /// origins, runtime-only for expanded instances) or, for an expanded instance, because its address left
+        /// DNS. A draining origin gets no new requests; requests in flight finish. Whether the origin can take new
+        /// requests also depends on its parent and state owner: see <see cref="IsDraining"/>. Default is false.
+        /// Not read from or written to the settings file. Thread-safe.
+        /// </summary>
+        [JsonIgnore]
+        public bool Draining
+        {
+            get => Volatile.Read(ref _Draining) || Volatile.Read(ref _AddressRemoved);
+        }
+
+        /// <summary>
+        /// When the current drain of this origin started (UTC), or null when <see cref="Draining"/> is false.
+        /// Thread-safe.
+        /// </summary>
+        [JsonIgnore]
+        public DateTime? DrainStartedUtc
+        {
+            get
+            {
+                long ticks = Interlocked.Read(ref _DrainStartedTicks);
+                return ticks == 0 ? null : new DateTime(ticks, DateTimeKind.Utc);
+            }
+        }
+
+        /// <summary>
+        /// True when this origin takes no new requests because a drain applies to it: its own
+        /// (<see cref="Draining"/>), its <see cref="StateOwner"/>'s (a <c>HealthFrom</c> follower drains with its
+        /// source), or, for an expanded instance, its <see cref="Parent"/>'s or the parent's state owner's. Origin
+        /// selection skips such an origin. Thread-safe.
+        /// </summary>
+        [JsonIgnore]
+        public bool IsDraining
+        {
+            get => DrainSource != null;
+        }
+
+        /// <summary>
+        /// The origin whose drain makes this origin draining (this origin, its parent, its state owner, or its
+        /// parent's state owner), or null when no drain applies. Thread-safe.
+        /// </summary>
+        [JsonIgnore]
+        public OriginServer? DrainSource
+        {
+            get
+            {
+                if (Draining) return this;
+                OriginServer? parent = Parent;
+                if (parent != null && parent.Draining) return parent;
+                OriginServer owner = StateOwner;
+                if (!ReferenceEquals(owner, this))
+                {
+                    if (owner.Draining) return owner;
+                    if (owner.Parent != null && owner.Parent.Draining) return owner.Parent;
+                }
+                if (parent != null)
+                {
+                    OriginServer parentOwner = parent.StateOwner;
+                    if (!ReferenceEquals(parentOwner, parent) && parentOwner.Draining) return parentOwner;
+                }
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Requests in flight to this origin: requests being proxied plus requests waiting for a slot
+        /// (<see cref="MaxParallelRequests"/>), including open WebSocket tunnels. Thread-safe.
+        /// </summary>
+        [JsonIgnore]
+        public long InFlightRequests
+        {
+            get => (long)Volatile.Read(ref ActiveRequests) + Volatile.Read(ref PendingRequests);
+        }
+
+        /// <summary>
+        /// Open TCP connections relayed to this origin. Zero until the TCP proxy reports connections through
+        /// <see cref="TcpConnectionOpened"/> and <see cref="TcpConnectionClosed"/>. Thread-safe.
+        /// </summary>
+        [JsonIgnore]
+        public long TcpConnections
+        {
+            get => Interlocked.Read(ref _TcpConnections);
+        }
+
+        /// <summary>
+        /// For a virtual instance created from DNS (<see cref="OriginConnectionSettings.ExpandAddresses"/>), the
+        /// configured origin it was expanded from; null for a configured origin. Thread-safe.
+        /// </summary>
+        [JsonIgnore]
+        public OriginServer? Parent
+        {
+            get => Volatile.Read(ref _Parent);
+            internal set => Volatile.Write(ref _Parent, value);
+        }
+
+        /// <summary>
+        /// For a virtual instance, the address it connects to (the hostname is still sent as <c>Host</c> and used for
+        /// TLS); null for a configured origin, which connects to whatever its hostname resolves to. Thread-safe.
+        /// </summary>
+        [JsonIgnore]
+        public System.Net.IPAddress? Address
+        {
+            get => Volatile.Read(ref _Address);
+            internal set => Volatile.Write(ref _Address, value);
+        }
+
+        /// <summary>
+        /// For an origin with <see cref="OriginConnectionSettings.ExpandAddresses"/>, its virtual instances, one per
+        /// address from the last DNS refresh (including instances still draining after their address left DNS),
+        /// ordered by address. Empty for any other origin, and until the first successful refresh; while empty the
+        /// origin is used as an ordinary origin. Instances are runtime-only: they are never stored. Never null; the
+        /// list is a snapshot replaced as a whole on each refresh. Thread-safe.
+        /// </summary>
+        [JsonIgnore]
+        public IReadOnlyList<OriginServer> Instances
+        {
+            get => Volatile.Read(ref _Instances);
+            internal set => Volatile.Write(ref _Instances, value ?? Array.Empty<OriginServer>());
+        }
+
 #nullable restore
 
         /// <summary>
@@ -465,6 +587,14 @@
         private string? _HealthFrom = null;
         private Dictionary<string, string> _Labels = new Dictionary<string, string>(StringComparer.Ordinal);
         private OriginServer? _HealthSource = null;
+        private OriginServer? _Parent = null;
+        private System.Net.IPAddress? _Address = null;
+        private IReadOnlyList<OriginServer> _Instances = Array.Empty<OriginServer>();
+        private bool _Draining = false;
+        private bool _AddressRemoved = false;
+        private long _DrainStartedTicks = 0;
+        private long _TcpConnections = 0;
+        private readonly object _DrainLock = new object();
 #nullable restore
 
         private string _Hostname = "localhost";
@@ -489,6 +619,70 @@
         #endregion
 
         #region Public-Methods
+
+        /// <summary>
+        /// Record that the TCP proxy opened a connection to this origin. Call <see cref="TcpConnectionClosed"/>
+        /// exactly once when it closes. The count is reported by the drain status API and counts toward an idle
+        /// drain. Thread-safe.
+        /// </summary>
+        public void TcpConnectionOpened()
+        {
+            Interlocked.Increment(ref _TcpConnections);
+        }
+
+        /// <summary>
+        /// Record that a TCP connection reported by <see cref="TcpConnectionOpened"/> closed. The count never goes
+        /// below zero. Thread-safe.
+        /// </summary>
+        public void TcpConnectionClosed()
+        {
+            long after = Interlocked.Decrement(ref _TcpConnections);
+            if (after < 0) Interlocked.CompareExchange(ref _TcpConnections, 0, after);
+        }
+
+        #endregion
+
+        #region Internal-Methods
+
+        // Set this origin's own drain flag. Draining again keeps the original start time; startedUtc (when given)
+        // is the persisted start time so instances sharing a database agree. Returns true when the flag changed.
+        internal bool ApplyDrain(bool draining, DateTime? startedUtc)
+        {
+            lock (_DrainLock)
+            {
+                bool was = _Draining;
+                _Draining = draining;
+                if (draining)
+                {
+                    long ticks = (startedUtc ?? (was ? DrainStartedUtc : null) ?? DateTime.UtcNow).ToUniversalTime().Ticks;
+                    Interlocked.Exchange(ref _DrainStartedTicks, ticks);
+                }
+                else if (!_AddressRemoved)
+                {
+                    Interlocked.Exchange(ref _DrainStartedTicks, 0);
+                }
+                return was != draining;
+            }
+        }
+
+        // For an expanded instance: mark that its address left (or came back to) DNS. Returns true when it changed.
+        internal bool ApplyAddressRemoved(bool removed)
+        {
+            lock (_DrainLock)
+            {
+                bool was = _AddressRemoved;
+                _AddressRemoved = removed;
+                if (removed && !was && !_Draining) Interlocked.Exchange(ref _DrainStartedTicks, DateTime.UtcNow.Ticks);
+                if (!removed && !_Draining) Interlocked.Exchange(ref _DrainStartedTicks, 0);
+                return was != removed;
+            }
+        }
+
+        // True while the instance's address is absent from DNS.
+        internal bool AddressRemoved
+        {
+            get => Volatile.Read(ref _AddressRemoved);
+        }
 
         #endregion
 

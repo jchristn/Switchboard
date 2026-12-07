@@ -94,7 +94,8 @@ namespace Switchboard.Core.Policies
                     if (options.ConnectTimeoutMs > 0) connectCts.CancelAfter(options.ConnectTimeoutMs);
                     try
                     {
-                        await tcp.ConnectAsync(options.Hostname, options.Port, connectCts.Token).ConfigureAwait(false);
+                        if (options.ConnectAddress != null) await tcp.ConnectAsync(options.ConnectAddress, options.Port, connectCts.Token).ConfigureAwait(false);
+                        else await tcp.ConnectAsync(options.Hostname, options.Port, connectCts.Token).ConfigureAwait(false);
                         originStream = tcp.GetStream();
                         if (options.Ssl)
                         {

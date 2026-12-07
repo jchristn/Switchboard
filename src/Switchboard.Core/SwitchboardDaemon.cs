@@ -72,6 +72,15 @@
         }
 
         /// <summary>
+        /// The service that expands origins with <c>Connection.ExpandAddresses</c> into one instance per DNS address.
+        /// Assign its <c>Resolver</c> to use another DNS source (tests). Never null after construction.
+        /// </summary>
+        public OriginAddressExpansionService OriginExpansion
+        {
+            get => _OriginExpansion;
+        }
+
+        /// <summary>
         /// Switchboard client for database operations.
         /// Use this to seed or manage data programmatically.
         /// </summary>
@@ -148,6 +157,7 @@
         private AcmeCertificateService _AcmeService = null;
         private AcmeChallengeListener _AcmeListener = null;
         private ConfigurationReloadService _ConfigurationReloadService = null;
+        private OriginAddressExpansionService _OriginExpansion = null;
 
         private bool _IsDisposed = false;
 
@@ -201,6 +211,9 @@
 
                     _ConfigurationReloadService?.Dispose();
                     _ConfigurationReloadService = null;
+
+                    _OriginExpansion?.Dispose();
+                    _OriginExpansion = null;
 
                     _AcmeService?.Dispose();
                     _AcmeService = null;
@@ -513,6 +526,21 @@
                 _Callbacks,
                 _Logging,
                 _Serializer);
+
+            // Origins expanded from DNS (Connection.ExpandAddresses): one instance per address, refreshed in the background.
+            _OriginExpansion = new OriginAddressExpansionService(_Settings, _Logging);
+            _OriginExpansion.HealthCheckService = _HealthCheckService;
+            GatewayService gatewayForExpansion = _GatewayService;
+            _OriginExpansion.InstanceRemoved = id => gatewayForExpansion.HttpClients.Remove(id);
+            if (_Settings.Origins.Exists(o => o != null && o.Connection.ExpandAddresses))
+            {
+                using (CancellationTokenSource firstResolve = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
+                {
+                    try { _OriginExpansion.PassAsync(firstResolve.Token).GetAwaiter().GetResult(); }
+                    catch (OperationCanceledException) { _Logging.Warn(_Header + "DNS expansion of origins did not finish within 5 seconds; it continues in the background"); }
+                }
+            }
+            _OriginExpansion.Start();
 
             _ResponseCache = new ResponseCacheService(_Settings.ResponseCache, _Logging);
             _GatewayService.ResponseCache = _ResponseCache;

@@ -132,6 +132,38 @@ Work on `feature/v7.0`, not yet released. See `V7_PLAN.md`.
   configuration another instance writes to the shared database.
 - Docker: the image exposes 8000 and 9000, the compose files publish 9000, and the health check probes the
   management listener's liveness on 127.0.0.1 every 5 seconds.
+#### Origin draining and DNS expansion
+
+- **Draining.** `POST /_sb/v1.0/origins/{id}/drain` and `/undrain` (admin only) take an origin out of rotation
+  without cutting requests or WebSocket tunnels in flight; `GET /origins/{id}/drain` returns `OriginDrainStatus`
+  (`Draining`, `DrainStartedUtc`, `InFlightRequests`, `TcpConnections`, `Idle`, followers, instances). `{id}` is a
+  GUID or an identifier. The state is stored (`origin_servers.draining`, `drain_started_utc`), applied to
+  settings-file and database origins alike, and picked up by other instances sharing the database on their next
+  reload. `Draining` is read-only in origin create and update bodies.
+- **Followers and affinity.** `HealthFrom` followers drain with their source (read through `StateOwner`). A
+  draining origin gets no affinity-pinned requests: affinity cookies and sticky hashing move to another origin,
+  and a pinning rule naming it falls back (`Pool`) or answers `503` (`Reject`).
+- **DNS expansion.** `Connection.ExpandAddresses` (default false) and `Connection.MaxAddresses` (default 64,
+  1 to 1024). The host name is resolved every `DnsRefreshSeconds` into one instance per A/AAAA address,
+  `<origin>@<address>`, each with its own health check, ejection, drain, counters, slow start, and connection pool
+  connected to its address (`Host` and SNI stay the host name; WebSocket tunnels too). New addresses join after
+  their checks pass; removed addresses drain and are dropped when idle; failed or empty answers keep the current
+  instances. Instances inherit the mapping's weight, priority, and canary values; pinning rules naming the origin
+  match its instances. `HealthFrom` between expanded origins pairs instances by address. Not with `Http3`
+  (`PolicyValidator`). Instances are runtime-only and never stored.
+- **Telemetry.** `switchboard_origin_draining`, `switchboard_origin_instances`, `switchboard_dns_resolutions_total`,
+  `switchboard_dns_resolution_duration_seconds`, `switchboard_origin_instance_changes_total`, and a `dns resolve`
+  span. Origin gauges list instances by name with their origin's labels. Drain start and end are logged.
+- **Health API.** `OriginServerHealthStatus` gains `Draining`, `DrainStartedUtc`, `Parent`, `Address`, and
+  `Instances`; an instance's GUID returns that instance.
+- **Dashboard.** Drain and Undrain actions (admins) with a confirmation, a Draining badge and instance count in
+  the origin health cell, and an Expand DNS addresses option in the origin's connection settings.
+- **Library.** `OriginServer.Draining`, `DrainStartedUtc`, `IsDraining`, `DrainSource`, `InFlightRequests`,
+  `TcpConnections`, `TcpConnectionOpened()`/`TcpConnectionClosed()` (for the TCP proxy), `Parent`, `Address`, and
+  `Instances`; `OriginDrainStatus`; `OriginAddressExpansionService` (`SwitchboardDaemon.OriginExpansion`) with an
+  injectable `IOriginAddressResolver`; `OriginHttpClientCache.PinAddress` and `Remove`.
+- **Tests.** `V7Unit_Drain`, `V7Int_Drain`, `V7Unit_DnsExpansion`, and `V7Int_DnsExpansion` (skipped where `::1`
+  cannot be bound).
 
 ## Current Version
 

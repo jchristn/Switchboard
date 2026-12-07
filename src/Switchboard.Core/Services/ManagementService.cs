@@ -326,6 +326,7 @@ namespace Switchboard.Core.Services
             // Sign-in, sessions, passwords, and credential token reveal (ManagementService.Auth.cs)
             InitializeAuthRoutes(webserver, basePath);
             InitializeCacheRoutes(webserver, basePath);
+            InitializeDrainRoutes(webserver, basePath);
             InitializeAcmeRoutes(webserver, basePath);
 
             // OpenAPI and Swagger UI for the management API. They are always served under the management base path,
@@ -686,6 +687,9 @@ namespace Switchboard.Core.Services
                 if (!await ValidateOriginPoliciesAsync(ctx, config).ConfigureAwait(false)) return;
                 if (!await ValidateOriginRelationsAsync(ctx, config, false).ConfigureAwait(false)) return;
 
+                // Drain state changes only through /origins/{id}/drain and /undrain.
+                config.Draining = false;
+                config.DrainStartedUtc = null;
                 OriginServerConfig created = await _Client.OriginServers.CreateAsync(config, ctx.Token).ConfigureAwait(false);
 
                 _Logging.Info(_Header + "created origin server " + created.Identifier);
@@ -730,6 +734,9 @@ namespace Switchboard.Core.Services
 
                 // The identifier is the primary key; the URL GUID identifies the record to update.
                 config.Identifier = existing.Identifier;
+                // Drain state changes only through /origins/{id}/drain and /undrain; an update keeps it.
+                config.Draining = existing.Draining;
+                config.DrainStartedUtc = existing.DrainStartedUtc;
                 if (!await ValidateOriginRelationsAsync(ctx, config, true).ConfigureAwait(false)) return;
                 OriginServerConfig updated = await _Client.OriginServers.UpdateAsync(config, ctx.Token).ConfigureAwait(false);
 
@@ -848,6 +855,16 @@ namespace Switchboard.Core.Services
                         {
                             origin = candidate;
                             break;
+                        }
+                    }
+
+                    // An instance expanded from DNS has a GUID of its own, derived from origin@address.
+                    if (origin == null)
+                    {
+                        foreach (OriginServer candidate in _SwitchboardSettings.Origins)
+                        {
+                            origin = candidate?.Instances.FirstOrDefault(i => DeterministicGuid.FromString(i.Identifier) == guid);
+                            if (origin != null) break;
                         }
                     }
                 }

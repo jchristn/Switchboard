@@ -161,7 +161,23 @@
                     foreach (string unresolved in OriginStateResolver.Resolve(_Settings.Origins))
                         _Logging?.Debug(_Header + "origin " + unresolved + " has a HealthFrom that cannot be followed; it runs its own health check");
 
+                    // An origin expanded from DNS is checked through its instances, each at its own address; a
+                    // HealthFrom between expanded origins pairs instances by address.
+                    List<OriginServer> checkable = new List<OriginServer>();
                     foreach (OriginServer origin in _Settings.Origins)
+                    {
+                        if (origin == null) continue;
+                        IReadOnlyList<OriginServer> instances = origin.Instances;
+                        if (instances.Count == 0)
+                        {
+                            checkable.Add(origin);
+                            continue;
+                        }
+                        OriginStateResolver.ResolveInstances(origin);
+                        checkable.AddRange(instances);
+                    }
+
+                    foreach (OriginServer origin in checkable)
                     {
                         if (origin == null || String.IsNullOrEmpty(origin.Hostname)) continue;
                         if (origin.HealthSource != null) continue;
@@ -252,6 +268,8 @@
             OriginServer tlsOrigin;
             lock (monitor.OriginsLock) tlsOrigin = monitor.Origins.Count > 0 ? monitor.Origins[0] : null;
             string tlsHost = tlsOrigin != null ? OriginTls.HostHeader(tlsOrigin) : null;
+            if (tlsOrigin != null && tlsOrigin.Address != null)
+                OriginHttpClientCache.PinAddress(handler, tlsOrigin.Address);
             if (tlsOrigin != null && tlsOrigin.Ssl)
             {
                 try
@@ -308,7 +326,7 @@
                         if (probe.Type == OriginTypeEnum.Tcp)
                         {
                             // A Tcp origin's default check is a TCP connect. Only HealthCheckRules.TimeoutMs applies.
-                            await ProbeTcpAsync(probe.Hostname, probe.Port, rules.TimeoutMs, token).ConfigureAwait(false);
+                            await ProbeTcpAsync(probe.Address != null ? probe.Address.ToString() : probe.Hostname, probe.Port, rules.TimeoutMs, token).ConfigureAwait(false);
                             success = true;
                         }
                         else
@@ -385,7 +403,7 @@
             if (origin.Type == OriginTypeEnum.Tcp)
             {
                 string tcpHost = (origin.Hostname ?? String.Empty).Trim().ToLowerInvariant();
-                return "TCP|" + tcpHost + ":" + origin.Port + "|" + (origin.HealthCheckRules?.TimeoutMs ?? 1000);
+                return "TCP|" + tcpHost + ":" + origin.Port + "|" + (origin.HealthCheckRules?.TimeoutMs ?? 1000) + AddressKey(origin);
             }
 
             string scheme = origin.Ssl ? "https" : "http";
@@ -394,7 +412,13 @@
             return origin.HealthCheckMethod + "|" + scheme + "://" + host + ":" + origin.Port + path
                 + "|" + PolicyCloner.Serialize(origin.HealthCheckRules)
                 + "|" + (origin.Connection?.Protocol ?? OriginProtocolEnum.Http11) + "|" + (origin.Connection?.ProtocolFallback ?? true)
-                + "|" + OriginTls.Key(origin.Connection?.Tls);
+                + "|" + OriginTls.Key(origin.Connection?.Tls) + AddressKey(origin);
+        }
+
+        // An expanded instance is probed at its own address, so instances of one hostname never share a monitor.
+        private static string AddressKey(OriginServer origin)
+        {
+            return origin.Address != null ? "|@" + origin.Address.ToString() : "";
         }
 
         // Connect to host:port and close the connection at once. Throws SocketException when the connection is

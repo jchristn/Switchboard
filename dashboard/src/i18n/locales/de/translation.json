@@ -932,7 +932,22 @@
     "vLabelKey": "Label-Schlüssel '{{key}}' muss mit einem Kleinbuchstaben beginnen und darf nur Kleinbuchstaben, Ziffern und Unterstriche enthalten, bis zu 32 Zeichen.",
     "vLabelKeyReserved": "Label-Schlüssel '{{key}}' ist ein eingebauter Metrik-Attributname und kann nicht verwendet werden.",
     "vLabelKeyDuplicate": "Label-Schlüssel '{{key}}' wird mehrfach verwendet.",
-    "vLabelValue": "Der Wert von Label '{{key}}' ist länger als {{max}} Zeichen."
+    "vLabelValue": "Der Wert von Label '{{key}}' ist länger als {{max}} Zeichen.",
+    "drain": "Entleeren",
+    "undrain": "Entleerung beenden",
+    "drainTip": "Keine neuen Anfragen mehr an diesen Origin senden; laufende Anfragen werden beendet. Nur für Administratoren.",
+    "undrainTip": "Diesen Origin wieder neue Anfragen annehmen lassen. Nur für Administratoren.",
+    "drainTitle": "Origin entleeren",
+    "undrainTitle": "Entleerung beenden",
+    "drainMessage": "'{{name}}' entleeren? Er erhält keine neuen Anfragen (ebenso Origins, die ihren Zustand von ihm übernehmen), laufende Anfragen werden beendet. Andere Switchboard-Instanzen mit derselben Datenbank übernehmen dies beim nächsten Neuladen.",
+    "undrainMessage": "Entleerung von '{{name}}' beenden? Er nimmt wieder neue Anfragen an, sobald er gesund ist.",
+    "drained": "Origin wird entleert",
+    "undrained": "Entleerung beendet",
+    "drainError": "Der Entleerungsstatus konnte nicht geändert werden",
+    "draining": "Wird entleert",
+    "drainingTip": "Dieser Origin erhält keine neuen Anfragen; laufende Anfragen werden beendet. Fragen Sie GET /origins/{id}/drain ab, bis Idle true ist, bevor Sie ihn neu starten.",
+    "instancesNote": "Instanzen: {{count}}",
+    "instancesNoneTip": "Noch keine Adressen aufgelöst."
   },
   "endpoints": {
     "title": "API-Endpunkte",
@@ -2150,7 +2165,11 @@
       "clientCertificateFileTip": "Wird dem Ursprungsserver für gegenseitiges TLS vorgelegt.",
       "clientKeyFile": "Clientschlüsseldatei",
       "clientKeyFileHint": "Der private PEM-Schlüssel eines PEM-Clientzertifikats.",
-      "clientKeyFileTip": "Leer lassen, wenn der Schlüssel in der Zertifikatsdatei enthalten ist oder das Zertifikat PKCS#12 ist."
+      "clientKeyFileTip": "Leer lassen, wenn der Schlüssel in der Zertifikatsdatei enthalten ist oder das Zertifikat PKCS#12 ist.",
+      "expandAddresses": "DNS-Adressen erweitern",
+      "expandAddressesHint": "Eine Instanz pro A/AAAA-Adresse, jede mit eigener Zustandsprüfung und eigenen Verbindungen.",
+      "expandAddressesTip": "Den Hostnamen bei jeder DNS-Aktualisierung auflösen und über eine Instanz pro Adresse (origin@adresse) verteilen. Host und TLS verwenden weiterhin den Hostnamen. Verschwundene Adressen werden entleert; neue beginnen mit Slow Start.",
+      "expandAddressesHttp3": "DNS-Adressen erweitern kann nicht mit HTTP/3 verwendet werden."
     },
     "settings": {
       "forwarding": "Weiterleitung",

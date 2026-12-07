@@ -69,7 +69,8 @@ namespace Switchboard.Core.Policies
             OriginConnectionSettings c = origin.Connection;
             string key = BuildKey(origin.Identifier, c, connectTimeoutMs);
             string hostname = origin.Hostname;
-            Lazy<HttpClient> lazy = _Clients.GetOrAdd(key, _ => new Lazy<HttpClient>(() => Create(c, connectTimeoutMs, hostname), LazyThreadSafetyMode.ExecutionAndPublication));
+            IPAddress? address = origin.Address;
+            Lazy<HttpClient> lazy = _Clients.GetOrAdd(key, _ => new Lazy<HttpClient>(() => Create(c, connectTimeoutMs, hostname, address), LazyThreadSafetyMode.ExecutionAndPublication));
             try
             {
                 return lazy.Value;
@@ -105,7 +106,8 @@ namespace Switchboard.Core.Policies
             OriginConnectionSettings c = origin.Connection;
             string key = BuildKey(origin.Identifier, c, connectTimeoutMs) + "|own-tls";
             string hostname = origin.Hostname;
-            Lazy<HttpClient> lazy = _Clients.GetOrAdd(key, _ => new Lazy<HttpClient>(() => new HttpClient(CreateOwnTlsHandler(c, connectTimeoutMs, hostname), true)
+            IPAddress? address = origin.Address;
+            Lazy<HttpClient> lazy = _Clients.GetOrAdd(key, _ => new Lazy<HttpClient>(() => new HttpClient(CreateOwnTlsHandler(c, connectTimeoutMs, hostname, address), true)
             {
                 Timeout = Timeout.InfiniteTimeSpan
             }, LazyThreadSafetyMode.ExecutionAndPublication));
@@ -131,10 +133,12 @@ namespace Switchboard.Core.Policies
         /// <param name="settings">Connection settings.</param>
         /// <param name="connectTimeoutMs">Connect timeout in milliseconds, including the TLS handshake; zero or less means none.</param>
         /// <param name="hostname">The origin's hostname, the TLS server name unless Tls.ServerName is set.</param>
+        /// <param name="address">For an instance expanded from DNS, the address to connect to instead of resolving the
+        /// hostname; null (the default) resolves the hostname.</param>
         /// <returns>A configured handler. The caller owns it.</returns>
         /// <exception cref="ArgumentNullException">Thrown when settings or hostname is null.</exception>
         /// <exception cref="OriginTlsException">Thrown when a certificate file in Tls cannot be read.</exception>
-        public static SocketsHttpHandler CreateOwnTlsHandler(OriginConnectionSettings settings, int connectTimeoutMs, string hostname)
+        public static SocketsHttpHandler CreateOwnTlsHandler(OriginConnectionSettings settings, int connectTimeoutMs, string hostname, IPAddress? address = null)
         {
             ArgumentNullException.ThrowIfNull(settings);
             ArgumentNullException.ThrowIfNull(hostname);
@@ -150,7 +154,8 @@ namespace Switchboard.Core.Policies
                 Socket socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
                 try
                 {
-                    await socket.ConnectAsync(context.DnsEndPoint, token).ConfigureAwait(false);
+                    if (address != null) await socket.ConnectAsync(new IPEndPoint(address, context.DnsEndPoint.Port), token).ConfigureAwait(false);
+                    else await socket.ConnectAsync(context.DnsEndPoint, token).ConfigureAwait(false);
                 }
                 catch (Exception)
                 {
@@ -214,6 +219,54 @@ namespace Switchboard.Core.Policies
             };
             ApplyTls(handler, settings.Tls, hostname);
             return handler;
+        }
+
+        /// <summary>
+        /// Make a handler connect to one address instead of resolving the request's host, for an instance expanded
+        /// from DNS. The request's host still names the TLS server (SNI and certificate check) and the <c>Host</c>
+        /// header, so the instance is reached under the origin's hostname.
+        /// </summary>
+        /// <param name="handler">Handler. Cannot be null.</param>
+        /// <param name="address">Address to connect to. Cannot be null.</param>
+        /// <exception cref="ArgumentNullException">Thrown when an argument is null.</exception>
+        public static void PinAddress(SocketsHttpHandler handler, IPAddress address)
+        {
+            ArgumentNullException.ThrowIfNull(handler);
+            ArgumentNullException.ThrowIfNull(address);
+            handler.ConnectCallback = async (context, token) =>
+            {
+                Socket socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+                try
+                {
+                    await socket.ConnectAsync(new IPEndPoint(address, context.DnsEndPoint.Port), token).ConfigureAwait(false);
+                    return new NetworkStream(socket, true);
+                }
+                catch (Exception)
+                {
+                    socket.Dispose();
+                    throw;
+                }
+            };
+        }
+
+        /// <summary>
+        /// Remove the pooled clients of one origin (for example an expanded instance whose address left DNS). Removed
+        /// clients are disposed after a grace period so requests still using them complete.
+        /// </summary>
+        /// <param name="originIdentifier">Origin or instance identifier. Null or empty removes nothing.</param>
+        public void Remove(string? originIdentifier)
+        {
+            if (String.IsNullOrEmpty(originIdentifier)) return;
+            string prefix = originIdentifier + "\u0001";
+            foreach (string key in _Clients.Keys)
+            {
+                if (!key.StartsWith(prefix, StringComparison.Ordinal)) continue;
+                if (_Clients.TryRemove(key, out Lazy<HttpClient>? removed) && removed.IsValueCreated)
+                {
+                    HttpClient client = removed.Value;
+                    _ = System.Threading.Tasks.Task.Delay(TimeSpan.FromMinutes(2)).ContinueWith(_ => client.Dispose(), System.Threading.Tasks.TaskScheduler.Default);
+                }
+            }
         }
 
         /// <summary>
@@ -291,9 +344,11 @@ namespace Switchboard.Core.Policies
             return originId + "\u0001" + c.DnsRefreshSeconds + "|" + c.IdleConnectionSeconds + "|" + c.MaxConnections + "|" + Math.Max(0, connectTimeoutMs) + "|" + OriginTls.Key(c.Tls);
         }
 
-        private static HttpClient Create(OriginConnectionSettings settings, int connectTimeoutMs, string hostname)
+        private static HttpClient Create(OriginConnectionSettings settings, int connectTimeoutMs, string hostname, IPAddress? address)
         {
-            return new HttpClient(CreateHandler(settings, connectTimeoutMs, hostname), true)
+            SocketsHttpHandler handler = CreateHandler(settings, connectTimeoutMs, hostname);
+            if (address != null) PinAddress(handler, address);
+            return new HttpClient(handler, true)
             {
                 Timeout = Timeout.InfiniteTimeSpan
             };

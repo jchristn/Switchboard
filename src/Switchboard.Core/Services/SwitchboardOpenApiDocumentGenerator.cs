@@ -675,6 +675,7 @@ namespace Switchboard.Core.Services
             AddAuthenticationSchemas(schemas);
             AddCacheSchemas(schemas);
             AddAcmeSchemas(schemas);
+            AddDrainSchemas(schemas);
             return schemas;
         }
 
@@ -1049,6 +1050,7 @@ namespace Switchboard.Core.Services
             // Response cache
             AddCachePaths(paths, basePath);
             AddAcmePaths(paths, basePath);
+            AddDrainPaths(paths, basePath);
 
             return paths;
         }

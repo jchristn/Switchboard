@@ -932,7 +932,22 @@
     "vLabelKey": "ラベルキー '{{key}}' は英小文字で始まり、英小文字、数字、アンダースコアのみの 32 文字以内である必要があります。",
     "vLabelKeyReserved": "ラベルキー '{{key}}' は組み込みのメトリクス属性名のため使用できません。",
     "vLabelKeyDuplicate": "ラベルキー '{{key}}' が複数回使用されています。",
-    "vLabelValue": "ラベル '{{key}}' の値が {{max}} 文字を超えています。"
+    "vLabelValue": "ラベル '{{key}}' の値が {{max}} 文字を超えています。",
+    "drain": "ドレイン",
+    "undrain": "ドレイン解除",
+    "drainTip": "このオリジンへの新しいリクエストを止めます。処理中のリクエストは完了します。管理者のみ。",
+    "undrainTip": "このオリジンが再び新しいリクエストを受け付けるようにします。管理者のみ。",
+    "drainTitle": "オリジンをドレイン",
+    "undrainTitle": "オリジンのドレインを解除",
+    "drainMessage": "'{{name}}' をドレインしますか？新しいリクエストは送られず（このオリジンからヘルスを引き継ぐオリジンも同様）、処理中のリクエストは完了します。同じデータベースを使う他の Switchboard インスタンスは次回の再読み込みで反映します。",
+    "undrainMessage": "'{{name}}' のドレインを解除しますか？正常になると再びリクエストを受け付けます。",
+    "drained": "オリジンをドレイン中",
+    "undrained": "ドレインを解除しました",
+    "drainError": "ドレイン状態を変更できませんでした",
+    "draining": "ドレイン中",
+    "drainingTip": "このオリジンは新しいリクエストを受け付けません。処理中のリクエストは完了します。再起動の前に Idle が true になるまで GET /origins/{id}/drain を確認してください。",
+    "instancesNote": "インスタンス: {{count}}",
+    "instancesNoneTip": "まだアドレスが解決されていません。"
   },
   "endpoints": {
     "title": "APIエンドポイント",
@@ -2150,7 +2165,11 @@
       "clientCertificateFileTip": "相互 TLS のためにオリジンに提示されます。",
       "clientKeyFile": "クライアントキーファイル",
       "clientKeyFileHint": "PEM クライアント証明書の PEM 秘密キーです。",
-      "clientKeyFileTip": "キーが証明書ファイルに含まれている場合、または証明書が PKCS#12 の場合は空のままにします。"
+      "clientKeyFileTip": "キーが証明書ファイルに含まれている場合、または証明書が PKCS#12 の場合は空のままにします。",
+      "expandAddresses": "DNS アドレスを展開",
+      "expandAddressesHint": "A/AAAA アドレスごとに 1 インスタンス。それぞれ独自のヘルスチェックと接続を持ちます。",
+      "expandAddressesTip": "DNS 更新のたびにホスト名を解決し、アドレスごとのインスタンス（origin@address）に分散します。Host と TLS は引き続きホスト名を使います。消えたアドレスはドレインされ、新しいアドレスはスロースタートで始まります。",
+      "expandAddressesHttp3": "DNS アドレスの展開は HTTP/3 と併用できません。"
     },
     "settings": {
       "forwarding": "転送",

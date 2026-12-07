@@ -225,6 +225,8 @@ namespace Switchboard.Core.Database.Sqlite
                     ejection_duration_ms INTEGER NOT NULL DEFAULT 30000,
                     type TEXT NOT NULL DEFAULT 'Http',
                     health_from TEXT,
+                    draining INTEGER NOT NULL DEFAULT 0,
+                    drain_started_utc TEXT,
                     created_utc TEXT NOT NULL,
                     modified_utc TEXT
                 );
@@ -407,6 +409,9 @@ namespace Switchboard.Core.Database.Sqlite
             // Schema migrations (v7.0.0): origin Type and HealthFrom. The origin_labels table is created above.
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('origin_servers') WHERE name='type'", "ALTER TABLE origin_servers ADD COLUMN type TEXT NOT NULL DEFAULT 'Http'", token).ConfigureAwait(false);
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('origin_servers') WHERE name='health_from'", "ALTER TABLE origin_servers ADD COLUMN health_from TEXT", token).ConfigureAwait(false);
+            // Schema migrations (v7.0.0, O3): origin drain state.
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('origin_servers') WHERE name='draining'", "ALTER TABLE origin_servers ADD COLUMN draining INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('origin_servers') WHERE name='drain_started_utc'", "ALTER TABLE origin_servers ADD COLUMN drain_started_utc TEXT", token).ConfigureAwait(false);
 
             // Before foreign keys were enabled, deleting an endpoint, origin, or user left its child rows
             // behind. Remove them now; this is idempotent and removes nothing on a consistent database.
@@ -942,6 +947,8 @@ namespace Switchboard.Core.Database.Sqlite
                     values["ejection_duration_ms"] = o.EjectionDurationMs;
                     values["type"] = o.Type.ToString();
                     values["health_from"] = o.HealthFrom;
+                    values["draining"] = o.Draining ? 1 : 0;
+                    values["drain_started_utc"] = o.DrainStartedUtc?.ToUniversalTime().ToString("o");
                     values["policies_json"] = OriginPolicySet.ToJson(o);
                     values["created_utc"] = o.CreatedUtc.ToString("o");
                     values["modified_utc"] = o.ModifiedUtc?.ToString("o");
@@ -1144,6 +1151,10 @@ namespace Switchboard.Core.Database.Sqlite
                     o.ModifiedUtc = DateTime.Parse(reader.GetString(reader.GetOrdinal("modified_utc")));
                 o.Type = ParseOriginType(ReadNullableString(reader, "type"));
                 o.HealthFrom = ReadNullableString(reader, "health_from");
+                o.Draining = reader.GetInt32(reader.GetOrdinal("draining")) == 1;
+                string? drainStarted = ReadNullableString(reader, "drain_started_utc");
+                if (!String.IsNullOrEmpty(drainStarted))
+                    o.DrainStartedUtc = DateTime.Parse(drainStarted, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind);
                 OriginPolicySet.ApplyJson(ReadNullableString(reader, "policies_json"), o);
                 return (o as T)!;
             }

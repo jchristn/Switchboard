@@ -932,7 +932,22 @@
     "vLabelKey": "標籤鍵 '{{key}}' 一定要以細楷字母開頭，只可以有細楷字母、數字同底線，最多 32 個字元。",
     "vLabelKeyReserved": "標籤鍵 '{{key}}' 係內置指標屬性名，唔可以用。",
     "vLabelKeyDuplicate": "標籤鍵 '{{key}}' 用咗多過一次。",
-    "vLabelValue": "標籤 '{{key}}' 嘅值超過 {{max}} 個字元。"
+    "vLabelValue": "標籤 '{{key}}' 嘅值超過 {{max}} 個字元。",
+    "drain": "排清",
+    "undrain": "取消排清",
+    "drainTip": "唔再向呢個源站送新請求；進行緊嘅請求會完成。只限管理員。",
+    "undrainTip": "畀呢個源站再次接收新請求。只限管理員。",
+    "drainTitle": "排清源站",
+    "undrainTitle": "取消排清源站",
+    "drainMessage": "排清 '{{name}}'？佢唔會再收到新請求（由佢攞健康狀態嘅源站都係咁），進行緊嘅請求會完成。共用同一個數據庫嘅其他 Switchboard 實例會喺下次重新載入時套用。",
+    "undrainMessage": "取消排清 '{{name}}'？健康之後佢會再收請求。",
+    "drained": "源站排清緊",
+    "undrained": "已取消排清",
+    "drainError": "改唔到排清狀態",
+    "draining": "排清緊",
+    "drainingTip": "呢個源站唔收新請求；進行緊嘅請求會完成。重啟之前請輪詢 GET /origins/{id}/drain，直至 Idle 係 true。",
+    "instancesNote": "實例：{{count}}",
+    "instancesNoneTip": "仲未解析到地址。"
   },
   "endpoints": {
     "title": "API 端點",
@@ -2150,7 +2165,11 @@
       "clientCertificateFileTip": "用於雙向 TLS，提供俾來源。",
       "clientKeyFile": "客戶端金鑰檔案",
       "clientKeyFileHint": "PEM 客戶端憑證嘅 PEM 私密金鑰。",
-      "clientKeyFileTip": "如果金鑰已經喺憑證檔案入面，或者憑證係 PKCS#12，就留空。"
+      "clientKeyFileTip": "如果金鑰已經喺憑證檔案入面，或者憑證係 PKCS#12，就留空。",
+      "expandAddresses": "展開 DNS 地址",
+      "expandAddressesHint": "每個 A/AAAA 地址一個實例，各自有健康檢查同連線。",
+      "expandAddressesTip": "每次 DNS 更新時解析主機名，喺每個地址一個實例（origin@address）之間平衡負載。Host 同 TLS 仍然用主機名。消失咗嘅地址會排清；新地址以慢啟動開始。",
+      "expandAddressesHttp3": "展開 DNS 地址唔可以同 HTTP/3 一齊用。"
     },
     "settings": {
       "forwarding": "轉發",

@@ -171,6 +171,18 @@ namespace Switchboard.Core.Services
                     newOrigins.Add(origin);
                 }
 
+                // Drain state (O3) is read from the database for every origin, settings-file origins included, so
+                // a drain started through any instance sharing the database applies here on this reload.
+                Dictionary<string, OriginServer> newById = new Dictionary<string, OriginServer>(StringComparer.Ordinal);
+                foreach (OriginServer o in newOrigins)
+                    if (o.Identifier != null) newById[o.Identifier] = o;
+                foreach (OriginServerConfig cfg in originConfigs)
+                {
+                    if (cfg.Identifier == null || !newById.TryGetValue(cfg.Identifier, out OriginServer drainTarget)) continue;
+                    if (drainTarget.ApplyDrain(cfg.Draining, cfg.Draining ? cfg.DrainStartedUtc : null))
+                        LogDrainChange(_Logging, _Header, drainTarget, "configuration reload");
+                }
+
                 #endregion
 
                 #region Endpoints
@@ -327,6 +339,25 @@ namespace Switchboard.Core.Services
             return problems;
         }
 
+        /// <summary>
+        /// Log the start or end of an origin's drain at Info severity, once per change.
+        /// </summary>
+        /// <param name="logging">Logging module; null logs nothing.</param>
+        /// <param name="header">Log line prefix. Cannot be null.</param>
+        /// <param name="origin">The origin whose drain flag just changed. Cannot be null.</param>
+        /// <param name="cause">What changed it (for example "management API"). Cannot be null.</param>
+        /// <exception cref="ArgumentNullException">Thrown when origin is null.</exception>
+        public static void LogDrainChange(LoggingModule logging, string header, OriginServer origin, string cause)
+        {
+            ArgumentNullException.ThrowIfNull(origin);
+            if (logging == null) return;
+            if (origin.Draining)
+                logging.Info(header + "origin " + origin.Identifier + " is draining (started " + origin.DrainStartedUtc?.ToString("o") + ", " + cause + "); "
+                    + origin.InFlightRequests + " request(s) in flight");
+            else
+                logging.Info(header + "origin " + origin.Identifier + " drain ended (" + cause + "); it takes new requests again");
+        }
+
         private static void ApplyOriginConfig(OriginServer origin, OriginServerConfig cfg)
         {
             origin.Name = cfg.Name;
@@ -472,6 +503,7 @@ namespace Switchboard.Core.Services
                     .Append(o.CaptureRequestHeaders).Append('|').Append(o.CaptureResponseHeaders).Append('|')
                     .Append(o.MaxCaptureRequestBodySize).Append('|').Append(o.MaxCaptureResponseBodySize).Append('|')
                     .Append(o.Type).Append('|').Append(o.HealthFrom).Append('|')
+                    .Append(o.Draining).Append('|').Append(o.DrainStartedUtc?.ToUniversalTime().Ticks).Append('|')
                     .Append(String.Join(",", o.Labels.OrderBy(l => l.Key, StringComparer.Ordinal).Select(l => l.Key + "=" + l.Value))).Append('|')
                     .Append(PolicyCloner.OriginSignature(o)).Append(';');
             }

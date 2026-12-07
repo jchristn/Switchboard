@@ -1,0 +1,211 @@
+#nullable enable
+
+namespace Switchboard.Core.Models
+{
+    using System;
+    using System.Collections.Generic;
+
+    /// <summary>
+    /// Drain state and in-flight work of an origin, returned by <c>GET</c>, <c>POST .../drain</c>, and
+    /// <c>POST .../undrain</c> on <c>/origins/{id}/drain</c>. Counts are this Switchboard instance's own; other
+    /// instances sharing the database report theirs. A snapshot; not thread-safe.
+    /// </summary>
+    public class OriginDrainStatus
+    {
+        #region Public-Members
+
+        /// <summary>
+        /// Origin identifier, or <c>origin@address</c> for an instance expanded from DNS.
+        /// </summary>
+        public string Identifier { get; set; } = "";
+
+        /// <summary>
+        /// GUID derived from the identifier, as used in <c>/origins/{guid}</c>.
+        /// </summary>
+        public Guid GUID { get; set; } = Guid.Empty;
+
+        /// <summary>
+        /// For an instance expanded from DNS, the configured origin it belongs to; null otherwise.
+        /// </summary>
+        public string? Parent { get; set; } = null;
+
+        /// <summary>
+        /// For an instance expanded from DNS, its address; null otherwise.
+        /// </summary>
+        public string? Address { get; set; } = null;
+
+        /// <summary>
+        /// True when the origin takes no new requests because a drain applies to it: its own, its <c>HealthFrom</c>
+        /// source's, or its expanded parent's.
+        /// </summary>
+        public bool Draining { get; set; } = false;
+
+        /// <summary>
+        /// True when this origin itself was drained (through the API or, for an instance, because its address left
+        /// DNS), as opposed to draining with its source or parent.
+        /// </summary>
+        public bool DrainedDirectly { get; set; } = false;
+
+        /// <summary>
+        /// Identifier of the origin whose drain applies, when it is not this origin (the <c>HealthFrom</c> source
+        /// or the expanded parent); null otherwise.
+        /// </summary>
+        public string? DrainSource { get; set; } = null;
+
+        /// <summary>
+        /// When the drain that applies started (UTC); null when not draining.
+        /// </summary>
+        public DateTime? DrainStartedUtc { get; set; } = null;
+
+        /// <summary>
+        /// For an instance whose address left DNS, true; it is removed once idle.
+        /// </summary>
+        public bool AddressRemoved { get; set; } = false;
+
+        /// <summary>
+        /// HTTP requests (and WebSocket tunnels) in flight on this Switchboard instance to this origin, its expanded
+        /// instances, and every origin that drains with it (its <c>HealthFrom</c> followers and their instances).
+        /// </summary>
+        public long InFlightRequests { get; set; } = 0;
+
+        /// <summary>
+        /// Open TCP connections over the same set of origins as <see cref="InFlightRequests"/>. Always 0 until the
+        /// TCP proxy reports connections.
+        /// </summary>
+        public long TcpConnections { get; set; } = 0;
+
+        /// <summary>
+        /// True when <see cref="InFlightRequests"/> and <see cref="TcpConnections"/> are both 0: a draining origin can
+        /// be restarted.
+        /// </summary>
+        public bool Idle { get; set; } = true;
+
+        /// <summary>
+        /// Identifiers of the origins that drain with this one (<c>HealthFrom</c> followers), in ordinal order. Never
+        /// null; at most one entry per configured origin.
+        /// </summary>
+        public List<string> Followers { get; set; } = new List<string>();
+
+        /// <summary>
+        /// For an origin expanded from DNS, the state of each instance (at most <c>Connection.MaxAddresses</c> plus
+        /// instances still draining after their address left DNS); null for any other origin.
+        /// </summary>
+        public List<OriginDrainStatus>? Instances { get; set; } = null;
+
+        #endregion
+
+        #region Constructors-and-Factories
+
+        /// <summary>
+        /// Instantiate.
+        /// </summary>
+        public OriginDrainStatus()
+        {
+        }
+
+        /// <summary>
+        /// Build the drain status of a live origin.
+        /// </summary>
+        /// <param name="origin">The origin or instance. Cannot be null.</param>
+        /// <param name="allOrigins">Every configured origin (their instances are found through them). Cannot be null.</param>
+        /// <returns>Status. Never null.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when an argument is null.</exception>
+        public static OriginDrainStatus FromOrigin(OriginServer origin, IEnumerable<OriginServer> allOrigins)
+        {
+            ArgumentNullException.ThrowIfNull(origin);
+            ArgumentNullException.ThrowIfNull(allOrigins);
+
+            List<OriginServer> live = new List<OriginServer>();
+            foreach (OriginServer o in allOrigins)
+            {
+                if (o == null) continue;
+                live.Add(o);
+                live.AddRange(o.Instances);
+            }
+
+            OriginDrainStatus status = Describe(origin);
+            long inFlight = 0;
+            long tcp = 0;
+            SortedSet<string> followers = new SortedSet<string>(StringComparer.Ordinal);
+            foreach (OriginServer o in live)
+            {
+                if (!DrainsWith(o, origin)) continue;
+                inFlight += o.InFlightRequests;
+                tcp += o.TcpConnections;
+                if (o.Parent == null && !ReferenceEquals(o, origin) && ReferenceEquals(o.StateOwner, origin)) followers.Add(o.Identifier);
+            }
+            if (!live.Contains(origin))
+            {
+                inFlight += origin.InFlightRequests;
+                tcp += origin.TcpConnections;
+            }
+
+            status.InFlightRequests = inFlight;
+            status.TcpConnections = tcp;
+            status.Idle = inFlight == 0 && tcp == 0;
+            status.Followers = new List<string>(followers);
+
+            IReadOnlyList<OriginServer> instances = origin.Instances;
+            if (origin.Parent == null && (instances.Count > 0 || origin.Connection.ExpandAddresses))
+            {
+                status.Instances = new List<OriginDrainStatus>();
+                foreach (OriginServer instance in instances)
+                {
+                    OriginDrainStatus child = Describe(instance);
+                    child.InFlightRequests = instance.InFlightRequests;
+                    child.TcpConnections = instance.TcpConnections;
+                    child.Idle = child.InFlightRequests == 0 && child.TcpConnections == 0;
+                    status.Instances.Add(child);
+                }
+            }
+
+            return status;
+        }
+
+        /// <summary>
+        /// True when a drain of <paramref name="target"/> applies to <paramref name="origin"/>: it is the target, one of
+        /// its instances, a follower of it, or an instance of or paired with either.
+        /// </summary>
+        /// <param name="origin">Origin or instance to test. Cannot be null.</param>
+        /// <param name="target">The drained origin. Cannot be null.</param>
+        /// <returns>True when origin drains with target.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when an argument is null.</exception>
+        public static bool DrainsWith(OriginServer origin, OriginServer target)
+        {
+            ArgumentNullException.ThrowIfNull(origin);
+            ArgumentNullException.ThrowIfNull(target);
+            if (ReferenceEquals(origin, target)) return true;
+            if (ReferenceEquals(origin.Parent, target)) return true;
+            OriginServer owner = origin.StateOwner;
+            if (ReferenceEquals(owner, target)) return true;
+            if (ReferenceEquals(owner.Parent, target)) return true;
+            OriginServer? parent = origin.Parent;
+            if (parent != null && ReferenceEquals(parent.StateOwner, target)) return true;
+            return false;
+        }
+
+        #endregion
+
+        #region Private-Methods
+
+        private static OriginDrainStatus Describe(OriginServer origin)
+        {
+            OriginServer? source = origin.DrainSource;
+            OriginDrainStatus status = new OriginDrainStatus
+            {
+                Identifier = origin.Identifier,
+                GUID = DeterministicGuid.FromString(origin.Identifier),
+                Parent = origin.Parent?.Identifier,
+                Address = origin.Address?.ToString(),
+                Draining = source != null,
+                DrainedDirectly = origin.Draining,
+                DrainSource = source != null && !ReferenceEquals(source, origin) ? source.Identifier : null,
+                DrainStartedUtc = source?.DrainStartedUtc,
+                AddressRemoved = origin.AddressRemoved
+            };
+            return status;
+        }
+
+        #endregion
+    }
+}

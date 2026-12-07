@@ -74,7 +74,8 @@ namespace Switchboard.Core.Telemetry
             "switchboard_request_duration_seconds",
             "switchboard_retry_delay_seconds",
             "http.server.request.duration",
-            "switchboard_shared_state_operation_duration_seconds"
+            "switchboard_shared_state_operation_duration_seconds",
+            "switchboard_dns_resolution_duration_seconds"
         };
 
         /// <summary>
@@ -216,6 +217,13 @@ namespace Switchboard.Core.Telemetry
         private static readonly Counter<long> _HistoryRecordsTotal = Meter.CreateCounter<long>(
             "switchboard_history_records_total", "{record}", "Request history records by outcome (written, sampled_out, disabled, dropped).");
 
+        private static readonly Counter<long> _DnsResolutionsTotal = Meter.CreateCounter<long>(
+            "switchboard_dns_resolutions_total", "{resolution}", "DNS resolutions of origins expanded from DNS, by origin and outcome (success, empty, failure).");
+        private static readonly Histogram<double> _DnsResolutionDurationSeconds = Meter.CreateHistogram<double>(
+            "switchboard_dns_resolution_duration_seconds", "s", "Time taken by DNS resolutions of origins expanded from DNS, in seconds, by origin.");
+        private static readonly Counter<long> _OriginInstanceChangesTotal = Meter.CreateCounter<long>(
+            "switchboard_origin_instance_changes_total", "{change}", "Instances of origins expanded from DNS added, draining (address left DNS), restored, and removed, by origin and change.");
+
         private static readonly Histogram<double> _RequestDurationSeconds = Meter.CreateHistogram<double>(
             "switchboard_request_duration_seconds", "s", "Proxied-request latency in seconds, by endpoint and origin.");
         private static readonly Histogram<long> _RequestBodyBytes = Meter.CreateHistogram<long>(
@@ -246,6 +254,8 @@ namespace Switchboard.Core.Telemetry
             Meter.CreateObservableGauge<long>("switchboard_origin_pending_requests", ObserveOriginPending, "requests", "Requests queued for the origin, by origin.");
             Meter.CreateObservableGauge<double>("switchboard_origin_ewma_latency_seconds", ObserveOriginEwma, "s", "Exponentially-weighted moving average of origin latency in seconds, by origin.");
             Meter.CreateObservableGauge<double>("switchboard_origin_uptime_ratio", ObserveOriginUptime, null, "Fraction of monitored time the origin has been healthy (0.0-1.0), by origin.");
+            Meter.CreateObservableGauge<long>("switchboard_origin_draining", ObserveOriginDraining, null, "Origin drain state, 1 if the origin takes no new requests because it, its HealthFrom source, or its expanded parent is draining, else 0, by origin.");
+            Meter.CreateObservableGauge<long>("switchboard_origin_instances", ObserveOriginInstances, "{instance}", "Virtual instances of an origin expanded from DNS (Connection.ExpandAddresses), including instances still draining, by origin.");
             Meter.CreateObservableGauge<double>("switchboard_acme_certificate_expiry_seconds", ObserveAcmeExpiry, "s", "Seconds until the ACME-issued TLS certificate expires (negative once expired). Absent while no certificate has been issued.");
         }
 
@@ -481,6 +491,73 @@ namespace Switchboard.Core.Telemetry
             catch (InvalidOperationException)
             {
                 // Labels were replaced in place while being read; instrumentation is best-effort.
+            }
+        }
+
+        /// <summary>
+        /// Record one DNS resolution of an origin expanded from DNS. Best-effort; never throws.
+        /// </summary>
+        /// <param name="origin">Origin identifier (the configured origin, not an instance).</param>
+        /// <param name="outcome">success, empty, or failure.</param>
+        /// <param name="seconds">How long the resolution took, in seconds.</param>
+        public static void RecordDnsResolution(string origin, string outcome, double seconds)
+        {
+            try
+            {
+                TagList tags = new TagList { { "origin", origin ?? "unknown" }, { "outcome", outcome ?? "unknown" } };
+                AddOriginLabels(ref tags, origin);
+                _DnsResolutionsTotal.Add(1, tags);
+                TagList durationTags = new TagList { { "origin", origin ?? "unknown" } };
+                AddOriginLabels(ref durationTags, origin);
+                _DnsResolutionDurationSeconds.Record(seconds < 0 ? 0 : seconds, durationTags);
+            }
+            catch (Exception)
+            {
+                // Instrumentation is best-effort.
+            }
+        }
+
+        /// <summary>
+        /// Record a change to the instances of an origin expanded from DNS. Best-effort; never throws.
+        /// </summary>
+        /// <param name="origin">Configured origin identifier.</param>
+        /// <param name="change">added, draining, restored, or removed.</param>
+        public static void RecordOriginInstanceChange(string origin, string change)
+        {
+            try
+            {
+                TagList tags = new TagList { { "origin", origin ?? "unknown" }, { "change", change ?? "unknown" } };
+                AddOriginLabels(ref tags, origin);
+                _OriginInstanceChangesTotal.Add(1, tags);
+            }
+            catch (Exception)
+            {
+                // Instrumentation is best-effort.
+            }
+        }
+
+        /// <summary>
+        /// Start a <c>dns resolve</c> span for the resolution of an origin expanded from DNS, or null when no tracing
+        /// provider is listening. The caller sets the status and disposes it.
+        /// </summary>
+        /// <param name="origin">Configured origin identifier.</param>
+        /// <param name="hostname">Hostname being resolved.</param>
+        /// <returns>The span, or null.</returns>
+        public static Activity? StartDnsActivity(string origin, string hostname)
+        {
+            try
+            {
+                if (!ActivitySource.HasListeners()) return null;
+                Activity? activity = ActivitySource.StartActivity("dns resolve", ActivityKind.Client);
+                if (activity == null) return null;
+                activity.SetTag("switchboard.origin", origin);
+                activity.SetTag("dns.question.name", hostname);
+                TagOriginLabels(activity, origin);
+                return activity;
+            }
+            catch (Exception)
+            {
+                return null;
             }
         }
 
@@ -915,7 +992,7 @@ namespace Switchboard.Core.Telemetry
         {
             SwitchboardSettings? settings = _Settings;
             if (settings == null) yield break;
-            foreach (OriginServer origin in settings.Origins)
+            foreach (OriginServer origin in LiveOrigins(settings))
             {
                 yield return new Measurement<long>(origin.StateOwner.Healthy ? 1 : 0, OriginTags(origin));
             }
@@ -926,7 +1003,7 @@ namespace Switchboard.Core.Telemetry
             SwitchboardSettings? settings = _Settings;
             if (settings == null) yield break;
             DateTime now = DateTime.UtcNow;
-            foreach (OriginServer origin in settings.Origins)
+            foreach (OriginServer origin in LiveOrigins(settings))
             {
                 bool ejected;
                 OriginServer owner = origin.StateOwner;
@@ -942,7 +1019,7 @@ namespace Switchboard.Core.Telemetry
         {
             SwitchboardSettings? settings = _Settings;
             if (settings == null) yield break;
-            foreach (OriginServer origin in settings.Origins)
+            foreach (OriginServer origin in LiveOrigins(settings))
             {
                 yield return new Measurement<long>(Volatile.Read(ref origin.ActiveRequests), OriginTags(origin));
             }
@@ -952,7 +1029,7 @@ namespace Switchboard.Core.Telemetry
         {
             SwitchboardSettings? settings = _Settings;
             if (settings == null) yield break;
-            foreach (OriginServer origin in settings.Origins)
+            foreach (OriginServer origin in LiveOrigins(settings))
             {
                 yield return new Measurement<long>(Volatile.Read(ref origin.PendingRequests), OriginTags(origin));
             }
@@ -962,7 +1039,7 @@ namespace Switchboard.Core.Telemetry
         {
             SwitchboardSettings? settings = _Settings;
             if (settings == null) yield break;
-            foreach (OriginServer origin in settings.Origins)
+            foreach (OriginServer origin in LiveOrigins(settings))
             {
                 double ewmaMs;
                 lock (origin.Lock)
@@ -978,7 +1055,7 @@ namespace Switchboard.Core.Telemetry
             SwitchboardSettings? settings = _Settings;
             if (settings == null) yield break;
             DateTime now = DateTime.UtcNow;
-            foreach (OriginServer origin in settings.Origins)
+            foreach (OriginServer origin in LiveOrigins(settings))
             {
                 long up;
                 long down;
@@ -995,6 +1072,51 @@ namespace Switchboard.Core.Telemetry
                 if (total <= 0) continue;
                 yield return new Measurement<double>((double)up / total, OriginTags(origin));
             }
+        }
+
+        private static IEnumerable<Measurement<long>> ObserveOriginDraining()
+        {
+            SwitchboardSettings? settings = _Settings;
+            if (settings == null) yield break;
+            foreach (OriginServer origin in LiveOrigins(settings))
+            {
+                yield return new Measurement<long>(origin.IsDraining ? 1 : 0, OriginTags(origin));
+            }
+        }
+
+        private static IEnumerable<Measurement<long>> ObserveOriginInstances()
+        {
+            SwitchboardSettings? settings = _Settings;
+            if (settings == null) yield break;
+            foreach (OriginServer origin in settings.Origins)
+            {
+                if (origin == null || !origin.Connection.ExpandAddresses) continue;
+                yield return new Measurement<long>(origin.Instances.Count, OriginTags(origin));
+            }
+        }
+
+        // The origins that take traffic: configured origins, with an origin expanded from DNS replaced by its
+        // instances (named origin@address), so per-origin gauges use the instance name.
+        private static List<OriginServer> LiveOrigins(SwitchboardSettings settings)
+        {
+            List<OriginServer> live = new List<OriginServer>();
+            List<OriginServer>? origins = settings.Origins;
+            if (origins == null) return live;
+            try
+            {
+                foreach (OriginServer origin in origins)
+                {
+                    if (origin == null) continue;
+                    IReadOnlyList<OriginServer> instances = origin.Instances;
+                    if (instances.Count == 0) live.Add(origin);
+                    else live.AddRange(instances);
+                }
+            }
+            catch (InvalidOperationException)
+            {
+                // The list changed while it was read; the next collection sees the new one.
+            }
+            return live;
         }
 
         private static KeyValuePair<string, object?>[] OriginTags(OriginServer origin)
@@ -1063,7 +1185,12 @@ namespace Switchboard.Core.Telemetry
                 Volatile.Write(ref _OriginIndex, index);
             }
 
-            return index.ById.TryGetValue(identifier, out OriginServer? found) ? found : null;
+            if (index.ById.TryGetValue(identifier, out OriginServer? found)) return found;
+
+            // An instance expanded from DNS (origin@address) carries its parent's labels.
+            int at = identifier.LastIndexOf('@');
+            if (at > 0 && index.ById.TryGetValue(identifier.Substring(0, at), out OriginServer? parent)) return parent;
+            return null;
         }
 
         #endregion

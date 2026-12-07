@@ -324,6 +324,28 @@ registered on every listener (gateway and management) before other routes, never
 writes `LivenessUrl` of the management listener (or the first gateway listener when management is off) to the file in
 `SWITCHBOARD_HEALTHCHECK_FILE` (the Docker image sets it; its HEALTHCHECK reads it).
 
+### Origin draining and DNS expansion (v7)
+
+- Drain: `OriginServer.ApplyDrain` (internal) sets `Draining`/`DrainStartedUtc`; `IsDraining`/`DrainSource` look at
+  the origin, its `Parent`, its `StateOwner`, and their parents. `OriginSelector.IsAvailable` skips draining
+  origins, so affinity, sticky hashing, and pinning never reach them (a `Reject` pinning rule answers 503).
+  Stored in `origin_servers.draining`/`drain_started_utc`; `ConfigurationReloadService` applies the stored
+  state to every runtime origin (settings-file ones too) and logs changes (`LogDrainChange`). Routes live in
+  `ManagementService.Drain.cs` (`{guid}` accepts a GUID or identifier; drain and undrain use
+  `RequireAdminAsync`); the response is `OriginDrainStatus`. The TCP proxy reports connections through
+  `OriginServer.TcpConnectionOpened`/`TcpConnectionClosed`, which feed `OriginDrainStatus.TcpConnections`.
+- DNS expansion: `OriginAddressExpansionService` (`SwitchboardDaemon.OriginExpansion`, resolver
+  `IOriginAddressResolver`) keeps `OriginServer.Instances` for origins with `Connection.ExpandAddresses`. An
+  instance (`CreateInstance`) copies the parent's settings, has `Parent` and `Address`, and its own state and
+  identifier (`origin@address`). `OriginSelector` expands an origin's binding into one binding per instance;
+  `HealthCheckService.Reconcile` checks instances instead of the parent (HTTP pinned with
+  `OriginHttpClientCache.PinAddress`, TCP to the address); `OriginStateResolver.ResolveInstances` pairs
+  `HealthFrom` instances by address; `OriginHttpClientCache` pins each instance's pool to its address
+  (`ConnectCallback`), and `UpgradeTunnel` uses `TunnelOptions.ConnectAddress`. Telemetry gauges iterate
+  instances in place of expanded parents. Instances are never stored.
+- Tests: `V7DrainSuites.cs` (`V7Unit_Drain`, `V7Int_Drain`) and `V7DnsExpansionSuites.cs`
+  (`V7Unit_DnsExpansion`, `V7Int_DnsExpansion`, which serves one host name on 127.0.0.1 and ::1).
+
 ### Client Disconnects
 
 `GatewayService.ProxyRequest` links every origin wait (the `MaxParallelRequests` slot, response headers, each body

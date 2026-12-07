@@ -109,6 +109,20 @@ namespace Switchboard.Core.Models
         }
 
         /// <summary>
+        /// True while the origin is draining: it gets no new requests, and requests in flight finish. Default is
+        /// false. Changed only through <c>POST /origins/{id}/drain</c> and <c>/undrain</c>; the value in a create or
+        /// update body is ignored (create stores false, update keeps the stored value). Instances sharing the
+        /// database apply it on their next configuration reload. Stored in the <c>draining</c> column.
+        /// </summary>
+        public bool Draining { get; set; } = false;
+
+        /// <summary>
+        /// When the current drain started (UTC), or null when the origin is not draining. Set by the drain route;
+        /// ignored in create and update bodies like <see cref="Draining"/>. Stored in the <c>drain_started_utc</c> column.
+        /// </summary>
+        public DateTime? DrainStartedUtc { get; set; } = null;
+
+        /// <summary>
         /// Interval at which health is checked against this origin.
         /// Default is 10 seconds (10000). Minimum is 1 second (1000).
         /// </summary>
