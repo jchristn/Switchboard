@@ -11,7 +11,8 @@ namespace Switchboard.Core.Services
 
     /// <summary>
     /// Selects an origin server for a request according to an endpoint's load-balancing configuration.
-    /// The selection is a layered pipeline, applied in order: (0) explicit pinning rules, (1) canary header
+    /// The selection is a layered pipeline, applied in order: (0) explicit pinning rules, (0b) the origin recorded
+    /// by learned affinity, (1) canary header
     /// match, (2) availability filtering (healthy, not passively ejected, not drained, not already tried this
     /// request), (3) priority tiering (lowest priority number wins; higher tiers are backups), (4) cookie
     /// affinity (a signed cookie naming an origin in the active tier), (5) sticky-session affinity via
@@ -95,6 +96,35 @@ namespace Switchboard.Core.Services
             Random rng,
             DateTime nowUtc)
         {
+            return SelectOrigin(endpoint, allOrigins, facts, cookieOriginId, null, exclude, rng, nowUtc);
+        }
+
+        /// <summary>
+        /// Select an origin server for a request using the full pipeline, including an origin recorded by learned
+        /// affinity (<c>Affinity.LearnFromResponseHeader</c>). The learned origin is selected right after pinning
+        /// rules, ahead of canary, priority, cookie, and rendezvous selection, while it is available; otherwise
+        /// <see cref="OriginSelection.LearnedOriginUnavailable"/> is set and selection continues as usual.
+        /// </summary>
+        /// <param name="endpoint">Endpoint whose origins and load-balancing configuration are used. Cannot be null.</param>
+        /// <param name="allOrigins">All configured runtime origins. Cannot be null.</param>
+        /// <param name="facts">Request facts used for pinning, canary, and affinity keys. May be null.</param>
+        /// <param name="cookieOriginId">Origin named by a verified affinity cookie. May be null.</param>
+        /// <param name="learnedOriginId">Origin recorded for the request's learned affinity key. May be null.</param>
+        /// <param name="exclude">Origin identifiers to exclude. May be null.</param>
+        /// <param name="rng">Random source. Cannot be null.</param>
+        /// <param name="nowUtc">Current UTC time.</param>
+        /// <returns>Selection result; never null.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="endpoint"/>, <paramref name="allOrigins"/>, or <paramref name="rng"/> is null.</exception>
+        public static OriginSelection SelectOrigin(
+            ApiEndpoint endpoint,
+            List<OriginServer> allOrigins,
+            RequestFacts? facts,
+            string? cookieOriginId,
+            string? learnedOriginId,
+            ISet<string>? exclude,
+            Random rng,
+            DateTime nowUtc)
+        {
             if (endpoint == null) throw new ArgumentNullException(nameof(endpoint));
             if (allOrigins == null) throw new ArgumentNullException(nameof(allOrigins));
             if (rng == null) throw new ArgumentNullException(nameof(rng));
@@ -136,6 +166,20 @@ namespace Switchboard.Core.Services
                     result.Rejected = true;
                     return result;
                 }
+            }
+
+            // (0b) Learned affinity: the origin recorded for the request's learned key, while it is available. It runs
+            // ahead of priority tiers, because the state behind the key (an MCP session, for example) lives only there.
+            if (!String.IsNullOrEmpty(learnedOriginId))
+            {
+                OriginBinding? learned = candidates.FirstOrDefault(b => String.Equals(b.Identifier, learnedOriginId, StringComparison.Ordinal));
+                if (learned != null && IsAvailable(originsById[learned.Identifier], learned, nowUtc))
+                {
+                    result.Origin = originsById[learned.Identifier];
+                    result.Reason = SelectionReasonEnum.Learned;
+                    return result;
+                }
+                result.LearnedOriginUnavailable = true;
             }
 
             // (1) Canary header match: if any candidate declares a header match that the request satisfies,

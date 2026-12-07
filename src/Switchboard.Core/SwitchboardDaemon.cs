@@ -129,6 +129,7 @@
         private ManagementService _ManagementService = null;
         private RequestHistoryCaptureService _RequestHistoryService = null;
         private ResponseCacheService _ResponseCache = null;
+        private Switchboard.Core.SharedState.ISharedStateStore _SharedState = null;
         private AcmeCertificateService _AcmeService = null;
         private AcmeChallengeListener _AcmeListener = null;
         private ConfigurationReloadService _ConfigurationReloadService = null;
@@ -187,6 +188,8 @@
                     _GatewayService?.Dispose();
                     _ResponseCache?.Dispose();
                     _ResponseCache = null;
+                    Switchboard.Core.SharedState.SharedStateBootstrap.Stop(_SharedState);
+                    _SharedState = null;
                     _GatewayService = null;
 
                     _TelemetryService?.Dispose();
@@ -459,6 +462,7 @@
             _ResponseCache = new ResponseCacheService(_Settings.ResponseCache, _Logging);
             _GatewayService.ResponseCache = _ResponseCache;
             _Logging.Info(_Header + "response cache store: " + _ResponseCache.Store.Name);
+            _SharedState = Switchboard.Core.SharedState.SharedStateBootstrap.Start(_Settings, _GatewayService, _Logging);
 
             if (_Client != null)
             {

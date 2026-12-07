@@ -272,6 +272,24 @@
         /// </summary>
         public string AffinityCookieSecret { get; set; } = null;
 
+        /// <summary>
+        /// Where state shared between Switchboard instances is kept: counters of rate limits with <c>Scope</c>
+        /// <c>Shared</c>, and affinity learned from response headers. Default is the memory store, which shares
+        /// nothing with other instances. Restart required. Never null.
+        /// </summary>
+        public SharedStateSettings SharedState
+        {
+            get
+            {
+                return _SharedState;
+            }
+            set
+            {
+                if (value == null) value = new SharedStateSettings();
+                _SharedState = value;
+            }
+        }
+
 
         #endregion
 
@@ -290,6 +308,7 @@
         private CorsPolicy _Cors = new CorsPolicy();
         private ResponseCacheSettings _ResponseCache = new ResponseCacheSettings();
         private AcmeSettings _Acme = new AcmeSettings();
+        private SharedStateSettings _SharedState = new SharedStateSettings();
         private List<ErrorResponseTemplate> _ErrorResponses = new List<ErrorResponseTemplate>();
         private List<string> _BlockedHeaders = new List<string>
         {

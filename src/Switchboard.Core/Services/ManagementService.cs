@@ -105,7 +105,8 @@ namespace Switchboard.Core.Services
             "Telemetry.Otlp.TimeoutMs",
             "Telemetry.Otlp.Headers",
             "ResponseCache",
-            "Acme"
+            "Acme",
+            "SharedState"
         };
 
         /// <summary>
@@ -1914,6 +1915,12 @@ namespace Switchboard.Core.Services
             if (view.Acme != null && !String.IsNullOrEmpty(view.Acme.ExternalAccountHmacKey))
                 view.Acme.ExternalAccountHmacKey = MaskValue;
 
+            if (view.SharedState != null && !String.IsNullOrEmpty(view.SharedState.Redis.Password))
+                view.SharedState.Redis.Password = MaskValue;
+
+            if (view.SharedState != null && !String.IsNullOrEmpty(view.SharedState.PepperX.Password))
+                view.SharedState.PepperX.Password = MaskValue;
+
             view.RestartRequiredSettings = _RestartRequiredSettings;
             view.RuntimeEditableSettings = _RuntimeEditableSettings;
             return view;
@@ -1995,6 +2002,14 @@ namespace Switchboard.Core.Services
             if (String.Equals(incoming.Acme.ExternalAccountHmacKey, MaskValue, StringComparison.Ordinal))
                 incoming.Acme.ExternalAccountHmacKey = live.Acme.ExternalAccountHmacKey;
             live.Acme = incoming.Acme;
+
+            // ---- Shared state store (restart required: the store is created at startup; keep the passwords when
+            // masked) ----
+            if (String.Equals(incoming.SharedState.Redis.Password, MaskValue, StringComparison.Ordinal))
+                incoming.SharedState.Redis.Password = live.SharedState.Redis.Password;
+            if (String.Equals(incoming.SharedState.PepperX.Password, MaskValue, StringComparison.Ordinal))
+                incoming.SharedState.PepperX.Password = live.SharedState.PepperX.Password;
+            live.SharedState = incoming.SharedState;
 
             // ---- Telemetry (provider-affecting fields restart required; PropagateToOrigin hot-swaps as
             // it is read per request. Replacing by reference on the shared root object surfaces the new
@@ -2211,6 +2226,21 @@ namespace Switchboard.Core.Services
                             code = "InvalidOriginPolicy",
                             message = "Origin '" + origin.Identifier + "': " + problem,
                             origin = origin.Identifier
+                        });
+                    }
+                }
+
+                // Learned affinity and shared rate limits share nothing between instances with the Memory store (D22).
+                Switchboard.Core.Settings.SharedStateStoreEnum sharedStore = _SwitchboardSettings?.SharedState.Store ?? Switchboard.Core.Settings.SharedStateStoreEnum.Memory;
+                foreach (ApiEndpointConfig endpoint in endpoints)
+                {
+                    foreach (string warning in Switchboard.Core.SharedState.SharedStateValidator.Warnings(sharedStore, endpoint))
+                    {
+                        warnings.Add(new
+                        {
+                            code = Switchboard.Core.SharedState.SharedStateValidator.WarningCode,
+                            message = "Endpoint '" + endpoint.Identifier + "': " + warning,
+                            endpoint = endpoint.Identifier
                         });
                     }
                 }

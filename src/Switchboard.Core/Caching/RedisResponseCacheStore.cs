@@ -5,7 +5,6 @@ namespace Switchboard.Core.Caching
     using System;
     using System.Collections.Generic;
     using System.Linq;
-    using System.Net;
     using System.Text;
     using System.Threading;
     using System.Threading.Tasks;
@@ -40,14 +39,8 @@ namespace Switchboard.Core.Caching
 
         #region Private-Members
 
-        private readonly string _Header = "[RedisResponseCacheStore] ";
         private readonly RedisCacheSettings _Settings;
-        private readonly LoggingModule? _Logging;
-        private readonly ConfigurationOptions _Options;
-        private readonly string _EndpointText;
-        private readonly SemaphoreSlim _ConnectLock = new SemaphoreSlim(1, 1);
-        private volatile ConnectionMultiplexer? _Multiplexer;
-        private long _LastFailureLogTicks;
+        private readonly RedisConnection _Connection;
         private int _Disposed;
 
         #endregion
@@ -64,23 +57,14 @@ namespace Switchboard.Core.Caching
         public RedisResponseCacheStore(RedisCacheSettings settings, LoggingModule? logging = null)
         {
             _Settings = settings ?? throw new ArgumentNullException(nameof(settings));
-            _Logging = logging;
-
-            _Options = ConfigurationOptions.Parse(_Settings.Endpoint);
-            _Options.AbortOnConnectFail = false;
-            _Options.ConnectTimeout = _Settings.TimeoutMs;
-            _Options.SyncTimeout = _Settings.TimeoutMs;
-            _Options.AsyncTimeout = _Settings.TimeoutMs;
-            _Options.DefaultDatabase = _Settings.Database;
-            // A cache must not hold requests up: while disconnected, fail commands at once (a miss or a skipped write)
-            // instead of queueing them until the timeout.
-            _Options.BacklogPolicy = BacklogPolicy.FailFast;
-            if (String.IsNullOrEmpty(_Options.ClientName)) _Options.ClientName = "switchboard";
-            if (!String.IsNullOrEmpty(_Settings.Password)) _Options.Password = _Settings.Password;
-            if (_Options.EndPoints.Count == 0) throw new ArgumentException("Redis endpoint '" + _Settings.Endpoint + "' names no server.", nameof(settings));
-
-            // Name the servers only: the configuration string may carry credentials.
-            _EndpointText = String.Join(",", _Options.EndPoints.Select(EndpointText));
+            _Connection = new RedisConnection(
+                _Settings.Endpoint,
+                _Settings.Password,
+                _Settings.Database,
+                _Settings.TimeoutMs,
+                "[RedisResponseCacheStore] ",
+                " (cache requests are served from the origin meanwhile)",
+                logging);
         }
 
         #endregion
@@ -92,7 +76,7 @@ namespace Switchboard.Core.Caching
         {
             try
             {
-                IDatabase db = await DatabaseAsync(token).ConfigureAwait(false);
+                IDatabase db = await _Connection.DatabaseAsync(token).ConfigureAwait(false);
                 RedisValue value = await db.StringGetAsync(Key(key)).WaitAsync(token).ConfigureAwait(false);
                 return value.IsNull ? null : (byte[]?)value;
             }
@@ -109,7 +93,7 @@ namespace Switchboard.Core.Caching
             if (value == null || timeToLive <= TimeSpan.Zero) return false;
             try
             {
-                IDatabase db = await DatabaseAsync(token).ConfigureAwait(false);
+                IDatabase db = await _Connection.DatabaseAsync(token).ConfigureAwait(false);
                 TimeSpan ttl = timeToLive < TimeSpan.FromMilliseconds(1) ? TimeSpan.FromMilliseconds(1) : timeToLive;
                 bool written = await db.StringSetAsync(Key(key), value, ttl).WaitAsync(token).ConfigureAwait(false);
                 if (!written) LogFailure("write was not applied");
@@ -128,11 +112,11 @@ namespace Switchboard.Core.Caching
             int deleted = 0;
             try
             {
-                IDatabase db = await DatabaseAsync(token).ConfigureAwait(false);
-                ConnectionMultiplexer multiplexer = _Multiplexer!;
+                IDatabase db = await _Connection.DatabaseAsync(token).ConfigureAwait(false);
+                ConnectionMultiplexer multiplexer = _Connection.Multiplexer ?? throw new ObjectDisposedException(nameof(RedisResponseCacheStore));
                 List<IServer> primaries = multiplexer.GetServers().Where(s => s.IsConnected && !s.IsReplica).ToList();
                 if (primaries.Count == 0)
-                    throw new ResponseCacheStoreException("Redis at " + _EndpointText + " has no connected primary", 0);
+                    throw new ResponseCacheStoreException("Redis at " + _Connection.EndpointText + " has no connected primary", 0);
 
                 // SCAN each primary (every shard of a cluster) for the prefix, and delete what it returns one key per
                 // command, pipelined, so keys in different cluster slots never share a command.
@@ -165,38 +149,12 @@ namespace Switchboard.Core.Caching
         public void Dispose()
         {
             if (Interlocked.Exchange(ref _Disposed, 1) != 0) return;
-            _Multiplexer?.Dispose();
-            _Multiplexer = null;
-            _ConnectLock.Dispose();
+            _Connection.Dispose();
         }
 
         #endregion
 
         #region Private-Methods
-
-        private async Task<IDatabase> DatabaseAsync(CancellationToken token)
-        {
-            ConnectionMultiplexer? multiplexer = _Multiplexer;
-            if (multiplexer != null) return multiplexer.GetDatabase(_Settings.Database);
-
-            await _ConnectLock.WaitAsync(token).ConfigureAwait(false);
-            try
-            {
-                if (_Multiplexer == null)
-                {
-                    // AbortOnConnectFail is off: the multiplexer comes back even when the server is down, and keeps
-                    // reconnecting; commands fail fast meanwhile.
-                    _Multiplexer = await ConnectionMultiplexer.ConnectAsync(_Options).ConfigureAwait(false);
-                    if (_Multiplexer.IsConnected) _Logging?.Info(_Header + "connected to " + _EndpointText);
-                    else LogFailure("not connected yet; retrying in the background");
-                }
-                return _Multiplexer.GetDatabase(_Settings.Database);
-            }
-            finally
-            {
-                _ConnectLock.Release();
-            }
-        }
 
         private static async Task<int> DeleteBatchAsync(IDatabase db, List<RedisKey> keys, CancellationToken token)
         {
@@ -212,7 +170,7 @@ namespace Switchboard.Core.Caching
 
         private static bool IsStoreFailure(Exception e)
         {
-            return e is RedisException || e is TimeoutException || e is OperationCanceledException || e is ObjectDisposedException;
+            return RedisConnection.IsStoreFailure(e);
         }
 
         /// <summary>
@@ -231,19 +189,9 @@ namespace Switchboard.Core.Caching
             return sb.ToString();
         }
 
-        private static string EndpointText(EndPoint endpoint)
-        {
-            if (endpoint is DnsEndPoint dns) return dns.Host + ":" + dns.Port;
-            return endpoint.ToString() ?? "";
-        }
-
         private void LogFailure(string message)
         {
-            long now = DateTime.UtcNow.Ticks;
-            long last = Interlocked.Read(ref _LastFailureLogTicks);
-            if (now - last < TimeSpan.TicksPerMinute) return;
-            if (Interlocked.CompareExchange(ref _LastFailureLogTicks, now, last) != last) return;
-            _Logging?.Warn(_Header + "Redis at " + _EndpointText + ": " + message + " (cache requests are served from the origin meanwhile)");
+            _Connection.LogFailure(message);
         }
 
         #endregion

@@ -39,6 +39,13 @@ namespace Switchboard.Core.Policies
         /// </summary>
         public string Key { get; set; } = "";
 
+        /// <summary>
+        /// False when no limit could be applied (a shared limit whose store failed, with
+        /// <see cref="RateLimitStoreFailureEnum.FailOpen"/>); the request is allowed and no <c>RateLimit-*</c> headers
+        /// are sent. Default is true.
+        /// </summary>
+        public bool Enforced { get; set; } = true;
+
         #endregion
 
         #region Constructors-and-Factories

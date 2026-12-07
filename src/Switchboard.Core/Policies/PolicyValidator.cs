@@ -163,6 +163,8 @@ namespace Switchboard.Core.Policies
             }
             if (policies.Affinity.Cookie.Enabled && !IsToken(policies.Affinity.Cookie.Name))
                 errors.Add("Affinity cookie name '" + policies.Affinity.Cookie.Name + "' is not a valid cookie name.");
+            if (policies.Affinity.LearnFromResponseHeader != null && !IsToken(policies.Affinity.LearnFromResponseHeader))
+                errors.Add("Affinity LearnFromResponseHeader '" + policies.Affinity.LearnFromResponseHeader + "' is not a valid header name.");
 
             ApiKeyAuthSettings apiKey = policies.Authentication.ApiKey;
             if (apiKey.Enabled)

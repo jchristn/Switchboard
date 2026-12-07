@@ -30,6 +30,12 @@ namespace Switchboard.Core.Policies
         /// </summary>
         public PinningRule? MatchedRule { get; set; } = null;
 
+        /// <summary>
+        /// True when a learned affinity origin was given but could not be selected (unavailable, excluded, or no
+        /// longer bound to the endpoint), so another origin was chosen.
+        /// </summary>
+        public bool LearnedOriginUnavailable { get; set; } = false;
+
         #endregion
 
         #region Constructors-and-Factories
