@@ -90,6 +90,35 @@
         }
       },
       {
+        "name": "listener",
+        "label": "Listener",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": {
+          "query": "label_values(switchboard_requests_total{service_instance_id=~\"$instance\"}, listener)",
+          "refId": "q"
+        },
+        "definition": "label_values(switchboard_requests_total{service_instance_id=~\"$instance\"}, listener)",
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "sort": 1,
+        "description": "HTTP listener (Listeners.Http[].Id) that received the request. \"none\" collects requests that did not arrive through a configured listener.",
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
+      },
+      {
         "name": "topn",
         "label": "Top N",
         "type": "custom",
@@ -163,7 +192,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval]))",
+          "expr": "sum(rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", listener=~\"$listener\"}[$__rate_interval]))",
           "legendFormat": "",
           "refId": "A",
           "range": false,
@@ -226,7 +255,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", code=~\"[23]..\"}[$__rate_interval])) / sum(rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval]))",
+          "expr": "sum(rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", listener=~\"$listener\", code=~\"[23]..\"}[$__rate_interval])) / sum(rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", listener=~\"$listener\"}[$__rate_interval]))",
           "legendFormat": "",
           "refId": "A",
           "range": false,
@@ -297,7 +326,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", code=~\"4..\"}[$__rate_interval])) / sum(rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval]))",
+          "expr": "sum(rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", listener=~\"$listener\", code=~\"4..\"}[$__rate_interval])) / sum(rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", listener=~\"$listener\"}[$__rate_interval]))",
           "legendFormat": "",
           "refId": "A",
           "range": false,
@@ -368,7 +397,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", code=~\"5..\"}[$__rate_interval])) / sum(rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval]))",
+          "expr": "sum(rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", listener=~\"$listener\", code=~\"5..\"}[$__rate_interval])) / sum(rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", listener=~\"$listener\"}[$__rate_interval]))",
           "legendFormat": "",
           "refId": "A",
           "range": false,
@@ -439,7 +468,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.5, sum by (le) (rate(switchboard_request_duration_seconds_bucket{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(switchboard_request_duration_seconds_bucket{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", listener=~\"$listener\"}[$__rate_interval])))",
           "legendFormat": "",
           "refId": "A",
           "range": false,
@@ -509,7 +538,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(switchboard_request_duration_seconds_bucket{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(switchboard_request_duration_seconds_bucket{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", listener=~\"$listener\"}[$__rate_interval])))",
           "legendFormat": "",
           "refId": "A",
           "range": false,
@@ -579,7 +608,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.99, sum by (le) (rate(switchboard_request_duration_seconds_bucket{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(switchboard_request_duration_seconds_bucket{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", listener=~\"$listener\"}[$__rate_interval])))",
           "legendFormat": "",
           "refId": "A",
           "range": false,
@@ -649,7 +678,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "count(sum by (endpoint) (rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[5m])) > 0) or vector(0)",
+          "expr": "count(sum by (endpoint) (rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", listener=~\"$listener\"}[5m])) > 0) or vector(0)",
           "legendFormat": "",
           "refId": "A",
           "range": false,
@@ -724,7 +753,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (endpoint) (rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[5m]))",
+          "expr": "sum by (endpoint) (rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", listener=~\"$listener\"}[5m]))",
           "legendFormat": "",
           "refId": "A",
           "range": false,
@@ -736,7 +765,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (endpoint) (rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[5m])) / scalar(sum(rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[5m])))",
+          "expr": "sum by (endpoint) (rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", listener=~\"$listener\"}[5m])) / scalar(sum(rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", listener=~\"$listener\"}[5m])))",
           "legendFormat": "",
           "refId": "B",
           "range": false,
@@ -748,7 +777,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (endpoint) (rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", code=~\"4..\"}[5m])) / sum by (endpoint) (rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[5m]))",
+          "expr": "sum by (endpoint) (rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", listener=~\"$listener\", code=~\"4..\"}[5m])) / sum by (endpoint) (rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", listener=~\"$listener\"}[5m]))",
           "legendFormat": "",
           "refId": "C",
           "range": false,
@@ -760,7 +789,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (endpoint) (rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", code=~\"5..\"}[5m])) / sum by (endpoint) (rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[5m]))",
+          "expr": "sum by (endpoint) (rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", listener=~\"$listener\", code=~\"5..\"}[5m])) / sum by (endpoint) (rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", listener=~\"$listener\"}[5m]))",
           "legendFormat": "",
           "refId": "D",
           "range": false,
@@ -772,7 +801,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.5, sum by (le, endpoint) (rate(switchboard_request_duration_seconds_bucket{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[5m])))",
+          "expr": "histogram_quantile(0.5, sum by (le, endpoint) (rate(switchboard_request_duration_seconds_bucket{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", listener=~\"$listener\"}[5m])))",
           "legendFormat": "",
           "refId": "E",
           "range": false,
@@ -784,7 +813,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le, endpoint) (rate(switchboard_request_duration_seconds_bucket{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le, endpoint) (rate(switchboard_request_duration_seconds_bucket{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", listener=~\"$listener\"}[5m])))",
           "legendFormat": "",
           "refId": "F",
           "range": false,
@@ -796,7 +825,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.99, sum by (le, endpoint) (rate(switchboard_request_duration_seconds_bucket{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[5m])))",
+          "expr": "histogram_quantile(0.99, sum by (le, endpoint) (rate(switchboard_request_duration_seconds_bucket{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", listener=~\"$listener\"}[5m])))",
           "legendFormat": "",
           "refId": "G",
           "range": false,
@@ -808,7 +837,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le, endpoint) (rate(switchboard_request_body_bytes_bucket{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le, endpoint) (rate(switchboard_request_body_bytes_bucket{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", listener=~\"$listener\"}[5m])))",
           "legendFormat": "",
           "refId": "H",
           "range": false,
@@ -820,7 +849,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le, endpoint) (rate(switchboard_response_body_bytes_bucket{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le, endpoint) (rate(switchboard_response_body_bytes_bucket{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", listener=~\"$listener\"}[5m])))",
           "legendFormat": "",
           "refId": "I",
           "range": false,
@@ -1167,7 +1196,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "topk($topn, sum by (endpoint) (rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval])))",
+          "expr": "topk($topn, sum by (endpoint) (rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", listener=~\"$listener\"}[$__rate_interval])))",
           "legendFormat": "{{endpoint}}",
           "refId": "A",
           "range": true,
@@ -1232,7 +1261,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (class) (label_replace(rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval]), \"class\", \"${1}xx\", \"code\", \"([0-9]).*\"))",
+          "expr": "sum by (class) (label_replace(rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", listener=~\"$listener\"}[$__rate_interval]), \"class\", \"${1}xx\", \"code\", \"([0-9]).*\"))",
           "legendFormat": "{{class}}",
           "refId": "A",
           "range": true,
@@ -1354,7 +1383,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "topk($topn, sum by (endpoint) (rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", code=~\"5..\"}[$__rate_interval])) / sum by (endpoint) (rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval])))",
+          "expr": "topk($topn, sum by (endpoint) (rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", listener=~\"$listener\", code=~\"5..\"}[$__rate_interval])) / sum by (endpoint) (rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", listener=~\"$listener\"}[$__rate_interval])))",
           "legendFormat": "{{endpoint}}",
           "refId": "A",
           "range": true,
@@ -1420,7 +1449,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "topk($topn, histogram_quantile(0.95, sum by (le, endpoint) (rate(switchboard_request_duration_seconds_bucket{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval]))))",
+          "expr": "topk($topn, histogram_quantile(0.95, sum by (le, endpoint) (rate(switchboard_request_duration_seconds_bucket{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", listener=~\"$listener\"}[$__rate_interval]))))",
           "legendFormat": "{{endpoint}}",
           "refId": "A",
           "range": true,
@@ -1485,7 +1514,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (le) (increase(switchboard_request_duration_seconds_bucket{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval]))",
+          "expr": "sum by (le) (increase(switchboard_request_duration_seconds_bucket{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", listener=~\"$listener\"}[$__rate_interval]))",
           "legendFormat": "{{le}}",
           "refId": "A",
           "range": true,
@@ -1534,7 +1563,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (method) (rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval]))",
+          "expr": "sum by (method) (rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", listener=~\"$listener\"}[$__rate_interval]))",
           "legendFormat": "{{method}}",
           "refId": "A",
           "range": true,
@@ -1595,7 +1624,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "topk($topn, sum by (code) (rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval])))",
+          "expr": "topk($topn, sum by (code) (rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", listener=~\"$listener\"}[$__rate_interval])))",
           "legendFormat": "{{code}}",
           "refId": "A",
           "range": true,
@@ -1656,7 +1685,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "topk($topn, histogram_quantile(0.95, sum by (le, endpoint) (rate(switchboard_request_body_bytes_bucket{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval]))))",
+          "expr": "topk($topn, histogram_quantile(0.95, sum by (le, endpoint) (rate(switchboard_request_body_bytes_bucket{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", listener=~\"$listener\"}[$__rate_interval]))))",
           "legendFormat": "{{endpoint}}",
           "refId": "A",
           "range": true,
@@ -1717,7 +1746,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "topk($topn, histogram_quantile(0.95, sum by (le, endpoint) (rate(switchboard_response_body_bytes_bucket{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval]))))",
+          "expr": "topk($topn, histogram_quantile(0.95, sum by (le, endpoint) (rate(switchboard_response_body_bytes_bucket{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", listener=~\"$listener\"}[$__rate_interval]))))",
           "legendFormat": "{{endpoint}}",
           "refId": "A",
           "range": true,
@@ -2407,6 +2436,145 @@
             "mode": "palette-classic"
           },
           "noValue": "0",
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 34,
+      "type": "row",
+      "title": "Listeners",
+      "gridPos": {
+        "x": 0,
+        "y": 82,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 35,
+      "type": "timeseries",
+      "title": "Requests / s by listener",
+      "description": "Requests per second by the HTTP listener (port) that received them, for the selected endpoints.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 83,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (listener) (rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", listener=~\"$listener\"}[$__rate_interval]))",
+          "legendFormat": "{{listener}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 36,
+      "type": "timeseries",
+      "title": "p95 latency by listener",
+      "description": "Origin latency at the 95th percentile by the HTTP listener that received the request.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 83,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le, listener) (rate(switchboard_request_duration_seconds_bucket{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", listener=~\"$listener\"}[$__rate_interval])))",
+          "legendFormat": "{{listener}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
           "min": 0
         },
         "overrides": []
