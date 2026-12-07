@@ -16,13 +16,5 @@
             <param name="args">Command line arguments.</param>
             <returns>Task.</returns>
         </member>
-        <member name="M:Switchboard.Server.SwitchboardServer.UnsupportedDatabaseType(System.String)">
-            <summary>
-            Return the configured database type when it names a removed provider (Mysql or SqlServer, by name or by
-            their old numeric values 1 and 3), so startup can explain the problem instead of failing to deserialize.
-            </summary>
-            <param name="json">Settings file contents.</param>
-            <returns>The unsupported type as written, or null when the type is supported or absent.</returns>
-        </member>
     </members>
 </doc>
