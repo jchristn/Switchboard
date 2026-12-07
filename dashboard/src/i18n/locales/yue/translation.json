@@ -1715,12 +1715,32 @@
       "burst": "突發",
       "burstHint": "0 代表用每個時段嘅限制做突發值。",
       "includeHeaders": "傳送 RateLimit-Limit / Remaining / Reset 標頭",
-      "enabledTip": "為此端點開啟限制。預設關閉。限制按每個 Switchboard 實例計算，所以 N 個實例最多允許限制嘅 N 倍。",
+      "enabledTip": "為此端點開啟限制。預設關閉。限制按每個 Switchboard 實例計算，所以 N 個實例最多允許限制嘅 N 倍。 將範圍設為「共用」就可以跨實例計數。",
       "permitLimitTip": "每個客戶端每個視窗可發出嘅請求數；亦係每個視窗補充嘅 token 數。預設 100。範圍 1 至 1,000,000。",
       "windowSecondsTip": "補充視窗嘅長度（秒）。每 60 秒 100 個請求，客戶端每分鐘穩定獲 100 個。預設 60。範圍 1 至 86,400。",
       "burstTip": "客戶端最多可累積嘅 token 數，容許短暫突發超過穩定速率。0（預設）令突發量等於每視窗請求數。範圍 0 至 1,000,000。",
       "keySourceTip": "用嚟識別客戶端嘅依據，令每個客戶端有自己嘅桶。預設為客戶端 IP。如果所揀來源冇值，就使用客戶端 IP。",
-      "includeHeadersTip": "喺每個回應加入 RateLimit-Limit、RateLimit-Remaining 同 RateLimit-Reset 標頭，方便客戶端自行調節速度。429 一律會發送 Retry-After。預設開啟。"
+      "includeHeadersTip": "喺每個回應加入 RateLimit-Limit、RateLimit-Remaining 同 RateLimit-Reset 標頭，方便客戶端自行調節速度。429 一律會發送 Retry-After。預設開啟。",
+      "scope": "範圍",
+      "scopeTip": "請求喺邊度計數。「實例」(預設) 喺每個 Switchboard 實例入面計。「共用」喺共用狀態儲存入面計，所以限制對所有實例都有效。",
+      "scopes": {
+        "Instance": "實例",
+        "Shared": "共用"
+      },
+      "scopeTips": {
+        "Instance": "每個實例記憶體入面嘅令牌桶。N 個實例最多容許 N 倍嘅限制。",
+        "Shared": "共用狀態儲存 (設定，共用狀態儲存) 入面嘅滑動窗口計數器。突發值唔適用。"
+      },
+      "onStoreFailure": "儲存連唔到嗰陣",
+      "onStoreFailureTip": "共用狀態儲存連唔到嗰陣，共用限制點樣做。兩種情況都會記錄警告，並喺 switchboard_rate_limit_store_failures_total 計數。",
+      "storeFailure": {
+        "LocalFallback": "按實例限制",
+        "FailOpen": "容許所有請求"
+      },
+      "storeFailureTips": {
+        "LocalFallback": "儲存再回應之前，喺每個實例執行限制。預設。",
+        "FailOpen": "儲存再回應之前，放行所有請求，唔發 RateLimit 標頭。"
+      }
     },
     "cors": {
       "help": "俾瀏覽器用戶端用嘅跨來源資源共用。",
@@ -1771,7 +1791,12 @@
         "None": "喺所有請求發送，包括跨站請求。瀏覽器要求同時剔選 Secure。"
       },
       "secureTip": "將 cookie 標記為 Secure，令瀏覽器只經 HTTPS 發送。客戶端使用 HTTPS 時開啟；SameSite=None 時瀏覽器要求開啟。預設關閉。",
-      "httpOnlyTip": "將 cookie 標記為 HttpOnly，令頁面 JavaScript 無法讀取。預設開啟；除非你嘅前端需要讀取 cookie，否則請保持開啟。"
+      "httpOnlyTip": "將 cookie 標記為 HttpOnly，令頁面 JavaScript 無法讀取。預設開啟；除非你嘅前端需要讀取 cookie，否則請保持開啟。",
+      "learnFromResponseHeader": "由回應標頭學習",
+      "learnFromResponseHeaderHint": "例如 Mcp-Session-Id。留空就唔學習。",
+      "learnFromResponseHeaderTip": "源站回應帶住呢個標頭嗰陣，個值會記錄落嗰個源站。之後帶住呢個值嘅請求 (由鍵來源讀，冇就由同名請求標頭讀) 喺源站可用期間都會去返同一個源站。",
+      "learnedTtlSeconds": "學習條目有效期 (秒)",
+      "learnedTtlSecondsTip": "學習條目由記錄或者最後一次使用起計有效幾耐。預設 300。範圍 1 至 604,800。"
     },
     "auth": {
       "help": "內置驗證會喺驗證回呼之前執行。失敗會回傳 401。",
@@ -2225,7 +2250,39 @@
       "acmeEabHmacKey": "外部帳戶 HMAC 金鑰",
       "acmeEabHmacKeyTip": "服務連同金鑰 ID 一齊簽發嘅 HMAC 金鑰。會以密鑰形式儲存；留空就保留已儲存嘅值。",
       "acmeTrustedCa": "ACME 服務嘅受信任 CA 檔案",
-      "acmeTrustedCaTip": "一個 PEM 檔案，入面係用嚟信任私人 ACME 服務本身 HTTPS 嘅 CA 憑證（step-ca、Pebble）。公共服務就留空。"
+      "acmeTrustedCaTip": "一個 PEM 檔案，入面係用嚟信任私人 ACME 服務本身 HTTPS 嘅 CA 憑證（step-ca、Pebble）。公共服務就留空。",
+      "sharedState": "共用狀態儲存",
+      "sharedStateTip": "共用速率限制計數器同學習到嘅親和性存放嘅地方。記憶體喺實例之間乜都唔共用。改動要重新啟動。",
+      "sharedStateStore": "儲存",
+      "sharedStateStoreTip": "記憶體只喺呢個實例保存狀態。PepperX 同 Redis 會同指向同一部伺服器嘅所有實例共用。",
+      "sharedStateStoreMemory": "記憶體",
+      "sharedStateStoreMemoryTip": "只限呢個實例。單一實例啱用；重新啟動之後係空。",
+      "sharedStateStorePepperX": "PepperX (RESP)",
+      "sharedStateStorePepperXTip": "PepperX 節點嘅 RESP 埠，由所有指向佢嘅實例共用。",
+      "sharedStateStoreRedis": "Redis",
+      "sharedStateStoreRedisTip": "一部 Redis 伺服器，由所有指向佢嘅實例共用。",
+      "sharedStateMemoryMaxEntries": "記憶體儲存條目數",
+      "sharedStateMemoryMaxEntriesTip": "記憶體儲存最多保存幾多個鍵。預設 1,000,000。範圍 1,000 至 100,000,000。",
+      "sharedStatePepperXEndpoint": "PepperX 端點",
+      "sharedStatePepperXEndpointTip": "PepperX 伺服器 (RESP) 嘅 host:port。可以同回應快取用同一部伺服器。",
+      "sharedStatePepperXPassword": "PepperX 密碼",
+      "sharedStatePepperXPasswordTip": "AUTH 密碼，冇就留空。會遮蓋顯示。",
+      "sharedStatePepperXDatabase": "PepperX 資料庫",
+      "sharedStatePepperXDatabaseTip": "資料庫編號，0 至 255。",
+      "sharedStatePepperXKeyPrefix": "PepperX 鍵前綴",
+      "sharedStatePepperXKeyPrefixTip": "每個鍵嘅前綴。共用限制同親和性嘅實例一定要用同一個前綴。預設 switchboard-state:。",
+      "sharedStatePepperXTimeoutMs": "PepperX 逾時 (毫秒)",
+      "sharedStatePepperXTimeoutMsTip": "連線同每個指令嘅逾時，50 至 60000。預設 500。逾時嘅指令當係儲存故障。",
+      "sharedStateRedisEndpoint": "Redis 端點",
+      "sharedStateRedisEndpointTip": "Redis 伺服器 (RESP) 嘅 host:port。可以同回應快取用同一部伺服器。",
+      "sharedStateRedisPassword": "Redis 密碼",
+      "sharedStateRedisPasswordTip": "AUTH 密碼，冇就留空。會遮蓋顯示。",
+      "sharedStateRedisDatabase": "Redis 資料庫",
+      "sharedStateRedisDatabaseTip": "資料庫編號，0 至 255。",
+      "sharedStateRedisKeyPrefix": "Redis 鍵前綴",
+      "sharedStateRedisKeyPrefixTip": "每個鍵嘅前綴。共用限制同親和性嘅實例一定要用同一個前綴。預設 switchboard-state:。",
+      "sharedStateRedisTimeoutMs": "Redis 逾時 (毫秒)",
+      "sharedStateRedisTimeoutMsTip": "連線同每個指令嘅逾時，50 至 60000。預設 500。逾時嘅指令當係儲存故障。"
     },
     "credential": {
       "apiKeyEndpoints": "API 金鑰端點",
@@ -2303,7 +2360,8 @@
       "acmeEab": "自動 TLS：外部帳戶金鑰 ID 同 HMAC 金鑰要兩個都填，或者兩個都唔填。",
       "acmeKeyType": "自動 TLS：未知嘅金鑰類型「{{value}}」。",
       "tlsServerName": "來源 TLS 伺服器名稱必須係主機名稱。",
-      "tlsKeyWithoutCert": "來源 TLS 客戶端金鑰檔案需要配合客戶端憑證檔案。"
+      "tlsKeyWithoutCert": "來源 TLS 客戶端金鑰檔案需要配合客戶端憑證檔案。",
+      "learnHeader": "用嚟學習嘅回應標頭 '{{value}}' 唔係有效嘅標頭名稱。"
     },
     "showTip": "以純文字顯示密鑰，方便你核對。請確保冇人睇到你嘅螢幕。",
     "hideTip": "再次遮蔽密鑰。",

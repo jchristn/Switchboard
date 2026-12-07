@@ -1715,12 +1715,32 @@
       "burst": "突发",
       "burstHint": "0 表示使用每窗口限制作为突发值。",
       "includeHeaders": "发送 RateLimit-Limit / Remaining / Reset 响应头",
-      "enabledTip": "为此端点开启限制。默认关闭。限制按每个 Switchboard 实例计数，因此 N 个实例最多允许限制值的 N 倍。",
+      "enabledTip": "为此端点开启限制。默认关闭。限制按每个 Switchboard 实例计数，因此 N 个实例最多允许限制值的 N 倍。 将范围设为“共享”即可跨实例计数。",
       "permitLimitTip": "每个客户端在每个窗口内可发出的请求数；也是每个窗口补充的令牌数。默认为 100。范围 1 至 1,000,000。",
       "windowSecondsTip": "补充窗口的长度，单位为秒。每 60 秒 100 个请求，客户端可获得稳定的每分钟 100 个。默认为 60。范围 1 至 86,400。",
       "burstTip": "客户端最多可积攒的令牌数，允许短暂的突发超过稳定速率。0（默认值）使突发等于每个窗口的请求数。范围 0 至 1,000,000。",
       "keySourceTip": "用于标识客户端的依据，使每个客户端拥有自己的桶。默认为客户端 IP。当所选来源没有值时，使用客户端 IP。",
-      "includeHeadersTip": "向每个响应添加 RateLimit-Limit、RateLimit-Remaining 和 RateLimit-Reset 请求头，以便客户端控制自身节奏。429 响应始终会发送 Retry-After。默认开启。"
+      "includeHeadersTip": "向每个响应添加 RateLimit-Limit、RateLimit-Remaining 和 RateLimit-Reset 请求头，以便客户端控制自身节奏。429 响应始终会发送 Retry-After。默认开启。",
+      "scope": "范围",
+      "scopeTip": "请求在哪里计数。“实例”(默认) 在每个 Switchboard 实例中计数。“共享”在共享状态存储中计数，因此限制在所有实例间生效。",
+      "scopes": {
+        "Instance": "实例",
+        "Shared": "共享"
+      },
+      "scopeTips": {
+        "Instance": "每个实例内存中的令牌桶。N 个实例最多允许 N 倍的限制。",
+        "Shared": "共享状态存储 (设置，共享状态存储) 中的滑动窗口计数器。突发值不适用。"
+      },
+      "onStoreFailure": "存储不可达时",
+      "onStoreFailureTip": "共享状态存储不可达时共享限制的行为。两种情况都会记录警告，并在 switchboard_rate_limit_store_failures_total 中计数。",
+      "storeFailure": {
+        "LocalFallback": "按实例限制",
+        "FailOpen": "允许所有请求"
+      },
+      "storeFailureTips": {
+        "LocalFallback": "在存储恢复响应之前，在每个实例中执行限制。默认。",
+        "FailOpen": "在存储恢复响应之前，放行所有请求，不发送 RateLimit 头。"
+      }
     },
     "cors": {
       "help": "面向浏览器客户端的跨源资源共享。",
@@ -1771,7 +1791,12 @@
         "None": "在所有请求（包括跨站请求）中发送。浏览器要求同时勾选 Secure。"
       },
       "secureTip": "将 Cookie 标记为 Secure，使浏览器仅通过 HTTPS 发送它。客户端使用 HTTPS 时请开启；浏览器对 SameSite=None 要求如此。默认关闭。",
-      "httpOnlyTip": "将 Cookie 标记为 HttpOnly，使页面 JavaScript 无法读取它。默认开启；除非您的前端需要读取该 Cookie，否则请保持开启。"
+      "httpOnlyTip": "将 Cookie 标记为 HttpOnly，使页面 JavaScript 无法读取它。默认开启；除非您的前端需要读取该 Cookie，否则请保持开启。",
+      "learnFromResponseHeader": "从响应头学习",
+      "learnFromResponseHeaderHint": "例如 Mcp-Session-Id。留空则关闭学习。",
+      "learnFromResponseHeaderTip": "当源站响应带有此头时，其值会记录到该源站。之后携带该值的请求 (从键来源读取，否则从同名请求头读取) 在该源站可用时都发往同一源站。",
+      "learnedTtlSeconds": "学习条目有效期 (秒)",
+      "learnedTtlSecondsTip": "学习条目在记录或最后一次使用后的有效时间。默认 300。范围 1 到 604,800。"
     },
     "auth": {
       "help": "内置身份验证在身份验证回调之前运行。失败时返回 401。",
@@ -2225,7 +2250,39 @@
       "acmeEabHmacKey": "外部账户 HMAC 密钥",
       "acmeEabHmacKeyTip": "服务随密钥 ID 一起签发的 HMAC 密钥。以密钥形式存储；留空则保留已存储的值。",
       "acmeTrustedCa": "ACME 服务的受信任 CA 文件",
-      "acmeTrustedCaTip": "一个 PEM 文件，包含用于信任私有 ACME 服务自身 HTTPS 的 CA 证书（step-ca、Pebble）。公共服务请留空。"
+      "acmeTrustedCaTip": "一个 PEM 文件，包含用于信任私有 ACME 服务自身 HTTPS 的 CA 证书（step-ca、Pebble）。公共服务请留空。",
+      "sharedState": "共享状态存储",
+      "sharedStateTip": "共享速率限制计数器和学习到的亲和性保存的位置。内存在实例之间不共享任何内容。更改需要重启。",
+      "sharedStateStore": "存储",
+      "sharedStateStoreTip": "内存只在本实例中保存状态。PepperX 和 Redis 与指向同一服务器的所有实例共享。",
+      "sharedStateStoreMemory": "内存",
+      "sharedStateStoreMemoryTip": "仅本实例。适用于单个实例；重启后为空。",
+      "sharedStateStorePepperX": "PepperX (RESP)",
+      "sharedStateStorePepperXTip": "PepperX 节点的 RESP 端口，由所有指向它的实例共享。",
+      "sharedStateStoreRedis": "Redis",
+      "sharedStateStoreRedisTip": "一台 Redis 服务器，由所有指向它的实例共享。",
+      "sharedStateMemoryMaxEntries": "内存存储条目数",
+      "sharedStateMemoryMaxEntriesTip": "内存存储最多保存的键数。默认 1,000,000。范围 1,000 到 100,000,000。",
+      "sharedStatePepperXEndpoint": "PepperX 端点",
+      "sharedStatePepperXEndpointTip": "PepperX 服务器 (RESP) 的 host:port。可以与响应缓存使用同一服务器。",
+      "sharedStatePepperXPassword": "PepperX 密码",
+      "sharedStatePepperXPasswordTip": "AUTH 密码，无则留空。以掩码显示。",
+      "sharedStatePepperXDatabase": "PepperX 数据库",
+      "sharedStatePepperXDatabaseTip": "数据库编号，0 到 255。",
+      "sharedStatePepperXKeyPrefix": "PepperX 键前缀",
+      "sharedStatePepperXKeyPrefixTip": "每个键的前缀。共享限制和亲和性的实例必须使用相同前缀。默认 switchboard-state:。",
+      "sharedStatePepperXTimeoutMs": "PepperX 超时 (毫秒)",
+      "sharedStatePepperXTimeoutMsTip": "连接和每个命令的超时，50 到 60000。默认 500。超时的命令视为存储故障。",
+      "sharedStateRedisEndpoint": "Redis 端点",
+      "sharedStateRedisEndpointTip": "Redis 服务器 (RESP) 的 host:port。可以与响应缓存使用同一服务器。",
+      "sharedStateRedisPassword": "Redis 密码",
+      "sharedStateRedisPasswordTip": "AUTH 密码，无则留空。以掩码显示。",
+      "sharedStateRedisDatabase": "Redis 数据库",
+      "sharedStateRedisDatabaseTip": "数据库编号，0 到 255。",
+      "sharedStateRedisKeyPrefix": "Redis 键前缀",
+      "sharedStateRedisKeyPrefixTip": "每个键的前缀。共享限制和亲和性的实例必须使用相同前缀。默认 switchboard-state:。",
+      "sharedStateRedisTimeoutMs": "Redis 超时 (毫秒)",
+      "sharedStateRedisTimeoutMsTip": "连接和每个命令的超时，50 到 60000。默认 500。超时的命令视为存储故障。"
     },
     "credential": {
       "apiKeyEndpoints": "API 密钥端点",
@@ -2303,7 +2360,8 @@
       "acmeEab": "自动 TLS：外部账户密钥 ID 和 HMAC 密钥需同时提供，或都不提供。",
       "acmeKeyType": "自动 TLS：未知的密钥类型“{{value}}”。",
       "tlsServerName": "源服务器 TLS 服务器名称必须是主机名。",
-      "tlsKeyWithoutCert": "源服务器 TLS 客户端密钥文件需要配合客户端证书文件。"
+      "tlsKeyWithoutCert": "源服务器 TLS 客户端密钥文件需要配合客户端证书文件。",
+      "learnHeader": "用于学习的响应头 '{{value}}' 不是有效的头名称。"
     },
     "showTip": "以明文显示密钥，以便检查。请确保没有人能看到您的屏幕。",
     "hideTip": "再次掩码密钥。",

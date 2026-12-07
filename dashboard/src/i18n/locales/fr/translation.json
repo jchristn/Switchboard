@@ -1715,12 +1715,32 @@
       "burst": "Rafale",
       "burstHint": "0 utilise la limite par fenêtre comme rafale.",
       "includeHeaders": "Envoyer les en-têtes RateLimit-Limit / Remaining / Reset",
-      "enabledTip": "Active la limite pour ce point de terminaison. Désactivée par défaut. Les limites sont comptées par instance Switchboard ; N instances autorisent donc jusqu'à N fois la limite.",
+      "enabledTip": "Active la limite pour ce point de terminaison. Désactivée par défaut. Les limites sont comptées par instance Switchboard ; N instances autorisent donc jusqu'à N fois la limite. Réglez la portée sur Partagée pour compter sur toutes les instances.",
       "permitLimitTip": "Nombre de requêtes que chaque client peut effectuer par fenêtre ; correspond aussi au nombre de jetons rechargés à chaque fenêtre. Par défaut 100. Plage de 1 à 1 000 000.",
       "windowSecondsTip": "Durée de la fenêtre de recharge en secondes. Avec 100 requêtes par 60 secondes, un client obtient un débit régulier de 100 par minute. Par défaut 60. Plage de 1 à 86 400.",
       "burstTip": "Nombre maximal de jetons qu'un client peut accumuler, permettant de courtes rafales au-delà du débit régulier. 0 (valeur par défaut) rend la rafale égale aux requêtes par fenêtre. Plage de 0 à 1 000 000.",
       "keySourceTip": "Ce qui identifie un client, afin que chaque client ait son propre compartiment. Par défaut, l'IP du client. Lorsque la source choisie n'a pas de valeur, l'IP du client est utilisée.",
-      "includeHeadersTip": "Ajoute les en-têtes RateLimit-Limit, RateLimit-Remaining et RateLimit-Reset à chaque réponse afin que les clients puissent adapter leur rythme. Retry-After est toujours envoyé avec une réponse 429. Activé par défaut."
+      "includeHeadersTip": "Ajoute les en-têtes RateLimit-Limit, RateLimit-Remaining et RateLimit-Reset à chaque réponse afin que les clients puissent adapter leur rythme. Retry-After est toujours envoyé avec une réponse 429. Activé par défaut.",
+      "scope": "Portée",
+      "scopeTip": "Où les requêtes sont comptées. Instance (par défaut) compte dans chaque instance Switchboard. Partagée compte dans le magasin d'état partagé, pour que la limite vaille sur toutes les instances.",
+      "scopes": {
+        "Instance": "Instance",
+        "Shared": "Partagée"
+      },
+      "scopeTips": {
+        "Instance": "Un seau à jetons dans la mémoire de chaque instance. N instances autorisent jusqu’à N fois la limite.",
+        "Shared": "Un compteur à fenêtre glissante dans le magasin d'état partagé (Paramètres, Magasin d'état partagé). La rafale ne s'applique pas."
+      },
+      "onStoreFailure": "Si le magasin est injoignable",
+      "onStoreFailureTip": "Ce que fait une limite partagée quand le magasin d'état partagé est injoignable. Dans les deux cas, un avertissement est journalisé et la requête est comptée dans switchboard_rate_limit_store_failures_total.",
+      "storeFailure": {
+        "LocalFallback": "Limiter par instance",
+        "FailOpen": "Autoriser toutes les requêtes"
+      },
+      "storeFailureTips": {
+        "LocalFallback": "Appliquer la limite dans chaque instance jusqu’à ce que le magasin réponde à nouveau. Par défaut.",
+        "FailOpen": "Laisser passer toutes les requêtes, sans en-têtes RateLimit, jusqu’à ce que le magasin réponde à nouveau."
+      }
     },
     "cors": {
       "help": "Partage de ressources entre origines pour les clients navigateur.",
@@ -1771,7 +1791,12 @@
         "None": "Envoyé lors de toutes les requêtes, y compris inter-sites. Les navigateurs exigent que Secure soit également coché."
       },
       "secureTip": "Marque le cookie Secure afin que les navigateurs ne l'envoient qu'en HTTPS. À activer lorsque les clients utilisent HTTPS ; exigé par les navigateurs pour SameSite=None. Désactivé par défaut.",
-      "httpOnlyTip": "Marque le cookie HttpOnly afin que le JavaScript de la page ne puisse pas le lire. Activé par défaut ; laissez-le activé sauf si votre frontend doit lire le cookie."
+      "httpOnlyTip": "Marque le cookie HttpOnly afin que le JavaScript de la page ne puisse pas le lire. Activé par défaut ; laissez-le activé sauf si votre frontend doit lire le cookie.",
+      "learnFromResponseHeader": "Apprendre d'un en-tête de réponse",
+      "learnFromResponseHeaderHint": "Par exemple Mcp-Session-Id. Laisser vide pour désactiver l'apprentissage.",
+      "learnFromResponseHeaderTip": "Quand la réponse d'une origine porte cet en-tête, sa valeur est associée à cette origine. Les requêtes suivantes portant la valeur (lue depuis la source de clé, sinon depuis l'en-tête de requête de même nom) vont à la même origine tant qu'elle est disponible.",
+      "learnedTtlSeconds": "Durée de vie des entrées apprises (secondes)",
+      "learnedTtlSecondsTip": "Durée de vie d’une entrée apprise après son enregistrement ou sa dernière utilisation. Par défaut 300. Plage de 1 à 604 800."
     },
     "auth": {
       "help": "L'authentification intégrée s'exécute avant le callback d'authentification. Les échecs renvoient 401.",
@@ -2225,7 +2250,39 @@
       "acmeEabHmacKey": "Clé HMAC du compte externe",
       "acmeEabHmacKeyTip": "La clé HMAC fournie par le service avec l'ID de clé. Secret enregistré ; laissez vide pour conserver la valeur enregistrée.",
       "acmeTrustedCa": "Fichier de CA approuvées pour le service ACME",
-      "acmeTrustedCaTip": "Un fichier PEM de certificats de CA à approuver pour le HTTPS propre d'un service ACME privé (step-ca, Pebble). Laissez vide pour les services publics."
+      "acmeTrustedCaTip": "Un fichier PEM de certificats de CA à approuver pour le HTTPS propre d'un service ACME privé (step-ca, Pebble). Laissez vide pour les services publics.",
+      "sharedState": "Magasin d'état partagé",
+      "sharedStateTip": "Où sont gardés les compteurs des limites partagées et l'affinité apprise. Mémoire ne partage rien entre instances. Les changements exigent un redémarrage.",
+      "sharedStateStore": "Magasin",
+      "sharedStateStoreTip": "Mémoire garde l'état dans cette instance seulement. PepperX et Redis le partagent avec chaque instance qui pointe vers le même serveur.",
+      "sharedStateStoreMemory": "Mémoire",
+      "sharedStateStoreMemoryTip": "Cette instance seulement. Correct pour une seule instance ; vide après un redémarrage.",
+      "sharedStateStorePepperX": "PepperX (RESP)",
+      "sharedStateStorePepperXTip": "Le port RESP d'un nœud PepperX, partagé par chaque instance qui pointe vers lui.",
+      "sharedStateStoreRedis": "Redis",
+      "sharedStateStoreRedisTip": "Un serveur Redis, partagé par chaque instance qui pointe vers lui.",
+      "sharedStateMemoryMaxEntries": "Entrées du magasin en mémoire",
+      "sharedStateMemoryMaxEntriesTip": "Nombre maximal de clés en mémoire. Par défaut 1 000 000. Plage de 1 000 à 100 000 000.",
+      "sharedStatePepperXEndpoint": "Point de terminaison PepperX",
+      "sharedStatePepperXEndpointTip": "host:port du serveur PepperX (RESP). Ce peut être le serveur du cache de réponses.",
+      "sharedStatePepperXPassword": "Mot de passe PepperX",
+      "sharedStatePepperXPasswordTip": "Mot de passe AUTH, ou vide s’il n’y en a pas. Affiché masqué.",
+      "sharedStatePepperXDatabase": "Base de données PepperX",
+      "sharedStatePepperXDatabaseTip": "Numéro de base de données, de 0 à 255.",
+      "sharedStatePepperXKeyPrefix": "Préfixe de clé PepperX",
+      "sharedStatePepperXKeyPrefixTip": "Préfixe de chaque clé. Les instances qui partagent limites et affinité doivent utiliser le même préfixe. Par défaut switchboard-state:.",
+      "sharedStatePepperXTimeoutMs": "Délai PepperX (ms)",
+      "sharedStatePepperXTimeoutMsTip": "Délai de connexion et de chaque commande, de 50 à 60000. Par défaut 500. Une commande qui expire est un échec du magasin.",
+      "sharedStateRedisEndpoint": "Point de terminaison Redis",
+      "sharedStateRedisEndpointTip": "host:port du serveur Redis (RESP). Ce peut être le serveur du cache de réponses.",
+      "sharedStateRedisPassword": "Mot de passe Redis",
+      "sharedStateRedisPasswordTip": "Mot de passe AUTH, ou vide s’il n’y en a pas. Affiché masqué.",
+      "sharedStateRedisDatabase": "Base de données Redis",
+      "sharedStateRedisDatabaseTip": "Numéro de base de données, de 0 à 255.",
+      "sharedStateRedisKeyPrefix": "Préfixe de clé Redis",
+      "sharedStateRedisKeyPrefixTip": "Préfixe de chaque clé. Les instances qui partagent limites et affinité doivent utiliser le même préfixe. Par défaut switchboard-state:.",
+      "sharedStateRedisTimeoutMs": "Délai Redis (ms)",
+      "sharedStateRedisTimeoutMsTip": "Délai de connexion et de chaque commande, de 50 à 60000. Par défaut 500. Une commande qui expire est un échec du magasin."
     },
     "credential": {
       "apiKeyEndpoints": "Points de terminaison par clé API",
@@ -2303,7 +2360,8 @@
       "acmeEab": "TLS automatique : indiquez à la fois l'ID de clé du compte externe et la clé HMAC, ou aucun des deux.",
       "acmeKeyType": "TLS automatique : type de clé inconnu « {{value}} ».",
       "tlsServerName": "Le nom de serveur TLS de l'origine doit être un nom d'hôte.",
-      "tlsKeyWithoutCert": "Le fichier de clé client TLS de l'origine nécessite un fichier de certificat client."
+      "tlsKeyWithoutCert": "Le fichier de clé client TLS de l'origine nécessite un fichier de certificat client.",
+      "learnHeader": "L'en-tête de réponse à apprendre '{{value}}' n'est pas un nom d'en-tête valide."
     },
     "showTip": "Affiche le secret en clair pour que vous puissiez le vérifier. Assurez-vous que personne ne peut voir votre écran.",
     "hideTip": "Masque à nouveau le secret.",

@@ -1715,12 +1715,32 @@
       "burst": "الاندفاع",
       "burstHint": "القيمة 0 تستخدم حد النافذة كاندفاع.",
       "includeHeaders": "إرسال ترويسات RateLimit-Limit / Remaining / Reset",
-      "enabledTip": "فعّل الحد لنقطة النهاية هذه. متوقف افتراضيًا. تُحتسب الحدود لكل نسخة من Switchboard، لذا تسمح N نسخة بما يصل إلى N أضعاف الحد.",
+      "enabledTip": "فعّل الحد لنقطة النهاية هذه. متوقف افتراضيًا. تُحتسب الحدود لكل نسخة من Switchboard، لذا تسمح N نسخة بما يصل إلى N أضعاف الحد. اضبط النطاق على مشترك للعد عبر جميع النسخ.",
       "permitLimitTip": "عدد الطلبات التي يمكن لكل عميل إجراؤها في كل نافذة؛ وهو أيضًا عدد الرموز المعاد ملؤها في كل نافذة. الافتراضي 100. النطاق من 1 إلى 1,000,000.",
       "windowSecondsTip": "طول نافذة إعادة الملء بالثواني. مع 100 طلب لكل 60 ثانية يحصل العميل على 100 في الدقيقة بمعدل ثابت. الافتراضي 60. النطاق من 1 إلى 86,400.",
       "burstTip": "أقصى عدد من الرموز يمكن للعميل ادخاره، بما يتيح اندفاعات قصيرة فوق المعدل الثابت. القيمة 0 (الافتراضية) تجعل الاندفاع مساويًا لـ «الطلبات لكل نافذة». النطاق من 0 إلى 1,000,000.",
       "keySourceTip": "ما يعرّف العميل، ليحصل كل عميل على حاويته الخاصة. الافتراضي IP العميل. عندما لا تكون للمصدر المختار قيمة يُستخدم IP العميل.",
-      "includeHeadersTip": "أضف ترويسات RateLimit-Limit وRateLimit-Remaining وRateLimit-Reset إلى كل استجابة ليتمكن العملاء من ضبط وتيرتهم. يُرسل Retry-After دائمًا مع 429. مفعّل افتراضيًا."
+      "includeHeadersTip": "أضف ترويسات RateLimit-Limit وRateLimit-Remaining وRateLimit-Reset إلى كل استجابة ليتمكن العملاء من ضبط وتيرتهم. يُرسل Retry-After دائمًا مع 429. مفعّل افتراضيًا.",
+      "scope": "النطاق",
+      "scopeTip": "مكان عدّ الطلبات. «النسخة» (الافتراضي) يعدّ في كل نسخة من Switchboard. «مشترك» يعدّ في مخزن الحالة المشتركة، فيسري الحد عبر جميع النسخ.",
+      "scopes": {
+        "Instance": "النسخة",
+        "Shared": "مشترك"
+      },
+      "scopeTips": {
+        "Instance": "دلو رموز في ذاكرة كل نسخة. تسمح N نسخ بما يصل إلى N أضعاف الحد.",
+        "Shared": "عدّاد نافذة منزلقة في مخزن الحالة المشتركة (الإعدادات، مخزن الحالة المشتركة). لا ينطبق الاندفاع."
+      },
+      "onStoreFailure": "عند تعذر الوصول إلى المخزن",
+      "onStoreFailureTip": "ما يفعله الحد المشترك عندما يتعذر الوصول إلى مخزن الحالة المشتركة. في الحالتين يُسجَّل تحذير ويُعدّ الطلب في switchboard_rate_limit_store_failures_total.",
+      "storeFailure": {
+        "LocalFallback": "حد لكل نسخة",
+        "FailOpen": "السماح بكل الطلبات"
+      },
+      "storeFailureTips": {
+        "LocalFallback": "تطبيق الحد في كل نسخة حتى يستجيب المخزن مجددًا. الافتراضي.",
+        "FailOpen": "تمرير كل الطلبات، دون ترويسات RateLimit، حتى يستجيب المخزن مجددًا."
+      }
     },
     "cors": {
       "help": "مشاركة الموارد عبر الأصول (CORS) لعملاء المتصفح.",
@@ -1771,7 +1791,12 @@
         "None": "يُرسل في كل الطلبات، بما فيها عبر المواقع. تشترط المتصفحات تحديد Secure أيضًا."
       },
       "secureTip": "ضع على ملف تعريف الارتباط وسم Secure لتُرسله المتصفحات عبر HTTPS فقط. فعّله عندما يستخدم العملاء HTTPS؛ تشترطه المتصفحات مع SameSite=None. متوقف افتراضيًا.",
-      "httpOnlyTip": "ضع على ملف تعريف الارتباط وسم HttpOnly لكي لا يستطيع JavaScript في الصفحة قراءته. مفعّل افتراضيًا؛ أبقِه مفعّلًا ما لم تحتج واجهتك الأمامية إلى قراءته."
+      "httpOnlyTip": "ضع على ملف تعريف الارتباط وسم HttpOnly لكي لا يستطيع JavaScript في الصفحة قراءته. مفعّل افتراضيًا؛ أبقِه مفعّلًا ما لم تحتج واجهتك الأمامية إلى قراءته.",
+      "learnFromResponseHeader": "التعلّم من ترويسة الاستجابة",
+      "learnFromResponseHeaderHint": "مثل Mcp-Session-Id. اتركه فارغًا لإيقاف التعلّم.",
+      "learnFromResponseHeaderTip": "عندما تحمل استجابة الأصل هذه الترويسة، تُسجَّل قيمتها لذلك الأصل. تذهب الطلبات اللاحقة التي تحمل القيمة (من مصدر المفتاح، وإلا من ترويسة الطلب بالاسم نفسه) إلى الأصل نفسه ما دام متاحًا.",
+      "learnedTtlSeconds": "عمر الإدخالات المتعلَّمة (بالثواني)",
+      "learnedTtlSecondsTip": "مدة بقاء الإدخال المتعلَّم بعد تسجيله أو آخر استخدام له. الافتراضي 300. النطاق من 1 إلى 604,800."
     },
     "auth": {
       "help": "تعمل المصادقة المضمنة قبل رد نداء المصادقة. تعيد حالات الفشل 401.",
@@ -2225,7 +2250,39 @@
       "acmeEabHmacKey": "مفتاح HMAC للحساب الخارجي",
       "acmeEabHmacKeyTip": "مفتاح HMAC الذي أصدرته الخدمة مع معرّف المفتاح. يُخزَّن كسرّ؛ اتركه فارغًا للإبقاء على القيمة المخزنة.",
       "acmeTrustedCa": "ملف CA موثوق لخدمة ACME",
-      "acmeTrustedCaTip": "ملف PEM يضم شهادات CA يُوثق بها لاتصال HTTPS الخاص بخدمة ACME خاصة (step-ca وPebble). اتركه فارغًا مع الخدمات العامة."
+      "acmeTrustedCaTip": "ملف PEM يضم شهادات CA يُوثق بها لاتصال HTTPS الخاص بخدمة ACME خاصة (step-ca وPebble). اتركه فارغًا مع الخدمات العامة.",
+      "sharedState": "مخزن الحالة المشتركة",
+      "sharedStateTip": "مكان حفظ عدّادات الحدود المشتركة والتقارب المتعلَّم. الذاكرة لا تشارك شيئًا بين النسخ. تتطلب التغييرات إعادة التشغيل.",
+      "sharedStateStore": "المخزن",
+      "sharedStateStoreTip": "تحفظ الذاكرة الحالة في هذه النسخة فقط. يشاركها PepperX وRedis مع كل نسخة تشير إلى الخادم نفسه.",
+      "sharedStateStoreMemory": "الذاكرة",
+      "sharedStateStoreMemoryTip": "هذه النسخة فقط. صحيح لنسخة واحدة؛ فارغ بعد إعادة التشغيل.",
+      "sharedStateStorePepperX": "PepperX (RESP)",
+      "sharedStateStorePepperXTip": "منفذ RESP لعقدة PepperX، تشاركه كل نسخة تشير إليه.",
+      "sharedStateStoreRedis": "Redis",
+      "sharedStateStoreRedisTip": "خادم Redis تشاركه كل نسخة تشير إليه.",
+      "sharedStateMemoryMaxEntries": "إدخالات مخزن الذاكرة",
+      "sharedStateMemoryMaxEntriesTip": "أقصى عدد من المفاتيح في مخزن الذاكرة. الافتراضي 1,000,000. النطاق من 1,000 إلى 100,000,000.",
+      "sharedStatePepperXEndpoint": "نقطة نهاية PepperX",
+      "sharedStatePepperXEndpointTip": "host:port لخادم PepperX (RESP). يمكن أن يكون خادم ذاكرة التخزين المؤقت للاستجابات.",
+      "sharedStatePepperXPassword": "كلمة مرور PepperX",
+      "sharedStatePepperXPasswordTip": "كلمة مرور AUTH، أو فارغ إن لم توجد. تُعرض مقنّعة.",
+      "sharedStatePepperXDatabase": "قاعدة بيانات PepperX",
+      "sharedStatePepperXDatabaseTip": "رقم قاعدة البيانات، من 0 إلى 255.",
+      "sharedStatePepperXKeyPrefix": "بادئة مفاتيح PepperX",
+      "sharedStatePepperXKeyPrefixTip": "بادئة كل مفتاح. يجب أن تستخدم النسخ التي تتشارك الحدود والتقارب البادئة نفسها. الافتراضي switchboard-state:.",
+      "sharedStatePepperXTimeoutMs": "مهلة PepperX (مللي ثانية)",
+      "sharedStatePepperXTimeoutMsTip": "مهلة الاتصال وكل أمر، من 50 إلى 60000. الافتراضي 500. الأمر الذي تنتهي مهلته يُعد فشلًا في المخزن.",
+      "sharedStateRedisEndpoint": "نقطة نهاية Redis",
+      "sharedStateRedisEndpointTip": "host:port لخادم Redis (RESP). يمكن أن يكون خادم ذاكرة التخزين المؤقت للاستجابات.",
+      "sharedStateRedisPassword": "كلمة مرور Redis",
+      "sharedStateRedisPasswordTip": "كلمة مرور AUTH، أو فارغ إن لم توجد. تُعرض مقنّعة.",
+      "sharedStateRedisDatabase": "قاعدة بيانات Redis",
+      "sharedStateRedisDatabaseTip": "رقم قاعدة البيانات، من 0 إلى 255.",
+      "sharedStateRedisKeyPrefix": "بادئة مفاتيح Redis",
+      "sharedStateRedisKeyPrefixTip": "بادئة كل مفتاح. يجب أن تستخدم النسخ التي تتشارك الحدود والتقارب البادئة نفسها. الافتراضي switchboard-state:.",
+      "sharedStateRedisTimeoutMs": "مهلة Redis (مللي ثانية)",
+      "sharedStateRedisTimeoutMsTip": "مهلة الاتصال وكل أمر، من 50 إلى 60000. الافتراضي 500. الأمر الذي تنتهي مهلته يُعد فشلًا في المخزن."
     },
     "credential": {
       "apiKeyEndpoints": "نقاط نهاية مفتاح API",
@@ -2303,7 +2360,8 @@
       "acmeEab": "TLS التلقائي: أدخل معرّف مفتاح الحساب الخارجي ومفتاح HMAC معًا، أو لا تُدخل أيًا منهما.",
       "acmeKeyType": "TLS التلقائي: نوع مفتاح غير معروف \"{{value}}\".",
       "tlsServerName": "يجب أن يكون اسم خادم TLS للمصدر اسم مضيف.",
-      "tlsKeyWithoutCert": "يتطلب ملف مفتاح عميل TLS للمصدر ملف شهادة عميل."
+      "tlsKeyWithoutCert": "يتطلب ملف مفتاح عميل TLS للمصدر ملف شهادة عميل.",
+      "learnHeader": "ترويسة الاستجابة للتعلّم '{{value}}' ليست اسم ترويسة صالحًا."
     },
     "showTip": "اكشف السر كنص عادي لتتمكن من التحقق منه. تأكد من أن أحدًا لا يستطيع رؤية شاشتك.",
     "hideTip": "قنّع السر مرة أخرى.",

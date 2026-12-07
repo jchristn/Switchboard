@@ -1715,12 +1715,32 @@
       "burst": "Burst",
       "burstHint": "0 menggunakan had setiap tetingkap sebagai burst.",
       "includeHeaders": "Hantar pengepala RateLimit-Limit / Remaining / Reset",
-      "enabledTip": "Hidupkan had untuk endpoint ini. Mati secara lalai. Had dikira bagi setiap instans Switchboard, jadi N instans membenarkan sehingga N kali ganda had.",
+      "enabledTip": "Hidupkan had untuk endpoint ini. Mati secara lalai. Had dikira bagi setiap instans Switchboard, jadi N instans membenarkan sehingga N kali ganda had. Tetapkan Skop kepada Dikongsi untuk mengira merentas instans.",
       "permitLimitTip": "Permintaan yang boleh dibuat oleh setiap klien bagi setiap tetingkap; juga bilangan token yang diisi semula setiap tetingkap. Lalai 100. Julat 1 hingga 1,000,000.",
       "windowSecondsTip": "Panjang tetingkap pengisian semula dalam saat. Dengan 100 permintaan setiap 60 saat, klien mendapat 100 seminit secara stabil. Lalai 60. Julat 1 hingga 86,400.",
       "burstTip": "Bilangan maksimum token yang boleh disimpan klien, membenarkan burst singkat melebihi kadar stabil. 0 (lalai) menjadikan burst sama dengan Permintaan bagi setiap tetingkap. Julat 0 hingga 1,000,000.",
       "keySourceTip": "Apa yang mengenal pasti klien, supaya setiap klien mendapat baldinya sendiri. Lalai ialah IP klien. Apabila sumber yang dipilih tiada nilai, IP klien digunakan.",
-      "includeHeadersTip": "Tambah pengepala RateLimit-Limit, RateLimit-Remaining dan RateLimit-Reset pada setiap respons supaya klien boleh mengawal kadar sendiri. Retry-After sentiasa dihantar pada 429. Hidup secara lalai."
+      "includeHeadersTip": "Tambah pengepala RateLimit-Limit, RateLimit-Remaining dan RateLimit-Reset pada setiap respons supaya klien boleh mengawal kadar sendiri. Retry-After sentiasa dihantar pada 429. Hidup secara lalai.",
+      "scope": "Skop",
+      "scopeTip": "Tempat permintaan dikira. Instans (lalai) mengira dalam setiap instans Switchboard. Dikongsi mengira dalam stor keadaan dikongsi, jadi had berlaku merentas instans.",
+      "scopes": {
+        "Instance": "Instans",
+        "Shared": "Dikongsi"
+      },
+      "scopeTips": {
+        "Instance": "Baldi token dalam memori setiap instans. N instans membenarkan sehingga N kali had.",
+        "Shared": "Pembilang tetingkap gelongsor dalam stor keadaan dikongsi (Tetapan, Stor keadaan dikongsi). Letusan tidak terpakai."
+      },
+      "onStoreFailure": "Apabila stor tidak dapat dicapai",
+      "onStoreFailureTip": "Apa yang dilakukan had Dikongsi apabila stor keadaan dikongsi tidak dapat dicapai. Dalam kedua-dua kes, amaran dilog dan permintaan dikira dalam switchboard_rate_limit_store_failures_total.",
+      "storeFailure": {
+        "LocalFallback": "Had setiap instans",
+        "FailOpen": "Benarkan semua permintaan"
+      },
+      "storeFailureTips": {
+        "LocalFallback": "Kuatkuasakan had dalam setiap instans sehingga stor menjawab semula. Lalai.",
+        "FailOpen": "Lepaskan setiap permintaan, tanpa pengepala RateLimit, sehingga stor menjawab semula."
+      }
     },
     "cors": {
       "help": "Perkongsian sumber merentas asal untuk klien pelayar.",
@@ -1771,7 +1791,12 @@
         "None": "Dihantar pada semua permintaan, termasuk merentas laman. Pelayar juga memerlukan Secure ditanda."
       },
       "secureTip": "Tandakan kuki Secure supaya pelayar menghantarnya hanya melalui HTTPS. Hidupkan apabila klien menggunakan HTTPS; diperlukan oleh pelayar untuk SameSite=None. Mati secara lalai.",
-      "httpOnlyTip": "Tandakan kuki HttpOnly supaya JavaScript halaman tidak dapat membacanya. Hidup secara lalai; biarkan hidup melainkan bahagian hadapan anda perlu membaca kuki."
+      "httpOnlyTip": "Tandakan kuki HttpOnly supaya JavaScript halaman tidak dapat membacanya. Hidup secara lalai; biarkan hidup melainkan bahagian hadapan anda perlu membaca kuki.",
+      "learnFromResponseHeader": "Belajar daripada pengepala respons",
+      "learnFromResponseHeaderHint": "Contohnya Mcp-Session-Id. Biarkan kosong untuk mematikan pembelajaran.",
+      "learnFromResponseHeaderTip": "Apabila respons asal membawa pengepala ini, nilainya direkodkan untuk asal itu. Permintaan kemudian yang membawa nilai itu (dibaca daripada sumber kunci, atau pengepala permintaan dengan nama ini) pergi ke asal yang sama selagi ia tersedia.",
+      "learnedTtlSeconds": "Hayat entri dipelajari (saat)",
+      "learnedTtlSecondsTip": "Berapa lama entri yang dipelajari kekal selepas direkodkan atau terakhir digunakan. Lalai 300. Julat 1 hingga 604,800."
     },
     "auth": {
       "help": "Pengesahan terbina dalam dijalankan sebelum panggil balik pengesahan. Kegagalan mengembalikan 401.",
@@ -2225,7 +2250,39 @@
       "acmeEabHmacKey": "Kunci HMAC akaun luaran",
       "acmeEabHmacKeyTip": "Kunci HMAC yang dikeluarkan oleh perkhidmatan bersama ID kunci. Disimpan sebagai rahsia; biarkan kosong untuk mengekalkan nilai yang disimpan.",
       "acmeTrustedCa": "Fail CA dipercayai untuk perkhidmatan ACME",
-      "acmeTrustedCaTip": "Fail PEM sijil CA yang dipercayai untuk HTTPS perkhidmatan ACME persendirian itu sendiri (step-ca, Pebble). Biarkan kosong untuk perkhidmatan awam."
+      "acmeTrustedCaTip": "Fail PEM sijil CA yang dipercayai untuk HTTPS perkhidmatan ACME persendirian itu sendiri (step-ca, Pebble). Biarkan kosong untuk perkhidmatan awam.",
+      "sharedState": "Stor keadaan dikongsi",
+      "sharedStateTip": "Tempat pembilang had kadar dikongsi dan afiniti yang dipelajari disimpan. Memori tidak berkongsi apa-apa antara instans. Perubahan memerlukan mula semula.",
+      "sharedStateStore": "Stor",
+      "sharedStateStoreTip": "Memori menyimpan keadaan dalam instans ini sahaja. PepperX dan Redis berkongsinya dengan setiap instans yang menghala ke pelayan yang sama.",
+      "sharedStateStoreMemory": "Memori",
+      "sharedStateStoreMemoryTip": "Instans ini sahaja. Betul untuk satu instans; kosong selepas mula semula.",
+      "sharedStateStorePepperX": "PepperX (RESP)",
+      "sharedStateStorePepperXTip": "Port RESP nod PepperX, dikongsi oleh setiap instans yang menghala kepadanya.",
+      "sharedStateStoreRedis": "Redis",
+      "sharedStateStoreRedisTip": "Pelayan Redis, dikongsi oleh setiap instans yang menghala kepadanya.",
+      "sharedStateMemoryMaxEntries": "Entri stor memori",
+      "sharedStateMemoryMaxEntriesTip": "Bilangan kunci maksimum dalam stor memori. Lalai 1,000,000. Julat 1,000 hingga 100,000,000.",
+      "sharedStatePepperXEndpoint": "Titik akhir PepperX",
+      "sharedStatePepperXEndpointTip": "host:port pelayan PepperX (RESP). Ia boleh menjadi pelayan yang digunakan oleh cache respons.",
+      "sharedStatePepperXPassword": "Kata laluan PepperX",
+      "sharedStatePepperXPasswordTip": "Kata laluan AUTH, atau kosong jika tiada. Ditunjukkan bertopeng.",
+      "sharedStatePepperXDatabase": "Pangkalan data PepperX",
+      "sharedStatePepperXDatabaseTip": "Nombor pangkalan data, 0 hingga 255.",
+      "sharedStatePepperXKeyPrefix": "Awalan kunci PepperX",
+      "sharedStatePepperXKeyPrefixTip": "Awalan setiap kunci. Instans yang berkongsi had dan afiniti mesti menggunakan awalan yang sama. Lalai switchboard-state:.",
+      "sharedStatePepperXTimeoutMs": "Tamat masa PepperX (ms)",
+      "sharedStatePepperXTimeoutMsTip": "Tamat masa untuk menyambung dan setiap arahan, 50 hingga 60000. Lalai 500. Arahan yang tamat masa ialah kegagalan stor.",
+      "sharedStateRedisEndpoint": "Titik akhir Redis",
+      "sharedStateRedisEndpointTip": "host:port pelayan Redis (RESP). Ia boleh menjadi pelayan yang digunakan oleh cache respons.",
+      "sharedStateRedisPassword": "Kata laluan Redis",
+      "sharedStateRedisPasswordTip": "Kata laluan AUTH, atau kosong jika tiada. Ditunjukkan bertopeng.",
+      "sharedStateRedisDatabase": "Pangkalan data Redis",
+      "sharedStateRedisDatabaseTip": "Nombor pangkalan data, 0 hingga 255.",
+      "sharedStateRedisKeyPrefix": "Awalan kunci Redis",
+      "sharedStateRedisKeyPrefixTip": "Awalan setiap kunci. Instans yang berkongsi had dan afiniti mesti menggunakan awalan yang sama. Lalai switchboard-state:.",
+      "sharedStateRedisTimeoutMs": "Tamat masa Redis (ms)",
+      "sharedStateRedisTimeoutMsTip": "Tamat masa untuk menyambung dan setiap arahan, 50 hingga 60000. Lalai 500. Arahan yang tamat masa ialah kegagalan stor."
     },
     "credential": {
       "apiKeyEndpoints": "Endpoint kunci API",
@@ -2303,7 +2360,8 @@
       "acmeEab": "TLS automatik: berikan kedua-dua ID kunci akaun luaran dan kunci HMAC, atau tidak kedua-duanya.",
       "acmeKeyType": "TLS automatik: jenis kunci tidak diketahui \"{{value}}\".",
       "tlsServerName": "Nama pelayan TLS pelayan asal mestilah nama hos.",
-      "tlsKeyWithoutCert": "Fail kunci klien TLS pelayan asal memerlukan fail sijil klien."
+      "tlsKeyWithoutCert": "Fail kunci klien TLS pelayan asal memerlukan fail sijil klien.",
+      "learnHeader": "Pengepala respons untuk dipelajari '{{value}}' bukan nama pengepala yang sah."
     },
     "showTip": "Dedahkan rahsia sebagai teks biasa supaya anda dapat menyemaknya. Pastikan tiada sesiapa dapat melihat skrin anda.",
     "hideTip": "Topengkan rahsia semula.",

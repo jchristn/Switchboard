@@ -36,6 +36,10 @@ export const MAX_COMPRESSION_CONTENT_TYPES = 64;
 // Response caching (CachePolicy) and the global store (ResponseCacheSettings).
 export const MAX_CACHE_VARY_HEADERS = 16;
 export const CACHE_STORES = ['Memory', 'PepperX', 'Redis'];
+// Shared rate limits (RateLimitPolicy.Scope, OnStoreFailure) and the shared state store (SharedStateSettings).
+export const RATE_LIMIT_SCOPES = ['Instance', 'Shared'];
+export const RATE_LIMIT_STORE_FAILURE = ['LocalFallback', 'FailOpen'];
+export const SHARED_STATE_STORES = ['Memory', 'PepperX', 'Redis'];
 export const SAME_SITE_VALUES = ['Lax', 'Strict', 'None'];
 export const HTTP_METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'];
 
@@ -83,6 +87,8 @@ export const defaultRateLimit = () => ({
   keySource: 'ClientIp',
   keyName: null,
   includeHeaders: true,
+  scope: 'Instance',
+  onStoreFailure: 'LocalFallback',
 });
 
 export const defaultCors = () => ({
@@ -109,6 +115,8 @@ export const defaultAffinity = () => ({
   keySource: null,
   keyName: null,
   cookie: defaultAffinityCookie(),
+  learnFromResponseHeader: null,
+  learnedTtlSeconds: 300,
 });
 
 export const defaultStaticKey = () => ({ name: 'api-key', key: null, keySha256: null, active: true });
@@ -252,6 +260,7 @@ export const RANGES = {
   'rateLimit.burst': [0, 1000000],
   'cors.maxAgeSeconds': [0, 86400],
   'affinity.cookie.ttlSeconds': [0, 31536000],
+  'affinity.learnedTtlSeconds': [1, 604800],
   'authentication.jwt.clockSkewSeconds': [0, 3600],
   'authentication.jwt.jwksRefreshSeconds': [30, 86400],
   'maintenance.statusCode': [200, 599],
@@ -287,6 +296,7 @@ const NUMBER_DEFAULTS = {
   'rateLimit.burst': 0,
   'cors.maxAgeSeconds': 600,
   'affinity.cookie.ttlSeconds': 0,
+  'affinity.learnedTtlSeconds': 300,
   'authentication.jwt.clockSkewSeconds': 60,
   'authentication.jwt.jwksRefreshSeconds': 3600,
   'maintenance.statusCode': 503,
@@ -503,6 +513,7 @@ export function buildEndpointPayload(form) {
   p.rateLimit.keyName = blankToNull(p.rateLimit.keyName);
   p.affinity.keySource = p.affinity.keySource || null;
   p.affinity.keyName = blankToNull(p.affinity.keyName);
+  p.affinity.learnFromResponseHeader = blankToNull(p.affinity.learnFromResponseHeader);
 
   delete p.authentication.anyBuiltInEnabled;
   const ak = p.authentication.apiKey;
@@ -866,6 +877,8 @@ export function validateEndpointPolicies(form, t, boundOrigins = null) {
   if (af.keySource) checkKeySource(errors, t, t('policies.sections.affinity'), af.keySource, af.keyName);
   if (af.cookie.enabled && !isToken(af.cookie.name)) errors.push(t('policies.v.cookieName', { value: af.cookie.name ?? '' }));
   checkRange(errors, t, t('policies.affinity.ttlSeconds'), af.cookie.ttlSeconds, 'affinity.cookie.ttlSeconds');
+  if (af.learnFromResponseHeader && !isToken(af.learnFromResponseHeader)) errors.push(t('policies.v.learnHeader', { value: af.learnFromResponseHeader }));
+  checkRange(errors, t, t('policies.affinity.learnedTtlSeconds'), af.learnedTtlSeconds, 'affinity.learnedTtlSeconds');
 
   const ak = p.authentication.apiKey;
   if (ak.enabled) {
@@ -1129,7 +1142,7 @@ export function activePolicyBadges(endpoint) {
   if (p.cors && p.cors.enabled) out.push({ key: 'cors', tone: 'accent' });
   if (p.pinningRules.some((r) => r.enabled !== false)) out.push({ key: 'pinning', tone: 'accent' });
   if (p.ipFilter.enabled) out.push({ key: 'ipFilter', tone: 'info' });
-  if (p.affinity.cookie.enabled) out.push({ key: 'affinity', tone: 'neutral' });
+  if (p.affinity.cookie.enabled || p.affinity.learnFromResponseHeader) out.push({ key: 'affinity', tone: 'neutral' });
   if (p.hosts.length > 0) out.push({ key: 'hosts', tone: 'neutral' });
   if (p.headerRules.length > 0) out.push({ key: 'headerRules', tone: 'neutral' });
   return out;
@@ -1144,7 +1157,7 @@ export function sectionSummary(form) {
     headers: p.headerRules.length,
     rateLimit: p.rateLimit.enabled,
     cors: p.cors == null ? null : p.cors.enabled,
-    affinity: !!p.affinity.keySource || p.affinity.cookie.enabled,
+    affinity: !!p.affinity.keySource || p.affinity.cookie.enabled || !!p.affinity.learnFromResponseHeader,
     auth: p.authentication.apiKey.enabled || p.authentication.jwt.enabled,
     ipFilter: p.ipFilter.enabled,
     maintenance: p.maintenance.enabled,
