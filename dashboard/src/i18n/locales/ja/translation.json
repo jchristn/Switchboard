@@ -1980,7 +1980,15 @@
       "breach": "HTTPS で、ユーザー入力をシークレット (CSRF トークンなど) と並べて返すレスポンスの圧縮は避けてください。シークレットが BREACH 攻撃にさらされる可能性があります。",
       "breachTip": "BREACH は圧縮後のサイズの違いを利用して、シークレットを 1 文字ずつ復元します。公開データのみ、またはシークレットを含まない API レスポンスのみを返すエンドポイントは影響を受けません。",
       "moveUpTip": "このエンコーディングを上のものより優先する",
-      "moveDownTip": "下のエンコーディングをこれより優先する"
+      "moveDownTip": "下のエンコーディングをこれより優先する",
+      "requestBodies": "リクエストボディ",
+      "requestBodiesTip": "クライアントが圧縮して送信したリクエストボディを、オリジンに届く前にデコードします。上記のレスポンス圧縮とは独立しています。",
+      "decompressRequests": "リクエストボディを展開",
+      "decompressRequestsTip": "オンにすると、Content-Encoding が gzip、br、deflate (またはそれらのリスト) で送信されたリクエストボディがデコードされ、オリジンは Content-Encoding なしで受け取ります。その他のエンコーディングは変更されずに転送されます。デコードできないボディには 400 が返されます。gRPC 呼び出しは変更されません。既定ではオフです。",
+      "decompressRequestsHint": "圧縮されたリクエストボディを読み取れないオリジンに使用します。",
+      "maxDecompressedRequestBytes": "展開後の最大ボディサイズ（バイト）",
+      "maxDecompressedRequestBytesTip": "展開後にこのサイズ、またはエンドポイントの最大リクエストボディサイズ (そちらが小さい場合) を超えるボディには 413 が返されます。これにより、オリジンを圧縮爆弾から保護します。0 にすると最大リクエストボディサイズのみが適用されます。範囲は 0〜2,147,483,647、既定値は 104,857,600 (100 MiB) です。",
+      "maxDecompressedRequestBytesHint": "エンドポイントの最大リクエストボディサイズは、展開後のサイズにも適用されます。"
     },
     "pinning": {
       "help": "キーがいずれかの値に一致するリクエストを、特定のバインド済みオリジンサーバーにルーティングします。",
@@ -2077,7 +2085,25 @@
       },
       "protocolFallback": "下位バージョンにフォールバック",
       "protocolFallbackHint": "https 上の HTTP/2 と HTTP/3 に適用されます。",
-      "protocolFallbackTip": "オン(既定)の場合、オリジンが選択したバージョンをネゴシエートしなければ下位の HTTP バージョンを使います。オフの場合はリクエストが失敗します。http 上の h2c はフォールバックしません。"
+      "protocolFallbackTip": "オン(既定)の場合、オリジンが選択したバージョンをネゴシエートしなければ下位の HTTP バージョンを使います。オフの場合はリクエストが失敗します。http 上の h2c はフォールバックしません。",
+      "tls": "オリジン TLS",
+      "tlsTip": "Switchboard が https のオリジンに接続する方法です (証明書の検証、プライベート CA、サーバー名、クライアント証明書)。",
+      "tlsHttpOnly": "これらの設定は、オリジンが https を使用する場合にのみ適用されます。",
+      "validateCertificate": "オリジンの証明書を検証する",
+      "validateCertificateHint": "開発時のみオフにしてください。接続は暗号化されたままですが、オリジンは認証されません。",
+      "validateCertificateTip": "オン (既定) の場合、証明書は信頼されたルートにチェーンし、サーバー名を含んでいる必要があります。",
+      "trustedCaCertificateFile": "信頼する CA ファイル",
+      "trustedCaCertificateFileHint": "Switchboard ホスト上の CA 証明書の PEM ファイルです。システムのルートに加えて、このオリジンに対して信頼されます。",
+      "trustedCaCertificateFileTip": "プライベート CA の証明書を使用するオリジン向けです。ファイルを置き換えた後は、オリジンを再度保存して再読み込みしてください。",
+      "serverName": "サーバー名",
+      "serverNameHint": "SNI および Host ヘッダーとして送信され、証明書と照合されます。空の場合はホスト名を使用します。",
+      "serverNameTip": "IP アドレスで接続し、証明書にホスト名が記載されているオリジンや、SNI でルーティングするフロントエンド向けです。",
+      "clientCertificateFile": "クライアント証明書ファイル",
+      "clientCertificateFileHint": "Switchboard ホスト上の PEM 証明書 (下のキーファイルと併用) または PKCS#12 の .pfx / .p12 ファイルです。キーはパスワードで保護されていない必要があります。",
+      "clientCertificateFileTip": "相互 TLS のためにオリジンに提示されます。",
+      "clientKeyFile": "クライアントキーファイル",
+      "clientKeyFileHint": "PEM クライアント証明書の PEM 秘密キーです。",
+      "clientKeyFileTip": "キーが証明書ファイルに含まれている場合、または証明書が PKCS#12 の場合は空のままにします。"
     },
     "settings": {
       "forwarding": "転送",
@@ -2275,7 +2301,9 @@
       "acmeTerms": "自動 TLS: 有効にするには ACME サービスの利用規約に同意してください。",
       "acmeHostName": "自動 TLS: 「{{value}}」は証明書の対象にできません (ワイルドカード、IP アドレス、localhost のような単一ラベルの名前、不正な形式の名前はサポートされていません)。",
       "acmeEab": "自動 TLS: 外部アカウントのキー ID と HMAC キーは、両方を指定するか、どちらも指定しないでください。",
-      "acmeKeyType": "自動 TLS: 不明なキーの種類「{{value}}」です。"
+      "acmeKeyType": "自動 TLS: 不明なキーの種類「{{value}}」です。",
+      "tlsServerName": "オリジン TLS のサーバー名はホスト名である必要があります。",
+      "tlsKeyWithoutCert": "オリジン TLS のクライアントキーファイルにはクライアント証明書ファイルが必要です。"
     },
     "showTip": "シークレットを平文で表示し、確認できるようにします。画面が他の人に見られていないことを確認してください。",
     "hideTip": "シークレットを再びマスクします。",
@@ -2314,7 +2342,7 @@
       "retry": "どのアップストリーム障害を別のオリジンに再試行するかを、バックオフと再試行バジェットとともに設定します。",
       "timeouts": "接続、レスポンスヘッダーの待機、ストリーミングのアイドル間隔に対する、個別の時間制限です。タイムアウトすると 504 が返されます。",
       "pinning": "ロードバランシングが実行される前に、特定のユーザー、テナント、デバイスを、選択したオリジンに送信します。",
-      "compression": "対応しているクライアント向けに、オリジンからのレスポンスを圧縮します (Brotli、gzip、Deflate)。既定ではオフです。",
+      "compression": "対応しているクライアント向けに、オリジンからのレスポンスを圧縮します (Brotli、gzip、Deflate)。また、圧縮されたリクエストボディを必要に応じて展開します。既定ではオフです。",
       "cache": "オリジンのレスポンスを保存し、繰り返しのリクエストにキャッシュから応答します。オリジンの Cache-Control、Expires、ETag、Last-Modified、Vary に従います。"
     },
     "badgeTips": {
@@ -2330,7 +2358,7 @@
       "affinity": "Cookie ベースのセッションアフィニティがオンです。クライアントは、署名付き Cookie に指定されたオリジンに維持されます。",
       "hosts": "このエンドポイントは、特定の Host 名にのみ応答します。",
       "headerRules": "ヘッダールールにより、リクエストまたはレスポンスのヘッダーを追加、設定、削除します。",
-      "compression": "一致する Accept-Encoding ヘッダーを送信するクライアント向けに、レスポンスが圧縮されます。",
+      "compression": "一致する Accept-Encoding ヘッダーを送信するクライアント向けにレスポンスが圧縮されるか、圧縮されたリクエストボディがオリジンに届く前にデコードされます。",
       "cache": "レスポンスキャッシュがオンです。繰り返しの GET および HEAD リクエストにはキャッシュから応答できます (X-Cache: HIT)。"
     },
     "cache": {
@@ -2357,7 +2385,13 @@
       "cacheAuthenticatedHint": "その場合でも、認証済みリクエスト（Authorization ヘッダーまたは有効な API キー）へのレスポンスが保存され、他の呼び出し元と共有されるのは、public、s-maxage、must-revalidate のいずれかが指定されているときのみです。",
       "cacheAuthenticatedWarning": "オリジンが誤って public と指定したレスポンスは、他のユーザーに返される可能性があります。共有レスポンスを意図して public と指定している API でのみ有効にしてください。",
       "cacheAuthenticatedWarningTip": "キャッシュはオリジンの Cache-Control ヘッダーを信頼します。",
-      "storeNote": "エントリの保存先 (メモリまたは PepperX) は、設定の「レスポンスキャッシュストア」で指定します。エントリのパージは、設定の「レスポンスキャッシュ」から行います。"
+      "storeNote": "エントリの保存先 (メモリ、PepperX、または Redis) は、設定の「レスポンスキャッシュストア」で指定します。エントリのパージは、設定の「レスポンスキャッシュ」から行います。",
+      "staleWhileRevalidateSeconds": "更新中に期限切れエントリを返す (秒)",
+      "staleWhileRevalidateSecondsHint": "エントリの期限切れ後、1 つのリクエストが更新している間、この期間はそのエントリから応答します。0 はオフです。オリジンの stale-while-revalidate が優先されます。",
+      "staleWhileRevalidateSecondsTip": "RFC 5861 stale-while-revalidate です。must-revalidate または no-cache が指定されたレスポンスには適用されません。",
+      "staleIfErrorSeconds": "オリジンのエラー時に期限切れエントリを返す (秒)",
+      "staleIfErrorSecondsHint": "エントリの期限切れ後、オリジンが失敗した場合 (応答なし、タイムアウト、500、502、503、504)、この期間はそのエントリから応答します。0 はオフです。オリジンの stale-if-error が優先されます。",
+      "staleIfErrorSecondsTip": "RFC 5861 stale-if-error です。must-revalidate または no-cache が指定されたレスポンスには適用されません。"
     },
     "cachePanel": {
       "title": "レスポンスキャッシュ",
@@ -2413,7 +2447,7 @@
         "bytes": "サイズ",
         "bytesTip": "メモリストアが保持しているバイト数です。PepperX では報告されません。",
         "hitRatio": "ヒット率",
-        "hitRatioTip": "キャッシュが有効なエンドポイントへの全リクエスト (バイパスを含む) のうち、ヒットと再検証の割合です。",
+        "hitRatioTip": "キャッシュが有効なエンドポイントへの全リクエスト (バイパスを含む) のうち、ヒット、再検証、期限切れ応答の割合です。",
         "hits": "ヒット",
         "hitsTip": "新しいエントリから応答したリクエストです。",
         "misses": "ミス",
@@ -2423,7 +2457,9 @@
         "bypasses": "バイパス",
         "bypassesTip": "キャッシュを使用しなかったリクエストです (no-store、認証済み、gRPC、only-if-cached のミス)。",
         "stores": "保存",
-        "storesTip": "キャッシュに書き込まれたオリジンのレスポンスです。"
+        "storesTip": "キャッシュに書き込まれたオリジンのレスポンスです。",
+        "stale": "期限切れ応答",
+        "staleTip": "期限切れのエントリから応答したリクエストです (更新中の応答 (stale-while-revalidate)、またはオリジンの失敗による応答 (stale-if-error))。"
       }
     },
     "acmePanel": {

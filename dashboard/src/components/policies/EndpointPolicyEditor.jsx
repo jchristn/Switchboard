@@ -836,6 +836,24 @@ function CacheSection({ p, set, readOnly, t }) {
           readOnly={readOnly}
           onChange={(v) => set('cache.staleRetentionSeconds', v)}
         />
+        <NumberField
+          label={t('policies.cache.staleWhileRevalidateSeconds')}
+          value={c.staleWhileRevalidateSeconds}
+          range={RANGES['cache.staleWhileRevalidateSeconds']}
+          hint={t('policies.cache.staleWhileRevalidateSecondsHint')}
+          tip={t('policies.cache.staleWhileRevalidateSecondsTip')}
+          readOnly={readOnly}
+          onChange={(v) => set('cache.staleWhileRevalidateSeconds', v)}
+        />
+        <NumberField
+          label={t('policies.cache.staleIfErrorSeconds')}
+          value={c.staleIfErrorSeconds}
+          range={RANGES['cache.staleIfErrorSeconds']}
+          hint={t('policies.cache.staleIfErrorSecondsHint')}
+          tip={t('policies.cache.staleIfErrorSecondsTip')}
+          readOnly={readOnly}
+          onChange={(v) => set('cache.staleIfErrorSeconds', v)}
+        />
       </div>
       <StringListEditor
         label={t('policies.cache.varyHeaders')}
@@ -1093,6 +1111,33 @@ function CompressionSection({ p, set, readOnly, t }) {
           <Icons.Warning size={14} /> {t('policies.compression.breach')}
         </p>
       )}
+
+      <fieldset className="pol-fieldset">
+        <legend className="pol-subhead" title={t('policies.compression.requestBodiesTip')}>
+          {t('policies.compression.requestBodies')}
+        </legend>
+        <CheckboxField
+          label={t('policies.compression.decompressRequests')}
+          tip={t('policies.compression.decompressRequestsTip')}
+          hint={t('policies.compression.decompressRequestsHint')}
+          checked={c.decompressRequests}
+          readOnly={readOnly}
+          onChange={(v) => set('compression.decompressRequests', v)}
+        />
+        {c.decompressRequests && (
+          <div className="pol-grid">
+            <NumberField
+              label={t('policies.compression.maxDecompressedRequestBytes')}
+              value={c.maxDecompressedRequestBytes}
+              range={RANGES['compression.maxDecompressedRequestBytes']}
+              hint={t('policies.compression.maxDecompressedRequestBytesHint')}
+              tip={t('policies.compression.maxDecompressedRequestBytesTip')}
+              readOnly={readOnly}
+              onChange={(v) => set('compression.maxDecompressedRequestBytes', v)}
+            />
+          </div>
+        )}
+      </fieldset>
     </>
   );
 }

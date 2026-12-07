@@ -1980,7 +1980,15 @@
       "breach": "Évitez de compresser les réponses qui renvoient une saisie utilisateur à côté de secrets (comme des jetons CSRF) via HTTPS ; cela peut exposer le secret à une attaque BREACH.",
       "breachTip": "BREACH exploite les différences de taille compressée pour retrouver des secrets caractère par caractère. Les endpoints qui ne servent que des données publiques ou des réponses d'API sans secrets ne sont pas concernés.",
       "moveUpTip": "Préférer cet encodage à celui du dessus",
-      "moveDownTip": "Préférer l'encodage du dessous à celui-ci"
+      "moveDownTip": "Préférer l'encodage du dessous à celui-ci",
+      "requestBodies": "Corps de requête",
+      "requestBodiesTip": "Décode les corps de requête que les clients envoient compressés, avant qu'ils n'atteignent l'origine. Indépendant de la compression des réponses ci-dessus.",
+      "decompressRequests": "Décompresser les corps de requête",
+      "decompressRequestsTip": "Si activé, un corps de requête envoyé avec Content-Encoding gzip, br ou deflate (ou une liste de ceux-ci) est décodé, et l'origine le reçoit sans Content-Encoding. Les autres encodages sont transmis sans modification. Un corps qui ne peut pas être décodé reçoit 400. Les appels gRPC ne sont jamais modifiés. Désactivé par défaut.",
+      "decompressRequestsHint": "Utilisez cette option pour les origines qui ne savent pas lire les corps de requête compressés.",
+      "maxDecompressedRequestBytes": "Taille maximale du corps décompressé (octets)",
+      "maxDecompressedRequestBytesTip": "Un corps qui dépasse cette taille une fois décompressé, ou la taille maximale du corps de requête du point de terminaison si celle-ci est plus petite, reçoit 413. Cela protège l'origine contre les bombes de décompression. 0 ne laisse que la taille maximale du corps de requête. Plage de 0 à 2 147 483 647 ; 104 857 600 (100 MiB) par défaut.",
+      "maxDecompressedRequestBytesHint": "La taille maximale du corps de requête du point de terminaison s'applique aussi à la taille décompressée."
     },
     "pinning": {
       "help": "Acheminer les requêtes dont la clé correspond à l'une des valeurs vers un serveur d'origine lié spécifique.",
@@ -2077,7 +2085,25 @@
       },
       "protocolFallback": "Revenir à une version inférieure",
       "protocolFallbackHint": "S'applique à HTTP/2 en https et à HTTP/3.",
-      "protocolFallbackTip": "Activé (par défaut), Switchboard utilise une version HTTP inférieure si l'origine ne négocie pas celle choisie. Désactivé, la requête échoue. h2c en http ne revient jamais à une version inférieure."
+      "protocolFallbackTip": "Activé (par défaut), Switchboard utilise une version HTTP inférieure si l'origine ne négocie pas celle choisie. Désactivé, la requête échoue. h2c en http ne revient jamais à une version inférieure.",
+      "tls": "TLS de l'origine",
+      "tlsTip": "Comment Switchboard se connecte à une origine https : vérification des certificats, une CA privée, le nom du serveur et un certificat client.",
+      "tlsHttpOnly": "Ces paramètres ne s'appliquent que lorsque l'origine utilise https.",
+      "validateCertificate": "Valider le certificat de l'origine",
+      "validateCertificateHint": "À désactiver uniquement en développement : la connexion reste chiffrée, mais l'origine n'est pas authentifiée.",
+      "validateCertificateTip": "Activé (par défaut), le certificat doit remonter à une racine de confiance et nommer le serveur.",
+      "trustedCaCertificateFile": "Fichier de CA de confiance",
+      "trustedCaCertificateFileHint": "Un fichier PEM de certificats de CA sur l'hôte Switchboard, approuvé pour cette origine en plus des racines du système.",
+      "trustedCaCertificateFileTip": "Pour les origines dont les certificats proviennent d'une CA privée. Après avoir remplacé le fichier, enregistrez de nouveau l'origine pour le recharger.",
+      "serverName": "Nom du serveur",
+      "serverNameHint": "Envoyé comme SNI et comme en-tête Host, et vérifié par rapport au certificat. Vide : utilise le nom d'hôte.",
+      "serverNameTip": "Pour une origine jointe par adresse IP dont le certificat nomme un hôte, ou un frontal qui route selon le SNI.",
+      "clientCertificateFile": "Fichier du certificat client",
+      "clientCertificateFileHint": "Un certificat PEM (avec le fichier de clé ci-dessous) ou un fichier PKCS#12 .pfx ou .p12 sur l'hôte Switchboard. La clé ne doit pas être protégée par un mot de passe.",
+      "clientCertificateFileTip": "Présenté à l'origine pour le TLS mutuel.",
+      "clientKeyFile": "Fichier de la clé client",
+      "clientKeyFileHint": "La clé privée PEM d'un certificat client PEM.",
+      "clientKeyFileTip": "Laissez vide lorsque la clé est dans le fichier du certificat ou que le certificat est au format PKCS#12."
     },
     "settings": {
       "forwarding": "Transfert",
@@ -2275,7 +2301,9 @@
       "acmeTerms": "TLS automatique : acceptez les conditions d'utilisation du service ACME pour l'activer.",
       "acmeHostName": "TLS automatique : « {{value}} » ne peut pas être certifié (les jokers, les adresses IP, les noms à un seul libellé comme localhost et les noms mal formés ne sont pas pris en charge).",
       "acmeEab": "TLS automatique : indiquez à la fois l'ID de clé du compte externe et la clé HMAC, ou aucun des deux.",
-      "acmeKeyType": "TLS automatique : type de clé inconnu « {{value}} »."
+      "acmeKeyType": "TLS automatique : type de clé inconnu « {{value}} ».",
+      "tlsServerName": "Le nom de serveur TLS de l'origine doit être un nom d'hôte.",
+      "tlsKeyWithoutCert": "Le fichier de clé client TLS de l'origine nécessite un fichier de certificat client."
     },
     "showTip": "Affiche le secret en clair pour que vous puissiez le vérifier. Assurez-vous que personne ne peut voir votre écran.",
     "hideTip": "Masque à nouveau le secret.",
@@ -2314,7 +2342,7 @@
       "retry": "Quels échecs amont sont retentés vers une autre origine, avec backoff et budget de nouvelles tentatives.",
       "timeouts": "Délais distincts pour la connexion, l'attente des en-têtes de réponse et les périodes d'inactivité du streaming. Les dépassements renvoient 504.",
       "pinning": "Envoie des utilisateurs, tenants ou appareils précis vers une origine choisie, avant l'exécution de la répartition de charge.",
-      "compression": "Compresse les réponses de l'origine (Brotli, gzip, Deflate) pour les clients qui l'acceptent. Désactivée par défaut.",
+      "compression": "Compresse les réponses de l'origine (Brotli, gzip, Deflate) pour les clients qui l'acceptent, et décompresse éventuellement les corps de requête compressés. Désactivée par défaut.",
       "cache": "Stocke les réponses de l'origine et répond aux requêtes répétées depuis le cache, en suivant les en-têtes Cache-Control, Expires, ETag, Last-Modified et Vary de l'origine."
     },
     "badgeTips": {
@@ -2330,7 +2358,7 @@
       "affinity": "L'affinité de session par cookie est activée : les clients restent sur l'origine nommée dans un cookie signé.",
       "hosts": "Ce point de terminaison ne répond que pour des noms d'hôte (Host) précis.",
       "headerRules": "Les règles d'en-têtes ajoutent, définissent ou suppriment des en-têtes de requête ou de réponse.",
-      "compression": "Les réponses sont compressées pour les clients qui envoient un en-tête Accept-Encoding correspondant.",
+      "compression": "Les réponses sont compressées pour les clients qui envoient un en-tête Accept-Encoding correspondant, ou les corps de requête compressés sont décodés avant d'atteindre l'origine.",
       "cache": "La mise en cache des réponses est activée : les requêtes GET et HEAD répétées peuvent être servies depuis le cache (X-Cache: HIT)."
     },
     "cache": {
@@ -2357,7 +2385,13 @@
       "cacheAuthenticatedHint": "Même dans ce cas, la réponse à une requête authentifiée (en-tête Authorization ou clé d'API valide) n'est stockée, et partagée avec d'autres appelants, que si elle indique public, s-maxage ou must-revalidate.",
       "cacheAuthenticatedWarning": "Une réponse que l'origine marque public par erreur peut être servie à d'autres utilisateurs. N'activez cette option que pour des API dont les réponses partagées sont marquées public intentionnellement.",
       "cacheAuthenticatedWarningTip": "Le cache fait confiance aux en-têtes Cache-Control de l'origine.",
-      "storeNote": "L'emplacement des entrées (mémoire ou PepperX) se définit dans Paramètres, Stockage du cache de réponses. Purgez les entrées depuis Paramètres, Cache de réponses."
+      "storeNote": "L'emplacement des entrées (mémoire, PepperX ou Redis) se définit dans Paramètres, Stockage du cache de réponses. Purgez les entrées depuis Paramètres, Cache de réponses.",
+      "staleWhileRevalidateSeconds": "Servir les entrées périmées pendant l'actualisation (secondes)",
+      "staleWhileRevalidateSecondsHint": "Après l'expiration d'une entrée, répondre à partir de celle-ci pendant cette durée tandis qu'une requête l'actualise. 0 : désactivé ; le stale-while-revalidate de l'origine est prioritaire.",
+      "staleWhileRevalidateSecondsTip": "RFC 5861 stale-while-revalidate. Ne s'applique jamais aux réponses marquées must-revalidate ou no-cache.",
+      "staleIfErrorSeconds": "Servir les entrées périmées en cas d'erreur de l'origine (secondes)",
+      "staleIfErrorSecondsHint": "Après l'expiration d'une entrée, répondre à partir de celle-ci pendant cette durée lorsque l'origine échoue (pas de réponse, délai dépassé, 500, 502, 503 ou 504). 0 : désactivé ; le stale-if-error de l'origine est prioritaire.",
+      "staleIfErrorSecondsTip": "RFC 5861 stale-if-error. Ne s'applique jamais aux réponses marquées must-revalidate ou no-cache."
     },
     "cachePanel": {
       "title": "Cache de réponses",
@@ -2413,7 +2447,7 @@
         "bytes": "Taille",
         "bytesTip": "Octets occupés par le stockage en mémoire. Non signalé par PepperX.",
         "hitRatio": "Taux de succès",
-        "hitRatioTip": "Succès et revalidations sur l'ensemble des requêtes des points de terminaison avec cache, contournements compris.",
+        "hitRatioTip": "Succès, revalidations et réponses périmées sur l'ensemble des requêtes des points de terminaison avec cache, contournements compris.",
         "hits": "Succès",
         "hitsTip": "Requêtes servies à partir d'une entrée fraîche.",
         "misses": "Échecs",
@@ -2423,7 +2457,9 @@
         "bypasses": "Contournements",
         "bypassesTip": "Requêtes qui n'ont pas utilisé le cache : no-store, authentifiées, gRPC ou échecs only-if-cached.",
         "stores": "Stockages",
-        "storesTip": "Réponses de l'origine écrites dans le cache."
+        "storesTip": "Réponses de l'origine écrites dans le cache.",
+        "stale": "Périmées",
+        "staleTip": "Requêtes servies à partir d'une entrée expirée : pendant son actualisation (stale-while-revalidate) ou parce que l'origine a échoué (stale-if-error)."
       }
     },
     "acmePanel": {

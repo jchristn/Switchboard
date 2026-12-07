@@ -246,7 +246,7 @@ a commercial edition, a third-party module, or custom code, it is marked ⚠️ 
 | WebSockets | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | SSE and chunked streaming | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | HTTP/2 to clients | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| HTTP/3 to clients | ⚠️ [13] | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ |
+| HTTP/3 to clients | ✅ [13] | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ |
 | mTLS (client certificates) on the listener | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️ [15] | ✅ |
 | OpenTelemetry metrics and traces | ✅ | ⚠️ [16] | ✅ | ⚠️ [16] | ✅ | ⚠️ [16] | ⚠️ [16] | ⚠️ [7] |
 | Built-in management REST API (read and write) | ✅ | ⚠️ [1] [2] | ⚠️ [17] | ⚠️ [18] | ⚠️ [19] | ✅ | ✅ | ❌ |
@@ -279,8 +279,9 @@ a commercial edition, a third-party module, or custom code, it is marked ⚠️ 
     does support exponential backoff with jitter; most of the others have no backoff with jitter.
 12. Possible in code in the host application (for example Polly for retries, a custom configuration
     provider, ASP.NET Core OpenAPI).
-13. Through Watson's listener settings; requires QUIC support from the .NET runtime (libmsquic on Linux).
-    Configuration only: HTTP/3 is not covered by Switchboard's tests (HTTP/2 over TLS and h2c are).
+13. Through Watson's listener settings (`Webserver.Protocols.EnableHttp3`); requires QUIC support from the
+    .NET runtime: libmsquic on Linux (included in the Docker image) or Windows 11 and Server 2022. Not
+    available on macOS.
 14. Kong stopped publishing open-source Gateway releases after 3.9.x (latest 3.9.5); 3.10 and later are
     Enterprise only. This column describes Kong Gateway OSS 3.9.
 15. Client-certificate authentication is a Kong Enterprise plugin (`mtls-auth`); listener TLS settings can
@@ -335,7 +336,6 @@ Switchboard is designed for:
 **Not ideal for:**
 
 - Simple single-backend scenarios (use a direct connection)
-- gRPC services, or anything that needs HTTP/2 or HTTP/3 to the origin
 - Plugin-driven or scriptable gateways (use Kong, Envoy, or NGINX)
 - Layer 4 load balancing (use HAProxy or cloud load balancers)
 
@@ -366,8 +366,6 @@ Switchboard provides:
 Switchboard is **intentionally lightweight**. As of v6.0.0 it does not include:
 
 - ❌ gRPC-Web (gRPC itself is proxied, including client-streaming and bidirectional calls; see [POLICIES.md](POLICIES.md#grpc-proxying))
-- ❌ Per-origin TLS options: custom CA bundles, client certificates (mTLS) to origins, SNI override, or turning off certificate validation
-- ❌ Request body decompression (responses can be compressed; request bodies are forwarded as sent)
 - ❌ Request or response **body** transformation (headers and URLs can be rewritten; bodies pass through unchanged)
 - ❌ Traffic mirroring or shadowing
 - ❌ Wildcard certificates and DNS-01 validation for automatic TLS (HTTP-01 certificates for exact host names are built in)
@@ -1987,7 +1985,7 @@ carries a hover description explaining how to read it.
 Every metric label takes values from a fixed list; raw client data (keys, IPs, paths) is never a label.
 `switchboard_gateway_rejections_total{reason,endpoint,policy}` says which policy answered: `no_route`,
 `host_mismatch`, `predicate_mismatch`, `ip_filter`, `maintenance`, `http10_blocked`, `auth`, `rate_limit`,
-`body_too_large`, `pinned_unavailable`, `origin_capacity`, `timeout`, `no_origin`, `relay_failed`,
+`body_too_large`, `bad_content_encoding`, `pinned_unavailable`, `origin_capacity`, `timeout`, `no_origin`, `relay_failed`,
 `upgrade_unsupported`, `cors_preflight_rejected`, or `exception`. `switchboard_auth_failures_total{endpoint,scheme,reason}`
 covers built-in API key and JWT auth (use `scheme`; `method` is a compatibility alias), and
 `switchboard_rate_limited_total` carries the policy's `key_source`. Health checks report a failure `reason`

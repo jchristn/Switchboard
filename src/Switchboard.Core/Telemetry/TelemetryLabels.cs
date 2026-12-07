@@ -35,6 +35,8 @@ namespace Switchboard.Core.Telemetry
             public const string RateLimit = "rate_limit";
             /// <summary>The request body exceeds the endpoint's maximum request body size.</summary>
             public const string BodyTooLarge = "body_too_large";
+            /// <summary>A compressed request body could not be decoded (<c>Compression.DecompressRequests</c>).</summary>
+            public const string BadContentEncoding = "bad_content_encoding";
             /// <summary>A pinning rule with the Reject fallback requires an origin that is unavailable.</summary>
             public const string PinnedUnavailable = "pinned_unavailable";
             /// <summary>The selected origin's active+pending request threshold was exceeded.</summary>
@@ -152,6 +154,8 @@ namespace Switchboard.Core.Telemetry
             public const string Miss = "miss";
             /// <summary>A stale entry the origin confirmed with 304 Not Modified.</summary>
             public const string Revalidated = "revalidated";
+            /// <summary>A stale entry was served (stale-while-revalidate or stale-if-error).</summary>
+            public const string Stale = "stale";
             /// <summary>Not eligible for the cache (method, request no-store, authentication), so the origin answered.</summary>
             public const string Bypass = "bypass";
             /// <summary>only-if-cached with no fresh entry: 504 without asking the origin.</summary>

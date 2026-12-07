@@ -1216,11 +1216,14 @@ GET /_sb/v1.0/cache
   "hits": 1200,
   "misses": 87,
   "revalidations": 12,
+  "stale": 4,
   "bypasses": 30,
   "stores": 90,
   "endpoints": [ "catalog" ]
 }
 ```
+
+`stale` counts requests answered from an expired entry (stale-while-revalidate or stale-if-error).
 
 `store` is `memory`, `pepperx`, or `redis`. `entries` counts keys (each URL has one small vary record besides
 its entries) and `bytes` their size; both are omitted for the PepperX store, whose counts would include
@@ -1424,6 +1427,21 @@ Validates the current configuration, or a proposed one supplied in the request b
 | `DnsRefreshSeconds` | integer | 300 | Pooled connection lifetime; the host name is re-resolved afterwards. 0 keeps connections until idle (0-86400) |
 | `IdleConnectionSeconds` | integer | 90 | Idle pooled connection lifetime (1-3600) |
 | `MaxConnections` | integer | 0 | Maximum concurrent connections; 0 is unlimited (0-100000) |
+| `Protocol` | string | `Http11` | `Http11`, `Http2`, `Http3`, or `MatchClient` |
+| `ProtocolFallback` | boolean | true | Use a lower HTTP version when the origin does not negotiate the chosen one |
+| `Tls` | object | defaults | TLS to an https origin, below |
+
+`Connection.Tls` (see [Connection.Tls](POLICIES.md#connectiontls) in POLICIES.md):
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `ValidateCertificate` | boolean | true | Require a trusted certificate that names the server; false accepts any (development only) |
+| `TrustedCaCertificateFile` | string | null | PEM file of extra CA certificates trusted for this origin |
+| `ServerName` | string | null | Name sent in SNI, checked in the certificate, and sent as the `Host` header |
+| `ClientCertificateFile` | string | null | Client certificate for mutual TLS: PEM (with `ClientKeyFile`) or PKCS#12 |
+| `ClientKeyFile` | string | null | PEM private key of a PEM client certificate |
+
+Saving an https origin whose certificate files cannot be read is rejected with `400`.
 
 **Example:**
 
@@ -1569,7 +1587,8 @@ The policy objects are summarized below with their defaults. Every field, range,
                    "BudgetMinRetries": 3, "BudgetWindowSeconds": 10, "RespectRetryAfter": true, "MaxRetryAfterMs": 2000 },
   "Timeouts": { "ConnectTimeoutMs": 0, "ResponseHeadersTimeoutMs": 0, "IdleTimeoutMs": 0 },
   "Compression": { "Enabled": false, "Encodings": [ "Brotli", "Gzip" ], "Level": "Fastest", "MinSizeBytes": 1024,
-                   "ContentTypes": [ "text/*", "application/json", "application/*+json", "..." ], "CompressStreaming": true },
+                   "ContentTypes": [ "text/*", "application/json", "application/*+json", "..." ], "CompressStreaming": true,
+                   "DecompressRequests": false, "MaxDecompressedRequestBytes": 104857600 },
   "PinningRules": [
     { "Enabled": true, "Name": "acme", "KeySource": "Header", "KeyName": "x-tenant", "Values": [ "acme" ], "Origin": "eu-1", "Fallback": "Pool" }
   ]

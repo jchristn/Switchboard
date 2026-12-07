@@ -55,6 +55,7 @@ namespace Switchboard.Core.Services
                     hits = cache.Hits,
                     misses = cache.Misses,
                     revalidations = cache.Revalidations,
+                    stale = cache.StaleServed,
                     bypasses = cache.Bypasses,
                     stores = cache.Stores,
                     endpoints = enabledEndpoints

@@ -1980,7 +1980,15 @@
       "breach": "避免通过 HTTPS 压缩在机密信息（如 CSRF 令牌）旁回显用户输入的响应；这可能使机密信息遭受 BREACH 攻击。",
       "breachTip": "BREACH 利用压缩后大小的差异逐字符恢复机密信息。仅提供公开数据或不含机密信息的 API 响应的端点不受影响。",
       "moveUpTip": "优先使用此编码，而非上方的编码",
-      "moveDownTip": "优先使用下方的编码，而非此编码"
+      "moveDownTip": "优先使用下方的编码，而非此编码",
+      "requestBodies": "请求体",
+      "requestBodiesTip": "在客户端以压缩形式发送的请求体到达源站之前对其进行解码。与上方的响应压缩相互独立。",
+      "decompressRequests": "解压请求体",
+      "decompressRequestsTip": "开启后，以 Content-Encoding gzip、br 或 deflate（或其列表）发送的请求体会被解码，源站收到的请求体不带 Content-Encoding。其他编码原样转发。无法解码的请求体会收到 400。gRPC 调用永远不会被修改。默认关闭。",
+      "decompressRequestsHint": "适用于无法读取压缩请求体的源站。",
+      "maxDecompressedRequestBytes": "解压后最大请求体大小（字节）",
+      "maxDecompressedRequestBytesTip": "解压后超过此大小，或超过端点的最大请求体大小（若后者更小）的请求体会收到 413。这可以保护源站免受压缩炸弹攻击。设为 0 时仅限制最大请求体大小。范围 0 到 2,147,483,647；默认 104,857,600（100 MiB）。",
+      "maxDecompressedRequestBytesHint": "端点的最大请求体大小同样适用于解压后的大小。"
     },
     "pinning": {
       "help": "将键与某个值匹配的请求路由到指定的已绑定源服务器。",
@@ -2077,7 +2085,25 @@
       },
       "protocolFallback": "回退到较低版本",
       "protocolFallbackHint": "适用于 https 上的 HTTP/2 和 HTTP/3。",
-      "protocolFallbackTip": "开启(默认)时,如果源服务器未协商所选版本,Switchboard 会使用较低的 HTTP 版本。关闭时请求失败。http 上的 h2c 从不回退。"
+      "protocolFallbackTip": "开启(默认)时,如果源服务器未协商所选版本,Switchboard 会使用较低的 HTTP 版本。关闭时请求失败。http 上的 h2c 从不回退。",
+      "tls": "源服务器 TLS",
+      "tlsTip": "Switchboard 如何连接 https 源服务器：证书检查、私有 CA、服务器名称和客户端证书。",
+      "tlsHttpOnly": "这些设置仅在源服务器使用 https 时生效。",
+      "validateCertificate": "验证源服务器证书",
+      "validateCertificateHint": "仅在开发时关闭：连接仍然加密，但不会验证源服务器的身份。",
+      "validateCertificateTip": "开启时（默认），证书必须能链接到受信任的根证书，并包含该服务器名称。",
+      "trustedCaCertificateFile": "受信任的 CA 文件",
+      "trustedCaCertificateFileHint": "Switchboard 主机上包含 CA 证书的 PEM 文件，除系统根证书外，对此源服务器也受信任。",
+      "trustedCaCertificateFileTip": "适用于使用私有 CA 证书的源服务器。替换文件后，请再次保存源服务器以重新加载。",
+      "serverName": "服务器名称",
+      "serverNameHint": "作为 SNI 和 Host 请求头发送，并与证书进行核对。留空则使用主机名。",
+      "serverNameTip": "适用于通过 IP 地址访问但证书中为主机名的源服务器，或按 SNI 路由的前端。",
+      "clientCertificateFile": "客户端证书文件",
+      "clientCertificateFileHint": "Switchboard 主机上的 PEM 证书（配合下方的密钥文件）或 PKCS#12 .pfx 或 .p12 文件。密钥不能受密码保护。",
+      "clientCertificateFileTip": "用于双向 TLS，提供给源服务器。",
+      "clientKeyFile": "客户端密钥文件",
+      "clientKeyFileHint": "PEM 客户端证书的 PEM 私钥。",
+      "clientKeyFileTip": "如果密钥已包含在证书文件中，或证书为 PKCS#12，请留空。"
     },
     "settings": {
       "forwarding": "转发",
@@ -2275,7 +2301,9 @@
       "acmeTerms": "自动 TLS：要启用，请接受 ACME 服务的服务条款。",
       "acmeHostName": "自动 TLS：“{{value}}”无法签发证书（不支持通配符、IP 地址、localhost 这类单标签名称和格式错误的名称）。",
       "acmeEab": "自动 TLS：外部账户密钥 ID 和 HMAC 密钥需同时提供，或都不提供。",
-      "acmeKeyType": "自动 TLS：未知的密钥类型“{{value}}”。"
+      "acmeKeyType": "自动 TLS：未知的密钥类型“{{value}}”。",
+      "tlsServerName": "源服务器 TLS 服务器名称必须是主机名。",
+      "tlsKeyWithoutCert": "源服务器 TLS 客户端密钥文件需要配合客户端证书文件。"
     },
     "showTip": "以明文显示密钥，以便检查。请确保没有人能看到您的屏幕。",
     "hideTip": "再次掩码密钥。",
@@ -2314,7 +2342,7 @@
       "retry": "哪些上游故障会在另一个源服务器上重试，以及退避和重试预算。",
       "timeouts": "连接、等待响应头和流式传输空闲间隔的独立时间限制。超时会返回 504。",
       "pinning": "在负载均衡运行之前，将特定用户、租户或设备发送到选定的源服务器。",
-      "compression": "为支持压缩的客户端压缩来自源站的响应（Brotli、gzip、Deflate）。默认关闭。",
+      "compression": "为支持压缩的客户端压缩来自源站的响应（Brotli、gzip、Deflate），并可选择解压已压缩的请求体。默认关闭。",
       "cache": "存储源服务器的响应，并从缓存应答重复请求，遵循源服务器的 Cache-Control、Expires、ETag、Last-Modified 和 Vary。"
     },
     "badgeTips": {
@@ -2330,7 +2358,7 @@
       "affinity": "基于 Cookie 的会话亲和性已开启：客户端会保持在已签名 Cookie 所指明的源服务器上。",
       "hosts": "此端点仅响应特定的 Host 名称。",
       "headerRules": "标头规则可添加、设置或移除请求头或响应头。",
-      "compression": "对发送了匹配的 Accept-Encoding 标头的客户端压缩响应。",
+      "compression": "对发送了匹配的 Accept-Encoding 标头的客户端压缩响应，或在已压缩的请求体到达源站之前对其进行解码。",
       "cache": "响应缓存已开启：重复的 GET 和 HEAD 请求可以从缓存应答（X-Cache: HIT）。"
     },
     "cache": {
@@ -2357,7 +2385,13 @@
       "cacheAuthenticatedHint": "即使开启此项，对已认证请求（Authorization 标头或有效的 API 密钥）的响应也仅在标明 public、s-maxage 或 must-revalidate 时才会存储并与其他调用方共享。",
       "cacheAuthenticatedWarning": "源服务器错误标记为 public 的响应可能会被提供给其他用户。仅对有意将共享响应标记为 public 的 API 启用此项。",
       "cacheAuthenticatedWarningTip": "缓存信任源服务器的 Cache-Control 标头。",
-      "storeNote": "条目的存放位置（内存或 PepperX）在“设置”的“响应缓存存储”中设置。在“设置”的“响应缓存”中清除条目。"
+      "storeNote": "条目的存放位置（内存、PepperX 或 Redis）在“设置”的“响应缓存存储”中设置。在“设置”的“响应缓存”中清除条目。",
+      "staleWhileRevalidateSeconds": "刷新期间提供过期条目（秒）",
+      "staleWhileRevalidateSecondsHint": "条目过期后，在一个请求刷新它期间，在此时长内仍由该条目应答。0 表示关闭；源服务器的 stale-while-revalidate 优先。",
+      "staleWhileRevalidateSecondsTip": "RFC 5861 stale-while-revalidate。不适用于标记为 must-revalidate 或 no-cache 的响应。",
+      "staleIfErrorSeconds": "源服务器出错时提供过期条目（秒）",
+      "staleIfErrorSecondsHint": "条目过期后，当源服务器失败（无响应、超时、500、502、503 或 504）时，在此时长内仍由该条目应答。0 表示关闭；源服务器的 stale-if-error 优先。",
+      "staleIfErrorSecondsTip": "RFC 5861 stale-if-error。不适用于标记为 must-revalidate 或 no-cache 的响应。"
     },
     "cachePanel": {
       "title": "响应缓存",
@@ -2413,7 +2447,7 @@
         "bytes": "大小",
         "bytesTip": "内存存储占用的字节数。PepperX 不报告此项。",
         "hitRatio": "命中率",
-        "hitRatioTip": "命中和重新验证在缓存端点所有请求（含绕过）中的占比。",
+        "hitRatioTip": "命中、重新验证和过期应答在缓存端点所有请求（含绕过）中的占比。",
         "hits": "命中",
         "hitsTip": "由新鲜条目应答的请求。",
         "misses": "未命中",
@@ -2423,7 +2457,9 @@
         "bypasses": "绕过",
         "bypassesTip": "未使用缓存的请求：no-store、已认证、gRPC 或 only-if-cached 未命中。",
         "stores": "存储次数",
-        "storesTip": "写入缓存的源服务器响应。"
+        "storesTip": "写入缓存的源服务器响应。",
+        "stale": "过期应答",
+        "staleTip": "由过期条目应答的请求：在其刷新期间（stale-while-revalidate），或因源服务器失败（stale-if-error）。"
       }
     },
     "acmePanel": {

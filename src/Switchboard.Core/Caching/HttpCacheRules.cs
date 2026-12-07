@@ -63,6 +63,15 @@ namespace Switchboard.Core.Caching
             return directives;
         }
 
+        private static double StaleWindow(CachedResponse entry, int policySeconds, string directive)
+        {
+            ArgumentNullException.ThrowIfNull(entry);
+            Dictionary<string, string?> cc = ParseCacheControl(entry.Header("Cache-Control"));
+            if (cc.ContainsKey("must-revalidate") || cc.ContainsKey("proxy-revalidate") || cc.ContainsKey("no-cache")) return 0;
+            long? own = Seconds(cc, directive);
+            return own.HasValue ? Math.Min(own.Value, 604800) : policySeconds;
+        }
+
         /// <summary>
         /// A directive's delta-seconds value: null when absent or not a non-negative integer.
         /// </summary>
@@ -155,6 +164,46 @@ namespace Switchboard.Core.Caching
             }
 
             return policy.DefaultTtlSeconds;
+        }
+
+        /// <summary>
+        /// Seconds past expiry an entry may be served stale while it is refreshed (<c>stale-while-revalidate</c>):
+        /// the response's directive when present, otherwise the policy's. Zero when the response forbids serving it
+        /// stale (<c>must-revalidate</c>, <c>proxy-revalidate</c>, <c>no-cache</c>).
+        /// </summary>
+        /// <param name="entry">Stored entry.</param>
+        /// <param name="policy">Endpoint cache policy.</param>
+        /// <returns>Seconds.</returns>
+        public static double StaleWhileRevalidateSeconds(CachedResponse entry, CachePolicy policy)
+        {
+            return StaleWindow(entry, policy.StaleWhileRevalidateSeconds, "stale-while-revalidate");
+        }
+
+        /// <summary>
+        /// Seconds past expiry an entry may be served stale when the origin fails (<c>stale-if-error</c>): the
+        /// response's directive when present, otherwise the policy's. Zero when the response forbids serving it
+        /// stale (<c>must-revalidate</c>, <c>proxy-revalidate</c>, <c>no-cache</c>).
+        /// </summary>
+        /// <param name="entry">Stored entry.</param>
+        /// <param name="policy">Endpoint cache policy.</param>
+        /// <returns>Seconds.</returns>
+        public static double StaleIfErrorSeconds(CachedResponse entry, CachePolicy policy)
+        {
+            return StaleWindow(entry, policy.StaleIfErrorSeconds, "stale-if-error");
+        }
+
+        /// <summary>
+        /// True when an entry is stale but still within a window of seconds past its expiry.
+        /// </summary>
+        /// <param name="entry">Entry; may be null.</param>
+        /// <param name="windowSeconds">Seconds past expiry.</param>
+        /// <param name="nowUtc">Now (UTC).</param>
+        /// <returns>True when it may be served stale.</returns>
+        public static bool WithinStaleWindow(CachedResponse? entry, double windowSeconds, DateTime nowUtc)
+        {
+            if (entry == null || windowSeconds <= 0) return false;
+            double age = entry.AgeSeconds(nowUtc);
+            return age >= entry.FreshnessSeconds && age < entry.FreshnessSeconds + windowSeconds;
         }
 
         /// <summary>

@@ -81,9 +81,9 @@ export default function ResponseCachePanel({ apiClient, canPurge = false }) {
   }
 
   const total = stats
-    ? (stats.hits || 0) + (stats.misses || 0) + (stats.revalidations || 0) + (stats.bypasses || 0)
+    ? (stats.hits || 0) + (stats.misses || 0) + (stats.revalidations || 0) + (stats.stale || 0) + (stats.bypasses || 0)
     : 0;
-  const served = stats ? (stats.hits || 0) + (stats.revalidations || 0) : 0;
+  const served = stats ? (stats.hits || 0) + (stats.revalidations || 0) + (stats.stale || 0) : 0;
   const endpoints = Array.isArray(stats?.endpoints) ? stats.endpoints : [];
 
   const rows = stats
@@ -112,6 +112,7 @@ export default function ResponseCachePanel({ apiClient, canPurge = false }) {
         ['hits', formatNumber(stats.hits || 0, locale)],
         ['misses', formatNumber(stats.misses || 0, locale)],
         ['revalidations', formatNumber(stats.revalidations || 0, locale)],
+        ['stale', formatNumber(stats.stale || 0, locale)],
         ['bypasses', formatNumber(stats.bypasses || 0, locale)],
         ['stores', formatNumber(stats.stores || 0, locale)],
       ]

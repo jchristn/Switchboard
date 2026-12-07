@@ -26,6 +26,7 @@ Every row in this table is covered by automated tests against PepperX v0.2.0 (bo
 - [Turning caching on for an endpoint](#turning-caching-on-for-an-endpoint)
 - [What is cached](#what-is-cached)
 - [How a request is answered](#how-a-request-is-answered)
+- [Serving stale entries](#serving-stale-entries)
 - [Invalidation and purging](#invalidation-and-purging)
 - [Choosing a store](#choosing-a-store)
 - [The memory store](#the-memory-store)
@@ -86,6 +87,8 @@ The `Cache` policy of an endpoint:
 | `CacheAuthenticated` | bool | `false` | | Use the cache for authenticated requests. Even then, a response to an authenticated request is stored only when it has `public`, `s-maxage`, or `must-revalidate` |
 | `StaleRetentionSeconds` | int | `3600` | 0-604,800 | How long an entry with an `ETag` or `Last-Modified` is kept after it goes stale, so it can be revalidated with a `304` instead of fetched again |
 | `CoalesceMisses` | bool | `true` | | Concurrent misses for one URL wait for the first one's response instead of all going to the origin |
+| `StaleWhileRevalidateSeconds` | int | `0` | 0-604,800 | Seconds past expiry during which a stale entry is served at once (`X-Cache: STALE`) while one request refreshes it from the origin. The origin's `stale-while-revalidate` directive takes precedence. `0` is off |
+| `StaleIfErrorSeconds` | int | `0` | 0-604,800 | Seconds past expiry during which a stale entry is served (`X-Cache: STALE`) instead of an error when the origin fails. The origin's `stale-if-error` directive takes precedence. `0` is off |
 
 ```json
 "Cache": {
@@ -111,7 +114,9 @@ this document explains how caching behaves.
 How long an entry is fresh: `s-maxage`, else `max-age`, else `Expires` minus `Date`, else
 `DefaultTtlSeconds`. An entry with a validator (`ETag` or `Last-Modified`) is kept for its freshness plus
 `StaleRetentionSeconds`, so it can be revalidated after it goes stale; one without a validator is kept only
-while fresh. The store is told this lifetime and removes the entry itself when it ends.
+while fresh. Either is kept longer when its [stale-while-revalidate or stale-if-error
+window](#serving-stale-entries) is longer. The store is told this lifetime and removes the entry itself when it
+ends.
 
 Never stored (the reason is the `switchboard_cache_not_stored_total` label):
 
@@ -145,12 +150,17 @@ before an origin is chosen, so a hit still counts against the rate limit and sti
 1. **Lookup.** The key is the endpoint, the scheme and host, the path and query as sent, and the values of
    the vary headers (see [Keys](#keys-and-what-the-store-holds)).
 2. **Fresh entry:** sent from the cache with `X-Cache: HIT` and `Age`. The origin is not contacted.
-3. **Stale entry with a validator:** the gateway sends `If-None-Match` or `If-Modified-Since` to the origin.
+3. **Stale entry within its stale-while-revalidate window:** sent at once with `X-Cache: STALE`, and the
+   request then refreshes the entry from the origin (see [Serving stale entries](#serving-stale-entries)).
+4. **Stale entry with a validator:** the gateway sends `If-None-Match` or `If-Modified-Since` to the origin.
    On `304` it refreshes the entry's headers and lifetime and sends the stored body (`X-Cache: REVALIDATED`);
    otherwise it sends, and stores, the new response (`X-Cache: MISS`).
-4. **Nothing usable:** the request goes to the origin (`X-Cache: MISS`) and the response is stored when
+5. **Nothing usable:** the request goes to the origin (`X-Cache: MISS`) and the response is stored when
    allowed. With `CoalesceMisses`, concurrent misses for the same URL on one instance wait for the first
    response instead of all reaching the origin.
+6. **The origin fails** (no origin available, a connection failure or timeout, or `500`, `502`, `503`, or
+   `504`) **and a stale entry is within its stale-if-error window:** the entry is sent with `X-Cache: STALE`
+   instead of the error.
 
 **Request directives.** `no-cache`, `max-age=0`, and `Pragma: no-cache` (without `Cache-Control`) go to the
 origin, revalidating when the entry has a validator. `max-age=N` refuses entries older than N seconds.
@@ -160,11 +170,54 @@ origin, revalidating when the entry has a validator. `max-age=N` refuses entries
 cacheable request; the gateway answers them, from the entry or from the origin's full response, with `304`
 when they match.
 
-**Response headers.** `X-Cache` on every response of a caching endpoint: `HIT`, `MISS`, `REVALIDATED`, or
-`BYPASS`. A hit also carries `Age`. CORS, rate limit, and response-phase
+**Response headers.** `X-Cache` on every response of a caching endpoint: `HIT`, `MISS`, `REVALIDATED`,
+`STALE`, or `BYPASS`. A hit or stale answer also carries `Age`. CORS, rate limit, and response-phase
 [HeaderRules](POLICIES.md#headerrules) are applied to hits as to origin responses, and `x-sb-origin-id` names
 the origin that produced the entry. Remove `X-Cache` with a response header rule if you do not want it
 exposed.
+
+---
+
+## Serving stale entries
+
+Two settings let an expired entry be served without the origin, after RFC 5861. Both are off by default; each
+is set on the endpoint's `Cache` policy, and the origin can set or override it per response with the
+`Cache-Control` directive of the same name.
+
+| Policy field | Directive | When the stale entry is served |
+|---|---|---|
+| `StaleWhileRevalidateSeconds` | `stale-while-revalidate=N` | Always within the window: the client is answered at once, and the entry is refreshed from the origin |
+| `StaleIfErrorSeconds` | `stale-if-error=N` | Only when the origin fails: no origin available, a connection failure or timeout, or `500`, `502`, `503`, or `504` |
+
+The window starts when the entry expires. The origin's directive takes precedence over the policy, so
+`stale-if-error=0` turns it off for one response. Neither ever applies to a response marked `must-revalidate`,
+`proxy-revalidate`, or `no-cache`, and stale-while-revalidate does not apply to a request with
+`Cache-Control: no-cache` or a `max-age=N` the entry is older than. Stale answers carry `X-Cache: STALE` and
+`Age`, and count as `stale` in the statistics and in `switchboard_cache_requests_total`.
+
+**stale-while-revalidate.** The request that finds the stale entry is answered from it, then (on the same
+request handler, after the response has gone) sends the origin a request to refresh it: conditional when the
+entry has a validator (a `304` makes it fresh again), otherwise a full `GET` whose response replaces it. Only
+one refresh per entry runs at a time on an instance; other requests meanwhile get the stale entry too. The
+refresh is not cancelled when the client disconnects, and a refresh that fails leaves the entry as it was. A
+`HEAD` is answered stale but never starts a refresh. Over HTTP/1.1 keep-alive, the next request on the same
+connection waits for the refresh to finish.
+
+**stale-if-error.** The request goes to the origin as usual (with retries, if the endpoint allows them). If
+every attempt fails, the client gets the stale entry instead of `502`, `503`, or `504`; an error status from
+the origin is replaced only for `500`, `502`, `503`, and `504`. Other statuses (`404`, `429`) are relayed.
+
+Entries are kept for the longer of their stale windows, so an entry without a validator is still there to
+serve stale. Windows are capped at 604,800 seconds (seven days).
+
+```json
+"Cache": {
+  "Enabled": true,
+  "DefaultTtlSeconds": 30,
+  "StaleWhileRevalidateSeconds": 30,
+  "StaleIfErrorSeconds": 86400
+}
+```
 
 ---
 
@@ -429,6 +482,7 @@ POST /_sb/v1.0/cache/purge    delete entries
   "hits": 1200,
   "misses": 87,
   "revalidations": 12,
+  "stale": 4,
   "bypasses": 30,
   "stores": 90,
   "endpoints": [ "catalog" ]
@@ -459,7 +513,7 @@ password field shows that a password is set without revealing it.
 
 | Metric | Labels | Meaning |
 |---|---|---|
-| `switchboard_cache_requests_total` | endpoint, result (`hit`, `miss`, `revalidated`, `bypass`, `unavailable`) | Requests on caching endpoints; `unavailable` is an `only-if-cached` miss |
+| `switchboard_cache_requests_total` | endpoint, result (`hit`, `miss`, `revalidated`, `stale`, `bypass`, `unavailable`) | Requests on caching endpoints; `stale` is an answer from an expired entry, `unavailable` an `only-if-cached` miss |
 | `switchboard_cache_bytes_served_total` | endpoint | Body bytes sent from the cache |
 | `switchboard_cache_stores_total` | endpoint | Responses stored |
 | `switchboard_cache_not_stored_total` | endpoint, reason | Responses not stored, by [reason](#what-is-cached) |
@@ -545,6 +599,10 @@ Caching is covered by the suites in `src/Test.Shared/Suites/V6CacheSuites*.cs`:
   escaping.
 - **Gateway (integration):** hits, misses, revalidation, request directives, invalidation, purges,
   authentication, compression, metrics, and unreachable PepperX and Redis stores.
+- **Stale serving (`V6Unit_CacheStale`, `V6Int_CacheStale`):** the windows (directive over policy, forbidden by
+  `must-revalidate` and `no-cache`, ends on time); stale-while-revalidate answering at once, one refresh for
+  concurrent requests, conditional refreshes, and a refresh that outlives its client; stale-if-error for `503`
+  and an unreachable origin, but not `404`.
 - **Live stores (`V6Int_CacheStores`, Docker):** for each of Memory, Redis 8.12.1, PepperX v0.2.0 Memory
   mode and Durable mode over REST, and the `Redis` store against PepperX's RESP port in both modes: the store
   contract (binary values, overwrite, expiry, prefix purges with glob characters, other scopes untouched),

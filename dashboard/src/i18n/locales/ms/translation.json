@@ -1980,7 +1980,15 @@
       "breach": "Elakkan memampatkan respons yang memantulkan input pengguna bersebelahan rahsia (seperti token CSRF) melalui HTTPS; ini boleh mendedahkan rahsia kepada serangan BREACH.",
       "breachTip": "BREACH menggunakan perbezaan saiz termampat untuk memulihkan rahsia satu aksara pada satu masa. Titik akhir yang hanya menyajikan data awam atau respons API tanpa rahsia tidak terjejas.",
       "moveUpTip": "Utamakan pengekodan ini berbanding yang di atasnya",
-      "moveDownTip": "Utamakan pengekodan di bawah berbanding yang ini"
+      "moveDownTip": "Utamakan pengekodan di bawah berbanding yang ini",
+      "requestBodies": "Badan permintaan",
+      "requestBodiesTip": "Menyahkod badan permintaan yang dihantar oleh klien dalam bentuk termampat, sebelum ia sampai ke origin. Bebas daripada pemampatan respons di atas.",
+      "decompressRequests": "Nyahmampat badan permintaan",
+      "decompressRequestsTip": "Apabila dihidupkan, badan permintaan yang dihantar dengan Content-Encoding gzip, br atau deflate (atau senarai daripadanya) dinyahkod, dan origin menerimanya tanpa Content-Encoding. Pengekodan lain dimajukan tanpa perubahan. Badan yang tidak dapat dinyahkod menerima 400. Panggilan gRPC tidak pernah diubah. Dimatikan secara lalai.",
+      "decompressRequestsHint": "Gunakan ini untuk origin yang tidak dapat membaca badan permintaan termampat.",
+      "maxDecompressedRequestBytes": "Badan nyahmampat terbesar (bait)",
+      "maxDecompressedRequestBytesTip": "Badan yang mengembang melebihi saiz ini, atau melebihi saiz badan permintaan maksimum endpoint jika saiz itu lebih kecil, menerima 413. Ini melindungi origin daripada bom pemampatan. 0 hanya mengekalkan saiz badan permintaan maksimum. Julat 0 hingga 2,147,483,647; lalai 104,857,600 (100 MiB).",
+      "maxDecompressedRequestBytesHint": "Saiz badan permintaan maksimum endpoint juga terpakai pada saiz selepas nyahmampat."
     },
     "pinning": {
       "help": "Halakan permintaan yang kuncinya sepadan dengan salah satu nilai ke pelayan asal terikat tertentu.",
@@ -2077,7 +2085,25 @@
       },
       "protocolFallback": "Berundur ke versi lebih rendah",
       "protocolFallbackHint": "Terpakai pada HTTP/2 melalui https dan HTTP/3.",
-      "protocolFallbackTip": "Apabila hidup (lalai), Switchboard menggunakan versi HTTP lebih rendah jika origin tidak merundingkan versi yang dipilih. Apabila mati, permintaan gagal. h2c melalui http tidak pernah berundur."
+      "protocolFallbackTip": "Apabila hidup (lalai), Switchboard menggunakan versi HTTP lebih rendah jika origin tidak merundingkan versi yang dipilih. Apabila mati, permintaan gagal. h2c melalui http tidak pernah berundur.",
+      "tls": "TLS pelayan asal",
+      "tlsTip": "Cara Switchboard menyambung ke pelayan asal https: semakan sijil, CA persendirian, nama pelayan dan sijil klien.",
+      "tlsHttpOnly": "Tetapan ini hanya terpakai apabila pelayan asal menggunakan https.",
+      "validateCertificate": "Sahkan sijil pelayan asal",
+      "validateCertificateHint": "Matikan hanya untuk pembangunan: sambungan kekal disulitkan, tetapi pelayan asal tidak disahkan.",
+      "validateCertificateTip": "Apabila dihidupkan (lalai), sijil mesti berantai kepada akar yang dipercayai dan menamakan pelayan.",
+      "trustedCaCertificateFile": "Fail CA dipercayai",
+      "trustedCaCertificateFileHint": "Fail PEM sijil CA pada hos Switchboard, dipercayai untuk pelayan asal ini sebagai tambahan kepada akar sistem.",
+      "trustedCaCertificateFileTip": "Untuk pelayan asal dengan sijil daripada CA persendirian. Selepas menggantikan fail, simpan pelayan asal sekali lagi untuk memuatkannya semula.",
+      "serverName": "Nama pelayan",
+      "serverNameHint": "Dihantar sebagai SNI dan sebagai pengepala Host, dan disemak terhadap sijil. Kosong menggunakan nama hos.",
+      "serverNameTip": "Untuk pelayan asal yang dicapai melalui alamat IP yang sijilnya menamakan hos, atau bahagian hadapan yang menghala berdasarkan SNI.",
+      "clientCertificateFile": "Fail sijil klien",
+      "clientCertificateFileHint": "Sijil PEM (dengan fail kunci di bawah) atau fail PKCS#12 .pfx atau .p12 pada hos Switchboard. Kunci tidak boleh dilindungi kata laluan.",
+      "clientCertificateFileTip": "Dikemukakan kepada pelayan asal untuk TLS bersama.",
+      "clientKeyFile": "Fail kunci klien",
+      "clientKeyFileHint": "Kunci peribadi PEM bagi sijil klien PEM.",
+      "clientKeyFileTip": "Biarkan kosong apabila kunci berada dalam fail sijil atau sijil ialah PKCS#12."
     },
     "settings": {
       "forwarding": "Forwarding",
@@ -2275,7 +2301,9 @@
       "acmeTerms": "TLS automatik: terima terma perkhidmatan perkhidmatan ACME untuk menghidupkannya.",
       "acmeHostName": "TLS automatik: \"{{value}}\" tidak boleh disijilkan (kad bebas, alamat IP, nama satu label seperti localhost dan nama yang salah bentuk tidak disokong).",
       "acmeEab": "TLS automatik: berikan kedua-dua ID kunci akaun luaran dan kunci HMAC, atau tidak kedua-duanya.",
-      "acmeKeyType": "TLS automatik: jenis kunci tidak diketahui \"{{value}}\"."
+      "acmeKeyType": "TLS automatik: jenis kunci tidak diketahui \"{{value}}\".",
+      "tlsServerName": "Nama pelayan TLS pelayan asal mestilah nama hos.",
+      "tlsKeyWithoutCert": "Fail kunci klien TLS pelayan asal memerlukan fail sijil klien."
     },
     "showTip": "Dedahkan rahsia sebagai teks biasa supaya anda dapat menyemaknya. Pastikan tiada sesiapa dapat melihat skrin anda.",
     "hideTip": "Topengkan rahsia semula.",
@@ -2314,7 +2342,7 @@
       "retry": "Kegagalan hulu yang dicuba semula terhadap pelayan asal lain, dengan surut dan belanjawan percubaan semula.",
       "timeouts": "Had masa berasingan untuk menyambung, menunggu pengepala respons dan jurang melahu penstriman. Tamat masa mengembalikan 504.",
       "pinning": "Hantar pengguna, penyewa atau peranti tertentu ke pelayan asal pilihan, sebelum pengimbangan beban dijalankan.",
-      "compression": "Memampatkan respons daripada origin (Brotli, gzip, Deflate) untuk klien yang menyokongnya. Dimatikan secara lalai.",
+      "compression": "Memampatkan respons daripada origin (Brotli, gzip, Deflate) untuk klien yang menyokongnya, dan secara pilihan menyahmampat badan permintaan termampat. Dimatikan secara lalai.",
       "cache": "Simpan respons pelayan asal dan jawab permintaan berulang daripada cache, mengikut Cache-Control, Expires, ETag, Last-Modified dan Vary pelayan asal."
     },
     "badgeTips": {
@@ -2330,7 +2358,7 @@
       "affinity": "Afiniti sesi berasaskan kuki hidup: klien dikekalkan pada pelayan asal yang dinamakan dalam kuki bertandatangan.",
       "hosts": "Endpoint ini hanya menjawab untuk nama Host tertentu.",
       "headerRules": "Peraturan pengepala menambah, menetapkan atau membuang pengepala permintaan atau respons.",
-      "compression": "Respons dimampatkan untuk klien yang menghantar pengepala Accept-Encoding yang sepadan.",
+      "compression": "Respons dimampatkan untuk klien yang menghantar pengepala Accept-Encoding yang sepadan, atau badan permintaan termampat dinyahkod sebelum sampai ke origin.",
       "cache": "Cache respons dihidupkan: permintaan GET dan HEAD berulang boleh dijawab daripada cache (X-Cache: HIT)."
     },
     "cache": {
@@ -2357,7 +2385,13 @@
       "cacheAuthenticatedHint": "Walaupun begitu, respons kepada permintaan yang disahkan (pengepala Authorization atau kunci API yang sah) hanya disimpan, dan dikongsi dengan pemanggil lain, apabila ia menyatakan public, s-maxage atau must-revalidate.",
       "cacheAuthenticatedWarning": "Respons yang tersilap ditanda public oleh pelayan asal boleh dihidangkan kepada pengguna lain. Dayakan ini hanya untuk API yang respons kongsinya sengaja ditanda public.",
       "cacheAuthenticatedWarningTip": "Cache mempercayai pengepala Cache-Control pelayan asal.",
-      "storeNote": "Tempat entri disimpan (memori atau PepperX) ditetapkan dalam Tetapan, Stor cache respons. Kosongkan entri daripada Tetapan, Cache respons."
+      "storeNote": "Tempat entri disimpan (memori, PepperX atau Redis) ditetapkan dalam Tetapan, Stor cache respons. Kosongkan entri daripada Tetapan, Cache respons.",
+      "staleWhileRevalidateSeconds": "Hidangkan entri basi semasa menyegar semula (saat)",
+      "staleWhileRevalidateSecondsHint": "Selepas entri tamat tempoh, jawab daripadanya selama tempoh ini sementara satu permintaan menyegarkannya semula. 0 bermaksud mati; stale-while-revalidate pelayan asal diutamakan.",
+      "staleWhileRevalidateSecondsTip": "RFC 5861 stale-while-revalidate. Tidak pernah terpakai pada respons bertanda must-revalidate atau no-cache.",
+      "staleIfErrorSeconds": "Hidangkan entri basi apabila pelayan asal ralat (saat)",
+      "staleIfErrorSecondsHint": "Selepas entri tamat tempoh, jawab daripadanya selama tempoh ini apabila pelayan asal gagal (tiada respons, tamat masa, 500, 502, 503 atau 504). 0 bermaksud mati; stale-if-error pelayan asal diutamakan.",
+      "staleIfErrorSecondsTip": "RFC 5861 stale-if-error. Tidak pernah terpakai pada respons bertanda must-revalidate atau no-cache."
     },
     "cachePanel": {
       "title": "Cache respons",
@@ -2413,7 +2447,7 @@
         "bytes": "Saiz",
         "bytesTip": "Bait yang dipegang oleh stor memori. Tidak dilaporkan oleh PepperX.",
         "hitRatio": "Nisbah kena",
-        "hitRatioTip": "Kena dan pengesahan semula daripada semua permintaan pada endpoint yang menggunakan cache, termasuk pintasan.",
+        "hitRatioTip": "Kena, pengesahan semula dan jawapan basi daripada semua permintaan pada endpoint yang menggunakan cache, termasuk pintasan.",
         "hits": "Kena",
         "hitsTip": "Permintaan yang dijawab daripada entri segar.",
         "misses": "Terlepas",
@@ -2423,7 +2457,9 @@
         "bypasses": "Pintasan",
         "bypassesTip": "Permintaan yang tidak menggunakan cache: no-store, berpengesahan, gRPC atau terlepas only-if-cached.",
         "stores": "Simpanan",
-        "storesTip": "Respons pelayan asal yang ditulis ke cache."
+        "storesTip": "Respons pelayan asal yang ditulis ke cache.",
+        "stale": "Basi",
+        "staleTip": "Permintaan yang dijawab daripada entri yang telah tamat tempoh: semasa ia disegarkan semula (stale-while-revalidate) atau kerana pelayan asal gagal (stale-if-error)."
       }
     },
     "acmePanel": {

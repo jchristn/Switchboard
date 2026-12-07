@@ -37,6 +37,11 @@ namespace Switchboard.Core.Policies
         public const int StatusPermissionDenied = 7;
 
         /// <summary>
+        /// gRPC status RESOURCE_EXHAUSTED (8), which gRPC servers return for a message larger than they accept.
+        /// </summary>
+        public const int StatusResourceExhausted = 8;
+
+        /// <summary>
         /// gRPC status UNIMPLEMENTED (12).
         /// </summary>
         public const int StatusUnimplemented = 12;

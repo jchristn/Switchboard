@@ -55,10 +55,21 @@ namespace Switchboard.Core.Policies
         /// </summary>
         public bool ProtocolFallback { get; set; } = true;
 
+        /// <summary>
+        /// TLS to an https origin: certificate validation, extra trusted CAs, the server name, and a client
+        /// certificate. Ignored for http origins. Never null.
+        /// </summary>
+        public OriginTlsSettings Tls
+        {
+            get => _Tls;
+            set => _Tls = value ?? new OriginTlsSettings();
+        }
+
         #endregion
 
         #region Private-Members
 
+        private OriginTlsSettings _Tls = new OriginTlsSettings();
         private int _DnsRefreshSeconds = 300;
         private int _IdleConnectionSeconds = 90;
         private int _MaxConnections = 0;

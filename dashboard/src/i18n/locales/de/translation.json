@@ -1980,7 +1980,15 @@
       "breach": "Vermeiden Sie es, Antworten zu komprimieren, die Benutzereingaben neben Geheimnissen (wie CSRF-Tokens) über HTTPS zurückgeben; dies kann das Geheimnis einem BREACH-Angriff aussetzen.",
       "breachTip": "BREACH nutzt Unterschiede in der komprimierten Größe, um Geheimnisse Zeichen für Zeichen zu rekonstruieren. Endpunkte, die nur öffentliche Daten oder API-Antworten ohne Geheimnisse liefern, sind nicht betroffen.",
       "moveUpTip": "Diese Kodierung der darüber vorziehen",
-      "moveDownTip": "Die Kodierung darunter dieser vorziehen"
+      "moveDownTip": "Die Kodierung darunter dieser vorziehen",
+      "requestBodies": "Anfragetexte",
+      "requestBodiesTip": "Dekodiert Anfragetexte, die Clients komprimiert senden, bevor sie den Ursprungsserver erreichen. Unabhängig von der Antwortkomprimierung oben.",
+      "decompressRequests": "Anfragetexte dekomprimieren",
+      "decompressRequestsTip": "Wenn aktiviert, wird ein Anfragetext, der mit Content-Encoding gzip, br oder deflate (oder einer Liste davon) gesendet wird, dekodiert, und der Ursprungsserver erhält ihn ohne Content-Encoding. Andere Kodierungen werden unverändert weitergeleitet. Ein Text, der nicht dekodiert werden kann, erhält 400. gRPC-Aufrufe werden nie verändert. Standardmäßig aus.",
+      "decompressRequestsHint": "Für Ursprungsserver verwenden, die keine komprimierten Anfragetexte lesen können.",
+      "maxDecompressedRequestBytes": "Größter dekomprimierter Text (Bytes)",
+      "maxDecompressedRequestBytesTip": "Ein Text, der sich über diese Größe hinaus ausdehnt, oder über die maximale Anfragetextgröße des Endpunkts, falls diese kleiner ist, erhält 413. Das schützt den Ursprungsserver vor Kompressionsbomben. 0 lässt nur die maximale Anfragetextgröße gelten. Bereich 0 bis 2.147.483.647; Standard 104.857.600 (100 MiB).",
+      "maxDecompressedRequestBytesHint": "Die maximale Anfragetextgröße des Endpunkts gilt auch für die dekomprimierte Größe."
     },
     "pinning": {
       "help": "Anfragen, deren Schlüssel einem der Werte entspricht, an einen bestimmten gebundenen Ursprungsserver leiten.",
@@ -2077,7 +2085,25 @@
       },
       "protocolFallback": "Auf niedrigere Version zurückfallen",
       "protocolFallbackHint": "Gilt für HTTP/2 über https und HTTP/3.",
-      "protocolFallbackTip": "Wenn aktiv (Standard), verwendet Switchboard eine niedrigere HTTP-Version, falls der Ursprung die gewählte nicht aushandelt. Wenn aus, schlägt die Anfrage fehl. h2c über http fällt nie zurück."
+      "protocolFallbackTip": "Wenn aktiv (Standard), verwendet Switchboard eine niedrigere HTTP-Version, falls der Ursprung die gewählte nicht aushandelt. Wenn aus, schlägt die Anfrage fehl. h2c über http fällt nie zurück.",
+      "tls": "TLS zum Ursprungsserver",
+      "tlsTip": "Wie Switchboard sich mit einem https-Ursprungsserver verbindet: Zertifikatsprüfung, eine private CA, der Servername und ein Clientzertifikat.",
+      "tlsHttpOnly": "Diese Einstellungen gelten nur, wenn der Ursprungsserver https verwendet.",
+      "validateCertificate": "Zertifikat des Ursprungsservers validieren",
+      "validateCertificateHint": "Nur für die Entwicklung deaktivieren: Die Verbindung bleibt verschlüsselt, aber der Ursprungsserver wird nicht authentifiziert.",
+      "validateCertificateTip": "Wenn aktiviert (Standard), muss das Zertifikat auf eine vertrauenswürdige Stammzertifizierungsstelle zurückführen und den Server benennen.",
+      "trustedCaCertificateFile": "Datei vertrauenswürdiger CA-Zertifikate",
+      "trustedCaCertificateFileHint": "Eine PEM-Datei mit CA-Zertifikaten auf dem Switchboard-Host, der für diesen Ursprungsserver zusätzlich zu den Stammzertifikaten des Systems vertraut wird.",
+      "trustedCaCertificateFileTip": "Für Ursprungsserver mit Zertifikaten einer privaten CA. Speichern Sie den Ursprungsserver nach dem Ersetzen der Datei erneut, um sie neu zu laden.",
+      "serverName": "Servername",
+      "serverNameHint": "Wird als SNI und als Host-Header gesendet und mit dem Zertifikat abgeglichen. Leer verwendet den Hostnamen.",
+      "serverNameTip": "Für einen über die IP-Adresse erreichten Ursprungsserver, dessen Zertifikat einen Host benennt, oder ein Frontend, das anhand von SNI routet.",
+      "clientCertificateFile": "Clientzertifikatsdatei",
+      "clientCertificateFileHint": "Ein PEM-Zertifikat (mit der Schlüsseldatei unten) oder eine PKCS#12-Datei (.pfx oder .p12) auf dem Switchboard-Host. Der Schlüssel darf nicht passwortgeschützt sein.",
+      "clientCertificateFileTip": "Wird dem Ursprungsserver für gegenseitiges TLS vorgelegt.",
+      "clientKeyFile": "Clientschlüsseldatei",
+      "clientKeyFileHint": "Der private PEM-Schlüssel eines PEM-Clientzertifikats.",
+      "clientKeyFileTip": "Leer lassen, wenn der Schlüssel in der Zertifikatsdatei enthalten ist oder das Zertifikat PKCS#12 ist."
     },
     "settings": {
       "forwarding": "Weiterleitung",
@@ -2275,7 +2301,9 @@
       "acmeTerms": "Automatisches TLS: Akzeptieren Sie die Nutzungsbedingungen des ACME-Dienstes, um es zu aktivieren.",
       "acmeHostName": "Automatisches TLS: „{{value}}“ kann nicht zertifiziert werden (Platzhalter, IP-Adressen, einteilige Namen wie localhost und fehlerhafte Namen werden nicht unterstützt).",
       "acmeEab": "Automatisches TLS: Geben Sie sowohl die Schlüssel-ID des externen Kontos als auch den HMAC-Schlüssel an oder keines von beiden.",
-      "acmeKeyType": "Automatisches TLS: Unbekannter Schlüsseltyp „{{value}}“."
+      "acmeKeyType": "Automatisches TLS: Unbekannter Schlüsseltyp „{{value}}“.",
+      "tlsServerName": "Der TLS-Servername des Ursprungsservers muss ein Hostname sein.",
+      "tlsKeyWithoutCert": "Die TLS-Clientschlüsseldatei des Ursprungsservers erfordert eine Clientzertifikatsdatei."
     },
     "showTip": "Zeigt das Geheimnis als Klartext an, damit Sie es überprüfen können. Stellen Sie sicher, dass niemand Ihren Bildschirm sehen kann.",
     "hideTip": "Maskiert das Geheimnis wieder.",
@@ -2314,7 +2342,7 @@
       "retry": "Welche Upstream-Fehler an einem anderen Ursprungsserver wiederholt werden, mit Backoff und einem Wiederholungsbudget.",
       "timeouts": "Getrennte Zeitlimits für den Verbindungsaufbau, das Warten auf Antwort-Header und Leerlaufpausen beim Streaming. Zeitüberschreitungen liefern 504.",
       "pinning": "Sendet bestimmte Benutzer, Mandanten oder Geräte an einen gewählten Ursprungsserver, bevor die Lastverteilung läuft.",
-      "compression": "Komprimiert Antworten des Ursprungsservers (Brotli, gzip, Deflate) für Clients, die das unterstützen. Standardmäßig aus.",
+      "compression": "Komprimiert Antworten des Ursprungsservers (Brotli, gzip, Deflate) für Clients, die das unterstützen, und dekomprimiert optional komprimierte Anfragetexte. Standardmäßig aus.",
       "cache": "Speichert Antworten des Ursprungsservers und beantwortet wiederholte Anfragen aus dem Cache, gemäß Cache-Control, Expires, ETag, Last-Modified und Vary des Ursprungsservers."
     },
     "badgeTips": {
@@ -2330,7 +2358,7 @@
       "affinity": "Cookie-basierte Sitzungsaffinität ist an: Clients bleiben bei dem Ursprungsserver, der in einem signierten Cookie genannt ist.",
       "hosts": "Dieser Endpunkt antwortet nur für bestimmte Hostnamen.",
       "headerRules": "Header-Regeln fügen Anfrage- oder Antwort-Header hinzu, setzen oder entfernen sie.",
-      "compression": "Antworten werden für Clients komprimiert, die einen passenden Accept-Encoding-Header senden.",
+      "compression": "Antworten werden für Clients komprimiert, die einen passenden Accept-Encoding-Header senden, oder komprimierte Anfragetexte werden dekodiert, bevor sie den Ursprungsserver erreichen.",
       "cache": "Antwort-Caching ist aktiv: Wiederholte GET- und HEAD-Anfragen können aus dem Cache beantwortet werden (X-Cache: HIT)."
     },
     "cache": {
@@ -2357,7 +2385,13 @@
       "cacheAuthenticatedHint": "Auch dann wird eine Antwort auf eine authentifizierte Anfrage (Authorization-Header oder gültiger API-Schlüssel) nur gespeichert und mit anderen Aufrufern geteilt, wenn sie public, s-maxage oder must-revalidate angibt.",
       "cacheAuthenticatedWarning": "Eine Antwort, die der Ursprungsserver fälschlich als public kennzeichnet, kann an andere Benutzer ausgeliefert werden. Aktivieren Sie dies nur für APIs, deren gemeinsam nutzbare Antworten bewusst als public gekennzeichnet sind.",
       "cacheAuthenticatedWarningTip": "Der Cache vertraut den Cache-Control-Headern des Ursprungsservers.",
-      "storeNote": "Wo Einträge gespeichert werden (Arbeitsspeicher oder PepperX), legen Sie unter Einstellungen, Antwort-Cache-Speicher fest. Einträge leeren Sie unter Einstellungen, Antwort-Cache."
+      "storeNote": "Wo Einträge gespeichert werden (Arbeitsspeicher, PepperX oder Redis), legen Sie unter Einstellungen, Antwort-Cache-Speicher fest. Einträge leeren Sie unter Einstellungen, Antwort-Cache.",
+      "staleWhileRevalidateSeconds": "Veraltete Einträge während der Aktualisierung ausliefern (Sekunden)",
+      "staleWhileRevalidateSecondsHint": "Nach Ablauf eines Eintrags wird so lange aus ihm geantwortet, während eine Anfrage ihn aktualisiert. 0 ist aus; stale-while-revalidate des Ursprungsservers hat Vorrang.",
+      "staleWhileRevalidateSecondsTip": "RFC 5861 stale-while-revalidate. Gilt nie für Antworten mit must-revalidate oder no-cache.",
+      "staleIfErrorSeconds": "Veraltete Einträge bei Fehlern des Ursprungsservers ausliefern (Sekunden)",
+      "staleIfErrorSecondsHint": "Nach Ablauf eines Eintrags wird so lange aus ihm geantwortet, wenn der Ursprungsserver ausfällt (keine Antwort, Zeitüberschreitung, 500, 502, 503 oder 504). 0 ist aus; stale-if-error des Ursprungsservers hat Vorrang.",
+      "staleIfErrorSecondsTip": "RFC 5861 stale-if-error. Gilt nie für Antworten mit must-revalidate oder no-cache."
     },
     "cachePanel": {
       "title": "Antwort-Cache",
@@ -2413,7 +2447,7 @@
         "bytes": "Größe",
         "bytesTip": "Vom Arbeitsspeicher-Cache belegte Bytes. Von PepperX nicht gemeldet.",
         "hitRatio": "Trefferquote",
-        "hitRatioTip": "Treffer und Revalidierungen im Verhältnis zu allen Anfragen an Endpunkte mit Caching, einschließlich Umgehungen.",
+        "hitRatioTip": "Treffer, Revalidierungen und veraltete Antworten im Verhältnis zu allen Anfragen an Endpunkte mit Caching, einschließlich Umgehungen.",
         "hits": "Treffer",
         "hitsTip": "Aus einem frischen Eintrag beantwortete Anfragen.",
         "misses": "Fehltreffer",
@@ -2423,7 +2457,9 @@
         "bypasses": "Umgehungen",
         "bypassesTip": "Anfragen, die den Cache nicht genutzt haben: no-store, authentifiziert, gRPC oder only-if-cached-Fehltreffer.",
         "stores": "Speicherungen",
-        "storesTip": "In den Cache geschriebene Antworten des Ursprungsservers."
+        "storesTip": "In den Cache geschriebene Antworten des Ursprungsservers.",
+        "stale": "Veraltet",
+        "staleTip": "Aus einem abgelaufenen Eintrag beantwortete Anfragen: während er aktualisiert wurde (stale-while-revalidate) oder weil der Ursprungsserver ausgefallen ist (stale-if-error)."
       }
     },
     "acmePanel": {

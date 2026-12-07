@@ -40,6 +40,29 @@ namespace Switchboard.Core.Services
         public bool RequestNotSent { get; set; } = false;
 
         /// <summary>
+        /// The last attempt's streamed request body, or null when the body was buffered (or absent). Tells whether
+        /// the attempt failed because the body passed the endpoint's size limit.
+        /// </summary>
+        public Switchboard.Core.Policies.ClientBodyContent? RequestBody { get; set; } = null;
+
+        /// <summary>
+        /// The origin's error status (500, 502, 503, 504) on an attempt that was not relayed because a stale entry
+        /// will be served instead (stale-if-error); 0 otherwise.
+        /// </summary>
+        public int StaleOnErrorStatus { get; set; } = 0;
+
+        /// <summary>
+        /// The client's Content-Encoding codings, in the order applied, when the body is decoded before forwarding
+        /// (<c>Compression.DecompressRequests</c>); null otherwise.
+        /// </summary>
+        public System.Collections.Generic.List<Switchboard.Core.Policies.CompressionEncodingEnum>? RequestCodings { get; set; } = null;
+
+        /// <summary>
+        /// The decoded body of a buffered compressed request, sent in place of the client's bytes; null otherwise.
+        /// </summary>
+        public byte[]? DecodedRequestBody { get; set; } = null;
+
+        /// <summary>
         /// Value of a Set-Cookie header to add for cookie affinity, or null.
         /// </summary>
         public string? AffinityCookie { get; set; } = null;

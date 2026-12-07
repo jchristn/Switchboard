@@ -99,7 +99,9 @@ namespace Switchboard.Core.Policies
                         if (options.Ssl)
                         {
                             SslStream ssl = new SslStream(originStream, false);
-                            await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = options.Hostname }, connectCts.Token).ConfigureAwait(false);
+                            SslClientAuthenticationOptions sslOptions = new SslClientAuthenticationOptions();
+                            OriginTls.Apply(sslOptions, options.Tls, options.Hostname);
+                            await ssl.AuthenticateAsClientAsync(sslOptions, connectCts.Token).ConfigureAwait(false);
                             originStream = ssl;
                         }
                     }
@@ -110,7 +112,7 @@ namespace Switchboard.Core.Policies
                         result.Error = "Timed out connecting to origin.";
                         return result;
                     }
-                    catch (Exception e) when (e is SocketException || e is IOException || e is System.Security.Authentication.AuthenticationException)
+                    catch (Exception e) when (e is SocketException || e is IOException || e is System.Security.Authentication.AuthenticationException || e is OriginTlsException)
                     {
                         result.FailedPhase = "connect";
                         result.Error = e.Message;

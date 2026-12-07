@@ -6,8 +6,8 @@ ships.
 
 | Status | Items |
 |---|---|
-| ✅ **Done** in v6.0.0 | 1–18, 21–26, plus the unplanned work in [Also done in v6.0.0](#also-done-in-v600) |
-| ⏸ **Deferred** past v6.0.0 | 19 (upstream TLS options), 20 (traffic mirroring), and the unfinished parts of 9 (client certificate forwarding), 14 (request body decompression), 21 (address expansion, SRV), and 23 (DNS-01 and wildcard certificates, per-host SNI selection) |
+| ✅ **Done** in v6.0.0 | 1–19, 21–26, plus the unplanned work in [Also done in v6.0.0](#also-done-in-v600) |
+| ⏸ **Deferred** past v6.0.0 | 20 (traffic mirroring), and the unfinished parts of 9 (client certificate forwarding), 21 (address expansion, SRV), and 23 (DNS-01 and wildcard certificates, per-host SNI selection) |
 
 See the [change log](CHANGELOG.md), [POLICIES.md](POLICIES.md), and [LOAD_BALANCING.md](LOAD_BALANCING.md) for
 what shipped.
@@ -39,12 +39,12 @@ GraphQL federation, and Layer 4 proxying.
 | Built-in authentication (API key, JWT) | ✅ v6.0.0 | ◐ | ◐ | ✅ | ◐ | ✅ | ✅ | ◐ |
 | Trusted proxies and `X-Forwarded-*` | ✅ v6.0.0 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | WebSocket proxying | ✅ v6.0.0 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| HTTP/2 and HTTP/3 to clients | ✅ v6.0.0 (HTTP/2 tested; HTTP/3 configuration only) | ✅ | ✅ | ✅ | ✅ | ◐ HTTP/2 only | ✅ | ✅ |
-| gRPC | — | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Response compression | — | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Response caching | — | ✅ | — | ◐ | ◐ | ◐ | ◐ | ◐ |
+| HTTP/2 and HTTP/3 to clients | ✅ v6.0.0 (HTTP/3 needs libmsquic, in the image) | ✅ | ✅ | ✅ | ✅ | ◐ HTTP/2 only | ✅ | ✅ |
+| gRPC | ✅ v6.0.0 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Response compression | ✅ v6.0.0 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Response caching | ✅ v6.0.0 (memory, PepperX, Redis) | ✅ | — | ◐ | ◐ | ◐ | ◐ | ◐ |
 | Traffic mirroring | — | ✅ | ✅ | ✅ | ◐ | ◐ | ◐ | — |
-| Automatic TLS certificates (ACME) | — | — | ✅ | — | — | — | — | ✅ |
+| Automatic TLS certificates (ACME) | ✅ v6.0.0 (HTTP-01) | — | ✅ | — | — | — | — | ✅ |
 | Runtime config API with persistence | ✅ database-backed | ◐ | ◐ | ✅ xDS | ◐ | ✅ | ◐ | ✅ |
 | Management UI | ✅ | ◐ | ◐ read-only | — | ◐ | ◐ | — | — |
 | Searchable request history | ✅ | — | — | — | — | ◐ | — | — |
@@ -154,19 +154,19 @@ benefit to users (10 = high). Score = Simplicity + Value. Ties are ordered by va
 | 11 | JWT validation | Validate bearer JWTs per endpoint (JWKS URL or static key, issuer, audience, required claims) and forward claims to origins | 5 | 9 | **14** | ✅ v6.0.0 |
 | 12 | Host-based routing | Let an endpoint match on host name (exact or wildcard) in addition to path, so one Switchboard can front several domains | 6 | 8 | **14** | ✅ v6.0.0 |
 | 13 | Health check enhancements | Configurable expected status codes, response body match, custom headers or Host, and a separate health check port | 8 | 6 | **14** | ✅ v6.0.0 |
-| 14 | Response compression | gzip and Brotli for compressible content types, with size thresholds; disabled for SSE and already-encoded responses | 7 | 6 | **13** | ✅ v6.0.0; ⏸ request decompression deferred |
+| 14 | Response compression | gzip and Brotli for compressible content types, with size thresholds; disabled for SSE and already-encoded responses | 7 | 6 | **13** | ✅ v6.0.0 (responses, and request decompression) |
 | 15 | Explicit pinning rules | Per-endpoint table mapping key values (user, tenant) to origins, with a fallback policy; generalizes canary bindings | 7 | 6 | **13** | ✅ v6.0.0 |
 | 16 | Retry policy refinements | Retry on a configurable status list, exponential backoff with jitter, a per-endpoint retry budget, and respect for `Retry-After` | 8 | 5 | **13** | ✅ v6.0.0 |
 | 17 | Custom error responses and maintenance mode | Per-endpoint maintenance flag and templated JSON or HTML bodies for gateway errors (401, 429, 502, 503, 504) | 8 | 5 | **13** | ✅ v6.0.0 |
 | 18 | Header and query route predicates | Route-level match conditions on headers and query parameters, beyond canary bindings | 5 | 7 | **12** | ✅ v6.0.0 |
-| 19 | Upstream TLS options | Per-origin certificate validation toggle, custom CA, client certificate (mTLS to the origin), and SNI override | 6 | 6 | **12** | ⏸ Deferred |
+| 19 | Upstream TLS options | Per-origin certificate validation toggle, custom CA, client certificate (mTLS to the origin), and SNI override | 6 | 6 | **12** | ✅ v6.0.0 |
 | 20 | Traffic mirroring | Copy a percentage of requests to a shadow origin and discard its responses | 5 | 6 | **11** | ⏸ Deferred |
 | 21 | DNS re-resolution | Re-resolve origin host names on a TTL and optionally expand A/AAAA or SRV records into origin instances | 5 | 6 | **11** | ✅ v6.0.0 (re-resolution); ⏸ address expansion and SRV deferred |
 | 22 | Granular timeouts | Separate connect, first-byte, and idle timeouts per endpoint or origin, in place of the single `TimeoutMs` | 6 | 5 | **11** | ✅ v6.0.0 |
 | 23 | Automatic TLS (ACME) | Obtain and renew certificates from Let's Encrypt or any other ACME service for configured host names | 3 | 7 | **10** | ✅ v6.0.0 |
 | 24 | Response caching | Caching of GET responses that honors `Cache-Control`, with per-endpoint opt-in and a purge API; an in-memory store and a PepperX store | 4 | 6 | **10** | ✅ v6.0.0 |
 | 25 | gRPC proxying | HTTP/2 end-to-end proxying with trailers, for gRPC origins | 3 | 6 | **9** | ✅ v6.0.0 |
-| 26 | Protocol preservation to origins | Send to the origin with the protocol the client used (HTTP/1.1, HTTP/2, HTTP/3), or a fixed protocol per origin, with fallback | 5 | 7 | **12** | ✅ v6.0.0 (HTTP/3 to origins untested) |
+| 26 | Protocol preservation to origins | Send to the origin with the protocol the client used (HTTP/1.1, HTTP/2, HTTP/3), or a fixed protocol per origin, with fallback | 5 | 7 | **12** | ✅ v6.0.0 |
 
 ### Done
 
@@ -236,14 +236,13 @@ Work that was not on the original roadmap:
 
 ### Deferred past v6.0.0
 
-- **19. Upstream TLS options** (custom CA, client certificates to origins, SNI override). Item 26 adds
-  per-origin handler settings, which makes this easier later.
 - **20. Traffic mirroring**
-- From item 23: DNS-01 challenges (wildcard certificates) behind the existing `IAcmeChallengeProvider`,
-  TLS-ALPN-01, and per-host certificates selected by SNI
+- From item 23: wildcard certificates, TLS-ALPN-01, and per-host certificates selected by SNI. Decided
+  2026-12-07: no DNS provider integrations; wildcards wait for `dns-persist-01` (a one-time TXT record naming
+  the CA and ACME account, like ACM's one-time CNAME) once Let's Encrypt offers it in production, rather than
+  standard DNS-01, whose TXT value changes on every issuance
 - From item 21: expanding one origin into per-address instances, and SRV records
 - From item 9: forwarding client certificate details from mTLS to origins
-- From item 14: decompressing gzip request bodies for origins that cannot
 
 ## 4. Implementation notes
 
@@ -426,8 +425,16 @@ Shipped as planned, with these details (see [POLICIES.md](POLICIES.md#compressio
   Traffic and Endpoints dashboard.
 - Dashboard: a Compression section in the endpoint editor with an ordered encoding list, a "who gets what"
   preview for common clients and any typed `Accept-Encoding`, a BREACH reminder, and a policy badge.
-- Request body decompression was not done (deferred). WebSockets never reach this code path; gRPC must opt
-  out when item 25 lands.
+- Request body decompression (2026-12-07): `Compression.DecompressRequests` (off by default) decodes gzip,
+  br, and deflate bodies, or a list of them, before forwarding, without `Content-Encoding`; other codings pass
+  through. Buffered bodies are decoded once before origin selection (`ProxyAttemptState.DecodedRequestBody`, so
+  retries reuse them); chunked uploads are decoded as they stream (`RequestDecompressor.Streamed` wrapping the
+  `ClientBodyContent` reader). The decoded size is capped by the smaller of `MaxRequestBodySize` and
+  `MaxDecompressedRequestBytes` (100 MiB default) with 413; undecodable data gets 400 (`bad_content_encoding`);
+  gRPC is skipped. Brotli reports bad data as `InvalidOperationException`, mapped to `InvalidDataException`;
+  .NET's decoders do not detect a stream that ends early. Metric `switchboard_decompressed_requests_total`.
+  Dashboard: a Request bodies group in the Compression section. Tests: `V6Unit_RequestDecompression`,
+  `V6Int_RequestDecompression`. WebSockets never reach this code path.
 
 Original notes:
 
@@ -476,7 +483,22 @@ Original notes:
   pattern without them.
 - Needs care with route precedence documentation and the OpenAPI output.
 
-### 19. Upstream TLS options (deferred)
+### 19. Upstream TLS options (done in v6.0.0)
+
+Done 2026-12-06 as origin `Connection.Tls`: `ValidateCertificate`, `TrustedCaCertificateFile` (PEM, added to the
+system's roots with a custom chain build, as ACME's private-CA trust does), `ServerName`, and
+`ClientCertificateFile` with `ClientKeyFile` (PEM, or PKCS#12 without a password). Applied to the cached
+per-origin `SocketsHttpHandler` (part of its pool key), the health check handler, and WebSocket tunnels
+(`OriginTls`). .NET's handler takes the TLS server name from the `Host` header and overrides
+`SslOptions.TargetHost`, so `ServerName` is also sent as `Host`. Certificate files are cached per path and
+modification time; a file that cannot be read fails the origin's requests (and is not cached, so a fixed file is
+picked up), and saving an https origin validates the files. No password-protected keys, to keep secrets out of
+the settings. Dashboard: an Origin TLS section. Tests: `V6Unit_OriginTls`, `V6Int_OriginTls` (a private CA,
+another CA, a name mismatch rescued by `ServerName`, validation off, mutual TLS with PEM and PKCS#12 against an
+`SslStream` origin, since Watson rejects client certificates the OS does not trust, HTTP/2 over TLS, and
+HTTP/3 to origins and from clients).
+
+The original plan:
 
 - Origin `TlsVerify` (default true), `TlsCaBundle`, `TlsClientCertificate` (PFX path and password), and
   `TlsServerName`.
@@ -590,8 +612,15 @@ REST_API.md (Response Cache).
   store, PepperX restarts (Memory loses entries, Durable keeps them), a full Memory node under `noeviction` and
   `allkeys-lru`, and an unresponsive Redis. Also verified end to end with each compose file. Documented in
   CACHING.md.
+- **Stale serving (2026-12-06):** `StaleWhileRevalidateSeconds` and `StaleIfErrorSeconds` on the policy, and the
+  origin's `stale-while-revalidate` and `stale-if-error` directives (which take precedence), never for
+  `must-revalidate`, `proxy-revalidate`, or `no-cache`. stale-while-revalidate answers from the entry and then
+  refreshes it on the same request (one refresh per entry per instance, not cancelled by the client leaving);
+  stale-if-error replaces no origin, connection failures, timeouts, and 500/502/503/504. `X-Cache: STALE`, a
+  `stale` statistic and metric result, and entries kept for their stale windows. Tests: `V6Unit_CacheStale`,
+  `V6Int_CacheStale`.
 - **Not done:** a per-instance memory tier kept coherent through PepperX change notifications; caching of
-  range requests; `stale-while-revalidate` and `stale-if-error`.
+  range requests.
 
 ### 25. gRPC proxying (done in v6.0.0)
 
@@ -612,8 +641,10 @@ pre-routing hook and `OptionsRoute`, reads every other HTTP/2 and HTTP/3 body in
 capture, retries, and the management API are unchanged. Tests: `V6Int_Grpc.ClientStreaming` (each message
 reaches the origin within 200 ms of being sent), `V6Int_Grpc.Bidirectional` (each reply arrives before the next
 message is sent), and `V6Int_Tls_Http2.Http2LargePostBody` (a 200 KB HTTP/2 POST, larger than the initial
-flow-control window, is buffered and relayed whole). Not done: endpoint `MaxRequestBodySize` checks only a
-declared `Content-Length` on gRPC calls; request trailers from the client are not forwarded.
+flow-control window, is buffered and relayed whole). Endpoint `MaxRequestBodySize` is enforced on streamed bodies
+(gRPC and HTTP/1.1 chunked) as they arrive, ending a gRPC call with `RESOURCE_EXHAUSTED` (2026-12-06,
+`V6Int_StreamedBodyLimit`). Not done: request trailers from the client are not forwarded (.NET's `HttpClient`
+cannot send request trailers).
 
 **Watson HTTP/2 content-length bug (found here, fixed in Watson 8.0.0).** `Http2Response` wrote
 `content-length` (0 by default) on chunked responses, so a streamed HTTP/2 response was malformed (curl: error
@@ -646,8 +677,9 @@ exact), `MatchClient` follows the client over https and stays on 1.1 over http. 
 http origin. Health checks use the same version; `switchboard_origin_requests_total` has a `protocol` label and
 the proxy span `network.protocol.version`. The SSE path no longer forces HTTP/1.1. Dashboard: Protocol and
 fallback in the origin's Connection settings. Tests: `V6Unit_OriginProtocol`, `V6Int_OriginProtocol` (a Watson
-origin speaking HTTP/1.1 and h2c reports the version it received). Not done: HTTP/3 to origins is untested and
-the Docker image has no libmsquic; TLS HTTP/2 to an origin is covered only by the selector unit tests.
+origin speaking HTTP/1.1 and h2c reports the version it received). On 2026-12-06 the image gained libmsquic, and
+`V6Int_OriginTls` covers HTTP/2 over TLS and HTTP/3 to origins and HTTP/3 from clients (the HTTP/3 cases are
+skipped where QUIC is unavailable, such as macOS; they pass on Linux with libmsquic).
 
 The original plan:
 

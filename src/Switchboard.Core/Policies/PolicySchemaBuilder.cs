@@ -42,7 +42,8 @@ namespace Switchboard.Core.Policies
             typeof(ErrorResponseTemplate),
             typeof(ForwardingSettings),
             typeof(HealthCheckRules),
-            typeof(OriginConnectionSettings)
+            typeof(OriginConnectionSettings),
+            typeof(OriginTlsSettings)
         };
 
         #endregion

@@ -30,6 +30,7 @@ namespace Test.Shared.Harness
         private volatile IReadOnlyDictionary<string, string>? _LastHealthHeaders;
         private volatile string? _LastRequestUrl;
         private volatile string? _LastRequestBody;
+        private volatile byte[]? _LastRequestBytes;
         private volatile int _HealthStatusCode = 200;
         private volatile string? _HealthBody;
         private volatile int _ChunkDelayMs = 50;
@@ -119,6 +120,15 @@ namespace Test.Shared.Harness
         public string? LastRequestBody
         {
             get { return _LastRequestBody; }
+        }
+
+        /// <summary>
+        /// Raw body bytes of the most recent proxied (non-health) request, including chunked uploads to
+        /// <c>/upload</c>.
+        /// </summary>
+        public byte[]? LastRequestBytes
+        {
+            get { return _LastRequestBytes; }
         }
 
         /// <summary>
@@ -230,7 +240,11 @@ namespace Test.Shared.Harness
 
             Interlocked.Increment(ref _RequestCount);
             _LastRequestUrl = ctx.Request.Url.RawWithQuery;
-            if (!ctx.Request.ChunkedTransfer) _LastRequestBody = ctx.Request.DataAsString;
+            if (!ctx.Request.ChunkedTransfer)
+            {
+                _LastRequestBytes = ctx.Request.DataAsBytes;
+                _LastRequestBody = ctx.Request.DataAsString;
+            }
             foreach (KeyValuePair<string, string> kvp in _ExtraResponseHeaders)
                 ctx.Response.Headers.Set(kvp.Key, kvp.Value);
             CaptureRequestHeaders(ctx);
@@ -463,6 +477,9 @@ namespace Test.Shared.Harness
             {
                 requestData = ctx.Request.DataAsBytes;
             }
+
+            _LastRequestBytes = requestData;
+            _LastRequestBody = Encoding.UTF8.GetString(requestData);
 
             if (requestData.Length > 0 || transferEncoding.Contains("chunked"))
             {

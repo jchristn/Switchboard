@@ -46,6 +46,11 @@ namespace Switchboard.Core.Caching
         public long Revalidations => Interlocked.Read(ref _Revalidations);
 
         /// <summary>
+        /// Requests answered from a stale entry (stale-while-revalidate or stale-if-error) since startup.
+        /// </summary>
+        public long StaleServed => Interlocked.Read(ref _Stale);
+
+        /// <summary>
         /// Requests on caching endpoints that did not use the cache since startup.
         /// </summary>
         public long Bypasses => Interlocked.Read(ref _Bypasses);
@@ -63,6 +68,8 @@ namespace Switchboard.Core.Caching
         private long _Hits;
         private long _Misses;
         private long _Revalidations;
+        private long _Stale;
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _Refreshing = new System.Collections.Concurrent.ConcurrentDictionary<string, byte>(StringComparer.Ordinal);
         private long _Bypasses;
         private long _Stores;
 
@@ -131,8 +138,22 @@ namespace Switchboard.Core.Caching
         }
 
         /// <summary>
-        /// Write an entry for a request. It is kept while fresh, plus the policy's stale retention when it has a
-        /// validator (so it can be revalidated); an entry that would be kept for no time is not written.
+        /// Begin refreshing an entry in the background for stale-while-revalidate. Only one refresh per entry runs at
+        /// a time on this instance.
+        /// </summary>
+        /// <param name="baseKey">Key prefix for the URL.</param>
+        /// <returns>A lease to dispose when the refresh ends, or null when one is already running.</returns>
+        public IDisposable? TryBeginRefresh(string baseKey)
+        {
+            ArgumentNullException.ThrowIfNull(baseKey);
+            if (!_Refreshing.TryAdd(baseKey, 0)) return null;
+            return new RefreshLease(this, baseKey);
+        }
+
+        /// <summary>
+        /// Write an entry for a request. It is kept while fresh, plus the longest of the policy's stale retention
+        /// (when it has a validator, so it can be revalidated) and its stale-while-revalidate and stale-if-error
+        /// windows; an entry that would be kept for no time is not written.
         /// </summary>
         /// <param name="baseKey">Key prefix for the URL.</param>
         /// <param name="policy">Endpoint cache policy.</param>
@@ -147,7 +168,10 @@ namespace Switchboard.Core.Caching
             ArgumentNullException.ThrowIfNull(entry);
 
             double freshRemaining = Math.Max(0, entry.FreshnessSeconds - entry.AgeSeconds(nowUtc));
-            double keepSeconds = freshRemaining + (entry.HasValidator ? policy.StaleRetentionSeconds : 0);
+            double staleKeep = Math.Max(
+                entry.HasValidator ? policy.StaleRetentionSeconds : 0,
+                Math.Max(HttpCacheRules.StaleWhileRevalidateSeconds(entry, policy), HttpCacheRules.StaleIfErrorSeconds(entry, policy)));
+            double keepSeconds = freshRemaining + staleKeep;
             if (keepSeconds < 1) return false;
             TimeSpan ttl = TimeSpan.FromSeconds(keepSeconds);
 
@@ -216,6 +240,7 @@ namespace Switchboard.Core.Caching
                 case TelemetryLabels.CacheResult.Hit: Interlocked.Increment(ref _Hits); break;
                 case TelemetryLabels.CacheResult.Miss: Interlocked.Increment(ref _Misses); break;
                 case TelemetryLabels.CacheResult.Revalidated: Interlocked.Increment(ref _Revalidations); break;
+                case TelemetryLabels.CacheResult.Stale: Interlocked.Increment(ref _Stale); break;
                 default: Interlocked.Increment(ref _Bypasses); break;
             }
             SwitchboardTelemetry.RecordCacheRequest(endpoint, result);
@@ -287,5 +312,23 @@ namespace Switchboard.Core.Caching
         }
 
         #endregion
+
+        private sealed class RefreshLease : IDisposable
+        {
+            private ResponseCacheService? _Owner;
+            private readonly string _Key;
+
+            public RefreshLease(ResponseCacheService owner, string key)
+            {
+                _Owner = owner;
+                _Key = key;
+            }
+
+            public void Dispose()
+            {
+                ResponseCacheService? owner = Interlocked.Exchange(ref _Owner, null);
+                owner?._Refreshing.TryRemove(_Key, out _);
+            }
+        }
     }
 }

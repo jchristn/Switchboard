@@ -69,7 +69,9 @@ namespace Switchboard.Core.Policies
         /// <summary>
         /// Seconds an entry that has a validator (<c>ETag</c> or <c>Last-Modified</c>) is kept after it becomes stale,
         /// so the next request can revalidate it with a conditional request instead of fetching the body again.
-        /// Stale entries are never served without revalidation. Default is 3,600. Minimum is 0. Maximum is 604,800
+        /// Stale entries are served without revalidation only under <see cref="StaleWhileRevalidateSeconds"/> and
+        /// <see cref="StaleIfErrorSeconds"/>, which also keep entries that long whether or not they have a validator.
+        /// Default is 3,600. Minimum is 0. Maximum is 604,800
         /// (seven days). Values are clamped.
         /// </summary>
         public int StaleRetentionSeconds
@@ -84,6 +86,32 @@ namespace Switchboard.Core.Policies
         /// </summary>
         public bool CoalesceMisses { get; set; } = true;
 
+        /// <summary>
+        /// Seconds past expiry during which a stale entry is served at once (<c>X-Cache: STALE</c>) while one request
+        /// refreshes it from the origin (RFC 5861 <c>stale-while-revalidate</c>). The origin's own
+        /// <c>stale-while-revalidate</c> directive takes precedence. Never applies to responses marked
+        /// <c>must-revalidate</c>, <c>proxy-revalidate</c>, or <c>no-cache</c>, or to requests with
+        /// <c>Cache-Control: no-cache</c>. Default is 0 (off). Minimum is 0. Maximum is 604,800. Values are clamped.
+        /// </summary>
+        public int StaleWhileRevalidateSeconds
+        {
+            get => _StaleWhileRevalidateSeconds;
+            set => _StaleWhileRevalidateSeconds = Math.Clamp(value, 0, 604800);
+        }
+
+        /// <summary>
+        /// Seconds past expiry during which a stale entry is served (<c>X-Cache: STALE</c>) instead of an error when
+        /// the origin cannot answer: no origin available, a connection failure or timeout, or a 500, 502, 503, or
+        /// 504 response (RFC 5861 <c>stale-if-error</c>). The origin's own <c>stale-if-error</c> directive takes
+        /// precedence. Never applies to responses marked <c>must-revalidate</c>, <c>proxy-revalidate</c>, or
+        /// <c>no-cache</c>. Default is 0 (off). Minimum is 0. Maximum is 604,800. Values are clamped.
+        /// </summary>
+        public int StaleIfErrorSeconds
+        {
+            get => _StaleIfErrorSeconds;
+            set => _StaleIfErrorSeconds = Math.Clamp(value, 0, 604800);
+        }
+
         #endregion
 
         #region Private-Members
@@ -92,6 +120,8 @@ namespace Switchboard.Core.Policies
         private int _DefaultTtlSeconds = 0;
         private List<string> _VaryHeaders = new List<string>();
         private int _StaleRetentionSeconds = 3600;
+        private int _StaleWhileRevalidateSeconds = 0;
+        private int _StaleIfErrorSeconds = 0;
 
         #endregion
 

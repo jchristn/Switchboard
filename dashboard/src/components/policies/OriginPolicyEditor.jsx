@@ -12,6 +12,7 @@ export default function OriginPolicyEditor({ form, setForm, readOnly = false }) 
   const p = normalizeOriginPolicies(form);
   const h = p.healthCheckRules;
   const c = p.connection;
+  const tls = c.tls;
   const set = (path, value) => setForm((prev) => setIn(normalizeOriginPolicies(prev), path, value));
 
   return (
@@ -119,6 +120,59 @@ export default function OriginPolicyEditor({ form, setForm, readOnly = false }) 
             hint={t('policies.origin.protocolFallbackHint')}
             tip={t('policies.origin.protocolFallbackTip')}
             onChange={(v) => set('connection.protocolFallback', v)}
+          />
+        </div>
+      </Collapsible>
+      <Collapsible title={<span title={t('policies.origin.tlsTip')}>{t('policies.origin.tls')}</span>} defaultOpen={false}>
+        {!p.ssl && <p className="pol-muted">{t('policies.origin.tlsHttpOnly')}</p>}
+        <div className="pol-grid">
+          <CheckboxField
+            label={t('policies.origin.validateCertificate')}
+            checked={tls.validateCertificate !== false}
+            readOnly={readOnly}
+            hint={t('policies.origin.validateCertificateHint')}
+            tip={t('policies.origin.validateCertificateTip')}
+            onChange={(v) => set('connection.tls.validateCertificate', v)}
+          />
+          <TextField
+            label={t('policies.origin.trustedCaCertificateFile')}
+            value={tls.trustedCaCertificateFile ?? ''}
+            mono
+            placeholder="/certs/private-ca.pem"
+            hint={t('policies.origin.trustedCaCertificateFileHint')}
+            tip={t('policies.origin.trustedCaCertificateFileTip')}
+            readOnly={readOnly}
+            onChange={(v) => set('connection.tls.trustedCaCertificateFile', v)}
+          />
+          <TextField
+            label={t('policies.origin.serverName')}
+            value={tls.serverName ?? ''}
+            mono
+            placeholder="api.internal.example.com"
+            hint={t('policies.origin.serverNameHint')}
+            tip={t('policies.origin.serverNameTip')}
+            readOnly={readOnly}
+            onChange={(v) => set('connection.tls.serverName', v)}
+          />
+          <TextField
+            label={t('policies.origin.clientCertificateFile')}
+            value={tls.clientCertificateFile ?? ''}
+            mono
+            placeholder="/certs/gateway.pem"
+            hint={t('policies.origin.clientCertificateFileHint')}
+            tip={t('policies.origin.clientCertificateFileTip')}
+            readOnly={readOnly}
+            onChange={(v) => set('connection.tls.clientCertificateFile', v)}
+          />
+          <TextField
+            label={t('policies.origin.clientKeyFile')}
+            value={tls.clientKeyFile ?? ''}
+            mono
+            placeholder="/certs/gateway.key"
+            hint={t('policies.origin.clientKeyFileHint')}
+            tip={t('policies.origin.clientKeyFileTip')}
+            readOnly={readOnly}
+            onChange={(v) => set('connection.tls.clientKeyFile', v)}
           />
         </div>
       </Collapsible>

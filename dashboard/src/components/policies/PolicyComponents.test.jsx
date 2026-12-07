@@ -227,7 +227,32 @@ describe('OriginPolicyEditor', () => {
       port: 8081,
       timeoutMs: 2500,
     });
-    expect(buildOriginPayload(state.current).connection).toEqual({ dnsRefreshSeconds: 60, idleConnectionSeconds: 30, maxConnections: 0, protocol: 'Http11', protocolFallback: true });
+    expect(buildOriginPayload(state.current).connection).toEqual({
+      dnsRefreshSeconds: 60,
+      idleConnectionSeconds: 30,
+      maxConnections: 0,
+      protocol: 'Http11',
+      protocolFallback: true,
+      tls: { validateCertificate: true, trustedCaCertificateFile: null, serverName: null, clientCertificateFile: null, clientKeyFile: null },
+    });
+  });
+
+  it('edits origin TLS settings and notes they apply to https origins only', () => {
+    const { state } = controlled({ identifier: 'o', hostname: 'h', ssl: false }, (v, set) => <OriginPolicyEditor form={v} setForm={set} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Origin TLS' }));
+    expect(screen.getByText('These settings apply only when the origin uses https.')).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText("Validate the origin's certificate"));
+    type(screen.getByLabelText('Trusted CA file'), '/certs/ca.pem');
+    type(screen.getByLabelText('Server name'), 'api.internal');
+    type(screen.getByLabelText('Client certificate file'), '/certs/gw.pem');
+    type(screen.getByLabelText('Client key file'), '/certs/gw.key');
+    expect(buildOriginPayload(state.current).connection.tls).toEqual({
+      validateCertificate: false,
+      trustedCaCertificateFile: '/certs/ca.pem',
+      serverName: 'api.internal',
+      clientCertificateFile: '/certs/gw.pem',
+      clientKeyFile: '/certs/gw.key',
+    });
   });
 
   it('picks the origin protocol; fallback applies only to HTTP/2 and HTTP/3', () => {

@@ -547,7 +547,7 @@ describe('origin policies', () => {
     const p = normalizeOriginPolicies({ identifier: 'o', extra: 1, healthCheckRules: { bodyContains: 'ok', future: true } });
     expect(p.extra).toBe(1);
     expect(p.healthCheckRules).toEqual({ expectedStatusCodes: null, bodyContains: 'ok', headers: {}, hostHeader: null, port: 0, timeoutMs: 1000, future: true });
-    expect(p.connection).toEqual({ dnsRefreshSeconds: 300, idleConnectionSeconds: 90, maxConnections: 0, protocol: 'Http11', protocolFallback: true });
+    expect(p.connection).toEqual({ dnsRefreshSeconds: 300, idleConnectionSeconds: 90, maxConnections: 0, protocol: 'Http11', protocolFallback: true, tls: { validateCertificate: true, trustedCaCertificateFile: null, serverName: null, clientCertificateFile: null, clientKeyFile: null } });
   });
 
   it('builds a payload with blank strings nulled and numbers coerced', () => {
@@ -556,7 +556,24 @@ describe('origin policies', () => {
       connection: { dnsRefreshSeconds: '', idleConnectionSeconds: 5, maxConnections: '' },
     });
     expect(p.healthCheckRules).toEqual({ expectedStatusCodes: null, bodyContains: null, headers: { 'X-Probe': '1' }, hostHeader: null, port: 0, timeoutMs: 1000 });
-    expect(p.connection).toEqual({ dnsRefreshSeconds: 300, idleConnectionSeconds: 5, maxConnections: 0, protocol: 'Http11', protocolFallback: true });
+    expect(p.connection).toEqual({ dnsRefreshSeconds: 300, idleConnectionSeconds: 5, maxConnections: 0, protocol: 'Http11', protocolFallback: true, tls: { validateCertificate: true, trustedCaCertificateFile: null, serverName: null, clientCertificateFile: null, clientKeyFile: null } });
+  });
+
+  it('builds origin TLS settings with blank file names nulled and validation on unless turned off', () => {
+    const tls = buildOriginPayload({
+      ssl: true,
+      connection: { tls: { validateCertificate: undefined, trustedCaCertificateFile: ' /certs/ca.pem ', serverName: '', clientCertificateFile: '/c.pem', clientKeyFile: ' ' } },
+    }).connection.tls;
+    expect(tls).toEqual({ validateCertificate: true, trustedCaCertificateFile: '/certs/ca.pem', serverName: null, clientCertificateFile: '/c.pem', clientKeyFile: null });
+    expect(buildOriginPayload({ connection: { tls: { validateCertificate: false } } }).connection.tls.validateCertificate).toBe(false);
+    expect(normalizeOriginPolicies({ connection: { tls: null } }).connection.tls).toEqual({ validateCertificate: true, trustedCaCertificateFile: null, serverName: null, clientCertificateFile: null, clientKeyFile: null });
+  });
+
+  it('validates the origin TLS server name and a key without a certificate', () => {
+    expect(validateOriginPolicies({ ssl: true, connection: { tls: { serverName: 'api.internal', clientCertificateFile: '/c.pem', clientKeyFile: '/c.key' } } }, t)).toEqual([]);
+    expect(keysOf(validateOriginPolicies({ ssl: true, connection: { tls: { serverName: 'https://api' } } }, t))).toEqual(['policies.v.tlsServerName']);
+    expect(keysOf(validateOriginPolicies({ ssl: true, connection: { tls: { serverName: 'a b' } } }, t))).toEqual(['policies.v.tlsServerName']);
+    expect(keysOf(validateOriginPolicies({ ssl: true, connection: { tls: { clientKeyFile: '/c.key' } } }, t))).toEqual(['policies.v.tlsKeyWithoutCert']);
   });
 
   it('validates status codes, probe headers, host header, and ranges', () => {
@@ -711,6 +728,8 @@ describe('compression', () => {
       minSizeBytes: 1024,
       contentTypes: DEFAULT_COMPRESSION_CONTENT_TYPES,
       compressStreaming: true,
+      decompressRequests: false,
+      maxDecompressedRequestBytes: 104857600,
     });
     expect(normalizeEndpointPolicies({ compression: { encodings: ['Gzip', 'Zstd', 'Gzip', 'Deflate'] } }).compression.encodings).toEqual(['Gzip', 'Deflate']);
   });
@@ -752,6 +771,20 @@ describe('compression', () => {
     expect(keysOf(validateEndpointPolicies({ compression: { minSizeBytes: -1 } }, t))).toEqual(['policies.v.range']);
   });
 
+  it('validates the decompressed request body limit', () => {
+    expect(validateEndpointPolicies({ compression: { decompressRequests: true, maxDecompressedRequestBytes: 0 } }, t)).toEqual([]);
+    expect(validateEndpointPolicies({ compression: { maxDecompressedRequestBytes: 2147483647 } }, t)).toEqual([]);
+    expect(keysOf(validateEndpointPolicies({ compression: { maxDecompressedRequestBytes: -1 } }, t))).toEqual(['policies.v.range']);
+    expect(keysOf(validateEndpointPolicies({ compression: { maxDecompressedRequestBytes: 2147483648 } }, t))).toEqual(['policies.v.range']);
+    const payload = buildEndpointPayload({ compression: { decompressRequests: true, maxDecompressedRequestBytes: '' } });
+    expect(payload.compression).toMatchObject({ decompressRequests: true, maxDecompressedRequestBytes: 104857600 });
+  });
+
+  it('flags the section and the badge for request decompression alone', () => {
+    expect(sectionSummary({ compression: { decompressRequests: true } }).compression).toBe(true);
+    expect(activePolicyBadges({ compression: { decompressRequests: true } })).toEqual([{ key: 'compression', tone: 'info' }]);
+  });
+
   it('flags the section and the badge only when enabled', () => {
     expect(sectionSummary({}).compression).toBe(false);
     expect(sectionSummary({ compression: { enabled: true } }).compression).toBe(true);
@@ -769,12 +802,14 @@ describe('cache', () => {
       cacheAuthenticated: false,
       staleRetentionSeconds: 3600,
       coalesceMisses: true,
+      staleWhileRevalidateSeconds: 0,
+      staleIfErrorSeconds: 0,
     });
     expect(normalizeEndpointPolicies({ cache: { varyHeaders: null, enabled: true } }).cache).toMatchObject({ enabled: true, varyHeaders: [] });
   });
 
   it('builds a payload with trimmed vary headers and coerced numbers', () => {
-    const payload = buildEndpointPayload({ cache: { enabled: true, varyHeaders: [' X-Tenant ', ''], maxEntryBytes: '', defaultTtlSeconds: '30', staleRetentionSeconds: '' } });
+    const payload = buildEndpointPayload({ cache: { enabled: true, varyHeaders: [' X-Tenant ', ''], maxEntryBytes: '', defaultTtlSeconds: '30', staleRetentionSeconds: '', staleWhileRevalidateSeconds: '60', staleIfErrorSeconds: '' } });
     expect(payload.cache).toEqual({
       enabled: true,
       maxEntryBytes: 1048576,
@@ -783,6 +818,8 @@ describe('cache', () => {
       cacheAuthenticated: false,
       staleRetentionSeconds: 3600,
       coalesceMisses: true,
+      staleWhileRevalidateSeconds: 60,
+      staleIfErrorSeconds: 0,
     });
   });
 
@@ -794,6 +831,8 @@ describe('cache', () => {
     expect(keysOf(validateEndpointPolicies({ cache: { maxEntryBytes: 0 } }, t))).toEqual(['policies.v.range']);
     expect(keysOf(validateEndpointPolicies({ cache: { defaultTtlSeconds: -1 } }, t))).toEqual(['policies.v.range']);
     expect(keysOf(validateEndpointPolicies({ cache: { staleRetentionSeconds: 604801 } }, t))).toEqual(['policies.v.range']);
+    expect(keysOf(validateEndpointPolicies({ cache: { staleWhileRevalidateSeconds: -1 } }, t))).toEqual(['policies.v.range']);
+    expect(keysOf(validateEndpointPolicies({ cache: { staleIfErrorSeconds: 604801 } }, t))).toEqual(['policies.v.range']);
   });
 
   it('flags the section and the badge only when enabled', () => {

@@ -173,6 +173,8 @@ export const defaultCompression = () => ({
   minSizeBytes: 1024,
   contentTypes: [...DEFAULT_COMPRESSION_CONTENT_TYPES],
   compressStreaming: true,
+  decompressRequests: false,
+  maxDecompressedRequestBytes: 104857600,
 });
 
 export const defaultCache = () => ({
@@ -183,6 +185,8 @@ export const defaultCache = () => ({
   cacheAuthenticated: false,
   staleRetentionSeconds: 3600,
   coalesceMisses: true,
+  staleWhileRevalidateSeconds: 0,
+  staleIfErrorSeconds: 0,
 });
 
 export const defaultMatchCondition = () => ({ source: 'Header', name: '', operator: 'Equals', value: '', ignoreCase: false });
@@ -208,7 +212,22 @@ export const defaultHealthCheckRules = () => ({
   timeoutMs: 1000,
 });
 
-export const defaultConnection = () => ({ dnsRefreshSeconds: 300, idleConnectionSeconds: 90, maxConnections: 0, protocol: 'Http11', protocolFallback: true });
+export const defaultOriginTls = () => ({
+  validateCertificate: true,
+  trustedCaCertificateFile: null,
+  serverName: null,
+  clientCertificateFile: null,
+  clientKeyFile: null,
+});
+
+export const defaultConnection = () => ({
+  dnsRefreshSeconds: 300,
+  idleConnectionSeconds: 90,
+  maxConnections: 0,
+  protocol: 'Http11',
+  protocolFallback: true,
+  tls: defaultOriginTls(),
+});
 
 // HTTP versions Switchboard can use to reach an origin (OriginProtocolEnum).
 export const ORIGIN_PROTOCOLS = ['Http11', 'Http2', 'Http3', 'MatchClient'];
@@ -247,9 +266,12 @@ export const RANGES = {
   'timeouts.responseHeadersTimeoutMs': [0, 3600000],
   'timeouts.idleTimeoutMs': [0, 3600000],
   'compression.minSizeBytes': [0, 10485760],
+  'compression.maxDecompressedRequestBytes': [0, 2147483647],
   'cache.maxEntryBytes': [1, 67108864],
   'cache.defaultTtlSeconds': [0, 31536000],
   'cache.staleRetentionSeconds': [0, 604800],
+  'cache.staleWhileRevalidateSeconds': [0, 604800],
+  'cache.staleIfErrorSeconds': [0, 604800],
   'healthCheckRules.port': [0, 65535],
   'healthCheckRules.timeoutMs': [100, 60000],
   'connection.dnsRefreshSeconds': [0, 86400],
@@ -279,9 +301,12 @@ const NUMBER_DEFAULTS = {
   'timeouts.responseHeadersTimeoutMs': 0,
   'timeouts.idleTimeoutMs': 0,
   'compression.minSizeBytes': 1024,
+  'compression.maxDecompressedRequestBytes': 104857600,
   'cache.maxEntryBytes': 1048576,
   'cache.defaultTtlSeconds': 0,
   'cache.staleRetentionSeconds': 3600,
+  'cache.staleWhileRevalidateSeconds': 0,
+  'cache.staleIfErrorSeconds': 0,
   'healthCheckRules.port': 0,
   'healthCheckRules.timeoutMs': 1000,
   'connection.dnsRefreshSeconds': 300,
@@ -543,6 +568,12 @@ export function buildOriginPayload(form) {
   c.maxConnections = coerceNumber(c.maxConnections, NUMBER_DEFAULTS['connection.maxConnections']);
   if (!ORIGIN_PROTOCOLS.includes(c.protocol)) c.protocol = 'Http11';
   c.protocolFallback = c.protocolFallback !== false;
+  const tls = c.tls;
+  tls.validateCertificate = tls.validateCertificate !== false;
+  tls.trustedCaCertificateFile = blankToNull(tls.trustedCaCertificateFile);
+  tls.serverName = blankToNull(tls.serverName);
+  tls.clientCertificateFile = blankToNull(tls.clientCertificateFile);
+  tls.clientKeyFile = blankToNull(tls.clientKeyFile);
   return p;
 }
 
@@ -911,6 +942,13 @@ export function validateEndpointPolicies(form, t, boundOrigins = null) {
     errors.push(t('policies.v.compressionTypesTooMany', { max: MAX_COMPRESSION_CONTENT_TYPES }));
   if (cmp.enabled && cmp.encodings.length === 0) errors.push(t('policies.v.compressionEncodings'));
   checkRange(errors, t, t('policies.compression.minSizeBytes'), cmp.minSizeBytes, 'compression.minSizeBytes');
+  checkRange(
+    errors,
+    t,
+    t('policies.compression.maxDecompressedRequestBytes'),
+    cmp.maxDecompressedRequestBytes,
+    'compression.maxDecompressedRequestBytes'
+  );
 
   const cache = p.cache;
   const vary = cache.varyHeaders.map((h) => String(h).trim()).filter(Boolean);
@@ -921,6 +959,8 @@ export function validateEndpointPolicies(form, t, boundOrigins = null) {
   checkRange(errors, t, t('policies.cache.maxEntryBytes'), cache.maxEntryBytes, 'cache.maxEntryBytes');
   checkRange(errors, t, t('policies.cache.defaultTtlSeconds'), cache.defaultTtlSeconds, 'cache.defaultTtlSeconds');
   checkRange(errors, t, t('policies.cache.staleRetentionSeconds'), cache.staleRetentionSeconds, 'cache.staleRetentionSeconds');
+  checkRange(errors, t, t('policies.cache.staleWhileRevalidateSeconds'), cache.staleWhileRevalidateSeconds, 'cache.staleWhileRevalidateSeconds');
+  checkRange(errors, t, t('policies.cache.staleIfErrorSeconds'), cache.staleIfErrorSeconds, 'cache.staleIfErrorSeconds');
 
   const bound = Array.isArray(boundOrigins) ? new Set(boundOrigins) : null;
   p.pinningRules.forEach((r, i) => {
@@ -958,6 +998,11 @@ export function validateOriginPolicies(form, t) {
   checkRange(errors, t, t('policies.origin.idleConnectionSeconds'), c.idleConnectionSeconds, 'connection.idleConnectionSeconds');
   checkRange(errors, t, t('policies.origin.maxConnections'), c.maxConnections, 'connection.maxConnections');
   if (c.protocol === 'Http3' && !p.ssl) errors.push(t('policies.v.http3NeedsSsl'));
+  const tls = c.tls;
+  const serverName = blankToNull(tls.serverName);
+  if (serverName != null && /[\s/:]/.test(serverName)) errors.push(t('policies.v.tlsServerName'));
+  if (blankToNull(tls.clientKeyFile) != null && blankToNull(tls.clientCertificateFile) == null)
+    errors.push(t('policies.v.tlsKeyWithoutCert'));
   return errors;
 }
 
@@ -1078,7 +1123,7 @@ export function activePolicyBadges(endpoint) {
   else if (ak) out.push({ key: 'apiKey', tone: 'success' });
   else if (jwt) out.push({ key: 'jwt', tone: 'success' });
   if (p.rateLimit.enabled) out.push({ key: 'rateLimit', tone: 'info' });
-  if (p.compression.enabled) out.push({ key: 'compression', tone: 'info' });
+  if (p.compression.enabled || p.compression.decompressRequests) out.push({ key: 'compression', tone: 'info' });
   if (p.cache.enabled) out.push({ key: 'cache', tone: 'info' });
   if (p.maintenance.enabled) out.push({ key: 'maintenance', tone: 'warning' });
   if (p.cors && p.cors.enabled) out.push({ key: 'cors', tone: 'accent' });
@@ -1105,7 +1150,7 @@ export function sectionSummary(form) {
     maintenance: p.maintenance.enabled,
     retry: !deepEqual(p.retryPolicy, { ...p.retryPolicy, ...defaultRetryPolicy() }),
     timeouts: !deepEqual(p.timeouts, { ...p.timeouts, ...defaultTimeouts() }),
-    compression: p.compression.enabled,
+    compression: p.compression.enabled || p.compression.decompressRequests,
     cache: p.cache.enabled,
     pinning: p.pinningRules.length,
   };

@@ -53,5 +53,23 @@ namespace Switchboard.Core.Services
         /// The leader's ticket when concurrent misses are coalesced; disposing it releases the waiters.
         /// </summary>
         public ResponseCacheService.FillTicket? Ticket { get; set; } = null;
+
+        /// <summary>
+        /// A stale entry within its stale-if-error window, served instead of an error when the origin fails; null when
+        /// there is none.
+        /// </summary>
+        public CachedResponse? Fallback { get; set; } = null;
+
+        /// <summary>
+        /// True when the client was already answered from a stale entry (stale-while-revalidate) and the request to
+        /// the origin only refreshes the cache: nothing more is sent to the client, and a client that leaves does not
+        /// cancel it.
+        /// </summary>
+        public bool RefreshOnly { get; set; } = false;
+
+        /// <summary>
+        /// The stale-while-revalidate refresh lease, so only one refresh per entry runs; disposed when the request ends.
+        /// </summary>
+        public IDisposable? RefreshLease { get; set; } = null;
     }
 }

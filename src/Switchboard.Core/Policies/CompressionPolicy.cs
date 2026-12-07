@@ -10,7 +10,7 @@ namespace Switchboard.Core.Policies
     /// content type matches <see cref="ContentTypes"/>, using the first of <see cref="Encodings"/> that the
     /// client accepts (<c>Accept-Encoding</c>). Responses the origin already encoded, server-sent events,
     /// partial content, <c>Cache-Control: no-transform</c>, and responses without a body are relayed unchanged.
-    /// Disabled by default.
+    /// Disabled by default. <see cref="DecompressRequests"/> separately decodes compressed request bodies.
     /// </summary>
     public class CompressionPolicy
     {
@@ -94,12 +94,34 @@ namespace Switchboard.Core.Policies
         /// </summary>
         public bool CompressStreaming { get; set; } = true;
 
+        /// <summary>
+        /// True to decompress request bodies the client sent with <c>Content-Encoding</c> gzip, br, or deflate
+        /// (or a list of them) before they are forwarded: the origin receives the decoded body without
+        /// <c>Content-Encoding</c>. Bodies with any other coding are forwarded unchanged. A body that cannot be
+        /// decoded is answered with 400. gRPC calls, which compress their messages themselves, are never touched.
+        /// Independent of <see cref="Enabled"/>, which applies to responses. Default is false.
+        /// </summary>
+        public bool DecompressRequests { get; set; } = false;
+
+        /// <summary>
+        /// Largest decompressed request body, in bytes, when <see cref="DecompressRequests"/> is true; a body that
+        /// expands past it (or past the endpoint's <c>MaxRequestBodySize</c>, whichever is smaller) is answered
+        /// with 413, which protects the origin from compression bombs. 0 leaves only <c>MaxRequestBodySize</c>.
+        /// Default is 104,857,600 (100 MiB). Minimum is 0. Maximum is 2,147,483,647. Values are clamped.
+        /// </summary>
+        public long MaxDecompressedRequestBytes
+        {
+            get => _MaxDecompressedRequestBytes;
+            set => _MaxDecompressedRequestBytes = Math.Clamp(value, 0, Int32.MaxValue);
+        }
+
         #endregion
 
         #region Private-Members
 
         private List<CompressionEncodingEnum> _Encodings = DefaultEncodings();
         private int _MinSizeBytes = 1024;
+        private long _MaxDecompressedRequestBytes = 104857600;
         private List<string> _ContentTypes = new List<string>(DefaultContentTypes);
 
         #endregion

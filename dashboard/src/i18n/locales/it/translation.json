@@ -1980,7 +1980,15 @@
       "breach": "Evita di comprimere risposte che ripetono l'input dell'utente accanto a segreti (come i token CSRF) su HTTPS; ciò può esporre il segreto a un attacco BREACH.",
       "breachTip": "BREACH sfrutta le differenze nella dimensione compressa per recuperare i segreti un carattere alla volta. Gli endpoint che servono solo dati pubblici o risposte API senza segreti non sono interessati.",
       "moveUpTip": "Preferisci questa codifica a quella sopra",
-      "moveDownTip": "Preferisci la codifica sotto a questa"
+      "moveDownTip": "Preferisci la codifica sotto a questa",
+      "requestBodies": "Corpi delle richieste",
+      "requestBodiesTip": "Decodifica i corpi delle richieste che i client inviano compressi, prima che raggiungano l'origine. Indipendente dalla compressione delle risposte sopra.",
+      "decompressRequests": "Decomprimi i corpi delle richieste",
+      "decompressRequestsTip": "Se attivo, un corpo della richiesta inviato con Content-Encoding gzip, br o deflate (o un elenco di questi) viene decodificato e l'origine lo riceve senza Content-Encoding. Le altre codifiche vengono inoltrate senza modifiche. Un corpo che non può essere decodificato riceve 400. Le chiamate gRPC non vengono mai modificate. Disattivato per impostazione predefinita.",
+      "decompressRequestsHint": "Usalo per le origini che non sanno leggere i corpi delle richieste compressi.",
+      "maxDecompressedRequestBytes": "Corpo decompresso più grande (byte)",
+      "maxDecompressedRequestBytesTip": "Un corpo che una volta decompresso supera questa dimensione, o la dimensione massima del corpo della richiesta dell'endpoint se è inferiore, riceve 413. Questo protegge l'origine dalle bombe di compressione. 0 lascia solo la dimensione massima del corpo della richiesta. Intervallo da 0 a 2.147.483.647; predefinito 104.857.600 (100 MiB).",
+      "maxDecompressedRequestBytesHint": "La dimensione massima del corpo della richiesta dell'endpoint si applica anche alla dimensione decompressa."
     },
     "pinning": {
       "help": "Instrada a una specifica origine associata le richieste la cui chiave corrisponde a uno dei valori.",
@@ -2077,7 +2085,25 @@
       },
       "protocolFallback": "Ripiegare su una versione inferiore",
       "protocolFallbackHint": "Si applica a HTTP/2 su https e a HTTP/3.",
-      "protocolFallbackTip": "Se attivo (predefinito), Switchboard usa una versione HTTP inferiore se l'origine non negozia quella scelta. Se disattivo, la richiesta fallisce. h2c su http non ripiega mai."
+      "protocolFallbackTip": "Se attivo (predefinito), Switchboard usa una versione HTTP inferiore se l'origine non negozia quella scelta. Se disattivo, la richiesta fallisce. h2c su http non ripiega mai.",
+      "tls": "TLS dell'origine",
+      "tlsTip": "Come Switchboard si connette a un'origine https: verifica dei certificati, una CA privata, il nome del server e un certificato client.",
+      "tlsHttpOnly": "Queste impostazioni si applicano solo quando l'origine usa https.",
+      "validateCertificate": "Convalida il certificato dell'origine",
+      "validateCertificateHint": "Disattiva solo in sviluppo: la connessione resta cifrata, ma l'origine non viene autenticata.",
+      "validateCertificateTip": "Se attivo (impostazione predefinita), il certificato deve risalire a una radice attendibile e indicare il server.",
+      "trustedCaCertificateFile": "File della CA attendibile",
+      "trustedCaCertificateFileHint": "Un file PEM di certificati CA sull'host di Switchboard, considerati attendibili per questa origine oltre alle radici del sistema.",
+      "trustedCaCertificateFileTip": "Per origini con certificati emessi da una CA privata. Dopo aver sostituito il file, salva di nuovo l'origine per ricaricarlo.",
+      "serverName": "Nome del server",
+      "serverNameHint": "Inviato come SNI e come header Host, e verificato rispetto al certificato. Vuoto usa l'hostname.",
+      "serverNameTip": "Per un'origine raggiunta tramite indirizzo IP il cui certificato indica un host, o un front end che instrada in base a SNI.",
+      "clientCertificateFile": "File del certificato client",
+      "clientCertificateFileHint": "Un certificato PEM (con il file della chiave qui sotto) o un file PKCS#12 .pfx o .p12 sull'host di Switchboard. La chiave non deve essere protetta da password.",
+      "clientCertificateFileTip": "Presentato all'origine per il TLS reciproco.",
+      "clientKeyFile": "File della chiave client",
+      "clientKeyFileHint": "La chiave privata PEM di un certificato client PEM.",
+      "clientKeyFileTip": "Lascia vuoto se la chiave è nel file del certificato o se il certificato è PKCS#12."
     },
     "settings": {
       "forwarding": "Inoltro",
@@ -2275,7 +2301,9 @@
       "acmeTerms": "TLS automatico: accetta i termini di servizio del servizio ACME per attivarlo.",
       "acmeHostName": "TLS automatico: \"{{value}}\" non può essere certificato (caratteri jolly, indirizzi IP, nomi a etichetta singola come localhost e nomi non validi non sono supportati).",
       "acmeEab": "TLS automatico: specifica sia l'ID chiave dell'account esterno sia la chiave HMAC, oppure nessuno dei due.",
-      "acmeKeyType": "TLS automatico: tipo di chiave sconosciuto \"{{value}}\"."
+      "acmeKeyType": "TLS automatico: tipo di chiave sconosciuto \"{{value}}\".",
+      "tlsServerName": "Il nome del server TLS dell'origine deve essere un hostname.",
+      "tlsKeyWithoutCert": "Il file della chiave client TLS dell'origine richiede un file del certificato client."
     },
     "showTip": "Mostra il secret in chiaro per poterlo controllare. Assicurati che nessuno possa vedere il tuo schermo.",
     "hideTip": "Maschera di nuovo il secret.",
@@ -2314,7 +2342,7 @@
       "retry": "Quali errori dell'upstream vengono ritentati verso un'altra origine, con backoff e budget dei retry.",
       "timeouts": "Limiti di tempo separati per la connessione, l'attesa degli header della risposta e le pause di inattività dello streaming. I timeout restituiscono 504.",
       "pinning": "Invia utenti, tenant o dispositivi specifici a un'origine scelta, prima che venga eseguito il bilanciamento del carico.",
-      "compression": "Comprime le risposte dell'origine (Brotli, gzip, Deflate) per i client che la supportano. Disattivata per impostazione predefinita.",
+      "compression": "Comprime le risposte dell'origine (Brotli, gzip, Deflate) per i client che la supportano e, facoltativamente, decomprime i corpi delle richieste compressi. Disattivata per impostazione predefinita.",
       "cache": "Memorizza le risposte dell'origine e risponde alle richieste ripetute dalla cache, seguendo Cache-Control, Expires, ETag, Last-Modified e Vary dell'origine."
     },
     "badgeTips": {
@@ -2330,7 +2358,7 @@
       "affinity": "L'affinità di sessione basata su cookie è attiva: i client restano sull'origine indicata in un cookie firmato.",
       "hosts": "Questo endpoint risponde solo a specifici nomi Host.",
       "headerRules": "Le regole sugli header aggiungono, impostano o rimuovono header di richiesta o di risposta.",
-      "compression": "Le risposte vengono compresse per i client che inviano un'intestazione Accept-Encoding compatibile.",
+      "compression": "Le risposte vengono compresse per i client che inviano un'intestazione Accept-Encoding compatibile, oppure i corpi delle richieste compressi vengono decodificati prima di raggiungere l'origine.",
       "cache": "Il caching delle risposte è attivo: le richieste GET e HEAD ripetute possono essere servite dalla cache (X-Cache: HIT)."
     },
     "cache": {
@@ -2357,7 +2385,13 @@
       "cacheAuthenticatedHint": "Anche in questo caso, la risposta a una richiesta autenticata (intestazione Authorization o chiave API valida) viene memorizzata, e condivisa con altri chiamanti, solo se indica public, s-maxage o must-revalidate.",
       "cacheAuthenticatedWarning": "Una risposta che l'origine contrassegna erroneamente come public può essere servita ad altri utenti. Attiva questa opzione solo per API le cui risposte condivise sono contrassegnate come public di proposito.",
       "cacheAuthenticatedWarningTip": "La cache si fida degli header Cache-Control dell'origine.",
-      "storeNote": "Dove vengono conservate le voci (memoria o PepperX) si imposta in Impostazioni, Archivio della cache delle risposte. Svuota le voci da Impostazioni, Cache delle risposte."
+      "storeNote": "Dove vengono conservate le voci (memoria, PepperX o Redis) si imposta in Impostazioni, Archivio della cache delle risposte. Svuota le voci da Impostazioni, Cache delle risposte.",
+      "staleWhileRevalidateSeconds": "Servi voci scadute durante l'aggiornamento (secondi)",
+      "staleWhileRevalidateSecondsHint": "Dopo la scadenza di una voce, rispondi da essa per questo tempo mentre una richiesta la aggiorna. 0 la disattiva; lo stale-while-revalidate dell'origine ha la precedenza.",
+      "staleWhileRevalidateSecondsTip": "RFC 5861 stale-while-revalidate. Non si applica mai alle risposte marcate must-revalidate o no-cache.",
+      "staleIfErrorSeconds": "Servi voci scadute in caso di errori dell'origine (secondi)",
+      "staleIfErrorSecondsHint": "Dopo la scadenza di una voce, rispondi da essa per questo tempo quando l'origine non risponde correttamente (nessuna risposta, timeout, 500, 502, 503 o 504). 0 la disattiva; lo stale-if-error dell'origine ha la precedenza.",
+      "staleIfErrorSecondsTip": "RFC 5861 stale-if-error. Non si applica mai alle risposte marcate must-revalidate o no-cache."
     },
     "cachePanel": {
       "title": "Cache delle risposte",
@@ -2413,7 +2447,7 @@
         "bytes": "Dimensione",
         "bytesTip": "Byte occupati dall'archivio in memoria. Non segnalato da PepperX.",
         "hitRatio": "Hit ratio",
-        "hitRatioTip": "Hit e rivalidazioni sul totale delle richieste agli endpoint con caching, bypass inclusi.",
+        "hitRatioTip": "Hit, rivalidazioni e risposte scadute sul totale delle richieste agli endpoint con caching, bypass inclusi.",
         "hits": "Hit",
         "hitsTip": "Richieste servite da una voce valida.",
         "misses": "Miss",
@@ -2423,7 +2457,9 @@
         "bypasses": "Bypass",
         "bypassesTip": "Richieste che non hanno usato la cache: no-store, autenticate, gRPC o miss only-if-cached.",
         "stores": "Memorizzazioni",
-        "storesTip": "Risposte dell'origine scritte nella cache."
+        "storesTip": "Risposte dell'origine scritte nella cache.",
+        "stale": "Scadute",
+        "staleTip": "Richieste servite da una voce scaduta: mentre veniva aggiornata (stale-while-revalidate) o perché l'origine ha restituito un errore (stale-if-error)."
       }
     },
     "acmePanel": {

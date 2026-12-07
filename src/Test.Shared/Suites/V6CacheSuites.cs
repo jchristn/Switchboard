@@ -38,12 +38,12 @@ namespace Test.Shared
         /// <summary>
         /// Unit suites.
         /// </summary>
-        public static IReadOnlyList<TestSuiteDescriptor> Unit => new List<TestSuiteDescriptor> { RulesSuite(), StoreSuite() };
+        public static IReadOnlyList<TestSuiteDescriptor> Unit => new List<TestSuiteDescriptor> { RulesSuite(), StoreSuite(), StaleUnitSuite() };
 
         /// <summary>
         /// Integration suites.
         /// </summary>
-        public static IReadOnlyList<TestSuiteDescriptor> Integration => new List<TestSuiteDescriptor> { IntegrationSuite(), EdgeSuite(), ManagementSuite(), StoresSuite() };
+        public static IReadOnlyList<TestSuiteDescriptor> Integration => new List<TestSuiteDescriptor> { IntegrationSuite(), EdgeSuite(), ManagementSuite(), StoresSuite(), StaleSuite() };
 
         #endregion
 

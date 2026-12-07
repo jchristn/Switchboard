@@ -64,8 +64,18 @@ namespace Switchboard.Core.Policies
 
             OriginConnectionSettings c = origin.Connection;
             string key = BuildKey(origin.Identifier, c, connectTimeoutMs);
-            Lazy<HttpClient> lazy = _Clients.GetOrAdd(key, _ => new Lazy<HttpClient>(() => Create(c, connectTimeoutMs), LazyThreadSafetyMode.ExecutionAndPublication));
-            return lazy.Value;
+            string hostname = origin.Hostname;
+            Lazy<HttpClient> lazy = _Clients.GetOrAdd(key, _ => new Lazy<HttpClient>(() => Create(c, connectTimeoutMs, hostname), LazyThreadSafetyMode.ExecutionAndPublication));
+            try
+            {
+                return lazy.Value;
+            }
+            catch (OriginTlsException)
+            {
+                // Lazy keeps the exception; drop it so a fixed certificate file is read on the next request.
+                _Clients.TryRemove(new System.Collections.Generic.KeyValuePair<string, Lazy<HttpClient>>(key, lazy));
+                throw;
+            }
         }
 
         /// <summary>
@@ -73,12 +83,14 @@ namespace Switchboard.Core.Policies
         /// </summary>
         /// <param name="settings">Connection settings.</param>
         /// <param name="connectTimeoutMs">Connect timeout in milliseconds; zero or less means none.</param>
+        /// <param name="hostname">The origin's hostname, the TLS server name unless Tls.ServerName is set; null when unknown.</param>
         /// <returns>A configured handler. The caller owns it.</returns>
         /// <exception cref="ArgumentNullException">Thrown when settings is null.</exception>
-        public static SocketsHttpHandler CreateHandler(OriginConnectionSettings settings, int connectTimeoutMs)
+        /// <exception cref="OriginTlsException">Thrown when a certificate file in Tls cannot be read.</exception>
+        public static SocketsHttpHandler CreateHandler(OriginConnectionSettings settings, int connectTimeoutMs, string? hostname = null)
         {
             ArgumentNullException.ThrowIfNull(settings);
-            return new SocketsHttpHandler
+            SocketsHttpHandler handler = new SocketsHttpHandler
             {
                 AllowAutoRedirect = false,
                 UseCookies = false,
@@ -93,6 +105,24 @@ namespace Switchboard.Core.Policies
                 // the disconnect, instead of draining up to 1 MB or 2 seconds of it to reuse the connection.
                 MaxResponseDrainSize = 0
             };
+            ApplyTls(handler, settings.Tls, hostname);
+            return handler;
+        }
+
+        /// <summary>
+        /// Apply an origin's TLS settings to a handler. Defaults leave the handler's TLS options untouched.
+        /// </summary>
+        /// <param name="handler">Handler.</param>
+        /// <param name="tls">TLS settings.</param>
+        /// <param name="hostname">The origin's hostname; null when unknown.</param>
+        /// <exception cref="OriginTlsException">Thrown when a certificate file cannot be read.</exception>
+        public static void ApplyTls(SocketsHttpHandler handler, OriginTlsSettings? tls, string? hostname)
+        {
+            ArgumentNullException.ThrowIfNull(handler);
+            if (tls == null || tls.IsDefault) return;
+            OriginTls.Apply(handler.SslOptions, tls, hostname ?? "");
+            // An empty TargetHost lets the handler use the request's host, as without settings.
+            if (tls.ServerName == null) handler.SslOptions.TargetHost = null;
         }
 
         /// <summary>
@@ -151,12 +181,12 @@ namespace Switchboard.Core.Policies
 
         private static string BuildKey(string originId, OriginConnectionSettings c, int connectTimeoutMs)
         {
-            return originId + "\u0001" + c.DnsRefreshSeconds + "|" + c.IdleConnectionSeconds + "|" + c.MaxConnections + "|" + Math.Max(0, connectTimeoutMs);
+            return originId + "\u0001" + c.DnsRefreshSeconds + "|" + c.IdleConnectionSeconds + "|" + c.MaxConnections + "|" + Math.Max(0, connectTimeoutMs) + "|" + OriginTls.Key(c.Tls);
         }
 
-        private static HttpClient Create(OriginConnectionSettings settings, int connectTimeoutMs)
+        private static HttpClient Create(OriginConnectionSettings settings, int connectTimeoutMs, string hostname)
         {
-            return new HttpClient(CreateHandler(settings, connectTimeoutMs), true)
+            return new HttpClient(CreateHandler(settings, connectTimeoutMs, hostname), true)
             {
                 Timeout = Timeout.InfiniteTimeSpan
             };

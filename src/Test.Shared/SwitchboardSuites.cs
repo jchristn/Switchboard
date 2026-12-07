@@ -65,6 +65,8 @@ namespace Test.Shared
                 suites.AddRange(V6AuthFixSuites.Integration);
                 suites.AddRange(V6CompressionSuites.Unit);
                 suites.AddRange(V6CompressionSuites.Integration);
+                suites.AddRange(V6RequestDecompressionSuites.Unit);
+                suites.AddRange(V6RequestDecompressionSuites.Integration);
                 suites.AddRange(V6StreamingRelaySuites.Unit);
                 suites.AddRange(V6StreamingRelaySuites.Integration);
                 suites.AddRange(V6GrpcSuites.Unit);
@@ -73,6 +75,8 @@ namespace Test.Shared
                 suites.AddRange(V6CacheSuites.Integration);
                 suites.AddRange(V6AcmeSuites.Unit);
                 suites.AddRange(V6AcmeSuites.Integration);
+                suites.AddRange(V6OriginTlsSuites.Unit);
+                suites.AddRange(V6OriginTlsSuites.Integration);
                 return suites;
             }
         }
@@ -107,10 +111,12 @@ namespace Test.Shared
                     .Concat(V6TelemetryFixSuites.Unit)
                     .Concat(V6AuthFixSuites.Unit)
                     .Concat(V6CompressionSuites.Unit)
+                    .Concat(V6RequestDecompressionSuites.Unit)
                     .Concat(V6StreamingRelaySuites.Unit)
                     .Concat(V6GrpcSuites.Unit)
                     .Concat(V6CacheSuites.Unit)
                     .Concat(V6AcmeSuites.Unit)
+                    .Concat(V6OriginTlsSuites.Unit)
                     .ToList();
             }
         }

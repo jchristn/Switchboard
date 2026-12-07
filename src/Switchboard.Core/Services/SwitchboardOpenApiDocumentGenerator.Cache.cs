@@ -27,6 +27,7 @@ namespace Switchboard.Core.Services
                 ["hits"] = Prop("integer", "Requests answered from a fresh entry since startup."),
                 ["misses"] = Prop("integer", "Requests that found no usable entry since startup."),
                 ["revalidations"] = Prop("integer", "Stale entries the origin confirmed with 304 since startup."),
+                ["stale"] = Prop("integer", "Requests answered from an expired entry (stale-while-revalidate or stale-if-error) since startup."),
                 ["bypasses"] = Prop("integer", "Requests on caching endpoints that did not use the cache (no-store, authenticated, gRPC) since startup."),
                 ["stores"] = Prop("integer", "Entries written since startup."),
                 ["endpoints"] = new Dictionary<string, object>

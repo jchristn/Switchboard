@@ -476,6 +476,42 @@
                     return;
                 }
 
+                #region Request-Decompression
+
+                // A compressed body is decoded once, before an origin is chosen, so every attempt sends the same
+                // decoded bytes. A streamed (chunked) body is decoded as it is forwarded (see ProxyRequest).
+                if (endpoint.Compression.DecompressRequests
+                    && !IsGrpcRequest(ctx)
+                    && RequestDecompressor.TryParse(ctx.Request.Headers?.Get("Content-Encoding"), out List<CompressionEncodingEnum> requestCodings))
+                {
+                    state.RequestCodings = requestCodings;
+                    string requestEncoding = String.Join(", ", requestCodings.Select(ResponseCompressor.Token));
+                    if (!ctx.Request.ChunkedTransfer)
+                    {
+                        byte[] compressedBody = ctx.Request.DataAsBytes ?? Array.Empty<byte>();
+                        try
+                        {
+                            state.DecodedRequestBody = RequestDecompressor.Decompress(compressedBody, requestCodings, DecompressedBodyLimit(endpoint));
+                        }
+                        catch (RequestBodyTooLargeException tooLarge)
+                        {
+                            _Logging.Warn(_Header + "decompressed request body from " + facts.ClientIp + " passed the limit of " + tooLarge.MaxBytes + " bytes for endpoint " + endpoint.Identifier);
+                            await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.TooLarge, "Your request was too large", captureContext, captureMessage: "Request too large", policy: TelemetryLabels.Policy.BodyTooLarge).ConfigureAwait(false);
+                            return;
+                        }
+                        catch (InvalidDataException)
+                        {
+                            _Logging.Warn(_Header + "request body from " + facts.ClientIp + " could not be decoded as " + requestEncoding + " for endpoint " + endpoint.Identifier);
+                            await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.BadRequest, "The request body could not be decoded as " + requestEncoding, captureContext, captureMessage: "Request body could not be decoded", policy: TelemetryLabels.Policy.BadContentEncoding).ConfigureAwait(false);
+                            return;
+                        }
+                        _Logging.Debug(_Header + "decoded " + requestEncoding + " request body: " + compressedBody.Length + " to " + state.DecodedRequestBody.Length + " bytes");
+                    }
+                    SwitchboardTelemetry.RecordRequestDecompressed(endpoint.Identifier, requestEncoding);
+                }
+
+                #endregion
+
                 #region Affinity-Cookie
 
                 // cookieResult is the affinity outcome known before selection (miss or invalid_signature);
@@ -515,6 +551,7 @@
 
                 // Released when the request ends, after the leader's response has been stored, so waiters find it.
                 using ResponseCacheService.FillTicket fillTicket = state.Cache?.Ticket;
+                using IDisposable refreshLease = state.Cache?.RefreshLease;
 
                 #endregion
 
@@ -558,6 +595,7 @@
                     if (selection.Rejected)
                     {
                         _Logging.Warn(_Header + "pinning rule '" + (selection.MatchedRule?.Name ?? selection.MatchedRule?.Origin) + "' requires unavailable origin " + selection.MatchedRule?.Origin + " for endpoint " + endpoint.Identifier);
+                        if (await TryServeStaleOnErrorAsync(ctx, facts, endpoint, captureContext, requestGuid, state, "pinned origin unavailable").ConfigureAwait(false)) return;
                         await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.ServiceUnavailable, "The origin assigned to your request is unavailable", captureContext, captureMessage: "Pinned origin unavailable", policy: TelemetryLabels.Policy.PinnedUnavailable).ConfigureAwait(false);
                         return;
                     }
@@ -583,7 +621,7 @@
                         && !IsStreamedRequestBody(ctx)
                         && (_Settings.RequestHistory.CaptureRequestBody || endpoint.CaptureRequestBody || origin.CaptureRequestBody))
                     {
-                        CaptureBufferedRequestBody(captureContext, ctx.Request.DataAsBytes);
+                        CaptureBufferedRequestBody(captureContext, state.DecodedRequestBody ?? ctx.Request.DataAsBytes);
                     }
 
                     int totalRequests =
@@ -618,6 +656,51 @@
 
                     if (outcome == ProxyOutcome.Completed) break;
 
+                    if (state.Cache != null && state.Cache.RefreshOnly && outcome != ProxyOutcome.Failed)
+                    {
+                        // The client already has its (stale) answer; a refresh that failed is simply dropped.
+                        _Logging.Debug(_Header + "background cache refresh for endpoint " + endpoint.Identifier + " ended with " + outcome + " for request " + requestGuid.ToString());
+                        return;
+                    }
+
+                    if (state.RequestBody != null && state.RequestBody.Malformed)
+                    {
+                        // A streamed compressed body turned out not to be valid for its Content-Encoding. Never retried.
+                        _Logging.Warn(_Header + "streamed request body from " + facts.ClientIp + " could not be decoded for endpoint " + endpoint.Identifier);
+                        if (!ctx.Response.ResponseStarted && !ctx.Response.ResponseSent)
+                        {
+                            ctx.Response.ChunkedTransfer = false;
+                            ctx.Response.ServerSentEvents = false;
+                            await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.BadRequest, "The request body could not be decoded", captureContext, captureMessage: "Request body could not be decoded", policy: TelemetryLabels.Policy.BadContentEncoding).ConfigureAwait(false);
+                        }
+                        else
+                        {
+                            if (captureContext != null) captureContext.ErrorMessage = "Request body could not be decoded";
+                            AbortClientConnection(ctx);
+                        }
+                        return;
+                    }
+
+                    if (state.RequestBody != null && state.RequestBody.LimitExceeded)
+                    {
+                        // A streamed body has no declared length to check up front; it was stopped when the bytes
+                        // read (decoded bytes, for a decompressed body) passed the limit, before any of the excess
+                        // reached the origin. Never retried.
+                        _Logging.Warn(_Header + "streamed request body from " + facts.ClientIp + " passed the limit for endpoint " + endpoint.Identifier);
+                        if (!ctx.Response.ResponseStarted && !ctx.Response.ResponseSent)
+                        {
+                            ctx.Response.ChunkedTransfer = false;
+                            ctx.Response.ServerSentEvents = false;
+                            await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.TooLarge, "Your request was too large", captureContext, captureMessage: "Request too large", policy: TelemetryLabels.Policy.BodyTooLarge).ConfigureAwait(false);
+                        }
+                        else
+                        {
+                            if (captureContext != null) captureContext.ErrorMessage = "Request too large";
+                            AbortClientConnection(ctx);
+                        }
+                        return;
+                    }
+
                     if (outcome == ProxyOutcome.ClientDisconnected)
                     {
                         // Nobody is left to answer, and no other origin is tried.
@@ -638,6 +721,7 @@
                         _Logging.Warn(_Header + "streaming response from " + origin.Identifier + " failed before any bytes were sent to the client for request " + requestGuid.ToString());
                         ctx.Response.ChunkedTransfer = false;
                         ctx.Response.ServerSentEvents = false;
+                        if (await TryServeStaleOnErrorAsync(ctx, facts, endpoint, captureContext, requestGuid, state, "response failed before relay").ConfigureAwait(false)) return;
                         if (state.TimeoutPhase != null)
                             await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.GatewayTimeout, "Origin " + state.TimeoutPhase.Replace('_', ' ') + " timeout", captureContext, captureMessage: "Origin " + state.TimeoutPhase + " timeout", policy: TelemetryLabels.Policy.Timeout).ConfigureAwait(false);
                         else
@@ -674,6 +758,15 @@
 
                 if (outcome != ProxyOutcome.Completed)
                 {
+                    if (state.Cache != null && state.Cache.RefreshOnly)
+                    {
+                        _Logging.Debug(_Header + "background cache refresh for endpoint " + endpoint.Identifier + " found no origin response for request " + requestGuid.ToString());
+                        return;
+                    }
+
+                    if (await TryServeStaleOnErrorAsync(ctx, facts, endpoint, captureContext, requestGuid, state, state.TimeoutPhase != null ? state.TimeoutPhase + " timeout" : (state.StaleOnErrorStatus > 0 ? "HTTP " + state.StaleOnErrorStatus : "no origin response")).ConfigureAwait(false))
+                        return;
+
                     if (state.TimeoutPhase != null)
                     {
                         _Logging.Warn(_Header + "origin " + state.TimeoutPhase + " timeout for API endpoint " + endpoint.Identifier + " after " + triedOrigins.Count + " origin attempt(s)");
@@ -812,6 +905,9 @@
             int statusOverride = 0,
             string policy = null)
         {
+            // Nothing more can be sent once a response went out (a background cache refresh after a stale answer).
+            if (ctx.Response.ResponseSent) return;
+
             SwitchboardApiErrorResponse err = new SwitchboardApiErrorResponse(error, null, description);
             RenderedResponse rendered = ErrorResponseRenderer.Render(err, statusOverride, _Settings.ErrorResponses, facts, e => _Serializer.SerializeJson(e, true));
             RecordGatewayResponse(ctx, facts, endpoint, rendered.StatusCode, policy ?? "unknown");
@@ -825,7 +921,9 @@
             {
                 // gRPC clients ignore the HTTP status and read grpc-status, so the error is a Trailers-Only
                 // response: 200, application/grpc, and grpc-status/grpc-message in the headers, no body.
-                int grpcStatus = GrpcProtocol.FromHttpStatus(rendered.StatusCode);
+                // A body over the size limit is what gRPC servers report as RESOURCE_EXHAUSTED; the specification's
+                // HTTP mapping (UNKNOWN for 413) is for statuses from non-gRPC intermediaries that lack that context.
+                int grpcStatus = error == ApiErrorEnum.TooLarge ? GrpcProtocol.StatusResourceExhausted : GrpcProtocol.FromHttpStatus(rendered.StatusCode);
                 headers.Set("grpc-status", grpcStatus.ToString(CultureInfo.InvariantCulture));
                 headers.Set("grpc-message", GrpcProtocol.EncodeMessage(description ?? err.Message));
                 ctx.Response.StatusCode = 200;
@@ -1401,7 +1499,7 @@
                 headers.Remove("Connection");
                 headers.Remove("Content-Length");
                 NameValueCollection head = new NameValueCollection(StringComparer.InvariantCultureIgnoreCase);
-                head.Add("Host", origin.Hostname + ":" + origin.Port.ToString(CultureInfo.InvariantCulture));
+                head.Add("Host", OriginTls.HostHeader(origin) ?? origin.Hostname + ":" + origin.Port.ToString(CultureInfo.InvariantCulture));
                 head.Add("Upgrade", "websocket");
                 head.Add("Connection", "Upgrade");
                 head.Add(headers);
@@ -1426,6 +1524,7 @@
                     Hostname = origin.Hostname,
                     Port = origin.Port,
                     Ssl = origin.Ssl,
+                    Tls = origin.Connection?.Tls,
                     RequestHead = UpgradeTunnel.BuildRequestHead("GET", pathAndQuery, head),
                     ConnectTimeoutMs = connectTimeout,
                     HandshakeTimeoutMs = handshakeTimeout > 0 ? handshakeTimeout : 30000,
@@ -1856,6 +1955,31 @@
                 return true;
             }
 
+            DateTime now = DateTime.UtcNow;
+            if (entry != null
+                && !intent.NoCache
+                && (!intent.MaxAgeSeconds.HasValue || entry.AgeSeconds(now) <= intent.MaxAgeSeconds.Value)
+                && HttpCacheRules.WithinStaleWindow(entry, HttpCacheRules.StaleWhileRevalidateSeconds(entry, policy), now))
+            {
+                // stale-while-revalidate: answer at once from the stale entry; one GET per entry then refreshes it.
+                IDisposable lease = method == HttpMethod.GET ? ResponseCache.TryBeginRefresh(baseKey) : null;
+                await ServeCachedAsync(ctx, facts, endpoint, captureContext, requestGuid, state, entry, stale: true).ConfigureAwait(false);
+                if (lease == null) return true;
+                state.Cache = new CacheRequestState
+                {
+                    Policy = policy,
+                    BaseKey = baseKey,
+                    CanStore = true,
+                    Stale = entry.HasValidator ? entry : null,
+                    RequestHadAuthorization = authenticated,
+                    RefreshOnly = true,
+                    RefreshLease = lease
+                };
+                return false;
+            }
+
+            CachedResponse fallback = entry != null && HttpCacheRules.WithinStaleWindow(entry, HttpCacheRules.StaleIfErrorSeconds(entry, policy), now) ? entry : null;
+
             if (intent.OnlyIfCached)
             {
                 ResponseCache.CountResult(endpoint.Identifier, TelemetryLabels.CacheResult.Unavailable);
@@ -1888,7 +2012,8 @@
                 CanStore = method == HttpMethod.GET,
                 Stale = method == HttpMethod.GET && entry != null && entry.HasValidator ? entry : null,
                 RequestHadAuthorization = authenticated,
-                Ticket = ticket
+                Ticket = ticket,
+                Fallback = fallback
             };
             return false;
         }
@@ -1903,12 +2028,13 @@
         }
 
         /// <summary>
-        /// Answer a request from a fresh cache entry: 304 when the client's conditional headers match it, otherwise
-        /// the stored response with its current <c>Age</c>, compressed on the way out like an origin response.
+        /// Answer a request from a cache entry (fresh, or stale under stale-while-revalidate or stale-if-error, which
+        /// is marked <c>X-Cache: STALE</c>): 304 when the client's conditional headers match it, otherwise the stored
+        /// response with its current <c>Age</c>, compressed on the way out like an origin response.
         /// </summary>
-        private async Task ServeCachedAsync(HttpContextBase ctx, RequestFacts facts, ApiEndpoint endpoint, RequestCaptureContext captureContext, Guid requestGuid, ProxyAttemptState state, CachedResponse entry)
+        private async Task ServeCachedAsync(HttpContextBase ctx, RequestFacts facts, ApiEndpoint endpoint, RequestCaptureContext captureContext, Guid requestGuid, ProxyAttemptState state, CachedResponse entry, bool stale = false)
         {
-            string hit = TelemetryLabels.CacheResult.Hit;
+            string hit = stale ? TelemetryLabels.CacheResult.Stale : TelemetryLabels.CacheResult.Hit;
             NameValueCollection headers = entry.ToHeaderCollection();
             headers.Set("Age", ((long)entry.AgeSeconds(DateTime.UtcNow)).ToString(CultureInfo.InvariantCulture));
             if (!String.IsNullOrEmpty(entry.OriginIdentifier)) headers.Set(Constants.OriginServerHeader, entry.OriginIdentifier);
@@ -1978,6 +2104,22 @@
             ctx.Response.ServerSentEvents = false;
             ctx.Response.ChunkedTransfer = false;
             await ctx.Response.Send(body).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// stale-if-error: answer with the stale entry kept for the request instead of an error, when there is one and
+        /// nothing has been sent to the client yet.
+        /// </summary>
+        /// <returns>True when the client was answered.</returns>
+        private async Task<bool> TryServeStaleOnErrorAsync(HttpContextBase ctx, RequestFacts facts, ApiEndpoint endpoint, RequestCaptureContext captureContext, Guid requestGuid, ProxyAttemptState state, string reason)
+        {
+            CachedResponse fallback = state.Cache?.Fallback;
+            if (fallback == null || state.Cache.RefreshOnly || ctx.Response.ResponseStarted || ctx.Response.ResponseSent) return false;
+            _Logging.Warn(_Header + "origin failed for endpoint " + endpoint.Identifier + " (" + reason + "); serving a stale cached response (stale-if-error) to request " + requestGuid.ToString());
+            ctx.Response.ChunkedTransfer = false;
+            ctx.Response.ServerSentEvents = false;
+            await ServeCachedAsync(ctx, facts, endpoint, captureContext, requestGuid, state, fallback, stale: true).ConfigureAwait(false);
+            return true;
         }
 
         /// <summary>
@@ -2069,6 +2211,20 @@
         private static bool IsStreamedRequestBody(HttpContextBase ctx)
         {
             return ctx.Request.ChunkedTransfer || IsGrpcRequest(ctx);
+        }
+
+        /// <summary>
+        /// The largest decoded request body an endpoint accepts with <c>Compression.DecompressRequests</c>: the
+        /// smaller of <c>MaxRequestBodySize</c> and <c>Compression.MaxDecompressedRequestBytes</c> that is set, or 0
+        /// for no limit.
+        /// </summary>
+        private static long DecompressedBodyLimit(ApiEndpoint endpoint)
+        {
+            long bodyLimit = endpoint.MaxRequestBodySize;
+            long decodeLimit = endpoint.Compression.MaxDecompressedRequestBytes;
+            if (bodyLimit <= 0) return decodeLimit;
+            if (decodeLimit <= 0) return bodyLimit;
+            return Math.Min(bodyLimit, decodeLimit);
         }
 
         /// <summary>
@@ -2322,7 +2478,10 @@
             // The client's token is cancelled by the web server when the client disconnects (HTTP/1.1, checked every
             // 50 ms) or resets its stream (HTTP/2, HTTP/3). Every wait on the origin is linked to it, so a client that
             // goes away cancels the origin request instead of leaving it running to the end.
-            CancellationToken clientToken = ClientToken(ctx);
+            // A background refresh (stale-while-revalidate) runs after the client was answered, so the client leaving
+            // does not cancel it.
+            bool refreshOnly = state.Cache != null && state.Cache.RefreshOnly;
+            CancellationToken clientToken = refreshOnly ? CancellationToken.None : ClientToken(ctx);
             bool clientDisconnected = false;
             CancellationTokenSource headersCts = CancellationTokenSource.CreateLinkedTokenSource(clientToken);
             CancellationTokenSource idleCts = ep.Timeouts.IdleTimeoutMs > 0 ? CancellationTokenSource.CreateLinkedTokenSource(clientToken) : null;
@@ -2390,7 +2549,7 @@
                             {
                                 Chunk chunk = await ctx.Request.ReadChunk(token).ConfigureAwait(false);
                                 return (chunk?.Data, chunk == null || chunk.IsFinal);
-                            });
+                            }, ep.MaxRequestBodySize);
                             req.Content = streamedBody;
                         }
                         else if (ctx.Request.ChunkedTransfer)
@@ -2401,25 +2560,38 @@
                             if (TryExtractChunkedPayload(ctx.Request.DataAsBytes, out byte[] normalizedPayload)) buffered = normalizedPayload;
                             else if (ctx.Request.DataAsBytes != null && ctx.Request.DataAsBytes.Length > 0) buffered = ctx.Request.DataAsBytes;
 
+                            Func<CancellationToken, Task<(byte[] Data, bool IsFinal)>> readChunk;
                             if (buffered != null)
                             {
                                 _Logging.Debug(_Header + "forwarding buffered chunked request body: " + buffered.Length + " bytes");
-                                streamedBody = new ClientBodyContent(_ => Task.FromResult<(byte[], bool)>((buffered, true)));
+                                readChunk = _ => Task.FromResult<(byte[], bool)>((buffered, true));
                             }
                             else
                             {
-                                streamedBody = new ClientBodyContent(async _ =>
+                                readChunk = async _ =>
                                 {
                                     Chunk chunk = await ctx.Request.ReadChunk().ConfigureAwait(false);
                                     return (chunk?.Data, chunk == null || chunk.IsFinal);
-                                });
+                                };
                             }
+
+                            // A compressed body (Compression.DecompressRequests) is decoded as it is forwarded, and
+                            // the size limit applies to the decoded bytes.
+                            if (state.RequestCodings != null)
+                                streamedBody = new ClientBodyContent(RequestDecompressor.Streamed(readChunk, state.RequestCodings), DecompressedBodyLimit(ep));
+                            else
+                                streamedBody = new ClientBodyContent(readChunk, ep.MaxRequestBodySize);
                             req.Content = streamedBody;
+                        }
+                        else if (state.DecodedRequestBody != null)
+                        {
+                            if (state.DecodedRequestBody.Length > 0) req.Content = new ByteArrayContent(state.DecodedRequestBody);
                         }
                         else if (ctx.Request.DataAsBytes != null && ctx.Request.DataAsBytes.Length > 0)
                         {
                             req.Content = new ByteArrayContent(ctx.Request.DataAsBytes);
                         }
+                        state.RequestBody = streamedBody;
 
                         if (req.Content != null)
                         {
@@ -2448,6 +2620,10 @@
                                 || key.Equals("content-type", StringComparison.OrdinalIgnoreCase))
                                 continue;
 
+                            // A decoded body is sent without the client's Content-Encoding.
+                            if (state.RequestCodings != null && key.Equals("content-encoding", StringComparison.OrdinalIgnoreCase))
+                                continue;
+
                             if (key.StartsWith("content-", StringComparison.OrdinalIgnoreCase))
                             {
                                 req.Content?.Headers.TryAddWithoutValidation(key, val);
@@ -2464,6 +2640,11 @@
                         string clientTe = ctx.Request.Headers?.Get("TE");
                         if (clientTe != null && clientTe.IndexOf("trailers", StringComparison.OrdinalIgnoreCase) >= 0)
                             req.Headers.TryAddWithoutValidation("TE", "trailers");
+
+                        // The handler takes the TLS server name from the Host header, so a configured server name is
+                        // sent as both.
+                        string tlsHost = OriginTls.HostHeader(origin);
+                        if (tlsHost != null) req.Headers.Host = tlsHost;
 
                         #endregion
 
@@ -2585,6 +2766,16 @@
                             }
                         }
 
+                        if (state.Cache != null
+                            && state.Cache.Fallback != null
+                            && !refreshOnly
+                            && (statusCode == 500 || statusCode == 502 || statusCode == 503 || statusCode == 504))
+                        {
+                            // stale-if-error: the caller answers with the stale entry instead of this error.
+                            state.StaleOnErrorStatus = statusCode;
+                            return ProxyOutcome.Failed;
+                        }
+
                         #region Response-Cache
 
                         string cacheResult = null;
@@ -2632,8 +2823,12 @@
                                 }
                             }
 
-                            ResponseCache.CountResult(ep.Identifier, cacheResult);
+                            // The request was counted (stale) when it was answered; the refresh is not another request.
+                            if (!refreshOnly) ResponseCache.CountResult(ep.Identifier, cacheResult);
                         }
+
+                        // A background refresh is done once the cache is updated; the client was answered already.
+                        if (refreshOnly) return ProxyOutcome.Completed;
 
                         #endregion
 
@@ -2793,7 +2988,7 @@
                         #endregion
                     }
                 }
-                catch (Exception) when (IsClientGone(ctx, clientToken))
+                catch (Exception) when (!refreshOnly && IsClientGone(ctx, clientToken))
                 {
                     clientDisconnected = true;
                     LogClientDisconnected(origin, ep, requestGuid, responseStarted ? "relaying the response" : (enteredSemaphore ? "waiting for the origin's response" : "queued for the origin"));

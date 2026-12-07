@@ -395,6 +395,15 @@ describe('compression', () => {
     expect(c.contentTypes).toContain('text/*');
   });
 
+  it('turns on request decompression and edits its limit', () => {
+    const { state } = setup();
+    openSection('Compression');
+    expect(screen.queryByLabelText('Largest decompressed body (bytes)')).toBeNull();
+    fireEvent.click(screen.getByLabelText('Decompress request bodies'));
+    type(screen.getByLabelText('Largest decompressed body (bytes)'), '1048576');
+    expect(state.current.compression).toMatchObject({ enabled: false, decompressRequests: true, maxDecompressedRequestBytes: 1048576 });
+  });
+
   it('reorders, adds, and removes encodings but keeps at least one', () => {
     const { state } = setup();
     openSection('Compression');
@@ -559,13 +568,15 @@ describe('EndpointPolicyEditor tooltips', () => {
 });
 
 describe('cache', () => {
-  it('enables caching and edits lifetime, size, retention, vary headers, and coalescing', () => {
+  it('enables caching and edits lifetime, size, retention, stale serving, vary headers, and coalescing', () => {
     const { state } = setup();
     openSection('Response cache');
     fireEvent.click(screen.getByLabelText('Enable response caching'));
     type(screen.getByLabelText('Default lifetime (seconds)'), '30');
     type(screen.getByLabelText('Largest stored body (bytes)'), '2048');
     type(screen.getByLabelText('Keep stale entries (seconds)'), '60');
+    type(screen.getByLabelText('Serve stale while refreshing (seconds)'), '30');
+    type(screen.getByLabelText('Serve stale on origin errors (seconds)'), '600');
     const vary = screen.getByLabelText('Extra vary headers');
     type(vary, 'X-Tenant');
     fireEvent.keyDown(vary, { key: 'Enter' });
@@ -578,6 +589,8 @@ describe('cache', () => {
       varyHeaders: ['X-Tenant'],
       coalesceMisses: false,
       cacheAuthenticated: false,
+      staleWhileRevalidateSeconds: 30,
+      staleIfErrorSeconds: 600,
     });
     expect(screen.getByRole('tab', { name: /^Response cache/ })).toHaveTextContent('Enabled');
   });

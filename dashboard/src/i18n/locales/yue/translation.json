@@ -1980,7 +1980,15 @@
       "breach": "避免經 HTTPS 壓縮將使用者輸入同機密資料（例如 CSRF 權杖）一齊回傳嘅回應；咁樣可能令機密資料受到 BREACH 攻擊。",
       "breachTip": "BREACH 利用壓縮後大小嘅差異，逐個字元還原機密資料。只提供公開資料或者唔含機密資料嘅 API 回應嘅端點唔受影響。",
       "moveUpTip": "優先用呢個編碼，而唔係上面嗰個",
-      "moveDownTip": "優先用下面嗰個編碼，而唔係呢個"
+      "moveDownTip": "優先用下面嗰個編碼，而唔係呢個",
+      "requestBodies": "請求主體",
+      "requestBodiesTip": "喺請求主體到達源站之前，解碼客戶端以壓縮形式傳送嘅請求主體。同上面嘅回應壓縮互相獨立。",
+      "decompressRequests": "解壓縮請求主體",
+      "decompressRequestsTip": "開啟後，以 Content-Encoding gzip、br 或 deflate（或者佢哋嘅列表）傳送嘅請求主體會被解碼，源站收到嘅主體唔會帶 Content-Encoding。其他編碼會原封不動咁轉發。無法解碼嘅主體會收到 400。gRPC 呼叫永遠唔會被改動。預設關閉。",
+      "decompressRequestsHint": "源站讀唔到壓縮咗嘅請求主體嘅時候用呢個選項。",
+      "maxDecompressedRequestBytes": "解壓縮後最大主體大小（位元組）",
+      "maxDecompressedRequestBytesTip": "解壓縮後超過呢個大小，或者超過端點嘅最大請求主體大小（如果嗰個較細）嘅主體，會收到 413。咁樣可以保護源站免受壓縮炸彈攻擊。設為 0 就只會限制最大請求主體大小。範圍 0 至 2,147,483,647；預設 104,857,600（100 MiB）。",
+      "maxDecompressedRequestBytesHint": "端點嘅最大請求主體大小亦適用於解壓縮後嘅大小。"
     },
     "pinning": {
       "help": "將鍵符合其中一個值嘅請求，路由去指定嘅已綁定來源伺服器。",
@@ -2077,7 +2085,25 @@
       },
       "protocolFallback": "退回較低版本",
       "protocolFallbackHint": "適用於 https 上嘅 HTTP/2 同 HTTP/3。",
-      "protocolFallbackTip": "開咗(預設)嘅話,來源唔協商所揀版本時 Switchboard 會用較低嘅 HTTP 版本。關咗嘅話請求會失敗。http 上嘅 h2c 唔會退回。"
+      "protocolFallbackTip": "開咗(預設)嘅話,來源唔協商所揀版本時 Switchboard 會用較低嘅 HTTP 版本。關咗嘅話請求會失敗。http 上嘅 h2c 唔會退回。",
+      "tls": "來源 TLS",
+      "tlsTip": "Switchboard 點樣連接 https 來源：憑證檢查、私人 CA、伺服器名稱同客戶端憑證。",
+      "tlsHttpOnly": "呢啲設定只會喺來源使用 https 時生效。",
+      "validateCertificate": "驗證來源嘅憑證",
+      "validateCertificateHint": "只應喺開發時關閉：連線仍然加密，但唔會驗證來源嘅身份。",
+      "validateCertificateTip": "開啟時（預設），憑證必須鏈接到受信任嘅根憑證，並且包含伺服器名稱。",
+      "trustedCaCertificateFile": "受信任 CA 檔案",
+      "trustedCaCertificateFileHint": "Switchboard 主機上包含 CA 憑證嘅 PEM 檔案，除咗系統嘅根憑證之外，呢個來源亦會信任佢。",
+      "trustedCaCertificateFileTip": "適用於用私人 CA 憑證嘅來源。替換檔案之後，再儲存一次來源就會重新載入。",
+      "serverName": "伺服器名稱",
+      "serverNameHint": "會以 SNI 同 Host 標頭傳送，並同憑證核對。留空就用主機名稱。",
+      "serverNameTip": "適用於經 IP 位址連接、但憑證寫明主機名稱嘅來源，或者按 SNI 路由嘅前端。",
+      "clientCertificateFile": "客戶端憑證檔案",
+      "clientCertificateFileHint": "Switchboard 主機上嘅 PEM 憑證（配合下面嘅金鑰檔案）或者 PKCS#12 .pfx 或 .p12 檔案。金鑰唔可以有密碼保護。",
+      "clientCertificateFileTip": "用於雙向 TLS，提供俾來源。",
+      "clientKeyFile": "客戶端金鑰檔案",
+      "clientKeyFileHint": "PEM 客戶端憑證嘅 PEM 私密金鑰。",
+      "clientKeyFileTip": "如果金鑰已經喺憑證檔案入面，或者憑證係 PKCS#12，就留空。"
     },
     "settings": {
       "forwarding": "轉發",
@@ -2275,7 +2301,9 @@
       "acmeTerms": "自動 TLS：要開啟，請接受 ACME 服務嘅服務條款。",
       "acmeHostName": "自動 TLS：「{{value}}」無法簽發憑證（唔支援萬用字元、IP 位址、localhost 呢類單一標籤名稱同格式錯誤嘅名稱）。",
       "acmeEab": "自動 TLS：外部帳戶金鑰 ID 同 HMAC 金鑰要兩個都填，或者兩個都唔填。",
-      "acmeKeyType": "自動 TLS：未知嘅金鑰類型「{{value}}」。"
+      "acmeKeyType": "自動 TLS：未知嘅金鑰類型「{{value}}」。",
+      "tlsServerName": "來源 TLS 伺服器名稱必須係主機名稱。",
+      "tlsKeyWithoutCert": "來源 TLS 客戶端金鑰檔案需要配合客戶端憑證檔案。"
     },
     "showTip": "以純文字顯示密鑰，方便你核對。請確保冇人睇到你嘅螢幕。",
     "hideTip": "再次遮蔽密鑰。",
@@ -2314,7 +2342,7 @@
       "retry": "邊啲上游失敗會喺另一個來源重試，連同退避同重試預算。",
       "timeouts": "連線、等待回應標頭同串流閒置間隔嘅獨立時間限制。逾時會傳回 504。",
       "pinning": "喺負載平衡運行之前，將特定用戶、租戶或裝置送到指定來源。",
-      "compression": "為支援壓縮嘅客戶端壓縮來自源站嘅回應（Brotli、gzip、Deflate）。預設關閉。",
+      "compression": "為支援壓縮嘅客戶端壓縮來自源站嘅回應（Brotli、gzip、Deflate），亦可以選擇解壓縮已壓縮嘅請求主體。預設關閉。",
       "cache": "儲存來源嘅回應，並用快取答覆重複請求，跟從來源嘅 Cache-Control、Expires、ETag、Last-Modified 同 Vary。"
     },
     "badgeTips": {
@@ -2330,7 +2358,7 @@
       "affinity": "基於 cookie 嘅會話親和性已開啟：客戶端會保持喺已簽署 cookie 所指定嘅來源。",
       "hosts": "此端點只回應特定 Host 名稱。",
       "headerRules": "標頭規則會新增、設定或移除請求或回應標頭。",
-      "compression": "對傳送咗相符 Accept-Encoding 標頭嘅客戶端壓縮回應。",
+      "compression": "對傳送咗相符 Accept-Encoding 標頭嘅客戶端壓縮回應，或者喺已壓縮嘅請求主體到達源站之前將佢解碼。",
       "cache": "回應快取已開啟：重複嘅 GET 同 HEAD 請求可以由快取答覆（X-Cache: HIT）。"
     },
     "cache": {
@@ -2357,7 +2385,13 @@
       "cacheAuthenticatedHint": "就算開咗，對已驗證請求（Authorization 標頭或者有效嘅 API 金鑰）嘅回應都只會喺標明 public、s-maxage 或 must-revalidate 時先儲存同埋同其他呼叫者共用。",
       "cacheAuthenticatedWarning": "來源錯誤標記為 public 嘅回應可能會畀其他用戶收到。只有當 API 嘅共用回應係刻意標記為 public 先好啟用。",
       "cacheAuthenticatedWarningTip": "快取會信任來源嘅 Cache-Control 標頭。",
-      "storeNote": "項目存放喺邊（記憶體或 PepperX）喺「設定」嘅「回應快取儲存區」設定。喺「設定」嘅「回應快取」清除項目。"
+      "storeNote": "項目存放喺邊（記憶體、PepperX 或 Redis）喺「設定」嘅「回應快取儲存區」設定。喺「設定」嘅「回應快取」清除項目。",
+      "staleWhileRevalidateSeconds": "更新期間提供過期項目（秒）",
+      "staleWhileRevalidateSecondsHint": "項目過期之後，喺一個請求更新佢期間，呢段時間內照用佢答覆。0 代表關閉；來源嘅 stale-while-revalidate 優先。",
+      "staleWhileRevalidateSecondsTip": "RFC 5861 stale-while-revalidate。永遠唔適用於標記咗 must-revalidate 或 no-cache 嘅回應。",
+      "staleIfErrorSeconds": "來源出錯時提供過期項目（秒）",
+      "staleIfErrorSecondsHint": "項目過期之後，當來源失敗（冇回應、逾時、500、502、503 或 504）時，呢段時間內照用佢答覆。0 代表關閉；來源嘅 stale-if-error 優先。",
+      "staleIfErrorSecondsTip": "RFC 5861 stale-if-error。永遠唔適用於標記咗 must-revalidate 或 no-cache 嘅回應。"
     },
     "cachePanel": {
       "title": "回應快取",
@@ -2413,7 +2447,7 @@
         "bytes": "大小",
         "bytesTip": "記憶體儲存區佔用嘅位元組。PepperX 唔會報告。",
         "hitRatio": "命中率",
-        "hitRatioTip": "命中同重新驗證喺快取端點所有請求（包括略過）之中嘅比例。",
+        "hitRatioTip": "命中、重新驗證同過期答覆喺快取端點所有請求（包括略過）之中嘅比例。",
         "hits": "命中",
         "hitsTip": "由新鮮項目答覆嘅請求。",
         "misses": "未命中",
@@ -2423,7 +2457,9 @@
         "bypasses": "略過",
         "bypassesTip": "冇用快取嘅請求：no-store、已驗證、gRPC 或 only-if-cached 未命中。",
         "stores": "儲存次數",
-        "storesTip": "寫入快取嘅來源回應。"
+        "storesTip": "寫入快取嘅來源回應。",
+        "stale": "過期答覆",
+        "staleTip": "由過期項目答覆嘅請求：喺佢更新期間（stale-while-revalidate），或者因為來源失敗（stale-if-error）。"
       }
     },
     "acmePanel": {

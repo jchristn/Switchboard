@@ -31,6 +31,8 @@ policy is documented field by field in the new [POLICIES.md](POLICIES.md). Read
   still removes them from `Webserver.Headers.DefaultHeaders` in settings files written by earlier versions
 - New dependency: Microsoft.IdentityModel.JsonWebTokens 8.25.0, for JWT validation
 - New dependency: StackExchange.Redis 3.5.0, for the Redis response cache store
+- The Docker image installs libmsquic from Microsoft's package repository, so HTTP/3 works to clients and to
+  origins
 - The Microsoft.Data.SqlClient update removes the vulnerable `System.Security.Cryptography.Pkcs` transitive
   dependency (GHSA-846f-f764-76mx, high; GHSA-2fmv-rv2c-59x7, moderate)
 - Test dependencies: Touchstone 0.2.0 -> 1.1.0 (the xUnit host moves from the deprecated
@@ -87,7 +89,14 @@ policy is documented field by field in the new [POLICIES.md](POLICIES.md). Read
   `Http11` (default), `Http2` (ALPN over https, prior-knowledge h2c over http), `Http3` (https only; needs QUIC
   on the host), or `MatchClient`. `ProtocolFallback` (default true) allows a lower version when the origin does
   not negotiate the chosen one. Health checks use the same version, and `switchboard_origin_requests_total`
-  gains a `protocol` label
+  gains a `protocol` label. HTTP/2 over TLS and HTTP/3 to origins are covered by tests (HTTP/3 on Linux with
+  libmsquic)
+- **Origin TLS.** Origin `Connection.Tls` sets how Switchboard connects to an https origin, for proxied
+  requests, WebSocket tunnels, and health checks: `ValidateCertificate` (default true; false accepts any
+  certificate, for development), `TrustedCaCertificateFile` (a PEM file of CAs trusted for this origin in
+  addition to the system's roots), `ServerName` (the SNI name and the name checked in the certificate, also
+  sent as `Host`), and `ClientCertificateFile` with `ClientKeyFile` (a PEM or PKCS#12 client certificate for
+  mutual TLS to the origin). Saving an https origin checks that its files can be read
 - **POST and PATCH fail over when the origin never got them.** When the connection to an origin is refused, DNS
   or the TLS handshake fails, or the connect timeout fires, before any request body was sent, a
   non-idempotent request is retried on the next origin (within `MaxRetries`). A POST that may have reached the
@@ -99,6 +108,10 @@ policy is documented field by field in the new [POLICIES.md](POLICIES.md). Read
   → `UNAVAILABLE`, and so on) instead of HTTP statuses gRPC clients cannot read. gRPC responses are never
   compressed. Unary, server-streaming, client-streaming, and bidirectional calls are supported: request
   messages reach the origin as the client sends them
+- **`MaxRequestBodySize` for streamed bodies.** An endpoint's limit now also applies to bodies with no
+  declared length (HTTP/1.1 chunked uploads and gRPC calls): the bytes are counted as they stream, and the
+  request is stopped with `413` (`RESOURCE_EXHAUSTED` on gRPC) when they pass the limit, before the excess
+  reaches the origin
 - **Mapping fields in `sb.json`.** An endpoint's `OriginServers` entries can be objects with `Identifier`,
   `Weight`, `Priority`, `CanaryHeader`, and `CanaryValue`, so a primary/standby pair can be configured from
   the settings file (`{ "Identifier": "standby", "Priority": 1 }`). Plain identifier strings still work
@@ -149,7 +162,7 @@ policy is documented field by field in the new [POLICIES.md](POLICIES.md). Read
 - **HTTP/2, HTTP/3, and mTLS on the listener.** Watson's `Webserver.Protocols`, `Webserver.AltSvc`, and
   `Webserver.Ssl.MutuallyAuthenticate` settings are now documented (README and POLICIES.md); they already
   passed through `sb.json`. HTTP/2 is verified by tests over TLS and as h2c (`EnableHttp2Cleartext`). HTTP/3
-  requires QUIC (libmsquic) and is not covered by tests. With mTLS, client certificates must chain to a CA
+  requires QUIC (libmsquic, now in the Docker image) and is covered by tests on Linux. With mTLS, client certificates must chain to a CA
   trusted by the host operating system: Watson 8.0.1 installs no custom validation callback, and
   `AcceptInvalidAcertificates` does not make self-signed client certificates work
 
@@ -160,7 +173,12 @@ policy is documented field by field in the new [POLICIES.md](POLICIES.md). Read
   `HEAD`, `204`/`304`, `no-transform`, and responses the origin already encoded pass through unchanged.
   Compressed responses get `Vary: Accept-Encoding` and a weak `ETag`. New counters
   `switchboard_compressed_responses_total`, `switchboard_compression_bytes_total` (original and compressed),
-  and `switchboard_compression_skipped_total` (by reason). Request bodies are not decompressed
+  and `switchboard_compression_skipped_total` (by reason). Optional request body decompression
+  (`Compression.DecompressRequests`, off by default): gzip, br, and deflate bodies, buffered or chunked, are
+  decoded before forwarding and sent without `Content-Encoding`; other encodings pass through unchanged. The
+  decoded size is limited by `MaxRequestBodySize` and `MaxDecompressedRequestBytes` (100 MiB by default), with
+  `413` past it, so compression bombs never reach the origin; undecodable bodies get `400`
+  (`bad_content_encoding`); gRPC is never touched. New counter `switchboard_decompressed_requests_total`.
 - **Response caching.** Endpoint `Cache` stores origin responses and serves later requests from the store,
   following RFC 9111 as a shared cache. Off by default. What is stored and for how long comes from the
   origin's `Cache-Control`, `Expires`, `ETag`, `Last-Modified`, and `Vary`; the endpoint adds a default
@@ -171,7 +189,9 @@ policy is documented field by field in the new [POLICIES.md](POLICIES.md). Read
   `Set-Cookie`, `Vary: *`, streamed responses, and authenticated requests (`Authorization` or a valid API key) without `public` are never stored. Request
   `no-cache`, `max-age`, and `only-if-cached` (`504` when nothing is cached) are honored. Entries hold the
   origin's body and are compressed on the way out, so one entry serves every `Accept-Encoding`. Responses
-  carry `X-Cache` (`HIT`, `MISS`, `REVALIDATED`, `BYPASS`) and `Age` on hits. The store is global
+  carry `X-Cache` (`HIT`, `MISS`, `REVALIDATED`, `STALE`, `BYPASS`) and `Age` on hits. `StaleWhileRevalidateSeconds`
+  and `StaleIfErrorSeconds` (and the origin's `stale-while-revalidate` and `stale-if-error`, RFC 5861) serve
+  an expired entry at once while one request refreshes it, or instead of an error when the origin fails. The store is global
   `ResponseCache`: in memory (LRU with a size cap, the default), a [PepperX](https://github.com/jchristn/PepperX)
   node (Durable or Memory mode), or a Redis server, the last two shared by every instance and kept across
   Switchboard restarts. An unreachable store is treated as an empty cache. See [CACHING.md](CACHING.md)

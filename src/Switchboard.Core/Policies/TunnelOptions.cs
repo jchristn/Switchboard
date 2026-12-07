@@ -28,6 +28,11 @@ namespace Switchboard.Core.Policies
         public bool Ssl { get; set; } = false;
 
         /// <summary>
+        /// The origin's TLS settings, used when <see cref="Ssl"/> is true. Null is the defaults.
+        /// </summary>
+        public OriginTlsSettings? Tls { get; set; } = null;
+
+        /// <summary>
         /// The complete HTTP/1.1 request head sent to the origin, ending with an empty line.
         /// </summary>
         public string RequestHead { get; set; } = "";

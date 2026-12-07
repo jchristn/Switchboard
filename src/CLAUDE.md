@@ -126,6 +126,17 @@ v6 request policies. The source files are the spec; `POLICIES.md` at the repo ro
   `RendezvousHasher`, `ErrorResponseRenderer`, `HealthProbeEvaluator`, `ApiKeyAuthenticator`). Stateful,
   thread-safe services: `RateLimiter`, `RetryBudget`, `JwtAuthenticator` (JWKS cache), `CachedCredentialLookup`,
   `OriginHttpClientCache` (pooled `SocketsHttpHandler` per origin, no redirects, no cookies), `AffinityCookieCodec`.
+  `OriginTls` applies origin `Connection.Tls` (validation, private CA, server name, client certificate) to the
+  proxy handler, the health check handler, and WebSocket tunnels; `ServerName` is also sent as `Host`, because
+  the handler takes SNI from the Host header. `ClientBodyContent` enforces endpoint `MaxRequestBodySize` on
+  streamed bodies (`RequestBodyTooLargeException`; the gateway answers 413, `RESOURCE_EXHAUSTED` on gRPC).
+  `RequestDecompressor` decodes request bodies for `Compression.DecompressRequests`: buffered bodies once, early in
+  `DefaultRoute` (`ProxyAttemptState.DecodedRequestBody`), chunked ones while streaming (wrapping the
+  `ClientBodyContent` reader; `ClientBodyContent.Malformed` leads to 400). The client's `Content-Encoding` is not
+  forwarded when `ProxyAttemptState.RequestCodings` is set.
+- Origin TLS tests (`V6OriginTlsSuites`) mint a CA per run. Watson rejects client certificates the OS does not
+  trust, so the mutual TLS origin is a small `SslStream` server. HTTP/3 cases skip without QUIC (macOS); run them
+  on Linux with libmsquic (the SDK image plus `apt-get install libmsquic` from packages.microsoft.com).
 - `RequestFacts` is the per-request view (resolved client IP, peer IP, scheme, host, port, headers, query,
   cookies, route parameters, endpoint, origin, identity) used by templates, key sources, and conditions.
 - `PolicyValidator` validates endpoint, origin, and global policies (management API `400`, `/config/validate`
@@ -153,7 +164,16 @@ the repo root documents it end to end.
 - Live store tests: `V6Int_CacheStores` (`V6CacheSuites.Stores.cs`) with `Harness/CacheStoreFixture` (Redis,
   PepperX Memory and Durable nodes in Docker, shared per process; skipped without Docker).
 - `ResponseCacheService`: lookup, store, purge, counters, and miss coalescing (`JoinFillAsync` returns a
-  `FillTicket`; the leader's disposal releases waiters).
+  `FillTicket`; the leader's disposal releases waiters). `TryBeginRefresh` hands out one stale-while-revalidate
+  refresh lease per key.
+- Stale serving: `HttpCacheRules.StaleWhileRevalidateSeconds`/`StaleIfErrorSeconds` (directive over policy, 0
+  for must-revalidate, proxy-revalidate, no-cache). A stale-while-revalidate hit is sent by
+  `TryServeFromCacheAsync`, which then returns false with `CacheRequestState.RefreshOnly`: the rest of the
+  pipeline runs as a cache refresh (`ProxyRequest` uses no client token and returns after storing; errors are
+  dropped; `SendErrorAsync` does nothing once a response was sent). stale-if-error keeps the entry in
+  `CacheRequestState.Fallback`; `TryServeStaleOnErrorAsync` serves it before 502/503/504, and `ProxyRequest`
+  returns `Failed` (setting `ProxyAttemptState.StaleOnErrorStatus`) for a 500/502/503/504 when a fallback
+  exists.
 - `GatewayService`: `TryServeFromCacheAsync` runs after the WebSocket check and before origin selection
   (`ServeCachedAsync` sends a hit with `Age`, decorations, conditional `304`, and compression). In
   `ProxyRequest`, the client's conditionals are replaced by the stored validators (`ApplyCacheConditionals`),

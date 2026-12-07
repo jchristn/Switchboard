@@ -445,12 +445,13 @@ describe('SettingsView with v6 settings', () => {
 
   it('shows cache statistics and purges one path after confirmation', async () => {
     const c = client();
-    c.getCacheStats = vi.fn().mockResolvedValue({ store: 'memory', entries: 4, bytes: 2048, hits: 30, misses: 8, revalidations: 2, bypasses: 0, stores: 9, endpoints: ['catalog'] });
+    c.getCacheStats = vi.fn().mockResolvedValue({ store: 'memory', entries: 4, bytes: 2048, hits: 28, misses: 8, revalidations: 2, stale: 2, bypasses: 0, stores: 9, endpoints: ['catalog'] });
     c.purgeCache = vi.fn().mockResolvedValue({ deletedKeys: 2 });
     mocks.auth.apiClient = c;
     render(<MemoryRouter><SettingsView /></MemoryRouter>);
     const hitRatio = (await screen.findByText('Hit ratio')).closest('.pol-cache__stat');
     expect(hitRatio).toHaveTextContent('80');
+    expect((await screen.findByText('Stale')).closest('.pol-cache__stat')).toHaveTextContent('2');
     expect(screen.getByText(/Endpoints with caching on: catalog/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Endpoint'), { target: { value: 'catalog' } });
     fireEvent.change(screen.getByLabelText('What to delete'), { target: { value: 'path' } });

@@ -121,7 +121,7 @@ Consequences worth knowing:
 | 401 | `AuthenticationFailed` | Built-in API key or JWT authentication failed, or the auth callback rejected the request |
 | 401 | `TokenExpired` | The JWT was well formed and correctly signed but expired |
 | 403 | `Forbidden` | The endpoint's IP filter rejected the client |
-| 413 | `TooLarge` | Request body larger than the endpoint's `MaxRequestBodySize` |
+| 413 | `TooLarge` | Request body larger than the endpoint's `MaxRequestBodySize`: a declared `Content-Length` is checked up front; a body with none (HTTP/1.1 chunked, gRPC) is counted as it streams and stopped when it passes the limit, before the excess reaches the origin |
 | 429 | `SlowDown` | Endpoint rate limit exhausted, or the selected origin's concurrency threshold reached |
 | 502 | `BadGateway` | No origin was available, or every attempt failed without a timeout |
 | 503 | `ServiceUnavailable` | Endpoint in maintenance (status configurable), or a `Reject` pinning rule's origin is unavailable |
@@ -768,6 +768,8 @@ covers encodings the client does not name, `q=0` refuses one, and `x-gzip` count
 | `MinSizeBytes` | int | `1024` | 0-10,485,760 | Buffered responses smaller than this are sent uncompressed. Not checked for chunked responses, whose size is unknown |
 | `ContentTypes` | string[] | see below | at most 64 | Response types to compress: `type/subtype`, `type/*`, `type/*+suffix`, or `*/*`. Parameters such as `charset` are ignored. Null restores the default |
 | `CompressStreaming` | bool | `true` | | Compress chunked responses as one stream, flushing after every chunk so each one still arrives as soon as the origin sends it |
+| `DecompressRequests` | bool | `false` | | Decode compressed request bodies before forwarding them (see [Request bodies](#request-bodies)). Independent of `Enabled` |
+| `MaxDecompressedRequestBytes` | long | `104857600` (100 MiB) | 0-2,147,483,647 | Largest decoded request body; `0` leaves only `MaxRequestBodySize` |
 
 The default `ContentTypes` are `text/*`, `application/json`, `application/*+json`, `application/x-ndjson`,
 `application/xml`, `application/*+xml`, `application/javascript`, `application/graphql-response+json`, and
@@ -798,17 +800,41 @@ gateway)`.
 > compression off for such endpoints, or keep secrets out of compressed bodies. APIs that return only public
 > data, or no secrets in the body, are not affected.
 
-Request bodies are not decompressed; they are forwarded as the client sent them.
-
 ```json
 "Compression": {
   "Enabled": true,
   "Encodings": [ "Brotli", "Gzip" ],
   "Level": "Fastest",
   "MinSizeBytes": 1024,
-  "CompressStreaming": true
+  "CompressStreaming": true,
+  "DecompressRequests": true,
+  "MaxDecompressedRequestBytes": 104857600
 }
 ```
+
+#### Request bodies
+
+By default request bodies are forwarded exactly as the client sent them, `Content-Encoding` included. With
+`DecompressRequests`, a body sent with `Content-Encoding` `gzip` (or `x-gzip`), `br`, or `deflate` (zlib, as HTTP
+defines it), or a list of them such as `gzip, br`, is decoded first: the origin receives the decoded body with
+no `Content-Encoding` and a matching `Content-Length` (or chunked, for a chunked upload). This is for origins that
+cannot read compressed request bodies. It does not depend on `Enabled`, which compresses responses.
+
+- **Other encodings** (`zstd`, for example, or a list with any coding the gateway does not decode) are forwarded
+  unchanged, header included, so an origin that understands them still can.
+- **Buffered bodies** (with a `Content-Length`, and every HTTP/2 and HTTP/3 body) are decoded once, before an
+  origin is chosen, so a retry sends the same decoded bytes. **Chunked uploads** are decoded as they stream.
+- **Size.** The decoded size is limited to the smaller of the endpoint's `MaxRequestBodySize` and
+  `MaxDecompressedRequestBytes` (when set). A body that expands past it is answered with `413`
+  (policy label `body_too_large`), before it reaches the origin for a buffered body, and before any of the
+  excess does for a chunked one. This protects origins from compression bombs: a few kilobytes of gzip can
+  expand to gigabytes. `MaxRequestBodySize` is also still checked against the compressed `Content-Length`.
+- **Bad data.** A body that is not valid for its coding is answered with `400` (policy label
+  `bad_content_encoding`). A compressed stream that simply ends early is not detected by .NET's decoders; the
+  origin receives what could be decoded.
+- **gRPC** calls are never decoded: gRPC compresses each message itself (`grpc-encoding`).
+- Request history captures the decoded body. Each decoded request counts once in
+  `switchboard_decompressed_requests_total` (by endpoint and encoding).
 
 ### Cache
 
@@ -827,6 +853,8 @@ default lifetime, extra vary headers, and limits. The store is set globally in
 | `CacheAuthenticated` | bool | `false` | | Use the cache for authenticated requests. Even then, a response to an authenticated request (an `Authorization` header, or a key that passed the endpoint's authentication) is stored only when it has `public`, `s-maxage`, or `must-revalidate` |
 | `StaleRetentionSeconds` | int | `3600` | 0-604,800 | How long an entry with an `ETag` or `Last-Modified` is kept after it goes stale, so it can be revalidated with a `304` instead of fetched again |
 | `CoalesceMisses` | bool | `true` | | Concurrent misses for one URL wait for the first one's response instead of all going to the origin |
+| `StaleWhileRevalidateSeconds` | int | `0` | 0-604,800 | Seconds past expiry during which a stale entry is served at once (`X-Cache: STALE`) while one request refreshes it from the origin. The origin's `stale-while-revalidate` directive takes precedence. `0` is off |
+| `StaleIfErrorSeconds` | int | `0` | 0-604,800 | Seconds past expiry during which a stale entry is served (`X-Cache: STALE`) instead of an error when the origin fails. The origin's `stale-if-error` directive takes precedence. `0` is off |
 
 **What is cached.** `GET` responses with status 200, 203, 204, 300, 301, 308, 404, 405, 410, 414, or 501 and
 a known size up to `MaxEntryBytes`. `HEAD` is answered from a `GET`'s entry. The key is the endpoint, the
@@ -863,9 +891,16 @@ origin, revalidating when the entry has a validator. `max-age=N` refuses entries
 stored body. The client's own conditional headers are not forwarded on a cacheable request; the gateway
 answers them, from the entry or from the origin's full response, with `304` when they match.
 
+**Stale entries.** With `StaleWhileRevalidateSeconds` (or the origin's `stale-while-revalidate`), an entry
+that expired less than that long ago is sent at once and then refreshed from the origin, one refresh per entry
+at a time. With `StaleIfErrorSeconds` (or `stale-if-error`), it is sent instead of an error when the origin
+cannot answer (no origin, connection failure, timeout, `500`, `502`, `503`, `504`). Neither applies to
+responses marked `must-revalidate`, `proxy-revalidate`, or `no-cache`. See
+[CACHING.md](CACHING.md#serving-stale-entries).
+
 **Response headers.** `X-Cache` on every response of a caching endpoint: `HIT` (from the cache), `MISS` (from
-the origin), `REVALIDATED` (from the cache after a `304` from the origin), or `BYPASS`. A hit also carries
-`Age`. CORS, rate limit, and response-phase [HeaderRules](#headerrules) are applied to hits as to origin
+the origin), `REVALIDATED` (from the cache after a `304` from the origin), `STALE` (an expired entry, see
+above), or `BYPASS`. A hit or stale answer also carries `Age`. CORS, rate limit, and response-phase [HeaderRules](#headerrules) are applied to hits as to origin
 responses, and `x-sb-origin-id` names the origin that produced the entry. Remove `X-Cache` with a response
 header rule if you do not want it exposed.
 
@@ -973,11 +1008,40 @@ not store cookies (`Set-Cookie` from the origin goes to the client; nothing is r
 
 Health checks use the same version (`MatchClient` probes with HTTP/1.1). The negotiated version is recorded as
 the `protocol` label of `switchboard_origin_requests_total` (`1.1`, `2`, `3`, or `unknown` when no response
-arrived) and as `network.protocol.version` on the proxy span. HTTP/3 to origins is implemented but not covered
-by the automated tests.
+arrived) and as `network.protocol.version` on the proxy span. HTTP/3 needs libmsquic, which the Docker image
+includes; on Windows 11 and Windows Server 2022 it is built in, and on macOS it is not available.
 
 ```json
 "Connection": { "DnsRefreshSeconds": 60, "IdleConnectionSeconds": 90, "MaxConnections": 200, "Protocol": "Http2", "ProtocolFallback": true }
+```
+
+#### Connection.Tls
+
+TLS to an `Ssl: true` origin: proxied requests, WebSocket tunnels, and health checks. Ignored for http origins.
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `ValidateCertificate` | bool | `true` | The origin's certificate must chain to a trusted root and name the server. `false` accepts any certificate: the connection is still encrypted, but the origin is not authenticated. For development only |
+| `TrustedCaCertificateFile` | string | `null` | A PEM file of CA certificates trusted for this origin in addition to the system's roots, for origins with certificates from a private CA. A certificate from another CA, or one that names another host, is still refused |
+| `ServerName` | string | `null` | The name sent in SNI and checked against the certificate, when it differs from `Hostname` (an origin reached by IP address, or a front end that routes on SNI). It is also the `Host` header of requests and health checks to the origin, with the port when it is not 443 (a health check's `HostHeader` still wins): .NET's HTTP client takes the TLS server name from the `Host` header, so the two are always the same |
+| `ClientCertificateFile` | string | `null` | A client certificate presented to the origin (mutual TLS): a PEM certificate, with its key in `ClientKeyFile`, or a PKCS#12 (`.pfx`, `.p12`) file holding both. The key must not be password-protected; protect the file with permissions |
+| `ClientKeyFile` | string | `null` | The PEM private key of a PEM `ClientCertificateFile`. Empty when the key is in the certificate file or the certificate is PKCS#12 |
+
+Files are paths on the Switchboard host (mount them into the container). They are read when an origin's
+connections are first made, so after replacing a file, save the origin again (or restart) to use it; saving an
+https origin checks that its files can be read. A file that cannot be read fails that origin's requests with
+`502` and its health checks, and is read again on the next request once it is fixed.
+
+```json
+"Connection": {
+  "Protocol": "Http2",
+  "Tls": {
+    "TrustedCaCertificateFile": "/certs/internal-ca.pem",
+    "ServerName": "orders.internal.example.com",
+    "ClientCertificateFile": "/certs/gateway.pem",
+    "ClientKeyFile": "/certs/gateway.key"
+  }
+}
 ```
 
 ---
@@ -1050,8 +1114,9 @@ A request is treated as gRPC when it arrives over HTTP/2 or HTTP/3 with `Content
   header.
 - **Not supported:** gRPC-Web is not translated.
 - **Request bodies are not captured or logged** for gRPC calls (they are streamed, so they can be read only
-  once), and an endpoint's `MaxRequestBodySize` is checked against the declared `Content-Length` only, which
-  gRPC clients usually do not send. The listener-wide `Webserver.IO.MaxRequestBodySize` still applies.
+  once). An endpoint's `MaxRequestBodySize` is enforced as the messages stream: when the bytes received pass
+  it, the call ends with `RESOURCE_EXHAUSTED` and nothing past the limit reaches the origin. Request trailers
+  from the client are not forwarded (.NET's HTTP client cannot send them; gRPC clients do not use them).
 - **Idle timeouts** apply to gRPC streams like any response: a long-lived stream that can stay quiet for longer
   than the endpoint's idle timeout needs a larger one.
 - **Gateway errors become gRPC statuses.** gRPC clients ignore the HTTP status, so on a gRPC call every error
@@ -1064,6 +1129,7 @@ A request is treated as gRPC when it arrives over HTTP/2 or HTTP/3 with `Content
   | `401` | `UNAUTHENTICATED` (16) |
   | `403` | `PERMISSION_DENIED` (7) |
   | `404` | `UNIMPLEMENTED` (12) |
+  | `413` (body over `MaxRequestBodySize`) | `RESOURCE_EXHAUSTED` (8) |
   | `429`, `502`, `503`, `504` | `UNAVAILABLE` (14) |
   | anything else | `UNKNOWN` (2) |
 
@@ -1229,6 +1295,7 @@ New OpenTelemetry instruments in v6.0.0 (all counters unless noted):
 | `switchboard_compressed_responses_total` | endpoint, encoding (`br`, `gzip`, `deflate`) | Responses compressed by the gateway |
 | `switchboard_compression_bytes_total` | endpoint, encoding, stage (`original`, `compressed`) | Body bytes before and after compression; the ratio is the savings |
 | `switchboard_compression_skipped_total` | endpoint, reason | Responses sent uncompressed on an endpoint with compression on (see [Compression](#compression) for reasons) |
+| `switchboard_decompressed_requests_total` | endpoint, encoding (the client's `Content-Encoding`, such as `gzip`) | Request bodies decoded before forwarding ([Request bodies](#request-bodies)) |
 | `switchboard_cache_requests_total` | endpoint, result (`hit`, `miss`, `revalidated`, `bypass`, `unavailable`) | Requests on endpoints with [Cache](#cache) enabled; `unavailable` is an `only-if-cached` miss |
 | `switchboard_cache_bytes_served_total` | endpoint | Body bytes sent from the cache |
 | `switchboard_cache_stores_total` | endpoint | Responses stored |

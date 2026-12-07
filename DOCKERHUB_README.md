@@ -47,7 +47,7 @@ granular timeouts, response compression, and response caching. See [POLICIES.md]
 - Header rules with template variables, configurable CORS, per-endpoint IP allow and deny lists, and
   trusted-proxy handling of `X-Forwarded-*` and `Forwarded`
 - Maintenance mode and templated error responses
-- WebSockets, chunked transfer, and Server-Sent Events; HTTP/2, HTTP/3, and mTLS on the listener
+- WebSockets, chunked transfer, and Server-Sent Events; HTTP/2, HTTP/3 (libmsquic is in the image), and mTLS on the listener; HTTP/2 and HTTP/3 to origins, with per-origin TLS (private CA, server name, client certificates)
 - Automatic TLS certificates from Let's Encrypt or any ACME service (publish port 80 for the HTTP-01 challenge)
 - URL rewriting before forwarding (handy for API versioning)
 - OpenTelemetry metrics and traces (OTLP); Compose bundles a turnkey Prometheus + Tempo + Loki + Grafana

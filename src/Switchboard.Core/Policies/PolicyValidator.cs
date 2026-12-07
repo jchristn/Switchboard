@@ -286,6 +286,17 @@ namespace Switchboard.Core.Policies
             if (secure == false && policies.Connection.Protocol == OriginProtocolEnum.Http3)
                 errors.Add("Connection Protocol Http3 requires an https origin (Ssl true); HTTP/3 runs over QUIC with TLS.");
 
+            OriginTlsSettings tls = policies.Connection.Tls;
+            if (tls.ServerName != null && (tls.ServerName.Contains(' ') || tls.ServerName.Contains('/') || tls.ServerName.Contains(':')))
+                errors.Add("Connection Tls ServerName must be a host name.");
+            if (tls.ClientKeyFile != null && tls.ClientCertificateFile == null)
+                errors.Add("Connection Tls ClientKeyFile requires ClientCertificateFile.");
+            if (secure != false)
+            {
+                string? fileProblem = OriginTls.Check(tls);
+                if (fileProblem != null) errors.Add(fileProblem);
+            }
+
             return errors;
         }
 

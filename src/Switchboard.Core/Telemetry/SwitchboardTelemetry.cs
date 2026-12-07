@@ -166,6 +166,9 @@ namespace Switchboard.Core.Telemetry
         private static readonly Counter<long> _CompressionBytesTotal = Meter.CreateCounter<long>(
             "switchboard_compression_bytes_total", "By", "Response body bytes before and after gateway compression, by endpoint, encoding, and stage (original, compressed).");
 
+        private static readonly Counter<long> _DecompressedRequestsTotal = Meter.CreateCounter<long>(
+            "switchboard_decompressed_requests_total", "{request}", "Request bodies decoded by the gateway before forwarding, by endpoint and encoding (the Content-Encoding the client sent).");
+
         private static readonly Counter<long> _CompressionSkippedTotal = Meter.CreateCounter<long>(
             "switchboard_compression_skipped_total", "{response}", "Responses relayed uncompressed on endpoints with compression enabled, by endpoint and reason.");
 
@@ -607,6 +610,18 @@ namespace Switchboard.Core.Telemetry
                 new KeyValuePair<string, object?>("endpoint", endpoint),
                 new KeyValuePair<string, object?>("encoding", encoding),
                 new KeyValuePair<string, object?>("stage", "compressed"));
+        }
+
+        /// <summary>
+        /// Record a request body decoded before forwarding (<c>Compression.DecompressRequests</c>).
+        /// </summary>
+        /// <param name="endpoint">Endpoint identifier.</param>
+        /// <param name="encoding">The client's Content-Encoding, normalized (for example <c>gzip</c> or <c>gzip, br</c>).</param>
+        public static void RecordRequestDecompressed(string endpoint, string encoding)
+        {
+            _DecompressedRequestsTotal.Add(1,
+                new KeyValuePair<string, object?>("endpoint", endpoint),
+                new KeyValuePair<string, object?>("encoding", encoding));
         }
 
         /// <summary>

@@ -1980,7 +1980,15 @@
       "breach": "Avoid compressing responses that echo user input next to secrets (such as CSRF tokens) over HTTPS; this can expose the secret to a BREACH attack.",
       "breachTip": "BREACH uses differences in compressed size to recover secrets one character at a time. Endpoints that serve only public data or API responses without secrets are not affected.",
       "moveUpTip": "Prefer this encoding over the one above it",
-      "moveDownTip": "Prefer the encoding below over this one"
+      "moveDownTip": "Prefer the encoding below over this one",
+      "requestBodies": "Request bodies",
+      "requestBodiesTip": "Decode request bodies that clients send compressed, before they reach the origin. Independent of response compression above.",
+      "decompressRequests": "Decompress request bodies",
+      "decompressRequestsTip": "When on, a request body sent with Content-Encoding gzip, br or deflate (or a list of them) is decoded, and the origin receives it without Content-Encoding. Other encodings are forwarded unchanged. A body that cannot be decoded gets 400. gRPC calls are never changed. Off by default.",
+      "decompressRequestsHint": "Use this for origins that cannot read compressed request bodies.",
+      "maxDecompressedRequestBytes": "Largest decompressed body (bytes)",
+      "maxDecompressedRequestBytesTip": "A body that expands past this size, or past the endpoint's maximum request body size if that is smaller, gets 413. This protects the origin from compression bombs. 0 leaves only the maximum request body size. Range 0 to 2,147,483,647; default 104,857,600 (100 MiB).",
+      "maxDecompressedRequestBytesHint": "The endpoint's maximum request body size also applies to the decompressed size."
     },
     "pinning": {
       "help": "Route requests whose key matches one of the values to a specific bound origin.",
@@ -2077,7 +2085,25 @@
       },
       "protocolFallback": "Fall back to a lower version",
       "protocolFallbackHint": "Applies to HTTP/2 over https and HTTP/3.",
-      "protocolFallbackTip": "When on (the default), Switchboard uses a lower HTTP version if the origin does not negotiate the chosen one. When off, the request fails instead. h2c over http never falls back."
+      "protocolFallbackTip": "When on (the default), Switchboard uses a lower HTTP version if the origin does not negotiate the chosen one. When off, the request fails instead. h2c over http never falls back.",
+      "tls": "Origin TLS",
+      "tlsTip": "How Switchboard connects to an https origin: certificate checks, a private CA, the server name, and a client certificate.",
+      "tlsHttpOnly": "These settings apply only when the origin uses https.",
+      "validateCertificate": "Validate the origin's certificate",
+      "validateCertificateHint": "Turn off only for development: the connection stays encrypted, but the origin is not authenticated.",
+      "validateCertificateTip": "When on (the default), the certificate must chain to a trusted root and name the server.",
+      "trustedCaCertificateFile": "Trusted CA file",
+      "trustedCaCertificateFileHint": "A PEM file of CA certificates on the Switchboard host, trusted for this origin in addition to the system's roots.",
+      "trustedCaCertificateFileTip": "For origins with certificates from a private CA. After replacing the file, save the origin again to reload it.",
+      "serverName": "Server name",
+      "serverNameHint": "Sent as SNI and as the Host header, and checked against the certificate. Empty uses the hostname.",
+      "serverNameTip": "For an origin reached by IP address whose certificate names a host, or a front end that routes on SNI.",
+      "clientCertificateFile": "Client certificate file",
+      "clientCertificateFileHint": "A PEM certificate (with the key file below) or a PKCS#12 .pfx or .p12 file on the Switchboard host. The key must not be password-protected.",
+      "clientCertificateFileTip": "Presented to the origin for mutual TLS.",
+      "clientKeyFile": "Client key file",
+      "clientKeyFileHint": "The PEM private key of a PEM client certificate.",
+      "clientKeyFileTip": "Leave empty when the key is in the certificate file or the certificate is PKCS#12."
     },
     "settings": {
       "forwarding": "Forwarding",
@@ -2275,7 +2301,9 @@
       "acmeTerms": "Automatic TLS: accept the ACME service's terms of service to turn it on.",
       "acmeHostName": "Automatic TLS: \"{{value}}\" cannot be certified (wildcards, IP addresses, single-label names such as localhost, and malformed names are not supported).",
       "acmeEab": "Automatic TLS: give both the external account key ID and the HMAC key, or neither.",
-      "acmeKeyType": "Automatic TLS: unknown key type \"{{value}}\"."
+      "acmeKeyType": "Automatic TLS: unknown key type \"{{value}}\".",
+      "tlsServerName": "Origin TLS server name must be a host name.",
+      "tlsKeyWithoutCert": "Origin TLS client key file requires a client certificate file."
     },
     "showTip": "Reveal the secret as plain text so you can check it. Make sure nobody can see your screen.",
     "hideTip": "Mask the secret again.",
@@ -2314,7 +2342,7 @@
       "retry": "Which upstream failures are retried against another origin, with backoff and a retry budget.",
       "timeouts": "Separate time limits for connecting, waiting for response headers, and streaming idle gaps. Timeouts return 504.",
       "pinning": "Send specific users, tenants, or devices to a chosen origin, before load balancing runs.",
-      "compression": "Compress responses from the origin (Brotli, gzip, deflate) for clients that accept it. Off by default.",
+      "compression": "Compress responses from the origin (Brotli, gzip, deflate) for clients that accept it, and optionally decompress compressed request bodies. Off by default.",
       "cache": "Store origin responses and answer repeat requests from the cache, following the origin's Cache-Control, Expires, ETag, Last-Modified, and Vary."
     },
     "badgeTips": {
@@ -2330,7 +2358,7 @@
       "affinity": "Cookie-based session affinity is on: clients are kept on the origin named in a signed cookie.",
       "hosts": "This endpoint only answers for specific Host names.",
       "headerRules": "Header rules add, set, or remove request or response headers.",
-      "compression": "Responses are compressed for clients that send a matching Accept-Encoding header.",
+      "compression": "Responses are compressed for clients that send a matching Accept-Encoding header, or compressed request bodies are decoded before they reach the origin.",
       "cache": "Response caching is on: repeat GET and HEAD requests can be answered from the cache (X-Cache: HIT)."
     },
     "cache": {
@@ -2357,7 +2385,13 @@
       "cacheAuthenticatedHint": "Even then, a response to an authenticated request (an Authorization header or a valid API key) is stored, and shared with other callers, only when it says public, s-maxage, or must-revalidate.",
       "cacheAuthenticatedWarning": "A response the origin wrongly marks public can be served to other users. Enable this only for APIs whose shared responses are marked public on purpose.",
       "cacheAuthenticatedWarningTip": "The cache trusts the origin's Cache-Control headers.",
-      "storeNote": "Where entries are kept (memory or PepperX) is set in Settings, Response cache store. Purge entries from Settings, Response cache."
+      "storeNote": "Where entries are kept (memory, PepperX, or Redis) is set in Settings, Response cache store. Purge entries from Settings, Response cache.",
+      "staleWhileRevalidateSeconds": "Serve stale while refreshing (seconds)",
+      "staleWhileRevalidateSecondsHint": "After an entry expires, answer from it for this long while one request refreshes it. 0 is off; the origin's stale-while-revalidate takes precedence.",
+      "staleWhileRevalidateSecondsTip": "RFC 5861 stale-while-revalidate. Never applies to responses marked must-revalidate or no-cache.",
+      "staleIfErrorSeconds": "Serve stale on origin errors (seconds)",
+      "staleIfErrorSecondsHint": "After an entry expires, answer from it for this long when the origin fails (no response, timeout, 500, 502, 503, or 504). 0 is off; the origin's stale-if-error takes precedence.",
+      "staleIfErrorSecondsTip": "RFC 5861 stale-if-error. Never applies to responses marked must-revalidate or no-cache."
     },
     "cachePanel": {
       "title": "Response cache",
@@ -2413,7 +2447,7 @@
         "bytes": "Size",
         "bytesTip": "Bytes held by the memory store. Not reported by PepperX.",
         "hitRatio": "Hit ratio",
-        "hitRatioTip": "Hits and revalidations out of all requests on caching endpoints, bypasses included.",
+        "hitRatioTip": "Hits, revalidations, and stale answers out of all requests on caching endpoints, bypasses included.",
         "hits": "Hits",
         "hitsTip": "Requests answered from a fresh entry.",
         "misses": "Misses",
@@ -2423,7 +2457,9 @@
         "bypasses": "Bypasses",
         "bypassesTip": "Requests that did not use the cache: no-store, authenticated, gRPC, or only-if-cached misses.",
         "stores": "Stores",
-        "storesTip": "Origin responses written to the cache."
+        "storesTip": "Origin responses written to the cache.",
+        "stale": "Stale",
+        "staleTip": "Requests answered from an expired entry: while it was refreshed (stale-while-revalidate) or because the origin failed (stale-if-error)."
       }
     },
     "acmePanel": {

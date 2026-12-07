@@ -244,6 +244,22 @@
                 UseCookies = false,
                 PooledConnectionLifetime = TimeSpan.FromMinutes(5)
             };
+            OriginServer tlsOrigin;
+            lock (monitor.OriginsLock) tlsOrigin = monitor.Origins.Count > 0 ? monitor.Origins[0] : null;
+            string tlsHost = tlsOrigin != null ? OriginTls.HostHeader(tlsOrigin) : null;
+            if (tlsOrigin != null && tlsOrigin.Ssl)
+            {
+                try
+                {
+                    OriginHttpClientCache.ApplyTls(handler, tlsOrigin.Connection?.Tls, tlsOrigin.Hostname);
+                }
+                catch (OriginTlsException e)
+                {
+                    // Probes then fail TLS validation and the origin is marked unhealthy, which is what it is.
+                    _Logging.Warn(_Header + "origin " + tlsOrigin.Identifier + ": " + e.Message);
+                    handler.SslOptions.RemoteCertificateValidationCallback = (sender, certificate, chain, errors) => false;
+                }
+            }
 
             using (HttpClient client = new HttpClient(handler, true))
             {
@@ -289,6 +305,7 @@
                             request.Version = probeVersion;
                             request.VersionPolicy = probePolicy;
                             if (!String.IsNullOrWhiteSpace(rules.HostHeader)) request.Headers.Host = rules.HostHeader.Trim();
+                            else if (tlsHost != null) request.Headers.Host = tlsHost;
                             foreach (KeyValuePair<string, string> header in rules.Headers)
                             {
                                 if (String.IsNullOrWhiteSpace(header.Key)) continue;
@@ -354,7 +371,8 @@
             string path = origin.HealthCheckUrl ?? "/";
             return origin.HealthCheckMethod + "|" + scheme + "://" + host + ":" + origin.Port + path
                 + "|" + PolicyCloner.Serialize(origin.HealthCheckRules)
-                + "|" + (origin.Connection?.Protocol ?? OriginProtocolEnum.Http11) + "|" + (origin.Connection?.ProtocolFallback ?? true);
+                + "|" + (origin.Connection?.Protocol ?? OriginProtocolEnum.Http11) + "|" + (origin.Connection?.ProtocolFallback ?? true)
+                + "|" + OriginTls.Key(origin.Connection?.Tls);
         }
 
         private static async Task<string> ReadBodyAsync(HttpResponseMessage response, CancellationToken token)

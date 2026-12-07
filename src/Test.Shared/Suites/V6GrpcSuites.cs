@@ -34,7 +34,7 @@ namespace Test.Shared
         /// <summary>
         /// Integration suites.
         /// </summary>
-        public static IReadOnlyList<TestSuiteDescriptor> Integration => new List<TestSuiteDescriptor> { IntegrationSuite() };
+        public static IReadOnlyList<TestSuiteDescriptor> Integration => new List<TestSuiteDescriptor> { IntegrationSuite(), BodyLimitSuite() };
 
         #endregion
 
@@ -254,6 +254,156 @@ namespace Test.Shared
         private static CallOptions Options(Metadata? headers = null)
         {
             return new CallOptions(headers: headers, deadline: DateTime.UtcNow.AddSeconds(20));
+        }
+
+        /// <summary>
+        /// Endpoint MaxRequestBodySize on bodies with no declared length: gRPC calls and HTTP/1.1 chunked uploads are
+        /// counted as they stream and stopped at the limit.
+        /// </summary>
+        private static TestSuiteDescriptor BodyLimitSuite()
+        {
+            string s = "V6Int_StreamedBodyLimit";
+            List<TestCaseDescriptor> cases = new List<TestCaseDescriptor>
+            {
+                Rig(s, "GrpcClientStreamTooLarge", "A client stream past MaxRequestBodySize ends with RESOURCE_EXHAUSTED, and the origin never replies to it", ep => ep.MaxRequestBodySize = 1000, async (h, o, invoker) =>
+                {
+                    using AsyncClientStreamingCall<byte[], byte[]> call = invoker.AsyncClientStreamingCall(M(MethodType.ClientStreaming, "ClientStream"), null, Options());
+                    try
+                    {
+                        for (int i = 0; i < 5; i++) await call.RequestStream.WriteAsync(new byte[400]).ConfigureAwait(false);
+                        await call.RequestStream.CompleteAsync().ConfigureAwait(false);
+                    }
+                    catch (RpcException)
+                    {
+                        // The gateway answered (and reset the stream) while the client was still writing.
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        // The call already completed.
+                    }
+                    RpcException ex = await Rpc(() => call.ResponseAsync).ConfigureAwait(false);
+                    Check.Equal(StatusCode.ResourceExhausted, ex.StatusCode, "status (" + ex.Status.Detail + ")");
+                }),
+                Rig(s, "GrpcClientStreamUnderLimit", "A client stream under MaxRequestBodySize is proxied as before", ep => ep.MaxRequestBodySize = 100000, async (h, o, invoker) =>
+                {
+                    using AsyncClientStreamingCall<byte[], byte[]> call = invoker.AsyncClientStreamingCall(M(MethodType.ClientStreaming, "ClientStream"), null, Options());
+                    for (int i = 0; i < 3; i++) await call.RequestStream.WriteAsync(Encoding.UTF8.GetBytes("m" + i)).ConfigureAwait(false);
+                    await call.RequestStream.CompleteAsync().ConfigureAwait(false);
+                    Check.Equal("m0,m1,m2", Encoding.UTF8.GetString(await call.ResponseAsync.ConfigureAwait(false)), "reply");
+                }),
+                ChunkedCase(s, "ChunkedTooLarge", "An HTTP/1.1 chunked upload past MaxRequestBodySize gets 413, and the origin gets no complete request", 5000, async (h, o, status) =>
+                {
+                    Check.Equal(413, status, "status");
+                    await Task.Delay(300).ConfigureAwait(false);
+                    Check.Equal(0, o.Count("/upload"), "origin never completed the request");
+                }),
+                ChunkedCase(s, "ChunkedUnderLimit", "A chunked upload under the limit reaches the origin", 500, async (h, o, status) =>
+                {
+                    Check.Equal(200, status, "status");
+                    Check.Equal(1, o.Count("/upload"), "origin answered");
+                }),
+            };
+            return new TestSuiteDescriptor(suiteId: s, displayName: "v6 Streamed request body limit (integration)", cases: cases);
+        }
+
+        /// <summary>
+        /// An endpoint with MaxRequestBodySize 1000 in front of a <see cref="CacheTestOrigin"/>; the case sends a chunked
+        /// (no Content-Length) POST of the given size and checks the status.
+        /// </summary>
+        private static TestCaseDescriptor ChunkedCase(string suiteId, string caseId, string name, int bodyBytes, Func<ProxyHarness, CacheTestOrigin, int, Task> check)
+        {
+            return new TestCaseDescriptor(
+                suiteId: suiteId,
+                caseId: caseId,
+                displayName: name,
+                executeAsync: async ct =>
+                {
+                    CacheTestOrigin origin = new CacheTestOrigin("c1");
+                    ProxyHarness harness = new ProxyHarness(new List<string> { "Server 1" }, configure: settings =>
+                    {
+                        ApiEndpoint ep = V6IntKit.Endpoint("limit", "c1", "/{*rest}");
+                        V6IntKit.Routes(ep, "POST", "/{*rest}");
+                        ep.MaxRequestBodySize = 1000;
+                        settings.Endpoints.Clear();
+                        settings.Endpoints.Add(ep);
+                        settings.Origins.Add(new OriginServer
+                        {
+                            Identifier = "c1",
+                            Name = "c1",
+                            Hostname = "127.0.0.1",
+                            Port = origin.Port,
+                            Ssl = false,
+                            HealthCheckIntervalMs = 60000,
+                            HealthyThreshold = 1,
+                            MaxParallelRequests = 100,
+                            RateLimitRequestsThreshold = 1000
+                        });
+                    });
+                    try
+                    {
+                        await harness.StartAsync(ct).ConfigureAwait(false);
+                        int status;
+                        using (System.Net.Http.HttpClient http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(20) })
+                        using (System.Net.Http.StreamContent content = new System.Net.Http.StreamContent(new ChunkSource(bodyBytes, 250)))
+                        {
+                            // No Content-Length: HttpClient sends the body chunked.
+                            content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/octet-stream");
+                            try
+                            {
+                                using System.Net.Http.HttpResponseMessage resp = await http.PostAsync(harness.Url("/upload"), content, ct).ConfigureAwait(false);
+                                status = (int)resp.StatusCode;
+                            }
+                            catch (System.Net.Http.HttpRequestException)
+                            {
+                                // The gateway answered and closed before the whole body was written.
+                                status = -1;
+                            }
+                        }
+                        await check(harness, origin, status).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        harness.Dispose();
+                        origin.Dispose();
+                    }
+                });
+        }
+
+        /// <summary>
+        /// A read-only stream of a given length that returns at most a given number of bytes per read, with no known
+        /// length, so HttpClient sends it chunked.
+        /// </summary>
+        private sealed class ChunkSource : System.IO.Stream
+        {
+            private readonly int _Total;
+            private readonly int _Chunk;
+            private int _Sent = 0;
+
+            public ChunkSource(int total, int chunk)
+            {
+                _Total = total;
+                _Chunk = chunk;
+            }
+
+            public override bool CanRead => true;
+            public override bool CanSeek => false;
+            public override bool CanWrite => false;
+            public override long Length => throw new NotSupportedException();
+            public override long Position { get => _Sent; set => throw new NotSupportedException(); }
+            public override void Flush() { }
+            public override long Seek(long offset, System.IO.SeekOrigin origin) => throw new NotSupportedException();
+            public override void SetLength(long value) => throw new NotSupportedException();
+            public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+            public override int Read(byte[] buffer, int offset, int count)
+            {
+                int n = Math.Min(Math.Min(count, _Chunk), _Total - _Sent);
+                if (n <= 0) return 0;
+                Array.Fill(buffer, (byte)'x', offset, n);
+                _Sent += n;
+                Thread.Sleep(5);
+                return n;
+            }
         }
 
         private static async Task<RpcException> Rpc(Func<Task> call)
