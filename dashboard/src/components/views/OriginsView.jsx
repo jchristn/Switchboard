@@ -35,6 +35,35 @@ const INT_MAX = 2147483647;
 
 const HEALTH_METHODS = ['HEAD', 'GET', 'OPTIONS', 'POST', 'PUT', 'PATCH', 'DELETE', 'TRACE'];
 
+// Origin types (OriginTypeEnum on the server). HTTP endpoints take only Http origins.
+export const ORIGIN_TYPES = ['Http', 'Tcp'];
+
+// Origin label limits, mirroring OriginValidator on the server: at most 4 labels, keys
+// ^[a-z][a-z0-9_]{0,31}$ that do not shadow a built-in metric attribute, values up to 64 characters.
+export const MAX_ORIGIN_LABELS = 4;
+const LABEL_KEY_PATTERN = /^[a-z][a-z0-9_]{0,31}$/;
+const MAX_LABEL_VALUE_LENGTH = 64;
+const RESERVED_LABEL_KEYS = [
+  'code', 'direction', 'encoding', 'endpoint', 'instance', 'job', 'key_source', 'le', 'listener', 'method',
+  'origin', 'phase', 'policy', 'protocol', 'quantile', 'reason', 'result', 'scheme', 'service_name', 'stage',
+  'status', 'tcp_endpoint', 'version',
+];
+
+// Labels are edited as an ordered list of { key, value } rows and sent as an object.
+function labelsToRows(labels) {
+  if (!labels || typeof labels !== 'object' || Array.isArray(labels)) return [];
+  return Object.keys(labels).map((key) => ({ key, value: labels[key] == null ? '' : String(labels[key]) }));
+}
+
+function rowsToLabels(rows) {
+  const out = {};
+  (rows || []).forEach((r) => {
+    const key = String(r.key || '').trim();
+    if (key) out[key] = String(r.value ?? '');
+  });
+  return out;
+}
+
 // Defaults mirror OriginServerConfig on the server (port 80 instead of the server's 8000, since an
 // origin added here is usually a plain web server).
 const EMPTY_FORM = {
@@ -43,6 +72,9 @@ const EMPTY_FORM = {
   hostname: '',
   port: 80,
   ssl: false,
+  type: 'Http',
+  healthFrom: '',
+  labels: [],
   healthCheckUrl: '/',
   healthCheckMethod: 'HEAD',
   healthCheckIntervalMs: 10000,
@@ -94,6 +126,9 @@ export function originToForm(row) {
     hostname: row.hostname || '',
     port: row.port ?? d.port,
     ssl: boolOr(row.ssl, d.ssl),
+    type: ORIGIN_TYPES.includes(row.type) ? row.type : d.type,
+    healthFrom: row.healthFrom || '',
+    labels: labelsToRows(row.labels),
     healthCheckUrl: row.healthCheckUrl || d.healthCheckUrl,
     healthCheckMethod: String(row.healthCheckMethod || d.healthCheckMethod).toUpperCase(),
     healthCheckIntervalMs: row.healthCheckIntervalMs ?? d.healthCheckIntervalMs,
@@ -125,6 +160,19 @@ export function validateOriginGeneral(form, t) {
   if (!host) errors.push(t('policies.v.required', { field: t('origins.hostname') }));
   else if (/[\s/]/.test(host) || host.includes('://')) errors.push(t('origins.v.hostname', { value: host }));
   if (!String(form.healthCheckUrl || '').startsWith('/')) errors.push(t('origins.v.healthCheckUrl'));
+  const healthFrom = String(form.healthFrom || '').trim();
+  if (healthFrom && healthFrom === String(form.identifier || '').trim()) errors.push(t('origins.vHealthFromSelf'));
+  const labelRows = (form.labels || []).filter((r) => String(r.key || '').trim() || String(r.value || ''));
+  if (labelRows.length > MAX_ORIGIN_LABELS) errors.push(t('origins.vLabelsMax', { max: MAX_ORIGIN_LABELS }));
+  const seen = new Set();
+  labelRows.forEach((r) => {
+    const key = String(r.key || '').trim();
+    if (!LABEL_KEY_PATTERN.test(key)) errors.push(t('origins.vLabelKey', { key }));
+    else if (RESERVED_LABEL_KEYS.includes(key)) errors.push(t('origins.vLabelKeyReserved', { key }));
+    else if (seen.has(key)) errors.push(t('origins.vLabelKeyDuplicate', { key }));
+    seen.add(key);
+    if (String(r.value ?? '').length > MAX_LABEL_VALUE_LENGTH) errors.push(t('origins.vLabelValue', { key, max: MAX_LABEL_VALUE_LENGTH }));
+  });
   ORIGIN_NUMBER_FIELDS.forEach(([key, min, max, labelKey]) => checkIntField(errors, t, form[key], t(labelKey), min, max));
   return errors;
 }
@@ -137,6 +185,9 @@ export function buildOriginSavePayload(form) {
   });
   p.hostname = String(p.hostname ?? '').trim();
   p.name = String(p.name ?? '').trim() || null;
+  p.type = ORIGIN_TYPES.includes(p.type) ? p.type : 'Http';
+  p.healthFrom = String(p.healthFrom ?? '').trim() || null;
+  p.labels = rowsToLabels(form.labels);
   return p;
 }
 
@@ -252,6 +303,16 @@ export default function OriginsView() {
 
   const setField = (key, value) => setForm((prev) => ({ ...prev, [key]: value }));
 
+  const setLabel = (index, part, value) =>
+    setForm((prev) => ({
+      ...prev,
+      labels: (prev.labels || []).map((r, i) => (i === index ? { ...r, [part]: value } : r)),
+    }));
+  const addLabel = () =>
+    setForm((prev) => ({ ...prev, labels: [...(prev.labels || []), { key: '', value: '' }] }));
+  const removeLabel = (index) =>
+    setForm((prev) => ({ ...prev, labels: (prev.labels || []).filter((_, i) => i !== index) }));
+
   const submit = async (e) => {
     e.preventDefault();
     const problems = [...validateOriginGeneral(form, t), ...validateOriginPolicies(form, t)];
@@ -330,6 +391,11 @@ export default function OriginsView() {
       >
         <HealthBadge healthy={!!h.isHealthy} />
         <HealthHistogram history={h.history || []} slots={10} width={width} height={18} />
+        {h.healthFrom && (
+          <span className="rv-health-from" title={t('origins.healthFromCellTip', { id: h.healthFrom })}>
+            {t('origins.healthFromNote', { id: h.healthFrom })}
+          </span>
+        )}
       </span>
     );
   };
@@ -388,6 +454,31 @@ export default function OriginsView() {
           {r.ssl ? t('common.yes') : t('common.no')}
         </Badge>
       ),
+    },
+    {
+      key: 'type',
+      label: t('origins.type'),
+      tooltip: t('origins.colTypeTip'),
+      render: (r) => {
+        const type = ORIGIN_TYPES.includes(r.type) ? r.type : 'Http';
+        return (
+          <Badge tone={type === 'Tcp' ? 'info' : 'neutral'} title={t(`origins.type${type}Tip`)}>
+            {t(`origins.type${type}`)}
+          </Badge>
+        );
+      },
+    },
+    {
+      key: 'healthFrom',
+      label: t('origins.healthFrom'),
+      tooltip: t('origins.colHealthFromTip'),
+      mono: true,
+      render: (r) =>
+        r.healthFrom ? (
+          <span title={t('origins.healthFromCellTip', { id: r.healthFrom })}>{r.healthFrom}</span>
+        ) : (
+          <span title={t('origins.healthFromEmptyTip')} />
+        ),
     },
     {
       key: 'health',
@@ -541,6 +632,27 @@ export default function OriginsView() {
             />
           </div>
           <div className="rv-form-grid">
+            <div className="form-group">
+              <label className="form-label" htmlFor="o-type" title={t('origins.typeTip')}>
+                {t('origins.type')}
+              </label>
+              <select
+                id="o-type"
+                className="form-input"
+                title={t('origins.typeTip')}
+                value={form.type}
+                onChange={(e) => setField('type', e.target.value)}
+              >
+                {ORIGIN_TYPES.map((type) => (
+                  <option key={type} value={type} title={t(`origins.type${type}Tip`)}>
+                    {t(`origins.type${type}`)}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div />
+          </div>
+          <div className="rv-form-grid">
             <NumberField
               id="o-maxpar"
               label={t('origins.maxParallel')}
@@ -564,6 +676,19 @@ export default function OriginsView() {
           <h4 className="rv-form-section-title" title={t('origins.sectionHealthTip')}>
             {t('origins.sectionHealth')}
           </h4>
+          <div className="rv-form-grid">
+            <TextField
+              id="o-healthfrom"
+              label={t('origins.healthFrom')}
+              tip={t('origins.healthFromTip')}
+              value={form.healthFrom}
+              onChange={(v) => setField('healthFrom', v)}
+              mono
+              placeholder="web-1"
+              hint={t('origins.healthFromHint')}
+            />
+            <div />
+          </div>
           <div className="rv-form-grid">
             <TextField
               id="o-hcurl"
@@ -666,6 +791,55 @@ export default function OriginsView() {
               hint={t('origins.slowStartHint')}
             />
             <div />
+          </div>
+
+          <h4 className="rv-form-section-title" title={t('origins.sectionLabelsTip')}>
+            {t('origins.sectionLabels')}
+          </h4>
+          {(form.labels || []).map((r, i) => (
+            <div className="rv-form-grid" key={`label-${i}`}>
+              <TextField
+                id={`o-label-key-${i}`}
+                label={t('origins.labelKey')}
+                tip={t('origins.labelKeyTip')}
+                value={r.key}
+                onChange={(v) => setLabel(i, 'key', v)}
+                mono
+                placeholder="node_id"
+              />
+              <div className="rv-label-value">
+                <TextField
+                  id={`o-label-value-${i}`}
+                  label={t('origins.labelValue')}
+                  tip={t('origins.labelValueTip')}
+                  value={r.value}
+                  onChange={(v) => setLabel(i, 'value', v)}
+                  mono
+                  placeholder="node-a"
+                />
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => removeLabel(i)}
+                  title={t('origins.removeLabelTip')}
+                  aria-label={t('origins.removeLabel')}
+                >
+                  {t('origins.removeLabel')}
+                </button>
+              </div>
+            </div>
+          ))}
+          <div className="rv-checks">
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={addLabel}
+              disabled={(form.labels || []).length >= MAX_ORIGIN_LABELS}
+              title={t('origins.addLabelTip', { max: MAX_ORIGIN_LABELS })}
+            >
+              <Icons.Plus size={14} />
+              <span>{t('origins.addLabel')}</span>
+            </button>
           </div>
 
           <h4 className="rv-form-section-title" title={t('origins.sectionLoggingTip')}>
@@ -775,6 +949,17 @@ export default function OriginsView() {
             <DetailItem label={t('origins.hostname')} title={t('origins.hostnameTip')} mono>{viewRow.hostname}</DetailItem>
             <DetailItem label={t('origins.port')} title={t('origins.portTip')}>{viewRow.port}</DetailItem>
             <DetailItem label={t('origins.ssl')} title={t('origins.useSslTip')}>{viewRow.ssl ? t('common.yes') : t('common.no')}</DetailItem>
+            <DetailItem label={t('origins.type')} title={t('origins.typeTip')}>
+              {t(`origins.type${ORIGIN_TYPES.includes(viewRow.type) ? viewRow.type : 'Http'}`)}
+            </DetailItem>
+            <DetailItem label={t('origins.healthFrom')} title={t('origins.healthFromTip')} mono>
+              {viewRow.healthFrom || t('common.none')}
+            </DetailItem>
+            <DetailItem label={t('origins.sectionLabels')} title={t('origins.sectionLabelsTip')} full mono>
+              {labelsToRows(viewRow.labels).length > 0
+                ? labelsToRows(viewRow.labels).map((r) => `${r.key}=${r.value}`).join(', ')
+                : t('common.none')}
+            </DetailItem>
             <DetailItem label={t('origins.health')} title={t('origins.healthTip')} full>
               {renderHealth(viewRow, 140)}
             </DetailItem>

@@ -189,3 +189,21 @@
 .rv-muted {
   color: var(--color-text-tertiary);
 }
+
+/* "health from <id>" note beside a HealthFrom follower's health badge. */
+.rv-health-from {
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+}
+
+/* Origin label value field with its remove button. */
+.rv-label-value {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--spacing-2);
+}
+
+.rv-label-value > .form-group {
+  flex: 1;
+}

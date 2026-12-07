@@ -11,6 +11,7 @@ const OPAQUE_DICTIONARIES = [
   [null, 'RequiredClaims'],
   [null, 'ForwardClaims'],
   ['HealthCheckRules', 'Headers'],
+  [null, 'Labels'],
 ];
 
 function isOpaque(parentKey, key) {
