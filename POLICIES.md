@@ -256,8 +256,9 @@ IPv4-mapped IPv6 addresses (`::ffff:10.0.0.1`) are compared as IPv4. Entries acc
 
 A [CorsPolicy](#cors) applied to every endpoint whose own `Cors` is null. **Disabled by default**, so
 Switchboard adds no CORS headers unless you opt in. The management API (`/_sb/v1.0/...`), `/openapi.json`,
-and `/swagger` are not affected: they always answer preflights permissively and send
-`Access-Control-Allow-Origin: *`, so the dashboard keeps working from another origin.
+and `/swagger` are not affected: they are served on the management listener (`Management.Port`, default 9000),
+which always answers preflights permissively and sends `Access-Control-Allow-Origin: *`, so the dashboard keeps
+working from another origin.
 
 ```json
 "Cors": {
@@ -754,7 +755,7 @@ through another Switchboard instance. Generate a hash with `printf '%s' 'the-key
 Evaluated against the resolved client IP, right after the endpoint is matched. A rejected client gets
 `403 Forbidden`. An enabled `Allow` filter with no entries rejects everyone; an enabled `Deny` filter with no
 entries permits everyone. IPv4-mapped IPv6 addresses compare as IPv4. For a listener-wide list, use Watson's
-`Webserver.AccessControl` in `sb.json`.
+`AccessControl` on the listener (`Listeners.Http[].AccessControl`) in `sb.json`.
 
 ```json
 "IpFilter": { "Enabled": true, "Mode": "Allow", "Cidrs": [ "10.0.0.0/8", "192.0.2.10" ] }
@@ -1265,13 +1266,14 @@ selection including pinning and affinity) and is then tunneled to the chosen ori
 - Request history records the handshake, not the frames. Metrics:
   `switchboard_websocket_connections_total`, `switchboard_websocket_connections_active`, and
   `switchboard_websocket_bytes_total` (direction `client_to_origin` / `origin_to_client`).
-- Watson's own `Webserver.WebSockets` setting is unrelated and stays disabled.
+- Watson's own `WebSockets` setting on a listener is unrelated and stays disabled.
 
 ---
 
 ## gRPC proxying
 
-gRPC needs HTTP/2 on both sides. Turn on HTTP/2 for the listener (`Webserver.Protocols.EnableHttp2`, plus
+gRPC needs HTTP/2 on both sides. Turn on HTTP/2 for the listener (`Protocols.EnableHttp2` on its
+`Listeners.Http` entry, plus
 `EnableHttp2Cleartext` for plaintext h2c, or TLS) and set the origin's [`Connection.Protocol`](#connection) to
 `Http2`. Routes are the gRPC method paths, for example `POST /my.package.Service/{method}` or `POST /{*rest}`.
 A request is treated as gRPC when it arrives over HTTP/2 or HTTP/3 with `Content-Type: application/grpc` (or
@@ -1315,12 +1317,14 @@ A request is treated as gRPC when it arrives over HTTP/2 or HTTP/3 with `Content
 
 ## Listener protocols: HTTP/2, HTTP/3, and mTLS
 
-The `Webserver` block of `sb.json` is Watson's `WebserverSettings`. Its protocol and TLS options apply to the
-client-facing listener. The version used to reach each origin is the origin's
-[`Connection.Protocol`](#connection) (HTTP/1.1 by default).
+Each entry in `Listeners.Http` is Watson's `WebserverSettings` plus an `Id`. Its protocol and TLS options apply
+to that client-facing listener only, so one listener can offer HTTP/3 while another stays on HTTP/1.1. The
+version used to reach each origin is the origin's [`Connection.Protocol`](#connection) (HTTP/1.1 by default).
+The management listener takes its TLS from `Management.Ssl`.
 
 ```json
-"Webserver": {
+"Listeners": { "Http": [ {
+  "Id": "default",
   "Hostname": "*",
   "Port": 8443,
   "Ssl": {
@@ -1344,7 +1348,7 @@ client-facing listener. The version used to reach each origin is the origin's
     "Http3Alpn": "h3",
     "MaxAgeSeconds": 86400
   }
-}
+} ] }
 ```
 
 | Setting | Default | Description |

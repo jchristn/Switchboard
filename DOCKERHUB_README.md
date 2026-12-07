@@ -60,6 +60,10 @@ or `0` for no limit. See [POLICIES.md](https://github.com/jchristn/switchboard/b
   internationalization in fourteen languages including right-to-left Arabic and Persian)
 - SQLite (the default) or PostgreSQL for configuration storage
 
+> **Upgrading from v6:** the gateway now listens on the ports in `Listeners.Http`, and the management API and
+> dashboard connection move to port 9000. A v6 `sb.json` with endpoints does not start until it has a listener.
+> See the [v6 to v7 upgrade guide](https://github.com/jchristn/switchboard/blob/main/docs/V6_TO_V7_MIGRATION.md).
+
 > **Upgrading from v5:** gateway routes send no CORS headers unless a `Cors` policy is enabled, and
 > `X-Forwarded-For` from untrusted clients is replaced. See the
 > [change log](https://github.com/jchristn/switchboard/blob/main/CHANGELOG.md).
@@ -77,7 +81,8 @@ docker run -d --name switchboard -p 8000:8000 -p 9000:9000 \
 Port 8000 is the gateway (`Listeners.Http`); port 9000 is the management API, OpenAPI, and Swagger UI
 (`Management.Port`), which the dashboard connects to. The image's health check probes `/_sb/health`, which
 Switchboard answers itself on every listener, with or without the management API, and never forwards to an
-origin. Use the same path for your own load balancer or orchestrator probes.
+origin. Point a load balancer or orchestrator at `/_sb/ready` instead: it answers `503` while the instance is
+starting, drained, or shutting down, so traffic moves away before the process stops.
 
 Or run the server and dashboard together with Compose (from the repository's `Docker/` directory):
 
@@ -86,7 +91,7 @@ docker compose up -d
 ```
 
 That starts the proxy on `http://localhost:8000` (management API on `http://localhost:9000`) and the dashboard on `http://localhost:3000`, along
-with the observability stack — Grafana on `http://localhost:3001` and Prometheus on
+with the observability stack: Grafana on `http://localhost:3001` and Prometheus on
 `http://localhost:9090`. Grafana needs no login (anonymous Admin access); open it and find the
 pre-provisioned board under **Dashboards → Switchboard Overview** (panels fill once traffic flows through
 the proxy). Open the dashboard, connect with your server

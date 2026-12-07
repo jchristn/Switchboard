@@ -158,7 +158,7 @@ Capitalization is **not uniform** across the API, so match these conventions exa
 | **Resource models** (origins, endpoints, routes, mappings, rewrites, blocked headers, users, credentials, request history) | **PascalCase** | `Identifier`, `Hostname`, `Port`, `Ssl`, `TimestampUtc`, `HttpMethod`, `UrlPattern` |
 | **Identifier suffixes** | `GUID` / `Id` (as shown) | `GUID`, `EndpointGUID`, `OriginGUID`, `UserGUID`, `Id` |
 | **Error responses** | **PascalCase** | `Error`, `Message`, `StatusCode`, `Description` |
-| **Settings config tree** | **PascalCase** | `Logging`, `Webserver`, `Database`, `Management` |
+| **Settings config tree** | **PascalCase** | `Logging`, `Listeners`, `Database`, `Management` |
 | **Settings metadata arrays** | **camelCase** | `restartRequiredSettings`, `runtimeEditableSettings` |
 | **Computed endpoints** (`/health`, `/me`, `/history/stats`, `/history/timeseries`, `/history/cleanup`, `/config/validate`) | **camelCase** | `totalRequests`, `bucketStartUtc`, `firstName` |
 | **Query-string parameters** | camelCase | `maxResults`, `skip`, `continuationToken`, `ordering`, `search`, `createdAfterUtc`; `start`, `end`, `intervalMinutes` on `/history/timeseries` |
@@ -1397,9 +1397,10 @@ GET /_sb/v1.0/settings
 
 Returns the full server configuration with secrets (`Database.Password`, `Management.AdminToken`,
 `Management.SecretEncryptionKey`, `Telemetry.Otlp.Headers`, `AffinityCookieSecret`) masked as `"********"`. The top-level configuration objects
-are **PascalCase** (`Logging`, `Listeners`, `OpenApi`, `Database`, `Management`, `RequestHistory`, `Telemetry`,
-`Forwarding`, `Cors`, `ErrorResponses`, `AffinityCookieSecret`, and the deprecated `Webserver`, null unless the
-settings file has one), plus two **camelCase** metadata arrays.
+are **PascalCase** (`Logging`, `Listeners`, `Shutdown`, `OpenApi`, `Database`, `Management`, `RequestHistory`,
+`Telemetry`, `Forwarding`, `Cors`, `ErrorResponses`, `AffinityCookieSecret`, `ResponseCache`, `Acme`,
+`SharedState`, and the deprecated `Webserver`, null unless the settings file has one), plus two **camelCase**
+metadata arrays.
 
 The unbounded configuration lists `Endpoints`, `Origins`, and `BlockedHeaders` are not included (since
 v6.0.0); read them page by page from `GET /endpoints`, `GET /origins`, and `GET /headers` (see
