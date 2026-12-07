@@ -38,14 +38,14 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 
 | ID | Item | PepperX | Depends on | Status |
 |---|---|---|---|---|
-| C1 | CI and repository baseline | | | Not started |
-| M1 | Management API on its own listener | | | Not started |
-| L1 | Listener settings model and validation | E1 | M1 | Not started |
-| L2 | One web server per HTTP listener | E1 | L1 | Not started |
-| L3 | Endpoints bound to listeners | E1 | L2 | Not started |
+| C1 | CI and repository baseline | | | In progress (2026-12-07) |
+| M1 | Management API on its own listener | | | In progress (2026-12-07) |
+| L1 | Listener settings model and validation | E1 | M1 | In progress (2026-12-07) |
+| L2 | One web server per HTTP listener | E1 | L1 | In progress (2026-12-07) |
+| L3 | Endpoints bound to listeners | E1 | L2 | In progress (2026-12-07) |
 | L4 | Listeners in the API, dashboard, and telemetry | E1 | L3 | Not started |
-| O1 | Origin `Type` | E2 | | Not started |
-| O2 | Shared health and drain state (`HealthFrom`) | E2, E6 | O1 | Not started |
+| O1 | Origin `Type` | E2 | | In progress (2026-12-07) |
+| O2 | Shared health and drain state (`HealthFrom`) | E2, E6 | O1 | In progress (2026-12-07) |
 | O3 | Origin draining through the API | E6 | O2 | Not started |
 | T1 | TCP listeners | E2 | L1 | Not started |
 | T2 | TCP endpoints (entity, storage, API) | E2 | T1, O1 | Not started |
@@ -53,18 +53,18 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 | T4 | TCP draining, limits, and filtering | E2, E6 | T3, O3 | Not started |
 | T5 | TCP telemetry | E2 | T3 | Not started |
 | T6 | TCP in the dashboard | E2 | T2 | Not started |
-| S1 | Shared state store | E3, E9 | | Not started |
-| S2 | Distributed rate limits | E9 | S1 | Not started |
-| A1 | Affinity learned from a response header | E3 | S1 | Not started |
+| S1 | Shared state store | E3, E9 | | In progress (2026-12-07) |
+| S2 | Distributed rate limits | E9 | S1 | In progress (2026-12-07) |
+| A1 | Affinity learned from a response header | E3 | S1 | In progress (2026-12-07) |
 | D1 | Origins expanded from DNS | E4 | O2 | Not started |
 | R1 | `V6_TO_V7_MIGRATION.md` | | M1, L3 | Not started |
 | R2 | Documentation | | all | Not started |
 | R3 | PepperX validation | E1, E2 | L4, T6 | Not started |
-| H1 | Keep the client's `Host` header | E12 | | Not started |
-| H2 | Request history volume controls | | L2 | Not started |
-| O4 | Origin labels in telemetry | E10 | | Not started |
+| H1 | Keep the client's `Host` header | E12 | | In progress (2026-12-07) |
+| H2 | Request history volume controls | | L2 (for H2.2 only) | In progress (2026-12-07) |
+| O4 | Origin labels in telemetry | E10 | | In progress (2026-12-07) |
 | P1 | PROXY protocol v2 to origins | E5 | T3 | Not started |
-| R6 | High availability guide for Switchboard itself | E13 | | Not started |
+| R6 | High availability guide for Switchboard itself | E13 | | In progress (2026-12-07) |
 | B1 | Networking benchmarks | E1, E2 | L2, T3 | Not started |
 | R4 | Simulated user testing | | R1, R2 | Not started |
 | R5 | Version and artifacts | | all | Not started |
@@ -315,7 +315,7 @@ from these requirements on purpose, and v7 keeps each divergence. New v7 code mu
 
 ### C1. CI and repository baseline
 
-Status: Not started · Depends on: none
+Status: In progress · Depends on: none
 
 Gaps against `REPOSITORY_REQUIREMENTS.md` 15 and `BACKEND_TEST_ARCHITECTURE.md` (Continuous Integration) that
 v7 work should not be built on top of.
@@ -337,7 +337,7 @@ Log:
 
 ### M1. Management API on its own listener
 
-Status: Not started · Depends on: none
+Status: In progress · Depends on: none
 
 The management API, dashboard backend, management OpenAPI document, and Swagger UI move off the gateway port
 (D5, D6, D8, D9). This is the breaking change in v7.
@@ -377,7 +377,7 @@ Log:
 
 ### L1. Listener settings model and validation
 
-Status: Not started · Depends on: M1
+Status: In progress · Depends on: M1
 
 - [ ] L1.1 `ListenersSettings` with `Http` (`List<HttpListenerSettings>`) and `Tcp` (`List<TcpListenerSettings>`),
       one class per file, in `Switchboard.Core/Settings`.
@@ -400,7 +400,7 @@ Log:
 
 ### L2. One web server per HTTP listener
 
-Status: Not started · Depends on: L1
+Status: In progress · Depends on: L1
 
 - [ ] L2.1 `SwitchboardDaemon` starts and stops one Watson server per HTTP listener. Each server has the same
       gateway route handlers, and knows its listener `Id`.
@@ -421,7 +421,7 @@ Log:
 
 ### L3. Endpoints bound to listeners
 
-Status: Not started · Depends on: L2
+Status: In progress · Depends on: L2
 
 - [ ] L3.1 Add `Listeners` (`List<string>`) to `ApiEndpoint` and `ApiEndpointConfig`. Store it in both database
       drivers with a guarded migration; existing rows get an empty list. Support it in `SettingsImportService`,
@@ -467,7 +467,7 @@ Log:
 
 ### O1. Origin `Type`
 
-Status: Not started · Depends on: none
+Status: In progress · Depends on: none
 
 - [ ] O1.1 Add `OriginTypeEnum` (`Http`, `Tcp`) and `OriginServer.Type` (default `Http`). Store it in both
       drivers with a migration, and add it to the API, OpenAPI, import, the dashboard, and translations.
@@ -483,7 +483,7 @@ Log:
 
 ### O2. Shared health and drain state (`HealthFrom`)
 
-Status: Not started · Depends on: O1
+Status: In progress · Depends on: O1
 
 - [ ] O2.1 Add `OriginServer.HealthFrom` (an origin identifier or null), stored and exposed like O1.1.
 - [ ] O2.2 An origin with `HealthFrom` runs no health check of its own. Its health, ejection, and drain state are
@@ -631,7 +631,7 @@ Log:
 
 ### S1. Shared state store
 
-Status: Not started · Depends on: none
+Status: In progress · Depends on: none
 
 Learned affinity (A1) and distributed rate limits (S2) need state that every Switchboard instance sees. The
 response cache already connects to PepperX and Redis (`IResponseCacheStore`). Reuse those connections rather
@@ -650,7 +650,7 @@ Log:
 
 ### S2. Distributed rate limits
 
-Status: Not started · Depends on: S1
+Status: In progress · Depends on: S1
 
 - [ ] S2.1 `RateLimit.Scope`: `Instance` (default, as in v6) or `Shared`. `Shared` counts in the shared store
       with a fixed or sliding window. Record the algorithm in `POLICIES.md`, including how it differs from the
@@ -666,7 +666,7 @@ Log:
 
 ### A1. Affinity learned from a response header
 
-Status: Not started · Depends on: S1
+Status: In progress · Depends on: S1
 
 - [ ] A1.1 `Affinity.LearnFromResponseHeader` and `Affinity.LearnedTtlSeconds`. When an origin's response
       carries the header, record value → origin in the shared store (Q6), keyed by endpoint.
@@ -713,7 +713,7 @@ Log:
 
 ### H1. Keep the client's `Host` header
 
-Status: Not started · Depends on: none · PepperX: E12
+Status: In progress · Depends on: none · PepperX: E12
 
 v6 sends the origin's `hostname:port` as `Host`. PepperX would reject SigV4 signatures once it verifies them, and
 a PepperX listener bound to a specific host name answers 404.
@@ -733,7 +733,7 @@ Log:
 
 ### H2. Request history volume controls
 
-Status: Not started · Depends on: L2
+Status: In progress · Depends on: L2
 
 One history row per proxied request, written to a database PepperX shares, is too much for S3 traffic.
 
@@ -753,7 +753,7 @@ Log:
 
 ### O4. Origin labels in telemetry
 
-Status: Not started · Depends on: none · PepperX: E10
+Status: In progress · Depends on: none · PepperX: E10
 
 - [ ] O4.1 Origin `Labels`: up to 4 key and value pairs. Keys must match `^[a-z][a-z0-9_]{0,31}$` and may not
       shadow existing attribute names. Values are at most 64 characters. Stored as typed data, with the API,
@@ -872,7 +872,7 @@ Log:
 
 ### R6. High availability guide for Switchboard itself
 
-Status: Not started · Depends on: none (revise once S1 and O3 land) · PepperX: E13
+Status: In progress · Depends on: none (revise once S1 and O3 land) · PepperX: E13
 
 Documentation only. Several Switchboard instances on one database already stay in sync. What a deployment adds
 is a shared address in front of them.
