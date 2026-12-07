@@ -298,6 +298,78 @@ namespace Switchboard.Core.Database
             return count;
         }
 
+        /// <inheritdoc />
+        public virtual async Task<Dictionary<string, Dictionary<string, string>>> ReadOriginLabelsAsync(IReadOnlyCollection<string> originIdentifiers, CancellationToken token = default)
+        {
+            ThrowIfDisposed();
+            ThrowIfNotConnected();
+            ArgumentNullException.ThrowIfNull(originIdentifiers);
+
+            Dictionary<string, Dictionary<string, string>> result = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+            List<KeyValuePair<string, object>> parameters = new List<KeyValuePair<string, object>>();
+            List<string> names = new List<string>();
+            foreach (string identifier in originIdentifiers)
+            {
+                if (String.IsNullOrEmpty(identifier)) continue;
+                names.Add(AddParameter(parameters, identifier));
+            }
+            if (names.Count == 0) return result;
+
+            string sql = "SELECT origin_identifier, label_key, label_value FROM origin_labels WHERE origin_identifier IN ("
+                + String.Join(", ", names) + ") ORDER BY origin_identifier, label_key";
+
+            using (DbCommand cmd = await CreateEnumerationCommandAsync(token).ConfigureAwait(false))
+            {
+                cmd.CommandText = sql;
+                ApplyParameters(cmd, parameters);
+                using (DbDataReader reader = await cmd.ExecuteReaderAsync(token).ConfigureAwait(false))
+                {
+                    while (await reader.ReadAsync(token).ConfigureAwait(false))
+                    {
+                        string origin = reader.GetString(0);
+                        if (!result.TryGetValue(origin, out Dictionary<string, string>? labels))
+                        {
+                            labels = new Dictionary<string, string>(StringComparer.Ordinal);
+                            result[origin] = labels;
+                        }
+                        labels[reader.GetString(1)] = reader.GetString(2);
+                    }
+                }
+            }
+
+            return result;
+        }
+
+        /// <inheritdoc />
+        public virtual async Task ReplaceOriginLabelsAsync(string originIdentifier, IReadOnlyDictionary<string, string>? labels, CancellationToken token = default)
+        {
+            ThrowIfDisposed();
+            ThrowIfNotConnected();
+            if (String.IsNullOrEmpty(originIdentifier)) throw new ArgumentNullException(nameof(originIdentifier));
+
+            // One command holds the delete and the inserts, so the labels change together.
+            List<KeyValuePair<string, object>> parameters = new List<KeyValuePair<string, object>>();
+            string origin = AddParameter(parameters, originIdentifier);
+            List<string> statements = new List<string> { "DELETE FROM origin_labels WHERE origin_identifier = " + origin };
+            if (labels != null)
+            {
+                foreach (KeyValuePair<string, string> kvp in labels)
+                {
+                    if (String.IsNullOrEmpty(kvp.Key) || kvp.Value == null) continue;
+                    string key = AddParameter(parameters, kvp.Key);
+                    string value = AddParameter(parameters, kvp.Value);
+                    statements.Add("INSERT INTO origin_labels (origin_identifier, label_key, label_value) VALUES (" + origin + ", " + key + ", " + value + ")");
+                }
+            }
+
+            using (DbCommand cmd = await CreateEnumerationCommandAsync(token).ConfigureAwait(false))
+            {
+                cmd.CommandText = String.Join("; ", statements);
+                ApplyParameters(cmd, parameters);
+                await cmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+            }
+        }
+
         /// <summary>
         /// Dispose of the database driver.
         /// </summary>
@@ -320,6 +392,19 @@ namespace Switchboard.Core.Database
         #endregion
 
         #region Protected-Methods
+
+        /// <summary>
+        /// Parse a stored origin <c>type</c> column value. Null, empty, or unknown text is <see cref="OriginTypeEnum.Http"/>,
+        /// the default for rows written before the column existed.
+        /// </summary>
+        /// <param name="value">Stored value; may be null.</param>
+        /// <returns>Origin type.</returns>
+        protected static OriginTypeEnum ParseOriginType(string? value)
+        {
+            if (!String.IsNullOrEmpty(value) && Enum.TryParse(value, true, out OriginTypeEnum parsed) && Enum.IsDefined(parsed))
+                return parsed;
+            return OriginTypeEnum.Http;
+        }
 
         /// <summary>
         /// Add to the count of orphan rows removed from a table during schema initialization.

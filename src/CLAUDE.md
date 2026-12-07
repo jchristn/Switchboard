@@ -258,6 +258,23 @@ Automatic health monitoring of origin servers with configurable:
 - Healthy/unhealthy thresholds
 - `HealthCheckRules`: expected status codes (disables redirect following), body match, headers, `Host`, port, timeout
 
+### Origin Type, HealthFrom, and Labels (v7)
+
+- `OriginServer.Type` (`OriginTypeEnum`: `Http` default, `Tcp`). HTTP endpoints select only `Http` origins
+  (`OriginSelector` skips the rest). A `Tcp` origin's check is a TCP connect (`HealthCheckService.ProbeTcpAsync`,
+  `HealthCheckRules.TimeoutMs` only). Endpoint/origin type rules live in `Policies/OriginValidator`
+  (`CheckEndpointOrigin`, with `HttpEndpointRequiresHttpOrigin` and `TcpEndpointRequiresTcpOrigin` codes), used by
+  the management API, `/config/validate`, and `ConfigurationReloadService.FindPolicyProblems`.
+- `OriginServer.HealthFrom`: a follower runs no check. `OriginStateResolver.Resolve` (called by
+  `HealthCheckService.Reconcile` on start and every reload) sets the internal `HealthSource`; read health,
+  ejection, and drain state through `origin.StateOwner` (the source, or the origin itself). Passive ejection in
+  `GatewayService.RecordProxyOutcome` uses the owner; EWMA stays per origin. One level only.
+- `OriginServer.Labels`: at most 4, validated by `OriginValidator.ValidateLabels`, stored in the `origin_labels`
+  child table (`IDatabaseDriver.ReadOriginLabelsAsync`/`ReplaceOriginLabelsAsync`, loaded by
+  `OriginServerMethods`). `SwitchboardTelemetry` adds them to origin, lb, and failover metrics and spans via
+  `OriginLabelIndex` (looked up by origin identifier from the settings).
+- Tests: `Test.Shared/Suites/V7OriginSuites.cs` (`V7Unit_Origins`, `V7Int_Origins`).
+
 Switchboard's own liveness: `GET`/`HEAD /_sb/health` (`Constants.LivenessPath`), registered by `SwitchboardDaemon`
 before the management routes, answered whatever `Management.Enable` is, never proxied. At startup the daemon writes
 `LivenessUrl` to the file in `SWITCHBOARD_HEALTHCHECK_FILE` (the Docker image sets it; its HEALTHCHECK reads it).

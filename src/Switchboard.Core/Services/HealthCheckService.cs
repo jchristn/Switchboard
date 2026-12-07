@@ -157,9 +157,14 @@
                 Dictionary<string, List<OriginServer>> desired = new Dictionary<string, List<OriginServer>>();
                 if (_Settings?.Origins != null)
                 {
+                    // Resolve HealthFrom first: an origin that follows another runs no health check of its own.
+                    foreach (string unresolved in OriginStateResolver.Resolve(_Settings.Origins))
+                        _Logging?.Debug(_Header + "origin " + unresolved + " has a HealthFrom that cannot be followed; it runs its own health check");
+
                     foreach (OriginServer origin in _Settings.Origins)
                     {
                         if (origin == null || String.IsNullOrEmpty(origin.Hostname)) continue;
+                        if (origin.HealthSource != null) continue;
 
                         string key = MonitorKey(origin);
                         if (!desired.TryGetValue(key, out List<OriginServer> list))
@@ -289,7 +294,9 @@
 
                     OriginServer probe = subscribers[0];
                     HealthCheckRules rules = probe.HealthCheckRules ?? new HealthCheckRules();
-                    string url = HealthProbeEvaluator.BuildUrl(probe.Ssl, probe.Hostname, probe.Port, probe.HealthCheckUrl, rules);
+                    string url = probe.Type == OriginTypeEnum.Tcp
+                        ? "tcp://" + probe.Hostname + ":" + probe.Port
+                        : HealthProbeEvaluator.BuildUrl(probe.Ssl, probe.Hostname, probe.Port, probe.HealthCheckUrl, rules);
 
                     bool success = false;
                     bool cancelled = false;
@@ -298,26 +305,35 @@
 
                     try
                     {
-                        using (HttpRequestMessage request = new HttpRequestMessage(HttpMethodConverter(probe.HealthCheckMethod), url))
+                        if (probe.Type == OriginTypeEnum.Tcp)
                         {
-                            // Probe with the protocol the gateway uses for this origin (MatchClient probes with HTTP/1.1).
-                            (Version probeVersion, HttpVersionPolicy probePolicy) = OriginProtocolSelector.Select(probe.Connection, probe.Ssl, null);
-                            request.Version = probeVersion;
-                            request.VersionPolicy = probePolicy;
-                            if (!String.IsNullOrWhiteSpace(rules.HostHeader)) request.Headers.Host = rules.HostHeader.Trim();
-                            else if (tlsHost != null) request.Headers.Host = tlsHost;
-                            foreach (KeyValuePair<string, string> header in rules.Headers)
+                            // A Tcp origin's default check is a TCP connect. Only HealthCheckRules.TimeoutMs applies.
+                            await ProbeTcpAsync(probe.Hostname, probe.Port, rules.TimeoutMs, token).ConfigureAwait(false);
+                            success = true;
+                        }
+                        else
+                        {
+                            using (HttpRequestMessage request = new HttpRequestMessage(HttpMethodConverter(probe.HealthCheckMethod), url))
                             {
-                                if (String.IsNullOrWhiteSpace(header.Key)) continue;
-                                request.Headers.TryAddWithoutValidation(header.Key, header.Value ?? "");
-                            }
+                                // Probe with the protocol the gateway uses for this origin (MatchClient probes with HTTP/1.1).
+                                (Version probeVersion, HttpVersionPolicy probePolicy) = OriginProtocolSelector.Select(probe.Connection, probe.Ssl, null);
+                                request.Version = probeVersion;
+                                request.VersionPolicy = probePolicy;
+                                if (!String.IsNullOrWhiteSpace(rules.HostHeader)) request.Headers.Host = rules.HostHeader.Trim();
+                                else if (tlsHost != null) request.Headers.Host = tlsHost;
+                                foreach (KeyValuePair<string, string> header in rules.Headers)
+                                {
+                                    if (String.IsNullOrWhiteSpace(header.Key)) continue;
+                                    request.Headers.TryAddWithoutValidation(header.Key, header.Value ?? "");
+                                }
 
-                            using (HttpResponseMessage response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token))
-                            {
-                                string body = null;
-                                if (HealthProbeEvaluator.NeedsBody(rules))
-                                    body = await ReadBodyAsync(response, token).ConfigureAwait(false);
-                                success = HealthProbeEvaluator.Evaluate((int)response.StatusCode, body, rules, out error, out reason);
+                                using (HttpResponseMessage response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token))
+                                {
+                                    string body = null;
+                                    if (HealthProbeEvaluator.NeedsBody(rules))
+                                        body = await ReadBodyAsync(response, token).ConfigureAwait(false);
+                                    success = HealthProbeEvaluator.Evaluate((int)response.StatusCode, body, rules, out error, out reason);
+                                }
                             }
                         }
                     }
@@ -366,6 +382,12 @@
         // rules. Origins that produce the same signature are probed by a single shared monitor.
         private static string MonitorKey(OriginServer origin)
         {
+            if (origin.Type == OriginTypeEnum.Tcp)
+            {
+                string tcpHost = (origin.Hostname ?? String.Empty).Trim().ToLowerInvariant();
+                return "TCP|" + tcpHost + ":" + origin.Port + "|" + (origin.HealthCheckRules?.TimeoutMs ?? 1000);
+            }
+
             string scheme = origin.Ssl ? "https" : "http";
             string host = (origin.Hostname ?? String.Empty).Trim().ToLowerInvariant();
             string path = origin.HealthCheckUrl ?? "/";
@@ -373,6 +395,21 @@
                 + "|" + PolicyCloner.Serialize(origin.HealthCheckRules)
                 + "|" + (origin.Connection?.Protocol ?? OriginProtocolEnum.Http11) + "|" + (origin.Connection?.ProtocolFallback ?? true)
                 + "|" + OriginTls.Key(origin.Connection?.Tls);
+        }
+
+        // Connect to host:port and close the connection at once. Throws SocketException when the connection is
+        // refused or the name does not resolve, and OperationCanceledException (with the outer token not
+        // cancelled) when the connect takes longer than timeoutMs.
+        private static async Task ProbeTcpAsync(string host, int port, int timeoutMs, CancellationToken token)
+        {
+            using (CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(token))
+            using (Socket socket = new Socket(SocketType.Stream, ProtocolType.Tcp))
+            {
+                timeout.CancelAfter(timeoutMs);
+                socket.NoDelay = true;
+                await socket.ConnectAsync(host, port, timeout.Token).ConfigureAwait(false);
+                try { socket.Shutdown(SocketShutdown.Both); } catch (SocketException) { }
+            }
         }
 
         private static async Task<string> ReadBodyAsync(HttpResponseMessage response, CancellationToken token)

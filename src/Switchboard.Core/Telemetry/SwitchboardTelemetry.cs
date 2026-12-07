@@ -226,6 +226,8 @@ namespace Switchboard.Core.Telemetry
         private static readonly string[] _StatusText = BuildStatusText();
 
         private static SwitchboardSettings? _Settings = null;
+        private static OriginLabelIndex? _OriginIndex = null;
+        private const string _OriginLabelSpanPrefix = "switchboard.origin.label.";
         private static long _AcmeNotAfterTicks = 0;
 
         #endregion
@@ -336,10 +338,14 @@ namespace Switchboard.Core.Telemetry
         /// <param name="protocol">Negotiated HTTP version: "1.1", "2", "3", or "unknown" when no response arrived.</param>
         public static void RecordOriginRequest(string origin, int statusCode, string protocol)
         {
-            _OriginRequestsTotal.Add(1,
-                new KeyValuePair<string, object?>("origin", origin),
-                new KeyValuePair<string, object?>("code", StatusText(statusCode)),
-                new KeyValuePair<string, object?>("protocol", String.IsNullOrEmpty(protocol) ? "unknown" : protocol));
+            TagList tags = new TagList
+            {
+                { "origin", origin },
+                { "code", StatusText(statusCode) },
+                { "protocol", String.IsNullOrEmpty(protocol) ? "unknown" : protocol }
+            };
+            AddOriginLabels(ref tags, origin);
+            _OriginRequestsTotal.Add(1, in tags);
         }
 
         /// <summary>
@@ -386,10 +392,14 @@ namespace Switchboard.Core.Telemetry
         /// <param name="reason">Failure reason (see <see cref="TelemetryLabels.HealthReason"/>); "none" on success.</param>
         public static void RecordHealthCheck(string origin, bool success, string reason)
         {
-            _OriginHealthChecksTotal.Add(1,
-                new KeyValuePair<string, object?>("origin", origin),
-                new KeyValuePair<string, object?>("result", success ? "success" : "failure"),
-                new KeyValuePair<string, object?>("reason", success ? TelemetryLabels.HealthReason.None : (reason ?? TelemetryLabels.HealthReason.Error)));
+            TagList tags = new TagList
+            {
+                { "origin", origin },
+                { "result", success ? "success" : "failure" },
+                { "reason", success ? TelemetryLabels.HealthReason.None : (reason ?? TelemetryLabels.HealthReason.Error) }
+            };
+            AddOriginLabels(ref tags, origin);
+            _OriginHealthChecksTotal.Add(1, in tags);
         }
 
         /// <summary>
@@ -398,7 +408,9 @@ namespace Switchboard.Core.Telemetry
         /// <param name="origin">Origin identifier.</param>
         public static void RecordEjection(string origin)
         {
-            _OriginEjectionsTotal.Add(1, new KeyValuePair<string, object?>("origin", origin));
+            TagList tags = new TagList { { "origin", origin } };
+            AddOriginLabels(ref tags, origin);
+            _OriginEjectionsTotal.Add(1, in tags);
         }
 
         /// <summary>
@@ -408,9 +420,13 @@ namespace Switchboard.Core.Telemetry
         /// <param name="origin">Origin identifier.</param>
         public static void RecordSelection(string endpoint, string origin)
         {
-            _LbSelectionsTotal.Add(1,
-                new KeyValuePair<string, object?>("endpoint", endpoint),
-                new KeyValuePair<string, object?>("origin", origin));
+            TagList tags = new TagList
+            {
+                { "endpoint", endpoint },
+                { "origin", origin }
+            };
+            AddOriginLabels(ref tags, origin);
+            _LbSelectionsTotal.Add(1, in tags);
         }
 
         /// <summary>
@@ -429,6 +445,42 @@ namespace Switchboard.Core.Telemetry
         public static void RecordFailover(string endpoint)
         {
             _FailoversTotal.Add(1, new KeyValuePair<string, object?>("endpoint", endpoint));
+        }
+
+        /// <summary>
+        /// Record a failover to another origin after a failed attempt against <paramref name="failedOrigin"/>. The
+        /// failed origin's labels (see <see cref="OriginServer.Labels"/>) are added as attributes; the origin
+        /// identifier itself is not, so the series stay per endpoint unless labels are configured.
+        /// </summary>
+        /// <param name="endpoint">Endpoint identifier.</param>
+        /// <param name="failedOrigin">Identifier of the origin whose attempt failed. May be null.</param>
+        public static void RecordFailover(string endpoint, string? failedOrigin)
+        {
+            TagList tags = new TagList { { "endpoint", endpoint } };
+            AddOriginLabels(ref tags, failedOrigin);
+            _FailoversTotal.Add(1, in tags);
+        }
+
+        /// <summary>
+        /// Add the labels of an origin to a span as <c>switchboard.origin.label.&lt;key&gt;</c> attributes. Does
+        /// nothing when the span is null, the origin is unknown, or it has no labels. Never throws.
+        /// </summary>
+        /// <param name="activity">Span; may be null.</param>
+        /// <param name="origin">Origin identifier; may be null.</param>
+        public static void TagOriginLabels(Activity? activity, string? origin)
+        {
+            if (activity == null) return;
+            OriginServer? server = FindOrigin(origin);
+            if (server == null) return;
+            try
+            {
+                foreach (KeyValuePair<string, string> label in ValidLabels(server))
+                    activity.SetTag(_OriginLabelSpanPrefix + label.Key, label.Value);
+            }
+            catch (InvalidOperationException)
+            {
+                // Labels were replaced in place while being read; instrumentation is best-effort.
+            }
         }
 
         /// <summary>
@@ -864,7 +916,7 @@ namespace Switchboard.Core.Telemetry
             if (settings == null) yield break;
             foreach (OriginServer origin in settings.Origins)
             {
-                yield return new Measurement<long>(origin.Healthy ? 1 : 0, OriginTag(origin));
+                yield return new Measurement<long>(origin.StateOwner.Healthy ? 1 : 0, OriginTags(origin));
             }
         }
 
@@ -876,11 +928,12 @@ namespace Switchboard.Core.Telemetry
             foreach (OriginServer origin in settings.Origins)
             {
                 bool ejected;
-                lock (origin.Lock)
+                OriginServer owner = origin.StateOwner;
+                lock (owner.Lock)
                 {
-                    ejected = origin.EjectedUntilUtc.HasValue && origin.EjectedUntilUtc.Value > now;
+                    ejected = owner.EjectedUntilUtc.HasValue && owner.EjectedUntilUtc.Value > now;
                 }
-                yield return new Measurement<long>(ejected ? 1 : 0, OriginTag(origin));
+                yield return new Measurement<long>(ejected ? 1 : 0, OriginTags(origin));
             }
         }
 
@@ -890,7 +943,7 @@ namespace Switchboard.Core.Telemetry
             if (settings == null) yield break;
             foreach (OriginServer origin in settings.Origins)
             {
-                yield return new Measurement<long>(Volatile.Read(ref origin.ActiveRequests), OriginTag(origin));
+                yield return new Measurement<long>(Volatile.Read(ref origin.ActiveRequests), OriginTags(origin));
             }
         }
 
@@ -900,7 +953,7 @@ namespace Switchboard.Core.Telemetry
             if (settings == null) yield break;
             foreach (OriginServer origin in settings.Origins)
             {
-                yield return new Measurement<long>(Volatile.Read(ref origin.PendingRequests), OriginTag(origin));
+                yield return new Measurement<long>(Volatile.Read(ref origin.PendingRequests), OriginTags(origin));
             }
         }
 
@@ -915,7 +968,7 @@ namespace Switchboard.Core.Telemetry
                 {
                     ewmaMs = origin.EwmaLatencyMs;
                 }
-                yield return new Measurement<double>(ewmaMs / 1000.0, OriginTag(origin));
+                yield return new Measurement<double>(ewmaMs / 1000.0, OriginTags(origin));
             }
         }
 
@@ -928,22 +981,88 @@ namespace Switchboard.Core.Telemetry
             {
                 long up;
                 long down;
-                lock (origin.Lock)
+                OriginServer owner = origin.StateOwner;
+                lock (owner.Lock)
                 {
-                    // Includes the current, still-open period (same computation as the health API).
-                    origin.ComputeUptime(now, out up, out down);
+                    // Includes the current, still-open period (same computation as the health API). A HealthFrom
+                    // follower reports its source's uptime.
+                    owner.ComputeUptime(now, out up, out down);
                 }
 
                 // Nothing is known until the first health check; report no value rather than a false 0%.
                 long total = up + down;
                 if (total <= 0) continue;
-                yield return new Measurement<double>((double)up / total, OriginTag(origin));
+                yield return new Measurement<double>((double)up / total, OriginTags(origin));
             }
         }
 
-        private static KeyValuePair<string, object?> OriginTag(OriginServer origin)
+        private static KeyValuePair<string, object?>[] OriginTags(OriginServer origin)
         {
-            return new KeyValuePair<string, object?>("origin", origin.Identifier ?? "unknown");
+            KeyValuePair<string, object?> originTag = new KeyValuePair<string, object?>("origin", origin.Identifier ?? "unknown");
+            List<KeyValuePair<string, string>> labels = ValidLabels(origin);
+            if (labels.Count == 0) return new[] { originTag };
+
+            KeyValuePair<string, object?>[] tags = new KeyValuePair<string, object?>[labels.Count + 1];
+            tags[0] = originTag;
+            for (int i = 0; i < labels.Count; i++)
+                tags[i + 1] = new KeyValuePair<string, object?>(labels[i].Key, labels[i].Value);
+            return tags;
+        }
+
+        // Add the labels of the origin with this identifier to a metric's tags. Best-effort: an unknown origin, a
+        // label replaced while it is read, or settings not yet set add nothing.
+        private static void AddOriginLabels(ref TagList tags, string? origin)
+        {
+            OriginServer? server = FindOrigin(origin);
+            if (server == null) return;
+            foreach (KeyValuePair<string, string> label in ValidLabels(server))
+                tags.Add(label.Key, label.Value);
+        }
+
+        // The labels that may be emitted: valid, non-reserved keys only, at most OriginValidator.MaxLabels, in key
+        // order. A settings-file origin can carry labels the management API would reject; those are skipped
+        // here (and reported by validation) so they never shadow a built-in attribute.
+        private static List<KeyValuePair<string, string>> ValidLabels(OriginServer origin)
+        {
+            List<KeyValuePair<string, string>> result = new List<KeyValuePair<string, string>>();
+            Dictionary<string, string>? labels = origin.Labels;
+            if (labels == null || labels.Count == 0) return result;
+            try
+            {
+                foreach (KeyValuePair<string, string> label in labels)
+                {
+                    if (!Switchboard.Core.Policies.OriginValidator.IsValidLabelKey(label.Key)) continue;
+                    if (label.Value == null) continue;
+                    result.Add(label);
+                }
+            }
+            catch (InvalidOperationException)
+            {
+                return new List<KeyValuePair<string, string>>();
+            }
+
+            result.Sort((a, b) => String.CompareOrdinal(a.Key, b.Key));
+            if (result.Count > Switchboard.Core.Policies.OriginValidator.MaxLabels)
+                result.RemoveRange(Switchboard.Core.Policies.OriginValidator.MaxLabels, result.Count - Switchboard.Core.Policies.OriginValidator.MaxLabels);
+            return result;
+        }
+
+        private static OriginServer? FindOrigin(string? identifier)
+        {
+            if (String.IsNullOrEmpty(identifier)) return null;
+            SwitchboardSettings? settings = _Settings;
+            if (settings == null) return null;
+            List<OriginServer>? origins = settings.Origins;
+            if (origins == null) return null;
+
+            OriginLabelIndex? index = Volatile.Read(ref _OriginIndex);
+            if (index == null || !ReferenceEquals(index.Source, origins) || index.Count != origins.Count)
+            {
+                index = new OriginLabelIndex(origins);
+                Volatile.Write(ref _OriginIndex, index);
+            }
+
+            return index.ById.TryGetValue(identifier, out OriginServer? found) ? found : null;
         }
 
         #endregion

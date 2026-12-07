@@ -234,6 +234,13 @@ describe('key conversion for v6 policy payloads', () => {
     });
   });
 
+  it('keeps origin label keys untouched in both directions', () => {
+    const server = { Identifier: 'o1', Type: 'Tcp', HealthFrom: 'src', Labels: { node_id: 'n1', zone: 'a' } };
+    const camel = keysToCamelCase(server);
+    expect(camel).toEqual({ identifier: 'o1', type: 'Tcp', healthFrom: 'src', labels: { node_id: 'n1', zone: 'a' } });
+    expect(keysToPascalCase(camel)).toEqual(server);
+  });
+
   it('only treats Headers as opaque under HealthCheckRules', () => {
     expect(keysToCamelCase({ Other: { Headers: { 'X-A': { Inner: 1 } } } })).toEqual({ other: { headers: { 'x-a': { inner: 1 } } } });
   });

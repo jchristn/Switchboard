@@ -61,6 +61,35 @@
         "description": "Switchboard process (service.instance.id). Each restart gets a new id."
       },
       {
+        "name": "node_id",
+        "label": "Node",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": {
+          "query": "label_values(switchboard_origin_up{service_instance_id=~\"$instance\"}, node_id)",
+          "refId": "q"
+        },
+        "definition": "label_values(switchboard_origin_up{service_instance_id=~\"$instance\"}, node_id)",
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "sort": 1,
+        "description": "Value of the node_id origin label (Origins > Labels). Empty unless origins carry a node_id label; All also matches origins without one."
+      },
+      {
         "name": "origin",
         "label": "Origin",
         "type": "query",
@@ -69,10 +98,10 @@
           "uid": "prometheus"
         },
         "query": {
-          "query": "label_values(switchboard_origin_up{service_instance_id=~\"$instance\"}, origin)",
+          "query": "label_values(switchboard_origin_up{service_instance_id=~\"$instance\", node_id=~\"$node_id\"}, origin)",
           "refId": "q"
         },
-        "definition": "label_values(switchboard_origin_up{service_instance_id=~\"$instance\"}, origin)",
+        "definition": "label_values(switchboard_origin_up{service_instance_id=~\"$instance\", node_id=~\"$node_id\"}, origin)",
         "refresh": 2,
         "multi": true,
         "includeAll": true,
@@ -163,7 +192,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "count(max by (origin) (switchboard_origin_up{service_instance_id=~\"$instance\", origin=~\"$origin\"}))",
+          "expr": "count(max by (origin) (switchboard_origin_up{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}))",
           "legendFormat": "",
           "refId": "A",
           "range": false,
@@ -225,7 +254,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "count(max by (origin) (switchboard_origin_up{service_instance_id=~\"$instance\", origin=~\"$origin\"}) == 1) or vector(0)",
+          "expr": "count(max by (origin) (switchboard_origin_up{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}) == 1) or vector(0)",
           "legendFormat": "",
           "refId": "A",
           "range": false,
@@ -287,7 +316,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "count(min by (origin) (switchboard_origin_up{service_instance_id=~\"$instance\", origin=~\"$origin\"}) == 0) or vector(0)",
+          "expr": "count(min by (origin) (switchboard_origin_up{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}) == 0) or vector(0)",
           "legendFormat": "",
           "refId": "A",
           "range": false,
@@ -353,7 +382,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "count(max by (origin) (switchboard_origin_ejected{service_instance_id=~\"$instance\", origin=~\"$origin\"}) == 1) or vector(0)",
+          "expr": "count(max by (origin) (switchboard_origin_ejected{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}) == 1) or vector(0)",
           "legendFormat": "",
           "refId": "A",
           "range": false,
@@ -419,7 +448,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(count(max by (origin) (switchboard_origin_up{service_instance_id=~\"$instance\", origin=~\"$origin\"}) == 1) or vector(0)) / count(max by (origin) (switchboard_origin_up{service_instance_id=~\"$instance\", origin=~\"$origin\"}))",
+          "expr": "(count(max by (origin) (switchboard_origin_up{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}) == 1) or vector(0)) / count(max by (origin) (switchboard_origin_up{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}))",
           "legendFormat": "",
           "refId": "A",
           "range": false,
@@ -490,7 +519,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "avg(min by (origin) (switchboard_origin_uptime_ratio{service_instance_id=~\"$instance\", origin=~\"$origin\"}))",
+          "expr": "avg(min by (origin) (switchboard_origin_uptime_ratio{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}))",
           "legendFormat": "",
           "refId": "A",
           "range": false,
@@ -561,7 +590,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\"}[$__rate_interval]))",
+          "expr": "sum(rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}[$__rate_interval]))",
           "legendFormat": "",
           "refId": "A",
           "range": false,
@@ -624,7 +653,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\", code=~\"0|5..\"}[$__rate_interval])) / sum(rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\"}[$__rate_interval]))",
+          "expr": "sum(rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\", code=~\"0|5..\", node_id=~\"$node_id\"}[$__rate_interval])) / sum(rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}[$__rate_interval]))",
           "legendFormat": "",
           "refId": "A",
           "range": false,
@@ -708,7 +737,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(min by (origin) (switchboard_origin_up{service_instance_id=~\"$instance\", origin=~\"$origin\"})) and on (origin) ((min by (origin) (switchboard_origin_up{service_instance_id=~\"$instance\", origin=~\"$origin\"}) == 0) or (max by (origin) (switchboard_origin_ejected{service_instance_id=~\"$instance\", origin=~\"$origin\"}) == 1) or ((sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\", code=~\"0|5..\"}[5m])) / sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\"}[5m]))) > 0.05) or ((sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\", result!=\"success\"}[5m])) / sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\"}[5m]))) > 0))",
+          "expr": "(min by (origin) (switchboard_origin_up{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"})) and on (origin) ((min by (origin) (switchboard_origin_up{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}) == 0) or (max by (origin) (switchboard_origin_ejected{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}) == 1) or ((sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\", code=~\"0|5..\", node_id=~\"$node_id\"}[5m])) / sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}[5m]))) > 0.05) or ((sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\", result!=\"success\", node_id=~\"$node_id\"}[5m])) / sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}[5m]))) > 0))",
           "legendFormat": "",
           "refId": "A",
           "range": false,
@@ -720,7 +749,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(max by (origin) (switchboard_origin_ejected{service_instance_id=~\"$instance\", origin=~\"$origin\"})) and on (origin) ((min by (origin) (switchboard_origin_up{service_instance_id=~\"$instance\", origin=~\"$origin\"}) == 0) or (max by (origin) (switchboard_origin_ejected{service_instance_id=~\"$instance\", origin=~\"$origin\"}) == 1) or ((sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\", code=~\"0|5..\"}[5m])) / sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\"}[5m]))) > 0.05) or ((sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\", result!=\"success\"}[5m])) / sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\"}[5m]))) > 0))",
+          "expr": "(max by (origin) (switchboard_origin_ejected{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"})) and on (origin) ((min by (origin) (switchboard_origin_up{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}) == 0) or (max by (origin) (switchboard_origin_ejected{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}) == 1) or ((sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\", code=~\"0|5..\", node_id=~\"$node_id\"}[5m])) / sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}[5m]))) > 0.05) or ((sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\", result!=\"success\", node_id=~\"$node_id\"}[5m])) / sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}[5m]))) > 0))",
           "legendFormat": "",
           "refId": "B",
           "range": false,
@@ -732,7 +761,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(min by (origin) (switchboard_origin_uptime_ratio{service_instance_id=~\"$instance\", origin=~\"$origin\"})) and on (origin) ((min by (origin) (switchboard_origin_up{service_instance_id=~\"$instance\", origin=~\"$origin\"}) == 0) or (max by (origin) (switchboard_origin_ejected{service_instance_id=~\"$instance\", origin=~\"$origin\"}) == 1) or ((sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\", code=~\"0|5..\"}[5m])) / sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\"}[5m]))) > 0.05) or ((sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\", result!=\"success\"}[5m])) / sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\"}[5m]))) > 0))",
+          "expr": "(min by (origin) (switchboard_origin_uptime_ratio{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"})) and on (origin) ((min by (origin) (switchboard_origin_up{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}) == 0) or (max by (origin) (switchboard_origin_ejected{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}) == 1) or ((sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\", code=~\"0|5..\", node_id=~\"$node_id\"}[5m])) / sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}[5m]))) > 0.05) or ((sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\", result!=\"success\", node_id=~\"$node_id\"}[5m])) / sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}[5m]))) > 0))",
           "legendFormat": "",
           "refId": "C",
           "range": false,
@@ -744,7 +773,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\"}[5m]))) and on (origin) ((min by (origin) (switchboard_origin_up{service_instance_id=~\"$instance\", origin=~\"$origin\"}) == 0) or (max by (origin) (switchboard_origin_ejected{service_instance_id=~\"$instance\", origin=~\"$origin\"}) == 1) or ((sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\", code=~\"0|5..\"}[5m])) / sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\"}[5m]))) > 0.05) or ((sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\", result!=\"success\"}[5m])) / sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\"}[5m]))) > 0))",
+          "expr": "(sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}[5m]))) and on (origin) ((min by (origin) (switchboard_origin_up{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}) == 0) or (max by (origin) (switchboard_origin_ejected{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}) == 1) or ((sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\", code=~\"0|5..\", node_id=~\"$node_id\"}[5m])) / sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}[5m]))) > 0.05) or ((sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\", result!=\"success\", node_id=~\"$node_id\"}[5m])) / sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}[5m]))) > 0))",
           "legendFormat": "",
           "refId": "D",
           "range": false,
@@ -756,7 +785,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\", code=~\"0|5..\"}[5m])) / sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\"}[5m]))) and on (origin) ((min by (origin) (switchboard_origin_up{service_instance_id=~\"$instance\", origin=~\"$origin\"}) == 0) or (max by (origin) (switchboard_origin_ejected{service_instance_id=~\"$instance\", origin=~\"$origin\"}) == 1) or ((sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\", code=~\"0|5..\"}[5m])) / sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\"}[5m]))) > 0.05) or ((sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\", result!=\"success\"}[5m])) / sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\"}[5m]))) > 0))",
+          "expr": "(sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\", code=~\"0|5..\", node_id=~\"$node_id\"}[5m])) / sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}[5m]))) and on (origin) ((min by (origin) (switchboard_origin_up{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}) == 0) or (max by (origin) (switchboard_origin_ejected{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}) == 1) or ((sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\", code=~\"0|5..\", node_id=~\"$node_id\"}[5m])) / sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}[5m]))) > 0.05) or ((sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\", result!=\"success\", node_id=~\"$node_id\"}[5m])) / sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}[5m]))) > 0))",
           "legendFormat": "",
           "refId": "E",
           "range": false,
@@ -768,7 +797,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(histogram_quantile(0.95, sum by (le, origin) (rate(switchboard_request_duration_seconds_bucket{service_instance_id=~\"$instance\", origin=~\"$origin\"}[5m])))) and on (origin) ((min by (origin) (switchboard_origin_up{service_instance_id=~\"$instance\", origin=~\"$origin\"}) == 0) or (max by (origin) (switchboard_origin_ejected{service_instance_id=~\"$instance\", origin=~\"$origin\"}) == 1) or ((sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\", code=~\"0|5..\"}[5m])) / sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\"}[5m]))) > 0.05) or ((sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\", result!=\"success\"}[5m])) / sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\"}[5m]))) > 0))",
+          "expr": "(histogram_quantile(0.95, sum by (le, origin) (rate(switchboard_request_duration_seconds_bucket{service_instance_id=~\"$instance\", origin=~\"$origin\"}[5m])))) and on (origin) ((min by (origin) (switchboard_origin_up{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}) == 0) or (max by (origin) (switchboard_origin_ejected{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}) == 1) or ((sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\", code=~\"0|5..\", node_id=~\"$node_id\"}[5m])) / sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}[5m]))) > 0.05) or ((sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\", result!=\"success\", node_id=~\"$node_id\"}[5m])) / sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}[5m]))) > 0))",
           "legendFormat": "",
           "refId": "F",
           "range": false,
@@ -780,7 +809,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(max by (origin) (switchboard_origin_ewma_latency_seconds{service_instance_id=~\"$instance\", origin=~\"$origin\"})) and on (origin) ((min by (origin) (switchboard_origin_up{service_instance_id=~\"$instance\", origin=~\"$origin\"}) == 0) or (max by (origin) (switchboard_origin_ejected{service_instance_id=~\"$instance\", origin=~\"$origin\"}) == 1) or ((sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\", code=~\"0|5..\"}[5m])) / sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\"}[5m]))) > 0.05) or ((sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\", result!=\"success\"}[5m])) / sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\"}[5m]))) > 0))",
+          "expr": "(max by (origin) (switchboard_origin_ewma_latency_seconds{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"})) and on (origin) ((min by (origin) (switchboard_origin_up{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}) == 0) or (max by (origin) (switchboard_origin_ejected{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}) == 1) or ((sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\", code=~\"0|5..\", node_id=~\"$node_id\"}[5m])) / sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}[5m]))) > 0.05) or ((sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\", result!=\"success\", node_id=~\"$node_id\"}[5m])) / sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}[5m]))) > 0))",
           "legendFormat": "",
           "refId": "G",
           "range": false,
@@ -792,7 +821,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum by (origin) (switchboard_origin_active_requests{service_instance_id=~\"$instance\", origin=~\"$origin\"})) and on (origin) ((min by (origin) (switchboard_origin_up{service_instance_id=~\"$instance\", origin=~\"$origin\"}) == 0) or (max by (origin) (switchboard_origin_ejected{service_instance_id=~\"$instance\", origin=~\"$origin\"}) == 1) or ((sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\", code=~\"0|5..\"}[5m])) / sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\"}[5m]))) > 0.05) or ((sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\", result!=\"success\"}[5m])) / sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\"}[5m]))) > 0))",
+          "expr": "(sum by (origin) (switchboard_origin_active_requests{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"})) and on (origin) ((min by (origin) (switchboard_origin_up{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}) == 0) or (max by (origin) (switchboard_origin_ejected{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}) == 1) or ((sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\", code=~\"0|5..\", node_id=~\"$node_id\"}[5m])) / sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}[5m]))) > 0.05) or ((sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\", result!=\"success\", node_id=~\"$node_id\"}[5m])) / sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}[5m]))) > 0))",
           "legendFormat": "",
           "refId": "H",
           "range": false,
@@ -804,7 +833,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum by (origin) (switchboard_origin_pending_requests{service_instance_id=~\"$instance\", origin=~\"$origin\"})) and on (origin) ((min by (origin) (switchboard_origin_up{service_instance_id=~\"$instance\", origin=~\"$origin\"}) == 0) or (max by (origin) (switchboard_origin_ejected{service_instance_id=~\"$instance\", origin=~\"$origin\"}) == 1) or ((sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\", code=~\"0|5..\"}[5m])) / sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\"}[5m]))) > 0.05) or ((sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\", result!=\"success\"}[5m])) / sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\"}[5m]))) > 0))",
+          "expr": "(sum by (origin) (switchboard_origin_pending_requests{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"})) and on (origin) ((min by (origin) (switchboard_origin_up{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}) == 0) or (max by (origin) (switchboard_origin_ejected{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}) == 1) or ((sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\", code=~\"0|5..\", node_id=~\"$node_id\"}[5m])) / sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}[5m]))) > 0.05) or ((sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\", result!=\"success\", node_id=~\"$node_id\"}[5m])) / sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}[5m]))) > 0))",
           "legendFormat": "",
           "refId": "I",
           "range": false,
@@ -816,7 +845,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "((sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\", result!=\"success\"}[5m])) or 0 * sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\"}[5m]))) / sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\"}[5m]))) and on (origin) ((min by (origin) (switchboard_origin_up{service_instance_id=~\"$instance\", origin=~\"$origin\"}) == 0) or (max by (origin) (switchboard_origin_ejected{service_instance_id=~\"$instance\", origin=~\"$origin\"}) == 1) or ((sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\", code=~\"0|5..\"}[5m])) / sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\"}[5m]))) > 0.05) or ((sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\", result!=\"success\"}[5m])) / sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\"}[5m]))) > 0))",
+          "expr": "((sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\", result!=\"success\", node_id=~\"$node_id\"}[5m])) or 0 * sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}[5m]))) / sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}[5m]))) and on (origin) ((min by (origin) (switchboard_origin_up{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}) == 0) or (max by (origin) (switchboard_origin_ejected{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}) == 1) or ((sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\", code=~\"0|5..\", node_id=~\"$node_id\"}[5m])) / sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}[5m]))) > 0.05) or ((sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\", result!=\"success\", node_id=~\"$node_id\"}[5m])) / sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}[5m]))) > 0))",
           "legendFormat": "",
           "refId": "J",
           "range": false,
@@ -828,7 +857,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum by (origin) (increase(switchboard_origin_ejections_total{service_instance_id=~\"$instance\", origin=~\"$origin\"}[24h])) or 0 * max by (origin) (switchboard_origin_up{service_instance_id=~\"$instance\", origin=~\"$origin\"})) and on (origin) ((min by (origin) (switchboard_origin_up{service_instance_id=~\"$instance\", origin=~\"$origin\"}) == 0) or (max by (origin) (switchboard_origin_ejected{service_instance_id=~\"$instance\", origin=~\"$origin\"}) == 1) or ((sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\", code=~\"0|5..\"}[5m])) / sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\"}[5m]))) > 0.05) or ((sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\", result!=\"success\"}[5m])) / sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\"}[5m]))) > 0))",
+          "expr": "(sum by (origin) (increase(switchboard_origin_ejections_total{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}[24h])) or 0 * max by (origin) (switchboard_origin_up{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"})) and on (origin) ((min by (origin) (switchboard_origin_up{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}) == 0) or (max by (origin) (switchboard_origin_ejected{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}) == 1) or ((sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\", code=~\"0|5..\", node_id=~\"$node_id\"}[5m])) / sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}[5m]))) > 0.05) or ((sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\", result!=\"success\", node_id=~\"$node_id\"}[5m])) / sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}[5m]))) > 0))",
           "legendFormat": "",
           "refId": "K",
           "range": false,
@@ -1410,7 +1439,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "min by (origin) (switchboard_origin_up{service_instance_id=~\"$instance\", origin=~\"$origin\"})",
+          "expr": "min by (origin) (switchboard_origin_up{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"})",
           "legendFormat": "",
           "refId": "A",
           "range": false,
@@ -1422,7 +1451,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max by (origin) (switchboard_origin_ejected{service_instance_id=~\"$instance\", origin=~\"$origin\"})",
+          "expr": "max by (origin) (switchboard_origin_ejected{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"})",
           "legendFormat": "",
           "refId": "B",
           "range": false,
@@ -1434,7 +1463,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "min by (origin) (switchboard_origin_uptime_ratio{service_instance_id=~\"$instance\", origin=~\"$origin\"})",
+          "expr": "min by (origin) (switchboard_origin_uptime_ratio{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"})",
           "legendFormat": "",
           "refId": "C",
           "range": false,
@@ -1446,7 +1475,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\"}[5m]))",
+          "expr": "sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}[5m]))",
           "legendFormat": "",
           "refId": "D",
           "range": false,
@@ -1458,7 +1487,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\", code=~\"0|5..\"}[5m])) / sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\"}[5m]))",
+          "expr": "sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\", code=~\"0|5..\", node_id=~\"$node_id\"}[5m])) / sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}[5m]))",
           "legendFormat": "",
           "refId": "E",
           "range": false,
@@ -1482,7 +1511,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max by (origin) (switchboard_origin_ewma_latency_seconds{service_instance_id=~\"$instance\", origin=~\"$origin\"})",
+          "expr": "max by (origin) (switchboard_origin_ewma_latency_seconds{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"})",
           "legendFormat": "",
           "refId": "G",
           "range": false,
@@ -1494,7 +1523,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (origin) (switchboard_origin_active_requests{service_instance_id=~\"$instance\", origin=~\"$origin\"})",
+          "expr": "sum by (origin) (switchboard_origin_active_requests{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"})",
           "legendFormat": "",
           "refId": "H",
           "range": false,
@@ -1506,7 +1535,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (origin) (switchboard_origin_pending_requests{service_instance_id=~\"$instance\", origin=~\"$origin\"})",
+          "expr": "sum by (origin) (switchboard_origin_pending_requests{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"})",
           "legendFormat": "",
           "refId": "I",
           "range": false,
@@ -1518,7 +1547,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\", result!=\"success\"}[5m])) or 0 * sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\"}[5m]))) / sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\"}[5m]))",
+          "expr": "(sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\", result!=\"success\", node_id=~\"$node_id\"}[5m])) or 0 * sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}[5m]))) / sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}[5m]))",
           "legendFormat": "",
           "refId": "J",
           "range": false,
@@ -1530,7 +1559,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (origin) (increase(switchboard_origin_ejections_total{service_instance_id=~\"$instance\", origin=~\"$origin\"}[24h])) or 0 * max by (origin) (switchboard_origin_up{service_instance_id=~\"$instance\", origin=~\"$origin\"})",
+          "expr": "sum by (origin) (increase(switchboard_origin_ejections_total{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}[24h])) or 0 * max by (origin) (switchboard_origin_up{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"})",
           "legendFormat": "",
           "refId": "K",
           "range": false,
@@ -2111,7 +2140,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "topk($topn, sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\", code=~\"0|5..\"}[$__rate_interval])) / sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\"}[$__rate_interval])))",
+          "expr": "topk($topn, sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\", code=~\"0|5..\", node_id=~\"$node_id\"}[$__rate_interval])) / sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}[$__rate_interval])))",
           "legendFormat": "{{origin}}",
           "refId": "A",
           "range": true,
@@ -2242,7 +2271,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "topk($topn, sum by (origin) (switchboard_origin_pending_requests{service_instance_id=~\"$instance\", origin=~\"$origin\"}))",
+          "expr": "topk($topn, sum by (origin) (switchboard_origin_pending_requests{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}))",
           "legendFormat": "{{origin}}",
           "refId": "A",
           "range": true,
@@ -2308,7 +2337,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "topk($topn, sum by (origin) (switchboard_origin_active_requests{service_instance_id=~\"$instance\", origin=~\"$origin\"}))",
+          "expr": "topk($topn, sum by (origin) (switchboard_origin_active_requests{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}))",
           "legendFormat": "{{origin}}",
           "refId": "A",
           "range": true,
@@ -2374,7 +2403,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "topk($topn, sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\", result!=\"success\"}[$__rate_interval])) / sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\"}[$__rate_interval])))",
+          "expr": "topk($topn, sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\", result!=\"success\", node_id=~\"$node_id\"}[$__rate_interval])) / sum by (origin) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}[$__rate_interval])))",
           "legendFormat": "{{origin}}",
           "refId": "A",
           "range": true,
@@ -2440,7 +2469,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "topk($topn, sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\"}[$__rate_interval])))",
+          "expr": "topk($topn, sum by (origin) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}[$__rate_interval])))",
           "legendFormat": "{{origin}}",
           "refId": "A",
           "range": true,
@@ -2518,7 +2547,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "count(max by (origin) (switchboard_origin_up{service_instance_id=~\"$instance\", origin=~\"$origin\"}) == 1) or vector(0)",
+          "expr": "count(max by (origin) (switchboard_origin_up{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}) == 1) or vector(0)",
           "legendFormat": "healthy",
           "refId": "A",
           "range": true,
@@ -2529,7 +2558,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "count(min by (origin) (switchboard_origin_up{service_instance_id=~\"$instance\", origin=~\"$origin\"}) == 0) or vector(0)",
+          "expr": "count(min by (origin) (switchboard_origin_up{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}) == 0) or vector(0)",
           "legendFormat": "unhealthy",
           "refId": "B",
           "range": true,
@@ -2540,7 +2569,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "count(max by (origin) (switchboard_origin_ejected{service_instance_id=~\"$instance\", origin=~\"$origin\"}) == 1) or vector(0)",
+          "expr": "count(max by (origin) (switchboard_origin_ejected{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}) == 1) or vector(0)",
           "legendFormat": "ejected",
           "refId": "C",
           "range": true,
@@ -2647,7 +2676,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (origin) (increase(switchboard_origin_ejections_total{service_instance_id=~\"$instance\", origin=~\"$origin\"}[5m]))",
+          "expr": "sum by (origin) (increase(switchboard_origin_ejections_total{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}[5m]))",
           "legendFormat": "{{origin}}",
           "refId": "A",
           "range": true,
@@ -2709,7 +2738,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (result) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\"}[$__rate_interval]))",
+          "expr": "sum by (result) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"}[$__rate_interval]))",
           "legendFormat": "{{result}}",
           "refId": "A",
           "range": true,
@@ -2801,7 +2830,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (origin, reason) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\", result=\"failure\"}[$__rate_interval]))",
+          "expr": "sum by (origin, reason) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\", result=\"failure\", node_id=~\"$node_id\"}[$__rate_interval]))",
           "legendFormat": "{{origin}} \u00b7 {{reason}}",
           "refId": "A",
           "range": true,
@@ -2875,7 +2904,7 @@
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "min by (origin) (switchboard_origin_up{service_instance_id=~\"$instance\", origin=~\"$origin\"})",
+              "expr": "min by (origin) (switchboard_origin_up{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"})",
               "legendFormat": "{{origin}}",
               "refId": "A",
               "range": true,
@@ -2951,7 +2980,7 @@
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "max by (origin) (switchboard_origin_ejected{service_instance_id=~\"$instance\", origin=~\"$origin\"})",
+              "expr": "max by (origin) (switchboard_origin_ejected{service_instance_id=~\"$instance\", origin=~\"$origin\", node_id=~\"$node_id\"})",
               "legendFormat": "{{origin}}",
               "refId": "A",
               "range": true,

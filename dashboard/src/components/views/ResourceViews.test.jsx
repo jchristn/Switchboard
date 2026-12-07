@@ -301,6 +301,80 @@ describe('OriginsView', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Health Check Interval (ms) is required.');
     expect(c.updateOrigin).not.toHaveBeenCalled();
   });
+
+  it('models type, health from, and labels, and validates labels like the server', () => {
+    const f = originToForm({ ...origin, type: 'Tcp', healthFrom: 'src', labels: { node_id: 'n1' } });
+    expect(f).toMatchObject({ type: 'Tcp', healthFrom: 'src', labels: [{ key: 'node_id', value: 'n1' }] });
+    expect(originToForm({ ...origin, type: 'Bogus' }).type).toBe('Http');
+    expect(originToForm(null)).toMatchObject({ type: 'Http', healthFrom: '', labels: [] });
+    expect(validateOriginGeneral(f, t)).toEqual([]);
+    const tooMany = [1, 2, 3, 4, 5].map((i) => ({ key: `k${i}`, value: 'v' }));
+    expect(validateOriginGeneral({ ...f, labels: tooMany }, t).some((e) => e.startsWith('origins.vLabelsMax'))).toBe(true);
+    const bad = validateOriginGeneral(
+      {
+        ...f,
+        healthFrom: 'o1',
+        labels: [
+          { key: 'Node', value: 'x' },
+          { key: 'origin', value: 'x' },
+          { key: 'zone', value: 'x'.repeat(65) },
+          { key: 'zone', value: 'y' },
+        ],
+      },
+      t
+    );
+    expect(bad.some((e) => e.startsWith('origins.vHealthFromSelf'))).toBe(true);
+    expect(bad.some((e) => e.startsWith('origins.vLabelKey{'))).toBe(true);
+    expect(bad.some((e) => e.startsWith('origins.vLabelKeyReserved'))).toBe(true);
+    expect(bad.some((e) => e.startsWith('origins.vLabelValue'))).toBe(true);
+    expect(bad.some((e) => e.startsWith('origins.vLabelKeyDuplicate'))).toBe(true);
+  });
+
+  it('edits type, health from, and labels and sends them on save', async () => {
+    const c = client();
+    c.enumerateOrigins = vi.fn().mockResolvedValue(page([{ ...origin, labels: { zone: 'a' } }]));
+    c.enumerateOriginsHealth = vi.fn().mockResolvedValue(
+      page([{ guid: 'og', identifier: 'o1', isHealthy: true, healthFrom: 'src', history: [] }])
+    );
+    mocks.auth.apiClient = c;
+    render(<OriginsView />);
+    const row = (await screen.findByText('Origin')).closest('tr');
+    expect(await within(row).findByText('health from src')).toHaveAttribute('title', 'Health, ejection, and drain state come from origin src.');
+    expect(within(row).getByText('HTTP')).toHaveAttribute('title', en.origins.typeHttpTip);
+    fireEvent.click(screen.getByText('Origin'));
+    expectFieldTip('Type', en.origins.typeTip);
+    expectFieldTip('Health from', en.origins.healthFromTip);
+    type(screen.getByLabelText('Type'), 'Tcp');
+    type(screen.getByLabelText('Health from'), ' src ');
+    fireEvent.click(screen.getByRole('button', { name: /Add label/ }));
+    const keys = screen.getAllByLabelText('Label key');
+    const values = screen.getAllByLabelText('Label value');
+    expect(keys).toHaveLength(2);
+    type(keys[1], 'node_id');
+    type(values[1], 'n1');
+    fireEvent.click(screen.getByRole('button', { name: 'Update' }));
+    await waitFor(() => expect(c.updateOrigin).toHaveBeenCalledTimes(1));
+    expect(c.updateOrigin.mock.calls[0][1]).toMatchObject({
+      type: 'Tcp',
+      healthFrom: 'src',
+      labels: { zone: 'a', node_id: 'n1' },
+      futureOriginField: 3,
+    });
+  });
+
+  it('limits the label editor to four labels and removes them', async () => {
+    const c = client();
+    c.enumerateOrigins = vi.fn().mockResolvedValue(page([{ ...origin, labels: { a: '1', b: '2', c: '3', d: '4' } }]));
+    mocks.auth.apiClient = c;
+    render(<OriginsView />);
+    fireEvent.click(await screen.findByText('Origin'));
+    expect(screen.getByRole('button', { name: /Add label/ })).toBeDisabled();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Remove' })[0]);
+    expect(screen.getByRole('button', { name: /Add label/ })).not.toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Update' }));
+    await waitFor(() => expect(c.updateOrigin).toHaveBeenCalledTimes(1));
+    expect(c.updateOrigin.mock.calls[0][1].labels).toEqual({ b: '2', c: '3', d: '4' });
+  });
 });
 
 describe('RewritesView and BlockedHeadersView tooltips', () => {

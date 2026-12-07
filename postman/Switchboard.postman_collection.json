@@ -231,7 +231,7 @@
                         },
                         "body": {
                             "mode": "raw",
-                            "raw": "{\n  \"identifier\": \"api-1\",\n  \"name\": \"API Server 1\",\n  \"hostname\": \"api.example.com\",\n  \"port\": 443,\n  \"ssl\": true,\n  \"healthCheckUrl\": \"/health\",\n  \"slowStartMs\": 0,\n  \"maxFailures\": 5,\n  \"ejectionDurationMs\": 30000\n}",
+                            "raw": "{\n  \"identifier\": \"api-1\",\n  \"name\": \"API Server 1\",\n  \"hostname\": \"api.example.com\",\n  \"port\": 443,\n  \"ssl\": true,\n  \"healthCheckUrl\": \"/health\",\n  \"slowStartMs\": 0,\n  \"maxFailures\": 5,\n  \"ejectionDurationMs\": 30000,\n  \"type\": \"Http\",\n  \"healthFrom\": null,\n  \"labels\": {\n    \"node_id\": \"node-a\"\n  }\n}",
                             "options": {
                                 "raw": {
                                     "language": "json"
@@ -310,7 +310,7 @@
                         },
                         "body": {
                             "mode": "raw",
-                            "raw": "{\n  \"identifier\": \"api-1\",\n  \"name\": \"API Server 1\",\n  \"hostname\": \"api.example.com\",\n  \"port\": 443,\n  \"ssl\": true,\n  \"healthCheckUrl\": \"/health\",\n  \"slowStartMs\": 0,\n  \"maxFailures\": 5,\n  \"ejectionDurationMs\": 30000\n}",
+                            "raw": "{\n  \"identifier\": \"api-1\",\n  \"name\": \"API Server 1\",\n  \"hostname\": \"api.example.com\",\n  \"port\": 443,\n  \"ssl\": true,\n  \"healthCheckUrl\": \"/health\",\n  \"slowStartMs\": 0,\n  \"maxFailures\": 5,\n  \"ejectionDurationMs\": 30000,\n  \"type\": \"Http\",\n  \"healthFrom\": null,\n  \"labels\": {\n    \"node_id\": \"node-a\"\n  }\n}",
                             "options": {
                                 "raw": {
                                     "language": "json"

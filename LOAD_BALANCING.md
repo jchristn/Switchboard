@@ -32,9 +32,12 @@ in this order. The first step that picks an origin wins.
    origins. This is how you send a specific request — a QA client, an internal tester, a header injected by
    an upstream — to a specific build. If the matched origin happens to be unavailable, the request falls
    through to the normal pool rather than failing, so a canary target going down never takes traffic with it.
-2. **Availability filter.** Origins are dropped if they are failing active health checks, currently ejected
-   by passive health checking, drained (`Weight` of 0), or already tried earlier in this same request during
-   a retry. What remains is the set of origins that can actually serve the request right now.
+2. **Availability filter.** Origins are dropped if they are not `Http` origins (see
+   [Origin type](#origin-type)), failing active health checks, currently ejected by passive health checking,
+   drained (`Weight` of 0), or already tried earlier in this same request during a retry. For an origin with
+   a `HealthFrom`, the health and ejection checked are its source's (see
+   [Shared health with HealthFrom](#shared-health-with-healthfrom)). What remains is the set of origins that
+   can actually serve the request right now.
 3. **Priority tier.** Among the available origins, only the lowest `Priority` number present is kept.
    Priority 0 is the primary tier; higher numbers are backups that see no traffic until the entire tier
    below them is gone. This gives you cold-standby and active/passive topologies without a separate feature.
@@ -221,6 +224,37 @@ Ejection is deliberately per-origin config, because tolerance is a property of t
 payments origin might eject after two failures; a best-effort analytics origin might tolerate fifty. Set
 `maxFailures` to 0 to turn passive ejection off for an origin entirely.
 
+## Shared health with HealthFrom
+
+Some origins are the same machine reached in different ways: an HTTP port and a TCP port on one node, or two
+virtual hosts on one server. Probing each separately wastes checks and lets them disagree. Set `HealthFrom` on
+an origin to the identifier of another origin (its source) and the follower shares the source's state:
+
+- The follower runs no health check of its own. It is up exactly while the source is up.
+- Passive ejection is shared. A failure proxied to the follower counts toward the source's `MaxFailures`, and
+  the ejection (for the source's `EjectionDurationMs`) takes the source and all its followers out of rotation.
+  The EWMA latency used by `LatencyBased` stays per origin.
+- Drain state, when it arrives, is read from the source the same way.
+- The health API and the dashboard show the source's state for the follower, with `HealthFrom` naming the
+  source; the `switchboard_origin_up`, `_ejected`, and `_uptime_ratio` gauges of the follower report the
+  source's state.
+
+Only one level is allowed: the source must exist, must not be the origin itself, and must not have a
+`HealthFrom` of its own (nor can an origin that others follow take a `HealthFrom`). The management API rejects
+anything else with `InvalidHealthFrom`, and refuses to delete a source while followers exist (`409`,
+`OriginHasHealthFollowers`). A settings file that breaks the rule is reported at startup and reload, and the
+origin keeps its own health check until it is fixed. In code, read health, ejection, and drain state through
+`OriginServer.StateOwner`, which is the source for a follower and the origin itself otherwise.
+
+## Origin type
+
+`Type` is `Http` (the default) or `Tcp`. HTTP endpoints only ever select `Http` origins: mapping a `Tcp` origin
+to an HTTP endpoint is rejected by the management API with `HttpEndpointRequiresHttpOrigin`, and a settings
+file that does it is reported at startup and the origin is skipped by selection. The default health check
+follows the type: an HTTP request for `Http`, a TCP connect to `Hostname:Port` for `Tcp`. A TCP connect check
+uses `HealthCheckRules.TimeoutMs` as its connect timeout; the other `HealthCheckRules` apply to HTTP checks
+only, and a `Tcp` origin's `HealthCheckUrl` and `HealthCheckMethod` are ignored.
+
 ## Retries and failover
 
 Ejection helps future requests. Retries help *this* one. When an attempt fails before any bytes have been
@@ -303,7 +337,9 @@ accepts camelCase for endpoints, origins, and mappings). The homes:
 
 **Origin server** (`origin_servers`): `SlowStartMs` (default 0), `MaxFailures` (default 5, 0 disables),
 `EjectionDurationMs` (default 30000), `Connection` (`DnsRefreshSeconds` 300, `IdleConnectionSeconds` 90,
-`MaxConnections` 0, `Protocol` `Http11`, `ProtocolFallback` true), and `HealthCheckRules` for the active probe.
+`MaxConnections` 0, `Protocol` `Http11`, `ProtocolFallback` true), `HealthCheckRules` for the active probe,
+`Type` (`type` column, default `Http`), `HealthFrom` (`health_from` column, default null), and `Labels`
+(`origin_labels` table, telemetry only).
 
 **Endpoint** (`api_endpoints`): `LoadBalancingMode` (`LoadBalancing` in `sb.json`, default `RoundRobin`),
 `StickySessionEnabled` (default false), `StickySessionHeader` (default null → client IP), `Affinity`

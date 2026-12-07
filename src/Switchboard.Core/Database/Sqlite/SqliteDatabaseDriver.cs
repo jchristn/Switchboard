@@ -223,8 +223,19 @@ namespace Switchboard.Core.Database.Sqlite
                     slow_start_ms INTEGER NOT NULL DEFAULT 0,
                     max_failures INTEGER NOT NULL DEFAULT 5,
                     ejection_duration_ms INTEGER NOT NULL DEFAULT 30000,
+                    type TEXT NOT NULL DEFAULT 'Http',
+                    health_from TEXT,
                     created_utc TEXT NOT NULL,
                     modified_utc TEXT
+                );
+
+                -- Origin telemetry labels (v7.0.0), at most 4 per origin
+                CREATE TABLE IF NOT EXISTS origin_labels (
+                    origin_identifier TEXT NOT NULL,
+                    label_key TEXT NOT NULL,
+                    label_value TEXT NOT NULL,
+                    PRIMARY KEY (origin_identifier, label_key),
+                    FOREIGN KEY (origin_identifier) REFERENCES origin_servers(identifier) ON DELETE CASCADE
                 );
 
                 -- API endpoints
@@ -390,6 +401,9 @@ namespace Switchboard.Core.Database.Sqlite
 
             // Schema migration (v7.0.0, H1): endpoint PreserveHost.
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('api_endpoints') WHERE name='preserve_host'", "ALTER TABLE api_endpoints ADD COLUMN preserve_host INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
+            // Schema migrations (v7.0.0): origin Type and HealthFrom. The origin_labels table is created above.
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('origin_servers') WHERE name='type'", "ALTER TABLE origin_servers ADD COLUMN type TEXT NOT NULL DEFAULT 'Http'", token).ConfigureAwait(false);
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('origin_servers') WHERE name='health_from'", "ALTER TABLE origin_servers ADD COLUMN health_from TEXT", token).ConfigureAwait(false);
 
             // Before foreign keys were enabled, deleting an endpoint, origin, or user left its child rows
             // behind. Remove them now; this is idempotent and removes nothing on a consistent database.
@@ -424,6 +438,9 @@ namespace Switchboard.Core.Database.Sqlite
                 "DELETE FROM endpoint_origin_mappings WHERE "
                 + "NOT EXISTS (SELECT 1 FROM api_endpoints p WHERE p.identifier = endpoint_origin_mappings.endpoint_identifier) "
                 + "OR NOT EXISTS (SELECT 1 FROM origin_servers o WHERE o.identifier = endpoint_origin_mappings.origin_identifier)",
+                token).ConfigureAwait(false);
+            removed["origin_labels"] = await ExecuteDeleteAsync(
+                "DELETE FROM origin_labels WHERE NOT EXISTS (SELECT 1 FROM origin_servers o WHERE o.identifier = origin_labels.origin_identifier)",
                 token).ConfigureAwait(false);
             removed["credentials"] = await ExecuteDeleteAsync(
                 "DELETE FROM credentials WHERE NOT EXISTS (SELECT 1 FROM user_master u WHERE u.guid = credentials.user_guid)",
@@ -920,6 +937,8 @@ namespace Switchboard.Core.Database.Sqlite
                     values["slow_start_ms"] = o.SlowStartMs;
                     values["max_failures"] = o.MaxFailures;
                     values["ejection_duration_ms"] = o.EjectionDurationMs;
+                    values["type"] = o.Type.ToString();
+                    values["health_from"] = o.HealthFrom;
                     values["policies_json"] = OriginPolicySet.ToJson(o);
                     values["created_utc"] = o.CreatedUtc.ToString("o");
                     values["modified_utc"] = o.ModifiedUtc?.ToString("o");
@@ -1119,6 +1138,8 @@ namespace Switchboard.Core.Database.Sqlite
                     o.Name = reader.GetString(reader.GetOrdinal("name"));
                 if (!reader.IsDBNull(reader.GetOrdinal("modified_utc")))
                     o.ModifiedUtc = DateTime.Parse(reader.GetString(reader.GetOrdinal("modified_utc")));
+                o.Type = ParseOriginType(ReadNullableString(reader, "type"));
+                o.HealthFrom = ReadNullableString(reader, "health_from");
                 OriginPolicySet.ApplyJson(ReadNullableString(reader, "policies_json"), o);
                 return (o as T)!;
             }

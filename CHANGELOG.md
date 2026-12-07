@@ -49,6 +49,29 @@ Work on `feature/v7.0`, not yet released. See `V7_PLAN.md`.
 - New metric `switchboard_history_records_total` with `outcome` `written`, `sampled_out`, `disabled`, or
   `dropped`.
 
+#### Origins
+
+- **Origin type (`Type`).** Origins are `Http` (the default) or `Tcp`. HTTP endpoints select only `Http`
+  origins; mapping a `Tcp` origin to an HTTP endpoint is rejected with `HttpEndpointRequiresHttpOrigin` (management
+  API, `/config/validate`, and startup/reload warnings). A `Tcp` origin's health check is a TCP connect bounded by
+  `HealthCheckRules.TimeoutMs`; the other rules apply to HTTP checks only. Stored in the new `type` column.
+- **Shared health (`HealthFrom`).** An origin can take its health, passive ejection, and drain state from another
+  origin and then runs no health check of its own. Passive failures on a follower count toward its source's
+  `MaxFailures`, and an ejection removes the source and all its followers. One level only (`InvalidHealthFrom`);
+  deleting a source that others follow returns `409` (`OriginHasHealthFollowers`). The health API and dashboard
+  show the source. Stored in the new `health_from` column.
+- **Origin labels (`Labels`).** Up to 4 telemetry labels per origin (keys `^[a-z][a-z0-9_]{0,31}$`, not a built-in
+  attribute name; values up to 64 characters; `InvalidOriginLabels`), stored in the new `origin_labels` table.
+  They are added as attributes to the `switchboard_origin_*`, `switchboard_lb_*`, and `switchboard_failovers_total`
+  metrics and to proxy spans (`switchboard.origin.label.<key>`). Each label value adds metric series; see the
+  README. The Origins and Origin Detail Grafana dashboards gain a *Node* variable over a `node_id` label.
+- **Dashboard.** The origin form has Type, Health from, and a labels editor; the list shows Type and Health from.
+- **Database.** SQLite and PostgreSQL gain `origin_servers.type` (default `Http`), `origin_servers.health_from`,
+  and the `origin_labels` table, added to existing databases at startup.
+- **Library.** `OriginTypeEnum`, `OriginServer.Type`/`HealthFrom`/`Labels`/`StateOwner`, `OriginValidator`
+  (reusable endpoint/origin type, HealthFrom, and label checks), and `OriginStateResolver`.
+- **Tests.** `V7Unit_Origins` and `V7Int_Origins`.
+
 ## Current Version
 
 v6.0.1

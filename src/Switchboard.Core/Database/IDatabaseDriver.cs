@@ -220,6 +220,27 @@ namespace Switchboard.Core.Database
         /// <returns>Number of matching records.</returns>
         Task<long> CountAsync<T>(Expression<Func<T, bool>> predicate, CancellationToken token = default) where T : class;
 
+        /// <summary>
+        /// Read the telemetry labels of the given origins from the <c>origin_labels</c> table.
+        /// </summary>
+        /// <param name="originIdentifiers">Origin identifiers; null entries are skipped. Cannot be null. An empty
+        /// collection reads nothing.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Labels keyed by origin identifier (ordinal). Origins without labels are absent. Never null.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="originIdentifiers"/> is null.</exception>
+        Task<Dictionary<string, Dictionary<string, string>>> ReadOriginLabelsAsync(IReadOnlyCollection<string> originIdentifiers, CancellationToken token = default);
+
+        /// <summary>
+        /// Replace the telemetry labels of one origin in the <c>origin_labels</c> table: existing rows are deleted
+        /// and the given labels inserted. The origin row must exist. Labels are not validated here.
+        /// </summary>
+        /// <param name="originIdentifier">Origin identifier. Cannot be null or empty.</param>
+        /// <param name="labels">Labels to store; null or empty removes every label.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Task.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="originIdentifier"/> is null or empty.</exception>
+        Task ReplaceOriginLabelsAsync(string originIdentifier, IReadOnlyDictionary<string, string>? labels, CancellationToken token = default);
+
         #endregion
     }
 }

@@ -100,6 +100,11 @@ export function HealthDetailModal({ open, onClose, health }) {
   return (
     <Modal open={open} onClose={onClose} size="large" title={t('health.titleFor', { name: health.name || health.identifier })}>
       <div className="sb-health-modal">
+        {health.healthFrom && (
+          <div className="sb-health-section__label" title={t('origins.healthFromCellTip', { id: health.healthFrom })}>
+            {t('origins.healthFromNote', { id: health.healthFrom })}
+          </div>
+        )}
         <div className="sb-health-stats">
           <div className="sb-health-stat" title={t('health.statusTip')}>
             <div className="sb-health-stat__label">{t('health.status')}</div>

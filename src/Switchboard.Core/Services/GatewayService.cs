@@ -761,7 +761,7 @@
                         break;
                     }
 
-                    if (!lastAttempt) SwitchboardTelemetry.RecordFailover(endpoint.Identifier);
+                    if (!lastAttempt) SwitchboardTelemetry.RecordFailover(endpoint.Identifier, origin.Identifier);
                     _Logging.Warn(_Header + "attempt " + (attempt + 1) + " to origin " + origin.Identifier + " failed for endpoint " + endpoint.Identifier + (lastAttempt ? "; no further origins to try" : "; retrying against another origin"));
                 }
 
@@ -1693,7 +1693,7 @@
                 }
 
                 _Logging.Warn(_Header + "websocket " + result.FailedPhase + " to origin " + origin.Identifier + " failed: " + result.Error);
-                if (attempt < maxAttempts - 1) SwitchboardTelemetry.RecordFailover(endpoint.Identifier);
+                if (attempt < maxAttempts - 1) SwitchboardTelemetry.RecordFailover(endpoint.Identifier, origin.Identifier);
             }
 
             SwitchboardTelemetry.RecordWebSocketConnection(endpointId, lastOrigin, TelemetryLabels.WebSocketResult.Error);
@@ -2471,13 +2471,10 @@
             bool ejectedNow = false;
             DateTime now = DateTime.UtcNow;
 
-            lock (origin.Lock)
+            if (!failure)
             {
-                if (!failure)
+                lock (origin.Lock)
                 {
-                    origin.ConsecutiveProxyFailures = 0;
-                    origin.EjectedUntilUtc = null;
-
                     if (!origin.HasLatencySample)
                     {
                         origin.EwmaLatencyMs = latencyMs;
@@ -2488,15 +2485,28 @@
                         origin.EwmaLatencyMs = (_EwmaSmoothingFactor * latencyMs) + ((1.0 - _EwmaSmoothingFactor) * origin.EwmaLatencyMs);
                     }
                 }
+            }
+
+            // Passive ejection belongs to the state owner: the HealthFrom source, or the origin itself. A follower's
+            // failures count against its source, and ejecting the source takes every follower out of rotation.
+            OriginServer owner = origin.StateOwner;
+            lock (owner.Lock)
+            {
+                if (!failure)
+                {
+                    owner.ConsecutiveProxyFailures = 0;
+                    owner.EjectedUntilUtc = null;
+                }
                 else
                 {
-                    origin.ConsecutiveProxyFailures++;
-                    if (origin.MaxFailures > 0 && origin.ConsecutiveProxyFailures >= origin.MaxFailures)
+                    owner.ConsecutiveProxyFailures++;
+                    if (owner.MaxFailures > 0 && owner.ConsecutiveProxyFailures >= owner.MaxFailures)
                     {
-                        origin.EjectedUntilUtc = now.AddMilliseconds(origin.EjectionDurationMs);
-                        origin.ConsecutiveProxyFailures = 0;
+                        owner.EjectedUntilUtc = now.AddMilliseconds(owner.EjectionDurationMs);
+                        owner.ConsecutiveProxyFailures = 0;
                         ejectedNow = true;
-                        _Logging.Warn(_Header + "origin " + origin.Identifier + " ejected from routing for " + origin.EjectionDurationMs + "ms after " + origin.MaxFailures + " consecutive failures");
+                        _Logging.Warn(_Header + "origin " + owner.Identifier + " ejected from routing for " + owner.EjectionDurationMs + "ms after " + owner.MaxFailures + " consecutive failures"
+                            + (ReferenceEquals(owner, origin) ? "" : " (last failure on follower " + origin.Identifier + ")"));
                     }
                 }
             }
@@ -2505,7 +2515,7 @@
             // still counts, tagged with code 0.
             SwitchboardTelemetry.RecordOriginRequest(origin.Identifier, statusCode, hadResponse ? protocol : "unknown");
             SwitchboardTelemetry.RecordDuration(endpointId, origin.Identifier, latencyMs / 1000.0);
-            if (ejectedNow) SwitchboardTelemetry.RecordEjection(origin.Identifier);
+            if (ejectedNow) SwitchboardTelemetry.RecordEjection(owner.Identifier);
         }
 
         // Start a gateway span, continuing the client's trace when an inbound W3C traceparent is present.
@@ -2542,6 +2552,7 @@
             {
                 activity.SetTag("switchboard.endpoint", endpoint.Identifier);
                 activity.SetTag("switchboard.origin", originId);
+                SwitchboardTelemetry.TagOriginLabels(activity, originId);
                 activity.SetTag("http.request.method", method);
                 activity.SetTag("http.route", endpoint.Identifier);
                 activity.SetTag("switchboard.attempt", attempt + 1);

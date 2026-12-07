@@ -712,7 +712,27 @@ namespace Switchboard.Core.Services
                         ["RateLimitRequestsThreshold"] = new Dictionary<string, object> { ["type"] = "integer" },
                         ["SlowStartMs"] = new Dictionary<string, object> { ["type"] = "integer", ["description"] = "Slow-start ramp window in ms (0 disables)." },
                         ["MaxFailures"] = new Dictionary<string, object> { ["type"] = "integer", ["description"] = "Consecutive proxied failures before passive ejection (0 disables)." },
-                        ["EjectionDurationMs"] = new Dictionary<string, object> { ["type"] = "integer", ["description"] = "How long an ejected origin stays out of rotation, in ms." }
+                        ["EjectionDurationMs"] = new Dictionary<string, object> { ["type"] = "integer", ["description"] = "How long an ejected origin stays out of rotation, in ms." },
+                        ["Type"] = new Dictionary<string, object>
+                        {
+                            ["type"] = "string",
+                            ["enum"] = new List<object> { "Http", "Tcp" },
+                            ["default"] = "Http",
+                            ["description"] = "Kind of origin. HTTP endpoints take only Http origins (error HttpEndpointRequiresHttpOrigin). The default health check is an HTTP request for Http and a TCP connect for Tcp; HealthCheckRules apply to HTTP checks only."
+                        },
+                        ["HealthFrom"] = new Dictionary<string, object>
+                        {
+                            ["type"] = "string",
+                            ["nullable"] = true,
+                            ["description"] = "Identifier of another origin whose health, passive ejection, and drain state this origin uses. Such an origin runs no health check of its own. The source must exist, must not be this origin, and must not have a HealthFrom of its own (error InvalidHealthFrom)."
+                        },
+                        ["Labels"] = new Dictionary<string, object>
+                        {
+                            ["type"] = "object",
+                            ["maxProperties"] = 4,
+                            ["additionalProperties"] = new Dictionary<string, object> { ["type"] = "string", ["maxLength"] = 64 },
+                            ["description"] = "Telemetry labels added as attributes to this origin's metrics and spans. At most 4. Keys match ^[a-z][a-z0-9_]{0,31}$ and may not shadow an existing metric attribute (error InvalidOriginLabels)."
+                        }
                     }
                 },
                 ["HealthCheckRecord"] = new Dictionary<string, object>
@@ -734,6 +754,13 @@ namespace Switchboard.Core.Services
                         ["Name"] = new Dictionary<string, object> { ["type"] = "string" },
                         ["Hostname"] = new Dictionary<string, object> { ["type"] = "string" },
                         ["Port"] = new Dictionary<string, object> { ["type"] = "integer" },
+                        ["Type"] = new Dictionary<string, object> { ["type"] = "string", ["enum"] = new List<object> { "Http", "Tcp" } },
+                        ["HealthFrom"] = new Dictionary<string, object>
+                        {
+                            ["type"] = "string",
+                            ["nullable"] = true,
+                            ["description"] = "Set when this origin takes its health from another origin; every health field is then the source's."
+                        },
                         ["IsHealthy"] = new Dictionary<string, object> { ["type"] = "boolean" },
                         ["FirstCheckUtc"] = new Dictionary<string, object> { ["type"] = "string", ["format"] = "date-time", ["nullable"] = true },
                         ["LastCheckUtc"] = new Dictionary<string, object> { ["type"] = "string", ["format"] = "date-time", ["nullable"] = true },

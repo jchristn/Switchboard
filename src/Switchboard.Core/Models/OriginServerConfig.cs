@@ -75,6 +75,40 @@ namespace Switchboard.Core.Models
         public bool Ssl { get; set; } = false;
 
         /// <summary>
+        /// What kind of traffic this origin receives. Default is <see cref="OriginTypeEnum.Http"/>. HTTP endpoints
+        /// may reference only <c>Http</c> origins. The default health check follows the type: an HTTP request
+        /// for <c>Http</c>, a TCP connect for <c>Tcp</c> (<see cref="HealthCheckRules"/> apply to HTTP checks only).
+        /// Stored in the <c>type</c> column.
+        /// </summary>
+        public OriginTypeEnum Type { get; set; } = OriginTypeEnum.Http;
+
+        /// <summary>
+        /// Identifier of another origin whose health, passive ejection, and drain state this origin uses, or
+        /// null (the default) for an origin with its own. An origin with a source runs no health check of its
+        /// own. The source must exist, must not be this origin, and must not have a <c>HealthFrom</c> of its
+        /// own (one level only). Empty is stored as null. Stored in the <c>health_from</c> column.
+        /// </summary>
+        public string? HealthFrom
+        {
+            get => _HealthFrom;
+            set => _HealthFrom = String.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        }
+
+        /// <summary>
+        /// Telemetry labels: at most 4 key and value pairs added as attributes to this origin's metrics and
+        /// spans. Keys match <c>^[a-z][a-z0-9_]{0,31}$</c> and may not shadow an existing metric attribute;
+        /// values are at most 64 characters. Never null; null is stored as empty. Stored as rows in the
+        /// <c>origin_labels</c> table.
+        /// </summary>
+        public Dictionary<string, string> Labels
+        {
+            get => _Labels;
+            set => _Labels = value == null
+                ? new Dictionary<string, string>(StringComparer.Ordinal)
+                : new Dictionary<string, string>(value, StringComparer.Ordinal);
+        }
+
+        /// <summary>
         /// Interval at which health is checked against this origin.
         /// Default is 10 seconds (10000). Minimum is 1 second (1000).
         /// </summary>
@@ -338,6 +372,8 @@ namespace Switchboard.Core.Models
 #nullable enable
         private HealthCheckRules _HealthCheckRules = new HealthCheckRules();
         private OriginConnectionSettings _Connection = new OriginConnectionSettings();
+        private string? _HealthFrom = null;
+        private Dictionary<string, string> _Labels = new Dictionary<string, string>(StringComparer.Ordinal);
 #nullable restore
 
         private string _Identifier = Guid.NewGuid().ToString();

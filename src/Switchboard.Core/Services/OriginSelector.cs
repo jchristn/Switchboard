@@ -114,7 +114,9 @@ namespace Switchboard.Core.Services
             {
                 if (String.IsNullOrEmpty(binding.Identifier)) continue;
                 if (exclude != null && exclude.Contains(binding.Identifier)) continue;
-                if (!originsById.ContainsKey(binding.Identifier)) continue;
+                if (!originsById.TryGetValue(binding.Identifier, out OriginServer? bound)) continue;
+                // HTTP endpoints take only Http origins; validation reports the mismatch, routing skips it.
+                if (bound.Type != OriginTypeEnum.Http) continue;
                 candidates.Add(binding);
             }
 
@@ -276,10 +278,13 @@ namespace Switchboard.Core.Services
         private static bool IsAvailable(OriginServer origin, OriginBinding binding, DateTime nowUtc)
         {
             if (binding.Weight <= 0) return false;
-            lock (origin.Lock)
+
+            // Health and passive ejection belong to the state owner: the HealthFrom source, or the origin itself.
+            OriginServer owner = origin.StateOwner;
+            lock (owner.Lock)
             {
-                if (!origin.Healthy) return false;
-                if (origin.EjectedUntilUtc.HasValue && nowUtc < origin.EjectedUntilUtc.Value) return false;
+                if (!owner.Healthy) return false;
+                if (owner.EjectedUntilUtc.HasValue && nowUtc < owner.EjectedUntilUtc.Value) return false;
             }
             return true;
         }
@@ -296,12 +301,12 @@ namespace Switchboard.Core.Services
 
         private static double SlowStartFactor(OriginServer origin, DateTime nowUtc)
         {
-            int slowStartMs;
+            int slowStartMs = origin.SlowStartMs;
             DateTime? lastHealthy;
-            lock (origin.Lock)
+            OriginServer owner = origin.StateOwner;
+            lock (owner.Lock)
             {
-                slowStartMs = origin.SlowStartMs;
-                lastHealthy = origin.LastHealthyUtc;
+                lastHealthy = owner.LastHealthyUtc;
             }
 
             if (slowStartMs <= 0 || !lastHealthy.HasValue) return 1.0;

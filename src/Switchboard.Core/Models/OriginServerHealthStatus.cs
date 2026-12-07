@@ -43,6 +43,19 @@ namespace Switchboard.Core.Models
         public int Port { get; set; } = 0;
 
         /// <summary>
+        /// The origin's type. Default is <see cref="OriginTypeEnum.Http"/>.
+        /// </summary>
+        public OriginTypeEnum Type { get; set; } = OriginTypeEnum.Http;
+
+        /// <summary>
+        /// Identifier of the origin this origin takes its health, ejection, and drain state from, or null when it
+        /// has its own. When set, every health field in this object (state, timestamps, counters, history) is the
+        /// source origin's, read live, and this origin runs no health check of its own. A <c>HealthFrom</c> that
+        /// cannot be followed (missing source, or more than one level) is null here.
+        /// </summary>
+        public string? HealthFrom { get; set; } = null;
+
+        /// <summary>
         /// True if the origin server is currently considered healthy.
         /// </summary>
         public bool IsHealthy { get; set; } = false;
@@ -138,22 +151,27 @@ namespace Switchboard.Core.Models
                 GUID = DeterministicGuid.FromString(origin.Identifier),
                 Name = origin.Name,
                 Hostname = origin.Hostname,
-                Port = origin.Port
+                Port = origin.Port,
+                Type = origin.Type
             };
 
-            lock (origin.Lock)
-            {
-                status.IsHealthy = origin.Healthy;
-                status.FirstCheckUtc = origin.FirstCheckUtc;
-                status.LastCheckUtc = origin.LastCheckUtc;
-                status.LastHealthyUtc = origin.LastHealthyUtc;
-                status.LastUnhealthyUtc = origin.LastUnhealthyUtc;
-                status.LastStateChangeUtc = origin.LastStateChangeUtc;
-                status.ConsecutiveSuccesses = origin.HealthCheckSuccess;
-                status.ConsecutiveFailures = origin.HealthCheckFailure;
-                status.LastError = origin.LastError;
+            // A HealthFrom follower reports its source's state, read live.
+            OriginServer owner = origin.StateOwner;
+            if (!ReferenceEquals(owner, origin)) status.HealthFrom = owner.Identifier;
 
-                origin.ComputeUptime(DateTime.UtcNow, out long uptimeMs, out long downtimeMs);
+            lock (owner.Lock)
+            {
+                status.IsHealthy = owner.Healthy;
+                status.FirstCheckUtc = owner.FirstCheckUtc;
+                status.LastCheckUtc = owner.LastCheckUtc;
+                status.LastHealthyUtc = owner.LastHealthyUtc;
+                status.LastUnhealthyUtc = owner.LastUnhealthyUtc;
+                status.LastStateChangeUtc = owner.LastStateChangeUtc;
+                status.ConsecutiveSuccesses = owner.HealthCheckSuccess;
+                status.ConsecutiveFailures = owner.HealthCheckFailure;
+                status.LastError = owner.LastError;
+
+                owner.ComputeUptime(DateTime.UtcNow, out long uptimeMs, out long downtimeMs);
 
                 status.TotalUptimeMs = uptimeMs;
                 status.TotalDowntimeMs = downtimeMs;
@@ -161,7 +179,7 @@ namespace Switchboard.Core.Models
                 long totalMs = uptimeMs + downtimeMs;
                 status.UptimePercentage = totalMs > 0 ? (double)uptimeMs / totalMs * 100.0 : 0.0;
 
-                status.History = new List<HealthCheckRecord>(origin.CheckHistory);
+                status.History = new List<HealthCheckRecord>(owner.CheckHistory);
             }
 
             return status;
