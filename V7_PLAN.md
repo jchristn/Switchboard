@@ -53,9 +53,9 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 | T4 | TCP draining, limits, and filtering | E2, E6 | T3, O3 | Not started |
 | T5 | TCP telemetry | E2 | T3 | Not started |
 | T6 | TCP in the dashboard | E2 | T2 | Not started |
-| S1 | Shared state store | E3, E9 | | In progress (2026-12-07) |
-| S2 | Distributed rate limits | E9 | S1 | In progress (2026-12-07) |
-| A1 | Affinity learned from a response header | E3 | S1 | In progress (2026-12-07) |
+| S1 | Shared state store | E3, E9 | | Done (2026-12-07, 744ab34) |
+| S2 | Distributed rate limits | E9 | S1 | Done (2026-12-07, 744ab34) |
+| A1 | Affinity learned from a response header | E3 | S1 | Done (2026-12-07, 744ab34) |
 | D1 | Origins expanded from DNS | E4 | O2 | In progress (2026-12-07) |
 | R1 | `V6_TO_V7_MIGRATION.md` | | M1, L3 | Not started |
 | R2 | Documentation | | all | Not started |
@@ -662,62 +662,83 @@ Log:
 
 ### S1. Shared state store
 
-Status: In progress · Depends on: none
+Status: Done · Depends on: none
 
 Learned affinity (A1) and distributed rate limits (S2) need state that every Switchboard instance sees. The
 response cache already connects to PepperX and Redis (`IResponseCacheStore`). Reuse those connections rather
 than adding another integration.
 
-- [ ] S1.1 A `SharedState` settings section (`Memory`, `PepperX`, `Redis`). It may point at the same store as
+- [x] S1.1 A `SharedState` settings section (`Memory`, `PepperX`, `Redis`). It may point at the same store as
       `ResponseCache`. Document what the default `Memory` mode does and does not share.
-- [ ] S1.2 An `ISharedStateStore` with atomic operations: get, set with TTL, set-if-absent with TTL,
+- [x] S1.2 An `ISharedStateStore` with atomic operations: get, set with TTL, set-if-absent with TTL,
       increment with TTL, and delete. Implement it for memory, Redis, and PepperX (RESP mode).
-- [ ] S1.3 Timeouts, reconnection, and a health signal per store. Telemetry:
+- [x] S1.3 Timeouts, reconnection, and a health signal per store. Telemetry:
       `switchboard_shared_state_operations_total` (with `operation` and `outcome`) and
       `switchboard_shared_state_up`.
-- [ ] S1.4 Tests for each store, run against containers in the same way as `V6Int_CacheStores`.
+- [x] S1.4 Tests for each store, run against containers in the same way as `V6Int_CacheStores`.
 
 Log:
+- 2026-12-07: merged (744ab34). `SharedState { Store (Memory, PepperX, Redis), MemoryMaxEntries (1,000,000),
+  PepperX/Redis { Endpoint, Password, Database, KeyPrefix ("switchboard-state:"), TimeoutMs (500) } }`; passwords
+  masked, restart required. PepperX is used over RESP only and has no scripting, so increment is a transaction
+  (set-if-absent with TTL, then increment). Redis connection code moved to `Caching/RedisConnection.cs` and is
+  shared with the cache store. After a store failure the store is skipped for 1 second. Metrics
+  `switchboard_shared_state_operations_total`, `switchboard_shared_state_operation_duration_seconds`,
+  `switchboard_shared_state_up` (connection state, one ping at startup); spans like `redis sharedstate.incr`.
+  `V7Int_SharedStateStores` ran 13/13 against Redis 8.12.1 and PepperX v0.2.0 (Memory and Durable).
+- Follow-up S1.5: a Redis command that times out can still run when the server recovers, briefly skewing a shared
+  counter. Document it, or make increments idempotent.
 
 ### S2. Distributed rate limits
 
-Status: In progress · Depends on: S1
+Status: Done · Depends on: S1
 
-- [ ] S2.1 `RateLimit.Scope`: `Instance` (default, as in v6) or `Shared`. `Shared` counts in the shared store
+- [x] S2.1 `RateLimit.Scope`: `Instance` (default, as in v6) or `Shared`. `Shared` counts in the shared store
       with a fixed or sliding window. Record the algorithm in `POLICIES.md`, including how it differs from the
       per-instance token bucket.
-- [ ] S2.2 Resolve Q8, and implement the behavior when the store is unreachable, with a metric and a warning
+- [x] S2.2 Resolve Q8, and implement the behavior when the store is unreachable, with a metric and a warning
       log.
-- [ ] S2.3 `RateLimit-*` and `Retry-After` headers stay correct in `Shared` scope.
-- [ ] S2.4 Tests: two gateway instances on one store enforce one limit; store failure behaves as decided in Q8.
+- [x] S2.3 `RateLimit-*` and `Retry-After` headers stay correct in `Shared` scope.
+- [x] S2.4 Tests: two gateway instances on one store enforce one limit; store failure behaves as decided in Q8.
 
 Log:
+- 2026-12-07: merged (744ab34). `Shared` scope is a sliding window aligned to the Unix epoch, not a token bucket;
+  `Burst` is ignored, and a rejected request is counted back out so retries do not use up the limit.
+  `RateLimit-Remaining` is the limit minus the current estimate, `RateLimit-Reset` the time to the window end;
+  with `FailOpen` no `RateLimit-*` headers are sent. Metric `switchboard_rate_limit_store_failures_total`.
 
 ## Phase 5: Affinity and discovery
 
 ### A1. Affinity learned from a response header
 
-Status: In progress · Depends on: S1
+Status: Done · Depends on: S1
 
-- [ ] A1.1 `Affinity.LearnFromResponseHeader` and `Affinity.LearnedTtlSeconds`. When an origin's response
+- [x] A1.1 `Affinity.LearnFromResponseHeader` and `Affinity.LearnedTtlSeconds`. When an origin's response
       carries the header, record value → origin in the shared store (Q6), keyed by endpoint.
-- [ ] A1.2 A later request carrying that value (taken from `KeySource`) goes to the recorded origin while it
+- [x] A1.2 A later request carrying that value (taken from `KeySource`) goes to the recorded origin while it
       is available. If it is not available, fall back to normal selection, and record the new origin only when
       that response issues a new value.
-- [ ] A1.6 When the recorded origin is unavailable, PepperX answers the session with 404 on any other node, and the
+- [x] A1.6 When the recorded origin is unavailable, PepperX answers the session with 404 on any other node, and the
       client starts a new session (D21). Remove the entry when its origin goes down, so the new `initialize`
       is recorded against the new origin. Default `LearnedTtlSeconds` to 300, matching Voltaic's idle timeout.
-- [ ] A1.3 Each use refreshes the TTL. A `DELETE` that ends the session (MCP `DELETE` with the session header)
+- [x] A1.3 Each use refreshes the TTL. A `DELETE` that ends the session (MCP `DELETE` with the session header)
       removes the entry.
-- [ ] A1.4 Never log learned values. Telemetry: `switchboard_affinity_learned_total` and
+- [x] A1.4 Never log learned values. Telemetry: `switchboard_affinity_learned_total` and
       `switchboard_affinity_learned_hits_total` (with `outcome`: `hit`, `miss`, `origin_unavailable`).
-- [ ] A1.5 Tests: MCP `initialize`, then calls landing on the issuing origin, across two gateway instances with a
+- [x] A1.5 Tests: MCP `initialize`, then calls landing on the issuing origin, across two gateway instances with a
       shared store; failover when that origin stops; TTL expiry; delete.
 
 Acceptance criteria: MCP Streamable HTTP sessions spread across both PepperX nodes and each session stays on
 its node, with no `ClientIp` affinity.
 
 Log:
+- 2026-12-07: merged (744ab34). Learned affinity runs in `OriginSelector` right after pinning rules and before
+  canary, priority, cookie, and hashing, and does not need `StickySessionEnabled`. The request's value comes from
+  `KeySource`/`KeyName`, else the request header named by `LearnFromResponseHeader`; no client IP fallback.
+  Store keys hold a SHA-256 digest of the value, never the value. `/config/validate` warning
+  `SharedStateNotShared` (also logged at startup) when learned affinity or shared rate limits use the Memory
+  store. Metrics `switchboard_affinity_learned_total`, `switchboard_affinity_learned_hits_total`. The 13
+  non-English translations for S1, S2, and A1 were machine-written and need review (R4).
 
 ### D1. Origins expanded from DNS
 
