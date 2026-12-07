@@ -3,6 +3,7 @@
 namespace Switchboard.Core.Settings
 {
     using System;
+    using Switchboard.Core.Policies;
     using WatsonWebserver.Core;
 
     /// <summary>
@@ -31,6 +32,14 @@ namespace Switchboard.Core.Settings
             get => _Id;
             set => _Id = String.IsNullOrWhiteSpace(value) ? null : value.Trim();
         }
+
+        /// <summary>
+        /// Request history default for requests received on this listener, used by endpoints that do not set their own
+        /// <c>History</c> policy. Resolution order: the endpoint's <c>History</c>, then this value, then the built-in
+        /// default (every request recorded); the global <c>RequestHistory.Enable</c> switch applies first. Default is
+        /// null (no listener default). Read at startup.
+        /// </summary>
+        public HistoryPolicy? History { get; set; } = null;
 
         #endregion
 

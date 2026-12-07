@@ -6,6 +6,7 @@ import Dashboard from './components/Dashboard';
 import OverviewView from './components/views/OverviewView';
 import OriginsView from './components/views/OriginsView';
 import EndpointsView from './components/views/EndpointsView';
+import ListenersView from './components/views/ListenersView';
 import HistoryView from './components/views/HistoryView';
 import SettingsView from './components/views/SettingsView';
 import UsersView from './components/views/UsersView';
@@ -51,6 +52,7 @@ function App() {
         <Route index element={<OverviewView />} />
         <Route path="origins" element={<OriginsView />} />
         <Route path="endpoints" element={<EndpointsView />} />
+        <Route path="listeners" element={<ListenersView />} />
         <Route path="rewrites" element={<RewritesView />} />
         <Route path="history" element={<HistoryView />} />
         <Route path="observability" element={<ObservabilityView />} />

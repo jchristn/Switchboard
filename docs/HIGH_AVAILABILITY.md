@@ -127,10 +127,40 @@ something with client affinity. Changes you make there still reach every instanc
 
 ## Draining an instance before a restart
 
-Switchboard stops its listeners as soon as it is told to exit. It has no drain period of its own, and its
-liveness endpoint (`/_sb/health`) answers `200 OK` for as long as the process is listening. So the drain has
-to happen in front of it: stop sending new connections to the instance, wait for the requests in flight to
-finish, then stop it.
+Switchboard (v7.0) has two health endpoints on every listener, gateway and management alike, and neither is
+proxied or needs a token:
+
+- **Liveness, `GET`/`HEAD /_sb/health`**: `200 OK` for as long as the process answers. Use it to decide whether
+  to restart the process (the Docker `HEALTHCHECK` uses it).
+- **Readiness, `GET`/`HEAD /_sb/ready`**: `200 Ready` when the instance wants traffic, `503` while it is
+  starting, drained, or shutting down. The body names the state (`Starting`, `Drained`, `ShuttingDown`). Use it
+  to decide whether to send traffic.
+
+On SIGTERM (and `SwitchboardDaemon.StopAsync` when Switchboard is embedded), Switchboard drains itself:
+
+1. Readiness turns `503` at once. Liveness stays `200`.
+2. Every listener keeps serving for `Shutdown.ReadinessGraceMs` (default 0), long enough for the load balancer
+   to see the `503` and stop sending new connections.
+3. Every listener stops accepting connections.
+4. Requests in flight, and connections of any registered drainable such as the TCP listeners, get up to
+   `Shutdown.DrainTimeoutMs` (default 10000) to finish. Then the process exits.
+
+```json
+"Shutdown": { "ReadinessGraceMs": 10000, "DrainTimeoutMs": 30000 }
+```
+
+Set `ReadinessGraceMs` to at least the load balancer's readiness interval times its failure threshold, and give
+the process manager enough time for both values: `stop_grace_period` in Docker Compose (Docker's default is 10
+seconds), `TimeoutStopSec` in systemd, `terminationGracePeriodSeconds` in Kubernetes. `Listeners.ShutdownTimeoutMs`
+from early v7 builds is still read as `Shutdown.DrainTimeoutMs`, with a warning.
+
+To take an instance out of rotation without stopping it, drain it through its management API:
+`POST /_sb/v1.0/instance/drain` makes readiness answer `503` while the instance still serves every request it
+receives, and `POST /_sb/v1.0/instance/undrain` restores it. `GET /_sb/v1.0/instance` reports the state. The
+state is per instance and in memory, so a restart starts ready again.
+
+A front end that cannot probe readiness still needs the drain done in front of Switchboard: stop sending new
+connections to the instance, wait for the requests in flight to finish, then stop it.
 
 How you stop the new connections depends on the front end, and the sections below show each one. With
 keepalived, stop keepalived on the active host so the address moves. In Kubernetes, the pod leaves the Service
@@ -165,8 +195,9 @@ down:
 ```sh
 #!/bin/sh
 # /etc/keepalived/check_switchboard.sh
-# Exit 0 when the local Switchboard answers liveness on the gateway port.
-exec curl -fsS --max-time 2 -o /dev/null http://127.0.0.1:8000/_sb/health
+# Exit 0 when the local Switchboard is ready on the gateway port. /_sb/ready answers 503 once the
+# instance is drained or shutting down, so POST /_sb/v1.0/instance/drain moves the address to the peer.
+exec curl -fsS --max-time 2 -o /dev/null http://127.0.0.1:8000/_sb/ready
 ```
 
 Make it executable (`chmod 755`) and owned by root, and create the `keepalived_script` user that runs it
@@ -285,7 +316,7 @@ spec:
               subPath: sb.json
           readinessProbe:
             httpGet:
-              path: /_sb/health
+              path: /_sb/ready
               port: http
             periodSeconds: 5
             failureThreshold: 2
@@ -317,16 +348,19 @@ spec:
       targetPort: http
 ```
 
-Readiness and liveness both use `/_sb/health` on the gateway port. A pod is ready once Switchboard is listening,
-and it stays ready while the process answers. Readiness does not check the database, which is deliberate:
+Readiness uses `/_sb/ready` and liveness `/_sb/health`, both on the gateway port. A pod is ready once
+Switchboard has started, and it stops being ready the moment it is drained or gets SIGTERM. Readiness does not
+check the database, which is deliberate:
 a database outage should not pull every replica out of the Service at once, since they keep serving the
 configuration they have.
 
-The `preStop` sleep is the drain. When a pod is deleted, Kubernetes removes it from the Service endpoints and
-runs `preStop` at the same time, but kube-proxy and any ingress controller take a few seconds to notice. The
-15-second sleep keeps Switchboard serving during that window. Only then does the container get SIGTERM.
-`terminationGracePeriodSeconds` has to cover the sleep plus your longest normal request. The `sleep` action
-needs Kubernetes 1.30 or later. On older clusters use `exec` with `command: ["sleep", "15"]`.
+The `preStop` sleep covers the gap between the pod leaving the Service endpoints and kube-proxy or an ingress
+controller noticing, a few seconds in which new connections still arrive. The 15-second sleep keeps Switchboard
+serving during that window. Only then does the container get SIGTERM, after which Switchboard stops accepting
+and gives the requests in flight `Shutdown.DrainTimeoutMs` to finish. Instead of the sleep you can set
+`Shutdown.ReadinessGraceMs` to the same value. `terminationGracePeriodSeconds` has to cover the sleep (or the
+grace period) plus `Shutdown.DrainTimeoutMs`. The `sleep` action needs Kubernetes 1.30 or later. On older
+clusters use `exec` with `command: ["sleep", "15"]`.
 
 Expose the management port with a separate Service. For the dashboard, either set
 `sessionAffinity: ClientIP` on that Service or reach one pod with `kubectl port-forward`, because dashboard
@@ -343,8 +377,10 @@ Before calling a deployment highly available, check that:
   learned affinity, shared rate limits, or caching;
 - `Management.Enable` is `true` on every instance that should pick up configuration changes;
 - origins and endpoints live in the database, or the settings files are identical;
-- something in front of Switchboard owns the client-facing address, and it health-checks `/_sb/health`;
-- restarts drain first: take the instance out of the front end, wait, then stop it.
+- something in front of Switchboard owns the client-facing address, and it health-checks `/_sb/ready` (or
+  `/_sb/health` if it cannot tell readiness from liveness);
+- restarts drain first: `Shutdown.ReadinessGraceMs` covers the front end's probe interval, or you take the
+  instance out of the front end (`POST /_sb/v1.0/instance/drain`), wait, then stop it.
 
 Then stop the active instance under load and watch what clients see: how many requests fail, for how long,
 and whether long-lived connections come back on their own.

@@ -302,7 +302,8 @@ namespace Switchboard.Core.Database.Postgres
                     duration_ms BIGINT NOT NULL,
                     was_authenticated BOOLEAN NOT NULL DEFAULT FALSE,
                     error_message TEXT,
-                    success BOOLEAN NOT NULL DEFAULT FALSE
+                    success BOOLEAN NOT NULL DEFAULT FALSE,
+                    listener_id VARCHAR(64)
                 );
 
                 -- Indexes
@@ -388,6 +389,14 @@ namespace Switchboard.Core.Database.Postgres
             // v7.0.0 (O3): origin drain state.
             await AddColumnIfNotExistsAsync("origin_servers", "draining", "BOOLEAN NOT NULL DEFAULT FALSE", token).ConfigureAwait(false);
             await AddColumnIfNotExistsAsync("origin_servers", "drain_started_utc", "TIMESTAMP", token).ConfigureAwait(false);
+            // v7.0.0 (L4.4): the HTTP listener that received a request (NULL for older rows), and the index behind the
+            // history listener filter, created after the column exists.
+            await AddColumnIfNotExistsAsync("request_history", "listener_id", "VARCHAR(64)", token).ConfigureAwait(false);
+            using (NpgsqlCommand indexCmd = _DataSource!.CreateCommand())
+            {
+                indexCmd.CommandText = "CREATE INDEX IF NOT EXISTS idx_history_listener ON request_history(listener_id)";
+                await indexCmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+            }
         }
 
         private async Task AddColumnIfNotExistsAsync(string tableName, string columnName, string columnDefinition, CancellationToken token)
@@ -927,6 +936,7 @@ namespace Switchboard.Core.Database.Postgres
                     values["endpoint_identifier"] = rh.EndpointIdentifier;
                     values["origin_identifier"] = rh.OriginIdentifier;
                     values["client_ip"] = rh.ClientIp;
+                    values["listener_id"] = rh.ListenerId;
                     values["request_body_size"] = rh.RequestBodySize;
                     values["request_body"] = rh.RequestBody;
                     values["request_headers"] = rh.RequestHeaders;
@@ -1169,6 +1179,7 @@ namespace Switchboard.Core.Database.Postgres
                     rh.OriginIdentifier = reader.GetString(reader.GetOrdinal("origin_identifier"));
                 if (!reader.IsDBNull(reader.GetOrdinal("client_ip")))
                     rh.ClientIp = reader.GetString(reader.GetOrdinal("client_ip"));
+                rh.ListenerId = ReadNullableString(reader, "listener_id");
                 if (!reader.IsDBNull(reader.GetOrdinal("request_body")))
                     rh.RequestBody = reader.GetString(reader.GetOrdinal("request_body"));
                 if (!reader.IsDBNull(reader.GetOrdinal("request_headers")))

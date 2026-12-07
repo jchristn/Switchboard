@@ -30,6 +30,7 @@ import { useServerTable } from '../../hooks/useServerTable';
 import { parseStatusFilter } from '../../utils/statusFilter';
 import { summarizeBuckets } from '../../utils/timeseries';
 import { endpointLookup, originLookup } from '../../utils/lookups';
+import { MAX_RESULTS_CEILING } from '../../utils/enumeration';
 
 const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
 
@@ -44,6 +45,7 @@ const EMPTY_FILTERS = {
   failedOnly: false,
   endpoint: '',
   origin: '',
+  listener: '',
 };
 
 // Typed text (status grammar, path) waits for a pause before it becomes a server request.
@@ -71,6 +73,7 @@ export function historyQueryFilters(filters) {
     success: filters.failedOnly ? false : undefined,
     endpoint: filters.endpoint || undefined,
     origin: filters.origin || undefined,
+    listener: String(filters.listener || '').trim() || undefined,
     search: String(filters.path || '').trim() || undefined,
     createdAfterUtc: localInputToIso(filters.from),
     createdBeforeUtc: localInputToIso(filters.to),
@@ -120,12 +123,32 @@ function HistoryView() {
   const endpoints = useMemo(() => endpointLookup(apiClient), [apiClient]);
   const origins = useMemo(() => originLookup(apiClient), [apiClient]);
 
+  // HTTP listener IDs for the listener filter (GET /listeners). Null when they cannot be read; the filter is
+  // then a text box for a typed listener ID.
+  const [listenerIds, setListenerIds] = useState(null);
+  useEffect(() => {
+    let cancelled = false;
+    Promise.resolve(apiClient.enumerateListeners ? apiClient.enumerateListeners({ maxResults: MAX_RESULTS_CEILING }) : null)
+      .then((result) => {
+        if (cancelled) return;
+        const objects = Array.isArray(result?.objects) ? result.objects : null;
+        setListenerIds(objects ? objects.filter((l) => l && l.id && l.type === 'Http').map((l) => l.id) : null);
+      })
+      .catch(() => {
+        if (!cancelled) setListenerIds(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [apiClient]);
+
   // Table state: one server page at a time, every filter applied by the server.
   const debouncedStatus = useDebounced(filters.status);
   const debouncedPath = useDebounced(filters.path);
+  const debouncedListener = useDebounced(filters.listener);
   const queryFilters = useMemo(
-    () => historyQueryFilters({ ...filters, status: debouncedStatus, path: debouncedPath }),
-    [filters, debouncedStatus, debouncedPath]
+    () => historyQueryFilters({ ...filters, status: debouncedStatus, path: debouncedPath, listener: debouncedListener }),
+    [filters, debouncedStatus, debouncedPath, debouncedListener]
   );
   const table = useServerTable({
     tableKey: 'history',
@@ -150,7 +173,8 @@ function HistoryView() {
           filters.to ||
           filters.failedOnly ||
           filters.endpoint ||
-          filters.origin
+          filters.origin ||
+          filters.listener
       ),
     [filters]
   );
@@ -340,6 +364,18 @@ function HistoryView() {
           ),
       },
       {
+        key: 'listenerId',
+        label: t('history.colListener'),
+        tooltip: t('history.colListenerTip'),
+        mono: true,
+        render: (r) =>
+          r.listenerId ? (
+            <span title={t('history.listenerCellTip', { listener: r.listenerId })}>{r.listenerId}</span>
+          ) : (
+            <span title={t('history.listenerNoneTip')}>-</span>
+          ),
+      },
+      {
         key: 'clientIp',
         label: t('history.colClient'),
         mono: true,
@@ -498,6 +534,37 @@ function HistoryView() {
                 ariaLabel={t('history.filterOrigin')}
                 title={t('history.filterOriginTip')}
               />
+            </Field>
+            <Field label={<span title={t('history.filterListenerTip')}>{t('history.filterListener')}</span>}>
+              {Array.isArray(listenerIds) ? (
+                <select
+                  className="sb-input"
+                  title={t('history.filterListenerTip')}
+                  aria-label={t('history.filterListener')}
+                  value={filters.listener}
+                  onChange={(e) => updateFilter({ listener: e.target.value })}
+                >
+                  <option value="">{t('history.listenerAny')}</option>
+                  {filters.listener && !listenerIds.includes(filters.listener) && (
+                    <option value={filters.listener}>{filters.listener}</option>
+                  )}
+                  {listenerIds.map((id) => (
+                    <option key={id} value={id}>
+                      {id}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  type="text"
+                  className="sb-input"
+                  title={t('history.filterListenerTip')}
+                  aria-label={t('history.filterListener')}
+                  placeholder={t('history.listenerAny')}
+                  value={filters.listener}
+                  onChange={(e) => updateFilter({ listener: e.target.value })}
+                />
+              )}
             </Field>
             <Field label={<span title={t('history.filterFromTip')}>{t('history.filterFrom')}</span>}>
               <input

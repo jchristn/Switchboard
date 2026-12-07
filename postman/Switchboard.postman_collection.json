@@ -1,7 +1,7 @@
 {
     "info": {
         "name": "Switchboard Management API",
-        "description": "Management API for Switchboard (v6.0.1).\n\nCollection variables:\n- `baseUrl`: management API base URL (default `http://localhost:9000/_sb/v1.0`; the management listener, `Management.Port`, since v7).\n- `accessToken`: bearer token every request sends (default `sbadmin`, the admin token / default administrator credential).\n- `email` and `password`: sign-in for **Session > Login** (defaults `admin@switchboard` / `password`, the administrator created on first startup).\n- `sessionToken`: set by **Session > Login** from the response's `Token`; **Logout** and **Change my password** send it.\n- `newPassword`: the new password for **Change my password**, which copies it into `password` when the change succeeds.\n- `guid`, `id`, `userGuid`: path values you fill in.\n\nTo call everything with your session instead of the admin token, run **Login**, then set `accessToken` to the value of `sessionToken`.\n\nThe defaults are well known. Change the administrator password and `Management.AdminToken` before exposing Switchboard.",
+        "description": "Management API for Switchboard (v6.0.1).\n\nCollection variables:\n- `baseUrl`: management API base URL (default `http://localhost:9000/_sb/v1.0`; the management listener, `Management.Port`, since v7).\n- `accessToken`: bearer token every request sends (default `sbadmin`, the admin token / default administrator credential).\n- `email` and `password`: sign-in for **Session > Login** (defaults `admin@switchboard` / `password`, the administrator created on first startup).\n- `sessionToken`: set by **Session > Login** from the response's `Token`; **Logout** and **Change my password** send it.\n- `newPassword`: the new password for **Change my password**, which copies it into `password` when the change succeeds.\n- `guid`, `id`, `userGuid`: path values you fill in.\n- `listenerToken`: set by the **Listeners** paging requests from the response's `ContinuationToken`.\n\nTo call everything with your session instead of the admin token, run **Login**, then set `accessToken` to the value of `sessionToken`.\n\nThe defaults are well known. Change the administrator password and `Management.AdminToken` before exposing Switchboard.",
         "version": "6.0.1",
         "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
     },
@@ -66,6 +66,12 @@
             "key": "originId",
             "value": "",
             "description": "Origin GUID or URL-encoded identifier for the drain requests, for example backend-1 or api%4010.0.0.7."
+        },
+        {
+            "key": "listenerToken",
+            "value": "",
+            "type": "string",
+            "description": "Continuation token saved by the Listeners paging requests."
         }
     ],
     "item": [
@@ -1727,6 +1733,11 @@
                                     "disabled": true
                                 },
                                 {
+                                    "key": "listener",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
                                     "key": "status",
                                     "value": "",
                                     "disabled": true
@@ -1738,7 +1749,7 @@
                                 }
                             ]
                         },
-                        "description": "Returns one page in an EnumerationResult envelope (Success, MaxResults, Skip, ContinuationToken, EndOfResults, TotalRecords, RecordsRemaining, TotalMs, Objects). Parameters: maxResults (1-1000, default 100), skip, continuationToken, ordering (CreatedAscending, CreatedDescending, NameAscending, NameDescending), createdAfterUtc, createdBeforeUtc, search. Filters: endpoint, origin, endpointGuid, originGuid, method, status (200, 403-429, 4xx, >=200,<300, !404), success. createdAfterUtc/createdBeforeUtc apply to TimestampUtc; search matches the request path."
+                        "description": "Returns one page in an EnumerationResult envelope (Success, MaxResults, Skip, ContinuationToken, EndOfResults, TotalRecords, RecordsRemaining, TotalMs, Objects). Parameters: maxResults (1-1000, default 100), skip, continuationToken, ordering (CreatedAscending, CreatedDescending, NameAscending, NameDescending), createdAfterUtc, createdBeforeUtc, search. Filters: endpoint, origin, endpointGuid, originGuid, listener (HTTP listener Id), method, status (200, 403-429, 4xx, >=200,<300, !404), success. createdAfterUtc/createdBeforeUtc apply to TimestampUtc; search matches the request path."
                     }
                 },
                 {
@@ -1889,6 +1900,268 @@
                                 "cleanup"
                             ]
                         }
+                    }
+                }
+            ]
+        },
+        {
+            "name": "Listeners",
+            "item": [
+                {
+                    "name": "List listeners",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/listeners?maxResults=100&ordering=NameAscending",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "listeners"
+                            ],
+                            "query": [
+                                {
+                                    "key": "maxResults",
+                                    "value": "100"
+                                },
+                                {
+                                    "key": "ordering",
+                                    "value": "NameAscending"
+                                },
+                                {
+                                    "key": "search",
+                                    "value": "",
+                                    "disabled": true
+                                }
+                            ]
+                        },
+                        "description": "Returns one page in an EnumerationResult envelope (Success, MaxResults, Skip, ContinuationToken, EndOfResults, TotalRecords, RecordsRemaining, TotalMs, Objects). Parameters: maxResults (1-1000, default 100), skip, continuationToken, ordering (CreatedAscending, CreatedDescending, NameAscending, NameDescending), createdAfterUtc, createdBeforeUtc, search. Search matches Id, Address, and Type. Listeners come from the settings file and have no creation time, so every ordering sorts by Id (Descending orderings reverse it) and the created filters do not apply. Read only: each entry has Id, Type (Http or Tcp), Address, Port, Tls, Bound, EndpointCount, Endpoints (at most 100), InFlight, History, and Source (SettingsFile)."
+                    }
+                },
+                {
+                    "name": "List listeners, first page (saves the continuation token)",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/listeners?maxResults=2&ordering=NameAscending",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "listeners"
+                            ],
+                            "query": [
+                                {
+                                    "key": "maxResults",
+                                    "value": "2"
+                                },
+                                {
+                                    "key": "ordering",
+                                    "value": "NameAscending"
+                                }
+                            ]
+                        },
+                        "description": "First page of two listeners. The test script saves ContinuationToken in the listenerToken collection variable for the next request."
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "if (pm.response.code === 200) {",
+                                    "    const body = pm.response.json();",
+                                    "    pm.collectionVariables.set('listenerToken', body.ContinuationToken || '');",
+                                    "}"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "List listeners, next page by continuation token",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/listeners?maxResults=2&ordering=NameAscending&continuationToken={{listenerToken}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "listeners"
+                            ],
+                            "query": [
+                                {
+                                    "key": "maxResults",
+                                    "value": "2"
+                                },
+                                {
+                                    "key": "ordering",
+                                    "value": "NameAscending"
+                                },
+                                {
+                                    "key": "continuationToken",
+                                    "value": "{{listenerToken}}"
+                                }
+                            ]
+                        },
+                        "description": "Next page after the token saved by the previous request; the script saves the new token, so send it again to keep paging until EndOfResults is true. A token for a listener that no longer exists is 400."
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "if (pm.response.code === 200) {",
+                                    "    const body = pm.response.json();",
+                                    "    pm.collectionVariables.set('listenerToken', body.ContinuationToken || '');",
+                                    "}"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "List listeners, second page by skip",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/listeners?maxResults=2&skip=2&ordering=NameAscending",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "listeners"
+                            ],
+                            "query": [
+                                {
+                                    "key": "maxResults",
+                                    "value": "2"
+                                },
+                                {
+                                    "key": "skip",
+                                    "value": "2"
+                                },
+                                {
+                                    "key": "ordering",
+                                    "value": "NameAscending"
+                                }
+                            ]
+                        },
+                        "description": "The same second page by offset: skip the first two listeners."
+                    }
+                },
+                {
+                    "name": "Enumerate listeners",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/listeners/enumerate",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "listeners",
+                                "enumerate"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"MaxResults\": 100,\n  \"Ordering\": \"NameAscending\",\n  \"Search\": \"tcp\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "description": "Same query as the GET list route, sent as a JSON body (PascalCase). An empty body uses the defaults. Search matches Id, Address, and Type. Listeners come from the settings file and have no creation time, so every ordering sorts by Id (Descending orderings reverse it) and the created filters do not apply."
+                    }
+                },
+                {
+                    "name": "Get listener",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/listeners/{{id}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "listeners",
+                                "{{id}}"
+                            ]
+                        },
+                        "description": "One listener by Id (case insensitive); set the id variable to a listener Id such as default. 404 when no listener has that Id."
+                    }
+                }
+            ]
+        },
+        {
+            "name": "Instance",
+            "item": [
+                {
+                    "name": "Get instance readiness",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/instance",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "instance"
+                            ]
+                        },
+                        "description": "This instance's readiness: { State (Starting, Ready, Drained, ShuttingDown), Ready, Drained, ChangedUtc }. In memory, per instance."
+                    }
+                },
+                {
+                    "name": "Drain instance",
+                    "request": {
+                        "method": "POST",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/instance/drain",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "instance",
+                                "drain"
+                            ]
+                        },
+                        "description": "Makes /_sb/ready answer 503 on every listener so load balancers take the instance out of rotation, while it still serves every request it receives. Needs write access (403 for a read-only credential); 409 once the instance is shutting down. Idempotent."
+                    }
+                },
+                {
+                    "name": "Undrain instance",
+                    "request": {
+                        "method": "POST",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/instance/undrain",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "instance",
+                                "undrain"
+                            ]
+                        },
+                        "description": "Makes /_sb/ready answer 200 again. Needs write access (403 for a read-only credential); 409 once the instance is shutting down."
                     }
                 }
             ]

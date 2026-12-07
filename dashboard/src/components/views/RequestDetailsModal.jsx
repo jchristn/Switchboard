@@ -285,6 +285,16 @@ export default function RequestDetailsModal({ open, onClose, record, onViewJson 
               )}
             </div>
             <div className="rd-idgrid__row">
+              <span className="rd-idgrid__label" title={t('history.listenerTip')}>{t('history.listener')}</span>
+              {record.listenerId ? (
+                <CopyableId value={record.listenerId} />
+              ) : (
+                <span className="rd-idgrid__muted" title={t('history.listenerNoneTip')}>
+                  {t('common.none')}
+                </span>
+              )}
+            </div>
+            <div className="rd-idgrid__row">
               <span className="rd-idgrid__label" title={t('history.clientIpTip')}>{t('history.clientIp')}</span>
               {record.clientIp ? (
                 <CopyableId value={record.clientIp} />

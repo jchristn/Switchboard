@@ -340,7 +340,8 @@ namespace Switchboard.Core.Database.Sqlite
                     duration_ms INTEGER NOT NULL,
                     was_authenticated INTEGER NOT NULL DEFAULT 0,
                     error_message TEXT,
-                    success INTEGER NOT NULL DEFAULT 0
+                    success INTEGER NOT NULL DEFAULT 0,
+                    listener_id TEXT
                 );
 
                 -- Indexes
@@ -412,6 +413,10 @@ namespace Switchboard.Core.Database.Sqlite
             // Schema migrations (v7.0.0, O3): origin drain state.
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('origin_servers') WHERE name='draining'", "ALTER TABLE origin_servers ADD COLUMN draining INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('origin_servers') WHERE name='drain_started_utc'", "ALTER TABLE origin_servers ADD COLUMN drain_started_utc TEXT", token).ConfigureAwait(false);
+            // Schema migration (v7.0.0, L4.4): the HTTP listener that received a request (NULL for older rows), and the
+            // index behind the history listener filter, created after the column exists.
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('request_history') WHERE name='listener_id'", "ALTER TABLE request_history ADD COLUMN listener_id TEXT", token).ConfigureAwait(false);
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='idx_history_listener'", "CREATE INDEX IF NOT EXISTS idx_history_listener ON request_history(listener_id)", token).ConfigureAwait(false);
 
             // Before foreign keys were enabled, deleting an endpoint, origin, or user left its child rows
             // behind. Remove them now; this is idempotent and removes nothing on a consistent database.
@@ -1033,6 +1038,7 @@ namespace Switchboard.Core.Database.Sqlite
                     values["endpoint_identifier"] = rh.EndpointIdentifier;
                     values["origin_identifier"] = rh.OriginIdentifier;
                     values["client_ip"] = rh.ClientIp;
+                    values["listener_id"] = rh.ListenerId;
                     values["request_body_size"] = rh.RequestBodySize;
                     values["request_body"] = rh.RequestBody;
                     values["request_headers"] = rh.RequestHeaders;
@@ -1284,6 +1290,7 @@ namespace Switchboard.Core.Database.Sqlite
                     rh.OriginIdentifier = reader.GetString(reader.GetOrdinal("origin_identifier"));
                 if (!reader.IsDBNull(reader.GetOrdinal("client_ip")))
                     rh.ClientIp = reader.GetString(reader.GetOrdinal("client_ip"));
+                rh.ListenerId = ReadNullableString(reader, "listener_id");
                 if (!reader.IsDBNull(reader.GetOrdinal("request_body")))
                     rh.RequestBody = reader.GetString(reader.GetOrdinal("request_body"));
                 if (!reader.IsDBNull(reader.GetOrdinal("request_headers")))

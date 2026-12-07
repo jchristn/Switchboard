@@ -121,6 +121,7 @@ namespace Switchboard.Core.Services
                 case RequestHistoryEnumerationQuery history:
                     history.EndpointIdentifier = Value(get, "endpoint");
                     history.OriginIdentifier = Value(get, "origin");
+                    history.ListenerId = Value(get, "listener");
                     history.HttpMethod = Value(get, "method");
                     if (!TryGuid(get, "endpointGuid", out Guid? endpointGuid, out error)) return false;
                     if (!TryGuid(get, "originGuid", out Guid? originGuid, out error)) return false;

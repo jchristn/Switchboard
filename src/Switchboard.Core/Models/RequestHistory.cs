@@ -98,6 +98,12 @@ namespace Switchboard.Core.Models
         public string? ClientIp { get; set; } = null;
 
         /// <summary>
+        /// Identifier of the HTTP listener (<c>Listeners.Http[].Id</c>) that received the request. Null for records
+        /// written before v7, or when the request did not arrive through a configured listener.
+        /// </summary>
+        public string? ListenerId { get; set; } = null;
+
+        /// <summary>
         /// Size of the request body in bytes.
         /// </summary>
         public long RequestBodySize { get; set; } = 0;

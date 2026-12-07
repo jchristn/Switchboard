@@ -14,12 +14,12 @@ namespace Switchboard.Core.Services
     /// <summary>
     /// One HTTP listener's web server for gateway traffic. Every listener runs the same gateway pipeline; requests carry
     /// the listener's identifier (<c>RequestFacts.ListenerId</c>), so only endpoints that serve the listener match. Each
-    /// listener also answers liveness (<c>/_sb/health</c>) and, when ACME is enabled and the listener has no TLS, HTTP-01
-    /// challenges before routing. Management routes are never served here.
+    /// listener also answers liveness (<c>/_sb/health</c>), readiness (<c>/_sb/ready</c>), and, when ACME is enabled and
+    /// the listener has no TLS, HTTP-01 challenges before routing. Management routes are never served here.
     /// </summary>
     /// <remarks>Thread safe: requests are handled concurrently; <see cref="Start"/>, <see cref="StopAccepting"/>, and
     /// <see cref="Dispose"/> are meant to be called by one owner.</remarks>
-    public sealed class GatewayListener : IDisposable
+    public sealed class GatewayListener : IDrainable, IDisposable
     {
         #region Public-Members
 
@@ -56,6 +56,42 @@ namespace Switchboard.Core.Services
         }
 
         /// <summary>
+        /// Same as <see cref="InFlightRequests"/>.
+        /// </summary>
+        public int ActiveCount
+        {
+            get => InFlightRequests;
+        }
+
+        /// <summary>
+        /// A short name for logs: <c>listener '{Id}'</c>.
+        /// </summary>
+        public string Name
+        {
+            get => "listener '" + Id + "'";
+        }
+
+        /// <summary>
+        /// True while the web server is listening: after <see cref="Start"/> and before <see cref="StopAccepting"/>.
+        /// </summary>
+        public bool IsBound
+        {
+            get
+            {
+                Webserver? server = _Webserver;
+                if (!_Accepting || server == null) return false;
+                try
+                {
+                    return server.IsListening;
+                }
+                catch (ObjectDisposedException)
+                {
+                    return false;
+                }
+            }
+        }
+
+        /// <summary>
         /// The listener's base URL, for example <c>http://127.0.0.1:8000</c> (a wildcard address is shown as given).
         /// </summary>
         public string Url
@@ -71,6 +107,7 @@ namespace Switchboard.Core.Services
         private readonly HttpListenerSettings _Settings;
         private readonly GatewayService _Gateway;
         private readonly HttpChallengeProvider? _Challenges;
+        private readonly InstanceReadiness? _Readiness;
         private readonly LoggingModule? _Logging;
         private Webserver? _Webserver = null;
         private int _InFlight = 0;
@@ -91,10 +128,27 @@ namespace Switchboard.Core.Services
         /// <param name="logging">Logging module; may be null.</param>
         /// <exception cref="ArgumentNullException">Thrown when <paramref name="settings"/> or <paramref name="gateway"/> is null.</exception>
         public GatewayListener(HttpListenerSettings settings, GatewayService gateway, HttpChallengeProvider? challenges, LoggingModule? logging)
+            : this(settings, gateway, challenges, null, logging)
+        {
+        }
+
+        /// <summary>
+        /// Instantiate. Nothing is bound until <see cref="Start"/> runs.
+        /// </summary>
+        /// <param name="settings">Listener settings.</param>
+        /// <param name="gateway">Gateway pipeline.</param>
+        /// <param name="challenges">ACME HTTP-01 challenge provider, answered on this listener when it has no TLS; null
+        /// when ACME is disabled.</param>
+        /// <param name="readiness">Instance readiness, answered on the readiness path; null answers readiness with 200
+        /// whenever the listener runs.</param>
+        /// <param name="logging">Logging module; may be null.</param>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="settings"/> or <paramref name="gateway"/> is null.</exception>
+        public GatewayListener(HttpListenerSettings settings, GatewayService gateway, HttpChallengeProvider? challenges, InstanceReadiness? readiness, LoggingModule? logging)
         {
             _Settings = settings ?? throw new ArgumentNullException(nameof(settings));
             _Gateway = gateway ?? throw new ArgumentNullException(nameof(gateway));
             _Challenges = challenges;
+            _Readiness = readiness;
             _Logging = logging;
         }
 
@@ -130,6 +184,8 @@ namespace Switchboard.Core.Services
             // Liveness wins over the gateway's routes (the web server keeps the first route added for a path).
             server.Routes.PreAuthentication.Static.Add(HttpMethod.GET, Constants.LivenessPath, SwitchboardDaemon.LivenessRouteAsync);
             server.Routes.PreAuthentication.Static.Add(HttpMethod.HEAD, Constants.LivenessPath, SwitchboardDaemon.LivenessRouteAsync);
+            server.Routes.PreAuthentication.Static.Add(HttpMethod.GET, Constants.ReadinessPath, ReadinessRouteAsync);
+            server.Routes.PreAuthentication.Static.Add(HttpMethod.HEAD, Constants.ReadinessPath, ReadinessRouteAsync);
             _Gateway.InitializeRoutes(server, _Settings);
 
             _Webserver = server;
@@ -185,6 +241,12 @@ namespace Switchboard.Core.Services
         #endregion
 
         #region Private-Methods
+
+        private Task ReadinessRouteAsync(HttpContextBase ctx)
+        {
+            if (_Readiness != null) return _Readiness.RouteAsync(ctx);
+            return SwitchboardDaemon.LivenessRouteAsync(ctx);
+        }
 
         private async Task DefaultRouteAsync(HttpContextBase ctx)
         {

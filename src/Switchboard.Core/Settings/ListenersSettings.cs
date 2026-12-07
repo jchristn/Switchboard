@@ -4,6 +4,7 @@ namespace Switchboard.Core.Settings
 {
     using System;
     using System.Collections.Generic;
+    using System.Text.Json.Serialization;
 
     /// <summary>
     /// The sockets that carry proxied traffic: HTTP listeners (one web server each) and TCP listeners. The management API
@@ -36,14 +37,16 @@ namespace Switchboard.Core.Settings
         }
 
         /// <summary>
-        /// How long shutdown waits, after every listener has stopped accepting connections, for requests already in
-        /// flight to finish before the listeners are closed. Default is 10000 (10 seconds). Minimum is 0 (do not wait),
-        /// maximum is 300000 (5 minutes). Values are clamped.
+        /// Deprecated: use <c>Shutdown.DrainTimeoutMs</c>. Kept so settings files written during v7 development still
+        /// work: when set and <c>Shutdown.DrainTimeoutMs</c> is not, it becomes the drain timeout at startup, with a
+        /// warning (<c>SwitchboardSettings.ApplyLegacyShutdownTimeout</c>). Default is null (absent; not written).
+        /// Minimum is 0, maximum is 300000 (5 minutes). Values are clamped.
         /// </summary>
-        public int ShutdownTimeoutMs
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? ShutdownTimeoutMs
         {
             get => _ShutdownTimeoutMs;
-            set => _ShutdownTimeoutMs = Math.Clamp(value, 0, 300000);
+            set => _ShutdownTimeoutMs = value.HasValue ? Math.Clamp(value.Value, 0, 300000) : null;
         }
 
         #endregion
@@ -52,7 +55,7 @@ namespace Switchboard.Core.Settings
 
         private List<HttpListenerSettings> _Http = new List<HttpListenerSettings>();
         private List<TcpListenerSettings> _Tcp = new List<TcpListenerSettings>();
-        private int _ShutdownTimeoutMs = 10000;
+        private int? _ShutdownTimeoutMs = null;
 
         #endregion
 
