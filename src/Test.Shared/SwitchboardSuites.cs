@@ -69,6 +69,8 @@ namespace Test.Shared
                 suites.AddRange(V6RequestDecompressionSuites.Integration);
                 suites.AddRange(V6StreamingRelaySuites.Unit);
                 suites.AddRange(V6StreamingRelaySuites.Integration);
+                suites.AddRange(V6LargeBodySuites.Unit);
+                suites.AddRange(V6LargeBodySuites.Integration);
                 suites.AddRange(V6GrpcSuites.Unit);
                 suites.AddRange(V6GrpcSuites.Integration);
                 suites.AddRange(V6CacheSuites.Unit);
@@ -113,6 +115,7 @@ namespace Test.Shared
                     .Concat(V6CompressionSuites.Unit)
                     .Concat(V6RequestDecompressionSuites.Unit)
                     .Concat(V6StreamingRelaySuites.Unit)
+                    .Concat(V6LargeBodySuites.Unit)
                     .Concat(V6GrpcSuites.Unit)
                     .Concat(V6CacheSuites.Unit)
                     .Concat(V6AcmeSuites.Unit)

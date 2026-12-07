@@ -84,6 +84,8 @@ const LB_MODE_KEY = {
 };
 
 const INT_MAX = 2147483647;
+// MaxRequestBodySize is a 64-bit value on the server; this is the largest integer a JavaScript number holds exactly.
+const LONG_MAX = Number.MAX_SAFE_INTEGER;
 
 // Defaults mirror ApiEndpointConfig on the server so a new endpoint behaves the same whether it is
 // created here or through the API.
@@ -115,7 +117,7 @@ const EMPTY_ENDPOINT = {
 // General numeric fields with the ranges the server accepts: [field, min, max, label key].
 const ENDPOINT_NUMBER_FIELDS = [
   ['timeoutMs', 0, INT_MAX, 'endpoints.timeoutMs'],
-  ['maxRequestBodySize', 1, INT_MAX, 'endpoints.maxRequestBodySize'],
+  ['maxRequestBodySize', 0, LONG_MAX, 'endpoints.maxRequestBodySize'],
   ['maxRetries', 0, 10, 'endpoints.maxRetries'],
   ['maxCaptureRequestBodySize', 0, INT_MAX, 'endpoints.maxCaptureRequestBodySize'],
   ['maxCaptureResponseBodySize', 0, INT_MAX, 'endpoints.maxCaptureResponseBodySize'],
@@ -1104,8 +1106,8 @@ function EndpointFormFields({ form, setForm, disableIdentifier = false, readOnly
           id={id('max-body')}
           label={t('endpoints.maxRequestBodySize')}
           tip={t('endpoints.maxRequestBodySizeTip')}
-          min={1}
-          max={INT_MAX}
+          min={0}
+          max={LONG_MAX}
           {...bind('maxRequestBodySize')}
         />
         <TextField

@@ -1,6 +1,6 @@
 # Switchboard Dashboard User Guide
 
-The Switchboard Dashboard is a web-based management interface for configuring and monitoring your Switchboard API gateway. This guide covers dashboard v6.0.0.
+The Switchboard Dashboard is a web-based management interface for configuring and monitoring your Switchboard API gateway. This guide covers dashboard v6.0.1.
 
 Everything the dashboard shows and changes goes through the Switchboard management API. Policy fields are described here by their dashboard labels; [POLICIES.md](../POLICIES.md) documents the matching configuration fields, defaults, and ranges.
 
@@ -29,7 +29,7 @@ This starts:
 - **Switchboard Server** at `http://localhost:8000`
 - **Web Dashboard** at `http://localhost:3000`
 
-The images are `jchristn77/switchboard:v6.0.0` and `jchristn77/switchboard-ui:v6.0.0`.
+The images are `jchristn77/switchboard:v6.0.1` and `jchristn77/switchboard-ui:v6.0.1`.
 
 Stop the services:
 

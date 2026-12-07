@@ -5,6 +5,7 @@ upgrading across several versions, start with the oldest section that applies an
 
 ## Table of Contents
 
+- [Upgrading from v6.0.0 to v6.0.1](#upgrading-from-v600-to-v601)
 - [Migrating from v5.x to v6.0.0](#migrating-from-v5x-to-v600)
   - [Breaking changes in v6.0.0](#breaking-changes-in-v600)
   - [Upgrade steps](#upgrade-steps)
@@ -20,6 +21,28 @@ upgrading across several versions, start with the oldest section that applies an
   - [Configuration Reference](#configuration-reference)
 - [Troubleshooting](#troubleshooting)
 - [Getting Help](#getting-help)
+
+---
+
+## Upgrading from v6.0.0 to v6.0.1
+
+v6.0.1 is a fix release. Settings files, the database schema, and the management API are unchanged; pull the
+`v6.0.1` images (or update the NuGet package) and restart.
+
+What changes in behavior:
+
+- Request and response bodies larger than 1 MiB (or than `Cache.MaxEntryBytes` for a cacheable response) are
+  relayed as they arrive instead of being read into memory first, and keep their `Content-Length`. Chunked
+  uploads, which v6.0.0 also read in full before forwarding, now stream too.
+- `TimeoutMs` and `Timeouts.ResponseHeadersTimeoutMs` no longer limit how long a large body takes to transfer.
+  If you relied on `TimeoutMs` to cut off slow uploads or downloads, set `Timeouts.IdleTimeoutMs`.
+- A streamed request body is not retried on another origin once any of it was sent. Uploads up to 1 MiB are
+  retried as before.
+- `MaxRequestBodySize` accepts `0` (no limit) and values past 2 GiB.
+
+For code that embeds Switchboard: `ApiEndpoint.MaxRequestBodySize` and `ApiEndpointConfig.MaxRequestBodySize`
+are now `long` instead of `int`. Recompile against the new package; code that assigns the property to an
+`int` needs a cast or a `long`.
 
 ---
 
@@ -225,10 +248,10 @@ Install the .NET 10 runtime, or update the image tags in your compose files:
 
 | Image | v6 tag |
 |-------|--------|
-| `jchristn77/switchboard` | `v6.0.0` |
-| `jchristn77/switchboard-ui` | `v6.0.0` |
+| `jchristn77/switchboard` | `v6.0.1` |
+| `jchristn77/switchboard-ui` | `v6.0.1` |
 
-The compose files and `sb*.json` files in `Docker/` already reference `v6.0.0` and include the new
+The compose files and `sb*.json` files in `Docker/` already reference `v6.0.1` and include the new
 `Forwarding`, `Cors`, `ErrorResponses`, and `AffinityCookieSecret` settings with their defaults.
 
 #### Step 3: Start v6 once against the existing database
@@ -267,7 +290,7 @@ validated and applied without a restart.
 #### Step 5: Verify
 
 ```bash
-# Server is up and reports v6.0.0
+# Server is up and reports v6.0.1
 curl http://localhost:8000/_sb/v1.0/health
 
 # Configuration, including endpoint and origin policies, is consistent

@@ -81,7 +81,7 @@ namespace Test.Shared
                             ProxyHarness h = TestHarnesses.GatewayErrors;
                             await h.StartAsync(ct).ConfigureAwait(false);
                             ApiEndpoint endpoint = h.Settings.Endpoints[0];
-                            int original = endpoint.MaxRequestBodySize;
+                            long original = endpoint.MaxRequestBodySize;
                             endpoint.MaxRequestBodySize = 10;
                             try
                             {

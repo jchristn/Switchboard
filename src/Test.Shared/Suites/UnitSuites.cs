@@ -207,7 +207,8 @@ namespace Test.Shared
                     Case("Models", "ApiEndpointRangeValidation", "ApiEndpoint rejects out-of-range values", ct =>
                     {
                         Check.Throws<ArgumentOutOfRangeException>(() => new ApiEndpoint().TimeoutMs = -1, "negative TimeoutMs");
-                        Check.Throws<ArgumentOutOfRangeException>(() => new ApiEndpoint().MaxRequestBodySize = 0, "zero MaxRequestBodySize");
+                        Check.Throws<ArgumentOutOfRangeException>(() => new ApiEndpoint().MaxRequestBodySize = -1, "negative MaxRequestBodySize");
+                        Check.Throws<ArgumentOutOfRangeException>(() => new ApiEndpointConfig().MaxRequestBodySize = -1, "negative config MaxRequestBodySize");
                         Check.Throws<ArgumentOutOfRangeException>(() => new ApiEndpoint().MaxCaptureRequestBodySize = -1, "negative MaxCaptureRequestBodySize");
                         return Task.CompletedTask;
                     }),

@@ -26,6 +26,6 @@ GOTO :Done
 
 :Usage
 ECHO Provide one argument indicating the tag. 
-ECHO Example: dockerrun.bat v6.0.0
+ECHO Example: dockerrun.bat v6.0.1
 :Done
 @echo on

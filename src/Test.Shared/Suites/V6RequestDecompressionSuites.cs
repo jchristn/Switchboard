@@ -240,12 +240,19 @@ namespace Test.Shared
                 }),
                 Gw(s, "ChunkedBomb", "A chunked body that expands past the limit is answered with 413", p => p.MaxDecompressedRequestBytes = 1024 * 1024, async (h, o) =>
                 {
-                    Check.Equal(413, await PostChunked(h, Encode(new byte[8 * 1024 * 1024], "gzip"), "gzip").ConfigureAwait(false), "status");
+                    // The body is decoded as it streams, so the gateway answers 413 and closes as soon as the decoded
+                    // bytes pass the limit, without reading the rest; a client still writing sees the connection close
+                    // (-1) instead of the status.
+                    int status = await PostChunked(h, Encode(new byte[8 * 1024 * 1024], "gzip"), "gzip").ConfigureAwait(false);
+                    Check.True(status == 413 || status == -1, "413, or closed before the whole body was written (got " + status + ")");
                     Check.True((o.LastRequestBytes?.Length ?? 0) <= 1024 * 1024, "the origin received at most the limit");
                 }),
                 Gw(s, "ChunkedMalformed", "A chunked body that is not valid gzip is answered with 400", null, async (h, o) =>
                 {
-                    Check.Equal(400, await PostChunked(h, Plain(20000), "gzip").ConfigureAwait(false), "status");
+                    // Decoded as it streams: the gateway answers 400 at the first bad bytes and closes, so a client still
+                    // writing may see the connection close (-1) instead of the status.
+                    int status = await PostChunked(h, Plain(20000), "gzip").ConfigureAwait(false);
+                    Check.True(status == 400 || status == -1, "400, or closed before the whole body was written (got " + status + ")");
                 })
             };
             return new TestSuiteDescriptor(suiteId: s, displayName: "v6 Request Decompression", cases: cases);

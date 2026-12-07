@@ -734,8 +734,10 @@
 
         private async Task PreRoutingAsync(HttpContextBase ctx)
         {
-            await GatewayService.BufferRequestBodyAsync(ctx).ConfigureAwait(false);
-            if (!IsInfrastructurePath(ctx?.Request?.Url?.RawWithoutQuery)) return;
+            bool infrastructure = IsInfrastructurePath(ctx?.Request?.Url?.RawWithoutQuery);
+            // Infrastructure routes (the management API) read their bodies themselves; gateway routes stream large ones.
+            await GatewayService.BufferRequestBodyAsync(ctx, !infrastructure).ConfigureAwait(false);
+            if (!infrastructure) return;
             ctx.Response.Headers.Set("Access-Control-Allow-Origin", "*");
             ctx.Response.Headers.Set("Access-Control-Allow-Methods", "OPTIONS, HEAD, GET, PUT, POST, DELETE, PATCH");
             ctx.Response.Headers.Set("Access-Control-Allow-Headers", "*");

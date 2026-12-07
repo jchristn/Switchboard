@@ -107,9 +107,11 @@
         public bool LogResponseBody { get; set; } = false;
 
         /// <summary>
-        /// Maximum request body size.  Default is 512MB.
+        /// Maximum request body size in bytes; 0 for no limit.  Default is 512MB.
+        /// A request that declares a larger Content-Length is answered with 413 before any of its body is read, and
+        /// a body with no declared length (chunked, gRPC) is stopped as soon as the bytes read pass the limit.
         /// </summary>
-        public int MaxRequestBodySize
+        public long MaxRequestBodySize
         {
             get
             {
@@ -117,7 +119,7 @@
             }
             set
             {
-                if (value < 1) throw new ArgumentOutOfRangeException(nameof(MaxRequestBodySize));
+                if (value < 0) throw new ArgumentOutOfRangeException(nameof(MaxRequestBodySize));
                 _MaxRequestBodySize = value;
             }
         }
@@ -526,7 +528,7 @@
 #nullable restore
 
         private int _TimeoutMs = 60000;
-        private int _MaxRequestBodySize = (512 * 1024 * 1024);
+        private long _MaxRequestBodySize = (512 * 1024 * 1024);
         private int _MaxRetries = 0;
         private List<string> _OriginServers = new List<string>();
         private List<OriginBinding> _OriginBindings = new List<OriginBinding>();

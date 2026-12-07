@@ -128,8 +128,10 @@ v6 request policies. The source files are the spec; `POLICIES.md` at the repo ro
   `OriginHttpClientCache` (pooled `SocketsHttpHandler` per origin, no redirects, no cookies), `AffinityCookieCodec`.
   `OriginTls` applies origin `Connection.Tls` (validation, private CA, server name, client certificate) to the
   proxy handler, the health check handler, and WebSocket tunnels; `ServerName` is also sent as `Host`, because
-  the handler takes SNI from the Host header. `ClientBodyContent` enforces endpoint `MaxRequestBodySize` on
-  streamed bodies (`RequestBodyTooLargeException`; the gateway answers 413, `RESOURCE_EXHAUSTED` on gRPC).
+  the handler takes SNI from the Host header. `ClientBodyContent` enforces endpoint `MaxRequestBodySize` (a `long`;
+  0 is no limit) on streamed bodies (`RequestBodyTooLargeException`; the gateway answers 413, `RESOURCE_EXHAUSTED`
+  on gRPC); with a known length it sends `Content-Length`, and `OnStarted`/`OnCompleted` pause and restart the
+  response headers timer around a streamed upload (not gRPC).
   `RequestDecompressor` decodes request bodies for `Compression.DecompressRequests`: buffered bodies once, early in
   `DefaultRoute` (`ProxyAttemptState.DecodedRequestBody`), chunked ones while streaming (wrapping the
   `ClientBodyContent` reader; `ClientBodyContent.Malformed` leads to 400). The client's `Content-Encoding` is not
@@ -143,6 +145,17 @@ v6 request policies. The source files are the spec; `POLICIES.md` at the repo ro
   codes `InvalidEndpointPolicy` / `InvalidOriginPolicy`, warnings at startup and reload). Numeric fields are
   clamped in their setters, not validated.
 - `UpgradeTunnel` implements the WebSocket tunnel (raw HTTP/1.1 upgrade relay).
+- Large bodies (v6.0.1): `Constants.BufferedBodyLimit` (1 MiB). `GatewayService.IsStreamedRequestBody` is true for
+  gRPC, chunked uploads, and a declared `Content-Length` over the limit, unless the body was already read
+  (`IsRequestBodyBuffered` inspects Watson's private `_DataAsBytes`, since reading `DataAsBytes` would read the
+  body). Never touch `ctx.Request.DataAsBytes` on a streamed body. `ProxyRequest` streams such bodies
+  (`DeclaredLengthReader`/`WithIdleTimeout`), and a request whose streamed body `Started` is never retried
+  (`DefaultRoute`) or deferred for a retry. Responses with a `Content-Length` over the limit (or over
+  `Cache.MaxEntryBytes` when cacheable) are `largeResponse`: not read, retried unread on a retryable status,
+  relayed with `ctx.Response.Send(length, KnownLengthRelayStream)` (or chunked through `StreamingCompressor`
+  when compressed). `KnownLengthRelayStream` reports `CanSeek` so Watson's HTTP/2 and HTTP/3 responses stream it
+  instead of reading it in full, applies the idle timeout, fails on an early end, and records `OriginFailure`
+  (Watson's HTTP/1.1 `Send` returns false for any failure).
 
 ### Response cache (`Switchboard.Core/Caching`, namespace `Switchboard.Core.Caching`)
 
@@ -296,19 +309,20 @@ gateway-only (the management API rejects them); credential/user changes through 
 14. **Proxy Request**: `GatewayService.ProxyRequest()` forwards with the origin's pooled
     `HttpClient` (`OriginHttpClientCache`) directly, not RestWrapper: `HttpRequestMessage` with the version from
     `OriginProtocolSelector` (origin `Connection.Protocol`), `HttpCompletionOption.ResponseHeadersRead`, chunked
-    client uploads streamed through `ClientBodyContent`. Outgoing headers: `X-Forwarded-*` (client values replaced),
+    client uploads and bodies over `Constants.BufferedBodyLimit` streamed through `ClientBodyContent`. Outgoing headers: `X-Forwarded-*` (client values replaced),
     `Forwarded` stripped from untrusted peers, API key stripped, JWT claims forwarded, request `HeaderRules`
     (blocked headers win). Timeouts → 504 `GatewayTimeout` (`connect`, `response_headers`); idle timeout aborts
     a stream. No successful origin → 502
 15. **Response Handling**: hop-by-hop headers stripped, `x-sb-origin-id` and `x-sb-request-id` added, CORS
     applied (replacing upstream CORS headers only when the policy is enabled), `RateLimit-*` headers, affinity
     `Set-Cookie`, then response `HeaderRules`, then `Compression` (`ResponseCompressor.Decide`; chunked bodies
-    through `StreamingCompressor`, never SSE). Streamed responses (chunked, SSE, or unknown length) are relayed as raw bytes, chunk by chunk as each read completes, nothing held back and nothing re-framed. Every error Switchboard
+    through `StreamingCompressor`, never SSE). Streamed responses (chunked, SSE, or unknown length) are relayed as raw bytes, chunk by chunk as each read completes, nothing held back and nothing re-framed. Responses with a `Content-Length` over the buffered limit are relayed as they arrive with that `Content-Length`. Every error Switchboard
     generates goes through `ErrorResponseRenderer` with `SwitchboardSettings.ErrorResponses`
 
 ### Special Request Types
 
-- **Chunked Transfer Encoding**: chunked client uploads stream to the origin through `ClientBodyContent`; chunked
+- **Chunked Transfer Encoding**: chunked client uploads stream to the origin through `ClientBodyContent` (in
+  v6.0.0 they were in fact read in full through `DataAsBytes` first); chunked
   or unknown-length responses are relayed as raw bytes with `ctx.Response.SendChunk` as each read completes
 - **Server-Sent Events (SSE)**: detected by content-type `text/event-stream` and relayed the same way, as raw
   bytes (never parsed or re-serialized, so `id:`/`event:`/`retry:`/comments survive)
@@ -317,7 +331,8 @@ gateway-only (the management API rejects them); credential/user changes through 
   `TE: trailers` re-added for the origin, gateway errors sent as Trailers-Only `grpc-status` by `SendErrorAsync`.
   All four call types: `StreamRequestBodies` is always on, gRPC request bodies are relayed through
   `ClientBodyContent` as they arrive, and `BufferRequestBodyAsync` (pre-routing and `OptionsRoute`) reads every
-  other HTTP/2 and HTTP/3 body in full first, so the rest of the pipeline sees a buffered body
+  other HTTP/2 and HTTP/3 body in full first, so the rest of the pipeline sees a buffered body, except one that
+  declares a `Content-Length` over `Constants.BufferedBodyLimit` on a gateway route (streamed like HTTP/1.1)
 - **OPTIONS Requests**: Handled by `GatewayService.OptionsRoute()` (see Request Flow step 2)
 
 ### CORS

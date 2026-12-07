@@ -12,7 +12,7 @@ namespace Switchboard.Core
         /// <summary>
         /// Current software version.
         /// </summary>
-        public const string SoftwareVersion = "6.0.0";
+        public const string SoftwareVersion = "6.0.1";
 
         /// <summary>
         /// Liveness route on the gateway listener: <c>GET</c> or <c>HEAD</c> answers <c>200</c> from Switchboard itself
@@ -27,6 +27,18 @@ namespace Switchboard.Core
         /// configured port and scheme.
         /// </summary>
         public const string HealthcheckFileVariable = "SWITCHBOARD_HEALTHCHECK_FILE";
+
+        #endregion
+
+        #region Bodies
+
+        /// <summary>
+        /// Largest request or response body, in bytes, that the gateway holds in memory (1 MiB). A request body that
+        /// declares a larger Content-Length, and an origin response whose Content-Length is larger (or larger than the
+        /// endpoint's <c>Cache.MaxEntryBytes</c> when the response may be cached), is relayed as it arrives instead,
+        /// keeping its Content-Length. Chunked and gRPC bodies are always relayed as they arrive.
+        /// </summary>
+        public const int BufferedBodyLimit = 1048576;
 
         #endregion
 

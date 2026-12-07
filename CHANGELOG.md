@@ -2,7 +2,63 @@
 
 ## Current Version
 
-v6.0.0
+v6.0.1
+
+### Changes in v6.0.1
+
+A fix release for large request and response bodies, such as object storage and file transfers. Settings files,
+the database schema, and the management API are unchanged. See
+[Upgrading from v6.0.0 to v6.0.1](docs/MIGRATION.md#upgrading-from-v600-to-v601).
+
+#### Fixes
+
+- **Large responses were read into memory.** A response with a `Content-Length` was read in full before it was
+  sent to the client, so each concurrent download used memory equal to its size. A response over about 2 GiB
+  failed, and reading the body counted against the endpoint's `TimeoutMs`, so a download that took longer
+  than 60 seconds (the default) failed too. A response over 1 MiB (or over `Cache.MaxEntryBytes` when it may be
+  cached) is now relayed as it arrives with its `Content-Length`, on HTTP/1.1, HTTP/2, and HTTP/3. Each read is
+  limited by `Timeouts.IdleTimeoutMs`, and an origin whose body ends before its `Content-Length` closes the
+  client connection instead of leaving the client waiting.
+- **Large uploads were read into memory.** A request body with a `Content-Length` was read in full before it was
+  forwarded (HTTP/1.1, HTTP/2, and HTTP/3). So was a chunked HTTP/1.1 upload, despite being documented as
+  streamed. A request body over 1 MiB, and every chunked upload, is now relayed to the origin as it arrives.
+  A declared `Content-Length` is passed on to the origin.
+- **`TimeoutMs` limited upload time.** The response headers timer (`TimeoutMs`, or
+  `Timeouts.ResponseHeadersTimeoutMs`) ran while the request body was being sent. It now pauses while a
+  streamed body is relayed and resumes once the origin has the whole body. `Timeouts.IdleTimeoutMs` now also
+  applies to each read of a streamed upload.
+- **`MaxRequestBodySize` could not be raised past 2 GiB or turned off.** It is now a 64-bit value, and `0`
+  means no limit. The database columns were already 64-bit, so no migration is needed. The dashboard accepts the
+  new range.
+- **Retries could resend a partial body.** With real streaming, a retry after part of the body was sent would
+  forward a truncated body to the next origin. A request whose streamed body has started is no longer retried
+  or deferred for a retry. Bodies held in memory (up to 1 MiB) are retried as before. A large response with a
+  retryable status is discarded unread and the request is retried.
+- Request history records the size of a large response, with `[streamed body: N bytes]` in place of its
+  content.
+
+#### Library changes
+
+- `ApiEndpoint.MaxRequestBodySize` and `ApiEndpointConfig.MaxRequestBodySize` are `long` (were `int`), and
+  accept `0`. Code that embeds Switchboard must be recompiled.
+- New `Constants.BufferedBodyLimit` (1 MiB), new `Policies.KnownLengthRelayStream`, and new
+  `ClientBodyContent` members: an optional known length (sent as `Content-Length`), `Completed`, `OnStarted`,
+  and `OnCompleted`.
+- New `GatewayService.BufferRequestBodyAsync(ctx, streamLargeBodies)` overload. Management API requests are
+  still read in full.
+
+#### Tests
+
+- New suites `V6Unit_LargeBodies`, `V6Int_LargeDownloads`, and `V6Int_LargeUploads` (with a raw-socket
+  `LargeBodyOrigin`) cover: Content-Length preserved; bytes relayed before the origin finishes, over HTTP/1.1 and
+  HTTP/2; transfers longer than `TimeoutMs`; idle timeouts in both directions; truncated origin bodies; a 5 GiB
+  upload with no limit; a 4 GiB limit enforced from the declared length; retry behavior for streamed and small
+  uploads and for large error responses; compression; caching up to `MaxEntryBytes`; and streamed request
+  decompression.
+- Updated tests that depended on chunked uploads being read in full: `ChunkedTooLarge`, `ChunkedBomb`, and
+  `ChunkedMalformed` now accept either the error status or a connection closed while the client is still
+  sending. The gateway answers as soon as the streamed body fails its check, without reading the rest. The new
+  `ChunkedOverLimit` case checks that no more than the limit reaches the origin.
 
 ### Changes in v6.0.0
 

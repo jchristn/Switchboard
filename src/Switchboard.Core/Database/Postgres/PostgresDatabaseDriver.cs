@@ -1023,7 +1023,7 @@ namespace Switchboard.Core.Database.Postgres
                     TimeoutMs = reader.GetInt32(reader.GetOrdinal("timeout_ms")),
                     LoadBalancingMode = reader.GetString(reader.GetOrdinal("load_balancing_mode")),
                     BlockHttp10 = reader.GetBoolean(reader.GetOrdinal("block_http10")),
-                    MaxRequestBodySize = reader.GetInt32(reader.GetOrdinal("max_request_body_size")),
+                    MaxRequestBodySize = reader.GetInt64(reader.GetOrdinal("max_request_body_size")),
                     LogRequestFull = reader.GetBoolean(reader.GetOrdinal("log_request_full")),
                     LogRequestBody = reader.GetBoolean(reader.GetOrdinal("log_request_body")),
                     LogResponseBody = reader.GetBoolean(reader.GetOrdinal("log_response_body")),

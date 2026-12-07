@@ -467,7 +467,7 @@ Returns the health status of the Switchboard instance. Response fields are **cam
 {
   "status": "healthy",
   "timestamp": "2026-07-29T10:30:00.0000000Z",
-  "version": "6.0.0"
+  "version": "6.0.1"
 }
 ```
 
@@ -1527,7 +1527,7 @@ A single health check result within the rolling history window.
 | `MaxRetries` | integer | No | 0 | Additional origins to try on failure, idempotent methods only (0 disables; max 10) |
 | `RetryOn5xx` | boolean | No | true | Treat an upstream 5xx as a retryable failure |
 | `BlockHttp10` | boolean | No | false | Block HTTP/1.0 requests |
-| `MaxRequestBodySize` | integer | No | 536870912 | Maximum request body size (512MB) |
+| `MaxRequestBodySize` | integer (int64) | No | 536870912 | Maximum request body size in bytes (512 MiB); `0` for no limit. Values past 2 GiB are accepted |
 | `LogRequestFull` | boolean | No | false | Log full request details at Debug level (credential headers and the API-key query parameter are redacted) |
 | `LogRequestBody` | boolean | No | false | Log request bodies |
 | `LogResponseBody` | boolean | No | false | Log response bodies |

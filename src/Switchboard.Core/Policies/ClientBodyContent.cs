@@ -10,8 +10,11 @@ namespace Switchboard.Core.Policies
     using System.Threading.Tasks;
 
     /// <summary>
-    /// Request content that streams a client's chunked upload to an origin as it arrives, without buffering it.
-    /// The length is unknown, so HTTP/1.1 sends it chunked and HTTP/2 and HTTP/3 send it as DATA frames.
+    /// Request content that streams a client's upload to an origin as it arrives, without buffering it.
+    /// With no known length (a chunked upload, a gRPC stream, or a body decoded as it is forwarded), HTTP/1.1 sends it
+    /// chunked and HTTP/2 and HTTP/3 send it as DATA frames. With a known length (a large body that declared its
+    /// Content-Length), the origin receives the same Content-Length, and the transport fails the request if the
+    /// client sends fewer bytes.
     /// <see cref="Started"/> tells whether any of the client's body was read, which decides whether a failed
     /// attempt can be retried on another origin. With a size limit, the upload stops with a
     /// <see cref="RequestBodyTooLargeException"/> as soon as the bytes read pass it, so a streamed body (which has no
@@ -42,6 +45,23 @@ namespace Switchboard.Core.Policies
         /// </summary>
         public bool Malformed => Volatile.Read(ref _Malformed) != 0;
 
+        /// <summary>
+        /// True once the client's whole body was written to the origin.
+        /// </summary>
+        public bool Completed => Volatile.Read(ref _Completed) != 0;
+
+        /// <summary>
+        /// Invoked once, when the first read of the client's body begins. The gateway uses it to stop the response
+        /// headers timer while the upload is in progress, so a large upload is limited by the idle timeout only.
+        /// </summary>
+        public Action? OnStarted { get; set; } = null;
+
+        /// <summary>
+        /// Invoked once, after the client's whole body was written to the origin. The gateway uses it to start the
+        /// response headers timer.
+        /// </summary>
+        public Action? OnCompleted { get; set; } = null;
+
         #endregion
 
         #region Private-Members
@@ -52,6 +72,8 @@ namespace Switchboard.Core.Policies
         private int _LimitExceeded = 0;
         private int _Malformed = 0;
         private long _BytesRead = 0;
+        private int _Completed = 0;
+        private readonly long _KnownLength;
 
         #endregion
 
@@ -62,11 +84,14 @@ namespace Switchboard.Core.Policies
         /// </summary>
         /// <param name="readChunk">Returns the client's next chunk and whether it is the last one.</param>
         /// <param name="maxBytes">Most bytes the body may have; 0 or less is no limit.</param>
+        /// <param name="knownLength">The body's length when the client declared it, sent to the origin as
+        /// Content-Length; -1 when unknown.</param>
         /// <exception cref="ArgumentNullException">Thrown when readChunk is null.</exception>
-        public ClientBodyContent(Func<CancellationToken, Task<(byte[]? Data, bool IsFinal)>> readChunk, long maxBytes = 0)
+        public ClientBodyContent(Func<CancellationToken, Task<(byte[]? Data, bool IsFinal)>> readChunk, long maxBytes = 0, long knownLength = -1)
         {
             _ReadChunk = readChunk ?? throw new ArgumentNullException(nameof(readChunk));
             _MaxBytes = maxBytes;
+            _KnownLength = knownLength < 0 ? -1 : knownLength;
         }
 
         #endregion
@@ -84,6 +109,7 @@ namespace Switchboard.Core.Policies
         {
             if (Interlocked.Exchange(ref _Started, 1) != 0)
                 throw new InvalidOperationException("The client's request body was already sent and cannot be sent again.");
+            OnStarted?.Invoke();
 
             while (true)
             {
@@ -113,13 +139,16 @@ namespace Switchboard.Core.Policies
                 }
                 if (isFinal || data == null) break;
             }
+
+            Volatile.Write(ref _Completed, 1);
+            OnCompleted?.Invoke();
         }
 
         /// <inheritdoc />
         protected override bool TryComputeLength(out long length)
         {
-            length = -1;
-            return false;
+            length = _KnownLength;
+            return _KnownLength >= 0;
         }
 
         #endregion

@@ -263,19 +263,22 @@ refused, DNS failure, TLS handshake failure, or the connect timeout, before any 
 dead primary fails over to the standby but a request the origin may have processed is never re-sent. A
 response to a POST is always relayed, never held back for a retry. And a response that has already begun streaming to the client —
 server-sent events or chunked transfer — can't be retried, because the client has already seen bytes. In
-that case the request fails rather than double-delivering. WebSocket upgrades retry only the connection to
+that case the request fails rather than double-delivering. Likewise, a request whose body is streamed (a chunked
+upload, or a `Content-Length` over 1 MiB) is not retried once any of its body was sent to an origin, since
+the gateway no longer has those bytes. WebSocket upgrades retry only the connection to
 the origin, before the handshake completes.
 
 ## Timeouts
 
-The endpoint's `TimeoutMs` (default 60000) caps the wait for an origin's response headers. `Timeouts` splits
-that into phases:
+The endpoint's `TimeoutMs` (default 60000) caps the wait for an origin's response headers. It does not cover
+the time spent sending a large request body or relaying a large response; `IdleTimeoutMs` covers those.
+`Timeouts` splits it into phases:
 
 | Field | Default | Meaning |
 |---|---|---|
 | `ConnectTimeoutMs` | 0 (bounded by `TimeoutMs`) | Time to open the TCP and TLS connection |
 | `ResponseHeadersTimeoutMs` | 0 (uses `TimeoutMs`) | Time from sending the request to receiving response headers; the smaller of this and `TimeoutMs` applies |
-| `IdleTimeoutMs` | 0 (off) | Longest gap between reads of a streaming (SSE or chunked) response, or between frames on a WebSocket |
+| `IdleTimeoutMs` | 0 (off) | Longest gap between reads of a streamed body (SSE, chunked, or large response; chunked or large upload), or between frames on a WebSocket |
 
 A connect or response-headers timeout fails the attempt like any transport error, so it is retried when the
 policy allows and counts toward passive ejection. If the last attempt timed out, the client receives

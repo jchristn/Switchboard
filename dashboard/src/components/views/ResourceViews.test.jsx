@@ -115,12 +115,19 @@ describe('endpoint form model', () => {
   });
 
   it('validates ranges and required numbers', () => {
-    const f = { ...endpointToForm(endpointRecord()), maxRetries: 11, maxRequestBodySize: 0, maxCaptureRequestBodySize: '' };
+    const f = { ...endpointToForm(endpointRecord()), maxRetries: 11, maxRequestBodySize: -1, maxCaptureRequestBodySize: '' };
     const errors = validateEndpointGeneral(f, t);
     expect(errors.some((e) => e.startsWith('policies.v.range') && e.includes('endpoints.maxRetries'))).toBe(true);
     expect(errors.some((e) => e.startsWith('policies.v.range') && e.includes('endpoints.maxRequestBodySize'))).toBe(true);
     expect(errors.some((e) => e.startsWith('policies.v.required') && e.includes('endpoints.maxCaptureRequestBodySize'))).toBe(true);
     expect(validateEndpointGeneral(endpointToForm(endpointRecord()), t)).toEqual([]);
+  });
+
+  it('accepts 0 (no limit) and values past 2 GiB for maxRequestBodySize', () => {
+    for (const value of [0, 5368709120]) {
+      const f = { ...endpointToForm(endpointRecord()), maxRequestBodySize: value };
+      expect(validateEndpointGeneral(f, t)).toEqual([]);
+    }
   });
 
   it('builds a payload with numbers coerced and blank optional headers nulled', () => {

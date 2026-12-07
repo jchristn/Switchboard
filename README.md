@@ -45,6 +45,7 @@ no enterprise edition, and no feature held back: everything in this README, incl
   - [Authentication Context Forwarding](#authentication-context-forwarding)
   - [Server-Sent Events](#server-sent-events-sse)
   - [Chunked Transfer Encoding](#chunked-transfer-encoding)
+  - [Large Request and Response Bodies](#large-request-and-response-bodies)
   - [WebSocket Proxying](#websocket-proxying)
   - [OpenAPI Documentation](#openapi-documentation)
 - [Policies (v6)](#policies-v6)
@@ -152,7 +153,9 @@ bearer token.
 
 ## New in v6.0.0
 
-**Current version: `v6.0.0`.** Earlier releases are described in the [change log](CHANGELOG.md), which also
+**Current version: `v6.0.1`**, a fix release for large request and response bodies (see
+[Large Request and Response Bodies](#large-request-and-response-bodies)). Earlier releases are described in the
+[change log](CHANGELOG.md), which also
 lists the v6 [breaking changes](CHANGELOG.md#breaking-changes-in-v600) and upgrade notes. Every policy below
 is documented field by field in **[POLICIES.md](POLICIES.md)**.
 
@@ -436,10 +439,10 @@ Pull from Docker Hub:
 
 ```bash
 # Switchboard Server
-docker pull jchristn77/switchboard:v6.0.0
+docker pull jchristn77/switchboard:v6.0.1
 
 # Switchboard Dashboard (Web UI)
-docker pull jchristn77/switchboard-ui:v6.0.0
+docker pull jchristn77/switchboard-ui:v6.0.1
 ```
 
 Docker images:
@@ -657,7 +660,7 @@ dotnet Switchboard.Server.dll
  (_-< V  V / |  _/ _| ' \| '_ \/ _ \/ _` | '_/ _` |
  /__/\_/\_/|_|\__\__|_||_|_.__/\___/\__,_|_| \__,_|
 
-Switchboard Server v6.0.0
+Switchboard Server v6.0.1
 
 Loading from settings file ./sb.json
 [INFO] Webserver started on http://localhost:8000
@@ -865,7 +868,7 @@ docker run -d \
   -v $(pwd)/sb.json:/app/sb.json \
   -v $(pwd)/logs:/app/logs \
   -v $(pwd)/data:/app/data \
-  jchristn77/switchboard:v6.0.0
+  jchristn77/switchboard:v6.0.1
 ```
 
 #### Container Health Check
@@ -1063,7 +1066,39 @@ Switchboard transparently proxies server-sent events:
 
 ### Chunked Transfer Encoding
 
-Automatically handled for both requests and responses.
+Automatically handled for both requests and responses. Chunked uploads and chunked responses are relayed as
+they arrive, never held in memory.
+
+### Large Request and Response Bodies
+
+Switchboard holds a body in memory only when it is small: up to 1 MiB, or up to the endpoint's
+`Cache.MaxEntryBytes` for a response that may be cached. Anything larger is relayed as it arrives, so object
+storage, file downloads, and multi-gigabyte uploads pass through without using memory in proportion to their
+size:
+
+- **Content-Length is kept.** A large response reaches the client with the origin's `Content-Length` (unless
+  the gateway compresses it, which makes it chunked), and a large upload reaches the origin with the client's.
+- **Limits.** `MaxRequestBodySize` is a 64-bit value: set it past 2 GiB, or to `0` for no limit. A declared
+  `Content-Length` over the limit is answered with `413` before any of the body is read.
+- **Timeouts.** `TimeoutMs` (and `Timeouts.ResponseHeadersTimeoutMs`) covers connecting and waiting for the
+  response headers, not the time spent transferring a large body. Set `Timeouts.IdleTimeoutMs` to cut off a
+  client or origin that stops sending partway through.
+- **Retries.** A streamed upload is not retried once any of it was sent, since the bytes cannot be sent again;
+  small uploads are held in memory and retried as before. A large error response (a `503` with a big body, for
+  example) is still retried on another origin when the retry policy allows.
+- **Failures.** An origin that stops before its declared `Content-Length` closes the client connection, so the
+  client sees an incomplete response rather than waiting for bytes that will never come.
+
+For an object store behind Switchboard, a typical endpoint looks like this:
+
+```json
+{
+  "Identifier": "objects",
+  "MaxRequestBodySize": 0,
+  "TimeoutMs": 60000,
+  "Timeouts": { "ConnectTimeoutMs": 5000, "IdleTimeoutMs": 120000 }
+}
+```
 
 ### WebSocket Proxying
 
@@ -1430,9 +1465,12 @@ so they all honor the same cookies. See [LOAD_BALANCING.md](LOAD_BALANCING.md) f
 "Timeouts": { "ConnectTimeoutMs": 2000, "ResponseHeadersTimeoutMs": 10000, "IdleTimeoutMs": 60000 }
 ```
 
-Only idempotent methods are retried, never after response bytes reached the client. The retry budget caps
+Only idempotent methods are retried, never after response bytes reached the client, and never once part of a
+streamed (chunked or large) request body was sent. The retry budget caps
 retries at a percentage of recent requests so a struggling pool is not flooded. A connect or response-header
-timeout on the last attempt returns `504 Gateway Timeout`; an idle timeout aborts a stalled stream.
+timeout on the last attempt returns `504 Gateway Timeout`; an idle timeout aborts a stalled stream or upload.
+`TimeoutMs` does not limit how long a large body takes to transfer (see
+[Large Request and Response Bodies](#large-request-and-response-bodies)).
 
 ### Response Compression
 

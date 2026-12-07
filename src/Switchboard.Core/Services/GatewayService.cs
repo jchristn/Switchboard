@@ -479,14 +479,15 @@
                 #region Request-Decompression
 
                 // A compressed body is decoded once, before an origin is chosen, so every attempt sends the same
-                // decoded bytes. A streamed (chunked) body is decoded as it is forwarded (see ProxyRequest).
+                // decoded bytes. A streamed body (chunked, or a large declared length) is decoded as it is forwarded
+                // (see ProxyRequest).
                 if (endpoint.Compression.DecompressRequests
                     && !IsGrpcRequest(ctx)
                     && RequestDecompressor.TryParse(ctx.Request.Headers?.Get("Content-Encoding"), out List<CompressionEncodingEnum> requestCodings))
                 {
                     state.RequestCodings = requestCodings;
                     string requestEncoding = String.Join(", ", requestCodings.Select(ResponseCompressor.Token));
-                    if (!ctx.Request.ChunkedTransfer)
+                    if (!IsStreamedRequestBody(ctx))
                     {
                         byte[] compressedBody = ctx.Request.DataAsBytes ?? Array.Empty<byte>();
                         try
@@ -744,6 +745,14 @@
                         // normally, so the client can tell the response was truncated.
                         AbortClientConnection(ctx);
                         return;
+                    }
+
+                    if (state.RequestBody != null && state.RequestBody.Started)
+                    {
+                        // Part of a streamed body already went to the failed origin and is no longer available, so
+                        // another origin would get a truncated body.
+                        _Logging.Warn(_Header + "attempt " + (attempt + 1) + " to origin " + origin.Identifier + " failed for endpoint " + endpoint.Identifier + " after the streamed request body was sent; not retried");
+                        break;
                     }
 
                     if (!idempotent && !state.RequestNotSent)
@@ -2208,9 +2217,88 @@
         /// A request whose body is relayed as it arrives rather than buffered: HTTP/1.1 chunked bodies Watson did not
         /// buffer, and gRPC calls. Such a body can be read only once, so it is not captured or logged.
         /// </summary>
+        /// <summary>
+        /// True when the request body is relayed to the origin as it arrives instead of being held in memory: gRPC
+        /// calls, chunked uploads, and bodies that declare a Content-Length over
+        /// <see cref="Constants.BufferedBodyLimit"/>. A body something already read in full (an authentication callback,
+        /// for example) is sent from memory as before.
+        /// </summary>
         private static bool IsStreamedRequestBody(HttpContextBase ctx)
         {
-            return ctx.Request.ChunkedTransfer || IsGrpcRequest(ctx);
+            if (IsGrpcRequest(ctx)) return true;
+            if (IsRequestBodyBuffered(ctx.Request)) return false;
+            return ctx.Request.ChunkedTransfer || ctx.Request.ContentLength > Constants.BufferedBodyLimit;
+        }
+
+        private static readonly ConcurrentDictionary<Type, FieldInfo> _BufferedBodyFields = new ConcurrentDictionary<Type, FieldInfo>();
+
+        /// <summary>
+        /// Whether the web server already read the request body into memory (its <c>DataAsBytes</c> was used).
+        /// Reading <c>DataAsBytes</c> to find out would read the body, so the request's cached copy is inspected instead.
+        /// </summary>
+        private static bool IsRequestBodyBuffered(HttpRequestBase request)
+        {
+            if (request == null) return false;
+            FieldInfo field = _BufferedBodyFields.GetOrAdd(request.GetType(), t =>
+            {
+                for (Type current = t; current != null; current = current.BaseType)
+                {
+                    FieldInfo f = current.GetField("_DataAsBytes", BindingFlags.Instance | BindingFlags.NonPublic);
+                    if (f != null && f.FieldType == typeof(byte[])) return f;
+                }
+                return null;
+            });
+            return field != null && field.GetValue(request) != null;
+        }
+
+        /// <summary>
+        /// Reads a body of declared length from the request stream, in pieces of up to 64 KiB, each read limited by the
+        /// idle timeout when one is set. A client that stops before the declared length fails the upload.
+        /// </summary>
+        private static Func<CancellationToken, Task<(byte[] Data, bool IsFinal)>> DeclaredLengthReader(Stream body, long length, int idleTimeoutMs)
+        {
+            long remaining = length;
+            byte[] buffer = new byte[65536];
+            return async token =>
+            {
+                if (remaining <= 0 || body == null) return (Array.Empty<byte>(), true);
+                using CancellationTokenSource idle = idleTimeoutMs > 0 ? CancellationTokenSource.CreateLinkedTokenSource(token) : null;
+                idle?.CancelAfter(idleTimeoutMs);
+                int want = (int)Math.Min(buffer.Length, remaining);
+                int read = await body.ReadAsync(buffer.AsMemory(0, want), idle?.Token ?? token).ConfigureAwait(false);
+                if (read <= 0)
+                    throw new IOException("The client closed its request body after " + (length - remaining) + " of " + length + " bytes.");
+                remaining -= read;
+                byte[] data = new byte[read];
+                Buffer.BlockCopy(buffer, 0, data, 0, read);
+                return (data, remaining <= 0);
+            };
+        }
+
+        private static void TryCancelAfter(CancellationTokenSource cts, int milliseconds)
+        {
+            try
+            {
+                cts.CancelAfter(milliseconds);
+            }
+            catch (ObjectDisposedException)
+            {
+                // The attempt already ended.
+            }
+        }
+
+        /// <summary>
+        /// Limits each read of a chunk reader by the idle timeout, when one is set.
+        /// </summary>
+        private static Func<CancellationToken, Task<(byte[] Data, bool IsFinal)>> WithIdleTimeout(Func<CancellationToken, Task<(byte[] Data, bool IsFinal)>> reader, int idleTimeoutMs)
+        {
+            if (idleTimeoutMs <= 0) return reader;
+            return async token =>
+            {
+                using CancellationTokenSource idle = CancellationTokenSource.CreateLinkedTokenSource(token);
+                idle.CancelAfter(idleTimeoutMs);
+                return await reader(idle.Token).ConfigureAwait(false);
+            };
         }
 
         /// <summary>
@@ -2232,14 +2320,37 @@
         /// (<c>StreamRequestBodies</c>), with the body possibly still arriving. gRPC calls stay streamed, which client
         /// and bidirectional streaming need; every other body is read in full here, before any policy, so request
         /// matching, capture, retries, and the management API see a buffered body with its real length, as on HTTP/1.1.
+        /// A body that declares a Content-Length over <see cref="Constants.BufferedBodyLimit"/> is not read: the
+        /// gateway streams it to the origin (see <see cref="IsStreamedRequestBody"/>).
         /// </summary>
         /// <param name="ctx">HTTP context.</param>
         /// <returns>Task.</returns>
-        public static async Task BufferRequestBodyAsync(HttpContextBase ctx)
+        public static Task BufferRequestBodyAsync(HttpContextBase ctx)
+        {
+            return BufferRequestBodyAsync(ctx, true);
+        }
+
+        /// <summary>
+        /// As <see cref="BufferRequestBodyAsync(HttpContextBase)"/>, optionally reading a large declared body too.
+        /// </summary>
+        /// <param name="ctx">HTTP context.</param>
+        /// <param name="streamLargeBodies">False to read every non-gRPC body in full whatever its size (management
+        /// API and other infrastructure routes, which read the body themselves).</param>
+        /// <returns>Task.</returns>
+        public static async Task BufferRequestBodyAsync(HttpContextBase ctx, bool streamLargeBodies)
         {
             if (ctx?.Request == null) return;
             if (ctx.Request.Protocol != HttpProtocol.Http2 && ctx.Request.Protocol != HttpProtocol.Http3) return;
             if (IsGrpcRequest(ctx)) return;
+            if (streamLargeBodies
+                && Int64.TryParse(ctx.Request.Headers?.Get("Content-Length"), NumberStyles.None, CultureInfo.InvariantCulture, out long declared)
+                && declared > Constants.BufferedBodyLimit)
+            {
+                // Left on the connection, to be relayed to the origin as it arrives; the web server holds the stream to
+                // the declared length.
+                ctx.Request.ContentLength = declared;
+                return;
+            }
             byte[] body = await ctx.Request.ReadBodyAsync(ctx.Token).ConfigureAwait(false);
             ctx.Request.ContentLength = body?.Length ?? 0;
         }
@@ -2483,6 +2594,8 @@
             bool refreshOnly = state.Cache != null && state.Cache.RefreshOnly;
             CancellationToken clientToken = refreshOnly ? CancellationToken.None : ClientToken(ctx);
             bool clientDisconnected = false;
+            object timerLock = new object();
+            bool headersArrived = false;
             CancellationTokenSource headersCts = CancellationTokenSource.CreateLinkedTokenSource(clientToken);
             CancellationTokenSource idleCts = ep.Timeouts.IdleTimeoutMs > 0 ? CancellationTokenSource.CreateLinkedTokenSource(clientToken) : null;
 
@@ -2541,7 +2654,8 @@
                         #region Request-Body
 
                         ClientBodyContent streamedBody = null;
-                        if (IsGrpcRequest(ctx))
+                        bool grpcRequest = IsGrpcRequest(ctx);
+                        if (grpcRequest)
                         {
                             // gRPC bodies are never buffered (see BufferRequestBodyAsync): messages go to the origin
                             // as the client sends them, which client-streaming and bidirectional calls need.
@@ -2552,35 +2666,44 @@
                             }, ep.MaxRequestBodySize);
                             req.Content = streamedBody;
                         }
-                        else if (ctx.Request.ChunkedTransfer)
+                        else if (ctx.Request.ChunkedTransfer || IsStreamedRequestBody(ctx))
                         {
-                            // A body Watson already buffered is sent as one chunk; otherwise the client's chunks are
-                            // streamed to the origin as they arrive.
-                            byte[] buffered = null;
-                            if (TryExtractChunkedPayload(ctx.Request.DataAsBytes, out byte[] normalizedPayload)) buffered = normalizedPayload;
-                            else if (ctx.Request.DataAsBytes != null && ctx.Request.DataAsBytes.Length > 0) buffered = ctx.Request.DataAsBytes;
-
+                            // A chunked upload, or a body whose declared Content-Length is over the buffered limit, is
+                            // relayed to the origin as it arrives, each read limited by the idle timeout. A body
+                            // something already read in full (an authentication callback, for example) is sent from
+                            // memory as one chunk.
                             Func<CancellationToken, Task<(byte[] Data, bool IsFinal)>> readChunk;
-                            if (buffered != null)
+                            long knownLength = -1;
+                            if (!IsStreamedRequestBody(ctx))
                             {
-                                _Logging.Debug(_Header + "forwarding buffered chunked request body: " + buffered.Length + " bytes");
+                                byte[] buffered = null;
+                                if (TryExtractChunkedPayload(ctx.Request.DataAsBytes, out byte[] normalizedPayload)) buffered = normalizedPayload;
+                                else if (ctx.Request.DataAsBytes != null && ctx.Request.DataAsBytes.Length > 0) buffered = ctx.Request.DataAsBytes;
+                                buffered ??= Array.Empty<byte>();
+                                _Logging.Debug(_Header + "forwarding buffered request body: " + buffered.Length + " bytes");
                                 readChunk = _ => Task.FromResult<(byte[], bool)>((buffered, true));
+                            }
+                            else if (ctx.Request.ChunkedTransfer)
+                            {
+                                readChunk = WithIdleTimeout(async token =>
+                                {
+                                    Chunk chunk = await ctx.Request.ReadChunk(token).ConfigureAwait(false);
+                                    return (chunk?.Data, chunk == null || chunk.IsFinal);
+                                }, ep.Timeouts.IdleTimeoutMs);
                             }
                             else
                             {
-                                readChunk = async _ =>
-                                {
-                                    Chunk chunk = await ctx.Request.ReadChunk().ConfigureAwait(false);
-                                    return (chunk?.Data, chunk == null || chunk.IsFinal);
-                                };
+                                readChunk = DeclaredLengthReader(ctx.Request.Data, ctx.Request.ContentLength, ep.Timeouts.IdleTimeoutMs);
+                                knownLength = ctx.Request.ContentLength;
+                                _Logging.Debug(_Header + "streaming request body of " + knownLength + " bytes to origin " + origin.Identifier);
                             }
 
                             // A compressed body (Compression.DecompressRequests) is decoded as it is forwarded, and
-                            // the size limit applies to the decoded bytes.
+                            // the size limit applies to the decoded bytes, whose length is not known.
                             if (state.RequestCodings != null)
                                 streamedBody = new ClientBodyContent(RequestDecompressor.Streamed(readChunk, state.RequestCodings), DecompressedBodyLimit(ep));
                             else
-                                streamedBody = new ClientBodyContent(readChunk, ep.MaxRequestBodySize);
+                                streamedBody = new ClientBodyContent(readChunk, ep.MaxRequestBodySize, knownLength);
                             req.Content = streamedBody;
                         }
                         else if (state.DecodedRequestBody != null)
@@ -2592,6 +2715,28 @@
                             req.Content = new ByteArrayContent(ctx.Request.DataAsBytes);
                         }
                         state.RequestBody = streamedBody;
+
+                        // A streamed upload is limited by the idle timeout, not by the response headers timer, which
+                        // would otherwise cap how long a large upload may take: the timer covers connecting, stops
+                        // while the client's body is relayed, and starts again once the whole body was sent. gRPC
+                        // calls keep the timer as before (their bodies may never end before the response starts).
+                        if (streamedBody != null && !grpcRequest && headersTimeout > 0)
+                        {
+                            streamedBody.OnStarted = () =>
+                            {
+                                lock (timerLock)
+                                {
+                                    if (!headersArrived) TryCancelAfter(headersCts, Timeout.Infinite);
+                                }
+                            };
+                            streamedBody.OnCompleted = () =>
+                            {
+                                lock (timerLock)
+                                {
+                                    if (!headersArrived) TryCancelAfter(headersCts, headersTimeout);
+                                }
+                            };
+                        }
 
                         if (req.Content != null)
                         {
@@ -2677,6 +2822,7 @@
                         try
                         {
                             resp = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, sendToken).ConfigureAwait(false);
+                            lock (timerLock) headersArrived = true;
                         }
                         catch (Exception sendError) when (streamedBody == null || !streamedBody.Started)
                         {
@@ -2704,9 +2850,19 @@
                         bool isStreamingResponse = hasBody
                             && (sse || grpc || originChunked || resp.Content?.Headers.ContentLength == null);
 
+                        // A body of known length is held in memory only up to the buffered limit (or the cache's
+                        // largest entry, when the response may be stored); a larger one is relayed as it arrives,
+                        // keeping its Content-Length, so a large download never sits in memory or under the response
+                        // timer.
+                        long originLength = resp.Content?.Headers.ContentLength ?? 0;
+                        long bufferLimit = Constants.BufferedBodyLimit;
+                        if (state.Cache != null && !state.Cache.Bypass && state.Cache.CanStore && state.Cache.Policy != null)
+                            bufferLimit = Math.Max(bufferLimit, state.Cache.Policy.MaxEntryBytes);
+                        bool largeResponse = hasBody && !isStreamingResponse && originLength > bufferLimit;
+
                         // A buffered body is read under the same response timer as the headers, as before.
                         byte[] body = Array.Empty<byte>();
-                        if (hasBody && !isStreamingResponse && resp.Content != null)
+                        if (hasBody && !isStreamingResponse && !largeResponse && resp.Content != null)
                             body = await resp.Content.ReadAsByteArrayAsync(sendToken).ConfigureAwait(false);
 
                         // Response headers (and any buffered body) arrived: stop the timer so it cannot interrupt a relay.
@@ -2718,9 +2874,9 @@
 
                         if (ep.LogResponseBody || origin.LogResponseBody)
                         {
-                            if (isStreamingResponse)
+                            if (isStreamingResponse || largeResponse)
                             {
-                                _Logging.Debug(_Header + (sse ? "server-sent events" : "streamed") + " response body received (HTTP/" + originProtocol + ")");
+                                _Logging.Debug(_Header + (sse ? "server-sent events" : "streamed") + " response body received (HTTP/" + originProtocol + (largeResponse ? ", " + originLength + " bytes" : "") + ")");
                             }
                             else if (body.Length > 0)
                             {
@@ -2743,6 +2899,7 @@
                         // retries another origin. Streaming responses cannot be deferred.
                         if (!isLastAttempt
                             && !isStreamingResponse
+                            && (streamedBody == null || !streamedBody.Started)
                             && ep.RetryPolicy.IsRetryableStatus(statusCode, ep.RetryOn5xx))
                         {
                             bool retryAfterAcceptable = true;
@@ -2802,12 +2959,16 @@
                                     hasBody = !isHead && statusCode >= 200 && statusCode != 204 && statusCode != 304;
                                     sse = false;
                                     isStreamingResponse = false;
+                                    largeResponse = false;
                                     cacheResult = TelemetryLabels.CacheResult.Revalidated;
                                 }
                                 else
                                 {
                                     cacheResult = TelemetryLabels.CacheResult.Miss;
-                                    if (cs.CanStore) await StoreResponseAsync(ctx, ep, origin, cs, statusCode, originContentType, originHeaders, body, isStreamingResponse && hasBody, responseTime).ConfigureAwait(false);
+                                    if (cs.CanStore && largeResponse)
+                                        SwitchboardTelemetry.RecordCacheNotStored(ep.Identifier, "too_large");
+                                    else if (cs.CanStore)
+                                        await StoreResponseAsync(ctx, ep, origin, cs, statusCode, originContentType, originHeaders, body, isStreamingResponse && hasBody, responseTime).ConfigureAwait(false);
                                 }
 
                                 // The client's own conditional headers were not sent to the origin (so a full response
@@ -2815,6 +2976,7 @@
                                 if (cs.CanStore
                                     && statusCode >= 200 && statusCode < 300
                                     && !isStreamingResponse
+                                    && !largeResponse
                                     && HttpCacheRules.NotModified(ctx.Request.Headers, originHeaders.Get("etag"), originHeaders.Get("last-modified")))
                                 {
                                     statusCode = 304;
@@ -2846,7 +3008,12 @@
                                 if (originContentType != null) captureContext.ResponseHeaders["Content-Type"] = originContentType;
                             }
 
-                            if (!isStreamingResponse)
+                            if (largeResponse)
+                            {
+                                captureContext.ResponseBodySize = originLength;
+                                captureContext.ResponseBody = "[streamed body: " + originLength + " bytes]";
+                            }
+                            else if (!isStreamingResponse)
                             {
                                 captureContext.ResponseBodySize = body.Length;
                                 if (body.Length > 0)
@@ -2895,7 +3062,7 @@
                             facts?.Headers?.Get("accept-encoding") ?? ctx.Request.Headers?.Get("Accept-Encoding"),
                             sse,
                             isStreamingResponse,
-                            body.Length);
+                            largeResponse ? originLength : body.Length);
                         if (compression.AddVary) ResponseCompressor.AddVary(responseHeaders);
                         if (compression.Encoding.HasValue)
                         {
@@ -2913,7 +3080,9 @@
                         ctx.Response.Headers = responseHeaders;
                         // The body is relayed as raw bytes in both cases; server-sent events are not re-serialized.
                         ctx.Response.ServerSentEvents = false;
-                        ctx.Response.ChunkedTransfer = isStreamingResponse;
+                        // A large body that is compressed has no known length any more, so it is sent chunked.
+                        bool relayChunked = isStreamingResponse || (largeResponse && compression.Encoding.HasValue);
+                        ctx.Response.ChunkedTransfer = relayChunked;
 
                         #endregion
 
@@ -2923,10 +3092,10 @@
                         await InvalidateAfterUnsafeRequestAsync(ctx, statusCode).ConfigureAwait(false);
 
                         responseStarted = true;
-                        streamed = isStreamingResponse;
-                        relayedBytes = isStreamingResponse ? 0 : body.Length;
+                        streamed = isStreamingResponse || largeResponse;
+                        relayedBytes = streamed ? 0 : body.Length;
 
-                        if (isStreamingResponse)
+                        if (relayChunked)
                         {
                             // Relay each read as soon as it arrives: nothing is held back, and the payload is not
                             // changed (no added newlines, no re-framing of events). The empty final chunk is sent when
@@ -2967,6 +3136,31 @@
                             }
                             RelayTrailers(resp, ctx);
                             await ctx.Response.SendChunk(finalChunk, true).ConfigureAwait(false);
+                        }
+                        else if (largeResponse)
+                        {
+                            // Relayed as it arrives with the origin's Content-Length; each read is limited by the idle
+                            // timeout, and an origin body that ends early closes the client connection.
+                            Stream originStream = await resp.Content.ReadAsStreamAsync(CancellationToken.None).ConfigureAwait(false);
+                            using KnownLengthRelayStream relay = new KnownLengthRelayStream(originStream, originLength, idleCts, ep.Timeouts.IdleTimeoutMs, clientToken);
+                            bool sent;
+                            try
+                            {
+                                sent = await ctx.Response.Send(originLength, relay, clientToken).ConfigureAwait(false);
+                            }
+                            finally
+                            {
+                                relayedBytes = relay.BytesRead;
+                            }
+
+                            if (relay.OriginFailure != null)
+                                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(relay.OriginFailure).Throw();
+                            if (!sent)
+                            {
+                                clientDisconnected = true;
+                                LogClientDisconnected(origin, ep, requestGuid, "relaying the response (" + relayedBytes + " of " + originLength + " bytes read from the origin)");
+                                return ProxyOutcome.ClientDisconnected;
+                            }
                         }
                         else if (compression.Encoding.HasValue)
                         {

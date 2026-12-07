@@ -26,7 +26,9 @@ binary, or as these containers.
 New in v6.0.0: host and header/query/cookie routing, WebSocket proxying, built-in API key and JWT
 authentication, per-client rate limiting, configurable CORS, header rules, IP allow/deny lists, trusted
 proxies, maintenance mode, custom error bodies, signed affinity cookies, pinning rules, retry budgets,
-granular timeouts, response compression, and response caching. See [POLICIES.md](https://github.com/jchristn/switchboard/blob/main/POLICIES.md).
+granular timeouts, response compression, and response caching. v6.0.1 streams large uploads and downloads
+(object storage, file transfers) instead of holding them in memory, and allows `MaxRequestBodySize` past 2 GiB
+or `0` for no limit. See [POLICIES.md](https://github.com/jchristn/switchboard/blob/main/POLICIES.md).
 
 - Reverse proxy with parameterized URL matching (`/users/{id}`), catch-all routes (`/api/{*rest}`), host
   names (`*.example.com`), and header, query, or cookie match conditions
@@ -69,7 +71,7 @@ Run the server on its own:
 ```bash
 docker run -d --name switchboard -p 8000:8000 \
   -v "$(pwd)/sb.json:/app/sb.json" \
-  jchristn77/switchboard:v6.0.0
+  jchristn77/switchboard:v6.0.1
 ```
 
 The image's health check probes `/_sb/health`, which Switchboard answers itself on whatever port and scheme
@@ -124,7 +126,8 @@ one or more origin servers, and endpoints that map routes to those origins:
 
 ## Tags
 
-- `v6.0.0`: current release
+- `v6.0.1`: current release (fix: large request and response bodies are streamed instead of held in memory)
+- `v6.0.0`: previous release
 - `latest`: most recent build
 
 ## Links

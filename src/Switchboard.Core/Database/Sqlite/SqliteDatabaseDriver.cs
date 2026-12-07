@@ -1126,7 +1126,7 @@ namespace Switchboard.Core.Database.Sqlite
                     TimeoutMs = reader.GetInt32(reader.GetOrdinal("timeout_ms")),
                     LoadBalancingMode = reader.GetString(reader.GetOrdinal("load_balancing_mode")),
                     BlockHttp10 = reader.GetInt32(reader.GetOrdinal("block_http10")) == 1,
-                    MaxRequestBodySize = reader.GetInt32(reader.GetOrdinal("max_request_body_size")),
+                    MaxRequestBodySize = reader.GetInt64(reader.GetOrdinal("max_request_body_size")),
                     LogRequestFull = reader.GetInt32(reader.GetOrdinal("log_request_full")) == 1,
                     LogRequestBody = reader.GetInt32(reader.GetOrdinal("log_request_body")) == 1,
                     LogResponseBody = reader.GetInt32(reader.GetOrdinal("log_response_body")) == 1,

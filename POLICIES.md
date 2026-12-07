@@ -121,7 +121,7 @@ Consequences worth knowing:
 | 401 | `AuthenticationFailed` | Built-in API key or JWT authentication failed, or the auth callback rejected the request |
 | 401 | `TokenExpired` | The JWT was well formed and correctly signed but expired |
 | 403 | `Forbidden` | The endpoint's IP filter rejected the client |
-| 413 | `TooLarge` | Request body larger than the endpoint's `MaxRequestBodySize`: a declared `Content-Length` is checked up front; a body with none (HTTP/1.1 chunked, gRPC) is counted as it streams and stopped when it passes the limit, before the excess reaches the origin |
+| 413 | `TooLarge` | Request body larger than the endpoint's `MaxRequestBodySize` (a 64-bit value; `0` for no limit): a declared `Content-Length` is checked up front; a body with none (HTTP/1.1 chunked, gRPC) is counted as it streams and stopped when it passes the limit, before the excess reaches the origin |
 | 429 | `SlowDown` | Endpoint rate limit exhausted, or the selected origin's concurrency threshold reached |
 | 502 | `BadGateway` | No origin was available, or every attempt failed without a timeout |
 | 503 | `ServiceUnavailable` | Endpoint in maintenance (status configurable), or a `Reject` pinning rule's origin is unavailable |
@@ -736,13 +736,16 @@ Details:
 ### Timeouts
 
 Phase-specific timeouts. The endpoint's `TimeoutMs` (default 60,000) still caps the wait for response
-headers.
+headers. Neither it nor `ResponseHeadersTimeoutMs` limits how long a large body takes to transfer: the timer
+covers connecting, pauses while a streamed request body is sent, and resumes once the whole body has reached
+the origin. A large response is relayed after its headers arrive, so the timer no longer applies. Use
+`IdleTimeoutMs` to stop transfers that stall (see [Large bodies](#large-bodies)).
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
 | `ConnectTimeoutMs` | int | `0` | 0-600,000 | Time to establish the TCP (and TLS) connection. `0` is bounded only by the overall timeout |
 | `ResponseHeadersTimeoutMs` | int | `0` | 0-3,600,000 | Time from sending the request until response headers arrive. `0` uses `TimeoutMs`; when both are set, the smaller wins |
-| `IdleTimeoutMs` | int | `0` | 0-3,600,000 | Longest gap between reads while streaming an SSE or chunked response, and between frames on a WebSocket tunnel. `0` disables it |
+| `IdleTimeoutMs` | int | `0` | 0-3,600,000 | Longest gap between reads while relaying a streamed body (an SSE, chunked, or large response, or a chunked or large upload), and between frames on a WebSocket tunnel. `0` disables it |
 
 A connect or response-headers timeout fails the attempt (and is retried when the retry policy allows). If the
 last attempt timed out, the client gets `504 GatewayTimeout` with the description `Origin connect timeout` or
@@ -753,6 +756,28 @@ last attempt timed out, the client gets `504 GatewayTimeout` with the descriptio
 ```json
 "Timeouts": { "ConnectTimeoutMs": 2000, "ResponseHeadersTimeoutMs": 10000, "IdleTimeoutMs": 60000 }
 ```
+
+#### Large bodies
+
+Since v6.0.1, a body is held in memory only when it is small, and everything larger is relayed as it arrives:
+
+| Body | Held in memory | Relayed as it arrives |
+|---|---|---|
+| Request | `Content-Length` up to 1 MiB | `Content-Length` over 1 MiB, chunked uploads, gRPC |
+| Response | `Content-Length` up to 1 MiB, or up to `Cache.MaxEntryBytes` when the response may be cached | `Content-Length` over that, chunked, unknown length, SSE, gRPC |
+
+- A large body keeps its `Content-Length` in both directions. The gateway compresses a large response
+  (`Compression`) as it streams, which turns it into a chunked one.
+- `MaxRequestBodySize` is a 64-bit value; `0` means no limit. A declared `Content-Length` over the limit is
+  answered with `413` before any of the body is read.
+- A streamed request body is not retried on another origin once any of it was sent, because it cannot be read
+  again. The first origin's answer (or a `502`) is returned. Bodies held in memory are retried as before, and
+  so is a large response with a retryable status: it is discarded unread and the request goes to another
+  origin.
+- An origin whose body ends before its declared `Content-Length`, or that goes quiet for `IdleTimeoutMs`, has
+  its response cut off. The client connection is closed so the client can tell the response is incomplete.
+- Request history records the size of a large response and the placeholder `[streamed body: N bytes]` in
+  place of its content. Request bodies that are streamed are not captured.
 
 ### Compression
 
@@ -822,8 +847,10 @@ cannot read compressed request bodies. It does not depend on `Enabled`, which co
 
 - **Other encodings** (`zstd`, for example, or a list with any coding the gateway does not decode) are forwarded
   unchanged, header included, so an origin that understands them still can.
-- **Buffered bodies** (with a `Content-Length`, and every HTTP/2 and HTTP/3 body) are decoded once, before an
-  origin is chosen, so a retry sends the same decoded bytes. **Chunked uploads** are decoded as they stream.
+- **Buffered bodies** (a `Content-Length` up to 1 MiB, and HTTP/2 and HTTP/3 bodies with no larger declared
+  length) are decoded once, before an origin is chosen, so a retry sends the same decoded bytes. **Streamed
+  bodies** (chunked uploads, and bodies that declare a `Content-Length` over 1 MiB) are decoded as they stream,
+  and reach the origin chunked.
 - **Size.** The decoded size is limited to the smaller of the endpoint's `MaxRequestBodySize` and
   `MaxDecompressedRequestBytes` (when set). A body that expands past it is answered with `413`
   (policy label `body_too_large`), before it reaches the origin for a buffered body, and before any of the

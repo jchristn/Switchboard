@@ -291,11 +291,11 @@ namespace Test.Shared
                     await call.RequestStream.CompleteAsync().ConfigureAwait(false);
                     Check.Equal("m0,m1,m2", Encoding.UTF8.GetString(await call.ResponseAsync.ConfigureAwait(false)), "reply");
                 }),
-                ChunkedCase(s, "ChunkedTooLarge", "An HTTP/1.1 chunked upload past MaxRequestBodySize gets 413, and the origin gets no complete request", 5000, async (h, o, status) =>
+                // The upload streams, so the origin may see the request start (its headers and up to the limit) before the
+                // gateway stops it; V6Int_LargeUploads/ChunkedOverLimit checks that no more than the limit arrives.
+                ChunkedCase(s, "ChunkedTooLarge", "An HTTP/1.1 chunked upload past MaxRequestBodySize gets 413", 5000, async (h, o, status) =>
                 {
-                    Check.Equal(413, status, "status");
-                    await Task.Delay(300).ConfigureAwait(false);
-                    Check.Equal(0, o.Count("/upload"), "origin never completed the request");
+                    Check.True(status == 413 || status == -1, "413, or closed before the whole body was written (got " + status + ")");
                 }),
                 ChunkedCase(s, "ChunkedUnderLimit", "A chunked upload under the limit reaches the origin", 500, async (h, o, status) =>
                 {

@@ -76,15 +76,15 @@ namespace Switchboard.Core.Models
         public bool BlockHttp10 { get; set; } = false;
 
         /// <summary>
-        /// Maximum request body size in bytes.
+        /// Maximum request body size in bytes; 0 for no limit.
         /// Default is 512MB.
         /// </summary>
-        public int MaxRequestBodySize
+        public long MaxRequestBodySize
         {
             get => _MaxRequestBodySize;
             set
             {
-                if (value < 1) throw new ArgumentOutOfRangeException(nameof(MaxRequestBodySize));
+                if (value < 0) throw new ArgumentOutOfRangeException(nameof(MaxRequestBodySize));
                 _MaxRequestBodySize = value;
             }
         }
@@ -374,7 +374,7 @@ namespace Switchboard.Core.Models
         private string _Identifier = Guid.NewGuid().ToString();
         private int _TimeoutMs = 60000;
         private string _LoadBalancingMode = "RoundRobin";
-        private int _MaxRequestBodySize = (512 * 1024 * 1024);
+        private long _MaxRequestBodySize = (512 * 1024 * 1024);
         private int _MaxRetries = 0;
         private int _MaxCaptureRequestBodySize = 65536;
         private int _MaxCaptureResponseBodySize = 65536;
