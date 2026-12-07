@@ -76,6 +76,7 @@ no enterprise edition, and no feature held back: everything in this README, incl
 - [License](#license)
 - [Policy Reference](POLICIES.md)
 - [Response Caching](CACHING.md)
+- [High Availability](docs/HIGH_AVAILABILITY.md)
 - [Version History](CHANGELOG.md)
 
 ---
@@ -1915,6 +1916,9 @@ Example PostgreSQL configuration:
 ```
 
 See [docs/MIGRATION.md](docs/MIGRATION.md) for migration guide and detailed configuration options.
+
+To run several Switchboard instances on one PostgreSQL database behind a shared address (keepalived, Kubernetes,
+or a cloud load balancer), see [docs/HIGH_AVAILABILITY.md](docs/HIGH_AVAILABILITY.md).
 
 ### Request History
 
