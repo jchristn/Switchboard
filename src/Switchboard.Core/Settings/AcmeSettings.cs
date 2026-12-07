@@ -126,7 +126,7 @@ namespace Switchboard.Core.Settings
         /// <summary>
         /// HTTPS port clients use, for the redirect from the HTTP-01 listener. Set it when the listener is reached
         /// through a port forward or a container port mapping (for example 443 when the listener is on 8443 behind
-        /// a router). Default is 0, which uses <c>Webserver.Port</c>. Minimum is 0. Maximum is 65535. Values are clamped.
+        /// a router). Default is 0, which uses the port of the first gateway listener with TLS enabled, else the management listener's port. Minimum is 0. Maximum is 65535. Values are clamped.
         /// </summary>
         public int HttpsRedirectPort
         {

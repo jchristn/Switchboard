@@ -11,6 +11,7 @@
     using SerializationHelper;
     using Switchboard.Core;
     using Switchboard.Core.Services;
+    using Switchboard.Core.Settings;
     using SyslogLogging;
     using WatsonWebserver;
     using WatsonWebserver.Core;
@@ -48,7 +49,21 @@
             ParseArguments(args);
             InitializeSettings();
 
-            using (_Switchboard = new SwitchboardDaemon(_Settings))
+            // An invalid listener or management configuration stops startup. Report it on one line and exit with a
+            // non-zero code instead of an unhandled exception and stack trace.
+            SwitchboardDaemon daemon;
+            try
+            {
+                daemon = new SwitchboardDaemon(_Settings);
+            }
+            catch (ListenerConfigurationException e)
+            {
+                Console.Error.WriteLine("Switchboard could not start: " + e.Message);
+                Environment.ExitCode = 1;
+                return;
+            }
+
+            using (_Switchboard = daemon)
             {
                 EventWaitHandle waitHandle = new EventWaitHandle(false, EventResetMode.AutoReset);
                 AssemblyLoadContext.Default.Unloading += (ctx) => waitHandle.Set();
