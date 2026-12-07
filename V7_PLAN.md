@@ -38,7 +38,7 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 
 | ID | Item | PepperX | Depends on | Status |
 |---|---|---|---|---|
-| C1 | CI and repository baseline | | | In progress: C1.4 open |
+| C1 | CI and repository baseline | | | In progress: C1.4 (PostgreSQL test provider) |
 | M1 | Management API on its own listener | | | Done (2026-12-07, bf4ae74) |
 | L1 | Listener settings model and validation | E1 | M1 | Done (2026-12-07, bf4ae74) |
 | L2 | One web server per HTTP listener | E1 | L1 | Done (2026-12-07, bf4ae74) |
@@ -57,17 +57,17 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 | S2 | Distributed rate limits | E9 | S1 | Done (2026-12-07, 744ab34) |
 | A1 | Affinity learned from a response header | E3 | S1 | Done (2026-12-07, 744ab34) |
 | D1 | Origins expanded from DNS | E4 | O2 | Merged (93bff64), verifying |
-| R1 | `V6_TO_V7_MIGRATION.md` | | M1, L3 | In progress: guide started with M1 and L1 to L3 |
+| R1 | `V6_TO_V7_MIGRATION.md` | | M1, L3 | In progress: guide for everything merged so far |
 | R2 | Documentation | | all | Not started |
 | R3 | PepperX validation | E1, E2 | L4, T6 | Not started |
 | G1 | Readiness and graceful shutdown | E6, E13 | L2 | Done (2026-12-07, 1dc84f4); G1.6 open |
-| H1 | Keep the client's `Host` header | E12 | | Done (2026-12-07, beeeb9f); follow-ups H1.5, H1.6 |
-| H2 | Request history volume controls | | L2 (for H2.2 only) | In progress: H2.4, H2.6 open |
+| H1 | Keep the client's `Host` header | E12 | | Done (2026-12-07, beeeb9f); H1.5 in progress, H1.6 open |
+| H2 | Request history volume controls | | L2 (for H2.2 only) | In progress: H2.6 in progress; H2.4 open |
 | O4 | Origin labels in telemetry | E10 | | Done (2026-12-07, 45163c0) |
 | P1 | PROXY protocol v2 to origins | E5 | T3 | In progress: TCP part (P1.1, P1.3, P1.4); HTTP part waits on Q10 |
 | R6 | High availability guide for Switchboard itself | E13 | | In progress: R6.5 (G1 done; remaining after S1/O3 review) |
-| U1 | Dashboard data table compliance | | | Not started |
-| B1 | Networking benchmarks | E1, E2 | L2, T3 | Not started |
+| U1 | Dashboard data table compliance | | | In progress (2026-12-07, with O2.6 and G1.6) |
+| B1 | Networking benchmarks | E1, E2 | L2, T3 | In progress: HTTP scenarios first, TCP after T3 |
 | R4 | Simulated user testing | | R1, R2 | Not started |
 | R5 | Version and artifacts | | all | Not started |
 
