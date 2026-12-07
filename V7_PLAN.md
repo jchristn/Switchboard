@@ -95,6 +95,10 @@ Decisions already made. Change one only by recording the new decision, its date,
 | D13 | Listeners are read from the settings file at startup. Adding or changing a listener needs a restart in v7.0. Endpoints, TCP endpoints, and origins reload from the database as today. | 2026-12-07 |
 | D14 | The release is v7.0.0 under Semantic Versioning, with its upgrade guide in `V6_TO_V7_MIGRATION.md`. | 2026-12-07 |
 | D15 | Endpoints from the settings file are synced to the database (answer to Q9), so every instance sharing a database sees every endpoint. An endpoint that names a listener this instance does not have is inactive on this instance, not an error. `/config/validate` reports it as a warning, so instances with different listener sets can share one database. | 2026-12-07 |
+| D17 | Q1: the gateway OpenAPI document and Swagger UI are served on the management listener only in v7.0. | 2026-12-07 |
+| D18 | Q2: when ACME is enabled, HTTP-01 challenges (`/.well-known/acme-challenge/`) are answered on every HTTP listener without TLS, before routing. | 2026-12-07 |
+| D19 | Q5: an endpoint with an empty or missing `Listeners` list serves on every HTTP listener (as D4 says), so single-listener setups need no change to endpoints. | 2026-12-07 |
+| D20 | Q8: when the shared store is unreachable, shared rate limits fall back to per-instance limits by default (`RateLimit.OnStoreFailure`: `LocalFallback`, or `FailOpen`), with a metric and a warning. | 2026-12-07 |
 | D16 | PepperX additions accepted into v7: keep the client's `Host` (H1), request history volume controls (H2), PROXY protocol v2 (P1), origin labels in telemetry (O4), and a high availability guide for Switchboard itself (R6). | 2026-12-07 |
 
 ## Open questions
@@ -103,14 +107,14 @@ Each question records who answered it, when, and the answer, then moves to [Deci
 
 | # | Question | Blocks | Answer |
 |---|---|---|---|
-| Q1 | Is the gateway OpenAPI document (`OpenApi` section) served on the management listener only, or on chosen gateway listeners too? | L3 | |
-| Q2 | Does the HTTP-01 challenge responder for ACME run on every HTTP listener, or only on a listener bound to port 80? | L2 | |
+| Q1 | Is the gateway OpenAPI document (`OpenApi` section) served on the management listener only, or on chosen gateway listeners too? | L3 || Decided 2026-12-07, see D17. |
+| Q2 | Does the HTTP-01 challenge responder for ACME run on every HTTP listener, or only on a listener bound to port 80? | L2 || Decided 2026-12-07, see D18. |
 | Q3 | Are TCP connections recorded anywhere besides metrics and logs (a connection history table, like request history)? | T5 | |
 | Q4 | Does a draining HTTP origin still receive requests pinned to it by affinity until the drain timeout? | O3 | |
-| Q5 | Does the default for an endpoint's `Listeners` stay "every HTTP listener", or does an endpoint with no listeners serve nothing? | L3 | |
+| Q5 | Does the default for an endpoint's `Listeners` stay "every HTTP listener", or does an endpoint with no listeners serve nothing? | L3 || Decided 2026-12-07, see D19. |
 | Q6 | Which store holds learned affinity when no shared store is configured: memory (per instance) or the database? | A1 | |
 | Q7 | Are PepperX's MCP Streamable HTTP sessions held in node memory? (PepperX `HA_PLAN.md` §6.) The answer sets the priority of A1. | A1 | |
-| Q8 | When the shared store is unreachable, do distributed rate limits fail open, or fall back to per-instance limits? | S2 | |
+| Q8 | When the shared store is unreachable, do distributed rate limits fail open, or fall back to per-instance limits? | S2 || Decided 2026-12-07, see D20. |
 | Q9 | Should settings-file endpoints be written to the database? (PepperX `HA_PLAN.md` §6.) Matters once several Switchboard instances with different listeners share a database. | L3 | They are already synced (maintainer, 2026-12-07). See D15. |
 | Q10 | PROXY protocol on HTTP origins: a pooled origin connection carries requests from many clients, but a PROXY header names one client per connection. Use one connection pool per client address, disable pooling for such origins, or support TCP origins only? | P1 | |
 
