@@ -17,6 +17,8 @@ export default function ConfirmModal({
   variant = 'danger',
   confirmLabel,
   cancelLabel,
+  confirmTip,
+  cancelTip,
   busy = false,
 }) {
   const { t } = useTranslation();
@@ -24,7 +26,13 @@ export default function ConfirmModal({
 
   const footer = (
     <>
-      <button type="button" className="sb-btn sb-btn--ghost" onClick={onCancel} disabled={busy}>
+      <button
+        type="button"
+        className="sb-btn sb-btn--ghost"
+        onClick={onCancel}
+        disabled={busy}
+        title={cancelTip || t('confirm.cancelTip')}
+      >
         {cancelLabel || t('common.cancel')}
       </button>
       <button
@@ -32,6 +40,7 @@ export default function ConfirmModal({
         className={`sb-btn sb-btn--${safeVariant}`}
         onClick={onConfirm}
         disabled={busy}
+        title={confirmTip || (safeVariant === 'danger' ? t('confirm.confirmDangerTip') : t('confirm.confirmWarningTip'))}
       >
         {confirmLabel || t('common.confirm')}
       </button>
@@ -59,5 +68,7 @@ ConfirmModal.propTypes = {
   variant: PropTypes.oneOf(VARIANTS),
   confirmLabel: PropTypes.string,
   cancelLabel: PropTypes.string,
+  confirmTip: PropTypes.string,
+  cancelTip: PropTypes.string,
   busy: PropTypes.bool,
 };

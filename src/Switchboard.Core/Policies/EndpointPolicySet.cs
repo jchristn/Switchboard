@@ -86,6 +86,20 @@ namespace Switchboard.Core.Policies
         }
 
         /// <inheritdoc />
+        public CompressionPolicy Compression
+        {
+            get => _Compression;
+            set => _Compression = value ?? new CompressionPolicy();
+        }
+
+        /// <inheritdoc />
+        public CachePolicy Cache
+        {
+            get => _Cache;
+            set => _Cache = value ?? new CachePolicy();
+        }
+
+        /// <inheritdoc />
         public List<PinningRule> PinningRules
         {
             get => _PinningRules;
@@ -106,6 +120,8 @@ namespace Switchboard.Core.Policies
         private MaintenancePolicy _Maintenance = new MaintenancePolicy();
         private RetryPolicy _RetryPolicy = new RetryPolicy();
         private TimeoutPolicy _Timeouts = new TimeoutPolicy();
+        private CompressionPolicy _Compression = new CompressionPolicy();
+        private CachePolicy _Cache = new CachePolicy();
         private List<PinningRule> _PinningRules = new List<PinningRule>();
 
         #endregion

@@ -60,3 +60,16 @@ export function routePatternError(t, pattern) {
   if (result.code === 'required') return t('endpoints.urlPatternRequired');
   return t(`routePattern.${result.code}`, { segment: result.segment });
 }
+
+// Tooltip text describing what a pattern matches: a catch-all prefix, a parameterized path, or an
+// exact literal path. Invalid patterns get the validation message instead.
+export function routePatternTip(t, pattern) {
+  const error = routePatternError(t, pattern);
+  if (error) return error;
+  if (isCatchAllPattern(pattern)) return t('routePattern.catchAllPatternTip', { pattern });
+  const hasParam = pattern
+    .split('/')
+    .some((seg) => parseSegment(seg).type === 'parameter');
+  if (hasParam) return t('routePattern.paramPatternTip', { pattern });
+  return t('routePattern.literalPatternTip', { pattern });
+}

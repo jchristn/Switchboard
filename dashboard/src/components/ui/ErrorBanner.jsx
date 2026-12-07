@@ -13,15 +13,17 @@ export default function ErrorBanner({ message, requestId, onRetry, className = '
         <Warning size={18} />
       </span>
       <div className="sb-error-banner__body">
-        <div className="sb-error-banner__message">{message || t('table.error')}</div>
+        <div className="sb-error-banner__message" title={t('errorBanner.messageTip')}>
+          {message || t('table.error')}
+        </div>
         {requestId && (
           <div className="sb-error-banner__meta">
-            <CopyableId value={requestId} />
+            <CopyableId value={requestId} tooltip={t('errorBanner.requestIdTip')} />
           </div>
         )}
       </div>
       {onRetry && (
-        <button type="button" className="sb-error-banner__retry" onClick={onRetry}>
+        <button type="button" className="sb-error-banner__retry" onClick={onRetry} title={t('errorBanner.retryTip')}>
           <Refresh size={15} />
           <span>{t('table.retry')}</span>
         </button>

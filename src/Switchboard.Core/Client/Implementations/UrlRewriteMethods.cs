@@ -64,26 +64,17 @@ namespace Switchboard.Core.Client.Implementations
         }
 
         /// <inheritdoc />
-        public async Task<List<UrlRewrite>> GetByEndpointGuidAsync(Guid endpointGuid, CancellationToken token = default)
+        public async Task<EnumerationResult<UrlRewrite>> EnumerateAsync(RewriteEnumerationQuery? query = null, CancellationToken token = default)
         {
-            List<UrlRewrite> rewrites = await _Database.SelectAsync<UrlRewrite>(
-                r => r.EndpointGUID == endpointGuid,
-                token).ConfigureAwait(false);
+            EnumerationResult<UrlRewrite> result = await _Database.EnumerateAsync<UrlRewrite>(query ?? new RewriteEnumerationQuery(), token).ConfigureAwait(false);
 
-            return rewrites.OrderBy(r => r.SortOrder).ToList();
-        }
+            // GUIDs are not stored; they are derived from the identifiers.
+            foreach (UrlRewrite item in result.Objects)
+            {
+                item.EndpointGUID = DeterministicGuid.FromString(item.EndpointIdentifier);
+            }
 
-        /// <inheritdoc />
-        public async Task<List<UrlRewrite>> GetAllAsync(int skip = 0, int? take = null, CancellationToken token = default)
-        {
-            List<UrlRewrite> rewrites = await _Database.SelectAllAsync<UrlRewrite>(token).ConfigureAwait(false);
-
-            IEnumerable<UrlRewrite> result = rewrites.Skip(skip);
-
-            if (take.HasValue)
-                result = result.Take(take.Value);
-
-            return result.ToList();
+            return result;
         }
 
         /// <inheritdoc />
@@ -108,11 +99,10 @@ namespace Switchboard.Core.Client.Implementations
         /// <inheritdoc />
         public async Task DeleteByEndpointGuidAsync(Guid endpointGuid, CancellationToken token = default)
         {
-            List<UrlRewrite> rewrites = await GetByEndpointGuidAsync(endpointGuid, token).ConfigureAwait(false);
-            foreach (UrlRewrite rewrite in rewrites)
-            {
-                await _Database.DeleteAsync(rewrite, token).ConfigureAwait(false);
-            }
+            // The endpoint GUID is not persisted; it is derived from the endpoint identifier.
+            await _Database.DeleteAsync<UrlRewrite>(
+                r => DeterministicGuid.FromString(r.EndpointIdentifier) == endpointGuid,
+                token).ConfigureAwait(false);
         }
 
         /// <inheritdoc />
@@ -124,8 +114,9 @@ namespace Switchboard.Core.Client.Implementations
         /// <inheritdoc />
         public async Task<int> CountByEndpointGuidAsync(Guid endpointGuid, CancellationToken token = default)
         {
-            List<UrlRewrite> rewrites = await GetByEndpointGuidAsync(endpointGuid, token).ConfigureAwait(false);
-            return rewrites.Count;
+            return (int)await _Database.CountAsync<UrlRewrite>(
+                r => DeterministicGuid.FromString(r.EndpointIdentifier) == endpointGuid,
+                token).ConfigureAwait(false);
         }
 
         #endregion

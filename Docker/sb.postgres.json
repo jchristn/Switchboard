@@ -19,6 +19,7 @@
     "Enable": true,
     "BasePath": "/_sb/v1.0/",
     "AdminToken": "sbadmin",
+    "SecretEncryptionKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
     "RequireAuthentication": true
   },
   "RequestHistory": {

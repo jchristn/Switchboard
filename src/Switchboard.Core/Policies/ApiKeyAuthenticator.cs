@@ -9,6 +9,7 @@ namespace Switchboard.Core.Policies
     using System.Threading;
     using System.Threading.Tasks;
     using Switchboard.Core.Models;
+    using Switchboard.Core.Telemetry;
 
     /// <summary>
     /// Validates API keys against keys declared in configuration and, optionally, against endpoint-scoped
@@ -58,17 +59,22 @@ namespace Switchboard.Core.Policies
             ArgumentNullException.ThrowIfNull(settings);
 
             string? key = ReadKey(facts, settings);
-            if (key == null) return AuthenticationOutcome.Fail("API key is missing.");
+            if (key == null) return AuthenticationOutcome.Fail("API key is missing.", null, TelemetryLabels.AuthReason.Missing);
 
             byte[] presented = SHA256.HashData(Encoding.UTF8.GetBytes(key));
 
+            // An inactive key never authenticates; matching one only refines the failure code for metrics.
+            string code = TelemetryLabels.AuthReason.Invalid;
             foreach (StaticApiKey candidate in settings.Keys)
             {
-                if (candidate == null || !candidate.Active) continue;
+                if (candidate == null) continue;
                 byte[]? expected = ExpectedHash(candidate);
                 if (expected == null) continue;
                 if (CryptographicOperations.FixedTimeEquals(presented, expected))
-                    return AuthenticationOutcome.Succeed(candidate.Name, "ApiKey");
+                {
+                    if (candidate.Active) return AuthenticationOutcome.Succeed(candidate.Name, "ApiKey");
+                    code = TelemetryLabels.AuthReason.Inactive;
+                }
             }
 
             if (settings.UseCredentialStore && credentialLookup != null)
@@ -79,9 +85,16 @@ namespace Switchboard.Core.Policies
                     string identity = !String.IsNullOrWhiteSpace(credential.Name) ? credential.Name! : credential.GUID.ToString();
                     return AuthenticationOutcome.Succeed(identity, "Credential");
                 }
+
+                if (credential != null)
+                {
+                    if (!credential.Active) code = TelemetryLabels.AuthReason.Inactive;
+                    else if (credential.IsExpired) code = TelemetryLabels.AuthReason.Expired;
+                    else code = TelemetryLabels.AuthReason.EndpointNotAllowed;
+                }
             }
 
-            return AuthenticationOutcome.Fail("API key is not valid for this endpoint.");
+            return AuthenticationOutcome.Fail("API key is not valid for this endpoint.", null, code);
         }
 
         /// <summary>

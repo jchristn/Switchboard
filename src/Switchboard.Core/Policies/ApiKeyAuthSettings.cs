@@ -37,6 +37,7 @@ namespace Switchboard.Core.Policies
 
         /// <summary>
         /// Keys declared in configuration. Default is empty.
+        /// At most 256 entries (<see cref="Switchboard.Core.Policies.PolicyValidator.MaxApiKeys"/>); the management API rejects more with 400.
         /// </summary>
         public List<StaticApiKey> Keys
         {

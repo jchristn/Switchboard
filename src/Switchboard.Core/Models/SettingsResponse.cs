@@ -9,7 +9,10 @@ namespace Switchboard.Core.Models
     /// The settings payload returned by the management API: the full <see cref="SwitchboardSettings"/>
     /// tree (with secrets masked) plus metadata describing which fields require a restart and which
     /// apply at runtime. The metadata arrays are serialized in camelCase and after the configuration
-    /// sections, matching the documented response shape.
+    /// sections, matching the documented response shape. The management API leaves the unbounded
+    /// <see cref="SwitchboardSettings.Endpoints"/>, <see cref="SwitchboardSettings.Origins"/>, and
+    /// <see cref="SwitchboardSettings.BlockedHeaders"/> lists out of the serialized response; they are read
+    /// page by page from the /endpoints, /origins, and /headers collections instead.
     /// </summary>
     public sealed class SettingsResponse : SwitchboardSettings
     {

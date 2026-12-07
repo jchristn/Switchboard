@@ -25,8 +25,8 @@ binary, or as these containers.
 
 New in v6.0.0: host and header/query/cookie routing, WebSocket proxying, built-in API key and JWT
 authentication, per-client rate limiting, configurable CORS, header rules, IP allow/deny lists, trusted
-proxies, maintenance mode, custom error bodies, signed affinity cookies, pinning rules, retry budgets, and
-granular timeouts. See [POLICIES.md](https://github.com/jchristn/switchboard/blob/main/POLICIES.md).
+proxies, maintenance mode, custom error bodies, signed affinity cookies, pinning rules, retry budgets,
+granular timeouts, response compression, and response caching. See [POLICIES.md](https://github.com/jchristn/switchboard/blob/main/POLICIES.md).
 
 - Reverse proxy with parameterized URL matching (`/users/{id}`), catch-all routes (`/api/{*rest}`), host
   names (`*.example.com`), and header, query, or cookie match conditions
@@ -35,6 +35,11 @@ granular timeouts. See [POLICIES.md](https://github.com/jchristn/switchboard/blo
   (rendezvous hashing), signed affinity cookies, and explicit pinning rules
 - Retries with status lists, backoff and jitter, `Retry-After`, and retry budgets; separate connect,
   response-header, and idle timeouts
+- Response compression (Brotli, gzip, deflate) negotiated per client, including streamed responses
+- RFC 9111 response caching per endpoint (revalidation, `Vary`, miss coalescing, purge API) in memory, in a
+  shared [PepperX](https://hub.docker.com/r/jchristn77/pepperx-server) node (Durable or Memory mode), or in Redis
+  (`compose.redis.yaml`, `compose.pepperx-ram.yaml`, `compose.pepperx-disk.yaml`). See
+  [CACHING.md](https://github.com/jchristn/switchboard/blob/main/CACHING.md)
 - Active health checks with expected status codes, body match, custom headers, `Host`, and port
 - Built-in API key authentication (static keys or scoped credentials) and JWT validation (HMAC or JWKS),
   or a pluggable authentication callback, with an auth-context header forwarded to origins
@@ -43,14 +48,15 @@ granular timeouts. See [POLICIES.md](https://github.com/jchristn/switchboard/blo
   trusted-proxy handling of `X-Forwarded-*` and `Forwarded`
 - Maintenance mode and templated error responses
 - WebSockets, chunked transfer, and Server-Sent Events; HTTP/2, HTTP/3, and mTLS on the listener
+- Automatic TLS certificates from Let's Encrypt or any ACME service (publish port 80 for the HTTP-01 challenge)
 - URL rewriting before forwarding (handy for API versioning)
 - OpenTelemetry metrics and traces (OTLP); Compose bundles a turnkey Prometheus + Tempo + Loki + Grafana
   observability stack (Grafana on `:3001`)
 - Request history with retention, plus an OpenAPI document and Swagger UI
 - A management API under `/_sb/v1.0` and a full web dashboard (overview with an activity chart,
   settings editing with restart-required flags, a setup wizard, an API explorer, and
-  internationalization in nine languages including right-to-left Farsi)
-- SQLite, MySQL, PostgreSQL, or SQL Server for configuration storage
+  internationalization in fourteen languages including right-to-left Arabic and Persian)
+- SQLite (the default) or PostgreSQL for configuration storage
 
 > **Upgrading from v5:** gateway routes send no CORS headers unless a `Cors` policy is enabled, and
 > `X-Forwarded-For` from untrusted clients is replaced. See the
@@ -66,6 +72,10 @@ docker run -d --name switchboard -p 8000:8000 \
   jchristn77/switchboard:v6.0.0
 ```
 
+The image's health check probes `/_sb/health`, which Switchboard answers itself on whatever port and scheme
+`sb.json` configures (`Webserver.Port`, TLS), with or without the management API, and never forwards to an
+origin. Use the same path for your own load balancer or orchestrator probes.
+
 Or run the server and dashboard together with Compose (from the repository's `Docker/` directory):
 
 ```bash
@@ -77,8 +87,14 @@ with the observability stack — Grafana on `http://localhost:3001` and Promethe
 `http://localhost:9090`. Grafana needs no login (anonymous Admin access); open it and find the
 pre-provisioned board under **Dashboards → Switchboard Overview** (panels fill once traffic flows through
 the proxy). Open the dashboard, connect with your server
-URL and an admin bearer token (`sbadmin` on a fresh install), and the setup wizard will walk you through
+URL and email `admin@switchboard` with password `password` (or the admin bearer token `sbadmin`; these are
+the defaults on a fresh install, so change them before exposing the server), and the setup wizard will walk you through
 your first origin server and API endpoint.
+
+The sample settings in the repository's `Docker/` folder are a local demo. Before exposing Switchboard,
+change `Management.AdminToken` (`sbadmin`) and `Management.SecretEncryptionKey`, which the demo sets to the
+all-zero placeholder `AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=` (generate one with
+`openssl rand -base64 32`). The server logs a warning while the placeholder is in use.
 
 ## Configuration
 

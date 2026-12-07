@@ -13,16 +13,19 @@ namespace Switchboard.Core.Policies
     {
         /// <summary>
         /// Host names the endpoint serves (exact or <c>*.example.com</c>). Empty means any host.
+        /// At most 64 entries (<see cref="Switchboard.Core.Policies.PolicyValidator.MaxHosts"/>); the management API rejects more with 400.
         /// </summary>
         List<string> Hosts { get; set; }
 
         /// <summary>
         /// Additional conditions every route of the endpoint requires.
+        /// At most 64 entries (<see cref="Switchboard.Core.Policies.PolicyValidator.MaxMatchConditions"/>); the management API rejects more with 400.
         /// </summary>
         List<MatchCondition> MatchConditions { get; set; }
 
         /// <summary>
         /// Request and response header rules.
+        /// At most 128 entries (<see cref="Switchboard.Core.Policies.PolicyValidator.MaxHeaderRules"/>); the management API rejects more with 400.
         /// </summary>
         List<HeaderRule> HeaderRules { get; set; }
 
@@ -67,7 +70,18 @@ namespace Switchboard.Core.Policies
         TimeoutPolicy Timeouts { get; set; }
 
         /// <summary>
+        /// Response compression.
+        /// </summary>
+        CompressionPolicy Compression { get; set; }
+
+        /// <summary>
+        /// Response caching.
+        /// </summary>
+        CachePolicy Cache { get; set; }
+
+        /// <summary>
         /// Explicit key-to-origin pinning rules.
+        /// At most 64 entries (<see cref="Switchboard.Core.Policies.PolicyValidator.MaxPinningRules"/>); the management API rejects more with 400.
         /// </summary>
         List<PinningRule> PinningRules { get; set; }
     }

@@ -1,13 +1,15 @@
 # Switchboard Dashboard User Guide
 
-The Switchboard Dashboard is a web-based management interface for configuring and monitoring your Switchboard API gateway.
+The Switchboard Dashboard is a web-based management interface for configuring and monitoring your Switchboard API gateway. This guide covers dashboard v6.0.0.
+
+Everything the dashboard shows and changes goes through the Switchboard management API. Policy fields are described here by their dashboard labels; [POLICIES.md](../POLICIES.md) documents the matching configuration fields, defaults, and ranges.
 
 ## Getting Started
 
 ### Prerequisites
 
 - A running Switchboard server with the Management API enabled
-- For development: Node.js 18+
+- For development: Node.js 18 or later (the Docker image builds with Node.js 20)
 - For Docker: Docker and Docker Compose
 
 ### Running the Dashboard
@@ -27,10 +29,12 @@ This starts:
 - **Switchboard Server** at `http://localhost:8000`
 - **Web Dashboard** at `http://localhost:3000`
 
+The images are `jchristn77/switchboard:v6.0.0` and `jchristn77/switchboard-ui:v6.0.0`.
+
 Stop the services:
 
 ```bash
-docker compose down
+docker compose -f compose.sqlite.yaml down
 ```
 
 #### Development Mode
@@ -43,7 +47,7 @@ npm install
 npm run dev
 ```
 
-The dashboard will be available at `http://localhost:5173`
+The dashboard will be available at `http://localhost:5173`. The dev server proxies `/_sb` to `http://localhost:8000`.
 
 #### Production Build
 
@@ -58,23 +62,140 @@ The built files will be in `dashboard/dist/` and can be served by any static fil
 
 1. Open the dashboard in your browser
 2. Enter your Switchboard server URL (e.g., `http://localhost:8000`)
-3. Enter your admin API token (configured in `sb.json` as `Management.AdminToken`, default: `sbadmin`)
-4. Click **Connect**
+3. Choose how to sign in:
+   - **Email & password** (the default) - Enter the email address or username and the password of a user who has a password, then click **Sign in**. The server issues a session token. On a fresh install, use email `admin@switchboard` and password `password`. The dashboard then suggests choosing a new password; click **Skip for now** to go straight to the dashboard and change it later from the user menu
+   - **Access token** - Enter a bearer token: the admin token (configured in `sb.json` as `Management.AdminToken`, default: `sbadmin`) or a credential's bearer token, then click **Connect**
+
+The default credentials (`admin@switchboard` / `password`, and the token `sbadmin`) are public. Change the password on the **Users** page (or from the user menu) and replace the admin token before exposing Switchboard.
 
 **Docker Default Credentials:**
 - Server URL: `http://localhost:8000`
 - Admin Token: `sbadmin` (from `sb.sqlite.json`)
 
+The URL and token (or session token) are stored in the browser's local storage so the session is restored on the next visit. The dashboard remembers which sign-in method you used last. Use the log out button in the top bar to clear them; for a password sign-in this also ends the session on the server.
+
+If an administrator set your password with **Require a password change at next sign-in**, or reset it, the dashboard asks for a new password right after you sign in. Nothing else is available until you change it or sign out. The same screen appears if the server reports that your password must be changed at any point.
+
+To change your own password later, open the account menu in the top bar (your user name) and choose **Change password**. It is offered only when you signed in with a password.
+
+If the connection fails, the login screen says why:
+
+| Message | Cause |
+|---------|-------|
+| Server unreachable | No response from the URL. The server is down, the URL or port is wrong, or the browser blocked the request (CORS, mixed HTTP/HTTPS content) |
+| Invalid token | The server answered `401`. The token is wrong, inactive, or expired, or it belongs to a credential scoped as a gateway API key |
+| Forbidden | The server answered `403`. The token is valid but not allowed to use the management API |
+| Wrong URL | The server answered `404`. The URL points at something other than the Switchboard management API, or `Management.BasePath` differs from `/_sb/v1.0` |
+| Server error | The server answered with a `5xx` status. Check the Switchboard logs |
+| Timed out | The server did not answer in time |
+| Sign-in failed | Password sign-in only: the server answered `401`. The username or password is wrong, or the user has no password |
+| Account not allowed to sign in | Password sign-in only: the server answered `403`, usually because the user is inactive |
+| Too many attempts | The server answered `429`. Wait for the time shown and try again |
+
+Credentials with API key endpoints (see [Credentials](#credentials)) are gateway-only and cannot sign in to the dashboard.
+
+### Roles
+
+An admin user (or the admin token) can change everything. A read-only principal can view every page except **Users** and **Credentials**, which are hidden; edit and delete actions are not offered, and forms open read-only. The top bar shows **Admin** or **Read-only**.
+
+## Layout
+
+### Sidebar
+
+The sidebar groups the pages:
+
+| Group | Pages |
+|-------|-------|
+| Operate | Overview, Request History, Observability |
+| Provision | Origin Servers, API Endpoints, URL Rewrites |
+| Govern | Users, Credentials, Blocked Headers |
+| System | Settings, API Explorer |
+
+The sidebar footer has buttons to launch the **Setup Wizard** and **Take Tour**, and shows the dashboard version.
+
+### Top Bar
+
+From left to right:
+
+- **Collapse navigation** button, followed by the **server URL** you are connected to, with a copy button
+- **Server health** indicator (Healthy, Unreachable, or Checking), refreshed every 30 seconds
+- **Role** (Admin or Read-only)
+- Links to GitHub and Discord
+- **Language** selector
+- **Theme** toggle (light or dark)
+- **Account menu** - Your user name. **Change password** (password sign-ins only) and **Sign out**
+- **Log out**
+
+### Tooltips
+
+Every control has a hover tooltip that describes what it does, the values it accepts, and, for settings, whether a change applies live or needs a restart. Hover over a field label or input to see it.
+
+### Tables, Search, and Pickers
+
+Every list that comes from the server (origins, endpoints, routes, origin mappings, rewrites, users, credentials, blocked headers, and request history) is paged by the server. Only the current page is loaded. Above each table:
+
+- **Search** - Sent to the server, which searches the whole collection. Typing waits for a short pause before searching, and a new search starts at page 1
+- **Showing X-Y of Z** - Z is the server's total for the current search and filters
+- **Rows** - Page size, remembered per table in the browser (up to 1000)
+- **First**, **Previous**, page number box, **Next**, **Last**, and **Refresh**
+
+Columns that the server can sort by (name or identifier, and **Created**) have a sort button: click once for ascending, again for descending, and a third time to return to the server's default order. Other columns are not sortable.
+
+Fields that pick an endpoint, origin, or user are searchable lookups. Type to search; at most 50 matches are listed, and if there are more the list says so and asks you to refine the search. A selected value shows its name, looked up by its identifier.
+
+### Setup Wizard and Tour
+
+The **Setup Wizard** (sidebar footer) verifies the connection, creates your first origin servers, creates an endpoint (attaching those origins and a starter `GET /` route), and validates the configuration. The tour highlights the main pages.
+
 ## Dashboard Sections
 
 ### Overview
 
-The Overview page provides a quick summary of your gateway's status:
+The Overview page provides a live summary of your gateway:
 
-- **System Health** - Overall health status
-- **Origin Servers** - Count and health status of backend servers
-- **API Endpoints** - Number of configured endpoints
-- **Recent Activity** - Request statistics
+- **KPI tiles** - Origin servers (with how many are healthy; with more than 100 origins the healthy count is a sample of the first 100 by name), API endpoints, total and failed requests, success rate, average duration, active credentials, and blocked headers
+- **Request Activity** chart - Successful and failed requests over the last hour, day, week, or month, with optional auto-refresh. The request counts in the tiles describe the same window as the chart
+- **Attention** - Unhealthy origins, endpoints with no healthy origin, and failed requests in the selected window
+- **Quick Actions** - Add an origin, create an endpoint, open the API Explorer, view failures
+
+### Request History
+
+View and analyze proxied requests. History must be enabled (`RequestHistory.Enable`).
+
+The page shows a request history chart for the selected range (click a bar to filter the table to that time bucket), KPI tiles, and the request table.
+
+#### Filtering
+
+Every filter is applied by the server to all retained history, and the table pages through the matching records.
+
+- **Method** - One HTTP method, or any
+- **Status** - Comma-separated terms: `200` (exact), `200,201` (list), `403-429` (range), `4xx` (class), `>=200,<=299` (comparisons), `!2xx` (exclude). An invalid expression is flagged and not sent
+- **Path contains** - Partial match on the path
+- **Endpoint** and **Origin** - Searchable lookups
+- **From** / **To** - Date and time range in your local timezone
+- **Failures only** - Requests the server recorded as failed. Clicking the **Failures** tile sets this filter and clears the others
+
+#### Viewing Details
+
+Click any row to see full request details:
+- Request ID, endpoint, origin, and client IP
+- Method, complete URL, and query string
+- Request and response headers
+- Request and response bodies (if captured; large bodies are marked truncated, binary bodies are marked binary)
+- Status, sizes, duration, and whether the request was authenticated
+
+**Replay in API Explorer** opens the request in the API Explorer. A single record can be deleted from the row's action menu.
+
+#### Cleanup
+
+To purge old history:
+1. Click **Clean up**
+2. Enter the number of days to retain
+3. Confirm deletion
+
+### Observability
+
+Shows whether telemetry is enabled, which signals are exported (metrics, traces, logs), the trace sampling ratio and metric export interval, the service name, OTLP endpoint and protocol, and whether trace context is propagated to origins. When you run the Docker Compose stack, it links to Grafana and Prometheus and explains where Loki and Tempo data can be browsed. Telemetry is configured under **Settings**.
 
 ### Origin Servers
 
@@ -82,46 +203,46 @@ Manage your backend servers from this section.
 
 #### Viewing Origins
 
-The table displays all configured origin servers with:
-- Health status indicator (green = healthy, red = unhealthy)
-- Server identifier
-- Hostname and port
+The table pages through the configured origin servers (see [Tables, Search, and Pickers](#tables-search-and-pickers)) and shows:
+- Identifier, name, hostname, and port
 - SSL status
-- Active/pending request counts
+- Health status with a short health-check history, refreshed every 15 seconds; click it for details
+- Max parallel requests
+- When the origin was created
 
-#### Adding an Origin
+#### Adding or Editing an Origin
 
-1. Click **Add Origin**
-2. Fill in the required fields:
-   - **Identifier** - Unique name for this server
-   - **Hostname** - Server hostname or IP
-   - **Port** - Server port
-   - **SSL** - Enable for HTTPS connections
+1. Click **Add Origin**, or choose **Edit** from the row's action menu
+2. Fill in the connection fields:
+   - **Identifier** - Unique name for this server (cannot be changed later)
+   - **Name** - Display name
+   - **Hostname** and **Port**
+   - **Use SSL/TLS** - Enable for HTTPS connections
 3. Configure health checks:
    - **Health Check URL** - Endpoint to check (e.g., `/health`)
    - **Health Check Method** - HTTP method (HEAD, GET)
-   - **Check Interval** - Milliseconds between checks
+   - **Health Check Interval (ms)** - Milliseconds between checks
    - **Unhealthy Threshold** - Failures before marking unhealthy
    - **Healthy Threshold** - Successes before marking healthy
-4. Configure rate limiting:
-   - **Max Parallel Requests** - Concurrent request limit
-   - **Rate Limit Threshold** - Requests per time window
-5. Click **Save**
+4. Configure limits and resilience:
+   - **Max Parallel** - Concurrent request limit
+   - **Rate Limit** - Requests threshold for this origin
+   - **Slow Start (ms)** - Ramp traffic to a newly healthy origin over this window (0 disables)
+   - **Ejection Threshold** - Consecutive failed requests before the origin is ejected (0 disables)
+   - **Ejection Duration (ms)** - How long an ejected origin stays out of rotation
+5. Optionally expand the origin policy sections:
+   - **Health check rules** - Expected status codes (for example `200-299,301`; setting a value disables redirect following), body contains, Host header, probe port (0 uses the origin port), probe timeout, and probe headers
+   - **Connection settings** - DNS refresh (maximum pooled connection lifetime, so a moved hostname is re-resolved), idle connection lifetime, and max connections (0 is unlimited)
+6. Click **Create** or **Update**
 
-#### Editing an Origin
-
-1. Click the **Edit** button on the origin row
-2. Modify the settings
-3. Click **Save**
-
-Changes take effect immediately without restarting Switchboard.
+Changes take effect immediately without restarting Switchboard. If the server rejects a policy, the problems are listed in the form.
 
 #### Deleting an Origin
 
-1. Click the **Delete** button
+1. Choose **Delete** from the row's action menu
 2. Confirm the deletion
 
-**Note:** You cannot delete an origin that is mapped to endpoints. Remove the mappings first.
+**Note:** You cannot delete an origin that is mapped to endpoints. Detach it from those endpoints first.
 
 ### API Endpoints
 
@@ -131,33 +252,62 @@ Manage your API routing configuration.
 
 The table shows:
 - Endpoint identifier and name
-- Number of routes
-- Number of mapped origins
+- URL routes
+- **Policies** - Badges for the policies that are active on the endpoint
 - Load balancing mode
+- When the endpoint was created
+
+The routes column previews the first few routes and shows how many more there are.
+
+Policy badges:
+
+| Badge | Shown when |
+|-------|------------|
+| API key, JWT, or Auth | API key authentication, JWT authentication, or both are enabled |
+| Rate limit | The rate limit is enforced |
+| Maintenance | Maintenance mode is on |
+| CORS | The endpoint has its own enabled CORS policy |
+| Pinning | At least one pinning rule is enabled |
+| IP filter | The IP filter is enforced |
+| Affinity | The affinity cookie is enabled |
+| Hosts | The endpoint lists host names |
+| Header rules | The endpoint has header rules |
 
 #### Adding an Endpoint
 
 1. Click **Add Endpoint**
-2. Fill in basic info:
-   - **Identifier** - Unique name
+2. On the **General** tab, fill in:
+   - **Identifier** - Unique name (cannot be changed later)
    - **Name** - Display name
-   - **Timeout** - Request timeout in milliseconds
-   - **Load Balancing** - RoundRobin or Random
-3. Click **Save**
+   - **Load Balancing** - Round Robin, Random, Least Connections, Power of Two Choices, Weighted, or Latency (EWMA)
+   - **Timeout (ms)** - Overall request timeout
+   - **Max Request Body Size (bytes)**
+   - **Max Retries** and **Retry on 5xx** - Retry failed idempotent requests against other origins
+   - **Sticky sessions** and **Sticky Session Header**
+   - **Block HTTP/1.0 requests**, **Include auth context header**, **Auth Context Header**, **Use global blocked headers**
+3. Optionally set policies on the **Policies** tab (see [Endpoint Policies](#endpoint-policies))
+4. Click **Create**
 
-After creating, add routes and map origins.
+After creating, open the endpoint to add routes and attach origins.
+
+#### Endpoint Details
+
+Open an endpoint (row action **Edit routes**, or **View routes** for read-only users) to see its policy badges and four tabs:
+
+- **URL Routes** - Add, edit, and delete routes
+- **Origin Servers** - Attach and detach origins
+- **Settings** - The general fields listed above
+- **Policies** - The policy editor
+
+Edits on the Settings and Policies tabs are saved together with **Save**; **Reset** discards them.
 
 #### Managing Routes
 
 Routes define which URL patterns this endpoint handles.
 
-1. Open the endpoint editor
-2. In the **Routes** section, click **Add Route**
-3. Configure:
-   - **HTTP Method** - GET, POST, PUT, DELETE, etc.
-   - **URL Pattern** - Pattern with optional parameters (e.g., `/api/users/{id}`) or a catch-all (e.g., `/api/{*rest}`)
-   - **Requires Authentication** - Check if auth is required
-4. Click **Add**
+1. Open the endpoint and select the **URL Routes** tab
+2. Choose the **Method**, enter the **URL Pattern**, and check **Requires Auth** if the route needs authentication
+3. Click **Add Route**
 
 **URL Pattern Syntax:**
 - Literal paths: `/api/users` (case-sensitive)
@@ -166,32 +316,106 @@ Routes define which URL patterns this endpoint handles.
 
 A bare `*` is literal text, not a wildcard. Routes whose pattern ends in a catch-all show a **Catch-all** badge in the routes table.
 
-When several routes match a request, a route without a catch-all always wins, whichever endpoint it belongs to. Catch-all routes are a fallback: the one with the longest literal prefix wins, so `/api/v2/{*rest}` beats `/api/{*rest}`, which beats `/{*path}`. A `/{*path}` route therefore catches everything no other route handles, including `GET /`.
+When several routes match a request, a route without a catch-all always wins, whichever endpoint it belongs to. Catch-all routes are a fallback: the one with the longest literal prefix wins, so `/api/v2/{*rest}` beats `/api/{*rest}`, which beats `/{*path}`. A `/{*path}` route therefore catches everything no other route handles, including `GET /`. Host and match-condition policies are applied before route precedence (see [Hosts](#hosts) and [Match conditions](#match-conditions)).
 
 The dashboard checks the pattern before saving and explains what is wrong, for example when a catch-all is not the last segment (`/api/{*rest}/edit`). The server applies the same check and rejects invalid patterns.
 
 #### Managing Origin Mappings
 
-Map backend servers to this endpoint.
+Attach backend servers to this endpoint.
 
-1. Open the endpoint editor
-2. In the **Origins** section, click **Add Origin**
-3. Select an origin server from the dropdown
-4. Click **Add**
+1. Open the endpoint and select the **Origin Servers** tab
+2. Search for and select an origin server. Origins already attached are listed but cannot be picked again
+3. Optionally set:
+   - **Weight** - Traffic share (0 drains the origin)
+   - **Priority** - Priority tier; lower tiers are backups
+   - **Canary Header** and **Canary Value** - Requests with this header value go to this origin
+4. Click **Attach Origin**
 
-Requests are distributed across mapped origins based on the load balancing mode.
+Requests are distributed across attached origins based on the load balancing mode.
 
-#### URL Rewrite Rules
+### Endpoint Policies
 
-Transform URLs before forwarding to origins.
+The **Policies** tab lists the policy sections on the left. A count or **Enabled** marker next to a section shows that it is configured. Policies are validated in the browser before saving, and any problems the server reports are listed in the form. Policy changes apply on the next request; no restart is needed.
 
-1. Open the endpoint editor
-2. In the **Rewrites** section, click **Add Rewrite**
-3. Configure:
-   - **HTTP Method** - Method to match
+Fields that accept templates (header rule values, maintenance bodies, error response bodies) have a **Template variables** help panel listing the variables, such as `{client_ip}`, `{request_id}`, `{identity}`, `{header:Name}`, and `{route:name}`.
+
+Several sections use a **Key source** to identify a client: Client IP, Header, Cookie, Query parameter, Route parameter, Authenticated identity, or Global (one shared bucket). Header, Cookie, Query parameter, and Route parameter require a **Key name**.
+
+#### Hosts
+
+Host names this endpoint serves: an exact name, `*.example.com`, or `*`. Leave empty to serve any host. Endpoints with a matching host are tried before host-agnostic endpoints.
+
+#### Match Conditions
+
+Conditions on a request **Header**, **Query** parameter, or **Cookie** that must all hold for the endpoint's routes to match. Operators: Equals, Not equals, Present, Absent, Starts with, Ends with, Contains, Regex, In list (comma-separated). **Ignore case** applies to value comparisons.
+
+#### Header Rules
+
+Ordered rules that **Add**, **Set**, or **Remove** a header in the **Request** phase (sent to origins) or the **Response** phase (returned to clients). Rules can be moved up and down. Protected hop-by-hop headers cannot be targeted.
+
+#### Rate Limit
+
+**Enforce rate limit** with a token bucket per client key: **Requests per window**, **Window (seconds)**, **Burst** (0 uses the per-window limit), the key source, and whether to send the `RateLimit-Limit`, `RateLimit-Remaining`, and `RateLimit-Reset` headers. Requests over the limit receive `429` with `Retry-After`.
+
+#### CORS
+
+Choose **Inherit global default** (the global policy under Settings) or **Custom for this endpoint**. A custom policy sets **Emit CORS headers**, **Allowed origins** (full origins with scheme, `https://*.example.com`, or `*`), **Allowed methods**, **Allowed headers**, **Exposed headers**, **Allow credentials** (not allowed with `*`), and **Preflight max age (seconds)**. A custom policy with CORS headers turned off opts the endpoint out of an enabled global policy.
+
+CORS is off by default for proxied traffic in v6.0.0. See [MIGRATION.md](MIGRATION.md#cors-is-off-by-default-for-proxied-traffic).
+
+#### Affinity
+
+Keeps a client on the same origin. The **Key source** selects what identifies a client for sticky sessions; **Legacy** uses the sticky session header, else the client IP. The **Affinity cookie** section issues and honors a signed cookie naming the origin, with **Cookie name**, **Lifetime (seconds)** (0 issues a session cookie), **Path**, **Secure**, **HttpOnly**, and **SameSite**. Set the **Affinity cookie secret** under Settings when you run more than one instance.
+
+#### Authentication
+
+Built-in authentication runs before the authentication callback; failures return `401`.
+
+- **API key** - **Accept API keys** from a **Header name** or an optional **Query parameter**. **Static keys** each have a name, the key (at least 16 characters) or its SHA-256 hash, and an Active flag. **Accept credential bearer tokens scoped to this endpoint** also accepts credentials whose API key endpoints include this endpoint. **Strip the key before forwarding** removes it from the proxied request.
+- **JWT** - **Accept JWT bearer tokens** validated with a **JWKS URL** or an HMAC **Signing key** (at least 32 bytes; prefix `base64:` for a Base64 value). Also: **Valid issuers**, **Valid audiences**, **Required claims**, **Forwarded claims** (claim to request header), **Clock skew (seconds)**, **Identity claim**, **JWKS refresh (seconds)**, and **Allowed algorithms** (`none` is never accepted).
+- **Also invoke the authentication callback after built-in authentication succeeds**.
+
+Secrets are masked in the editor; use **Show** to reveal them.
+
+#### IP Filter
+
+**Enforce IP filter** in **Allow only listed** or **Deny listed** mode, with a list of addresses and CIDR ranges (IPv4 and IPv6). Rejected requests receive `403`. An enabled allow list with no entries rejects every request, and the editor warns about it. The client IP is resolved using the trusted proxies under Settings.
+
+#### Maintenance
+
+**Maintenance mode** answers every request with a fixed response instead of proxying: **Status code**, **Content type**, **Body** (empty uses the standard JSON error body; template variables are supported), and **Retry-After (seconds)** (0 omits the header). CORS preflights still work.
+
+#### Retry Policy
+
+Refines retries of idempotent requests (**Max Retries** is on the General or Settings tab): **Retry on status codes** (empty keeps the default, 5xx when Retry on 5xx is on), **Backoff base (ms)**, **Backoff max (ms)**, **Jitter**, **Retry budget (%)** (0 disables the budget), **Budget minimum retries**, **Budget window (seconds)**, **Respect upstream Retry-After**, and **Max Retry-After wait (ms)**.
+
+#### Timeouts
+
+Phase-specific timeouts: **Connect timeout (ms)**, **Response headers timeout (ms)**, and **Streaming idle timeout (ms)**. 0 disables a phase timeout. Timeouts return `504`.
+
+#### Compression
+
+**Compress responses** turns on response compression for clients that accept it. **Encodings** lists Brotli, gzip, and Deflate: numbered encodings are offered in that order (use the arrows to change the preference), and at least one stays selected. **Level** trades CPU for size (**Fastest** is recommended), **Minimum size (bytes)** leaves small responses alone, and **Compress chunked (streaming) responses** covers chunked responses (server-sent events are never compressed). **Content types** lists the types to compress (`type/subtype`, `type/*`, or `type/*+suffix`); **Reset to defaults** restores the built-in list.
+
+**Who gets what** previews the encoding a web browser, `curl --compressed`, a gzip-only client, and a client without `Accept-Encoding` would receive, and **Try a header** evaluates any `Accept-Encoding` value you type, q-values included. When compression is on, the section shows a reminder about BREACH. Endpoints with compression on show a **Compression** badge.
+
+#### Pinning Rules
+
+Route requests whose key matches one of the listed **Values** to a specific attached **Origin**. Each rule has a name, an Enabled flag, a key source, and a fallback **When the origin is unavailable**: **Use the normal pool** or **Reject with 503**. Rules can be reordered. Only origins attached to the endpoint can be selected; attach origins on the Origin Servers tab first.
+
+### URL Rewrites
+
+Transform URLs before forwarding to origins. Rewrites have their own page.
+
+1. Click **Add Rewrite**
+2. Configure:
+   - **Endpoint** - The endpoint the rewrite belongs to
+   - **Method** - Method to match, or Any
    - **Source Pattern** - Incoming URL pattern
    - **Target Pattern** - Rewritten URL
-4. Click **Add**
+   - **Sort Order** - Evaluation order
+3. Click **Create**
 
 **Example:**
 - Source: `/api/v2/users/{id}`
@@ -205,64 +429,81 @@ Requests to `/api/v2/users/123` are forwarded as `/users/123`.
 
 Requests to `/legacy/users/123/orders` are forwarded as `/v2/users/123/orders`. The captured remainder is passed through exactly, including a trailing slash. When a request matches both a catch-all rewrite and one without a catch-all, the one without the catch-all is used.
 
-### Request History
+### Users
 
-View and analyze request logs.
+Admin only. Users are the people and applications that authenticate to the management API. Each user has a username, email, first and last name, an **Admin** flag, and an **Active** flag. Deleting a user also deletes the user's credentials. The table can be searched and filtered to active or inactive users.
 
-#### Filtering
+The **Password** column shows **Set** or **Not set**, and a **Must change password** badge when the user has to choose a new password at their next sign-in. A user with a password can sign in to the dashboard with their username or email (see [Connecting to Switchboard](#connecting-to-switchboard)).
 
-Use the filter panel to narrow results:
-- **Date Range** - Start and end timestamps
-- **Endpoint** - Filter by endpoint
-- **Origin** - Filter by origin server
-- **Status Code** - Filter by response status
-- **HTTP Method** - Filter by method
-- **Path Contains** - Search in request path
-- **Min Duration** - Filter slow requests
+From a user's action menu:
 
-#### Viewing Details
+- **Set Password** - Enter the new password twice (8 to 256 characters). **Require a password change at next sign-in** is on by default; leave it on when you will tell the user the password. Saving ends the user's existing sessions
+- **Reset Password** - After you confirm, the server generates a temporary password and shows it once, with a copy button. Give it to the user over a secure channel. The user's sessions end and they must change the password when they sign in. If the temporary password is lost, reset it again
 
-Click any row to see full request details:
-- Complete URL and query string
-- Client IP address
-- Request headers
-- Request body (if captured)
-- Response status and headers
-- Response body (if captured)
-- Duration and timing
+### Credentials
 
-#### Cleanup
+Admin only. Credentials are bearer tokens that belong to a user.
 
-To purge old history:
-1. Click **Cleanup**
-2. Enter the number of days to retain
-3. Confirm deletion
+1. Click **Add Credential**
+2. Search for and select the **User**, and optionally give it a **Name**
+3. Set **Active** and **Read-only**
+4. Optionally add **API key endpoints**
+5. Click **Create**
+
+The table can be searched and filtered by user and by active state. Tokens are not included in the list; the token column shows **Hidden**.
+
+The bearer token is shown after creation and after **Regenerate**. To see it later, choose **Reveal token** from the credential's action menu (or the button in its details) and confirm. The server records every reveal. The token is masked; use the eye button to show it and the copy button to copy it. If the server cannot recover the token (for example, the credential was created before tokens were stored for reveal), the dialog shows the server's reason and offers **Regenerate**, which issues a new token that can be revealed later. Clients using the old token must then be updated. Only administrators can reveal tokens.
+
+**API key endpoints** turns the credential into a gateway API key for the selected endpoints, or for **All endpoints (\*)**. The endpoint must enable API key authentication with **Accept credential bearer tokens scoped to this endpoint**, and the client sends the credential's bearer token in the endpoint's API key header. The credentials table shows an **API key** badge with the number of endpoints, or **all**.
+
+A credential with any API key endpoints is gateway-only: the management API and the dashboard reject its token. Credentials without API key endpoints are management API tokens and are never accepted as gateway API keys. Issue gateway keys under a dedicated user per partner or application.
+
+### Blocked Headers
+
+Manage headers that are stripped from proxied requests and responses.
+
+1. Enter a header name and click **Add header**
+2. Choose **Delete** from a header's action menu to stop blocking it
+
+The list is paged and searchable. This page is the only place to edit it. Endpoints use it when **Use global blocked headers** is on.
 
 ### Settings
 
-Configure dashboard and gateway settings.
+Settings is one scrolling page. Each field is marked **Restart required** or **Applies live**. Click **Save** to apply changes; if any saved change needs a restart, a banner offers **Restart Server**, which restarts the server process and reconnects when it is back (in Docker, the container's restart policy brings it up). Secrets (database password, admin token, OTLP headers, affinity cookie secret) are masked; leave them untouched to keep the stored value.
 
-#### Blocked Headers
+Sections:
 
-Manage headers that are stripped from forwarded requests.
+- **Webserver** - Hostname, port, SSL/TLS, **Require client certificates (mutual TLS)**, **Enable HTTP/2**, **Enable HTTP/3**, and **Enable HTTP/2 cleartext (h2c)**. All need a restart
+- **Logging** - Minimum severity, console logging, colored output, log directory and filename
+- **Database** - Type (SQLite or PostgreSQL) and connection fields
+- **Management** - Enable, base path, admin token, require authentication
+- **Request History** - Enable, body and header capture, retention days, max records, cleanup interval
+- **OpenAPI & Swagger** - Enable OpenAPI and Swagger UI; title, version, and description
+- **Telemetry & Observability** - Service name, metrics, traces (sampling ratio, propagation to origins), logs, and the OTLP protocol, endpoint, timeout, and headers
+- **Forwarding** - **Trusted proxies** (addresses or CIDR ranges whose forwarding headers are trusted; empty trusts none), whether to trust `X-Forwarded-*` and `Forwarded` from them, and whether to send `X-Forwarded-For`, `-Proto`, `-Host`, and `-Port` upstream
+- **CORS (global default)** - The CORS policy for endpoints without their own. Disabled by default
+- **Error responses** - Replacement bodies, by status code, for responses Switchboard generates itself (400, 401, 403, 413, 429, 502, 503, 504, 505). Each template has a status, content type, and body, and can use `{status}`, `{error}`, `{message}`, `{description}`, and the request template variables such as `{request_id}`. Responses from origins are never altered
+- **Session affinity** - **Affinity cookie secret**, used to sign affinity cookies. Set the same value on every instance. Empty generates a random secret at startup. **Generate** fills in a random value; **Clear stored secret** removes a stored value
+- **Blocked Headers** - A link to the [Blocked Headers](#blocked-headers) page, where the global list is managed
 
-1. View current blocked headers
-2. Click **Add** to block a new header
-3. Click **Remove** to unblock a header
+Forwarding, CORS, Error responses, and the affinity cookie secret apply live.
 
-Default blocked headers:
-- `connection`
-- `host`
-- `transfer-encoding`
-- `x-forwarded-for`
-- etc.
+### API Explorer
 
-#### History Settings
+Browse and call the management API from the dashboard. The explorer loads the server's management OpenAPI document (`/_sb/v1.0/openapi.json`, falling back to `/openapi.json` for older servers) and lists its operations by category, with configured system endpoints at the bottom.
 
-If exposed via API, you can configure:
-- Enable/disable history capture
-- Body capture settings
-- Retention period
+1. Search for or select an operation
+2. Fill in path and query parameters, add headers, and edit the request body (JSON bodies are checked before sending)
+3. Click **Execute**. Requests that change data ask for confirmation first
+4. Inspect the response on the **Body**, **Headers**, **Status & Timing**, and **Generated Code** tabs
+
+System endpoints are loaded one page at a time; if there are more routes than are shown, search for a route to narrow the list. Recent requests are listed for reuse. If the document cannot be loaded, check that the server is reachable and the management API is enabled.
+
+## Languages
+
+The dashboard is available in English, Spanish, Portuguese, French, Italian, German, Mandarin Chinese, Cantonese, Japanese, Russian, Malay, Hindi, Arabic, and Persian. Arabic and Persian use a right-to-left layout.
+
+Choose a language with the selector on the login screen or in the top bar. The choice is saved in the browser. Numbers, dates, durations, and sizes are formatted for the selected language.
 
 ## Keyboard Shortcuts
 
@@ -275,21 +516,25 @@ If exposed via API, you can configure:
 
 ### Cannot Connect
 
-1. Verify the Switchboard server is running
-2. Check the server URL is correct (include port)
-3. Verify the admin token matches `sb.json` configuration
-4. Check browser console for CORS errors
+1. Read the message on the login screen (see [Connecting to Switchboard](#connecting-to-switchboard))
+2. Verify the Switchboard server is running
+3. Check the server URL is correct (include the scheme and port)
+4. Verify the token matches `Management.AdminToken` or an active credential without API key endpoints. For password sign-in, check that the user is active and has a password (see [Users](#users))
+5. If the dashboard is served over HTTPS, the server URL must also use HTTPS
+
+The management API always allows cross-origin requests, so the gateway's CORS settings do not affect the dashboard.
 
 ### Changes Not Reflected
 
-Configuration changes are applied immediately. If changes don't appear:
+Configuration changes are applied immediately, except settings marked **Restart required**. If changes don't appear:
 1. Refresh the dashboard
-2. Check the Switchboard server logs for errors
-3. Verify the database is writable
+2. Check whether Settings shows changes pending restart
+3. Check the Switchboard server logs for errors
+4. Verify the database is writable
 
 ### Request History Empty
 
-1. Verify `RequestHistory.enable` is `true` in `sb.json`
+1. Verify **Enable Request History** is on under Settings (`RequestHistory.Enable` in `sb.json`)
 2. Make some requests through the gateway
 3. Check that the database is configured correctly
 
@@ -298,4 +543,6 @@ Configuration changes are applied immediately. If changes don't appear:
 1. **Use HTTPS** - Always use HTTPS in production
 2. **Strong Token** - Use a long, random admin token
 3. **Network Security** - Restrict access to the Management API
-4. **Regular Rotation** - Periodically rotate admin tokens
+4. **Regular Rotation** - Periodically rotate admin tokens and credentials
+5. **Least Privilege** - Give operators who only need to view the gateway read-only credentials
+6. **Separate Gateway Keys** - Keep gateway API key credentials under their own users, apart from management credentials

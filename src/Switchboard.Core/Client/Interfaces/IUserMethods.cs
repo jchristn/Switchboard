@@ -46,28 +46,13 @@ namespace Switchboard.Core.Client.Interfaces
         Task<UserMaster?> GetByEmailAsync(string email, CancellationToken token = default);
 
         /// <summary>
-        /// Get all users.
+        /// Enumerate users one page at a time. Filtering, ordering, and paging run in the database.
         /// </summary>
-        /// <param name="searchTerm">Optional search term for username, email, or name.</param>
-        /// <param name="skip">Number of records to skip.</param>
-        /// <param name="take">Number of records to take.</param>
+        /// <param name="query">Query (paging, ordering, filters). Null uses the defaults (100 records, newest first).</param>
         /// <param name="token">Cancellation token.</param>
-        /// <returns>List of users.</returns>
-        Task<List<UserMaster>> GetAllAsync(string? searchTerm = null, int skip = 0, int? take = null, CancellationToken token = default);
-
-        /// <summary>
-        /// Get all active users.
-        /// </summary>
-        /// <param name="token">Cancellation token.</param>
-        /// <returns>List of active users.</returns>
-        Task<List<UserMaster>> GetActiveUsersAsync(CancellationToken token = default);
-
-        /// <summary>
-        /// Get all admin users.
-        /// </summary>
-        /// <param name="token">Cancellation token.</param>
-        /// <returns>List of admin users.</returns>
-        Task<List<UserMaster>> GetAdminUsersAsync(CancellationToken token = default);
+        /// <returns>One page of at most <see cref="EnumerationQuery.MaxResults"/> records.</returns>
+        /// <exception cref="Switchboard.Core.EnumerationQueryException">Thrown for a malformed or stale continuation token.</exception>
+        Task<EnumerationResult<UserMaster>> EnumerateAsync(UserEnumerationQuery? query = null, CancellationToken token = default);
 
         /// <summary>
         /// Update a user.

@@ -12,6 +12,7 @@ export default function Metric({
   tone = 'neutral',
   icon,
   onClick,
+  tooltip,
   className = '',
 }) {
   const safeTone = TONES.includes(tone) ? tone : 'neutral';
@@ -23,6 +24,7 @@ export default function Metric({
       type={interactive ? 'button' : undefined}
       className={`sb-metric sb-metric--${safeTone} ${interactive ? 'sb-metric--interactive' : ''} ${className}`.trim()}
       onClick={onClick}
+      title={tooltip}
     >
       <div className="sb-metric__head">
         <span className="sb-metric__label">{label}</span>
@@ -41,5 +43,6 @@ Metric.propTypes = {
   tone: PropTypes.oneOf(TONES),
   icon: PropTypes.node,
   onClick: PropTypes.func,
+  tooltip: PropTypes.string,
   className: PropTypes.string,
 };

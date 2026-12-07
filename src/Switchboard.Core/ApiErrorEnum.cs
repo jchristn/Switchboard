@@ -80,6 +80,11 @@
         [EnumMember(Value = "NotFound")]
         NotFound,
         /// <summary>
+        /// The signed-in user must change their password before making this request.
+        /// </summary>
+        [EnumMember(Value = "PasswordChangeRequired")]
+        PasswordChangeRequired,
+        /// <summary>
         /// Slow down.
         /// </summary>
         [EnumMember(Value = "SlowDown")]

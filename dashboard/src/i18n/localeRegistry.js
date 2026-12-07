@@ -9,11 +9,16 @@ export const FALLBACK_LOCALE = 'en';
 export const LOCALES = [
   { code: 'en', dir: 'ltr', native: 'English', english: 'English' },
   { code: 'es', dir: 'ltr', native: 'Español', english: 'Spanish' },
-  { code: 'de', dir: 'ltr', native: 'Deutsch', english: 'German' },
-  { code: 'fr', dir: 'ltr', native: 'Français', english: 'French' },
   { code: 'pt', dir: 'ltr', native: 'Português', english: 'Portuguese' },
+  { code: 'fr', dir: 'ltr', native: 'Français', english: 'French' },
+  { code: 'it', dir: 'ltr', native: 'Italiano', english: 'Italian' },
+  { code: 'de', dir: 'ltr', native: 'Deutsch', english: 'German' },
   { code: 'zh', dir: 'ltr', native: '中文（普通话）', english: 'Mandarin Chinese' },
   { code: 'yue', dir: 'ltr', native: '中文（廣東話）', english: 'Cantonese Chinese' },
+  { code: 'ar', dir: 'rtl', native: 'العربية', english: 'Arabic' },
+  { code: 'ru', dir: 'ltr', native: 'Русский', english: 'Russian' },
+  { code: 'ms', dir: 'ltr', native: 'Bahasa Melayu', english: 'Malay' },
+  { code: 'hi', dir: 'ltr', native: 'हिन्दी', english: 'Hindi' },
   { code: 'ja', dir: 'ltr', native: '日本語', english: 'Japanese' },
   { code: 'fa', dir: 'rtl', native: 'فارسی', english: 'Persian' },
 ];

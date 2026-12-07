@@ -1,0 +1,329 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, within, fireEvent, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import en from '../../i18n/locales/en/translation.json';
+
+const mocks = vi.hoisted(() => ({
+  auth: { apiClient: null, isAdmin: true },
+  app: { showSuccess: () => {}, showError: () => {} },
+}));
+
+vi.mock('../../context/AuthContext', () => ({ useAuth: () => mocks.auth }));
+vi.mock('../../context/AppContext', () => ({ useApp: () => mocks.app }));
+
+import EndpointsView, { endpointToForm, validateEndpointGeneral, buildEndpointSavePayload } from './EndpointsView';
+import OriginsView, { originToForm, validateOriginGeneral } from './OriginsView';
+import RewritesView from './RewritesView';
+import BlockedHeadersView from './BlockedHeadersView';
+import { page, pagedFrom } from '../../test/enumeration';
+
+const type = (el, value) => fireEvent.change(el, { target: { value } });
+const t = (key, opts) => `${key}${opts ? JSON.stringify(opts) : ''}`;
+
+// Asserts that a form control and its label both carry the expected tooltip.
+function expectFieldTip(labelText, tip) {
+  const input = screen.getByLabelText(labelText);
+  expect(input).toHaveAttribute('title', tip);
+  const label = document.querySelector(`label[for="${input.id}"]`);
+  if (label) expect(label).toHaveAttribute('title', tip);
+}
+
+// Every column header (not the filter row under it) carries a tooltip.
+function expectHeaderTips() {
+  const headers = document.querySelectorAll('th[scope="col"]');
+  expect(headers.length).toBeGreaterThan(0);
+  headers.forEach((th) => expect(th.getAttribute('title')).toBeTruthy());
+}
+
+function endpointRecord(overrides = {}) {
+  return {
+    guid: 'g-1',
+    identifier: 'ep-one',
+    name: 'Endpoint One',
+    loadBalancingMode: 'Weighted',
+    timeoutMs: 30000,
+    maxRequestBodySize: 1024,
+    maxRetries: 2,
+    retryOn5xx: false,
+    includeAuthContextHeader: false,
+    authContextHeader: 'x-sb-auth-context',
+    logRequestFull: true,
+    logRequestBody: true,
+    logResponseBody: false,
+    captureRequestHeaders: false,
+    captureResponseHeaders: true,
+    captureRequestBody: true,
+    captureResponseBody: false,
+    maxCaptureRequestBodySize: 1234,
+    maxCaptureResponseBodySize: 5678,
+    createdUtc: '2026-01-01T00:00:00Z',
+    futureServerField: { keep: true },
+    ...overrides,
+  };
+}
+
+function endpointClient(endpoint = endpointRecord()) {
+  const routes = [
+    { id: 1, endpointIdentifier: endpoint.identifier, httpMethod: 'GET', urlPattern: '/api/{*rest}', requiresAuthentication: true },
+  ];
+  return {
+    enumerateEndpoints: vi.fn(pagedFrom([endpoint])),
+    enumerateRoutes: vi.fn(async (q = {}) => page(routes.filter((r) => !q.filters?.endpoint || r.endpointIdentifier === q.filters.endpoint))),
+    enumerateMappings: vi.fn().mockResolvedValue(page([])),
+    enumerateOrigins: vi.fn().mockResolvedValue(page([])),
+    updateEndpoint: vi.fn().mockImplementation(async (_guid, body) => body),
+    createEndpoint: vi.fn().mockImplementation(async (body) => body),
+  };
+}
+
+const renderEndpoints = () =>
+  render(
+    <MemoryRouter>
+      <EndpointsView />
+    </MemoryRouter>
+  );
+
+beforeEach(() => {
+  mocks.auth.isAdmin = true;
+  mocks.app.showSuccess = vi.fn();
+  mocks.app.showError = vi.fn();
+});
+
+describe('endpoint form model', () => {
+  it('defaults new endpoints to the server defaults, including logging and capture', () => {
+    const f = endpointToForm(null);
+    expect(f).toMatchObject({
+      timeoutMs: 60000,
+      maxRequestBodySize: 536870912,
+      includeAuthContextHeader: true,
+      authContextHeader: 'x-sb-auth-context',
+      logRequestFull: false,
+      captureRequestHeaders: true,
+      captureResponseHeaders: true,
+      captureRequestBody: false,
+      maxCaptureRequestBodySize: 65536,
+      maxCaptureResponseBodySize: 65536,
+    });
+  });
+
+  it('keeps stored booleans (false stays false, true stays true)', () => {
+    const f = endpointToForm(endpointRecord());
+    expect(f.includeAuthContextHeader).toBe(false);
+    expect(f.captureRequestHeaders).toBe(false);
+    expect(f.logRequestFull).toBe(true);
+    expect(f.retryOn5xx).toBe(false);
+  });
+
+  it('validates ranges and required numbers', () => {
+    const f = { ...endpointToForm(endpointRecord()), maxRetries: 11, maxRequestBodySize: 0, maxCaptureRequestBodySize: '' };
+    const errors = validateEndpointGeneral(f, t);
+    expect(errors.some((e) => e.startsWith('policies.v.range') && e.includes('endpoints.maxRetries'))).toBe(true);
+    expect(errors.some((e) => e.startsWith('policies.v.range') && e.includes('endpoints.maxRequestBodySize'))).toBe(true);
+    expect(errors.some((e) => e.startsWith('policies.v.required') && e.includes('endpoints.maxCaptureRequestBodySize'))).toBe(true);
+    expect(validateEndpointGeneral(endpointToForm(endpointRecord()), t)).toEqual([]);
+  });
+
+  it('builds a payload with numbers coerced and blank optional headers nulled', () => {
+    const p = buildEndpointSavePayload({ ...endpointToForm(endpointRecord()), timeoutMs: '1500', stickySessionHeader: '  ' });
+    expect(p.timeoutMs).toBe(1500);
+    expect(p.stickySessionHeader).toBeNull();
+    expect(p.futureServerField).toEqual({ keep: true });
+  });
+});
+
+describe('EndpointsView', () => {
+  it('has tooltips on column headers, cells and the add button', async () => {
+    mocks.auth.apiClient = endpointClient();
+    renderEndpoints();
+    const row = (await screen.findByText('Endpoint One')).closest('tr');
+    expectHeaderTips();
+    expect(await within(row).findByText('GET')).toHaveAttribute('title', 'This route matches GET requests only.');
+    expect(within(row).getByText('/api/{*rest}').getAttribute('title')).toMatch(/catch-all/);
+    expect(within(row).getByText('Weighted')).toHaveAttribute('title', en.endpoints.lbTip.weighted);
+    expect(within(row).getByRole('img', { name: 'Authenticated' })).toHaveAttribute('title', en.endpoints.authRequiredTip);
+    expect(screen.getByRole('button', { name: /Add Endpoint/ })).toHaveAttribute('title', en.endpoints.addTip);
+  });
+
+  it('edit form exposes logging/capture fields with tooltips and round-trips unedited fields', async () => {
+    const client = endpointClient();
+    mocks.auth.apiClient = client;
+    renderEndpoints();
+    fireEvent.click(await screen.findByText('Endpoint One'));
+    await screen.findByRole('dialog');
+
+    expectFieldTip('Timeout (ms)', en.endpoints.timeoutMsTip);
+    expect(screen.getByLabelText('Load Balancing')).toHaveAttribute(
+      'title',
+      `${en.endpoints.loadBalancingTip}\n\n${en.endpoints.lbTip.weighted}`
+    );
+    expectFieldTip('Max Captured Request Body (bytes)', en.endpoints.maxCaptureRequestBodySizeTip);
+    expect(screen.getByLabelText('Log full incoming request')).toHaveAttribute('title', en.endpoints.logRequestFullTip);
+    expect(screen.getByLabelText('Log full incoming request')).toBeChecked();
+    expect(screen.getByLabelText('Capture request bodies')).toBeChecked();
+    expect(screen.getByLabelText('Max Captured Request Body (bytes)')).toHaveValue(1234);
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveAttribute('title', en.endpoints.cancelFormTip);
+    expect(screen.getByRole('button', { name: 'Update' })).toHaveAttribute('title', en.endpoints.updateTip);
+
+    fireEvent.click(screen.getByLabelText('Capture response bodies'));
+    type(screen.getByLabelText('Max Captured Response Body (bytes)'), '9000');
+    fireEvent.click(screen.getByRole('button', { name: 'Update' }));
+    await waitFor(() => expect(client.updateEndpoint).toHaveBeenCalledTimes(1));
+    const body = client.updateEndpoint.mock.calls[0][1];
+    expect(body).toMatchObject({
+      captureResponseBody: true,
+      maxCaptureResponseBodySize: 9000,
+      maxCaptureRequestBodySize: 1234,
+      logRequestFull: true,
+      logRequestBody: true,
+      captureRequestHeaders: false,
+      includeAuthContextHeader: false,
+      retryOn5xx: false,
+      maxRetries: 2,
+      loadBalancingMode: 'Weighted',
+      futureServerField: { keep: true },
+      createdUtc: '2026-01-01T00:00:00Z',
+    });
+  });
+
+  it('blocks saving an out-of-range general field and returns to the General tab', async () => {
+    const client = endpointClient();
+    mocks.auth.apiClient = client;
+    renderEndpoints();
+    fireEvent.click(await screen.findByText('Endpoint One'));
+    await screen.findByRole('dialog');
+    type(screen.getByLabelText('Max Retries'), '25');
+    fireEvent.click(screen.getByRole('radio', { name: 'Policies' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Update' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Max Retries must be between 0 and 10.');
+    expect(screen.getByLabelText('Max Retries')).toBeInTheDocument();
+    expect(client.updateEndpoint).not.toHaveBeenCalled();
+  });
+});
+
+describe('OriginsView', () => {
+  const origin = {
+    guid: 'og',
+    identifier: 'o1',
+    name: 'Origin',
+    hostname: 'h',
+    port: 8443,
+    ssl: true,
+    healthCheckUrl: '/health',
+    healthCheckMethod: 'GET',
+    logRequest: true,
+    logResponseBody: true,
+    captureRequestBody: true,
+    captureRequestHeaders: false,
+    maxCaptureResponseBodySize: 4096,
+    futureOriginField: 3,
+  };
+
+  function client() {
+    return {
+      enumerateOrigins: vi.fn().mockResolvedValue(page([origin])),
+      enumerateOriginsHealth: vi.fn().mockResolvedValue(page([])),
+      getOriginHealth: vi.fn().mockRejectedValue(new Error('not found')),
+      updateOrigin: vi.fn().mockResolvedValue(origin),
+      createOrigin: vi.fn().mockResolvedValue(origin),
+    };
+  }
+
+  it('model keeps stored values and validates server ranges', () => {
+    const f = originToForm(origin);
+    expect(f).toMatchObject({ logRequest: true, captureRequestHeaders: false, captureResponseHeaders: true, maxCaptureResponseBodySize: 4096 });
+    expect(validateOriginGeneral(f, t)).toEqual([]);
+    const bad = validateOriginGeneral({ ...f, hostname: 'http://h', healthCheckIntervalMs: 500, ejectionDurationMs: 0, port: 70000 }, t);
+    expect(bad.some((e) => e.startsWith('origins.v.hostname'))).toBe(true);
+    expect(bad.filter((e) => e.startsWith('policies.v.range'))).toHaveLength(3);
+  });
+
+  it('has tooltips on headers, cells and buttons', async () => {
+    mocks.auth.apiClient = client();
+    render(<OriginsView />);
+    const row = (await screen.findByText('Origin')).closest('tr');
+    expectHeaderTips();
+    expect(within(row).getByText('Yes')).toHaveAttribute('title', en.origins.sslOnTip);
+    expect(within(row).getByText('h')).toHaveAttribute('title', 'Traffic is sent to https://h:8443.');
+    expect(within(row).getByText('Unknown')).toHaveAttribute('title', en.origins.healthUnknownTip);
+    expect(screen.getByRole('button', { name: /Add Origin/ })).toHaveAttribute('title', en.origins.addTip);
+  });
+
+  it('edits new logging/capture fields and round-trips the rest', async () => {
+    const c = client();
+    mocks.auth.apiClient = c;
+    render(<OriginsView />);
+    fireEvent.click(await screen.findByText('Origin'));
+    expectFieldTip('Port', en.origins.portTip);
+    expectFieldTip('Health Check Method', en.origins.healthCheckMethodTip);
+    expect(screen.getByLabelText('Log requests')).toBeChecked();
+    expect(screen.getByLabelText('Capture request headers')).not.toBeChecked();
+    expect(screen.getByLabelText('Capture request headers')).toHaveAttribute('title', en.origins.captureRequestHeadersTip);
+    fireEvent.click(screen.getByLabelText('Capture response bodies'));
+    type(screen.getByLabelText('Max Captured Request Body (bytes)'), '2048');
+    fireEvent.click(screen.getByRole('button', { name: 'Update' }));
+    await waitFor(() => expect(c.updateOrigin).toHaveBeenCalledTimes(1));
+    const body = c.updateOrigin.mock.calls[0][1];
+    expect(body).toMatchObject({
+      captureResponseBody: true,
+      maxCaptureRequestBodySize: 2048,
+      maxCaptureResponseBodySize: 4096,
+      logRequest: true,
+      logResponseBody: true,
+      captureRequestBody: true,
+      captureRequestHeaders: false,
+      healthCheckMethod: 'GET',
+      port: 8443,
+      ssl: true,
+      futureOriginField: 3,
+    });
+  });
+
+  it('blocks out-of-range values (native constraint plus our own validation)', async () => {
+    const c = client();
+    mocks.auth.apiClient = c;
+    render(<OriginsView />);
+    fireEvent.click(await screen.findByText('Origin'));
+    const interval = screen.getByLabelText('Health Check Interval (ms)');
+    expect(interval).toHaveAttribute('min', '1000');
+    type(interval, '200');
+    expect(interval.validity.rangeUnderflow).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Update' }));
+    // A blank field passes the native check but is caught by our validation.
+    type(interval, '');
+    fireEvent.click(screen.getByRole('button', { name: 'Update' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Health Check Interval (ms) is required.');
+    expect(c.updateOrigin).not.toHaveBeenCalled();
+  });
+});
+
+describe('RewritesView and BlockedHeadersView tooltips', () => {
+  it('rewrites table explains every column and value', async () => {
+    mocks.auth.apiClient = {
+      enumerateRewrites: vi.fn().mockResolvedValue(
+        page([{ id: 7, endpointIdentifier: 'ep-one', httpMethod: '', sourcePattern: '/old/{id}', targetPattern: '/new/{id}', sortOrder: 0 }])
+      ),
+      enumerateEndpoints: vi.fn(pagedFrom([{ guid: 'g', identifier: 'ep-one', name: 'One' }])),
+    };
+    render(<RewritesView />);
+    const row = (await screen.findByText('/old/{id}')).closest('tr');
+    expectHeaderTips();
+    expect(within(row).getByText('Any')).toHaveAttribute('title', en.rewrites.anyMethodTip);
+    await waitFor(() =>
+      expect(within(row).getByText('ep-one')).toHaveAttribute('title', 'Applies to requests routed to One (ep-one).')
+    );
+    expect(within(row).getByText('/old/{id}').getAttribute('title')).toMatch(/parameterized/);
+    expect(screen.getByRole('button', { name: /Add Rewrite/ })).toHaveAttribute('title', en.rewrites.addTip);
+  });
+
+  it('blocked headers page explains the column, cells and add button', async () => {
+    mocks.auth.apiClient = { enumerateBlockedHeaders: vi.fn().mockResolvedValue(page([{ id: 1, headerName: 'x-secret' }])) };
+    render(<BlockedHeadersView />);
+    const cell = await screen.findByText('x-secret');
+    expect(cell.getAttribute('title')).toMatch(/x-secret removed/);
+    expectHeaderTips();
+    const add = screen.getByRole('button', { name: /Add header/ });
+    expect(add).toHaveAttribute('title', en.blockedHeaders.addDisabledTip);
+    type(screen.getByLabelText('Header name'), 'X-Debug');
+    expect(add).toHaveAttribute('title', 'Block X-Debug: strip it from requests forwarded to origins, starting within a few seconds.');
+  });
+});

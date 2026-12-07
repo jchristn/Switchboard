@@ -18,20 +18,41 @@ import {
   Segmented,
   CopyableId,
   EmptyState,
+  TableSearch,
+  EntityLookup,
   Icons,
 } from '../ui';
-import { routePatternError, isCatchAllPattern } from '../../utils/routePattern';
+import { routePatternError, isCatchAllPattern, routePatternTip } from '../../utils/routePattern';
 import {
   normalizeEndpointPolicies,
   buildEndpointPayload,
   validateEndpointPolicies,
+  activePolicyBadges,
   deepEqual,
 } from '../../utils/policies';
 import EndpointPolicyEditor from '../policies/EndpointPolicyEditor';
+import { TextField, NumberField, CheckField, withItemTips, checkIntField } from './ResourceFormFields';
 import PolicyBadges from '../policies/PolicyBadges';
 import { ValidationList } from '../policies/PolicyControls';
 import './EndpointsView.css';
-import { usePersistentPageSize } from '../../hooks/usePersistentPageSize';
+import { useServerTable } from '../../hooks/useServerTable';
+import { useResolved } from '../../hooks/useResolved';
+import { useFormatters } from '../../hooks/useFormatters';
+import { MAX_RESULTS_CEILING } from '../../utils/enumeration';
+import { endpointLookup, originLookup, clearLookupCache } from '../../utils/lookups';
+import { createdColumn } from './columns';
+
+// Routes shown inline per endpoint in the master table; the cell asks for this many and shows "+N" for the
+// rest using the server's TotalRecords.
+const ROUTES_PREVIEW = 4;
+
+// Origin identifiers mapped to an endpoint, for pinning-rule validation. One bounded request (the server
+// ceiling); null when the endpoint has more mappings than that, which turns the bound-origin check off.
+export async function loadBoundOrigins(apiClient, endpointIdentifier) {
+  const result = await apiClient.enumerateMappings({ filters: { endpoint: endpointIdentifier }, maxResults: MAX_RESULTS_CEILING });
+  if (result.totalRecords > result.objects.length) return null;
+  return result.objects.map((m) => m.originIdentifier);
+}
 
 // Marks a route whose pattern ends in a catch-all ({*name}), which only serves requests no other route matches.
 function CatchAllBadge({ pattern }) {
@@ -62,6 +83,10 @@ const LB_MODE_KEY = {
   LatencyBased: 'latencyBased',
 };
 
+const INT_MAX = 2147483647;
+
+// Defaults mirror ApiEndpointConfig on the server so a new endpoint behaves the same whether it is
+// created here or through the API.
 const EMPTY_ENDPOINT = {
   identifier: '',
   name: '',
@@ -69,51 +94,190 @@ const EMPTY_ENDPOINT = {
   timeoutMs: 60000,
   blockHttp10: false,
   maxRequestBodySize: 536870912,
-  includeAuthContextHeader: false,
-  authContextHeader: '',
+  includeAuthContextHeader: true,
+  authContextHeader: 'x-sb-auth-context',
   useGlobalBlockedHeaders: true,
   stickySessionEnabled: false,
   stickySessionHeader: '',
   maxRetries: 0,
   retryOn5xx: true,
+  logRequestFull: false,
+  logRequestBody: false,
+  logResponseBody: false,
+  captureRequestHeaders: true,
+  captureResponseHeaders: true,
+  captureRequestBody: false,
+  captureResponseBody: false,
+  maxCaptureRequestBodySize: 65536,
+  maxCaptureResponseBodySize: 65536,
 };
+
+// General numeric fields with the ranges the server accepts: [field, min, max, label key].
+const ENDPOINT_NUMBER_FIELDS = [
+  ['timeoutMs', 0, INT_MAX, 'endpoints.timeoutMs'],
+  ['maxRequestBodySize', 1, INT_MAX, 'endpoints.maxRequestBodySize'],
+  ['maxRetries', 0, 10, 'endpoints.maxRetries'],
+  ['maxCaptureRequestBodySize', 0, INT_MAX, 'endpoints.maxCaptureRequestBodySize'],
+  ['maxCaptureResponseBodySize', 0, INT_MAX, 'endpoints.maxCaptureResponseBodySize'],
+];
+
+const boolOr = (value, fallback) => (typeof value === 'boolean' ? value : fallback);
 
 // Normalize an endpoint record into the editable form shape. The whole record is kept (policies and
 // any fields this dashboard does not edit) so a save round-trips everything; the general fields are
 // normalized for the inputs.
 export function endpointToForm(e) {
   if (!e) return normalizeEndpointPolicies({ ...EMPTY_ENDPOINT });
+  const d = EMPTY_ENDPOINT;
   return {
     ...normalizeEndpointPolicies(e),
     identifier: e.identifier || '',
     name: e.name || '',
     loadBalancingMode: e.loadBalancingMode || 'RoundRobin',
-    timeoutMs: e.timeoutMs ?? 60000,
-    blockHttp10: e.blockHttp10 || false,
-    maxRequestBodySize: e.maxRequestBodySize ?? 536870912,
-    includeAuthContextHeader: e.includeAuthContextHeader || false,
-    authContextHeader: e.authContextHeader || '',
-    useGlobalBlockedHeaders: e.useGlobalBlockedHeaders !== false,
-    stickySessionEnabled: e.stickySessionEnabled || false,
+    timeoutMs: e.timeoutMs ?? d.timeoutMs,
+    blockHttp10: boolOr(e.blockHttp10, d.blockHttp10),
+    maxRequestBodySize: e.maxRequestBodySize ?? d.maxRequestBodySize,
+    includeAuthContextHeader: boolOr(e.includeAuthContextHeader, d.includeAuthContextHeader),
+    authContextHeader: e.authContextHeader ?? d.authContextHeader,
+    useGlobalBlockedHeaders: boolOr(e.useGlobalBlockedHeaders, d.useGlobalBlockedHeaders),
+    stickySessionEnabled: boolOr(e.stickySessionEnabled, d.stickySessionEnabled),
     stickySessionHeader: e.stickySessionHeader || '',
-    maxRetries: e.maxRetries ?? 0,
-    retryOn5xx: e.retryOn5xx !== false,
+    maxRetries: e.maxRetries ?? d.maxRetries,
+    retryOn5xx: boolOr(e.retryOn5xx, d.retryOn5xx),
+    logRequestFull: boolOr(e.logRequestFull, d.logRequestFull),
+    logRequestBody: boolOr(e.logRequestBody, d.logRequestBody),
+    logResponseBody: boolOr(e.logResponseBody, d.logResponseBody),
+    captureRequestHeaders: boolOr(e.captureRequestHeaders, d.captureRequestHeaders),
+    captureResponseHeaders: boolOr(e.captureResponseHeaders, d.captureResponseHeaders),
+    captureRequestBody: boolOr(e.captureRequestBody, d.captureRequestBody),
+    captureResponseBody: boolOr(e.captureResponseBody, d.captureResponseBody),
+    maxCaptureRequestBodySize: e.maxCaptureRequestBodySize ?? d.maxCaptureRequestBodySize,
+    maxCaptureResponseBodySize: e.maxCaptureResponseBodySize ?? d.maxCaptureResponseBodySize,
   };
+}
+
+// Validate the general (non-policy) endpoint fields. Returns a list of translated messages.
+export function validateEndpointGeneral(form, t) {
+  const errors = [];
+  if (!String(form.identifier || '').trim()) errors.push(t('policies.v.required', { field: t('endpoints.identifier') }));
+  ENDPOINT_NUMBER_FIELDS.forEach(([key, min, max, labelKey]) => checkIntField(errors, t, form[key], t(labelKey), min, max));
+  if (form.includeAuthContextHeader && /[\s:]/.test(String(form.authContextHeader || '').trim())) {
+    errors.push(t('endpoints.v.authContextHeader'));
+  }
+  if (form.stickySessionEnabled && /[\s:]/.test(String(form.stickySessionHeader || '').trim())) {
+    errors.push(t('endpoints.v.stickySessionHeader'));
+  }
+  return errors;
+}
+
+// Build the save payload: the whole record via the policy builder, with general numbers coerced and
+// optional header names trimmed (blank becomes null so the server applies its default).
+export function buildEndpointSavePayload(form) {
+  const p = buildEndpointPayload(form);
+  ENDPOINT_NUMBER_FIELDS.forEach(([key]) => {
+    p[key] = Number(p[key]);
+  });
+  p.name = String(p.name ?? '').trim() || null;
+  p.authContextHeader = String(p.authContextHeader ?? '').trim() || null;
+  p.stickySessionHeader = String(p.stickySessionHeader ?? '').trim() || null;
+  return p;
+}
+
+// Master-table cell: the first few routes of one endpoint (a filtered enumeration with a small MaxResults)
+// plus "+N" from TotalRecords, so the table never loads every route.
+function EndpointRoutesCell({ apiClient, identifier, reloadKey, t }) {
+  const [state, setState] = useState(null);
+  useEffect(() => {
+    let cancelled = false;
+    apiClient
+      .enumerateRoutes({ filters: { endpoint: identifier }, maxResults: ROUTES_PREVIEW, ordering: 'NameAscending' })
+      .then((result) => {
+        if (!cancelled) setState(result);
+      })
+      .catch(() => {
+        if (!cancelled) setState({ objects: [], totalRecords: 0, failed: true });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [apiClient, identifier, reloadKey]);
+
+  if (!state) {
+    return (
+      <span className="ep-muted" title={t('endpoints.routesLoadingTip')}>
+        …
+      </span>
+    );
+  }
+  const rowRoutes = state.objects || [];
+  if (rowRoutes.length === 0) {
+    return (
+      <span className="ep-muted" title={state.failed ? t('endpoints.routesLoadErrorTip') : t('endpoints.routesNoneTip')}>
+        {state.failed ? '—' : t('common.none')}
+      </span>
+    );
+  }
+  const more = Math.max(0, (state.totalRecords || 0) - rowRoutes.length);
+  return (
+    <div className="ep-routes-cell">
+      {rowRoutes.map((r) => (
+        <div className="ep-route-line" key={r.id}>
+          <MethodBadge method={r.httpMethod} title={t('endpoints.methodBadgeTip', { method: r.httpMethod })} />
+          <code className="ep-code" title={routePatternTip(t, r.urlPattern)}>{r.urlPattern}</code>
+          <CatchAllBadge pattern={r.urlPattern} />
+          {r.requiresAuthentication && (
+            <span className="ep-route-auth" role="img" aria-label={t('endpoints.authRequired')} title={t('endpoints.authRequiredTip')}>
+              <Icons.Shield size={12} aria-hidden="true" />
+            </span>
+          )}
+        </div>
+      ))}
+      {more > 0 && (
+        <span className="ep-muted" title={t('endpoints.moreRoutesTip', { count: more })}>
+          +{more}
+        </span>
+      )}
+    </div>
+  );
+}
+
+EndpointRoutesCell.propTypes = {
+  apiClient: PropTypes.object.isRequired,
+  identifier: PropTypes.string.isRequired,
+  reloadKey: PropTypes.number,
+  t: PropTypes.func.isRequired,
+};
+
+function policyBadgesTip(t, endpoint) {
+  const badges = activePolicyBadges(endpoint);
+  if (badges.length === 0) return t('endpoints.policiesNoneTip');
+  return t('endpoints.policiesCellTip', {
+    list: badges.map((b) => `${t(`policies.badges.${b.key}`)}: ${t(`endpoints.policyBadgeTip.${b.key}`)}`).join('\n'),
+  });
 }
 
 function EndpointsView() {
   const { apiClient, isAdmin } = useAuth();
   const { showSuccess, showError } = useApp();
   const { t } = useTranslation();
+  const fmt = useFormatters();
   const location = useLocation();
+  const endpointsLookup = useMemo(() => endpointLookup(apiClient), [apiClient]);
+  const originsLookup = useMemo(() => originLookup(apiClient), [apiClient]);
 
-  // ---- Master list ----
-  const [endpoints, setEndpoints] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-  const [search, setSearch] = useState('');
-  const [pageNumber, setPageNumber] = useState(1);
-  const [pageSize, setPageSize] = usePersistentPageSize('endpoints', 25);
+  // ---- Master list (server-paged) ----
+  const table = useServerTable({
+    tableKey: 'endpoints',
+    errorMessage: t('endpoints.loadError'),
+    fetchPage: (query) => apiClient.enumerateEndpoints(query),
+  });
+  const [routesReloadKey, setRoutesReloadKey] = useState(0);
+  const loadEndpoints = useCallback(() => {
+    clearLookupCache(apiClient, 'endpoint');
+    table.reload();
+    setRoutesReloadKey((n) => n + 1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [apiClient, table.reload]);
 
   // ---- Create / edit endpoint modal ----
   const [formOpen, setFormOpen] = useState(false);
@@ -133,9 +297,7 @@ function EndpointsView() {
   // ---- Detail modal ----
   const [detail, setDetail] = useState(null); // the endpoint being inspected
   const [activeTab, setActiveTab] = useState('routes');
-  const [routes, setRoutes] = useState([]);
-  const [mappings, setMappings] = useState([]);
-  const [origins, setOrigins] = useState([]);
+  const [boundOrigins, setBoundOrigins] = useState(null);
   const [settingsForm, setSettingsForm] = useState(() => endpointToForm(null));
   const [savingSettings, setSavingSettings] = useState(false);
   const [settingsErrors, setSettingsErrors] = useState([]);
@@ -148,55 +310,49 @@ function EndpointsView() {
   const [deleteRoute, setDeleteRoute] = useState(null);
   const [detachTarget, setDetachTarget] = useState(null);
   const [attachValue, setAttachValue] = useState('');
+  const [attachItem, setAttachItem] = useState(null);
 
   const pendingSelect = useRef(location.state?.selectIdentifier || null);
 
-  const loadEndpoints = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      // Endpoints carry no routes of their own; fetch routes too so the master table can show the
-      // method + URL pattern(s) for each endpoint at a glance.
-      const [data, routesData] = await Promise.all([
-        apiClient.getEndpoints({ search: search || undefined }),
-        apiClient.getRoutes(),
-      ]);
-      const eps = Array.isArray(data) ? data : [];
-      const allRoutes = Array.isArray(routesData) ? routesData : [];
-      const byEndpoint = new Map();
-      for (const r of allRoutes) {
-        if (!byEndpoint.has(r.endpointIdentifier)) byEndpoint.set(r.endpointIdentifier, []);
-        byEndpoint.get(r.endpointIdentifier).push(r);
-      }
-      setEndpoints(eps.map((e) => ({ ...e, routes: byEndpoint.get(e.identifier) || [] })));
-    } catch (err) {
-      setError(err.message || t('endpoints.loadError'));
-    } finally {
-      setLoading(false);
-    }
-  }, [apiClient, search, t]);
+  // ---- Detail data: routes and origin mappings of the open endpoint, each server-paged ----
+  const detailIdentifier = detail?.identifier || '';
+  const routesTable = useServerTable({
+    tableKey: 'endpointRoutes',
+    fetchPage: (query) => apiClient.enumerateRoutes(query),
+    filters: { endpoint: detailIdentifier },
+    enabled: Boolean(detailIdentifier),
+  });
+  const mappingsTable = useServerTable({
+    tableKey: 'endpointMappings',
+    fetchPage: (query) => apiClient.enumerateMappings(query),
+    filters: { endpoint: detailIdentifier },
+    enabled: Boolean(detailIdentifier),
+  });
+  const mappingOrigins = useResolved(
+    mappingsTable.rows.map((m) => m.originIdentifier),
+    originsLookup.resolve
+  );
 
-  useEffect(() => {
-    loadEndpoints();
-  }, [loadEndpoints]);
-
-  // ---- Detail data ----
-  const loadDetailData = useCallback(
+  const refreshBound = useCallback(
     async (identifier) => {
       try {
-        const [routesData, mappingsData, originsData] = await Promise.all([
-          apiClient.getRoutes(),
-          apiClient.getMappings(),
-          apiClient.getOrigins(),
-        ]);
-        setRoutes((Array.isArray(routesData) ? routesData : []).filter((r) => r.endpointIdentifier === identifier));
-        setMappings((Array.isArray(mappingsData) ? mappingsData : []).filter((m) => m.endpointIdentifier === identifier));
-        setOrigins(Array.isArray(originsData) ? originsData : []);
-      } catch (err) {
-        showError(err.message || t('endpoints.loadError'));
+        setBoundOrigins(await loadBoundOrigins(apiClient, identifier));
+      } catch {
+        setBoundOrigins(null);
       }
     },
-    [apiClient, showError, t]
+    [apiClient]
+  );
+
+  const loadDetailData = useCallback(
+    (identifier) => {
+      routesTable.reload();
+      mappingsTable.reload();
+      refreshBound(identifier);
+      setRoutesReloadKey((n) => n + 1);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [routesTable.reload, mappingsTable.reload, refreshBound]
   );
 
   const openDetail = useCallback(
@@ -209,34 +365,25 @@ function EndpointsView() {
       setNewRoute({ httpMethod: 'GET', urlPattern: '/', requiresAuthentication: false });
       setEditingRoute(null);
       setAttachValue('');
-      setRoutes([]);
-      setMappings([]);
-      loadDetailData(endpoint.identifier);
+      setAttachItem(null);
+      setBoundOrigins(null);
+      refreshBound(endpoint.identifier);
     },
-    [loadDetailData]
+    [refreshBound]
   );
 
-  // Deep-link: select an endpoint by identifier passed via router state.
+  // Deep-link: open an endpoint by identifier passed via router state (resolved with one exact lookup,
+  // whatever page it is on).
   useEffect(() => {
-    if (pendingSelect.current && endpoints.length > 0) {
-      const match = endpoints.find((e) => e.identifier === pendingSelect.current);
-      if (match) openDetail(match);
-      pendingSelect.current = null;
-    }
-  }, [endpoints, openDetail]);
-
-  // ---- Derived list (client-side search + pagination) ----
-  const total = endpoints.length;
-  const pageRows = useMemo(() => {
-    const start = (pageNumber - 1) * pageSize;
-    return endpoints.slice(start, start + pageSize);
-  }, [endpoints, pageNumber, pageSize]);
-
-  useEffect(() => {
-    // Clamp page if the list shrank.
-    const pages = Math.max(1, Math.ceil(total / pageSize));
-    if (pageNumber > pages) setPageNumber(pages);
-  }, [total, pageSize, pageNumber]);
+    const wanted = pendingSelect.current;
+    if (!wanted) return;
+    pendingSelect.current = null;
+    Promise.resolve(endpointsLookup.resolve(wanted))
+      .then((match) => {
+        if (match) openDetail(match);
+      })
+      .catch(() => {});
+  }, [endpointsLookup, openDetail]);
 
   // ---- Endpoint create / edit ----
   const resetFormState = () => {
@@ -260,34 +407,25 @@ function EndpointsView() {
     resetFormState();
     setFormOpen(true);
     // Pinning rules may only target origins bound to the endpoint; load them for the origin picker.
-    apiClient
-      .getMappings()
-      .then((data) => {
-        const list = (Array.isArray(data) ? data : [])
-          .filter((m) => m.endpointIdentifier === endpoint.identifier)
-          .map((m) => m.originIdentifier);
-        setFormBoundOrigins(list);
-      })
+    loadBoundOrigins(apiClient, endpoint.identifier)
+      .then(setFormBoundOrigins)
       .catch(() => setFormBoundOrigins(null));
   };
 
   const submitForm = async (e) => {
     e.preventDefault();
-    if (!String(form.identifier || '').trim()) {
-      setFormErrors([t('policies.v.required', { field: t('endpoints.identifier') })]);
-      setFormTab('general');
-      return;
-    }
-    const problems = validateEndpointPolicies(form, t, editingGuid ? formBoundOrigins : null);
+    const generalProblems = validateEndpointGeneral(form, t);
+    const policyProblems = validateEndpointPolicies(form, t, editingGuid ? formBoundOrigins : null);
+    const problems = [...generalProblems, ...policyProblems];
     setFormErrors(problems);
     setFormServerError(null);
     if (problems.length > 0) {
-      setFormTab('policies');
+      setFormTab(generalProblems.length > 0 ? 'general' : 'policies');
       return;
     }
     setSaving(true);
     try {
-      const payload = buildEndpointPayload(form);
+      const payload = buildEndpointSavePayload(form);
       if (editingGuid) {
         await apiClient.updateEndpoint(editingGuid, payload);
         showSuccess(t('endpoints.updated'));
@@ -335,24 +473,22 @@ function EndpointsView() {
 
   const saveSettings = async () => {
     if (!detail) return;
-    const problems = validateEndpointPolicies(
-      settingsForm,
-      t,
-      mappings.map((m) => m.originIdentifier)
-    );
+    const problems = [
+      ...validateEndpointGeneral(settingsForm, t),
+      ...validateEndpointPolicies(settingsForm, t, boundOrigins),
+    ];
     setSettingsErrors(problems);
     setSettingsServerError(null);
     if (problems.length > 0) return;
     setSavingSettings(true);
     try {
-      const payload = buildEndpointPayload(settingsForm);
+      const payload = buildEndpointSavePayload(settingsForm);
       const updated = await apiClient.updateEndpoint(detail.guid, payload);
       showSuccess(t('endpoints.settingsSaved'));
-      // Routes are attached client-side for the master table; carry them over.
-      const next = { ...(updated || { ...detail, ...payload }), routes: detail.routes };
+      const next = updated || { ...detail, ...payload };
       setDetail(next);
       setSettingsForm(endpointToForm(next));
-      setEndpoints((prev) => prev.map((e) => (e.guid === next.guid ? next : e)));
+      table.reload();
     } catch (err) {
       setSettingsServerError(err.message || t('endpoints.saveError'));
       showError((t('endpoints.saveError')) + ': ' + (err.message || ''));
@@ -431,15 +567,11 @@ function EndpointsView() {
   };
 
   // ---- Detail: origin mappings ----
-  const unmappedOrigins = useMemo(() => {
-    const mapped = new Set(mappings.map((m) => m.originIdentifier));
-    return origins.filter((o) => !mapped.has(o.identifier));
-  }, [origins, mappings]);
-
-  const originByIdentifier = (identifier) => origins.find((o) => o.identifier === identifier);
+  const originByIdentifier = (identifier) => mappingOrigins[identifier] || null;
 
   const attachOrigin = async (originIdentifier, extra = {}) => {
-    const origin = originByIdentifier(originIdentifier);
+    const origin =
+      attachItem && attachItem.identifier === originIdentifier ? attachItem : await originsLookup.resolve(originIdentifier);
     if (!origin) return;
     try {
       await apiClient.createMapping({
@@ -454,6 +586,7 @@ function EndpointsView() {
       });
       showSuccess(t('endpoints.originAttached'));
       setAttachValue('');
+      setAttachItem(null);
       loadDetailData(detail.identifier);
     } catch (err) {
       showError((t('endpoints.attachError')) + ': ' + (err.message || ''));
@@ -473,75 +606,94 @@ function EndpointsView() {
   };
 
   // ---- Master table columns ----
+  const endpointMenuTips = {
+    view: t('endpoints.menuViewTip'),
+    routes: isAdmin ? t('endpoints.menuEditRoutesTip') : t('endpoints.menuViewRoutesTip'),
+    viewJson: t('endpoints.menuJsonTip'),
+    edit: t('endpoints.menuEditTip'),
+    delete: t('endpoints.menuDeleteTip'),
+  };
+
   const columns = [
     {
       key: 'identifier',
       label: t('endpoints.identifier'),
+      tooltip: t('endpoints.colIdentifierTip'),
       mono: true,
-      sortable: true,
-      filterable: true,
       render: (row) => <CopyableId value={row.identifier} />,
     },
-    { key: 'name', label: t('endpoints.name'), sortable: true, filterable: true },
+    {
+      key: 'name',
+      label: t('endpoints.name'),
+      tooltip: t('endpoints.colNameTip'),
+      sortField: 'Name',
+      render: (row) =>
+        row.name ? (
+          <span title={t('endpoints.nameCellTip', { name: row.name })}>{row.name}</span>
+        ) : (
+          <span className="ep-muted" title={t('endpoints.nameEmptyTip')}>—</span>
+        ),
+    },
     {
       key: 'routes',
       label: t('endpoints.tabRoutes'),
-      render: (row) => {
-        const rowRoutes = row.routes || [];
-        if (rowRoutes.length === 0) return <span className="ep-muted">{t('common.none')}</span>;
-        return (
-          <div className="ep-routes-cell">
-            {rowRoutes.slice(0, 4).map((r) => (
-              <div className="ep-route-line" key={r.id}>
-                <MethodBadge method={r.httpMethod} />
-                <code className="ep-code">{r.urlPattern}</code>
-                <CatchAllBadge pattern={r.urlPattern} />
-              </div>
-            ))}
-            {rowRoutes.length > 4 && (
-              <span className="ep-muted">+{rowRoutes.length - 4}</span>
-            )}
-          </div>
-        );
-      },
+      tooltip: t('endpoints.colRoutesTip'),
+      render: (row) => (
+        <EndpointRoutesCell apiClient={apiClient} identifier={row.identifier} reloadKey={routesReloadKey} t={t} />
+      ),
     },
     {
       key: 'policies',
       label: t('policies.column'),
-      render: (row) => <PolicyBadges endpoint={row} emptyLabel="—" />,
+      tooltip: t('endpoints.colPoliciesTip'),
+      render: (row) => (
+        <span className="ep-policies-cell" title={policyBadgesTip(t, row)}>
+          <PolicyBadges endpoint={row} emptyLabel="—" />
+        </span>
+      ),
     },
     {
       key: 'loadBalancingMode',
       label: t('endpoints.loadBalancing'),
-      sortable: true,
+      tooltip: t('endpoints.colLoadBalancingTip'),
       render: (row) => {
         const key = LB_MODE_KEY[row.loadBalancingMode];
-        return <Badge tone="info">{key ? t(`endpoints.${key}`) : row.loadBalancingMode || '—'}</Badge>;
+        return (
+          <Badge tone="info" title={key ? t(`endpoints.lbTip.${key}`) : t('endpoints.lbUnknownTip')}>
+            {key ? t(`endpoints.${key}`) : row.loadBalancingMode || '—'}
+          </Badge>
+        );
       },
     },
+    createdColumn(t, fmt),
     {
       key: 'actions',
       label: '',
+      tooltip: t('endpoints.colActionsTip'),
       isAction: true,
       align: 'end',
       render: (row) => (
         <ActionMenu
-          items={entityActions(t, {
-            onView: () => openDetail(row),
-            onViewJson: () => setJsonRow(row),
-            onEdit: () => openEdit(row),
-            onDelete: () => setDeleteTarget(row),
-            canEdit: isAdmin,
-            canDelete: isAdmin,
-            extra: [
-              {
-                key: 'routes',
-                label: isAdmin ? t('endpoints.editRoutes') : t('endpoints.viewRoutes'),
-                icon: <Icons.Route size={16} />,
-                onClick: () => openDetail(row),
-              },
-            ],
-          })}
+          label={t('endpoints.actionsFor', { name: row.name || row.identifier })}
+          items={withItemTips(
+            entityActions(t, {
+              onView: () => openDetail(row),
+              onViewJson: () => setJsonRow(row),
+              onEdit: () => openEdit(row),
+              onDelete: () => setDeleteTarget(row),
+              canEdit: isAdmin,
+              canDelete: isAdmin,
+              extra: [
+                {
+                  key: 'routes',
+                  label: isAdmin ? t('endpoints.editRoutes') : t('endpoints.viewRoutes'),
+                  icon: <Icons.Route size={16} />,
+                  onClick: () => openDetail(row),
+                },
+              ],
+            }),
+            endpointMenuTips
+          )}
         />
       ),
     },
@@ -550,11 +702,11 @@ function EndpointsView() {
   return (
     <div className="view">
       <PageHeader
-        title={t('endpoints.title')}
+        title={<span title={t('endpoints.pageTip')}>{t('endpoints.title')}</span>}
         subtitle={t('endpoints.subtitle')}
         actions={
           isAdmin && (
-            <button type="button" className="btn btn-primary" onClick={openCreate}>
+            <button type="button" className="btn btn-primary" onClick={openCreate} title={t('endpoints.addTip')}>
               <Icons.Plus size={16} />
               {t('endpoints.add')}
             </button>
@@ -562,41 +714,15 @@ function EndpointsView() {
         }
       />
 
-      <TablePagination
-        total={total}
-        pageNumber={pageNumber}
-        pageSize={pageSize}
-        onPageChange={setPageNumber}
-        onPageSizeChange={(s) => {
-          setPageSize(s);
-          setPageNumber(1);
-        }}
-        onRefresh={loadEndpoints}
-      >
-        <div className="ep-search">
-          <Icons.Search size={16} className="ep-search__icon" />
-          <input
-            type="text"
-            className="form-input ep-search__input"
-            placeholder={t('common.search')}
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setPageNumber(1);
-            }}
-            aria-label={t('common.search')}
-            title={t('endpoints.searchTip')}
-          />
-        </div>
+      <TablePagination {...table.paginationProps} onRefresh={loadEndpoints}>
+        <TableSearch {...table.searchProps} title={t('endpoints.searchTip')} />
       </TablePagination>
 
       <DataTable
         columns={columns}
-        rows={pageRows}
+        rows={table.rows}
         rowKey={(row) => row.guid}
-        loading={loading}
-        error={error}
-        onRetry={loadEndpoints}
+        {...table.tableProps}
         onRowClick={(r) => (isAdmin ? openEdit(r) : openDetail(r))}
         emptyMessage={t('endpoints.empty')}
         emptyHint={t('endpoints.emptyHint')}
@@ -611,10 +737,22 @@ function EndpointsView() {
           title={editingGuid ? t('endpoints.editTitle') : t('endpoints.createTitle')}
           footer={
             <>
-              <button type="button" className="sb-btn sb-btn--ghost" onClick={() => setFormOpen(false)} disabled={saving}>
+              <button
+                type="button"
+                className="sb-btn sb-btn--ghost"
+                onClick={() => setFormOpen(false)}
+                disabled={saving}
+                title={t('endpoints.cancelFormTip')}
+              >
                 {t('common.cancel')}
               </button>
-              <button type="submit" form="endpoint-form" className="sb-btn sb-btn--primary" disabled={saving}>
+              <button
+                type="submit"
+                form="endpoint-form"
+                className="sb-btn sb-btn--primary"
+                disabled={saving}
+                title={editingGuid ? t('endpoints.updateTip') : t('endpoints.createTip')}
+              >
                 {saving ? t('common.saving') : editingGuid ? t('common.update') : t('common.create')}
               </button>
             </>
@@ -627,14 +765,18 @@ function EndpointsView() {
               value={formTab}
               onChange={setFormTab}
               options={[
-                { value: 'general', label: t('policies.general') },
-                { value: 'policies', label: t('policies.tab') },
+                { value: 'general', label: t('policies.general'), title: t('endpoints.tabGeneralTip') },
+                { value: 'policies', label: t('policies.tab'), title: t('endpoints.tabPoliciesTip') },
               ]}
             />
             {formTab === 'general' ? (
               <>
                 <EndpointFormFields form={form} setForm={setForm} disableIdentifier={!!editingGuid} t={t} />
-                {!editingGuid && <p className="form-hint">{t('endpoints.createHint')}</p>}
+                {!editingGuid && (
+                  <p className="form-hint" title={t('endpoints.createHintTip')}>
+                    {t('endpoints.createHint')}
+                  </p>
+                )}
               </>
             ) : (
               <EndpointPolicyEditor
@@ -663,13 +805,52 @@ function EndpointsView() {
           subtitle={
             <span className="ep-detail-subtitle">
               <CopyableId value={detail.identifier} />
-              <PolicyBadges endpoint={detail} />
+              <span className="ep-policies-cell" title={policyBadgesTip(t, detail)}>
+                <PolicyBadges endpoint={detail} />
+              </span>
             </span>
           }
           footer={
-            <button type="button" className="sb-btn sb-btn--ghost" onClick={requestCloseDetail}>
-              {t('common.close')}
-            </button>
+            <>
+              {/* Settings and policy edits are saved from the footer so Save is always visible; the
+                  unsaved-changes notice stays on every tab, because the edits survive tab switches. */}
+              {isAdmin && settingsDirty && (
+                <span className="sb-modal__footer-status" role="status" title={t('endpoints.unsavedChangesTip')}>
+                  {t('endpoints.unsavedChanges')}
+                </span>
+              )}
+              <button
+                type="button"
+                className="sb-btn sb-btn--ghost"
+                onClick={requestCloseDetail}
+                disabled={savingSettings}
+                title={t('endpoints.closeDetailTip')}
+              >
+                {t('common.close')}
+              </button>
+              {isAdmin && (settingsDirty || activeTab === 'settings' || activeTab === 'policies') && (
+                <>
+                  <button
+                    type="button"
+                    className="sb-btn sb-btn--ghost"
+                    onClick={resetSettings}
+                    disabled={savingSettings || !settingsDirty}
+                    title={t('endpoints.resetTip')}
+                  >
+                    {t('endpoints.reset')}
+                  </button>
+                  <button
+                    type="button"
+                    className="sb-btn sb-btn--primary"
+                    onClick={saveSettings}
+                    disabled={savingSettings || !settingsDirty}
+                    title={t('endpoints.saveSettingsTip')}
+                  >
+                    {savingSettings ? t('common.saving') : t('common.save')}
+                  </button>
+                </>
+              )}
+            </>
           }
         >
           <Segmented
@@ -678,10 +859,10 @@ function EndpointsView() {
             value={activeTab}
             onChange={setActiveTab}
             options={[
-              { value: 'routes', label: `${t('endpoints.tabRoutes')} (${routes.length})` },
-              { value: 'origins', label: `${t('endpoints.tabOrigins')} (${mappings.length})` },
-              { value: 'settings', label: t('endpoints.tabSettings') },
-              { value: 'policies', label: t('policies.tab') },
+              { value: 'routes', label: `${t('endpoints.tabRoutes')} (${fmt.number(routesTable.total)})`, title: t('endpoints.tabRoutesTip') },
+              { value: 'origins', label: `${t('endpoints.tabOrigins')} (${fmt.number(mappingsTable.total)})`, title: t('endpoints.tabOriginsTip') },
+              { value: 'settings', label: t('endpoints.tabSettings'), title: t('endpoints.tabSettingsTip') },
+              { value: 'policies', label: t('policies.tab'), title: t('endpoints.tabPoliciesTip') },
             ]}
           />
 
@@ -690,7 +871,7 @@ function EndpointsView() {
               <RoutesTab
                 t={t}
                 isAdmin={isAdmin}
-                routes={routes}
+                routesTable={routesTable}
                 newRoute={newRoute}
                 setNewRoute={setNewRoute}
                 onAddRoute={addRoute}
@@ -705,11 +886,15 @@ function EndpointsView() {
               <OriginsTab
                 t={t}
                 isAdmin={isAdmin}
-                mappings={mappings}
+                mappingsTable={mappingsTable}
                 originByIdentifier={originByIdentifier}
-                unmappedOrigins={unmappedOrigins}
+                originsLookup={originsLookup}
+                boundOrigins={boundOrigins}
                 attachValue={attachValue}
-                setAttachValue={setAttachValue}
+                setAttachValue={(identifier, item) => {
+                  setAttachValue(identifier);
+                  setAttachItem(item || null);
+                }}
                 onAttach={attachOrigin}
                 onDetach={setDetachTarget}
               />
@@ -718,29 +903,25 @@ function EndpointsView() {
             {(activeTab === 'settings' || activeTab === 'policies') && (
               <div className="ep-settings">
                 {activeTab === 'settings' ? (
-                  <EndpointFormFields form={settingsForm} setForm={setSettingsForm} disableIdentifier readOnly={!isAdmin} t={t} />
+                  <EndpointFormFields
+                    form={settingsForm}
+                    setForm={setSettingsForm}
+                    disableIdentifier
+                    readOnly={!isAdmin}
+                    t={t}
+                    idPrefix="ep-settings"
+                  />
                 ) : (
                   <EndpointPolicyEditor
                     form={settingsForm}
                     setForm={setSettingsForm}
                     readOnly={!isAdmin}
-                    boundOrigins={mappings.map((m) => m.originIdentifier)}
+                    boundOrigins={boundOrigins}
                   />
                 )}
                 <ValidationList title={t('policies.validationTitle')} errors={settingsErrors} />
                 {settingsServerError && (
                   <ValidationList title={t('policies.serverError')} errors={[settingsServerError]} />
-                )}
-                {isAdmin && settingsDirty && (
-                  <div className="ep-settings__actions">
-                    <span className="ep-settings__dirty">{t('endpoints.unsavedChanges')}</span>
-                    <button type="button" className="btn btn-secondary" onClick={resetSettings} disabled={savingSettings}>
-                      {t('endpoints.reset')}
-                    </button>
-                    <button type="button" className="btn btn-primary" onClick={saveSettings} disabled={savingSettings}>
-                      {savingSettings ? t('common.saving') : t('common.save')}
-                    </button>
-                  </div>
                 )}
               </div>
             )}
@@ -815,173 +996,193 @@ function EndpointsView() {
 
 // ---------------------------------------------------------------------------
 // Shared endpoint field set (create modal + settings tab).
-function EndpointFormFields({ form, setForm, disableIdentifier = false, readOnly = false, t }) {
+function EndpointFormFields({ form, setForm, disableIdentifier = false, readOnly = false, t, idPrefix = 'ep' }) {
   const set = (patch) => setForm((prev) => ({ ...prev, ...patch }));
+  const id = (name) => `${idPrefix}-${name}`;
+  const bind = (key) => ({ value: form[key], onChange: (v) => set({ [key]: v }), disabled: readOnly });
+  const check = (key) => ({ checked: form[key], onChange: (v) => set({ [key]: v }), disabled: readOnly });
   return (
     <>
       <div className="form-row">
-        <div className="form-group">
-          <label className="form-label" title={t('endpoints.identifierTip')}>{t('endpoints.identifier')}</label>
-          <input
-            type="text"
-            className="form-input"
-            value={form.identifier}
-            onChange={(e) => set({ identifier: e.target.value })}
-            disabled={disableIdentifier}
-            required
-            placeholder="my-api"
-            title={t('endpoints.identifierTip')}
-          />
-        </div>
-        <div className="form-group">
-          <label className="form-label" title={t('endpoints.nameTip')}>{t('endpoints.name')}</label>
-          <input
-            type="text"
-            className="form-input"
-            value={form.name}
-            onChange={(e) => set({ name: e.target.value })}
-            disabled={readOnly}
-            placeholder="My API"
-            title={t('endpoints.nameTip')}
-          />
-        </div>
+        <TextField
+          id={id('identifier')}
+          label={t('endpoints.identifier')}
+          tip={t('endpoints.identifierTip')}
+          value={form.identifier}
+          onChange={(v) => set({ identifier: v })}
+          disabled={disableIdentifier || readOnly}
+          required
+          mono
+          placeholder="my-api"
+        />
+        <TextField
+          id={id('name')}
+          label={t('endpoints.name')}
+          tip={t('endpoints.nameTip')}
+          placeholder="My API"
+          {...bind('name')}
+        />
       </div>
 
+      <h4 className="ep-form-section" title={t('endpoints.sectionRoutingTip')}>
+        {t('endpoints.sectionRouting')}
+      </h4>
       <div className="form-row">
         <div className="form-group">
-          <label className="form-label" title={t('endpoints.loadBalancingTip')}>{t('endpoints.loadBalancing')}</label>
+          <label className="form-label" htmlFor={id('lb')} title={t('endpoints.loadBalancingTip')}>
+            {t('endpoints.loadBalancing')}
+          </label>
           <select
+            id={id('lb')}
             className="form-input"
             value={form.loadBalancingMode}
             onChange={(e) => set({ loadBalancingMode: e.target.value })}
             disabled={readOnly}
-            title={t('endpoints.loadBalancingTip')}
+            title={
+              LB_MODE_KEY[form.loadBalancingMode]
+                ? `${t('endpoints.loadBalancingTip')}\n\n${t(`endpoints.lbTip.${LB_MODE_KEY[form.loadBalancingMode]}`)}`
+                : t('endpoints.loadBalancingTip')
+            }
           >
             {LB_MODES.map((mode) => (
-              <option key={mode} value={mode}>
+              <option key={mode} value={mode} title={t(`endpoints.lbTip.${LB_MODE_KEY[mode]}`)}>
                 {t(`endpoints.${LB_MODE_KEY[mode]}`)}
               </option>
             ))}
+            {!LB_MODE_KEY[form.loadBalancingMode] && form.loadBalancingMode && (
+              <option value={form.loadBalancingMode} title={t('endpoints.lbUnknownTip')}>
+                {form.loadBalancingMode}
+              </option>
+            )}
           </select>
         </div>
-        <div className="form-group">
-          <label className="form-label" title={t('endpoints.timeoutMsTip')}>{t('endpoints.timeoutMs')}</label>
-          <input
-            type="number"
-            className="form-input"
-            value={form.timeoutMs}
-            onChange={(e) => set({ timeoutMs: parseInt(e.target.value, 10) || 0 })}
-            disabled={readOnly}
-            title={t('endpoints.timeoutMsTip')}
-          />
-        </div>
+        <NumberField
+          id={id('timeout')}
+          label={t('endpoints.timeoutMs')}
+          tip={t('endpoints.timeoutMsTip')}
+          min={0}
+          max={INT_MAX}
+          {...bind('timeoutMs')}
+        />
       </div>
 
       <div className="form-row">
-        <div className="form-group">
-          <label className="form-label" title={t('endpoints.maxRequestBodySizeTip')}>{t('endpoints.maxRequestBodySize')}</label>
-          <input
-            type="number"
-            className="form-input"
-            value={form.maxRequestBodySize}
-            onChange={(e) => set({ maxRequestBodySize: parseInt(e.target.value, 10) || 0 })}
-            disabled={readOnly}
-            title={t('endpoints.maxRequestBodySizeTip')}
-          />
-        </div>
-        <div className="form-group">
-          <label className="form-label" title={t('endpoints.authContextHeaderTip')}>{t('endpoints.authContextHeader')}</label>
-          <input
-            type="text"
-            className="form-input"
-            value={form.authContextHeader}
-            onChange={(e) => set({ authContextHeader: e.target.value })}
-            disabled={readOnly || !form.includeAuthContextHeader}
-            placeholder="X-Auth-Context"
-            title={t('endpoints.authContextHeaderTip')}
-          />
-        </div>
+        <NumberField
+          id={id('retries')}
+          label={t('endpoints.maxRetries')}
+          tip={t('endpoints.maxRetriesTip')}
+          min={0}
+          max={10}
+          hint={t('endpoints.maxRetriesHint')}
+          {...bind('maxRetries')}
+        />
+        <TextField
+          id={id('sticky-header')}
+          label={t('endpoints.stickySessionHeader')}
+          tip={t('endpoints.stickySessionHeaderTip')}
+          placeholder={t('endpoints.stickySessionHeaderPlaceholder')}
+          hint={t('endpoints.stickySessionHeaderHint')}
+          mono
+          {...bind('stickySessionHeader')}
+          disabled={readOnly || !form.stickySessionEnabled}
+        />
       </div>
-
-      <div className="form-row">
-        <div className="form-group">
-          <label className="form-label" title={t('endpoints.maxRetriesTip')}>{t('endpoints.maxRetries')}</label>
-          <input
-            type="number"
-            className="form-input"
-            value={form.maxRetries}
-            onChange={(e) => set({ maxRetries: parseInt(e.target.value, 10) || 0 })}
-            disabled={readOnly}
-            title={t('endpoints.maxRetriesTip')}
-          />
-          <span className="form-hint">{t('endpoints.maxRetriesHint')}</span>
-        </div>
-        <div className="form-group">
-          <label className="form-label" title={t('endpoints.stickySessionHeaderTip')}>{t('endpoints.stickySessionHeader')}</label>
-          <input
-            type="text"
-            className="form-input"
-            value={form.stickySessionHeader}
-            onChange={(e) => set({ stickySessionHeader: e.target.value })}
-            disabled={readOnly || !form.stickySessionEnabled}
-            placeholder={t('endpoints.stickySessionHeaderPlaceholder')}
-            title={t('endpoints.stickySessionHeaderTip')}
-          />
-          <span className="form-hint">{t('endpoints.stickySessionHeaderHint')}</span>
-        </div>
-      </div>
-
       <div className="form-checks">
-        <label className="form-checkbox" title={t('endpoints.blockHttp10Tip')}>
-          <input
-            type="checkbox"
-            checked={form.blockHttp10}
-            onChange={(e) => set({ blockHttp10: e.target.checked })}
-            disabled={readOnly}
-            title={t('endpoints.blockHttp10Tip')}
-          />
-          {t('endpoints.blockHttp10')}
-        </label>
-        <label className="form-checkbox" title={t('endpoints.includeAuthContextHeaderTip')}>
-          <input
-            type="checkbox"
-            checked={form.includeAuthContextHeader}
-            onChange={(e) => set({ includeAuthContextHeader: e.target.checked })}
-            disabled={readOnly}
-            title={t('endpoints.includeAuthContextHeaderTip')}
-          />
-          {t('endpoints.includeAuthContextHeader')}
-        </label>
-        <label className="form-checkbox" title={t('endpoints.useGlobalBlockedHeadersTip')}>
-          <input
-            type="checkbox"
-            checked={form.useGlobalBlockedHeaders}
-            onChange={(e) => set({ useGlobalBlockedHeaders: e.target.checked })}
-            disabled={readOnly}
-            title={t('endpoints.useGlobalBlockedHeadersTip')}
-          />
-          {t('endpoints.useGlobalBlockedHeaders')}
-        </label>
-        <label className="form-checkbox" title={t('endpoints.stickySessionEnabledTip')}>
-          <input
-            type="checkbox"
-            checked={form.stickySessionEnabled}
-            onChange={(e) => set({ stickySessionEnabled: e.target.checked })}
-            disabled={readOnly}
-            title={t('endpoints.stickySessionEnabledTip')}
-          />
-          {t('endpoints.stickySessionEnabled')}
-        </label>
-        <label className="form-checkbox" title={t('endpoints.retryOn5xxTip')}>
-          <input
-            type="checkbox"
-            checked={form.retryOn5xx}
-            onChange={(e) => set({ retryOn5xx: e.target.checked })}
-            disabled={readOnly}
-            title={t('endpoints.retryOn5xxTip')}
-          />
-          {t('endpoints.retryOn5xx')}
-        </label>
+        <CheckField label={t('endpoints.retryOn5xx')} tip={t('endpoints.retryOn5xxTip')} {...check('retryOn5xx')} />
+        <CheckField
+          label={t('endpoints.stickySessionEnabled')}
+          tip={t('endpoints.stickySessionEnabledTip')}
+          {...check('stickySessionEnabled')}
+        />
+      </div>
+
+      <h4 className="ep-form-section" title={t('endpoints.sectionRequestTip')}>
+        {t('endpoints.sectionRequest')}
+      </h4>
+      <div className="form-row">
+        <NumberField
+          id={id('max-body')}
+          label={t('endpoints.maxRequestBodySize')}
+          tip={t('endpoints.maxRequestBodySizeTip')}
+          min={1}
+          max={INT_MAX}
+          {...bind('maxRequestBodySize')}
+        />
+        <TextField
+          id={id('auth-header')}
+          label={t('endpoints.authContextHeader')}
+          tip={t('endpoints.authContextHeaderTip')}
+          placeholder="x-sb-auth-context"
+          mono
+          {...bind('authContextHeader')}
+          disabled={readOnly || !form.includeAuthContextHeader}
+        />
+      </div>
+      <div className="form-checks">
+        <CheckField
+          label={t('endpoints.includeAuthContextHeader')}
+          tip={t('endpoints.includeAuthContextHeaderTip')}
+          {...check('includeAuthContextHeader')}
+        />
+        <CheckField
+          label={t('endpoints.useGlobalBlockedHeaders')}
+          tip={t('endpoints.useGlobalBlockedHeadersTip')}
+          {...check('useGlobalBlockedHeaders')}
+        />
+        <CheckField label={t('endpoints.blockHttp10')} tip={t('endpoints.blockHttp10Tip')} {...check('blockHttp10')} />
+      </div>
+
+      <h4 className="ep-form-section" title={t('endpoints.sectionLoggingTip')}>
+        {t('endpoints.sectionLogging')}
+      </h4>
+      <div className="form-checks">
+        <CheckField label={t('endpoints.logRequestFull')} tip={t('endpoints.logRequestFullTip')} {...check('logRequestFull')} />
+        <CheckField label={t('endpoints.logRequestBody')} tip={t('endpoints.logRequestBodyTip')} {...check('logRequestBody')} />
+        <CheckField label={t('endpoints.logResponseBody')} tip={t('endpoints.logResponseBodyTip')} {...check('logResponseBody')} />
+      </div>
+
+      <h4 className="ep-form-section" title={t('endpoints.sectionCaptureTip')}>
+        {t('endpoints.sectionCapture')}
+      </h4>
+      <div className="form-checks">
+        <CheckField
+          label={t('endpoints.captureRequestHeaders')}
+          tip={t('endpoints.captureRequestHeadersTip')}
+          {...check('captureRequestHeaders')}
+        />
+        <CheckField
+          label={t('endpoints.captureResponseHeaders')}
+          tip={t('endpoints.captureResponseHeadersTip')}
+          {...check('captureResponseHeaders')}
+        />
+        <CheckField
+          label={t('endpoints.captureRequestBody')}
+          tip={t('endpoints.captureRequestBodyTip')}
+          {...check('captureRequestBody')}
+        />
+        <CheckField
+          label={t('endpoints.captureResponseBody')}
+          tip={t('endpoints.captureResponseBodyTip')}
+          {...check('captureResponseBody')}
+        />
+      </div>
+      <div className="form-row ep-form-row--spaced">
+        <NumberField
+          id={id('cap-req')}
+          label={t('endpoints.maxCaptureRequestBodySize')}
+          tip={t('endpoints.maxCaptureRequestBodySizeTip')}
+          min={0}
+          max={INT_MAX}
+          {...bind('maxCaptureRequestBodySize')}
+        />
+        <NumberField
+          id={id('cap-res')}
+          label={t('endpoints.maxCaptureResponseBodySize')}
+          tip={t('endpoints.maxCaptureResponseBodySizeTip')}
+          min={0}
+          max={INT_MAX}
+          {...bind('maxCaptureResponseBodySize')}
+        />
       </div>
     </>
   );
@@ -993,6 +1194,7 @@ EndpointFormFields.propTypes = {
   disableIdentifier: PropTypes.bool,
   readOnly: PropTypes.bool,
   t: PropTypes.func.isRequired,
+  idPrefix: PropTypes.string,
 };
 
 // ---------------------------------------------------------------------------
@@ -1006,11 +1208,13 @@ function PatternLegend({ t }) {
   ];
   return (
     <aside className="ep-pattern-legend" aria-label={t('routePattern.legendTitle')}>
-      <h3 className="ep-pattern-legend__title">{t('routePattern.legendTitle')}</h3>
+      <h3 className="ep-pattern-legend__title" title={t('routePattern.legendTitleTip')}>
+        {t('routePattern.legendTitle')}
+      </h3>
       <dl className="ep-pattern-legend__list">
         {rows.map((r) => (
           <div className="ep-pattern-legend__item" key={r.pattern}>
-            <dt>
+            <dt title={r.desc}>
               <code className="ep-code">{r.pattern}</code>
               <span className="ep-pattern-legend__kind">{r.label}</span>
             </dt>
@@ -1031,7 +1235,7 @@ PatternLegend.propTypes = {
 function RoutesTab({
   t,
   isAdmin,
-  routes,
+  routesTable,
   newRoute,
   setNewRoute,
   onAddRoute,
@@ -1044,6 +1248,7 @@ function RoutesTab({
     {
       key: 'httpMethod',
       label: t('endpoints.httpMethod'),
+      tooltip: t('endpoints.colMethodTip'),
       width: 120,
       render: (row) =>
         editingRoute && editingRoute.id === row.id ? (
@@ -1051,6 +1256,7 @@ function RoutesTab({
             className="form-input"
             value={editingRoute.httpMethod}
             onChange={(e) => setEditingRoute({ ...editingRoute, httpMethod: e.target.value })}
+            aria-label={t('endpoints.httpMethod')}
             title={t('endpoints.httpMethodTip')}
           >
             {HTTP_METHODS.map((m) => (
@@ -1060,12 +1266,13 @@ function RoutesTab({
             ))}
           </select>
         ) : (
-          <MethodBadge method={row.httpMethod} />
+          <MethodBadge method={row.httpMethod} title={t('endpoints.methodBadgeTip', { method: row.httpMethod })} />
         ),
     },
     {
       key: 'urlPattern',
       label: t('endpoints.urlPattern'),
+      tooltip: t('endpoints.colUrlPatternTip'),
       mono: true,
       render: (row) =>
         editingRoute && editingRoute.id === row.id ? (
@@ -1074,11 +1281,12 @@ function RoutesTab({
             className="form-input"
             value={editingRoute.urlPattern}
             onChange={(e) => setEditingRoute({ ...editingRoute, urlPattern: e.target.value })}
+            aria-label={t('endpoints.urlPattern')}
             title={t('endpoints.urlPatternTip')}
           />
         ) : (
           <span className="ep-route-line">
-            <code className="ep-code">{row.urlPattern}</code>
+            <code className="ep-code" title={routePatternTip(t, row.urlPattern)}>{row.urlPattern}</code>
             <CatchAllBadge pattern={row.urlPattern} />
           </span>
         ),
@@ -1086,6 +1294,7 @@ function RoutesTab({
     {
       key: 'requiresAuthentication',
       label: t('endpoints.requiresAuth'),
+      tooltip: t('endpoints.colRequiresAuthTip'),
       width: 140,
       render: (row) =>
         editingRoute && editingRoute.id === row.id ? (
@@ -1094,11 +1303,15 @@ function RoutesTab({
               type="checkbox"
               checked={editingRoute.requiresAuthentication}
               onChange={(e) => setEditingRoute({ ...editingRoute, requiresAuthentication: e.target.checked })}
+              aria-label={t('endpoints.requiresAuth')}
               title={t('endpoints.requiresAuthTip')}
             />
           </label>
         ) : (
-          <Badge tone={row.requiresAuthentication ? 'success' : 'neutral'}>
+          <Badge
+            tone={row.requiresAuthentication ? 'success' : 'neutral'}
+            title={row.requiresAuthentication ? t('endpoints.authRequiredTip') : t('endpoints.authPublicTip')}
+          >
             {row.requiresAuthentication ? t('endpoints.authRequired') : t('endpoints.authPublic')}
           </Badge>
         ),
@@ -1106,6 +1319,7 @@ function RoutesTab({
     {
       key: 'actions',
       label: '',
+      tooltip: t('endpoints.colRouteActionsTip'),
       isAction: true,
       align: 'end',
       width: 96,
@@ -1114,10 +1328,15 @@ function RoutesTab({
         if (editingRoute && editingRoute.id === row.id) {
           return (
             <div className="ep-row-actions">
-              <button type="button" className="btn btn-primary btn-sm" onClick={onSaveRouteEdit}>
+              <button type="button" className="btn btn-primary btn-sm" onClick={onSaveRouteEdit} title={t('endpoints.saveRouteTip')}>
                 {t('common.save')}
               </button>
-              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEditingRoute(null)}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setEditingRoute(null)}
+                title={t('endpoints.cancelRouteTip')}
+              >
                 {t('common.cancel')}
               </button>
             </div>
@@ -1125,12 +1344,16 @@ function RoutesTab({
         }
         return (
           <ActionMenu
-            items={entityActions(t, {
-              onEdit: () => setEditingRoute({ ...row }),
-              onDelete: () => onDeleteRoute(row),
-              canEdit: isAdmin,
-              canDelete: isAdmin,
-            })}
+            label={t('endpoints.routeActionsFor', { route: `${row.httpMethod} ${row.urlPattern}` })}
+            items={withItemTips(
+              entityActions(t, {
+                onEdit: () => setEditingRoute({ ...row }),
+                onDelete: () => onDeleteRoute(row),
+                canEdit: isAdmin,
+                canDelete: isAdmin,
+              }),
+              { edit: t('endpoints.menuEditRouteTip'), delete: t('endpoints.menuDeleteRouteTip') }
+            )}
           />
         );
       },
@@ -1167,23 +1390,28 @@ function RoutesTab({
             <label className="form-checkbox" title={t('endpoints.requiresAuthTip')}>
               <input
                 type="checkbox"
+                aria-label={t('endpoints.requiresAuth')}
                 checked={newRoute.requiresAuthentication}
                 onChange={(e) => setNewRoute({ ...newRoute, requiresAuthentication: e.target.checked })}
                 title={t('endpoints.requiresAuthTip')}
               />
               {t('endpoints.requiresAuth')}
             </label>
-            <button type="button" className="btn btn-primary" onClick={onAddRoute}>
+            <button type="button" className="btn btn-primary" onClick={onAddRoute} title={t('endpoints.addRouteTip')}>
               <Icons.Plus size={16} />
               {t('endpoints.addRoute')}
             </button>
           </div>
         )}
 
+        <TablePagination {...routesTable.paginationProps}>
+          <TableSearch {...routesTable.searchProps} title={t('endpoints.routesSearchTip')} />
+        </TablePagination>
         <DataTable
           columns={columns}
-          rows={routes}
+          rows={routesTable.rows}
           rowKey={(row) => row.id}
+          {...routesTable.tableProps}
           onRowClick={
             isAdmin
               ? (row) => {
@@ -1202,7 +1430,7 @@ function RoutesTab({
 RoutesTab.propTypes = {
   t: PropTypes.func.isRequired,
   isAdmin: PropTypes.bool,
-  routes: PropTypes.array.isRequired,
+  routesTable: PropTypes.object.isRequired,
   newRoute: PropTypes.object.isRequired,
   setNewRoute: PropTypes.func.isRequired,
   onAddRoute: PropTypes.func.isRequired,
@@ -1217,9 +1445,10 @@ RoutesTab.propTypes = {
 function OriginsTab({
   t,
   isAdmin,
-  mappings,
+  mappingsTable,
   originByIdentifier,
-  unmappedOrigins,
+  originsLookup,
+  boundOrigins,
   attachValue,
   setAttachValue,
   onAttach,
@@ -1242,25 +1471,38 @@ function OriginsTab({
     {
       key: 'originIdentifier',
       label: t('endpoints.origin'),
+      tooltip: t('endpoints.colOriginTip'),
       mono: true,
       render: (row) => <CopyableId value={row.originIdentifier} />,
     },
     {
       key: 'name',
       label: t('endpoints.name'),
+      tooltip: t('endpoints.colOriginNameTip'),
       render: (row) => {
         const o = originByIdentifier(row.originIdentifier);
-        return o?.name || <span className="ep-muted">{t('common.none')}</span>;
+        if (!o) {
+          return (
+            <span className="ep-muted" title={t('endpoints.originMissingTip')}>
+              {t('common.none')}
+            </span>
+          );
+        }
+        return o.name || <span className="ep-muted" title={t('endpoints.nameEmptyTip')}>{t('common.none')}</span>;
       },
     },
     {
       key: 'host',
       label: t('origins.hostname'),
+      tooltip: t('endpoints.colOriginHostTip'),
       render: (row) => {
         const o = originByIdentifier(row.originIdentifier);
-        if (!o) return <span className="ep-muted">—</span>;
+        if (!o) return <span className="ep-muted" title={t('endpoints.originMissingTip')}>—</span>;
         return (
-          <code className="ep-code">
+          <code
+            className="ep-code"
+            title={t('endpoints.originHostCellTip', { url: `${o.ssl ? 'https' : 'http'}://${o.hostname}:${o.port}` })}
+          >
             {o.hostname}:{o.port}
           </code>
         );
@@ -1269,32 +1511,52 @@ function OriginsTab({
     {
       key: 'weight',
       label: t('endpoints.weight'),
+      tooltip: t('endpoints.weightTip'),
       align: 'end',
       render: (row) =>
-        row.weight === 0 ? <Badge tone="warning">{t('endpoints.drained')}</Badge> : (row.weight ?? 100),
+        row.weight === 0 ? (
+          <Badge tone="warning" title={t('endpoints.drainedTip')}>
+            {t('endpoints.drained')}
+          </Badge>
+        ) : (
+          <span title={t('endpoints.weightCellTip', { weight: row.weight ?? 100 })}>{row.weight ?? 100}</span>
+        ),
     },
-    { key: 'priority', label: t('endpoints.priority'), align: 'end', render: (row) => row.priority ?? 0 },
+    {
+      key: 'priority',
+      label: t('endpoints.priority'),
+      tooltip: t('endpoints.priorityTip'),
+      align: 'end',
+      render: (row) => (
+        <span title={t('endpoints.priorityCellTip', { priority: row.priority ?? 0 })}>{row.priority ?? 0}</span>
+      ),
+    },
     {
       key: 'canary',
       label: t('endpoints.canary'),
+      tooltip: t('endpoints.colCanaryTip'),
       render: (row) =>
         row.canaryHeader ? (
-          <code className="ep-code">
+          <code
+            className="ep-code"
+            title={t('endpoints.canaryCellTip', { header: row.canaryHeader, value: row.canaryValue ?? '' })}
+          >
             {row.canaryHeader}={row.canaryValue}
           </code>
         ) : (
-          <span className="ep-muted">—</span>
+          <span className="ep-muted" title={t('endpoints.canaryNoneTip')}>—</span>
         ),
     },
     {
       key: 'actions',
       label: '',
+      tooltip: t('endpoints.colMappingActionsTip'),
       isAction: true,
       align: 'end',
       width: 96,
       render: (row) =>
         isAdmin ? (
-          <button type="button" className="btn btn-danger btn-sm" onClick={() => onDetach(row)}>
+          <button type="button" className="btn btn-danger btn-sm" onClick={() => onDetach(row)} title={t('endpoints.detachTip')}>
             {t('endpoints.detach')}
           </button>
         ) : null,
@@ -1317,28 +1579,32 @@ function OriginsTab({
       {isAdmin && (
         <div className="ep-attach">
           <div className="ep-inline-form">
-            <select
-              className="form-input ep-inline-form__grow"
+            <EntityLookup
+              className="ep-inline-form__grow"
               value={attachValue}
-              onChange={(e) => setAttachValue(e.target.value)}
-              disabled={unmappedOrigins.length === 0}
-              aria-label={t('endpoints.selectOrigin')}
+              onChange={(identifier, item) => setAttachValue(identifier, item)}
+              fetchPage={originsLookup.fetchPage}
+              resolve={originsLookup.resolve}
+              getValue={originsLookup.getValue}
+              getLabel={originsLookup.getLabel}
+              getDetail={originsLookup.getDetail}
+              isOptionDisabled={(o) => Array.isArray(boundOrigins) && boundOrigins.includes(o.identifier)}
+              getOptionTip={(o) =>
+                Array.isArray(boundOrigins) && boundOrigins.includes(o.identifier)
+                  ? t('endpoints.originAlreadyMappedTip', { name: o.name || o.identifier })
+                  : t('endpoints.originOptionTip', { name: o.name || o.identifier })
+              }
+              placeholder={t('endpoints.selectOrigin')}
+              ariaLabel={t('endpoints.selectOrigin')}
               title={t('endpoints.selectOriginTip')}
-            >
-              <option value="">
-                {unmappedOrigins.length === 0 ? t('endpoints.allOriginsMapped') : t('endpoints.selectOrigin')}
-              </option>
-              {unmappedOrigins.map((o) => (
-                <option key={o.guid} value={o.identifier}>
-                  {o.name || o.identifier} ({o.hostname}:{o.port})
-                </option>
-              ))}
-            </select>
+            />
             <input
               type="number"
               className="form-input ep-attach__num"
               value={attachWeight}
-              onChange={(e) => setAttachWeight(parseInt(e.target.value, 10) || 0)}
+              min={0}
+              max={10000}
+              onChange={(e) => setAttachWeight(Math.min(10000, Math.max(0, parseInt(e.target.value, 10) || 0)))}
               aria-label={t('endpoints.weight')}
               title={t('endpoints.weightTip')}
             />
@@ -1346,7 +1612,9 @@ function OriginsTab({
               type="number"
               className="form-input ep-attach__num"
               value={attachPriority}
-              onChange={(e) => setAttachPriority(parseInt(e.target.value, 10) || 0)}
+              min={0}
+              max={1000}
+              onChange={(e) => setAttachPriority(Math.min(1000, Math.max(0, parseInt(e.target.value, 10) || 0)))}
               aria-label={t('endpoints.priority')}
               title={t('endpoints.priorityTip')}
             />
@@ -1368,19 +1636,36 @@ function OriginsTab({
               placeholder={t('endpoints.canaryValuePlaceholder')}
               title={t('endpoints.canaryValueTip')}
             />
-            <button type="button" className="btn btn-primary" onClick={submitAttach} disabled={!attachValue}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={submitAttach}
+              disabled={!attachValue}
+              title={attachValue ? t('endpoints.attachOriginTip') : t('endpoints.attachOriginDisabledTip')}
+            >
               <Icons.Plus size={16} />
               {t('endpoints.attachOrigin')}
             </button>
           </div>
-          <p className="form-hint">{t('endpoints.mappingParamsHint')}</p>
+          <p className="form-hint" title={t('endpoints.mappingParamsHintTip')}>
+            {t('endpoints.mappingParamsHint')}
+          </p>
         </div>
       )}
 
-      {mappings.length === 0 ? (
-        <EmptyState message={t('endpoints.originsEmpty')} hint={t('endpoints.originsEmptyHint')} />
+      <TablePagination {...mappingsTable.paginationProps} />
+      {mappingsTable.total === 0 && !mappingsTable.loading && !mappingsTable.error ? (
+        <div title={t('endpoints.originsEmptyTip')}>
+          <EmptyState message={t('endpoints.originsEmpty')} hint={t('endpoints.originsEmptyHint')} />
+        </div>
       ) : (
-        <DataTable columns={columns} rows={mappings} rowKey={(row) => row.id} emptyMessage={t('endpoints.originsEmpty')} />
+        <DataTable
+          columns={columns}
+          rows={mappingsTable.rows}
+          rowKey={(row) => row.id}
+          {...mappingsTable.tableProps}
+          emptyMessage={t('endpoints.originsEmpty')}
+        />
       )}
     </div>
   );
@@ -1389,9 +1674,10 @@ function OriginsTab({
 OriginsTab.propTypes = {
   t: PropTypes.func.isRequired,
   isAdmin: PropTypes.bool,
-  mappings: PropTypes.array.isRequired,
+  mappingsTable: PropTypes.object.isRequired,
   originByIdentifier: PropTypes.func.isRequired,
-  unmappedOrigins: PropTypes.array.isRequired,
+  originsLookup: PropTypes.object.isRequired,
+  boundOrigins: PropTypes.arrayOf(PropTypes.string),
   attachValue: PropTypes.string.isRequired,
   setAttachValue: PropTypes.func.isRequired,
   onAttach: PropTypes.func.isRequired,

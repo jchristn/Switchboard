@@ -225,6 +225,7 @@ namespace Switchboard.Core.Models
         /// (<c>*.example.com</c>, which matches any subdomain but not the apex). Comparison is
         /// case-insensitive and ignores the port. Empty (the default) matches any host. When several
         /// endpoints match a request, exact hosts are preferred over wildcards, and wildcards over "any".
+        /// At most 64 entries (<see cref="Switchboard.Core.Policies.PolicyValidator.MaxHosts"/>); the management API rejects more with 400.
         /// </summary>
         public List<string> Hosts
         {
@@ -235,6 +236,7 @@ namespace Switchboard.Core.Models
         /// <summary>
         /// Conditions on request headers, query parameters, or cookies that every route of this endpoint
         /// requires in addition to path and method. Default is empty.
+        /// At most 64 entries (<see cref="Switchboard.Core.Policies.PolicyValidator.MaxMatchConditions"/>); the management API rejects more with 400.
         /// </summary>
         public List<MatchCondition> MatchConditions
         {
@@ -244,6 +246,7 @@ namespace Switchboard.Core.Models
 
         /// <summary>
         /// Header rules applied to forwarded requests and to responses, in order. Default is empty.
+        /// At most 128 entries (<see cref="Switchboard.Core.Policies.PolicyValidator.MaxHeaderRules"/>); the management API rejects more with 400.
         /// </summary>
         public List<HeaderRule> HeaderRules
         {
@@ -320,7 +323,26 @@ namespace Switchboard.Core.Models
         }
 
         /// <summary>
+        /// Response compression (gzip, Brotli, deflate). Disabled by default. Never null.
+        /// </summary>
+        public CompressionPolicy Compression
+        {
+            get => _Compression;
+            set => _Compression = value ?? new CompressionPolicy();
+        }
+
+        /// <summary>
+        /// Response caching. Disabled by default. Never null.
+        /// </summary>
+        public CachePolicy Cache
+        {
+            get => _Cache;
+            set => _Cache = value ?? new CachePolicy();
+        }
+
+        /// <summary>
         /// Explicit key-to-origin pinning rules, evaluated before all other origin selection. Default is empty.
+        /// At most 64 entries (<see cref="Switchboard.Core.Policies.PolicyValidator.MaxPinningRules"/>); the management API rejects more with 400.
         /// </summary>
         public List<PinningRule> PinningRules
         {
@@ -344,6 +366,8 @@ namespace Switchboard.Core.Models
         private MaintenancePolicy _Maintenance = new MaintenancePolicy();
         private RetryPolicy _RetryPolicy = new RetryPolicy();
         private TimeoutPolicy _Timeouts = new TimeoutPolicy();
+        private CompressionPolicy _Compression = new CompressionPolicy();
+        private CachePolicy _Cache = new CachePolicy();
         private List<PinningRule> _PinningRules = new List<PinningRule>();
 #nullable restore
 

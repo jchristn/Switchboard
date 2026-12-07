@@ -1,0 +1,48 @@
+#
+# Automatic TLS (ACME) demo with Pebble, Let's Encrypt's test ACME server
+# Usage: docker compose -f compose.yaml -f compose.acme.yaml up -d
+#
+# Layered on compose.yaml: Switchboard runs with sb.acme.json, which turns on Acme and points it at Pebble.
+# Pebble validates switchboard.acme.test (a network alias of the switchboard container) over HTTP-01 on port
+# 8080, issues a certificate, and Switchboard serves it on https://localhost:8000. Pebble is for testing only:
+# its certificates are trusted by nothing, and it forgets everything when it restarts.
+#
+#   curl --cacert <(curl -sk https://localhost:15000/roots/0) \
+#        --resolve switchboard.acme.test:8000:127.0.0.1 https://switchboard.acme.test:8000/
+#
+# For real certificates, set Acme in your own settings instead (see README, "Automatic TLS").
+#
+
+services:
+
+  switchboard:
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./sb.acme.json:/app/sb.json
+      - ./acme/pebble.minica.pem:/app/acme/pebble.minica.pem:ro
+    depends_on:
+      - pebble
+    networks:
+      default:
+        aliases:
+          - switchboard.acme.test
+
+  #
+  # Pebble (https://github.com/letsencrypt/pebble)
+  # Directory on https://localhost:14000/dir; the root that signs its certificates is on
+  # https://localhost:15000/roots/0 (a new one each time Pebble starts).
+  #
+
+  pebble:
+    container_name: 'switchboard-pebble'
+    image: 'ghcr.io/letsencrypt/pebble:2.10.3'
+    command: -config /pebble-config.json
+    environment:
+      - PEBBLE_VA_NOSLEEP=1
+    ports:
+      - "127.0.0.1:14000:14000"
+      - "127.0.0.1:15000:15000"
+    volumes:
+      - ./acme/pebble-config.json:/pebble-config.json:ro
+    restart: unless-stopped

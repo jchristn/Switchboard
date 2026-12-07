@@ -168,7 +168,7 @@
 .sb-chart__tooltip {
   position: fixed;
   z-index: var(--z-toast);
-  max-width: 260px;
+  max-width: 300px;
   padding: var(--spacing-2) var(--spacing-3);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
@@ -177,6 +177,50 @@
   font-size: var(--font-size-xs);
   box-shadow: var(--shadow-lg);
   pointer-events: none;
+}
+
+.sb-chart__tip {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 200px;
+}
+
+.sb-chart__tip-time {
+  font-weight: 600;
+  margin-bottom: var(--spacing-1);
+}
+
+.sb-chart__tip-note {
+  font-weight: 400;
+  color: var(--color-text-muted);
+}
+
+.sb-chart__tip-row {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--spacing-3);
+}
+
+.sb-chart__tip-row > span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-1);
+  color: var(--color-text-muted);
+}
+
+.sb-chart__tip-hint {
+  margin-top: var(--spacing-1);
+  color: var(--color-text-subtle);
+}
+
+.sb-chart__swatch--sm {
+  width: 8px;
+  height: 8px;
+}
+
+.sb-chart__legend-item {
+  cursor: help;
 }
 
 /* Loading overlay: dims the plot (which may still show the previous range) and shows a spinner. */

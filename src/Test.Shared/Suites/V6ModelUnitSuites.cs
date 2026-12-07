@@ -153,6 +153,15 @@ namespace Test.Shared
                 MaxRetryAfterMs = 900
             };
             target.Timeouts = new TimeoutPolicy { ConnectTimeoutMs = 1500, ResponseHeadersTimeoutMs = 2500, IdleTimeoutMs = 3500 };
+            target.Compression = new CompressionPolicy
+            {
+                Enabled = true,
+                Encodings = new List<CompressionEncodingEnum> { CompressionEncodingEnum.Gzip, CompressionEncodingEnum.Deflate },
+                Level = CompressionLevelEnum.SmallestSize,
+                MinSizeBytes = 2048,
+                ContentTypes = new List<string> { "application/json", "text/*" },
+                CompressStreaming = false
+            };
             target.PinningRules = new List<PinningRule>
             {
                 new PinningRule
@@ -231,6 +240,10 @@ namespace Test.Shared
             Check.True(rp.BackoffBaseMs == 50 && rp.BackoffMaxMs == 500 && !rp.Jitter && rp.BudgetPercent == 20 && rp.BudgetMinRetries == 7 && rp.BudgetWindowSeconds == 30 && !rp.RespectRetryAfter && rp.MaxRetryAfterMs == 900, label + " Retry scalars");
 
             Check.True(p.Timeouts.ConnectTimeoutMs == 1500 && p.Timeouts.ResponseHeadersTimeoutMs == 2500 && p.Timeouts.IdleTimeoutMs == 3500, label + " Timeouts");
+
+            CompressionPolicy cp = p.Compression;
+            Check.True(cp.Enabled && String.Join("|", cp.Encodings) == "Gzip|Deflate" && cp.Level == CompressionLevelEnum.SmallestSize
+                && cp.MinSizeBytes == 2048 && String.Join("|", cp.ContentTypes) == "application/json|text/*" && !cp.CompressStreaming, label + " Compression");
 
             Check.Equal(1, p.PinningRules.Count, label + " Pinning count");
             PinningRule pr = p.PinningRules[0];
@@ -887,6 +900,8 @@ namespace Test.Shared
                 M("RetryCodes", p => p.RetryPolicy.RetryOnStatusCodes.Add(504)),
                 M("RetryJitter", p => p.RetryPolicy.Jitter = true),
                 M("TimeoutIdle", p => p.Timeouts.IdleTimeoutMs = 1),
+                M("CompressionLevel", p => p.Compression.Level = CompressionLevelEnum.Fastest),
+                M("CompressionTypes", p => p.Compression.ContentTypes.Add("image/svg+xml")),
                 M("PinningFallback", p => p.PinningRules[0].Fallback = PinningFallbackEnum.Pool),
                 M("PinningValues", p => p.PinningRules[0].Values.Add("initech")),
                 M("PinningRemoved", p => p.PinningRules.Clear())
@@ -1153,7 +1168,7 @@ namespace Test.Shared
                     foreach (IEndpointPolicies p in new IEndpointPolicies[] { new EndpointPolicySet(), new ApiEndpoint(), new ApiEndpointConfig("e") })
                     {
                         p.Hosts = null!; p.MatchConditions = null!; p.HeaderRules = null!; p.RateLimit = null!; p.Affinity = null!;
-                        p.Authentication = null!; p.IpFilter = null!; p.Maintenance = null!; p.RetryPolicy = null!; p.Timeouts = null!; p.PinningRules = null!;
+                        p.Authentication = null!; p.IpFilter = null!; p.Maintenance = null!; p.RetryPolicy = null!; p.Timeouts = null!; p.Compression = null!; p.PinningRules = null!;
                         p.Cors = null;
                         AssertEndpointDefaults(p, p.GetType().Name);
                     }
@@ -1271,7 +1286,7 @@ namespace Test.Shared
                     {
                         typeof(HeaderRule), typeof(RateLimitPolicy), typeof(CorsPolicy), typeof(AffinityCookieSettings), typeof(AffinityPolicy),
                         typeof(StaticApiKey), typeof(ApiKeyAuthSettings), typeof(JwtAuthSettings), typeof(EndpointAuthenticationPolicy),
-                        typeof(IpFilterPolicy), typeof(MatchCondition), typeof(MaintenancePolicy), typeof(RetryPolicy), typeof(TimeoutPolicy),
+                        typeof(IpFilterPolicy), typeof(MatchCondition), typeof(MaintenancePolicy), typeof(RetryPolicy), typeof(TimeoutPolicy), typeof(CompressionPolicy), typeof(CachePolicy),
                         typeof(PinningRule), typeof(ErrorResponseTemplate), typeof(ForwardingSettings), typeof(HealthCheckRules), typeof(OriginConnectionSettings)
                     };
                     Check.Equal(expected.Length, PolicySchemaBuilder.PolicyTypes.Count, "count");
@@ -1441,7 +1456,7 @@ namespace Test.Shared
 
         private static readonly string[] EndpointPolicyNames = new[]
         {
-            "Hosts", "MatchConditions", "HeaderRules", "RateLimit", "Cors", "Affinity", "Authentication", "IpFilter", "Maintenance", "RetryPolicy", "Timeouts", "PinningRules"
+            "Hosts", "MatchConditions", "HeaderRules", "RateLimit", "Cors", "Affinity", "Authentication", "IpFilter", "Maintenance", "RetryPolicy", "Timeouts", "Compression", "Cache", "PinningRules"
         };
 
         private static Dictionary<string, object> Props(Dictionary<string, object> schema)

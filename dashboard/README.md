@@ -1,8 +1,34 @@
 # Switchboard Dashboard
 
-The management console for a Switchboard server. It talks to the management API under
-`/_sb/v1.0` with a bearer token you provide on the connect screen, and it never persists anything
-server-side of its own — everything it shows comes from the API.
+Version 6.0.0. The management console for a Switchboard server. It talks to the management API under
+`/_sb/v1.0` with a bearer token you provide on the connect screen, or with the session token returned by a
+username and password sign-in (`POST /login`), and it never persists anything
+server-side of its own — everything it shows comes from the API. The user guide is
+[docs/DASHBOARD-GUIDE.md](../docs/DASHBOARD-GUIDE.md).
+
+## Features
+
+- Overview with KPI tiles, a request activity chart, health alerts, and quick actions
+- Server-paged tables everywhere: search, sort by name or creation time, page size, first/previous/jump/
+  next/last, and totals all come from the API's `EnumerationResult`
+- Request history with a time-bucket chart, method/status/success/endpoint/origin/path/time filters applied
+  by the server, request details, replay in the API Explorer, and cleanup
+- Origin servers with health history, health check rules, and connection settings
+- API endpoints with routes, origin mappings (weight, priority, canary), and a policy editor for hosts,
+  match conditions, header rules, rate limit, CORS, affinity, API key and JWT authentication, IP filter,
+  maintenance mode, retry policy, timeouts, response compression, response caching, and pinning rules; active policies
+  show as badges in the endpoint list
+- Response cache store settings, and cache statistics with purging (everything, one endpoint, one path, or a path
+  prefix) on the Settings page
+- Automatic TLS (ACME) settings, and the certificate's status with a "Renew now" action, on the Settings page
+- URL rewrites, blocked headers, users (set password, reset password with a one-time temporary password),
+  and credentials (API key endpoint scoping, reveal token)
+- Password sign-in, a forced change-password screen, and a change-password item in the account menu
+- Settings on one page, including the v6 global `Forwarding`, `Cors`, `ErrorResponses`, and
+  `AffinityCookieSecret`, listener protocols, and restart handling
+- API Explorer driven by the management OpenAPI document
+- Observability page for the telemetry pipeline
+- Setup wizard and guided tour, light and dark themes, a hover tooltip on every control, and 14 languages
 
 ## Running it
 
@@ -12,12 +38,20 @@ npm run dev        # Vite dev server on :5173, proxying /_sb to http://localhost
 npm run build      # production build into dist/
 npm run preview    # serve the production build
 npm run lint       # eslint, zero-warning gate
-npm run test       # vitest unit/component tests
+npm run format     # prettier over src/
+npm run test       # vitest unit/component tests (jsdom)
+npm run test:watch # vitest in watch mode
+```
+
+To build the Docker image (nginx serving `dist/`):
+
+```bash
+docker build -t jchristn77/switchboard-ui:v6.0.0 .
 ```
 
 The dev server proxies the management API, so point a Switchboard server at `localhost:8000` (or
-change the proxy target in `vite.config.js`) and connect with an admin token — `sbadmin` on a
-fresh install.
+change the proxy target in `vite.config.js`) and sign in with email `admin@switchboard` and password
+`password`, or with the admin token `sbadmin` (the defaults on a fresh install).
 
 ## Stack
 
@@ -33,13 +67,17 @@ src/
   main.jsx, App.jsx            # entry + routes (PrivateRoute guards session restore)
   index.css                    # design tokens (light/dark) + base reset
   version.js
-  i18n/                        # i18next setup, locale registry, formatters, en/de/ja/ar catalogs
+  i18n/                        # i18next setup, locale registry, formatters, one catalog per locale
   context/                     # AuthContext, AppContext, OnboardingContext
-  hooks/                       # useFormatters
+  hooks/                       # useFormatters, useServerTable, usePersistentPageSize, useResolved
   utils/api.js                 # the single ApiClient (fetch), ApiError
+  utils/enumeration.js         # the shared enumeration query builder and EnumerationResult normalizer
+  utils/lookups.js             # bounded endpoint/origin/user lookups for pickers and label resolution
+  utils/policies.js            # policy defaults, normalization, client-side validation, badges
   components/
     ui/                        # reusable library (see below) + co-located CSS
     common/                    # Sidebar, Topbar, navConfig, LanguageSelector, Toast, ...
+    policies/                  # endpoint/origin policy editors, global policy settings, badges
     onboarding/                # SetupWizard, Tour
     views/                     # one file per route (Overview, History, Origins, ...)
   test/setup.js
@@ -51,7 +89,8 @@ One import surface (`import { ... } from '../ui'`) for every reusable primitive:
 `TablePagination`, a portalled `ActionMenu` fed by the `entityActions` factory, `Modal` /
 `ConfirmModal` / `JsonViewerModal`, `ActivityChart`, `Metric` / `PageHeader`, the `Badge` family,
 `CopyButton` / `CopyableId`, `FilterBar`, `Segmented`, `Collapsible`, `EmptyState` / `ErrorBanner`,
-and the `Icons` namespace. Build page-level views out of these rather than one-off markup.
+`TableSearch`, `EntityLookup` (bounded search-as-you-type picker), `PasswordInput`, `SecretField`
+(masked secret with show/hide and copy), and the `Icons` namespace. Build page-level views out of these rather than one-off markup.
 
 ## Conventions worth knowing
 
@@ -59,7 +98,7 @@ and the `Icons` namespace. Build page-level views out of these rather than one-o
   z-index ramp are CSS variables in `index.css`, with a `[data-theme="dark"]` override block.
   Components reference the semantic aliases (`--color-surface`, `--color-text-muted`,
   `--color-accent`, …). Layout uses logical properties (`margin-inline`, `inset-inline-start`) so
-  the Farsi (Persian) RTL locale lays out correctly.
+  the Arabic and Persian RTL locales lay out correctly.
 - **Every string is a key.** No hardcoded UI text — components call `t('...')` and format numbers,
   dates, durations, and bytes through `useFormatters()` so output follows the active locale. Add
   new strings to `src/i18n/locales/en/translation.json`; the other catalogs mirror its key set.
@@ -67,15 +106,26 @@ and the `Icons` namespace. Build page-level views out of these rather than one-o
   dispatches `auth:unauthorized`, which drops the session; an authorization failure
   (`403`/`AuthorizationFailed`) is surfaced to the caller instead, so a read-only user is not logged
   out for attempting a write.
+- **Never fetch a whole collection.** Collections are read with the `enumerate*` methods, which take
+  `{ page, pageSize, ordering, search, filters, createdAfterUtc, createdBeforeUtc }` and build the query
+  string with `buildEnumerationParams` (`skip = (page - 1) * maxResults`, `maxResults` at most 1000).
+  Remote tables use `useServerTable`, which keeps only the current page; `DataTable` switches to server
+  mode when given `onSortChange` (only columns with `sortField: 'Name' | 'Created'` sort). Pickers use
+  `EntityLookup` with at most 50 results and resolve the selected value by ID through `utils/lookups.js`.
+  Counts read `totalRecords` from a `maxResults=1` request.
+- **Sessions.** `AuthContext` stores the session token from `POST /login` exactly like a pasted token,
+  plus the method (`token` or `session`). Signing out of a session also calls `POST /logout`. A
+  `403 PasswordChangeRequired` from any call dispatches `auth:passwordChangeRequired`, and the protected
+  routes then show the change-password screen (`PUT /me/password`) until it succeeds.
 - **Restart-required vs. live.** The settings editor tags each field the server reports in
   `restartRequiredSettings`; everything else applies on save. The restart control exits the server
   process and waits for it to come back (the container's restart policy brings it up).
 
 ## Internationalization
 
-Nine languages ship complete: English, Spanish, German, French, Portuguese, Mandarin (Simplified),
-Cantonese (Traditional), Japanese, and Farsi (Persian, right-to-left). The language selector is on
-the login screen and in the topbar; the choice persists and sets `document.documentElement`
-`lang`/`dir`. Append
-`?lang=cimode` to see raw keys, or `?lang=de` to force a locale. To add a language, add an entry to
-`src/i18n/localeRegistry.js` and a catalog under `src/i18n/locales/<code>/`.
+Fourteen languages ship: English, Spanish, Portuguese, French, Italian, German, Mandarin Chinese,
+Cantonese, Japanese, Russian, Malay, Hindi, Arabic (right-to-left), and Persian (right-to-left). The
+language selector is on the login screen and in the topbar; the choice persists and sets
+`document.documentElement` `lang`/`dir`. Append `?lang=cimode` to see raw keys, or `?lang=de` to force a
+locale. To add a language, add an entry to `src/i18n/localeRegistry.js` and a catalog under
+`src/i18n/locales/<code>/`.

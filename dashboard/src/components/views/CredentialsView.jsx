@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, createElement } from 'react';
+import { useState, useMemo, createElement } from 'react';
 import PropTypes from 'prop-types';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../context/AuthContext';
@@ -15,10 +15,16 @@ import {
   Badge,
   CopyableId,
   CopyButton,
+  SecretField,
+  TableSearch,
+  EntityLookup,
   Icons,
 } from '../ui';
 import './ResourceViews.css';
-import { usePersistentPageSize } from '../../hooks/usePersistentPageSize';
+import { useServerTable } from '../../hooks/useServerTable';
+import { useResolved } from '../../hooks/useResolved';
+import { endpointLookup, userLookup } from '../../utils/lookups';
+import { serverMessage } from '../../utils/password';
 import ApiKeyEndpointsPicker from '../policies/ApiKeyEndpointsPicker';
 
 const EMPTY_FORM = {
@@ -30,11 +36,25 @@ const EMPTY_FORM = {
 };
 
 // Badge text for a credential's API key scope, or null when it is not usable as an API key.
+// Tooltip for the API key scope badge: which endpoints accept this credential's token as an API key.
+function apiKeyScopeTip(t, apiKeyEndpoints) {
+  const list = Array.isArray(apiKeyEndpoints) ? apiKeyEndpoints : [];
+  if (list.includes('*')) return t('policies.credential.badgeAllTip');
+  return t('policies.credential.badgeCountTip', { list: list.join(', ') });
+}
+
 export function apiKeyScopeLabel(t, apiKeyEndpoints) {
   const list = Array.isArray(apiKeyEndpoints) ? apiKeyEndpoints : [];
   if (list.length === 0) return null;
   if (list.includes('*')) return t('policies.credential.badgeAll');
   return t('policies.credential.badgeCount', { count: list.length });
+}
+
+// ActionMenu items carry no tooltip of their own, so wrap each label in a span with an explanatory title.
+function withItemTips(items, tips) {
+  return items.map((item) =>
+    item.divider || !tips[item.key] ? item : { ...item, label: <span title={tips[item.key]}>{item.label}</span> }
+  );
 }
 
 function maskToken(token) {
@@ -63,19 +83,72 @@ DetailItem.propTypes = {
   title: PropTypes.string,
 };
 
+// Reveal-token outcome: the token, or why it could not be recovered (409: stored before reveal support or the
+// key changed; 403: not an administrator or a read-only credential).
+function RevealBody({ state, t }) {
+  if (state.token) {
+    return (
+      <>
+        <p className="rv-modal-intro">{t('credentials.revealIntro', { name: state.name })}</p>
+        <SecretField
+          id="revealed-token"
+          value={state.token}
+          title={t('credentials.revealedTokenTip')}
+          ariaLabel={t('credentials.token')}
+          copyTip={t('credentials.copyTokenTip')}
+        />
+      </>
+    );
+  }
+  if (state.status === 409) {
+    return (
+      <div className="rv-form-errors" role="alert">
+        <p>{state.message || t('credentials.revealConflict')}</p>
+        <p>{t('credentials.revealConflictHint')}</p>
+      </div>
+    );
+  }
+  if (state.status === 403) {
+    return (
+      <div className="rv-form-errors" role="alert">
+        <p>{t('credentials.revealForbidden')}</p>
+      </div>
+    );
+  }
+  return (
+    <div className="rv-form-errors" role="alert">
+      <p>{t('credentials.revealError', { message: state.message || '' })}</p>
+    </div>
+  );
+}
+
+RevealBody.propTypes = {
+  state: PropTypes.object.isRequired,
+  t: PropTypes.func.isRequired,
+};
+
 export default function CredentialsView() {
   const { t } = useTranslation();
   const { apiClient, isAdmin } = useAuth();
   const { showSuccess, showError } = useApp();
 
-  const [rows, setRows] = useState([]);
-  const [users, setUsers] = useState([]);
-  const [endpoints, setEndpoints] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const users = useMemo(() => userLookup(apiClient), [apiClient]);
+  const endpoints = useMemo(() => endpointLookup(apiClient), [apiClient]);
 
-  const [pageNumber, setPageNumber] = useState(1);
-  const [pageSize, setPageSize] = usePersistentPageSize('credentials', 25);
+  const [userFilter, setUserFilter] = useState('');
+  const [activeFilter, setActiveFilter] = useState('');
+  const table = useServerTable({
+    tableKey: 'credentials',
+    errorMessage: t('credentials.loadError'),
+    fetchPage: (query) => apiClient.enumerateCredentials(query),
+    filters: { user: userFilter, active: activeFilter },
+  });
+  const load = table.reload;
+  const userMap = useResolved(table.rows.map((r) => r.userGuid), users.resolve);
+
+  const [revealRow, setRevealRow] = useState(null);
+  const [revealing, setRevealing] = useState(false);
+  const [revealState, setRevealState] = useState(null);
 
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -90,42 +163,30 @@ export default function CredentialsView() {
   const [regenerating, setRegenerating] = useState(false);
   const [newToken, setNewToken] = useState(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const [creds, userList, endpointList] = await Promise.all([
-        apiClient.getCredentials(),
-        apiClient.getUsers(),
-        // Endpoints only feed the API key scope picker; a failure must not block the page.
-        apiClient.getEndpoints().catch(() => []),
-      ]);
-      setRows(Array.isArray(creds) ? creds : []);
-      setUsers(Array.isArray(userList) ? userList : []);
-      setEndpoints(Array.isArray(endpointList) ? endpointList : []);
-    } catch (err) {
-      setError(err.message || t('credentials.loadError'));
-    } finally {
-      setLoading(false);
-    }
-  }, [apiClient, t]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
-
-  const userName = useCallback(
-    (guid) => {
-      const u = users.find((x) => x.guid === guid);
-      return u ? u.username : guid || '—';
-    },
-    [users]
-  );
+  const userName = (guid) => {
+    const u = userMap[guid];
+    return u ? u.username : guid || '—';
+  };
 
   const openCreate = () => {
     setEditing(null);
-    setForm({ ...EMPTY_FORM, userGuid: users[0]?.guid || '' });
+    setForm({ ...EMPTY_FORM, userGuid: userFilter || '' });
     setFormOpen(true);
+  };
+
+  const confirmReveal = async () => {
+    if (!revealRow) return;
+    const name = revealRow.name || t('credentials.unnamed');
+    setRevealing(true);
+    try {
+      const result = await apiClient.revealCredential(revealRow.guid);
+      setRevealState({ row: revealRow, name, token: result?.bearerToken || '' });
+    } catch (err) {
+      setRevealState({ row: revealRow, name, status: err?.status || 0, message: serverMessage(err) });
+    } finally {
+      setRevealing(false);
+      setRevealRow(null);
+    }
   };
 
   const openEdit = (row) => {
@@ -144,6 +205,10 @@ export default function CredentialsView() {
 
   const submit = async (e) => {
     e.preventDefault();
+    if (!form.userGuid) {
+      showError(t('credentials.userRequired'));
+      return;
+    }
     setSaving(true);
     try {
       if (editing) {
@@ -157,7 +222,7 @@ export default function CredentialsView() {
         if (created?.bearerToken) setNewToken(created.bearerToken);
       }
       setFormOpen(false);
-      await load();
+      load();
     } catch (err) {
       showError(`${t('credentials.saveError')}: ${err.message}`);
     } finally {
@@ -172,7 +237,7 @@ export default function CredentialsView() {
       await apiClient.deleteCredential(deleteRow.guid);
       showSuccess(t('credentials.deleted'));
       setDeleteRow(null);
-      await load();
+      load();
     } catch (err) {
       showError(`${t('credentials.deleteError')}: ${err.message}`);
     } finally {
@@ -188,7 +253,7 @@ export default function CredentialsView() {
       showSuccess(t('credentials.regenerated'));
       setRegenRow(null);
       if (updated?.bearerToken) setNewToken(updated.bearerToken);
-      await load();
+      load();
     } catch (err) {
       showError(`${t('credentials.regenerateError')}: ${err.message}`);
     } finally {
@@ -197,20 +262,53 @@ export default function CredentialsView() {
   };
 
   const columns = [
-    { key: 'name', label: t('credentials.name'), sortable: true, filterable: true, render: (r) => r.name || t('credentials.unnamed') },
-    { key: 'userGuid', label: t('credentials.user'), sortable: true, sortValue: (r) => userName(r.userGuid), render: (r) => userName(r.userGuid) },
-    { key: 'bearerToken', label: t('credentials.token'), mono: true, render: (r) => maskToken(r.bearerToken) },
+    {
+      key: 'name',
+      label: t('credentials.name'),
+      tooltip: t('credentials.nameColTip'),
+      sortField: 'Name',
+      render: (r) =>
+        r.name ? <span title={t('credentials.nameColTip')}>{r.name}</span> : <span title={t('credentials.unnamedTip')}>{t('credentials.unnamed')}</span>,
+    },
+    {
+      key: 'userGuid',
+      label: t('credentials.user'),
+      tooltip: t('credentials.userColTip'),
+      render: (r) => <span title={t('credentials.userCellTip', { guid: r.userGuid || '—' })}>{userName(r.userGuid)}</span>,
+    },
+    {
+      key: 'bearerToken',
+      label: t('credentials.token'),
+      tooltip: t('credentials.tokenColTip'),
+      mono: true,
+      render: (r) =>
+        r.bearerToken ? (
+          <span title={t('credentials.tokenMaskedTip')}>{maskToken(r.bearerToken)}</span>
+        ) : (
+          <span className="rv-muted" title={t('credentials.tokenHiddenTip')}>
+            {t('credentials.tokenHidden')}
+          </span>
+        ),
+    },
     {
       key: 'status',
       label: t('credentials.status'),
+      tooltip: t('credentials.statusColTip'),
       render: (r) => (
         <span className="rv-badge-row">
-          <Badge tone={r.active !== false ? 'success' : 'danger'}>
+          <Badge
+            tone={r.active !== false ? 'success' : 'danger'}
+            title={r.active !== false ? t('credentials.activeBadgeTip') : t('credentials.inactiveBadgeTip')}
+          >
             {r.active !== false ? t('status.active') : t('status.inactive')}
           </Badge>
-          {r.isReadOnly && <Badge tone="info">{t('credentials.readOnly')}</Badge>}
+          {r.isReadOnly && (
+            <Badge tone="info" title={t('credentials.readOnlyBadgeTip')}>
+              {t('credentials.readOnly')}
+            </Badge>
+          )}
           {apiKeyScopeLabel(t, r.apiKeyEndpoints) && (
-            <Badge tone="accent" title={(r.apiKeyEndpoints || []).join(', ')}>
+            <Badge tone="accent" title={apiKeyScopeTip(t, r.apiKeyEndpoints)}>
               {apiKeyScopeLabel(t, r.apiKeyEndpoints)}
             </Badge>
           )}
@@ -225,31 +323,44 @@ export default function CredentialsView() {
       width: '56px',
       render: (row) => (
         <ActionMenu
-          items={entityActions(t, {
-            onView: () => setViewRow(row),
-            onViewJson: () => setJsonRow(row),
-            onEdit: () => openEdit(row),
-            onDelete: () => setDeleteRow(row),
-            canEdit: isAdmin,
-            canDelete: isAdmin,
-            extra: isAdmin
-              ? [
-                  {
-                    key: 'regenerate',
-                    label: t('credentials.regenerate'),
-                    icon: createElement(Icons.Refresh, { size: 16 }),
-                    onClick: () => setRegenRow(row),
-                  },
-                ]
-              : [],
-          })}
+          items={withItemTips(
+            entityActions(t, {
+              onView: () => setViewRow(row),
+              onViewJson: () => setJsonRow(row),
+              onEdit: () => openEdit(row),
+              onDelete: () => setDeleteRow(row),
+              canEdit: isAdmin,
+              canDelete: isAdmin,
+              extra: isAdmin
+                ? [
+                    {
+                      key: 'reveal',
+                      label: t('credentials.reveal'),
+                      icon: createElement(Icons.Eye, { size: 16 }),
+                      onClick: () => setRevealRow(row),
+                    },
+                    {
+                      key: 'regenerate',
+                      label: t('credentials.regenerate'),
+                      icon: createElement(Icons.Refresh, { size: 16 }),
+                      onClick: () => setRegenRow(row),
+                    },
+                  ]
+                : [],
+            }),
+            {
+              view: t('credentials.viewTip'),
+              viewJson: t('credentials.viewJsonTip'),
+              edit: t('credentials.editTip'),
+              delete: t('credentials.deleteTip'),
+              regenerate: t('credentials.regenerateTip'),
+              reveal: t('credentials.revealTip'),
+            }
+          )}
         />
       ),
     },
   ];
-
-  const start = (pageNumber - 1) * pageSize;
-  const paged = rows.slice(start, start + pageSize);
 
   return (
     <div className="rv-view">
@@ -258,7 +369,7 @@ export default function CredentialsView() {
         subtitle={t('credentials.subtitle')}
         actions={
           isAdmin ? (
-            <button type="button" className="btn btn-primary" onClick={openCreate}>
+            <button type="button" className="btn btn-primary" title={t('credentials.addTip')} onClick={openCreate}>
               <Icons.Plus size={16} />
               <span>{t('credentials.add')}</span>
             </button>
@@ -266,25 +377,39 @@ export default function CredentialsView() {
         }
       />
 
-      <TablePagination
-        total={rows.length}
-        pageNumber={pageNumber}
-        pageSize={pageSize}
-        onPageChange={setPageNumber}
-        onPageSizeChange={(s) => {
-          setPageSize(s);
-          setPageNumber(1);
-        }}
-        onRefresh={load}
-      />
+      <TablePagination {...table.paginationProps}>
+        <TableSearch {...table.searchProps} title={t('credentials.searchTip')} />
+        <EntityLookup
+          className="rv-toolbar-lookup"
+          value={userFilter}
+          onChange={(guid) => setUserFilter(guid)}
+          fetchPage={users.fetchPage}
+          resolve={users.resolve}
+          getValue={users.getValue}
+          getLabel={users.getLabel}
+          getDetail={users.getDetail}
+          placeholder={t('credentials.filterUser')}
+          ariaLabel={t('credentials.filterUser')}
+          title={t('credentials.filterUserTip')}
+        />
+        <select
+          className="form-input rv-toolbar-select"
+          value={activeFilter}
+          onChange={(e) => setActiveFilter(e.target.value)}
+          aria-label={t('credentials.filterActive')}
+          title={t('credentials.filterActiveTip')}
+        >
+          <option value="">{t('credentials.filterAll')}</option>
+          <option value="true">{t('credentials.filterActiveOnly')}</option>
+          <option value="false">{t('credentials.filterInactiveOnly')}</option>
+        </select>
+      </TablePagination>
 
       <DataTable
         columns={columns}
-        rows={paged}
+        rows={table.rows}
         rowKey={(r) => r.guid}
-        loading={loading}
-        error={error}
-        onRetry={load}
+        {...table.tableProps}
         onRowClick={(r) => (isAdmin ? openEdit(r) : setViewRow(r))}
         emptyMessage={t('credentials.empty')}
         emptyHint={t('credentials.emptyHint')}
@@ -298,10 +423,16 @@ export default function CredentialsView() {
         title={editing ? t('credentials.editTitle') : t('credentials.createTitle')}
         footer={
           <>
-            <button type="button" className="btn btn-secondary" onClick={() => setFormOpen(false)}>
+            <button type="button" className="btn btn-secondary" title={t('credentials.cancelTip')} onClick={() => setFormOpen(false)}>
               {t('common.cancel')}
             </button>
-            <button type="submit" form="credential-form" className="btn btn-primary" disabled={saving}>
+            <button
+              type="submit"
+              form="credential-form"
+              className="btn btn-primary"
+              title={editing ? t('credentials.updateTip') : t('credentials.createTip')}
+              disabled={saving}
+            >
               {saving ? t('common.saving') : editing ? t('common.update') : t('common.create')}
             </button>
           </>
@@ -310,22 +441,23 @@ export default function CredentialsView() {
         <form id="credential-form" onSubmit={submit}>
           <div className="form-group">
             <label className="form-label" htmlFor="c-user" title={t('credentials.userTip')}>{t('credentials.user')}</label>
-            <select
+            <EntityLookup
               id="c-user"
-              className="form-input"
-              title={t('credentials.userTip')}
               value={form.userGuid}
-              onChange={(e) => setField('userGuid', e.target.value)}
+              onChange={(guid) => setField('userGuid', guid)}
+              fetchPage={users.fetchPage}
+              resolve={users.resolve}
+              getValue={users.getValue}
+              getLabel={users.getLabel}
+              getDetail={users.getDetail}
+              getOptionTip={(u) => (u.isAdmin ? t('credentials.userOptionAdminTip') : t('credentials.userOptionReadOnlyTip'))}
+              placeholder={t('credentials.selectUser')}
+              ariaLabel={t('credentials.user')}
+              title={t('credentials.userTip')}
               required
               disabled={!!editing}
-            >
-              <option value="">{t('credentials.selectUser')}</option>
-              {users.map((u) => (
-                <option key={u.guid} value={u.guid}>
-                  {u.username}
-                </option>
-              ))}
-            </select>
+              clearable={!editing}
+            />
           </div>
           <div className="form-group">
             <label className="form-label" htmlFor="c-name" title={t('credentials.nameTip')}>{t('credentials.name')}</label>
@@ -356,7 +488,7 @@ export default function CredentialsView() {
           </div>
           <ApiKeyEndpointsPicker
             value={form.apiKeyEndpoints}
-            endpoints={endpoints}
+            lookup={endpoints}
             onChange={(v) => setField('apiKeyEndpoints', v)}
           />
         </form>
@@ -372,21 +504,48 @@ export default function CredentialsView() {
             <DetailItem label={t('credentials.name')} title={t('credentials.nameTip')}>{viewRow.name || t('credentials.unnamed')}</DetailItem>
             <DetailItem label={t('credentials.user')} title={t('credentials.userTip')}>{userName(viewRow.userGuid)}</DetailItem>
             <DetailItem label={t('credentials.token')} full mono title={t('credentials.tokenTip')}>
-              <span className="rv-token-box">
-                <input className="form-input" title={t('credentials.tokenTip')} readOnly value={viewRow.bearerToken || ''} onFocus={(e) => e.target.select()} />
-                <CopyButton value={viewRow.bearerToken || ''} />
-              </span>
+              {viewRow.bearerToken ? (
+                <SecretField
+                  id="view-token"
+                  value={viewRow.bearerToken}
+                  title={t('credentials.tokenTip')}
+                  ariaLabel={t('credentials.token')}
+                  copyTip={t('credentials.copyTokenTip')}
+                />
+              ) : isAdmin ? (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    setRevealRow(viewRow);
+                    setViewRow(null);
+                  }}
+                  title={t('credentials.revealTip')}
+                >
+                  <Icons.Eye size={14} />
+                  <span>{t('credentials.reveal')}</span>
+                </button>
+              ) : (
+                <span title={t('credentials.tokenHiddenTip')}>{t('credentials.tokenHidden')}</span>
+              )}
             </DetailItem>
             <DetailItem label={t('credentials.status')} title={t('credentials.statusTip')}>
-              <Badge tone={viewRow.active !== false ? 'success' : 'danger'}>
+              <Badge
+                tone={viewRow.active !== false ? 'success' : 'danger'}
+                title={viewRow.active !== false ? t('credentials.activeBadgeTip') : t('credentials.inactiveBadgeTip')}
+              >
                 {viewRow.active !== false ? t('status.active') : t('status.inactive')}
               </Badge>
             </DetailItem>
             <DetailItem label={t('credentials.readOnly')} title={t('credentials.readOnlyTip')}>
               {viewRow.isReadOnly ? t('common.yes') : t('common.no')}
             </DetailItem>
-            <DetailItem label={t('policies.credential.apiKeyEndpoints')} full mono>
-              {(viewRow.apiKeyEndpoints || []).length > 0 ? viewRow.apiKeyEndpoints.join(', ') : '—'}
+            <DetailItem label={t('policies.credential.apiKeyEndpoints')} full mono title={t('policies.credential.apiKeyEndpointsTip')}>
+              {(viewRow.apiKeyEndpoints || []).length > 0 ? (
+                <span title={apiKeyScopeTip(t, viewRow.apiKeyEndpoints)}>{viewRow.apiKeyEndpoints.join(', ')}</span>
+              ) : (
+                <span title={t('policies.credential.noScopeTip')}>—</span>
+              )}
             </DetailItem>
           </div>
         )}
@@ -422,6 +581,47 @@ export default function CredentialsView() {
         busy={regenerating}
       />
 
+      <ConfirmModal
+        open={!!revealRow}
+        onCancel={() => setRevealRow(null)}
+        onConfirm={confirmReveal}
+        variant="warning"
+        title={t('credentials.revealTitle')}
+        message={t('credentials.revealConfirm', { name: revealRow?.name || t('credentials.unnamed') })}
+        confirmLabel={t('credentials.reveal')}
+        confirmTip={t('credentials.revealConfirmTip')}
+        busy={revealing}
+      />
+
+      <Modal
+        open={!!revealState}
+        onClose={() => setRevealState(null)}
+        size="medium"
+        title={t('credentials.revealTitle')}
+        footer={
+          <>
+            {revealState?.status === 409 && isAdmin && (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => {
+                  setRegenRow(revealState.row);
+                  setRevealState(null);
+                }}
+                title={t('credentials.regenerateTip')}
+              >
+                {t('credentials.regenerate')}
+              </button>
+            )}
+            <button type="button" className="btn btn-primary" onClick={() => setRevealState(null)} title={t('credentials.revealCloseTip')}>
+              {t('common.close')}
+            </button>
+          </>
+        }
+      >
+        {revealState && <RevealBody state={revealState} t={t} />}
+      </Modal>
+
       {/* Show-once token */}
       <Modal
         open={!!newToken}
@@ -429,7 +629,7 @@ export default function CredentialsView() {
         size="medium"
         title={t('credentials.tokenTitle')}
         footer={
-          <button type="button" className="btn btn-primary" onClick={() => setNewToken(null)}>
+          <button type="button" className="btn btn-primary" title={t('credentials.closeTokenTip')} onClick={() => setNewToken(null)}>
             {t('common.close')}
           </button>
         }
@@ -437,7 +637,7 @@ export default function CredentialsView() {
         <p className="rv-token-note">{t('credentials.tokenOnce')}</p>
         <div className="rv-token-box">
           <input className="form-input" title={t('credentials.tokenTip')} readOnly value={newToken || ''} onFocus={(e) => e.target.select()} />
-          <CopyButton value={newToken || ''} />
+          <CopyButton value={newToken || ''} title={t('credentials.copyTokenTip')} />
         </div>
       </Modal>
     </div>

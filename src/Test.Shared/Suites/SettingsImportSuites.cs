@@ -14,6 +14,7 @@ namespace Test.Shared
     using Switchboard.Core.Services;
     using Switchboard.Core.Settings;
     using SyslogLogging;
+    using Test.Shared.Harness;
     using Touchstone.Core;
     using WatsonWebserver.Core;
 
@@ -77,7 +78,7 @@ namespace Test.Shared
                         Check.Equal(2, result.OriginsImported, "OriginsImported");
                         Check.Equal(0, result.OriginsSkipped, "OriginsSkipped");
 
-                        List<OriginServerConfig> origins = await ctx.Client.OriginServers.GetAllAsync();
+                        List<OriginServerConfig> origins = await ctx.Client.OriginServers.AllAsync();
                         Check.Equal(2, origins.Count, "db origin count");
                         OriginServerConfig? o1 = await ctx.Client.OriginServers.GetByIdentifierAsync("origin1");
                         Check.True(o1 != null, "origin1 present");
@@ -161,10 +162,10 @@ namespace Test.Shared
                         Check.Equal(1, result.RewritesImported, "RewritesImported");
                         Check.Equal(0, result.InvalidPatternsSkipped, "InvalidPatternsSkipped");
 
-                        List<EndpointRoute> routes = (await ctx.Client.EndpointRoutes.GetAllAsync()).Where(r => r.EndpointIdentifier == "catchall-api").ToList();
+                        List<EndpointRoute> routes = (await ctx.Client.EndpointRoutes.AllAsync()).Where(r => r.EndpointIdentifier == "catchall-api").ToList();
                         Check.True(routes.Any(r => r.UrlPattern == "/api/{*rest}" && !r.RequiresAuthentication), "unauthenticated catch-all stored");
                         Check.True(routes.Any(r => r.UrlPattern == "/secure/{*rest}" && r.RequiresAuthentication), "authenticated catch-all stored");
-                        List<UrlRewrite> rewrites = (await ctx.Client.UrlRewrites.GetAllAsync()).Where(r => r.EndpointIdentifier == "catchall-api").ToList();
+                        List<UrlRewrite> rewrites = (await ctx.Client.UrlRewrites.AllAsync()).Where(r => r.EndpointIdentifier == "catchall-api").ToList();
                         Check.True(rewrites.Any(r => r.SourcePattern == "/legacy/{*rest}" && r.TargetPattern == "/v2/{rest}"), "catch-all rewrite stored");
                     }),
 
@@ -187,7 +188,7 @@ namespace Test.Shared
                         Check.Equal(1, result.RewritesImported, "valid rewrite imported");
                         Check.Equal(4, result.InvalidPatternsSkipped, "invalid patterns skipped");
 
-                        List<EndpointRoute> routes = (await ctx.Client.EndpointRoutes.GetAllAsync()).Where(r => r.EndpointIdentifier == "mixed-api").ToList();
+                        List<EndpointRoute> routes = (await ctx.Client.EndpointRoutes.AllAsync()).Where(r => r.EndpointIdentifier == "mixed-api").ToList();
                         Check.Equal(2, routes.Count, "db route count");
                         Check.False(routes.Any(r => r.UrlPattern.Contains("/edit") || r.UrlPattern.Contains("{*b}") || r.UrlPattern.Contains("v{*")), "no invalid route stored");
                     }),
@@ -211,7 +212,7 @@ namespace Test.Shared
                         ImportResult result = await svc.ImportAsync();
                         Check.Equal(4, result.RoutesImported, "RoutesImported");
 
-                        List<EndpointRoute> routes = (await ctx.Client.EndpointRoutes.GetAllAsync()).Where(r => r.EndpointIdentifier == "public-api").ToList();
+                        List<EndpointRoute> routes = (await ctx.Client.EndpointRoutes.AllAsync()).Where(r => r.EndpointIdentifier == "public-api").ToList();
                         Check.Equal(4, routes.Count, "db route count");
                         foreach (EndpointRoute r in routes)
                             Check.False(r.RequiresAuthentication, "route " + r.HttpMethod + " " + r.UrlPattern + " unauthenticated");
@@ -239,7 +240,7 @@ namespace Test.Shared
                         ImportResult result = await svc.ImportAsync();
                         Check.Equal(4, result.RoutesImported, "RoutesImported");
 
-                        List<EndpointRoute> routes = (await ctx.Client.EndpointRoutes.GetAllAsync()).Where(r => r.EndpointIdentifier == "secure-api").ToList();
+                        List<EndpointRoute> routes = (await ctx.Client.EndpointRoutes.AllAsync()).Where(r => r.EndpointIdentifier == "secure-api").ToList();
                         Check.Equal(4, routes.Count, "db route count");
                         foreach (EndpointRoute r in routes)
                             Check.True(r.RequiresAuthentication, "route authenticated");
@@ -257,7 +258,7 @@ namespace Test.Shared
                         SettingsImportService svc = new SettingsImportService(ctx.Settings, ctx.Client, _Logging);
                         await svc.ImportAsync();
 
-                        List<EndpointRoute> routes = (await ctx.Client.EndpointRoutes.GetAllAsync()).Where(r => r.EndpointIdentifier == "mixed-api").ToList();
+                        List<EndpointRoute> routes = (await ctx.Client.EndpointRoutes.AllAsync()).Where(r => r.EndpointIdentifier == "mixed-api").ToList();
                         EndpointRoute? pub = routes.Find(r => r.UrlPattern == "/public");
                         EndpointRoute? priv = routes.Find(r => r.UrlPattern == "/private");
                         Check.True(pub != null, "public route present");
@@ -277,7 +278,7 @@ namespace Test.Shared
                         ImportResult result = await svc.ImportAsync();
                         Check.Equal(3, result.MappingsImported, "MappingsImported");
 
-                        List<EndpointOriginMapping> mappings = (await ctx.Client.EndpointOriginMappings.GetAllAsync()).Where(m => m.EndpointIdentifier == "lb-endpoint").ToList();
+                        List<EndpointOriginMapping> mappings = (await ctx.Client.EndpointOriginMappings.AllAsync()).Where(m => m.EndpointIdentifier == "lb-endpoint").ToList();
                         Check.Equal(3, mappings.Count, "mapping count");
                     }),
 
@@ -308,7 +309,7 @@ namespace Test.Shared
                         ImportResult result = await svc.ImportAsync();
                         Check.Equal(3, result.RewritesImported, "RewritesImported");
 
-                        List<UrlRewrite> rewrites = (await ctx.Client.UrlRewrites.GetAllAsync()).Where(r => r.EndpointIdentifier == "rewrite-endpoint").ToList();
+                        List<UrlRewrite> rewrites = (await ctx.Client.UrlRewrites.AllAsync()).Where(r => r.EndpointIdentifier == "rewrite-endpoint").ToList();
                         Check.Equal(3, rewrites.Count, "rewrite count");
                         UrlRewrite? users = rewrites.Find(r => r.HttpMethod == "GET" && r.SourcePattern == "/api/v1/users/{id}");
                         Check.True(users != null, "users rewrite present");
@@ -333,7 +334,7 @@ namespace Test.Shared
                         SettingsImportService svc = new SettingsImportService(ctx.Settings, ctx.Client, _Logging);
                         ImportResult result = await svc.ImportAsync();
                         Check.Equal(1, result.BlockedHeadersImported, "BlockedHeadersImported");
-                        List<BlockedHeader> all = await ctx.Client.BlockedHeaders.GetAllAsync();
+                        List<BlockedHeader> all = await ctx.Client.BlockedHeaders.AllAsync();
                         Check.Equal(2, all.Count, "total blocked headers");
                     }),
 
@@ -345,7 +346,7 @@ namespace Test.Shared
                         SettingsImportService svc = new SettingsImportService(ctx.Settings, ctx.Client, _Logging);
                         ImportResult result = await svc.ImportAsync();
                         Check.Equal(1, result.OriginsImported, "OriginsImported");
-                        List<OriginServerConfig> origins = await ctx.Client.OriginServers.GetAllAsync();
+                        List<OriginServerConfig> origins = await ctx.Client.OriginServers.AllAsync();
                         Check.Equal(1, origins.Count, "db origin count");
                     }),
 
@@ -357,14 +358,24 @@ namespace Test.Shared
                         SettingsImportService svc = new SettingsImportService(ctx.Settings, ctx.Client, _Logging);
                         ImportResult result = await svc.ImportAsync();
                         Check.Equal(1, result.EndpointsImported, "EndpointsImported");
-                        List<ApiEndpointConfig> endpoints = await ctx.Client.ApiEndpoints.GetAllAsync();
+                        List<ApiEndpointConfig> endpoints = await ctx.Client.ApiEndpoints.AllAsync();
                         Check.Equal(1, endpoints.Count, "db endpoint count");
                     }),
 
                     Case("HasItemsEmpty", "HasItemsToImportAsync false for empty settings", async ctx =>
                     {
+                        ctx.Settings.BlockedHeaders = new List<string>();
                         SettingsImportService svc = new SettingsImportService(ctx.Settings, ctx.Client, _Logging);
                         Check.False(await svc.HasItemsToImportAsync(), "empty returns false");
+                    }),
+
+                    Case("HasItemsBlockedHeadersOnly", "HasItemsToImportAsync true when the file lists only blocked headers", async ctx =>
+                    {
+                        ctx.Settings.BlockedHeaders = new List<string> { "x-internal-auth" };
+                        SettingsImportService svc = new SettingsImportService(ctx.Settings, ctx.Client, _Logging);
+                        Check.True(await svc.HasItemsToImportAsync(), "blocked headers alone return true");
+                        ImportResult result = await svc.ImportAsync();
+                        Check.Equal(1, result.BlockedHeadersImported, "header imported");
                     }),
 
                     Case("HasItemsEndpoints", "HasItemsToImportAsync true with an endpoint", async ctx =>

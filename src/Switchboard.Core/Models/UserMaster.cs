@@ -81,6 +81,33 @@ namespace Switchboard.Core.Models
         public DateTime? LastLoginUtc { get; set; } = null;
 
         /// <summary>
+        /// Encoded password hash (<c>pbkdf2-sha256$&lt;iterations&gt;$&lt;salt&gt;$&lt;hash&gt;</c>), or null when the user has no
+        /// password and cannot sign in with one. Never serialized: it is not returned by the API and is ignored in
+        /// request bodies. Set it only through the password routes or <see cref="Switchboard.Core.Security.PasswordHasher"/>.
+        /// </summary>
+        [JsonIgnore]
+        public string? PasswordHash { get; set; } = null;
+
+        /// <summary>
+        /// True when the user must change their password before a sign-in session may call anything other than
+        /// <c>GET /me</c>, <c>PUT /me/password</c>, and <c>POST /logout</c>. Default false.
+        /// </summary>
+        public bool MustChangePassword { get; set; } = false;
+
+        /// <summary>
+        /// Timestamp when the password was last set, reset, or changed. Null when no password was ever set.
+        /// </summary>
+        public DateTime? PasswordChangedUtc { get; set; } = null;
+
+        /// <summary>
+        /// True when the user has a password and can sign in with it. Computed from <see cref="PasswordHash"/>; read-only.
+        /// </summary>
+        public bool HasPassword
+        {
+            get => !String.IsNullOrEmpty(PasswordHash);
+        }
+
+        /// <summary>
         /// Display name for the user.
         /// </summary>
         [JsonIgnore]

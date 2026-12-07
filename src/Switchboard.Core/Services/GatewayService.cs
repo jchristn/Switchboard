@@ -9,6 +9,7 @@
     using System.IO;
     using System.Linq;
     using System.Net.Http;
+    using System.Net.Http.Headers;
     using System.Net.Sockets;
     using System.Reflection;
     using System.Text;
@@ -17,8 +18,10 @@
     using RestWrapper;
     using SerializationHelper;
     using Switchboard.Core;
+    using Switchboard.Core.Caching;
     using Switchboard.Core.Models;
     using Switchboard.Core.Policies;
+    using Switchboard.Core.Security;
     using Switchboard.Core.Telemetry;
     using SyslogLogging;
     using Timestamps;
@@ -46,6 +49,11 @@
         /// If set, requests will be captured for history tracking.
         /// </summary>
         public RequestHistoryCaptureService RequestHistoryService { get; set; } = null;
+
+        /// <summary>
+        /// Response cache, used by endpoints whose cache policy is enabled. Null disables caching.
+        /// </summary>
+        public ResponseCacheService ResponseCache { get; set; } = null;
 
         /// <summary>
         /// Logging module.
@@ -224,6 +232,7 @@
         /// <returns>Task.</returns>
         public async Task OptionsRoute(HttpContextBase ctx)
         {
+            await BufferRequestBodyAsync(ctx).ConfigureAwait(false);
             string path = ctx.Request.Url.RawWithoutQuery;
             if (IsInfrastructurePath != null && IsInfrastructurePath(path))
             {
@@ -243,6 +252,15 @@
 
                 if (policy != null && policy.Enabled)
                 {
+                    string corsEndpoint = target?.Endpoint.Identifier ?? "none";
+                    bool allowed = CorsEvaluator.IsOriginAllowed(policy, headers.Get("origin"));
+                    SwitchboardTelemetry.RecordCorsPreflight(corsEndpoint, allowed);
+                    if (!allowed)
+                    {
+                        _Logging.Debug(_Header + "CORS preflight from disallowed origin for " + path + " on endpoint " + corsEndpoint);
+                        RecordGatewayResponse(ctx, facts, target?.Endpoint, 204, TelemetryLabels.Policy.CorsPreflightRejected);
+                    }
+
                     NameValueCollection preflight = CorsEvaluator.BuildPreflightHeaders(policy, headers);
                     preflight.Add(Constants.RequestIdHeader, facts.RequestId);
                     if (target != null)
@@ -356,8 +374,13 @@
                 MatchingApiEndpoint match = RouteMatcher.FindEndpoint(_Settings.Endpoints, ctx.Request.Method.ToString(), ctx.Request.Url.RawWithoutQuery, facts);
                 if (match == null)
                 {
-                    _Logging.Warn(_Header + "no API endpoint found for " + ctx.Request.Method.ToString() + " " + ctx.Request.Url.RawWithoutQuery);
-                    await SendErrorAsync(ctx, facts, null, ApiErrorEnum.BadRequest, "No matching API endpoint found", captureContext).ConfigureAwait(false);
+                    string noMatch = DiagnoseNoMatch(ctx.Request.Method.ToString(), ctx.Request.Url.RawWithoutQuery, facts);
+                    SwitchboardTelemetry.RecordRouteNoMatch(noMatch);
+                    _Logging.Warn(_Header + "no API endpoint found for " + ctx.Request.Method.ToString() + " " + ctx.Request.Url.RawWithoutQuery + " (" + noMatch + " mismatch)");
+                    string noMatchPolicy = noMatch == TelemetryLabels.NoMatchReason.Host
+                        ? TelemetryLabels.Policy.HostMismatch
+                        : (noMatch == TelemetryLabels.NoMatchReason.Predicate ? TelemetryLabels.Policy.PredicateMismatch : TelemetryLabels.Policy.NoRoute);
+                    await SendErrorAsync(ctx, facts, null, ApiErrorEnum.BadRequest, "No matching API endpoint found", captureContext, policy: noMatchPolicy).ConfigureAwait(false);
                     return;
                 }
 
@@ -366,6 +389,11 @@
                 facts.EndpointId = endpoint.Identifier;
                 facts.RouteParameters = match.Parameters;
 
+                // Client-supplied forwarding headers from an untrusted peer are ignored for client resolution
+                // and never forwarded as sent (see IsManagedForwardingHeader).
+                if (!facts.PeerTrusted && HasForwardingHeaders(ctx.Request.Headers))
+                    SwitchboardTelemetry.RecordUntrustedForwardedHeaders(endpoint.Identifier);
+
                 if (captureContext != null)
                 {
                     captureContext.EndpointIdentifier = endpoint.Identifier;
@@ -373,14 +401,14 @@
                 }
 
                 if (endpoint.LogRequestFull)
-                    _Logging.Debug(_Header + "incoming request:" + Environment.NewLine + _Serializer.SerializeJson(ctx.Request, true));
+                    _Logging.Debug(_Header + "incoming request:" + Environment.NewLine + _Serializer.SerializeJson(DescribeRequestForLog(ctx, endpoint), true));
 
                 #region IP-Filter
 
                 if (endpoint.IpFilter.Enabled && !IsIpPermitted(endpoint.IpFilter, facts.ClientIp))
                 {
                     _Logging.Warn(_Header + "client " + facts.ClientIp + " rejected by IP filter on endpoint " + endpoint.Identifier);
-                    await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.Forbidden, "Your address is not permitted to access this endpoint", captureContext).ConfigureAwait(false);
+                    await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.Forbidden, "Your address is not permitted to access this endpoint", captureContext, policy: TelemetryLabels.Policy.IpFilter).ConfigureAwait(false);
                     return;
                 }
 
@@ -399,7 +427,7 @@
                 if (endpoint.BlockHttp10 && ctx.Request.ProtocolVersion.Equals("HTTP/1.0"))
                 {
                     _Logging.Debug(_Header + "denying HTTP/1.0 request due to API endpoint configuration");
-                    await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.UnsupportedHttpVersion, null, captureContext, captureMessage: "HTTP/1.0 not supported").ConfigureAwait(false);
+                    await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.UnsupportedHttpVersion, null, captureContext, captureMessage: "HTTP/1.0 not supported", policy: TelemetryLabels.Policy.Http10Blocked).ConfigureAwait(false);
                     return;
                 }
 
@@ -428,12 +456,12 @@
 
                     if (!decision.Allowed)
                     {
-                        _Logging.Warn(_Header + "rate limit exceeded on endpoint " + endpoint.Identifier + " for key " + key);
-                        SwitchboardTelemetry.RecordRateLimited(endpoint.Identifier);
+                        _Logging.Warn(_Header + "rate limit exceeded on endpoint " + endpoint.Identifier + " for key " + RateLimitKeyForLog(endpoint.RateLimit.KeySource, key));
+                        SwitchboardTelemetry.RecordRateLimited(endpoint.Identifier, endpoint.RateLimit.KeySource.ToString());
                         NameValueCollection extra = new NameValueCollection(StringComparer.InvariantCultureIgnoreCase);
                         extra.Add("Retry-After", decision.RetryAfterSeconds.ToString(CultureInfo.InvariantCulture));
                         if (endpoint.RateLimit.IncludeHeaders) AddRateLimitHeaders(extra, decision);
-                        await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.SlowDown, "Rate limit exceeded; retry after " + decision.RetryAfterSeconds + " second(s)", captureContext, extraHeaders: extra, captureMessage: "Rate limit exceeded").ConfigureAwait(false);
+                        await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.SlowDown, "Rate limit exceeded; retry after " + decision.RetryAfterSeconds + " second(s)", captureContext, extraHeaders: extra, captureMessage: "Rate limit exceeded", policy: TelemetryLabels.Policy.RateLimit).ConfigureAwait(false);
                         return;
                     }
                 }
@@ -444,19 +472,25 @@
                 if (endpoint.MaxRequestBodySize > 0 && ctx.Request.ContentLength > endpoint.MaxRequestBodySize)
                 {
                     _Logging.Warn(_Header + "request too large from " + facts.ClientIp + ": " + ctx.Request.ContentLength + " bytes");
-                    await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.TooLarge, "Your request was too large", captureContext, captureMessage: "Request too large").ConfigureAwait(false);
+                    await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.TooLarge, "Your request was too large", captureContext, captureMessage: "Request too large", policy: TelemetryLabels.Policy.BodyTooLarge).ConfigureAwait(false);
                     return;
                 }
 
                 #region Affinity-Cookie
 
+                // cookieResult is the affinity outcome known before selection (miss or invalid_signature);
+                // null with a decoded cookie, resolved to hit or stale once an origin is selected.
                 string cookieOrigin = null;
+                string cookieResult = null;
                 AffinityCookieSettings cookieSettings = endpoint.Affinity.Cookie;
-                if (cookieSettings.Enabled
-                    && facts.Cookies.TryGetValue(cookieSettings.Name, out string cookieValue)
-                    && CookieCodec().TryDecode(cookieValue, endpoint.Identifier, out string decoded))
+                if (cookieSettings.Enabled)
                 {
-                    cookieOrigin = decoded;
+                    if (!facts.Cookies.TryGetValue(cookieSettings.Name, out string cookieValue))
+                        cookieResult = TelemetryLabels.AffinityResult.Miss;
+                    else if (CookieCodec().TryDecode(cookieValue, endpoint.Identifier, out string decoded))
+                        cookieOrigin = decoded;
+                    else
+                        cookieResult = TelemetryLabels.AffinityResult.InvalidSignature;
                 }
 
                 #endregion
@@ -465,9 +499,22 @@
 
                 if (UpgradeTunnel.IsWebSocketUpgrade(ctx.Request.Method.ToString(), ctx.Request.Headers))
                 {
-                    await ProxyWebSocketAsync(ctx, facts, match, authContext, captureContext, requestGuid, cookieOrigin, state).ConfigureAwait(false);
+                    await ProxyWebSocketAsync(ctx, facts, match, authContext, captureContext, requestGuid, cookieOrigin, cookieResult, state).ConfigureAwait(false);
                     return;
                 }
+
+                #endregion
+
+                #region Response-Cache
+
+                if (endpoint.Cache.Enabled && ResponseCache != null)
+                {
+                    if (await TryServeFromCacheAsync(ctx, facts, endpoint, authContext, captureContext, requestGuid, state).ConfigureAwait(false))
+                        return;
+                }
+
+                // Released when the request ends, after the leader's response has been stored, so waiters find it.
+                using ResponseCacheService.FillTicket fillTicket = state.Cache?.Ticket;
 
                 #endregion
 
@@ -475,7 +522,9 @@
                 // endpoint permits it and the method is idempotent. Never retry once bytes have been sent.
                 HashSet<string> triedOrigins = new HashSet<string>(StringComparer.Ordinal);
                 bool idempotent = IsIdempotentMethod(ctx.Request.Method);
-                int maxAttempts = 1 + (idempotent ? endpoint.MaxRetries : 0);
+                // Non-idempotent requests (POST, PATCH) get the same attempt count, but are retried only when the
+                // failed attempt never reached the origin (state.RequestNotSent); see below.
+                int maxAttempts = 1 + endpoint.MaxRetries;
                 ProxyOutcome outcome = ProxyOutcome.Failed;
                 RetryPolicy retryPolicy = endpoint.RetryPolicy;
 
@@ -499,6 +548,8 @@
 
                         state.RetryReserved = false;
                         int delay = Math.Max(state.RetryAfterMs, retryPolicy.ComputeBackoffMs(attempt, SharedRandom()));
+                        if (state.RetryAfterMs > 0) SwitchboardTelemetry.RecordRetryAfterHonored(endpoint.Identifier);
+                        SwitchboardTelemetry.RecordRetryDelay(endpoint.Identifier, delay / 1000.0);
                         state.RetryAfterMs = 0;
                         if (delay > 0) await Task.Delay(delay).ConfigureAwait(false);
                     }
@@ -507,7 +558,7 @@
                     if (selection.Rejected)
                     {
                         _Logging.Warn(_Header + "pinning rule '" + (selection.MatchedRule?.Name ?? selection.MatchedRule?.Origin) + "' requires unavailable origin " + selection.MatchedRule?.Origin + " for endpoint " + endpoint.Identifier);
-                        await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.ServiceUnavailable, "The origin assigned to your request is unavailable", captureContext, captureMessage: "Pinned origin unavailable").ConfigureAwait(false);
+                        await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.ServiceUnavailable, "The origin assigned to your request is unavailable", captureContext, captureMessage: "Pinned origin unavailable", policy: TelemetryLabels.Policy.PinnedUnavailable).ConfigureAwait(false);
                         return;
                     }
 
@@ -516,9 +567,7 @@
                     triedOrigins.Add(origin.Identifier);
                     facts.OriginId = origin.Identifier;
 
-                    SwitchboardTelemetry.RecordSelection(endpoint.Identifier, origin.Identifier);
-                    if (selection.Reason == SelectionReasonEnum.Pinned) SwitchboardTelemetry.RecordPinned(endpoint.Identifier, origin.Identifier);
-                    if (attempt > 0) SwitchboardTelemetry.RecordRetry(endpoint.Identifier);
+                    RecordSelectionTelemetry(endpoint, origin, selection, attempt, cookieSettings.Enabled, cookieResult);
 
                     state.AffinityCookie = null;
                     if (cookieSettings.Enabled && !String.Equals(cookieOrigin, origin.Identifier, StringComparison.Ordinal))
@@ -531,7 +580,7 @@
                     }
 
                     if (captureContext != null
-                        && !ctx.Request.ChunkedTransfer
+                        && !IsStreamedRequestBody(ctx)
                         && (_Settings.RequestHistory.CaptureRequestBody || endpoint.CaptureRequestBody || origin.CaptureRequestBody))
                     {
                         CaptureBufferedRequestBody(captureContext, ctx.Request.DataAsBytes);
@@ -544,7 +593,7 @@
                     if (totalRequests > origin.RateLimitRequestsThreshold)
                     {
                         _Logging.Warn(_Header + "too many active requests for origin " + origin.Identifier + ", sending 429 response to request from " + facts.ClientIp);
-                        await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.SlowDown, null, captureContext, captureMessage: "Rate limit exceeded").ConfigureAwait(false);
+                        await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.SlowDown, null, captureContext, captureMessage: "Rate limit exceeded", policy: TelemetryLabels.Policy.OriginCapacity).ConfigureAwait(false);
                         return;
                     }
 
@@ -552,6 +601,7 @@
 
                     bool lastAttempt = (attempt == maxAttempts - 1);
                     state.TimeoutPhase = null;
+                    state.RequestNotSent = false;
                     outcome = await ProxyRequest(
                         requestGuid,
                         ctx,
@@ -561,22 +611,37 @@
                         facts,
                         state,
                         captureContext,
-                        lastAttempt).ConfigureAwait(false);
+                        // A non-idempotent request's response is always relayed, never held back for a retry.
+                        lastAttempt || !idempotent,
+                        attempt,
+                        selection.MatchedRule).ConfigureAwait(false);
 
                     if (outcome == ProxyOutcome.Completed) break;
 
+                    if (outcome == ProxyOutcome.ClientDisconnected)
+                    {
+                        // Nobody is left to answer, and no other origin is tried.
+                        if (captureContext != null)
+                        {
+                            captureContext.StatusCode = ctx.Response.ResponseStarted ? ctx.Response.StatusCode : 499;
+                            captureContext.ErrorMessage = "Client disconnected";
+                        }
+                        AbortClientConnection(ctx);
+                        return;
+                    }
+
                     if (outcome == ProxyOutcome.FailedResponseStarted && !ctx.Response.ResponseStarted && !ctx.Response.ResponseSent)
                     {
-                        // The relay failed before any byte reached the client (streaming relays hold one
-                        // chunk/event back), so a proper error can still be sent instead of letting the web
+                        // The relay failed before any byte reached the client (the origin's body failed before
+                        // its first read completed), so a proper error can still be sent instead of letting the web
                         // server fall back to a bare 500.
                         _Logging.Warn(_Header + "streaming response from " + origin.Identifier + " failed before any bytes were sent to the client for request " + requestGuid.ToString());
                         ctx.Response.ChunkedTransfer = false;
                         ctx.Response.ServerSentEvents = false;
                         if (state.TimeoutPhase != null)
-                            await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.GatewayTimeout, "Origin " + state.TimeoutPhase.Replace('_', ' ') + " timeout", captureContext, captureMessage: "Origin " + state.TimeoutPhase + " timeout").ConfigureAwait(false);
+                            await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.GatewayTimeout, "Origin " + state.TimeoutPhase.Replace('_', ' ') + " timeout", captureContext, captureMessage: "Origin " + state.TimeoutPhase + " timeout", policy: TelemetryLabels.Policy.Timeout).ConfigureAwait(false);
                         else
-                            await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.BadGateway, "The origin response failed before it could be relayed", captureContext, captureMessage: "Origin response failed before relay").ConfigureAwait(false);
+                            await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.BadGateway, "The origin response failed before it could be relayed", captureContext, captureMessage: "Origin response failed before relay", policy: TelemetryLabels.Policy.RelayFailed).ConfigureAwait(false);
                         return;
                     }
 
@@ -597,6 +662,12 @@
                         return;
                     }
 
+                    if (!idempotent && !state.RequestNotSent)
+                    {
+                        _Logging.Warn(_Header + "attempt " + (attempt + 1) + " to origin " + origin.Identifier + " failed for endpoint " + endpoint.Identifier + "; " + ctx.Request.Method + " may have reached the origin, so it is not retried");
+                        break;
+                    }
+
                     if (!lastAttempt) SwitchboardTelemetry.RecordFailover(endpoint.Identifier);
                     _Logging.Warn(_Header + "attempt " + (attempt + 1) + " to origin " + origin.Identifier + " failed for endpoint " + endpoint.Identifier + (lastAttempt ? "; no further origins to try" : "; retrying against another origin"));
                 }
@@ -606,12 +677,12 @@
                     if (state.TimeoutPhase != null)
                     {
                         _Logging.Warn(_Header + "origin " + state.TimeoutPhase + " timeout for API endpoint " + endpoint.Identifier + " after " + triedOrigins.Count + " origin attempt(s)");
-                        await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.GatewayTimeout, "Origin " + state.TimeoutPhase.Replace('_', ' ') + " timeout", captureContext, captureMessage: "Origin " + state.TimeoutPhase + " timeout").ConfigureAwait(false);
+                        await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.GatewayTimeout, "Origin " + state.TimeoutPhase.Replace('_', ' ') + " timeout", captureContext, captureMessage: "Origin " + state.TimeoutPhase + " timeout", policy: TelemetryLabels.Policy.Timeout).ConfigureAwait(false);
                         return;
                     }
 
                     _Logging.Warn(_Header + "no successful response for API endpoint " + endpoint.Identifier + " after " + triedOrigins.Count + " origin attempt(s)");
-                    await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.BadGateway, "No origin servers are available to service your request", captureContext, captureMessage: "No response from origin").ConfigureAwait(false);
+                    await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.BadGateway, "No origin servers are available to service your request", captureContext, captureMessage: "No response from origin", policy: TelemetryLabels.Policy.NoOrigin).ConfigureAwait(false);
                     return;
                 }
 
@@ -624,7 +695,7 @@
             catch (Exception e)
             {
                 _Logging.Warn(_Header + "exception:" + Environment.NewLine + e.ToString());
-                SwitchboardTelemetry.RecordRejection(500);
+                RecordGatewayResponse(ctx, facts, endpoint, 500, TelemetryLabels.Policy.Exception);
 
                 if (!ctx.Response.ResponseSent)
                 {
@@ -654,7 +725,9 @@
                 // End request capture
                 if (captureContext != null && RequestHistoryService != null)
                 {
-                    _ = RequestHistoryService.EndCaptureAsync(captureContext, ctx.Token);
+                    // Not the request's token: it is cancelled once the response is sent, which would abandon the
+                    // write on an asynchronous database such as PostgreSQL.
+                    _ = RequestHistoryService.EndCaptureAsync(captureContext);
                 }
             }
         }
@@ -736,21 +809,37 @@
             RequestCaptureContext captureContext,
             NameValueCollection extraHeaders = null,
             string captureMessage = null,
-            int statusOverride = 0)
+            int statusOverride = 0,
+            string policy = null)
         {
             SwitchboardApiErrorResponse err = new SwitchboardApiErrorResponse(error, null, description);
             RenderedResponse rendered = ErrorResponseRenderer.Render(err, statusOverride, _Settings.ErrorResponses, facts, e => _Serializer.SerializeJson(e, true));
-            SwitchboardTelemetry.RecordRejection(rendered.StatusCode);
+            RecordGatewayResponse(ctx, facts, endpoint, rendered.StatusCode, policy ?? "unknown");
 
             NameValueCollection headers = new NameValueCollection(StringComparer.InvariantCultureIgnoreCase);
             headers.Add(Constants.RequestIdHeader, facts.RequestId);
             if (extraHeaders != null) headers.Add(extraHeaders);
             ApplyResponseDecorations(headers, facts, endpoint, null);
 
-            ctx.Response.StatusCode = rendered.StatusCode;
-            ctx.Response.ContentType = rendered.ContentType;
-            ctx.Response.Headers = headers;
-            await ctx.Response.Send(rendered.Body).ConfigureAwait(false);
+            if (IsGrpcRequest(ctx))
+            {
+                // gRPC clients ignore the HTTP status and read grpc-status, so the error is a Trailers-Only
+                // response: 200, application/grpc, and grpc-status/grpc-message in the headers, no body.
+                int grpcStatus = GrpcProtocol.FromHttpStatus(rendered.StatusCode);
+                headers.Set("grpc-status", grpcStatus.ToString(CultureInfo.InvariantCulture));
+                headers.Set("grpc-message", GrpcProtocol.EncodeMessage(description ?? err.Message));
+                ctx.Response.StatusCode = 200;
+                ctx.Response.ContentType = GrpcProtocol.ContentType;
+                ctx.Response.Headers = headers;
+                await ctx.Response.Send().ConfigureAwait(false);
+            }
+            else
+            {
+                ctx.Response.StatusCode = rendered.StatusCode;
+                ctx.Response.ContentType = rendered.ContentType;
+                ctx.Response.Headers = headers;
+                await ctx.Response.Send(rendered.Body).ConfigureAwait(false);
+            }
 
             if (captureContext != null)
             {
@@ -765,13 +854,16 @@
             NameValueCollection extra = new NameValueCollection(StringComparer.InvariantCultureIgnoreCase);
             if (m.RetryAfterSeconds > 0) extra.Add("Retry-After", m.RetryAfterSeconds.ToString(CultureInfo.InvariantCulture));
 
+            _Logging.Info(_Header + "endpoint " + endpoint.Identifier + " in maintenance, answering " + ctx.Request.Method.ToString() + " " + ctx.Request.Url.RawWithoutQuery + " from " + facts.ClientIp + " with " + m.StatusCode + " for request " + facts.RequestId);
+            SwitchboardTelemetry.RecordMaintenanceResponse(endpoint.Identifier, m.StatusCode);
+
             if (m.Body == null)
             {
-                await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.ServiceUnavailable, "Endpoint '" + endpoint.Identifier + "' is under maintenance", captureContext, extra, "Endpoint in maintenance", m.StatusCode).ConfigureAwait(false);
+                await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.ServiceUnavailable, "Endpoint '" + endpoint.Identifier + "' is under maintenance", captureContext, extra, "Endpoint in maintenance", m.StatusCode, TelemetryLabels.Policy.Maintenance).ConfigureAwait(false);
                 return;
             }
 
-            SwitchboardTelemetry.RecordRejection(m.StatusCode);
+            RecordGatewayResponse(ctx, facts, endpoint, m.StatusCode, TelemetryLabels.Policy.Maintenance);
             NameValueCollection headers = new NameValueCollection(StringComparer.InvariantCultureIgnoreCase);
             headers.Add(Constants.RequestIdHeader, facts.RequestId);
             headers.Add(extra);
@@ -800,6 +892,8 @@
                 List<string> reasons = new List<string>();
                 string challenge = null;
                 bool expired = false;
+                string apiKeyCode = null;
+                string jwtCode = null;
 
                 if (policy.ApiKey.Enabled)
                 {
@@ -807,7 +901,11 @@
                     if (_CachedCredentials != null) lookup = _CachedCredentials.LookupAsync;
                     AuthenticationOutcome apiKey = await ApiKeyAuthenticator.AuthenticateAsync(facts, policy.ApiKey, endpoint.Identifier, lookup, ctx.Token).ConfigureAwait(false);
                     if (apiKey.Success) success = apiKey;
-                    else reasons.Add(apiKey.FailureReason);
+                    else
+                    {
+                        reasons.Add(apiKey.FailureReason);
+                        apiKeyCode = apiKey.FailureCode;
+                    }
                 }
 
                 if (success == null && policy.Jwt.Enabled)
@@ -822,6 +920,7 @@
                         reasons.Add(jwt.FailureReason);
                         challenge = jwt.Challenge;
                         expired = jwt.Expired;
+                        jwtCode = jwt.FailureCode;
                     }
                 }
 
@@ -830,11 +929,11 @@
                     string methods = (policy.ApiKey.Enabled ? "ApiKey" : "") + (policy.ApiKey.Enabled && policy.Jwt.Enabled ? "+" : "") + (policy.Jwt.Enabled ? "Jwt" : "");
                     string reason = String.Join(" ", reasons.Where(r => !String.IsNullOrEmpty(r)));
                     _Logging.Warn(_Header + "built-in authentication failed for " + ctx.Request.Method.ToString() + " " + ctx.Request.Url.RawWithoutQuery + " on endpoint " + endpoint.Identifier + ": " + reason);
-                    SwitchboardTelemetry.RecordAuthFailure(endpoint.Identifier, methods);
+                    SwitchboardTelemetry.RecordAuthFailure(endpoint.Identifier, methods, CombineAuthFailureCodes(apiKeyCode, jwtCode));
 
                     NameValueCollection extra = new NameValueCollection(StringComparer.InvariantCultureIgnoreCase);
                     if (!String.IsNullOrEmpty(challenge)) extra.Add("WWW-Authenticate", challenge);
-                    await SendErrorAsync(ctx, facts, endpoint, expired ? ApiErrorEnum.TokenExpired : ApiErrorEnum.AuthenticationFailed, reason, captureContext, extra).ConfigureAwait(false);
+                    await SendErrorAsync(ctx, facts, endpoint, expired ? ApiErrorEnum.TokenExpired : ApiErrorEnum.AuthenticationFailed, reason, captureContext, extra, policy: TelemetryLabels.Policy.Auth).ConfigureAwait(false);
                     return null;
                 }
 
@@ -863,7 +962,7 @@
             if (_Callbacks == null || _Callbacks.AuthenticateAndAuthorize == null)
             {
                 _Logging.Warn(_Header + "API endpoint " + ctx.Request.Method.ToString() + " " + ctx.Request.Url.RawWithoutQuery + " requires auth but no auth callback set");
-                await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.AuthenticationFailed, null, captureContext, captureMessage: "Authentication required but no callback set").ConfigureAwait(false);
+                await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.AuthenticationFailed, null, captureContext, captureMessage: "Authentication required but no callback set", policy: TelemetryLabels.Policy.Auth).ConfigureAwait(false);
                 return null;
             }
 
@@ -893,15 +992,71 @@
                     ? "(callback returned no context)"
                     : "(" + authContext.Authentication.Result + "/" + authContext.Authorization.Result + ")" + ": " + authContext.FailureMessage));
 
-            await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.AuthenticationFailed, authContext?.FailureMessage, captureContext).ConfigureAwait(false);
+            await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.AuthenticationFailed, authContext?.FailureMessage, captureContext, policy: TelemetryLabels.Policy.Auth).ConfigureAwait(false);
+        }
+
+        // Combine the per-scheme failure codes into one bounded reason. "missing" from one scheme says little
+        // when the other scheme saw a credential, so the more specific code wins; JWT is preferred because it
+        // determines the response (challenge, TokenExpired).
+        private static string CombineAuthFailureCodes(string apiKeyCode, string jwtCode)
+        {
+            if (jwtCode != null && jwtCode != TelemetryLabels.AuthReason.Missing) return jwtCode;
+            if (apiKeyCode != null && apiKeyCode != TelemetryLabels.AuthReason.Missing) return apiKeyCode;
+            return jwtCode ?? apiKeyCode ?? TelemetryLabels.AuthReason.Invalid;
+        }
+
+        // Record a response the gateway produced itself: the rejection counter (status, endpoint, policy), a
+        // short span so the rejection is visible in tracing, and, for a WebSocket upgrade denied by policy, the
+        // WebSocket connection outcome. Tunnel failures (timeout, no origin) are recorded by the tunnel path.
+        private void RecordGatewayResponse(HttpContextBase ctx, RequestFacts facts, ApiEndpoint endpoint, int statusCode, string policy)
+        {
+            string endpointId = endpoint?.Identifier ?? "none";
+            SwitchboardTelemetry.RecordRejection(statusCode, endpointId, policy);
+
+            if (policy != TelemetryLabels.Policy.Timeout
+                && policy != TelemetryLabels.Policy.NoOrigin
+                && policy != TelemetryLabels.Policy.UpgradeUnsupported
+                && policy != TelemetryLabels.Policy.Exception
+                && policy != TelemetryLabels.Policy.CorsPreflightRejected
+                && UpgradeTunnel.IsWebSocketUpgrade(ctx.Request.Method.ToString(), ctx.Request.Headers))
+            {
+                SwitchboardTelemetry.RecordWebSocketConnection(endpointId, "none", TelemetryLabels.WebSocketResult.PolicyDenied);
+            }
+
+            using (Activity activity = StartGatewayActivity(ctx, "reject " + endpointId))
+            {
+                if (activity != null)
+                {
+                    activity.SetTag("switchboard.endpoint", endpointId);
+                    activity.SetTag("switchboard.rejection.policy", policy);
+                    activity.SetTag("switchboard.rejected", true);
+                    activity.SetTag("http.request.method", ctx.Request.Method.ToString());
+                    activity.SetTag("http.response.status_code", statusCode);
+                    activity.SetTag("url.path", ctx.Request.Url?.RawWithoutQuery);
+                    if (!String.IsNullOrEmpty(facts?.RequestId)) activity.SetTag("switchboard.request_id", facts.RequestId);
+                    if (statusCode >= 500) activity.SetStatus(ActivityStatusCode.Error, policy);
+                }
+            }
         }
 
         private void ApplyResponseDecorations(NameValueCollection headers, RequestFacts facts, ApiEndpoint endpoint, ProxyAttemptState state)
         {
-            CorsEvaluator.ApplyToResponse(EffectiveCors(endpoint), facts?.Headers.Get("origin"), headers);
+            CorsPolicy cors = EffectiveCors(endpoint);
+            string requestOrigin = facts?.Headers?.Get("origin");
+            if (!CorsEvaluator.ApplyToResponse(cors, requestOrigin, headers)
+                && cors != null
+                && cors.Enabled
+                && !String.IsNullOrEmpty(requestOrigin))
+            {
+                SwitchboardTelemetry.RecordCorsRejection(endpoint?.Identifier ?? "none");
+            }
 
             if (state?.RateLimit != null) AddRateLimitHeaders(headers, state.RateLimit);
-            if (!String.IsNullOrEmpty(state?.AffinityCookie)) headers.Add("Set-Cookie", state.AffinityCookie);
+            if (!String.IsNullOrEmpty(state?.AffinityCookie))
+            {
+                headers.Add("Set-Cookie", state.AffinityCookie);
+                if (endpoint != null) SwitchboardTelemetry.RecordAffinityCookie(endpoint.Identifier, TelemetryLabels.AffinityResult.Issued);
+            }
 
             if (endpoint != null)
                 HeaderRuleApplier.Apply(endpoint.HeaderRules, HeaderRulePhaseEnum.Response, headers, facts);
@@ -1024,8 +1179,13 @@
                 }
             }
 
-            if (authResult != null && endpoint.IncludeAuthContextHeader)
-                outgoing.Set(Constants.AuthContextHeader, authResult.ToBase64String());
+            if (endpoint.IncludeAuthContextHeader)
+            {
+                // The origin trusts this header, so a client-supplied copy is never forwarded (the copy loop below
+                // skips it); it is only set from the gateway's own authentication result.
+                if (authResult != null)
+                    outgoing.Set(AuthContextHeaderName(endpoint), authResult.ToBase64String());
+            }
 
             ApiKeyAuthSettings apiKey = endpoint.Authentication.ApiKey;
             bool stripApiKey = apiKey.Enabled && apiKey.StripFromRequest;
@@ -1038,6 +1198,7 @@
                     if (outgoing.GetValues(key) != null) continue;
                     if (IsManagedForwardingHeader(key, fwd, facts)) continue;
                     if (stripApiKey && key.Equals(apiKey.HeaderName, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (endpoint.IncludeAuthContextHeader && key.Equals(AuthContextHeaderName(endpoint), StringComparison.OrdinalIgnoreCase)) continue;
                     outgoing.Add(key, ctx.Request.Headers.Get(key));
                 }
             }
@@ -1067,6 +1228,13 @@
             return defaultPort ? host : host + ":" + facts.Port.Value.ToString(CultureInfo.InvariantCulture);
         }
 
+        private static string AuthContextHeaderName(ApiEndpoint endpoint)
+        {
+            return String.IsNullOrWhiteSpace(endpoint.AuthContextHeader)
+                ? Constants.AuthContextHeader
+                : endpoint.AuthContextHeader.Trim();
+        }
+
         private static bool IsManagedForwardingHeader(string key, ForwardingSettings fwd, RequestFacts facts)
         {
             // A header Switchboard sets itself replaces the client's. When Switchboard does not set it, the client's
@@ -1087,6 +1255,37 @@
                 default:
                     return false;
             }
+        }
+
+        private static Dictionary<string, object> DescribeRequestForLog(HttpContextBase ctx, ApiEndpoint endpoint)
+        {
+            Dictionary<string, string> headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (ctx.Request.Headers != null)
+            {
+                foreach (string key in ctx.Request.Headers.AllKeys)
+                {
+                    if (!String.IsNullOrEmpty(key)) headers[key] = ctx.Request.Headers.Get(key) ?? "";
+                }
+            }
+
+            return new Dictionary<string, object>
+            {
+                { "Method", ctx.Request.Method.ToString() },
+                { "Url", SecretRedactor.RedactUrl(ctx.Request.Url?.RawWithQuery, endpoint) },
+                { "Source", ctx.Request.Source?.IpAddress + ":" + ctx.Request.Source?.Port },
+                { "ProtocolVersion", ctx.Request.ProtocolVersion },
+                { "ContentLength", ctx.Request.ContentLength },
+                { "ChunkedTransfer", ctx.Request.ChunkedTransfer },
+                { "Headers", SecretRedactor.RedactHeaders(headers, endpoint) }
+            };
+        }
+
+        private static string RateLimitKeyForLog(RequestKeySourceEnum source, string key)
+        {
+            // Client addresses and the global key are not secrets; any other source can carry an API key, a
+            // session cookie, or a user identity, so only a fingerprint is logged.
+            if (source == RequestKeySourceEnum.ClientIp || source == RequestKeySourceEnum.Global) return key;
+            return SecretRedactor.Fingerprint(key);
         }
 
         private string BuildOriginPathAndQuery(HttpContextBase ctx, ApiEndpoint endpoint)
@@ -1145,14 +1344,17 @@
             RequestCaptureContext captureContext,
             Guid requestGuid,
             string cookieOrigin,
+            string cookieResult,
             ProxyAttemptState state)
         {
             ApiEndpoint endpoint = match.Endpoint;
+            string endpointId = endpoint.Identifier;
 
             Stream clientStream = ctx.Request.Protocol == HttpProtocol.Http1 ? GetRawConnectionStream(ctx) : null;
             if (clientStream == null)
             {
-                await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.BadRequest, "WebSocket upgrade is supported only over HTTP/1.1", captureContext, captureMessage: "WebSocket upgrade not supported on this connection").ConfigureAwait(false);
+                SwitchboardTelemetry.RecordWebSocketConnection(endpointId, "none", TelemetryLabels.WebSocketResult.Error);
+                await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.BadRequest, "WebSocket upgrade is supported only over HTTP/1.1", captureContext, captureMessage: "WebSocket upgrade not supported on this connection", policy: TelemetryLabels.Policy.UpgradeUnsupported).ConfigureAwait(false);
                 return;
             }
 
@@ -1161,13 +1363,22 @@
             HashSet<string> triedOrigins = new HashSet<string>(StringComparer.Ordinal);
             int maxAttempts = 1 + endpoint.MaxRetries;
             string timeoutPhase = null;
+            string lastOrigin = "none";
+
+            // Bytes are recorded as they are relayed rather than once at close, so long-lived tunnels show
+            // throughput while they run. One delegate per tunnel; each call records one counter measurement.
+            Action<bool, long> onBytes = (clientToOrigin, n) =>
+            {
+                if (clientToOrigin) SwitchboardTelemetry.RecordWebSocketBytes(endpointId, n, 0);
+                else SwitchboardTelemetry.RecordWebSocketBytes(endpointId, 0, n);
+            };
 
             for (int attempt = 0; attempt < maxAttempts; attempt++)
             {
                 OriginSelection selection = FindOriginServer(endpoint, facts, cookieOrigin, triedOrigins);
                 if (selection.Rejected)
                 {
-                    await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.ServiceUnavailable, "The origin assigned to your request is unavailable", captureContext, captureMessage: "Pinned origin unavailable").ConfigureAwait(false);
+                    await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.ServiceUnavailable, "The origin assigned to your request is unavailable", captureContext, captureMessage: "Pinned origin unavailable", policy: TelemetryLabels.Policy.PinnedUnavailable).ConfigureAwait(false);
                     return;
                 }
 
@@ -1175,8 +1386,8 @@
                 if (origin == null) break;
                 triedOrigins.Add(origin.Identifier);
                 facts.OriginId = origin.Identifier;
-                SwitchboardTelemetry.RecordSelection(endpoint.Identifier, origin.Identifier);
-                if (attempt > 0) SwitchboardTelemetry.RecordRetry(endpoint.Identifier);
+                lastOrigin = origin.Identifier;
+                RecordSelectionTelemetry(endpoint, origin, selection, attempt, endpoint.Affinity.Cookie.Enabled, cookieResult);
 
                 if (captureContext != null)
                 {
@@ -1202,7 +1413,8 @@
                 NameValueCollection extra = new NameValueCollection(StringComparer.InvariantCultureIgnoreCase);
                 extra.Add(Constants.OriginServerHeader, origin.Identifier);
                 extra.Add(Constants.RequestIdHeader, requestGuid.ToString());
-                if (endpoint.Affinity.Cookie.Enabled && !String.Equals(cookieOrigin, origin.Identifier, StringComparison.Ordinal))
+                bool issuesCookie = endpoint.Affinity.Cookie.Enabled && !String.Equals(cookieOrigin, origin.Identifier, StringComparison.Ordinal);
+                if (issuesCookie)
                     extra.Add("Set-Cookie", AffinityCookieCodec.BuildSetCookie(endpoint.Affinity.Cookie, CookieCodec().Encode(endpoint.Identifier, origin.Identifier), facts.Scheme == "https"));
                 HeaderRuleApplier.Apply(endpoint.HeaderRules, HeaderRulePhaseEnum.Response, extra, facts);
 
@@ -1218,11 +1430,32 @@
                     ConnectTimeoutMs = connectTimeout,
                     HandshakeTimeoutMs = handshakeTimeout > 0 ? handshakeTimeout : 30000,
                     IdleTimeoutMs = endpoint.Timeouts.IdleTimeoutMs,
-                    AdditionalResponseHeaders = extra
+                    AdditionalResponseHeaders = extra,
+                    OnBytesRelayed = onBytes
                 };
 
+                // The connection outcome is recorded as soon as the origin's response head is relayed, so an
+                // upgraded tunnel is counted (and shown as active) while it runs, not when it closes.
+                string originId = origin.Identifier;
+                long upgradedAt = 0;
+                options.OnResponseStarted = status =>
+                {
+                    if (status == 101)
+                    {
+                        upgradedAt = Stopwatch.GetTimestamp();
+                        SwitchboardTelemetry.RecordWebSocketConnection(endpointId, originId, TelemetryLabels.WebSocketResult.Upgraded);
+                        SwitchboardTelemetry.RecordWebSocketActive(endpointId, originId, 1);
+                    }
+                    else
+                    {
+                        SwitchboardTelemetry.RecordWebSocketConnection(endpointId, originId, TelemetryLabels.WebSocketResult.RejectedByOrigin);
+                    }
+                };
+
+                if (origin.LogRequest)
+                    _Logging.Debug(_Header + "origin " + origin.Identifier + " request: GET " + SecretRedactor.RedactUrl(pathAndQuery, endpoint) + " (websocket upgrade) endpoint " + endpointId + " request " + requestGuid.ToString() + " client " + facts.ClientIp + " attempt " + (attempt + 1));
+
                 Interlocked.Increment(ref origin.ActiveRequests);
-                SwitchboardTelemetry.RecordWebSocket(endpoint.Identifier, origin.Identifier, 1);
                 TunnelResult result;
                 Stopwatch sw = Stopwatch.StartNew();
                 try
@@ -1233,7 +1466,19 @@
                 finally
                 {
                     Interlocked.Decrement(ref origin.ActiveRequests);
-                    SwitchboardTelemetry.RecordWebSocket(endpoint.Identifier, origin.Identifier, -1);
+                    if (upgradedAt != 0)
+                    {
+                        SwitchboardTelemetry.RecordWebSocketActive(endpointId, originId, -1);
+                        SwitchboardTelemetry.RecordWebSocketTunnelDuration(endpointId, Stopwatch.GetElapsedTime(upgradedAt).TotalSeconds);
+                    }
+                }
+
+                if (origin.LogResponse)
+                {
+                    if (result.ResponseStarted)
+                        _Logging.Debug(_Header + "origin " + origin.Identifier + " response: status " + result.StatusCode + " (" + sw.ElapsedMilliseconds + "ms, " + result.BytesFromOrigin + " bytes down, " + result.BytesFromClient + " bytes up" + (result.Upgraded ? ", tunnel closed" : "") + ") endpoint " + endpointId + " request " + requestGuid.ToString());
+                    else
+                        _Logging.Debug(_Header + "origin " + origin.Identifier + " response: none (" + result.FailedPhase + " failed after " + sw.ElapsedMilliseconds + "ms: " + result.Error + ") endpoint " + endpointId + " request " + requestGuid.ToString());
                 }
 
                 if (result.ResponseStarted)
@@ -1247,7 +1492,7 @@
                     // responses feed passive health and latency tracking.
                     if (result.Upgraded) SwitchboardTelemetry.RecordOriginRequest(origin.Identifier, result.StatusCode);
                     else RecordProxyOutcome(origin, endpoint.Identifier, result.StatusCode, true, sw.Elapsed.TotalMilliseconds);
-                    SwitchboardTelemetry.RecordWebSocketBytes(endpoint.Identifier, result.BytesFromClient, result.BytesFromOrigin);
+                    if (issuesCookie) SwitchboardTelemetry.RecordAffinityCookie(endpointId, TelemetryLabels.AffinityResult.Issued);
 
                     if (captureContext != null)
                     {
@@ -1274,30 +1519,17 @@
                 if (attempt < maxAttempts - 1) SwitchboardTelemetry.RecordFailover(endpoint.Identifier);
             }
 
+            SwitchboardTelemetry.RecordWebSocketConnection(endpointId, lastOrigin, TelemetryLabels.WebSocketResult.Error);
+
             if (timeoutPhase != null)
             {
-                await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.GatewayTimeout, "Origin " + timeoutPhase.Replace('_', ' ') + " timeout", captureContext, captureMessage: "Origin " + timeoutPhase + " timeout").ConfigureAwait(false);
+                await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.GatewayTimeout, "Origin " + timeoutPhase.Replace('_', ' ') + " timeout", captureContext, captureMessage: "Origin " + timeoutPhase + " timeout", policy: TelemetryLabels.Policy.Timeout).ConfigureAwait(false);
                 return;
             }
 
-            await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.BadGateway, "No origin servers are available to service your request", captureContext, captureMessage: "No response from origin").ConfigureAwait(false);
+            await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.BadGateway, "No origin servers are available to service your request", captureContext, captureMessage: "No response from origin", policy: TelemetryLabels.Policy.NoOrigin).ConfigureAwait(false);
         }
 
-        private byte[] AppendNewLine(byte[] data)
-        {
-            if (data == null) return null;
-
-            // RestWrapper.ReadLineAsync() strips line endings (\n, \r\n, or \r)
-            // We need to restore a line ending so the next ReadLineAsync() call
-            // can properly delimit chunks. Use \n for consistency across platforms.
-            byte[] newLine = new byte[] { 0x0A }; // \n
-            byte[] result = new byte[data.Length + newLine.Length];
-
-            Buffer.BlockCopy(data, 0, result, 0, data.Length);
-            Buffer.BlockCopy(newLine, 0, result, data.Length, newLine.Length);
-
-            return result;
-        }
 
         private void CaptureBufferedRequestBody(RequestCaptureContext captureContext, byte[] data)
         {
@@ -1519,6 +1751,365 @@
         }
 
         // Idempotent methods may be safely retried against another origin after a failed attempt.
+        /// <summary>
+        /// Whether a failed send never delivered the request to the origin: the TCP connection, DNS lookup, or TLS
+        /// handshake failed, or the connect timeout fired. Only then is a non-idempotent request safe to retry.
+        /// </summary>
+        // The web server's per-request token: cancelled when the client disconnects or resets its stream.
+        private static CancellationToken ClientToken(HttpContextBase ctx)
+        {
+            try
+            {
+                return ctx.Token;
+            }
+            catch (ObjectDisposedException)
+            {
+                return new CancellationToken(true);
+            }
+        }
+
+        private static bool IsClientGone(HttpContextBase ctx, CancellationToken clientToken)
+        {
+            return clientToken.IsCancellationRequested || ctx.RequestAborted;
+        }
+
+        private void LogClientDisconnected(OriginServer origin, ApiEndpoint ep, Guid requestGuid, string phase)
+        {
+            _Logging.Info(
+                _Header
+                + "client disconnected while " + phase + "; cancelled the request to origin " + origin.Identifier
+                + " for endpoint " + ep.Identifier
+                + " for request " + requestGuid.ToString());
+        }
+
+        private static bool IsNotSentFailure(Exception error, CancellationTokenSource headersCts)
+        {
+            if (error is HttpRequestException hre)
+            {
+                return hre.HttpRequestError == HttpRequestError.ConnectionError
+                    || hre.HttpRequestError == HttpRequestError.NameResolutionError
+                    || hre.HttpRequestError == HttpRequestError.SecureConnectionError;
+            }
+            // The handler's ConnectTimeout surfaces as a cancellation caused by a TimeoutException; the
+            // response-headers timer (headersCts) means the request may already have been sent.
+            if (error is OperationCanceledException && !headersCts.IsCancellationRequested) return HasTimeoutCause(error);
+            return false;
+        }
+
+        /// <summary>
+        /// Copy an origin response's headers and content headers, keeping each raw value as the origin sent it (so
+        /// <c>Server: BaseHTTP Python/3.15</c> stays one header). Content-Type, Content-Length, and Transfer-Encoding
+        /// are left out: the gateway sets them for the relayed body.
+        /// </summary>
+        private static NameValueCollection CollectResponseHeaders(HttpResponseMessage resp)
+        {
+            NameValueCollection headers = new NameValueCollection(StringComparer.InvariantCultureIgnoreCase);
+            foreach (KeyValuePair<string, HeaderStringValues> header in resp.Headers.NonValidated)
+            {
+                if (header.Key.Equals("Transfer-Encoding", StringComparison.OrdinalIgnoreCase)) continue;
+                foreach (string value in header.Value) headers.Add(header.Key, value);
+            }
+            if (resp.Content != null)
+            {
+                foreach (KeyValuePair<string, HeaderStringValues> header in resp.Content.Headers.NonValidated)
+                {
+                    if (header.Key.Equals("Content-Type", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (header.Key.Equals("Content-Length", StringComparison.OrdinalIgnoreCase)) continue;
+                    foreach (string value in header.Value) headers.Add(header.Key, value);
+                }
+            }
+            return headers;
+        }
+
+        private static string JoinRaw(HttpHeadersNonValidated headers, string name)
+        {
+            return headers.TryGetValues(name, out HeaderStringValues values) ? String.Join(", ", values) : null;
+        }
+
+        /// <summary>
+        /// Look the request up in the response cache. Answers it from a fresh entry (or with 504 for
+        /// <c>only-if-cached</c>) and returns true; otherwise sets <see cref="ProxyAttemptState.Cache"/> for the trip to
+        /// the origin and returns false. With coalescing, a request that finds another request already fetching the
+        /// same URL waits for it and then looks again.
+        /// </summary>
+        private async Task<bool> TryServeFromCacheAsync(HttpContextBase ctx, RequestFacts facts, ApiEndpoint endpoint, AuthContext authContext, RequestCaptureContext captureContext, Guid requestGuid, ProxyAttemptState state)
+        {
+            HttpMethod method = ctx.Request.Method;
+            if (method != HttpMethod.GET && method != HttpMethod.HEAD) return false;
+
+            CachePolicy policy = endpoint.Cache;
+            RequestCacheIntent intent = HttpCacheRules.ReadRequest(ctx.Request.Headers);
+            bool hadAuthorization = !String.IsNullOrEmpty(ctx.Request.Headers?.Get("authorization"));
+            bool authenticated = authContext != null || hadAuthorization;
+
+            if (intent.NoStore || (authenticated && !policy.CacheAuthenticated) || IsGrpcRequest(ctx))
+            {
+                state.Cache = new CacheRequestState { Policy = policy, Bypass = true };
+                return false;
+            }
+
+            string baseKey = HttpCacheRules.BaseKey(endpoint.Identifier, ctx.Request.Url.RawWithQuery, facts.Scheme, facts.Host);
+            CachedResponse entry = await ResponseCache.LookupAsync(baseKey, ctx.Request.Headers).ConfigureAwait(false);
+            if (Servable(entry, intent))
+            {
+                await ServeCachedAsync(ctx, facts, endpoint, captureContext, requestGuid, state, entry).ConfigureAwait(false);
+                return true;
+            }
+
+            if (intent.OnlyIfCached)
+            {
+                ResponseCache.CountResult(endpoint.Identifier, TelemetryLabels.CacheResult.Unavailable);
+                await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.GatewayTimeout, "The response is not in the cache (only-if-cached)", captureContext, captureMessage: "Not in cache (only-if-cached)", policy: TelemetryLabels.Policy.NotCached).ConfigureAwait(false);
+                return true;
+            }
+
+            ResponseCacheService.FillTicket ticket = null;
+            if (method == HttpMethod.GET && policy.CoalesceMisses && !intent.NoCache)
+            {
+                int waitMs = endpoint.Timeouts.EffectiveResponseHeadersTimeoutMs(endpoint.TimeoutMs);
+                ticket = await ResponseCache.JoinFillAsync(baseKey, waitMs > 0 ? waitMs : 30000, ctx.Token).ConfigureAwait(false);
+                if (!ticket.IsLeader)
+                {
+                    ticket.Dispose();
+                    ticket = null;
+                    entry = await ResponseCache.LookupAsync(baseKey, ctx.Request.Headers).ConfigureAwait(false);
+                    if (Servable(entry, intent))
+                    {
+                        await ServeCachedAsync(ctx, facts, endpoint, captureContext, requestGuid, state, entry).ConfigureAwait(false);
+                        return true;
+                    }
+                }
+            }
+
+            state.Cache = new CacheRequestState
+            {
+                Policy = policy,
+                BaseKey = baseKey,
+                CanStore = method == HttpMethod.GET,
+                Stale = method == HttpMethod.GET && entry != null && entry.HasValidator ? entry : null,
+                RequestHadAuthorization = authenticated,
+                Ticket = ticket
+            };
+            return false;
+        }
+
+        private static bool Servable(CachedResponse entry, RequestCacheIntent intent)
+        {
+            if (entry == null || intent.NoCache) return false;
+            DateTime now = DateTime.UtcNow;
+            if (!entry.IsFresh(now)) return false;
+            if (intent.MaxAgeSeconds.HasValue && entry.AgeSeconds(now) > intent.MaxAgeSeconds.Value) return false;
+            return true;
+        }
+
+        /// <summary>
+        /// Answer a request from a fresh cache entry: 304 when the client's conditional headers match it, otherwise
+        /// the stored response with its current <c>Age</c>, compressed on the way out like an origin response.
+        /// </summary>
+        private async Task ServeCachedAsync(HttpContextBase ctx, RequestFacts facts, ApiEndpoint endpoint, RequestCaptureContext captureContext, Guid requestGuid, ProxyAttemptState state, CachedResponse entry)
+        {
+            string hit = TelemetryLabels.CacheResult.Hit;
+            NameValueCollection headers = entry.ToHeaderCollection();
+            headers.Set("Age", ((long)entry.AgeSeconds(DateTime.UtcNow)).ToString(CultureInfo.InvariantCulture));
+            if (!String.IsNullOrEmpty(entry.OriginIdentifier)) headers.Set(Constants.OriginServerHeader, entry.OriginIdentifier);
+            headers.Set(Constants.RequestIdHeader, requestGuid.ToString());
+            headers.Set(Constants.CacheStatusHeader, hit.ToUpperInvariant());
+            ApplyResponseDecorations(headers, facts, endpoint, state);
+
+            bool isHead = ctx.Request.Method == HttpMethod.HEAD;
+            bool notModified = entry.StatusCode >= 200 && entry.StatusCode < 300
+                && HttpCacheRules.NotModified(ctx.Request.Headers, entry.ETag, entry.LastModified);
+            int statusCode = notModified ? 304 : entry.StatusCode;
+            byte[] body = notModified ? Array.Empty<byte>() : entry.Body;
+
+            CompressionDecision compression = ResponseCompressor.Decide(
+                endpoint.Compression,
+                ctx.Request.Method.ToString(),
+                statusCode,
+                entry.ContentType,
+                headers,
+                facts?.Headers?.Get("accept-encoding") ?? ctx.Request.Headers?.Get("Accept-Encoding"),
+                false,
+                false,
+                body.Length);
+            if (compression.AddVary) ResponseCompressor.AddVary(headers);
+            if (compression.Encoding.HasValue)
+            {
+                ResponseCompressor.ApplyEncodingHeaders(headers, compression.Encoding.Value);
+                byte[] compressed = ResponseCompressor.Compress(body, compression.Encoding.Value, endpoint.Compression.Level);
+                SwitchboardTelemetry.RecordCompression(endpoint.Identifier, ResponseCompressor.Token(compression.Encoding.Value), body.Length, compressed.Length);
+                body = compressed;
+            }
+            else if (compression.SkipReason != null)
+            {
+                SwitchboardTelemetry.RecordCompressionSkipped(endpoint.Identifier, compression.SkipReason);
+            }
+
+            if (captureContext != null)
+            {
+                captureContext.OriginIdentifier = entry.OriginIdentifier;
+                captureContext.StatusCode = statusCode;
+                captureContext.ResponseBodySize = entry.Body.Length;
+                captureContext.ResponseHeaders = new Dictionary<string, string>();
+                foreach (string key in headers.AllKeys)
+                {
+                    if (!String.IsNullOrEmpty(key)) captureContext.ResponseHeaders[key] = headers.Get(key) ?? "";
+                }
+                if (entry.ContentType != null && !notModified) captureContext.ResponseHeaders["Content-Type"] = entry.ContentType;
+                if (!notModified && entry.Body.Length > 0)
+                {
+                    try
+                    {
+                        captureContext.ResponseBody = Encoding.UTF8.GetString(entry.Body);
+                    }
+                    catch
+                    {
+                        captureContext.ResponseBody = "[binary data: " + entry.Body.Length + " bytes]";
+                    }
+                }
+            }
+
+            ResponseCache.CountResult(endpoint.Identifier, hit);
+            if (!isHead) SwitchboardTelemetry.RecordCacheBytesServed(endpoint.Identifier, body.Length);
+
+            ctx.Response.StatusCode = statusCode;
+            ctx.Response.ContentType = notModified ? null : entry.ContentType;
+            ctx.Response.Headers = headers;
+            ctx.Response.ServerSentEvents = false;
+            ctx.Response.ChunkedTransfer = false;
+            await ctx.Response.Send(body).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Prepare the origin request of a cacheable GET: drop the client's own conditional headers, so the origin
+        /// returns a full response that can be stored (the gateway answers the client's conditions itself), and
+        /// revalidate a stale entry with its validators.
+        /// </summary>
+        private static void ApplyCacheConditionals(NameValueCollection outgoing, CacheRequestState cache)
+        {
+            cache.RequestTimeUtc = DateTime.UtcNow;
+            if (!cache.CanStore) return;
+            outgoing.Remove("If-None-Match");
+            outgoing.Remove("If-Modified-Since");
+            if (cache.Stale == null) return;
+            if (cache.Stale.ETag != null) outgoing.Set("If-None-Match", cache.Stale.ETag);
+            else if (cache.Stale.LastModified != null) outgoing.Set("If-Modified-Since", cache.Stale.LastModified);
+        }
+
+        /// <summary>
+        /// Store an origin response to a cacheable GET when the HTTP caching rules allow it.
+        /// </summary>
+        private async Task StoreResponseAsync(HttpContextBase ctx, ApiEndpoint endpoint, OriginServer origin, CacheRequestState cache, int statusCode, string contentType, NameValueCollection originHeaders, byte[] body, bool streamed, DateTime responseTime)
+        {
+            if (streamed)
+            {
+                SwitchboardTelemetry.RecordCacheNotStored(endpoint.Identifier, "streaming");
+                return;
+            }
+
+            NameValueCollection endToEnd = new NameValueCollection(StringComparer.InvariantCultureIgnoreCase);
+            endToEnd.Add(originHeaders);
+            HeaderRuleApplier.StripHopByHop(endToEnd);
+
+            StoreDecision decision = HttpCacheRules.DecideStore(cache.Policy, statusCode, endToEnd, body.Length, cache.RequestHadAuthorization, responseTime);
+            if (!decision.Storable)
+            {
+                SwitchboardTelemetry.RecordCacheNotStored(endpoint.Identifier, decision.Reason);
+                return;
+            }
+
+            CachedResponse entry = HttpCacheRules.BuildEntry(statusCode, contentType, endToEnd, body, origin.Identifier, cache.RequestTimeUtc, responseTime, decision.FreshnessSeconds);
+            if (await ResponseCache.StoreAsync(cache.BaseKey, cache.Policy, ctx.Request.Headers, entry, responseTime).ConfigureAwait(false))
+                SwitchboardTelemetry.RecordCacheStore(endpoint.Identifier);
+            else
+                SwitchboardTelemetry.RecordCacheNotStored(endpoint.Identifier, "store_failed");
+        }
+
+        /// <summary>
+        /// After a successful unsafe request (POST, PUT, PATCH, DELETE, and other methods than GET, HEAD, OPTIONS, and
+        /// TRACE), delete the cached responses for its URL on every caching endpoint (RFC 9111 section 4.4).
+        /// </summary>
+        private async Task InvalidateAfterUnsafeRequestAsync(HttpContextBase ctx, int statusCode)
+        {
+            if (ResponseCache == null) return;
+            HttpMethod method = ctx.Request.Method;
+            if (method == HttpMethod.GET || method == HttpMethod.HEAD || method == HttpMethod.OPTIONS || method == HttpMethod.TRACE) return;
+            if (statusCode < 200 || statusCode >= 400) return;
+
+            foreach (ApiEndpoint e in _Settings.Endpoints)
+            {
+                if (e == null || !e.Cache.Enabled) continue;
+                try
+                {
+                    await ResponseCache.PurgeAsync(HttpCacheRules.UrlPrefix(e.Identifier, ctx.Request.Url.RawWithQuery), "invalidation").ConfigureAwait(false);
+                }
+                catch (ResponseCacheStoreException ex)
+                {
+                    // The request itself succeeded; the stale entries expire on their own.
+                    _Logging.Warn(_Header + "cache invalidation for endpoint " + e.Identifier + " failed: " + ex.Message);
+                }
+            }
+        }
+
+        /// <summary>
+        /// A gRPC call: HTTP/2 (or 3) with a gRPC content type. gRPC over HTTP/1.1 does not exist, so an HTTP/1.1
+        /// request with that content type keeps ordinary HTTP error responses.
+        /// </summary>
+        private static bool IsGrpcRequest(HttpContextBase ctx)
+        {
+            if (ctx?.Request == null) return false;
+            if (ctx.Request.Protocol != HttpProtocol.Http2 && ctx.Request.Protocol != HttpProtocol.Http3) return false;
+            return GrpcProtocol.IsGrpcContentType(ctx.Request.ContentType);
+        }
+
+        /// <summary>
+        /// A request whose body is relayed as it arrives rather than buffered: HTTP/1.1 chunked bodies Watson did not
+        /// buffer, and gRPC calls. Such a body can be read only once, so it is not captured or logged.
+        /// </summary>
+        private static bool IsStreamedRequestBody(HttpContextBase ctx)
+        {
+            return ctx.Request.ChunkedTransfer || IsGrpcRequest(ctx);
+        }
+
+        /// <summary>
+        /// The web server dispatches HTTP/2 and HTTP/3 requests as soon as their headers arrive
+        /// (<c>StreamRequestBodies</c>), with the body possibly still arriving. gRPC calls stay streamed, which client
+        /// and bidirectional streaming need; every other body is read in full here, before any policy, so request
+        /// matching, capture, retries, and the management API see a buffered body with its real length, as on HTTP/1.1.
+        /// </summary>
+        /// <param name="ctx">HTTP context.</param>
+        /// <returns>Task.</returns>
+        public static async Task BufferRequestBodyAsync(HttpContextBase ctx)
+        {
+            if (ctx?.Request == null) return;
+            if (ctx.Request.Protocol != HttpProtocol.Http2 && ctx.Request.Protocol != HttpProtocol.Http3) return;
+            if (IsGrpcRequest(ctx)) return;
+            byte[] body = await ctx.Request.ReadBodyAsync(ctx.Token).ConfigureAwait(false);
+            ctx.Request.ContentLength = body?.Length ?? 0;
+        }
+
+        /// <summary>
+        /// Copy an origin's response trailers (gRPC's grpc-status and grpc-message among them) to the client
+        /// response. The web server sends them after the body when the client protocol allows trailers (HTTP/2,
+        /// HTTP/3). Only valid once the origin body has been read to the end.
+        /// </summary>
+        private static void RelayTrailers(HttpResponseMessage resp, HttpContextBase ctx)
+        {
+            if (resp?.TrailingHeaders == null) return;
+            foreach (KeyValuePair<string, HeaderStringValues> trailer in resp.TrailingHeaders.NonValidated)
+            {
+                foreach (string value in trailer.Value) ctx.Response.Trailers.Add(trailer.Key, value);
+            }
+        }
+
+        private static bool IsEventStream(string contentType)
+        {
+            if (String.IsNullOrEmpty(contentType)) return false;
+            int semi = contentType.IndexOf(';');
+            string media = (semi < 0 ? contentType : contentType.Substring(0, semi)).Trim();
+            return media.Equals("text/event-stream", StringComparison.OrdinalIgnoreCase);
+        }
+
         private static bool IsIdempotentMethod(WatsonWebserver.Core.HttpMethod method)
         {
             switch (method)
@@ -1538,7 +2129,7 @@
         // Record a proxied-request outcome onto the origin for passive health checking and latency-aware
         // load balancing. A null response or a 5xx status is a failure; enough consecutive failures ejects
         // the origin from routing for its ejection window. Successful latencies feed the EWMA.
-        private void RecordProxyOutcome(OriginServer origin, string endpointId, int statusCode, bool hadResponse, double latencyMs)
+        private void RecordProxyOutcome(OriginServer origin, string endpointId, int statusCode, bool hadResponse, double latencyMs, string protocol = "1.1")
         {
             bool failure = !hadResponse || statusCode >= 500;
             bool ejectedNow = false;
@@ -1576,15 +2167,17 @@
 
             // Emit telemetry outside the origin lock. When there was no response (null), the origin request
             // still counts, tagged with code 0.
-            SwitchboardTelemetry.RecordOriginRequest(origin.Identifier, statusCode);
+            SwitchboardTelemetry.RecordOriginRequest(origin.Identifier, statusCode, hadResponse ? protocol : "unknown");
             SwitchboardTelemetry.RecordDuration(endpointId, origin.Identifier, latencyMs / 1000.0);
             if (ejectedNow) SwitchboardTelemetry.RecordEjection(origin.Identifier);
         }
 
-        // Start the per-proxy span, continuing the client's trace when an inbound W3C traceparent is present.
+        // Start a gateway span, continuing the client's trace when an inbound W3C traceparent is present.
         // Returns null when no tracing provider is listening, in which case the caller records nothing.
-        private static Activity StartProxyActivity(HttpContextBase ctx, string endpointId, string originId, string method)
+        private static Activity StartGatewayActivity(HttpContextBase ctx, string name)
         {
+            if (!SwitchboardTelemetry.ActivitySource.HasListeners()) return null;
+
             ActivityContext parentContext = default;
             string traceparent = ctx?.Request?.Headers?.Get("traceparent");
             if (!String.IsNullOrEmpty(traceparent))
@@ -1594,20 +2187,87 @@
                     parentContext = parsed;
             }
 
-            Activity activity = SwitchboardTelemetry.ActivitySource.StartActivity(
-                "proxy " + endpointId,
-                ActivityKind.Server,
-                parentContext);
+            return SwitchboardTelemetry.ActivitySource.StartActivity(name, ActivityKind.Server, parentContext);
+        }
+
+        // Start the per-proxy-attempt span with the routing and policy context that explains the attempt.
+        private static Activity StartProxyActivity(
+            HttpContextBase ctx,
+            ApiEndpoint endpoint,
+            string originId,
+            string method,
+            AuthContext authResult,
+            int attempt,
+            PinningRule pinningRule)
+        {
+            Activity activity = StartGatewayActivity(ctx, "proxy " + endpoint.Identifier);
 
             if (activity != null)
             {
-                activity.SetTag("switchboard.endpoint", endpointId);
+                activity.SetTag("switchboard.endpoint", endpoint.Identifier);
                 activity.SetTag("switchboard.origin", originId);
                 activity.SetTag("http.request.method", method);
-                activity.SetTag("http.route", endpointId);
+                activity.SetTag("http.route", endpoint.Identifier);
+                activity.SetTag("switchboard.attempt", attempt + 1);
+                activity.SetTag("switchboard.retry_count", attempt);
+                if (!String.IsNullOrEmpty(authResult?.Method)) activity.SetTag("switchboard.auth.scheme", authResult.Method);
+                if (pinningRule != null) activity.SetTag("switchboard.pinning.rule", pinningRule.Name ?? pinningRule.Origin);
+                if (endpoint.RateLimit.Enabled) activity.SetTag("switchboard.ratelimit.key_source", endpoint.RateLimit.KeySource.ToString());
             }
 
             return activity;
+        }
+
+        // Record per-selection telemetry: the load-balancer selection, pinning, sticky (rendezvous) selection,
+        // retries, and (on the first attempt) the affinity-cookie outcome.
+        private static void RecordSelectionTelemetry(ApiEndpoint endpoint, OriginServer origin, OriginSelection selection, int attempt, bool cookieEnabled, string cookieResult)
+        {
+            SwitchboardTelemetry.RecordSelection(endpoint.Identifier, origin.Identifier);
+            if (selection.Reason == SelectionReasonEnum.Pinned) SwitchboardTelemetry.RecordPinned(endpoint.Identifier, origin.Identifier);
+            else if (selection.Reason == SelectionReasonEnum.Sticky) SwitchboardTelemetry.RecordRendezvousSelection(endpoint.Identifier);
+            if (attempt > 0) SwitchboardTelemetry.RecordRetry(endpoint.Identifier);
+
+            if (cookieEnabled && attempt == 0)
+            {
+                string result = cookieResult
+                    ?? (selection.Reason == SelectionReasonEnum.Cookie ? TelemetryLabels.AffinityResult.Hit : TelemetryLabels.AffinityResult.Stale);
+                SwitchboardTelemetry.RecordAffinityCookie(endpoint.Identifier, result);
+            }
+        }
+
+        // Work out why no endpoint matched, for the bounded no-match reason. Runs only on the miss path.
+        // FindEndpoint already tried every host/condition tier, so a path-matching endpoint whose host matches
+        // must have been excluded by its match conditions.
+        private string DiagnoseNoMatch(string method, string path, RequestFacts facts)
+        {
+            bool pathMatched = false;
+            bool hostMatched = false;
+            List<ApiEndpoint> endpoints = _Settings.Endpoints;
+            if (endpoints != null)
+            {
+                ApiEndpoint[] single = new ApiEndpoint[1];
+                foreach (ApiEndpoint ep in endpoints)
+                {
+                    if (ep == null) continue;
+                    single[0] = ep;
+                    if (RouteMatcher.FindEndpoint(single, method, path) == null) continue;
+                    pathMatched = true;
+                    if (HostMatcher.Score(ep.Hosts, facts?.Host) != HostMatcher.NoMatch) hostMatched = true;
+                }
+            }
+
+            if (!pathMatched) return TelemetryLabels.NoMatchReason.Path;
+            return hostMatched ? TelemetryLabels.NoMatchReason.Predicate : TelemetryLabels.NoMatchReason.Host;
+        }
+
+        private static bool HasForwardingHeaders(NameValueCollection headers)
+        {
+            if (headers == null || headers.Count == 0) return false;
+            return headers.Get("x-forwarded-for") != null
+                || headers.Get("x-forwarded-proto") != null
+                || headers.Get("x-forwarded-host") != null
+                || headers.Get("x-forwarded-port") != null
+                || headers.Get("forwarded") != null;
         }
 
         private System.Net.Http.HttpMethod ConvertHttpMethod(WatsonWebserver.Core.HttpMethod method)
@@ -1646,31 +2306,53 @@
             RequestFacts facts,
             ProxyAttemptState state,
             RequestCaptureContext captureContext = null,
-            bool isLastAttempt = true)
+            bool isLastAttempt = true,
+            int attempt = 0,
+            PinningRule pinningRule = null)
         {
             _Logging.Debug(_Header + "proxying request to " + origin.Identifier + " for endpoint " + endpoint.Endpoint.Identifier + " for request " + requestGuid.ToString());
 
             ApiEndpoint ep = endpoint.Endpoint;
-            RestResponse resp = null;
+            HttpResponseMessage resp = null;
             bool responseStarted = false;
             bool enteredSemaphore = false;
-            CancellationTokenSource headersCts = new CancellationTokenSource();
-            CancellationTokenSource idleCts = ep.Timeouts.IdleTimeoutMs > 0 ? new CancellationTokenSource() : null;
+            bool streamed = false;
+            long relayedBytes = -1;
+            string url = null;
+            // The client's token is cancelled by the web server when the client disconnects (HTTP/1.1, checked every
+            // 50 ms) or resets its stream (HTTP/2, HTTP/3). Every wait on the origin is linked to it, so a client that
+            // goes away cancels the origin request instead of leaving it running to the end.
+            CancellationToken clientToken = ClientToken(ctx);
+            bool clientDisconnected = false;
+            CancellationTokenSource headersCts = CancellationTokenSource.CreateLinkedTokenSource(clientToken);
+            CancellationTokenSource idleCts = ep.Timeouts.IdleTimeoutMs > 0 ? CancellationTokenSource.CreateLinkedTokenSource(clientToken) : null;
 
-            using (Activity activity = StartProxyActivity(ctx, ep.Identifier, origin.Identifier, ctx.Request.Method.ToString()))
+            using (Activity activity = StartProxyActivity(ctx, ep, origin.Identifier, ctx.Request.Method.ToString(), authResult, attempt, pinningRule))
             using (Timestamp ts = new Timestamp())
             {
                 try
                 {
                     #region Rewrite-URL
 
-                    string url = origin.UrlPrefix + BuildOriginPathAndQuery(ctx, ep);
+                    url = origin.UrlPrefix + BuildOriginPathAndQuery(ctx, ep);
+
+                    if (origin.LogRequest)
+                    {
+                        _Logging.Debug(
+                            _Header
+                            + "origin " + origin.Identifier + " request: " + ctx.Request.Method.ToString() + " " + SecretRedactor.RedactUrl(url, ep)
+                            + " endpoint " + ep.Identifier
+                            + " request " + requestGuid.ToString()
+                            + " client " + facts.ClientIp
+                            + " attempt " + (attempt + 1)
+                            + (IsStreamedRequestBody(ctx) ? " (streamed body)" : " (" + Math.Max(0, ctx.Request.ContentLength) + " bytes)"));
+                    }
 
                     #endregion
 
                     #region Enter-Semaphore
 
-                    await origin.Semaphore.WaitAsync().ConfigureAwait(false);
+                    await origin.Semaphore.WaitAsync(clientToken).ConfigureAwait(false);
                     enteredSemaphore = true;
                     Interlocked.Increment(ref origin.ActiveRequests);
                     Interlocked.Decrement(ref origin.PendingRequests);
@@ -1684,35 +2366,114 @@
                     if (headersTimeout > 0) headersCts.CancelAfter(headersTimeout);
                     CancellationToken sendToken = headersCts.Token;
 
-                    using (RestRequest req = new RestRequest(url, ConvertHttpMethod(ctx.Request.Method), client))
+                    // The origin is called with HttpClient directly (not RestWrapper) so the HTTP version can be
+                    // chosen per origin and the response body can be relayed byte for byte as it arrives.
+                    Uri originUri = new Uri(url);
+                    (Version requestVersion, HttpVersionPolicy versionPolicy) = OriginProtocolSelector.Select(
+                        origin.Connection,
+                        String.Equals(originUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase),
+                        ctx.Request.ProtocolVersion);
+
+                    using (HttpRequestMessage req = new HttpRequestMessage(ConvertHttpMethod(ctx.Request.Method), originUri))
                     {
+                        req.Version = requestVersion;
+                        req.VersionPolicy = versionPolicy;
+
+                        #region Request-Body
+
+                        ClientBodyContent streamedBody = null;
+                        if (IsGrpcRequest(ctx))
+                        {
+                            // gRPC bodies are never buffered (see BufferRequestBodyAsync): messages go to the origin
+                            // as the client sends them, which client-streaming and bidirectional calls need.
+                            streamedBody = new ClientBodyContent(async token =>
+                            {
+                                Chunk chunk = await ctx.Request.ReadChunk(token).ConfigureAwait(false);
+                                return (chunk?.Data, chunk == null || chunk.IsFinal);
+                            });
+                            req.Content = streamedBody;
+                        }
+                        else if (ctx.Request.ChunkedTransfer)
+                        {
+                            // A body Watson already buffered is sent as one chunk; otherwise the client's chunks are
+                            // streamed to the origin as they arrive.
+                            byte[] buffered = null;
+                            if (TryExtractChunkedPayload(ctx.Request.DataAsBytes, out byte[] normalizedPayload)) buffered = normalizedPayload;
+                            else if (ctx.Request.DataAsBytes != null && ctx.Request.DataAsBytes.Length > 0) buffered = ctx.Request.DataAsBytes;
+
+                            if (buffered != null)
+                            {
+                                _Logging.Debug(_Header + "forwarding buffered chunked request body: " + buffered.Length + " bytes");
+                                streamedBody = new ClientBodyContent(_ => Task.FromResult<(byte[], bool)>((buffered, true)));
+                            }
+                            else
+                            {
+                                streamedBody = new ClientBodyContent(async _ =>
+                                {
+                                    Chunk chunk = await ctx.Request.ReadChunk().ConfigureAwait(false);
+                                    return (chunk?.Data, chunk == null || chunk.IsFinal);
+                                });
+                            }
+                            req.Content = streamedBody;
+                        }
+                        else if (ctx.Request.DataAsBytes != null && ctx.Request.DataAsBytes.Length > 0)
+                        {
+                            req.Content = new ByteArrayContent(ctx.Request.DataAsBytes);
+                        }
+
+                        if (req.Content != null)
+                        {
+                            string requestContentType = !String.IsNullOrEmpty(ctx.Request.ContentType) ? ctx.Request.ContentType : Constants.BinaryContentType;
+                            req.Content.Headers.TryAddWithoutValidation("Content-Type", requestContentType);
+                        }
+
+                        #endregion
+
+                        #region Request-Headers
+
                         NameValueCollection outgoing = BuildOutgoingHeaders(ctx, ep, facts, authResult, requestGuid);
+                        if (state.Cache != null && !state.Cache.Bypass) ApplyCacheConditionals(outgoing, state.Cache);
                         foreach (string key in outgoing.AllKeys)
                         {
                             if (String.IsNullOrEmpty(key)) continue;
                             string val = outgoing.Get(key);
+                            if (String.IsNullOrEmpty(val)) continue;
 
-                            if (key.Equals(Constants.AuthorizationHeader, StringComparison.OrdinalIgnoreCase))
+                            // The same rules RestWrapper applied: the transport owns Connection and Content-Length,
+                            // Content-Type comes from the request body, other content headers go on the body (and are
+                            // dropped when there is none), and everything else, Authorization included, is sent as is.
+                            if (key.Equals("connection", StringComparison.OrdinalIgnoreCase)
+                                || key.Equals("close", StringComparison.OrdinalIgnoreCase)
+                                || key.Equals("content-length", StringComparison.OrdinalIgnoreCase)
+                                || key.Equals("content-type", StringComparison.OrdinalIgnoreCase))
+                                continue;
+
+                            if (key.StartsWith("content-", StringComparison.OrdinalIgnoreCase))
                             {
-                                // RestWrapper applies the Authorization header from the typed Authorization
-                                // property and intentionally ignores a raw "Authorization" entry in Headers.
-                                // Route it through Authorization.Raw so the client's credentials are forwarded
-                                // to the origin verbatim, preserving any scheme (Bearer, Basic, or custom).
-                                req.Authorization.Raw = val;
+                                req.Content?.Headers.TryAddWithoutValidation(key, val);
+                                continue;
                             }
-                            else
-                            {
-                                req.Headers.Add(key, val);
-                            }
+
+                            if (!req.Headers.TryAddWithoutValidation(key, val))
+                                _Logging.Debug(_Header + "unable to forward request header " + key);
                         }
+
+                        // TE is hop-by-hop and is not forwarded, but a client that accepts trailers (every gRPC client
+                        // sends "TE: trailers") gets them relayed, so the gateway asks the origin for trailers itself.
+                        // gRPC servers require it.
+                        string clientTe = ctx.Request.Headers?.Get("TE");
+                        if (clientTe != null && clientTe.IndexOf("trailers", StringComparison.OrdinalIgnoreCase) >= 0)
+                            req.Headers.TryAddWithoutValidation("TE", "trailers");
+
+                        #endregion
 
                         #region Log-Request-Body
 
                         if (ep.LogRequestBody || origin.LogRequestBody)
                         {
-                            if (ctx.Request.ChunkedTransfer)
+                            if (IsStreamedRequestBody(ctx))
                             {
-                                _Logging.Debug(_Header + "request body logging skipped for chunked transfer request");
+                                _Logging.Debug(_Header + "request body logging skipped for streamed request body");
                             }
                             else if (ctx.Request.DataAsBytes != null)
                             {
@@ -1723,305 +2484,320 @@
                                     + Encoding.UTF8.GetString(ctx.Request.DataAsBytes));
                             }
 
-                            _Logging.Debug(_Header + "using content-type: " + req.ContentType);
+                            _Logging.Debug(_Header + "using content-type: " + req.Content?.Headers.ContentType);
                         }
 
                         #endregion
 
                         #region Send-Request
 
-                        _Logging.Debug(_Header + "request transfer encoding: " + ctx.Request.Headers.Get("Transfer-Encoding") + ", chunked: " + ctx.Request.ChunkedTransfer);
+                        _Logging.Debug(_Header + "request transfer encoding: " + ctx.Request.Headers.Get("Transfer-Encoding") + ", chunked: " + ctx.Request.ChunkedTransfer + ", origin version " + requestVersion + " (" + versionPolicy + ")");
 
-                        if (ctx.Request.ChunkedTransfer)
+                        try
                         {
-                            #region Chunked-Transfer-Request
-
-                            if (!String.IsNullOrEmpty(ctx.Request.ContentType))
-                                req.ContentType = ctx.Request.ContentType;
-                            else
-                                req.ContentType = Constants.BinaryContentType;
-
-                            req.ChunkedTransfer = true;
-
-                            _Logging.Debug(_Header + "forwarding chunked request to " + origin.Identifier);
-
-                            if (TryExtractChunkedPayload(ctx.Request.DataAsBytes, out byte[] normalizedPayload))
-                            {
-                                _Logging.Debug(_Header + "forwarding normalized buffered chunked payload: " + normalizedPayload.Length + " bytes");
-                                resp = await req.SendChunkAsync(normalizedPayload, true, sendToken).ConfigureAwait(false);
-                            }
-                            else if (ctx.Request.DataAsBytes != null && ctx.Request.DataAsBytes.Length > 0)
-                            {
-                                _Logging.Debug(_Header + "forwarding buffered chunked request as a single chunk: " + ctx.Request.DataAsBytes.Length + " bytes");
-                                resp = await req.SendChunkAsync(ctx.Request.DataAsBytes, true, sendToken).ConfigureAwait(false);
-                            }
-                            else
-                            {
-                                bool finalChunk = false;
-                                while (!finalChunk)
-                                {
-                                    Chunk chunk = await ctx.Request.ReadChunk().ConfigureAwait(false);
-                                    finalChunk = (chunk != null && chunk.IsFinal);
-
-                                    _Logging.Debug(_Header + "forwarding streamed chunk: " + chunk?.Length + " bytes, final: " + finalChunk);
-
-                                    if (chunk != null && chunk.Length > 0)
-                                    {
-                                        resp = await req.SendChunkAsync(chunk.Data, finalChunk, sendToken).ConfigureAwait(false);
-                                    }
-                                    else if (finalChunk)
-                                    {
-                                        resp = await req.SendChunkAsync(Array.Empty<byte>(), true, sendToken).ConfigureAwait(false);
-                                    }
-                                }
-                            }
-
-                            #endregion
+                            resp = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, sendToken).ConfigureAwait(false);
                         }
-                        else if (ctx.Request.DataAsBytes != null && ctx.Request.DataAsBytes.Length > 0)
+                        catch (Exception sendError) when (streamedBody == null || !streamedBody.Started)
                         {
-                            #region With-Data
-
-                            if (!String.IsNullOrEmpty(ctx.Request.ContentType))
-                                req.ContentType = ctx.Request.ContentType;
-                            else
-                                req.ContentType = Constants.BinaryContentType;
-
-                            resp = await req.SendAsync(ctx.Request.DataAsBytes, sendToken).ConfigureAwait(false);
-
-                            #endregion
+                            // Nothing of the request reached the origin when the connection itself could not be made.
+                            state.RequestNotSent = IsNotSentFailure(sendError, headersCts);
+                            throw;
                         }
-                        else
-                        {
-                            #region Without-Data
-
-                            resp = await req.SendAsync(sendToken).ConfigureAwait(false);
-
-                            #endregion
-                        }
-
-                        // Response headers arrived: stop the headers timer so it cannot interrupt body relay.
-                        headersCts.CancelAfter(Timeout.Infinite);
 
                         #endregion
 
                         #region Process-Response
 
-                        if (resp != null)
+                        string originProtocol = OriginProtocolSelector.Label(resp.Version);
+                        int statusCode = (int)resp.StatusCode;
+                        string originContentType = resp.Content?.Headers.ContentType != null
+                            ? JoinRaw(resp.Content.Headers.NonValidated, "Content-Type")
+                            : null;
+                        bool isHead = ctx.Request.Method == HttpMethod.HEAD;
+                        bool hasBody = !isHead && statusCode >= 200 && statusCode != 204 && statusCode != 304;
+                        bool sse = IsEventStream(originContentType);
+                        bool originChunked = resp.Headers.TransferEncodingChunked == true;
+                        // gRPC responses are message streams ending in trailers: always relayed as they arrive, whatever
+                        // Content-Length the origin claims (some servers send a wrong one on streamed HTTP/2 bodies).
+                        bool grpc = GrpcProtocol.IsGrpcContentType(originContentType);
+                        bool isStreamingResponse = hasBody
+                            && (sse || grpc || originChunked || resp.Content?.Headers.ContentLength == null);
+
+                        // A buffered body is read under the same response timer as the headers, as before.
+                        byte[] body = Array.Empty<byte>();
+                        if (hasBody && !isStreamingResponse && resp.Content != null)
+                            body = await resp.Content.ReadAsByteArrayAsync(sendToken).ConfigureAwait(false);
+
+                        // Response headers (and any buffered body) arrived: stop the timer so it cannot interrupt a relay.
+                        headersCts.CancelAfter(Timeout.Infinite);
+
+                        NameValueCollection originHeaders = CollectResponseHeaders(resp);
+
+                        #region Log-Response-Body
+
+                        if (ep.LogResponseBody || origin.LogResponseBody)
                         {
-                            #region Log-Response-Body
-
-                            if (ep.LogResponseBody || origin.LogResponseBody)
+                            if (isStreamingResponse)
                             {
-                                if (resp.ChunkedTransferEncoding)
+                                _Logging.Debug(_Header + (sse ? "server-sent events" : "streamed") + " response body received (HTTP/" + originProtocol + ")");
+                            }
+                            else if (body.Length > 0)
+                            {
+                                _Logging.Debug(
+                                    _Header
+                                    + "response body (" + body.Length + " bytes) status " + statusCode + ": "
+                                    + Environment.NewLine
+                                    + Encoding.UTF8.GetString(body));
+                            }
+                            else
+                            {
+                                _Logging.Debug(_Header + "response body (0 bytes) status " + statusCode);
+                            }
+                        }
+
+                        #endregion
+
+                        // When the response is retryable and another attempt remains (and the retry budget and any
+                        // upstream Retry-After permit it), do not forward it to the client; return Failed so the caller
+                        // retries another origin. Streaming responses cannot be deferred.
+                        if (!isLastAttempt
+                            && !isStreamingResponse
+                            && ep.RetryPolicy.IsRetryableStatus(statusCode, ep.RetryOn5xx))
+                        {
+                            bool retryAfterAcceptable = true;
+                            int retryAfterMs = 0;
+                            if (ep.RetryPolicy.RespectRetryAfter)
+                            {
+                                int? requested = ParseRetryAfterMs(originHeaders.Get("retry-after"));
+                                if (requested.HasValue)
                                 {
-                                    _Logging.Debug(_Header + "chunked transfer response body received");
+                                    if (requested.Value > ep.RetryPolicy.MaxRetryAfterMs) retryAfterAcceptable = false;
+                                    else retryAfterMs = requested.Value;
                                 }
-                                else if (resp.ServerSentEvents)
+                            }
+
+                            if (retryAfterAcceptable && state.TryReserveRetry())
+                            {
+                                state.RetryReserved = true;
+                                state.RetryAfterMs = retryAfterMs;
+                                _Logging.Debug(_Header + "deferring HTTP " + statusCode + " from origin " + origin.Identifier + " for retry of request " + requestGuid.ToString());
+                                return ProxyOutcome.Failed;
+                            }
+                        }
+
+                        #region Response-Cache
+
+                        string cacheResult = null;
+                        if (state.Cache != null)
+                        {
+                            CacheRequestState cs = state.Cache;
+                            if (cs.Bypass)
+                            {
+                                cacheResult = TelemetryLabels.CacheResult.Bypass;
+                            }
+                            else
+                            {
+                                DateTime responseTime = DateTime.UtcNow;
+                                if (statusCode == 304 && cs.Stale != null)
                                 {
-                                    _Logging.Debug(_Header + "server-sent events response body received");
+                                    // The stored entry is still current: refresh it and answer with it.
+                                    CachedResponse updated = HttpCacheRules.Revalidated(cs.Stale, originHeaders, cs.Policy, cs.RequestTimeUtc, responseTime);
+                                    if (await ResponseCache.StoreAsync(cs.BaseKey, cs.Policy, ctx.Request.Headers, updated, responseTime).ConfigureAwait(false))
+                                        SwitchboardTelemetry.RecordCacheStore(ep.Identifier);
+                                    statusCode = updated.StatusCode;
+                                    originContentType = updated.ContentType;
+                                    originHeaders = updated.ToHeaderCollection();
+                                    body = updated.Body;
+                                    hasBody = !isHead && statusCode >= 200 && statusCode != 204 && statusCode != 304;
+                                    sse = false;
+                                    isStreamingResponse = false;
+                                    cacheResult = TelemetryLabels.CacheResult.Revalidated;
                                 }
                                 else
                                 {
-                                    if (resp.DataAsBytes != null && resp.DataAsBytes.Length > 0)
-                                    {
-                                        _Logging.Debug(
-                                            _Header
-                                            + "response body (" + resp.DataAsBytes.Length + " bytes) status " + resp.StatusCode + ": "
-                                            + Environment.NewLine
-                                            + Encoding.UTF8.GetString(resp.DataAsBytes));
-                                    }
-                                    else
-                                    {
-                                        _Logging.Debug(
-                                            _Header
-                                            + "response body (0 bytes) status " + resp.StatusCode);
-                                    }
+                                    cacheResult = TelemetryLabels.CacheResult.Miss;
+                                    if (cs.CanStore) await StoreResponseAsync(ctx, ep, origin, cs, statusCode, originContentType, originHeaders, body, isStreamingResponse && hasBody, responseTime).ConfigureAwait(false);
+                                }
+
+                                // The client's own conditional headers were not sent to the origin (so a full response
+                                // could be stored); answer them here.
+                                if (cs.CanStore
+                                    && statusCode >= 200 && statusCode < 300
+                                    && !isStreamingResponse
+                                    && HttpCacheRules.NotModified(ctx.Request.Headers, originHeaders.Get("etag"), originHeaders.Get("last-modified")))
+                                {
+                                    statusCode = 304;
+                                    body = Array.Empty<byte>();
+                                    hasBody = false;
                                 }
                             }
 
-                            #endregion
+                            ResponseCache.CountResult(ep.Identifier, cacheResult);
+                        }
 
-                            // When the response is retryable and another attempt remains (and the retry budget
-                            // and any upstream Retry-After permit it), do not forward it to the client; return
-                            // Failed so the caller retries another origin. Streaming responses cannot be deferred.
-                            bool isStreamingResponse = resp.ServerSentEvents || resp.ChunkedTransferEncoding;
-                            if (!isLastAttempt
-                                && !isStreamingResponse
-                                && ep.RetryPolicy.IsRetryableStatus(resp.StatusCode, ep.RetryOn5xx))
+                        #endregion
+
+                        #region Capture-Response-Data
+
+                        if (captureContext != null)
+                        {
+                            if (originHeaders.Count > 0)
                             {
-                                int retryAfterMs = 0;
-                                bool retryAfterAcceptable = true;
-                                if (ep.RetryPolicy.RespectRetryAfter)
+                                captureContext.ResponseHeaders = new Dictionary<string, string>();
+                                foreach (string key in originHeaders.AllKeys)
                                 {
-                                    int? requested = ParseRetryAfterMs(resp.Headers?.Get("retry-after"));
-                                    if (requested.HasValue)
-                                    {
-                                        if (requested.Value > ep.RetryPolicy.MaxRetryAfterMs) retryAfterAcceptable = false;
-                                        else retryAfterMs = requested.Value;
-                                    }
+                                    if (!String.IsNullOrEmpty(key)) captureContext.ResponseHeaders[key] = originHeaders.Get(key) ?? "";
                                 }
-
-                                if (retryAfterAcceptable && state.TryReserveRetry())
-                                {
-                                    state.RetryReserved = true;
-                                    state.RetryAfterMs = retryAfterMs;
-                                    _Logging.Debug(_Header + "deferring HTTP " + resp.StatusCode + " from origin " + origin.Identifier + " for retry of request " + requestGuid.ToString());
-                                    return ProxyOutcome.Failed;
-                                }
+                                if (originContentType != null) captureContext.ResponseHeaders["Content-Type"] = originContentType;
                             }
 
-                            #region Capture-Response-Data
-
-                            if (captureContext != null)
+                            if (!isStreamingResponse)
                             {
-                                // Capture response headers
-                                if (resp.Headers != null && resp.Headers.Count > 0)
+                                captureContext.ResponseBodySize = body.Length;
+                                if (body.Length > 0)
                                 {
-                                    captureContext.ResponseHeaders = new Dictionary<string, string>();
-                                    foreach (string key in resp.Headers.AllKeys)
+                                    try
                                     {
-                                        if (!String.IsNullOrEmpty(key))
-                                        {
-                                            captureContext.ResponseHeaders[key] = resp.Headers.Get(key) ?? "";
-                                        }
+                                        captureContext.ResponseBody = Encoding.UTF8.GetString(body);
                                     }
-                                }
-
-                                // Capture response body (only for non-streaming responses)
-                                if (!resp.ServerSentEvents && !resp.ChunkedTransferEncoding)
-                                {
-                                    captureContext.ResponseBodySize = resp.DataAsBytes?.Length ?? 0;
-                                    if (resp.DataAsBytes != null && resp.DataAsBytes.Length > 0)
+                                    catch
                                     {
-                                        try
-                                        {
-                                            captureContext.ResponseBody = Encoding.UTF8.GetString(resp.DataAsBytes);
-                                        }
-                                        catch
-                                        {
-                                            // Binary data that can't be converted to UTF-8
-                                            captureContext.ResponseBody = "[binary data: " + resp.DataAsBytes.Length + " bytes]";
-                                        }
+                                        captureContext.ResponseBody = "[binary data: " + body.Length + " bytes]";
                                     }
-                                }
-                                else
-                                {
-                                    // For streaming responses, we can't capture the full body
-                                    captureContext.ResponseBody = resp.ServerSentEvents
-                                        ? "[server-sent events stream]"
-                                        : "[chunked transfer stream]";
-                                }
-                            }
-
-                            #endregion
-
-                            #region Set-Headers
-
-                            NameValueCollection responseHeaders = resp.Headers ?? new NameValueCollection(StringComparer.InvariantCultureIgnoreCase);
-                            HeaderRuleApplier.StripHopByHop(responseHeaders);
-                            responseHeaders.Add(Constants.OriginServerHeader, origin.Identifier);
-                            responseHeaders.Add(Constants.RequestIdHeader, requestGuid.ToString());
-                            ApplyResponseDecorations(responseHeaders, facts, ep, state);
-
-                            ctx.Response.StatusCode = resp.StatusCode;
-                            ctx.Response.ContentType = resp.ContentType;
-                            ctx.Response.Headers = responseHeaders;
-                            ctx.Response.ChunkedTransfer = resp.ChunkedTransferEncoding;
-
-                            #endregion
-
-                            #region Send-Response
-
-                            responseStarted = true;
-
-                            if (resp.ServerSentEvents)
-                            {
-                                ctx.Response.ProtocolVersion = "HTTP/1.1";
-                                ctx.Response.ServerSentEvents = true;
-
-                                WatsonWebserver.Core.ServerSentEvent nextEvent = null;
-
-                                while (true)
-                                {
-                                    idleCts?.CancelAfter(ep.Timeouts.IdleTimeoutMs);
-                                    RestWrapper.ServerSentEvent sse = await resp.ReadEventAsync(idleCts?.Token ?? CancellationToken.None).ConfigureAwait(false);
-
-                                    if (sse == null) break;
-
-                                    if (nextEvent != null)
-                                    {
-                                        await ctx.Response.SendEvent(nextEvent, false).ConfigureAwait(false);
-                                    }
-
-                                    // RestWrapper.ReadEventAsync() may leave trailing \r in the data
-                                    // Strip it before forwarding since Watson.SendEvent will add proper line endings
-                                    string eventData = sse.Data;
-                                    if (eventData != null)
-                                    {
-                                        eventData = eventData.TrimEnd('\r', '\n');
-                                    }
-
-                                    nextEvent = new WatsonWebserver.Core.ServerSentEvent
-                                    {
-                                        Id = sse.Id,
-                                        Data = eventData,
-                                        Event = sse.Event,
-                                        Retry = (sse.Retry != null ? sse.Retry.ToString() : null)
-                                    };
-                                }
-
-                                if (nextEvent != null)
-                                {
-                                    await ctx.Response.SendEvent(nextEvent, true).ConfigureAwait(false);
-                                }
-                            }
-                            else if (resp.ChunkedTransferEncoding)
-                            {
-                                ChunkData nextChunk = null;
-
-                                while (true)
-                                {
-                                    idleCts?.CancelAfter(ep.Timeouts.IdleTimeoutMs);
-                                    ChunkData chunk = await resp.ReadChunkAsync(idleCts?.Token ?? CancellationToken.None).ConfigureAwait(false);
-                                    if (chunk == null) break;
-
-                                    if (nextChunk != null)
-                                    {
-                                        byte[] dataWithNewLine = AppendNewLine(nextChunk.Data);
-                                        await ctx.Response.SendChunk(dataWithNewLine, false).ConfigureAwait(false);
-                                    }
-
-                                    nextChunk = chunk;
-                                }
-
-                                if (nextChunk != null)
-                                {
-                                    byte[] dataWithNewLine = AppendNewLine(nextChunk.Data);
-                                    await ctx.Response.SendChunk(dataWithNewLine, true).ConfigureAwait(false);
-                                }
-                                else
-                                {
-                                    await ctx.Response.SendChunk(Array.Empty<byte>(), true).ConfigureAwait(false);
                                 }
                             }
                             else
                             {
-                                await ctx.Response.Send(resp.DataAsBytes).ConfigureAwait(false);
+                                captureContext.ResponseBody = sse ? "[server-sent events stream]" : "[chunked transfer stream]";
                             }
-
-                            #endregion
-
-                            return ProxyOutcome.Completed;
-                        }
-                        else
-                        {
-                            _Logging.Warn(_Header + "no response from origin " + url);
-                            return ProxyOutcome.Failed;
                         }
 
                         #endregion
+
+                        #region Set-Headers
+
+                        NameValueCollection responseHeaders = originHeaders;
+                        HeaderRuleApplier.StripHopByHop(responseHeaders);
+                        responseHeaders.Add(Constants.OriginServerHeader, origin.Identifier);
+                        responseHeaders.Add(Constants.RequestIdHeader, requestGuid.ToString());
+                        if (cacheResult != null)
+                        {
+                            responseHeaders.Set(Constants.CacheStatusHeader, cacheResult.ToUpperInvariant());
+                            if (captureContext != null)
+                            {
+                                captureContext.ResponseHeaders ??= new Dictionary<string, string>();
+                                captureContext.ResponseHeaders[Constants.CacheStatusHeader] = cacheResult.ToUpperInvariant();
+                            }
+                        }
+                        ApplyResponseDecorations(responseHeaders, facts, ep, state);
+
+                        CompressionDecision compression = ResponseCompressor.Decide(
+                            ep.Compression,
+                            facts?.Method ?? ctx.Request.Method.ToString(),
+                            statusCode,
+                            originContentType,
+                            responseHeaders,
+                            facts?.Headers?.Get("accept-encoding") ?? ctx.Request.Headers?.Get("Accept-Encoding"),
+                            sse,
+                            isStreamingResponse,
+                            body.Length);
+                        if (compression.AddVary) ResponseCompressor.AddVary(responseHeaders);
+                        if (compression.Encoding.HasValue)
+                        {
+                            ResponseCompressor.ApplyEncodingHeaders(responseHeaders, compression.Encoding.Value);
+                            if (captureContext?.ResponseHeaders != null)
+                                captureContext.ResponseHeaders["Content-Encoding"] = ResponseCompressor.Token(compression.Encoding.Value) + " (applied by gateway)";
+                        }
+                        else if (compression.SkipReason != null)
+                        {
+                            SwitchboardTelemetry.RecordCompressionSkipped(ep.Identifier, compression.SkipReason);
+                        }
+
+                        ctx.Response.StatusCode = statusCode;
+                        ctx.Response.ContentType = originContentType;
+                        ctx.Response.Headers = responseHeaders;
+                        // The body is relayed as raw bytes in both cases; server-sent events are not re-serialized.
+                        ctx.Response.ServerSentEvents = false;
+                        ctx.Response.ChunkedTransfer = isStreamingResponse;
+
+                        #endregion
+
+                        #region Send-Response
+
+                        // Before the response is sent, so a client that reads it and then asks again sees fresh data.
+                        await InvalidateAfterUnsafeRequestAsync(ctx, statusCode).ConfigureAwait(false);
+
+                        responseStarted = true;
+                        streamed = isStreamingResponse;
+                        relayedBytes = isStreamingResponse ? 0 : body.Length;
+
+                        if (isStreamingResponse)
+                        {
+                            // Relay each read as soon as it arrives: nothing is held back, and the payload is not
+                            // changed (no added newlines, no re-framing of events). The empty final chunk is sent when
+                            // the origin's body ends.
+                            using StreamingCompressor chunkCompressor = compression.Encoding.HasValue
+                                ? new StreamingCompressor(compression.Encoding.Value, ep.Compression.Level)
+                                : null;
+
+                            Stream originStream = await resp.Content.ReadAsStreamAsync(CancellationToken.None).ConfigureAwait(false);
+                            byte[] buffer = new byte[16384];
+                            while (true)
+                            {
+                                idleCts?.CancelAfter(ep.Timeouts.IdleTimeoutMs);
+                                int read = await originStream.ReadAsync(buffer, 0, buffer.Length, idleCts?.Token ?? clientToken).ConfigureAwait(false);
+                                if (read <= 0) break;
+                                relayedBytes += read;
+
+                                byte[] data = new byte[read];
+                                Buffer.BlockCopy(buffer, 0, data, 0, read);
+                                if (chunkCompressor != null) data = chunkCompressor.Write(data);
+
+                                // An empty non-final chunk would end the chunked body early. A failed write means the
+                                // client is gone: stop reading, and the origin response is disposed (closing its
+                                // connection) on the way out.
+                                if (data.Length > 0 && !await ctx.Response.SendChunk(data, false, clientToken).ConfigureAwait(false))
+                                {
+                                    clientDisconnected = true;
+                                    LogClientDisconnected(origin, ep, requestGuid, "relaying the response (" + relayedBytes + " bytes read from the origin)");
+                                    return ProxyOutcome.ClientDisconnected;
+                                }
+                            }
+
+                            byte[] finalChunk = Array.Empty<byte>();
+                            if (chunkCompressor != null)
+                            {
+                                finalChunk = chunkCompressor.Finish();
+                                SwitchboardTelemetry.RecordCompression(ep.Identifier, ResponseCompressor.Token(compression.Encoding.Value), chunkCompressor.BytesIn, chunkCompressor.BytesOut);
+                            }
+                            RelayTrailers(resp, ctx);
+                            await ctx.Response.SendChunk(finalChunk, true).ConfigureAwait(false);
+                        }
+                        else if (compression.Encoding.HasValue)
+                        {
+                            byte[] compressed = ResponseCompressor.Compress(body, compression.Encoding.Value, ep.Compression.Level);
+                            SwitchboardTelemetry.RecordCompression(ep.Identifier, ResponseCompressor.Token(compression.Encoding.Value), body.Length, compressed.Length);
+                            RelayTrailers(resp, ctx);
+                            await ctx.Response.Send(compressed).ConfigureAwait(false);
+                        }
+                        else
+                        {
+                            RelayTrailers(resp, ctx);
+                            await ctx.Response.Send(body).ConfigureAwait(false);
+                        }
+
+                        #endregion
+
+                        return ProxyOutcome.Completed;
+
+                        #endregion
                     }
+                }
+                catch (Exception) when (IsClientGone(ctx, clientToken))
+                {
+                    clientDisconnected = true;
+                    LogClientDisconnected(origin, ep, requestGuid, responseStarted ? "relaying the response" : (enteredSemaphore ? "waiting for the origin's response" : "queued for the origin"));
+                    return ProxyOutcome.ClientDisconnected;
                 }
                 catch (OperationCanceledException oce)
                 {
@@ -2092,20 +2868,50 @@
                         + "completed request " + requestGuid.ToString() + " "
                         + "origin " + origin.Identifier + " "
                         + "endpoint " + ep.Identifier + " "
-                        + (resp != null ? resp.StatusCode : "0") + " "
+                        + (resp != null ? ((int)resp.StatusCode).ToString() : "0") + " "
                         + "(" + ts.TotalMs + "ms)");
+
+                    if (origin.LogResponse)
+                    {
+                        if (resp != null)
+                        {
+                            string size = relayedBytes >= 0
+                                ? relayedBytes + " bytes" + (streamed ? " streamed" : "")
+                                : (resp.Content?.Headers.ContentLength is long cl ? cl + " bytes, not relayed" : "not relayed");
+                            _Logging.Debug(
+                                _Header
+                                + "origin " + origin.Identifier + " response: status " + (int)resp.StatusCode + " HTTP/" + OriginProtocolSelector.Label(resp.Version)
+                                + " (" + ts.TotalMs + "ms, " + size + ")"
+                                + " endpoint " + ep.Identifier
+                                + " request " + requestGuid.ToString());
+                        }
+                        else
+                        {
+                            _Logging.Debug(
+                                _Header
+                                + "origin " + origin.Identifier + " response: none"
+                                + " (" + (state.TimeoutPhase != null ? state.TimeoutPhase + " timeout" : "failed") + " after " + ts.TotalMs + "ms)"
+                                + " endpoint " + ep.Identifier
+                                + " request " + requestGuid.ToString());
+                        }
+                    }
 
                     // Annotate the span with the outcome.
                     if (activity != null)
                     {
-                        int spanCode = resp != null ? resp.StatusCode : 0;
+                        int spanCode = resp != null ? (int)resp.StatusCode : 0;
+                        if (resp != null) activity.SetTag("network.protocol.version", OriginProtocolSelector.Label(resp.Version));
                         activity.SetTag("http.response.status_code", spanCode);
-                        if (resp == null || spanCode >= 500) activity.SetStatus(ActivityStatusCode.Error);
+                        if (state.TimeoutPhase != null) activity.SetTag("switchboard.timeout.phase", state.TimeoutPhase);
+                        if (clientDisconnected) activity.SetTag("switchboard.client_disconnected", true);
+                        if ((resp == null && !clientDisconnected) || spanCode >= 500) activity.SetStatus(ActivityStatusCode.Error);
                     }
 
                     // Feed the outcome into passive health checking and latency-aware balancing before the
                     // response is disposed. A null response or a 5xx status counts as a failure.
-                    RecordProxyOutcome(origin, ep.Identifier, resp != null ? resp.StatusCode : 0, resp != null, (double)ts.TotalMs);
+                    // A client that left before the origin answered says nothing about the origin.
+                    if (resp != null || !clientDisconnected)
+                        RecordProxyOutcome(origin, ep.Identifier, resp != null ? (int)resp.StatusCode : 0, resp != null, (double)ts.TotalMs, resp != null ? OriginProtocolSelector.Label(resp.Version) : "unknown");
 
                     if (resp != null) resp.Dispose();
                     headersCts.Dispose();

@@ -107,10 +107,10 @@ namespace Switchboard.Core.Services
         /// Check if there are any items in the settings file to potentially import.
         /// </summary>
         /// <param name="token">Cancellation token.</param>
-        /// <returns>True if there are endpoints or origins in the settings file.</returns>
+        /// <returns>True if there are endpoints, origins, or blocked headers in the settings file.</returns>
         public Task<bool> HasItemsToImportAsync(CancellationToken token = default)
         {
-            bool hasItems = (_Settings.Endpoints?.Count > 0) || (_Settings.Origins?.Count > 0);
+            bool hasItems = (_Settings.Endpoints?.Count > 0) || (_Settings.Origins?.Count > 0) || (_Settings.BlockedHeaders?.Count > 0);
             return Task.FromResult(hasItems);
         }
 
@@ -274,9 +274,11 @@ namespace Switchboard.Core.Services
                 }
             }
 
-            // Import URL rewrites
+            // Import URL rewrites. SortOrder records each rule's position in the settings file so the
+            // database copy is evaluated in the same order as the file (lower SortOrder first).
             if (endpoint.RewriteUrls != null)
             {
+                int rewriteSortOrder = 0;
                 foreach (KeyValuePair<string, Dictionary<string, string>> methodRewrites in endpoint.RewriteUrls)
                 {
                     string httpMethod = methodRewrites.Key;
@@ -296,7 +298,8 @@ namespace Switchboard.Core.Services
                             rewrite.Key,
                             rewrite.Value)
                         {
-                            EndpointGUID = created.GUID
+                            EndpointGUID = created.GUID,
+                            SortOrder = rewriteSortOrder++
                         };
                         await _Client.UrlRewrites.CreateAsync(urlRewrite, token).ConfigureAwait(false);
                         result.RewritesImported++;
@@ -308,8 +311,9 @@ namespace Switchboard.Core.Services
             if (endpoint.OriginServers != null)
             {
                 int sortOrder = 0;
-                foreach (string originIdentifier in endpoint.OriginServers)
+                foreach (OriginBinding binding in endpoint.OriginServerEntries)
                 {
+                    string originIdentifier = binding.Identifier;
                     if (String.IsNullOrEmpty(originIdentifier))
                         continue;
 
@@ -330,7 +334,11 @@ namespace Switchboard.Core.Services
                         sortOrder)
                     {
                         EndpointGUID = created.GUID,
-                        OriginGUID = originConfig.GUID
+                        OriginGUID = originConfig.GUID,
+                        Weight = binding.Weight,
+                        Priority = binding.Priority,
+                        CanaryHeader = binding.CanaryHeader,
+                        CanaryValue = binding.CanaryValue
                     };
                     await _Client.EndpointOriginMappings.CreateAsync(mapping, token).ConfigureAwait(false);
                     result.MappingsImported++;
@@ -372,7 +380,9 @@ namespace Switchboard.Core.Services
                 SlowStartMs = origin.SlowStartMs,
                 MaxFailures = origin.MaxFailures,
                 EjectionDurationMs = origin.EjectionDurationMs,
+                LogRequest = origin.LogRequest,
                 LogRequestBody = origin.LogRequestBody,
+                LogResponse = origin.LogResponse,
                 LogResponseBody = origin.LogResponseBody,
                 CaptureRequestBody = origin.CaptureRequestBody,
                 CaptureResponseBody = origin.CaptureResponseBody,

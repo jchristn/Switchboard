@@ -33,6 +33,13 @@ namespace Switchboard.Core.Services
         public string? TimeoutPhase { get; set; } = null;
 
         /// <summary>
+        /// True when the last failed attempt never delivered the request to the origin: the connection, DNS
+        /// lookup, or TLS handshake failed (or timed out) before any of the request was written. Such an attempt
+        /// is safe to retry on another origin for every method, including POST. Reset before each attempt.
+        /// </summary>
+        public bool RequestNotSent { get; set; } = false;
+
+        /// <summary>
         /// Value of a Set-Cookie header to add for cookie affinity, or null.
         /// </summary>
         public string? AffinityCookie { get; set; } = null;
@@ -41,6 +48,11 @@ namespace Switchboard.Core.Services
         /// Rate-limit decision whose headers are added to the response, or null.
         /// </summary>
         public Switchboard.Core.Policies.RateLimitDecision? RateLimit { get; set; } = null;
+
+        /// <summary>
+        /// The request's response cache state; null when the endpoint does not cache or the method is not GET or HEAD.
+        /// </summary>
+        public CacheRequestState? Cache { get; set; } = null;
 
         #endregion
     }

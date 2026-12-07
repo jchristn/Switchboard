@@ -261,6 +261,18 @@ namespace Test.Shared
                     }
                 }),
 
+                Tls(S, "Http2LargePostBody", "An HTTP/2 POST body larger than the initial flow-control window reaches the origin whole", h2, async (h, ct) =>
+                {
+                    string body = new string('x', 200 * 1024);
+                    using (HttpClient http = Client(HttpVersion.Version20))
+                    using (HttpResponseMessage resp = await http.PostAsync(HttpsUrl(h, "/api/data"), new StringContent(body, Encoding.UTF8, "text/plain"), ct).ConfigureAwait(false))
+                    {
+                        Check.True((int)resp.StatusCode >= 200 && (int)resp.StatusCode < 300, "status " + (int)resp.StatusCode);
+                        Check.Equal(HttpVersion.Version20, resp.Version, "HTTP/2");
+                        Check.Equal(body.Length, h.Origins[0].LastRequestBody?.Length ?? -1, "origin received the whole body");
+                    }
+                }),
+
                 Tls(S, "Http11StillWorksWithHttp2Enabled", "HTTP/1.1 (exact) on the same HTTP/2-enabled listener still works", h2, async (h, ct) =>
                 {
                     using (HttpClient http = Client(HttpVersion.Version11))

@@ -35,6 +35,8 @@ const SECTION_LABELS = {
   maintenance: 'Maintenance',
   retry: 'Retry policy',
   timeouts: 'Timeouts',
+  compression: 'Compression',
+  cache: 'Response cache',
   pinning: 'Pinning rules',
 };
 
@@ -373,6 +375,71 @@ describe('retry and timeouts', () => {
   });
 });
 
+describe('compression', () => {
+  const encodingRows = () => [...panel().querySelectorAll('.pol-compress__enc')];
+  const offered = () => encodingRows().filter((r) => !r.classList.contains('pol-compress__enc--off')).map((r) => r.querySelector('code').textContent);
+
+  it('enables compression and edits level, size, streaming, and content types', () => {
+    const { state } = setup();
+    openSection('Compression');
+    fireEvent.click(screen.getByLabelText('Compress responses'));
+    fireEvent.change(screen.getByLabelText('Level'), { target: { value: 'SmallestSize' } });
+    type(screen.getByLabelText('Minimum size (bytes)'), '256');
+    fireEvent.click(screen.getByLabelText('Compress chunked (streaming) responses'));
+    const types = screen.getByLabelText('Content types');
+    type(types, 'application/vnd.api+json');
+    fireEvent.keyDown(types, { key: 'Enter' });
+    const c = state.current.compression;
+    expect(c).toMatchObject({ enabled: true, level: 'SmallestSize', minSizeBytes: 256, compressStreaming: false, encodings: ['Brotli', 'Gzip'] });
+    expect(c.contentTypes).toContain('application/vnd.api+json');
+    expect(c.contentTypes).toContain('text/*');
+  });
+
+  it('reorders, adds, and removes encodings but keeps at least one', () => {
+    const { state } = setup();
+    openSection('Compression');
+    expect(offered()).toEqual(['br', 'gzip']);
+    fireEvent.click(within(encodingRows()[1]).getByRole('button', { name: 'Move up' }));
+    expect(state.current.compression.encodings).toEqual(['Gzip', 'Brotli']);
+    fireEvent.click(within(panel()).getByLabelText('Deflate'));
+    expect(state.current.compression.encodings).toEqual(['Gzip', 'Brotli', 'Deflate']);
+    fireEvent.click(within(panel()).getByLabelText('Brotli'));
+    fireEvent.click(within(panel()).getByLabelText('Deflate'));
+    expect(state.current.compression.encodings).toEqual(['Gzip']);
+    expect(within(panel()).getByLabelText('gzip')).toBeDisabled();
+  });
+
+  it('previews the negotiated encoding per client and for a typed header', () => {
+    setup({ compression: { enabled: true, encodings: ['Gzip', 'Brotli'] } });
+    openSection('Compression');
+    const row = (name) => screen.getByText(name).closest('tr');
+    expect(row('Web browser')).toHaveTextContent('gzip');
+    expect(row('No Accept-Encoding')).toHaveTextContent('Uncompressed');
+    type(screen.getByLabelText('Try a header'), 'gzip;q=0.5, br');
+    expect(screen.getByLabelText('Try a header').closest('tr')).toHaveTextContent(/br$/);
+    type(screen.getByLabelText('Try a header'), 'zstd');
+    expect(screen.getByLabelText('Try a header').closest('tr')).toHaveTextContent('Uncompressed');
+  });
+
+  it('says every client gets uncompressed responses while disabled, and warns about BREACH only when enabled', () => {
+    setup();
+    openSection('Compression');
+    expect(screen.getByText(/Compression is off/)).toBeInTheDocument();
+    expect(screen.queryByText(/BREACH/)).toBeNull();
+    fireEvent.click(screen.getByLabelText('Compress responses'));
+    expect(screen.queryByText(/Compression is off/)).toBeNull();
+    expect(screen.getByText(/BREACH/)).toBeInTheDocument();
+  });
+
+  it('resets customized content types to the defaults', () => {
+    const { state } = setup({ compression: { contentTypes: ['application/json'] } });
+    openSection('Compression');
+    fireEvent.click(screen.getByRole('button', { name: 'Reset to defaults' }));
+    expect(state.current.compression.contentTypes).toContain('image/svg+xml');
+    expect(screen.queryByRole('button', { name: 'Reset to defaults' })).toBeNull();
+  });
+});
+
 describe('pinning rules', () => {
   it('offers bound origins, flags an unbound current origin, and edits a rule', () => {
     const { state } = setup({ pinningRules: [{ name: 'vip', keySource: 'Header', keyName: 'x-tenant', values: ['a'], origin: 'gone', fallback: 'Pool' }] }, { boundOrigins: ['o1', 'o2'] });
@@ -448,5 +515,86 @@ describe('read-only and round trip', () => {
     expect(payload.rateLimit).toMatchObject({ enabled: true, futureLimitField: 'x' });
     expect(payload.guid).toBe('g');
     expect(payload.routes).toBeUndefined();
+  });
+});
+
+describe('EndpointPolicyEditor tooltips', () => {
+  // Every interactive control and label in every section must carry a non-empty, explanatory title.
+  const untitled = (root) =>
+    [...root.querySelectorAll('input, select, textarea, button, label.form-label, legend')].filter(
+      (el) => !(el.getAttribute('title') || '').trim()
+    );
+
+  it('titles every navigation tab with an explanation, not the label', () => {
+    setup();
+    for (const [key, label] of Object.entries(SECTION_LABELS)) {
+      const tab = screen.getByRole('tab', { name: new RegExp(`^${label}`) });
+      expect(tab.getAttribute('title'), key).toBeTruthy();
+      expect(tab.getAttribute('title')).not.toBe(label);
+    }
+  });
+
+  it('titles every control in every section, including added rows', () => {
+    setup({ identifier: 'ep' }, { boundOrigins: ['o1'] });
+    const addButtons = {
+      match: /Add condition/,
+      headers: /Add rule/,
+      auth: /Add key/,
+      pinning: /Add rule/,
+    };
+    for (const key of ENDPOINT_POLICY_SECTIONS) {
+      openSection(SECTION_LABELS[key]);
+      if (key === 'cors') fireEvent.click(within(panel()).getByLabelText('Custom for this endpoint'));
+      if (addButtons[key]) fireEvent.click(within(panel()).getByRole('button', { name: addButtons[key] }));
+      const missing = untitled(panel()).map((el) => `${el.tagName} ${el.textContent || el.getAttribute('aria-label') || ''}`);
+      expect([key, missing]).toEqual([key, []]);
+    }
+  });
+
+  it('explains rate limit defaults and units in the tooltip', () => {
+    setup({ identifier: 'ep' }, { initialSection: 'rateLimit' });
+    expect(within(panel()).getByLabelText('Requests per window').getAttribute('title')).toMatch(/Default 100/);
+    expect(within(panel()).getByLabelText('Window (seconds)').getAttribute('title')).toMatch(/seconds/);
+  });
+});
+
+describe('cache', () => {
+  it('enables caching and edits lifetime, size, retention, vary headers, and coalescing', () => {
+    const { state } = setup();
+    openSection('Response cache');
+    fireEvent.click(screen.getByLabelText('Enable response caching'));
+    type(screen.getByLabelText('Default lifetime (seconds)'), '30');
+    type(screen.getByLabelText('Largest stored body (bytes)'), '2048');
+    type(screen.getByLabelText('Keep stale entries (seconds)'), '60');
+    const vary = screen.getByLabelText('Extra vary headers');
+    type(vary, 'X-Tenant');
+    fireEvent.keyDown(vary, { key: 'Enter' });
+    fireEvent.click(screen.getByLabelText('Coalesce concurrent misses'));
+    expect(state.current.cache).toEqual({
+      enabled: true,
+      defaultTtlSeconds: 30,
+      maxEntryBytes: 2048,
+      staleRetentionSeconds: 60,
+      varyHeaders: ['X-Tenant'],
+      coalesceMisses: false,
+      cacheAuthenticated: false,
+    });
+    expect(screen.getByRole('tab', { name: /^Response cache/ })).toHaveTextContent('Enabled');
+  });
+
+  it('warns when authenticated requests are cached', () => {
+    const { state } = setup();
+    openSection('Response cache');
+    expect(within(panel()).queryByRole('note')).toBeNull();
+    fireEvent.click(screen.getByLabelText('Cache authenticated requests'));
+    expect(state.current.cache.cacheAuthenticated).toBe(true);
+    expect(within(panel()).getByRole('note')).toHaveTextContent(/wrongly marks public/);
+  });
+
+  it('is read-only for read-only users', () => {
+    setup({ cache: { enabled: true } }, { readOnly: true });
+    openSection('Response cache');
+    expect(screen.getByLabelText('Enable response caching')).toBeDisabled();
+    expect(screen.getByLabelText('Default lifetime (seconds)')).toBeDisabled();
   });
 });

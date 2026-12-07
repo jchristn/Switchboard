@@ -891,7 +891,7 @@
       "id": 14,
       "type": "stat",
       "title": "Rejections / s",
-      "description": "Requests the gateway answered itself (no route, auth, too large, capacity, no origin).",
+      "description": "Requests the gateway answered itself instead of proxying (no route, auth, IP filter, rate limit, too large, maintenance, no origin, timeout, ...). See Gateway & HTTP for the breakdown by status.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1164,12 +1164,553 @@
       }
     },
     {
+      "id": 27,
+      "type": "row",
+      "title": "Policies & resilience",
+      "gridPos": {
+        "x": 0,
+        "y": 9,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 28,
+      "type": "stat",
+      "title": "Rate limited / s",
+      "description": "Requests rejected with 429 by an endpoint's per-client rate limit (switchboard_rate_limited_total). Any sustained value means some client is over its PermitLimit; see Policies & Security for which endpoint and key.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 10,
+        "w": 3,
+        "h": 4
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(switchboard_rate_limited_total{service_instance_id=~\"$instance\"}[$__rate_interval])) or vector(0)",
+          "legendFormat": "",
+          "refId": "A",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.01
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "decimals": 2
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 29,
+      "type": "stat",
+      "title": "Auth failures / s",
+      "description": "Requests rejected by built-in API key or JWT authentication (switchboard_auth_failures_total). Spikes usually mean an expired or rotated credential, or someone probing the endpoint.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 3,
+        "y": 10,
+        "w": 3,
+        "h": 4
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(switchboard_auth_failures_total{service_instance_id=~\"$instance\"}[$__rate_interval])) or vector(0)",
+          "legendFormat": "",
+          "refId": "A",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.01
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "decimals": 2
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 30,
+      "type": "stat",
+      "title": "IP denials / s",
+      "description": "Requests refused with 403 by an endpoint IP allow/deny filter (switchboard_gateway_rejections_total, policy ip_filter).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 10,
+        "w": 3,
+        "h": 4
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(switchboard_gateway_rejections_total{service_instance_id=~\"$instance\", policy=\"ip_filter\"}[$__rate_interval])) or vector(0)",
+          "legendFormat": "",
+          "refId": "A",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.01
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "decimals": 2
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 31,
+      "type": "stat",
+      "title": "Timeouts / s",
+      "description": "Origin attempts that hit a connect, response-header, or idle timeout (switchboard_timeouts_total). Connect and header timeouts end in 504 when no retry succeeds.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 9,
+        "y": 10,
+        "w": 3,
+        "h": 4
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(switchboard_timeouts_total{service_instance_id=~\"$instance\"}[$__rate_interval])) or vector(0)",
+          "legendFormat": "",
+          "refId": "A",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.01
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "decimals": 2
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 32,
+      "type": "stat",
+      "title": "Retry budget exhausted / s",
+      "description": "Retries the gateway wanted to make but skipped because the endpoint's retry budget (BudgetPercent) was spent (switchboard_retry_budget_exhausted_total). Non-zero means a retry storm was prevented, and that clients saw the first failure.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 10,
+        "w": 3,
+        "h": 4
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(switchboard_retry_budget_exhausted_total{service_instance_id=~\"$instance\"}[$__rate_interval])) or vector(0)",
+          "legendFormat": "",
+          "refId": "A",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.01
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "decimals": 2
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 33,
+      "type": "stat",
+      "title": "Pinned / s",
+      "description": "Requests routed by an explicit pinning rule instead of the load balancer (switchboard_pinned_requests_total). Informational: compare with Requests / s to see how much traffic bypasses balancing.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 15,
+        "y": 10,
+        "w": 3,
+        "h": 4
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(switchboard_pinned_requests_total{service_instance_id=~\"$instance\"}[$__rate_interval])) or vector(0)",
+          "legendFormat": "",
+          "refId": "A",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "decimals": 2
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 34,
+      "type": "stat",
+      "title": "Maintenance / s",
+      "description": "Responses served by endpoints in maintenance mode (switchboard_maintenance_responses_total). Other gateway 503s are on Gateway & HTTP under policy.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 10,
+        "w": 3,
+        "h": 4
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(switchboard_maintenance_responses_total{service_instance_id=~\"$instance\"}[$__rate_interval])) or vector(0)",
+          "legendFormat": "",
+          "refId": "A",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.01
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "decimals": 2
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 35,
+      "type": "stat",
+      "title": "WebSockets open",
+      "description": "WebSocket tunnels open right now across all endpoints (switchboard_websocket_connections_active). Includes tunnels still completing the origin handshake.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 21,
+        "y": 10,
+        "w": 3,
+        "h": 4
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(switchboard_websocket_connections_active{service_instance_id=~\"$instance\"}) or vector(0)",
+          "legendFormat": "",
+          "refId": "A",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "decimals": 0
+        },
+        "overrides": []
+      }
+    },
+    {
       "id": 18,
       "type": "row",
       "title": "Trends",
       "gridPos": {
         "x": 0,
-        "y": 9,
+        "y": 14,
         "w": 24,
         "h": 1
       },
@@ -1187,7 +1728,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 10,
+        "y": 15,
         "w": 12,
         "h": 8
       },
@@ -1309,7 +1850,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 10,
+        "y": 15,
         "w": 12,
         "h": 8
       },
@@ -1392,7 +1933,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 18,
+        "y": 23,
         "w": 8,
         "h": 8
       },
@@ -1495,7 +2036,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 18,
+        "y": 23,
         "w": 8,
         "h": 8
       },
@@ -1617,14 +2158,14 @@
       "id": 23,
       "type": "timeseries",
       "title": "Gateway rejections / s by reason",
-      "description": "400 no route, 401 auth, 413 too large, 429 origin at capacity, 500 gateway error, 502 no origin, 505 HTTP/1.0 blocked.",
+      "description": "Gateway-generated responses by status code. 400 no route, 401 auth, 403 IP filter, 413 too large, 429 rate limited or origin at capacity, 500 internal error, 502 no origin, 503 maintenance or pinned origin unavailable, 504 origin timeout, 505 HTTP/1.0 blocked.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
         "x": 16,
-        "y": 18,
+        "y": 23,
         "w": 8,
         "h": 8
       },
@@ -1681,7 +2222,7 @@
       "title": "Instances",
       "gridPos": {
         "x": 0,
-        "y": 26,
+        "y": 31,
         "w": 24,
         "h": 1
       },
@@ -1699,7 +2240,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 27,
+        "y": 32,
         "w": 24,
         "h": 7
       },
@@ -1917,14 +2458,15 @@
       "title": "Where to look next",
       "gridPos": {
         "x": 0,
-        "y": 34,
+        "y": 39,
         "w": 24,
         "h": 6
       },
       "options": {
         "mode": "markdown",
-        "content": "\n| If you see... | Open |\n|---|---|\n| A spike in 5xx or latency on one route | [Traffic & Endpoints](/d/sb-traffic?${__url_time_range}) |\n| Unhealthy or ejected origins, or one slow backend | [Origins](/d/sb-origins?${__url_time_range}) then drill into [Origin Detail](/d/sb-origin?${__url_time_range}) |\n| Uneven traffic split, retries, or failovers | [Load Balancing & Resilience](/d/sb-resilience?${__url_time_range}) |\n| Rejections (400/401/413/429/502) or management API issues | [Gateway & HTTP](/d/sb-gateway?${__url_time_range}) |\n| A specific slow or failed request | [Traces & Logs](/d/sb-troubleshooting?${__url_time_range}) |\n"
-      }
+        "content": "\n| If you see... | Open |\n|---|---|\n| A spike in 5xx or latency on one route | [Traffic & Endpoints](/d/sb-traffic?${__url_time_range}) |\n| Unhealthy or ejected origins, or one slow backend | [Origins](/d/sb-origins?${__url_time_range}) then drill into [Origin Detail](/d/sb-origin?${__url_time_range}) |\n| Uneven traffic split, retries, retry-budget exhaustion, timeouts, or pinning | [Load Balancing & Resilience](/d/sb-resilience?${__url_time_range}) |\n| Rate limiting, auth failures, IP denials, maintenance 503s, or CORS preflights | [Policies & Security](/d/sb-policies?${__url_time_range}) |\n| Rejections by status (400/401/403/413/429/500/502/503/504/505) or management API issues | [Gateway & HTTP](/d/sb-gateway?${__url_time_range}) |\n| WebSocket tunnels | [Traffic & Endpoints](/d/sb-traffic?${__url_time_range}) (WebSockets row) |\n| A specific slow or failed request, or a policy event in the logs | [Traces & Logs](/d/sb-troubleshooting?${__url_time_range}) |\n"
+      },
+      "description": "Which dashboard to open for a given symptom."
     }
   ]
 }

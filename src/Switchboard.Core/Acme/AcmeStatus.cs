@@ -1,0 +1,134 @@
+#nullable enable
+
+namespace Switchboard.Core.Acme
+{
+    using System;
+    using System.Collections.Generic;
+
+    /// <summary>
+    /// Automatic TLS status, as the management API reports it.
+    /// </summary>
+    public sealed class AcmeStatus
+    {
+        /// <summary>
+        /// True when ACME is enabled.
+        /// </summary>
+        public bool Enabled { get; set; } = false;
+
+        /// <summary>
+        /// ACME directory URL.
+        /// </summary>
+        public string? DirectoryUrl { get; set; } = null;
+
+        /// <summary>
+        /// Host names being certified.
+        /// </summary>
+        public List<string> HostNames { get; set; } = new List<string>();
+
+        /// <summary>
+        /// Configured names that cannot be certified with HTTP-01 (wildcards, IP addresses, malformed names).
+        /// </summary>
+        public List<string> SkippedHostNames { get; set; } = new List<string>();
+
+        /// <summary>
+        /// Days before expiry that renewal starts.
+        /// </summary>
+        public int RenewBeforeDays { get; set; } = 30;
+
+        /// <summary>
+        /// The certificate being served, or null.
+        /// </summary>
+        public AcmeCertificateInfo? Certificate { get; set; } = null;
+
+        /// <summary>
+        /// When the served certificate is due for renewal (UTC), or null for a placeholder.
+        /// </summary>
+        public DateTime? RenewalDueUtc { get; set; } = null;
+
+        /// <summary>
+        /// Last attempt to obtain a certificate (UTC).
+        /// </summary>
+        public DateTime? LastAttemptUtc { get; set; } = null;
+
+        /// <summary>
+        /// Last successful attempt (UTC).
+        /// </summary>
+        public DateTime? LastSuccessUtc { get; set; } = null;
+
+        /// <summary>
+        /// Last check of the stored certificate (UTC).
+        /// </summary>
+        public DateTime? LastCheckUtc { get; set; } = null;
+
+        /// <summary>
+        /// Next scheduled check (UTC).
+        /// </summary>
+        public DateTime? NextCheckUtc { get; set; } = null;
+
+        /// <summary>
+        /// Why the last check or attempt failed, or null when it succeeded.
+        /// </summary>
+        public string? LastError { get; set; } = null;
+
+        /// <summary>
+        /// True while a certificate is being obtained.
+        /// </summary>
+        public bool Renewing { get; set; } = false;
+
+        /// <summary>
+        /// Certificates obtained by this instance since startup.
+        /// </summary>
+        public long Renewals { get; set; } = 0;
+
+        /// <summary>
+        /// Failed attempts by this instance since startup.
+        /// </summary>
+        public long Failures { get; set; } = 0;
+    }
+
+    /// <summary>
+    /// The certificate being served.
+    /// </summary>
+    public sealed class AcmeCertificateInfo
+    {
+        /// <summary>
+        /// Subject distinguished name.
+        /// </summary>
+        public string Subject { get; set; } = "";
+
+        /// <summary>
+        /// Issuer distinguished name.
+        /// </summary>
+        public string Issuer { get; set; } = "";
+
+        /// <summary>
+        /// DNS names (subject alternative names).
+        /// </summary>
+        public List<string> DnsNames { get; set; } = new List<string>();
+
+        /// <summary>
+        /// Start of validity (UTC).
+        /// </summary>
+        public DateTime NotBeforeUtc { get; set; }
+
+        /// <summary>
+        /// End of validity (UTC).
+        /// </summary>
+        public DateTime NotAfterUtc { get; set; }
+
+        /// <summary>
+        /// SHA-1 thumbprint (hex).
+        /// </summary>
+        public string Thumbprint { get; set; } = "";
+
+        /// <summary>
+        /// Serial number (hex).
+        /// </summary>
+        public string SerialNumber { get; set; } = "";
+
+        /// <summary>
+        /// True for the temporary self-signed certificate served until one is issued.
+        /// </summary>
+        public bool Placeholder { get; set; } = false;
+    }
+}

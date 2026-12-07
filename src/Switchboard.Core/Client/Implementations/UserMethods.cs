@@ -67,11 +67,9 @@ namespace Switchboard.Core.Client.Implementations
             if (String.IsNullOrWhiteSpace(username))
                 throw new ArgumentNullException(nameof(username));
 
-            List<UserMaster> users = await _Database.SelectAsync<UserMaster>(
+            return await _Database.SelectFirstAsync<UserMaster>(
                 u => u.Username != null && u.Username.Equals(username, StringComparison.OrdinalIgnoreCase),
                 token).ConfigureAwait(false);
-
-            return users.FirstOrDefault();
         }
 
         /// <inheritdoc />
@@ -80,47 +78,15 @@ namespace Switchboard.Core.Client.Implementations
             if (String.IsNullOrWhiteSpace(email))
                 throw new ArgumentNullException(nameof(email));
 
-            List<UserMaster> users = await _Database.SelectAsync<UserMaster>(
+            return await _Database.SelectFirstAsync<UserMaster>(
                 u => u.Email != null && u.Email.Equals(email, StringComparison.OrdinalIgnoreCase),
                 token).ConfigureAwait(false);
-
-            return users.FirstOrDefault();
         }
 
         /// <inheritdoc />
-        public async Task<List<UserMaster>> GetAllAsync(string? searchTerm = null, int skip = 0, int? take = null, CancellationToken token = default)
+        public async Task<EnumerationResult<UserMaster>> EnumerateAsync(UserEnumerationQuery? query = null, CancellationToken token = default)
         {
-            List<UserMaster> users = await _Database.SelectAllAsync<UserMaster>(token).ConfigureAwait(false);
-
-            IEnumerable<UserMaster> result = users;
-
-            if (!String.IsNullOrWhiteSpace(searchTerm))
-            {
-                result = result.Where(u =>
-                    (u.Username != null && u.Username.Contains(searchTerm, StringComparison.OrdinalIgnoreCase)) ||
-                    (u.Email != null && u.Email.Contains(searchTerm, StringComparison.OrdinalIgnoreCase)) ||
-                    (u.FirstName != null && u.FirstName.Contains(searchTerm, StringComparison.OrdinalIgnoreCase)) ||
-                    (u.LastName != null && u.LastName.Contains(searchTerm, StringComparison.OrdinalIgnoreCase)));
-            }
-
-            result = result.Skip(skip);
-
-            if (take.HasValue)
-                result = result.Take(take.Value);
-
-            return result.ToList();
-        }
-
-        /// <inheritdoc />
-        public async Task<List<UserMaster>> GetActiveUsersAsync(CancellationToken token = default)
-        {
-            return await _Database.SelectAsync<UserMaster>(u => u.Active, token).ConfigureAwait(false);
-        }
-
-        /// <inheritdoc />
-        public async Task<List<UserMaster>> GetAdminUsersAsync(CancellationToken token = default)
-        {
-            return await _Database.SelectAsync<UserMaster>(u => u.IsAdmin, token).ConfigureAwait(false);
+            return await _Database.EnumerateAsync<UserMaster>(query ?? new UserEnumerationQuery(), token).ConfigureAwait(false);
         }
 
         /// <inheritdoc />

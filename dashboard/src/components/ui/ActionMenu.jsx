@@ -11,7 +11,9 @@ const MENU_MARGIN = 6;
 // Kebab-triggered menu. The panel is portalled to <body> with position:fixed so it
 // escapes table/overflow clipping, and flips above the trigger near the viewport
 // bottom. Closes on outside click, scroll (capture), resize and Escape.
-export default function ActionMenu({ items = [], label, buttonClassName = '', align = 'end' }) {
+// `triggerTip` is the kebab button's hover text; each item may carry its own `tooltip`.
+// `trigger` replaces the kebab icon with custom content (for example the top bar user menu).
+export default function ActionMenu({ items = [], label, triggerTip, buttonClassName = '', align = 'end', trigger }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [coords, setCoords] = useState({ top: 0, left: 0 });
@@ -129,14 +131,14 @@ export default function ActionMenu({ items = [], label, buttonClassName = '', al
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={triggerLabel}
-        title={triggerLabel}
+        title={triggerTip || t('actions.menuTip')}
         data-row-click-ignore=""
         onClick={(e) => {
           e.stopPropagation();
           setOpen((v) => !v);
         }}
       >
-        <Kebab size={18} />
+        {trigger || <Kebab size={18} />}
       </button>
       {open &&
         createPortal(
@@ -160,6 +162,7 @@ export default function ActionMenu({ items = [], label, buttonClassName = '', al
                   role="menuitem"
                   className={`sb-action-menu__item ${item.danger ? 'sb-action-menu__item--danger' : ''}`.trim()}
                   disabled={item.disabled}
+                  title={item.tooltip || item.title || (typeof item.label === 'string' ? item.label : undefined)}
                   onClick={() => runItem(item)}
                 >
                   {item.icon && <span className="sb-action-menu__icon">{item.icon}</span>}
@@ -185,9 +188,12 @@ ActionMenu.propTypes = {
       disabled: PropTypes.bool,
       divider: PropTypes.bool,
       hidden: PropTypes.bool,
+      tooltip: PropTypes.string,
     })
   ),
   label: PropTypes.string,
+  triggerTip: PropTypes.string,
   buttonClassName: PropTypes.string,
   align: PropTypes.oneOf(['start', 'end']),
+  trigger: PropTypes.node,
 };

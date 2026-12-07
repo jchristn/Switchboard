@@ -15,6 +15,7 @@ import EndpointsView from './EndpointsView';
 import OriginsView from './OriginsView';
 import SettingsView from './SettingsView';
 import CredentialsView from './CredentialsView';
+import { page, pagedFrom } from '../../test/enumeration';
 
 const type = (el, value) => fireEvent.change(el, { target: { value } });
 
@@ -40,10 +41,10 @@ function endpointRecord(overrides = {}) {
 
 function makeEndpointClient(endpoint = endpointRecord()) {
   return {
-    getEndpoints: vi.fn().mockResolvedValue([endpoint]),
-    getRoutes: vi.fn().mockResolvedValue([{ id: 1, endpointIdentifier: endpoint.identifier, httpMethod: 'GET', urlPattern: '/a' }]),
-    getMappings: vi.fn().mockResolvedValue([{ id: 9, endpointIdentifier: endpoint.identifier, originIdentifier: 'o1' }]),
-    getOrigins: vi.fn().mockResolvedValue([{ guid: 'og', identifier: 'o1', hostname: 'h', port: 80 }]),
+    enumerateEndpoints: vi.fn(pagedFrom([endpoint])),
+    enumerateRoutes: vi.fn().mockResolvedValue(page([{ id: 1, endpointIdentifier: endpoint.identifier, httpMethod: 'GET', urlPattern: '/a' }])),
+    enumerateMappings: vi.fn().mockResolvedValue(page([{ id: 9, endpointIdentifier: endpoint.identifier, originIdentifier: 'o1' }])),
+    enumerateOrigins: vi.fn(pagedFrom([{ guid: 'og', identifier: 'o1', hostname: 'h', port: 80 }])),
     updateEndpoint: vi.fn().mockImplementation(async (_guid, body) => body),
     createEndpoint: vi.fn().mockImplementation(async (body) => body),
   };
@@ -119,7 +120,7 @@ describe('EndpointsView with policies', () => {
     mocks.auth.apiClient = client;
     renderEndpoints();
     fireEvent.click(await screen.findByText('Endpoint One'));
-    await waitFor(() => expect(client.getMappings).toHaveBeenCalled());
+    await waitFor(() => expect(client.enumerateMappings).toHaveBeenCalled());
     fireEvent.click(screen.getByRole('button', { name: 'Update' }));
     expect(await screen.findByRole('alert')).toHaveTextContent("targets origin 'other', which is not bound");
     expect(client.updateEndpoint).not.toHaveBeenCalled();
@@ -179,15 +180,23 @@ describe('EndpointsView with policies', () => {
     renderEndpoints();
     await screen.findByText('Endpoint One');
     // Open the detail view via the row action menu.
-    fireEvent.click(within(screen.getByText('Endpoint One').closest('tr')).getByRole('button', { name: 'Actions' }));
-    fireEvent.click(await screen.findByRole('menuitem', { name: /Edit routes|View routes/ }));
+    fireEvent.click(within(screen.getByText('Endpoint One').closest('tr')).getByRole('button', { name: /^Actions/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Edit Routes|View Routes/ }));
     const dialog = await screen.findByRole('dialog');
-    await waitFor(() => expect(client.getMappings).toHaveBeenCalled());
+    await waitFor(() => expect(client.enumerateMappings).toHaveBeenCalled());
     fireEvent.click(within(dialog).getByRole('radio', { name: 'Policies' }));
     fireEvent.click(within(dialog).getByRole('tab', { name: /^Timeouts/ }));
     type(within(dialog).getByLabelText('Connect timeout (ms)'), '1500');
     expect(within(dialog).getByText('Unsaved changes')).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    // Save, Reset, and the unsaved notice live in the always-visible footer, not the scrolling body.
+    const footer = dialog.querySelector('.sb-modal__footer');
+    expect(within(footer).getByText('Unsaved changes')).toBeInTheDocument();
+    expect(within(footer).getByRole('button', { name: 'Reset' })).toBeEnabled();
+    expect(within(dialog.querySelector('.sb-modal__body')).queryByRole('button', { name: 'Save' })).toBeNull();
+    // The pending edit stays saveable from another tab.
+    fireEvent.click(within(dialog).getAllByRole('radio')[0]);
+    expect(within(footer).getByText('Unsaved changes')).toBeInTheDocument();
+    fireEvent.click(within(footer).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(client.updateEndpoint).toHaveBeenCalledTimes(1));
     const body = client.updateEndpoint.mock.calls[0][1];
     expect(body.timeouts.connectTimeoutMs).toBe(1500);
@@ -211,8 +220,9 @@ describe('OriginsView with policies', () => {
 
   function client() {
     return {
-      getOrigins: vi.fn().mockResolvedValue([origin]),
-      getOriginsHealth: vi.fn().mockResolvedValue([]),
+      enumerateOrigins: vi.fn().mockResolvedValue(page([origin])),
+      enumerateOriginsHealth: vi.fn().mockResolvedValue(page([])),
+      getOriginHealth: vi.fn().mockRejectedValue(new Error('not found')),
       updateOrigin: vi.fn().mockResolvedValue(origin),
       createOrigin: vi.fn().mockResolvedValue(origin),
     };
@@ -262,7 +272,6 @@ describe('SettingsView with v6 settings', () => {
       requestHistory: {},
       openApi: {},
       telemetry: { otlp: {} },
-      blockedHeaders: ['host'],
       forwarding: { trustedProxies: [], trustXForwardedHeaders: true, trustForwardedHeader: true, sendXForwardedFor: true, sendXForwardedProto: true, sendXForwardedHost: true, sendXForwardedPort: true },
       cors: { enabled: false, allowedOrigins: [], allowedMethods: ['GET'], allowedHeaders: ['*'], exposedHeaders: [], allowCredentials: false, maxAgeSeconds: 600 },
       errorResponses: [],
@@ -283,7 +292,7 @@ describe('SettingsView with v6 settings', () => {
 
   it('renders webserver protocol/TLS toggles as restart-required', async () => {
     mocks.auth.apiClient = client();
-    render(<SettingsView />);
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
     for (const label of ['Enable HTTP/2', 'Enable HTTP/3', 'Enable HTTP/2 cleartext (h2c)', 'Require client certificates (mutual TLS)']) {
       const toggle = await screen.findByLabelText(label);
       expect(toggle.closest('.settings-field')).toHaveTextContent('Restart required');
@@ -293,17 +302,13 @@ describe('SettingsView with v6 settings', () => {
   it('saves forwarding, CORS, error templates, and keeps the masked secret', async () => {
     const c = client();
     mocks.auth.apiClient = c;
-    render(<SettingsView />);
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
     fireEvent.click(await screen.findByLabelText('Enable HTTP/2'));
-    fireEvent.click(screen.getByRole('button', { name: 'Forwarding' }));
     type(screen.getByLabelText('Trusted proxies'), '10.0.0.0/8');
     fireEvent.keyDown(screen.getByLabelText('Trusted proxies'), { key: 'Enter' });
     fireEvent.click(screen.getByLabelText('Send X-Forwarded-Port'));
-    fireEvent.click(screen.getByRole('button', { name: 'CORS (global default)' }));
     fireEvent.click(screen.getByLabelText('Emit CORS headers'));
-    fireEvent.click(screen.getByRole('button', { name: 'Error responses' }));
     fireEvent.click(screen.getByRole('button', { name: /Add template/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Session affinity' }));
     expect(screen.getByText(/A secret is stored/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(c.updateSettings).toHaveBeenCalledTimes(1));
@@ -324,21 +329,317 @@ describe('SettingsView with v6 settings', () => {
   it('sends a changed affinity secret', async () => {
     const c = client();
     mocks.auth.apiClient = c;
-    render(<SettingsView />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Session affinity' }));
-    type(screen.getByLabelText('Affinity cookie secret'), 'shared-secret-value');
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    type(await screen.findByLabelText('Affinity cookie secret'), 'shared-secret-value');
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(c.updateSettings).toHaveBeenCalledTimes(1));
     expect(c.updateSettings.mock.calls[0][0].affinityCookieSecret).toBe('shared-secret-value');
+  });
+
+  it('shows every section expanded with a titled heading and no collapse toggles', async () => {
+    mocks.auth.apiClient = client();
+    const { container } = render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    await screen.findByLabelText('Enable HTTP/2');
+    const headings = screen.getAllByRole('heading', { level: 2 });
+    const names = headings.map((h) => h.textContent);
+    for (const name of ['Webserver', 'Logging', 'Database', 'Forwarding', 'CORS (global default)', 'Error responses', 'Session affinity', 'Blocked Headers']) {
+      expect(names).toContain(name);
+    }
+    headings.forEach((h) => expect(h.getAttribute('title')).toBeTruthy());
+    expect(container.querySelector('[aria-expanded]')).toBeNull();
+    // Fields from formerly collapsed sections render without any clicks.
+    expect(screen.getByLabelText('Trusted proxies')).toBeInTheDocument();
+    expect(screen.getByLabelText('Affinity cookie secret')).toBeInTheDocument();
+    // Global blocked headers are a paged collection of their own; the section links to that page.
+    expect(screen.getByRole('button', { name: /Open Blocked Headers/ }).getAttribute('title')).toMatch(/Blocked Headers page/);
+  });
+
+  it('round-trips a blocked-header list the server still sends without editing it', async () => {
+    const c = client();
+    c.getSettings.mockImplementation(async () => ({ ...settings(), blockedHeaders: ['host'] }));
+    mocks.auth.apiClient = c;
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    type(await screen.findByLabelText('Affinity cookie secret'), 'shared-secret-value');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(c.updateSettings).toHaveBeenCalledTimes(1));
+    expect(c.updateSettings.mock.calls[0][0].blockedHeaders).toEqual(['host']);
+  });
+
+  it('gives every settings control and label a tooltip', async () => {
+    mocks.auth.apiClient = client();
+    const { container } = render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    await screen.findByLabelText('Enable HTTP/2');
+    const untitled = [...container.querySelectorAll('.settings-sections input, .settings-sections select, .settings-sections textarea, .settings-sections button, .settings-sections label, .settings-view .sb-page-header button, .settings-footer button')]
+      .filter((el) => !(el.getAttribute('title') || '').trim())
+      .map((el) => el.outerHTML.slice(0, 100));
+    expect(untitled).toEqual([]);
+    expect(screen.getByLabelText('Require client certificates (mutual TLS)').getAttribute('title')).toMatch(/client certificate/i);
+  });
+
+  it('edits the response cache store as restart-required and saves it', async () => {
+    const c = client();
+    c.getSettings.mockImplementation(async () => ({
+      ...settings(),
+      responseCache: { store: 'Memory', memoryMaxBytes: 67108864, pepperX: { url: 'http://localhost:8100', container: 'switchboard-cache', timeoutMs: 2000 } },
+    }));
+    mocks.auth.apiClient = c;
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    const store = await screen.findByLabelText('Store');
+    expect(store.closest('.settings-field')).toHaveTextContent('Restart required');
+    fireEvent.change(store, { target: { value: 'PepperX' } });
+    type(screen.getByLabelText('PepperX URL'), 'http://pepperx:8000');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(c.updateSettings).toHaveBeenCalledTimes(1));
+    expect(c.updateSettings.mock.calls[0][0].responseCache).toEqual({
+      store: 'PepperX',
+      memoryMaxBytes: 67108864,
+      pepperX: { url: 'http://pepperx:8000', container: 'switchboard-cache', timeoutMs: 2000 },
+    });
+  });
+
+  it('switches the response cache to Redis, keeps a masked password, and saves', async () => {
+    const c = client();
+    c.getSettings.mockImplementation(async () => ({
+      ...settings(),
+      responseCache: {
+        store: 'Memory',
+        memoryMaxBytes: 67108864,
+        pepperX: { url: 'http://localhost:8100', container: 'switchboard-cache', timeoutMs: 2000 },
+        redis: { endpoint: 'localhost:6379', password: '********', database: 0, keyPrefix: 'switchboard-cache:', timeoutMs: 2000 },
+      },
+    }));
+    mocks.auth.apiClient = c;
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    const store = await screen.findByLabelText('Store');
+    fireEvent.change(store, { target: { value: 'Redis' } });
+    type(screen.getByLabelText('Redis endpoint'), 'redis:6379');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(c.updateSettings).toHaveBeenCalledTimes(1));
+    expect(c.updateSettings.mock.calls[0][0].responseCache).toMatchObject({
+      store: 'Redis',
+      redis: { endpoint: 'redis:6379', password: '********', database: 0, keyPrefix: 'switchboard-cache:', timeoutMs: 2000 },
+    });
+  });
+
+  it('blocks saving Redis without an endpoint', async () => {
+    const c = client();
+    c.getSettings.mockImplementation(async () => ({ ...settings(), responseCache: { store: 'Memory', redis: { endpoint: '' } } }));
+    mocks.auth.apiClient = c;
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    fireEvent.change(await screen.findByLabelText('Store'), { target: { value: 'Redis' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Redis endpoint is required.');
+    expect(c.updateSettings).not.toHaveBeenCalled();
+  });
+
+  it('blocks saving an unreachable PepperX URL', async () => {
+    const c = client();
+    c.getSettings.mockImplementation(async () => ({ ...settings(), responseCache: { store: 'Memory', pepperX: { url: '', container: 'c' } } }));
+    mocks.auth.apiClient = c;
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    fireEvent.change(await screen.findByLabelText('Store'), { target: { value: 'PepperX' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('PepperX URL must be an absolute http or https URL.');
+    expect(c.updateSettings).not.toHaveBeenCalled();
+  });
+
+  it('shows cache statistics and purges one path after confirmation', async () => {
+    const c = client();
+    c.getCacheStats = vi.fn().mockResolvedValue({ store: 'memory', entries: 4, bytes: 2048, hits: 30, misses: 8, revalidations: 2, bypasses: 0, stores: 9, endpoints: ['catalog'] });
+    c.purgeCache = vi.fn().mockResolvedValue({ deletedKeys: 2 });
+    mocks.auth.apiClient = c;
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    const hitRatio = (await screen.findByText('Hit ratio')).closest('.pol-cache__stat');
+    expect(hitRatio).toHaveTextContent('80');
+    expect(screen.getByText(/Endpoints with caching on: catalog/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Endpoint'), { target: { value: 'catalog' } });
+    fireEvent.change(screen.getByLabelText('What to delete'), { target: { value: 'path' } });
+    const purge = screen.getByRole('button', { name: 'Purge' });
+    expect(purge).toBeDisabled();
+    type(screen.getByLabelText('Path and query'), '/api/items?page=2');
+    fireEvent.click(purge);
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('/api/items?page=2');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Purge' }));
+    await waitFor(() => expect(c.purgeCache).toHaveBeenCalledWith({ endpointIdentifier: 'catalog', path: '/api/items?page=2' }));
+    expect(await screen.findByText(/Keys deleted: 2/)).toBeInTheDocument();
+    expect(c.getCacheStats).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows cache statistics read-only to non-admins', async () => {
+    const c = client();
+    c.getCacheStats = vi.fn().mockResolvedValue({ store: 'pepperx', hits: 0, misses: 0, revalidations: 0, bypasses: 0, stores: 0, endpoints: [] });
+    c.purgeCache = vi.fn();
+    mocks.auth.apiClient = c;
+    mocks.auth.isAdmin = false;
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    expect((await screen.findByText('Keys')).closest('.pol-cache__stat')).toHaveTextContent('Not reported');
+    expect(screen.getByText('Read-only credentials cannot purge the cache.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Purge' })).toBeDisabled();
+  });
+
+  it('says so when the server has no response cache', async () => {
+    const c = client();
+    c.getCacheStats = vi.fn().mockRejectedValue(new ApiError(404, { description: 'The response cache is not available' }));
+    c.purgeCache = vi.fn();
+    mocks.auth.apiClient = c;
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    expect(await screen.findByText('This server does not report a response cache.')).toBeInTheDocument();
+  });
+
+  const acmeSettings = () => ({
+    enable: false,
+    directoryUrl: 'https://acme-v02.api.letsencrypt.org/directory',
+    email: null,
+    acceptTermsOfService: false,
+    hostNames: [],
+    includeEndpointHosts: true,
+    renewBeforeDays: 30,
+    httpChallengePort: 80,
+    redirectHttpToHttps: true,
+    externalAccountKeyId: 'kid-1',
+    externalAccountHmacKey: SECRET,
+    trustedCaCertificateFile: null,
+    keyType: 'EcdsaP256',
+  });
+
+  it('edits automatic TLS as restart-required and saves the host list, keeping the masked HMAC key', async () => {
+    const c = client();
+    c.getSettings.mockImplementation(async () => ({ ...settings(), acme: acmeSettings() }));
+    mocks.auth.apiClient = c;
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    const enable = await screen.findByLabelText('Obtain certificates automatically');
+    expect(enable.closest('.settings-field')).toHaveTextContent('Restart required');
+    fireEvent.click(enable);
+    fireEvent.click(screen.getByLabelText("I accept the ACME service's terms of service"));
+    const hosts = screen.getByLabelText('Host names');
+    type(hosts, 'Example.com, www.example.com ');
+    expect(hosts).toHaveValue('Example.com, www.example.com ');
+    fireEvent.change(screen.getByLabelText('Certificate key'), { target: { value: 'Rsa2048' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(c.updateSettings).toHaveBeenCalledTimes(1));
+    expect(c.updateSettings.mock.calls[0][0].acme).toMatchObject({
+      enable: true,
+      acceptTermsOfService: true,
+      hostNames: ['Example.com', 'www.example.com'],
+      keyType: 'Rsa2048',
+      externalAccountKeyId: 'kid-1',
+      externalAccountHmacKey: SECRET,
+    });
+    expect(mocks.app.showSuccess).toHaveBeenCalledWith(expect.stringMatching(/restart/i));
+  });
+
+  it('blocks enabling automatic TLS without the terms, with a wildcard host, or with half an account binding', async () => {
+    const c = client();
+    c.getSettings.mockImplementation(async () => ({ ...settings(), acme: { ...acmeSettings(), externalAccountKeyId: '', directoryUrl: 'http://acme.local/dir' } }));
+    mocks.auth.apiClient = c;
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    fireEvent.click(await screen.findByLabelText('Obtain certificates automatically'));
+    type(screen.getByLabelText('Host names'), '*.example.com 10.0.0.1');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('the ACME directory URL must be an https:// URL');
+    expect(alert).toHaveTextContent("accept the ACME service's terms of service");
+    expect(alert).toHaveTextContent('"*.example.com" cannot be certified');
+    expect(alert).toHaveTextContent('"10.0.0.1" cannot be certified');
+    expect(alert).toHaveTextContent('give both the external account key ID and the HMAC key, or neither');
+    expect(c.updateSettings).not.toHaveBeenCalled();
+  });
+
+  const acmeStatus = (over = {}) => ({
+    enabled: true,
+    directoryUrl: 'https://acme-staging-v02.api.letsencrypt.org/directory',
+    hostNames: ['example.com', 'www.example.com'],
+    skippedHostNames: ['*.example.com'],
+    renewBeforeDays: 30,
+    certificate: {
+      subject: 'CN=example.com',
+      issuer: 'CN=(STAGING) Ersatz Edamame E1',
+      dnsNames: ['example.com', 'www.example.com'],
+      notBeforeUtc: '2026-12-01T00:00:00Z',
+      notAfterUtc: '2027-03-01T00:00:00Z',
+      thumbprint: 'AB',
+      serialNumber: '01',
+      placeholder: false,
+    },
+    renewalDueUtc: '2027-01-30T00:00:00Z',
+    lastAttemptUtc: '2026-12-01T00:00:00Z',
+    lastSuccessUtc: '2026-12-01T00:00:00Z',
+    nextCheckUtc: '2026-12-05T12:00:00Z',
+    lastError: null,
+    renewing: false,
+    renewals: 1,
+    failures: 0,
+    ...over,
+  });
+
+  it('shows the certificate status and renews after confirmation', async () => {
+    const c = client();
+    c.getAcmeStatus = vi.fn().mockResolvedValue(acmeStatus());
+    c.renewAcmeCertificate = vi.fn().mockResolvedValue(acmeStatus({ renewals: 2, certificate: { ...acmeStatus().certificate, notAfterUtc: '2027-03-05T00:00:00Z' } }));
+    mocks.auth.apiClient = c;
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    expect(await screen.findByText('Certificate issued')).toBeInTheDocument();
+    expect(screen.getByText('Issuer').closest('.pol-cache__stat')).toHaveTextContent('Ersatz Edamame');
+    expect(screen.getByText(/Not certified .*\*\.example\.com/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Renew now' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('example.com and www.example.com');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Renew now' }));
+    await waitFor(() => expect(c.renewAcmeCertificate).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText(/Renewed\. The new certificate is valid until/)).toBeInTheDocument();
+    expect(screen.getByText('Issued / failed').closest('.pol-cache__stat')).toHaveTextContent('2 / 0');
+  });
+
+  it('shows a failed renewal and the placeholder state, read-only for non-admins', async () => {
+    const c = client();
+    c.getAcmeStatus = vi.fn().mockResolvedValue(acmeStatus({
+      certificate: { ...acmeStatus().certificate, issuer: 'CN=example.com', placeholder: true },
+      renewalDueUtc: null,
+      lastSuccessUtc: null,
+      lastError: 'Validation of example.com failed: connection refused',
+    }));
+    c.renewAcmeCertificate = vi.fn();
+    mocks.auth.apiClient = c;
+    mocks.auth.isAdmin = false;
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    expect(await screen.findByText('Waiting for a certificate')).toBeInTheDocument();
+    expect(screen.getByText('Issuer').closest('.pol-cache__stat')).toHaveTextContent('Temporary self-signed certificate');
+    expect(screen.getByText('Last issued').closest('.pol-cache__stat')).toHaveTextContent('Never');
+    expect(screen.getByText(/Last attempt failed: Validation of example.com failed/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Renew now' })).toBeDisabled();
+    expect(screen.getByText('Read-only access: you can see the status but not renew.')).toBeInTheDocument();
+  });
+
+  it('reports a failed renew, automatic TLS off, and a server without it', async () => {
+    const c = client();
+    c.getAcmeStatus = vi.fn().mockResolvedValue(acmeStatus());
+    c.renewAcmeCertificate = vi.fn().mockRejectedValue(new ApiError(502, { description: 'The certificate was not renewed: rateLimited' }));
+    mocks.auth.apiClient = c;
+    const { unmount } = render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Renew now' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Renew now' }));
+    expect(await screen.findByText(/not renewed: rateLimited/)).toBeInTheDocument();
+    expect(c.getAcmeStatus).toHaveBeenCalledTimes(2);
+    unmount();
+
+    c.getAcmeStatus = vi.fn().mockResolvedValue({ enabled: false, directoryUrl: 'https://acme-v02.api.letsencrypt.org/directory', renewBeforeDays: 30 });
+    const second = render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    expect(await screen.findByText('Automatic TLS is off. Turn it on above, save, and restart.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Renew now' })).toBeNull();
+    second.unmount();
+
+    c.getAcmeStatus = vi.fn().mockRejectedValue(new ApiError(404, { description: 'Not found' }));
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    expect(await screen.findByText('This server does not report automatic TLS.')).toBeInTheDocument();
   });
 
   it('validates before saving and surfaces server errors', async () => {
     const c = client();
     c.updateSettings.mockRejectedValue(new ApiError(400, { description: 'Invalid settings: CORS origin must include a scheme.' }));
     mocks.auth.apiClient = c;
-    render(<SettingsView />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Forwarding' }));
-    type(screen.getByLabelText('Trusted proxies'), 'proxy.local');
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    type(await screen.findByLabelText('Trusted proxies'), 'proxy.local');
     fireEvent.keyDown(screen.getByLabelText('Trusted proxies'), { key: 'Enter' });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByRole('alert')).toHaveTextContent("'proxy.local' is not a valid address or CIDR range.");
@@ -366,9 +667,10 @@ describe('CredentialsView API key endpoints', () => {
 
   function client() {
     return {
-      getCredentials: vi.fn().mockResolvedValue([credential, { ...credential, guid: 'c2', name: 'scoped', apiKeyEndpoints: ['ep-one', 'ep-two'] }]),
-      getUsers: vi.fn().mockResolvedValue([{ guid: 'u1', username: 'admin' }]),
-      getEndpoints: vi.fn().mockResolvedValue([{ identifier: 'ep-one' }, { identifier: 'ep-two' }]),
+      enumerateCredentials: vi.fn().mockResolvedValue(page([credential, { ...credential, guid: 'c2', name: 'scoped', apiKeyEndpoints: ['ep-one', 'ep-two'] }])),
+      enumerateUsers: vi.fn(pagedFrom([{ guid: 'u1', username: 'admin' }])),
+      getUser: vi.fn(async (guid) => (guid === 'u1' ? { guid: 'u1', username: 'admin' } : null)),
+      enumerateEndpoints: vi.fn(pagedFrom([{ identifier: 'ep-one' }, { identifier: 'ep-two' }])),
       updateCredential: vi.fn().mockResolvedValue(credential),
       createCredential: vi.fn().mockResolvedValue({ ...credential, bearerToken: 'new' }),
     };
@@ -388,7 +690,10 @@ describe('CredentialsView API key endpoints', () => {
     fireEvent.click(await screen.findByText('ci'));
     const picker = screen.getByRole('group', { name: 'API key endpoints' });
     fireEvent.click(within(picker).getByLabelText('All endpoints (*)'));
-    fireEvent.click(within(picker).getByLabelText('ep-two'));
+    const box = within(picker).getByRole('combobox', { name: 'Add an endpoint…' });
+    fireEvent.focus(box);
+    type(box, 'two');
+    fireEvent.click(await screen.findByRole('option', { name: 'ep-two' }));
     fireEvent.click(screen.getByRole('button', { name: 'Update' }));
     await waitFor(() => expect(c.updateCredential).toHaveBeenCalledTimes(1));
     const [guid, body] = c.updateCredential.mock.calls[0];
@@ -399,12 +704,31 @@ describe('CredentialsView API key endpoints', () => {
     expect(body.isValid).toBeUndefined();
   });
 
+  it('titles column headers, cell badges, and form fields', async () => {
+    mocks.auth.apiClient = client();
+    render(<CredentialsView />);
+    await screen.findByText('API key: all');
+    for (const name of ['Name', 'User', 'Bearer Token', 'Status']) {
+      const header = screen.getByRole('columnheader', { name: new RegExp(name) });
+      expect(header.getAttribute('title')).toBeTruthy();
+      expect(header.getAttribute('title')).not.toBe(name);
+    }
+    expect(screen.getByText('API key: 2').getAttribute('title')).toMatch(/ep-one, ep-two/);
+    expect(screen.getAllByText('Active')[0].getAttribute('title')).toMatch(/accepted/);
+    expect(screen.getAllByText('••••3456')[0].getAttribute('title')).toMatch(/last 4/);
+    expect(screen.getByRole('button', { name: /Add Credential/ }).getAttribute('title')).toMatch(/shown only once/);
+    fireEvent.click(screen.getByText('scoped'));
+    const picker = screen.getByRole('group', { name: 'API key endpoints' });
+    expect((await within(picker).findByLabelText('ep-one')).getAttribute('title')).toMatch(/Accept this token as an API key on endpoint ep-one/);
+    expect(screen.getByRole('button', { name: 'Update' }).getAttribute('title')).toMatch(/token stays the same/);
+  });
+
   it('still loads when the endpoint list is unavailable', async () => {
     const c = client();
-    c.getEndpoints.mockRejectedValue(new ApiError(403, null));
+    c.enumerateEndpoints.mockRejectedValue(new ApiError(403, null));
     mocks.auth.apiClient = c;
     render(<CredentialsView />);
     fireEvent.click(await screen.findByText('scoped'));
-    expect(screen.getByLabelText('ep-one (not found)')).toBeChecked();
+    expect(await screen.findByLabelText('ep-one (not found)')).toBeChecked();
   });
 });

@@ -4,17 +4,38 @@ namespace Switchboard.Core.Database
 {
     using System;
     using System.Collections.Generic;
+    using System.Data.Common;
+    using System.Diagnostics;
     using System.Linq.Expressions;
+    using System.Runtime.CompilerServices;
     using System.Threading;
     using System.Threading.Tasks;
+    using Switchboard.Core;
+    using Switchboard.Core.Models;
 
     /// <summary>
     /// Base class for database drivers.
-    /// Provides common functionality for all database implementations.
+    /// Provides common functionality for all database implementations, including the shared SQL builder for
+    /// enumeration (<see cref="EnumerateAsync{T}(EnumerationQuery, CancellationToken)"/>): parameterized filters,
+    /// deterministic ordering with a primary-key tie-break, offset or keyset paging in SQL, and a COUNT(*) over the
+    /// same WHERE clause. Drivers supply the dialect hooks (command creation, record mapping, the paging clause, and
+    /// parameter representations).
     /// </summary>
     public abstract class DatabaseDriverBase : IDatabaseDriver
     {
         #region Public-Members
+
+        /// <inheritdoc />
+        public IReadOnlyDictionary<string, int> OrphanRowsRemoved
+        {
+            get
+            {
+                lock (Lock)
+                {
+                    return new Dictionary<string, int>(_OrphanRowsRemoved, StringComparer.Ordinal);
+                }
+            }
+        }
 
         /// <summary>
         /// Gets whether the database connection is open.
@@ -25,6 +46,12 @@ namespace Switchboard.Core.Database
         /// Gets the database type.
         /// </summary>
         public abstract DatabaseTypeEnum DatabaseType { get; }
+
+        #endregion
+
+        #region Private-Members
+
+        private readonly Dictionary<string, int> _OrphanRowsRemoved = new Dictionary<string, int>(StringComparer.Ordinal);
 
         #endregion
 
@@ -62,10 +89,127 @@ namespace Switchboard.Core.Database
         public abstract Task<T> InsertAsync<T>(T record, CancellationToken token = default) where T : class;
 
         /// <inheritdoc />
-        public abstract Task<List<T>> SelectAllAsync<T>(CancellationToken token = default) where T : class;
+        public virtual async Task<EnumerationResult<T>> EnumerateAsync<T>(EnumerationQuery query, CancellationToken token = default) where T : class
+        {
+            ThrowIfDisposed();
+            ThrowIfNotConnected();
+            ArgumentNullException.ThrowIfNull(query);
+
+            Stopwatch stopwatch = Stopwatch.StartNew();
+            EnumerationTable table = EnumerationTable.For<T>();
+            Type queryType = query.GetType();
+            if (queryType != typeof(EnumerationQuery) && queryType != table.QueryType)
+                throw new ArgumentException("A " + queryType.Name + " cannot enumerate " + typeof(T).Name + ".", nameof(query));
+
+            List<KeyValuePair<string, object>> parameters = new List<KeyValuePair<string, object>>();
+            List<string> clauses = new List<string>();
+            bool matchesNothing = await BuildFiltersAsync(table, query, clauses, parameters, token).ConfigureAwait(false);
+            if (matchesNothing)
+            {
+                EnumerationResult<T> empty = EnumerationResult<T>.Build(query, 0, new List<T>(), null);
+                empty.TotalMs = stopwatch.Elapsed.TotalMilliseconds;
+                return empty;
+            }
+
+            bool ascending = query.Ordering == EnumerationOrderEnum.CreatedAscending || query.Ordering == EnumerationOrderEnum.NameAscending;
+            string sortExpression = query.Ordering == EnumerationOrderEnum.NameAscending || query.Ordering == EnumerationOrderEnum.NameDescending
+                ? table.NameExpression
+                : (table.CreatedColumn ?? table.PrimaryKey);
+            string direction = ascending ? "ASC" : "DESC";
+            string orderBy = " ORDER BY " + sortExpression + " " + direction
+                + (sortExpression == table.PrimaryKey ? "" : ", " + table.PrimaryKey + " " + direction);
+
+            string filterWhere = clauses.Count > 0 ? " WHERE " + String.Join(" AND ", clauses) : "";
+            long total = await ExecuteCountAsync("SELECT COUNT(*) FROM " + table.TableName + filterWhere, parameters, token).ConfigureAwait(false);
+
+            bool keyset = !String.IsNullOrEmpty(query.ContinuationToken);
+            List<string> pageClauses = new List<string>(clauses);
+            List<KeyValuePair<string, object>> pageParameters = new List<KeyValuePair<string, object>>(parameters);
+            if (keyset)
+            {
+                string key = ContinuationTokenCodec.Decode(query.ContinuationToken!);
+                object? keyValue = table.ParseKey(key);
+                if (keyValue == null || !await KeyExistsAsync(table, keyValue, token).ConfigureAwait(false))
+                    throw new EnumerationQueryException("continuationToken", "Invalid 'continuationToken': the record it refers to no longer exists; restart the enumeration.");
+                pageClauses.Add(KeysetPredicate(table, sortExpression, ascending, AddParameter(pageParameters, keyValue)));
+            }
+
+            int offset = keyset ? 0 : query.Skip;
+            string limitName = AddParameter(pageParameters, query.MaxResults);
+            string offsetName = AddParameter(pageParameters, offset);
+            string pageSql = "SELECT * FROM " + table.TableName
+                + (pageClauses.Count > 0 ? " WHERE " + String.Join(" AND ", pageClauses) : "")
+                + orderBy + " " + PageClause(limitName, offsetName);
+
+            List<T> page = new List<T>();
+            using (DbCommand cmd = await CreateEnumerationCommandAsync(token).ConfigureAwait(false))
+            {
+                cmd.CommandText = pageSql;
+                ApplyParameters(cmd, pageParameters);
+                using (DbDataReader reader = await cmd.ExecuteReaderAsync(token).ConfigureAwait(false))
+                {
+                    while (await reader.ReadAsync(token).ConfigureAwait(false))
+                    {
+                        page.Add(MapEnumerationRecord<T>(reader));
+                    }
+                }
+            }
+
+            string? lastKey = page.Count > 0 ? table.KeyOf(page[page.Count - 1]) : null;
+            string? nextToken = lastKey != null ? ContinuationTokenCodec.Encode(lastKey) : null;
+
+            long remaining;
+            if (!keyset)
+            {
+                remaining = total - ((long)offset + page.Count);
+            }
+            else if (page.Count < query.MaxResults || lastKey == null)
+            {
+                remaining = 0;
+            }
+            else
+            {
+                List<string> afterClauses = new List<string>(clauses);
+                List<KeyValuePair<string, object>> afterParameters = new List<KeyValuePair<string, object>>(parameters);
+                afterClauses.Add(KeysetPredicate(table, sortExpression, ascending, AddParameter(afterParameters, table.ParseKey(lastKey)!)));
+                remaining = await ExecuteCountAsync(
+                    "SELECT COUNT(*) FROM " + table.TableName + " WHERE " + String.Join(" AND ", afterClauses),
+                    afterParameters,
+                    token).ConfigureAwait(false);
+            }
+
+            EnumerationResult<T> result = EnumerationResult<T>.Build(query, offset, total, remaining, page, nextToken);
+            result.TotalMs = stopwatch.Elapsed.TotalMilliseconds;
+            return result;
+        }
 
         /// <inheritdoc />
-        public abstract Task<List<T>> SelectAsync<T>(Expression<Func<T, bool>> predicate, CancellationToken token = default) where T : class;
+        public virtual async Task<T?> SelectFirstAsync<T>(Expression<Func<T, bool>> predicate, CancellationToken token = default) where T : class
+        {
+            ArgumentNullException.ThrowIfNull(predicate);
+            Func<T, bool> compiled = predicate.Compile();
+            await foreach (T item in WalkAsync<T>(token).ConfigureAwait(false))
+            {
+                if (compiled(item)) return item;
+            }
+            return null;
+        }
+
+        /// <inheritdoc />
+        public virtual async Task<int> DeleteRequestHistoryOlderThanAsync(DateTime olderThanUtc, CancellationToken token = default)
+        {
+            ThrowIfDisposed();
+            ThrowIfNotConnected();
+
+            List<KeyValuePair<string, object>> parameters = new List<KeyValuePair<string, object>>();
+            string cutoff = AddParameter(parameters, ToDateTimeParameter(NormalizeUtc(olderThanUtc)));
+            using (DbCommand cmd = await CreateEnumerationCommandAsync(token).ConfigureAwait(false))
+            {
+                cmd.CommandText = "DELETE FROM request_history WHERE timestamp_utc < " + cutoff;
+                ApplyParameters(cmd, parameters);
+                return await cmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+            }
+        }
 
         /// <inheritdoc />
         public abstract Task<T?> SelectByIdAsync<T>(string id, CancellationToken token = default) where T : class;
@@ -83,7 +227,45 @@ namespace Switchboard.Core.Database
         public abstract Task DeleteAsync<T>(T record, CancellationToken token = default) where T : class;
 
         /// <inheritdoc />
-        public abstract Task<int> DeleteAsync<T>(Expression<Func<T, bool>> predicate, CancellationToken token = default) where T : class;
+        public virtual async Task<int> DeleteAsync<T>(Expression<Func<T, bool>> predicate, CancellationToken token = default) where T : class
+        {
+            ArgumentNullException.ThrowIfNull(predicate);
+            Func<T, bool> compiled = predicate.Compile();
+            EnumerationTable table = EnumerationTable.For<T>();
+            EnumerationQuery query = WalkQuery();
+            List<T> pending = new List<T>();
+            int deleted = 0;
+
+            while (true)
+            {
+                EnumerationResult<T> page = await EnumerateAsync<T>(query, token).ConfigureAwait(false);
+
+                // The continuation token of the previous page refers to its last record, so that page's matches are
+                // deleted only after the next page has been read.
+                foreach (T item in pending)
+                {
+                    await DeleteAsync(item, token).ConfigureAwait(false);
+                    deleted++;
+                }
+                pending.Clear();
+
+                foreach (T item in page.Objects)
+                {
+                    if (compiled(item)) pending.Add(item);
+                }
+
+                if (page.EndOfResults || page.Objects.Count == 0) break;
+                query.ContinuationToken = ContinuationTokenCodec.Encode(table.KeyOf(page.Objects[page.Objects.Count - 1]));
+            }
+
+            foreach (T item in pending)
+            {
+                await DeleteAsync(item, token).ConfigureAwait(false);
+                deleted++;
+            }
+
+            return deleted;
+        }
 
         /// <inheritdoc />
         public abstract Task<bool> ExistsAsync<T>(string id, CancellationToken token = default) where T : class;
@@ -95,13 +277,26 @@ namespace Switchboard.Core.Database
         public abstract Task<bool> ExistsAsync<T>(Guid guid, CancellationToken token = default) where T : class;
 
         /// <inheritdoc />
-        public abstract Task<bool> ExistsAsync<T>(Expression<Func<T, bool>> predicate, CancellationToken token = default) where T : class;
+        public virtual async Task<bool> ExistsAsync<T>(Expression<Func<T, bool>> predicate, CancellationToken token = default) where T : class
+        {
+            return await SelectFirstAsync(predicate, token).ConfigureAwait(false) != null;
+        }
 
         /// <inheritdoc />
         public abstract Task<long> CountAsync<T>(CancellationToken token = default) where T : class;
 
         /// <inheritdoc />
-        public abstract Task<long> CountAsync<T>(Expression<Func<T, bool>> predicate, CancellationToken token = default) where T : class;
+        public virtual async Task<long> CountAsync<T>(Expression<Func<T, bool>> predicate, CancellationToken token = default) where T : class
+        {
+            ArgumentNullException.ThrowIfNull(predicate);
+            Func<T, bool> compiled = predicate.Compile();
+            long count = 0;
+            await foreach (T item in WalkAsync<T>(token).ConfigureAwait(false))
+            {
+                if (compiled(item)) count++;
+            }
+            return count;
+        }
 
         /// <summary>
         /// Dispose of the database driver.
@@ -125,6 +320,111 @@ namespace Switchboard.Core.Database
         #endregion
 
         #region Protected-Methods
+
+        /// <summary>
+        /// Add to the count of orphan rows removed from a table during schema initialization.
+        /// </summary>
+        /// <param name="table">Table name.</param>
+        /// <param name="count">Rows removed.</param>
+        protected void RecordOrphanRowsRemoved(string table, int count)
+        {
+            if (String.IsNullOrEmpty(table) || count <= 0) return;
+            lock (Lock)
+            {
+                _OrphanRowsRemoved.TryGetValue(table, out int existing);
+                _OrphanRowsRemoved[table] = existing + count;
+            }
+        }
+
+        /// <summary>
+        /// Create a command for the shared enumeration builder. A driver may wait here for exclusive use of its
+        /// connection; the caller disposes the command (after any reader it opened), which ends that use.
+        /// </summary>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Command; the caller disposes it.</returns>
+        protected abstract Task<DbCommand> CreateEnumerationCommandAsync(CancellationToken token);
+
+        /// <summary>
+        /// Map the current row of a reader produced by <see cref="CreateEnumerationCommandAsync"/> to a record.
+        /// </summary>
+        /// <typeparam name="T">Record type.</typeparam>
+        /// <param name="reader">Reader positioned on a row.</param>
+        /// <returns>Record.</returns>
+        protected abstract T MapEnumerationRecord<T>(DbDataReader reader) where T : class;
+
+        /// <summary>
+        /// The dialect's paging clause, appended after ORDER BY. Default: <c>LIMIT {limit} OFFSET {offset}</c>
+        /// (SQLite and PostgreSQL).
+        /// </summary>
+        /// <param name="limitParameter">Parameter name holding the page size.</param>
+        /// <param name="offsetParameter">Parameter name holding the offset.</param>
+        /// <returns>SQL fragment.</returns>
+        protected virtual string PageClause(string limitParameter, string offsetParameter)
+        {
+            return "LIMIT " + limitParameter + " OFFSET " + offsetParameter;
+        }
+
+        /// <summary>
+        /// Representation of a UTC timestamp parameter compared against timestamp columns. Default: the
+        /// <see cref="DateTime"/> itself (UTC kind).
+        /// </summary>
+        /// <param name="utc">UTC timestamp.</param>
+        /// <returns>Parameter value.</returns>
+        protected virtual object ToDateTimeParameter(DateTime utc)
+        {
+            return utc;
+        }
+
+        /// <summary>
+        /// Representation of a boolean parameter compared against boolean columns. Default: the
+        /// <see cref="bool"/> itself.
+        /// </summary>
+        /// <param name="value">Value.</param>
+        /// <returns>Parameter value.</returns>
+        protected virtual object ToBooleanParameter(bool value)
+        {
+            return value;
+        }
+
+        /// <summary>
+        /// Adjust a generated enumeration parameter (for example its DbType) for the dialect. Default: no change.
+        /// </summary>
+        /// <param name="parameter">Parameter, with its name and value already set.</param>
+        /// <param name="value">Value.</param>
+        protected virtual void ConfigureEnumerationParameter(DbParameter parameter, object value)
+        {
+        }
+
+        /// <summary>
+        /// Escape LIKE wildcards in a literal so it matches itself. The escape character is <c>!</c> (every
+        /// generated LIKE uses <c>ESCAPE '!'</c>). Default escapes <c>!</c>, <c>%</c>, and <c>_</c>.
+        /// </summary>
+        /// <param name="literal">Literal text.</param>
+        /// <returns>Escaped text.</returns>
+        protected virtual string EscapeLikeLiteral(string literal)
+        {
+            return literal.Replace("!", "!!").Replace("%", "!%").Replace("_", "!_");
+        }
+
+        /// <summary>
+        /// Visit every record of a type, page by page (1000 records per query, keyset paging in creation order).
+        /// For in-process work that must see every row; never collect the output into a single response.
+        /// </summary>
+        /// <typeparam name="T">Record type.</typeparam>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Records.</returns>
+        protected async IAsyncEnumerable<T> WalkAsync<T>([EnumeratorCancellation] CancellationToken token = default) where T : class
+        {
+            EnumerationTable table = EnumerationTable.For<T>();
+            EnumerationQuery query = WalkQuery();
+            while (true)
+            {
+                EnumerationResult<T> page = await EnumerateAsync<T>(query, token).ConfigureAwait(false);
+                foreach (T item in page.Objects) yield return item;
+                if (page.EndOfResults || page.Objects.Count == 0) yield break;
+                query.ContinuationToken = ContinuationTokenCodec.Encode(table.KeyOf(page.Objects[page.Objects.Count - 1]));
+            }
+        }
 
         /// <summary>
         /// Dispose pattern implementation.
@@ -168,6 +468,216 @@ namespace Switchboard.Core.Database
         {
             if (!IsOpen)
                 throw new InvalidOperationException("Database connection is not open.");
+        }
+
+        #endregion
+
+        #region Private-Methods
+
+        private static EnumerationQuery WalkQuery()
+        {
+            EnumerationQuery query = new EnumerationQuery();
+            query.MaxResults = EnumerationQuery.MaximumMaxResults;
+            query.Ordering = EnumerationOrderEnum.CreatedAscending;
+            return query;
+        }
+
+        private static DateTime NormalizeUtc(DateTime value)
+        {
+            if (value.Kind == DateTimeKind.Local) return value.ToUniversalTime();
+            if (value.Kind == DateTimeKind.Unspecified) return DateTime.SpecifyKind(value, DateTimeKind.Utc);
+            return value;
+        }
+
+        private static string AddParameter(List<KeyValuePair<string, object>> parameters, object value)
+        {
+            string name = "@e" + parameters.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            parameters.Add(new KeyValuePair<string, object>(name, value));
+            return name;
+        }
+
+        private void ApplyParameters(DbCommand cmd, List<KeyValuePair<string, object>> parameters)
+        {
+            foreach (KeyValuePair<string, object> kvp in parameters)
+            {
+                DbParameter parameter = cmd.CreateParameter();
+                parameter.ParameterName = kvp.Key;
+                parameter.Value = kvp.Value;
+                ConfigureEnumerationParameter(parameter, kvp.Value);
+                cmd.Parameters.Add(parameter);
+            }
+        }
+
+        private async Task<long> ExecuteCountAsync(string sql, List<KeyValuePair<string, object>> parameters, CancellationToken token)
+        {
+            using (DbCommand cmd = await CreateEnumerationCommandAsync(token).ConfigureAwait(false))
+            {
+                cmd.CommandText = sql;
+                ApplyParameters(cmd, parameters);
+                object? result = await cmd.ExecuteScalarAsync(token).ConfigureAwait(false);
+                return result == null || result is DBNull ? 0 : Convert.ToInt64(result, System.Globalization.CultureInfo.InvariantCulture);
+            }
+        }
+
+        private async Task<bool> KeyExistsAsync(EnumerationTable table, object keyValue, CancellationToken token)
+        {
+            List<KeyValuePair<string, object>> parameters = new List<KeyValuePair<string, object>>();
+            string name = AddParameter(parameters, keyValue);
+            long count = await ExecuteCountAsync(
+                "SELECT COUNT(*) FROM " + table.TableName + " WHERE " + table.PrimaryKey + " = " + name,
+                parameters,
+                token).ConfigureAwait(false);
+            return count > 0;
+        }
+
+        // Rows strictly after the record whose primary key is in keyParameter, in the given order. The record's sort
+        // key is resolved in SQL with a scalar subquery, so no value round-trips through the client.
+        private static string KeysetPredicate(EnumerationTable table, string sortExpression, bool ascending, string keyParameter)
+        {
+            string op = ascending ? ">" : "<";
+            if (sortExpression == table.PrimaryKey) return table.PrimaryKey + " " + op + " " + keyParameter;
+
+            string anchor = "(SELECT " + sortExpression + " FROM " + table.TableName + " WHERE " + table.PrimaryKey + " = " + keyParameter + ")";
+            return "(" + sortExpression + " " + op + " " + anchor
+                + " OR (" + sortExpression + " = " + anchor + " AND " + table.PrimaryKey + " " + op + " " + keyParameter + "))";
+        }
+
+        // Adds the WHERE clauses for the query's base and typed filters. Returns true when the query can match
+        // nothing (an unknown endpoint or origin GUID), so the caller can skip the database round trips.
+        private async Task<bool> BuildFiltersAsync(
+            EnumerationTable table,
+            EnumerationQuery query,
+            List<string> clauses,
+            List<KeyValuePair<string, object>> parameters,
+            CancellationToken token)
+        {
+            if (table.CreatedColumn != null)
+            {
+                if (query.CreatedAfterUtc.HasValue)
+                    clauses.Add(table.CreatedColumn + " >= " + AddParameter(parameters, ToDateTimeParameter(NormalizeUtc(query.CreatedAfterUtc.Value))));
+                if (query.CreatedBeforeUtc.HasValue)
+                    clauses.Add(table.CreatedColumn + " < " + AddParameter(parameters, ToDateTimeParameter(NormalizeUtc(query.CreatedBeforeUtc.Value))));
+            }
+
+            if (!String.IsNullOrEmpty(query.Search) && table.SearchColumns.Count > 0)
+            {
+                string pattern = AddParameter(parameters, "%" + EscapeLikeLiteral(query.Search.ToLowerInvariant()) + "%");
+                List<string> alternatives = new List<string>();
+                foreach (string column in table.SearchColumns)
+                    alternatives.Add("LOWER(" + column + ") LIKE " + pattern + " ESCAPE '!'");
+                clauses.Add("(" + String.Join(" OR ", alternatives) + ")");
+            }
+
+            switch (query)
+            {
+                case RouteEnumerationQuery route:
+                    AddEquals(clauses, parameters, "endpoint_identifier", route.EndpointIdentifier);
+                    AddMethod(clauses, parameters, route.HttpMethod);
+                    break;
+
+                case MappingEnumerationQuery mapping:
+                    AddEquals(clauses, parameters, "endpoint_identifier", mapping.EndpointIdentifier);
+                    AddEquals(clauses, parameters, "origin_identifier", mapping.OriginIdentifier);
+                    break;
+
+                case RewriteEnumerationQuery rewrite:
+                    AddEquals(clauses, parameters, "endpoint_identifier", rewrite.EndpointIdentifier);
+                    AddMethod(clauses, parameters, rewrite.HttpMethod);
+                    break;
+
+                case UserEnumerationQuery user:
+                    if (user.Active.HasValue)
+                        clauses.Add("active = " + AddParameter(parameters, ToBooleanParameter(user.Active.Value)));
+                    break;
+
+                case CredentialEnumerationQuery credential:
+                    if (credential.UserGUID.HasValue)
+                        clauses.Add("user_guid = " + AddParameter(parameters, credential.UserGUID.Value.ToString()));
+                    if (credential.Active.HasValue)
+                        clauses.Add("active = " + AddParameter(parameters, ToBooleanParameter(credential.Active.Value)));
+                    break;
+
+                case RequestHistoryEnumerationQuery history:
+                    AddEquals(clauses, parameters, "endpoint_identifier", history.EndpointIdentifier);
+                    AddEquals(clauses, parameters, "origin_identifier", history.OriginIdentifier);
+                    if (history.EndpointGUID.HasValue)
+                    {
+                        Guid guid = history.EndpointGUID.Value;
+                        ApiEndpointConfig? endpoint = await SelectFirstAsync<ApiEndpointConfig>(e => e.GUID == guid, token).ConfigureAwait(false);
+                        string? identifier = endpoint?.Identifier
+                            ?? await ResolveHistoryIdentifierAsync("endpoint_identifier", guid, token).ConfigureAwait(false);
+                        if (identifier == null) return true;
+                        AddEquals(clauses, parameters, "endpoint_identifier", identifier);
+                    }
+                    if (history.OriginGUID.HasValue)
+                    {
+                        Guid guid = history.OriginGUID.Value;
+                        OriginServerConfig? origin = await SelectFirstAsync<OriginServerConfig>(o => o.GUID == guid, token).ConfigureAwait(false);
+                        string? identifier = origin?.Identifier
+                            ?? await ResolveHistoryIdentifierAsync("origin_identifier", guid, token).ConfigureAwait(false);
+                        if (identifier == null) return true;
+                        AddEquals(clauses, parameters, "origin_identifier", identifier);
+                    }
+                    AddMethod(clauses, parameters, history.HttpMethod);
+                    if (history.Success.HasValue)
+                        clauses.Add("success = " + AddParameter(parameters, ToBooleanParameter(history.Success.Value)));
+                    if (!String.IsNullOrWhiteSpace(history.StatusFilter))
+                    {
+                        if (!StatusCodeFilter.TryParse(history.StatusFilter, out StatusCodeFilter? filter, out string? invalidTerm) || filter == null)
+                            throw new EnumerationQueryException("status", "Invalid 'status' filter: '" + invalidTerm + "' is not an exact code (200), range (403-429), class (4xx), comparison (>=200), or exclusion (!2xx).");
+                        AddStatusFilter(clauses, parameters, filter);
+                    }
+                    break;
+            }
+
+            return false;
+        }
+
+        // History can reference endpoints and origins that are not (or no longer) in the database, such as ones
+        // defined only in the configuration file. GUIDs are derived from identifiers, so the distinct identifiers
+        // recorded in history (one per endpoint or origin, streamed rather than held) are matched in turn.
+        private async Task<string?> ResolveHistoryIdentifierAsync(string column, Guid guid, CancellationToken token)
+        {
+            using (DbCommand cmd = await CreateEnumerationCommandAsync(token).ConfigureAwait(false))
+            {
+                cmd.CommandText = "SELECT DISTINCT " + column + " FROM request_history WHERE " + column + " IS NOT NULL";
+                using (DbDataReader reader = await cmd.ExecuteReaderAsync(token).ConfigureAwait(false))
+                {
+                    while (await reader.ReadAsync(token).ConfigureAwait(false))
+                    {
+                        string identifier = reader.GetString(0);
+                        if (DeterministicGuid.FromString(identifier) == guid) return identifier;
+                    }
+                }
+            }
+
+            return null;
+        }
+
+        private static void AddEquals(List<string> clauses, List<KeyValuePair<string, object>> parameters, string column, string? value)
+        {
+            if (value == null) return;
+            clauses.Add(column + " = " + AddParameter(parameters, value));
+        }
+
+        private static void AddMethod(List<string> clauses, List<KeyValuePair<string, object>> parameters, string? method)
+        {
+            if (String.IsNullOrWhiteSpace(method)) return;
+            clauses.Add("UPPER(http_method) = " + AddParameter(parameters, method.Trim().ToUpperInvariant()));
+        }
+
+        private static void AddStatusFilter(List<string> clauses, List<KeyValuePair<string, object>> parameters, StatusCodeFilter filter)
+        {
+            if (filter.Alternatives.Count > 0)
+            {
+                List<string> alternatives = new List<string>();
+                foreach (StatusCodeRange range in filter.Alternatives)
+                    alternatives.Add("status_code BETWEEN " + AddParameter(parameters, range.Low) + " AND " + AddParameter(parameters, range.High));
+                clauses.Add("(" + String.Join(" OR ", alternatives) + ")");
+            }
+
+            foreach (StatusCodeRange range in filter.Exclusions)
+                clauses.Add("NOT (status_code BETWEEN " + AddParameter(parameters, range.Low) + " AND " + AddParameter(parameters, range.High) + ")");
         }
 
         #endregion

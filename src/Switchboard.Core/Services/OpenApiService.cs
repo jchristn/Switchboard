@@ -264,7 +264,7 @@ namespace Switchboard.Core.Services
 
                 ctx.Response.StatusCode = 200;
                 ctx.Response.ContentType = "application/json; charset=utf-8";
-                ctx.Response.Headers.Add("Cache-Control", "no-cache, no-store, must-revalidate");
+                ctx.Response.Headers.Set("Cache-Control", "no-cache, no-store, must-revalidate");
                 ctx.Response.Headers.Add("Pragma", "no-cache");
                 ctx.Response.Headers.Add("Expires", "0");
 
@@ -294,7 +294,7 @@ namespace Switchboard.Core.Services
 
                 ctx.Response.StatusCode = 200;
                 ctx.Response.ContentType = "text/html; charset=utf-8";
-                ctx.Response.Headers.Add("Cache-Control", "no-cache, no-store, must-revalidate");
+                ctx.Response.Headers.Set("Cache-Control", "no-cache, no-store, must-revalidate");
                 ctx.Response.Headers.Add("Pragma", "no-cache");
                 ctx.Response.Headers.Add("Expires", "0");
 

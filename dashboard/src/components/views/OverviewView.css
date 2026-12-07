@@ -38,6 +38,17 @@
   gap: var(--spacing-4);
 }
 
+/* Each tile sits in a wrapper that carries its tooltip; the tile fills the wrapper so every tile in
+   a row keeps the same height. */
+.ov-kpi {
+  display: flex;
+  min-width: 0;
+}
+
+.ov-kpi > .sb-metric {
+  flex: 1 1 auto;
+}
+
 /* ---- Two-column layout for quick actions + attention ---- */
 .ov-columns {
   display: grid;
@@ -128,6 +139,37 @@
 
 .ov-action:hover .ov-action__arrow {
   color: var(--color-accent);
+}
+
+/* ---- Attention ---- */
+/* With nothing to report, the title and the empty state share one grid cell that fills the whole card
+   (the row stretches the card to its neighbor's height), so the checkmark and message are centered in
+   the full card body, not just in the space under the title. The empty state's own top padding is
+   taller than the title, so they never overlap when the card is only as tall as its content. */
+.ov-panel--attention-empty {
+  display: grid;
+  grid-template-rows: 1fr;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.ov-panel--attention-empty > .ov-panel__title,
+.ov-panel--attention-empty > .ov-attention-empty {
+  grid-area: 1 / 1;
+}
+
+.ov-panel--attention-empty > .ov-panel__title {
+  align-self: start;
+  margin: 0;
+  position: relative;
+  z-index: 1;
+}
+
+.ov-attention-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  align-self: stretch;
+  justify-self: stretch;
 }
 
 /* ---- Attention alerts ---- */

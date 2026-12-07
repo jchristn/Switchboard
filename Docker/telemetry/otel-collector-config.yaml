@@ -1,6 +1,7 @@
 receivers:
 
-  # OTLP from Switchboard (metrics + traces + logs) over gRPC and HTTP.
+  # OTLP over gRPC and HTTP: metrics, traces, and logs from Switchboard, and from PepperX when the
+  # stack runs from one of the compose.pepperx-*.yaml files.
   otlp:
     protocols:
       grpc:
@@ -18,6 +19,14 @@ receivers:
 processors:
 
   batch: {}
+
+  # Switchboard's logs reach Loki from its log files (filelog above). Drop the copy it also sends over
+  # OTLP so each line is stored once; other services' OTLP logs (PepperX) pass through.
+  filter/not-switchboard:
+    error_mode: ignore
+    logs:
+      log_record:
+        - resource.attributes["service.name"] == "switchboard"
 
   # Promote the log file path to a resource attribute so Loki can group by source.
   resource:
@@ -61,4 +70,8 @@ service:
     logs:
       receivers: [filelog]
       processors: [resource, batch]
+      exporters: [otlphttp/loki]
+    logs/otlp:
+      receivers: [otlp]
+      processors: [filter/not-switchboard, batch]
       exporters: [otlphttp/loki]

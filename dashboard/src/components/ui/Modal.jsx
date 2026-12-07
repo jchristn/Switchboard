@@ -100,7 +100,7 @@ export default function Modal({
             className="sb-modal__close"
             onClick={onClose}
             aria-label={t('common.close')}
-            title={t('common.close')}
+            title={t('modal.closeTip')}
           >
             <Close size={18} />
           </button>

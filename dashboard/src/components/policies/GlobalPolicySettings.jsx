@@ -30,6 +30,7 @@ export function ForwardingSettingsEditor({ value, onChange, readOnly = false }) 
         values={f.trustedProxies}
         placeholder="10.0.0.0/8"
         hint={t('policies.settings.trustedProxiesHint')}
+        tip={t('policies.settings.trustedProxiesTip')}
         readOnly={readOnly}
         onChange={(v) => patch('trustedProxies', v)}
       />
@@ -41,7 +42,7 @@ export function ForwardingSettingsEditor({ value, onChange, readOnly = false }) 
         'sendXForwardedHost',
         'sendXForwardedPort',
       ].map((k) => (
-        <CheckboxField key={k} label={t(`policies.settings.${k}`)} checked={f[k]} readOnly={readOnly} onChange={(v) => patch(k, v)} />
+        <CheckboxField key={k} label={t(`policies.settings.${k}`)} tip={t(`policies.settings.${k}Tip`)} checked={f[k]} readOnly={readOnly} onChange={(v) => patch(k, v)} />
       ))}
     </div>
   );
@@ -57,7 +58,9 @@ export function GlobalCorsEditor({ value, onChange, readOnly = false }) {
   const { t } = useTranslation();
   return (
     <div className="pol-settings-block">
-      <p className="pol-help">{t('policies.settings.corsHint')}</p>
+      <p className="pol-help" title={t('policies.settings.corsTip')}>
+        {t('policies.settings.corsHint')}
+      </p>
       <CorsFields cors={withDefaults(defaultCors(), value)} readOnly={readOnly} onChange={onChange} />
     </div>
   );
@@ -80,7 +83,9 @@ export function ErrorResponsesEditor({ value, onChange, readOnly = false }) {
   };
   return (
     <div className="pol-settings-block">
-      <p className="pol-help">{t('policies.settings.errorResponsesHint')}</p>
+      <p className="pol-help" title={t('policies.settings.errorResponsesTip')}>
+        {t('policies.settings.errorResponsesHint')}
+      </p>
       <TemplateHelp errorTemplates />
       {rows.length === 0 && <p className="pol-muted">{t('policies.empty')}</p>}
       {rows.map((r, i) => (
@@ -89,18 +94,41 @@ export function ErrorResponsesEditor({ value, onChange, readOnly = false }) {
             label={t('policies.settings.statusCode')}
             value={r.statusCode}
             range={RANGES['errorTemplate.statusCode']}
+            tip={t('policies.settings.statusCodeTip')}
             readOnly={readOnly}
             onChange={(v) => update(i, { statusCode: v })}
           />
-          <TextField label={t('policies.settings.contentType')} value={r.contentType} mono readOnly={readOnly} onChange={(v) => update(i, { contentType: v })} />
-          <TextField label={t('policies.settings.body')} value={r.body} multiline rows={3} mono readOnly={readOnly} onChange={(v) => update(i, { body: v })} />
-          <RowActions index={i} count={rows.length} readOnly={readOnly} onRemove={(idx) => onChange(rows.filter((_, j) => j !== idx))} />
+          <TextField
+            label={t('policies.settings.contentType')}
+            tip={t('policies.settings.contentTypeTip')}
+            value={r.contentType}
+            mono
+            readOnly={readOnly}
+            onChange={(v) => update(i, { contentType: v })}
+          />
+          <TextField
+            label={t('policies.settings.body')}
+            tip={t('policies.settings.bodyTip')}
+            value={r.body}
+            multiline
+            rows={3}
+            mono
+            readOnly={readOnly}
+            onChange={(v) => update(i, { body: v })}
+          />
+          <RowActions
+            index={i}
+            count={rows.length}
+            readOnly={readOnly}
+            removeTip={t('policies.settings.removeTemplateTip', { status: r.statusCode })}
+            onRemove={(idx) => onChange(rows.filter((_, j) => j !== idx))} />
         </div>
       ))}
       {!readOnly && (
         <button
           type="button"
           className="btn btn-secondary btn-sm"
+          title={t('policies.settings.addTemplateTip')}
           onClick={() => onChange([...rows, { ...defaultErrorTemplate(), statusCode: nextStatus() }])}
         >
           <Icons.Plus size={14} />
@@ -137,7 +165,7 @@ export function AffinitySecretEditor({ value, originalValue, onChange, readOnly 
   return (
     <div className="pol-settings-block">
       <div className="form-group pol-field">
-        <label className="form-label" htmlFor={id}>
+        <label className="form-label" htmlFor={id} title={t('policies.settings.affinityCookieSecretTip')}>
           {t('policies.settings.affinityCookieSecret')}
         </label>
         <div className="pol-secret">
@@ -148,6 +176,7 @@ export function AffinitySecretEditor({ value, originalValue, onChange, readOnly 
             className="form-input pol-mono"
             value={state === 'changed' ? value : ''}
             placeholder={state === 'stored' ? SECRET_MASK : ''}
+            title={t('policies.settings.affinityCookieSecretTip')}
             disabled={readOnly}
             onChange={(e) => {
               const v = e.target.value;
@@ -157,23 +186,28 @@ export function AffinitySecretEditor({ value, originalValue, onChange, readOnly 
             }}
           />
           {!readOnly && (
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => onChange(generateSecret())}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              title={t('policies.settings.generateSecretTip')}
+              onClick={() => onChange(generateSecret())}
+            >
               {t('policies.generate')}
             </button>
           )}
           {!readOnly && hadStored && state !== 'cleared' && (
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => onChange('')}>
+            <button type="button" className="btn btn-secondary btn-sm" title={t('policies.settings.clearSecretTip')} onClick={() => onChange('')}>
               {t('policies.settings.clearSecret')}
             </button>
           )}
           {!readOnly && hadStored && state !== 'stored' && (
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => onChange(SECRET_MASK)}>
+            <button type="button" className="btn btn-secondary btn-sm" title={t('policies.settings.keepSecretTip')} onClick={() => onChange(SECRET_MASK)}>
               {t('policies.settings.keepSecret')}
             </button>
           )}
         </div>
         {status && (
-          <span className="pol-secret-status" data-state={state}>
+          <span className="pol-secret-status" data-state={state} title={t(`policies.settings.secretStateTips.${state}`)}>
             {status}
           </span>
         )}

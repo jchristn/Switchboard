@@ -8,11 +8,17 @@ import './policies.css';
 export default function PolicyBadges({ endpoint, emptyLabel = null }) {
   const { t } = useTranslation();
   const badges = activePolicyBadges(endpoint);
-  if (badges.length === 0) return emptyLabel ? <span className="pol-muted">{emptyLabel}</span> : null;
+  if (badges.length === 0) {
+    return emptyLabel ? (
+      <span className="pol-muted" title={t('policies.badgeTips.none')}>
+        {emptyLabel}
+      </span>
+    ) : null;
+  }
   return (
     <span className="pol-badges">
       {badges.map((b) => (
-        <Badge key={b.key} tone={b.tone} data-policy={b.key}>
+        <Badge key={b.key} tone={b.tone} data-policy={b.key} title={t(`policies.badgeTips.${b.key}`)}>
           {t(`policies.badges.${b.key}`)}
         </Badge>
       ))}

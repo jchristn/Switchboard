@@ -30,7 +30,7 @@
         private static string _SoftwareVersion = "v" + Constants.SoftwareVersion;
         private static SwitchboardSettings _Settings = null;
         private static SwitchboardDaemon _Switchboard = null;
-        private static Serializer _Serializer = new Serializer();
+        private static Serializer _Serializer = CreateSerializer();
 
         #endregion
 
@@ -97,6 +97,14 @@
             }
         }
 
+        private static Serializer CreateSerializer()
+        {
+            Serializer serializer = new Serializer();
+            serializer.DefaultOptions.Converters.Add(new Switchboard.Core.Settings.CertificateJsonConverter());
+            serializer.DefaultOptions.Converters.Add(new Switchboard.Core.Settings.CertificateCollectionJsonConverter());
+            return serializer;
+        }
+
         private static void InitializeSettings()
         {
             if (!File.Exists(Constants.SettingsFile))
@@ -116,7 +124,41 @@
             else
             {
                 Console.WriteLine("Loading from settings file " + Constants.SettingsFile);
-                _Settings = _Serializer.DeserializeJson<SwitchboardSettings>(File.ReadAllText(Constants.SettingsFile));
+                string json = File.ReadAllText(Constants.SettingsFile);
+                string unsupported = UnsupportedDatabaseType(json);
+                if (unsupported != null)
+                {
+                    Console.Error.WriteLine("Database type '" + unsupported + "' in " + Constants.SettingsFile + " is no longer supported. "
+                        + "Switchboard supports Sqlite and Postgres; MySQL and SQL Server were removed in v6.0.0.");
+                    Environment.Exit(1);
+                }
+                _Settings = _Serializer.DeserializeJson<SwitchboardSettings>(json);
+            }
+        }
+
+        /// <summary>
+        /// Return the configured database type when it names a removed provider (Mysql or SqlServer, by name or by
+        /// their old numeric values 1 and 3), so startup can explain the problem instead of failing to deserialize.
+        /// </summary>
+        /// <param name="json">Settings file contents.</param>
+        /// <returns>The unsupported type as written, or null when the type is supported or absent.</returns>
+        private static string UnsupportedDatabaseType(string json)
+        {
+            try
+            {
+                System.Text.Json.Nodes.JsonNode type = System.Text.Json.Nodes.JsonNode.Parse(json)?["Database"]?["Type"];
+                if (type == null) return null;
+                string value = type.ToString();
+                if (value.Equals("Mysql", StringComparison.OrdinalIgnoreCase)
+                    || value.Equals("SqlServer", StringComparison.OrdinalIgnoreCase)
+                    || value == "1"
+                    || value == "3")
+                    return value;
+                return null;
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                return null;
             }
         }
 

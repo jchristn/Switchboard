@@ -30,45 +30,13 @@ namespace Switchboard.Core.Client.Interfaces
         Task<EndpointOriginMapping?> GetByIdAsync(int id, CancellationToken token = default);
 
         /// <summary>
-        /// Get all mappings for an API endpoint.
+        /// Enumerate endpoint-origin mappings one page at a time. Filtering, ordering, and paging run in the database. Created orderings sort by Id (creation order).
         /// </summary>
-        /// <param name="endpointGuid">API endpoint GUID.</param>
+        /// <param name="query">Query (paging, ordering, filters). Null uses the defaults (100 records, newest first).</param>
         /// <param name="token">Cancellation token.</param>
-        /// <returns>List of mappings.</returns>
-        Task<List<EndpointOriginMapping>> GetByEndpointGuidAsync(Guid endpointGuid, CancellationToken token = default);
-
-        /// <summary>
-        /// Get all mappings for an origin server.
-        /// </summary>
-        /// <param name="originGuid">Origin server GUID.</param>
-        /// <param name="token">Cancellation token.</param>
-        /// <returns>List of mappings.</returns>
-        Task<List<EndpointOriginMapping>> GetByOriginGuidAsync(Guid originGuid, CancellationToken token = default);
-
-        /// <summary>
-        /// Get all origin servers for an API endpoint.
-        /// </summary>
-        /// <param name="endpointGuid">API endpoint GUID.</param>
-        /// <param name="token">Cancellation token.</param>
-        /// <returns>List of origin server configurations.</returns>
-        Task<List<OriginServerConfig>> GetOriginsForEndpointAsync(Guid endpointGuid, CancellationToken token = default);
-
-        /// <summary>
-        /// Get all API endpoints for an origin server.
-        /// </summary>
-        /// <param name="originGuid">Origin server GUID.</param>
-        /// <param name="token">Cancellation token.</param>
-        /// <returns>List of API endpoint configurations.</returns>
-        Task<List<ApiEndpointConfig>> GetEndpointsForOriginAsync(Guid originGuid, CancellationToken token = default);
-
-        /// <summary>
-        /// Get all mappings.
-        /// </summary>
-        /// <param name="skip">Number of records to skip.</param>
-        /// <param name="take">Number of records to take.</param>
-        /// <param name="token">Cancellation token.</param>
-        /// <returns>List of mappings.</returns>
-        Task<List<EndpointOriginMapping>> GetAllAsync(int skip = 0, int? take = null, CancellationToken token = default);
+        /// <returns>One page of at most <see cref="EnumerationQuery.MaxResults"/> records.</returns>
+        /// <exception cref="Switchboard.Core.EnumerationQueryException">Thrown for a malformed or stale continuation token.</exception>
+        Task<EnumerationResult<EndpointOriginMapping>> EnumerateAsync(MappingEnumerationQuery? query = null, CancellationToken token = default);
 
         /// <summary>
         /// Delete a mapping by ID.

@@ -5,13 +5,14 @@ namespace Switchboard.Core.Services
     using System.Text.Json;
     using System.Text.Json.Serialization;
     using System.Text.RegularExpressions;
+    using Switchboard.Core.Models;
     using Switchboard.Core.Policies;
     using Switchboard.Core.Settings;
 
     /// <summary>
     /// Generates OpenAPI 3.0.3 specification documents from Switchboard settings.
     /// </summary>
-    public class SwitchboardOpenApiDocumentGenerator
+    public partial class SwitchboardOpenApiDocumentGenerator
     {
         #region Public-Members
 
@@ -622,7 +623,10 @@ namespace Switchboard.Core.Services
                 new Dictionary<string, object> { ["name"] = "Headers", ["description"] = "Blocked header management" },
                 new Dictionary<string, object> { ["name"] = "Users", ["description"] = "User management" },
                 new Dictionary<string, object> { ["name"] = "Credentials", ["description"] = "Credential and bearer token management" },
+                new Dictionary<string, object> { ["name"] = "Session", ["description"] = "Password sign-in, sign-out, and changing your own password" },
                 new Dictionary<string, object> { ["name"] = "History", ["description"] = "Request history and statistics" },
+                new Dictionary<string, object> { ["name"] = "Cache", ["description"] = "Response cache statistics and purging" },
+                new Dictionary<string, object> { ["name"] = "TLS", ["description"] = "Automatic TLS certificates (ACME)" },
                 new Dictionary<string, object> { ["name"] = "System", ["description"] = "Health check and system information" },
                 new Dictionary<string, object> { ["name"] = "Documentation", ["description"] = "OpenAPI, Swagger UI, and CORS preflight discovery surfaces" }
             };
@@ -655,6 +659,7 @@ namespace Switchboard.Core.Services
             PolicySchemaBuilder.AddPolicySchemas(schemas);
             AddPolicyProperties(schemas, "ApiEndpointConfig", typeof(IEndpointPolicies));
             AddPolicyProperties(schemas, "OriginServerConfig", typeof(IOriginPolicies));
+            AddEnumerationSchemas(schemas);
             if (schemas.TryGetValue("Credential", out object credential)
                 && credential is Dictionary<string, object> credentialSchema
                 && credentialSchema["properties"] is Dictionary<string, object> credentialProps)
@@ -663,9 +668,13 @@ namespace Switchboard.Core.Services
                 {
                     ["type"] = "array",
                     ["items"] = new Dictionary<string, object> { ["type"] = "string" },
-                    ["description"] = "Endpoint identifiers (or \"*\") where this credential's token is accepted as an API key by built-in API key authentication."
+                    ["maxItems"] = PolicyValidator.MaxApiKeyEndpoints,
+                    ["description"] = "Endpoint identifiers (or \"*\") where this credential's token is accepted as an API key by built-in API key authentication. At most 256 entries."
                 };
             }
+            AddAuthenticationSchemas(schemas);
+            AddCacheSchemas(schemas);
+            AddAcmeSchemas(schemas);
             return schemas;
         }
 
@@ -900,7 +909,12 @@ namespace Switchboard.Core.Services
             AddCrudPaths(paths, basePath, "/origins", "Origins", "OriginServerConfig", "Origin server", "guid");
             paths[basePath + "/origins/health"] = new Dictionary<string, object>
             {
-                ["get"] = BuildOriginsHealthListOperation()
+                ["get"] = BuildListOperation("Origins", "OriginServerHealthStatus", "List origin server health", "EnumerationQuery",
+                    "Enumerate the current health status of origin servers (uptime, rolling check history, last error). Search matches Identifier and Name; the Created orderings sort by Identifier.")
+            };
+            paths[basePath + "/origins/health/enumerate"] = new Dictionary<string, object>
+            {
+                ["post"] = BuildEnumerateOperation("Origins", "OriginServerHealthStatus", "Enumerate origin server health", "EnumerationQuery")
             };
             paths[basePath + "/origins/{guid}/health"] = new Dictionary<string, object>
             {
@@ -916,8 +930,12 @@ namespace Switchboard.Core.Services
             // Mappings
             paths[basePath + "/mappings"] = new Dictionary<string, object>
             {
-                ["get"] = BuildListOperation("Mappings", "EndpointOriginMapping", "List all endpoint-origin mappings"),
+                ["get"] = BuildListOperation("Mappings", "EndpointOriginMapping", "List endpoint-origin mappings", "MappingEnumerationQuery"),
                 ["post"] = BuildCreateOperation("Mappings", "EndpointOriginMapping", "Create a new endpoint-origin mapping")
+            };
+            paths[basePath + "/mappings/enumerate"] = new Dictionary<string, object>
+            {
+                ["post"] = BuildEnumerateOperation("Mappings", "EndpointOriginMapping", "Enumerate endpoint-origin mappings", "MappingEnumerationQuery")
             };
             paths[basePath + "/mappings/{id}"] = new Dictionary<string, object>
             {
@@ -931,8 +949,12 @@ namespace Switchboard.Core.Services
             // Headers
             paths[basePath + "/headers"] = new Dictionary<string, object>
             {
-                ["get"] = BuildListOperation("Headers", "BlockedHeader", "List all blocked headers"),
+                ["get"] = BuildListOperation("Headers", "BlockedHeader", "List blocked headers", "EnumerationQuery"),
                 ["post"] = BuildCreateOperation("Headers", "BlockedHeader", "Create a new blocked header")
+            };
+            paths[basePath + "/headers/enumerate"] = new Dictionary<string, object>
+            {
+                ["post"] = BuildEnumerateOperation("Headers", "BlockedHeader", "Enumerate blocked headers", "EnumerationQuery")
             };
             paths[basePath + "/headers/{id}"] = new Dictionary<string, object>
             {
@@ -953,15 +975,12 @@ namespace Switchboard.Core.Services
             // Request History
             paths[basePath + "/history"] = new Dictionary<string, object>
             {
-                ["get"] = BuildHistoryListOperation()
+                ["get"] = BuildListOperation("History", "RequestHistory", "List request history", "RequestHistoryEnumerationQuery",
+                    "Enumerate request history. createdAfterUtc/createdBeforeUtc and the Created orderings apply to TimestampUtc; search matches the request path. Use success=false for failed requests and ordering=CreatedDescending (the default) for the most recent.")
             };
-            paths[basePath + "/history/recent"] = new Dictionary<string, object>
+            paths[basePath + "/history/enumerate"] = new Dictionary<string, object>
             {
-                ["get"] = BuildRecentHistoryOperation()
-            };
-            paths[basePath + "/history/failed"] = new Dictionary<string, object>
-            {
-                ["get"] = BuildFailedHistoryOperation()
+                ["post"] = BuildEnumerateOperation("History", "RequestHistory", "Enumerate request history", "RequestHistoryEnumerationQuery")
             };
             paths[basePath + "/history/stats"] = new Dictionary<string, object>
             {
@@ -988,6 +1007,13 @@ namespace Switchboard.Core.Services
             {
                 ["get"] = BuildMeOperation()
             };
+
+            // Sign-in, sessions, passwords, and credential token reveal
+            AddAuthenticationPaths(paths, basePath);
+
+            // Response cache
+            AddCachePaths(paths, basePath);
+            AddAcmePaths(paths, basePath);
 
             return paths;
         }
@@ -1037,8 +1063,12 @@ namespace Switchboard.Core.Services
         {
             paths[basePath + resource] = new Dictionary<string, object>
             {
-                ["get"] = BuildListOperation(tag, schema, $"List all {displayName.ToLower()}s"),
+                ["get"] = BuildListOperation(tag, schema, $"List {displayName.ToLower()}s", QuerySchemaFor(schema)),
                 ["post"] = BuildCreateOperation(tag, schema, $"Create a new {displayName.ToLower()}")
+            };
+            paths[basePath + resource + "/enumerate"] = new Dictionary<string, object>
+            {
+                ["post"] = BuildEnumerateOperation(tag, schema, $"Enumerate {displayName.ToLower()}s", QuerySchemaFor(schema))
             };
             paths[basePath + resource + "/{" + paramName + "}"] = new Dictionary<string, object>
             {
@@ -1119,39 +1149,200 @@ namespace Switchboard.Core.Services
             };
         }
 
-        private Dictionary<string, object> BuildListOperation(string tag, string schema, string summary)
+        private static string QuerySchemaFor(string schema)
+        {
+            switch (schema)
+            {
+                case "EndpointRoute": return "RouteEnumerationQuery";
+                case "EndpointOriginMapping": return "MappingEnumerationQuery";
+                case "UrlRewrite": return "RewriteEnumerationQuery";
+                case "UserMaster": return "UserEnumerationQuery";
+                case "Credential": return "CredentialEnumerationQuery";
+                case "RequestHistory": return "RequestHistoryEnumerationQuery";
+                default: return "EnumerationQuery";
+            }
+        }
+
+        private static Dictionary<string, object> QueryParameter(string name, Dictionary<string, object> schema, string description)
+        {
+            return new Dictionary<string, object> { ["name"] = name, ["in"] = "query", ["required"] = false, ["schema"] = schema, ["description"] = description };
+        }
+
+        private static Dictionary<string, object> StringSchema(string format = null)
+        {
+            Dictionary<string, object> schema = new Dictionary<string, object> { ["type"] = "string" };
+            if (format != null) schema["format"] = format;
+            return schema;
+        }
+
+        // Query-string parameters accepted by every collection route, plus the typed filters of the query class.
+        private static List<object> BuildEnumerationParameters(string querySchema)
+        {
+            List<object> parameters = new List<object>
+            {
+                QueryParameter("maxResults", new Dictionary<string, object> { ["type"] = "integer", ["default"] = EnumerationQuery.DefaultMaxResults, ["minimum"] = EnumerationQuery.MinimumMaxResults, ["maximum"] = EnumerationQuery.MaximumMaxResults }, "Page size; values outside 1-1000 are clamped. Default 100."),
+                QueryParameter("skip", new Dictionary<string, object> { ["type"] = "integer", ["default"] = 0, ["minimum"] = 0 }, "Records to skip (offset paging). Ignored when continuationToken is supplied."),
+                QueryParameter("continuationToken", StringSchema(), "Opaque token from the previous page's ContinuationToken; continues after that page's last record (keyset paging)."),
+                QueryParameter("ordering", new Dictionary<string, object> { ["type"] = "string", ["enum"] = new List<string> { "CreatedAscending", "CreatedDescending", "NameAscending", "NameDescending" }, ["default"] = "CreatedDescending" }, "Sort order (case-insensitive). Ties break on the primary key."),
+                QueryParameter("createdAfterUtc", StringSchema("date-time"), "Only records created at or after this ISO 8601 time. Ignored for collections without a creation time (routes, mappings, rewrites, headers)."),
+                QueryParameter("createdBeforeUtc", StringSchema("date-time"), "Only records created before this ISO 8601 time."),
+                QueryParameter("search", StringSchema(), "Case-insensitive substring match on the collection's searchable fields.")
+            };
+
+            switch (querySchema)
+            {
+                case "RouteEnumerationQuery":
+                case "RewriteEnumerationQuery":
+                    parameters.Add(QueryParameter("endpoint", StringSchema(), "Exact endpoint identifier."));
+                    parameters.Add(QueryParameter("method", StringSchema(), "HTTP method (case-insensitive)."));
+                    break;
+                case "MappingEnumerationQuery":
+                    parameters.Add(QueryParameter("endpoint", StringSchema(), "Exact endpoint identifier."));
+                    parameters.Add(QueryParameter("origin", StringSchema(), "Exact origin identifier."));
+                    break;
+                case "UserEnumerationQuery":
+                    parameters.Add(QueryParameter("active", new Dictionary<string, object> { ["type"] = "boolean" }, "Only active (true) or inactive (false) users."));
+                    break;
+                case "CredentialEnumerationQuery":
+                    parameters.Add(QueryParameter("user", StringSchema("uuid"), "Owning user GUID."));
+                    parameters.Add(QueryParameter("active", new Dictionary<string, object> { ["type"] = "boolean" }, "Only active (true) or inactive (false) credentials."));
+                    break;
+                case "RequestHistoryEnumerationQuery":
+                    parameters.Add(QueryParameter("endpoint", StringSchema(), "Exact endpoint identifier."));
+                    parameters.Add(QueryParameter("origin", StringSchema(), "Exact origin identifier."));
+                    parameters.Add(QueryParameter("endpointGuid", StringSchema("uuid"), "Endpoint GUID (resolved to its identifier)."));
+                    parameters.Add(QueryParameter("originGuid", StringSchema("uuid"), "Origin GUID (resolved to its identifier)."));
+                    parameters.Add(QueryParameter("method", StringSchema(), "HTTP method (case-insensitive)."));
+                    parameters.Add(QueryParameter("status", StringSchema(), "Status filter: exact codes (200), ranges (403-429), classes (4xx), comparisons (>=200,<300, ANDed into one range), exclusions (!2xx, !404); comma-separated."));
+                    parameters.Add(QueryParameter("success", new Dictionary<string, object> { ["type"] = "boolean" }, "false for failed requests, true for successful ones."));
+                    break;
+            }
+
+            return parameters;
+        }
+
+        private static Dictionary<string, object> BuildEnumerationResponses(string schema)
+        {
+            return new Dictionary<string, object>
+            {
+                ["200"] = new Dictionary<string, object>
+                {
+                    ["description"] = "One page of results",
+                    ["content"] = new Dictionary<string, object>
+                    {
+                        ["application/json"] = new Dictionary<string, object>
+                        {
+                            ["schema"] = new Dictionary<string, object> { ["$ref"] = "#/components/schemas/" + schema + "EnumerationResult" }
+                        }
+                    }
+                },
+                ["400"] = new Dictionary<string, object> { ["description"] = "A malformed enumeration parameter, body, status filter, or continuation token; the message names the parameter", ["content"] = new Dictionary<string, object> { ["application/json"] = new Dictionary<string, object> { ["schema"] = new Dictionary<string, object> { ["$ref"] = "#/components/schemas/ApiErrorResponse" } } } },
+                ["401"] = new Dictionary<string, object> { ["description"] = "Unauthorized", ["content"] = new Dictionary<string, object> { ["application/json"] = new Dictionary<string, object> { ["schema"] = new Dictionary<string, object> { ["$ref"] = "#/components/schemas/ApiErrorResponse" } } } }
+            };
+        }
+
+        private Dictionary<string, object> BuildListOperation(string tag, string schema, string summary, string querySchema, string description = null)
         {
             return new Dictionary<string, object>
             {
                 ["tags"] = new List<string> { tag },
                 ["summary"] = summary,
+                ["description"] = description ?? "Enumerate one page. The response is an EnumerationResult envelope; the same query can be sent as a JSON body to POST .../enumerate.",
                 ["security"] = new List<object> { new Dictionary<string, List<string>> { ["bearerAuth"] = new List<string>() } },
-                ["parameters"] = new List<object>
+                ["parameters"] = BuildEnumerationParameters(querySchema),
+                ["responses"] = BuildEnumerationResponses(schema)
+            };
+        }
+
+        private Dictionary<string, object> BuildEnumerateOperation(string tag, string schema, string summary, string querySchema)
+        {
+            return new Dictionary<string, object>
+            {
+                ["tags"] = new List<string> { tag },
+                ["summary"] = summary,
+                ["description"] = "Enumerate one page using a JSON query body (PascalCase, the same members as the GET query string). An empty body uses the defaults.",
+                ["security"] = new List<object> { new Dictionary<string, List<string>> { ["bearerAuth"] = new List<string>() } },
+                ["requestBody"] = new Dictionary<string, object>
                 {
-                    new Dictionary<string, object> { ["name"] = "search", ["in"] = "query", ["schema"] = new Dictionary<string, object> { ["type"] = "string" }, ["description"] = "Search term for filtering" },
-                    new Dictionary<string, object> { ["name"] = "skip", ["in"] = "query", ["schema"] = new Dictionary<string, object> { ["type"] = "integer", ["default"] = 0 }, ["description"] = "Number of records to skip" },
-                    new Dictionary<string, object> { ["name"] = "take", ["in"] = "query", ["schema"] = new Dictionary<string, object> { ["type"] = "integer" }, ["description"] = "Maximum number of records to return" }
-                },
-                ["responses"] = new Dictionary<string, object>
-                {
-                    ["200"] = new Dictionary<string, object>
+                    ["required"] = false,
+                    ["content"] = new Dictionary<string, object>
                     {
-                        ["description"] = "Successful response",
-                        ["content"] = new Dictionary<string, object>
+                        ["application/json"] = new Dictionary<string, object>
                         {
-                            ["application/json"] = new Dictionary<string, object>
-                            {
-                                ["schema"] = new Dictionary<string, object>
-                                {
-                                    ["type"] = "array",
-                                    ["items"] = new Dictionary<string, object> { ["$ref"] = "#/components/schemas/" + schema }
-                                }
-                            }
+                            ["schema"] = new Dictionary<string, object> { ["$ref"] = "#/components/schemas/" + querySchema }
                         }
-                    },
-                    ["401"] = new Dictionary<string, object> { ["description"] = "Unauthorized", ["content"] = new Dictionary<string, object> { ["application/json"] = new Dictionary<string, object> { ["schema"] = new Dictionary<string, object> { ["$ref"] = "#/components/schemas/ApiErrorResponse" } } } }
+                    }
+                },
+                ["responses"] = BuildEnumerationResponses(schema)
+            };
+        }
+
+        // Schemas for the enumeration query classes and one EnumerationResult envelope per collection type.
+        private static void AddEnumerationSchemas(Dictionary<string, object> schemas)
+        {
+            Dictionary<string, object> baseProps = new Dictionary<string, object>
+            {
+                ["MaxResults"] = new Dictionary<string, object> { ["type"] = "integer", ["default"] = EnumerationQuery.DefaultMaxResults, ["minimum"] = EnumerationQuery.MinimumMaxResults, ["maximum"] = EnumerationQuery.MaximumMaxResults, ["description"] = "Page size, clamped to 1-1000." },
+                ["Skip"] = new Dictionary<string, object> { ["type"] = "integer", ["default"] = 0, ["minimum"] = 0, ["description"] = "Records to skip (offset paging)." },
+                ["ContinuationToken"] = new Dictionary<string, object> { ["type"] = "string", ["nullable"] = true, ["description"] = "Opaque token from a previous page (keyset paging)." },
+                ["Ordering"] = new Dictionary<string, object> { ["type"] = "string", ["enum"] = new List<string> { "CreatedAscending", "CreatedDescending", "NameAscending", "NameDescending" }, ["default"] = "CreatedDescending" },
+                ["CreatedAfterUtc"] = new Dictionary<string, object> { ["type"] = "string", ["format"] = "date-time", ["nullable"] = true },
+                ["CreatedBeforeUtc"] = new Dictionary<string, object> { ["type"] = "string", ["format"] = "date-time", ["nullable"] = true },
+                ["Search"] = new Dictionary<string, object> { ["type"] = "string", ["nullable"] = true }
+            };
+
+            Dictionary<string, Dictionary<string, object>> typed = new Dictionary<string, Dictionary<string, object>>
+            {
+                ["EnumerationQuery"] = new Dictionary<string, object>(),
+                ["RouteEnumerationQuery"] = new Dictionary<string, object> { ["EndpointIdentifier"] = StringSchema(), ["HttpMethod"] = StringSchema() },
+                ["MappingEnumerationQuery"] = new Dictionary<string, object> { ["EndpointIdentifier"] = StringSchema(), ["OriginIdentifier"] = StringSchema() },
+                ["RewriteEnumerationQuery"] = new Dictionary<string, object> { ["EndpointIdentifier"] = StringSchema(), ["HttpMethod"] = StringSchema() },
+                ["UserEnumerationQuery"] = new Dictionary<string, object> { ["Active"] = new Dictionary<string, object> { ["type"] = "boolean", ["nullable"] = true } },
+                ["CredentialEnumerationQuery"] = new Dictionary<string, object> { ["UserGUID"] = StringSchema("uuid"), ["Active"] = new Dictionary<string, object> { ["type"] = "boolean", ["nullable"] = true } },
+                ["RequestHistoryEnumerationQuery"] = new Dictionary<string, object>
+                {
+                    ["EndpointIdentifier"] = StringSchema(),
+                    ["OriginIdentifier"] = StringSchema(),
+                    ["EndpointGUID"] = StringSchema("uuid"),
+                    ["OriginGUID"] = StringSchema("uuid"),
+                    ["HttpMethod"] = StringSchema(),
+                    ["StatusFilter"] = StringSchema(),
+                    ["Success"] = new Dictionary<string, object> { ["type"] = "boolean", ["nullable"] = true }
                 }
             };
+
+            foreach (KeyValuePair<string, Dictionary<string, object>> entry in typed)
+            {
+                Dictionary<string, object> props = new Dictionary<string, object>(baseProps);
+                foreach (KeyValuePair<string, object> extra in entry.Value) props[extra.Key] = extra.Value;
+                schemas[entry.Key] = new Dictionary<string, object> { ["type"] = "object", ["properties"] = props };
+            }
+
+            string[] resultTypes = new string[]
+            {
+                "OriginServerConfig", "OriginServerHealthStatus", "ApiEndpointConfig", "EndpointRoute", "EndpointOriginMapping",
+                "UrlRewrite", "BlockedHeader", "UserMaster", "Credential", "RequestHistory"
+            };
+            foreach (string type in resultTypes)
+            {
+                schemas[type + "EnumerationResult"] = new Dictionary<string, object>
+                {
+                    ["type"] = "object",
+                    ["description"] = "One page of " + type + " records (EnumerationResult).",
+                    ["properties"] = new Dictionary<string, object>
+                    {
+                        ["Success"] = new Dictionary<string, object> { ["type"] = "boolean" },
+                        ["MaxResults"] = new Dictionary<string, object> { ["type"] = "integer", ["description"] = "Effective page size." },
+                        ["Skip"] = new Dictionary<string, object> { ["type"] = "integer" },
+                        ["ContinuationToken"] = new Dictionary<string, object> { ["type"] = "string", ["nullable"] = true, ["description"] = "Pass as continuationToken for the next page; null at the end." },
+                        ["EndOfResults"] = new Dictionary<string, object> { ["type"] = "boolean" },
+                        ["TotalRecords"] = new Dictionary<string, object> { ["type"] = "integer", ["format"] = "int64", ["description"] = "Records matching the filters." },
+                        ["RecordsRemaining"] = new Dictionary<string, object> { ["type"] = "integer", ["format"] = "int64", ["description"] = "Matching records after this page." },
+                        ["TotalMs"] = new Dictionary<string, object> { ["type"] = "number", ["format"] = "double" },
+                        ["Objects"] = new Dictionary<string, object> { ["type"] = "array", ["items"] = new Dictionary<string, object> { ["$ref"] = "#/components/schemas/" + type } }
+                    }
+                };
+            }
         }
 
         private Dictionary<string, object> BuildCreateOperation(string tag, string schema, string summary)
@@ -1348,115 +1539,6 @@ namespace Switchboard.Core.Services
             };
         }
 
-        private Dictionary<string, object> BuildHistoryListOperation()
-        {
-            return new Dictionary<string, object>
-            {
-                ["tags"] = new List<string> { "History" },
-                ["summary"] = "List request history",
-                ["description"] = "Get request history with optional filtering by time range, endpoint, or origin.",
-                ["security"] = new List<object> { new Dictionary<string, List<string>> { ["bearerAuth"] = new List<string>() } },
-                ["parameters"] = new List<object>
-                {
-                    new Dictionary<string, object> { ["name"] = "skip", ["in"] = "query", ["schema"] = new Dictionary<string, object> { ["type"] = "integer", ["default"] = 0 }, ["description"] = "Number of records to skip" },
-                    new Dictionary<string, object> { ["name"] = "take", ["in"] = "query", ["schema"] = new Dictionary<string, object> { ["type"] = "integer" }, ["description"] = "Maximum number of records to return" },
-                    new Dictionary<string, object> { ["name"] = "start", ["in"] = "query", ["schema"] = new Dictionary<string, object> { ["type"] = "string", ["format"] = "date-time" }, ["description"] = "Start of time range filter" },
-                    new Dictionary<string, object> { ["name"] = "end", ["in"] = "query", ["schema"] = new Dictionary<string, object> { ["type"] = "string", ["format"] = "date-time" }, ["description"] = "End of time range filter" },
-                    new Dictionary<string, object> { ["name"] = "endpoint", ["in"] = "query", ["schema"] = new Dictionary<string, object> { ["type"] = "string", ["format"] = "uuid" }, ["description"] = "Filter by endpoint GUID" },
-                    new Dictionary<string, object> { ["name"] = "origin", ["in"] = "query", ["schema"] = new Dictionary<string, object> { ["type"] = "string", ["format"] = "uuid" }, ["description"] = "Filter by origin GUID" }
-                },
-                ["responses"] = new Dictionary<string, object>
-                {
-                    ["200"] = new Dictionary<string, object>
-                    {
-                        ["description"] = "Successful response",
-                        ["content"] = new Dictionary<string, object>
-                        {
-                            ["application/json"] = new Dictionary<string, object>
-                            {
-                                ["schema"] = new Dictionary<string, object>
-                                {
-                                    ["type"] = "array",
-                                    ["items"] = new Dictionary<string, object> { ["$ref"] = "#/components/schemas/RequestHistory" }
-                                }
-                            }
-                        }
-                    },
-                    ["400"] = new Dictionary<string, object> { ["description"] = "Bad request (e.g., invalid date format)", ["content"] = new Dictionary<string, object> { ["application/json"] = new Dictionary<string, object> { ["schema"] = new Dictionary<string, object> { ["$ref"] = "#/components/schemas/ApiErrorResponse" } } } },
-                    ["401"] = new Dictionary<string, object> { ["description"] = "Unauthorized", ["content"] = new Dictionary<string, object> { ["application/json"] = new Dictionary<string, object> { ["schema"] = new Dictionary<string, object> { ["$ref"] = "#/components/schemas/ApiErrorResponse" } } } }
-                }
-            };
-        }
-
-        private Dictionary<string, object> BuildRecentHistoryOperation()
-        {
-            return new Dictionary<string, object>
-            {
-                ["tags"] = new List<string> { "History" },
-                ["summary"] = "Get recent request history",
-                ["description"] = "Get the most recent request history records.",
-                ["security"] = new List<object> { new Dictionary<string, List<string>> { ["bearerAuth"] = new List<string>() } },
-                ["parameters"] = new List<object>
-                {
-                    new Dictionary<string, object> { ["name"] = "count", ["in"] = "query", ["schema"] = new Dictionary<string, object> { ["type"] = "integer", ["default"] = 100, ["minimum"] = 1, ["maximum"] = 1000 }, ["description"] = "Number of records to return" }
-                },
-                ["responses"] = new Dictionary<string, object>
-                {
-                    ["200"] = new Dictionary<string, object>
-                    {
-                        ["description"] = "Successful response",
-                        ["content"] = new Dictionary<string, object>
-                        {
-                            ["application/json"] = new Dictionary<string, object>
-                            {
-                                ["schema"] = new Dictionary<string, object>
-                                {
-                                    ["type"] = "array",
-                                    ["items"] = new Dictionary<string, object> { ["$ref"] = "#/components/schemas/RequestHistory" }
-                                }
-                            }
-                        }
-                    },
-                    ["401"] = new Dictionary<string, object> { ["description"] = "Unauthorized", ["content"] = new Dictionary<string, object> { ["application/json"] = new Dictionary<string, object> { ["schema"] = new Dictionary<string, object> { ["$ref"] = "#/components/schemas/ApiErrorResponse" } } } }
-                }
-            };
-        }
-
-        private Dictionary<string, object> BuildFailedHistoryOperation()
-        {
-            return new Dictionary<string, object>
-            {
-                ["tags"] = new List<string> { "History" },
-                ["summary"] = "Get failed request history",
-                ["description"] = "Get request history for failed requests only.",
-                ["security"] = new List<object> { new Dictionary<string, List<string>> { ["bearerAuth"] = new List<string>() } },
-                ["parameters"] = new List<object>
-                {
-                    new Dictionary<string, object> { ["name"] = "skip", ["in"] = "query", ["schema"] = new Dictionary<string, object> { ["type"] = "integer", ["default"] = 0 }, ["description"] = "Number of records to skip" },
-                    new Dictionary<string, object> { ["name"] = "take", ["in"] = "query", ["schema"] = new Dictionary<string, object> { ["type"] = "integer" }, ["description"] = "Maximum number of records to return" }
-                },
-                ["responses"] = new Dictionary<string, object>
-                {
-                    ["200"] = new Dictionary<string, object>
-                    {
-                        ["description"] = "Successful response",
-                        ["content"] = new Dictionary<string, object>
-                        {
-                            ["application/json"] = new Dictionary<string, object>
-                            {
-                                ["schema"] = new Dictionary<string, object>
-                                {
-                                    ["type"] = "array",
-                                    ["items"] = new Dictionary<string, object> { ["$ref"] = "#/components/schemas/RequestHistory" }
-                                }
-                            }
-                        }
-                    },
-                    ["401"] = new Dictionary<string, object> { ["description"] = "Unauthorized", ["content"] = new Dictionary<string, object> { ["application/json"] = new Dictionary<string, object> { ["schema"] = new Dictionary<string, object> { ["$ref"] = "#/components/schemas/ApiErrorResponse" } } } }
-                }
-            };
-        }
-
         private Dictionary<string, object> BuildHistoryStatsOperation()
         {
             return new Dictionary<string, object>
@@ -1538,36 +1620,6 @@ namespace Switchboard.Core.Services
                             ["application/json"] = new Dictionary<string, object>
                             {
                                 ["schema"] = new Dictionary<string, object> { ["$ref"] = "#/components/schemas/HealthResponse" }
-                            }
-                        }
-                    },
-                    ["401"] = new Dictionary<string, object> { ["description"] = "Unauthorized", ["content"] = new Dictionary<string, object> { ["application/json"] = new Dictionary<string, object> { ["schema"] = new Dictionary<string, object> { ["$ref"] = "#/components/schemas/ApiErrorResponse" } } } }
-                }
-            };
-        }
-
-        private Dictionary<string, object> BuildOriginsHealthListOperation()
-        {
-            return new Dictionary<string, object>
-            {
-                ["tags"] = new List<string> { "Origins" },
-                ["summary"] = "List origin server health",
-                ["description"] = "Get the current health status of every origin server, including uptime, rolling check history, and last error.",
-                ["security"] = new List<object> { new Dictionary<string, List<string>> { ["bearerAuth"] = new List<string>() } },
-                ["responses"] = new Dictionary<string, object>
-                {
-                    ["200"] = new Dictionary<string, object>
-                    {
-                        ["description"] = "Successful response",
-                        ["content"] = new Dictionary<string, object>
-                        {
-                            ["application/json"] = new Dictionary<string, object>
-                            {
-                                ["schema"] = new Dictionary<string, object>
-                                {
-                                    ["type"] = "array",
-                                    ["items"] = new Dictionary<string, object> { ["$ref"] = "#/components/schemas/OriginServerHealthStatus" }
-                                }
                             }
                         }
                     },

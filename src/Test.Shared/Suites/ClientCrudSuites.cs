@@ -116,7 +116,7 @@ namespace Test.Shared
                         await db.Driver.InsertAsync(old);
 
                         Check.Equal(2L, await db.Client.RequestHistory.CountAsync(), "history count");
-                        List<RequestHistory> recentRows = await db.Client.RequestHistory.GetRecentAsync(10);
+                        List<RequestHistory> recentRows = await db.Client.RequestHistory.RecentAsync(10);
                         Check.True(recentRows.Count == 2, "recent rows returned");
                         Check.Equal(1L, await db.Client.RequestHistory.CountFailedAsync(), "failed count");
 
@@ -184,7 +184,7 @@ namespace Test.Shared
                     {
                         Check.Equal(0L, await db.Client.RequestHistory.CountAsync(), "empty history count");
                         Check.Equal(0L, await db.Client.RequestHistory.CountFailedAsync(), "empty failed count");
-                        List<RequestHistory> recent = await db.Client.RequestHistory.GetRecentAsync(10);
+                        List<RequestHistory> recent = await db.Client.RequestHistory.RecentAsync(10);
                         Check.True(recent.Count == 0, "no recent rows on empty history");
                         Check.False(await db.Client.BlockedHeaders.IsBlockedAsync("x-absent"), "absent header is not blocked");
                         Check.False(await db.Client.BlockedHeaders.IsBlockedAsync(""), "empty header name is not blocked");

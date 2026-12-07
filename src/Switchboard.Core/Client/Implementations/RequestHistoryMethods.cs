@@ -64,83 +64,9 @@ namespace Switchboard.Core.Client.Implementations
         }
 
         /// <inheritdoc />
-        public async Task<List<RequestHistory>> GetByEndpointGuidAsync(Guid endpointGuid, int skip = 0, int? take = null, CancellationToken token = default)
+        public async Task<EnumerationResult<RequestHistory>> EnumerateAsync(RequestHistoryEnumerationQuery? query = null, CancellationToken token = default)
         {
-            List<RequestHistory> history = await _Database.SelectAsync<RequestHistory>(
-                h => h.EndpointGUID == endpointGuid,
-                token).ConfigureAwait(false);
-
-            IEnumerable<RequestHistory> result = history.OrderByDescending(h => h.TimestampUtc).Skip(skip);
-
-            if (take.HasValue)
-                result = result.Take(take.Value);
-
-            return result.ToList();
-        }
-
-        /// <inheritdoc />
-        public async Task<List<RequestHistory>> GetByOriginGuidAsync(Guid originGuid, int skip = 0, int? take = null, CancellationToken token = default)
-        {
-            List<RequestHistory> history = await _Database.SelectAsync<RequestHistory>(
-                h => h.OriginGUID == originGuid,
-                token).ConfigureAwait(false);
-
-            IEnumerable<RequestHistory> result = history.OrderByDescending(h => h.TimestampUtc).Skip(skip);
-
-            if (take.HasValue)
-                result = result.Take(take.Value);
-
-            return result.ToList();
-        }
-
-        /// <inheritdoc />
-        public async Task<List<RequestHistory>> GetByTimeRangeAsync(DateTime startUtc, DateTime endUtc, int skip = 0, int? take = null, CancellationToken token = default)
-        {
-            List<RequestHistory> history = await _Database.SelectAsync<RequestHistory>(
-                h => h.TimestampUtc >= startUtc && h.TimestampUtc <= endUtc,
-                token).ConfigureAwait(false);
-
-            IEnumerable<RequestHistory> result = history.OrderByDescending(h => h.TimestampUtc).Skip(skip);
-
-            if (take.HasValue)
-                result = result.Take(take.Value);
-
-            return result.ToList();
-        }
-
-        /// <inheritdoc />
-        public async Task<List<RequestHistory>> GetAllAsync(int skip = 0, int? take = null, CancellationToken token = default)
-        {
-            List<RequestHistory> history = await _Database.SelectAllAsync<RequestHistory>(token).ConfigureAwait(false);
-
-            IEnumerable<RequestHistory> result = history.OrderByDescending(h => h.TimestampUtc).Skip(skip);
-
-            if (take.HasValue)
-                result = result.Take(take.Value);
-
-            return result.ToList();
-        }
-
-        /// <inheritdoc />
-        public async Task<List<RequestHistory>> GetRecentAsync(int count = 100, CancellationToken token = default)
-        {
-            List<RequestHistory> history = await _Database.SelectAllAsync<RequestHistory>(token).ConfigureAwait(false);
-            return history.OrderByDescending(h => h.TimestampUtc).Take(count).ToList();
-        }
-
-        /// <inheritdoc />
-        public async Task<List<RequestHistory>> GetFailedRequestsAsync(int skip = 0, int? take = null, CancellationToken token = default)
-        {
-            List<RequestHistory> history = await _Database.SelectAsync<RequestHistory>(
-                h => !h.Success,
-                token).ConfigureAwait(false);
-
-            IEnumerable<RequestHistory> result = history.OrderByDescending(h => h.TimestampUtc).Skip(skip);
-
-            if (take.HasValue)
-                result = result.Take(take.Value);
-
-            return result.ToList();
+            return await _Database.EnumerateAsync<RequestHistory>(query ?? new RequestHistoryEnumerationQuery(), token).ConfigureAwait(false);
         }
 
         /// <inheritdoc />
@@ -166,52 +92,23 @@ namespace Switchboard.Core.Client.Implementations
         /// <inheritdoc />
         public async Task<int> DeleteOlderThanAsync(DateTime olderThanUtc, CancellationToken token = default)
         {
-            List<RequestHistory> history = await _Database.SelectAsync<RequestHistory>(
-                h => h.TimestampUtc < olderThanUtc,
-                token).ConfigureAwait(false);
-
-            int count = history.Count;
-
-            foreach (RequestHistory h in history)
-            {
-                await _Database.DeleteAsync(h, token).ConfigureAwait(false);
-            }
-
-            return count;
+            return await _Database.DeleteRequestHistoryOlderThanAsync(olderThanUtc, token).ConfigureAwait(false);
         }
 
         /// <inheritdoc />
         public async Task<int> DeleteByEndpointGuidAsync(Guid endpointGuid, CancellationToken token = default)
         {
-            List<RequestHistory> history = await _Database.SelectAsync<RequestHistory>(
-                h => h.EndpointGUID == endpointGuid,
+            return await _Database.DeleteAsync<RequestHistory>(
+                h => h.EndpointIdentifier != null && DeterministicGuid.FromString(h.EndpointIdentifier) == endpointGuid,
                 token).ConfigureAwait(false);
-
-            int count = history.Count;
-
-            foreach (RequestHistory h in history)
-            {
-                await _Database.DeleteAsync(h, token).ConfigureAwait(false);
-            }
-
-            return count;
         }
 
         /// <inheritdoc />
         public async Task<int> DeleteByOriginGuidAsync(Guid originGuid, CancellationToken token = default)
         {
-            List<RequestHistory> history = await _Database.SelectAsync<RequestHistory>(
-                h => h.OriginGUID == originGuid,
+            return await _Database.DeleteAsync<RequestHistory>(
+                h => h.OriginIdentifier != null && DeterministicGuid.FromString(h.OriginIdentifier) == originGuid,
                 token).ConfigureAwait(false);
-
-            int count = history.Count;
-
-            foreach (RequestHistory h in history)
-            {
-                await _Database.DeleteAsync(h, token).ConfigureAwait(false);
-            }
-
-            return count;
         }
 
         /// <inheritdoc />
@@ -223,28 +120,27 @@ namespace Switchboard.Core.Client.Implementations
         /// <inheritdoc />
         public async Task<long> CountByEndpointGuidAsync(Guid endpointGuid, CancellationToken token = default)
         {
-            List<RequestHistory> history = await _Database.SelectAsync<RequestHistory>(
-                h => h.EndpointGUID == endpointGuid,
+            return await _Database.CountAsync<RequestHistory>(
+                h => h.EndpointIdentifier != null && DeterministicGuid.FromString(h.EndpointIdentifier) == endpointGuid,
                 token).ConfigureAwait(false);
-            return history.Count;
         }
 
         /// <inheritdoc />
         public async Task<long> CountByOriginGuidAsync(Guid originGuid, CancellationToken token = default)
         {
-            List<RequestHistory> history = await _Database.SelectAsync<RequestHistory>(
-                h => h.OriginGUID == originGuid,
+            return await _Database.CountAsync<RequestHistory>(
+                h => h.OriginIdentifier != null && DeterministicGuid.FromString(h.OriginIdentifier) == originGuid,
                 token).ConfigureAwait(false);
-            return history.Count;
         }
 
         /// <inheritdoc />
         public async Task<long> CountFailedAsync(CancellationToken token = default)
         {
-            List<RequestHistory> history = await _Database.SelectAsync<RequestHistory>(
-                h => !h.Success,
-                token).ConfigureAwait(false);
-            return history.Count;
+            RequestHistoryEnumerationQuery query = new RequestHistoryEnumerationQuery();
+            query.Success = false;
+            query.MaxResults = 1;
+            EnumerationResult<RequestHistory> page = await _Database.EnumerateAsync<RequestHistory>(query, token).ConfigureAwait(false);
+            return page.TotalRecords;
         }
 
         #endregion

@@ -45,6 +45,8 @@ namespace Test.Shared
                 suites.AddRange(V6AuthUnitSuites.All);
                 suites.AddRange(V6ModelUnitSuites.All);
                 suites.AddRange(V6PersistenceSuites.All);
+                suites.AddRange(V6PersistenceFixSuites.Unit);
+                suites.AddRange(V6EnumerationSuites.Unit);
                 suites.AddRange(V6HeaderCorsIntegrationSuites.All);
                 suites.AddRange(V6AccessIntegrationSuites.All);
                 suites.AddRange(V6HostRoutingIntegrationSuites.All);
@@ -56,6 +58,21 @@ namespace Test.Shared
                 suites.AddRange(V6AuthIntegrationSuites.All);
                 suites.AddRange(V6ManagementIntegrationSuites.All);
                 suites.AddRange(V6HealthIntegrationSuites.All);
+                suites.AddRange(V6PersistenceFixSuites.Integration);
+                suites.AddRange(V6EnumerationSuites.Integration);
+                suites.AddRange(V6TelemetryFixSuites.All);
+                suites.AddRange(V6AuthFixSuites.Unit);
+                suites.AddRange(V6AuthFixSuites.Integration);
+                suites.AddRange(V6CompressionSuites.Unit);
+                suites.AddRange(V6CompressionSuites.Integration);
+                suites.AddRange(V6StreamingRelaySuites.Unit);
+                suites.AddRange(V6StreamingRelaySuites.Integration);
+                suites.AddRange(V6GrpcSuites.Unit);
+                suites.AddRange(V6GrpcSuites.Integration);
+                suites.AddRange(V6CacheSuites.Unit);
+                suites.AddRange(V6CacheSuites.Integration);
+                suites.AddRange(V6AcmeSuites.Unit);
+                suites.AddRange(V6AcmeSuites.Integration);
                 return suites;
             }
         }
@@ -85,6 +102,15 @@ namespace Test.Shared
                     .Concat(V6AuthUnitSuites.All)
                     .Concat(V6ModelUnitSuites.All)
                     .Concat(V6PersistenceSuites.All)
+                    .Concat(V6PersistenceFixSuites.Unit)
+                    .Concat(V6EnumerationSuites.Unit)
+                    .Concat(V6TelemetryFixSuites.Unit)
+                    .Concat(V6AuthFixSuites.Unit)
+                    .Concat(V6CompressionSuites.Unit)
+                    .Concat(V6StreamingRelaySuites.Unit)
+                    .Concat(V6GrpcSuites.Unit)
+                    .Concat(V6CacheSuites.Unit)
+                    .Concat(V6AcmeSuites.Unit)
                     .ToList();
             }
         }

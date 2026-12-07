@@ -43,6 +43,18 @@ namespace Switchboard.Core.Policies
             set => _MaxConnections = Math.Clamp(value, 0, 100000);
         }
 
+        /// <summary>
+        /// HTTP version used for requests to the origin. Default is <see cref="OriginProtocolEnum.Http11"/>.
+        /// </summary>
+        public OriginProtocolEnum Protocol { get; set; } = OriginProtocolEnum.Http11;
+
+        /// <summary>
+        /// When true (the default), an https origin that does not support the requested HTTP version is reached
+        /// with a lower one instead (HTTP/3 to HTTP/2 to HTTP/1.1). When false the request fails, which is useful
+        /// to prove an origin really speaks the version. Ignored for h2c (HTTP/2 over http), which cannot fall back.
+        /// </summary>
+        public bool ProtocolFallback { get; set; } = true;
+
         #endregion
 
         #region Private-Members

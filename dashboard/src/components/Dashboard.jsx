@@ -23,13 +23,12 @@ function Dashboard() {
     let active = true;
     (async () => {
       try {
+        // Counts only: one-record enumerations and their TotalRecords.
         const [origins, endpoints] = await Promise.all([
-          apiClient.getOrigins(),
-          apiClient.getEndpoints(),
+          apiClient.enumerateOrigins({ maxResults: 1 }),
+          apiClient.enumerateEndpoints({ maxResults: 1 }),
         ]);
-        const empty =
-          (!Array.isArray(origins) || origins.length === 0) &&
-          (!Array.isArray(endpoints) || endpoints.length === 0);
+        const empty = (origins?.totalRecords ?? 0) === 0 && (endpoints?.totalRecords ?? 0) === 0;
         if (active && empty) startWizard();
       } catch {
         /* if we can't tell, don't nag */

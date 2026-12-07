@@ -7,6 +7,8 @@ namespace Switchboard.Core.Services
     using System.IO;
     using System.Linq;
     using System.Text.Json;
+    using System.Text.Json.Serialization;
+    using System.Threading;
     using System.Threading.Tasks;
     using SerializationHelper;
     using SyslogLogging;
@@ -15,8 +17,10 @@ namespace Switchboard.Core.Services
     using WatsonWebserver.Core.OpenApi;
     using Switchboard.Core.Client;
     using Switchboard.Core.Client.Interfaces;
+    using Switchboard.Core.Database;
     using Switchboard.Core.Models;
     using Switchboard.Core.Policies;
+    using Switchboard.Core.Security;
     using Switchboard.Core.Settings;
     using SwitchboardApiErrorResponse = Switchboard.Core.ApiErrorResponse;
 
@@ -24,7 +28,7 @@ namespace Switchboard.Core.Services
     /// Management API service.
     /// Provides REST endpoints for managing Switchboard configuration.
     /// </summary>
-    public class ManagementService : IDisposable
+    public partial class ManagementService : IDisposable
     {
         #region Public-Members
 
@@ -57,10 +61,11 @@ namespace Switchboard.Core.Services
         private LoggingModule _Logging;
         private readonly SwitchboardSettings? _SwitchboardSettings;
         private readonly string? _SettingsFilePath;
-        private readonly Serializer _Serializer = new Serializer();
+        private readonly Serializer _Serializer = CreateSerializer();
         private readonly string _Header = "[ManagementService] ";
         private bool _Disposed = false;
         private string? _CachedOpenApiDocument = null;
+        private string _ManagementDocumentPath = "/openapi.json";
         private string? _CachedSwaggerHtml = null;
         private string _ServerUrl = "";
 
@@ -85,6 +90,7 @@ namespace Switchboard.Core.Services
             "Database.TrustServerCertificate",
             "Management.Enable",
             "Management.BasePath",
+            "Management.SecretEncryptionKey",
             "OpenApi.Enable",
             "Telemetry.Enable",
             "Telemetry.ServiceName",
@@ -97,7 +103,9 @@ namespace Switchboard.Core.Services
             "Telemetry.Otlp.Endpoint",
             "Telemetry.Otlp.Protocol",
             "Telemetry.Otlp.TimeoutMs",
-            "Telemetry.Otlp.Headers"
+            "Telemetry.Otlp.Headers",
+            "ResponseCache",
+            "Acme"
         };
 
         /// <summary>
@@ -116,6 +124,7 @@ namespace Switchboard.Core.Services
             "BlockedHeaders",
             "Management.AdminToken",
             "Management.RequireAuthentication",
+            "Management.SessionLifetimeMinutes",
             "Telemetry.Traces.PropagateToOrigin",
             "Forwarding",
             "Cors",
@@ -134,7 +143,15 @@ namespace Switchboard.Core.Services
         private static readonly JsonSerializerOptions _JsonOptions = new JsonSerializerOptions
         {
             WriteIndented = true,
-            DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
+            DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+            // The listener's loaded certificate object (Webserver.Ssl.SslCertificate) cannot be serialized.
+            Converters = { new Switchboard.Core.Settings.CertificateJsonConverter(), new Switchboard.Core.Settings.CertificateCollectionJsonConverter() }
+        };
+
+        private static readonly JsonSerializerOptions _EnumerationBodyOptions = new JsonSerializerOptions
+        {
+            PropertyNameCaseInsensitive = true,
+            Converters = { new JsonStringEnumConverter(allowIntegerValues: false) }
         };
 
         #endregion
@@ -182,7 +199,16 @@ namespace Switchboard.Core.Services
         /// <param name="webserver">Webserver instance.</param>
         /// <param name="serverUrl">Server URL for OpenAPI documentation (e.g., "http://localhost:8000").</param>
         /// <param name="preflightHandler">Handler used for CORS preflight responses.</param>
-        public void InitializeRoutes(Webserver webserver, string serverUrl = "", Func<HttpContextBase, Task>? preflightHandler = null)
+        /// <param name="registerRootOpenApi">Also serve the management OpenAPI document at /openapi.json. Pass false when the
+        /// gateway OpenAPI document uses that path; the document is always available under the management base path.</param>
+        /// <param name="registerRootSwagger">Also serve the management Swagger UI at /swagger. Pass false when the gateway
+        /// Swagger UI uses that path; the UI is always available under the management base path.</param>
+        public void InitializeRoutes(
+            Webserver webserver,
+            string serverUrl = "",
+            Func<HttpContextBase, Task>? preflightHandler = null,
+            bool registerRootOpenApi = true,
+            bool registerRootSwagger = true)
         {
             if (webserver == null)
                 throw new ArgumentNullException(nameof(webserver));
@@ -197,10 +223,15 @@ namespace Switchboard.Core.Services
             string basePath = _Settings.BasePath.TrimEnd('/');
             _Logging.Info(_Header + "initializing routes at " + basePath);
 
+            // Collections: GET takes enumeration query-string parameters and POST .../enumerate takes the same query
+            // as a JSON body; both return an EnumerationResult envelope (see EnumerationQueryParser).
+
             // Origin servers
             webserver.Routes.PreAuthentication.Static.Add(HttpMethod.GET, basePath + "/origins", GetOriginsAsync);
+            webserver.Routes.PreAuthentication.Static.Add(HttpMethod.POST, basePath + "/origins/enumerate", GetOriginsAsync);
             // Health routes are registered as static so they resolve ahead of the /{guid} parameter route.
             webserver.Routes.PreAuthentication.Static.Add(HttpMethod.GET, basePath + "/origins/health", GetOriginsHealthAsync);
+            webserver.Routes.PreAuthentication.Static.Add(HttpMethod.POST, basePath + "/origins/health/enumerate", GetOriginsHealthAsync);
             webserver.Routes.PreAuthentication.Static.Add(HttpMethod.POST, basePath + "/origins", CreateOriginAsync);
             webserver.Routes.PreAuthentication.Parameter.Add(HttpMethod.GET, basePath + "/origins/{guid}/health", GetOriginHealthAsync);
             webserver.Routes.PreAuthentication.Parameter.Add(HttpMethod.GET, basePath + "/origins/{guid}", GetOriginAsync);
@@ -209,6 +240,7 @@ namespace Switchboard.Core.Services
 
             // API endpoints
             webserver.Routes.PreAuthentication.Static.Add(HttpMethod.GET, basePath + "/endpoints", GetEndpointsAsync);
+            webserver.Routes.PreAuthentication.Static.Add(HttpMethod.POST, basePath + "/endpoints/enumerate", GetEndpointsAsync);
             webserver.Routes.PreAuthentication.Static.Add(HttpMethod.POST, basePath + "/endpoints", CreateEndpointAsync);
             webserver.Routes.PreAuthentication.Parameter.Add(HttpMethod.GET, basePath + "/endpoints/{guid}", GetEndpointAsync);
             webserver.Routes.PreAuthentication.Parameter.Add(HttpMethod.PUT, basePath + "/endpoints/{guid}", UpdateEndpointAsync);
@@ -216,6 +248,7 @@ namespace Switchboard.Core.Services
 
             // Endpoint routes
             webserver.Routes.PreAuthentication.Static.Add(HttpMethod.GET, basePath + "/routes", GetRoutesAsync);
+            webserver.Routes.PreAuthentication.Static.Add(HttpMethod.POST, basePath + "/routes/enumerate", GetRoutesAsync);
             webserver.Routes.PreAuthentication.Static.Add(HttpMethod.POST, basePath + "/routes", CreateRouteAsync);
             webserver.Routes.PreAuthentication.Parameter.Add(HttpMethod.GET, basePath + "/routes/{id}", GetRouteAsync);
             webserver.Routes.PreAuthentication.Parameter.Add(HttpMethod.PUT, basePath + "/routes/{id}", UpdateRouteAsync);
@@ -223,12 +256,14 @@ namespace Switchboard.Core.Services
 
             // Endpoint-origin mappings
             webserver.Routes.PreAuthentication.Static.Add(HttpMethod.GET, basePath + "/mappings", GetMappingsAsync);
+            webserver.Routes.PreAuthentication.Static.Add(HttpMethod.POST, basePath + "/mappings/enumerate", GetMappingsAsync);
             webserver.Routes.PreAuthentication.Static.Add(HttpMethod.POST, basePath + "/mappings", CreateMappingAsync);
             webserver.Routes.PreAuthentication.Parameter.Add(HttpMethod.GET, basePath + "/mappings/{id}", GetMappingAsync);
             webserver.Routes.PreAuthentication.Parameter.Add(HttpMethod.DELETE, basePath + "/mappings/{id}", DeleteMappingAsync);
 
             // URL rewrites
             webserver.Routes.PreAuthentication.Static.Add(HttpMethod.GET, basePath + "/rewrites", GetRewritesAsync);
+            webserver.Routes.PreAuthentication.Static.Add(HttpMethod.POST, basePath + "/rewrites/enumerate", GetRewritesAsync);
             webserver.Routes.PreAuthentication.Static.Add(HttpMethod.POST, basePath + "/rewrites", CreateRewriteAsync);
             webserver.Routes.PreAuthentication.Parameter.Add(HttpMethod.GET, basePath + "/rewrites/{id}", GetRewriteAsync);
             webserver.Routes.PreAuthentication.Parameter.Add(HttpMethod.PUT, basePath + "/rewrites/{id}", UpdateRewriteAsync);
@@ -236,12 +271,14 @@ namespace Switchboard.Core.Services
 
             // Blocked headers
             webserver.Routes.PreAuthentication.Static.Add(HttpMethod.GET, basePath + "/headers", GetBlockedHeadersAsync);
+            webserver.Routes.PreAuthentication.Static.Add(HttpMethod.POST, basePath + "/headers/enumerate", GetBlockedHeadersAsync);
             webserver.Routes.PreAuthentication.Static.Add(HttpMethod.POST, basePath + "/headers", CreateBlockedHeaderAsync);
             webserver.Routes.PreAuthentication.Parameter.Add(HttpMethod.GET, basePath + "/headers/{id}", GetBlockedHeaderAsync);
             webserver.Routes.PreAuthentication.Parameter.Add(HttpMethod.DELETE, basePath + "/headers/{id}", DeleteBlockedHeaderAsync);
 
             // Users
             webserver.Routes.PreAuthentication.Static.Add(HttpMethod.GET, basePath + "/users", GetUsersAsync);
+            webserver.Routes.PreAuthentication.Static.Add(HttpMethod.POST, basePath + "/users/enumerate", GetUsersAsync);
             webserver.Routes.PreAuthentication.Static.Add(HttpMethod.POST, basePath + "/users", CreateUserAsync);
             webserver.Routes.PreAuthentication.Parameter.Add(HttpMethod.GET, basePath + "/users/{guid}", GetUserAsync);
             webserver.Routes.PreAuthentication.Parameter.Add(HttpMethod.PUT, basePath + "/users/{guid}", UpdateUserAsync);
@@ -249,6 +286,7 @@ namespace Switchboard.Core.Services
 
             // Credentials
             webserver.Routes.PreAuthentication.Static.Add(HttpMethod.GET, basePath + "/credentials", GetCredentialsAsync);
+            webserver.Routes.PreAuthentication.Static.Add(HttpMethod.POST, basePath + "/credentials/enumerate", GetCredentialsAsync);
             webserver.Routes.PreAuthentication.Static.Add(HttpMethod.POST, basePath + "/credentials", CreateCredentialAsync);
             webserver.Routes.PreAuthentication.Parameter.Add(HttpMethod.GET, basePath + "/credentials/{guid}", GetCredentialAsync);
             webserver.Routes.PreAuthentication.Parameter.Add(HttpMethod.PUT, basePath + "/credentials/{guid}", UpdateCredentialAsync);
@@ -257,8 +295,7 @@ namespace Switchboard.Core.Services
 
             // Request history
             webserver.Routes.PreAuthentication.Static.Add(HttpMethod.GET, basePath + "/history", GetRequestHistoryAsync);
-            webserver.Routes.PreAuthentication.Static.Add(HttpMethod.GET, basePath + "/history/recent", GetRecentHistoryAsync);
-            webserver.Routes.PreAuthentication.Static.Add(HttpMethod.GET, basePath + "/history/failed", GetFailedHistoryAsync);
+            webserver.Routes.PreAuthentication.Static.Add(HttpMethod.POST, basePath + "/history/enumerate", GetRequestHistoryAsync);
             webserver.Routes.PreAuthentication.Parameter.Add(HttpMethod.GET, basePath + "/history/{id}", GetHistoryByIdAsync);
             webserver.Routes.PreAuthentication.Parameter.Add(HttpMethod.DELETE, basePath + "/history/{id}", DeleteHistoryAsync);
             webserver.Routes.PreAuthentication.Static.Add(HttpMethod.POST, basePath + "/history/cleanup", RunHistoryCleanupAsync);
@@ -281,38 +318,57 @@ namespace Switchboard.Core.Services
             // Current user
             webserver.Routes.PreAuthentication.Static.Add(HttpMethod.GET, basePath + "/me", GetCurrentUserAsync);
 
-            // OpenAPI and Swagger UI for Management API (at root path for discoverability)
-            webserver.Routes.PreAuthentication.Static.Add(
-                HttpMethod.GET,
-                "/openapi.json",
-                GetManagementOpenApiAsync,
-                openApiMetadata: BuildOpenApiDocumentMetadata());
-            webserver.Routes.PreAuthentication.Static.Add(
-                HttpMethod.GET,
-                "/swagger",
-                GetManagementSwaggerUiAsync,
-                openApiMetadata: BuildSwaggerUiMetadata());
+            // Sign-in, sessions, passwords, and credential token reveal (ManagementService.Auth.cs)
+            InitializeAuthRoutes(webserver, basePath);
+            InitializeCacheRoutes(webserver, basePath);
+            InitializeAcmeRoutes(webserver, basePath);
 
-            if (preflightHandler != null)
+            // OpenAPI and Swagger UI for the management API. They are always served under the management base path,
+            // which can never clash with gateway routes, and also at the root paths for discoverability unless the
+            // gateway OpenAPI document or Swagger UI already uses them.
+            List<string> documentPaths = new List<string> { basePath + "/openapi.json" };
+            if (registerRootOpenApi) documentPaths.Add("/openapi.json");
+            List<string> swaggerPaths = new List<string> { basePath + "/swagger" };
+            if (registerRootSwagger) swaggerPaths.Add("/swagger");
+
+            foreach (string path in documentPaths)
             {
                 webserver.Routes.PreAuthentication.Static.Add(
-                    HttpMethod.OPTIONS,
-                    "/openapi.json",
-                    preflightHandler,
-                    openApiMetadata: BuildPreflightMetadata("OpenAPI document"));
-                webserver.Routes.PreAuthentication.Static.Add(
-                    HttpMethod.OPTIONS,
-                    "/swagger",
-                    preflightHandler,
-                    openApiMetadata: BuildPreflightMetadata("Swagger UI"));
+                    HttpMethod.GET,
+                    path,
+                    GetManagementOpenApiAsync,
+                    openApiMetadata: BuildOpenApiDocumentMetadata());
+                if (preflightHandler != null)
+                    webserver.Routes.PreAuthentication.Static.Add(
+                        HttpMethod.OPTIONS,
+                        path,
+                        preflightHandler,
+                        openApiMetadata: BuildPreflightMetadata("OpenAPI document"));
             }
+
+            foreach (string path in swaggerPaths)
+            {
+                webserver.Routes.PreAuthentication.Static.Add(
+                    HttpMethod.GET,
+                    path,
+                    GetManagementSwaggerUiAsync,
+                    openApiMetadata: BuildSwaggerUiMetadata());
+                if (preflightHandler != null)
+                    webserver.Routes.PreAuthentication.Static.Add(
+                        HttpMethod.OPTIONS,
+                        path,
+                        preflightHandler,
+                        openApiMetadata: BuildPreflightMetadata("Swagger UI"));
+            }
+
+            _ManagementDocumentPath = basePath + "/openapi.json";
 
             // Pre-generate OpenAPI document
             try
             {
                 SwitchboardOpenApiDocumentGenerator generator = new SwitchboardOpenApiDocumentGenerator();
                 _CachedOpenApiDocument = generator.GenerateManagementApiDocument(basePath, _ServerUrl);
-                _CachedSwaggerHtml = SwaggerUiHandler.GenerateHtml("/openapi.json", "Switchboard Management API");
+                _CachedSwaggerHtml = SwaggerUiHandler.GenerateHtml(_ManagementDocumentPath, "Switchboard Management API");
                 _Logging.Debug(_Header + "Management API OpenAPI document generated successfully");
             }
             catch (Exception ex)
@@ -321,8 +377,10 @@ namespace Switchboard.Core.Services
             }
 
             _Logging.Info(_Header + "routes initialized successfully");
-            _Logging.Info(_Header + "management API OpenAPI document available at /openapi.json");
-            _Logging.Info(_Header + "management API Swagger UI available at /swagger");
+            _Logging.Info(_Header + "management API OpenAPI document available at " + String.Join(", ", documentPaths));
+            _Logging.Info(_Header + "management API Swagger UI available at " + String.Join(", ", swaggerPaths));
+            if (!registerRootOpenApi || !registerRootSwagger)
+                _Logging.Info(_Header + "the gateway OpenAPI document uses the root path; the management document is served under " + basePath);
         }
 
         /// <summary>
@@ -355,8 +413,12 @@ namespace Switchboard.Core.Services
                 return false;
 
             // Check for static admin token from settings
-            if (!String.IsNullOrWhiteSpace(_Settings.AdminToken) && token == _Settings.AdminToken)
+            if (IsAdminToken(token))
                 return true;
+
+            // Sign-in session tokens from POST /login
+            if (TryAuthenticateSession(ctx, token, out bool sessionAllowed))
+                return sessionAllowed;
 
             // Validate against database credentials
             try
@@ -392,8 +454,12 @@ namespace Switchboard.Core.Services
                 return false;
 
             // Admin token has full access
-            if (!String.IsNullOrWhiteSpace(_Settings.AdminToken) && token == _Settings.AdminToken)
+            if (IsAdminToken(token))
                 return true;
+
+            // Sign-in sessions have the access of their user, who is never read-only
+            if (TryAuthenticateSession(ctx, token, out bool sessionAllowed))
+                return sessionAllowed;
 
             // Check if the credential is read-only
             try
@@ -407,9 +473,46 @@ namespace Switchboard.Core.Services
             }
         }
 
+        private string DescribeAuthenticationFailure(HttpContextBase ctx)
+        {
+            string? authHeader = ctx.Request.Headers.Get("Authorization");
+            if (String.IsNullOrWhiteSpace(authHeader))
+                return "No Authorization header was sent. Send 'Authorization: Bearer <token>'.";
+            if (!authHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+                return "The Authorization header must use the Bearer scheme.";
+
+            string token = authHeader.Substring(7).Trim();
+            if (String.IsNullOrWhiteSpace(token))
+                return "The bearer token is empty.";
+
+            string? sessionProblem = DescribeSessionFailure(token);
+            if (sessionProblem != null)
+                return sessionProblem;
+
+            try
+            {
+                Credential? credential = _Client.Credentials.ValidateBearerTokenAsync(token, ctx.Token).GetAwaiter().GetResult();
+                if (credential != null && credential.ApiKeyEndpoints.Count > 0)
+                    return "This credential is a gateway API key (it has API key endpoints) and cannot be used with the management API.";
+
+                UserMaster? user = _Client.Credentials.GetUserByBearerTokenAsync(token, ctx.Token).GetAwaiter().GetResult();
+                if (user != null && !user.Active)
+                    return "The user that owns this token is inactive.";
+                if (credential == null && user == null)
+                    return "The bearer token is not recognized. Check the admin token or credential.";
+            }
+            catch
+            {
+            }
+
+            return "The bearer token was not accepted.";
+        }
+
         private async Task SendUnauthorized(HttpContextBase ctx)
         {
-            SwitchboardApiErrorResponse error = new SwitchboardApiErrorResponse(ApiErrorEnum.AuthenticationFailed);
+            if (IsPasswordChangeBlocked(ctx)) { await SendPasswordChangeRequired(ctx).ConfigureAwait(false); return; }
+
+            SwitchboardApiErrorResponse error = new SwitchboardApiErrorResponse(ApiErrorEnum.AuthenticationFailed, description: DescribeAuthenticationFailure(ctx));
             ctx.Response.StatusCode = error.StatusCode;
             ctx.Response.ContentType = "application/json";
             string response = JsonSerializer.Serialize(error, _JsonOptions);
@@ -484,6 +587,57 @@ namespace Switchboard.Core.Services
             await ctx.Response.Send(response).ConfigureAwait(false);
         }
 
+        // Shared handler for every collection route. GET reads the query string through EnumerationQueryParser;
+        // POST .../enumerate reads the query class from the JSON body (an empty body means the defaults). A
+        // malformed parameter, body, status filter, or continuation token returns 400 naming the parameter.
+        private async Task SendEnumerationAsync<TQuery, T>(
+            HttpContextBase ctx,
+            Func<TQuery, CancellationToken, Task<EnumerationResult<T>>> fetch) where TQuery : EnumerationQuery, new()
+        {
+            try
+            {
+                if (!AuthenticateRequest(ctx)) { await SendUnauthorized(ctx).ConfigureAwait(false); return; }
+
+                TQuery query;
+                if (ctx.Request.Method == HttpMethod.POST)
+                {
+                    byte[]? data = ctx.Request.DataAsBytes;
+                    if (data == null || data.Length < 1)
+                    {
+                        query = new TQuery();
+                    }
+                    else
+                    {
+                        TQuery? parsed;
+                        try
+                        {
+                            parsed = JsonSerializer.Deserialize<TQuery>(data, _EnumerationBodyOptions);
+                        }
+                        catch (JsonException je)
+                        {
+                            string path = String.IsNullOrEmpty(je.Path) || je.Path == "$" ? "body" : je.Path.TrimStart('$', '.');
+                            await SendBadRequest(ctx, "Invalid enumeration query: '" + path + "' is malformed.").ConfigureAwait(false);
+                            return;
+                        }
+                        query = parsed ?? new TQuery();
+                    }
+                }
+                else
+                {
+                    if (!EnumerationQueryParser.TryParse(ctx.Request.Query.Elements, out query, out string? error))
+                    {
+                        await SendBadRequest(ctx, error ?? "Invalid enumeration query.").ConfigureAwait(false);
+                        return;
+                    }
+                }
+
+                EnumerationResult<T> result = await fetch(query, ctx.Token).ConfigureAwait(false);
+                await SendOk(ctx, result).ConfigureAwait(false);
+            }
+            catch (EnumerationQueryException eqe) { await SendBadRequest(ctx, eqe.Describe()).ConfigureAwait(false); }
+            catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
+        }
+
         private Task<T?> ReadBody<T>(HttpContextBase ctx) where T : class
         {
             try
@@ -512,18 +666,7 @@ namespace Switchboard.Core.Services
 
         private async Task GetOriginsAsync(HttpContextBase ctx)
         {
-            try
-            {
-                if (!AuthenticateRequest(ctx)) { await SendUnauthorized(ctx).ConfigureAwait(false); return; }
-
-                string? searchTerm = ctx.Request.Query.Elements["search"];
-                int skip = Int32.TryParse(ctx.Request.Query.Elements["skip"], out int skipVal) ? skipVal : 0;
-                int? take = Int32.TryParse(ctx.Request.Query.Elements["take"], out int takeVal) ? takeVal : (int?)null;
-
-                List<OriginServerConfig> origins = await _Client.OriginServers.GetAllAsync(searchTerm, skip, take, ctx.Token).ConfigureAwait(false);
-                await SendOk(ctx, origins).ConfigureAwait(false);
-            }
-            catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
+            await SendEnumerationAsync<EnumerationQuery, OriginServerConfig>(ctx, _Client.OriginServers.EnumerateAsync).ConfigureAwait(false);
         }
 
         private async Task CreateOriginAsync(HttpContextBase ctx)
@@ -611,20 +754,60 @@ namespace Switchboard.Core.Services
 
         private async Task GetOriginsHealthAsync(HttpContextBase ctx)
         {
-            try
+            await SendEnumerationAsync<EnumerationQuery, OriginServerHealthStatus>(ctx, EnumerateOriginHealthAsync).ConfigureAwait(false);
+        }
+
+        // Health lives in memory on the live origins, so it is filtered, ordered, and paged here with the same
+        // semantics as the database-backed collections. Origins have no creation time in memory, so the Created
+        // orderings sort by Identifier and the created-time filters do not apply.
+        private Task<EnumerationResult<OriginServerHealthStatus>> EnumerateOriginHealthAsync(EnumerationQuery query, CancellationToken token)
+        {
+            System.Diagnostics.Stopwatch stopwatch = System.Diagnostics.Stopwatch.StartNew();
+            List<OriginServerHealthStatus> statuses = new List<OriginServerHealthStatus>();
+            if (_SwitchboardSettings?.Origins != null)
             {
-                if (!AuthenticateRequest(ctx)) { await SendUnauthorized(ctx).ConfigureAwait(false); return; }
-
-                List<OriginServerHealthStatus> statuses = new List<OriginServerHealthStatus>();
-                if (_SwitchboardSettings?.Origins != null)
-                {
-                    foreach (OriginServer origin in _SwitchboardSettings.Origins)
-                        statuses.Add(OriginServerHealthStatus.FromOrigin(origin));
-                }
-
-                await SendOk(ctx, statuses).ConfigureAwait(false);
+                foreach (OriginServer origin in _SwitchboardSettings.Origins.ToList())
+                    statuses.Add(OriginServerHealthStatus.FromOrigin(origin));
             }
-            catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
+
+            if (!String.IsNullOrEmpty(query.Search))
+            {
+                string term = query.Search;
+                statuses = statuses
+                    .Where(s => s.Identifier.Contains(term, StringComparison.OrdinalIgnoreCase)
+                        || (s.Name != null && s.Name.Contains(term, StringComparison.OrdinalIgnoreCase)))
+                    .ToList();
+            }
+
+            bool byName = query.Ordering == EnumerationOrderEnum.NameAscending || query.Ordering == EnumerationOrderEnum.NameDescending;
+            bool descending = query.Ordering == EnumerationOrderEnum.CreatedDescending || query.Ordering == EnumerationOrderEnum.NameDescending;
+            Comparison<OriginServerHealthStatus> compare = (a, b) =>
+            {
+                int c = byName ? String.CompareOrdinal(a.Name ?? "", b.Name ?? "") : 0;
+                if (c == 0) c = String.CompareOrdinal(a.Identifier, b.Identifier);
+                return descending ? -c : c;
+            };
+            statuses.Sort(compare);
+
+            int start = query.Skip;
+            int skipReported = query.Skip;
+            if (!String.IsNullOrEmpty(query.ContinuationToken))
+            {
+                string identifier = ContinuationTokenCodec.Decode(query.ContinuationToken);
+                int index = statuses.FindIndex(s => String.Equals(s.Identifier, identifier, StringComparison.Ordinal));
+                if (index < 0)
+                    throw new EnumerationQueryException("continuationToken", "Invalid 'continuationToken': the record it refers to no longer exists; restart the enumeration.");
+                start = index + 1;
+                skipReported = 0;
+            }
+
+            List<OriginServerHealthStatus> page = statuses.Skip(start).Take(query.MaxResults).ToList();
+            long remaining = Math.Max(0, statuses.Count - start - page.Count);
+            string? next = page.Count > 0 ? ContinuationTokenCodec.Encode(page[page.Count - 1].Identifier) : null;
+            EnumerationResult<OriginServerHealthStatus> result = EnumerationResult<OriginServerHealthStatus>.Build(
+                query, skipReported, statuses.Count, remaining, page, next);
+            result.TotalMs = Math.Round(stopwatch.Elapsed.TotalMilliseconds, 2);
+            return Task.FromResult(result);
         }
 
         private async Task GetOriginHealthAsync(HttpContextBase ctx)
@@ -662,18 +845,7 @@ namespace Switchboard.Core.Services
 
         private async Task GetEndpointsAsync(HttpContextBase ctx)
         {
-            try
-            {
-                if (!AuthenticateRequest(ctx)) { await SendUnauthorized(ctx).ConfigureAwait(false); return; }
-
-                string? searchTerm = ctx.Request.Query.Elements["search"];
-                int skip = Int32.TryParse(ctx.Request.Query.Elements["skip"], out int skipVal) ? skipVal : 0;
-                int? take = Int32.TryParse(ctx.Request.Query.Elements["take"], out int takeVal) ? takeVal : (int?)null;
-
-                List<ApiEndpointConfig> endpoints = await _Client.ApiEndpoints.GetAllAsync(searchTerm, skip, take, ctx.Token).ConfigureAwait(false);
-                await SendOk(ctx, endpoints).ConfigureAwait(false);
-            }
-            catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
+            await SendEnumerationAsync<EnumerationQuery, ApiEndpointConfig>(ctx, _Client.ApiEndpoints.EnumerateAsync).ConfigureAwait(false);
         }
 
         private async Task CreateEndpointAsync(HttpContextBase ctx)
@@ -730,11 +902,15 @@ namespace Switchboard.Core.Services
                 // The identifier is the primary key; the URL GUID identifies the record to update.
                 config.Identifier = existing.Identifier;
 
-                List<EndpointOriginMapping> allMappings = await _Client.EndpointOriginMappings.GetAllAsync(0, null, ctx.Token).ConfigureAwait(false);
-                List<string> bound = allMappings
-                    .Where(m => String.Equals(m.EndpointIdentifier, existing.Identifier, StringComparison.Ordinal))
-                    .Select(m => m.OriginIdentifier)
-                    .ToList();
+                MappingEnumerationQuery boundQuery = EnumerationPager.CreationOrder<MappingEnumerationQuery>();
+                boundQuery.EndpointIdentifier = existing.Identifier;
+                List<string> bound = new List<string>();
+                await foreach (EndpointOriginMapping m in EnumerationPager.WalkAsync<MappingEnumerationQuery, EndpointOriginMapping>(
+                    _Client.EndpointOriginMappings.EnumerateAsync, boundQuery, ctx.Token).ConfigureAwait(false))
+                {
+                    if (String.Equals(m.EndpointIdentifier, existing.Identifier, StringComparison.Ordinal))
+                        bound.Add(m.OriginIdentifier);
+                }
                 if (!await ValidateEndpointPoliciesAsync(ctx, config, bound).ConfigureAwait(false)) return;
                 ApiEndpointConfig updated = await _Client.ApiEndpoints.UpdateAsync(config, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "updated endpoint " + updated.Identifier);
@@ -769,17 +945,7 @@ namespace Switchboard.Core.Services
 
         private async Task GetRoutesAsync(HttpContextBase ctx)
         {
-            try
-            {
-                if (!AuthenticateRequest(ctx)) { await SendUnauthorized(ctx).ConfigureAwait(false); return; }
-
-                int skip = Int32.TryParse(ctx.Request.Query.Elements["skip"], out int skipVal) ? skipVal : 0;
-                int? take = Int32.TryParse(ctx.Request.Query.Elements["take"], out int takeVal) ? takeVal : (int?)null;
-
-                List<EndpointRoute> routes = await _Client.EndpointRoutes.GetAllAsync(skip, take, ctx.Token).ConfigureAwait(false);
-                await SendOk(ctx, routes).ConfigureAwait(false);
-            }
-            catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
+            await SendEnumerationAsync<RouteEnumerationQuery, EndpointRoute>(ctx, _Client.EndpointRoutes.EnumerateAsync).ConfigureAwait(false);
         }
 
         private async Task CreateRouteAsync(HttpContextBase ctx)
@@ -794,6 +960,12 @@ namespace Switchboard.Core.Services
                 if (!RouteMatcher.TryParsePattern(route.UrlPattern, out _, out string patternError))
                 {
                     await SendBadRequest(ctx, "Invalid URL pattern '" + route.UrlPattern + "': " + patternError).ConfigureAwait(false);
+                    return;
+                }
+
+                if (!await _Client.ApiEndpoints.ExistsByIdentifierAsync(route.EndpointIdentifier, ctx.Token).ConfigureAwait(false))
+                {
+                    await SendBadRequest(ctx, "Endpoint '" + route.EndpointIdentifier + "' does not exist").ConfigureAwait(false);
                     return;
                 }
 
@@ -840,6 +1012,12 @@ namespace Switchboard.Core.Services
                 }
 
                 route.Id = id;
+                if (!await _Client.ApiEndpoints.ExistsByIdentifierAsync(route.EndpointIdentifier, ctx.Token).ConfigureAwait(false))
+                {
+                    await SendBadRequest(ctx, "Endpoint '" + route.EndpointIdentifier + "' does not exist").ConfigureAwait(false);
+                    return;
+                }
+
                 EndpointRoute updated = await _Client.EndpointRoutes.UpdateAsync(route, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "updated route " + updated.Id);
                 await SendOk(ctx, updated).ConfigureAwait(false);
@@ -873,17 +1051,7 @@ namespace Switchboard.Core.Services
 
         private async Task GetMappingsAsync(HttpContextBase ctx)
         {
-            try
-            {
-                if (!AuthenticateRequest(ctx)) { await SendUnauthorized(ctx).ConfigureAwait(false); return; }
-
-                int skip = Int32.TryParse(ctx.Request.Query.Elements["skip"], out int skipVal) ? skipVal : 0;
-                int? take = Int32.TryParse(ctx.Request.Query.Elements["take"], out int takeVal) ? takeVal : (int?)null;
-
-                List<EndpointOriginMapping> mappings = await _Client.EndpointOriginMappings.GetAllAsync(skip, take, ctx.Token).ConfigureAwait(false);
-                await SendOk(ctx, mappings).ConfigureAwait(false);
-            }
-            catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
+            await SendEnumerationAsync<MappingEnumerationQuery, EndpointOriginMapping>(ctx, _Client.EndpointOriginMappings.EnumerateAsync).ConfigureAwait(false);
         }
 
         private async Task CreateMappingAsync(HttpContextBase ctx)
@@ -895,6 +1063,18 @@ namespace Switchboard.Core.Services
 
                 EndpointOriginMapping? mapping = await ReadBody<EndpointOriginMapping>(ctx).ConfigureAwait(false);
                 if (mapping == null) { await SendBadRequest(ctx, "Invalid request body").ConfigureAwait(false); return; }
+
+                if (!await _Client.ApiEndpoints.ExistsByIdentifierAsync(mapping.EndpointIdentifier, ctx.Token).ConfigureAwait(false))
+                {
+                    await SendBadRequest(ctx, "Endpoint '" + mapping.EndpointIdentifier + "' does not exist").ConfigureAwait(false);
+                    return;
+                }
+
+                if (!await _Client.OriginServers.ExistsByIdentifierAsync(mapping.OriginIdentifier, ctx.Token).ConfigureAwait(false))
+                {
+                    await SendBadRequest(ctx, "Origin '" + mapping.OriginIdentifier + "' does not exist").ConfigureAwait(false);
+                    return;
+                }
 
                 EndpointOriginMapping created = await _Client.EndpointOriginMappings.CreateAsync(mapping, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "created mapping " + created.Id);
@@ -946,17 +1126,7 @@ namespace Switchboard.Core.Services
 
         private async Task GetRewritesAsync(HttpContextBase ctx)
         {
-            try
-            {
-                if (!AuthenticateRequest(ctx)) { await SendUnauthorized(ctx).ConfigureAwait(false); return; }
-
-                int skip = Int32.TryParse(ctx.Request.Query.Elements["skip"], out int skipVal) ? skipVal : 0;
-                int? take = Int32.TryParse(ctx.Request.Query.Elements["take"], out int takeVal) ? takeVal : (int?)null;
-
-                List<UrlRewrite> rewrites = await _Client.UrlRewrites.GetAllAsync(skip, take, ctx.Token).ConfigureAwait(false);
-                await SendOk(ctx, rewrites).ConfigureAwait(false);
-            }
-            catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
+            await SendEnumerationAsync<RewriteEnumerationQuery, UrlRewrite>(ctx, _Client.UrlRewrites.EnumerateAsync).ConfigureAwait(false);
         }
 
         private async Task CreateRewriteAsync(HttpContextBase ctx)
@@ -971,6 +1141,12 @@ namespace Switchboard.Core.Services
                 if (!RouteMatcher.TryParsePattern(rewrite.SourcePattern, out _, out string patternError))
                 {
                     await SendBadRequest(ctx, "Invalid source pattern '" + rewrite.SourcePattern + "': " + patternError).ConfigureAwait(false);
+                    return;
+                }
+
+                if (!await _Client.ApiEndpoints.ExistsByIdentifierAsync(rewrite.EndpointIdentifier, ctx.Token).ConfigureAwait(false))
+                {
+                    await SendBadRequest(ctx, "Endpoint '" + rewrite.EndpointIdentifier + "' does not exist").ConfigureAwait(false);
                     return;
                 }
 
@@ -1017,6 +1193,12 @@ namespace Switchboard.Core.Services
                 }
 
                 rewrite.Id = id;
+                if (!await _Client.ApiEndpoints.ExistsByIdentifierAsync(rewrite.EndpointIdentifier, ctx.Token).ConfigureAwait(false))
+                {
+                    await SendBadRequest(ctx, "Endpoint '" + rewrite.EndpointIdentifier + "' does not exist").ConfigureAwait(false);
+                    return;
+                }
+
                 UrlRewrite updated = await _Client.UrlRewrites.UpdateAsync(rewrite, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "updated rewrite " + updated.Id);
                 await SendOk(ctx, updated).ConfigureAwait(false);
@@ -1050,17 +1232,7 @@ namespace Switchboard.Core.Services
 
         private async Task GetBlockedHeadersAsync(HttpContextBase ctx)
         {
-            try
-            {
-                if (!AuthenticateRequest(ctx)) { await SendUnauthorized(ctx).ConfigureAwait(false); return; }
-
-                int skip = Int32.TryParse(ctx.Request.Query.Elements["skip"], out int skipVal) ? skipVal : 0;
-                int? take = Int32.TryParse(ctx.Request.Query.Elements["take"], out int takeVal) ? takeVal : (int?)null;
-
-                List<BlockedHeader> headers = await _Client.BlockedHeaders.GetAllAsync(skip, take, ctx.Token).ConfigureAwait(false);
-                await SendOk(ctx, headers).ConfigureAwait(false);
-            }
-            catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
+            await SendEnumerationAsync<EnumerationQuery, BlockedHeader>(ctx, _Client.BlockedHeaders.EnumerateAsync).ConfigureAwait(false);
         }
 
         private async Task CreateBlockedHeaderAsync(HttpContextBase ctx)
@@ -1123,18 +1295,7 @@ namespace Switchboard.Core.Services
 
         private async Task GetUsersAsync(HttpContextBase ctx)
         {
-            try
-            {
-                if (!AuthenticateRequest(ctx)) { await SendUnauthorized(ctx).ConfigureAwait(false); return; }
-
-                string? searchTerm = ctx.Request.Query.Elements["search"];
-                int skip = Int32.TryParse(ctx.Request.Query.Elements["skip"], out int skipVal) ? skipVal : 0;
-                int? take = Int32.TryParse(ctx.Request.Query.Elements["take"], out int takeVal) ? takeVal : (int?)null;
-
-                List<UserMaster> users = await _Client.Users.GetAllAsync(searchTerm, skip, take, ctx.Token).ConfigureAwait(false);
-                await SendOk(ctx, users).ConfigureAwait(false);
-            }
-            catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
+            await SendEnumerationAsync<UserEnumerationQuery, UserMaster>(ctx, _Client.Users.EnumerateAsync).ConfigureAwait(false);
         }
 
         private async Task CreateUserAsync(HttpContextBase ctx)
@@ -1146,6 +1307,7 @@ namespace Switchboard.Core.Services
 
                 UserMaster? user = await ReadBody<UserMaster>(ctx).ConfigureAwait(false);
                 if (user == null) { await SendBadRequest(ctx, "Invalid request body").ConfigureAwait(false); return; }
+                ClearPasswordFields(user);
 
                 UserMaster created = await _Client.Users.CreateAsync(user, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "created user " + created.Username);
@@ -1186,7 +1348,9 @@ namespace Switchboard.Core.Services
                 if (user == null) { await SendBadRequest(ctx, "Invalid request body").ConfigureAwait(false); return; }
 
                 user.GUID = guid;
+                await PreservePasswordFieldsAsync(user, ctx.Token).ConfigureAwait(false);
                 UserMaster updated = await _Client.Users.UpdateAsync(user, ctx.Token).ConfigureAwait(false);
+                if (!updated.Active) EndUserSessions(updated.GUID, "deactivated");
                 _Logging.Info(_Header + "updated user " + updated.Username);
                 CredentialsChanged?.Invoke();
                 await SendOk(ctx, updated).ConfigureAwait(false);
@@ -1208,6 +1372,7 @@ namespace Switchboard.Core.Services
                 if (existing == null) { await SendNotFound(ctx, "User not found").ConfigureAwait(false); return; }
 
                 await _Client.Users.DeleteByGuidAsync(guid, ctx.Token).ConfigureAwait(false);
+                EndUserSessions(guid, "deleted");
                 _Logging.Info(_Header + "deleted user " + existing.Username);
                 CredentialsChanged?.Invoke();
                 await SendNoContent(ctx).ConfigureAwait(false);
@@ -1221,18 +1386,7 @@ namespace Switchboard.Core.Services
 
         private async Task GetCredentialsAsync(HttpContextBase ctx)
         {
-            try
-            {
-                if (!AuthenticateRequest(ctx)) { await SendUnauthorized(ctx).ConfigureAwait(false); return; }
-
-                string? searchTerm = ctx.Request.Query.Elements["search"];
-                int skip = Int32.TryParse(ctx.Request.Query.Elements["skip"], out int skipVal) ? skipVal : 0;
-                int? take = Int32.TryParse(ctx.Request.Query.Elements["take"], out int takeVal) ? takeVal : (int?)null;
-
-                List<Credential> credentials = await _Client.Credentials.GetAllAsync(searchTerm, skip, take, ctx.Token).ConfigureAwait(false);
-                await SendOk(ctx, credentials).ConfigureAwait(false);
-            }
-            catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
+            await SendEnumerationAsync<CredentialEnumerationQuery, Credential>(ctx, _Client.Credentials.EnumerateAsync).ConfigureAwait(false);
         }
 
         private async Task CreateCredentialAsync(HttpContextBase ctx)
@@ -1244,6 +1398,14 @@ namespace Switchboard.Core.Services
 
                 Credential? credential = await ReadBody<Credential>(ctx).ConfigureAwait(false);
                 if (credential == null) { await SendBadRequest(ctx, "Invalid request body").ConfigureAwait(false); return; }
+                List<string> credentialProblems = PolicyValidator.ValidateCredential(credential.ApiKeyEndpoints);
+                if (credentialProblems.Count > 0) { await SendBadRequest(ctx, "Invalid credential: " + String.Join("; ", credentialProblems)).ConfigureAwait(false); return; }
+
+                if (!await _Client.Users.ExistsByGuidAsync(credential.UserGUID, ctx.Token).ConfigureAwait(false))
+                {
+                    await SendBadRequest(ctx, "User '" + credential.UserGUID + "' does not exist").ConfigureAwait(false);
+                    return;
+                }
 
                 Credential created = await _Client.Credentials.CreateAsync(credential, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "created credential " + created.GUID);
@@ -1285,8 +1447,11 @@ namespace Switchboard.Core.Services
 
                 Credential? credential = await ReadBody<Credential>(ctx).ConfigureAwait(false);
                 if (credential == null) { await SendBadRequest(ctx, "Invalid request body").ConfigureAwait(false); return; }
+                List<string> credentialProblems = PolicyValidator.ValidateCredential(credential.ApiKeyEndpoints);
+                if (credentialProblems.Count > 0) { await SendBadRequest(ctx, "Invalid credential: " + String.Join("; ", credentialProblems)).ConfigureAwait(false); return; }
 
                 credential.GUID = guid;
+                PreserveCredentialToken(credential, existingCredential);
                 Credential updated = await _Client.Credentials.UpdateAsync(credential, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "updated credential " + updated.GUID);
                 CredentialsChanged?.Invoke();
@@ -1343,80 +1508,35 @@ namespace Switchboard.Core.Services
 
         private async Task GetRequestHistoryAsync(HttpContextBase ctx)
         {
-            try
-            {
-                if (!AuthenticateRequest(ctx)) { await SendUnauthorized(ctx).ConfigureAwait(false); return; }
-
-                int skip = Int32.TryParse(ctx.Request.Query.Elements["skip"], out int skipVal) ? skipVal : 0;
-                int? take = Int32.TryParse(ctx.Request.Query.Elements["take"], out int takeVal) ? takeVal : (int?)null;
-
-                // Check for filter parameters
-                string? startStr = ctx.Request.Query.Elements["start"];
-                string? endStr = ctx.Request.Query.Elements["end"];
-                string? endpointGuidStr = ctx.Request.Query.Elements["endpoint"];
-                string? originGuidStr = ctx.Request.Query.Elements["origin"];
-
-                List<Models.RequestHistory> history;
-
-                if (!String.IsNullOrEmpty(startStr) && !String.IsNullOrEmpty(endStr))
-                {
-                    if (TryParseUtc(startStr, out DateTime start) && TryParseUtc(endStr, out DateTime end))
-                    {
-                        history = await _Client.RequestHistory.GetByTimeRangeAsync(start, end, skip, take, ctx.Token).ConfigureAwait(false);
-                    }
-                    else
-                    {
-                        await SendBadRequest(ctx, "Invalid date format").ConfigureAwait(false);
-                        return;
-                    }
-                }
-                else if (!String.IsNullOrEmpty(endpointGuidStr) && Guid.TryParse(endpointGuidStr, out Guid endpointGuid))
-                {
-                    history = await _Client.RequestHistory.GetByEndpointGuidAsync(endpointGuid, skip, take, ctx.Token).ConfigureAwait(false);
-                }
-                else if (!String.IsNullOrEmpty(originGuidStr) && Guid.TryParse(originGuidStr, out Guid originGuid))
-                {
-                    history = await _Client.RequestHistory.GetByOriginGuidAsync(originGuid, skip, take, ctx.Token).ConfigureAwait(false);
-                }
-                else
-                {
-                    history = await _Client.RequestHistory.GetAllAsync(skip, take, ctx.Token).ConfigureAwait(false);
-                }
-
-                await SendOk(ctx, history).ConfigureAwait(false);
-            }
-            catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
+            await SendEnumerationAsync<RequestHistoryEnumerationQuery, Models.RequestHistory>(ctx, EnumerateHistoryAsync).ConfigureAwait(false);
         }
 
-        private async Task GetRecentHistoryAsync(HttpContextBase ctx)
+        private async Task<EnumerationResult<Models.RequestHistory>> EnumerateHistoryAsync(RequestHistoryEnumerationQuery query, CancellationToken token)
         {
-            try
+            // Endpoint and origin GUIDs are derived from identifiers. Resolve them against the live configuration
+            // first, which also covers resources defined only in the configuration file; the database layer
+            // resolves any that remain.
+            if (query.EndpointGUID.HasValue && _SwitchboardSettings?.Endpoints != null)
             {
-                if (!AuthenticateRequest(ctx)) { await SendUnauthorized(ctx).ConfigureAwait(false); return; }
-
-                int count = Int32.TryParse(ctx.Request.Query.Elements["count"], out int countVal) ? countVal : 100;
-                if (count < 1) count = 1;
-                if (count > 1000) count = 1000;
-
-                List<Models.RequestHistory> history = await _Client.RequestHistory.GetRecentAsync(count, ctx.Token).ConfigureAwait(false);
-                await SendOk(ctx, history).ConfigureAwait(false);
+                ApiEndpoint? endpoint = _SwitchboardSettings.Endpoints.FirstOrDefault(e => DeterministicGuid.FromString(e.Identifier) == query.EndpointGUID.Value);
+                if (endpoint != null && (query.EndpointIdentifier == null || String.Equals(query.EndpointIdentifier, endpoint.Identifier, StringComparison.Ordinal)))
+                {
+                    query.EndpointIdentifier = endpoint.Identifier;
+                    query.EndpointGUID = null;
+                }
             }
-            catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
-        }
 
-        private async Task GetFailedHistoryAsync(HttpContextBase ctx)
-        {
-            try
+            if (query.OriginGUID.HasValue && _SwitchboardSettings?.Origins != null)
             {
-                if (!AuthenticateRequest(ctx)) { await SendUnauthorized(ctx).ConfigureAwait(false); return; }
-
-                int skip = Int32.TryParse(ctx.Request.Query.Elements["skip"], out int skipVal) ? skipVal : 0;
-                int? take = Int32.TryParse(ctx.Request.Query.Elements["take"], out int takeVal) ? takeVal : (int?)null;
-
-                List<Models.RequestHistory> history = await _Client.RequestHistory.GetFailedRequestsAsync(skip, take, ctx.Token).ConfigureAwait(false);
-                await SendOk(ctx, history).ConfigureAwait(false);
+                OriginServer? origin = _SwitchboardSettings.Origins.FirstOrDefault(o => DeterministicGuid.FromString(o.Identifier) == query.OriginGUID.Value);
+                if (origin != null && (query.OriginIdentifier == null || String.Equals(query.OriginIdentifier, origin.Identifier, StringComparison.Ordinal)))
+                {
+                    query.OriginIdentifier = origin.Identifier;
+                    query.OriginGUID = null;
+                }
             }
-            catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
+
+            return await _Client.RequestHistory.EnumerateAsync(query, token).ConfigureAwait(false);
         }
 
         private async Task GetHistoryByIdAsync(HttpContextBase ctx)
@@ -1556,16 +1676,38 @@ namespace Switchboard.Core.Services
 
                 if (start >= end) { await SendBadRequest(ctx, "'start' must be earlier than 'end'").ConfigureAwait(false); return; }
 
-                int intervalMinutes = Int32.TryParse(ctx.Request.Query.Elements["intervalMinutes"], out int im) ? im : 60;
+                string? intervalStr = ctx.Request.Query.Elements["intervalMinutes"];
+                int intervalMinutes = 60;
+                if (!String.IsNullOrEmpty(intervalStr) && !Int32.TryParse(intervalStr, out intervalMinutes))
+                {
+                    await SendBadRequest(ctx, "Invalid 'intervalMinutes': '" + intervalStr + "' is not an integer.").ConfigureAwait(false);
+                    return;
+                }
                 if (intervalMinutes < 1) intervalMinutes = 1;
+
+                long bucketCount = TimeSeriesAggregator.CountBuckets(start, end, intervalMinutes);
+                if (bucketCount > TimeSeriesAggregator.MaxBuckets)
+                {
+                    await SendBadRequest(ctx, "The range and 'intervalMinutes' would produce " + bucketCount + " buckets; the maximum is "
+                        + TimeSeriesAggregator.MaxBuckets + ". Use a shorter range or a larger interval.").ConfigureAwait(false);
+                    return;
+                }
 
                 // Timestamps are materialized from the store as UTC, so query and bucket entirely in
                 // UTC — no local-time conversion, which is fragile across host/container time zones.
-                List<Models.RequestHistory> rows =
-                    await _Client.RequestHistory.GetByTimeRangeAsync(
-                        start, end, 0, null, ctx.Token).ConfigureAwait(false);
+                // Rows are streamed one page (1000) at a time and aggregated as they arrive, so memory
+                // stays bounded by the bucket count rather than the number of requests in the range.
+                TimeSeriesAggregator aggregator = new TimeSeriesAggregator(start, end, intervalMinutes);
+                RequestHistoryEnumerationQuery rangeQuery = EnumerationPager.CreationOrder<RequestHistoryEnumerationQuery>();
+                rangeQuery.CreatedAfterUtc = start;
+                rangeQuery.CreatedBeforeUtc = end;
+                await foreach (Models.RequestHistory row in EnumerationPager.WalkAsync<RequestHistoryEnumerationQuery, Models.RequestHistory>(
+                    _Client.RequestHistory.EnumerateAsync, rangeQuery, ctx.Token).ConfigureAwait(false))
+                {
+                    aggregator.Add(row);
+                }
 
-                List<TimeSeriesBucket> buckets = BuildTimeSeries(rows, start, end, intervalMinutes);
+                List<TimeSeriesBucket> buckets = aggregator.Build();
 
                 // Project buckets with camelCase field names so the entire timeseries payload is
                 // consistently camelCase (matching the wrapper below and the dashboard chart, which
@@ -1595,6 +1737,7 @@ namespace Switchboard.Core.Services
         /// with no I/O so it can be unit tested. Rows outside [<paramref name="start"/>,
         /// <paramref name="end"/>) are ignored. Each row is bucketed by flooring its
         /// <c>TimestampUtc</c> to the interval boundary measured from <paramref name="start"/>.
+        /// The management API streams rows through <see cref="TimeSeriesAggregator"/> directly.
         /// </summary>
         /// <param name="rows">Request history rows to aggregate. Null is treated as empty.</param>
         /// <param name="start">Inclusive window start (UTC).</param>
@@ -1602,59 +1745,27 @@ namespace Switchboard.Core.Services
         /// <param name="intervalMinutes">Bucket width in minutes. Values below 1 are treated as 1.</param>
         /// <returns>Ordered list of buckets covering the window; empty buckets are zero-filled.</returns>
         public static List<TimeSeriesBucket> BuildTimeSeries(
-            List<Models.RequestHistory>? rows,
+            IEnumerable<Models.RequestHistory>? rows,
             DateTime start,
             DateTime end,
             int intervalMinutes)
         {
-            if (intervalMinutes < 1) intervalMinutes = 1;
-
-            TimeSpan interval = TimeSpan.FromMinutes(intervalMinutes);
-            long totalTicks = end.Ticks - start.Ticks;
-            int bucketCount = (int)Math.Ceiling((double)totalTicks / interval.Ticks);
-            if (bucketCount < 1) bucketCount = 1;
-
-            List<TimeSeriesBucket> buckets = new List<TimeSeriesBucket>(bucketCount);
-            long[] durationSums = new long[bucketCount];
-
-            for (int i = 0; i < bucketCount; i++)
-            {
-                buckets.Add(new TimeSeriesBucket
-                {
-                    BucketStartUtc = start.AddTicks(interval.Ticks * i)
-                });
-            }
-
+            TimeSeriesAggregator aggregator = new TimeSeriesAggregator(start, end, intervalMinutes);
             if (rows != null)
             {
-                foreach (Models.RequestHistory row in rows)
-                {
-                    // Normalize each timestamp to UTC regardless of the kind materialized from the
-                    // store, so it aligns with the UTC window bounds.
-                    DateTime ts = row.TimestampUtc;
-                    if (ts.Kind == DateTimeKind.Local) ts = ts.ToUniversalTime();
-                    else if (ts.Kind == DateTimeKind.Unspecified) ts = DateTime.SpecifyKind(ts, DateTimeKind.Utc);
-
-                    if (ts < start || ts >= end) continue;
-
-                    int index = (int)((ts.Ticks - start.Ticks) / interval.Ticks);
-                    if (index < 0 || index >= bucketCount) continue;
-
-                    TimeSeriesBucket bucket = buckets[index];
-                    bucket.Total += 1;
-                    if (row.Success) bucket.Success += 1;
-                    else bucket.Failure += 1;
-                    durationSums[index] += row.DurationMs;
-                }
+                foreach (Models.RequestHistory row in rows) aggregator.Add(row);
             }
+            return aggregator.Build();
+        }
 
-            for (int i = 0; i < bucketCount; i++)
-            {
-                if (buckets[i].Total > 0)
-                    buckets[i].AvgDurationMs = Math.Round((double)durationSums[i] / buckets[i].Total, 2);
-            }
-
-            return buckets;
+        private static async Task<List<T>> LoadAllAsync<TQuery, T>(
+            Func<TQuery, CancellationToken, Task<EnumerationResult<T>>> fetch,
+            CancellationToken token) where TQuery : EnumerationQuery, new()
+        {
+            List<T> items = new List<T>();
+            await foreach (T item in EnumerationPager.WalkAsync(fetch, EnumerationPager.CreationOrder<TQuery>(), token).ConfigureAwait(false))
+                items.Add(item);
+            return items;
         }
 
         private static bool TryParseUtc(string value, out DateTime result)
@@ -1691,7 +1802,7 @@ namespace Switchboard.Core.Services
 
                 ctx.Response.StatusCode = 200;
                 ctx.Response.ContentType = "application/json";
-                await ctx.Response.Send(JsonSerializer.Serialize(view, _JsonOptions)).ConfigureAwait(false);
+                await ctx.Response.Send(SerializeSettingsView(view)).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
         }
@@ -1712,6 +1823,10 @@ namespace Switchboard.Core.Services
                 SwitchboardSettings? incoming = await ReadBody<SwitchboardSettings>(ctx).ConfigureAwait(false);
                 if (incoming == null) { await SendBadRequest(ctx, "Invalid request body").ConfigureAwait(false); return; }
 
+                // GET /settings omits BlockedHeaders (it is enumerated through /headers), so a read-modify-write
+                // round trip must not clear it: the list is replaced only when the body includes it.
+                bool replaceBlockedHeaders = BodyHasProperty(ctx, "BlockedHeaders");
+
                 List<string> settingsProblems = PolicyValidator.ValidateGlobal(incoming.Forwarding, incoming.Cors, incoming.ErrorResponses);
                 if (settingsProblems.Count > 0)
                 {
@@ -1719,7 +1834,7 @@ namespace Switchboard.Core.Services
                     return;
                 }
 
-                ApplySettings(incoming);
+                ApplySettings(incoming, replaceBlockedHeaders);
                 PersistSettings();
 
                 _Logging.Info(_Header + "settings updated");
@@ -1728,9 +1843,45 @@ namespace Switchboard.Core.Services
 
                 ctx.Response.StatusCode = 200;
                 ctx.Response.ContentType = "application/json";
-                await ctx.Response.Send(JsonSerializer.Serialize(view, _JsonOptions)).ConfigureAwait(false);
+                await ctx.Response.Send(SerializeSettingsView(view)).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
+        }
+
+        // The settings response leaves out the unbounded configuration lists: Endpoints, Origins, and
+        // BlockedHeaders are enumerated through /endpoints, /origins, and /headers instead.
+        private static string SerializeSettingsView(SettingsResponse view)
+        {
+            System.Text.Json.Nodes.JsonNode? node = JsonSerializer.SerializeToNode(view, _JsonOptions);
+            if (node is System.Text.Json.Nodes.JsonObject obj)
+            {
+                obj.Remove(nameof(SwitchboardSettings.Endpoints));
+                obj.Remove(nameof(SwitchboardSettings.Origins));
+                obj.Remove(nameof(SwitchboardSettings.BlockedHeaders));
+            }
+            return node == null ? "{}" : node.ToJsonString(_JsonOptions);
+        }
+
+        private static bool BodyHasProperty(HttpContextBase ctx, string name)
+        {
+            byte[]? data = ctx.Request.DataAsBytes;
+            if (data == null || data.Length < 1) return false;
+            try
+            {
+                using (JsonDocument doc = JsonDocument.Parse(data))
+                {
+                    if (doc.RootElement.ValueKind != JsonValueKind.Object) return false;
+                    foreach (JsonProperty p in doc.RootElement.EnumerateObject())
+                    {
+                        if (String.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)) return true;
+                    }
+                }
+            }
+            catch (JsonException)
+            {
+                return false;
+            }
+            return false;
         }
 
         // Build the settings response as a strongly-typed view: an independent copy of the live
@@ -1748,11 +1899,20 @@ namespace Switchboard.Core.Services
             if (view.Management != null && !String.IsNullOrEmpty(view.Management.AdminToken))
                 view.Management.AdminToken = MaskValue;
 
+            if (view.Management != null && !String.IsNullOrEmpty(view.Management.SecretEncryptionKey))
+                view.Management.SecretEncryptionKey = MaskValue;
+
             if (view.Telemetry != null && view.Telemetry.Otlp != null && !String.IsNullOrEmpty(view.Telemetry.Otlp.Headers))
                 view.Telemetry.Otlp.Headers = MaskValue;
 
             if (!String.IsNullOrEmpty(view.AffinityCookieSecret))
                 view.AffinityCookieSecret = MaskValue;
+
+            if (view.ResponseCache != null && !String.IsNullOrEmpty(view.ResponseCache.Redis.Password))
+                view.ResponseCache.Redis.Password = MaskValue;
+
+            if (view.Acme != null && !String.IsNullOrEmpty(view.Acme.ExternalAccountHmacKey))
+                view.Acme.ExternalAccountHmacKey = MaskValue;
 
             view.RestartRequiredSettings = _RestartRequiredSettings;
             view.RuntimeEditableSettings = _RuntimeEditableSettings;
@@ -1766,7 +1926,7 @@ namespace Switchboard.Core.Services
         /// but the new values are reflected on subsequent reads and persisted). Masked secrets in the
         /// incoming payload are preserved from the existing stored values.
         /// </summary>
-        private void ApplySettings(SwitchboardSettings incoming)
+        private void ApplySettings(SwitchboardSettings incoming, bool replaceBlockedHeaders)
         {
             SwitchboardSettings live = _SwitchboardSettings!;
 
@@ -1779,6 +1939,8 @@ namespace Switchboard.Core.Services
             live.Logging.MinimumSeverity = incoming.Logging.MinimumSeverity;
 
             _Logging.Settings.MinimumSeverity = (Severity)incoming.Logging.MinimumSeverity;
+            // Skip the interactive-terminal check (it fails in containers); see SwitchboardDaemon.
+            _Logging.Settings.DetectConsole = false;
             _Logging.Settings.EnableConsole = incoming.Logging.ConsoleLogging;
             _Logging.Settings.EnableColors = incoming.Logging.EnableColors;
 
@@ -1795,8 +1957,11 @@ namespace Switchboard.Core.Services
             live.RequestHistory.CleanupIntervalSeconds = incoming.RequestHistory.CleanupIntervalSeconds;
 
             // ---- BlockedHeaders (hot-swap; mutate list in place) ----
-            live.BlockedHeaders.Clear();
-            if (incoming.BlockedHeaders != null) live.BlockedHeaders.AddRange(incoming.BlockedHeaders);
+            if (replaceBlockedHeaders)
+            {
+                live.BlockedHeaders.Clear();
+                if (incoming.BlockedHeaders != null) live.BlockedHeaders.AddRange(incoming.BlockedHeaders);
+            }
 
             // ---- Management (mutate in place; keep AdminToken when masked) ----
             live.Management.Enable = incoming.Management.Enable;
@@ -1804,6 +1969,12 @@ namespace Switchboard.Core.Services
             live.Management.RequireAuthentication = incoming.Management.RequireAuthentication;
             if (!String.Equals(incoming.Management.AdminToken, MaskValue, StringComparison.Ordinal))
                 live.Management.AdminToken = incoming.Management.AdminToken;
+            live.Management.SessionLifetimeMinutes = incoming.Management.SessionLifetimeMinutes;
+            // Restart required. A masked or omitted key keeps the stored key: losing it would make every stored
+            // credential token unrecoverable.
+            if (!String.IsNullOrWhiteSpace(incoming.Management.SecretEncryptionKey)
+                && !String.Equals(incoming.Management.SecretEncryptionKey, MaskValue, StringComparison.Ordinal))
+                live.Management.SecretEncryptionKey = incoming.Management.SecretEncryptionKey;
 
             // ---- Database (restart required; keep Password when masked) ----
             if (String.Equals(incoming.Database.Password, MaskValue, StringComparison.Ordinal))
@@ -1813,6 +1984,17 @@ namespace Switchboard.Core.Services
             // ---- Webserver / OpenApi (restart required) ----
             live.Webserver = incoming.Webserver;
             live.OpenApi = incoming.OpenApi;
+
+            // ---- Response cache store (restart required: the store is created at startup; keep the Redis
+            // password when masked) ----
+            if (String.Equals(incoming.ResponseCache.Redis.Password, MaskValue, StringComparison.Ordinal))
+                incoming.ResponseCache.Redis.Password = live.ResponseCache.Redis.Password;
+            live.ResponseCache = incoming.ResponseCache;
+
+            // ---- Automatic TLS (restart required; keep the external account HMAC key when masked) ----
+            if (String.Equals(incoming.Acme.ExternalAccountHmacKey, MaskValue, StringComparison.Ordinal))
+                incoming.Acme.ExternalAccountHmacKey = live.Acme.ExternalAccountHmacKey;
+            live.Acme = incoming.Acme;
 
             // ---- Telemetry (provider-affecting fields restart required; PropagateToOrigin hot-swaps as
             // it is read per request. Replacing by reference on the shared root object surfaces the new
@@ -1839,10 +2021,18 @@ namespace Switchboard.Core.Services
 
         private async Task<bool> ValidateOriginPoliciesAsync(HttpContextBase ctx, OriginServerConfig config)
         {
-            List<string> problems = PolicyValidator.ValidateOrigin(config);
+            List<string> problems = PolicyValidator.ValidateOrigin(config, config.Ssl);
             if (problems.Count == 0) return true;
             await SendBadRequest(ctx, "Invalid origin policies: " + String.Join("; ", problems)).ConfigureAwait(false);
             return false;
+        }
+
+        private static Serializer CreateSerializer()
+        {
+            Serializer serializer = new Serializer();
+            serializer.DefaultOptions.Converters.Add(new Switchboard.Core.Settings.CertificateJsonConverter());
+            serializer.DefaultOptions.Converters.Add(new Switchboard.Core.Settings.CertificateCollectionJsonConverter());
+            return serializer;
         }
 
         private void PersistSettings()
@@ -1931,10 +2121,11 @@ namespace Switchboard.Core.Services
                 }
                 else
                 {
-                    endpoints = await _Client.ApiEndpoints.GetAllAsync(null, 0, null, ctx.Token).ConfigureAwait(false);
-                    origins = await _Client.OriginServers.GetAllAsync(null, 0, null, ctx.Token).ConfigureAwait(false);
-                    routes = await _Client.EndpointRoutes.GetAllAsync(0, null, ctx.Token).ConfigureAwait(false);
-                    mappings = await _Client.EndpointOriginMappings.GetAllAsync(0, null, ctx.Token).ConfigureAwait(false);
+                    // Validation is a whole-configuration check, so every row is read, one page (1000 rows) at a time.
+                    endpoints = await LoadAllAsync<EnumerationQuery, ApiEndpointConfig>(_Client.ApiEndpoints.EnumerateAsync, ctx.Token).ConfigureAwait(false);
+                    origins = await LoadAllAsync<EnumerationQuery, OriginServerConfig>(_Client.OriginServers.EnumerateAsync, ctx.Token).ConfigureAwait(false);
+                    routes = await LoadAllAsync<RouteEnumerationQuery, EndpointRoute>(_Client.EndpointRoutes.EnumerateAsync, ctx.Token).ConfigureAwait(false);
+                    mappings = await LoadAllAsync<MappingEnumerationQuery, EndpointOriginMapping>(_Client.EndpointOriginMappings.EnumerateAsync, ctx.Token).ConfigureAwait(false);
                 }
 
                 List<object> errors = new List<object>();
@@ -2013,7 +2204,7 @@ namespace Switchboard.Core.Services
 
                 foreach (OriginServerConfig origin in origins)
                 {
-                    foreach (string problem in PolicyValidator.ValidateOrigin(origin))
+                    foreach (string problem in PolicyValidator.ValidateOrigin(origin, origin.Ssl))
                     {
                         errors.Add(new
                         {
@@ -2104,7 +2295,7 @@ namespace Switchboard.Core.Services
 
                 ctx.Response.StatusCode = 200;
                 ctx.Response.ContentType = "application/json; charset=utf-8";
-                ctx.Response.Headers.Add("Cache-Control", "no-cache, no-store, must-revalidate");
+                ctx.Response.Headers.Set("Cache-Control", "no-cache, no-store, must-revalidate");
                 ctx.Response.Headers.Add("Pragma", "no-cache");
                 ctx.Response.Headers.Add("Expires", "0");
 
@@ -2127,13 +2318,13 @@ namespace Switchboard.Core.Services
 
                 if (String.IsNullOrEmpty(html))
                 {
-                    html = SwaggerUiHandler.GenerateHtml("/openapi.json", "Switchboard Management API");
+                    html = SwaggerUiHandler.GenerateHtml(_ManagementDocumentPath, "Switchboard Management API");
                     _CachedSwaggerHtml = html;
                 }
 
                 ctx.Response.StatusCode = 200;
                 ctx.Response.ContentType = "text/html; charset=utf-8";
-                ctx.Response.Headers.Add("Cache-Control", "no-cache, no-store, must-revalidate");
+                ctx.Response.Headers.Set("Cache-Control", "no-cache, no-store, must-revalidate");
                 ctx.Response.Headers.Add("Pragma", "no-cache");
                 ctx.Response.Headers.Add("Expires", "0");
 
@@ -2155,23 +2346,14 @@ namespace Switchboard.Core.Services
         {
             try
             {
-                // Get token from Authorization header
-                string? authHeader = ctx.Request.Headers.Get("Authorization");
-                if (String.IsNullOrWhiteSpace(authHeader) || !authHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+                ManagementPrincipal? principal = await ResolvePrincipalAsync(ctx).ConfigureAwait(false);
+                if (principal == null || principal.AuthMethod == ManagementAuthMethodEnum.None)
                 {
                     await SendUnauthorized(ctx).ConfigureAwait(false);
                     return;
                 }
 
-                string token = authHeader.Substring(7).Trim();
-                if (String.IsNullOrWhiteSpace(token))
-                {
-                    await SendUnauthorized(ctx).ConfigureAwait(false);
-                    return;
-                }
-
-                // Check if this is the admin token
-                if (!String.IsNullOrWhiteSpace(_Settings.AdminToken) && token == _Settings.AdminToken)
+                if (principal.AuthMethod == ManagementAuthMethodEnum.AdminToken)
                 {
                     // Return admin user info
                     await SendOk(ctx, new
@@ -2182,19 +2364,14 @@ namespace Switchboard.Core.Services
                         firstName = "Admin",
                         lastName = "User",
                         isAdmin = true,
-                        active = true
+                        active = true,
+                        authMethod = principal.AuthMethod.ToString(),
+                        mustChangePassword = false
                     }).ConfigureAwait(false);
                     return;
                 }
 
-                // Look up the user by bearer token
-                UserMaster? user = await _Client.Credentials.GetUserByBearerTokenAsync(token, ctx.Token).ConfigureAwait(false);
-
-                if (user == null || !user.Active)
-                {
-                    await SendUnauthorized(ctx).ConfigureAwait(false);
-                    return;
-                }
+                UserMaster user = principal.User!;
 
                 // Return user info (excluding sensitive data)
                 await SendOk(ctx, new
@@ -2205,7 +2382,11 @@ namespace Switchboard.Core.Services
                     firstName = user.FirstName,
                     lastName = user.LastName,
                     isAdmin = user.IsAdmin,
-                    active = user.Active
+                    active = user.Active,
+                    hasPassword = user.HasPassword,
+                    authMethod = principal.AuthMethod.ToString(),
+                    mustChangePassword = principal.MustChangePassword,
+                    sessionExpiresUtc = principal.Session?.ExpiresUtc
                 }).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }

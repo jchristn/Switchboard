@@ -820,6 +820,31 @@ namespace Test.Shared
                 displayName: "V6 Integration: Forwarded Headers and Trusted Proxies",
                 cases: new List<TestCaseDescriptor>
                 {
+                    F("AuthContextSpoofStripped", "A client-supplied x-sb-auth-context is never forwarded to the origin", null, async h =>
+                    {
+                        await V6IntKit.GetAsync(h, "/api/users", "x-sb-auth-context", "eyJmb3JnZWQiOnRydWV9").ConfigureAwait(false);
+                        Check.True(At(h, "x-sb-auth-context") == null, "spoofed auth context removed");
+                    }),
+
+                    F("AuthContextCustomNameSpoofStripped", "A custom AuthContextHeader name is honored and client copies of it are removed", s =>
+                    {
+                        foreach (ApiEndpoint ep in s.Endpoints) ep.AuthContextHeader = "X-Gw-Identity";
+                    }, async h =>
+                    {
+                        await V6IntKit.GetAsync(h, "/api/users", "X-Gw-Identity", "forged", "x-sb-auth-context", "other").ConfigureAwait(false);
+                        Check.True(At(h, "X-Gw-Identity") == null, "spoofed custom-name auth context removed");
+                        Check.Equal("other", At(h, "x-sb-auth-context"), "default name is an ordinary header when a custom name is configured");
+                    }),
+
+                    F("AuthContextDisabledPassesThrough", "With IncludeAuthContextHeader off, the header is an ordinary client header", s =>
+                    {
+                        foreach (ApiEndpoint ep in s.Endpoints) ep.IncludeAuthContextHeader = false;
+                    }, async h =>
+                    {
+                        await V6IntKit.GetAsync(h, "/api/users", "x-sb-auth-context", "client-value").ConfigureAwait(false);
+                        Check.Equal("client-value", At(h, "x-sb-auth-context"), "passed through unchanged");
+                    }),
+
                     F("DefaultXff", "X-Forwarded-For is the peer address by default", null, async h =>
                     {
                         await V6IntKit.GetAsync(h, "/api/users").ConfigureAwait(false);
@@ -1071,11 +1096,12 @@ namespace Test.Shared
             return V6IntKit.SendAsync(h, HttpMethod.Options, path, null, null, "Origin", origin, "Access-Control-Request-Method", method, "Access-Control-Request-Headers", requestHeaders);
         }
 
-        private static TestCaseDescriptor Infra(string caseId, string name, HttpMethod method, string path, bool management)
+        private static TestCaseDescriptor Infra(string caseId, string name, HttpMethod method, string path, bool management, bool gatewayOpenApi = true)
         {
             return V6IntKit.Case(CorsSuite, caseId, name, 1, s =>
             {
                 s.Cors = Policy("https://only.example.com");
+                if (!gatewayOpenApi) s.OpenApi.Enable = false;
             }, async h =>
             {
                 V6Response r = method == HttpMethod.Options
@@ -1454,6 +1480,9 @@ namespace Test.Shared
                     Infra("InfraSwaggerOptions", "OPTIONS /swagger keeps ACAO *", HttpMethod.Options, "/swagger", false),
                     Infra("InfraManagementGet", "GET on the management API keeps ACAO * (even when unauthorized)", HttpMethod.Get, "/_sb/v1.0/endpoints", true),
                     Infra("InfraManagementOptions", "OPTIONS on the management API keeps ACAO *", HttpMethod.Options, "/_sb/v1.0/endpoints", true),
+                    Infra("InfraMgmtOpenApiGatewayOff", "GET /openapi.json served by the management API keeps ACAO * when the gateway OpenAPI is disabled (dashboard API Explorer)", HttpMethod.Get, "/openapi.json", true, false),
+                    Infra("InfraMgmtOpenApiGatewayOffOptions", "OPTIONS /openapi.json keeps ACAO * when the gateway OpenAPI is disabled", HttpMethod.Options, "/openapi.json", true, false),
+                    Infra("InfraMgmtSwaggerGatewayOff", "GET /swagger served by the management API keeps ACAO * when the gateway OpenAPI is disabled", HttpMethod.Get, "/swagger", true, false),
                 }
             );
         }

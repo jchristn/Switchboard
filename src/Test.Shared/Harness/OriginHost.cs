@@ -302,7 +302,83 @@ namespace Test.Shared.Harness
                 return;
             }
 
+            if (ctx.Request.Url.RawWithoutQuery.StartsWith("/compress/", StringComparison.Ordinal))
+            {
+                await HandleCompressionRoute(ctx).ConfigureAwait(false);
+                return;
+            }
+
             await HandleRestRequest(ctx).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Build the repetitive JSON body the compression routes return: exactly <paramref name="size"/> bytes.
+        /// </summary>
+        /// <param name="size">Body size in bytes.</param>
+        /// <returns>Body text.</returns>
+        public static string CompressibleBody(int size)
+        {
+            StringBuilder sb = new StringBuilder("[");
+            int i = 0;
+            while (sb.Length < size - 1)
+            {
+                sb.Append(i == 0 ? "" : ",").Append("{\"id\":").Append(i).Append(",\"name\":\"item\"}");
+                i++;
+            }
+            string text = sb.ToString();
+            if (text.Length > size - 1) text = text.Substring(0, size - 1);
+            return text + "]";
+        }
+
+        // Routes under /compress/ used by the response compression tests. The query string controls the
+        // response: size (body bytes, default 4096), type (content type, default application/json), and the
+        // optional encoded, notransform, etag, vary, status, and range flags.
+        private async Task HandleCompressionRoute(HttpContextBase ctx)
+        {
+            string path = ctx.Request.Url.RawWithoutQuery;
+            System.Collections.Specialized.NameValueCollection q = ctx.Request.Query.Elements;
+            int size = Int32.TryParse(q.Get("size"), out int parsed) ? parsed : 4096;
+            string type = q.Get("type") ?? "application/json";
+
+            if (path.EndsWith("/chunked", StringComparison.Ordinal))
+            {
+                ctx.Response.StatusCode = 200;
+                ctx.Response.ContentType = "text/plain";
+                ctx.Response.ChunkedTransfer = true;
+                for (int i = 0; i < DownloadChunks.Length; i++)
+                {
+                    bool isFinal = (i == DownloadChunks.Length - 1);
+                    await ctx.Response.SendChunk(Encoding.UTF8.GetBytes(DownloadChunks[i]), isFinal).ConfigureAwait(false);
+                    if (!isFinal) await Task.Delay(_ChunkDelayMs).ConfigureAwait(false);
+                }
+                return;
+            }
+
+            int status = Int32.TryParse(q.Get("status"), out int s) ? s : 200;
+            ctx.Response.StatusCode = status;
+            ctx.Response.ContentType = type;
+            if (q.Get("etag") != null) ctx.Response.Headers.Add("ETag", "\"v1-" + size + "\"");
+            if (q.Get("vary") != null) ctx.Response.Headers.Add("Vary", q.Get("vary"));
+            if (q.Get("notransform") != null) ctx.Response.Headers.Add("Cache-Control", "public, no-transform");
+            if (q.Get("range") != null) ctx.Response.Headers.Add("Content-Range", "bytes 0-" + (size - 1) + "/" + (size * 2));
+            if (status == 204 || status == 304)
+            {
+                await ctx.Response.Send().ConfigureAwait(false);
+                return;
+            }
+
+            byte[] body = Encoding.UTF8.GetBytes(CompressibleBody(size));
+            if (q.Get("encoded") != null)
+            {
+                using (System.IO.MemoryStream ms = new System.IO.MemoryStream())
+                {
+                    using (System.IO.Compression.GZipStream gz = new System.IO.Compression.GZipStream(ms, System.IO.Compression.CompressionLevel.Fastest, true))
+                        gz.Write(body, 0, body.Length);
+                    body = ms.ToArray();
+                }
+                ctx.Response.Headers.Add("Content-Encoding", "gzip");
+            }
+            await ctx.Response.Send(body).ConfigureAwait(false);
         }
 
         private async Task HandleChunkedDownload(HttpContextBase ctx)

@@ -22,7 +22,23 @@ describe('MethodBadge', () => {
   it('renders the method and a tone', () => {
     const { container, getByText } = render(<MethodBadge method="get" />);
     expect(getByText('GET')).toBeTruthy();
-    expect(container.querySelector('.sb-badge--info')).toBeTruthy();
+    expect(container.querySelector('.sb-badge--method-get')).toBeTruthy();
+  });
+
+  it('gives every method its own class and a tooltip explaining it', () => {
+    for (const m of ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']) {
+      const { container } = render(<MethodBadge method={m} />);
+      const el = container.querySelector(`.sb-badge--method-${m.toLowerCase()}`);
+      expect(el).toBeTruthy();
+      expect(el.getAttribute('title')).toMatch(new RegExp(`^${m}:`));
+    }
+  });
+
+  it('falls back to neutral for unknown methods, and honors a caller title', () => {
+    const { container } = render(<MethodBadge method="PROPFIND" />);
+    expect(container.querySelector('.sb-badge--neutral').getAttribute('title')).toContain('PROPFIND');
+    const r = render(<MethodBadge method="GET" title="custom" />);
+    expect(r.container.querySelector('.sb-badge').getAttribute('title')).toBe('custom');
   });
 });
 
@@ -33,6 +49,7 @@ describe('entityActions', () => {
     expect(keys).toEqual(['view', 'viewJson', 'delete']);
     expect(items.find((i) => i.key === 'edit')).toBeUndefined();
     expect(items.find((i) => i.key === 'delete').danger).toBe(true);
+    expect(items.find((i) => i.key === 'delete').tooltip).toBe('actions.deleteTip');
   });
 
   it('supports extra actions and edit gating', () => {

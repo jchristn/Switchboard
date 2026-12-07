@@ -16,6 +16,12 @@ import { summarizeBuckets } from '../../utils/timeseries';
 
 const POLL_MS = 30000;
 
+// Origin health is sampled from one bounded page; the tile says so when there are more origins than that.
+const HEALTH_SAMPLE = 100;
+
+// Counts come from TotalRecords of a one-record enumeration; nothing is loaded just to be counted.
+const COUNT_QUERY = { maxResults: 1 };
+
 // Pull the value out of a Promise.allSettled result, or null when it rejected.
 function settled(result) {
   return result && result.status === 'fulfilled' ? result.value : null;
@@ -70,13 +76,13 @@ function OverviewView() {
       const timeseriesArgs = { start: win.start, end: win.end, intervalMinutes: win.intervalMinutes };
 
       const results = await Promise.allSettled([
-        apiClient.getOrigins(),
-        apiClient.getEndpoints(),
+        apiClient.enumerateOrigins(COUNT_QUERY),
+        apiClient.enumerateEndpoints(COUNT_QUERY),
         apiClient.getHistoryStats(),
-        apiClient.getCredentials(),
-        apiClient.getBlockedHeaders(),
+        apiClient.enumerateCredentials(COUNT_QUERY),
+        apiClient.enumerateBlockedHeaders(COUNT_QUERY),
         apiClient.getHistoryTimeseries(timeseriesArgs),
-        apiClient.getOriginsHealth(),
+        apiClient.enumerateOriginsHealth({ maxResults: HEALTH_SAMPLE, ordering: 'NameAscending' }),
       ]);
 
       if (!mountedRef.current) return;
@@ -129,23 +135,25 @@ function OverviewView() {
     originHealth,
   } = data;
 
-  const originCount = origins ? origins.length : null;
-  // Health comes from /origins/health; /origins returns configuration only (no health state).
-  const healthList = Array.isArray(originHealth) ? originHealth : [];
+  const countOf = (result) => (result && Number.isFinite(result.totalRecords) ? result.totalRecords : null);
+  const originCount = countOf(origins);
+  // Health comes from /origins/health (one bounded page); /origins returns configuration only.
+  const healthList = Array.isArray(originHealth?.objects) ? originHealth.objects : [];
+  const healthSampled = (originHealth?.totalRecords ?? 0) > healthList.length;
   const healthyOrigins = healthList.filter((h) => h.isHealthy === true).length;
   const unhealthyOrigins = useMemo(
-    () => (Array.isArray(originHealth) ? originHealth.filter((h) => h.isHealthy === false) : []),
+    () => (Array.isArray(originHealth?.objects) ? originHealth.objects.filter((h) => h.isHealthy === false) : []),
     [originHealth]
   );
-  const endpointCount = endpoints ? endpoints.length : null;
+  const endpointCount = countOf(endpoints);
   // Request tiles describe the chart's selected range so the numbers and the bars agree; all-time
   // totals from /history/stats appear as notes.
   const rangeSummary = useMemo(() => summarizeBuckets(timeseries), [timeseries]);
   const totalRequests = rangeSummary.total;
   const failedRequests = rangeSummary.failure;
   const successRate = rangeSummary.successRate;
-  const credentialCount = credentials ? credentials.length : null;
-  const blockedHeaderCount = blockedHeaders ? blockedHeaders.length : null;
+  const credentialCount = countOf(credentials);
+  const blockedHeaderCount = countOf(blockedHeaders);
 
   const num = (v) => (v == null ? '—' : fmt.number(v));
 
@@ -156,6 +164,7 @@ function OverviewView() {
       list.push({
         id: `origin-${o.identifier}`,
         message: t('overview.attnUnhealthyOrigin', { name: o.name || o.identifier }),
+        tip: t('overview.attnUnhealthyOriginTip'),
         to: '/dashboard/origins',
       });
     });
@@ -163,6 +172,7 @@ function OverviewView() {
       list.push({
         id: 'failures',
         message: t('overview.attnFailures', { count: failedRequests }),
+        tip: t('overview.attnFailuresTip'),
         to: '/dashboard/history?failed=1',
       });
     }
@@ -175,6 +185,7 @@ function OverviewView() {
       icon: <Icons.Server size={20} />,
       title: t('overview.qaAddOrigin'),
       hint: t('overview.qaAddOriginHint'),
+      tip: t('overview.qaAddOriginTip'),
       to: '/dashboard/origins',
     },
     {
@@ -182,6 +193,7 @@ function OverviewView() {
       icon: <Icons.Route size={20} />,
       title: t('overview.qaAddEndpoint'),
       hint: t('overview.qaAddEndpointHint'),
+      tip: t('overview.qaAddEndpointTip'),
       to: '/dashboard/endpoints',
     },
     {
@@ -189,6 +201,7 @@ function OverviewView() {
       icon: <Icons.Terminal size={20} />,
       title: t('overview.qaApiExplorer'),
       hint: t('overview.qaApiExplorerHint'),
+      tip: t('overview.qaApiExplorerTip'),
       to: '/dashboard/api-explorer',
     },
     {
@@ -196,6 +209,7 @@ function OverviewView() {
       icon: <Icons.Warning size={20} />,
       title: t('overview.qaViewFailures'),
       hint: t('overview.qaViewFailuresHint'),
+      tip: t('overview.qaViewFailuresTip'),
       to: '/dashboard/history?failed=1',
     },
   ];
@@ -218,70 +232,89 @@ function OverviewView() {
 
       {/* KPI tiles */}
       <div className="ov-kpis">
-        <Metric
-          label={t('overview.kpiOrigins')}
-          value={num(originCount)}
-          note={
-            originCount != null
-              ? t('overview.kpiOriginsNote', { healthy: healthyOrigins, total: originCount })
-              : null
-          }
-          tone={unhealthyOrigins.length > 0 ? 'danger' : 'neutral'}
-          icon={<Icons.Server size={18} />}
-          onClick={() => navigate('/dashboard/origins')}
-        />
-        <Metric
-          label={t('overview.kpiEndpoints')}
-          value={num(endpointCount)}
-          icon={<Icons.Route size={18} />}
-          onClick={() => navigate('/dashboard/endpoints')}
-        />
-        <Metric
-          label={t('overview.kpiRequests')}
-          value={num(totalRequests)}
-          note={stats ? t('kpi.allTimeCount', { count: num(stats.totalRequests ?? 0) }) : null}
-          icon={<Icons.History size={18} />}
-          onClick={() => navigate('/dashboard/history')}
-        />
-        <Metric
-          label={t('overview.kpiFailures')}
-          value={num(failedRequests)}
-          note={stats ? t('kpi.allTimeCount', { count: num(stats.failedRequests ?? 0) }) : null}
-          tone={failedRequests > 0 ? 'danger' : 'neutral'}
-          icon={<Icons.Warning size={18} />}
-          onClick={() => navigate('/dashboard/history?failed=1')}
-        />
-        <Metric
-          label={t('overview.kpiSuccessRate')}
-          value={successRate != null ? fmt.percent(successRate) : '—'}
-          note={stats?.successRate != null ? t('kpi.allTimeRate', { rate: fmt.percent(stats.successRate) }) : null}
-          tone={rateTone(successRate)}
-          icon={<Icons.Gauge size={18} />}
-        />
-        <Metric
-          label={t('overview.kpiCredentials')}
-          value={num(credentialCount)}
-          icon={<Icons.Key size={18} />}
-          onClick={() => navigate('/dashboard/credentials')}
-        />
-        <Metric
-          label={t('overview.kpiBlockedHeaders')}
-          value={num(blockedHeaderCount)}
-          icon={<Icons.Shield size={18} />}
-          onClick={() => navigate('/dashboard/blocked-headers')}
-        />
+        <div className="ov-kpi" title={t('overview.kpiOriginsTip')}>
+          <Metric
+            label={t('overview.kpiOrigins')}
+            value={num(originCount)}
+            note={
+              originCount == null
+                ? null
+                : healthSampled
+                  ? t('overview.kpiOriginsNoteSampled', { healthy: healthyOrigins, checked: healthList.length, total: originCount })
+                  : t('overview.kpiOriginsNote', { healthy: healthyOrigins, total: originCount })
+            }
+            tone={unhealthyOrigins.length > 0 ? 'danger' : 'neutral'}
+            icon={<Icons.Server size={18} />}
+            onClick={() => navigate('/dashboard/origins')}
+          />
+        </div>
+        <div className="ov-kpi" title={t('overview.kpiEndpointsTip')}>
+          <Metric
+            label={t('overview.kpiEndpoints')}
+            value={num(endpointCount)}
+            icon={<Icons.Route size={18} />}
+            onClick={() => navigate('/dashboard/endpoints')}
+          />
+        </div>
+        <div className="ov-kpi" title={t('overview.kpiRequestsTip')}>
+          <Metric
+            label={t('overview.kpiRequests')}
+            value={num(totalRequests)}
+            note={stats ? t('kpi.allTimeCount', { count: num(stats.totalRequests ?? 0) }) : null}
+            icon={<Icons.History size={18} />}
+            onClick={() => navigate('/dashboard/history')}
+          />
+        </div>
+        <div className="ov-kpi" title={t('overview.kpiFailuresTip')}>
+          <Metric
+            label={t('overview.kpiFailures')}
+            value={num(failedRequests)}
+            note={stats ? t('kpi.allTimeCount', { count: num(stats.failedRequests ?? 0) }) : null}
+            tone={failedRequests > 0 ? 'danger' : 'neutral'}
+            icon={<Icons.Warning size={18} />}
+            onClick={() => navigate('/dashboard/history?failed=1')}
+          />
+        </div>
+        <div className="ov-kpi" title={t('overview.kpiSuccessRateTip')}>
+          <Metric
+            label={t('overview.kpiSuccessRate')}
+            value={successRate != null ? fmt.percent(successRate) : '—'}
+            note={stats?.successRate != null ? t('kpi.allTimeRate', { rate: fmt.percent(stats.successRate) }) : null}
+            tone={rateTone(successRate)}
+            icon={<Icons.Gauge size={18} />}
+          />
+        </div>
+        <div className="ov-kpi" title={t('overview.kpiCredentialsTip')}>
+          <Metric
+            label={t('overview.kpiCredentials')}
+            value={num(credentialCount)}
+            icon={<Icons.Key size={18} />}
+            onClick={() => navigate('/dashboard/credentials')}
+          />
+        </div>
+        <div className="ov-kpi" title={t('overview.kpiBlockedHeadersTip')}>
+          <Metric
+            label={t('overview.kpiBlockedHeaders')}
+            value={num(blockedHeaderCount)}
+            icon={<Icons.Shield size={18} />}
+            onClick={() => navigate('/dashboard/blocked-headers')}
+          />
+        </div>
       </div>
 
       <div className="ov-columns">
         {/* Quick actions */}
         <section className="ov-panel" aria-label={t('overview.quickActions')}>
-          <h2 className="ov-panel__title">{t('overview.quickActions')}</h2>
+          <h2 className="ov-panel__title" title={t('overview.quickActionsTip')}>
+            {t('overview.quickActions')}
+          </h2>
           <div className="ov-actions">
             {quickActions.map((qa) => (
               <button
                 key={qa.id}
                 type="button"
                 className="ov-action"
+                title={qa.tip}
                 onClick={() => navigate(qa.to)}
               >
                 <span className="ov-action__icon" aria-hidden="true">{qa.icon}</span>
@@ -298,13 +331,20 @@ function OverviewView() {
         </section>
 
         {/* Attention */}
-        <section className="ov-panel" aria-label={t('overview.attention')}>
-          <h2 className="ov-panel__title">{t('overview.attention')}</h2>
+        <section
+          className={`ov-panel ${alerts.length === 0 ? 'ov-panel--attention-empty' : ''}`.trim()}
+          aria-label={t('overview.attention')}
+        >
+          <h2 className="ov-panel__title" title={t('overview.attentionTip')}>
+            {t('overview.attention')}
+          </h2>
           {alerts.length === 0 ? (
-            <EmptyState
-              icon={<Icons.Check size={28} />}
-              message={t('overview.attentionNone')}
-            />
+            <div className="ov-attention-empty" title={t('overview.attentionNoneTip')}>
+              <EmptyState
+                icon={<Icons.Check size={28} />}
+                message={t('overview.attentionNone')}
+              />
+            </div>
           ) : (
             <ul className="ov-alerts">
               {alerts.map((alert) => (
@@ -312,6 +352,7 @@ function OverviewView() {
                   <button
                     type="button"
                     className="ov-alert"
+                    title={alert.tip}
                     onClick={() => navigate(alert.to)}
                   >
                     <span className="ov-alert__icon" aria-hidden="true">
@@ -330,7 +371,7 @@ function OverviewView() {
       </div>
 
       {/* Request activity chart */}
-      <section className="ov-panel" aria-label={t('chart.title')} title={t('overview.rangeTip')}>
+      <section className="ov-panel" aria-label={t('chart.title')} title={t('overview.chartTip')}>
         <ActivityChart
           data={timeseries}
           rangeId={rangeId}
@@ -342,7 +383,12 @@ function OverviewView() {
           title={t('chart.title')}
         />
         {lastLoaded && (
-          <div className="ov-updated">
+          <div
+            className="ov-updated"
+            title={t('overview.lastUpdatedTip', {
+              time: fmt.dateTime(lastLoaded, { dateStyle: 'full', timeStyle: 'long' }),
+            })}
+          >
             {t('overview.lastUpdated', { time: fmt.relative(lastLoaded) })}
           </div>
         )}

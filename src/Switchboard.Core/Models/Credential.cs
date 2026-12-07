@@ -77,6 +77,14 @@ namespace Switchboard.Core.Models
         }
 
         /// <summary>
+        /// The bearer token encrypted at rest with AES-256-GCM under the management secret encryption key, so an
+        /// administrator can reveal it later. Null for credentials created before tokens were stored encrypted, or
+        /// when no key was available. Never serialized.
+        /// </summary>
+        [JsonIgnore]
+        public string? BearerTokenEncrypted { get; set; } = null;
+
+        /// <summary>
         /// True if this credential is active.
         /// </summary>
         public bool Active { get; set; } = true;
@@ -92,6 +100,7 @@ namespace Switchboard.Core.Models
         /// authentication with <c>UseCredentialStore</c> enabled). Contains endpoint identifiers, or <c>*</c>
         /// for every endpoint. Empty (the default) means the credential is not a gateway API key and only grants
         /// management API access. Never null.
+        /// At most 256 entries (<see cref="Switchboard.Core.Policies.PolicyValidator.MaxApiKeyEndpoints"/>); the management API rejects more with 400.
         /// </summary>
         public List<string> ApiKeyEndpoints
         {

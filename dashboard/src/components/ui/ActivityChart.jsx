@@ -4,7 +4,7 @@ import PropTypes from 'prop-types';
 import { useTranslation } from 'react-i18next';
 import Segmented from './Segmented';
 import { Refresh } from './Icons';
-import { formatNumber, formatDateTime } from '../../i18n/formatters';
+import { formatNumber, formatDateTime, formatPercent } from '../../i18n/formatters';
 import './ActivityChart.css';
 
 export const TIME_RANGES = {
@@ -88,8 +88,10 @@ export function mergeBuckets(skeleton, serverBuckets) {
   return merged;
 }
 
+// The plot area is 360 viewBox units tall (twice the original 180); the SVG keeps width 100% and
+// height auto, so the chart scales with its container at a fixed aspect ratio.
 const VIEW_W = 1000;
-const VIEW_H = 220;
+const VIEW_H = 400;
 const PAD_LEFT = 44;
 const PAD_RIGHT = 12;
 const PAD_TOP = 12;
@@ -97,6 +99,43 @@ const PAD_BOTTOM = 28;
 const PLOT_W = VIEW_W - PAD_LEFT - PAD_RIGHT;
 const PLOT_H = VIEW_H - PAD_TOP - PAD_BOTTOM;
 const Y_GRID_LINES = 4;
+
+// Everything the hover tooltip says about one bucket. Pure so it can be unit tested.
+export function describeBucket(bucket, rangeId, nowMs = Date.now()) {
+  const range = TIME_RANGES[rangeId] || TIME_RANGES.hour;
+  const startMs = bucket.startMs != null ? bucket.startMs : Date.parse(bucket.bucketStartUtc);
+  const endMs = startMs + range.bucketMs;
+  const total = bucket.total || 0;
+  const success = bucket.success || 0;
+  const failure = bucket.failure || 0;
+  return {
+    startMs,
+    endMs,
+    inProgress: endMs > nowMs,
+    total,
+    success,
+    failure,
+    successRate: total > 0 ? (success / total) * 100 : null,
+    failureRate: total > 0 ? (failure / total) * 100 : null,
+    perMinute: total / Math.max(1, range.bucketMs / 60000),
+  };
+}
+
+// Keep the hover card on screen: flip it to the left / above the cursor near the viewport edges.
+function tooltipPosition(x, y) {
+  const w = typeof window !== 'undefined' ? window.innerWidth : 1024;
+  const h = typeof window !== 'undefined' ? window.innerHeight : 768;
+  const style = {};
+  if (x + 14 + 300 > w) style.right = Math.max(8, w - x + 14);
+  else style.left = x + 14;
+  if (y + 14 + 180 > h) style.bottom = Math.max(8, h - y + 14);
+  else style.top = y + 14;
+  return style;
+}
+
+function bucketMinutes(rangeId) {
+  return Math.round((TIME_RANGES[rangeId] || TIME_RANGES.hour).bucketMs / 60000);
+}
 
 function labelFormatFor(rangeId) {
   if (rangeId === 'hour') return { hour: '2-digit', minute: '2-digit' };
@@ -160,7 +199,18 @@ export default function ActivityChart({
   const rangeOptions = Object.entries(TIME_RANGES).map(([id, cfg]) => ({
     value: id,
     label: t(cfg.labelKey),
+    title: t(`${cfg.labelKey}Tip`, { buckets: cfg.buckets, minutes: Math.round(cfg.bucketMs / 60000) }),
   }));
+  const chartTitle = title || t('chart.title');
+  const totals = buckets.reduce(
+    (acc, b) => {
+      acc.total += b.total || 0;
+      acc.success += b.success || 0;
+      acc.failure += b.failure || 0;
+      return acc;
+    },
+    { total: 0, success: 0, failure: 0 }
+  );
 
   const barSlot = PLOT_W / buckets.length;
   const barWidth = Math.max(1, barSlot * 0.7);
@@ -168,6 +218,7 @@ export default function ActivityChart({
 
   const yFor = (value) => PAD_TOP + PLOT_H - (value / axisMax) * PLOT_H;
 
+  const effectiveNow = nowMs || Date.now();
   const showTooltip = (e, bucket) => {
     setTooltip({
       x: e.clientX,
@@ -181,14 +232,26 @@ export default function ActivityChart({
   return (
     <div className="sb-chart">
       <div className="sb-chart__header">
-        <div className="sb-chart__title">{title || t('chart.title')}</div>
+        <div
+          className="sb-chart__title"
+          title={t('chart.titleTip', {
+            minutes: bucketMinutes(rangeId),
+            buckets: buckets.length,
+            total: formatNumber(totals.total),
+            success: formatNumber(totals.success),
+            failure: formatNumber(totals.failure),
+          })}
+        >
+          {chartTitle}
+        </div>
         <div className="sb-chart__controls">
           <Segmented
             size="sm"
             options={rangeOptions}
             value={rangeId}
             onChange={onRangeChange}
-            ariaLabel={t('chart.title')}
+            ariaLabel={t('chart.rangeLabel')}
+            title={t('chart.rangeTip')}
           />
           {onToggleAutoRefresh && (
             <button
@@ -197,7 +260,7 @@ export default function ActivityChart({
               role="switch"
               aria-checked={autoRefresh}
               onClick={() => onToggleAutoRefresh(!autoRefresh)}
-              title={t('chart.autoRefresh')}
+              title={autoRefresh ? t('chart.autoRefreshOnTip') : t('chart.autoRefreshOffTip')}
             >
               <span className="sb-chart__toggle-track" aria-hidden="true">
                 <span className="sb-chart__toggle-thumb" />
@@ -211,7 +274,7 @@ export default function ActivityChart({
               className={`sb-chart__refresh ${loading ? 'sb-chart__refresh--spin' : ''}`.trim()}
               onClick={onRefresh}
               aria-label={t('common.refresh')}
-              title={t('common.refresh')}
+              title={loading ? t('chart.refreshingTip') : t('chart.refreshTip')}
               disabled={loading}
             >
               <Refresh size={16} />
@@ -227,8 +290,13 @@ export default function ActivityChart({
           width="100%"
           className="sb-chart__svg"
           role="img"
-          aria-label={title || t('chart.title')}
+          aria-label={typeof chartTitle === 'string' ? chartTitle : t('chart.title')}
         >
+          {/* y axis caption: hover explains the scale */}
+          <g className="sb-chart__axis" data-testid="chart-y-axis">
+            <title>{t('chart.yAxisTip', { minutes: bucketMinutes(rangeId), max: formatNumber(axisMax) })}</title>
+            <rect x={0} y={PAD_TOP} width={PAD_LEFT - 2} height={PLOT_H} fill="transparent" />
+          </g>
           {/* y grid lines + labels */}
           {yTicks.map((value) => {
             const y = yFor(value);
@@ -248,6 +316,7 @@ export default function ActivityChart({
                   textAnchor="end"
                   className="sb-chart__axis-text"
                 >
+                  <title>{t('chart.yTickTip', { value: formatNumber(Math.round(value)), minutes: bucketMinutes(rangeId) })}</title>
                   {formatNumber(Math.round(value))}
                 </text>
               </g>
@@ -269,6 +338,12 @@ export default function ActivityChart({
               <g
                 key={b.bucketStartUtc}
                 className="sb-chart__bar-group"
+                data-testid="chart-bucket"
+                aria-label={t('chart.bucketAria', {
+                  time: formatDateTime(b.bucketStartUtc),
+                  total: formatNumber(total),
+                  failure: formatNumber(failure),
+                })}
                 onMouseEnter={(e) => showTooltip(e, b)}
                 onMouseMove={(e) => showTooltip(e, b)}
                 onMouseLeave={() => setTooltip(null)}
@@ -328,6 +403,7 @@ export default function ActivityChart({
                 textAnchor="middle"
                 className="sb-chart__axis-text"
               >
+                <title>{t('chart.xTickTip', { time: formatDateTime(b.bucketStartUtc), minutes: bucketMinutes(rangeId) })}</title>
                 {formatDateTime(b.bucketStartUtc, undefined, labelFmt)}
               </text>
             );
@@ -335,11 +411,11 @@ export default function ActivityChart({
         </svg>
 
         {allZero && !loading && (
-          <div className="sb-chart__nodata">{t('chart.noData')}</div>
+          <div className="sb-chart__nodata" title={t('chart.noDataTip')}>{t('chart.noData')}</div>
         )}
 
         {loading && (
-          <div className="sb-chart__loading" role="status" aria-live="polite">
+          <div className="sb-chart__loading" role="status" aria-live="polite" title={t('chart.loadingTip')}>
             <span className="sb-chart__spinner" aria-hidden="true" />
             <span>{t('common.loading')}</span>
           </div>
@@ -347,11 +423,23 @@ export default function ActivityChart({
       </div>
 
       <div className="sb-chart__legend">
-        <span className="sb-chart__legend-item">
+        <span
+          className="sb-chart__legend-item"
+          title={t('chart.successLegendTip', {
+            count: formatNumber(totals.success),
+            rate: formatPercent(totals.total ? (totals.success / totals.total) * 100 : null),
+          })}
+        >
           <span className="sb-chart__swatch" style={{ background: 'var(--color-success)' }} aria-hidden="true" />
           {t('chart.success')}
         </span>
-        <span className="sb-chart__legend-item">
+        <span
+          className="sb-chart__legend-item"
+          title={t('chart.failureLegendTip', {
+            count: formatNumber(totals.failure),
+            rate: formatPercent(totals.total ? (totals.failure / totals.total) * 100 : null),
+          })}
+        >
           <span className="sb-chart__swatch" style={{ background: 'var(--color-danger)' }} aria-hidden="true" />
           {t('chart.failure')}
         </span>
@@ -361,20 +449,64 @@ export default function ActivityChart({
         createPortal(
           <div
             className="sb-chart__tooltip"
-            style={{ top: tooltip.y + 14, left: tooltip.x + 14 }}
+            style={tooltipPosition(tooltip.x, tooltip.y)}
             role="tooltip"
           >
-            {t('chart.bucketTooltip', {
-              time: formatDateTime(tooltip.bucket.bucketStartUtc),
-              total: formatNumber(tooltip.bucket.total || 0),
-              failure: formatNumber(tooltip.bucket.failure || 0),
-            })}
+            <BucketTooltip
+              info={describeBucket(tooltip.bucket, rangeId, effectiveNow)}
+              clickable={!!onBucketClick}
+                          />
           </div>,
           document.body
         )}
     </div>
   );
 }
+
+function BucketTooltip({ info, clickable }) {
+  const { t } = useTranslation();
+  return (
+    <div className="sb-chart__tip">
+      <div className="sb-chart__tip-time">
+        {t('chart.tipRange', { start: formatDateTime(info.startMs), end: formatDateTime(info.endMs) })}
+        {info.inProgress && <span className="sb-chart__tip-note"> {t('chart.tipInProgress')}</span>}
+      </div>
+      <div className="sb-chart__tip-row">
+        <span>{t('chart.tipTotal')}</span>
+        <strong>{formatNumber(info.total)}</strong>
+      </div>
+      <div className="sb-chart__tip-row">
+        <span>
+          <span className="sb-chart__swatch sb-chart__swatch--sm" style={{ background: 'var(--color-success)' }} aria-hidden="true" />
+          {t('chart.tipSuccess')}
+        </span>
+        <strong>
+          {formatNumber(info.success)} ({formatPercent(info.successRate)})
+        </strong>
+      </div>
+      <div className="sb-chart__tip-row">
+        <span>
+          <span className="sb-chart__swatch sb-chart__swatch--sm" style={{ background: 'var(--color-danger)' }} aria-hidden="true" />
+          {t('chart.tipFailure')}
+        </span>
+        <strong>
+          {formatNumber(info.failure)} ({formatPercent(info.failureRate)})
+        </strong>
+      </div>
+      <div className="sb-chart__tip-row">
+        <span>{t('chart.tipPerMinute')}</span>
+        <strong>{formatNumber(info.perMinute, undefined, { maximumFractionDigits: 1 })}</strong>
+      </div>
+      <div className="sb-chart__tip-hint">{t('chart.tipColors')}</div>
+      {clickable && <div className="sb-chart__tip-hint">{t('chart.tipClick')}</div>}
+    </div>
+  );
+}
+
+BucketTooltip.propTypes = {
+  info: PropTypes.object.isRequired,
+  clickable: PropTypes.bool,
+};
 
 ActivityChart.propTypes = {
   data: PropTypes.oneOfType([PropTypes.array, PropTypes.object]),

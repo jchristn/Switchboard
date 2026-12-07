@@ -38,14 +38,13 @@ namespace Switchboard.Core.Client.Interfaces
         Task<ApiEndpointConfig?> GetByIdentifierAsync(string identifier, CancellationToken token = default);
 
         /// <summary>
-        /// Get all API endpoints.
+        /// Enumerate API endpoints one page at a time. Filtering, ordering, and paging run in the database. <see cref="EnumerationQuery.Search"/> matches Identifier and Name; name ordering sorts by Name.
         /// </summary>
-        /// <param name="searchTerm">Optional search term for name or identifier.</param>
-        /// <param name="skip">Number of records to skip.</param>
-        /// <param name="take">Number of records to take.</param>
+        /// <param name="query">Query (paging, ordering, filters). Null uses the defaults (100 records, newest first).</param>
         /// <param name="token">Cancellation token.</param>
-        /// <returns>List of API endpoint configurations.</returns>
-        Task<List<ApiEndpointConfig>> GetAllAsync(string? searchTerm = null, int skip = 0, int? take = null, CancellationToken token = default);
+        /// <returns>One page of at most <see cref="EnumerationQuery.MaxResults"/> records.</returns>
+        /// <exception cref="Switchboard.Core.EnumerationQueryException">Thrown for a malformed or stale continuation token.</exception>
+        Task<EnumerationResult<ApiEndpointConfig>> EnumerateAsync(EnumerationQuery? query = null, CancellationToken token = default);
 
         /// <summary>
         /// Update an API endpoint.

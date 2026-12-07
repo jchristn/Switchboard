@@ -99,6 +99,8 @@ namespace Switchboard.Core.Policies
             to.Maintenance = Clone(from.Maintenance) ?? new MaintenancePolicy();
             to.RetryPolicy = Clone(from.RetryPolicy) ?? new RetryPolicy();
             to.Timeouts = Clone(from.Timeouts) ?? new TimeoutPolicy();
+            to.Compression = Clone(from.Compression) ?? new CompressionPolicy();
+            to.Cache = Clone(from.Cache) ?? new CachePolicy();
             to.PinningRules = Clone(from.PinningRules) ?? new List<PinningRule>();
         }
 
@@ -138,6 +140,8 @@ namespace Switchboard.Core.Policies
                 Serialize(policies.Maintenance),
                 Serialize(policies.RetryPolicy),
                 Serialize(policies.Timeouts),
+                Serialize(policies.Compression),
+                Serialize(policies.Cache),
                 Serialize(policies.PinningRules));
         }
 

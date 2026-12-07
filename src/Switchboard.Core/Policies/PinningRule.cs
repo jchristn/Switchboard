@@ -39,6 +39,7 @@ namespace Switchboard.Core.Policies
 
         /// <summary>
         /// Key values pinned by this rule. Comparison is ordinal (case-sensitive). Default is empty.
+        /// At most 256 entries (<see cref="Switchboard.Core.Policies.PolicyValidator.MaxPinningValues"/>); the management API rejects more with 400.
         /// </summary>
         public List<string> Values
         {

@@ -127,8 +127,8 @@ namespace Switchboard.Core.Services
 
         #region Private-Methods
 
-        // Seconds-scale buckets for latency histograms and byte-scale buckets for size histograms; every
-        // other instrument keeps the SDK default (null means "no change").
+        // Seconds-scale buckets for latency histograms, long-lived buckets for tunnel lifetimes, and byte-scale
+        // buckets for size histograms; every other instrument keeps the SDK default (null means "no change").
         private static MetricStreamConfiguration? BucketView(string instrumentName)
         {
             if (SwitchboardTelemetry.DurationHistogramNames.Contains(instrumentName))
@@ -136,6 +136,9 @@ namespace Switchboard.Core.Services
 
             if (SwitchboardTelemetry.SizeHistogramNames.Contains(instrumentName))
                 return new ExplicitBucketHistogramConfiguration { Boundaries = SwitchboardTelemetry.SizeBucketBoundariesBytes };
+
+            if (SwitchboardTelemetry.TunnelDurationHistogramNames.Contains(instrumentName))
+                return new ExplicitBucketHistogramConfiguration { Boundaries = SwitchboardTelemetry.TunnelDurationBucketBoundariesSeconds };
 
             return null;
         }

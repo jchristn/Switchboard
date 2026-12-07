@@ -80,8 +80,12 @@
   white-space: nowrap;
 }
 
-.history-window-note {
-  margin: 0;
-  font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
+/* KPI tiles sit in tooltip wrappers; the tile fills its wrapper so tiles in a row match heights. */
+.history-kpi {
+  display: flex;
+  min-width: 0;
+}
+
+.history-kpi > .sb-metric {
+  flex: 1 1 auto;
 }

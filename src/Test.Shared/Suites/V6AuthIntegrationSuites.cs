@@ -432,6 +432,7 @@ namespace Test.Shared
                         string scoped = await CreateCredentialAsync(h, new List<string> { "test-endpoint" }, true, null).ConfigureAwait(false);
                         V6Response denied = await Send(h, "GET", "/_sb/v1.0/origins", null, "Authorization", "Bearer " + scoped).ConfigureAwait(false);
                         Check.Equal(401, denied.Status, "scoped credential on management API");
+                        Check.True(denied.Body.Contains("gateway API key"), "401 explains the credential is gateway-only: " + denied.Body);
                         string wildcard = await CreateCredentialAsync(h, new List<string> { "*" }, true, null).ConfigureAwait(false);
                         V6Response deniedStar = await Send(h, "GET", "/_sb/v1.0/origins", null, "Authorization", "Bearer " + wildcard).ConfigureAwait(false);
                         Check.Equal(401, deniedStar.Status, "wildcard-scoped credential on management API");
@@ -440,6 +441,19 @@ namespace Test.Shared
                         Check.Equal(200, ok.Status, "unscoped credential on management API");
                         V6Response gw = await Send(h, "GET", "/api/secure", null, "x-api-key", scoped).ConfigureAwait(false);
                         Check.Equal(200, gw.Status, "scoped credential still works on the gateway");
+                    }, management: true, configureAfter: s => EnableApiKey(s)),
+
+                    ApiCase("ManagementUnauthorizedReasons", "Management 401 responses say why: missing header, wrong scheme, unknown token", null, async h =>
+                    {
+                        V6Response none = await Send(h, "GET", "/_sb/v1.0/origins", null).ConfigureAwait(false);
+                        Check.Equal(401, none.Status, "no header");
+                        Check.True(none.Body.Contains("No Authorization header"), "missing header reason: " + none.Body);
+                        V6Response basic = await Send(h, "GET", "/_sb/v1.0/origins", null, "Authorization", "Basic YTpi").ConfigureAwait(false);
+                        Check.Equal(401, basic.Status, "basic scheme");
+                        Check.True(basic.Body.Contains("Bearer scheme"), "scheme reason: " + basic.Body);
+                        V6Response wrong = await Send(h, "GET", "/_sb/v1.0/origins", null, "Authorization", "Bearer not-a-real-token").ConfigureAwait(false);
+                        Check.Equal(401, wrong.Status, "unknown token");
+                        Check.True(wrong.Body.Contains("not recognized"), "unknown token reason: " + wrong.Body);
                     }, management: true, configureAfter: s => EnableApiKey(s)),
 
                     ApiCase("DeactivateCredentialImmediate", "Deactivating a credential via the management API rejects the very next proxied request", null, async h =>

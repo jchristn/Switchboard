@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
 import PropTypes from 'prop-types';
+import { useTranslation } from 'react-i18next';
 import { ChevronDown } from './Icons';
 import './Collapsible.css';
 
@@ -12,8 +13,10 @@ export default function Collapsible({
   onToggle,
   defaultOpen = false,
   right,
+  tooltip,
   className = '',
 }) {
+  const { t } = useTranslation();
   const isControlled = open !== undefined;
   const [internalOpen, setInternalOpen] = useState(defaultOpen);
   const isOpen = isControlled ? open : internalOpen;
@@ -33,6 +36,7 @@ export default function Collapsible({
           onClick={toggle}
           aria-expanded={isOpen}
           aria-controls={bodyId}
+          title={`${tooltip ? `${tooltip}\n\n` : ''}${isOpen ? t('collapsible.collapseTip') : t('collapsible.expandTip')}`}
         >
           <span className="sb-collapsible__chevron" aria-hidden="true">
             <ChevronDown size={16} />
@@ -57,5 +61,6 @@ Collapsible.propTypes = {
   onToggle: PropTypes.func,
   defaultOpen: PropTypes.bool,
   right: PropTypes.node,
+  tooltip: PropTypes.string,
   className: PropTypes.string,
 };

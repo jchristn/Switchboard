@@ -10,6 +10,7 @@ namespace Switchboard.Core.Client.Implementations
     using Switchboard.Core.Client.Interfaces;
     using Switchboard.Core.Database;
     using Switchboard.Core.Models;
+    using Switchboard.Core.Security;
 
     /// <summary>
     /// Credential operations implementation.
@@ -19,6 +20,7 @@ namespace Switchboard.Core.Client.Implementations
         #region Private-Members
 
         private readonly IDatabaseDriver _Database;
+        private readonly Func<TokenCipher?> _CipherProvider;
 
         #endregion
 
@@ -28,9 +30,11 @@ namespace Switchboard.Core.Client.Implementations
         /// Instantiate credential methods.
         /// </summary>
         /// <param name="database">Database driver.</param>
-        internal CredentialMethods(IDatabaseDriver database)
+        /// <param name="cipherProvider">Returns the cipher used to store tokens encrypted at rest, or null; may be null.</param>
+        internal CredentialMethods(IDatabaseDriver database, Func<TokenCipher?>? cipherProvider = null)
         {
             _Database = database ?? throw new ArgumentNullException(nameof(database));
+            _CipherProvider = cipherProvider ?? (() => null);
         }
 
         #endregion
@@ -57,6 +61,7 @@ namespace Switchboard.Core.Client.Implementations
 
             // Compute hash
             credential.BearerTokenHash = Credential.ComputeTokenHash(credential.BearerToken);
+            credential.BearerTokenEncrypted = EncryptToken(credential);
 
             credential.CreatedUtc = DateTime.UtcNow;
             credential.ModifiedUtc = DateTime.UtcNow;
@@ -71,45 +76,9 @@ namespace Switchboard.Core.Client.Implementations
         }
 
         /// <inheritdoc />
-        public async Task<List<Credential>> GetByUserGuidAsync(Guid userGuid, CancellationToken token = default)
+        public async Task<EnumerationResult<Credential>> EnumerateAsync(CredentialEnumerationQuery? query = null, CancellationToken token = default)
         {
-            return await _Database.SelectAsync<Credential>(
-                c => c.UserGUID == userGuid,
-                token).ConfigureAwait(false);
-        }
-
-        /// <inheritdoc />
-        public async Task<List<Credential>> GetAllAsync(string? searchTerm = null, int skip = 0, int? take = null, CancellationToken token = default)
-        {
-            List<Credential> credentials = await _Database.SelectAllAsync<Credential>(token).ConfigureAwait(false);
-
-            IEnumerable<Credential> result = credentials;
-
-            if (!String.IsNullOrWhiteSpace(searchTerm))
-            {
-                result = result.Where(c =>
-                    (c.Name != null && c.Name.Contains(searchTerm, StringComparison.OrdinalIgnoreCase)) ||
-                    (c.Description != null && c.Description.Contains(searchTerm, StringComparison.OrdinalIgnoreCase)));
-            }
-
-            result = result.Skip(skip);
-
-            if (take.HasValue)
-                result = result.Take(take.Value);
-
-            return result.ToList();
-        }
-
-        /// <inheritdoc />
-        public async Task<List<Credential>> GetActiveCredentialsAsync(CancellationToken token = default)
-        {
-            List<Credential> credentials = await _Database.SelectAsync<Credential>(
-                c => c.Active,
-                token).ConfigureAwait(false);
-
-            // Filter out expired credentials
-            DateTime now = DateTime.UtcNow;
-            return credentials.Where(c => !c.ExpiresUtc.HasValue || c.ExpiresUtc.Value > now).ToList();
+            return await _Database.EnumerateAsync<Credential>(query ?? new CredentialEnumerationQuery(), token).ConfigureAwait(false);
         }
 
         /// <inheritdoc />
@@ -120,11 +89,9 @@ namespace Switchboard.Core.Client.Implementations
 
             string tokenHash = Credential.ComputeTokenHash(bearerToken);
 
-            List<Credential> credentials = await _Database.SelectAsync<Credential>(
+            Credential? credential = await _Database.SelectFirstAsync<Credential>(
                 c => c.BearerTokenHash == tokenHash && c.Active,
                 token).ConfigureAwait(false);
-
-            Credential? credential = credentials.FirstOrDefault();
 
             if (credential == null)
                 return null;
@@ -170,6 +137,7 @@ namespace Switchboard.Core.Client.Implementations
 
             credential.BearerToken = Credential.GenerateBearerToken();
             credential.BearerTokenHash = Credential.ComputeTokenHash(credential.BearerToken);
+            credential.BearerTokenEncrypted = EncryptToken(credential);
             credential.ModifiedUtc = DateTime.UtcNow;
 
             return await _Database.UpdateAsync(credential, token).ConfigureAwait(false);
@@ -188,11 +156,7 @@ namespace Switchboard.Core.Client.Implementations
         /// <inheritdoc />
         public async Task DeleteByUserGuidAsync(Guid userGuid, CancellationToken token = default)
         {
-            List<Credential> credentials = await GetByUserGuidAsync(userGuid, token).ConfigureAwait(false);
-            foreach (Credential credential in credentials)
-            {
-                await _Database.DeleteAsync(credential, token).ConfigureAwait(false);
-            }
+            await _Database.DeleteAsync<Credential>(c => c.UserGUID == userGuid, token).ConfigureAwait(false);
         }
 
         /// <inheritdoc />
@@ -210,8 +174,22 @@ namespace Switchboard.Core.Client.Implementations
         /// <inheritdoc />
         public async Task<int> CountByUserGuidAsync(Guid userGuid, CancellationToken token = default)
         {
-            List<Credential> credentials = await GetByUserGuidAsync(userGuid, token).ConfigureAwait(false);
-            return credentials.Count;
+            CredentialEnumerationQuery query = new CredentialEnumerationQuery();
+            query.UserGUID = userGuid;
+            query.MaxResults = 1;
+            EnumerationResult<Credential> page = await _Database.EnumerateAsync<Credential>(query, token).ConfigureAwait(false);
+            return (int)page.TotalRecords;
+        }
+
+        #endregion
+
+        #region Private-Methods
+
+        private string? EncryptToken(Credential credential)
+        {
+            TokenCipher? cipher = _CipherProvider();
+            if (cipher == null || String.IsNullOrEmpty(credential.BearerToken)) return null;
+            return cipher.Encrypt(credential.BearerToken, credential.GUID);
         }
 
         #endregion

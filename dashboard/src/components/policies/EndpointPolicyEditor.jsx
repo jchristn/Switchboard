@@ -15,6 +15,12 @@ import {
   SAME_SITE_VALUES,
   HTTP_METHODS,
   RANGES,
+  COMPRESSION_ENCODINGS,
+  COMPRESSION_LEVELS,
+  COMPRESSION_TOKENS,
+  DEFAULT_COMPRESSION_CONTENT_TYPES,
+  MAX_CACHE_VARY_HEADERS,
+  negotiateEncoding,
   defaultCors,
   defaultMatchCondition,
   defaultHeaderRule,
@@ -50,6 +56,8 @@ export const ENDPOINT_POLICY_SECTIONS = [
   'maintenance',
   'retry',
   'timeouts',
+  'compression',
+  'cache',
   'pinning',
 ];
 
@@ -84,16 +92,26 @@ export default function EndpointPolicyEditor({ form, setForm, readOnly = false, 
               role="tab"
               aria-selected={section === key}
               className={`pol-nav__item ${section === key ? 'pol-nav__item--active' : ''}`.trim()}
+              title={t(`policies.sectionTips.${key}`)}
               onClick={() => setSection(key)}
             >
               <span>{t(`policies.sections.${key}`)}</span>
-              {indicator && <span className="pol-nav__count">{indicator}</span>}
+              {indicator && (
+                <span
+                  className="pol-nav__count"
+                  title={typeof s === 'number' ? t('policies.navCountTip', { count: s }) : t('policies.navEnabledTip')}
+                >
+                  {indicator}
+                </span>
+              )}
             </button>
           );
         })}
       </nav>
       <section className="pol-panel" role="tabpanel" aria-label={t(`policies.sections.${section}`)}>
-        <h3 className="pol-panel__title">{t(`policies.sections.${section}`)}</h3>
+        <h3 className="pol-panel__title" title={t(`policies.sectionTips.${section}`)}>
+          {t(`policies.sections.${section}`)}
+        </h3>
         {section === 'hosts' && <HostsSection {...shared} />}
         {section === 'match' && <MatchSection {...shared} />}
         {section === 'headers' && <HeaderRulesSection {...shared} />}
@@ -105,6 +123,8 @@ export default function EndpointPolicyEditor({ form, setForm, readOnly = false, 
         {section === 'maintenance' && <MaintenanceSection {...shared} />}
         {section === 'retry' && <RetrySection {...shared} />}
         {section === 'timeouts' && <TimeoutsSection {...shared} />}
+        {section === 'compression' && <CompressionSection {...shared} />}
+        {section === 'cache' && <CacheSection {...shared} />}
         {section === 'pinning' && <PinningSection {...shared} boundOrigins={boundOrigins} />}
       </section>
     </div>
@@ -136,7 +156,7 @@ export function TemplateHelp({ errorTemplates = false }) {
   const { t } = useTranslation();
   return (
     <details className="pol-template-help">
-      <summary>{t('policies.templateHelpTitle')}</summary>
+      <summary title={t('policies.templateHelpTip')}>{t('policies.templateHelpTitle')}</summary>
       <p>{errorTemplates ? t('policies.errorTemplateHelp') : t('policies.templateHelp')}</p>
     </details>
   );
@@ -148,8 +168,9 @@ function keySourceOptions(t, { includeGlobal = true, includeLegacy = false } = {
   const opts = KEY_SOURCES.filter((s) => includeGlobal || s !== 'Global').map((s) => ({
     value: s,
     label: t(`policies.keySources.${s}`),
+    tip: t(`policies.keySourceTips.${s}`),
   }));
-  return includeLegacy ? [{ value: '', label: t('policies.keySourceLegacy') }, ...opts] : opts;
+  return includeLegacy ? [{ value: '', label: t('policies.keySourceLegacy'), tip: t('policies.keySourceLegacyTip') }, ...opts] : opts;
 }
 
 // ---- Hosts ----
@@ -163,6 +184,7 @@ function HostsSection({ p, set, readOnly, t }) {
         onChange={(v) => set('hosts', v)}
         readOnly={readOnly}
         placeholder={t('policies.hosts.placeholder')}
+        tip={t('policies.hosts.tip')}
       />
     </>
   );
@@ -185,15 +207,24 @@ function MatchSection({ p, set, readOnly, t }) {
               label={t('policies.match.source')}
               value={r.source}
               readOnly={readOnly}
-              options={MATCH_SOURCES.map((s) => ({ value: s, label: t(`policies.match.sources.${s}`) }))}
+              tip={t('policies.match.sourceTip')}
+              options={MATCH_SOURCES.map((s) => ({ value: s, label: t(`policies.match.sources.${s}`), tip: t(`policies.match.sourceTips.${s}`) }))}
               onChange={(v) => update(i, { source: v })}
             />
-            <TextField label={t('policies.match.name')} value={r.name} readOnly={readOnly} mono onChange={(v) => update(i, { name: v })} />
+            <TextField
+              label={t('policies.match.name')}
+              value={r.name}
+              readOnly={readOnly}
+              mono
+              tip={t('policies.match.nameTip')}
+              onChange={(v) => update(i, { name: v })}
+            />
             <SelectField
               label={t('policies.match.operator')}
               value={r.operator}
               readOnly={readOnly}
-              options={MATCH_OPERATORS.map((o) => ({ value: o, label: t(`policies.match.operators.${o}`) }))}
+              tip={t('policies.match.operatorTip')}
+              options={MATCH_OPERATORS.map((o) => ({ value: o, label: t(`policies.match.operators.${o}`), tip: t(`policies.match.operatorTips.${o}`) }))}
               onChange={(v) => update(i, { operator: v })}
             />
             <TextField
@@ -202,20 +233,28 @@ function MatchSection({ p, set, readOnly, t }) {
               readOnly={readOnly || valueless}
               mono
               placeholder={valueless ? t('policies.match.valueNotUsed') : r.operator === 'In' ? t('policies.match.valueHintIn') : undefined}
+              tip={valueless ? t('policies.match.valueUnusedTip') : t('policies.match.valueTip')}
               onChange={(v) => update(i, { value: v })}
             />
-            <CheckboxField label={t('policies.match.ignoreCase')} checked={r.ignoreCase} readOnly={readOnly} onChange={(v) => update(i, { ignoreCase: v })} />
+            <CheckboxField
+              label={t('policies.match.ignoreCase')}
+              checked={r.ignoreCase}
+              readOnly={readOnly}
+              tip={t('policies.match.ignoreCaseTip')}
+              onChange={(v) => update(i, { ignoreCase: v })}
+            />
             <RowActions
               index={i}
               count={rows.length}
               readOnly={readOnly}
+              removeTip={t('policies.match.removeTip')}
               onRemove={(idx) => set('matchConditions', rows.filter((_, j) => j !== idx))}
             />
           </div>
         );
       })}
       {!readOnly && (
-        <button type="button" className="btn btn-secondary btn-sm" onClick={() => set('matchConditions', [...rows, defaultMatchCondition()])}>
+        <button type="button" className="btn btn-secondary btn-sm" title={t('policies.match.addRowTip')} onClick={() => set('matchConditions', [...rows, defaultMatchCondition()])}>
           <Icons.Plus size={14} />
           {t('policies.match.addRow')}
         </button>
@@ -240,36 +279,47 @@ function HeaderRulesSection({ p, set, readOnly, t }) {
             label={t('policies.headers.phase')}
             value={r.phase}
             readOnly={readOnly}
-            options={HEADER_PHASES.map((s) => ({ value: s, label: t(`policies.headers.phases.${s}`) }))}
+            tip={t('policies.headers.phaseTip')}
+            options={HEADER_PHASES.map((s) => ({ value: s, label: t(`policies.headers.phases.${s}`), tip: t(`policies.headers.phaseTips.${s}`) }))}
             onChange={(v) => update(i, { phase: v })}
           />
           <SelectField
             label={t('policies.headers.action')}
             value={r.action}
             readOnly={readOnly}
-            options={HEADER_ACTIONS.map((s) => ({ value: s, label: t(`policies.headers.actions.${s}`) }))}
+            tip={t('policies.headers.actionTip')}
+            options={HEADER_ACTIONS.map((s) => ({ value: s, label: t(`policies.headers.actions.${s}`), tip: t(`policies.headers.actionTips.${s}`) }))}
             onChange={(v) => update(i, { action: v })}
           />
-          <TextField label={t('policies.headers.name')} value={r.name} readOnly={readOnly} mono onChange={(v) => update(i, { name: v })} />
+          <TextField
+            label={t('policies.headers.name')}
+            value={r.name}
+            readOnly={readOnly}
+            mono
+            tip={t('policies.headers.nameTip')}
+            onChange={(v) => update(i, { name: v })}
+          />
           <TextField
             label={t('policies.headers.value')}
             value={r.action === 'Remove' ? '' : r.value}
             readOnly={readOnly || r.action === 'Remove'}
             mono
             placeholder={r.action === 'Remove' ? t('policies.match.valueNotUsed') : '{client_ip}'}
+            tip={r.action === 'Remove' ? t('policies.headers.valueUnusedTip') : t('policies.headers.valueTip')}
             onChange={(v) => update(i, { value: v })}
           />
           <RowActions
             index={i}
             count={rows.length}
             readOnly={readOnly}
+            removeTip={t('policies.headers.removeTip')}
             onMove={(from, to) => set('headerRules', moveItem(rows, from, to))}
             onRemove={(idx) => set('headerRules', rows.filter((_, j) => j !== idx))}
           />
         </div>
       ))}
       {!readOnly && (
-        <button type="button" className="btn btn-secondary btn-sm" onClick={() => set('headerRules', [...rows, defaultHeaderRule()])}>
+        <button type="button" className="btn btn-secondary btn-sm" title={t('policies.headers.addRowTip')} onClick={() => set('headerRules', [...rows, defaultHeaderRule()])}>
           <Icons.Plus size={14} />
           {t('policies.headers.addRow')}
         </button>
@@ -285,29 +335,31 @@ function RateLimitSection({ p, set, readOnly, t }) {
   return (
     <>
       <Help>{t('policies.rateLimit.help')}</Help>
-      <CheckboxField label={t('policies.rateLimit.enabled')} checked={rl.enabled} readOnly={readOnly} onChange={(v) => set('rateLimit.enabled', v)} />
+      <CheckboxField label={t('policies.rateLimit.enabled')} tip={t('policies.rateLimit.enabledTip')} checked={rl.enabled} readOnly={readOnly} onChange={(v) => set('rateLimit.enabled', v)} />
       <div className="pol-grid">
-        <NumberField label={t('policies.rateLimit.permitLimit')} value={rl.permitLimit} range={RANGES['rateLimit.permitLimit']} readOnly={readOnly} onChange={(v) => set('rateLimit.permitLimit', v)} />
-        <NumberField label={t('policies.rateLimit.windowSeconds')} value={rl.windowSeconds} range={RANGES['rateLimit.windowSeconds']} readOnly={readOnly} onChange={(v) => set('rateLimit.windowSeconds', v)} />
+        <NumberField label={t('policies.rateLimit.permitLimit')} tip={t('policies.rateLimit.permitLimitTip')} value={rl.permitLimit} range={RANGES['rateLimit.permitLimit']} readOnly={readOnly} onChange={(v) => set('rateLimit.permitLimit', v)} />
+        <NumberField label={t('policies.rateLimit.windowSeconds')} tip={t('policies.rateLimit.windowSecondsTip')} value={rl.windowSeconds} range={RANGES['rateLimit.windowSeconds']} readOnly={readOnly} onChange={(v) => set('rateLimit.windowSeconds', v)} />
         <NumberField
           label={t('policies.rateLimit.burst')}
           value={rl.burst}
           range={RANGES['rateLimit.burst']}
           hint={t('policies.rateLimit.burstHint')}
+          tip={t('policies.rateLimit.burstTip')}
           readOnly={readOnly}
           onChange={(v) => set('rateLimit.burst', v)}
         />
-        <SelectField label={t('policies.keySource')} value={rl.keySource} options={keySourceOptions(t)} readOnly={readOnly} onChange={(v) => set('rateLimit.keySource', v)} />
+        <SelectField label={t('policies.keySource')} tip={t('policies.rateLimit.keySourceTip')} value={rl.keySource} options={keySourceOptions(t)} readOnly={readOnly} onChange={(v) => set('rateLimit.keySource', v)} />
         <TextField
           label={t('policies.keyName')}
           value={rl.keyName}
           mono
           readOnly={readOnly || !KEY_SOURCES_NEEDING_NAME.includes(rl.keySource)}
           hint={t('policies.keyNameHint')}
+          tip={t('policies.keyNameTip')}
           onChange={(v) => set('rateLimit.keyName', v)}
         />
       </div>
-      <CheckboxField label={t('policies.rateLimit.includeHeaders')} checked={rl.includeHeaders} readOnly={readOnly} onChange={(v) => set('rateLimit.includeHeaders', v)} />
+      <CheckboxField label={t('policies.rateLimit.includeHeaders')} tip={t('policies.rateLimit.includeHeadersTip')} checked={rl.includeHeaders} readOnly={readOnly} onChange={(v) => set('rateLimit.includeHeaders', v)} />
     </>
   );
 }
@@ -321,13 +373,14 @@ export function CorsFields({ cors, onChange, readOnly = false }) {
   const patch = (k, v) => onChange({ ...c, [k]: v });
   return (
     <div className="pol-cors">
-      <CheckboxField label={t('policies.cors.enabled')} checked={c.enabled} readOnly={readOnly} onChange={(v) => patch('enabled', v)} />
+      <CheckboxField label={t('policies.cors.enabled')} tip={t('policies.cors.enabledTip')} checked={c.enabled} readOnly={readOnly} onChange={(v) => patch('enabled', v)} />
       <StringListEditor
         label={t('policies.cors.allowedOrigins')}
         values={c.allowedOrigins}
         readOnly={readOnly}
         placeholder="https://app.example.com"
         hint={t('policies.cors.allowedOriginsHint')}
+        tip={t('policies.cors.allowedOriginsTip')}
         onChange={(v) => patch('allowedOrigins', v)}
       />
       <StringListEditor
@@ -336,14 +389,15 @@ export function CorsFields({ cors, onChange, readOnly = false }) {
         readOnly={readOnly}
         placeholder="GET"
         suggestions={[...HTTP_METHODS, '*']}
+        tip={t('policies.cors.allowedMethodsTip')}
         onChange={(v) => patch('allowedMethods', [...new Set(v.map((m) => String(m).toUpperCase()))])}
       />
-      <StringListEditor label={t('policies.cors.allowedHeaders')} values={c.allowedHeaders} readOnly={readOnly} placeholder="content-type" onChange={(v) => patch('allowedHeaders', v)} />
-      <StringListEditor label={t('policies.cors.exposedHeaders')} values={c.exposedHeaders} readOnly={readOnly} placeholder="x-request-id" onChange={(v) => patch('exposedHeaders', v)} />
+      <StringListEditor label={t('policies.cors.allowedHeaders')} tip={t('policies.cors.allowedHeadersTip')} values={c.allowedHeaders} readOnly={readOnly} placeholder="content-type" onChange={(v) => patch('allowedHeaders', v)} />
+      <StringListEditor label={t('policies.cors.exposedHeaders')} tip={t('policies.cors.exposedHeadersTip')} values={c.exposedHeaders} readOnly={readOnly} placeholder="x-request-id" onChange={(v) => patch('exposedHeaders', v)} />
       <div className="pol-grid">
-        <NumberField label={t('policies.cors.maxAgeSeconds')} value={c.maxAgeSeconds} range={RANGES['cors.maxAgeSeconds']} readOnly={readOnly} onChange={(v) => patch('maxAgeSeconds', v)} />
+        <NumberField label={t('policies.cors.maxAgeSeconds')} tip={t('policies.cors.maxAgeSecondsTip')} value={c.maxAgeSeconds} range={RANGES['cors.maxAgeSeconds']} readOnly={readOnly} onChange={(v) => patch('maxAgeSeconds', v)} />
       </div>
-      <CheckboxField label={t('policies.cors.allowCredentials')} checked={c.allowCredentials} readOnly={readOnly} onChange={(v) => patch('allowCredentials', v)} />
+      <CheckboxField label={t('policies.cors.allowCredentials')} tip={t('policies.cors.allowCredentialsTip')} checked={c.allowCredentials} readOnly={readOnly} onChange={(v) => patch('allowCredentials', v)} />
     </div>
   );
 }
@@ -360,17 +414,25 @@ function EndpointCorsSection({ p, set, readOnly, t }) {
     <>
       <Help>{t('policies.cors.help')}</Help>
       <fieldset className="pol-radios" disabled={readOnly}>
-        <legend className="form-label">{t('policies.cors.mode')}</legend>
-        <label className="form-checkbox">
-          <input type="radio" name="cors-mode" checked={!custom} onChange={() => set('cors', null)} />
+        <legend className="form-label" title={t('policies.cors.modeTip')}>
+          {t('policies.cors.mode')}
+        </legend>
+        <label className="form-checkbox" title={t('policies.cors.inheritTip')}>
+          <input type="radio" name="cors-mode" title={t('policies.cors.inheritTip')} checked={!custom} onChange={() => set('cors', null)} />
           <span>{t('policies.cors.inherit')}</span>
         </label>
-        <label className="form-checkbox">
-          <input type="radio" name="cors-mode" checked={custom} onChange={() => set('cors', { ...defaultCors(), enabled: true })} />
+        <label className="form-checkbox" title={t('policies.cors.customTip')}>
+          <input
+            type="radio"
+            name="cors-mode"
+            title={t('policies.cors.customTip')}
+            checked={custom}
+            onChange={() => set('cors', { ...defaultCors(), enabled: true })}
+          />
           <span>{t('policies.cors.custom')}</span>
         </label>
       </fieldset>
-      {custom ? <CorsFields cors={p.cors} readOnly={readOnly} onChange={(v) => set('cors', v)} /> : <p className="pol-muted">{t('policies.cors.inheritHint')}</p>}
+      {custom ? <CorsFields cors={p.cors} readOnly={readOnly} onChange={(v) => set('cors', v)} /> : <p className="pol-muted" title={t('policies.cors.inheritTip')}>{t('policies.cors.inheritHint')}</p>}
     </>
   );
 }
@@ -387,6 +449,7 @@ function AffinitySection({ p, set, readOnly, t }) {
         <SelectField
           label={t('policies.keySource')}
           value={a.keySource || ''}
+          tip={t('policies.affinity.keySourceTip')}
           options={keySourceOptions(t, { includeGlobal: false, includeLegacy: true })}
           readOnly={readOnly}
           onChange={(v) => set('affinity.keySource', v || null)}
@@ -396,34 +459,39 @@ function AffinitySection({ p, set, readOnly, t }) {
           value={a.keyName}
           mono
           hint={t('policies.keyNameHint')}
+          tip={t('policies.keyNameTip')}
           readOnly={readOnly || !KEY_SOURCES_NEEDING_NAME.includes(a.keySource)}
           onChange={(v) => set('affinity.keyName', v)}
         />
       </div>
       <fieldset className="pol-fieldset">
-        <legend className="form-label">{t('policies.affinity.cookie')}</legend>
-        <CheckboxField label={t('policies.affinity.cookieEnabled')} checked={ck.enabled} readOnly={readOnly} onChange={(v) => set('affinity.cookie.enabled', v)} />
+        <legend className="form-label" title={t('policies.affinity.cookieTip')}>
+          {t('policies.affinity.cookie')}
+        </legend>
+        <CheckboxField label={t('policies.affinity.cookieEnabled')} tip={t('policies.affinity.cookieEnabledTip')} checked={ck.enabled} readOnly={readOnly} onChange={(v) => set('affinity.cookie.enabled', v)} />
         <div className="pol-grid">
-          <TextField label={t('policies.affinity.cookieName')} value={ck.name} mono readOnly={readOnly} onChange={(v) => set('affinity.cookie.name', v)} />
+          <TextField label={t('policies.affinity.cookieName')} tip={t('policies.affinity.cookieNameTip')} value={ck.name} mono readOnly={readOnly} onChange={(v) => set('affinity.cookie.name', v)} />
           <NumberField
             label={t('policies.affinity.ttlSeconds')}
             value={ck.ttlSeconds}
             range={RANGES['affinity.cookie.ttlSeconds']}
             hint={t('policies.affinity.ttlHint')}
+            tip={t('policies.affinity.ttlSecondsTip')}
             readOnly={readOnly}
             onChange={(v) => set('affinity.cookie.ttlSeconds', v)}
           />
-          <TextField label={t('policies.affinity.path')} value={ck.path} mono readOnly={readOnly} onChange={(v) => set('affinity.cookie.path', v)} />
+          <TextField label={t('policies.affinity.path')} tip={t('policies.affinity.pathTip')} value={ck.path} mono readOnly={readOnly} onChange={(v) => set('affinity.cookie.path', v)} />
           <SelectField
             label={t('policies.affinity.sameSite')}
             value={ck.sameSite}
-            options={SAME_SITE_VALUES.map((v) => ({ value: v, label: v }))}
+            tip={t('policies.affinity.sameSiteTip')}
+            options={SAME_SITE_VALUES.map((v) => ({ value: v, label: v, tip: t(`policies.affinity.sameSiteTips.${v}`) }))}
             readOnly={readOnly}
             onChange={(v) => set('affinity.cookie.sameSite', v)}
           />
         </div>
-        <CheckboxField label={t('policies.affinity.secure')} checked={ck.secure} readOnly={readOnly} onChange={(v) => set('affinity.cookie.secure', v)} />
-        <CheckboxField label={t('policies.affinity.httpOnly')} checked={ck.httpOnly} readOnly={readOnly} onChange={(v) => set('affinity.cookie.httpOnly', v)} />
+        <CheckboxField label={t('policies.affinity.secure')} tip={t('policies.affinity.secureTip')} checked={ck.secure} readOnly={readOnly} onChange={(v) => set('affinity.cookie.secure', v)} />
+        <CheckboxField label={t('policies.affinity.httpOnly')} tip={t('policies.affinity.httpOnlyTip')} checked={ck.httpOnly} readOnly={readOnly} onChange={(v) => set('affinity.cookie.httpOnly', v)} />
       </fieldset>
     </>
   );
@@ -440,55 +508,71 @@ function AuthSection({ p, set, readOnly, t }) {
     <>
       <Help>{t('policies.auth.help')}</Help>
       <fieldset className="pol-fieldset">
-        <legend className="form-label">{t('policies.auth.apiKey')}</legend>
-        <CheckboxField label={t('policies.auth.apiKeyEnabled')} checked={ak.enabled} readOnly={readOnly} onChange={(v) => set('authentication.apiKey.enabled', v)} />
+        <legend className="form-label" title={t('policies.auth.apiKeyTip')}>
+          {t('policies.auth.apiKey')}
+        </legend>
+        <CheckboxField label={t('policies.auth.apiKeyEnabled')} tip={t('policies.auth.apiKeyEnabledTip')} checked={ak.enabled} readOnly={readOnly} onChange={(v) => set('authentication.apiKey.enabled', v)} />
         <div className="pol-grid">
-          <TextField label={t('policies.auth.headerName')} value={ak.headerName} mono readOnly={readOnly} onChange={(v) => set('authentication.apiKey.headerName', v)} />
+          <TextField label={t('policies.auth.headerName')} tip={t('policies.auth.headerNameTip')} value={ak.headerName} mono readOnly={readOnly} onChange={(v) => set('authentication.apiKey.headerName', v)} />
           <TextField
             label={t('policies.auth.queryParameter')}
             value={ak.queryParameter}
             mono
             hint={t('policies.auth.queryParameterHint')}
+            tip={t('policies.auth.queryParameterTip')}
             readOnly={readOnly}
             onChange={(v) => set('authentication.apiKey.queryParameter', v)}
           />
         </div>
-        <div className="pol-subhead">{t('policies.auth.keys')}</div>
+        <div className="pol-subhead" title={t('policies.auth.keysTip')}>
+          {t('policies.auth.keys')}
+        </div>
         <FieldHint>{t('policies.auth.keyHint')}</FieldHint>
         {keys.length === 0 && <p className="pol-muted">{t('policies.empty')}</p>}
         {keys.map((k, i) => (
           <div className="pol-row pol-row--key" key={i} data-testid={`apikey-row-${i}`}>
-            <TextField label={t('policies.auth.keyName')} value={k.name} readOnly={readOnly} onChange={(v) => updateKey(i, { name: v })} />
-            <SecretField label={t('policies.auth.key')} value={k.key ?? ''} readOnly={readOnly} onChange={(v) => updateKey(i, { key: v })} />
-            <TextField label={t('policies.auth.keySha256')} value={k.keySha256} mono readOnly={readOnly} onChange={(v) => updateKey(i, { keySha256: v })} />
-            <CheckboxField label={t('policies.auth.keyActive')} checked={k.active} readOnly={readOnly} onChange={(v) => updateKey(i, { active: v })} />
-            <RowActions index={i} count={keys.length} readOnly={readOnly} onRemove={(idx) => set('authentication.apiKey.keys', keys.filter((_, j) => j !== idx))} />
+            <TextField label={t('policies.auth.keyName')} tip={t('policies.auth.keyNameTip')} value={k.name} readOnly={readOnly} onChange={(v) => updateKey(i, { name: v })} />
+            <SecretField label={t('policies.auth.key')} tip={t('policies.auth.keyTip')} value={k.key ?? ''} readOnly={readOnly} onChange={(v) => updateKey(i, { key: v })} />
+            <TextField
+              label={t('policies.auth.keySha256')}
+              tip={t('policies.auth.keySha256Tip')}
+              value={k.keySha256}
+              mono
+              readOnly={readOnly}
+              onChange={(v) => updateKey(i, { keySha256: v })}
+            />
+            <CheckboxField label={t('policies.auth.keyActive')} tip={t('policies.auth.keyActiveTip')} checked={k.active} readOnly={readOnly} onChange={(v) => updateKey(i, { active: v })} />
+            <RowActions index={i} count={keys.length} readOnly={readOnly} removeTip={t('policies.auth.removeKeyTip')} onRemove={(idx) => set('authentication.apiKey.keys', keys.filter((_, j) => j !== idx))} />
           </div>
         ))}
         {!readOnly && (
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => set('authentication.apiKey.keys', [...keys, defaultStaticKey()])}>
+          <button type="button" className="btn btn-secondary btn-sm" title={t('policies.auth.addKeyTip')} onClick={() => set('authentication.apiKey.keys', [...keys, defaultStaticKey()])}>
             <Icons.Plus size={14} />
             {t('policies.auth.addKey')}
           </button>
         )}
         <CheckboxField
           label={t('policies.auth.useCredentialStore')}
+          tip={t('policies.auth.useCredentialStoreTip')}
           checked={ak.useCredentialStore}
           readOnly={readOnly}
           onChange={(v) => set('authentication.apiKey.useCredentialStore', v)}
         />
-        <CheckboxField label={t('policies.auth.stripFromRequest')} checked={ak.stripFromRequest} readOnly={readOnly} onChange={(v) => set('authentication.apiKey.stripFromRequest', v)} />
+        <CheckboxField label={t('policies.auth.stripFromRequest')} tip={t('policies.auth.stripFromRequestTip')} checked={ak.stripFromRequest} readOnly={readOnly} onChange={(v) => set('authentication.apiKey.stripFromRequest', v)} />
       </fieldset>
 
       <fieldset className="pol-fieldset">
-        <legend className="form-label">{t('policies.auth.jwt')}</legend>
-        <CheckboxField label={t('policies.auth.jwtEnabled')} checked={jwt.enabled} readOnly={readOnly} onChange={(v) => set('authentication.jwt.enabled', v)} />
+        <legend className="form-label" title={t('policies.auth.jwtTip')}>
+          {t('policies.auth.jwt')}
+        </legend>
+        <CheckboxField label={t('policies.auth.jwtEnabled')} tip={t('policies.auth.jwtEnabledTip')} checked={jwt.enabled} readOnly={readOnly} onChange={(v) => set('authentication.jwt.enabled', v)} />
         <div className="pol-grid">
           <TextField
             label={t('policies.auth.jwksUrl')}
             value={jwt.jwksUrl}
             mono
             placeholder="https://issuer.example.com/.well-known/jwks.json"
+            tip={t('policies.auth.jwksUrlTip')}
             readOnly={readOnly}
             onChange={(v) => set('authentication.jwt.jwksUrl', v)}
           />
@@ -496,14 +580,16 @@ function AuthSection({ p, set, readOnly, t }) {
             label={t('policies.auth.signingKey')}
             value={jwt.signingKey ?? ''}
             hint={t('policies.auth.signingKeyHint')}
+            tip={t('policies.auth.signingKeyTip')}
             readOnly={readOnly}
             onChange={(v) => set('authentication.jwt.signingKey', v)}
           />
-          <TextField label={t('policies.auth.identityClaim')} value={jwt.identityClaim} mono readOnly={readOnly} onChange={(v) => set('authentication.jwt.identityClaim', v)} />
+          <TextField label={t('policies.auth.identityClaim')} tip={t('policies.auth.identityClaimTip')} value={jwt.identityClaim} mono readOnly={readOnly} onChange={(v) => set('authentication.jwt.identityClaim', v)} />
           <NumberField
             label={t('policies.auth.clockSkewSeconds')}
             value={jwt.clockSkewSeconds}
             range={RANGES['authentication.jwt.clockSkewSeconds']}
+            tip={t('policies.auth.clockSkewSecondsTip')}
             readOnly={readOnly}
             onChange={(v) => set('authentication.jwt.clockSkewSeconds', v)}
           />
@@ -511,33 +597,41 @@ function AuthSection({ p, set, readOnly, t }) {
             label={t('policies.auth.jwksRefreshSeconds')}
             value={jwt.jwksRefreshSeconds}
             range={RANGES['authentication.jwt.jwksRefreshSeconds']}
+            tip={t('policies.auth.jwksRefreshSecondsTip')}
             readOnly={readOnly}
             onChange={(v) => set('authentication.jwt.jwksRefreshSeconds', v)}
           />
         </div>
-        <StringListEditor label={t('policies.auth.validIssuers')} values={jwt.validIssuers} readOnly={readOnly} onChange={(v) => set('authentication.jwt.validIssuers', v)} />
-        <StringListEditor label={t('policies.auth.validAudiences')} values={jwt.validAudiences} readOnly={readOnly} onChange={(v) => set('authentication.jwt.validAudiences', v)} />
+        <StringListEditor label={t('policies.auth.validIssuers')} tip={t('policies.auth.validIssuersTip')} values={jwt.validIssuers} readOnly={readOnly} onChange={(v) => set('authentication.jwt.validIssuers', v)} />
+        <StringListEditor label={t('policies.auth.validAudiences')} tip={t('policies.auth.validAudiencesTip')} values={jwt.validAudiences} readOnly={readOnly} onChange={(v) => set('authentication.jwt.validAudiences', v)} />
         <StringListEditor
           label={t('policies.auth.allowedAlgorithms')}
           values={jwt.allowedAlgorithms}
           readOnly={readOnly}
           suggestions={JWT_ALGORITHMS}
           hint={t('policies.auth.allowedAlgorithmsHint')}
+          tip={t('policies.auth.allowedAlgorithmsTip')}
           onChange={(v) => set('authentication.jwt.allowedAlgorithms', v)}
         />
         <KeyValueEditor
           label={t('policies.auth.requiredClaims')}
+          tip={t('policies.auth.requiredClaimsTip')}
           value={jwt.requiredClaims}
           keyLabel={t('policies.auth.claim')}
           valueLabel={t('policies.auth.claimValue')}
+          keyTip={t('policies.auth.requiredClaimTip')}
+          valueTip={t('policies.auth.claimValueTip')}
           readOnly={readOnly}
           onChange={(v) => set('authentication.jwt.requiredClaims', v)}
         />
         <KeyValueEditor
           label={t('policies.auth.forwardClaims')}
+          tip={t('policies.auth.forwardClaimsTip')}
           value={jwt.forwardClaims}
           keyLabel={t('policies.auth.claim')}
           valueLabel={t('policies.auth.forwardHeader')}
+          keyTip={t('policies.auth.forwardClaimTip')}
+          valueTip={t('policies.auth.forwardHeaderTip')}
           valuePlaceholder="x-user-id"
           readOnly={readOnly}
           onChange={(v) => set('authentication.jwt.forwardClaims', v)}
@@ -546,6 +640,7 @@ function AuthSection({ p, set, readOnly, t }) {
 
       <CheckboxField
         label={t('policies.auth.invokeCallback')}
+        tip={t('policies.auth.invokeCallbackTip')}
         checked={p.authentication.invokeCallback}
         readOnly={readOnly}
         onChange={(v) => set('authentication.invokeCallback', v)}
@@ -561,12 +656,13 @@ function IpFilterSection({ p, set, readOnly, t }) {
   return (
     <>
       <Help>{t('policies.ipFilter.help')}</Help>
-      <CheckboxField label={t('policies.ipFilter.enabled')} checked={f.enabled} readOnly={readOnly} onChange={(v) => set('ipFilter.enabled', v)} />
+      <CheckboxField label={t('policies.ipFilter.enabled')} tip={t('policies.ipFilter.enabledTip')} checked={f.enabled} readOnly={readOnly} onChange={(v) => set('ipFilter.enabled', v)} />
       <div className="pol-grid">
         <SelectField
           label={t('policies.ipFilter.mode')}
           value={f.mode}
-          options={IP_FILTER_MODES.map((m) => ({ value: m, label: t(`policies.ipFilter.modes.${m}`) }))}
+          tip={t('policies.ipFilter.modeTip')}
+          options={IP_FILTER_MODES.map((m) => ({ value: m, label: t(`policies.ipFilter.modes.${m}`), tip: t(`policies.ipFilter.modeTips.${m}`) }))}
           readOnly={readOnly}
           onChange={(v) => set('ipFilter.mode', v)}
         />
@@ -576,10 +672,11 @@ function IpFilterSection({ p, set, readOnly, t }) {
         values={f.cidrs}
         readOnly={readOnly}
         placeholder={t('policies.ipFilter.placeholder')}
+        tip={t('policies.ipFilter.cidrsTip')}
         onChange={(v) => set('ipFilter.cidrs', v)}
       />
       {f.enabled && f.mode === 'Allow' && f.cidrs.length === 0 && (
-        <p className="pol-warning" role="note">
+        <p className="pol-warning" role="note" title={t('policies.ipFilter.allowEmptyWarningTip')}>
           <Icons.Warning size={14} /> {t('policies.ipFilter.allowEmptyWarning')}
         </p>
       )}
@@ -594,21 +691,23 @@ function MaintenanceSection({ p, set, readOnly, t }) {
   return (
     <>
       <Help>{t('policies.maintenance.help')}</Help>
-      <CheckboxField label={t('policies.maintenance.enabled')} checked={m.enabled} readOnly={readOnly} onChange={(v) => set('maintenance.enabled', v)} />
+      <CheckboxField label={t('policies.maintenance.enabled')} tip={t('policies.maintenance.enabledTip')} checked={m.enabled} readOnly={readOnly} onChange={(v) => set('maintenance.enabled', v)} />
       <div className="pol-grid">
         <NumberField
           label={t('policies.maintenance.statusCode')}
           value={m.statusCode}
           range={RANGES['maintenance.statusCode']}
+          tip={t('policies.maintenance.statusCodeTip')}
           readOnly={readOnly}
           onChange={(v) => set('maintenance.statusCode', v)}
         />
-        <TextField label={t('policies.maintenance.contentType')} value={m.contentType} mono readOnly={readOnly} onChange={(v) => set('maintenance.contentType', v)} />
+        <TextField label={t('policies.maintenance.contentType')} tip={t('policies.maintenance.contentTypeTip')} value={m.contentType} mono readOnly={readOnly} onChange={(v) => set('maintenance.contentType', v)} />
         <NumberField
           label={t('policies.maintenance.retryAfterSeconds')}
           value={m.retryAfterSeconds}
           range={RANGES['maintenance.retryAfterSeconds']}
           hint={t('policies.maintenance.retryAfterHint')}
+          tip={t('policies.maintenance.retryAfterSecondsTip')}
           readOnly={readOnly}
           onChange={(v) => set('maintenance.retryAfterSeconds', v)}
         />
@@ -619,6 +718,7 @@ function MaintenanceSection({ p, set, readOnly, t }) {
         multiline
         mono
         hint={t('policies.maintenance.bodyHint')}
+        tip={t('policies.maintenance.bodyTip')}
         readOnly={readOnly}
         onChange={(v) => set('maintenance.body', v)}
       />
@@ -635,6 +735,7 @@ function RetrySection({ p, set, readOnly, t }) {
     <NumberField
       key={key}
       label={t(`policies.retry.${key}`)}
+      tip={t(`policies.retry.${key}Tip`)}
       value={r[key]}
       range={RANGES[`retryPolicy.${key}`]}
       readOnly={readOnly}
@@ -651,6 +752,7 @@ function RetrySection({ p, set, readOnly, t }) {
         numeric
         placeholder="502"
         hint={t('policies.retry.retryOnStatusCodesHint')}
+        tip={t('policies.retry.retryOnStatusCodesTip')}
         readOnly={readOnly}
         onChange={(v) => set('retryPolicy.retryOnStatusCodes', v)}
       />
@@ -662,8 +764,8 @@ function RetrySection({ p, set, readOnly, t }) {
         {num('budgetWindowSeconds')}
         {num('maxRetryAfterMs')}
       </div>
-      <CheckboxField label={t('policies.retry.jitter')} checked={r.jitter} readOnly={readOnly} onChange={(v) => set('retryPolicy.jitter', v)} />
-      <CheckboxField label={t('policies.retry.respectRetryAfter')} checked={r.respectRetryAfter} readOnly={readOnly} onChange={(v) => set('retryPolicy.respectRetryAfter', v)} />
+      <CheckboxField label={t('policies.retry.jitter')} tip={t('policies.retry.jitterTip')} checked={r.jitter} readOnly={readOnly} onChange={(v) => set('retryPolicy.jitter', v)} />
+      <CheckboxField label={t('policies.retry.respectRetryAfter')} tip={t('policies.retry.respectRetryAfterTip')} checked={r.respectRetryAfter} readOnly={readOnly} onChange={(v) => set('retryPolicy.respectRetryAfter', v)} />
     </>
   );
 }
@@ -679,6 +781,7 @@ function TimeoutsSection({ p, set, readOnly, t }) {
           <NumberField
             key={k}
             label={t(`policies.timeouts.${k}`)}
+            tip={t(`policies.timeouts.${k}Tip`)}
             value={p.timeouts[k]}
             range={RANGES[`timeouts.${k}`]}
             readOnly={readOnly}
@@ -691,37 +794,347 @@ function TimeoutsSection({ p, set, readOnly, t }) {
 }
 TimeoutsSection.propTypes = sectionPropTypes;
 
+// ---- Cache ----
+
+function CacheSection({ p, set, readOnly, t }) {
+  const c = p.cache;
+  return (
+    <>
+      <Help>{t('policies.cache.help')}</Help>
+      <CheckboxField
+        label={t('policies.cache.enabled')}
+        tip={t('policies.cache.enabledTip')}
+        checked={c.enabled}
+        readOnly={readOnly}
+        onChange={(v) => set('cache.enabled', v)}
+      />
+      <div className="pol-grid">
+        <NumberField
+          label={t('policies.cache.defaultTtlSeconds')}
+          value={c.defaultTtlSeconds}
+          range={RANGES['cache.defaultTtlSeconds']}
+          hint={t('policies.cache.defaultTtlSecondsHint')}
+          tip={t('policies.cache.defaultTtlSecondsTip')}
+          readOnly={readOnly}
+          onChange={(v) => set('cache.defaultTtlSeconds', v)}
+        />
+        <NumberField
+          label={t('policies.cache.maxEntryBytes')}
+          value={c.maxEntryBytes}
+          range={RANGES['cache.maxEntryBytes']}
+          hint={t('policies.cache.maxEntryBytesHint')}
+          tip={t('policies.cache.maxEntryBytesTip')}
+          readOnly={readOnly}
+          onChange={(v) => set('cache.maxEntryBytes', v)}
+        />
+        <NumberField
+          label={t('policies.cache.staleRetentionSeconds')}
+          value={c.staleRetentionSeconds}
+          range={RANGES['cache.staleRetentionSeconds']}
+          hint={t('policies.cache.staleRetentionSecondsHint')}
+          tip={t('policies.cache.staleRetentionSecondsTip')}
+          readOnly={readOnly}
+          onChange={(v) => set('cache.staleRetentionSeconds', v)}
+        />
+      </div>
+      <StringListEditor
+        label={t('policies.cache.varyHeaders')}
+        values={c.varyHeaders}
+        placeholder="X-Tenant"
+        hint={t('policies.cache.varyHeadersHint', { max: MAX_CACHE_VARY_HEADERS })}
+        tip={t('policies.cache.varyHeadersTip')}
+        readOnly={readOnly}
+        onChange={(v) => set('cache.varyHeaders', v)}
+      />
+      <CheckboxField
+        label={t('policies.cache.coalesceMisses')}
+        tip={t('policies.cache.coalesceMissesTip')}
+        hint={t('policies.cache.coalesceMissesHint')}
+        checked={c.coalesceMisses}
+        readOnly={readOnly}
+        onChange={(v) => set('cache.coalesceMisses', v)}
+      />
+      <CheckboxField
+        label={t('policies.cache.cacheAuthenticated')}
+        tip={t('policies.cache.cacheAuthenticatedTip')}
+        hint={t('policies.cache.cacheAuthenticatedHint')}
+        checked={c.cacheAuthenticated}
+        readOnly={readOnly}
+        onChange={(v) => set('cache.cacheAuthenticated', v)}
+      />
+      {c.cacheAuthenticated && (
+        <p className="pol-warning" role="note" title={t('policies.cache.cacheAuthenticatedWarningTip')}>
+          {t('policies.cache.cacheAuthenticatedWarning')}
+        </p>
+      )}
+      <p className="pol-muted">{t('policies.cache.storeNote')}</p>
+    </>
+  );
+}
+
+CacheSection.propTypes = sectionPropTypes;
+
+// ---- Compression ----
+
+// Accept-Encoding headers of common clients, for the "who gets what" preview.
+const COMPRESSION_SAMPLE_CLIENTS = [
+  { key: 'browser', header: 'gzip, deflate, br, zstd' },
+  { key: 'curl', header: 'deflate, gzip' },
+  { key: 'gzipOnly', header: 'gzip' },
+  { key: 'none', header: '' },
+];
+
+function CompressionSection({ p, set, readOnly, t }) {
+  const c = p.compression;
+  const [tryHeader, setTryHeader] = useState('');
+  const offered = c.encodings;
+  const others = COMPRESSION_ENCODINGS.filter((e) => !offered.includes(e));
+  const setEncodings = (next) => set('compression.encodings', next);
+  const toggle = (e, on) => setEncodings(on ? [...offered, e] : offered.filter((x) => x !== e));
+  const typesAreDefault =
+    c.contentTypes.length === DEFAULT_COMPRESSION_CONTENT_TYPES.length &&
+    c.contentTypes.every((v, i) => v === DEFAULT_COMPRESSION_CONTENT_TYPES[i]);
+
+  const outcome = (header) => {
+    const e = negotiateEncoding(header, offered);
+    return e ? (
+      <span className="pol-compress__result" title={t('policies.compression.previewEncodedTip', { encoding: COMPRESSION_TOKENS[e] })}>
+        <code>{COMPRESSION_TOKENS[e]}</code>
+      </span>
+    ) : (
+      <span className="pol-muted" title={t('policies.compression.previewIdentityTip')}>
+        {t('policies.compression.previewIdentity')}
+      </span>
+    );
+  };
+
+  const encodingRow = (e, index) => {
+    const on = index >= 0;
+    return (
+      <li key={e} className={`pol-compress__enc ${on ? '' : 'pol-compress__enc--off'}`.trim()}>
+        <span className="pol-compress__rank" aria-hidden="true">
+          {on ? index + 1 : ''}
+        </span>
+        <label className="form-checkbox pol-check" title={t(`policies.compression.encodingTips.${e}`)}>
+          <input
+            type="checkbox"
+            checked={on}
+            disabled={readOnly || (on && offered.length === 1)}
+            title={on && offered.length === 1 ? t('policies.compression.lastEncodingTip') : t(`policies.compression.encodingTips.${e}`)}
+            onChange={(ev) => toggle(e, ev.target.checked)}
+          />
+          <span>{t(`policies.compression.encodings.${e}`)}</span>
+        </label>
+        <code className="pol-compress__token" title={t('policies.compression.tokenTip', { token: COMPRESSION_TOKENS[e] })}>
+          {COMPRESSION_TOKENS[e]}
+        </code>
+        <span className="pol-compress__moves">
+          {on && !readOnly && offered.length > 1 && (
+            <>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                aria-label={t('policies.moveUp')}
+                title={t('policies.compression.moveUpTip')}
+                disabled={index === 0}
+                onClick={() => setEncodings(moveItem(offered, index, index - 1))}
+              >
+                <Icons.ChevronUp size={14} />
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                aria-label={t('policies.moveDown')}
+                title={t('policies.compression.moveDownTip')}
+                disabled={index === offered.length - 1}
+                onClick={() => setEncodings(moveItem(offered, index, index + 1))}
+              >
+                <Icons.ChevronDown size={14} />
+              </button>
+            </>
+          )}
+        </span>
+      </li>
+    );
+  };
+
+  return (
+    <>
+      <Help>{t('policies.compression.help')}</Help>
+      <CheckboxField
+        label={t('policies.compression.enabled')}
+        tip={t('policies.compression.enabledTip')}
+        checked={c.enabled}
+        readOnly={readOnly}
+        onChange={(v) => set('compression.enabled', v)}
+      />
+
+      <fieldset className="pol-fieldset" disabled={readOnly}>
+        <legend className="pol-subhead" title={t('policies.compression.encodingsTip')}>
+          {t('policies.compression.encodingsLabel')}
+        </legend>
+        <ul className="pol-compress__encs">
+          {offered.map((e, i) => encodingRow(e, i))}
+          {others.map((e) => encodingRow(e, -1))}
+        </ul>
+        <FieldHint>{t('policies.compression.encodingsHint')}</FieldHint>
+      </fieldset>
+
+      <div className="pol-grid">
+        <SelectField
+          label={t('policies.compression.level')}
+          value={c.level}
+          tip={t('policies.compression.levelTip')}
+          options={COMPRESSION_LEVELS.map((l) => ({
+            value: l,
+            label: t(`policies.compression.levels.${l}`),
+            tip: t(`policies.compression.levelTips.${l}`),
+          }))}
+          hint={t(`policies.compression.levelTips.${c.level}`)}
+          readOnly={readOnly}
+          onChange={(v) => set('compression.level', v)}
+        />
+        <NumberField
+          label={t('policies.compression.minSizeBytes')}
+          value={c.minSizeBytes}
+          range={RANGES['compression.minSizeBytes']}
+          hint={t('policies.compression.minSizeBytesHint')}
+          tip={t('policies.compression.minSizeBytesTip')}
+          readOnly={readOnly}
+          onChange={(v) => set('compression.minSizeBytes', v)}
+        />
+      </div>
+      <CheckboxField
+        label={t('policies.compression.compressStreaming')}
+        tip={t('policies.compression.compressStreamingTip')}
+        hint={t('policies.compression.compressStreamingHint')}
+        checked={c.compressStreaming}
+        readOnly={readOnly}
+        onChange={(v) => set('compression.compressStreaming', v)}
+      />
+
+      <StringListEditor
+        label={t('policies.compression.contentTypes')}
+        values={c.contentTypes}
+        placeholder="application/json"
+        hint={t('policies.compression.contentTypesHint')}
+        tip={t('policies.compression.contentTypesTip')}
+        readOnly={readOnly}
+        onChange={(v) => set('compression.contentTypes', v)}
+      />
+      {!readOnly && !typesAreDefault && (
+        <div>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            title={t('policies.compression.resetTypesTip')}
+            onClick={() => set('compression.contentTypes', [...DEFAULT_COMPRESSION_CONTENT_TYPES])}
+          >
+            {t('policies.compression.resetTypes')}
+          </button>
+        </div>
+      )}
+
+      <fieldset className="pol-fieldset pol-compress__preview">
+        <legend className="pol-subhead" title={t('policies.compression.previewTip')}>
+          {t('policies.compression.preview')}
+        </legend>
+        {!c.enabled && (
+          <p className="pol-muted" title={t('policies.compression.previewDisabledTip')}>
+            {t('policies.compression.previewDisabled')}
+          </p>
+        )}
+        <table className="pol-compress__table">
+          <thead>
+            <tr>
+              <th scope="col" title={t('policies.compression.previewClientTip')}>{t('policies.compression.previewClient')}</th>
+              <th scope="col" title={t('policies.compression.previewHeaderTip')}>Accept-Encoding</th>
+              <th scope="col" title={t('policies.compression.previewResultTip')}>{t('policies.compression.previewResult')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {COMPRESSION_SAMPLE_CLIENTS.map((s) => (
+              <tr key={s.key}>
+                <td title={t(`policies.compression.clientTips.${s.key}`)}>{t(`policies.compression.clients.${s.key}`)}</td>
+                <td>{s.header ? <code>{s.header}</code> : <span className="pol-muted">{t('policies.compression.previewNoHeader')}</span>}</td>
+                <td>{c.enabled ? outcome(s.header) : <span className="pol-muted">{t('policies.compression.previewIdentity')}</span>}</td>
+              </tr>
+            ))}
+            <tr>
+              <td>
+                <label htmlFor="pol-compress-try" title={t('policies.compression.previewTryTip')}>
+                  {t('policies.compression.previewTry')}
+                </label>
+              </td>
+              <td>
+                <input
+                  id="pol-compress-try"
+                  className="form-input pol-mono pol-compress__try"
+                  value={tryHeader}
+                  disabled={readOnly}
+                  dir="ltr"
+                  placeholder="br;q=0.5, gzip"
+                  title={t('policies.compression.previewTryTip')}
+                  onChange={(ev) => setTryHeader(ev.target.value)}
+                />
+              </td>
+              <td>{tryHeader.trim() === '' ? null : c.enabled ? outcome(tryHeader) : <span className="pol-muted">{t('policies.compression.previewIdentity')}</span>}</td>
+            </tr>
+          </tbody>
+        </table>
+        <FieldHint>{t('policies.compression.previewHint', { min: c.minSizeBytes })}</FieldHint>
+      </fieldset>
+
+      <p className="pol-help" title={t('policies.compression.neverTip')}>
+        {t('policies.compression.never')}
+      </p>
+      {c.enabled && (
+        <p className="pol-warning" role="note" title={t('policies.compression.breachTip')}>
+          <Icons.Warning size={14} /> {t('policies.compression.breach')}
+        </p>
+      )}
+    </>
+  );
+}
+CompressionSection.propTypes = sectionPropTypes;
+
 // ---- Pinning ----
 function PinningSection({ p, set, readOnly, t, boundOrigins }) {
   const rules = p.pinningRules;
   const update = (i, patch) => set('pinningRules', rules.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const originOptions = (current) => {
     const list = Array.isArray(boundOrigins) ? boundOrigins : [];
-    const opts = [{ value: '', label: t('policies.pinning.selectOrigin') }, ...list.map((o) => ({ value: o, label: o }))];
-    if (current && !list.includes(current)) opts.push({ value: current, label: t('policies.pinning.notBound', { origin: current }) });
+    const opts = [
+      { value: '', label: t('policies.pinning.selectOrigin'), tip: t('policies.pinning.selectOriginTip') },
+      ...list.map((o) => ({ value: o, label: o, tip: t('policies.pinning.boundOriginTip', { origin: o }) })),
+    ];
+    if (current && !list.includes(current)) {
+      opts.push({ value: current, label: t('policies.pinning.notBound', { origin: current }), tip: t('policies.pinning.notBoundTip', { origin: current }) });
+    }
     return opts;
   };
   return (
     <>
       <Help>{t('policies.pinning.help')}</Help>
-      {Array.isArray(boundOrigins) && boundOrigins.length === 0 && <p className="pol-muted">{t('policies.pinning.noOriginsHint')}</p>}
+      {Array.isArray(boundOrigins) && boundOrigins.length === 0 && <p className="pol-muted" title={t('policies.pinning.originTip')}>{t('policies.pinning.noOriginsHint')}</p>}
       {rules.length === 0 && <p className="pol-muted">{t('policies.empty')}</p>}
       {rules.map((r, i) => (
         <fieldset className="pol-fieldset pol-pin" key={i} data-testid={`pinning-row-${i}`}>
-          <legend className="form-label">
+          <legend className="form-label" title={t('policies.pinning.ruleTip', { n: i + 1 })}>
             {t('policies.pinning.rule', { n: i + 1 })}
             {r.name ? ` — ${r.name}` : ''}
             {r.enabled === false && (
-              <Badge tone="neutral" className="pol-legend-badge">
+              <Badge tone="neutral" className="pol-legend-badge" title={t('policies.pinning.disabledTip')}>
                 {t('common.disabled')}
               </Badge>
             )}
           </legend>
           <div className="pol-grid">
-            <TextField label={t('policies.pinning.name')} value={r.name} readOnly={readOnly} onChange={(v) => update(i, { name: v })} />
+            <TextField label={t('policies.pinning.name')} tip={t('policies.pinning.nameTip')} value={r.name} readOnly={readOnly} onChange={(v) => update(i, { name: v })} />
             <SelectField
               label={t('policies.keySource')}
               value={r.keySource}
+              tip={t('policies.pinning.keySourceTip')}
               options={keySourceOptions(t, { includeGlobal: false })}
               readOnly={readOnly}
               onChange={(v) => update(i, { keySource: v })}
@@ -731,28 +1144,31 @@ function PinningSection({ p, set, readOnly, t, boundOrigins }) {
               value={r.keyName}
               mono
               readOnly={readOnly || !KEY_SOURCES_NEEDING_NAME.includes(r.keySource)}
+              tip={t('policies.keyNameTip')}
               onChange={(v) => update(i, { keyName: v })}
             />
             {Array.isArray(boundOrigins) ? (
-              <SelectField label={t('policies.pinning.origin')} value={r.origin || ''} options={originOptions(r.origin)} readOnly={readOnly} onChange={(v) => update(i, { origin: v })} />
+              <SelectField label={t('policies.pinning.origin')} tip={t('policies.pinning.originTip')} value={r.origin || ''} options={originOptions(r.origin)} readOnly={readOnly} onChange={(v) => update(i, { origin: v })} />
             ) : (
-              <TextField label={t('policies.pinning.origin')} value={r.origin} mono readOnly={readOnly} onChange={(v) => update(i, { origin: v })} />
+              <TextField label={t('policies.pinning.origin')} tip={t('policies.pinning.originTip')} value={r.origin} mono readOnly={readOnly} onChange={(v) => update(i, { origin: v })} />
             )}
             <SelectField
               label={t('policies.pinning.fallback')}
               value={r.fallback}
-              options={PINNING_FALLBACKS.map((f) => ({ value: f, label: t(`policies.pinning.fallbacks.${f}`) }))}
+              tip={t('policies.pinning.fallbackTip')}
+              options={PINNING_FALLBACKS.map((f) => ({ value: f, label: t(`policies.pinning.fallbacks.${f}`), tip: t(`policies.pinning.fallbackTips.${f}`) }))}
               readOnly={readOnly}
               onChange={(v) => update(i, { fallback: v })}
             />
           </div>
-          <StringListEditor label={t('policies.pinning.values')} values={r.values} readOnly={readOnly} split={false} onChange={(v) => update(i, { values: v.map(String) })} />
+          <StringListEditor label={t('policies.pinning.values')} tip={t('policies.pinning.valuesTip')} values={r.values} readOnly={readOnly} split={false} onChange={(v) => update(i, { values: v.map(String) })} />
           <div className="pol-row-footer">
-            <CheckboxField label={t('policies.pinning.enabled')} checked={r.enabled !== false} readOnly={readOnly} onChange={(v) => update(i, { enabled: v })} />
+            <CheckboxField label={t('policies.pinning.enabled')} tip={t('policies.pinning.enabledTip')} checked={r.enabled !== false} readOnly={readOnly} onChange={(v) => update(i, { enabled: v })} />
             <RowActions
               index={i}
               count={rules.length}
               readOnly={readOnly}
+              removeTip={t('policies.pinning.removeTip')}
               onMove={(from, to) => set('pinningRules', moveItem(rules, from, to))}
               onRemove={(idx) => set('pinningRules', rules.filter((_, j) => j !== idx))}
             />
@@ -760,7 +1176,7 @@ function PinningSection({ p, set, readOnly, t, boundOrigins }) {
         </fieldset>
       ))}
       {!readOnly && (
-        <button type="button" className="btn btn-secondary btn-sm" onClick={() => set('pinningRules', [...rules, defaultPinningRule()])}>
+        <button type="button" className="btn btn-secondary btn-sm" title={t('policies.pinning.addRuleTip')} onClick={() => set('pinningRules', [...rules, defaultPinningRule()])}>
           <Icons.Plus size={14} />
           {t('policies.pinning.addRule')}
         </button>

@@ -63,24 +63,15 @@ namespace Switchboard.Core.Client.Implementations
             if (String.IsNullOrWhiteSpace(headerName))
                 throw new ArgumentNullException(nameof(headerName));
 
-            List<BlockedHeader> headers = await _Database.SelectAsync<BlockedHeader>(
+            return await _Database.SelectFirstAsync<BlockedHeader>(
                 h => h.HeaderName != null && h.HeaderName.Equals(headerName, StringComparison.OrdinalIgnoreCase),
                 token).ConfigureAwait(false);
-
-            return headers.FirstOrDefault();
         }
 
         /// <inheritdoc />
-        public async Task<List<BlockedHeader>> GetAllAsync(int skip = 0, int? take = null, CancellationToken token = default)
+        public async Task<EnumerationResult<BlockedHeader>> EnumerateAsync(EnumerationQuery? query = null, CancellationToken token = default)
         {
-            List<BlockedHeader> headers = await _Database.SelectAllAsync<BlockedHeader>(token).ConfigureAwait(false);
-
-            IEnumerable<BlockedHeader> result = headers.Skip(skip);
-
-            if (take.HasValue)
-                result = result.Take(take.Value);
-
-            return result.ToList();
+            return await _Database.EnumerateAsync<BlockedHeader>(query ?? new EnumerationQuery(), token).ConfigureAwait(false);
         }
 
         /// <inheritdoc />

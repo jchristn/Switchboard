@@ -38,13 +38,13 @@ namespace Switchboard.Core.Client.Interfaces
         Task<BlockedHeader?> GetByNameAsync(string headerName, CancellationToken token = default);
 
         /// <summary>
-        /// Get all blocked headers.
+        /// Enumerate blocked headers one page at a time. Filtering, ordering, and paging run in the database. Created orderings sort by Id (creation order).
         /// </summary>
-        /// <param name="skip">Number of records to skip.</param>
-        /// <param name="take">Number of records to take.</param>
+        /// <param name="query">Query (paging, ordering, filters). Null uses the defaults (100 records, newest first).</param>
         /// <param name="token">Cancellation token.</param>
-        /// <returns>List of blocked headers.</returns>
-        Task<List<BlockedHeader>> GetAllAsync(int skip = 0, int? take = null, CancellationToken token = default);
+        /// <returns>One page of at most <see cref="EnumerationQuery.MaxResults"/> records.</returns>
+        /// <exception cref="Switchboard.Core.EnumerationQueryException">Thrown for a malformed or stale continuation token.</exception>
+        Task<EnumerationResult<BlockedHeader>> EnumerateAsync(EnumerationQuery? query = null, CancellationToken token = default);
 
         /// <summary>
         /// Delete a blocked header by ID.

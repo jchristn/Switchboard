@@ -5,6 +5,7 @@ namespace Switchboard.Core.Database.Postgres
     using System;
     using System.Collections.Generic;
     using System.Data;
+    using System.Data.Common;
     using System.Linq;
     using System.Linq.Expressions;
     using System.Threading;
@@ -21,7 +22,7 @@ namespace Switchboard.Core.Database.Postgres
         #region Public-Members
 
         /// <inheritdoc />
-        public override bool IsOpen => _Connection?.State == ConnectionState.Open;
+        public override bool IsOpen => _DataSource != null;
 
         /// <inheritdoc />
         public override DatabaseTypeEnum DatabaseType => DatabaseTypeEnum.Postgres;
@@ -30,7 +31,7 @@ namespace Switchboard.Core.Database.Postgres
 
         #region Private-Members
 
-        private NpgsqlConnection? _Connection = null;
+        private NpgsqlDataSource? _DataSource = null;
 
         #endregion
 
@@ -87,22 +88,32 @@ namespace Switchboard.Core.Database.Postgres
 
             if (IsOpen) return;
 
-            _Connection = new NpgsqlConnection(ConnectionString);
-            await _Connection.OpenAsync(token).ConfigureAwait(false);
+            // A pooled data source: every command runs on its own pooled connection, so concurrent operations
+            // (request-history capture alongside management API calls, for example) never share a connection.
+            NpgsqlDataSource dataSource = NpgsqlDataSource.Create(ConnectionString);
+            try
+            {
+                await using (NpgsqlConnection probe = await dataSource.OpenConnectionAsync(token).ConfigureAwait(false))
+                {
+                }
+            }
+            catch
+            {
+                await dataSource.DisposeAsync().ConfigureAwait(false);
+                throw;
+            }
+
+            _DataSource = dataSource;
             await InitializeSchemaAsync(token).ConfigureAwait(false);
         }
 
         /// <inheritdoc />
         public override async Task CloseAsync(CancellationToken token = default)
         {
-            if (_Connection != null)
+            if (_DataSource != null)
             {
-                if (_Connection.State == ConnectionState.Open)
-                {
-                    await _Connection.CloseAsync().ConfigureAwait(false);
-                }
-                await _Connection.DisposeAsync().ConfigureAwait(false);
-                _Connection = null;
+                await _DataSource.DisposeAsync().ConfigureAwait(false);
+                _DataSource = null;
             }
         }
 
@@ -131,7 +142,10 @@ namespace Switchboard.Core.Database.Postgres
                     is_admin BOOLEAN NOT NULL DEFAULT FALSE,
                     created_utc TIMESTAMP NOT NULL,
                     modified_utc TIMESTAMP,
-                    last_login_utc TIMESTAMP
+                    last_login_utc TIMESTAMP,
+                    password_hash TEXT,
+                    must_change_password BOOLEAN NOT NULL DEFAULT FALSE,
+                    password_changed_utc TIMESTAMP
                 );
 
                 -- Credentials (bearer tokens)
@@ -145,7 +159,8 @@ namespace Switchboard.Core.Database.Postgres
                     is_read_only BOOLEAN NOT NULL DEFAULT FALSE,
                     created_utc TIMESTAMP NOT NULL,
                     expires_utc TIMESTAMP,
-                    last_used_utc TIMESTAMP
+                    last_used_utc TIMESTAMP,
+                    bearer_token_encrypted TEXT
                 );
 
                 -- Origin servers
@@ -236,13 +251,21 @@ namespace Switchboard.Core.Database.Postgres
                     endpoint_identifier VARCHAR(255) NOT NULL REFERENCES api_endpoints(identifier) ON DELETE CASCADE,
                     http_method VARCHAR(10) NOT NULL,
                     source_pattern VARCHAR(1000) NOT NULL,
-                    target_pattern VARCHAR(1000) NOT NULL
+                    target_pattern VARCHAR(1000) NOT NULL,
+                    sort_order INTEGER NOT NULL DEFAULT 0
                 );
 
                 -- Blocked headers
                 CREATE TABLE IF NOT EXISTS blocked_headers (
                     id SERIAL PRIMARY KEY,
                     header_name VARCHAR(255) NOT NULL UNIQUE
+                );
+
+                -- ACME account, certificate, and pending challenges (values are JSON; secrets inside are encrypted)
+                CREATE TABLE IF NOT EXISTS acme_records (
+                    id VARCHAR(255) PRIMARY KEY,
+                    value TEXT NOT NULL,
+                    updated_utc TIMESTAMP(6) NOT NULL
                 );
 
                 -- Request history
@@ -277,6 +300,16 @@ namespace Switchboard.Core.Database.Postgres
                 CREATE INDEX IF NOT EXISTS idx_history_timestamp ON request_history(timestamp_utc);
                 CREATE INDEX IF NOT EXISTS idx_history_endpoint ON request_history(endpoint_identifier);
                 CREATE INDEX IF NOT EXISTS idx_history_status ON request_history(status_code);
+
+                -- Indexes backing the enumeration orderings and filters
+                CREATE INDEX IF NOT EXISTS idx_user_master_created ON user_master(created_utc);
+                CREATE INDEX IF NOT EXISTS idx_credentials_created ON credentials(created_utc);
+                CREATE INDEX IF NOT EXISTS idx_origin_servers_created ON origin_servers(created_utc);
+                CREATE INDEX IF NOT EXISTS idx_api_endpoints_created ON api_endpoints(created_utc);
+                CREATE INDEX IF NOT EXISTS idx_endpoint_routes_pattern ON endpoint_routes(url_pattern);
+                CREATE INDEX IF NOT EXISTS idx_url_rewrites_source ON url_rewrites(source_pattern);
+                CREATE INDEX IF NOT EXISTS idx_history_path ON request_history(request_path);
+                CREATE INDEX IF NOT EXISTS idx_history_origin ON request_history(origin_identifier);
             ";
 
             string[] statements = sql.Split(new[] { ";\r\n", ";\n" }, StringSplitOptions.RemoveEmptyEntries);
@@ -285,7 +318,7 @@ namespace Switchboard.Core.Database.Postgres
                 string trimmed = statement.Trim();
                 if (String.IsNullOrEmpty(trimmed)) continue;
 
-                using (NpgsqlCommand cmd = _Connection!.CreateCommand())
+                using (NpgsqlCommand cmd = _DataSource!.CreateCommand())
                 {
                     cmd.CommandText = trimmed;
                     await cmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
@@ -295,7 +328,7 @@ namespace Switchboard.Core.Database.Postgres
             // Insert initial schema version
             try
             {
-                using (NpgsqlCommand cmd = _Connection!.CreateCommand())
+                using (NpgsqlCommand cmd = _DataSource!.CreateCommand())
                 {
                     cmd.CommandText = "INSERT INTO schema_version (version, applied_utc, description) VALUES (1, NOW(), 'Initial schema') ON CONFLICT DO NOTHING";
                     await cmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
@@ -325,19 +358,24 @@ namespace Switchboard.Core.Database.Postgres
             await AddColumnIfNotExistsAsync("endpoint_origin_mappings", "priority", "INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
             await AddColumnIfNotExistsAsync("endpoint_origin_mappings", "canary_header", "VARCHAR(255)", token).ConfigureAwait(false);
             await AddColumnIfNotExistsAsync("endpoint_origin_mappings", "canary_value", "VARCHAR(255)", token).ConfigureAwait(false);
+            await AddColumnIfNotExistsAsync("url_rewrites", "sort_order", "INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
+            await AddColumnIfNotExistsAsync("credentials", "bearer_token_encrypted", "TEXT", token).ConfigureAwait(false);
+            await AddColumnIfNotExistsAsync("user_master", "password_hash", "TEXT", token).ConfigureAwait(false);
+            await AddColumnIfNotExistsAsync("user_master", "must_change_password", "BOOLEAN NOT NULL DEFAULT FALSE", token).ConfigureAwait(false);
+            await AddColumnIfNotExistsAsync("user_master", "password_changed_utc", "TIMESTAMP", token).ConfigureAwait(false);
         }
 
         private async Task AddColumnIfNotExistsAsync(string tableName, string columnName, string columnDefinition, CancellationToken token)
         {
             try
             {
-                using (NpgsqlCommand checkCmd = _Connection!.CreateCommand())
+                using (NpgsqlCommand checkCmd = _DataSource!.CreateCommand())
                 {
                     checkCmd.CommandText = $"SELECT COUNT(*) FROM information_schema.columns WHERE table_name = '{tableName}' AND column_name = '{columnName}'";
                     object? result = await checkCmd.ExecuteScalarAsync(token).ConfigureAwait(false);
                     if (result != null && Convert.ToInt64(result) == 0)
                     {
-                        using (NpgsqlCommand alterCmd = _Connection!.CreateCommand())
+                        using (NpgsqlCommand alterCmd = _DataSource!.CreateCommand())
                         {
                             alterCmd.CommandText = $"ALTER TABLE {tableName} ADD COLUMN {columnName} {columnDefinition}";
                             await alterCmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
@@ -370,7 +408,7 @@ namespace Switchboard.Core.Database.Postgres
 
             string sql = $"INSERT INTO {tableName} ({String.Join(", ", columns)}) VALUES ({String.Join(", ", parameters)}){returningClause}";
 
-            using (NpgsqlCommand cmd = _Connection!.CreateCommand())
+            using (NpgsqlCommand cmd = _DataSource!.CreateCommand())
             {
                 cmd.CommandText = sql;
                 foreach (KeyValuePair<string, object?> kvp in values)
@@ -402,45 +440,6 @@ namespace Switchboard.Core.Database.Postgres
         }
 
         /// <inheritdoc />
-        public override async Task<List<T>> SelectAllAsync<T>(CancellationToken token = default)
-        {
-            ThrowIfDisposed();
-            ThrowIfNotConnected();
-
-            string tableName = GetTableName<T>();
-            string sql = $"SELECT * FROM {tableName}";
-
-            List<T> results = new List<T>();
-
-            using (NpgsqlCommand cmd = _Connection!.CreateCommand())
-            {
-                cmd.CommandText = sql;
-                using (NpgsqlDataReader reader = await cmd.ExecuteReaderAsync(token).ConfigureAwait(false))
-                {
-                    while (await reader.ReadAsync(token).ConfigureAwait(false))
-                    {
-                        T item = MapReaderToObject<T>(reader);
-                        results.Add(item);
-                    }
-                }
-            }
-
-            return results;
-        }
-
-        /// <inheritdoc />
-        public override async Task<List<T>> SelectAsync<T>(Expression<Func<T, bool>> predicate, CancellationToken token = default)
-        {
-            ThrowIfDisposed();
-            ThrowIfNotConnected();
-            ArgumentNullException.ThrowIfNull(predicate);
-
-            List<T> all = await SelectAllAsync<T>(token).ConfigureAwait(false);
-            Func<T, bool> compiled = predicate.Compile();
-            return all.Where(compiled).ToList();
-        }
-
-        /// <inheritdoc />
         public override async Task<T?> SelectByIdAsync<T>(string id, CancellationToken token = default) where T : class
         {
             ThrowIfDisposed();
@@ -452,7 +451,7 @@ namespace Switchboard.Core.Database.Postgres
             string idColumn = GetIdColumnName<T>();
             string sql = $"SELECT * FROM {tableName} WHERE {idColumn} = @id";
 
-            using (NpgsqlCommand cmd = _Connection!.CreateCommand())
+            using (NpgsqlCommand cmd = _DataSource!.CreateCommand())
             {
                 cmd.CommandText = sql;
                 cmd.Parameters.AddWithValue("@id", id);
@@ -479,7 +478,7 @@ namespace Switchboard.Core.Database.Postgres
             string idColumn = GetIdColumnName<T>();
             string sql = $"SELECT * FROM {tableName} WHERE {idColumn} = @id";
 
-            using (NpgsqlCommand cmd = _Connection!.CreateCommand())
+            using (NpgsqlCommand cmd = _DataSource!.CreateCommand())
             {
                 cmd.CommandText = sql;
                 cmd.Parameters.AddWithValue("@id", id);
@@ -508,7 +507,7 @@ namespace Switchboard.Core.Database.Postgres
             string guidColumn = GetGuidColumnName<T>();
             string sql = $"SELECT * FROM {tableName} WHERE {guidColumn} = @guid";
 
-            using (NpgsqlCommand cmd = _Connection!.CreateCommand())
+            using (NpgsqlCommand cmd = _DataSource!.CreateCommand())
             {
                 cmd.CommandText = sql;
                 cmd.Parameters.AddWithValue("@guid", guid.ToString());
@@ -541,7 +540,7 @@ namespace Switchboard.Core.Database.Postgres
             List<string> setClauses = values.Keys.Select(c => $"{c} = @{c}").ToList();
             string sql = $"UPDATE {tableName} SET {String.Join(", ", setClauses)} WHERE {idColumn} = @id";
 
-            using (NpgsqlCommand cmd = _Connection!.CreateCommand())
+            using (NpgsqlCommand cmd = _DataSource!.CreateCommand())
             {
                 cmd.CommandText = sql;
                 cmd.Parameters.AddWithValue("@id", idValue ?? DBNull.Value);
@@ -569,27 +568,12 @@ namespace Switchboard.Core.Database.Postgres
 
             string sql = $"DELETE FROM {tableName} WHERE {idColumn} = @id";
 
-            using (NpgsqlCommand cmd = _Connection!.CreateCommand())
+            using (NpgsqlCommand cmd = _DataSource!.CreateCommand())
             {
                 cmd.CommandText = sql;
                 cmd.Parameters.AddWithValue("@id", idValue ?? DBNull.Value);
                 await cmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
             }
-        }
-
-        /// <inheritdoc />
-        public override async Task<int> DeleteAsync<T>(Expression<Func<T, bool>> predicate, CancellationToken token = default)
-        {
-            ThrowIfDisposed();
-            ThrowIfNotConnected();
-            ArgumentNullException.ThrowIfNull(predicate);
-
-            List<T> matches = await SelectAsync(predicate, token).ConfigureAwait(false);
-            foreach (T item in matches)
-            {
-                await DeleteAsync(item, token).ConfigureAwait(false);
-            }
-            return matches.Count;
         }
 
         /// <inheritdoc />
@@ -604,7 +588,7 @@ namespace Switchboard.Core.Database.Postgres
             string idColumn = GetIdColumnName<T>();
             string sql = $"SELECT COUNT(*) FROM {tableName} WHERE {idColumn} = @id";
 
-            using (NpgsqlCommand cmd = _Connection!.CreateCommand())
+            using (NpgsqlCommand cmd = _DataSource!.CreateCommand())
             {
                 cmd.CommandText = sql;
                 cmd.Parameters.AddWithValue("@id", id);
@@ -623,7 +607,7 @@ namespace Switchboard.Core.Database.Postgres
             string idColumn = GetIdColumnName<T>();
             string sql = $"SELECT COUNT(*) FROM {tableName} WHERE {idColumn} = @id";
 
-            using (NpgsqlCommand cmd = _Connection!.CreateCommand())
+            using (NpgsqlCommand cmd = _DataSource!.CreateCommand())
             {
                 cmd.CommandText = sql;
                 cmd.Parameters.AddWithValue("@id", id);
@@ -644,24 +628,13 @@ namespace Switchboard.Core.Database.Postgres
             string guidColumn = GetGuidColumnName<T>();
             string sql = $"SELECT COUNT(*) FROM {tableName} WHERE {guidColumn} = @guid";
 
-            using (NpgsqlCommand cmd = _Connection!.CreateCommand())
+            using (NpgsqlCommand cmd = _DataSource!.CreateCommand())
             {
                 cmd.CommandText = sql;
                 cmd.Parameters.AddWithValue("@guid", guid.ToString());
                 object? result = await cmd.ExecuteScalarAsync(token).ConfigureAwait(false);
                 return Convert.ToInt64(result) > 0;
             }
-        }
-
-        /// <inheritdoc />
-        public override async Task<bool> ExistsAsync<T>(Expression<Func<T, bool>> predicate, CancellationToken token = default)
-        {
-            ThrowIfDisposed();
-            ThrowIfNotConnected();
-            ArgumentNullException.ThrowIfNull(predicate);
-
-            List<T> matches = await SelectAsync(predicate, token).ConfigureAwait(false);
-            return matches.Count > 0;
         }
 
         /// <inheritdoc />
@@ -673,7 +646,7 @@ namespace Switchboard.Core.Database.Postgres
             string tableName = GetTableName<T>();
             string sql = $"SELECT COUNT(*) FROM {tableName}";
 
-            using (NpgsqlCommand cmd = _Connection!.CreateCommand())
+            using (NpgsqlCommand cmd = _DataSource!.CreateCommand())
             {
                 cmd.CommandText = sql;
                 object? result = await cmd.ExecuteScalarAsync(token).ConfigureAwait(false);
@@ -681,20 +654,21 @@ namespace Switchboard.Core.Database.Postgres
             }
         }
 
-        /// <inheritdoc />
-        public override async Task<long> CountAsync<T>(Expression<Func<T, bool>> predicate, CancellationToken token = default)
-        {
-            ThrowIfDisposed();
-            ThrowIfNotConnected();
-            ArgumentNullException.ThrowIfNull(predicate);
-
-            List<T> matches = await SelectAsync(predicate, token).ConfigureAwait(false);
-            return matches.Count;
-        }
-
         #endregion
 
         #region Protected-Methods
+
+        /// <inheritdoc />
+        protected override Task<DbCommand> CreateEnumerationCommandAsync(CancellationToken token)
+        {
+            return Task.FromResult<DbCommand>(_DataSource!.CreateCommand());
+        }
+
+        /// <inheritdoc />
+        protected override T MapEnumerationRecord<T>(DbDataReader reader)
+        {
+            return MapReaderToObject<T>((NpgsqlDataReader)reader);
+        }
 
         /// <inheritdoc />
         protected override void Dispose(bool disposing)
@@ -703,8 +677,8 @@ namespace Switchboard.Core.Database.Postgres
             {
                 if (disposing)
                 {
-                    _Connection?.Dispose();
-                    _Connection = null;
+                    _DataSource?.Dispose();
+                    _DataSource = null;
                 }
             }
             base.Dispose(disposing);
@@ -713,10 +687,10 @@ namespace Switchboard.Core.Database.Postgres
         /// <inheritdoc />
         protected override async ValueTask DisposeAsyncCore()
         {
-            if (_Connection != null)
+            if (_DataSource != null)
             {
-                await _Connection.DisposeAsync().ConfigureAwait(false);
-                _Connection = null;
+                await _DataSource.DisposeAsync().ConfigureAwait(false);
+                _DataSource = null;
             }
             await base.DisposeAsyncCore().ConfigureAwait(false);
         }
@@ -740,6 +714,7 @@ namespace Switchboard.Core.Database.Postgres
                 nameof(BlockedHeader) => "blocked_headers",
                 nameof(RequestHistory) => "request_history",
                 nameof(SchemaVersion) => "schema_version",
+                nameof(AcmeRecord) => "acme_records",
                 _ => throw new NotSupportedException($"Type {type.Name} is not supported.")
             };
         }
@@ -759,6 +734,7 @@ namespace Switchboard.Core.Database.Postgres
                 nameof(BlockedHeader) => "id",
                 nameof(RequestHistory) => "request_id",
                 nameof(SchemaVersion) => "version",
+                nameof(AcmeRecord) => "id",
                 _ => throw new NotSupportedException($"Type {type.Name} is not supported.")
             };
         }
@@ -792,6 +768,9 @@ namespace Switchboard.Core.Database.Postgres
                     values["created_utc"] = u.CreatedUtc;
                     values["modified_utc"] = u.ModifiedUtc;
                     values["last_login_utc"] = u.LastLoginUtc;
+                    values["password_hash"] = u.PasswordHash;
+                    values["must_change_password"] = u.MustChangePassword;
+                    values["password_changed_utc"] = u.PasswordChangedUtc;
                     break;
 
                 case Credential c:
@@ -806,6 +785,7 @@ namespace Switchboard.Core.Database.Postgres
                     values["created_utc"] = c.CreatedUtc;
                     values["expires_utc"] = c.ExpiresUtc;
                     values["last_used_utc"] = c.LastUsedUtc;
+                    values["bearer_token_encrypted"] = c.BearerTokenEncrypted;
                     break;
 
                 case OriginServerConfig o:
@@ -893,11 +873,18 @@ namespace Switchboard.Core.Database.Postgres
                     values["http_method"] = w.HttpMethod;
                     values["source_pattern"] = w.SourcePattern;
                     values["target_pattern"] = w.TargetPattern;
+                    values["sort_order"] = w.SortOrder;
                     break;
 
                 case BlockedHeader h:
                     if (h.Id > 0) values["id"] = h.Id;
                     values["header_name"] = h.HeaderName;
+                    break;
+
+                case AcmeRecord ar:
+                    values["id"] = ar.Id;
+                    values["value"] = ar.Value;
+                    values["updated_utc"] = ar.UpdatedUtc;
                     break;
 
                 case RequestHistory rh:
@@ -959,6 +946,10 @@ namespace Switchboard.Core.Database.Postgres
                     u.ModifiedUtc = reader.GetDateTime(reader.GetOrdinal("modified_utc"));
                 if (!reader.IsDBNull(reader.GetOrdinal("last_login_utc")))
                     u.LastLoginUtc = reader.GetDateTime(reader.GetOrdinal("last_login_utc"));
+                u.PasswordHash = ReadNullableString(reader, "password_hash");
+                u.MustChangePassword = reader.GetBoolean(reader.GetOrdinal("must_change_password"));
+                if (!reader.IsDBNull(reader.GetOrdinal("password_changed_utc")))
+                    u.PasswordChangedUtc = reader.GetDateTime(reader.GetOrdinal("password_changed_utc"));
                 return (u as T)!;
             }
 
@@ -982,6 +973,7 @@ namespace Switchboard.Core.Database.Postgres
                 if (!reader.IsDBNull(reader.GetOrdinal("last_used_utc")))
                     c.LastUsedUtc = reader.GetDateTime(reader.GetOrdinal("last_used_utc"));
                 c.ApiKeyEndpoints = PolicyCloner.Deserialize<List<string>>(ReadNullableString(reader, "api_key_endpoints")) ?? new List<string>();
+                c.BearerTokenEncrypted = ReadNullableString(reader, "bearer_token_encrypted");
                 return (c as T)!;
             }
 
@@ -1100,7 +1092,8 @@ namespace Switchboard.Core.Database.Postgres
                     EndpointIdentifier = reader.GetString(reader.GetOrdinal("endpoint_identifier")),
                     HttpMethod = reader.GetString(reader.GetOrdinal("http_method")),
                     SourcePattern = reader.GetString(reader.GetOrdinal("source_pattern")),
-                    TargetPattern = reader.GetString(reader.GetOrdinal("target_pattern"))
+                    TargetPattern = reader.GetString(reader.GetOrdinal("target_pattern")),
+                    SortOrder = reader.GetInt32(reader.GetOrdinal("sort_order"))
                 };
                 return (w as T)!;
             }
@@ -1149,6 +1142,17 @@ namespace Switchboard.Core.Database.Postgres
                 if (!reader.IsDBNull(reader.GetOrdinal("error_message")))
                     rh.ErrorMessage = reader.GetString(reader.GetOrdinal("error_message"));
                 return (rh as T)!;
+            }
+
+            if (type == typeof(AcmeRecord))
+            {
+                AcmeRecord ar = new AcmeRecord
+                {
+                    Id = reader.GetString(reader.GetOrdinal("id")),
+                    Value = reader.GetString(reader.GetOrdinal("value")),
+                    UpdatedUtc = DateTime.SpecifyKind(reader.GetDateTime(reader.GetOrdinal("updated_utc")), DateTimeKind.Utc)
+                };
+                return (ar as T)!;
             }
 
             if (type == typeof(SchemaVersion))

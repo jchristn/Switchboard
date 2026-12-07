@@ -278,11 +278,16 @@
                     bool success = false;
                     bool cancelled = false;
                     string error = null;
+                    string reason = null;
 
                     try
                     {
                         using (HttpRequestMessage request = new HttpRequestMessage(HttpMethodConverter(probe.HealthCheckMethod), url))
                         {
+                            // Probe with the protocol the gateway uses for this origin (MatchClient probes with HTTP/1.1).
+                            (Version probeVersion, HttpVersionPolicy probePolicy) = OriginProtocolSelector.Select(probe.Connection, probe.Ssl, null);
+                            request.Version = probeVersion;
+                            request.VersionPolicy = probePolicy;
                             if (!String.IsNullOrWhiteSpace(rules.HostHeader)) request.Headers.Host = rules.HostHeader.Trim();
                             foreach (KeyValuePair<string, string> header in rules.Headers)
                             {
@@ -295,16 +300,18 @@
                                 string body = null;
                                 if (HealthProbeEvaluator.NeedsBody(rules))
                                     body = await ReadBodyAsync(response, token).ConfigureAwait(false);
-                                success = HealthProbeEvaluator.Evaluate((int)response.StatusCode, body, rules, out error);
+                                success = HealthProbeEvaluator.Evaluate((int)response.StatusCode, body, rules, out error, out reason);
                             }
                         }
                     }
-                    catch (HttpRequestException hre) { error = hre.Message; }
-                    catch (HttpIOException ioe) { error = ioe.Message; }
-                    catch (SocketException se) { error = se.Message; }
-                    catch (TaskCanceledException) { if (token.IsCancellationRequested) cancelled = true; else error = "Timeout"; }
-                    catch (OperationCanceledException) { if (token.IsCancellationRequested) cancelled = true; else error = "Timeout"; }
-                    catch (Exception e) { error = e.Message; }
+                    catch (HttpRequestException hre) { error = hre.Message; reason = ClassifyProbeException(hre); }
+                    catch (HttpIOException ioe) { error = ioe.Message; reason = TelemetryLabels.HealthReason.ConnectionError; }
+                    catch (SocketException se) { error = se.Message; reason = ClassifyProbeException(se); }
+                    catch (TaskCanceledException) { if (token.IsCancellationRequested) cancelled = true; else { error = "Timeout"; reason = TelemetryLabels.HealthReason.Timeout; } }
+                    catch (OperationCanceledException) { if (token.IsCancellationRequested) cancelled = true; else { error = "Timeout"; reason = TelemetryLabels.HealthReason.Timeout; } }
+                    catch (Exception e) { error = e.Message; reason = TelemetryLabels.HealthReason.Error; }
+
+                    if (!success && reason == null) reason = TelemetryLabels.HealthReason.Error;
 
                     if (cancelled) break;
 
@@ -312,13 +319,13 @@
                     foreach (OriginServer origin in subscribers)
                     {
                         if (success) RecordSuccess(origin);
-                        else RecordFailure(origin, error);
+                        else RecordFailure(origin, error, reason);
                     }
 
                     if (success)
                         _Logging.Debug(_Header + "health check succeeded for " + url + " (" + subscribers.Length + " origin(s))");
                     else
-                        _Logging.Debug(_Header + "health check failed for " + url + " (" + subscribers.Length + " origin(s)): " + error);
+                        _Logging.Debug(_Header + "health check failed for " + url + " (" + subscribers.Length + " origin(s)) reason " + reason + ": " + error);
 
                     int interval = Int32.MaxValue;
                     foreach (OriginServer origin in subscribers)
@@ -346,7 +353,8 @@
             string host = (origin.Hostname ?? String.Empty).Trim().ToLowerInvariant();
             string path = origin.HealthCheckUrl ?? "/";
             return origin.HealthCheckMethod + "|" + scheme + "://" + host + ":" + origin.Port + path
-                + "|" + PolicyCloner.Serialize(origin.HealthCheckRules);
+                + "|" + PolicyCloner.Serialize(origin.HealthCheckRules)
+                + "|" + (origin.Connection?.Protocol ?? OriginProtocolEnum.Http11) + "|" + (origin.Connection?.ProtocolFallback ?? true);
         }
 
         private static async Task<string> ReadBodyAsync(HttpResponseMessage response, CancellationToken token)
@@ -438,7 +446,7 @@
 
         // Record a failed health check against the origin and flip it unhealthy once the unhealthy
         // threshold is reached. Captures the error message and banks uptime on transition, under lock.
-        private void RecordFailure(OriginServer origin, string errorMessage)
+        private void RecordFailure(OriginServer origin, string errorMessage, string reason)
         {
             DateTime now = DateTime.UtcNow;
 
@@ -472,7 +480,34 @@
                 }
             }
 
-            SwitchboardTelemetry.RecordHealthCheck(origin.Identifier, false);
+            SwitchboardTelemetry.RecordHealthCheck(origin.Identifier, false, reason);
+        }
+
+        /// <summary>
+        /// Map a health-probe transport failure to a bounded metric reason: <c>dns_error</c>, <c>tls_error</c>,
+        /// <c>timeout</c>, or <c>connection_error</c> (refused, reset, closed mid-response, too many redirects).
+        /// </summary>
+        /// <param name="e">The exception thrown by the probe.</param>
+        /// <returns>Reason label value.</returns>
+        public static string ClassifyProbeException(Exception e)
+        {
+            for (Exception current = e; current != null; current = current.InnerException)
+            {
+                if (current is System.Security.Authentication.AuthenticationException) return TelemetryLabels.HealthReason.TlsError;
+                if (current is TimeoutException) return TelemetryLabels.HealthReason.Timeout;
+                if (current is SocketException se)
+                {
+                    if (se.SocketErrorCode == SocketError.HostNotFound
+                        || se.SocketErrorCode == SocketError.NoData
+                        || se.SocketErrorCode == SocketError.TryAgain)
+                        return TelemetryLabels.HealthReason.DnsError;
+                    return TelemetryLabels.HealthReason.ConnectionError;
+                }
+            }
+
+            if (e is HttpRequestException hre && hre.HttpRequestError == HttpRequestError.NameResolutionError) return TelemetryLabels.HealthReason.DnsError;
+            if (e is HttpRequestException hre2 && hre2.HttpRequestError == HttpRequestError.SecureConnectionError) return TelemetryLabels.HealthReason.TlsError;
+            return TelemetryLabels.HealthReason.ConnectionError;
         }
 
         // Append a check result to the rolling FIFO history. Prunes records older than the 24-hour

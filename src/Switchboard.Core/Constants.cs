@@ -14,6 +14,20 @@ namespace Switchboard.Core
         /// </summary>
         public const string SoftwareVersion = "6.0.0";
 
+        /// <summary>
+        /// Liveness route on the gateway listener: <c>GET</c> or <c>HEAD</c> answers <c>200</c> from Switchboard itself
+        /// (never an origin) whatever the management API and endpoint settings are. For container and orchestrator
+        /// health checks.
+        /// </summary>
+        public const string LivenessPath = "/_sb/health";
+
+        /// <summary>
+        /// Environment variable naming a file to write the liveness URL (scheme, local address, port, and
+        /// <see cref="LivenessPath"/>) to at startup. The Docker image sets it so its HEALTHCHECK probes the
+        /// configured port and scheme.
+        /// </summary>
+        public const string HealthcheckFileVariable = "SWITCHBOARD_HEALTHCHECK_FILE";
+
         #endregion
 
         #region Logo
@@ -130,6 +144,31 @@ namespace Switchboard.Core
 
         #endregion
 
+        #region Default-Administrator
+
+        /// <summary>
+        /// Username of the administrator created on first startup.
+        /// </summary>
+        public static string DefaultAdminUsername = "admin";
+
+        /// <summary>
+        /// Email address of the administrator created on first startup.
+        /// </summary>
+        public static string DefaultAdminEmail = "admin@switchboard";
+
+        /// <summary>
+        /// Password of the administrator created on first startup. Change it before exposing Switchboard; the
+        /// server logs a warning at startup while the administrator still has this password.
+        /// </summary>
+        public static string DefaultAdminPassword = "password";
+
+        /// <summary>
+        /// Bearer token of the credential created for the administrator on first startup.
+        /// </summary>
+        public static string DefaultAdminToken = "sbadmin";
+
+        #endregion
+
         #region Headers
 
         /// <summary>
@@ -156,6 +195,11 @@ namespace Switchboard.Core
         /// Origin server ID header.
         /// </summary>
         public static string OriginServerHeader = "x-sb-origin-id";
+
+        /// <summary>
+        /// Response cache result header (HIT, MISS, REVALIDATED, BYPASS), sent on endpoints with caching enabled.
+        /// </summary>
+        public static string CacheStatusHeader = "X-Cache";
 
         #endregion
     }

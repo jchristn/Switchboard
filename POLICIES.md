@@ -17,6 +17,7 @@ For load-balancing behavior (modes, weights, tiers, sticky sessions, pinning, re
   - [Cors (global default)](#cors-global-default)
   - [ErrorResponses](#errorresponses)
   - [AffinityCookieSecret](#affinitycookiesecret)
+  - [ResponseCache (store)](#responsecache-store)
 - [Endpoint policies](#endpoint-policies)
   - [Hosts](#hosts)
   - [MatchConditions](#matchconditions)
@@ -29,12 +30,15 @@ For load-balancing behavior (modes, weights, tiers, sticky sessions, pinning, re
   - [Maintenance](#maintenance)
   - [RetryPolicy](#retrypolicy)
   - [Timeouts](#timeouts)
+  - [Compression](#compression)
+  - [Cache](#cache)
   - [PinningRules](#pinningrules)
 - [Origin policies](#origin-policies)
   - [HealthCheckRules](#healthcheckrules)
   - [Connection](#connection)
 - [Credential API key scoping](#credential-api-key-scoping)
 - [WebSocket proxying](#websocket-proxying)
+- [gRPC proxying](#grpc-proxying)
 - [Listener protocols: HTTP/2, HTTP/3, and mTLS](#listener-protocols-http2-http3-and-mtls)
 - [Response headers Switchboard adds or removes](#response-headers-switchboard-adds-or-removes)
 - [Validation](#validation)
@@ -47,8 +51,8 @@ For load-balancing behavior (modes, weights, tiers, sticky sessions, pinning, re
 
 | Scope | Object | Fields |
 |---|---|---|
-| Global | `SwitchboardSettings` (top level of `sb.json`, `PUT /settings`) | `Forwarding`, `Cors`, `ErrorResponses`, `AffinityCookieSecret` |
-| Endpoint | `ApiEndpoint` in `sb.json`, `ApiEndpointConfig` in the management API | `Hosts`, `MatchConditions`, `HeaderRules`, `RateLimit`, `Cors`, `Affinity`, `Authentication`, `IpFilter`, `Maintenance`, `RetryPolicy`, `Timeouts`, `PinningRules` |
+| Global | `SwitchboardSettings` (top level of `sb.json`, `PUT /settings`) | `Forwarding`, `Cors`, `ErrorResponses`, `AffinityCookieSecret`, `ResponseCache` |
+| Endpoint | `ApiEndpoint` in `sb.json`, `ApiEndpointConfig` in the management API | `Hosts`, `MatchConditions`, `HeaderRules`, `RateLimit`, `Cors`, `Affinity`, `Authentication`, `IpFilter`, `Maintenance`, `RetryPolicy`, `Timeouts`, `Compression`, `Cache`, `PinningRules` |
 | Origin | `OriginServer` in `sb.json`, `OriginServerConfig` in the management API | `HealthCheckRules`, `Connection` |
 | Credential | `Credential` in the management API | `ApiKeyEndpoints` |
 
@@ -59,7 +63,7 @@ otherwise. Endpoint `Cors` is the one nullable policy: `null` (or omitted) means
 
 In the database, endpoint and origin policies are stored as one JSON document in a `policies_json` column on
 `api_endpoints` and `origin_servers`, and credential scopes in `api_key_endpoints` on `credentials`. The
-columns are added by idempotent startup migrations on SQLite, MySQL, PostgreSQL, and SQL Server.
+columns are added by idempotent startup migrations on SQLite and PostgreSQL.
 
 Numeric fields are clamped into their documented range rather than rejected. Structural problems (an invalid
 CIDR, an unknown template variable, a regex that does not compile) are rejected by the management API with
@@ -89,11 +93,13 @@ request.
 | 9 | `MaxRequestBodySize` | `413` `TooLarge` |
 | 10 | Read and verify the [affinity cookie](#affinity) | |
 | 11 | WebSocket upgrade: tunnel to an origin ([WebSocket proxying](#websocket-proxying)) | |
+| 11a | [Cache](#cache) lookup (`GET` and `HEAD`): a fresh entry is sent from the cache, decorated as in step 16 and compressed as in step 17 | `504` `GatewayTimeout` for `only-if-cached` when nothing is cached |
 | 12 | Origin selection: [PinningRules](#pinningrules), canary, availability, priority tier, affinity cookie, sticky (rendezvous) hash, load-balancing mode | `503` `ServiceUnavailable` when a `Reject` pinning rule's origin is unavailable |
 | 13 | Per-origin concurrency limit (`RateLimitRequestsThreshold`) | `429` `SlowDown` |
 | 14 | Build the forwarded request: forwarding headers, API key stripping, JWT claim headers, request-phase [HeaderRules](#headerrules) | |
 | 15 | Proxy, with [Timeouts](#timeouts) and the [RetryPolicy](#retrypolicy) retry loop | `504` `GatewayTimeout` (timeout) or `502` `BadGateway` (no origin answered) |
 | 16 | Decorate the response: strip hop-by-hop headers, add `x-sb-origin-id` and `x-sb-request-id`, CORS headers, `RateLimit-*` headers, affinity `Set-Cookie`, then response-phase [HeaderRules](#headerrules) | |
+| 17 | [Compression](#compression) of the response body, when the client accepts it | |
 
 Consequences worth knowing:
 
@@ -119,7 +125,7 @@ Consequences worth knowing:
 | 429 | `SlowDown` | Endpoint rate limit exhausted, or the selected origin's concurrency threshold reached |
 | 502 | `BadGateway` | No origin was available, or every attempt failed without a timeout |
 | 503 | `ServiceUnavailable` | Endpoint in maintenance (status configurable), or a `Reject` pinning rule's origin is unavailable |
-| 504 | `GatewayTimeout` | The last attempt timed out connecting or waiting for response headers |
+| 504 | `GatewayTimeout` | The last attempt timed out connecting or waiting for response headers; a `Cache-Control: only-if-cached` request whose response is not cached |
 | 505 | `UnsupportedHttpVersion` | HTTP/1.0 request on an endpoint with `BlockHttp10` |
 
 The default body is the standard error JSON:
@@ -295,6 +301,44 @@ custom `Body` uses the `503` template. A maintenance policy with its own `Body` 
 
 `GET /settings` returns it masked as `"********"`; sending the masked value back in `PUT /settings` keeps the
 stored secret.
+
+### ResponseCache (store)
+
+Where cached responses are kept, for every endpoint with [Cache](#cache) enabled. Read at startup: a change
+through `PUT /settings` is saved and takes effect after a restart.
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `Store` | string | `Memory` | `Memory`, `PepperX`, `Redis` | `Memory`: in-process, per instance, lost on restart. `PepperX`: a [PepperX](https://github.com/jchristn/PepperX) node (Durable or Memory mode), shared by every instance. `Redis`: a Redis server or any server that speaks the Redis protocol, shared by every instance |
+| `MemoryMaxBytes` | long | `67108864` (64 MiB) | 1 MiB-16 GiB | Size cap of the memory store. Past it the least recently used entries are dropped |
+| `PepperX.Url` | string | `http://localhost:8100` | | Base URL of the PepperX REST API |
+| `PepperX.Container` | string | `switchboard-cache` | | Container that holds the entries; created on first use |
+| `PepperX.TimeoutMs` | int | `2000` | 100-60,000 | Timeout for each PepperX call |
+| `Redis.Endpoint` | string | `localhost:6379` | | `host:port`, optionally followed by StackExchange.Redis options (`ssl=true`, `user=name`) |
+| `Redis.Password` | string | `null` | | Password; masked by `GET /settings` |
+| `Redis.Database` | int | `0` | 0-255 | Database number |
+| `Redis.KeyPrefix` | string | `switchboard-cache:` | | Prefix of every key written; purges touch only keys under it |
+| `Redis.TimeoutMs` | int | `2000` | 100-60,000 | Timeout for connecting and for each command |
+
+A store that cannot be reached is treated as an empty cache: lookups miss, writes are skipped, and requests
+go to the origin as if caching were off. A warning is logged at most once a minute. PepperX has no
+authentication; keep its port off untrusted networks. A PepperX node in Memory mode, or Redis, needs an
+eviction policy such as `allkeys-lru`, or it refuses writes when full. [CACHING.md](CACHING.md) covers every
+store, its settings, and how to run it.
+
+```json
+"ResponseCache": {
+  "Store": "PepperX",
+  "PepperX": { "Url": "http://pepperx:8000", "Container": "switchboard-cache", "TimeoutMs": 2000 }
+}
+```
+
+```json
+"ResponseCache": {
+  "Store": "Redis",
+  "Redis": { "Endpoint": "redis:6379", "Password": null, "KeyPrefix": "switchboard-cache:", "TimeoutMs": 2000 }
+}
+```
 
 ---
 
@@ -645,9 +689,13 @@ origin. CORS preflights are still answered so browsers can read the response.
 
 ### RetryPolicy
 
-Refines the endpoint's `MaxRetries` (0-10) and `RetryOn5xx`. Retries apply only to idempotent methods (GET,
-HEAD, OPTIONS, PUT, DELETE, TRACE), go to an origin not yet tried for the request, and never happen after
-response bytes reached the client. Transport failures and timeouts are always retryable.
+Refines the endpoint's `MaxRetries` (0-10) and `RetryOn5xx`. Retries go to an origin not yet tried for the
+request and never happen after response bytes reached the client. Idempotent methods (GET, HEAD, OPTIONS, PUT,
+DELETE, TRACE) are retried after a transport failure, a timeout, or a retryable status. Other methods (POST,
+PATCH) are retried only when the failed attempt never reached the origin: the connection was refused, DNS
+failed, the TLS handshake failed, or the connect timeout fired, and no request body had been sent yet. A
+response from the origin to a POST, whatever its status, is always relayed, and a POST that may have reached
+the origin (for example, the connection dropped while waiting for the response) is not replayed.
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -704,6 +752,141 @@ last attempt timed out, the client gets `504 GatewayTimeout` with the descriptio
 
 ```json
 "Timeouts": { "ConnectTimeoutMs": 2000, "ResponseHeadersTimeoutMs": 10000, "IdleTimeoutMs": 60000 }
+```
+
+### Compression
+
+Compresses proxied responses for clients that accept it. Off by default. The gateway picks the encoding from
+the request's `Accept-Encoding` header: the highest q-value wins, ties go to the order of `Encodings`, `*`
+covers encodings the client does not name, `q=0` refuses one, and `x-gzip` counts as `gzip`.
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `Enabled` | bool | `false` | | Turn compression on |
+| `Encodings` | string[] | `["Brotli", "Gzip"]` | `Brotli`, `Gzip`, `Deflate` | Encodings offered, in order of preference. Duplicates are dropped; null or empty restores the default |
+| `Level` | string | `Fastest` | `Fastest`, `Optimal`, `SmallestSize` | CPU cost against size. `Fastest` keeps most of the savings at the lowest cost and suits a gateway |
+| `MinSizeBytes` | int | `1024` | 0-10,485,760 | Buffered responses smaller than this are sent uncompressed. Not checked for chunked responses, whose size is unknown |
+| `ContentTypes` | string[] | see below | at most 64 | Response types to compress: `type/subtype`, `type/*`, `type/*+suffix`, or `*/*`. Parameters such as `charset` are ignored. Null restores the default |
+| `CompressStreaming` | bool | `true` | | Compress chunked responses as one stream, flushing after every chunk so each one still arrives as soon as the origin sends it |
+
+The default `ContentTypes` are `text/*`, `application/json`, `application/*+json`, `application/x-ndjson`,
+`application/xml`, `application/*+xml`, `application/javascript`, `application/graphql-response+json`, and
+`image/svg+xml`. Images, video, archives, and fonts are already compressed and are left out.
+
+A response is sent unchanged, whatever the settings, when:
+
+| Case | Skip reason (metric label) |
+|---|---|
+| The request is `HEAD`, or the status is 1xx, `204`, or `304` | `no_body` |
+| The response is server-sent events (`text/event-stream`) | `event_stream` |
+| The status is `206`, or the origin sent `Content-Range` | `range` |
+| The origin already set a `Content-Encoding` other than `identity` | `already_encoded` |
+| The origin sent `Cache-Control: no-transform` | `no_transform` |
+| The `Content-Type` is not in `ContentTypes` | `content_type` |
+| The response is chunked and `CompressStreaming` is false | `streaming` |
+| A buffered body is smaller than `MinSizeBytes` | `too_small` |
+| The client accepts none of the offered encodings | `not_accepted` |
+
+When a response is compressible by type, Switchboard adds `Accept-Encoding` to `Vary` (even if this client
+gets it uncompressed), so caches keep the variants apart. A compressed response gets `Content-Encoding`, loses
+`Content-Length` (it no longer matches), and a strong `ETag` becomes weak (`W/"..."`), because the bytes
+differ from the origin's. Request history shows the response's `Content-Encoding` as `<token> (applied by
+gateway)`.
+
+> **Security: BREACH.** Over HTTPS, compressing a response that reflects attacker-controlled input next to a
+> secret (a CSRF token, for example) lets an attacker recover the secret from the compressed sizes. Leave
+> compression off for such endpoints, or keep secrets out of compressed bodies. APIs that return only public
+> data, or no secrets in the body, are not affected.
+
+Request bodies are not decompressed; they are forwarded as the client sent them.
+
+```json
+"Compression": {
+  "Enabled": true,
+  "Encodings": [ "Brotli", "Gzip" ],
+  "Level": "Fastest",
+  "MinSizeBytes": 1024,
+  "CompressStreaming": true
+}
+```
+
+### Cache
+
+Stores origin responses and answers later requests for the same URL from the store, as a shared cache under
+[RFC 9111](https://www.rfc-editor.org/rfc/rfc9111). Off by default. What is stored, and for how long, follows
+the origin's `Cache-Control`, `Expires`, `ETag`, `Last-Modified`, and `Vary`; the endpoint settings only add a
+default lifetime, extra vary headers, and limits. The store is set globally in
+[ResponseCache](#responsecache-store). [CACHING.md](CACHING.md) explains caching end to end.
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `Enabled` | bool | `false` | | Turn caching on |
+| `MaxEntryBytes` | int | `1048576` (1 MiB) | 1-67,108,864 | Larger bodies are relayed but not stored |
+| `DefaultTtlSeconds` | int | `0` | 0-31,536,000 | Lifetime of a response that has no `max-age`, `s-maxage`, or `Expires`. `0` stores such a response only when it has a validator, and then revalidates it on every use |
+| `VaryHeaders` | string[] | `[]` | at most 16 | Request headers that select separate entries, in addition to the origin's `Vary` (for example a tenant header the origin does not name) |
+| `CacheAuthenticated` | bool | `false` | | Use the cache for authenticated requests. Even then, a response to an authenticated request (an `Authorization` header, or a key that passed the endpoint's authentication) is stored only when it has `public`, `s-maxage`, or `must-revalidate` |
+| `StaleRetentionSeconds` | int | `3600` | 0-604,800 | How long an entry with an `ETag` or `Last-Modified` is kept after it goes stale, so it can be revalidated with a `304` instead of fetched again |
+| `CoalesceMisses` | bool | `true` | | Concurrent misses for one URL wait for the first one's response instead of all going to the origin |
+
+**What is cached.** `GET` responses with status 200, 203, 204, 300, 301, 308, 404, 405, 410, 414, or 501 and
+a known size up to `MaxEntryBytes`. `HEAD` is answered from a `GET`'s entry. The key is the endpoint, the
+host and scheme, the path and query as sent, and the values of the vary headers. The stored body is the
+origin's; [Compression](#compression) is applied each time an entry is sent, so one entry serves every
+`Accept-Encoding`.
+
+Never stored (the reason is the `switchboard_cache_not_stored_total` label):
+
+| Case | Reason |
+|---|---|
+| Status not in the list above | `status` |
+| Body larger than `MaxEntryBytes` | `too_large` |
+| Streamed response (chunked, SSE, or unknown length) | `streaming` |
+| `Cache-Control: no-store` | `no_store` |
+| `Cache-Control: private` | `private` |
+| `Set-Cookie` in the response | `set_cookie` |
+| `Vary: *` | `vary_star` |
+| The request had `Authorization` and the response has no `public`, `s-maxage`, or `must-revalidate` | `authorization` |
+| No lifetime and no validator | `not_fresh` |
+| The store refused or failed the write (unreachable, full without an eviction policy, or larger than the memory store's cap) | `store_failed` |
+
+**Requests that skip the cache** (`X-Cache: BYPASS`): `Cache-Control: no-store`, gRPC, and authenticated
+requests (an `Authenticated` route, or any `Authorization` header) unless `CacheAuthenticated` is true.
+Other methods never use the cache, and a successful (2xx or 3xx) `POST`, `PUT`, `PATCH`, or `DELETE` deletes
+the cached responses for its URL on every caching endpoint before the response is sent.
+
+**Request directives.** `no-cache`, `max-age=0`, and `Pragma: no-cache` (without `Cache-Control`) go to the
+origin, revalidating when the entry has a validator. `max-age=N` refuses entries older than N seconds.
+`only-if-cached` returns `504` when nothing fresh is cached, without asking the origin.
+
+**Revalidation.** A stale entry with an `ETag` or `Last-Modified` is revalidated: the gateway sends
+`If-None-Match` or `If-Modified-Since`, and on `304` refreshes the entry's headers and lifetime and sends the
+stored body. The client's own conditional headers are not forwarded on a cacheable request; the gateway
+answers them, from the entry or from the origin's full response, with `304` when they match.
+
+**Response headers.** `X-Cache` on every response of a caching endpoint: `HIT` (from the cache), `MISS` (from
+the origin), `REVALIDATED` (from the cache after a `304` from the origin), or `BYPASS`. A hit also carries
+`Age`. CORS, rate limit, and response-phase [HeaderRules](#headerrules) are applied to hits as to origin
+responses, and `x-sb-origin-id` names the origin that produced the entry. Remove `X-Cache` with a response
+header rule if you do not want it exposed.
+
+> **Security.** Only enable caching on endpoints whose responses are the same for everyone, or that say
+> otherwise with `Vary`, `private`, or `no-store`. The cache trusts the origin's headers. `CacheAuthenticated`
+> exists for APIs that mark shared responses `public`; with it, a response the origin wrongly marks `public`
+> can be served to other users.
+
+Entries can be listed in aggregate and purged through the management API: `GET /cache` and
+`POST /cache/purge` (see [REST_API.md](REST_API.md#response-cache)). With the `Memory` store each Switchboard
+instance has its own cache, so a purge (and the invalidation after a `POST`) clears only the instance that
+handled it; use the `PepperX` or `Redis` store when several instances must share one cache and purge it
+together.
+
+```json
+"Cache": {
+  "Enabled": true,
+  "DefaultTtlSeconds": 30,
+  "VaryHeaders": [ "X-Tenant" ],
+  "MaxEntryBytes": 1048576
+}
 ```
 
 ### PinningRules
@@ -770,6 +953,8 @@ Each origin gets a pooled, keep-alive connection set (`SocketsHttpHandler`).
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
+| `Protocol` | enum | `Http11` | `Http11`, `Http2`, `Http3`, `MatchClient` | HTTP version used for requests and health checks to this origin (see below) |
+| `ProtocolFallback` | bool | `true` | | Use a lower version when the origin does not negotiate the chosen one (HTTP/2 over https, HTTP/3). When false the attempt fails instead |
 | `DnsRefreshSeconds` | int | `300` | 0-86,400 | Maximum lifetime of a pooled connection; afterwards the hostname is re-resolved on the next connection. `0` keeps connections until they go idle |
 | `IdleConnectionSeconds` | int | `90` | 1-3,600 | Idle time before a pooled connection is closed |
 | `MaxConnections` | int | `0` | 0-100,000 | Maximum concurrent connections; `0` is unlimited (bounded in practice by `MaxParallelRequests`) |
@@ -777,8 +962,22 @@ Each origin gets a pooled, keep-alive connection set (`SocketsHttpHandler`).
 The proxy's HTTP client does not follow redirects (a 3xx from the origin is returned to the client) and does
 not store cookies (`Set-Cookie` from the origin goes to the client; nothing is replayed on later requests).
 
+`Protocol` values:
+
+| Value | `Ssl: true` origin | `Ssl: false` origin |
+|---|---|---|
+| `Http11` | HTTP/1.1 | HTTP/1.1 |
+| `Http2` | HTTP/2 negotiated with ALPN; HTTP/1.1 if the origin declines and `ProtocolFallback` is true | HTTP/2 with prior knowledge (h2c). There is no negotiation, so the origin must accept h2c; an HTTP/1.1-only origin fails with `502` |
+| `Http3` | HTTP/3 over QUIC; lower versions if QUIC fails and `ProtocolFallback` is true. Needs QUIC support (libmsquic) on the host | Rejected by validation |
+| `MatchClient` | The client's version (HTTP/1.0 maps to 1.1) | HTTP/1.1 |
+
+Health checks use the same version (`MatchClient` probes with HTTP/1.1). The negotiated version is recorded as
+the `protocol` label of `switchboard_origin_requests_total` (`1.1`, `2`, `3`, or `unknown` when no response
+arrived) and as `network.protocol.version` on the proxy span. HTTP/3 to origins is implemented but not covered
+by the automated tests.
+
 ```json
-"Connection": { "DnsRefreshSeconds": 60, "IdleConnectionSeconds": 90, "MaxConnections": 200 }
+"Connection": { "DnsRefreshSeconds": 60, "IdleConnectionSeconds": 90, "MaxConnections": 200, "Protocol": "Http2", "ProtocolFallback": true }
 ```
 
 ---
@@ -835,10 +1034,53 @@ selection including pinning and affinity) and is then tunneled to the chosen ori
 
 ---
 
+## gRPC proxying
+
+gRPC needs HTTP/2 on both sides. Turn on HTTP/2 for the listener (`Webserver.Protocols.EnableHttp2`, plus
+`EnableHttp2Cleartext` for plaintext h2c, or TLS) and set the origin's [`Connection.Protocol`](#connection) to
+`Http2`. Routes are the gRPC method paths, for example `POST /my.package.Service/{method}` or `POST /{*rest}`.
+A request is treated as gRPC when it arrives over HTTP/2 or HTTP/3 with `Content-Type: application/grpc` (or
+`application/grpc+proto` and similar); no other setting is needed.
+
+- **Supported:** unary, server-streaming, client-streaming, and bidirectional calls. Messages are relayed in
+  both directions as they are sent: a request message reaches the origin while the client's stream is still
+  open, and a reply reaches the client while the origin's stream is open. The origin's trailers
+  (`grpc-status`, `grpc-message`, and custom trailers) reach the client, as does a Trailers-Only response. The
+  client's `TE: trailers` is sent on to the origin, and `grpc-timeout` and other metadata are forwarded like any
+  header.
+- **Not supported:** gRPC-Web is not translated.
+- **Request bodies are not captured or logged** for gRPC calls (they are streamed, so they can be read only
+  once), and an endpoint's `MaxRequestBodySize` is checked against the declared `Content-Length` only, which
+  gRPC clients usually do not send. The listener-wide `Webserver.IO.MaxRequestBodySize` still applies.
+- **Idle timeouts** apply to gRPC streams like any response: a long-lived stream that can stay quiet for longer
+  than the endpoint's idle timeout needs a larger one.
+- **Gateway errors become gRPC statuses.** gRPC clients ignore the HTTP status, so on a gRPC call every error
+  Switchboard generates is sent as HTTP `200` with `grpc-status` and `grpc-message` (percent-encoded) in the
+  headers and no body, using the gRPC HTTP mapping:
+
+  | Switchboard status | gRPC status |
+  |---|---|
+  | `400` (no matching endpoint) | `INTERNAL` (13) |
+  | `401` | `UNAUTHENTICATED` (16) |
+  | `403` | `PERMISSION_DENIED` (7) |
+  | `404` | `UNIMPLEMENTED` (12) |
+  | `429`, `502`, `503`, `504` | `UNAVAILABLE` (14) |
+  | anything else | `UNKNOWN` (2) |
+
+  `ErrorResponses` body templates do not apply to gRPC calls.
+- **Never compressed** by the gateway (gRPC compresses messages itself), even when `application/grpc` is in
+  `Compression.ContentTypes`; the skip reason is `grpc`.
+- Retries follow the usual rules: gRPC calls are POSTs, so they fail over only when the origin never
+  received them. Request history records the call; the response body is shown as a stream.
+- Over HTTP/2, a streamed response (gRPC, SSE, or chunked) is sent without `Content-Length`.
+
+---
+
 ## Listener protocols: HTTP/2, HTTP/3, and mTLS
 
 The `Webserver` block of `sb.json` is Watson's `WebserverSettings`. Its protocol and TLS options apply to the
-client-facing listener; Switchboard always talks HTTP/1.1 to origins.
+client-facing listener. The version used to reach each origin is the origin's
+[`Connection.Protocol`](#connection) (HTTP/1.1 by default).
 
 ```json
 "Webserver": {
@@ -877,13 +1119,13 @@ client-facing listener; Switchboard always talks HTTP/1.1 to origins.
 | `Protocols.MaxConcurrentStreams` | `100` | Streams per HTTP/2 or HTTP/3 connection |
 | `Protocols.IdleTimeoutMs` | `120000` | Idle connection timeout |
 | `AltSvc.Enabled` | `false` | Advertise HTTP/3 to HTTP/1.1 and HTTP/2 clients with an `Alt-Svc` header |
-| `Ssl.MutuallyAuthenticate` | `false` | Require a client certificate (mTLS). Watson 7.3.3 installs no custom validation callback, so the client certificate must chain to a CA trusted by the host operating system |
+| `Ssl.MutuallyAuthenticate` | `false` | Require a client certificate (mTLS). Watson 8.0.1 installs no custom validation callback, so the client certificate must chain to a CA trusted by the host operating system |
 | `Ssl.AcceptInvalidAcertificates` | `true` | Does not make self-signed or untrusted client certificates work with `MutuallyAuthenticate`; install the issuing CA in the host's trust store instead |
 
 Protocol and TLS settings require a restart. WebSocket upgrades work on HTTP/1.1 connections only.
 
 For mTLS, set `MutuallyAuthenticate: true` and make sure the client certificates' issuing CA is trusted by the
-host operating system (for example, installed in the container's CA store). Watson 7.3.3 requires a client
+host operating system (for example, installed in the container's CA store). Watson 8.0.1 requires a client
 certificate but performs only the platform's default chain validation; there is no setting for a custom CA
 bundle or for accepting self-signed client certificates.
 
@@ -894,13 +1136,30 @@ bundle or for accepting self-signed client certificates.
 On proxied responses:
 
 - **Removed:** hop-by-hop headers from the origin (`connection`, `keep-alive`, `proxy-authenticate`,
-  `proxy-connection`, `te`, `trailer`, `upgrade`).
+  `proxy-connection`, `te`, `trailer`, `upgrade`). Request-only headers (`Accept`, `Accept-Language`,
+  `Accept-Charset`, `Host`) are never added to responses, including the ones Switchboard generates, and no
+  `Cache-Control` is added to proxied responses: caching is whatever the origin said. (Management API,
+  `/openapi.json`, and `/swagger` responses carry `Cache-Control: no-cache`.)
 - **Added:** `x-sb-origin-id` (the origin identifier; remove it with a response header rule) and
   `x-sb-request-id`.
 - **CORS:** replaced from the effective policy when it is enabled; untouched when it is disabled.
 - **Rate limit:** `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset` when `IncludeHeaders` is true.
 - **Affinity:** `Set-Cookie` for the affinity cookie when the origin changes.
-- **Header rules:** response-phase rules, last.
+- **Header rules:** response-phase rules.
+- **Compression:** `Content-Encoding`, `Vary: Accept-Encoding`, no `Content-Length`, and a weakened `ETag`,
+  when [Compression](#compression) applies.
+- **Cache:** `X-Cache`, and `Age` on hits, on endpoints with [Cache](#cache) enabled.
+
+Content headers from the origin (`Content-Type` with its parameters, `Content-Encoding`, `Content-Range`,
+`Content-Disposition`, `Content-Language`, `Last-Modified`, `Expires`) are relayed as the origin sent them.
+Header values are relayed raw, so a value with spaces (`Server: BaseHTTP Python/3.15.2`) stays one header.
+
+**Streaming responses.** A response that is server-sent events (`text/event-stream`), chunked, or has no
+`Content-Length` is relayed to the client as a chunked body: each read from the origin is sent on as soon as
+it completes, with nothing held back and the bytes unchanged. SSE fields (`id:`, `event:`, `retry:`,
+multi-line `data:`, `: comment` heartbeats) and binary payloads arrive exactly as the origin wrote them, and the
+stream ends with a proper terminating chunk. The origin may speak HTTP/1.1 or HTTP/2 to Switchboard, and the
+client may use HTTP/1.1 or HTTP/2, in any combination.
 
 ---
 
@@ -935,6 +1194,9 @@ Checks performed:
 - Maintenance body and error templates: known template variables; one template per status code.
 - Retry: status codes 100-599; `BackoffMaxMs` at least `BackoffBaseMs`.
 - Pinning rules: at least one value, no empty values, origin bound to the endpoint.
+- Compression: each content type is `type/subtype`, `type/*`, `type/*+suffix`, or `*/*`; at most 64; not
+  empty while enabled.
+- Cache: `VaryHeaders` are valid header names; at most 16.
 - Health checks: `ExpectedStatusCodes` parses; valid header names; `HostHeader` non-empty without spaces.
 
 Example `400`:
@@ -964,6 +1226,14 @@ New OpenTelemetry instruments in v6.0.0 (all counters unless noted):
 | `switchboard_websocket_connections_total` | endpoint, origin | WebSocket connections tunneled |
 | `switchboard_websocket_connections_active` (up-down counter) | endpoint | WebSocket connections currently open |
 | `switchboard_websocket_bytes_total` | endpoint, direction | Bytes relayed over WebSocket tunnels |
+| `switchboard_compressed_responses_total` | endpoint, encoding (`br`, `gzip`, `deflate`) | Responses compressed by the gateway |
+| `switchboard_compression_bytes_total` | endpoint, encoding, stage (`original`, `compressed`) | Body bytes before and after compression; the ratio is the savings |
+| `switchboard_compression_skipped_total` | endpoint, reason | Responses sent uncompressed on an endpoint with compression on (see [Compression](#compression) for reasons) |
+| `switchboard_cache_requests_total` | endpoint, result (`hit`, `miss`, `revalidated`, `bypass`, `unavailable`) | Requests on endpoints with [Cache](#cache) enabled; `unavailable` is an `only-if-cached` miss |
+| `switchboard_cache_bytes_served_total` | endpoint | Body bytes sent from the cache |
+| `switchboard_cache_stores_total` | endpoint | Responses stored |
+| `switchboard_cache_not_stored_total` | endpoint, reason | Cacheable-method responses not stored (see [Cache](#cache) for reasons) |
+| `switchboard_cache_purged_total` | reason (`purge`, `invalidation`) | Keys deleted by the purge API or by unsafe requests |
 
 Rejections also continue to count in `switchboard_gateway_rejections_total` by status code.
 
@@ -973,7 +1243,7 @@ Rejections also continue to count in `switchboard_gateway_rejections_total` by s
 
 An endpoint for a multi-tenant API on its own host name: JWT or API key authentication, per-identity rate
 limit, credentialed CORS for the web app, tenant pinning, cookie affinity, retries with backoff and a budget,
-and granular timeouts.
+granular timeouts, and response compression.
 
 ```json
 {
@@ -1016,6 +1286,7 @@ and granular timeouts.
       },
       "RetryPolicy": { "RetryOnStatusCodes": [ 502, 503 ], "BackoffBaseMs": 100, "BudgetPercent": 20 },
       "Timeouts": { "ConnectTimeoutMs": 2000, "ResponseHeadersTimeoutMs": 10000, "IdleTimeoutMs": 60000 },
+      "Compression": { "Enabled": true },
       "PinningRules": [
         { "Name": "EU tenants", "KeySource": "RouteParameter", "KeyName": "tenant", "Values": [ "acme" ], "Origin": "orders-eu" }
       ]

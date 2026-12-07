@@ -53,6 +53,8 @@
                         return "The requested resource is not empty.";
                     case ApiErrorEnum.NotFound:
                         return "The requested resource was not found.";
+                    case ApiErrorEnum.PasswordChangeRequired:
+                        return "You must change your password before making this request.";
                     case ApiErrorEnum.SlowDown:
                         return "You have exceeded the allowed request rate. Please slow down and retry.";
                     case ApiErrorEnum.TokenExpired:
@@ -107,6 +109,8 @@
                         return 400;
                     case ApiErrorEnum.NotFound:
                         return 404;
+                    case ApiErrorEnum.PasswordChangeRequired:
+                        return 403;
                     case ApiErrorEnum.SlowDown:
                         return 429;
                     case ApiErrorEnum.TokenExpired:

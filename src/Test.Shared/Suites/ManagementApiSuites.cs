@@ -399,7 +399,7 @@ namespace Test.Shared
                     {
                         (int ls, string lb) = await Send(h, HttpMethod.Get, "/origins");
                         Check.Equal(200, ls, "list origins for guid");
-                        List<ResourceRef> origins = JsonSerializer.Deserialize<List<ResourceRef>>(lb, _Json) ?? new List<ResourceRef>();
+                        List<ResourceRef> origins = JsonSerializer.Deserialize<EnumerationResult<ResourceRef>>(lb, _Json)?.Objects ?? new List<ResourceRef>();
                         Check.True(origins.Count > 0, "at least one origin listed");
                         string guid = origins[0].GUID ?? string.Empty;
                         Check.True(!string.IsNullOrEmpty(guid), "origin guid resolved");
@@ -717,14 +717,16 @@ namespace Test.Shared
                     }),
 
                     // ---- Request history endpoints ----
-                    Case("HistoryEndpoints", "Request history list, recent, failed, stats, get-by-id, delete, and cleanup", async (h, ct) =>
+                    Case("HistoryEndpoints", "Request history list (most recent, failed), stats, get-by-id, delete, and cleanup", async (h, ct) =>
                     {
                         RequestHistory ok = await InsertHistoryRowReturning(h, true, 12, ct);
                         RequestHistory bad = await InsertHistoryRowReturning(h, false, 34, ct);
 
                         (int ls, _) = await Send(h, HttpMethod.Get, "/history"); Check.Equal(200, ls, "history list");
-                        (int rs, _) = await Send(h, HttpMethod.Get, "/history/recent?count=10"); Check.Equal(200, rs, "history recent");
-                        (int fs, _) = await Send(h, HttpMethod.Get, "/history/failed"); Check.Equal(200, fs, "history failed");
+                        (int rs, _) = await Send(h, HttpMethod.Get, "/history?maxResults=10&ordering=CreatedDescending"); Check.Equal(200, rs, "history most recent");
+                        (int fs, string fb) = await Send(h, HttpMethod.Get, "/history?success=false"); Check.Equal(200, fs, "history failed");
+                        Check.Contains(fb, bad.RequestId.ToString(), "failed filter includes the failed row");
+                        (int rr, _) = await Send(h, HttpMethod.Get, "/history/recent"); Check.True(rr != 200, "history/recent removed");
                         (int ss, _) = await Send(h, HttpMethod.Get, "/history/stats"); Check.Equal(200, ss, "history stats");
 
                         (int gs, _) = await Send(h, HttpMethod.Get, "/history/" + ok.RequestId); Check.Equal(200, gs, "history get by request id");
@@ -820,9 +822,9 @@ namespace Test.Shared
         // Fetch the full origin-health list in a single snapshot.
         private static async Task<List<OriginServerHealthStatus>> FetchAllOriginHealth(ProxyHarness h)
         {
-            (int status, string body) = await Send(h, HttpMethod.Get, "/origins/health");
+            (int status, string body) = await Send(h, HttpMethod.Get, "/origins/health?maxResults=1000");
             if (status != 200) return new List<OriginServerHealthStatus>();
-            return JsonSerializer.Deserialize<List<OriginServerHealthStatus>>(body, _Json) ?? new List<OriginServerHealthStatus>();
+            return JsonSerializer.Deserialize<EnumerationResult<OriginServerHealthStatus>>(body, _Json)?.Objects ?? new List<OriginServerHealthStatus>();
         }
 
         private static OriginServerHealthStatus? FindHealth(List<OriginServerHealthStatus> list, string identifier)
@@ -855,9 +857,9 @@ namespace Test.Shared
         // Resolve an origin's GUID by identifier from the origins list and delete it (best-effort cleanup).
         private static async Task DeleteOriginByIdentifier(ProxyHarness h, string identifier)
         {
-            (int status, string body) = await Send(h, HttpMethod.Get, "/origins");
+            (int status, string body) = await Send(h, HttpMethod.Get, "/origins?maxResults=1000");
             if (status != 200) return;
-            List<OriginServerConfig> configs = JsonSerializer.Deserialize<List<OriginServerConfig>>(body, _Json) ?? new List<OriginServerConfig>();
+            List<OriginServerConfig> configs = JsonSerializer.Deserialize<EnumerationResult<OriginServerConfig>>(body, _Json)?.Objects ?? new List<OriginServerConfig>();
             foreach (OriginServerConfig config in configs)
             {
                 if (config.Identifier == identifier)
@@ -874,10 +876,10 @@ namespace Test.Shared
         private static async Task<int> FindId<T>(
             ProxyHarness h, string listPath, Func<T, string?> field, Func<T, int> id, string value, bool ignoreCase = false)
         {
-            (int status, string bodyText) = await Send(h, HttpMethod.Get, listPath);
+            (int status, string bodyText) = await Send(h, HttpMethod.Get, listPath + (listPath.Contains('?') ? "&" : "?") + "maxResults=1000");
             Check.Equal(200, status, "list for id lookup: " + listPath);
 
-            List<T> items = JsonSerializer.Deserialize<List<T>>(bodyText, _Json) ?? new List<T>();
+            List<T> items = JsonSerializer.Deserialize<EnumerationResult<T>>(bodyText, _Json)?.Objects ?? new List<T>();
             foreach (T item in items)
             {
                 string? v = field(item);

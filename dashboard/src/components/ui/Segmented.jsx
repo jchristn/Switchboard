@@ -2,7 +2,7 @@ import PropTypes from 'prop-types';
 import './Segmented.css';
 
 // Accessible segmented control (radio-group semantics). Arrow keys move selection.
-export default function Segmented({ options = [], value, onChange, ariaLabel, className = '', size = 'md' }) {
+export default function Segmented({ options = [], value, onChange, ariaLabel, title, className = '', size = 'md' }) {
   const currentIndex = options.findIndex((o) => o.value === value);
 
   const move = (delta) => {
@@ -27,6 +27,7 @@ export default function Segmented({ options = [], value, onChange, ariaLabel, cl
       className={`sb-segmented sb-segmented--${size} ${className}`.trim()}
       role="radiogroup"
       aria-label={ariaLabel}
+      title={title}
       onKeyDown={onKeyDown}
     >
       {options.map((opt) => {
@@ -40,6 +41,7 @@ export default function Segmented({ options = [], value, onChange, ariaLabel, cl
             tabIndex={selected || (currentIndex < 0 && opt === options[0]) ? 0 : -1}
             className={`sb-segmented__option ${selected ? 'sb-segmented__option--selected' : ''}`.trim()}
             onClick={() => onChange?.(opt.value)}
+            title={opt.title}
           >
             {opt.label}
           </button>
@@ -54,11 +56,13 @@ Segmented.propTypes = {
     PropTypes.shape({
       value: PropTypes.oneOfType([PropTypes.string, PropTypes.number]).isRequired,
       label: PropTypes.node,
+      title: PropTypes.string,
     })
   ),
   value: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
   onChange: PropTypes.func,
   ariaLabel: PropTypes.string,
+  title: PropTypes.string,
   className: PropTypes.string,
   size: PropTypes.oneOf(['sm', 'md']),
 };

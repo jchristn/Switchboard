@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { useState } from 'react';
-import { render, screen, within, fireEvent } from '@testing-library/react';
+import { render, screen, within, fireEvent, waitFor } from '@testing-library/react';
 import {
   StringListEditor,
   KeyValueEditor,
@@ -18,6 +18,17 @@ import PolicyBadges from './PolicyBadges';
 import ApiKeyEndpointsPicker from './ApiKeyEndpointsPicker';
 import { ForwardingSettingsEditor, GlobalCorsEditor, ErrorResponsesEditor, AffinitySecretEditor } from './GlobalPolicySettings';
 import { SECRET_MASK, buildOriginPayload } from '../../utils/policies';
+import { pagedFrom } from '../../test/enumeration';
+
+// Endpoint lookup backed by an in-memory list, with the same shape as utils/lookups endpointLookup().
+function fakeEndpointLookup(endpoints) {
+  return {
+    fetchPage: vi.fn(pagedFrom(endpoints)),
+    resolve: vi.fn(async (id) => endpoints.find((e) => e.identifier === id) || null),
+    getValue: (e) => e.identifier,
+    getLabel: (e) => (e.name ? `${e.name} (${e.identifier})` : e.identifier),
+  };
+}
 
 const type = (el, value) => fireEvent.change(el, { target: { value } });
 
@@ -216,7 +227,21 @@ describe('OriginPolicyEditor', () => {
       port: 8081,
       timeoutMs: 2500,
     });
-    expect(buildOriginPayload(state.current).connection).toEqual({ dnsRefreshSeconds: 60, idleConnectionSeconds: 30, maxConnections: 0 });
+    expect(buildOriginPayload(state.current).connection).toEqual({ dnsRefreshSeconds: 60, idleConnectionSeconds: 30, maxConnections: 0, protocol: 'Http11', protocolFallback: true });
+  });
+
+  it('picks the origin protocol; fallback applies only to HTTP/2 and HTTP/3', () => {
+    const { state } = controlled({ identifier: 'o', ssl: false }, (v, set) => <OriginPolicyEditor form={v} setForm={set} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Connection settings' }));
+    const fallback = screen.getByLabelText('Fall back to a lower version');
+    expect(fallback).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Protocol'), { target: { value: 'Http2' } });
+    expect(state.current.connection.protocol).toBe('Http2');
+    expect(screen.getByLabelText('Fall back to a lower version')).not.toBeDisabled();
+    fireEvent.click(screen.getByLabelText('Fall back to a lower version'));
+    expect(state.current.connection.protocolFallback).toBe(false);
+    fireEvent.change(screen.getByLabelText('Protocol'), { target: { value: 'Http3' } });
+    expect(screen.getByText('HTTP/3 requires an https origin (enable SSL).')).toBeInTheDocument();
   });
 
   it('disables inputs when read-only', () => {
@@ -248,32 +273,58 @@ describe('PolicyBadges', () => {
 describe('ApiKeyEndpointsPicker', () => {
   const endpoints = [{ identifier: 'a', name: 'Alpha' }, { identifier: 'b' }];
 
-  it('selects individual endpoints and "*", disabling individual boxes for "*"', () => {
-    const { state } = controlled([], (v, set) => <ApiKeyEndpointsPicker value={v} onChange={set} endpoints={endpoints} />);
-    fireEvent.click(screen.getByLabelText('a (Alpha)'));
-    fireEvent.click(screen.getByLabelText('b'));
+  const addEndpoint = async (text, option) => {
+    const box = screen.getByRole('combobox', { name: 'Add an endpoint…' });
+    fireEvent.focus(box);
+    type(box, text);
+    fireEvent.click(await screen.findByRole('option', { name: option }));
+  };
+
+  it('adds endpoints through a bounded search and toggles "*", disabling individual boxes for "*"', async () => {
+    const lookup = fakeEndpointLookup(endpoints);
+    const { state } = controlled([], (v, set) => <ApiKeyEndpointsPicker value={v} onChange={set} lookup={lookup} />);
+    await addEndpoint('a', 'Alpha (a)');
+    await addEndpoint('b', 'b');
     expect(state.current).toEqual(['a', 'b']);
-    fireEvent.click(screen.getByLabelText('a (Alpha)'));
+    lookup.fetchPage.mock.calls.forEach(([q]) => expect(q.maxResults).toBeLessThanOrEqual(50));
+    fireEvent.click(await screen.findByLabelText('a (Alpha)'));
     expect(state.current).toEqual(['b']);
     fireEvent.click(screen.getByLabelText('All endpoints (*)'));
     expect(state.current).toEqual(['b', '*']);
-    expect(screen.getByLabelText('a (Alpha)')).toBeDisabled();
-    expect(screen.getByLabelText('a (Alpha)')).toBeChecked();
+    expect(screen.getByLabelText('b')).toBeDisabled();
+    expect(screen.getByLabelText('b')).toBeChecked();
+    expect(screen.queryByRole('combobox', { name: 'Add an endpoint…' })).toBeNull();
     fireEvent.click(screen.getByLabelText('All endpoints (*)'));
     expect(state.current).toEqual(['b']);
   });
 
-  it('keeps identifiers that are no longer known', () => {
-    const { state } = controlled(['gone'], (v, set) => <ApiKeyEndpointsPicker value={v} onChange={set} endpoints={endpoints} />);
-    expect(screen.getByLabelText('gone (not found)')).toBeChecked();
-    fireEvent.click(screen.getByLabelText('a (Alpha)'));
-    expect(state.current).toEqual(['gone', 'a']);
+  it('resolves only the selected identifiers and keeps ones that are no longer known', async () => {
+    const lookup = fakeEndpointLookup(endpoints);
+    const { state } = controlled(['gone', 'a'], (v, set) => <ApiKeyEndpointsPicker value={v} onChange={set} lookup={lookup} />);
+    expect(await screen.findByLabelText('gone (not found)')).toBeChecked();
+    expect(await screen.findByLabelText('a (Alpha)')).toBeChecked();
+    expect(lookup.resolve.mock.calls.map(([id]) => id).sort()).toEqual(['a', 'gone']);
+    expect(lookup.fetchPage).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByLabelText('gone (not found)'));
+    expect(state.current).toEqual(['a']);
   });
 
-  it('handles no endpoints and read-only', () => {
-    render(<ApiKeyEndpointsPicker value={[]} onChange={() => {}} endpoints={[]} readOnly />);
-    expect(screen.getByText('No endpoints defined.')).toBeInTheDocument();
+  it('handles an empty selection and read-only', () => {
+    render(<ApiKeyEndpointsPicker value={[]} onChange={() => {}} lookup={fakeEndpointLookup([])} readOnly />);
+    expect(screen.getByText('No endpoints selected.')).toBeInTheDocument();
     expect(screen.getByLabelText('All endpoints (*)')).toBeDisabled();
+    expect(screen.queryByRole('combobox')).toBeNull();
+  });
+
+  it('marks endpoints that are already selected in the search results', async () => {
+    const lookup = fakeEndpointLookup(endpoints);
+    render(<ApiKeyEndpointsPicker value={['a']} onChange={() => {}} lookup={lookup} />);
+    const box = screen.getByRole('combobox', { name: 'Add an endpoint…' });
+    fireEvent.focus(box);
+    const option = await screen.findByRole('option', { name: 'Alpha (a)' });
+    expect(option).toHaveAttribute('aria-disabled', 'true');
+    expect(option.getAttribute('title')).toMatch(/already in the list/);
+    await waitFor(() => expect(screen.getByLabelText('a (Alpha)')).toBeChecked());
   });
 });
 
@@ -382,5 +433,65 @@ describe('AffinitySecretEditor masked secret handling', () => {
     render(<AffinitySecretEditor value={SECRET_MASK} originalValue={SECRET_MASK} onChange={() => {}} readOnly />);
     expect(screen.getByLabelText('Affinity cookie secret')).toBeDisabled();
     expect(screen.queryByRole('button')).toBeNull();
+  });
+});
+
+describe('policy tooltips', () => {
+  const untitled = (root) =>
+    [...root.querySelectorAll('input, select, textarea, button, label.form-label, legend')].filter(
+      (el) => !(el.getAttribute('title') || '').trim()
+    );
+
+  it('titles every policy badge with what it means', () => {
+    render(
+      <PolicyBadges
+        endpoint={{
+          rateLimit: { enabled: true },
+          maintenance: { enabled: true },
+          authentication: { apiKey: { enabled: true } },
+          hosts: ['a.example.com'],
+        }}
+      />
+    );
+    for (const name of ['Rate limit', 'Maintenance', 'API key', 'Hosts']) {
+      const title = screen.getByText(name).getAttribute('title');
+      expect(title).toBeTruthy();
+      expect(title).not.toBe(name);
+    }
+  });
+
+  it('titles the empty badge placeholder', () => {
+    render(<PolicyBadges endpoint={{}} emptyLabel="—" />);
+    expect(screen.getByText('—').getAttribute('title')).toMatch(/No v6 policies/);
+  });
+
+  it('titles every control in the origin and global settings editors', () => {
+    const { container } = render(
+      <div>
+        <OriginPolicyEditor form={{}} setForm={() => {}} />
+        <ForwardingSettingsEditor value={{ trustedProxies: ['10.0.0.0/8'] }} onChange={() => {}} />
+        <GlobalCorsEditor value={{}} onChange={() => {}} />
+        <ErrorResponsesEditor value={[{ statusCode: 503, contentType: 'text/html', body: 'x' }]} onChange={() => {}} />
+        <AffinitySecretEditor value={SECRET_MASK} originalValue={SECRET_MASK} onChange={() => {}} />
+      </div>
+    );
+    // Open the origin editor's collapsible groups so their fields render.
+    fireEvent.click(screen.getByRole('button', { name: 'Health check rules' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Connection settings' }));
+    // Collapsible toggles belong to the shared UI component; their titles live on the inner span.
+    const missing = untitled(container).filter((el) => !el.classList.contains('sb-collapsible__toggle'));
+    expect(missing.map((el) => el.outerHTML.slice(0, 80))).toEqual([]);
+    expect(screen.getByLabelText('Trusted proxies').getAttribute('title')).toMatch(/Security/);
+    expect(screen.getByLabelText('Affinity cookie secret').getAttribute('title')).toMatch(/every instance/);
+  });
+
+  it('titles the API key endpoint picker and each endpoint choice', async () => {
+    const { container } = render(
+      <ApiKeyEndpointsPicker value={['gone', 'ep-one']} lookup={fakeEndpointLookup([{ identifier: 'ep-one' }])} onChange={() => {}} />
+    );
+    expect((await screen.findByLabelText('ep-one')).getAttribute('title')).toMatch(/ep-one/);
+    expect((await screen.findByLabelText('gone (not found)')).getAttribute('title')).toMatch(/no endpoint/);
+    expect(untitled(container)).toEqual([]);
+    expect(screen.getByRole('combobox', { name: 'Add an endpoint…' }).getAttribute('title')).toMatch(/Search endpoints/);
   });
 });

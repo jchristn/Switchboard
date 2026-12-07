@@ -132,9 +132,11 @@ function ObservabilityView() {
 
       <section className="obs-tools" aria-label={t('observability.toolsTitle')}>
         {TOOLS.map((tool) => (
-          <article className="obs-tool" key={tool.key}>
+          <article className="obs-tool" key={tool.key} title={t(`observability.${tool.key}Tip`)}>
             <div className="obs-tool__head">
-              <h2 className="obs-tool__name">{tool.name}</h2>
+              <h2 className="obs-tool__name" title={t(`observability.${tool.key}Tip`)}>
+                {tool.name}
+              </h2>
               {tool.internal && (
                 <Badge tone="neutral" title={t('observability.internalOnlyTip')}>
                   {t('observability.internalOnly')}
@@ -144,14 +146,14 @@ function ObservabilityView() {
             <p className="obs-tool__desc">{t(`observability.${tool.key}Desc`)}</p>
             <dl className="obs-tool__facts">
               <div className="obs-tool__fact">
-                <dt>{t('observability.url')}</dt>
+                <dt title={t('observability.urlTip')}>{t('observability.url')}</dt>
                 <dd>
                   <CopyableId value={tool.url} />
                 </dd>
               </div>
               <div className="obs-tool__fact">
-                <dt>{t('observability.credentials')}</dt>
-                <dd>{t(tool.credentialsKey)}</dd>
+                <dt title={t('observability.credentialsTip')}>{t('observability.credentials')}</dt>
+                <dd title={t('observability.credentialsTip')}>{t(tool.credentialsKey)}</dd>
               </div>
             </dl>
             <a
@@ -159,7 +161,11 @@ function ObservabilityView() {
               href={tool.href}
               target="_blank"
               rel="noreferrer noopener"
-              title={t('observability.openTip', { name: tool.name })}
+              title={
+                tool.internal
+                  ? t('observability.openGrafanaExploreTip', { name: tool.name })
+                  : t('observability.openTip', { name: tool.name })
+              }
             >
               <Icons.ExternalLink aria-hidden="true" />
               <span>{t(tool.openKey)}</span>
@@ -169,54 +175,81 @@ function ObservabilityView() {
       </section>
 
       <div className="obs-kpis">
-        <Metric
-          label={t('observability.status')}
-          value={
-            <Badge tone={enabled ? 'success' : 'neutral'}>
-              {enabled ? t('observability.enabled') : t('observability.disabled')}
-            </Badge>
-          }
-          tone={enabled ? 'success' : 'neutral'}
-        />
-        <Metric
-          label={t('observability.signals')}
-          value={
-            <span className="obs-signals" title={t('observability.signalsTip')}>
-              <Badge tone={signalTone(enabled && metrics.enable)}>{t('observability.metrics')}</Badge>
-              <Badge tone={signalTone(enabled && traces.enable)}>{t('observability.traces')}</Badge>
-              <Badge tone={signalTone(enabled && logs.enable)}>{t('observability.logs')}</Badge>
-            </span>
-          }
-        />
-        <Metric
-          label={t('observability.samplingRatio')}
-          value={traces.samplingRatio != null ? Number(traces.samplingRatio).toFixed(2) : '—'}
-        />
-        <Metric
-          label={t('observability.exportInterval')}
-          value={metrics.exportIntervalMs != null ? `${metrics.exportIntervalMs} ms` : '—'}
-        />
+        <div className="obs-kpi" title={t('observability.statusTip')}>
+          <Metric
+            label={t('observability.status')}
+            value={
+              <Badge tone={enabled ? 'success' : 'neutral'}>
+                {enabled ? t('observability.enabled') : t('observability.disabled')}
+              </Badge>
+            }
+            tone={enabled ? 'success' : 'neutral'}
+          />
+        </div>
+        <div className="obs-kpi" title={t('observability.signalsTip')}>
+          <Metric
+            label={t('observability.signals')}
+            value={
+              <span className="obs-signals">
+                <Badge tone={signalTone(enabled && metrics.enable)} title={t('observability.metricsSignalTip')}>
+                  {t('observability.metrics')}
+                </Badge>
+                <Badge tone={signalTone(enabled && traces.enable)} title={t('observability.tracesSignalTip')}>
+                  {t('observability.traces')}
+                </Badge>
+                <Badge tone={signalTone(enabled && logs.enable)} title={t('observability.logsSignalTip')}>
+                  {t('observability.logs')}
+                </Badge>
+              </span>
+            }
+          />
+        </div>
+        <div className="obs-kpi" title={t('observability.samplingRatioTip')}>
+          <Metric
+            label={t('observability.samplingRatio')}
+            value={traces.samplingRatio != null ? Number(traces.samplingRatio).toFixed(2) : '—'}
+          />
+        </div>
+        <div className="obs-kpi" title={t('observability.exportIntervalTip')}>
+          <Metric
+            label={t('observability.exportInterval')}
+            value={metrics.exportIntervalMs != null ? `${metrics.exportIntervalMs} ms` : '—'}
+          />
+        </div>
       </div>
 
       <section className="obs-panel" aria-label={t('observability.exportConfig')}>
-        <h2 className="obs-panel__title">{t('observability.exportConfig')}</h2>
+        <h2 className="obs-panel__title" title={t('observability.exportConfigTip')}>
+          {t('observability.exportConfig')}
+        </h2>
         <dl className="obs-detail">
           <div className="obs-detail__row">
             <dt title={t('observability.serviceNameTip')}>{t('observability.serviceName')}</dt>
-            <dd><CopyableId value={telemetry?.serviceName || 'switchboard'} /></dd>
+            <dd title={t('observability.serviceNameTip')}>
+              <CopyableId value={telemetry?.serviceName || 'switchboard'} />
+            </dd>
           </div>
           <div className="obs-detail__row">
             <dt title={t('observability.otlpEndpointTip')}>{t('observability.otlpEndpoint')}</dt>
-            <dd><CopyableId value={otlp.endpoint || '—'} /></dd>
+            <dd title={t('observability.otlpEndpointTip')}>
+              <CopyableId value={otlp.endpoint || '—'} />
+            </dd>
           </div>
           <div className="obs-detail__row">
             <dt title={t('observability.otlpProtocolTip')}>{t('observability.otlpProtocol')}</dt>
-            <dd><Badge tone="info">{otlp.protocol || 'grpc'}</Badge></dd>
+            <dd>
+              <Badge tone="info" title={t('observability.protocolValueTip')}>
+                {otlp.protocol || 'grpc'}
+              </Badge>
+            </dd>
           </div>
           <div className="obs-detail__row">
             <dt title={t('observability.propagateTip')}>{t('observability.propagate')}</dt>
             <dd>
-              <Badge tone={traces.propagateToOrigin ? 'success' : 'neutral'}>
+              <Badge
+                tone={traces.propagateToOrigin ? 'success' : 'neutral'}
+                title={t('observability.propagateValueTip')}
+              >
                 {traces.propagateToOrigin ? t('observability.on') : t('observability.off')}
               </Badge>
             </dd>

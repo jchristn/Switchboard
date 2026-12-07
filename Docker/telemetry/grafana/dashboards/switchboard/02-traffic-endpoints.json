@@ -77,7 +77,7 @@
         "multi": true,
         "includeAll": true,
         "sort": 1,
-        "description": "",
+        "description": "Gateway endpoint identifier. \"none\" collects requests that matched no endpoint.",
         "allValue": ".*",
         "current": {
           "selected": true,
@@ -146,7 +146,7 @@
       "id": 2,
       "type": "stat",
       "title": "Requests / s",
-      "description": "",
+      "description": "Total gateway requests per second for the selected endpoints, including requests the gateway rejected itself.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -209,7 +209,7 @@
       "id": 3,
       "type": "stat",
       "title": "Success rate",
-      "description": "",
+      "description": "Share of requests answered with 2xx or 3xx. Below 100% means clients are seeing 4xx or 5xx; check the status-code panels below.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -280,7 +280,7 @@
       "id": 4,
       "type": "stat",
       "title": "4xx ratio",
-      "description": "",
+      "description": "Share of requests answered with 4xx, from the origin or the gateway (no route, auth, IP filter, rate limit, too large).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -351,7 +351,7 @@
       "id": 5,
       "type": "stat",
       "title": "5xx ratio",
-      "description": "",
+      "description": "Share of requests answered with 5xx, from the origin or the gateway (no origin 502, maintenance 503, timeout 504).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -422,7 +422,7 @@
       "id": 6,
       "type": "stat",
       "title": "p50 latency",
-      "description": "",
+      "description": "Median proxied-request latency (gateway to origin and back). Gateway-rejected requests have no latency sample.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -492,7 +492,7 @@
       "id": 7,
       "type": "stat",
       "title": "p95 latency",
-      "description": "",
+      "description": "95th percentile proxied-request latency. 1 in 20 proxied requests is slower than this.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -562,7 +562,7 @@
       "id": 8,
       "type": "stat",
       "title": "p99 latency",
-      "description": "",
+      "description": "99th percentile proxied-request latency. Tail latency; usually the first number to move when an origin degrades.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1150,7 +1150,7 @@
       "id": 13,
       "type": "timeseries",
       "title": "Requests / s by endpoint (top $topn)",
-      "description": "",
+      "description": "Busiest endpoints by request rate. Use the Top N variable to show more.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1215,7 +1215,7 @@
       "id": 14,
       "type": "timeseries",
       "title": "Requests / s by status class",
-      "description": "",
+      "description": "All requests for the selected endpoints grouped by status class. A growing 4xx or 5xx band is the first thing to look for.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1517,7 +1517,7 @@
       "id": 18,
       "type": "timeseries",
       "title": "Requests / s by method",
-      "description": "",
+      "description": "Requests per second by HTTP method. A sudden rise in OPTIONS can mean a new browser client making CORS preflights.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1578,7 +1578,7 @@
       "id": 19,
       "type": "timeseries",
       "title": "Requests / s by status code (top $topn)",
-      "description": "",
+      "description": "Most frequent status codes. Use this to tell a 429 (rate limit) from a 401 (auth) or 504 (timeout) at a glance.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1639,7 +1639,7 @@
       "id": 20,
       "type": "timeseries",
       "title": "Request body p95 by endpoint",
-      "description": "",
+      "description": "95th percentile request body size per endpoint. Compare with MaxRequestBodySize; requests above it are rejected with 413.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1700,7 +1700,7 @@
       "id": 21,
       "type": "timeseries",
       "title": "Response body p95 by endpoint",
-      "description": "",
+      "description": "95th percentile response body size per endpoint, as sent to the client.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1752,6 +1752,661 @@
           "color": {
             "mode": "palette-classic"
           },
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 22,
+      "type": "row",
+      "title": "WebSockets",
+      "gridPos": {
+        "x": 0,
+        "y": 48,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 23,
+      "type": "timeseries",
+      "title": "Open WebSocket tunnels by endpoint",
+      "description": "WebSocket tunnels open right now per endpoint (switchboard_websocket_connections_active). Each tunnel also counts as an active request on its origin. A line that only climbs can mean clients are not closing connections; set Timeouts.IdleTimeoutMs to reap idle tunnels.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 49,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (endpoint) (switchboard_websocket_connections_active{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"})",
+          "legendFormat": "{{endpoint}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "0",
+          "min": 0,
+          "decimals": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 24,
+      "type": "timeseries",
+      "title": "WebSocket tunnels opened / s by endpoint and origin",
+      "description": "Upgrades the origin accepted with 101 per second (switchboard_websocket_connections_total, result upgraded). Rejected, failed, and policy-denied upgrades are in \"WebSocket upgrade outcomes\".",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 49,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (endpoint, origin) (rate(switchboard_websocket_connections_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", result=\"upgraded\"}[$__rate_interval]))",
+          "legendFormat": "{{endpoint}} → {{origin}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "cps",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "0",
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 25,
+      "type": "timeseries",
+      "title": "WebSocket throughput by direction",
+      "description": "Bytes relayed through WebSocket tunnels per second (switchboard_websocket_bytes_total). Recorded when a tunnel closes, so long-lived tunnels show up as a burst at close time rather than a steady rate.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 49,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (direction) (rate(switchboard_websocket_bytes_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval]))",
+          "legendFormat": "{{direction}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Bps",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "0",
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 26,
+      "type": "timeseries",
+      "title": "WebSocket tunnel lifetime p50 / p95",
+      "description": "How long upgraded tunnels stayed open, from switchboard_websocket_tunnel_duration_seconds (recorded when a tunnel closes, so tunnels still open are not included).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 57,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.5, sum by (le, endpoint) (rate(switchboard_websocket_tunnel_duration_seconds_bucket{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval])))",
+          "legendFormat": "{{endpoint}} p50",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le, endpoint) (rate(switchboard_websocket_tunnel_duration_seconds_bucket{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval])))",
+          "legendFormat": "{{endpoint}} p95",
+          "refId": "B",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "0",
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 27,
+      "type": "timeseries",
+      "title": "WebSocket throughput by endpoint",
+      "description": "Bytes relayed per second through each endpoint's tunnels, both directions combined. Recorded when a tunnel closes.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 57,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (endpoint) (rate(switchboard_websocket_bytes_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval]))",
+          "legendFormat": "{{endpoint}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Bps",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "0",
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 28,
+      "type": "timeseries",
+      "title": "WebSocket upgrade outcomes / s",
+      "description": "Every WebSocket upgrade request by result: upgraded (101), rejected_by_origin (origin answered non-101), error (no origin reachable, timeout, or HTTP/2+ connection), policy_denied (IP filter, auth, rate limit, maintenance, and other gateway policies).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 65,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (result) (rate(switchboard_websocket_connections_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval]))",
+          "legendFormat": "{{result}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "cps",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "0",
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 29,
+      "type": "timeseries",
+      "title": "Open WebSocket tunnels by origin",
+      "description": "Tunnels currently open per origin (switchboard_websocket_connections_active, origin label). Use it to see whether long-lived connections are skewed toward one origin.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 65,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (origin) (switchboard_websocket_connections_active{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"})",
+          "legendFormat": "{{origin}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "0",
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 30,
+      "type": "row",
+      "title": "Compression",
+      "gridPos": {
+        "x": 0,
+        "y": 73,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 31,
+      "type": "timeseries",
+      "title": "Compressed responses / s by encoding",
+      "description": "Responses the gateway compressed, by Content-Encoding (switchboard_compressed_responses_total). Only endpoints with the Compression policy enabled appear.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 74,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (encoding) (rate(switchboard_compressed_responses_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval]))",
+          "legendFormat": "{{encoding}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "0",
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 32,
+      "type": "timeseries",
+      "title": "Bytes saved by compression",
+      "description": "Share of response body bytes removed by compression, per endpoint: 1 - compressed / original (switchboard_compression_bytes_total). Higher is better.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 74,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "1 - (sum by (endpoint) (rate(switchboard_compression_bytes_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", stage=\"compressed\"}[$__rate_interval])) / sum by (endpoint) (rate(switchboard_compression_bytes_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", stage=\"original\"}[$__rate_interval])))",
+          "legendFormat": "{{endpoint}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "0",
+          "min": 0,
+          "max": 1
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 33,
+      "type": "timeseries",
+      "title": "Uncompressed responses / s by reason",
+      "description": "Responses sent uncompressed on endpoints with compression enabled, by reason: not_accepted, content_type, too_small, already_encoded, no_transform, streaming, event_stream, range, no_body (switchboard_compression_skipped_total).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 74,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (reason) (rate(switchboard_compression_skipped_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval]))",
+          "legendFormat": "{{reason}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "0",
           "min": 0
         },
         "overrides": []

@@ -2,6 +2,8 @@
 // no component calls fetch directly. The server speaks PascalCase JSON, so request bodies are
 // converted to PascalCase and responses back to camelCase at the boundary.
 
+import { buildEnumerationParams, normalizeEnumerationResult } from './enumeration';
+
 // Dictionaries whose keys are user data (claim names, header names), not property names. Their keys
 // are passed through untouched in both directions. Each entry is [parentProperty, property]; a null
 // parent matches the property anywhere.
@@ -76,6 +78,154 @@ export class ApiError extends Error {
   }
 }
 
+/** How long the login probe waits for the server before giving up. */
+export const CONNECT_TIMEOUT_MS = 15000;
+
+/**
+ * Why a connection attempt failed. Each code maps to a `login.errors.<code>` translation key.
+ */
+export const CONNECTION_ERROR_CODES = Object.freeze({
+  INVALID_URL: 'invalidUrl',
+  MIXED_CONTENT: 'mixedContent',
+  NETWORK: 'network',
+  TIMEOUT: 'timeout',
+  UNAUTHORIZED: 'unauthorized',
+  FORBIDDEN: 'forbidden',
+  NOT_FOUND: 'notFound',
+  NOT_SWITCHBOARD: 'notSwitchboard',
+  RATE_LIMITED: 'rateLimited',
+  SERVER_ERROR: 'serverError',
+  UNEXPECTED: 'unexpected',
+  INVALID_CREDENTIALS: 'invalidCredentials',
+  ACCOUNT_INACTIVE: 'accountInactive',
+});
+
+/**
+ * Error thrown by ApiClient.validateConnection. `code` is one of CONNECTION_ERROR_CODES; `status` is the
+ * HTTP status when the server answered (0 otherwise); `detail` is the server's or browser's own message.
+ */
+export class ConnectionError extends Error {
+  constructor(code, { status = 0, detail = '' } = {}) {
+    super(detail || code);
+    this.name = 'ConnectionError';
+    this.code = code;
+    this.status = status;
+    this.detail = detail;
+  }
+}
+
+/**
+ * Check a server URL before trying it. Returns a CONNECTION_ERROR_CODES value describing the problem,
+ * or null when the URL is usable.
+ */
+export function checkServerUrl(serverUrl, pageProtocol = typeof window !== 'undefined' ? window.location?.protocol : '') {
+  let parsed;
+  try {
+    parsed = new URL(String(serverUrl || '').trim());
+  } catch {
+    return CONNECTION_ERROR_CODES.INVALID_URL;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return CONNECTION_ERROR_CODES.INVALID_URL;
+  if (!parsed.hostname) return CONNECTION_ERROR_CODES.INVALID_URL;
+  if (pageProtocol === 'https:' && parsed.protocol === 'http:' && !isLoopback(parsed.hostname)) {
+    return CONNECTION_ERROR_CODES.MIXED_CONTENT;
+  }
+  return null;
+}
+
+function isLoopback(hostname) {
+  return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]';
+}
+
+function serverDescription(body) {
+  if (!body) return '';
+  if (typeof body === 'string') return '';
+  return body.description || body.message || '';
+}
+
+function isSwitchboardErrorBody(body) {
+  return !!body && typeof body === 'object' && typeof body.error === 'string';
+}
+
+/**
+ * Turn whatever a connection attempt threw into a ConnectionError with a specific code.
+ *  - fetch TypeError (DNS failure, refused connection, CORS block, TLS error) -> network
+ *  - AbortError caused by our timer -> timeout
+ *  - 401 AuthenticationFailed / Inactive -> unauthorized (wrong token, inactive user, or a gateway-scoped
+ *    API key, which the management API rejects with the same 401)
+ *  - 401 AuthorizationFailed or 403 -> forbidden
+ *  - 404, or 400 BadRequest from the gateway (management API disabled or on another base path) -> notFound
+ *  - a redirect, or an error response that is not Switchboard's JSON error shape -> notSwitchboard
+ *  - 429 -> rateLimited; 5xx -> serverError; anything else -> unexpected
+ */
+export function classifyConnectionError(err, { timedOut = false, serverUrl } = {}) {
+  if (err instanceof ConnectionError) return err;
+  if (timedOut || err?.name === 'AbortError' || err?.name === 'TimeoutError') {
+    return new ConnectionError(CONNECTION_ERROR_CODES.TIMEOUT, { detail: err?.message || '' });
+  }
+  if (err instanceof ApiError || (err && typeof err.status === 'number')) {
+    const status = err.status;
+    const body = err.body;
+    const detail = serverDescription(body);
+    if (status === 0) {
+      return new ConnectionError(CONNECTION_ERROR_CODES.NETWORK, { detail: err.message || '' });
+    }
+    if (status === 401) {
+      const code = isSwitchboardErrorBody(body) ? body.error : null;
+      if (code === 'AuthorizationFailed') {
+        return new ConnectionError(CONNECTION_ERROR_CODES.FORBIDDEN, { status, detail });
+      }
+      return new ConnectionError(CONNECTION_ERROR_CODES.UNAUTHORIZED, { status, detail });
+    }
+    if (status === 403) return new ConnectionError(CONNECTION_ERROR_CODES.FORBIDDEN, { status, detail });
+    if (status === 404) return new ConnectionError(CONNECTION_ERROR_CODES.NOT_FOUND, { status, detail });
+    // With the management API disabled (or moved to another base path), the request falls through to the
+    // gateway, which answers 400 BadRequest because no API endpoint matches /_sb/v1.0/health.
+    if (status === 400 && isSwitchboardErrorBody(body) && body.error === 'BadRequest') {
+      return new ConnectionError(CONNECTION_ERROR_CODES.NOT_FOUND, { status, detail });
+    }
+    if (status === 429) return new ConnectionError(CONNECTION_ERROR_CODES.RATE_LIMITED, { status, detail });
+    if (status >= 500) return new ConnectionError(CONNECTION_ERROR_CODES.SERVER_ERROR, { status, detail });
+    if (status >= 300 && status < 400) {
+      return new ConnectionError(CONNECTION_ERROR_CODES.NOT_SWITCHBOARD, { status, detail });
+    }
+    if (!isSwitchboardErrorBody(body)) {
+      return new ConnectionError(CONNECTION_ERROR_CODES.NOT_SWITCHBOARD, { status, detail });
+    }
+    return new ConnectionError(CONNECTION_ERROR_CODES.UNEXPECTED, { status, detail });
+  }
+  if (err instanceof TypeError || err?.name === 'TypeError') {
+    const urlProblem = serverUrl ? checkServerUrl(serverUrl) : null;
+    if (urlProblem) return new ConnectionError(urlProblem, { detail: err.message || '' });
+    return new ConnectionError(CONNECTION_ERROR_CODES.NETWORK, { detail: err.message || '' });
+  }
+  return new ConnectionError(CONNECTION_ERROR_CODES.UNEXPECTED, { detail: err?.message || '' });
+}
+
+/**
+ * Turn what a password sign-in (POST /login) threw into a ConnectionError. Network, timeout, URL, 404 and
+ * 5xx problems classify exactly as for token sign-in; the sign-in specific answers are:
+ *  - 401 -> invalidCredentials (the server deliberately says the same for an unknown user, a wrong password,
+ *    and a user with no password set)
+ *  - 403 -> accountInactive (the user exists but is inactive)
+ *  - 429 -> rateLimited, with the Retry-After seconds as the detail when the server sent them
+ */
+export function classifyLoginError(err, { serverUrl } = {}) {
+  if (err instanceof ApiError && err.status === 401) {
+    return new ConnectionError(CONNECTION_ERROR_CODES.INVALID_CREDENTIALS, { status: 401, detail: serverDescription(err.body) });
+  }
+  if (err instanceof ApiError && err.status === 403) {
+    return new ConnectionError(CONNECTION_ERROR_CODES.ACCOUNT_INACTIVE, { status: 403, detail: serverDescription(err.body) });
+  }
+  if (err instanceof ApiError && err.status === 429) {
+    const detail = serverDescription(err.body) || (err.retryAfter ? `Retry-After: ${err.retryAfter}` : '');
+    const classified = new ConnectionError(CONNECTION_ERROR_CODES.RATE_LIMITED, { status: 429, detail });
+    classified.retryAfter = err.retryAfter || null;
+    return classified;
+  }
+  return classifyConnectionError(err, { serverUrl });
+}
+
 function buildQuery(params) {
   if (!params) return '';
   const usp = new URLSearchParams();
@@ -95,13 +245,15 @@ export class ApiClient {
 
   _headers(extra) {
     return {
-      Authorization: `Bearer ${this.token}`,
+      ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}),
       'Content-Type': 'application/json',
       ...(extra || {}),
     };
   }
 
-  async _request(method, path, { query, body } = {}) {
+  // `keepSession` requests (sign-in, sign-out, password change) never end the stored session on a 401:
+  // there the 401 means "wrong password" or "already signed out", not "this token is dead".
+  async _request(method, path, { query, body, keepSession = false } = {}) {
     const url = `${this.baseUrl}${this.basePath}${path}${buildQuery(query)}`;
     let response;
     try {
@@ -126,7 +278,7 @@ export class ApiClient {
       }
     }
 
-    if (response.status === 401) {
+    if (response.status === 401 && !keepSession) {
       // A genuine authentication failure ends the session. An authorization (permission) failure is
       // surfaced to the caller instead, so a read-only user isn't logged out for attempting a write.
       const code = payload && typeof payload === 'object' ? payload.error : null;
@@ -135,10 +287,26 @@ export class ApiClient {
       }
     }
 
+    // A session whose password must change may only reach /me, /me/password and /logout; anything else is
+    // refused with PasswordChangeRequired. Send the user to the change-password screen.
+    if (response.status === 403 && payload && typeof payload === 'object' && payload.error === 'PasswordChangeRequired') {
+      window.dispatchEvent(new CustomEvent('auth:passwordChangeRequired'));
+    }
+
     if (!response.ok) {
-      throw new ApiError(response.status, payload);
+      const err = new ApiError(response.status, payload);
+      const retryAfter = response.headers?.get?.('Retry-After');
+      if (retryAfter) err.retryAfter = retryAfter;
+      throw err;
     }
     return payload;
+  }
+
+  // One bounded page of a collection. `query` is the shared enumeration query (see utils/enumeration.js);
+  // the result is the server's EnumerationResult, camelCased.
+  async _enumerate(path, query) {
+    const payload = await this.get(path, buildEnumerationParams(query));
+    return normalizeEnumerationResult(payload);
   }
 
   get(path, query) {
@@ -157,29 +325,93 @@ export class ApiClient {
   // ---- Session ----
   async validateToken() {
     try {
-      await this.getHealth();
+      await this.validateConnection();
       return true;
     } catch {
       return false;
     }
   }
+
+  /**
+   * Probe the management API health route with the token and resolve when the server is a Switchboard
+   * instance that accepts the token. Rejects with a ConnectionError whose `code` says what went wrong
+   * (see CONNECTION_ERROR_CODES). Unlike _request, a 401 here does not fire auth:unauthorized.
+   */
+  async validateConnection({ timeoutMs = CONNECT_TIMEOUT_MS } = {}) {
+    const urlProblem = checkServerUrl(this.baseUrl);
+    if (urlProblem) throw new ConnectionError(urlProblem);
+
+    const url = `${this.baseUrl}${this.basePath}/health`;
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    let timedOut = false;
+    const timer = controller
+      ? setTimeout(() => {
+          timedOut = true;
+          controller.abort();
+        }, timeoutMs)
+      : null;
+
+    let response;
+    let text = '';
+    try {
+      response = await fetch(url, { method: 'GET', headers: this._headers(), signal: controller?.signal });
+      text = await response.text();
+    } catch (err) {
+      throw classifyConnectionError(err, { timedOut, serverUrl: this.baseUrl });
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+
+    let body = null;
+    if (text) {
+      try {
+        body = keysToCamelCase(JSON.parse(text));
+      } catch {
+        body = text;
+      }
+    }
+
+    if (!response.ok) {
+      throw classifyConnectionError(new ApiError(response.status, body), { serverUrl: this.baseUrl });
+    }
+    if (!body || typeof body !== 'object' || typeof body.status !== 'string') {
+      throw new ConnectionError(CONNECTION_ERROR_CODES.NOT_SWITCHBOARD, { status: response.status });
+    }
+    return body;
+  }
   getMe() {
     return this.get('/me');
+  }
+
+  /**
+   * Password sign-in. Resolves to { token, expiresUtc, mustChangePassword, user }. Unauthenticated: a 401
+   * here means the username or password is wrong and does not end any stored session.
+   */
+  login(username, password) {
+    return this._request('POST', '/login', { body: { username, password }, keepSession: true });
+  }
+  /** Revoke the session token this client carries. */
+  logout() {
+    return this._request('POST', '/logout', { keepSession: true });
+  }
+  /** Change the signed-in session user's own password. Clears MustChangePassword. */
+  changeMyPassword(currentPassword, newPassword) {
+    return this._request('PUT', '/me/password', { body: { currentPassword, newPassword }, keepSession: true });
   }
   getHealth() {
     return this.get('/health');
   }
 
   // ---- Origins ----
-  getOrigins(options = {}) {
-    return this.get('/origins', options);
+  enumerateOrigins(query = {}) {
+    return this._enumerate('/origins', query);
   }
   getOrigin(guid) {
     return this.get(`/origins/${guid}`);
   }
-  // Live health for all origins (rolling history, uptime, timestamps, last error).
-  getOriginsHealth() {
-    return this.get('/origins/health');
+  // Live health (rolling history, uptime, timestamps, last error), one page of origins at a time.
+  enumerateOriginsHealth(query = {}) {
+    return this._enumerate('/origins/health', query);
   }
   getOriginHealth(guid) {
     return this.get(`/origins/${guid}/health`);
@@ -195,8 +427,8 @@ export class ApiClient {
   }
 
   // ---- Endpoints ----
-  getEndpoints(options = {}) {
-    return this.get('/endpoints', options);
+  enumerateEndpoints(query = {}) {
+    return this._enumerate('/endpoints', query);
   }
   getEndpoint(guid) {
     return this.get(`/endpoints/${guid}`);
@@ -212,8 +444,9 @@ export class ApiClient {
   }
 
   // ---- Routes ----
-  getRoutes(options = {}) {
-    return this.get('/routes', options);
+  // filters: { endpoint, method }; search matches the URL pattern.
+  enumerateRoutes(query = {}) {
+    return this._enumerate('/routes', query);
   }
   getRoute(id) {
     return this.get(`/routes/${id}`);
@@ -229,8 +462,9 @@ export class ApiClient {
   }
 
   // ---- Mappings ----
-  getMappings(options = {}) {
-    return this.get('/mappings', options);
+  // filters: { endpoint, origin }.
+  enumerateMappings(query = {}) {
+    return this._enumerate('/mappings', query);
   }
   createMapping(data) {
     return this.post('/mappings', data);
@@ -240,8 +474,9 @@ export class ApiClient {
   }
 
   // ---- URL Rewrites ----
-  getRewrites(options = {}) {
-    return this.get('/rewrites', options);
+  // filters: { endpoint, method }; search matches the source and target patterns.
+  enumerateRewrites(query = {}) {
+    return this._enumerate('/rewrites', query);
   }
   getRewrite(id) {
     return this.get(`/rewrites/${id}`);
@@ -257,8 +492,8 @@ export class ApiClient {
   }
 
   // ---- Blocked Headers ----
-  getBlockedHeaders(options = {}) {
-    return this.get('/headers', options);
+  enumerateBlockedHeaders(query = {}) {
+    return this._enumerate('/headers', query);
   }
   createBlockedHeader(data) {
     return this.post('/headers', data);
@@ -268,8 +503,9 @@ export class ApiClient {
   }
 
   // ---- Users ----
-  getUsers(options = {}) {
-    return this.get('/users', options);
+  // filters: { active }; search matches username, email, first and last name.
+  enumerateUsers(query = {}) {
+    return this._enumerate('/users', query);
   }
   getUser(guid) {
     return this.get(`/users/${guid}`);
@@ -283,10 +519,19 @@ export class ApiClient {
   deleteUser(guid) {
     return this.del(`/users/${guid}`);
   }
+  /** Set a user's password (admin). Ends the user's existing sessions. */
+  setUserPassword(guid, { password, mustChangePassword = false }) {
+    return this.put(`/users/${guid}/password`, { password, mustChangePassword });
+  }
+  /** Generate a temporary password (admin). Resolves to { userGuid, temporaryPassword, mustChangePassword }. */
+  resetUserPassword(guid) {
+    return this.post(`/users/${guid}/password/reset`);
+  }
 
   // ---- Credentials ----
-  getCredentials(options = {}) {
-    return this.get('/credentials', options);
+  // filters: { user, active }; search matches name and description.
+  enumerateCredentials(query = {}) {
+    return this._enumerate('/credentials', query);
   }
   getCredential(guid) {
     return this.get(`/credentials/${guid}`);
@@ -303,16 +548,16 @@ export class ApiClient {
   regenerateCredential(guid) {
     return this.post(`/credentials/${guid}/regenerate`);
   }
+  /** Recover a credential's bearer token (admin). Resolves to { credentialGuid, bearerToken, revealedUtc }. */
+  revealCredential(guid) {
+    return this.post(`/credentials/${guid}/reveal`);
+  }
 
   // ---- Request History ----
-  getHistory(filters = {}) {
-    return this.get('/history', filters);
-  }
-  getRecentHistory(count = 100) {
-    return this.get('/history/recent', { count });
-  }
-  getFailedHistory(options = {}) {
-    return this.get('/history/failed', options);
+  // filters: { endpoint, origin, endpointGuid, originGuid, method, status, success }; search matches the
+  // request path; createdAfterUtc/createdBeforeUtc bound the request timestamp.
+  enumerateHistory(query = {}) {
+    return this._enumerate('/history', query);
   }
   getHistoryDetail(id) {
     return this.get(`/history/${id}`);
@@ -339,6 +584,24 @@ export class ApiClient {
     return this.put('/settings', data);
   }
 
+  // ---- Response cache ----
+  getCacheStats() {
+    return this.get('/cache');
+  }
+  // { endpointIdentifier, path, prefix }, every member optional; empty purges everything.
+  purgeCache(scope = {}) {
+    return this.post('/cache/purge', scope);
+  }
+
+  // ---- Automatic TLS (ACME) ----
+  getAcmeStatus() {
+    return this.get('/acme');
+  }
+  // Obtains a new certificate now; resolves with the new status, rejects with the service's reason.
+  renewAcmeCertificate() {
+    return this.post('/acme/renew');
+  }
+
   // ---- System (B4/B5) ----
   restartServer() {
     return this.post('/system/restart');
@@ -348,11 +611,15 @@ export class ApiClient {
   }
 
   // ---- API Explorer ----
-  // The management OpenAPI document is served at the server root, not under basePath.
+  // The management OpenAPI document is served under basePath (v6.0.0 and later), where it never clashes
+  // with a gateway OpenAPI document at the root. Older servers only serve it at /openapi.json, so a 404
+  // there falls back to the root path.
   async getOpenApiSpec() {
-    const res = await fetch(`${this.baseUrl}/openapi.json`, {
-      headers: { Authorization: `Bearer ${this.token}` },
-    });
+    const headers = { Authorization: `Bearer ${this.token}` };
+    let res = await fetch(`${this.baseUrl}${this.basePath}/openapi.json`, { headers });
+    if (res.status === 404) {
+      res = await fetch(`${this.baseUrl}/openapi.json`, { headers });
+    }
     if (!res.ok) throw new ApiError(res.status, null);
     return res.json();
   }

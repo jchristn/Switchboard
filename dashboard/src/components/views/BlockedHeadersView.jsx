@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../context/AuthContext';
 import { useApp } from '../../context/AppContext';
@@ -10,22 +10,27 @@ import {
   entityActions,
   ConfirmModal,
   JsonViewerModal,
+  TableSearch,
   Icons,
 } from '../ui';
 import './ResourceViews.css';
-import { usePersistentPageSize } from '../../hooks/usePersistentPageSize';
+import { useServerTable } from '../../hooks/useServerTable';
+import { useFormatters } from '../../hooks/useFormatters';
+import { withItemTips } from './ResourceFormFields';
+import { createdColumn } from './columns';
 
 export default function BlockedHeadersView() {
   const { t } = useTranslation();
   const { apiClient } = useAuth();
   const { showSuccess, showError } = useApp();
+  const fmt = useFormatters();
 
-  const [rows, setRows] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-
-  const [pageNumber, setPageNumber] = useState(1);
-  const [pageSize, setPageSize] = usePersistentPageSize('blockedHeaders', 25);
+  const table = useServerTable({
+    tableKey: 'blockedHeaders',
+    errorMessage: t('blockedHeaders.loadError'),
+    fetchPage: (query) => apiClient.enumerateBlockedHeaders(query),
+  });
+  const load = table.reload;
 
   const [headerName, setHeaderName] = useState('');
   const [adding, setAdding] = useState(false);
@@ -33,23 +38,6 @@ export default function BlockedHeadersView() {
   const [jsonRow, setJsonRow] = useState(null);
   const [deleteRow, setDeleteRow] = useState(null);
   const [deleting, setDeleting] = useState(false);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await apiClient.getBlockedHeaders();
-      setRows(Array.isArray(data) ? data : []);
-    } catch (err) {
-      setError(err.message || t('blockedHeaders.loadError'));
-    } finally {
-      setLoading(false);
-    }
-  }, [apiClient, t]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
 
   const addHeader = async (e) => {
     e.preventDefault();
@@ -60,7 +48,7 @@ export default function BlockedHeadersView() {
       await apiClient.createBlockedHeader({ headerName: name });
       showSuccess(t('blockedHeaders.added'));
       setHeaderName('');
-      await load();
+      load();
     } catch (err) {
       showError(`${t('blockedHeaders.addError')}: ${err.message}`);
     } finally {
@@ -75,7 +63,7 @@ export default function BlockedHeadersView() {
       await apiClient.deleteBlockedHeader(deleteRow.id);
       showSuccess(t('blockedHeaders.deleted'));
       setDeleteRow(null);
-      await load();
+      load();
     } catch (err) {
       showError(`${t('blockedHeaders.deleteError')}: ${err.message}`);
     } finally {
@@ -84,30 +72,40 @@ export default function BlockedHeadersView() {
   };
 
   const columns = [
-    { key: 'headerName', label: t('blockedHeaders.headerName'), sortable: true, filterable: true, mono: true },
+    {
+      key: 'headerName',
+      label: t('blockedHeaders.headerName'),
+      tooltip: t('blockedHeaders.colHeaderNameTip'),
+      sortField: 'Name',
+      mono: true,
+      render: (row) => <span title={t('blockedHeaders.headerCellTip', { name: row.headerName })}>{row.headerName}</span>,
+    },
+    createdColumn(t, fmt),
     {
       key: 'actions',
       label: '',
+      tooltip: t('blockedHeaders.colActionsTip'),
       isAction: true,
       align: 'end',
       width: '56px',
       render: (row) => (
         <ActionMenu
-          items={entityActions(t, {
-            onViewJson: () => setJsonRow(row),
-            onDelete: () => setDeleteRow(row),
-          })}
+          label={t('blockedHeaders.actionsFor', { name: row.headerName })}
+          items={withItemTips(
+            entityActions(t, {
+              onViewJson: () => setJsonRow(row),
+              onDelete: () => setDeleteRow(row),
+            }),
+            { viewJson: t('blockedHeaders.menuJsonTip'), delete: t('blockedHeaders.menuDeleteTip') }
+          )}
         />
       ),
     },
   ];
 
-  const start = (pageNumber - 1) * pageSize;
-  const paged = rows.slice(start, start + pageSize);
-
   return (
     <div className="rv-view">
-      <PageHeader title={t('blockedHeaders.title')} subtitle={t('blockedHeaders.subtitle')} />
+      <PageHeader title={<span title={t('blockedHeaders.pageTip')}>{t('blockedHeaders.title')}</span>} subtitle={t('blockedHeaders.subtitle')} />
 
       <form className="rv-inline-form" onSubmit={addHeader}>
         <div className="form-group">
@@ -121,31 +119,26 @@ export default function BlockedHeadersView() {
             placeholder={t('blockedHeaders.headerPlaceholder')}
           />
         </div>
-        <button type="submit" className="btn btn-primary" disabled={adding || !headerName.trim()}>
+        <button
+          type="submit"
+          className="btn btn-primary"
+          disabled={adding || !headerName.trim()}
+          title={headerName.trim() ? t('blockedHeaders.addTip', { name: headerName.trim() }) : t('blockedHeaders.addDisabledTip')}
+        >
           <Icons.Plus size={16} />
           <span>{t('blockedHeaders.add')}</span>
         </button>
       </form>
 
-      <TablePagination
-        total={rows.length}
-        pageNumber={pageNumber}
-        pageSize={pageSize}
-        onPageChange={setPageNumber}
-        onPageSizeChange={(s) => {
-          setPageSize(s);
-          setPageNumber(1);
-        }}
-        onRefresh={load}
-      />
+      <TablePagination {...table.paginationProps}>
+        <TableSearch {...table.searchProps} title={t('blockedHeaders.searchTip')} />
+      </TablePagination>
 
       <DataTable
         columns={columns}
-        rows={paged}
+        rows={table.rows}
         rowKey={(r) => r.id}
-        loading={loading}
-        error={error}
-        onRetry={load}
+        {...table.tableProps}
         onRowClick={(r) => setJsonRow(r)}
         emptyMessage={t('blockedHeaders.empty')}
         emptyHint={t('blockedHeaders.emptyHint')}

@@ -134,3 +134,58 @@
   font-family: var(--font-mono, ui-monospace, monospace);
   font-size: var(--font-size-sm);
 }
+
+/* ---- Shared form controls (ResourceFormFields) ---- */
+
+.ep-mono-input {
+  font-family: var(--font-family-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+}
+
+.rv-checks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2);
+  margin-block: var(--spacing-2) var(--spacing-3);
+}
+
+.rv-health-cell-unknown {
+  cursor: help;
+}
+
+/* Lead paragraph at the top of a modal that explains what the action will do. */
+.rv-modal-intro {
+  margin: 0 0 var(--spacing-4);
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-sm);
+}
+
+/* Validation and server problems listed under a form. */
+.rv-form-errors {
+  margin: var(--spacing-2) 0 0;
+  padding: var(--spacing-2) var(--spacing-3);
+  padding-inline-start: calc(var(--spacing-3) + 1em);
+  border: 1px solid var(--tone-danger-border);
+  border-radius: var(--radius-md);
+  background: var(--tone-danger-bg);
+  color: var(--tone-danger-fg);
+  font-size: var(--font-size-sm);
+}
+
+.rv-token-note--after {
+  margin-block: var(--spacing-3) 0;
+}
+
+/* Compact select for a table toolbar filter (status, user, endpoint). */
+.rv-toolbar-select {
+  height: var(--control-height-md);
+  max-inline-size: 220px;
+}
+
+.rv-toolbar-lookup {
+  inline-size: 240px;
+  max-inline-size: 100%;
+}
+
+.rv-muted {
+  color: var(--color-text-tertiary);
+}

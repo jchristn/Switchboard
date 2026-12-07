@@ -4,7 +4,9 @@ namespace Test.Shared
     using System.Collections.Generic;
     using System.Threading.Tasks;
 
+    using Switchboard.Core;
     using Switchboard.Core.Models;
+    using Switchboard.Core.Security;
     using Switchboard.Core.Services;
     using Switchboard.Core.Settings;
     using SyslogLogging;
@@ -59,8 +61,42 @@ namespace Test.Shared
                             RequestHistory? row = await svc.EndCaptureAsync(context);
                             Check.True(row != null, "capture returns a row");
                             Check.Equal(1L, await db.Client.RequestHistory.CountAsync(), "row persisted");
-                            List<RequestHistory> recent = await db.Client.RequestHistory.GetRecentAsync(10);
+                            List<RequestHistory> recent = await db.Client.RequestHistory.RecentAsync(10);
                             Check.True(recent.Exists(r => r.RequestPath == "/api/captured"), "captured path present");
+                        }
+                    }),
+
+                    Case("CaptureRedactsSecrets", "Captured headers and the API-key query parameter are stored redacted", async db =>
+                    {
+                        RequestHistorySettings settings = new RequestHistorySettings { Enable = true, CaptureRequestHeaders = true, CaptureResponseHeaders = true };
+                        ApiEndpoint endpoint = new ApiEndpoint { Identifier = "redact-ep" };
+                        endpoint.Authentication.ApiKey.HeaderName = "X-Partner-Key";
+                        endpoint.Authentication.ApiKey.QueryParameter = "api_key";
+                        using (RequestHistoryCaptureService svc = new RequestHistoryCaptureService(settings, db.Client, _Logging))
+                        {
+                            RequestCaptureContext context = svc.BeginCapture(Guid.NewGuid());
+                            context.HttpMethod = "GET";
+                            context.RequestPath = "/api/secret";
+                            context.QueryString = "page=2&api_key=sk-live-123";
+                            context.Endpoint = endpoint;
+                            context.StatusCode = 200;
+                            context.RequestHeaders = new Dictionary<string, string>
+                            {
+                                ["Authorization"] = "Bearer sbx-secret-token",
+                                ["Cookie"] = "sid=abc",
+                                ["X-Partner-Key"] = "pk-999",
+                                ["Accept"] = "application/json"
+                            };
+                            context.ResponseHeaders = new Dictionary<string, string> { ["Set-Cookie"] = "sid=def", ["Content-Type"] = "text/plain" };
+
+                            RequestHistory? row = await svc.EndCaptureAsync(context);
+                            Check.True(row != null, "row");
+                            string stored = row!.RequestHeaders + row.ResponseHeaders + row.QueryString;
+                            foreach (string secret in new[] { "sbx-secret-token", "sid=abc", "pk-999", "sk-live-123", "sid=def" })
+                                Check.False(stored.Contains(secret, StringComparison.Ordinal), secret + " not stored");
+                            Check.Contains(row.RequestHeaders ?? "", "application/json", "other headers kept");
+                            Check.Contains(row.RequestHeaders ?? "", SecretRedactor.Redacted, "marker stored");
+                            Check.Equal("page=2&api_key=" + SecretRedactor.Redacted, row.QueryString, "query key redacted, rest kept");
                         }
                     }),
 

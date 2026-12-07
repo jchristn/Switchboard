@@ -199,6 +199,39 @@
         }
 
         /// <summary>
+        /// Where the response cache keeps its entries (memory, a PepperX node, or a Redis server). Endpoints opt in to caching with
+        /// their <c>Cache</c> policy. Never null.
+        /// </summary>
+        public ResponseCacheSettings ResponseCache
+        {
+            get
+            {
+                return _ResponseCache;
+            }
+            set
+            {
+                if (value == null) value = new ResponseCacheSettings();
+                _ResponseCache = value;
+            }
+        }
+
+        /// <summary>
+        /// Automatic TLS certificates from Let's Encrypt or another ACME service. Disabled by default. Never null.
+        /// </summary>
+        public AcmeSettings Acme
+        {
+            get
+            {
+                return _Acme;
+            }
+            set
+            {
+                if (value == null) value = new AcmeSettings();
+                _Acme = value;
+            }
+        }
+
+        /// <summary>
         /// Default CORS policy for endpoints that do not define their own. Disabled by default, so Switchboard
         /// adds no CORS headers unless configured. Never null.
         /// </summary>
@@ -255,6 +288,8 @@
         private TelemetrySettings _Telemetry = new TelemetrySettings();
         private ForwardingSettings _Forwarding = new ForwardingSettings();
         private CorsPolicy _Cors = new CorsPolicy();
+        private ResponseCacheSettings _ResponseCache = new ResponseCacheSettings();
+        private AcmeSettings _Acme = new AcmeSettings();
         private List<ErrorResponseTemplate> _ErrorResponses = new List<ErrorResponseTemplate>();
         private List<string> _BlockedHeaders = new List<string>
         {

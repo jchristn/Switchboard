@@ -72,7 +72,29 @@ namespace Switchboard.Core.Telemetry
         public static readonly IReadOnlyList<string> DurationHistogramNames = new List<string>
         {
             "switchboard_request_duration_seconds",
+            "switchboard_retry_delay_seconds",
             "http.server.request.duration"
+        };
+
+        /// <summary>
+        /// Histogram bucket boundaries, in seconds, applied to WebSocket tunnel lifetimes
+        /// (switchboard_websocket_tunnel_duration_seconds). Tunnels live far longer than requests, so the default
+        /// spans 100 ms to 24 h. Must be non-empty, positive, and strictly ascending. Set before the telemetry
+        /// service starts.
+        /// </summary>
+        /// <exception cref="ArgumentException">Thrown when the value is null, empty, non-positive, or not strictly ascending.</exception>
+        public static double[] TunnelDurationBucketBoundariesSeconds
+        {
+            get => (double[])_TunnelDurationBucketBoundariesSeconds.Clone();
+            set => _TunnelDurationBucketBoundariesSeconds = ValidateBoundaries(value, nameof(TunnelDurationBucketBoundariesSeconds));
+        }
+
+        /// <summary>
+        /// Instrument names that receive <see cref="TunnelDurationBucketBoundariesSeconds"/>.
+        /// </summary>
+        public static readonly IReadOnlyList<string> TunnelDurationHistogramNames = new List<string>
+        {
+            "switchboard_websocket_tunnel_duration_seconds"
         };
 
         /// <summary>
@@ -95,6 +117,11 @@ namespace Switchboard.Core.Telemetry
             0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10, 30, 60
         };
 
+        private static double[] _TunnelDurationBucketBoundariesSeconds = new double[]
+        {
+            0.1, 1, 5, 15, 30, 60, 300, 900, 1800, 3600, 7200, 14400, 43200, 86400
+        };
+
         private static double[] _SizeBucketBoundariesBytes = new double[]
         {
             64, 256, 1024, 4096, 16384, 65536, 262144, 1048576, 4194304, 16777216, 67108864
@@ -103,11 +130,11 @@ namespace Switchboard.Core.Telemetry
         private static readonly Counter<long> _RequestsTotal = Meter.CreateCounter<long>(
             "switchboard_requests_total", "requests", "Total requests handled by the gateway, by endpoint, method, and response code.");
         private static readonly Counter<long> _GatewayRejectionsTotal = Meter.CreateCounter<long>(
-            "switchboard_gateway_rejections_total", "requests", "Requests rejected by the gateway before or instead of proxying, by reason (status code).");
+            "switchboard_gateway_rejections_total", "requests", "Requests answered by the gateway itself instead of a proxied origin response, by status code (reason), endpoint, and policy.");
         private static readonly Counter<long> _OriginRequestsTotal = Meter.CreateCounter<long>(
             "switchboard_origin_requests_total", "requests", "Requests proxied to origin servers, by origin and response code.");
         private static readonly Counter<long> _OriginHealthChecksTotal = Meter.CreateCounter<long>(
-            "switchboard_origin_health_checks_total", "checks", "Active health-check probes, by origin and result (success/failure).");
+            "switchboard_origin_health_checks_total", "checks", "Active health-check probes, by origin, result (success/failure), and failure reason.");
         private static readonly Counter<long> _OriginEjectionsTotal = Meter.CreateCounter<long>(
             "switchboard_origin_ejections_total", "ejections", "Passive-health ejections of an origin from routing, by origin.");
         private static readonly Counter<long> _LbSelectionsTotal = Meter.CreateCounter<long>(
@@ -118,21 +145,70 @@ namespace Switchboard.Core.Telemetry
             "switchboard_failovers_total", "failovers", "Failed attempts that fell over to another origin, by endpoint.");
 
         private static readonly Counter<long> _RateLimitedTotal = Meter.CreateCounter<long>(
-            "switchboard_rate_limited_total", "requests", "Requests rejected by an endpoint's per-client rate limit, by endpoint.");
+            "switchboard_rate_limited_total", "requests", "Requests rejected by an endpoint's per-client rate limit, by endpoint and configured key source.");
         private static readonly Counter<long> _RetryBudgetExhaustedTotal = Meter.CreateCounter<long>(
             "switchboard_retry_budget_exhausted_total", "retries", "Retries skipped because the endpoint's retry budget was exhausted, by endpoint.");
         private static readonly Counter<long> _AuthFailuresTotal = Meter.CreateCounter<long>(
-            "switchboard_auth_failures_total", "requests", "Requests rejected by built-in authentication, by endpoint and method (ApiKey, Jwt).");
+            "switchboard_auth_failures_total", "requests", "Requests rejected by built-in authentication, by endpoint, scheme (ApiKey, Jwt, ApiKey+Jwt; 'method' carries the same value for compatibility), and reason.");
+        private static readonly Counter<long> _ManagementLoginsTotal = Meter.CreateCounter<long>(
+            "switchboard_management_logins_total", "attempts", "Management API sign-in attempts (POST /login), by result (success, failure, inactive, throttled, bad_request).");
         private static readonly Counter<long> _TimeoutsTotal = Meter.CreateCounter<long>(
             "switchboard_timeouts_total", "requests", "Proxy attempts that timed out, by endpoint and phase (connect, response_headers, idle).");
         private static readonly Counter<long> _PinnedTotal = Meter.CreateCounter<long>(
             "switchboard_pinned_requests_total", "requests", "Requests routed by an explicit pinning rule, by endpoint and origin.");
         private static readonly Counter<long> _WebSocketConnectionsTotal = Meter.CreateCounter<long>(
-            "switchboard_websocket_connections_total", "connections", "WebSocket connections tunneled to origins, by endpoint and origin.");
+            "switchboard_websocket_connections_total", "connections", "WebSocket upgrade requests, by endpoint, origin ('none' when no origin was reached), and result (upgraded, rejected_by_origin, error, policy_denied).");
         private static readonly UpDownCounter<long> _WebSocketActive = Meter.CreateUpDownCounter<long>(
-            "switchboard_websocket_connections_active", "connections", "WebSocket connections currently open, by endpoint.");
+            "switchboard_websocket_connections_active", "connections", "WebSocket tunnels currently open, by endpoint and origin.");
+        private static readonly Counter<long> _CompressedResponsesTotal = Meter.CreateCounter<long>(
+            "switchboard_compressed_responses_total", "{response}", "Responses compressed by the gateway, by endpoint and encoding (br, gzip, deflate).");
+
+        private static readonly Counter<long> _CompressionBytesTotal = Meter.CreateCounter<long>(
+            "switchboard_compression_bytes_total", "By", "Response body bytes before and after gateway compression, by endpoint, encoding, and stage (original, compressed).");
+
+        private static readonly Counter<long> _CompressionSkippedTotal = Meter.CreateCounter<long>(
+            "switchboard_compression_skipped_total", "{response}", "Responses relayed uncompressed on endpoints with compression enabled, by endpoint and reason.");
+
+        private static readonly Counter<long> _CacheRequestsTotal = Meter.CreateCounter<long>(
+            "switchboard_cache_requests_total", "{request}", "Requests on endpoints with caching enabled, by endpoint and result (hit, miss, revalidated, bypass, unavailable).");
+
+        private static readonly Counter<long> _CacheBytesServedTotal = Meter.CreateCounter<long>(
+            "switchboard_cache_bytes_served_total", "By", "Response body bytes served from the cache, by endpoint.");
+
+        private static readonly Counter<long> _CacheStoresTotal = Meter.CreateCounter<long>(
+            "switchboard_cache_stores_total", "{response}", "Origin responses written to the cache, by endpoint.");
+
+        private static readonly Counter<long> _CacheNotStoredTotal = Meter.CreateCounter<long>(
+            "switchboard_cache_not_stored_total", "{response}", "Origin responses on caching endpoints that were not stored, by endpoint and reason.");
+
+        private static readonly Counter<long> _AcmeRenewalsTotal = Meter.CreateCounter<long>(
+            "switchboard_acme_renewals_total", "{attempt}", "Attempts to obtain a TLS certificate with ACME, by result (success, failure).");
+
+        private static readonly Counter<long> _CachePurgedTotal = Meter.CreateCounter<long>(
+            "switchboard_cache_purged_total", "{entry}", "Cache entries deleted by purges and by invalidation after unsafe requests, by reason (purge, invalidation).");
+
         private static readonly Counter<long> _WebSocketBytesTotal = Meter.CreateCounter<long>(
-            "switchboard_websocket_bytes_total", "By", "Bytes relayed over WebSocket tunnels, by endpoint and direction (client_to_origin, origin_to_client).");
+            "switchboard_websocket_bytes_total", "By", "Bytes relayed over WebSocket tunnels as they flow, by endpoint and direction (client_to_origin, origin_to_client).");
+        private static readonly Histogram<double> _WebSocketTunnelDurationSeconds = Meter.CreateHistogram<double>(
+            "switchboard_websocket_tunnel_duration_seconds", "s", "Lifetime of upgraded WebSocket tunnels in seconds, recorded when the tunnel closes, by endpoint.");
+        private static readonly Counter<long> _MaintenanceResponsesTotal = Meter.CreateCounter<long>(
+            "switchboard_maintenance_responses_total", "requests", "Responses served by an endpoint's maintenance mode, by endpoint and status code.");
+        private static readonly Counter<long> _CorsPreflightsTotal = Meter.CreateCounter<long>(
+            "switchboard_cors_preflights_total", "requests", "CORS preflight requests answered by the gateway, by endpoint and result (allowed, rejected).");
+        private static readonly Counter<long> _CorsRejectionsTotal = Meter.CreateCounter<long>(
+            "switchboard_cors_rejections_total", "requests", "Non-preflight responses to a cross-origin request whose Origin the CORS policy does not permit (no Access-Control-Allow-Origin was sent), by endpoint.");
+        private static readonly Counter<long> _AffinityCookieTotal = Meter.CreateCounter<long>(
+            "switchboard_affinity_cookie_total", "requests", "Affinity-cookie outcomes, by endpoint and result (hit, miss, stale, invalid_signature, issued).");
+        private static readonly Counter<long> _RendezvousSelectionsTotal = Meter.CreateCounter<long>(
+            "switchboard_rendezvous_selections_total", "selections", "Origin selections made by sticky (rendezvous-hash) affinity, by endpoint.");
+        private static readonly Counter<long> _RouteNoMatchTotal = Meter.CreateCounter<long>(
+            "switchboard_route_no_match_total", "requests", "Requests that matched no endpoint, by reason (path, host, predicate).");
+        private static readonly Counter<long> _UntrustedForwardedHeadersTotal = Meter.CreateCounter<long>(
+            "switchboard_untrusted_forwarded_headers_total", "requests", "Requests from untrusted peers carrying X-Forwarded-* or Forwarded headers, which were ignored and not forwarded as sent, by endpoint.");
+        private static readonly Counter<long> _RetryAfterHonoredTotal = Meter.CreateCounter<long>(
+            "switchboard_retry_after_honored_total", "retries", "Retries delayed by an origin's Retry-After header, by endpoint.");
+        private static readonly Histogram<double> _RetryDelaySeconds = Meter.CreateHistogram<double>(
+            "switchboard_retry_delay_seconds", "s", "Delay before each retry attempt in seconds (the larger of backoff and Retry-After), by endpoint.");
 
         private static readonly Histogram<double> _RequestDurationSeconds = Meter.CreateHistogram<double>(
             "switchboard_request_duration_seconds", "s", "Proxied-request latency in seconds, by endpoint and origin.");
@@ -141,7 +217,11 @@ namespace Switchboard.Core.Telemetry
         private static readonly Histogram<long> _ResponseBodyBytes = Meter.CreateHistogram<long>(
             "switchboard_response_body_bytes", "By", "Response body size in bytes, by endpoint.");
 
+        // Status-code label strings for 0..599, so recording a code does not allocate.
+        private static readonly string[] _StatusText = BuildStatusText();
+
         private static SwitchboardSettings? _Settings = null;
+        private static long _AcmeNotAfterTicks = 0;
 
         #endregion
 
@@ -158,6 +238,7 @@ namespace Switchboard.Core.Telemetry
             Meter.CreateObservableGauge<long>("switchboard_origin_pending_requests", ObserveOriginPending, "requests", "Requests queued for the origin, by origin.");
             Meter.CreateObservableGauge<double>("switchboard_origin_ewma_latency_seconds", ObserveOriginEwma, "s", "Exponentially-weighted moving average of origin latency in seconds, by origin.");
             Meter.CreateObservableGauge<double>("switchboard_origin_uptime_ratio", ObserveOriginUptime, null, "Fraction of monitored time the origin has been healthy (0.0-1.0), by origin.");
+            Meter.CreateObservableGauge<double>("switchboard_acme_certificate_expiry_seconds", ObserveAcmeExpiry, "s", "Seconds until the ACME-issued TLS certificate expires (negative once expired). Absent while no certificate has been issued.");
         }
 
         #endregion
@@ -193,17 +274,43 @@ namespace Switchboard.Core.Telemetry
             _RequestsTotal.Add(1,
                 new KeyValuePair<string, object?>("endpoint", endpoint),
                 new KeyValuePair<string, object?>("method", method),
-                new KeyValuePair<string, object?>("code", statusCode.ToString(CultureInfo.InvariantCulture)));
+                new KeyValuePair<string, object?>("code", StatusText(statusCode)));
         }
 
         /// <summary>
-        /// Record a gateway rejection (e.g., 400/401/413/429/502/505).
+        /// Record a gateway rejection (e.g., 400/401/413/429/502/505) with no endpoint or policy context.
+        /// Prefer <see cref="RecordRejection(int, string, string)"/>.
         /// </summary>
         /// <param name="statusCode">The rejection status code, used as the bounded "reason" label.</param>
         public static void RecordRejection(int statusCode)
         {
+            RecordRejection(statusCode, "none", "unknown");
+        }
+
+        /// <summary>
+        /// Record a response the gateway produced itself instead of a proxied origin response.
+        /// </summary>
+        /// <param name="statusCode">Response status code (the "reason" label, kept for compatibility).</param>
+        /// <param name="endpoint">Endpoint identifier, or "none" when no endpoint matched.</param>
+        /// <param name="policy">Bounded policy name; see <see cref="TelemetryLabels.Policy"/>.</param>
+        public static void RecordRejection(int statusCode, string endpoint, string policy)
+        {
             _GatewayRejectionsTotal.Add(1,
-                new KeyValuePair<string, object?>("reason", statusCode.ToString(CultureInfo.InvariantCulture)));
+                new KeyValuePair<string, object?>("reason", StatusText(statusCode)),
+                new KeyValuePair<string, object?>("endpoint", endpoint ?? "none"),
+                new KeyValuePair<string, object?>("policy", policy ?? "unknown"));
+        }
+
+        /// <summary>
+        /// Record a response served by an endpoint's maintenance mode.
+        /// </summary>
+        /// <param name="endpoint">Endpoint identifier.</param>
+        /// <param name="statusCode">Maintenance response status code.</param>
+        public static void RecordMaintenanceResponse(string endpoint, int statusCode)
+        {
+            _MaintenanceResponsesTotal.Add(1,
+                new KeyValuePair<string, object?>("endpoint", endpoint),
+                new KeyValuePair<string, object?>("status", StatusText(statusCode)));
         }
 
         /// <summary>
@@ -213,9 +320,21 @@ namespace Switchboard.Core.Telemetry
         /// <param name="statusCode">Response status code from the origin (0 if none).</param>
         public static void RecordOriginRequest(string origin, int statusCode)
         {
+            RecordOriginRequest(origin, statusCode, "1.1");
+        }
+
+        /// <summary>
+        /// Record a proxied request to an origin, with the HTTP version used to reach it.
+        /// </summary>
+        /// <param name="origin">Origin identifier.</param>
+        /// <param name="statusCode">Response status code from the origin (0 if none).</param>
+        /// <param name="protocol">Negotiated HTTP version: "1.1", "2", "3", or "unknown" when no response arrived.</param>
+        public static void RecordOriginRequest(string origin, int statusCode, string protocol)
+        {
             _OriginRequestsTotal.Add(1,
                 new KeyValuePair<string, object?>("origin", origin),
-                new KeyValuePair<string, object?>("code", statusCode.ToString(CultureInfo.InvariantCulture)));
+                new KeyValuePair<string, object?>("code", StatusText(statusCode)),
+                new KeyValuePair<string, object?>("protocol", String.IsNullOrEmpty(protocol) ? "unknown" : protocol));
         }
 
         /// <summary>
@@ -251,9 +370,21 @@ namespace Switchboard.Core.Telemetry
         /// <param name="success">True if the probe succeeded.</param>
         public static void RecordHealthCheck(string origin, bool success)
         {
+            RecordHealthCheck(origin, success, success ? TelemetryLabels.HealthReason.None : TelemetryLabels.HealthReason.Error);
+        }
+
+        /// <summary>
+        /// Record a health-check probe result with a bounded failure reason.
+        /// </summary>
+        /// <param name="origin">Origin identifier.</param>
+        /// <param name="success">True if the probe succeeded.</param>
+        /// <param name="reason">Failure reason (see <see cref="TelemetryLabels.HealthReason"/>); "none" on success.</param>
+        public static void RecordHealthCheck(string origin, bool success, string reason)
+        {
             _OriginHealthChecksTotal.Add(1,
                 new KeyValuePair<string, object?>("origin", origin),
-                new KeyValuePair<string, object?>("result", success ? "success" : "failure"));
+                new KeyValuePair<string, object?>("result", success ? "success" : "failure"),
+                new KeyValuePair<string, object?>("reason", success ? TelemetryLabels.HealthReason.None : (reason ?? TelemetryLabels.HealthReason.Error)));
         }
 
         /// <summary>
@@ -301,7 +432,19 @@ namespace Switchboard.Core.Telemetry
         /// <param name="endpoint">Endpoint identifier.</param>
         public static void RecordRateLimited(string endpoint)
         {
-            _RateLimitedTotal.Add(1, new KeyValuePair<string, object?>("endpoint", endpoint));
+            RecordRateLimited(endpoint, "unknown");
+        }
+
+        /// <summary>
+        /// Record a request rejected by an endpoint's per-client rate limit.
+        /// </summary>
+        /// <param name="endpoint">Endpoint identifier.</param>
+        /// <param name="keySource">Configured key source (ClientIp, Header, Cookie, Query, RouteParameter, AuthIdentity, Global).</param>
+        public static void RecordRateLimited(string endpoint, string keySource)
+        {
+            _RateLimitedTotal.Add(1,
+                new KeyValuePair<string, object?>("endpoint", endpoint),
+                new KeyValuePair<string, object?>("key_source", keySource ?? "unknown"));
         }
 
         /// <summary>
@@ -320,9 +463,35 @@ namespace Switchboard.Core.Telemetry
         /// <param name="method">Authentication method (ApiKey, Jwt, or ApiKey+Jwt).</param>
         public static void RecordAuthFailure(string endpoint, string method)
         {
-            _AuthFailuresTotal.Add(1,
-                new KeyValuePair<string, object?>("endpoint", endpoint),
-                new KeyValuePair<string, object?>("method", method));
+            RecordAuthFailure(endpoint, method, TelemetryLabels.AuthReason.Invalid);
+        }
+
+        /// <summary>
+        /// Record a request rejected by built-in authentication with a bounded reason. The scheme is recorded
+        /// both as <c>scheme</c> (preferred) and <c>method</c> (kept for existing dashboards).
+        /// </summary>
+        /// <param name="endpoint">Endpoint identifier.</param>
+        /// <param name="scheme">Authentication scheme (ApiKey, Jwt, or ApiKey+Jwt).</param>
+        /// <param name="reason">Failure reason; see <see cref="TelemetryLabels.AuthReason"/>.</param>
+        public static void RecordAuthFailure(string endpoint, string scheme, string reason)
+        {
+            TagList tags = new TagList
+            {
+                { "endpoint", endpoint },
+                { "method", scheme },
+                { "scheme", scheme },
+                { "reason", reason ?? TelemetryLabels.AuthReason.Invalid }
+            };
+            _AuthFailuresTotal.Add(1, in tags);
+        }
+
+        /// <summary>
+        /// Record a management API sign-in attempt.
+        /// </summary>
+        /// <param name="result">Result; see <see cref="TelemetryLabels.LoginResult"/>.</param>
+        public static void RecordManagementLogin(string result)
+        {
+            _ManagementLoginsTotal.Add(1, new KeyValuePair<string, object?>("result", result ?? TelemetryLabels.LoginResult.Failure));
         }
 
         /// <summary>
@@ -350,24 +519,58 @@ namespace Switchboard.Core.Telemetry
         }
 
         /// <summary>
-        /// Record a WebSocket tunnel opening (delta 1) or closing (delta -1).
+        /// Record a WebSocket tunnel opening (delta 1) or closing (delta -1). Kept for compatibility: an opening
+        /// counts as an upgraded connection. Prefer <see cref="RecordWebSocketConnection"/> and
+        /// <see cref="RecordWebSocketActive"/>.
         /// </summary>
         /// <param name="endpoint">Endpoint identifier.</param>
         /// <param name="origin">Origin identifier.</param>
         /// <param name="delta">1 when opening, -1 when closing.</param>
         public static void RecordWebSocket(string endpoint, string origin, int delta)
         {
-            if (delta > 0)
-            {
-                _WebSocketConnectionsTotal.Add(1,
-                    new KeyValuePair<string, object?>("endpoint", endpoint),
-                    new KeyValuePair<string, object?>("origin", origin));
-            }
-            _WebSocketActive.Add(delta, new KeyValuePair<string, object?>("endpoint", endpoint));
+            if (delta > 0) RecordWebSocketConnection(endpoint, origin, TelemetryLabels.WebSocketResult.Upgraded);
+            RecordWebSocketActive(endpoint, origin, delta);
         }
 
         /// <summary>
-        /// Record bytes relayed over a WebSocket tunnel.
+        /// Record the outcome of a WebSocket upgrade request.
+        /// </summary>
+        /// <param name="endpoint">Endpoint identifier, or "none".</param>
+        /// <param name="origin">Origin identifier, or "none" when no origin was reached.</param>
+        /// <param name="result">Result; see <see cref="TelemetryLabels.WebSocketResult"/>.</param>
+        public static void RecordWebSocketConnection(string endpoint, string origin, string result)
+        {
+            _WebSocketConnectionsTotal.Add(1,
+                new KeyValuePair<string, object?>("endpoint", endpoint),
+                new KeyValuePair<string, object?>("origin", origin),
+                new KeyValuePair<string, object?>("result", result));
+        }
+
+        /// <summary>
+        /// Adjust the number of open WebSocket tunnels.
+        /// </summary>
+        /// <param name="endpoint">Endpoint identifier.</param>
+        /// <param name="origin">Origin identifier.</param>
+        /// <param name="delta">1 when a tunnel opens, -1 when it closes.</param>
+        public static void RecordWebSocketActive(string endpoint, string origin, int delta)
+        {
+            _WebSocketActive.Add(delta,
+                new KeyValuePair<string, object?>("endpoint", endpoint),
+                new KeyValuePair<string, object?>("origin", origin));
+        }
+
+        /// <summary>
+        /// Record the lifetime of an upgraded WebSocket tunnel when it closes.
+        /// </summary>
+        /// <param name="endpoint">Endpoint identifier.</param>
+        /// <param name="seconds">Tunnel lifetime in seconds.</param>
+        public static void RecordWebSocketTunnelDuration(string endpoint, double seconds)
+        {
+            _WebSocketTunnelDurationSeconds.Record(seconds, new KeyValuePair<string, object?>("endpoint", endpoint));
+        }
+
+        /// <summary>
+        /// Record bytes relayed over a WebSocket tunnel. Called per relayed chunk while the tunnel runs.
         /// </summary>
         /// <param name="endpoint">Endpoint identifier.</param>
         /// <param name="clientToOrigin">Bytes from client to origin.</param>
@@ -384,9 +587,208 @@ namespace Switchboard.Core.Telemetry
                     new KeyValuePair<string, object?>("direction", "origin_to_client"));
         }
 
+        /// <summary>
+        /// Record a response compressed by the gateway.
+        /// </summary>
+        /// <param name="endpoint">Endpoint identifier.</param>
+        /// <param name="encoding">Content-coding token (br, gzip, deflate).</param>
+        /// <param name="originalBytes">Body bytes before compression.</param>
+        /// <param name="compressedBytes">Body bytes after compression.</param>
+        public static void RecordCompression(string endpoint, string encoding, long originalBytes, long compressedBytes)
+        {
+            _CompressedResponsesTotal.Add(1,
+                new KeyValuePair<string, object?>("endpoint", endpoint),
+                new KeyValuePair<string, object?>("encoding", encoding));
+            _CompressionBytesTotal.Add(originalBytes,
+                new KeyValuePair<string, object?>("endpoint", endpoint),
+                new KeyValuePair<string, object?>("encoding", encoding),
+                new KeyValuePair<string, object?>("stage", "original"));
+            _CompressionBytesTotal.Add(compressedBytes,
+                new KeyValuePair<string, object?>("endpoint", endpoint),
+                new KeyValuePair<string, object?>("encoding", encoding),
+                new KeyValuePair<string, object?>("stage", "compressed"));
+        }
+
+        /// <summary>
+        /// Record a response relayed uncompressed on an endpoint with compression enabled.
+        /// </summary>
+        /// <param name="endpoint">Endpoint identifier.</param>
+        /// <param name="reason">A <see cref="TelemetryLabels.CompressionSkip"/> value.</param>
+        public static void RecordCompressionSkipped(string endpoint, string reason)
+        {
+            _CompressionSkippedTotal.Add(1,
+                new KeyValuePair<string, object?>("endpoint", endpoint),
+                new KeyValuePair<string, object?>("reason", reason));
+        }
+
+        /// <summary>
+        /// Record a request on an endpoint with caching enabled.
+        /// </summary>
+        /// <param name="endpoint">Endpoint identifier.</param>
+        /// <param name="result">Result label (see <see cref="TelemetryLabels.CacheResult"/>).</param>
+        public static void RecordCacheRequest(string endpoint, string result)
+        {
+            _CacheRequestsTotal.Add(1,
+                new KeyValuePair<string, object?>("endpoint", endpoint),
+                new KeyValuePair<string, object?>("result", result));
+        }
+
+        /// <summary>
+        /// Record body bytes served from the cache.
+        /// </summary>
+        /// <param name="endpoint">Endpoint identifier.</param>
+        /// <param name="bytes">Body bytes.</param>
+        public static void RecordCacheBytesServed(string endpoint, long bytes)
+        {
+            _CacheBytesServedTotal.Add(bytes, new KeyValuePair<string, object?>("endpoint", endpoint));
+        }
+
+        /// <summary>
+        /// Record an origin response written to the cache.
+        /// </summary>
+        /// <param name="endpoint">Endpoint identifier.</param>
+        public static void RecordCacheStore(string endpoint)
+        {
+            _CacheStoresTotal.Add(1, new KeyValuePair<string, object?>("endpoint", endpoint));
+        }
+
+        /// <summary>
+        /// Record an origin response on a caching endpoint that was not stored.
+        /// </summary>
+        /// <param name="endpoint">Endpoint identifier.</param>
+        /// <param name="reason">Reason label, such as <c>no_store</c> or <c>private</c>.</param>
+        public static void RecordCacheNotStored(string endpoint, string reason)
+        {
+            _CacheNotStoredTotal.Add(1,
+                new KeyValuePair<string, object?>("endpoint", endpoint),
+                new KeyValuePair<string, object?>("reason", reason));
+        }
+
+        /// <summary>
+        /// Record cache entries deleted.
+        /// </summary>
+        /// <param name="reason">Reason (purge, invalidation).</param>
+        /// <param name="count">Entries deleted.</param>
+        public static void RecordCachePurged(string reason, long count)
+        {
+            if (count <= 0) return;
+            _CachePurgedTotal.Add(count, new KeyValuePair<string, object?>("reason", reason));
+        }
+
+        /// <summary>
+        /// Record an attempt to obtain a TLS certificate with ACME.
+        /// </summary>
+        /// <param name="result">Result; see <see cref="TelemetryLabels.AcmeResult"/>.</param>
+        public static void RecordAcmeRenewal(string result)
+        {
+            _AcmeRenewalsTotal.Add(1, new KeyValuePair<string, object?>("result", result));
+        }
+
+        /// <summary>
+        /// Set the expiry of the ACME-issued certificate being served, for <c>switchboard_acme_certificate_expiry_seconds</c>.
+        /// </summary>
+        /// <param name="notAfterUtc">Expiry (UTC), or null when there is no issued certificate.</param>
+        public static void SetAcmeCertificate(DateTime? notAfterUtc)
+        {
+            Interlocked.Exchange(ref _AcmeNotAfterTicks, notAfterUtc?.ToUniversalTime().Ticks ?? 0);
+        }
+
+        /// <summary>
+        /// Record a CORS preflight answered by the gateway.
+        /// </summary>
+        /// <param name="endpoint">Endpoint identifier, or "none".</param>
+        /// <param name="allowed">True when the requesting origin is permitted.</param>
+        public static void RecordCorsPreflight(string endpoint, bool allowed)
+        {
+            _CorsPreflightsTotal.Add(1,
+                new KeyValuePair<string, object?>("endpoint", endpoint),
+                new KeyValuePair<string, object?>("result", allowed ? TelemetryLabels.CorsResult.Allowed : TelemetryLabels.CorsResult.Rejected));
+        }
+
+        /// <summary>
+        /// Record a cross-origin (non-preflight) response sent without CORS headers because the origin is not permitted.
+        /// </summary>
+        /// <param name="endpoint">Endpoint identifier, or "none".</param>
+        public static void RecordCorsRejection(string endpoint)
+        {
+            _CorsRejectionsTotal.Add(1, new KeyValuePair<string, object?>("endpoint", endpoint));
+        }
+
+        /// <summary>
+        /// Record an affinity-cookie outcome.
+        /// </summary>
+        /// <param name="endpoint">Endpoint identifier.</param>
+        /// <param name="result">Result; see <see cref="TelemetryLabels.AffinityResult"/>.</param>
+        public static void RecordAffinityCookie(string endpoint, string result)
+        {
+            _AffinityCookieTotal.Add(1,
+                new KeyValuePair<string, object?>("endpoint", endpoint),
+                new KeyValuePair<string, object?>("result", result));
+        }
+
+        /// <summary>
+        /// Record an origin selection made by sticky (rendezvous-hash) affinity.
+        /// </summary>
+        /// <param name="endpoint">Endpoint identifier.</param>
+        public static void RecordRendezvousSelection(string endpoint)
+        {
+            _RendezvousSelectionsTotal.Add(1, new KeyValuePair<string, object?>("endpoint", endpoint));
+        }
+
+        /// <summary>
+        /// Record a request that matched no endpoint.
+        /// </summary>
+        /// <param name="reason">Reason; see <see cref="TelemetryLabels.NoMatchReason"/>.</param>
+        public static void RecordRouteNoMatch(string reason)
+        {
+            _RouteNoMatchTotal.Add(1, new KeyValuePair<string, object?>("reason", reason));
+        }
+
+        /// <summary>
+        /// Record a request from an untrusted peer that carried client-supplied forwarding headers.
+        /// </summary>
+        /// <param name="endpoint">Endpoint identifier.</param>
+        public static void RecordUntrustedForwardedHeaders(string endpoint)
+        {
+            _UntrustedForwardedHeadersTotal.Add(1, new KeyValuePair<string, object?>("endpoint", endpoint));
+        }
+
+        /// <summary>
+        /// Record a retry delayed by an origin's Retry-After header.
+        /// </summary>
+        /// <param name="endpoint">Endpoint identifier.</param>
+        public static void RecordRetryAfterHonored(string endpoint)
+        {
+            _RetryAfterHonoredTotal.Add(1, new KeyValuePair<string, object?>("endpoint", endpoint));
+        }
+
+        /// <summary>
+        /// Record the delay applied before a retry attempt.
+        /// </summary>
+        /// <param name="endpoint">Endpoint identifier.</param>
+        /// <param name="seconds">Delay in seconds (zero when the retry was immediate).</param>
+        public static void RecordRetryDelay(string endpoint, double seconds)
+        {
+            _RetryDelaySeconds.Record(seconds, new KeyValuePair<string, object?>("endpoint", endpoint));
+        }
+
         #endregion
 
         #region Private-Methods
+
+        private static string[] BuildStatusText()
+        {
+            string[] ret = new string[600];
+            for (int i = 0; i < ret.Length; i++) ret[i] = i.ToString(CultureInfo.InvariantCulture);
+            return ret;
+        }
+
+        private static string StatusText(int statusCode)
+        {
+            return statusCode >= 0 && statusCode < _StatusText.Length
+                ? _StatusText[statusCode]
+                : statusCode.ToString(CultureInfo.InvariantCulture);
+        }
 
         private static double[] ValidateBoundaries(double[] value, string name)
         {
@@ -402,6 +804,13 @@ namespace Switchboard.Core.Telemetry
             }
 
             return (double[])value.Clone();
+        }
+
+        private static IEnumerable<Measurement<double>> ObserveAcmeExpiry()
+        {
+            long ticks = Interlocked.Read(ref _AcmeNotAfterTicks);
+            if (ticks == 0) yield break;
+            yield return new Measurement<double>((new DateTime(ticks, DateTimeKind.Utc) - DateTime.UtcNow).TotalSeconds);
         }
 
         private static IEnumerable<Measurement<long>> ObserveBuildInfo()

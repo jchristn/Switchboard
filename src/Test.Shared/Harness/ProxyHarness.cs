@@ -21,6 +21,7 @@ namespace Test.Shared.Harness
     /// </summary>
     public sealed class ProxyHarness : IDisposable
     {
+        private readonly bool _WaitForHealthy;
         private readonly IReadOnlyList<string> _OriginNames;
         private int _ProxyPort;
         private IReadOnlyList<KeyValuePair<string, int>> _OriginPorts = new List<KeyValuePair<string, int>>();
@@ -46,14 +47,18 @@ namespace Test.Shared.Harness
         /// <param name="rateLimitThreshold">Per-origin rate limit threshold.</param>
         /// <param name="enableManagement">True to enable the management REST API on the daemon.</param>
         /// <param name="configure">Optional callback to mutate the built settings before the daemon starts, for example to set the endpoint's load-balancing mode, per-origin routing config, or per-endpoint origin bindings. May be null.</param>
+        /// <param name="waitForHealthy">True (the default) to have <see cref="StartAsync"/> wait until every origin is
+        /// healthy; false for cases where an origin is meant never to pass its health check.</param>
         /// <exception cref="ArgumentNullException">Thrown when <paramref name="originNames"/> is null.</exception>
         public ProxyHarness(
             IReadOnlyList<string> originNames,
             int maxParallelRequests = 100,
             int rateLimitThreshold = 1000,
             bool enableManagement = false,
-            Action<SwitchboardSettings>? configure = null)
+            Action<SwitchboardSettings>? configure = null,
+            bool waitForHealthy = true)
         {
+            _WaitForHealthy = waitForHealthy;
             _OriginNames = originNames ?? throw new ArgumentNullException(nameof(originNames));
             _MaxParallelRequests = maxParallelRequests;
             _RateLimitThreshold = rateLimitThreshold;
@@ -138,7 +143,7 @@ namespace Test.Shared.Harness
                 _Daemon = new SwitchboardDaemon(_Settings);
                 _Daemon.Callbacks.AuthenticateAndAuthorize = AuthCallbacks.AuthenticateAndAuthorize;
 
-                await WaitForAllHealthyAsync(TimeSpan.FromSeconds(30), token).ConfigureAwait(false);
+                if (_WaitForHealthy) await WaitForAllHealthyAsync(TimeSpan.FromSeconds(30), token).ConfigureAwait(false);
 
                 _Started = true;
             }

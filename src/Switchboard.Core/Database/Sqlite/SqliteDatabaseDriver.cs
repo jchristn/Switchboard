@@ -5,6 +5,7 @@ namespace Switchboard.Core.Database.Sqlite
     using System;
     using System.Collections.Generic;
     using System.Data;
+    using System.Data.Common;
     using System.Linq;
     using System.Linq.Expressions;
     using System.Threading;
@@ -31,6 +32,7 @@ namespace Switchboard.Core.Database.Sqlite
         #region Private-Members
 
         private SqliteConnection? _Connection = null;
+        private readonly SemaphoreSlim _Gate = new SemaphoreSlim(1, 1);
         private readonly string _DatabasePath;
 
         #endregion
@@ -106,9 +108,18 @@ namespace Switchboard.Core.Database.Sqlite
             await _Connection.OpenAsync(token).ConfigureAwait(false);
 
             // Enable WAL mode for better concurrency
-            using (SqliteCommand cmd = _Connection.CreateCommand())
+            using (SqliteCommand cmd = await CreateCommandAsync(token).ConfigureAwait(false))
             {
                 cmd.CommandText = "PRAGMA journal_mode=WAL;";
+                await cmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+            }
+
+            // SQLite enforces foreign keys, including the schema's ON DELETE CASCADE, only when this
+            // pragma is on, and it is off by default on every new connection. The driver runs every
+            // statement on this one connection (serialized by _Gate), so enabling it here covers all of them.
+            using (SqliteCommand cmd = await CreateCommandAsync(token).ConfigureAwait(false))
+            {
+                cmd.CommandText = "PRAGMA foreign_keys = ON;";
                 await cmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
             }
 
@@ -118,14 +129,23 @@ namespace Switchboard.Core.Database.Sqlite
         /// <inheritdoc />
         public override async Task CloseAsync(CancellationToken token = default)
         {
-            if (_Connection != null)
+            // Wait for any command in progress so the connection is not closed underneath it.
+            await _Gate.WaitAsync(token).ConfigureAwait(false);
+            try
             {
-                if (_Connection.State == ConnectionState.Open)
+                if (_Connection != null)
                 {
-                    await _Connection.CloseAsync().ConfigureAwait(false);
+                    if (_Connection.State == ConnectionState.Open)
+                    {
+                        await _Connection.CloseAsync().ConfigureAwait(false);
+                    }
+                    await _Connection.DisposeAsync().ConfigureAwait(false);
+                    _Connection = null;
                 }
-                await _Connection.DisposeAsync().ConfigureAwait(false);
-                _Connection = null;
+            }
+            finally
+            {
+                _Gate.Release();
             }
         }
 
@@ -154,7 +174,10 @@ namespace Switchboard.Core.Database.Sqlite
                     is_admin INTEGER NOT NULL DEFAULT 0,
                     created_utc TEXT NOT NULL,
                     modified_utc TEXT,
-                    last_login_utc TEXT
+                    last_login_utc TEXT,
+                    password_hash TEXT,
+                    must_change_password INTEGER NOT NULL DEFAULT 0,
+                    password_changed_utc TEXT
                 );
 
                 -- Credentials (bearer tokens)
@@ -169,6 +192,7 @@ namespace Switchboard.Core.Database.Sqlite
                     created_utc TEXT NOT NULL,
                     expires_utc TEXT,
                     last_used_utc TEXT,
+                    bearer_token_encrypted TEXT,
                     FOREIGN KEY (user_guid) REFERENCES user_master(guid) ON DELETE CASCADE
                 );
 
@@ -264,6 +288,7 @@ namespace Switchboard.Core.Database.Sqlite
                     http_method TEXT NOT NULL,
                     source_pattern TEXT NOT NULL,
                     target_pattern TEXT NOT NULL,
+                    sort_order INTEGER NOT NULL DEFAULT 0,
                     FOREIGN KEY (endpoint_identifier) REFERENCES api_endpoints(identifier) ON DELETE CASCADE
                 );
 
@@ -271,6 +296,13 @@ namespace Switchboard.Core.Database.Sqlite
                 CREATE TABLE IF NOT EXISTS blocked_headers (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     header_name TEXT NOT NULL UNIQUE
+                );
+
+                -- ACME account, certificate, and pending challenges (values are JSON; secrets inside are encrypted)
+                CREATE TABLE IF NOT EXISTS acme_records (
+                    id TEXT PRIMARY KEY,
+                    value TEXT NOT NULL,
+                    updated_utc TEXT NOT NULL
                 );
 
                 -- Request history
@@ -306,12 +338,22 @@ namespace Switchboard.Core.Database.Sqlite
                 CREATE INDEX IF NOT EXISTS idx_history_endpoint ON request_history(endpoint_identifier);
                 CREATE INDEX IF NOT EXISTS idx_history_status ON request_history(status_code);
 
+                -- Indexes backing the enumeration orderings and filters
+                CREATE INDEX IF NOT EXISTS idx_user_master_created ON user_master(created_utc);
+                CREATE INDEX IF NOT EXISTS idx_credentials_created ON credentials(created_utc);
+                CREATE INDEX IF NOT EXISTS idx_origin_servers_created ON origin_servers(created_utc);
+                CREATE INDEX IF NOT EXISTS idx_api_endpoints_created ON api_endpoints(created_utc);
+                CREATE INDEX IF NOT EXISTS idx_endpoint_routes_pattern ON endpoint_routes(url_pattern);
+                CREATE INDEX IF NOT EXISTS idx_url_rewrites_source ON url_rewrites(source_pattern);
+                CREATE INDEX IF NOT EXISTS idx_history_path ON request_history(request_path);
+                CREATE INDEX IF NOT EXISTS idx_history_origin ON request_history(origin_identifier);
+
                 -- Insert initial schema version if not exists
                 INSERT OR IGNORE INTO schema_version (version, applied_utc, description)
                 VALUES (1, datetime('now'), 'Initial schema');
             ";
 
-            using (SqliteCommand cmd = _Connection!.CreateCommand())
+            using (SqliteCommand cmd = await CreateCommandAsync(token).ConfigureAwait(false))
             {
                 cmd.CommandText = sql;
                 await cmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
@@ -339,21 +381,92 @@ namespace Switchboard.Core.Database.Sqlite
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('endpoint_origin_mappings') WHERE name='priority'", "ALTER TABLE endpoint_origin_mappings ADD COLUMN priority INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('endpoint_origin_mappings') WHERE name='canary_header'", "ALTER TABLE endpoint_origin_mappings ADD COLUMN canary_header TEXT", token).ConfigureAwait(false);
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('endpoint_origin_mappings') WHERE name='canary_value'", "ALTER TABLE endpoint_origin_mappings ADD COLUMN canary_value TEXT", token).ConfigureAwait(false);
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('url_rewrites') WHERE name='sort_order'", "ALTER TABLE url_rewrites ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('credentials') WHERE name='bearer_token_encrypted'", "ALTER TABLE credentials ADD COLUMN bearer_token_encrypted TEXT", token).ConfigureAwait(false);
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('user_master') WHERE name='password_hash'", "ALTER TABLE user_master ADD COLUMN password_hash TEXT", token).ConfigureAwait(false);
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('user_master') WHERE name='must_change_password'", "ALTER TABLE user_master ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('user_master') WHERE name='password_changed_utc'", "ALTER TABLE user_master ADD COLUMN password_changed_utc TEXT", token).ConfigureAwait(false);
+
+            // Before foreign keys were enabled, deleting an endpoint, origin, or user left its child rows
+            // behind. Remove them now; this is idempotent and removes nothing on a consistent database.
+            Dictionary<string, int> removed = await RemoveOrphanRowsAsync(token).ConfigureAwait(false);
+            foreach (KeyValuePair<string, int> kvp in removed)
+            {
+                if (kvp.Value > 0) RecordOrphanRowsRemoved(kvp.Key, kvp.Value);
+            }
+        }
+
+        /// <summary>
+        /// Delete child rows whose parent no longer exists: routes, URL rewrites, and endpoint-origin
+        /// mappings without their endpoint (or, for mappings, their origin), and credentials without
+        /// their user. Such rows could be left behind by versions that did not enable SQLite foreign
+        /// keys. Idempotent. Runs automatically from <see cref="InitializeSchemaAsync"/>.
+        /// </summary>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Rows removed, keyed by table name (every checked table is present, possibly with 0).</returns>
+        public async Task<Dictionary<string, int>> RemoveOrphanRowsAsync(CancellationToken token = default)
+        {
+            ThrowIfDisposed();
+            ThrowIfNotConnected();
+
+            Dictionary<string, int> removed = new Dictionary<string, int>(StringComparer.Ordinal);
+            removed["endpoint_routes"] = await ExecuteDeleteAsync(
+                "DELETE FROM endpoint_routes WHERE NOT EXISTS (SELECT 1 FROM api_endpoints p WHERE p.identifier = endpoint_routes.endpoint_identifier)",
+                token).ConfigureAwait(false);
+            removed["url_rewrites"] = await ExecuteDeleteAsync(
+                "DELETE FROM url_rewrites WHERE NOT EXISTS (SELECT 1 FROM api_endpoints p WHERE p.identifier = url_rewrites.endpoint_identifier)",
+                token).ConfigureAwait(false);
+            removed["endpoint_origin_mappings"] = await ExecuteDeleteAsync(
+                "DELETE FROM endpoint_origin_mappings WHERE "
+                + "NOT EXISTS (SELECT 1 FROM api_endpoints p WHERE p.identifier = endpoint_origin_mappings.endpoint_identifier) "
+                + "OR NOT EXISTS (SELECT 1 FROM origin_servers o WHERE o.identifier = endpoint_origin_mappings.origin_identifier)",
+                token).ConfigureAwait(false);
+            removed["credentials"] = await ExecuteDeleteAsync(
+                "DELETE FROM credentials WHERE NOT EXISTS (SELECT 1 FROM user_master u WHERE u.guid = credentials.user_guid)",
+                token).ConfigureAwait(false);
+            return removed;
+        }
+
+        private async Task<int> ExecuteDeleteAsync(string sql, CancellationToken token)
+        {
+            using (SqliteCommand cmd = await CreateCommandAsync(token).ConfigureAwait(false))
+            {
+                cmd.CommandText = sql;
+                return await cmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+            }
+        }
+
+        private async Task<SqliteCommand> CreateCommandAsync(CancellationToken token)
+        {
+            // The single connection is not thread-safe: each command waits its turn and releases the gate when
+            // it is disposed (see GatedSqliteCommand), so a command must never be created while another is open.
+            await _Gate.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                return new GatedSqliteCommand(_Connection!, _Gate);
+            }
+            catch
+            {
+                _Gate.Release();
+                throw;
+            }
         }
 
         private async Task ExecuteMigrationIfNeededAsync(string checkSql, string migrateSql, CancellationToken token)
         {
-            using (SqliteCommand checkCmd = _Connection!.CreateCommand())
+            object? result;
+            using (SqliteCommand checkCmd = await CreateCommandAsync(token).ConfigureAwait(false))
             {
                 checkCmd.CommandText = checkSql;
-                object? result = await checkCmd.ExecuteScalarAsync(token).ConfigureAwait(false);
-                if (result != null && Convert.ToInt64(result) == 0)
+                result = await checkCmd.ExecuteScalarAsync(token).ConfigureAwait(false);
+            }
+
+            if (result != null && Convert.ToInt64(result) == 0)
+            {
+                using (SqliteCommand migrateCmd = await CreateCommandAsync(token).ConfigureAwait(false))
                 {
-                    using (SqliteCommand migrateCmd = _Connection!.CreateCommand())
-                    {
-                        migrateCmd.CommandText = migrateSql;
-                        await migrateCmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
-                    }
+                    migrateCmd.CommandText = migrateSql;
+                    await migrateCmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
                 }
             }
         }
@@ -371,60 +484,40 @@ namespace Switchboard.Core.Database.Sqlite
             List<string> columns = values.Keys.ToList();
             List<string> parameters = columns.Select(c => "@" + c).ToList();
 
+            // Auto-increment tables report the new row id back to the record, as the other drivers do.
+            bool hasAutoIncrement = record is EndpointOriginMapping or EndpointRoute or UrlRewrite or BlockedHeader;
             string sql = $"INSERT INTO {tableName} ({String.Join(", ", columns)}) VALUES ({String.Join(", ", parameters)})";
+            if (hasAutoIncrement) sql += "; SELECT last_insert_rowid();";
 
-            using (SqliteCommand cmd = _Connection!.CreateCommand())
+            using (SqliteCommand cmd = await CreateCommandAsync(token).ConfigureAwait(false))
             {
                 cmd.CommandText = sql;
                 foreach (KeyValuePair<string, object?> kvp in values)
                 {
                     cmd.Parameters.AddWithValue("@" + kvp.Key, kvp.Value ?? DBNull.Value);
                 }
-                await cmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
-            }
 
-            return record;
-        }
-
-        /// <inheritdoc />
-        public override async Task<List<T>> SelectAllAsync<T>(CancellationToken token = default)
-        {
-            ThrowIfDisposed();
-            ThrowIfNotConnected();
-
-            string tableName = GetTableName<T>();
-            string sql = $"SELECT * FROM {tableName}";
-
-            List<T> results = new List<T>();
-
-            using (SqliteCommand cmd = _Connection!.CreateCommand())
-            {
-                cmd.CommandText = sql;
-                using (SqliteDataReader reader = await cmd.ExecuteReaderAsync(token).ConfigureAwait(false))
+                if (hasAutoIncrement)
                 {
-                    while (await reader.ReadAsync(token).ConfigureAwait(false))
-                    {
-                        T item = MapReaderToObject<T>(reader);
-                        results.Add(item);
-                    }
+                    object? result = await cmd.ExecuteScalarAsync(token).ConfigureAwait(false);
+                    int newId = Convert.ToInt32(result);
+
+                    if (record is EndpointOriginMapping mapping)
+                        mapping.Id = newId;
+                    else if (record is EndpointRoute route)
+                        route.Id = newId;
+                    else if (record is UrlRewrite rewrite)
+                        rewrite.Id = newId;
+                    else if (record is BlockedHeader header)
+                        header.Id = newId;
+                }
+                else
+                {
+                    await cmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
                 }
             }
 
-            return results;
-        }
-
-        /// <inheritdoc />
-        public override async Task<List<T>> SelectAsync<T>(Expression<Func<T, bool>> predicate, CancellationToken token = default)
-        {
-            ThrowIfDisposed();
-            ThrowIfNotConnected();
-            ArgumentNullException.ThrowIfNull(predicate);
-
-            // For simplicity, we select all and filter in memory
-            // A production implementation would translate the expression to SQL
-            List<T> all = await SelectAllAsync<T>(token).ConfigureAwait(false);
-            Func<T, bool> compiled = predicate.Compile();
-            return all.Where(compiled).ToList();
+            return record;
         }
 
         /// <inheritdoc />
@@ -439,7 +532,7 @@ namespace Switchboard.Core.Database.Sqlite
             string idColumn = GetIdColumnName<T>();
             string sql = $"SELECT * FROM {tableName} WHERE {idColumn} = @id";
 
-            using (SqliteCommand cmd = _Connection!.CreateCommand())
+            using (SqliteCommand cmd = await CreateCommandAsync(token).ConfigureAwait(false))
             {
                 cmd.CommandText = sql;
                 cmd.Parameters.AddWithValue("@id", id);
@@ -466,7 +559,7 @@ namespace Switchboard.Core.Database.Sqlite
             string idColumn = GetIdColumnName<T>();
             string sql = $"SELECT * FROM {tableName} WHERE {idColumn} = @id";
 
-            using (SqliteCommand cmd = _Connection!.CreateCommand())
+            using (SqliteCommand cmd = await CreateCommandAsync(token).ConfigureAwait(false))
             {
                 cmd.CommandText = sql;
                 cmd.Parameters.AddWithValue("@id", id);
@@ -495,7 +588,7 @@ namespace Switchboard.Core.Database.Sqlite
             string guidColumn = GetGuidColumnName<T>();
             string sql = $"SELECT * FROM {tableName} WHERE {guidColumn} = @guid";
 
-            using (SqliteCommand cmd = _Connection!.CreateCommand())
+            using (SqliteCommand cmd = await CreateCommandAsync(token).ConfigureAwait(false))
             {
                 cmd.CommandText = sql;
                 cmd.Parameters.AddWithValue("@guid", guid.ToString());
@@ -528,7 +621,7 @@ namespace Switchboard.Core.Database.Sqlite
             List<string> setClauses = values.Keys.Select(c => $"{c} = @{c}").ToList();
             string sql = $"UPDATE {tableName} SET {String.Join(", ", setClauses)} WHERE {idColumn} = @id";
 
-            using (SqliteCommand cmd = _Connection!.CreateCommand())
+            using (SqliteCommand cmd = await CreateCommandAsync(token).ConfigureAwait(false))
             {
                 cmd.CommandText = sql;
                 cmd.Parameters.AddWithValue("@id", idValue ?? DBNull.Value);
@@ -556,28 +649,12 @@ namespace Switchboard.Core.Database.Sqlite
 
             string sql = $"DELETE FROM {tableName} WHERE {idColumn} = @id";
 
-            using (SqliteCommand cmd = _Connection!.CreateCommand())
+            using (SqliteCommand cmd = await CreateCommandAsync(token).ConfigureAwait(false))
             {
                 cmd.CommandText = sql;
                 cmd.Parameters.AddWithValue("@id", idValue ?? DBNull.Value);
                 await cmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
             }
-        }
-
-        /// <inheritdoc />
-        public override async Task<int> DeleteAsync<T>(Expression<Func<T, bool>> predicate, CancellationToken token = default)
-        {
-            ThrowIfDisposed();
-            ThrowIfNotConnected();
-            ArgumentNullException.ThrowIfNull(predicate);
-
-            // For simplicity, select matching records and delete them
-            List<T> matches = await SelectAsync(predicate, token).ConfigureAwait(false);
-            foreach (T item in matches)
-            {
-                await DeleteAsync(item, token).ConfigureAwait(false);
-            }
-            return matches.Count;
         }
 
         /// <inheritdoc />
@@ -592,7 +669,7 @@ namespace Switchboard.Core.Database.Sqlite
             string idColumn = GetIdColumnName<T>();
             string sql = $"SELECT COUNT(*) FROM {tableName} WHERE {idColumn} = @id";
 
-            using (SqliteCommand cmd = _Connection!.CreateCommand())
+            using (SqliteCommand cmd = await CreateCommandAsync(token).ConfigureAwait(false))
             {
                 cmd.CommandText = sql;
                 cmd.Parameters.AddWithValue("@id", id);
@@ -611,7 +688,7 @@ namespace Switchboard.Core.Database.Sqlite
             string idColumn = GetIdColumnName<T>();
             string sql = $"SELECT COUNT(*) FROM {tableName} WHERE {idColumn} = @id";
 
-            using (SqliteCommand cmd = _Connection!.CreateCommand())
+            using (SqliteCommand cmd = await CreateCommandAsync(token).ConfigureAwait(false))
             {
                 cmd.CommandText = sql;
                 cmd.Parameters.AddWithValue("@id", id);
@@ -632,24 +709,13 @@ namespace Switchboard.Core.Database.Sqlite
             string guidColumn = GetGuidColumnName<T>();
             string sql = $"SELECT COUNT(*) FROM {tableName} WHERE {guidColumn} = @guid";
 
-            using (SqliteCommand cmd = _Connection!.CreateCommand())
+            using (SqliteCommand cmd = await CreateCommandAsync(token).ConfigureAwait(false))
             {
                 cmd.CommandText = sql;
                 cmd.Parameters.AddWithValue("@guid", guid.ToString());
                 object? result = await cmd.ExecuteScalarAsync(token).ConfigureAwait(false);
                 return Convert.ToInt64(result) > 0;
             }
-        }
-
-        /// <inheritdoc />
-        public override async Task<bool> ExistsAsync<T>(Expression<Func<T, bool>> predicate, CancellationToken token = default)
-        {
-            ThrowIfDisposed();
-            ThrowIfNotConnected();
-            ArgumentNullException.ThrowIfNull(predicate);
-
-            List<T> matches = await SelectAsync(predicate, token).ConfigureAwait(false);
-            return matches.Count > 0;
         }
 
         /// <inheritdoc />
@@ -661,7 +727,7 @@ namespace Switchboard.Core.Database.Sqlite
             string tableName = GetTableName<T>();
             string sql = $"SELECT COUNT(*) FROM {tableName}";
 
-            using (SqliteCommand cmd = _Connection!.CreateCommand())
+            using (SqliteCommand cmd = await CreateCommandAsync(token).ConfigureAwait(false))
             {
                 cmd.CommandText = sql;
                 object? result = await cmd.ExecuteScalarAsync(token).ConfigureAwait(false);
@@ -669,20 +735,42 @@ namespace Switchboard.Core.Database.Sqlite
             }
         }
 
-        /// <inheritdoc />
-        public override async Task<long> CountAsync<T>(Expression<Func<T, bool>> predicate, CancellationToken token = default)
-        {
-            ThrowIfDisposed();
-            ThrowIfNotConnected();
-            ArgumentNullException.ThrowIfNull(predicate);
-
-            List<T> matches = await SelectAsync(predicate, token).ConfigureAwait(false);
-            return matches.Count;
-        }
-
         #endregion
 
         #region Protected-Methods
+
+        /// <inheritdoc />
+        protected override async Task<DbCommand> CreateEnumerationCommandAsync(CancellationToken token)
+        {
+            return await CreateCommandAsync(token).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// SQLite stores timestamps as round-trip (ISO 8601, "o") UTC text, which sorts chronologically, so
+        /// timestamp parameters use the same text form.
+        /// </summary>
+        /// <param name="utc">UTC timestamp.</param>
+        /// <returns>Round-trip text.</returns>
+        protected override object ToDateTimeParameter(DateTime utc)
+        {
+            return utc.ToString("o");
+        }
+
+        /// <summary>
+        /// SQLite stores booleans as INTEGER 1 or 0.
+        /// </summary>
+        /// <param name="value">Value.</param>
+        /// <returns>1 or 0.</returns>
+        protected override object ToBooleanParameter(bool value)
+        {
+            return value ? 1 : 0;
+        }
+
+        /// <inheritdoc />
+        protected override T MapEnumerationRecord<T>(DbDataReader reader)
+        {
+            return MapReaderToObject<T>((SqliteDataReader)reader);
+        }
 
         /// <inheritdoc />
         protected override void Dispose(bool disposing)
@@ -728,6 +816,7 @@ namespace Switchboard.Core.Database.Sqlite
                 nameof(BlockedHeader) => "blocked_headers",
                 nameof(RequestHistory) => "request_history",
                 nameof(SchemaVersion) => "schema_version",
+                nameof(AcmeRecord) => "acme_records",
                 _ => throw new NotSupportedException($"Type {type.Name} is not supported.")
             };
         }
@@ -747,6 +836,7 @@ namespace Switchboard.Core.Database.Sqlite
                 nameof(BlockedHeader) => "id",
                 nameof(RequestHistory) => "request_id",
                 nameof(SchemaVersion) => "version",
+                nameof(AcmeRecord) => "id",
                 _ => throw new NotSupportedException($"Type {type.Name} is not supported.")
             };
         }
@@ -780,6 +870,9 @@ namespace Switchboard.Core.Database.Sqlite
                     values["created_utc"] = u.CreatedUtc.ToString("o");
                     values["modified_utc"] = u.ModifiedUtc?.ToString("o");
                     values["last_login_utc"] = u.LastLoginUtc?.ToString("o");
+                    values["password_hash"] = u.PasswordHash;
+                    values["must_change_password"] = u.MustChangePassword ? 1 : 0;
+                    values["password_changed_utc"] = u.PasswordChangedUtc?.ToString("o");
                     break;
 
                 case Credential c:
@@ -794,6 +887,7 @@ namespace Switchboard.Core.Database.Sqlite
                     values["created_utc"] = c.CreatedUtc.ToString("o");
                     values["expires_utc"] = c.ExpiresUtc?.ToString("o");
                     values["last_used_utc"] = c.LastUsedUtc?.ToString("o");
+                    values["bearer_token_encrypted"] = c.BearerTokenEncrypted;
                     break;
 
                 case OriginServerConfig o:
@@ -881,11 +975,18 @@ namespace Switchboard.Core.Database.Sqlite
                     values["http_method"] = w.HttpMethod;
                     values["source_pattern"] = w.SourcePattern;
                     values["target_pattern"] = w.TargetPattern;
+                    values["sort_order"] = w.SortOrder;
                     break;
 
                 case BlockedHeader h:
                     if (h.Id > 0) values["id"] = h.Id;
                     values["header_name"] = h.HeaderName;
+                    break;
+
+                case AcmeRecord ar:
+                    values["id"] = ar.Id;
+                    values["value"] = ar.Value;
+                    values["updated_utc"] = ar.UpdatedUtc.ToString("o");
                     break;
 
                 case RequestHistory rh:
@@ -947,6 +1048,11 @@ namespace Switchboard.Core.Database.Sqlite
                     u.ModifiedUtc = DateTime.Parse(reader.GetString(reader.GetOrdinal("modified_utc")));
                 if (!reader.IsDBNull(reader.GetOrdinal("last_login_utc")))
                     u.LastLoginUtc = DateTime.Parse(reader.GetString(reader.GetOrdinal("last_login_utc")));
+                u.PasswordHash = ReadNullableString(reader, "password_hash");
+                u.MustChangePassword = reader.GetInt32(reader.GetOrdinal("must_change_password")) == 1;
+                string? passwordChanged = ReadNullableString(reader, "password_changed_utc");
+                if (!String.IsNullOrEmpty(passwordChanged))
+                    u.PasswordChangedUtc = DateTime.Parse(passwordChanged, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind);
                 return (u as T)!;
             }
 
@@ -970,6 +1076,7 @@ namespace Switchboard.Core.Database.Sqlite
                 if (!reader.IsDBNull(reader.GetOrdinal("last_used_utc")))
                     c.LastUsedUtc = DateTime.Parse(reader.GetString(reader.GetOrdinal("last_used_utc")));
                 c.ApiKeyEndpoints = PolicyCloner.Deserialize<List<string>>(ReadNullableString(reader, "api_key_endpoints")) ?? new List<string>();
+                c.BearerTokenEncrypted = ReadNullableString(reader, "bearer_token_encrypted");
                 return (c as T)!;
             }
 
@@ -1088,7 +1195,8 @@ namespace Switchboard.Core.Database.Sqlite
                     EndpointIdentifier = reader.GetString(reader.GetOrdinal("endpoint_identifier")),
                     HttpMethod = reader.GetString(reader.GetOrdinal("http_method")),
                     SourcePattern = reader.GetString(reader.GetOrdinal("source_pattern")),
-                    TargetPattern = reader.GetString(reader.GetOrdinal("target_pattern"))
+                    TargetPattern = reader.GetString(reader.GetOrdinal("target_pattern")),
+                    SortOrder = reader.GetInt32(reader.GetOrdinal("sort_order"))
                 };
                 return (w as T)!;
             }
@@ -1144,6 +1252,20 @@ namespace Switchboard.Core.Database.Sqlite
                 if (!reader.IsDBNull(reader.GetOrdinal("error_message")))
                     rh.ErrorMessage = reader.GetString(reader.GetOrdinal("error_message"));
                 return (rh as T)!;
+            }
+
+            if (type == typeof(AcmeRecord))
+            {
+                AcmeRecord ar = new AcmeRecord
+                {
+                    Id = reader.GetString(reader.GetOrdinal("id")),
+                    Value = reader.GetString(reader.GetOrdinal("value")),
+                    UpdatedUtc = DateTime.Parse(
+                        reader.GetString(reader.GetOrdinal("updated_utc")),
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal)
+                };
+                return (ar as T)!;
             }
 
             if (type == typeof(SchemaVersion))

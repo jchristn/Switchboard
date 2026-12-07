@@ -14,6 +14,7 @@ import {
   ConfirmModal,
   Icons,
 } from '../ui';
+import { redactHeaderRows, redactJsonBody } from '../../utils/redact';
 import './ApiExplorerView.css';
 
 const BODY_METHODS = new Set(['POST', 'PUT', 'PATCH']);
@@ -27,6 +28,9 @@ const CONTENT_TYPES = [
 const HISTORY_LIMIT = 12;
 const OTHER_TAG = '__other__';
 const SYSTEM_TAG = '__system_endpoints__';
+
+// Gateway routes listed as executable operations: one bounded page, narrowed with the route search box.
+const SYSTEM_ROUTES_PAGE = 100;
 
 // Extract {name} path parameters from a route URL pattern so they can be filled in the builder.
 function extractPathParams(path) {
@@ -155,6 +159,23 @@ function prettyJson(text) {
   }
 }
 
+// Turns a failure from getOpenApiSpec into a specific, actionable message. getOpenApiSpec throws an
+// ApiError carrying the HTTP status for a non-OK response, a TypeError when the browser cannot read the
+// response at all (server down, wrong address, or blocked by CORS), and a SyntaxError when the body is
+// not JSON. loadSpec raises an error with code 'shape' when the JSON is not an OpenAPI document.
+export function describeSpecError(err, t) {
+  const status = typeof err?.status === 'number' ? err.status : null;
+  if (err?.code === 'shape') return t('apiExplorer.specErrorShape');
+  if (status === 0 || err?.isNetworkError || (status == null && err instanceof TypeError)) {
+    return t('apiExplorer.specErrorNetwork');
+  }
+  if (status === 401 || status === 403) return t('apiExplorer.specErrorAuth', { status });
+  if (status === 404) return t('apiExplorer.specErrorNotFound');
+  if (status != null) return t('apiExplorer.specErrorHttp', { status });
+  if (err instanceof SyntaxError) return t('apiExplorer.specErrorParse', { detail: err.message });
+  return t('apiExplorer.specErrorUnknown', { detail: err?.message || String(err) });
+}
+
 let rowSeq = 0;
 const newHeaderRow = () => ({ id: `h${(rowSeq += 1)}`, key: '', value: '' });
 
@@ -169,6 +190,15 @@ function ApiExplorerView() {
 
   const [selectedKey, setSelectedKey] = useState(null);
   const [systemOps, setSystemOps] = useState([]);
+  const [systemTotal, setSystemTotal] = useState(0);
+  const [routeSearch, setRouteSearch] = useState('');
+  const [routeQuery, setRouteQuery] = useState('');
+
+  useEffect(() => {
+    if (routeSearch === routeQuery) return undefined;
+    const id = setTimeout(() => setRouteQuery(routeSearch), 300);
+    return () => clearTimeout(id);
+  }, [routeSearch, routeQuery]);
 
   // Request builder state (reset whenever the selected operation changes).
   const [paramValues, setParamValues] = useState({});
@@ -191,10 +221,15 @@ function ApiExplorerView() {
     setLoadError(null);
     try {
       const doc = await apiClient.getOpenApiSpec();
+      if (!doc || typeof doc !== 'object' || !doc.paths || typeof doc.paths !== 'object') {
+        const shapeError = new Error('Not an OpenAPI document');
+        shapeError.code = 'shape';
+        throw shapeError;
+      }
       setSpec(doc);
     } catch (err) {
       setSpec(null);
-      setLoadError(err?.message || t('apiExplorer.specError'));
+      setLoadError(describeSpecError(err, t));
     } finally {
       setLoading(false);
     }
@@ -207,11 +242,13 @@ function ApiExplorerView() {
   // ---- Load the system's configured API endpoints (routes) as executable operations ----
   const loadSystemOps = useCallback(async () => {
     try {
-      const [eps, routes] = await Promise.all([apiClient.getEndpoints(), apiClient.getRoutes()]);
-      const nameByEndpoint = new Map(
-        (Array.isArray(eps) ? eps : []).map((e) => [e.identifier, e.name || e.identifier])
-      );
-      const ops = (Array.isArray(routes) ? routes : []).map((r) => {
+      const routes = await apiClient.enumerateRoutes({
+        maxResults: SYSTEM_ROUTES_PAGE,
+        ordering: 'NameAscending',
+        search: routeQuery.trim() || undefined,
+      });
+      setSystemTotal(routes.totalRecords || 0);
+      const ops = (routes.objects || []).map((r) => {
         const method = String(r.httpMethod || 'GET').toUpperCase();
         const path = r.urlPattern || '/';
         return {
@@ -219,7 +256,7 @@ function ApiExplorerView() {
           method,
           path,
           operationId: '',
-          summary: nameByEndpoint.get(r.endpointIdentifier) || r.endpointIdentifier || '',
+          summary: r.endpointIdentifier || '',
           tags: [SYSTEM_TAG],
           parameters: extractPathParams(path),
           requestBody: null,
@@ -228,8 +265,9 @@ function ApiExplorerView() {
       setSystemOps(ops);
     } catch {
       setSystemOps([]);
+      setSystemTotal(0);
     }
-  }, [apiClient]);
+  }, [apiClient, routeQuery]);
 
   useEffect(() => {
     loadSystemOps();
@@ -411,9 +449,10 @@ function ApiExplorerView() {
         path: selected.path,
         summary: selected.summary,
         paramValues,
-        headerRows: headerRows.filter((r) => r.key.trim()),
+        // Stored in localStorage: secrets in headers and the body are redacted first.
+        headerRows: redactHeaderRows(headerRows.filter((r) => r.key.trim())),
         contentType,
-        bodyText,
+        bodyText: redactJsonBody(bodyText),
         status: res.status,
         ts: Date.now(),
       });
@@ -499,15 +538,27 @@ function ApiExplorerView() {
     return { curl, fetch: fetchSnippet, csharp };
   }, [selected, resolvedUrl, customHeaders, hasBody, bodyText, contentType]);
 
+  const snippetList = [
+    { label: 'cURL', code: snippets.curl, tip: t('apiExplorer.snippetCurlTip') },
+    { label: 'fetch()', code: snippets.fetch, tip: t('apiExplorer.snippetFetchTip') },
+    { label: 'C# HttpClient', code: snippets.csharp, tip: t('apiExplorer.snippetCsharpTip') },
+  ];
+
   // ---- Response formatting ----
   const prettyBody = useMemo(() => (response ? prettyJson(response.body) : null), [response]);
 
   const tabOptions = useMemo(
     () => [
-      { value: 'body', label: t('apiExplorer.tabBody') },
-      { value: 'headers', label: t('apiExplorer.tabHeaders') },
-      { value: 'timing', label: t('apiExplorer.tabTiming') },
-      { value: 'code', label: t('apiExplorer.tabCode') },
+      { value: 'body', label: <span title={t('apiExplorer.tabBodyTip')}>{t('apiExplorer.tabBody')}</span> },
+      {
+        value: 'headers',
+        label: <span title={t('apiExplorer.tabHeadersTip')}>{t('apiExplorer.tabHeaders')}</span>,
+      },
+      {
+        value: 'timing',
+        label: <span title={t('apiExplorer.tabTimingTip')}>{t('apiExplorer.tabTiming')}</span>,
+      },
+      { value: 'code', label: <span title={t('apiExplorer.tabCodeTip')}>{t('apiExplorer.tabCode')}</span> },
     ],
     [t]
   );
@@ -525,11 +576,26 @@ function ApiExplorerView() {
     );
   }
 
-  if (loadError || !spec) {
+  const specUrl = `${base}${apiClient?.basePath || '/_sb/v1.0'}/openapi.json`;
+  const specErrorBanner = loadError ? (
+    <ErrorBanner
+      className="api-explorer__spec-error"
+      message={
+        <>
+          <strong>{t('apiExplorer.specErrorTitle', { url: specUrl })}</strong> {loadError}
+        </>
+      }
+      onRetry={loadSpec}
+    />
+  ) : null;
+
+  // Without the spec there are no management operations, but configured API endpoints can still be
+  // explored; only show the error page alone when there is nothing at all to select.
+  if (!spec && systemOps.length === 0) {
     return (
       <div className="view api-explorer">
         <PageHeader title={t('apiExplorer.title')} subtitle={t('apiExplorer.subtitle')} />
-        <ErrorBanner message={t('apiExplorer.specError')} onRetry={loadSpec} />
+        {specErrorBanner || <ErrorBanner message={t('apiExplorer.specError')} onRetry={loadSpec} />}
         <p className="api-explorer__note">{t('apiExplorer.specErrorNote')}</p>
       </div>
     );
@@ -539,8 +605,11 @@ function ApiExplorerView() {
     <div className="view api-explorer">
       <PageHeader
         title={t('apiExplorer.title')}
-        subtitle={spec.info?.title ? `${spec.info.title} · ${t('apiExplorer.subtitle')}` : t('apiExplorer.subtitle')}
+        subtitle={spec?.info?.title ? `${spec.info.title} · ${t('apiExplorer.subtitle')}` : t('apiExplorer.subtitle')}
       />
+
+      {specErrorBanner}
+      {specErrorBanner && <p className="api-explorer__note">{t('apiExplorer.specErrorPartial')}</p>}
 
       <div className="api-explorer__layout">
         {/* Full-width operation dropdown: categories are optgroups, operations are options */}
@@ -577,14 +646,41 @@ function ApiExplorerView() {
             ))}
           </select>
 
+          <label className="api-explorer__select-label" htmlFor="ax-route-search" title={t('apiExplorer.routeSearchTip')}>
+            {t('apiExplorer.routeSearch')}
+          </label>
+          <input
+            id="ax-route-search"
+            type="search"
+            className="sb-input api-explorer__select"
+            value={routeSearch}
+            onChange={(e) => setRouteSearch(e.target.value)}
+            placeholder={t('apiExplorer.routeSearchPlaceholder')}
+            title={t('apiExplorer.routeSearchTip')}
+          />
+          {systemTotal > systemOps.length && (
+            <p className="api-explorer__hint" role="note" title={t('apiExplorer.routesTruncatedTip')}>
+              {t('apiExplorer.routesTruncated', { shown: systemOps.length, total: systemTotal })}
+            </p>
+          )}
+
           {history.length > 0 && (
-            <Collapsible title={t('apiExplorer.recent')} defaultOpen={false} className="api-explorer__recent">
+            <Collapsible
+              title={<span title={t('apiExplorer.recentTip')}>{t('apiExplorer.recent')}</span>}
+              defaultOpen={false}
+              className="api-explorer__recent"
+            >
               <ul className="api-explorer__recent-list">
                 {history.map((entry, i) => (
                   <li key={`${entry.method}-${entry.path}-${entry.ts}-${i}`}>
                     <button
                       type="button"
                       className="api-explorer__op"
+                      title={t('apiExplorer.recentItemTip', {
+                        method: entry.method,
+                        path: entry.path,
+                        status: entry.status ?? '—',
+                      })}
                       onClick={() => loadFromHistory(entry)}
                     >
                       <MethodBadge method={entry.method} />
@@ -601,68 +697,89 @@ function ApiExplorerView() {
         {/* Request builder, then the response below it */}
         <section className="api-explorer__main" aria-label={t('apiExplorer.requestBuilder')}>
           {!selected ? (
-            <EmptyState
-              icon={<Icons.Terminal size={28} />}
-              message={t('apiExplorer.selectPrompt')}
-              hint={t('apiExplorer.selectHint')}
-            />
+            <div title={t('apiExplorer.selectPromptTip')}>
+              <EmptyState
+                icon={<Icons.Terminal size={28} />}
+                message={t('apiExplorer.selectPrompt')}
+                hint={t('apiExplorer.selectHint')}
+              />
+            </div>
           ) : (
             <>
               <div className="api-explorer__op-header">
                 <div className="api-explorer__op-title">
                   <MethodBadge method={selected.method} />
-                  <span className="api-explorer__op-title-path">{selected.path}</span>
+                  <span className="api-explorer__op-title-path" title={t('apiExplorer.opPathTip')}>
+                    {selected.path}
+                  </span>
                 </div>
                 {selected.summary && (
                   <p className="api-explorer__op-desc">{selected.summary}</p>
                 )}
                 {selected.operationId && (
-                  <p className="api-explorer__op-id">{selected.operationId}</p>
+                  <p className="api-explorer__op-id" title={t('apiExplorer.opIdTip')}>
+                    {selected.operationId}
+                  </p>
                 )}
               </div>
 
               {/* Parameters */}
               {(pathParams.length > 0 || queryParams.length > 0) && (
                 <div className="api-explorer__section">
-                  <h3 className="api-explorer__section-title">{t('apiExplorer.parameters')}</h3>
+                  <h3 className="api-explorer__section-title" title={t('apiExplorer.parametersTip')}>
+                    {t('apiExplorer.parameters')}
+                  </h3>
                   <div className="api-explorer__params">
-                    {[...pathParams, ...queryParams].map((p) => (
-                      <label
-                        key={`${p.in}:${p.name}`}
-                        className="api-explorer__field"
-                        title={t('apiExplorer.paramTip')}
-                      >
-                        <span className="api-explorer__field-label">
-                          <span className="api-explorer__param-name">{p.name}</span>
-                          {p.required && (
-                            <span className="api-explorer__required" title={t('common.required')}>
-                              *
-                            </span>
+                    {[...pathParams, ...queryParams].map((p) => {
+                      const tip = t('apiExplorer.paramTip', {
+                        location: p.in === 'path' ? t('apiExplorer.inPath') : t('apiExplorer.inQuery'),
+                        name: p.name,
+                        required: p.required ? t('apiExplorer.paramRequired') : '',
+                        description: p.description || '',
+                      }).trim();
+                      return (
+                        <label
+                          key={`${p.in}:${p.name}`}
+                          className="api-explorer__field"
+                          title={tip}
+                        >
+                          <span className="api-explorer__field-label">
+                            <span className="api-explorer__param-name">{p.name}</span>
+                            {p.required && (
+                              <span className="api-explorer__required" title={t('apiExplorer.requiredTip')}>
+                                *
+                              </span>
+                            )}
+                            <Badge
+                              tone={p.in === 'path' ? 'accent' : 'info'}
+                              title={p.in === 'path' ? t('apiExplorer.inPathTip') : t('apiExplorer.inQueryTip')}
+                            >
+                              {p.in === 'path' ? t('apiExplorer.inPath') : t('apiExplorer.inQuery')}
+                            </Badge>
+                          </span>
+                          <input
+                            type="text"
+                            className="sb-input api-explorer__mono-input"
+                            title={tip}
+                            value={getParam(p)}
+                            placeholder={p.schema?.example != null ? String(p.schema.example) : ''}
+                            onChange={(e) => setParam(p, e.target.value)}
+                          />
+                          {p.description && (
+                            <span className="api-explorer__field-hint">{p.description}</span>
                           )}
-                          <Badge tone={p.in === 'path' ? 'accent' : 'info'}>
-                            {p.in === 'path' ? t('apiExplorer.inPath') : t('apiExplorer.inQuery')}
-                          </Badge>
-                        </span>
-                        <input
-                          type="text"
-                          className="sb-input api-explorer__mono-input"
-                          title={t('apiExplorer.paramTip')}
-                          value={getParam(p)}
-                          placeholder={p.schema?.example != null ? String(p.schema.example) : ''}
-                          onChange={(e) => setParam(p, e.target.value)}
-                        />
-                        {p.description && (
-                          <span className="api-explorer__field-hint">{p.description}</span>
-                        )}
-                      </label>
-                    ))}
+                        </label>
+                      );
+                    })}
                   </div>
                 </div>
               )}
 
               {/* Headers */}
               <div className="api-explorer__section">
-                <h3 className="api-explorer__section-title">{t('apiExplorer.headers')}</h3>
+                <h3 className="api-explorer__section-title" title={t('apiExplorer.headersTip')}>
+                  {t('apiExplorer.headers')}
+                </h3>
                 <div className="api-explorer__headers">
                   {headerRows.map((row) => (
                     <div key={row.id} className="api-explorer__header-row">
@@ -686,13 +803,19 @@ function ApiExplorerView() {
                         type="button"
                         className="sb-btn sb-btn--ghost api-explorer__icon-btn"
                         onClick={() => removeHeader(row.id)}
-                        aria-label={t('common.delete')}
+                        aria-label={t('apiExplorer.removeHeaderTip')}
+                        title={t('apiExplorer.removeHeaderTip')}
                       >
                         <Icons.Close size={16} />
                       </button>
                     </div>
                   ))}
-                  <button type="button" className="sb-btn sb-btn--ghost" onClick={addHeader}>
+                  <button
+                    type="button"
+                    className="sb-btn sb-btn--ghost"
+                    title={t('apiExplorer.addHeaderTip')}
+                    onClick={addHeader}
+                  >
                     <Icons.Plus size={16} />
                     <span>{t('apiExplorer.addHeader')}</span>
                   </button>
@@ -701,7 +824,9 @@ function ApiExplorerView() {
                   className="api-explorer__field api-explorer__content-type"
                   title={t('apiExplorer.contentTypeTip')}
                 >
-                  <span className="api-explorer__field-label">{t('apiExplorer.contentType')}</span>
+                  <span className="api-explorer__field-label" title={t('apiExplorer.contentTypeTip')}>
+                    {t('apiExplorer.contentType')}
+                  </span>
                   <select
                     className="sb-input"
                     title={t('apiExplorer.contentTypeTip')}
@@ -720,7 +845,9 @@ function ApiExplorerView() {
               {/* Body */}
               {hasBody && (
                 <div className="api-explorer__section">
-                  <h3 className="api-explorer__section-title">{t('apiExplorer.requestBody')}</h3>
+                  <h3 className="api-explorer__section-title" title={t('apiExplorer.requestBodySectionTip')}>
+                    {t('apiExplorer.requestBody')}
+                  </h3>
                   <textarea
                     className="api-explorer__body-editor"
                     title={t('apiExplorer.requestBodyTip')}
@@ -743,15 +870,20 @@ function ApiExplorerView() {
 
               {/* Resolved URL + execute */}
               <div className="api-explorer__section">
-                <h3 className="api-explorer__section-title">{t('apiExplorer.resolvedUrl')}</h3>
+                <h3 className="api-explorer__section-title" title={t('apiExplorer.resolvedUrlTip')}>
+                  {t('apiExplorer.resolvedUrl')}
+                </h3>
                 <div className="api-explorer__url">
-                  <code className="api-explorer__url-text">{resolvedUrl}</code>
-                  <CopyButton value={resolvedUrl} />
+                  <code className="api-explorer__url-text" title={t('apiExplorer.resolvedUrlTip')}>
+                    {resolvedUrl}
+                  </code>
+                  <CopyButton value={resolvedUrl} title={t('apiExplorer.copyUrlTip')} />
                 </div>
                 <div className="api-explorer__actions">
                   <button
                     type="button"
                     className="sb-btn sb-btn--primary"
+                    title={running ? t('apiExplorer.runningTip') : t('apiExplorer.executeTip')}
                     onClick={handleExecute}
                     disabled={running}
                   >
@@ -765,7 +897,7 @@ function ApiExplorerView() {
                     )}
                   </button>
                   {requiresConfirm && (
-                    <span className="api-explorer__warn-note">
+                    <span className="api-explorer__warn-note" title={t('apiExplorer.confirmHintTip')}>
                       <Icons.Warning size={14} /> {t('apiExplorer.confirmHint')}
                     </span>
                   )}
@@ -777,29 +909,35 @@ function ApiExplorerView() {
 
               {response && (
                 <div className="api-explorer__section api-explorer__response">
-                  <div className="api-explorer__response-summary">
-                    <StatusBadge status={response.status} label={`${response.status} ${response.statusText}`} />
-                    <span className="api-explorer__meta">
+                  <div className="api-explorer__response-summary" title={t('apiExplorer.responseTip')}>
+                    <StatusBadge
+                      status={response.status}
+                      label={`${response.status} ${response.statusText}`}
+                      title={t('apiExplorer.responseStatusTip')}
+                    />
+                    <span className="api-explorer__meta" title={t('apiExplorer.durationTip')}>
                       {t('apiExplorer.duration')}: {response.durationMs} ms
                     </span>
-                    <span className="api-explorer__meta">
+                    <span className="api-explorer__meta" title={t('apiExplorer.sizeTip')}>
                       {t('apiExplorer.size')}: {response.bytes} B
                     </span>
                   </div>
 
-                  <Segmented
-                    options={tabOptions}
-                    value={responseTab}
-                    onChange={setResponseTab}
-                    ariaLabel={t('apiExplorer.responseTabs')}
-                  />
+                  <div className="api-explorer__tabs" title={t('apiExplorer.responseTabsTip')}>
+                    <Segmented
+                      options={tabOptions}
+                      value={responseTab}
+                      onChange={setResponseTab}
+                      ariaLabel={t('apiExplorer.responseTabs')}
+                    />
+                  </div>
 
                   {responseTab === 'body' && (
                     <div className="api-explorer__code-block">
                       <div className="api-explorer__code-toolbar">
-                        <CopyButton value={response.body} />
+                        <CopyButton value={response.body} title={t('apiExplorer.copyBodyTip')} />
                       </div>
-                      <pre className="api-explorer__pre">
+                      <pre className="api-explorer__pre" title={t('apiExplorer.tabBodyTip')}>
                         {prettyBody != null ? prettyBody : response.body || t('apiExplorer.emptyBody')}
                       </pre>
                     </div>
@@ -812,14 +950,17 @@ function ApiExplorerView() {
                           value={Object.entries(response.headers)
                             .map(([k, v]) => `${k}: ${v}`)
                             .join('\n')}
+                          title={t('apiExplorer.copyHeadersTip')}
                         />
                       </div>
                       <table className="api-explorer__headers-table">
                         <tbody>
                           {Object.entries(response.headers).map(([k, v]) => (
                             <tr key={k}>
-                              <th scope="row">{k}</th>
-                              <td>{v}</td>
+                              <th scope="row" title={t('apiExplorer.headerRowTip', { name: k })}>
+                                {k}
+                              </th>
+                              <td title={v}>{v}</td>
                             </tr>
                           ))}
                         </tbody>
@@ -830,17 +971,17 @@ function ApiExplorerView() {
                   {responseTab === 'timing' && (
                     <dl className="api-explorer__timing">
                       <div>
-                        <dt>{t('apiExplorer.status')}</dt>
+                        <dt title={t('apiExplorer.responseStatusTip')}>{t('apiExplorer.status')}</dt>
                         <dd>
                           {response.status} {response.statusText}
                         </dd>
                       </div>
                       <div>
-                        <dt>{t('apiExplorer.duration')}</dt>
+                        <dt title={t('apiExplorer.durationTip')}>{t('apiExplorer.duration')}</dt>
                         <dd>{response.durationMs} ms</dd>
                       </div>
                       <div>
-                        <dt>{t('apiExplorer.size')}</dt>
+                        <dt title={t('apiExplorer.sizeTip')}>{t('apiExplorer.size')}</dt>
                         <dd>{response.bytes} B</dd>
                       </div>
                     </dl>
@@ -848,17 +989,20 @@ function ApiExplorerView() {
 
                   {responseTab === 'code' && (
                     <div className="api-explorer__snippets">
-                      {[
-                        { label: 'cURL', code: snippets.curl },
-                        { label: 'fetch()', code: snippets.fetch },
-                        { label: 'C# HttpClient', code: snippets.csharp },
-                      ].map((snip) => (
+                      {snippetList.map((snip) => (
                         <div className="api-explorer__code-block" key={snip.label}>
                           <div className="api-explorer__code-toolbar">
-                            <span className="api-explorer__code-label">{snip.label}</span>
-                            <CopyButton value={snip.code} />
+                            <span className="api-explorer__code-label" title={snip.tip}>
+                              {snip.label}
+                            </span>
+                            <CopyButton
+                              value={snip.code}
+                              title={t('apiExplorer.copySnippetTip', { name: snip.label })}
+                            />
                           </div>
-                          <pre className="api-explorer__pre">{snip.code}</pre>
+                          <pre className="api-explorer__pre" title={t('apiExplorer.codeSectionTip')}>
+                            {snip.code}
+                          </pre>
                         </div>
                       ))}
                     </div>
@@ -869,19 +1013,24 @@ function ApiExplorerView() {
               {/* Generated code is also available before executing. */}
               {!response && !responseError && (
                 <div className="api-explorer__section">
-                  <h3 className="api-explorer__section-title">{t('apiExplorer.tabCode')}</h3>
+                  <h3 className="api-explorer__section-title" title={t('apiExplorer.codeSectionTip')}>
+                    {t('apiExplorer.tabCode')}
+                  </h3>
                   <div className="api-explorer__snippets">
-                    {[
-                      { label: 'cURL', code: snippets.curl },
-                      { label: 'fetch()', code: snippets.fetch },
-                      { label: 'C# HttpClient', code: snippets.csharp },
-                    ].map((snip) => (
+                    {snippetList.map((snip) => (
                       <div className="api-explorer__code-block" key={snip.label}>
                         <div className="api-explorer__code-toolbar">
-                          <span className="api-explorer__code-label">{snip.label}</span>
-                          <CopyButton value={snip.code} />
+                          <span className="api-explorer__code-label" title={snip.tip}>
+                              {snip.label}
+                            </span>
+                          <CopyButton
+                              value={snip.code}
+                              title={t('apiExplorer.copySnippetTip', { name: snip.label })}
+                            />
                         </div>
-                        <pre className="api-explorer__pre">{snip.code}</pre>
+                        <pre className="api-explorer__pre" title={t('apiExplorer.codeSectionTip')}>
+                            {snip.code}
+                          </pre>
                       </div>
                     ))}
                   </div>

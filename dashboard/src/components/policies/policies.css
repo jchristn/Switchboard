@@ -31,6 +31,13 @@
   cursor: pointer;
 }
 
+/* Long section names (German compounds, for example) wrap or hyphenate instead of overflowing. */
+.pol-nav__item > span:first-child {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+}
+
 .pol-nav__item:hover {
   background-color: var(--color-bg-tertiary);
   color: var(--color-text-primary);
@@ -43,6 +50,7 @@
 }
 
 .pol-nav__count {
+  flex-shrink: 0;
   font-size: var(--font-size-xs, 0.75rem);
   padding-inline: var(--spacing-2);
   border-radius: 999px;
@@ -184,6 +192,13 @@
   list-style: none;
 }
 
+/* Chip values (content types, hosts, CIDRs) are technical strings: keep them left-to-right in RTL layouts. */
+.pol-chip code,
+.pol-compress__table code {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
 .pol-chip {
   display: inline-flex;
   align-items: center;
@@ -277,7 +292,7 @@
 
 .pol-warning {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--spacing-1);
   margin: 0;
   color: var(--color-warning);
@@ -320,6 +335,24 @@
   margin-block-start: var(--spacing-3);
 }
 
+/* API key endpoint picker (credential modal). Laid out like any other modal field: label, help text
+   directly beneath it, then the choices, with no extra box padding above the help text. */
+.pol-picker {
+  gap: var(--spacing-2);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.pol-picker > legend {
+  margin-block-end: var(--spacing-2);
+  padding: 0;
+}
+
+.pol-picker > .form-hint {
+  margin-block-start: 0;
+}
+
 .pol-picker__list {
   display: flex;
   flex-direction: column;
@@ -345,4 +378,163 @@
   .pol-row--template {
     grid-template-columns: 1fr 1fr;
   }
+}
+
+.pol-picker__add {
+  margin-block: var(--spacing-2) 0;
+}
+
+/* Response compression section */
+.pol-compress__encs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pol-compress__enc {
+  display: grid;
+  grid-template-columns: 1.5rem minmax(0, 1fr) 5rem 4.5rem;
+  align-items: center;
+  gap: var(--spacing-2);
+  min-block-size: 36px;
+  padding: var(--spacing-1) var(--spacing-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background-color: var(--color-bg-secondary);
+}
+
+.pol-compress__enc--off {
+  background-color: transparent;
+  border-style: dashed;
+  color: var(--color-text-secondary);
+}
+
+.pol-compress__rank {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  border-radius: 999px;
+  background-color: var(--color-primary);
+  color: var(--color-text-inverse, #fff);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+}
+
+.pol-compress__enc--off .pol-compress__rank {
+  background-color: transparent;
+}
+
+.pol-compress__token {
+  justify-self: start;
+  color: var(--color-text-secondary);
+}
+
+.pol-compress__moves {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--spacing-1);
+}
+
+.pol-compress__table {
+  inline-size: 100%;
+  border-collapse: collapse;
+  font-size: var(--font-size-sm);
+}
+
+.pol-compress__table th,
+.pol-compress__table td {
+  padding: var(--spacing-1) var(--spacing-2);
+  border-block-end: 1px solid var(--color-border);
+  text-align: start;
+  vertical-align: middle;
+}
+
+.pol-compress__table th {
+  color: var(--color-text-secondary);
+  font-weight: 600;
+}
+
+.pol-compress__table tr:last-child td {
+  border-block-end: 0;
+}
+
+.pol-compress__try {
+  max-inline-size: 260px;
+}
+
+.pol-compress__result code {
+  padding: 1px 6px;
+  border-radius: var(--radius-sm, 4px);
+  background-color: var(--color-success-light, rgba(34, 197, 94, 0.12));
+  color: var(--color-success);
+  font-weight: 600;
+}
+
+.pol-warning > svg {
+  flex-shrink: 0;
+  margin-block-start: 0.2em;
+}
+
+/* ---- Response cache panel (Settings) ---- */
+
+.pol-cache {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3);
+}
+
+.pol-cache__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--spacing-3);
+}
+
+.pol-cache__header .pol-help {
+  margin: 0;
+}
+
+.pol-cache__stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: var(--spacing-2);
+  margin: 0;
+}
+
+.pol-cache__stat {
+  padding: var(--spacing-2) var(--spacing-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md, 6px);
+}
+
+.pol-cache__stat dt {
+  font-size: var(--font-size-xs, 0.75rem);
+  color: var(--color-text-secondary);
+}
+
+.pol-cache__stat dd {
+  margin: 0;
+  font-size: var(--font-size-lg, 1.125rem);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Automatic TLS (ACME) status panel; shares the cache panel's header and stat tiles. */
+.pol-acme {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3);
+}
+
+.pol-acme__stats {
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+}
+
+.pol-acme__value {
+  font-size: var(--font-size-sm, 0.875rem) !important;
+  overflow-wrap: anywhere;
 }

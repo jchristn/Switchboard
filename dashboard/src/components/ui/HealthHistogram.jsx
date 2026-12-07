@@ -33,14 +33,29 @@ export function HealthHistogram({ history, slots = 10, width, height = 24 }) {
   const style = { height: `${height}px`, gap: `${BAR_GAP}px` };
   if (width) style.width = `${width}px`;
 
+  const okCount = recent.filter((r) => r.success).length;
+  const failCount = recent.length - okCount;
+  const summary = t('health.histogramTip', {
+    slots,
+    count: recent.length,
+    ok: okCount,
+    fail: failCount,
+  });
+
   return (
-    <div className="sb-hh" style={style} role="img" aria-label={t('health.healthHistory')}>
+    <div className="sb-hh" style={style} role="img" aria-label={summary} title={summary}>
       {cells.map((r, i) => {
         const tone = r == null ? 'empty' : r.success ? 'ok' : 'fail';
-        const title = r == null
-          ? t('health.noData')
-          : `${new Date(r.timestampUtc).toLocaleTimeString()} — ${r.success ? 'ok' : 'fail'}`;
-        return <span key={i} className={`sb-hh-bar sb-hh-bar--${tone}`} title={title} />;
+        // Position counted from the newest check (1 = most recent).
+        const age = cells.length - i;
+        const title =
+          r == null
+            ? t('health.slotEmptyTip', { position: age, slots })
+            : t(r.success ? 'health.slotOkTip' : 'health.slotFailTip', {
+                time: fmtTime(r.timestampUtc) || '—',
+                position: age,
+              });
+        return <span key={i} className={`sb-hh-bar sb-hh-bar--${tone}`} title={title} data-testid="hh-slot" />;
       })}
     </div>
   );
@@ -76,49 +91,51 @@ export function HealthDetailModal({ open, onClose, health }) {
   }
 
   const timestamps = [
-    { label: t('health.firstCheck'), value: fmtTime(health.firstCheckUtc) },
-    { label: t('health.lastCheck'), value: fmtTime(health.lastCheckUtc) },
-    { label: t('health.lastHealthy'), value: fmtTime(health.lastHealthyUtc) },
-    { label: t('health.lastUnhealthy'), value: fmtTime(health.lastUnhealthyUtc) },
+    { label: t('health.firstCheck'), tip: t('health.firstCheckTip'), value: fmtTime(health.firstCheckUtc) },
+    { label: t('health.lastCheck'), tip: t('health.lastCheckTip'), value: fmtTime(health.lastCheckUtc) },
+    { label: t('health.lastHealthy'), tip: t('health.lastHealthyTip'), value: fmtTime(health.lastHealthyUtc) },
+    { label: t('health.lastUnhealthy'), tip: t('health.lastUnhealthyTip'), value: fmtTime(health.lastUnhealthyUtc) },
   ];
 
   return (
     <Modal open={open} onClose={onClose} size="large" title={t('health.titleFor', { name: health.name || health.identifier })}>
       <div className="sb-health-modal">
         <div className="sb-health-stats">
-          <div className="sb-health-stat">
+          <div className="sb-health-stat" title={t('health.statusTip')}>
             <div className="sb-health-stat__label">{t('health.status')}</div>
             <div className="sb-health-stat__value">
               <HealthBadge healthy={!!health.isHealthy} />
             </div>
           </div>
-          <div className="sb-health-stat">
+          <div className="sb-health-stat" title={t('health.uptimeTip')}>
             <div className="sb-health-stat__label">{t('health.uptime')}</div>
             <div className="sb-health-stat__value">{uptimePct}</div>
           </div>
-          <div className="sb-health-stat">
+          <div className="sb-health-stat" title={t('health.historySpanTip')}>
             <div className="sb-health-stat__label">{t('health.historySpan')}</div>
             <div className="sb-health-stat__value">{spanStr}</div>
           </div>
-          <div className="sb-health-stat">
+          <div className="sb-health-stat" title={t('health.consecutiveOkTip')}>
             <div className="sb-health-stat__label">{t('health.consecutiveOk')}</div>
             <div className="sb-health-stat__value sb-health-stat__value--ok">{health.consecutiveSuccesses ?? 0}</div>
           </div>
-          <div className="sb-health-stat">
+          <div className="sb-health-stat" title={t('health.consecutiveFailTip')}>
             <div className="sb-health-stat__label">{t('health.consecutiveFail')}</div>
             <div className="sb-health-stat__value sb-health-stat__value--fail">{health.consecutiveFailures ?? 0}</div>
           </div>
         </div>
 
         {health.lastError && (
-          <div className="sb-health-error">
+          <div className="sb-health-error" title={t('health.lastErrorTip')}>
             <div className="sb-health-error__label">{t('health.lastError')}</div>
             <div className="sb-health-error__message">{health.lastError}</div>
           </div>
         )}
 
         <div className="sb-health-section">
-          <div className="sb-health-section__label">{t('health.healthHistory')}</div>
+          <div className="sb-health-section__label" title={t('health.healthHistorySectionTip')}>
+            {t('health.healthHistory')}
+          </div>
           <div className="sb-health-histogram-box">
             <HealthHistogram history={history} slots={40} height={36} />
           </div>
@@ -126,7 +143,7 @@ export function HealthDetailModal({ open, onClose, health }) {
 
         <div className="sb-health-timestamps">
           {timestamps.map((ts) => (
-            <div key={ts.label} className="sb-health-timestamp">
+            <div key={ts.label} className="sb-health-timestamp" title={ts.tip}>
               <span className="sb-health-timestamp__label">{ts.label}</span>
               <span className="sb-health-timestamp__value">{ts.value || t('health.notAvailable')}</span>
             </div>

@@ -1,0 +1,325 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import i18n from '../../i18n';
+import { ApiError } from '../../utils/api';
+
+const mocks = vi.hoisted(() => ({
+  auth: { apiClient: null, serverUrl: 'http://gw.test:8000', isAdmin: true },
+  app: { showSuccess: () => {}, showError: () => {} },
+}));
+
+vi.mock('../../context/AuthContext', () => ({ useAuth: () => mocks.auth }));
+vi.mock('../../context/AppContext', () => ({ useApp: () => mocks.app }));
+
+import OverviewView from './OverviewView';
+import HistoryView from './HistoryView';
+import RequestDetailsModal from './RequestDetailsModal';
+import ObservabilityView from './ObservabilityView';
+import ApiExplorerView, { describeSpecError } from './ApiExplorerView';
+import { historyQueryFilters } from './HistoryView';
+import { page, pagedFrom } from '../../test/enumeration';
+
+const t = (key, opts) => i18n.t(key, opts);
+
+const inRouter = (node) => render(<MemoryRouter>{node}</MemoryRouter>);
+
+const historyRecord = {
+  requestId: 'req-1',
+  timestampUtc: '2026-12-01T10:15:30Z',
+  httpMethod: 'GET',
+  requestPath: '/api/things',
+  queryString: '?page=2',
+  statusCode: 503,
+  durationMs: 1234,
+  clientIp: '10.0.0.5',
+  requestBodySize: 0,
+  responseBodySize: 20,
+  responseBody: '{"error":"unavailable"}',
+  requestHeaders: { Accept: 'application/json' },
+  responseHeaders: { 'Content-Type': 'application/json' },
+  wasAuthenticated: true,
+  endpointIdentifier: 'ep-1',
+  originIdentifier: null,
+};
+
+beforeEach(() => {
+  localStorage.clear();
+});
+
+describe('OverviewView', () => {
+  function overviewClient({ unhealthy = false, failures = 0 } = {}) {
+    return {
+      enumerateOrigins: vi.fn().mockResolvedValue(page([{ identifier: 'o1', name: 'Origin 1' }], { maxResults: 1, totalRecords: 1 })),
+      enumerateEndpoints: vi.fn().mockResolvedValue(page([{ identifier: 'ep-1' }], { maxResults: 1, totalRecords: 1 })),
+      getHistoryStats: vi.fn().mockResolvedValue({ totalRequests: 10, failedRequests: failures, successRate: 100 }),
+      enumerateCredentials: vi.fn().mockResolvedValue(page([], { maxResults: 1 })),
+      enumerateBlockedHeaders: vi.fn().mockResolvedValue(page([], { maxResults: 1 })),
+      getHistoryTimeseries: vi.fn().mockResolvedValue({
+        buckets: [{ bucketStartUtc: new Date().toISOString(), total: 10, success: 10 - failures, failure: failures, avgDurationMs: 5 }],
+      }),
+      enumerateOriginsHealth: vi.fn().mockResolvedValue(page([{ identifier: 'o1', name: 'Origin 1', isHealthy: !unhealthy }])),
+    };
+  }
+
+  it('counts with one maxResults=1 request per collection and reads totalRecords', async () => {
+    const c = overviewClient();
+    c.enumerateOrigins.mockResolvedValue(page([{ identifier: 'o1' }], { maxResults: 1, totalRecords: 4321 }));
+    mocks.auth.apiClient = c;
+    inRouter(<OverviewView />);
+    expect(await screen.findByText('4,321')).toBeInTheDocument();
+    for (const fn of ['enumerateOrigins', 'enumerateEndpoints', 'enumerateCredentials', 'enumerateBlockedHeaders']) {
+      expect(c[fn]).toHaveBeenCalledTimes(1);
+      expect(c[fn].mock.calls[0][0]).toEqual({ maxResults: 1 });
+    }
+  });
+
+  it('centers the healthy attention state in the full card and gives every KPI a tooltip', async () => {
+    mocks.auth.apiClient = overviewClient();
+    const { container } = inRouter(<OverviewView />);
+    const message = await screen.findByText(t('overview.attentionNone'));
+
+    const card = message.closest('section');
+    expect(card).toHaveClass('ov-panel--attention-empty');
+    const wrapper = message.closest('.ov-attention-empty');
+    expect(wrapper).toHaveAttribute('title', t('overview.attentionNoneTip'));
+    expect(wrapper.parentElement).toBe(card);
+
+    const kpiTips = [...container.querySelectorAll('.ov-kpi')].map((el) => el.getAttribute('title'));
+    expect(kpiTips).toHaveLength(7);
+    expect(kpiTips).toContain(t('overview.kpiSuccessRateTip'));
+    kpiTips.forEach((tip) => expect(tip.length).toBeGreaterThan(40));
+
+    container.querySelectorAll('.ov-action').forEach((btn) => expect(btn.title).not.toBe(''));
+  });
+
+  it('gives attention items an explanatory tooltip', async () => {
+    mocks.auth.apiClient = overviewClient({ unhealthy: true, failures: 2 });
+    inRouter(<OverviewView />);
+    const item = await screen.findByText(t('overview.attnUnhealthyOrigin', { name: 'Origin 1' }));
+    expect(item.closest('button')).toHaveAttribute('title', t('overview.attnUnhealthyOriginTip'));
+    const failures = screen.getByText(t('overview.attnFailures', { count: 2 }));
+    expect(failures.closest('button')).toHaveAttribute('title', t('overview.attnFailuresTip'));
+    expect(failures.closest('section')).not.toHaveClass('ov-panel--attention-empty');
+  });
+});
+
+describe('HistoryView', () => {
+  function historyClient(records = [historyRecord]) {
+    return {
+      getHistoryStats: vi.fn().mockResolvedValue({ totalRequests: 1, failedRequests: 1, successRate: 0 }),
+      getHistoryTimeseries: vi.fn().mockResolvedValue({ buckets: [] }),
+      enumerateHistory: vi.fn().mockResolvedValue(page(records, { maxResults: 50, totalRecords: 120 })),
+      enumerateEndpoints: vi.fn(pagedFrom([{ identifier: 'ep-1', name: 'One' }])),
+      enumerateOrigins: vi.fn(pagedFrom([])),
+    };
+  }
+  const lastQuery = (c) => c.enumerateHistory.mock.calls.at(-1)[0];
+
+  it('puts tooltips on column headers, cells, filters, and KPIs', async () => {
+    mocks.auth.apiClient = historyClient();
+    const { container } = inRouter(<HistoryView />);
+    await screen.findByText('/api/things');
+
+    const headers = [...container.querySelectorAll('thead th[scope="col"]')];
+    expect(headers.length).toBe(8);
+    headers.forEach((th) => expect(th.getAttribute('title')).toBeTruthy());
+    expect(headers.map((th) => th.title)).toContain(t('history.colStatusTip'));
+
+    expect(screen.getByText('503')).toHaveAttribute('title', t('history.status5xxTip', { code: 503 }));
+    expect(screen.getByText('10.0.0.5').getAttribute('title')).toContain('10.0.0.5');
+    const when = container.querySelector('tbody td span[title*="UTC"]');
+    expect(when.title).toContain('2026-12-01 10:15:30');
+
+    const titles = new Set([...container.querySelectorAll('[title]')].map((el) => el.getAttribute('title')));
+    ['filterMethodTip', 'filterStatusTip', 'filterPathTip', 'filterFromTip', 'filterToTip', 'filterEndpointTip', 'filterOriginTip'].forEach((key) => {
+      expect(titles.has(t(`history.${key}`))).toBe(true);
+    });
+    expect(container.querySelectorAll('.history-kpi[title]').length).toBe(4);
+  });
+
+  it('pages on the server and shows the server total', async () => {
+    const c = historyClient();
+    mocks.auth.apiClient = c;
+    const { container } = inRouter(<HistoryView />);
+    await screen.findByText('/api/things');
+    expect(lastQuery(c)).toMatchObject({ page: 1, pageSize: 50 });
+    expect(container.querySelector('.sb-pagination, [class*="pagination"]').textContent).toContain('120');
+    fireEvent.click(screen.getByRole('button', { name: t('table.nextPage') }));
+    await waitFor(() => expect(lastQuery(c).page).toBe(2));
+  });
+
+  it('sends every filter to the server and never calls the removed recent/failed routes', async () => {
+    const c = historyClient();
+    mocks.auth.apiClient = c;
+    const { container } = inRouter(<HistoryView />);
+    await screen.findByText('/api/things');
+    const byTip = (sel, key) => [...container.querySelectorAll(sel)].find((el) => el.getAttribute('title') === t(key));
+    fireEvent.change(byTip('select', 'history.filterMethodTip'), { target: { value: 'POST' } });
+    fireEvent.change(byTip('input', 'history.filterStatusTip'), { target: { value: '5xx' } });
+    fireEvent.change(byTip('input', 'history.filterPathTip'), { target: { value: '/api' } });
+    fireEvent.click(screen.getByLabelText(t('history.failedOnly')));
+    await waitFor(() =>
+      expect(lastQuery(c).filters).toMatchObject({ method: 'POST', status: '5xx', search: '/api', success: false })
+    );
+    expect(lastQuery(c).page).toBe(1);
+    const box = screen.getByRole('combobox', { name: t('history.filterEndpoint') });
+    fireEvent.focus(box);
+    fireEvent.change(box, { target: { value: 'ep' } });
+    fireEvent.click(await screen.findByRole('option', { name: /ep-1/ }));
+    await waitFor(() => expect(lastQuery(c).filters.endpoint).toBe('ep-1'));
+    expect(c.getRecentHistory).toBeUndefined();
+    expect(c.getFailedHistory).toBeUndefined();
+  });
+
+  it('the Failures KPI asks the server for success=false', async () => {
+    const c = historyClient();
+    mocks.auth.apiClient = c;
+    inRouter(<HistoryView />);
+    await screen.findByText('/api/things');
+    fireEvent.click(screen.getByText(t('history.kpiFailures')).closest('button') || screen.getByText(t('history.kpiFailures')));
+    await waitFor(() => expect(lastQuery(c).filters).toMatchObject({ success: false }));
+  });
+
+  it('builds the server query from the filter bar', () => {
+    expect(historyQueryFilters({ method: '', status: 'abc', path: ' ', from: '', to: '', failedOnly: false, endpoint: '', origin: '' })).toEqual({
+      method: undefined,
+      status: undefined,
+      success: undefined,
+      endpoint: undefined,
+      origin: undefined,
+      search: undefined,
+      createdAfterUtc: undefined,
+      createdBeforeUtc: undefined,
+    });
+    const q = historyQueryFilters({ method: 'GET', status: '4xx,!404', path: ' /x ', from: '2026-01-01T00:00', to: '', failedOnly: true, endpoint: 'ep', origin: 'o' });
+    expect(q).toMatchObject({ method: 'GET', status: '4xx,!404', success: false, endpoint: 'ep', origin: 'o', search: '/x' });
+    expect(q.createdAfterUtc).toBe(new Date('2026-01-01T00:00').toISOString());
+  });
+});
+
+describe('RequestDetailsModal', () => {
+  it('explains each field and value', () => {
+    render(<RequestDetailsModal open record={historyRecord} onClose={() => {}} onViewJson={() => {}} />);
+    expect(screen.getByText(t('history.requestId'))).toHaveAttribute('title', t('history.requestIdTip'));
+    expect(screen.getByText(t('history.requestHeaders'))).toHaveAttribute('title', t('history.requestHeadersTip'));
+    expect(screen.getByText(t('history.responseBody'))).toHaveAttribute('title', t('history.responseBodyTip'));
+    expect(screen.getByRole('button', { name: t('common.viewJson') })).toHaveAttribute('title', t('history.viewJsonTip'));
+    expect(screen.getByText(t('common.none'))).toHaveAttribute('title', t('history.noneValueTip'));
+    expect(screen.getByText(t('common.yes'))).toHaveAttribute('title', t('history.authenticatedValueTip'));
+    expect(screen.getByRole('button', { name: t('history.copyUrlTip') })).toBeInTheDocument();
+  });
+});
+
+describe('ObservabilityView', () => {
+  it('describes each tool and setting', async () => {
+    mocks.auth.apiClient = {
+      getSettings: vi.fn().mockResolvedValue({
+        telemetry: { enable: true, metrics: { enable: true, exportIntervalMs: 5000 }, traces: { enable: true, samplingRatio: 1 }, logs: { enable: false }, otlp: {} },
+      }),
+    };
+    const { container } = inRouter(<ObservabilityView />);
+    await screen.findByText('Grafana');
+    expect(screen.getByText('Tempo')).toHaveAttribute('title', t('observability.tempoTip'));
+    expect(screen.getByText('Prometheus')).toHaveAttribute('title', t('observability.prometheusTip'));
+    expect(container.querySelectorAll('.obs-kpi[title]').length).toBe(4);
+    expect(screen.getByText(t('observability.traces'))).toHaveAttribute('title', t('observability.tracesSignalTip'));
+  });
+});
+
+describe('ApiExplorerView', () => {
+  const spec = {
+    openapi: '3.0.1',
+    info: { title: 'Switchboard Management API' },
+    tags: [{ name: 'Origins' }],
+    paths: {
+      '/v1.0/origins/{id}': {
+        get: {
+          tags: ['Origins'],
+          summary: 'Read origin',
+          operationId: 'GetOrigin',
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        },
+      },
+    },
+  };
+
+  function explorerClient(specImpl, routes = []) {
+    return {
+      getOpenApiSpec: vi.fn().mockImplementation(specImpl),
+      enumerateRoutes: vi.fn().mockResolvedValue(page(routes)),
+      execute: vi.fn(),
+    };
+  }
+
+  it('classifies spec load failures', () => {
+    expect(describeSpecError(new TypeError('Failed to fetch'), t)).toBe(t('apiExplorer.specErrorNetwork'));
+    expect(describeSpecError(new ApiError(0, null), t)).toBe(t('apiExplorer.specErrorNetwork'));
+    expect(describeSpecError(new ApiError(401, null), t)).toBe(t('apiExplorer.specErrorAuth', { status: 401 }));
+    expect(describeSpecError(new ApiError(404, null), t)).toBe(t('apiExplorer.specErrorNotFound'));
+    expect(describeSpecError(new ApiError(500, null), t)).toContain('500');
+    expect(describeSpecError(new SyntaxError('Unexpected token <'), t)).toContain('Unexpected token <');
+    const shape = new Error('x');
+    shape.code = 'shape';
+    expect(describeSpecError(shape, t)).toBe(t('apiExplorer.specErrorShape'));
+  });
+
+  it('shows the specific error and the spec URL when the spec cannot be fetched', async () => {
+    mocks.auth.apiClient = explorerClient(() => Promise.reject(new TypeError('Failed to fetch')));
+    inRouter(<ApiExplorerView />);
+    expect(await screen.findByText(t('apiExplorer.specErrorNetwork'), { exact: false })).toBeInTheDocument();
+    expect(screen.getByText(t('apiExplorer.specErrorTitle', { url: 'http://gw.test:8000/_sb/v1.0/openapi.json' }))).toBeInTheDocument();
+  });
+
+  it('reports a 401 with its status', async () => {
+    mocks.auth.apiClient = explorerClient(() => Promise.reject(new ApiError(401, null)));
+    inRouter(<ApiExplorerView />);
+    expect(await screen.findByText(/HTTP 401/)).toBeInTheDocument();
+  });
+
+  it('rejects JSON that is not an OpenAPI document', async () => {
+    mocks.auth.apiClient = explorerClient(() => Promise.resolve({ hello: 'world' }));
+    inRouter(<ApiExplorerView />);
+    expect(await screen.findByText(t('apiExplorer.specErrorShape'), { exact: false })).toBeInTheDocument();
+  });
+
+  it('keeps configured endpoints usable when the spec fails', async () => {
+    mocks.auth.apiClient = explorerClient(
+      () => Promise.reject(new ApiError(404, null)),
+      [{ endpointIdentifier: 'ep-1', httpMethod: 'GET', urlPattern: '/things' }]
+    );
+    inRouter(<ApiExplorerView />);
+    expect(await screen.findByText(t('apiExplorer.specErrorPartial'))).toBeInTheDocument();
+    expect(screen.getByRole('combobox')).toBeInTheDocument();
+  });
+
+  it('works when the spec loads and puts tooltips on the builder controls', async () => {
+    mocks.auth.apiClient = explorerClient(() => Promise.resolve(spec));
+    mocks.auth.apiClient.execute.mockResolvedValue({
+      status: 200,
+      statusText: 'OK',
+      headers: { 'content-type': 'application/json' },
+      body: '{"ok":true}',
+      durationMs: 12,
+      bytes: 11,
+    });
+    const { container } = inRouter(<ApiExplorerView />);
+    const select = await screen.findByRole('combobox');
+    expect(select).toHaveAttribute('title', t('apiExplorer.operationsTip'));
+    fireEvent.change(select, { target: { value: 'GET /v1.0/origins/{id}' } });
+
+    const input = container.querySelector('.api-explorer__mono-input');
+    expect(input.title).toContain('"id"');
+    fireEvent.change(input, { target: { value: 'abc' } });
+    expect(screen.getByText('http://gw.test:8000/v1.0/origins/abc')).toHaveAttribute('title', t('apiExplorer.resolvedUrlTip'));
+    expect(screen.getByRole('button', { name: t('apiExplorer.copyUrlTip') })).toBeInTheDocument();
+    expect(screen.getByText('cURL')).toHaveAttribute('title', t('apiExplorer.snippetCurlTip'));
+
+    const send = screen.getByRole('button', { name: t('apiExplorer.execute') });
+    expect(send).toHaveAttribute('title', t('apiExplorer.executeTip'));
+    fireEvent.click(send);
+    await waitFor(() => expect(mocks.auth.apiClient.execute).toHaveBeenCalledWith('GET', '/v1.0/origins/abc', expect.any(Object)));
+    expect(await screen.findByText(`${t('apiExplorer.duration')}: 12 ms`)).toHaveAttribute('title', t('apiExplorer.durationTip'));
+    expect(container.querySelector('.api-explorer__tabs')).toHaveAttribute('title', t('apiExplorer.responseTabsTip'));
+  });
+});

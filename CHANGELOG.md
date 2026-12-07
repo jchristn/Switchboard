@@ -8,7 +8,7 @@ v6.0.0
 
 A major release. v6.0.0 adds the edge features most gateways ship with (header rules, per-client rate
 limiting, trusted proxies, configurable CORS, built-in API key and JWT authentication, IP filtering,
-WebSockets, host routing, maintenance mode), makes session affinity stable, and moves to .NET 10. Every
+WebSockets, host routing, maintenance mode, response caching), makes session affinity stable, and moves to .NET 10. Every
 policy is documented field by field in the new [POLICIES.md](POLICIES.md). Read
 [Breaking changes](#breaking-changes-in-v600) before upgrading.
 
@@ -19,8 +19,18 @@ policy is documented field by field in the new [POLICIES.md](POLICIES.md). Read
 - Library dependencies: Microsoft.Data.SqlClient 7.1.1 -> 8.0.0, Microsoft.Data.Sqlite 10.0.12 -> 11.0.0,
   MySqlConnector 2.6.2 -> 3.0.0, Npgsql 10.0.3 -> 11.0.0, OpenTelemetry and
   OpenTelemetry.Exporter.OpenTelemetryProtocol 1.19.1 -> 1.21.0, RestWrapper 3.3.1 -> 3.3.3, SyslogLogging
-  2.3.1 -> 2.4.2, Watson 7.2.2 -> 7.3.3
+  2.3.1 -> 2.4.2, Watson 7.2.2 -> 8.0.1
+- Watson 8.0.1 sends the certificate chain in the TLS handshake (TCP and QUIC). A `PfxCertificateFile` that
+  holds the intermediates (a full-chain PFX) now serves them automatically, with no configuration change, so
+  clients that do not already have the intermediate can validate the listener's certificate. Before, only the
+  leaf certificate was sent unless the operating system happened to find the intermediates
+- Watson 8.0.0 dispatches HTTP/2 and HTTP/3 requests as soon as their headers arrive
+  (`Webserver.Protocols.StreamRequestBodies`, which Switchboard always turns on). gRPC request bodies are relayed
+  as they arrive; every other HTTP/2 and HTTP/3 request body is read in full before any policy runs, as before.
+  Watson 8 also drops its request-only and `Cache-Control: no-cache` default response headers; Switchboard
+  still removes them from `Webserver.Headers.DefaultHeaders` in settings files written by earlier versions
 - New dependency: Microsoft.IdentityModel.JsonWebTokens 8.25.0, for JWT validation
+- New dependency: StackExchange.Redis 3.5.0, for the Redis response cache store
 - The Microsoft.Data.SqlClient update removes the vulnerable `System.Security.Cryptography.Pkcs` transitive
   dependency (GHSA-846f-f764-76mx, high; GHSA-2fmv-rv2c-59x7, moderate)
 - Test dependencies: Touchstone 0.2.0 -> 1.1.0 (the xUnit host moves from the deprecated
@@ -73,6 +83,25 @@ policy is documented field by field in the new [POLICIES.md](POLICIES.md). Read
 - **Connection pooling and DNS re-resolution.** Each origin uses a pooled keep-alive `SocketsHttpHandler`.
   Origin `Connection.DnsRefreshSeconds` (default 300) recycles pooled connections so a hostname that moves is
   re-resolved without a restart; `IdleConnectionSeconds` and `MaxConnections` are also configurable
+- **Origin HTTP version.** Origin `Connection.Protocol` picks the HTTP version used to reach the origin:
+  `Http11` (default), `Http2` (ALPN over https, prior-knowledge h2c over http), `Http3` (https only; needs QUIC
+  on the host), or `MatchClient`. `ProtocolFallback` (default true) allows a lower version when the origin does
+  not negotiate the chosen one. Health checks use the same version, and `switchboard_origin_requests_total`
+  gains a `protocol` label
+- **POST and PATCH fail over when the origin never got them.** When the connection to an origin is refused, DNS
+  or the TLS handshake fails, or the connect timeout fires, before any request body was sent, a
+  non-idempotent request is retried on the next origin (within `MaxRetries`). A POST that may have reached the
+  origin is still never re-sent, and a response to a POST is always relayed
+- **gRPC proxying.** With HTTP/2 on the listener and `Connection.Protocol: Http2`
+  on the origin, gRPC calls are proxied: replies stream as they arrive, origin trailers (`grpc-status`,
+  `grpc-message`, custom trailers) and Trailers-Only responses are relayed, and `TE: trailers` reaches the origin.
+  Errors Switchboard generates on a gRPC call are sent as `grpc-status` (401 → `UNAUTHENTICATED`, 429/502/503/504
+  → `UNAVAILABLE`, and so on) instead of HTTP statuses gRPC clients cannot read. gRPC responses are never
+  compressed. Unary, server-streaming, client-streaming, and bidirectional calls are supported: request
+  messages reach the origin as the client sends them
+- **Mapping fields in `sb.json`.** An endpoint's `OriginServers` entries can be objects with `Identifier`,
+  `Weight`, `Priority`, `CanaryHeader`, and `CanaryValue`, so a primary/standby pair can be configured from
+  the settings file (`{ "Identifier": "standby", "Priority": 1 }`). Plain identifier strings still work
 - **Health check enhancements.** Origin `HealthCheckRules` adds expected status codes and ranges
   (`200-299,301`, which also disables redirect following), a response body match, custom probe headers, a
   `Host` override, a separate probe port, and a probe timeout
@@ -121,8 +150,48 @@ policy is documented field by field in the new [POLICIES.md](POLICIES.md). Read
   `Webserver.Ssl.MutuallyAuthenticate` settings are now documented (README and POLICIES.md); they already
   passed through `sb.json`. HTTP/2 is verified by tests over TLS and as h2c (`EnableHttp2Cleartext`). HTTP/3
   requires QUIC (libmsquic) and is not covered by tests. With mTLS, client certificates must chain to a CA
-  trusted by the host operating system: Watson 7.3.3 installs no custom validation callback, and
+  trusted by the host operating system: Watson 8.0.1 installs no custom validation callback, and
   `AcceptInvalidAcertificates` does not make self-signed client certificates work
+
+- **Response compression.** Endpoint `Compression` compresses proxied responses with Brotli, gzip, or
+  deflate, negotiated from `Accept-Encoding` (q-values, `*`, ties by the endpoint's preference order). Off by
+  default. Content types (wildcards and `+json`-style suffixes), a minimum size, and a level are configurable;
+  chunked responses are compressed as a stream flushed after every chunk, and server-sent events, ranges,
+  `HEAD`, `204`/`304`, `no-transform`, and responses the origin already encoded pass through unchanged.
+  Compressed responses get `Vary: Accept-Encoding` and a weak `ETag`. New counters
+  `switchboard_compressed_responses_total`, `switchboard_compression_bytes_total` (original and compressed),
+  and `switchboard_compression_skipped_total` (by reason). Request bodies are not decompressed
+- **Response caching.** Endpoint `Cache` stores origin responses and serves later requests from the store,
+  following RFC 9111 as a shared cache. Off by default. What is stored and for how long comes from the
+  origin's `Cache-Control`, `Expires`, `ETag`, `Last-Modified`, and `Vary`; the endpoint adds a default
+  lifetime, extra vary headers, a size limit, and an opt-in for authenticated requests. Stale entries with a
+  validator are revalidated with a conditional request and refreshed on `304`; the client's own `If-None-Match`
+  and `If-Modified-Since` are answered by the gateway. Concurrent misses for one URL send one request to the
+  origin. A successful `POST`, `PUT`, `PATCH`, or `DELETE` deletes the URL's entries. `no-store`, `private`,
+  `Set-Cookie`, `Vary: *`, streamed responses, and authenticated requests (`Authorization` or a valid API key) without `public` are never stored. Request
+  `no-cache`, `max-age`, and `only-if-cached` (`504` when nothing is cached) are honored. Entries hold the
+  origin's body and are compressed on the way out, so one entry serves every `Accept-Encoding`. Responses
+  carry `X-Cache` (`HIT`, `MISS`, `REVALIDATED`, `BYPASS`) and `Age` on hits. The store is global
+  `ResponseCache`: in memory (LRU with a size cap, the default), a [PepperX](https://github.com/jchristn/PepperX)
+  node (Durable or Memory mode), or a Redis server, the last two shared by every instance and kept across
+  Switchboard restarts. An unreachable store is treated as an empty cache. See [CACHING.md](CACHING.md)
+- **Redis response cache store.** `ResponseCache.Store: "Redis"` keeps entries on a Redis server, or on any
+  server that speaks the Redis protocol, including PepperX's RESP port (`Redis.Endpoint`, `Password`,
+  `Database`, `KeyPrefix`, `TimeoutMs`). Entries are written with `SET ... PX`; purges `SCAN` each primary for
+  the key prefix (glob characters in URLs escaped) and delete what they find. The connection opens on first use,
+  reconnects in the background, and fails commands at once while disconnected, so a down Redis never holds a
+  request up. `GET /settings` masks `Redis.Password`. Tested against Redis 8.12.1 and PepperX v0.2.0 over RESP
+- **Automatic TLS (ACME).** The new `Acme` settings block obtains the listener certificate from Let's Encrypt
+  (or any ACME service: `DirectoryUrl`, with external account binding for ZeroSSL and Google Trust Services)
+  using HTTP-01, and renews it before it expires (`RenewBeforeDays`, default 30). Certificates cover
+  `HostNames` plus the exact host names endpoints route on (`IncludeEndpointHosts`), are reissued when those
+  change, and are swapped into the running listener without a restart. A plain-HTTP listener on
+  `HttpChallengePort` (default 80) answers challenges and redirects everything else to HTTPS (to
+  `HttpsRedirectPort` when the public port differs from the listener's). Until the first
+  certificate arrives a temporary self-signed certificate is served; a failed renewal keeps the current
+  certificate and retries. The certificate is served with the intermediates from the ACME service's chain. The
+  ACME account key and the certificate are stored encrypted in the database, so instances sharing a database
+  share one certificate. Off by default; restart required
 
 #### Management API, persistence, and telemetry
 
@@ -132,19 +201,293 @@ policy is documented field by field in the new [POLICIES.md](POLICIES.md). Read
   `ErrorResponses` the same way and hot-applies them, along with `AffinityCookieSecret`
 - `GET /settings` masks `AffinityCookieSecret` as `********`; sending the mask back keeps the stored value
 - `POST /config/validate` reports policy problems as `InvalidEndpointPolicy` and `InvalidOriginPolicy`
+- Response cache routes: `GET /cache` (store, size, and hit, miss, revalidation, bypass, and store counts)
+  and `POST /cache/purge` (one path, a path prefix, one endpoint, or everything; read-only credentials get
+  `403`). `PUT /settings` saves `ResponseCache`, applied at the next restart
+- Automatic TLS routes: `GET /acme` (certificate, names, renewal times, last error, counts) and
+  `POST /acme/renew` (renew now; `409` when off, `502` with the reason when the order fails, `403` for
+  read-only credentials). `GET /settings` masks `Acme.ExternalAccountHmacKey`. New `acme_records` table on
+  SQLite and PostgreSQL. New metrics `switchboard_acme_renewals_total{result}` and
+  `switchboard_acme_certificate_expiry_seconds`
+- **Liveness route `GET`/`HEAD /_sb/health`** on the gateway listener. Switchboard answers it itself (`200`,
+  `OK`) whatever `Management.Enable` is, without credentials, and never sends it to an origin, so a catch-all
+  route does not turn health checks into origin traffic. It takes precedence over a management API based at
+  `/_sb`
+- The Docker image's health check follows the configured port and TLS. At startup Switchboard writes its
+  liveness URL (`http` or `https`, `Webserver.Port`, `/_sb/health`) to the file named by
+  `SWITCHBOARD_HEALTHCHECK_FILE`, which the image sets, and the `HEALTHCHECK` probes that URL. It used to probe
+  `http://localhost:8000/_sb/v1.0/health`, which failed with another port, with `Management.Enable: false`, or
+  with management authentication on (that route requires credentials), so working containers showed as
+  `unhealthy`. The compose files use the same check (they probed `/`, which a catch-all endpoint proxies)
 - The OpenAPI document describes every policy schema
 - Database: new `policies_json` columns on `api_endpoints` and `origin_servers` and `api_key_endpoints` on
-  `credentials`, added by idempotent startup migrations on SQLite, MySQL, PostgreSQL, and SQL Server.
+  `credentials`, added by idempotent startup migrations on SQLite and PostgreSQL.
   `sb.json` import carries policies into the database
 - New metrics: `switchboard_rate_limited_total`, `switchboard_retry_budget_exhausted_total`,
   `switchboard_auth_failures_total` (by method), `switchboard_timeouts_total` (by phase),
   `switchboard_pinned_requests_total`, `switchboard_websocket_connections_total`,
-  `switchboard_websocket_connections_active`, and `switchboard_websocket_bytes_total` (by direction)
+  `switchboard_websocket_connections_active`, `switchboard_websocket_bytes_total` (by direction),
+  `switchboard_cache_requests_total` (by result), `switchboard_cache_bytes_served_total`,
+  `switchboard_cache_stores_total`, `switchboard_cache_not_stored_total` (by reason), and
+  `switchboard_cache_purged_total` (by reason)
+- Grafana: new **Switchboard / Response Cache** dashboard (hit ratio, results, stores and the reasons
+  responses were not stored, bytes served from the cache, purges and invalidations, and purge and store log
+  events). New **Switchboard / Policies & Security** dashboard (rate limiting, built-in auth, IP filtering,
+  maintenance and `503`, CORS preflights). Load Balancing & Resilience adds retry-budget, timeout-by-phase,
+  and pinning rows; Traffic & Endpoints adds a WebSockets row; Gateway & HTTP adds `403`/`500`/`503`/`504`
+  rejection stats and an Automatic TLS (ACME) row (time to certificate expiry, certificates obtained, failed
+  attempts); Overview adds a policies-and-resilience row; Traces & Logs adds log-derived policy
+  events, top rate-limited keys, auth failure reasons, and health-check failure reasons. Every panel has a
+  hover description
+- Docker: `compose.acme.yaml`, layered onto `compose.yaml`, runs Pebble and Switchboard with `sb.acme.json`
+  so automatic TLS can be tried end to end locally
+- Docker: a compose file per shared response cache store, each the full stack plus the store with
+  Switchboard pointed at it (settings in `Docker/cache/<name>/`): `compose.redis.yaml` (Redis 8.12.1, 512 MB,
+  `allkeys-lru`, no persistence), `compose.pepperx-ram.yaml` (PepperX v0.2.0 in Memory mode, 512 MiB,
+  `allkeys-lru`), `compose.pepperx-disk.yaml` (PepperX v0.2.0 in Durable mode with its PostgreSQL), and
+  `compose.pepperx-ram-resp.yaml` and `compose.pepperx-disk-resp.yaml` (the same PepperX modes through the
+  `Redis` store). Store ports are published on `127.0.0.1` only. Grafana's PepperX dashboards are the v0.2.0
+  set, including **PepperX - Memory** and **PepperX - Data Types**. PepperX sends its metrics, traces, and logs to the same OpenTelemetry
+  Collector, and Grafana provisions PepperX's own dashboards in a **PepperX** folder. The collector now also
+  forwards logs received over OTLP to Loki (Switchboard's own logs still come from its log files, and the
+  OTLP copy is dropped so each line is stored once)
+- Docs: new [CACHING.md](CACHING.md), covering response caching end to end: the policy, what is stored, the
+  memory, PepperX (Durable and Memory mode), and Redis stores, eviction settings, failures, several instances,
+  the management API, metrics, compose files, and troubleshooting
 - Docs: new [POLICIES.md](POLICIES.md); README, REST_API.md, LOAD_BALANCING.md, the Docker Hub README, the
   Docker `sb*.json` files, and the Postman collection cover the new settings. The README's "What It Doesn't
   Do" list is accurate again
 
+#### Passwords, sign-in, and token reveal
+
+- **Password sign-in.** Users can have a password and sign in with `POST /login` (username or email address).
+  The response's `Token` is an opaque session token used as `Authorization: Bearer`, like the admin token
+  and credentials. `POST /logout` ends it. A wrong username, a wrong password, and a user without a password
+  all get the same `401`; an inactive user with the right password gets `403`
+- **Default administrator password.** The administrator created on first startup (`admin`,
+  `admin@switchboard`) now has the password `password`, so the dashboard's email sign-in works out of the
+  box alongside the `sbadmin` token. The server logs a warning at startup while `admin` still has it.
+  Signing in with it returns `UsingDefaultPassword: true`, and the dashboard suggests a new password with a
+  **Skip for now** option; nothing is blocked.
+  Existing databases are not changed. The Postman collection has `accessToken`, `email`, and `password`
+  variables; **Login** saves the session in `sessionToken`
+- **Dashboard sign-in by email and password.** The sign-in page opens on **Email & password** (email address
+  or username). **Access token** remains one click away for the admin token and credential tokens, and the
+  page remembers which method was used last
+- **Passwords.** Administrators set a password with `PUT /users/{guid}/password` or issue a random
+  16-character temporary one with `POST /users/{guid}/password/reset`. Users change their own with
+  `PUT /me/password`. Passwords are 8 to 256 characters, stored as salted PBKDF2-HMAC-SHA256 hashes (210,000
+  iterations, 16-byte salt), verified in constant time, and never logged or returned. `UserMaster` gains
+  `HasPassword`, `MustChangePassword`, and `PasswordChangedUtc`; user create and update ignore password fields
+- **Password change required.** While `MustChangePassword` is set (after a reset, or when an administrator
+  asks for it), a session can only call `GET /me`, `PUT /me/password`, and `POST /logout`; everything else
+  returns `403 PasswordChangeRequired`
+- **Sessions** live in memory (SHA-256 of the token only), last `Management.SessionLifetimeMinutes` (default
+  480, 5 to 10080), carry the user's `IsAdmin`, and end on logout, expiry, password set or reset, password
+  change (other sessions), and user deactivation or deletion. They do not survive a restart
+- **Sign-in throttling.** 10 failed attempts within 5 minutes per client address or per username return
+  `429` with `Retry-After`. Unknown users cost the same work as real ones. New metric
+  `switchboard_management_logins_total` by `result` (`success`, `failure`, `inactive`, `throttled`,
+  `bad_request`)
+- **Token reveal.** Credential tokens are now stored encrypted at rest (AES-256-GCM, a random nonce per
+  token, bound to the credential) on create and regenerate, and `POST /credentials/{guid}/reveal` returns
+  one to an administrator. Every reveal is logged with who revealed which credential; the token is never
+  logged. Credentials created
+  before v6.0.0 return `409` until they are regenerated
+- **Encryption key.** New `Management.SecretEncryptionKey` (base64, 32 bytes; masked; restart required).
+  When it is not set, Switchboard generates one at startup and writes it into `sb.json`. The Docker demo
+  settings ship the all-zero placeholder `AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=`; change it outside a
+  local demo. The server logs a warning while the placeholder is in use
+- **Administrator-only routes.** Setting and resetting passwords and revealing tokens require the admin
+  token, or a session or non-read-only credential of a user with `IsAdmin`
+- `GET /me` adds `authMethod` (`AdminToken`, `Credential`, `Session`), `mustChangePassword`,
+  `sessionExpiresUtc`, and `hasPassword`. The admin token is compared in constant time
+- **Secrets stay out of logs and history.** Request history stores credential headers (`Authorization`,
+  `Proxy-Authorization`, `Cookie`, `Set-Cookie`, `X-Api-Key`, and the endpoint's API-key header) and the
+  endpoint's API-key query parameter as `[redacted]`. The same applies to `LogRequestFull` and origin
+  `LogRequest` log lines, and a rate-limit log line shows a `sha256:` fingerprint instead of a header,
+  cookie, query, or identity key. The dashboard's API Explorer removes passwords, tokens, and keys from the
+  requests it remembers in browser storage
+- `PUT /credentials/{guid}` without a `BearerToken` keeps the stored token; it used to clear the stored
+  token hash, which stopped the credential from authenticating
+- Database: new `password_hash`, `must_change_password`, and `password_changed_utc` columns on
+  `user_master` and `bearer_token_encrypted` on `credentials`, added by idempotent startup migrations on all
+  four databases
+
+#### Dashboard
+
+- **Policy editors.** Endpoint and origin modals edit every v6 policy (hosts, match conditions, header rules,
+  rate limit, CORS, affinity, API key and JWT auth, IP filter, maintenance, retry policy, timeouts, pinning
+  rules, response compression, response caching, health check rules, connection settings), and Settings edits `Forwarding`, `Cors`, `ErrorResponses`,
+  `AffinityCookieSecret`, and the response cache store. Tables show policy badges. Credentials take API key endpoints
+- **Response cache.** Settings shows the running cache's statistics (store, keys, size, hit ratio, hits, misses,
+  revalidations, bypasses, stores, and which endpoints cache) and purges everything, one endpoint, one path, or a
+  path prefix after confirmation; read-only users see the statistics only
+- **Complete endpoint and origin forms.** The modals now expose every editable property, including the
+  request logging and capture settings that were previously only reachable through the API, with validation
+  against the server's ranges and defaults that match the server's
+- **Tooltips everywhere.** Every column header, label, input, button, link, menu item, badge, chart, and chart
+  bar has a hover tooltip explaining what it is, its units and defaults, and the consequence of changing it
+- **Specific login errors.** Login distinguishes an unreachable server (or CORS), a malformed URL, mixed
+  content, a timeout, an invalid token, a forbidden or gateway-only credential, a missing management API, a
+  non-Switchboard server, rate limiting, and server errors, and shows the server's own reason
+- **Languages.** The dashboard ships in English, Spanish, Portuguese, French, Italian, German, Mandarin
+  Chinese, Arabic, Russian, Malay, Hindi, and Japanese, plus Cantonese and Persian, with script-aware fonts
+  and right-to-left layout for Arabic and Persian
+- **Layout and theme.** The request activity (Overview) and request history charts are twice as tall, the
+  server URL sits beside the navigation toggle, Settings is one scrolling page without collapsible sections,
+  the empty Attention card is centered, and the dark theme uses calmer, higher-contrast pill colors with a
+  distinct muted hue per HTTP method
+- **API Explorer.** Fixed "Could not load the OpenAPI specification": the management `/openapi.json` and
+  `/swagger` routes now keep their permissive CORS headers when the gateway OpenAPI document is disabled
+  (the Docker default). Spec errors now say whether the cause was the network, authentication, a missing
+  document, or an invalid document
+
+#### Fixes
+
+- Origin content headers are relayed. `Content-Encoding`, `Content-Range`, `Content-Disposition`,
+  `Content-Language`, `Last-Modified`, and `Expires` were dropped from proxied responses, so a body the origin
+  had gzipped reached the client without `Content-Encoding`, and the `Content-Type` lost its parameters (such
+  as `charset`). They now pass through as the origin sent them
+- Streaming responses are relayed immediately and unchanged. Server-sent events and chunked bodies were held
+  one event or chunk behind (each was sent only when the next one arrived, so a stream that paused, such as an
+  LLM between tokens, appeared stalled), the response announced `Transfer-Encoding: chunked` without chunk
+  framing (strict clients such as `curl` failed with error 18 and lost the first event), and a newline was
+  appended to every chunk, corrupting binary payloads. Origins are now called with `HttpClient` directly and
+  each read is relayed as soon as it completes, byte for byte, with correct chunk framing. SSE `id:`,
+  `event:`, `retry:`, multi-line `data:`, and comment lines arrive exactly as sent
+- A client that disconnects now cancels the origin request. When a client closed its connection partway
+  through a streamed (SSE or chunked) response, Switchboard kept reading the origin's stream to its end, so an
+  LLM kept generating to its token limit and the origin's concurrency slot stayed held. A failed write to the
+  client, or the web server's disconnect signal (checked every 50 ms on HTTP/1.1; a stream reset on HTTP/2),
+  now cancels the origin request and closes its connection, so the origin's next write fails (about 200 ms with
+  events 100 ms apart). The same applies while waiting for the origin's response headers (the origin's
+  connection closes within about 50 ms) or for a slot under `MaxParallelRequests`. A disconnect is not retried
+  or failed over, and does not count against the origin's health. Origin connections are no longer drained
+  when a response is abandoned (`MaxResponseDrainSize = 0`)
+- Console logging works in containers. With `ConsoleLogging: true`, log lines went only to the log file
+  under Docker, Kubernetes, systemd, or any redirected stdout (`docker logs` showed just the startup banner),
+  because the logging library left the console off when it found no interactive terminal. Switchboard now
+  skips that check (`DetectConsole = false`), at startup and when logging settings are applied through the
+  management API
+- Streamed responses to HTTP/2 clients are well-formed. The web server announced `content-length: 0` on a
+  chunked HTTP/2 response and then sent the body, which strict clients (`curl`, nghttp2, browsers) reject as a
+  framing error. Fixed in Watson 8.0.0: streamed responses (SSE, chunked, gRPC) to HTTP/2 clients carry no
+  `Content-Length`
+- Request-only headers no longer appear on responses. Watson's default `Accept`, `Accept-Language`,
+  `Accept-Charset`, and `Host` headers were added to every response, proxied or generated
+- Proxied responses no longer gain `Cache-Control: no-cache`. Watson's default made every origin response
+  without its own `Cache-Control` uncacheable for browsers and CDNs. The stock default is now removed (a value
+  configured on purpose in `Webserver.Headers.DefaultHeaders` stays); management API, OpenAPI, and Swagger
+  responses still send `no-cache`
+- Origin header values are relayed raw. A value containing spaces, such as `Server: BaseHTTP Python/3.15.2`,
+  was split into two headers
+
+- The endpoint `AuthContextHeader` setting is now honored (the gateway always used `x-sb-auth-context`).
+  When `IncludeAuthContextHeader` is on, a client-supplied copy of that header is never forwarded to the
+  origin, so it cannot be spoofed on routes without authentication
+- The management OpenAPI document and Swagger UI are also served under the management base path
+  (`/_sb/v1.0/openapi.json` and `/_sb/v1.0/swagger`). The root `/openapi.json` and `/swagger` copies are only
+  registered when the gateway OpenAPI document or Swagger UI doesn't use those paths, so enabling the gateway
+  document no longer hides the management one. The dashboard API Explorer loads the base-path document
+- Management API `401` responses now say why: no `Authorization` header, a non-Bearer scheme, an empty or
+  unrecognized token, an inactive user, or a gateway-only credential
+- URL rewrite `SortOrder` is now persisted. A `url_rewrites.sort_order` column is added automatically on
+  startup in all four databases (existing rewrites read as 0). Rewrites are evaluated by `SortOrder` (lower
+  first), with ties in creation order, and settings import records each rule's position in `sb.json`
+- SQLite explicitly enables foreign keys on its connection, so deleting an endpoint, origin, or user always
+  removes its routes, mappings, rewrites, or credentials. Child rows orphaned by earlier versions or outside
+  edits are removed at startup and logged
+- Creating a route, rewrite, or mapping for an endpoint or origin that doesn't exist, or a credential for a
+  user that doesn't exist, now returns `400` naming the missing parent instead of storing an orphan
+- Creating a route, rewrite, mapping, or blocked header on SQLite now returns the generated `Id` instead of 0
+- Creating a route or mapping through the API no longer requires `EndpointGUID`/`OriginGUID`: they are derived
+  from the identifiers, as rewrites already did (previously a body without them returned `500`)
+- Blocked headers listed in `sb.json` are imported into the database at startup even when the file defines no
+  endpoints or origins, so the Blocked Headers page and `GET /headers` show every header the gateway enforces
+- Client lookups by endpoint or origin GUID (routes, mappings, rewrites, and request history, including the
+  management API's history filters by endpoint or origin GUID) now work; they compared against GUIDs that
+  were never stored and always came back empty
+- Origin `LogRequest` and `LogResponse` now take effect. At Debug level they log each proxied request (method,
+  URL, endpoint, request ID, client, attempt) and each origin response (status, duration, size). Configuration
+  reload no longer ignores changes to origin and endpoint log and capture flags, and settings import keeps the
+  origin log flags
+- Metrics: `switchboard_gateway_rejections_total` gains `policy` and `endpoint` labels;
+  `switchboard_auth_failures_total` gains `scheme` and `reason` (`scheme` is preferred; `method` is kept for
+  compatibility); `switchboard_rate_limited_total` gains `key_source`; `switchboard_origin_health_checks_total`
+  gains a failure `reason` (every failed probe also logs its reason at Debug);
+  `switchboard_websocket_connections_total` gains `result`; `switchboard_websocket_connections_active` gains
+  `origin`; WebSocket bytes are counted as they flow
+- New metrics: `switchboard_websocket_tunnel_duration_seconds`, `switchboard_maintenance_responses_total`,
+  `switchboard_cors_preflights_total`, `switchboard_cors_rejections_total`, `switchboard_affinity_cookie_total`,
+  `switchboard_rendezvous_selections_total`, `switchboard_route_no_match_total`,
+  `switchboard_untrusted_forwarded_headers_total`, `switchboard_retry_after_honored_total`, and
+  `switchboard_retry_delay_seconds`
+- Traces: proxy spans carry the attempt number, retry count, auth scheme, pinning rule, timeout phase, and
+  rate-limit key source. Requests the gateway rejects itself get a `reject {endpoint}` span
+- Grafana dashboards use the new labels and metrics in place of log-derived panels
+
+#### Enumeration (breaking)
+
+- **Every collection is paged.** `GET /origins`, `/origins/health`, `/endpoints`, `/routes`, `/mappings`,
+  `/rewrites`, `/headers`, `/users`, `/credentials`, and `/history` return an `EnumerationResult` envelope
+  (`Success`, `MaxResults`, `Skip`, `ContinuationToken`, `EndOfResults`, `TotalRecords`, `RecordsRemaining`,
+  `TotalMs`, `Objects`) instead of a bare array. Each also accepts the same query as a JSON body at
+  `POST .../enumerate`
+- **One set of parameters everywhere.** `maxResults` (default 100, clamped to 1-1000), `skip`,
+  `continuationToken`, `ordering` (`CreatedAscending`, `CreatedDescending` (default), `NameAscending`,
+  `NameDescending`), `createdAfterUtc`, `createdBeforeUtc`, and `search`, plus typed filters: `endpoint` and
+  `method` (routes, rewrites), `endpoint` and `origin` (mappings), `active` (users), `user` and `active`
+  (credentials), and `endpoint`, `origin`, `endpointGuid`, `originGuid`, `method`, `status`, and `success`
+  (history). History `status` uses the dashboard's filter grammar (`200`, `403-429`, `4xx`, `>=200,<300`,
+  `!404`). Ties always break on the primary key
+- **Paging happens in the database** for SQLite and PostgreSQL, with parameterized
+  `WHERE`, `ORDER BY`, `COUNT(*)`, and `LIMIT`/`OFFSET`. Continuation tokens
+  are keyset positions, so pages stay correct while rows are added or removed. New indexes cover the
+  creation-time and name sort columns
+- **Malformed parameters return `400`** naming the parameter (non-numbers, unknown orderings, bad dates,
+  GUIDs, or booleans, an invalid `status` filter, a malformed or stale continuation token, a malformed body)
+- **Bounded single responses.** `GET /settings` no longer embeds `Endpoints`, `Origins`, or `BlockedHeaders`
+  (read them from the collections; a `PUT /settings` without `BlockedHeaders` leaves that list unchanged).
+  `GET /history/timeseries` returns `400` above 1000 buckets and aggregates page by page instead of loading
+  the whole range
+- **Embedded list maximums.** Endpoint `Hosts` (64), `MatchConditions` (64), `HeaderRules` (128),
+  `PinningRules` (64, each with up to 256 values), `Authentication.ApiKey.Keys` (256), each JWT list (64),
+  `RetryPolicy.RetryOnStatusCodes` (64), `IpFilter.Cidrs` (256), each CORS list (128), origin
+  `HealthCheckRules.Headers` (64), credential `ApiKeyEndpoints` (256), and `Forwarding.TrustedProxies` (256)
+  are validated; larger lists return `400`. Origin health keeps at most 200 check samples
+- **.NET client.** The unbounded list methods (`GetAllAsync`, `GetRecentAsync`, `GetFailedRequestsAsync`,
+  `GetByTimeRangeAsync`, `GetByEndpointGuidAsync`, `GetByOriginGuidAsync`, `GetActiveUsersAsync`,
+  `GetAdminUsersAsync`, `GetByUserGuidAsync`, `GetActiveCredentialsAsync`, `GetOriginsForEndpointAsync`,
+  `GetEndpointsForOriginAsync`) are replaced by `EnumerateAsync(query)` returning `EnumerationResult<T>`, with
+  typed query classes (`RouteEnumerationQuery`, `MappingEnumerationQuery`, `RewriteEnumerationQuery`,
+  `UserEnumerationQuery`, `CredentialEnumerationQuery`, `RequestHistoryEnumerationQuery`).
+  `EnumerationPager.WalkAsync` visits a whole collection one page at a time. `IDatabaseDriver.SelectAllAsync`
+  and the predicate `SelectAsync` are replaced by `EnumerateAsync` and `SelectFirstAsync`
+- **Fix: concurrent database access.** Both drivers shared one connection without coordination. Under
+  concurrent load, PostgreSQL failed with "A command is already in progress" and lost most request-history
+  rows, and SQLite occasionally failed a management call. The PostgreSQL driver now uses a pooled
+  `NpgsqlDataSource` (a pooled connection per command), and the SQLite driver runs one command at a time on
+  its connection. Request-history capture also no longer uses the request's cancellation token, which
+  abandoned PostgreSQL writes once the response was sent
+- **Fix:** trimming request history to `MaxRecords` now deletes the oldest rows; it previously deleted by an
+  `Id` that is not stored, so the trim removed nothing
+
 #### Breaking changes in v6.0.0
+
+- **List routes return an envelope.** Every collection route returns `EnumerationResult` (see
+  [Enumeration](#enumeration-breaking)), not a bare array, and returns at most 1000 records per request
+  (100 by default)
+- **Removed list parameters and routes.** `take`, `count`, the history `start`/`end` parameters,
+  `GET /history/recent`, and `GET /history/failed` are gone with no aliases. Use `maxResults`, `createdAfterUtc`/`createdBeforeUtc`, `ordering`, and `success=false`. The
+  history `endpoint` and `origin` parameters are now identifiers; GUIDs go in `endpointGuid` and `originGuid`
+- **`GET /settings` omits `Endpoints`, `Origins`, and `BlockedHeaders`**
+- **Client list methods replaced by `EnumerateAsync`** (see [Enumeration](#enumeration-breaking))
+- **SQLite and PostgreSQL only.** The MySQL and SQL Server drivers, their NuGet dependencies
+  (`MySqlConnector`, `Microsoft.Data.SqlClient`), `DatabaseDriverFactory.CreateMysql`/`CreateSqlServer`,
+  and the `compose.mysql.yaml`/`compose.sqlserver.yaml` Docker files are removed. `DatabaseTypeEnum` keeps
+  `Sqlite` (0) and `Postgres` (2). A settings file that names `Mysql` or `SqlServer` stops the server at
+  startup with a message saying so. Switchboard does not convert data between databases
 
 - **No CORS headers by default.** Previously every gateway response carried `Access-Control-Allow-Origin: *`
   and every `OPTIONS` request got a permissive preflight. Now gateway routes get CORS headers only when a
@@ -186,9 +529,17 @@ policy is documented field by field in the new [POLICIES.md](POLICIES.md). Read
 6. If an origin relied on Switchboard following its redirects, have the client follow them, or point the
    origin's `HealthCheckUrl` or route at the final location.
 7. Review dashboards that alerted on `502` for slow origins; timeouts are now `504`.
-8. Existing credentials keep working for the management API. Credentials you give a non-empty
+8. Update management API clients for the [Enumeration](#enumeration-breaking) changes: read `Objects` from the
+   list envelope and page with `maxResults` and `continuationToken`.
+9. Existing credentials keep working for the management API. Credentials you give a non-empty
    `ApiKeyEndpoints` become gateway-only API keys and stop working for the management API; issue them
    under a dedicated user per partner or application.
+9. On first start, Switchboard writes a generated `Management.SecretEncryptionKey` into `sb.json`. Keep it
+   with your backups, and set the same value on every instance that shares a database. Tokens of
+   credentials created before v6.0.0 cannot be revealed; regenerate a credential to make its token
+   revealable.
+10. To sign in to the dashboard with a password, set one for a user (for example the default `admin`) with
+    `PUT /_sb/v1.0/users/{guid}/password` using the admin token.
 
 ## Previous Versions
 

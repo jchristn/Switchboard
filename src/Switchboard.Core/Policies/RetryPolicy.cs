@@ -17,6 +17,7 @@ namespace Switchboard.Core.Policies
         /// Upstream status codes that are retried against another origin. Empty (the default) keeps the
         /// legacy behavior controlled by <c>ApiEndpoint.RetryOn5xx</c> (any 5xx). Transport failures are
         /// always retryable.
+        /// At most 64 entries (<see cref="Switchboard.Core.Policies.PolicyValidator.MaxRetryStatusCodes"/>); the management API rejects more with 400.
         /// </summary>
         public List<int> RetryOnStatusCodes
         {

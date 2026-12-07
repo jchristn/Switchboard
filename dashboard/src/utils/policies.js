@@ -16,6 +16,26 @@ export const HEADER_PHASES = ['Request', 'Response'];
 export const HEADER_ACTIONS = ['Add', 'Set', 'Remove'];
 export const IP_FILTER_MODES = ['Allow', 'Deny'];
 export const PINNING_FALLBACKS = ['Pool', 'Reject'];
+// Response compression (CompressionPolicy). Encodings in the server's default preference order.
+export const COMPRESSION_ENCODINGS = ['Brotli', 'Gzip', 'Deflate'];
+export const COMPRESSION_LEVELS = ['Fastest', 'Optimal', 'SmallestSize'];
+export const COMPRESSION_TOKENS = { Brotli: 'br', Gzip: 'gzip', Deflate: 'deflate' };
+export const DEFAULT_COMPRESSION_CONTENT_TYPES = [
+  'text/*',
+  'application/json',
+  'application/*+json',
+  'application/x-ndjson',
+  'application/xml',
+  'application/*+xml',
+  'application/javascript',
+  'application/graphql-response+json',
+  'image/svg+xml',
+];
+export const MAX_COMPRESSION_CONTENT_TYPES = 64;
+
+// Response caching (CachePolicy) and the global store (ResponseCacheSettings).
+export const MAX_CACHE_VARY_HEADERS = 16;
+export const CACHE_STORES = ['Memory', 'PepperX', 'Redis'];
 export const SAME_SITE_VALUES = ['Lax', 'Strict', 'None'];
 export const HTTP_METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'];
 
@@ -146,6 +166,25 @@ export const defaultRetryPolicy = () => ({
 
 export const defaultTimeouts = () => ({ connectTimeoutMs: 0, responseHeadersTimeoutMs: 0, idleTimeoutMs: 0 });
 
+export const defaultCompression = () => ({
+  enabled: false,
+  encodings: ['Brotli', 'Gzip'],
+  level: 'Fastest',
+  minSizeBytes: 1024,
+  contentTypes: [...DEFAULT_COMPRESSION_CONTENT_TYPES],
+  compressStreaming: true,
+});
+
+export const defaultCache = () => ({
+  enabled: false,
+  maxEntryBytes: 1048576,
+  defaultTtlSeconds: 0,
+  varyHeaders: [],
+  cacheAuthenticated: false,
+  staleRetentionSeconds: 3600,
+  coalesceMisses: true,
+});
+
 export const defaultMatchCondition = () => ({ source: 'Header', name: '', operator: 'Equals', value: '', ignoreCase: false });
 
 export const defaultHeaderRule = () => ({ phase: 'Request', action: 'Set', name: '', value: '' });
@@ -169,7 +208,10 @@ export const defaultHealthCheckRules = () => ({
   timeoutMs: 1000,
 });
 
-export const defaultConnection = () => ({ dnsRefreshSeconds: 300, idleConnectionSeconds: 90, maxConnections: 0 });
+export const defaultConnection = () => ({ dnsRefreshSeconds: 300, idleConnectionSeconds: 90, maxConnections: 0, protocol: 'Http11', protocolFallback: true });
+
+// HTTP versions Switchboard can use to reach an origin (OriginProtocolEnum).
+export const ORIGIN_PROTOCOLS = ['Http11', 'Http2', 'Http3', 'MatchClient'];
 
 export const defaultForwarding = () => ({
   trustedProxies: [],
@@ -204,6 +246,10 @@ export const RANGES = {
   'timeouts.connectTimeoutMs': [0, 600000],
   'timeouts.responseHeadersTimeoutMs': [0, 3600000],
   'timeouts.idleTimeoutMs': [0, 3600000],
+  'compression.minSizeBytes': [0, 10485760],
+  'cache.maxEntryBytes': [1, 67108864],
+  'cache.defaultTtlSeconds': [0, 31536000],
+  'cache.staleRetentionSeconds': [0, 604800],
   'healthCheckRules.port': [0, 65535],
   'healthCheckRules.timeoutMs': [100, 60000],
   'connection.dnsRefreshSeconds': [0, 86400],
@@ -232,6 +278,10 @@ const NUMBER_DEFAULTS = {
   'timeouts.connectTimeoutMs': 0,
   'timeouts.responseHeadersTimeoutMs': 0,
   'timeouts.idleTimeoutMs': 0,
+  'compression.minSizeBytes': 1024,
+  'cache.maxEntryBytes': 1048576,
+  'cache.defaultTtlSeconds': 0,
+  'cache.staleRetentionSeconds': 3600,
   'healthCheckRules.port': 0,
   'healthCheckRules.timeoutMs': 1000,
   'connection.dnsRefreshSeconds': 300,
@@ -336,8 +386,71 @@ export function normalizeEndpointPolicies(endpoint) {
     maintenance: withDefaults(defaultMaintenance(), e.maintenance),
     retryPolicy: withDefaults(defaultRetryPolicy(), e.retryPolicy),
     timeouts: withDefaults(defaultTimeouts(), e.timeouts),
+    compression: normalizeCompression(e.compression),
+    cache: normalizeCache(e.cache),
     pinningRules: arr(e.pinningRules).map((r) => withDefaults(defaultPinningRule(), r)),
   };
+}
+
+function normalizeCache(value) {
+  const c = withDefaults(defaultCache(), value);
+  c.varyHeaders = arr(c.varyHeaders).slice();
+  return c;
+}
+
+function normalizeCompression(value) {
+  const c = withDefaults(defaultCompression(), value);
+  c.encodings = arr(c.encodings).filter((e, i, all) => COMPRESSION_ENCODINGS.includes(e) && all.indexOf(e) === i);
+  c.contentTypes = arr(c.contentTypes).slice();
+  return c;
+}
+
+// Which of the offered encodings a client sending this Accept-Encoding header would get, mirroring the
+// server's negotiation (ResponseCompressor.Negotiate): highest q wins, ties go to the offered order, * covers
+// unnamed encodings, q=0 refuses. Returns the encoding name or null.
+export function negotiateEncoding(acceptEncoding, offered) {
+  const list = arr(offered);
+  if (!acceptEncoding || !String(acceptEncoding).trim() || list.length === 0) return null;
+  const q = {};
+  String(acceptEncoding)
+    .split(',')
+    .forEach((part) => {
+      const [rawCoding, ...params] = part.split(';');
+      let coding = rawCoding.trim().toLowerCase();
+      if (!coding) return;
+      if (coding === 'x-gzip') coding = 'gzip';
+      let quality = 1;
+      params.forEach((p) => {
+        const m = /^\s*q=([0-9.]+)\s*$/i.exec(p);
+        if (m) quality = Math.min(1, Math.max(0, Number(m[1]) || 0));
+      });
+      if (!(coding in q) || quality > q[coding]) q[coding] = quality;
+    });
+  let best = null;
+  let bestQ = 0;
+  list.forEach((e) => {
+    const token = COMPRESSION_TOKENS[e];
+    const quality = token in q ? q[token] : '*' in q ? q['*'] : 0;
+    if (quality > bestQ) {
+      best = e;
+      bestQ = quality;
+    }
+  });
+  return best;
+}
+
+// A compressible content type pattern: type/subtype, type/*, type/*+suffix, or */* (PolicyValidator).
+export function isContentTypePattern(value) {
+  const v = String(value ?? '').trim();
+  const slash = v.indexOf('/');
+  if (slash <= 0 || slash === v.length - 1 || v.indexOf('/', slash + 1) >= 0) return false;
+  const type = v.slice(0, slash);
+  const sub = v.slice(slash + 1);
+  if (type === '*') return sub === '*';
+  if (!isToken(type) || type.includes('*')) return false;
+  if (sub === '*') return true;
+  if (sub.startsWith('*+')) return sub.length > 2 && isToken(sub.slice(2)) && !sub.slice(2).includes('*');
+  return isToken(sub) && !sub.includes('*');
 }
 
 // Client-only or server-computed members that must not be sent back.
@@ -381,6 +494,9 @@ export function buildEndpointPayload(form) {
   jwt.identityClaim = String(jwt.identityClaim ?? '').trim() || 'sub';
 
   p.maintenance.body = blankToNull(p.maintenance.body, false);
+  p.compression.contentTypes = p.compression.contentTypes.map((c) => String(c).trim().toLowerCase()).filter(Boolean);
+  if (p.compression.encodings.length === 0) p.compression.encodings = defaultCompression().encodings;
+  p.cache.varyHeaders = p.cache.varyHeaders.map((h) => String(h).trim()).filter(Boolean);
   p.retryPolicy.retryOnStatusCodes = p.retryPolicy.retryOnStatusCodes.map((c) => Number(c)).filter((c) => Number.isFinite(c));
 
   p.pinningRules = p.pinningRules.map((r) => ({
@@ -425,6 +541,8 @@ export function buildOriginPayload(form) {
   c.dnsRefreshSeconds = coerceNumber(c.dnsRefreshSeconds, NUMBER_DEFAULTS['connection.dnsRefreshSeconds']);
   c.idleConnectionSeconds = coerceNumber(c.idleConnectionSeconds, NUMBER_DEFAULTS['connection.idleConnectionSeconds']);
   c.maxConnections = coerceNumber(c.maxConnections, NUMBER_DEFAULTS['connection.maxConnections']);
+  if (!ORIGIN_PROTOCOLS.includes(c.protocol)) c.protocol = 'Http11';
+  c.protocolFallback = c.protocolFallback !== false;
   return p;
 }
 
@@ -784,6 +902,26 @@ export function validateEndpointPolicies(form, t, boundOrigins = null) {
     checkRange(errors, t, t(`policies.timeouts.${k}`), p.timeouts[k], `timeouts.${k}`)
   );
 
+  const cmp = p.compression;
+  cmp.contentTypes.forEach((c) => {
+    if (!isContentTypePattern(c)) errors.push(t('policies.v.compressionType', { value: c }));
+  });
+  if (cmp.enabled && cmp.contentTypes.length === 0) errors.push(t('policies.v.compressionTypesEmpty'));
+  if (cmp.contentTypes.length > MAX_COMPRESSION_CONTENT_TYPES)
+    errors.push(t('policies.v.compressionTypesTooMany', { max: MAX_COMPRESSION_CONTENT_TYPES }));
+  if (cmp.enabled && cmp.encodings.length === 0) errors.push(t('policies.v.compressionEncodings'));
+  checkRange(errors, t, t('policies.compression.minSizeBytes'), cmp.minSizeBytes, 'compression.minSizeBytes');
+
+  const cache = p.cache;
+  const vary = cache.varyHeaders.map((h) => String(h).trim()).filter(Boolean);
+  vary.forEach((h) => {
+    if (!isToken(h)) errors.push(t('policies.v.cacheVaryHeader', { value: h }));
+  });
+  if (vary.length > MAX_CACHE_VARY_HEADERS) errors.push(t('policies.v.cacheVaryTooMany', { max: MAX_CACHE_VARY_HEADERS }));
+  checkRange(errors, t, t('policies.cache.maxEntryBytes'), cache.maxEntryBytes, 'cache.maxEntryBytes');
+  checkRange(errors, t, t('policies.cache.defaultTtlSeconds'), cache.defaultTtlSeconds, 'cache.defaultTtlSeconds');
+  checkRange(errors, t, t('policies.cache.staleRetentionSeconds'), cache.staleRetentionSeconds, 'cache.staleRetentionSeconds');
+
   const bound = Array.isArray(boundOrigins) ? new Set(boundOrigins) : null;
   p.pinningRules.forEach((r, i) => {
     const n = i + 1;
@@ -819,6 +957,7 @@ export function validateOriginPolicies(form, t) {
   checkRange(errors, t, t('policies.origin.dnsRefreshSeconds'), c.dnsRefreshSeconds, 'connection.dnsRefreshSeconds');
   checkRange(errors, t, t('policies.origin.idleConnectionSeconds'), c.idleConnectionSeconds, 'connection.idleConnectionSeconds');
   checkRange(errors, t, t('policies.origin.maxConnections'), c.maxConnections, 'connection.maxConnections');
+  if (c.protocol === 'Http3' && !p.ssl) errors.push(t('policies.v.http3NeedsSsl'));
   return errors;
 }
 
@@ -843,6 +982,86 @@ export function validateGlobalPolicies(settings, t) {
     const unknown = unknownTemplateVariable(tpl.body, ERROR_TEMPLATE_VARIABLES);
     if (unknown != null) errors.push(t('policies.v.templateVariable', { status, variable: unknown }));
   });
+  errors.push(...validateResponseCacheSettings(s.responseCache, t));
+  errors.push(...validateAcmeSettings(s.acme, t));
+  return errors;
+}
+
+export const ACME_KEY_TYPES = ['EcdsaP256', 'Rsa2048'];
+export const LETS_ENCRYPT_PRODUCTION = 'https://acme-v02.api.letsencrypt.org/directory';
+export const LETS_ENCRYPT_STAGING = 'https://acme-staging-v02.api.letsencrypt.org/directory';
+
+// A DNS name HTTP-01 can validate: no wildcard, no IP address, at least two dot-separated labels of letters, digits, and hyphens.
+export function isCertifiableHostName(value) {
+  const name = String(value ?? '').trim().replace(/\.$/, '').toLowerCase();
+  if (name === '' || name.length > 253 || name.includes('*')) return false;
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(name) || name.includes(':')) return false;
+  // No ACME service issues for a single label (localhost, intranet).
+  if (!name.includes('.')) return false;
+  return name.split('.').every((label) => /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(label));
+}
+
+// Automatic TLS (AcmeSettings). Checked only when enabled, except the ranges the server would clamp.
+export function validateAcmeSettings(value, t) {
+  const errors = [];
+  if (!isPlainObject(value)) return errors;
+  if (value.enable) {
+    let https = false;
+    try {
+      https = new URL(String(value.directoryUrl ?? '').trim()).protocol === 'https:';
+    } catch {
+      https = false;
+    }
+    if (!https) errors.push(t('policies.v.acmeDirectoryUrl'));
+    if (!value.acceptTermsOfService) errors.push(t('policies.v.acmeTerms'));
+  }
+  arr(value.hostNames).forEach((h) => {
+    if (!isCertifiableHostName(h)) errors.push(t('policies.v.acmeHostName', { value: h }));
+  });
+  const hasKeyId = String(value.externalAccountKeyId ?? '').trim() !== '';
+  const hasHmac = String(value.externalAccountHmacKey ?? '').trim() !== '';
+  if (hasKeyId !== hasHmac) errors.push(t('policies.v.acmeEab'));
+  if (value.keyType != null && !ACME_KEY_TYPES.includes(value.keyType)) errors.push(t('policies.v.acmeKeyType', { value: value.keyType }));
+  const ranges = [
+    ['renewBeforeDays', 'policies.settings.acmeRenewBeforeDays', 1, 89],
+    ['httpChallengePort', 'policies.settings.acmeHttpChallengePort', 1, 65535],
+    ['httpsRedirectPort', 'policies.settings.acmeHttpsRedirectPort', 0, 65535],
+  ];
+  ranges.forEach(([key, label, min, max]) => {
+    const raw = value[key];
+    if (raw == null || raw === '') return;
+    const n = Number(raw);
+    if (!Number.isInteger(n) || n < min || n > max) errors.push(t('policies.v.range', { field: t(label), min, max }));
+  });
+  return errors;
+}
+
+// The global response cache store (ResponseCacheSettings). The server clamps the numbers; this catches
+// values it would silently change, and a PepperX URL or Redis endpoint it could never reach.
+export function validateResponseCacheSettings(value, t) {
+  const errors = [];
+  if (!isPlainObject(value)) return errors;
+  const store = value.store ?? 'Memory';
+  if (!CACHE_STORES.includes(store)) errors.push(t('policies.v.cacheStore', { value: store }));
+  const mem = Number(value.memoryMaxBytes);
+  if (value.memoryMaxBytes != null && value.memoryMaxBytes !== '' && (!Number.isInteger(mem) || mem < 1048576 || mem > 17179869184))
+    errors.push(t('policies.v.range', { field: t('policies.settings.cacheMemoryMaxBytes'), min: 1048576, max: 17179869184 }));
+  const px = isPlainObject(value.pepperX) ? value.pepperX : {};
+  if (store === 'PepperX') {
+    if (!isHttpUrl(String(px.url ?? '').trim())) errors.push(t('policies.v.cachePepperXUrl'));
+    if (String(px.container ?? '').trim() === '') errors.push(t('policies.v.cachePepperXContainer'));
+  }
+  const timeout = Number(px.timeoutMs);
+  if (px.timeoutMs != null && px.timeoutMs !== '' && (!Number.isInteger(timeout) || timeout < 100 || timeout > 60000))
+    errors.push(t('policies.v.range', { field: t('policies.settings.cachePepperXTimeoutMs'), min: 100, max: 60000 }));
+  const rd = isPlainObject(value.redis) ? value.redis : {};
+  if (store === 'Redis' && String(rd.endpoint ?? '').trim() === '') errors.push(t('policies.v.cacheRedisEndpoint'));
+  const db = Number(rd.database);
+  if (rd.database != null && rd.database !== '' && (!Number.isInteger(db) || db < 0 || db > 255))
+    errors.push(t('policies.v.range', { field: t('policies.settings.cacheRedisDatabase'), min: 0, max: 255 }));
+  const rdTimeout = Number(rd.timeoutMs);
+  if (rd.timeoutMs != null && rd.timeoutMs !== '' && (!Number.isInteger(rdTimeout) || rdTimeout < 100 || rdTimeout > 60000))
+    errors.push(t('policies.v.range', { field: t('policies.settings.cacheRedisTimeoutMs'), min: 100, max: 60000 }));
   return errors;
 }
 
@@ -859,6 +1078,8 @@ export function activePolicyBadges(endpoint) {
   else if (ak) out.push({ key: 'apiKey', tone: 'success' });
   else if (jwt) out.push({ key: 'jwt', tone: 'success' });
   if (p.rateLimit.enabled) out.push({ key: 'rateLimit', tone: 'info' });
+  if (p.compression.enabled) out.push({ key: 'compression', tone: 'info' });
+  if (p.cache.enabled) out.push({ key: 'cache', tone: 'info' });
   if (p.maintenance.enabled) out.push({ key: 'maintenance', tone: 'warning' });
   if (p.cors && p.cors.enabled) out.push({ key: 'cors', tone: 'accent' });
   if (p.pinningRules.some((r) => r.enabled !== false)) out.push({ key: 'pinning', tone: 'accent' });
@@ -884,6 +1105,8 @@ export function sectionSummary(form) {
     maintenance: p.maintenance.enabled,
     retry: !deepEqual(p.retryPolicy, { ...p.retryPolicy, ...defaultRetryPolicy() }),
     timeouts: !deepEqual(p.timeouts, { ...p.timeouts, ...defaultTimeouts() }),
+    compression: p.compression.enabled,
+    cache: p.cache.enabled,
     pinning: p.pinningRules.length,
   };
 }

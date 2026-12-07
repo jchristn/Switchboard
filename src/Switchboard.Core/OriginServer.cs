@@ -223,9 +223,21 @@
         }
 
         /// <summary>
+        /// True to log each request proxied to this origin (method, origin URL, endpoint, request ID, client
+        /// address, attempt, and body size) at Debug severity, like the other per-request logging flags.
+        /// </summary>
+        public bool LogRequest { get; set; } = false;
+
+        /// <summary>
         /// True to log the request body.
         /// </summary>
         public bool LogRequestBody { get; set; } = false;
+
+        /// <summary>
+        /// True to log each response from this origin (status, duration, and relayed body size) at Debug
+        /// severity, or the failure (timeout phase) when no response arrived.
+        /// </summary>
+        public bool LogResponse { get; set; } = false;
 
         /// <summary>
         /// True to log the response body.

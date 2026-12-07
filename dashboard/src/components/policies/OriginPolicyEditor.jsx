@@ -1,8 +1,8 @@
 import PropTypes from 'prop-types';
 import { useTranslation } from 'react-i18next';
 import { Collapsible } from '../ui';
-import { RANGES, normalizeOriginPolicies, setIn } from '../../utils/policies';
-import { TextField, NumberField, KeyValueEditor } from './PolicyControls';
+import { ORIGIN_PROTOCOLS, RANGES, normalizeOriginPolicies, setIn } from '../../utils/policies';
+import { TextField, NumberField, KeyValueEditor, SelectField, CheckboxField } from './PolicyControls';
 import './policies.css';
 
 // Health check rules and connection settings for an origin. `form` is the whole origin object;
@@ -16,7 +16,7 @@ export default function OriginPolicyEditor({ form, setForm, readOnly = false }) 
 
   return (
     <div className="pol-origin">
-      <Collapsible title={t('policies.origin.healthRules')} defaultOpen={false}>
+      <Collapsible title={<span title={t('policies.origin.healthRulesTip')}>{t('policies.origin.healthRules')}</span>} defaultOpen={false}>
         <div className="pol-grid">
           <TextField
             label={t('policies.origin.expectedStatusCodes')}
@@ -24,12 +24,14 @@ export default function OriginPolicyEditor({ form, setForm, readOnly = false }) 
             mono
             placeholder="200-299,301"
             hint={t('policies.origin.expectedStatusCodesHint')}
+            tip={t('policies.origin.expectedStatusCodesTip')}
             readOnly={readOnly}
             onChange={(v) => set('healthCheckRules.expectedStatusCodes', v)}
           />
           <TextField
             label={t('policies.origin.bodyContains')}
             value={h.bodyContains}
+            tip={t('policies.origin.bodyContainsTip')}
             mono
             readOnly={readOnly}
             onChange={(v) => set('healthCheckRules.bodyContains', v)}
@@ -39,6 +41,7 @@ export default function OriginPolicyEditor({ form, setForm, readOnly = false }) 
             value={h.hostHeader}
             mono
             placeholder="internal.example.com"
+            tip={t('policies.origin.hostHeaderTip')}
             readOnly={readOnly}
             onChange={(v) => set('healthCheckRules.hostHeader', v)}
           />
@@ -47,6 +50,7 @@ export default function OriginPolicyEditor({ form, setForm, readOnly = false }) 
             value={h.port}
             range={RANGES['healthCheckRules.port']}
             hint={t('policies.origin.probePortHint')}
+            tip={t('policies.origin.probePortTip')}
             readOnly={readOnly}
             onChange={(v) => set('healthCheckRules.port', v)}
           />
@@ -54,6 +58,7 @@ export default function OriginPolicyEditor({ form, setForm, readOnly = false }) 
             label={t('policies.origin.probeTimeoutMs')}
             value={h.timeoutMs}
             range={RANGES['healthCheckRules.timeoutMs']}
+            tip={t('policies.origin.probeTimeoutMsTip')}
             readOnly={readOnly}
             onChange={(v) => set('healthCheckRules.timeoutMs', v)}
           />
@@ -63,17 +68,21 @@ export default function OriginPolicyEditor({ form, setForm, readOnly = false }) 
           value={h.headers}
           keyLabel={t('policies.headers.name')}
           valueLabel={t('policies.headers.value')}
+          tip={t('policies.origin.probeHeadersTip')}
+          keyTip={t('policies.origin.probeHeaderNameTip')}
+          valueTip={t('policies.origin.probeHeaderValueTip')}
           readOnly={readOnly}
           onChange={(v) => set('healthCheckRules.headers', v)}
         />
       </Collapsible>
-      <Collapsible title={t('policies.origin.connection')} defaultOpen={false}>
+      <Collapsible title={<span title={t('policies.origin.connectionTip')}>{t('policies.origin.connection')}</span>} defaultOpen={false}>
         <div className="pol-grid">
           <NumberField
             label={t('policies.origin.dnsRefreshSeconds')}
             value={c.dnsRefreshSeconds}
             range={RANGES['connection.dnsRefreshSeconds']}
             hint={t('policies.origin.dnsRefreshHint')}
+            tip={t('policies.origin.dnsRefreshSecondsTip')}
             readOnly={readOnly}
             onChange={(v) => set('connection.dnsRefreshSeconds', v)}
           />
@@ -81,6 +90,7 @@ export default function OriginPolicyEditor({ form, setForm, readOnly = false }) 
             label={t('policies.origin.idleConnectionSeconds')}
             value={c.idleConnectionSeconds}
             range={RANGES['connection.idleConnectionSeconds']}
+            tip={t('policies.origin.idleConnectionSecondsTip')}
             readOnly={readOnly}
             onChange={(v) => set('connection.idleConnectionSeconds', v)}
           />
@@ -89,8 +99,26 @@ export default function OriginPolicyEditor({ form, setForm, readOnly = false }) 
             value={c.maxConnections}
             range={RANGES['connection.maxConnections']}
             hint={t('policies.origin.maxConnectionsHint')}
+            tip={t('policies.origin.maxConnectionsTip')}
             readOnly={readOnly}
             onChange={(v) => set('connection.maxConnections', v)}
+          />
+          <SelectField
+            label={t('policies.origin.protocol')}
+            value={c.protocol}
+            readOnly={readOnly}
+            hint={c.protocol === 'Http3' && !p.ssl ? t('policies.v.http3NeedsSsl') : t('policies.origin.protocolHint')}
+            tip={t('policies.origin.protocolTip')}
+            options={ORIGIN_PROTOCOLS.map((v) => ({ value: v, label: t(`policies.origin.protocols.${v}`), tip: t(`policies.origin.protocolTips.${v}`) }))}
+            onChange={(v) => set('connection.protocol', v)}
+          />
+          <CheckboxField
+            label={t('policies.origin.protocolFallback')}
+            checked={c.protocolFallback}
+            readOnly={readOnly || c.protocol === 'Http11' || c.protocol === 'MatchClient'}
+            hint={t('policies.origin.protocolFallbackHint')}
+            tip={t('policies.origin.protocolFallbackTip')}
+            onChange={(v) => set('connection.protocolFallback', v)}
           />
         </div>
       </Collapsible>

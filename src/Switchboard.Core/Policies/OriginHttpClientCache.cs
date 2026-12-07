@@ -87,7 +87,11 @@ namespace Switchboard.Core.Policies
                 PooledConnectionIdleTimeout = TimeSpan.FromSeconds(settings.IdleConnectionSeconds),
                 MaxConnectionsPerServer = settings.MaxConnections > 0 ? settings.MaxConnections : Int32.MaxValue,
                 ConnectTimeout = connectTimeoutMs > 0 ? TimeSpan.FromMilliseconds(connectTimeoutMs) : Timeout.InfiniteTimeSpan,
-                Expect100ContinueTimeout = TimeSpan.Zero
+                Expect100ContinueTimeout = TimeSpan.Zero,
+                // Never read the rest of a response nobody will use: disposing one that was not read to the end (a
+                // client that disconnected mid-stream) closes the origin connection at once, so the origin sees
+                // the disconnect, instead of draining up to 1 MB or 2 seconds of it to reuse the connection.
+                MaxResponseDrainSize = 0
             };
         }
 

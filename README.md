@@ -58,11 +58,14 @@ no enterprise edition, and no feature held back: everything in this README, incl
   - [IP Allow and Deny Lists](#ip-allow-and-deny-lists)
   - [Session Affinity and Pinning](#session-affinity-and-pinning)
   - [Retries and Timeouts](#retries-and-timeouts)
+  - [Response Compression](#response-compression)
   - [Maintenance Mode and Error Templates](#maintenance-mode-and-error-templates)
   - [Origin Health Checks and Connections](#origin-health-checks-and-connections)
   - [HTTP/2, HTTP/3, and mTLS](#http2-http3-and-mtls)
+  - [Automatic TLS (ACME / Let's Encrypt)](#automatic-tls-acme--lets-encrypt)
 - [Management API & Dashboard](#management-api--dashboard)
   - [Enabling the Management API](#enabling-the-management-api)
+  - [Management Authentication](#management-authentication)
   - [Running the Dashboard](#running-the-dashboard)
   - [Database Configuration](#database-configuration)
   - [Request History](#request-history)
@@ -71,6 +74,7 @@ no enterprise edition, and no feature held back: everything in this README, incl
 - [Contributing](#contributing)
 - [License](#license)
 - [Policy Reference](POLICIES.md)
+- [Response Caching](CACHING.md)
 - [Version History](CHANGELOG.md)
 
 ---
@@ -95,29 +99,52 @@ Built on **.NET 10.0**, Switchboard is designed for developers who need a simple
 
 <br>
 
-**Request history & activity** — the operator view, with a live request-activity chart (success vs. failure over time), retained / failures / success-rate / average-duration KPIs, filtering, and a paginated history table.
+The screenshots show a sample deployment: an online retailer's edge gateway with 13 endpoints, 25 origins (one
+of them down), a month of traffic, and real policies (API keys, rate limits, CORS, canary weights, EU pinning,
+IP filters, and a maintenance window). Every image is in [`assets/screenshots/`](assets/screenshots/).
 
-![Request history and activity chart](assets/ss1.png)
+**Overview**: origin health, request totals and failures, an Attention list for anything unhealthy, and the
+request-activity chart.
 
-**Request details** — drill into any proxied request to see status, timing, request/response sizes, identifiers, and captured headers, then replay it in the API Explorer.
+![Overview](assets/screenshots/02-overview.png)
 
-![Request details](assets/ss3.png)
+**Request history**: success and failure over time, KPIs, server-side filters (method, status ranges such as
+`4xx` or `!2xx`, path, endpoint, origin, time range), and a paged table.
 
-**Origin servers** — the backend targets Switchboard proxies to, with hostname, port, TLS, health status, and concurrency limits; click any row for the full origin configuration.
+![Request history](assets/screenshots/03-request-history.png)
 
-![Origin servers](assets/ss2.png)
+![Request history table](assets/screenshots/04-request-history-table.png)
 
-![Origin details](assets/ss4.png)
+**Request details**: status, timing, sizes, identifiers, and captured headers, with replay in the API Explorer.
 
-**API endpoints** — route groups showing each endpoint's URL routes, per-route HTTP methods, and load-balancing mode, with an inline route editor.
+![Request details](assets/screenshots/05-request-details.png)
 
-![API endpoints](assets/ss5.png)
+**Origin servers**: hostname, port, TLS, health with recent check history, and concurrency limits.
 
-![API endpoint route editor](assets/ss6.png)
+![Origin servers](assets/screenshots/07-origins.png)
 
-**API Explorer** — an OpenAPI-driven console to browse and try the management API against the running server, complete with generated cURL and `fetch()` snippets.
+**API endpoints**: routes, policies, and load balancing per endpoint, and the editor with every policy.
 
-![API Explorer](assets/ss7.png)
+![API endpoints](assets/screenshots/09-endpoints.png)
+
+![Endpoint policies](assets/screenshots/11-endpoint-policies.png)
+
+**Users and credentials**: password sign-in, Set Password and Reset Password, and revealing a credential's
+bearer token.
+
+![Users](assets/screenshots/13-users.png)
+
+![Reveal token](assets/screenshots/17-reveal-token.png)
+
+**API Explorer**: an OpenAPI-driven console for the management API with generated cURL and `fetch()` snippets.
+
+![API Explorer](assets/screenshots/20-api-explorer.png)
+
+**Dark mode and 14 languages**
+
+![Endpoints in dark mode](assets/screenshots/22-endpoints-dark.png)
+
+![Overview in Japanese](assets/screenshots/24-overview-japanese.png)
 
 </details>
 
@@ -155,9 +182,10 @@ is documented field by field in **[POLICIES.md](POLICIES.md)**.
 
 **Platform and operations**
 - HTTP/2, HTTP/3, and mTLS listener configuration documented
+- Automatic TLS certificates from Let's Encrypt or any ACME service (HTTP-01), renewed and swapped without a restart
 - Policy validation with `400` responses in the management API and new `/config/validate` codes
 - Eight new OpenTelemetry metrics (rate limiting, retry budget, auth failures, timeouts, pinning, WebSockets)
-- .NET 10.0 only, with every dependency updated (including new major versions of all four database providers)
+- .NET 10.0 only, with every dependency updated; SQLite and PostgreSQL are the supported databases
 
 > **Breaking:** gateway routes no longer send CORS headers unless a `Cors` policy is enabled, sticky clients
 > are remapped once, origin redirects are returned to the client instead of followed, `X-Forwarded-For` from
@@ -185,7 +213,7 @@ is documented field by field in **[POLICIES.md](POLICIES.md)**.
 - ✅ **OpenAPI Support** – Auto-generate OpenAPI 3.0.3 docs with Swagger UI
 - ✅ **Management API** – RESTful API for runtime configuration changes
 - ✅ **Web Dashboard** – React-based UI for configuration and monitoring
-- ✅ **Database Backend** – Store config in SQLite, MySQL, PostgreSQL, or SQL Server
+- ✅ **Database Backend** – Store config in SQLite (the default) or PostgreSQL
 - ✅ **Request History** – Track and analyze requests with searchable history
 
 ---
@@ -328,7 +356,8 @@ Switchboard provides:
 9. **Error Handling** – Structured JSON errors by default, replaceable with templates; per-endpoint maintenance mode
 10. **Protocol Handling** – HTTP/1.1, HTTP/2, and HTTP/3 clients, WebSockets, chunked transfer encoding, and server-sent events
 11. **Retries and Timeouts** – Retry idempotent requests with backoff, jitter, `Retry-After`, and a retry budget; separate connect, header, and idle timeouts
-12. **Logging and Telemetry** – Request history, syslog logging, and OpenTelemetry metrics and traces
+12. **Response Compression** – Brotli, gzip, or deflate for clients that accept it, including streamed responses
+13. **Logging and Telemetry** – Request history, syslog logging, and OpenTelemetry metrics and traces
 
 ---
 
@@ -336,13 +365,12 @@ Switchboard provides:
 
 Switchboard is **intentionally lightweight**. As of v6.0.0 it does not include:
 
-- ❌ HTTP/2 or HTTP/3 to origin servers (clients can use HTTP/2 or HTTP/3; origins are always reached over HTTP/1.1), and therefore no gRPC proxying
+- ❌ gRPC-Web (gRPC itself is proxied, including client-streaming and bidirectional calls; see [POLICIES.md](POLICIES.md#grpc-proxying))
 - ❌ Per-origin TLS options: custom CA bundles, client certificates (mTLS) to origins, SNI override, or turning off certificate validation
-- ❌ Response caching (use a CDN, Varnish, or a cache in your service)
-- ❌ Response compression (gzip or Brotli)
+- ❌ Request body decompression (responses can be compressed; request bodies are forwarded as sent)
 - ❌ Request or response **body** transformation (headers and URLs can be rewritten; bodies pass through unchanged)
 - ❌ Traffic mirroring or shadowing
-- ❌ Automatic TLS certificates (ACME / Let's Encrypt)
+- ❌ Wildcard certificates and DNS-01 validation for automatic TLS (HTTP-01 certificates for exact host names are built in)
 - ❌ Distributed rate limiting: limits are enforced per Switchboard instance, not shared across a cluster
 - ❌ Service discovery (Consul, Kubernetes, DNS SRV): origins are configured explicitly, though their host names are re-resolved periodically
 - ❌ A web application firewall, bot detection, or request body inspection
@@ -667,20 +695,28 @@ This starts every service in the stack. Default URLs and credentials:
 | Service | URL | Credentials |
 |---------|-----|-------------|
 | **Switchboard Server** (proxy + management API) | `http://localhost:8000` | Admin bearer token `sbadmin` (management API under `/_sb/v1.0/`) |
-| **Web Dashboard** | `http://localhost:3000` | Sign in with the server URL and admin token `sbadmin` |
+| **Web Dashboard** | `http://localhost:3000` | Email `admin@switchboard` and password `password`, or **Access token** `sbadmin` |
 | **Grafana** | `http://localhost:3001` | No login — anonymous Admin access (if you disable it, Grafana defaults to `admin` / `admin`) |
 | **Prometheus** | `http://localhost:9090` | None |
 | **OpenTelemetry Collector** | OTLP `:4317` (gRPC) / `:4318` (HTTP), Prometheus exporter `:8889` | None (no UI) |
 | **Tempo** (traces) | internal only — view via Grafana | None |
 | **Loki** (logs) | internal only — view via Grafana | None |
 
-> Change the admin token before exposing Switchboard beyond localhost: set `Management.AdminToken` in
-> `sb.json` (or via **Settings** in the dashboard). In Grafana, `Dashboards → Switchboard Overview` is
+> Default credentials on a fresh install: email `admin@switchboard` (username `admin`), password
+> `password`, and admin bearer token `sbadmin`. They are public; change them before exposing Switchboard.
+>
+> The files in `Docker/` are a local demo, not a production configuration. Before exposing Switchboard
+> beyond localhost, change the admin token (`Management.AdminToken`, `sbadmin` in the demo) and the
+> encryption key (`Management.SecretEncryptionKey`, which the demo sets to the all-zero placeholder
+> `AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=`) in `sb.json`. Generate a key with `openssl rand -base64 32`,
+> or remove the line and Switchboard generates one on first start. The server logs a warning while the
+> placeholder key is in use. In Grafana, `Dashboards → Switchboard Overview` is
 > pre-provisioned; panels fill once traffic flows through the proxy. See the
 > [Observability](#observability) section for details.
 
 The database-specific compose files additionally start their database container with the credentials
-defined in that file (for example MySQL: user `switchboard` / password `switchboard123`).
+defined in that file (for PostgreSQL: user `switchboard` / password `switchboard123`, which you should change
+outside a local demo).
 
 Stop the services:
 
@@ -698,15 +734,71 @@ Choose a compose file based on your preferred database:
 | File | Database | Usage |
 |------|----------|-------|
 | `compose.sqlite.yaml` | SQLite | `docker compose -f compose.sqlite.yaml up -d` |
-| `compose.mysql.yaml` | MySQL 8.0 | `docker compose -f compose.mysql.yaml up -d` |
 | `compose.postgres.yaml` | PostgreSQL | `docker compose -f compose.postgres.yaml up -d` |
-| `compose.sqlserver.yaml` | SQL Server | `docker compose -f compose.sqlserver.yaml up -d` |
+
+Each of these uses the in-memory response cache. For a shared cache store, see
+[Shared Response Cache](#shared-response-cache-pepperx-or-redis) below.
 
 Each compose file includes:
 - The database service (except SQLite which uses a file)
 - Switchboard server with appropriate configuration
 - Web dashboard
 - The observability stack (OpenTelemetry Collector, Prometheus, Tempo, Loki, and Grafana) — same URLs and credentials as the table above
+
+#### Shared Response Cache (PepperX or Redis)
+
+Endpoints with [Cache](POLICIES.md#cache) enabled use an in-memory store by default. To share cached
+responses between instances and keep them across Switchboard restarts, use the compose file for a shared
+store. Each runs the same stack plus the store, with Switchboard already pointed at it:
+
+| File | Store | Store service (on the compose network) | `ResponseCache` in its `sb.json` |
+|---|---|---|---|
+| `compose.redis.yaml` | Redis 8.12.1 (512 MB, `allkeys-lru`, no persistence) | `redis:6379` | `{ "Store": "Redis", "Redis": { "Endpoint": "redis:6379" } }` |
+| `compose.pepperx-ram.yaml` | PepperX v0.2.0, Memory mode (512 MiB, `allkeys-lru`; lost when PepperX restarts) | `pepperx:8000` | `{ "Store": "PepperX", "PepperX": { "Url": "http://pepperx:8000" } }` |
+| `compose.pepperx-disk.yaml` | PepperX v0.2.0, Durable mode (PostgreSQL and disk; survives PepperX restarts) | `pepperx:8000` | `{ "Store": "PepperX", "PepperX": { "Url": "http://pepperx:8000" } }` |
+| `compose.pepperx-ram-resp.yaml` | PepperX v0.2.0, Memory mode, over the Redis protocol | `pepperx:6379` | `{ "Store": "Redis", "Redis": { "Endpoint": "pepperx:6379" } }` |
+| `compose.pepperx-disk-resp.yaml` | PepperX v0.2.0, Durable mode, over the Redis protocol | `pepperx:6379` | `{ "Store": "Redis", "Redis": { "Endpoint": "pepperx:6379" } }` |
+
+```bash
+docker compose -f compose.redis.yaml up -d
+```
+
+Each file reads its settings from `Docker/cache/<name>/sb.json` (the same as `sb.json` apart from
+`ResponseCache`). To use your own Redis or PepperX instead, set `ResponseCache` in `sb.json` (for example
+`Redis.Endpoint` and `Password`) and restart Switchboard. [CACHING.md](CACHING.md) covers caching end to end:
+choosing a store, eviction settings, failures, and troubleshooting.
+
+The store's ports are published on `127.0.0.1` only (PepperX REST on 8100, Redis or PepperX RESP on 6379). PepperX sends its metrics, traces, and logs to the same OpenTelemetry
+Collector, so they appear in the same Prometheus, Tempo, and Loki, and Grafana's **PepperX** folder holds
+PepperX's own dashboards next to the **Switchboard** folder. The **Switchboard / Response Cache** dashboard
+shows hit ratio, results, what was stored and why not, bytes served from the cache, and purges. PepperX and
+the compose Redis have no authentication; do not publish their ports beyond localhost.
+
+#### Automatic TLS Demo (Pebble)
+
+`compose.acme.yaml` is layered onto `compose.yaml` to show [automatic TLS](#automatic-tls-acme--lets-encrypt)
+end to end without a public host name:
+
+```bash
+cd Docker
+docker compose -f compose.yaml -f compose.acme.yaml up -d
+```
+
+It adds `switchboard-pebble` (Pebble 2.10.3, Let's Encrypt's test ACME server) and runs Switchboard with
+`sb.acme.json`, which turns on `Acme` for `switchboard.acme.test` (a network alias of the Switchboard
+container). Pebble validates that name over HTTP-01 on port 8080, and the certificate it issues is served on
+`https://localhost:8000` within a few seconds; port 8080 redirects to it. Pebble's certificates are not
+trusted by anything, and Pebble makes a new root each time it starts, so fetch the current one to check:
+
+```bash
+curl -sk https://localhost:15000/roots/0 > pebble-root.pem
+curl --cacert pebble-root.pem --resolve switchboard.acme.test:8000:127.0.0.1 https://switchboard.acme.test:8000/
+```
+
+With TLS on, open the dashboard against `https://localhost:8000` (accept the browser's warning once, since
+the name and root are not trusted). `acme/pebble.minica.pem` is Pebble's published test CA for its own
+directory URL; `sb.acme.json` trusts it for ACME requests only. Stop with the same two `-f` options and
+`down`; to go back to plain HTTP, start without `compose.acme.yaml`.
 
 #### Configuration
 
@@ -716,9 +808,8 @@ Each compose file uses a corresponding configuration file:
 |--------------|-------------|-------------|
 | `compose.yaml` | `sb.json` | Basic config without database |
 | `compose.sqlite.yaml` | `sb.sqlite.json` | SQLite with Management API enabled |
-| `compose.mysql.yaml` | `sb.mysql.json` | MySQL connection settings |
 | `compose.postgres.yaml` | `sb.postgres.json` | PostgreSQL connection settings |
-| `compose.sqlserver.yaml` | `sb.sqlserver.json` | SQL Server connection settings |
+| `compose.acme.yaml` (with `compose.yaml`) | `sb.acme.json` | Automatic TLS against Pebble |
 
 Example `sb.sqlite.json` (recommended starting point):
 
@@ -733,6 +824,7 @@ Example `sb.sqlite.json` (recommended starting point):
     "Enable": true,
     "BasePath": "/_sb/v1.0/",
     "AdminToken": "sbadmin",
+    "SecretEncryptionKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
     "RequireAuthentication": true
   },
   "RequestHistory": {
@@ -750,8 +842,9 @@ Example `sb.sqlite.json` (recommended starting point):
 
 1. Open `http://localhost:3000` in your browser
 2. Enter the server URL: `http://localhost:8000`
-3. Enter the admin token from your config (default: `sbadmin`)
-4. Click **Connect**
+3. Sign in with email `admin@switchboard` and password `password` (the defaults), or choose **Access
+   token** and enter the admin token from your config (default: `sbadmin`)
+4. Change the default password on the **Users** page before exposing Switchboard
 
 #### Volume Mounts
 
@@ -777,6 +870,28 @@ docker run -d \
   jchristn77/switchboard:v6.0.0
 ```
 
+#### Container Health Check
+
+Switchboard answers `GET` or `HEAD /_sb/health` on its listener with `200 OK` itself: with or without the
+management API, without credentials, and never by forwarding to an origin (so a catch-all `/{*path}` route
+does not send health checks to your backend). Use it for load balancer, Kubernetes, and compose probes.
+
+The image's built-in `HEALTHCHECK` needs no configuration. At startup Switchboard writes its own liveness URL,
+with `http` or `https` and the configured `Webserver.Port`, to the file named by
+`SWITCHBOARD_HEALTHCHECK_FILE` (the image sets `/tmp/switchboard-health-url`), and the check probes it. If you
+write your own compose `healthcheck`, the same command works (`$$` escapes `$` in compose):
+
+```yaml
+healthcheck:
+  test: ["CMD-SHELL", "curl -fsk \"$$(cat /tmp/switchboard-health-url 2>/dev/null || echo http://127.0.0.1:8000/_sb/health)\" || exit 1"]
+  interval: 10s
+  timeout: 5s
+  retries: 2
+```
+
+Or name the port directly, for example `curl -fs http://127.0.0.1:9000/_sb/health`. Without Docker, probe
+`/_sb/health` on the listener port, or set `SWITCHBOARD_HEALTHCHECK_FILE` if a supervisor needs the URL.
+
 #### Building the Dashboard Image
 
 The dashboard is built from source using a multi-stage Dockerfile:
@@ -798,6 +913,7 @@ By default, Switchboard:
 
 - Listens on **`http://localhost:8000/`**
 - Returns a default homepage at `/` (GET/HEAD requests)
+- Answers `GET`/`HEAD /_sb/health` with `200 OK` (liveness; see [Container Health Check](#container-health-check))
 - Requires explicit API endpoint and origin server configuration
 
 ### Health Check Defaults
@@ -1102,6 +1218,9 @@ Once enabled, access your API documentation at:
 - **OpenAPI JSON:** `http://localhost:8000/openapi.json`
 - **Swagger UI:** `http://localhost:8000/swagger`
 
+The management API's own document and Swagger UI then stay available under its base path, at
+`http://localhost:8000/_sb/v1.0/openapi.json` and `http://localhost:8000/_sb/v1.0/swagger`.
+
 ---
 
 ## Policies (v6)
@@ -1317,6 +1436,18 @@ Only idempotent methods are retried, never after response bytes reached the clie
 retries at a percentage of recent requests so a struggling pool is not flooded. A connect or response-header
 timeout on the last attempt returns `504 Gateway Timeout`; an idle timeout aborts a stalled stream.
 
+### Response Compression
+
+```json
+"Compression": { "Enabled": true, "Encodings": [ "Brotli", "Gzip" ], "Level": "Fastest", "MinSizeBytes": 1024 }
+```
+
+Text, JSON, XML, JavaScript, and SVG responses of at least `MinSizeBytes` are compressed with the first
+offered encoding the client accepts. Chunked responses are compressed as they stream; server-sent events,
+range responses, and bodies the origin already compressed are never touched. See
+[POLICIES.md](POLICIES.md#compression), including the note on BREACH before enabling it on pages that mix
+user input with secrets.
+
 ### Maintenance Mode and Error Templates
 
 Put one endpoint in maintenance without touching its origins, and replace the bodies of errors Switchboard
@@ -1354,7 +1485,7 @@ generates:
     "Port": 9090,
     "TimeoutMs": 2000
   },
-  "Connection": { "DnsRefreshSeconds": 60, "IdleConnectionSeconds": 90, "MaxConnections": 0 }
+  "Connection": { "DnsRefreshSeconds": 60, "IdleConnectionSeconds": 90, "MaxConnections": 0, "Protocol": "Http11", "ProtocolFallback": true }
 }
 ```
 
@@ -1365,7 +1496,8 @@ origin cookies; both go back to the client.
 ### HTTP/2, HTTP/3, and mTLS
 
 The `Webserver` block is Watson's `WebserverSettings`, so the listener's protocols and TLS are configured
-there. Origins are always reached over HTTP/1.1.
+there. Origins are reached over HTTP/1.1 unless the origin's `Connection.Protocol` says otherwise
+(`Http2`, `Http3`, or `MatchClient`; see [POLICIES.md](POLICIES.md#connection)).
 
 ```json
 "Webserver": {
@@ -1386,9 +1518,90 @@ there. Origins are always reached over HTTP/1.1.
 HTTP/2 is verified by tests over TLS and, with `EnableHttp2Cleartext`, as h2c on a plain-text listener.
 HTTP/3 needs QUIC support from the runtime (libmsquic on Linux), is turned off by Watson when QUIC is
 unavailable, and is not covered by tests. `MutuallyAuthenticate` requires a client certificate that chains to a
-CA trusted by the host operating system: Watson 7.3.3 has no custom validation hook, and
+CA trusted by the host operating system: Watson 8.0.1 has no custom validation hook, and
 `AcceptInvalidAcertificates` does not make self-signed client certificates work. Listener settings take effect after a restart. See
 [POLICIES.md](POLICIES.md#listener-protocols-http2-http3-and-mtls).
+
+### Automatic TLS (ACME / Let's Encrypt)
+
+Switchboard can get its listener certificate from Let's Encrypt, or any other ACME service, and renew it
+before it expires. Turn it on with the `Acme` block; `Webserver.Ssl` is then switched on for you and any
+`PfxCertificateFile` is ignored.
+
+```json
+"Webserver": { "Hostname": "*", "Port": 443 },
+"Acme": {
+  "Enable": true,
+  "AcceptTermsOfService": true,
+  "Email": "ops@example.com",
+  "HostNames": [ "api.example.com", "www.example.com" ]
+}
+```
+
+How it works:
+
+- **Validation is HTTP-01.** The ACME service fetches `http://{host}/.well-known/acme-challenge/{token}`
+  on **port 80**, so every name must resolve to this server and port 80 must reach it. Switchboard runs a
+  small plain-HTTP listener on `HttpChallengePort` (default 80) for this; every other request to it is
+  redirected to HTTPS (`RedirectHttpToHttps`, default on) or answered with 404.
+- **Which names.** `HostNames`, plus the exact host names your endpoints route on when
+  `IncludeEndpointHosts` is on (the default). All names go on one certificate. Wildcards (`*.example.com`)
+  and IP addresses need other challenge types, and no ACME service issues for single-label names such as
+  `localhost`; all of these are skipped, with a warning in the status.
+- **Renewal.** A certificate is renewed `RenewBeforeDays` (default 30) before it expires, or with a third of its
+  lifetime left if that is sooner. The check runs every `CheckIntervalSeconds` (default 12 hours), and again
+  soon after endpoint host names change. A failed attempt is retried after `RetryAfterFailureSeconds`
+  (default 10 minutes) and the current certificate keeps being served. New certificates are used by new
+  connections immediately, without a restart.
+- **Before the first certificate** the listener serves a temporary self-signed certificate (marked
+  *placeholder* in the status), so the server starts even when the ACME service cannot be reached.
+- **Storage.** The ACME account key and the certificate are stored in the configuration database, encrypted
+  with the same key as other secrets. Instances that share a database share the certificate: one that
+  starts later uses the stored certificate instead of ordering another.
+- **Staging first.** Let's Encrypt limits how many certificates you can get. Try your setup with
+  `"DirectoryUrl": "https://acme-staging-v02.api.letsencrypt.org/directory"` (browsers will not trust those
+  certificates), then remove `DirectoryUrl` to use production.
+- **Other ACME services.** Set `DirectoryUrl`. Services that require external account binding (ZeroSSL,
+  Google Trust Services) also need `ExternalAccountKeyId` and `ExternalAccountHmacKey`. For a private
+  service (step-ca, Pebble), `TrustedCaCertificateFile` names a PEM file of CAs to trust for its own HTTPS.
+- **Docker and port forwards.** Publish port 80 as well as the listener port, for example
+  `-p 80:8080 -p 443:8443` with `"Webserver": { "Port": 8443 }`, `"HttpChallengePort": 8080`, and
+  `"HttpsRedirectPort": 443` so redirects point at the public port. The image's health check tries HTTP
+  and then HTTPS.
+- **Try it locally.** `Docker/compose.acme.yaml` layers Pebble (Let's Encrypt's test ACME server) onto the
+  compose stack: `docker compose -f compose.yaml -f compose.acme.yaml up -d`. See
+  [Automatic TLS demo](#automatic-tls-demo-pebble).
+
+Status and renewing on demand are in the management API (`GET /_sb/v1.0/acme`,
+`POST /_sb/v1.0/acme/renew`) and on the dashboard's **Settings** page. Two metrics are exported:
+`switchboard_acme_renewals_total{result}` and `switchboard_acme_certificate_expiry_seconds`.
+
+| Setting | Default | Notes |
+|---|---|---|
+| `Enable` | `false` | Turns on automatic TLS |
+| `DirectoryUrl` | Let's Encrypt production | ACME directory URL |
+| `AcceptTermsOfService` | `false` | Must be `true` to create the account |
+| `Email` | none | Contact for expiry notices |
+| `HostNames` | `[]` | Names to certify |
+| `IncludeEndpointHosts` | `true` | Also certify endpoints' exact host names |
+| `RenewBeforeDays` | `30` | 1 to 89 |
+| `CheckIntervalSeconds` | `43200` | 10 to 86400 |
+| `RetryAfterFailureSeconds` | `600` | 10 to 86400 |
+| `HttpChallengePort` | `80` | Port of the challenge listener |
+| `HttpChallengeHostname` | `*` | Address the challenge listener binds |
+| `RedirectHttpToHttps` | `true` | Redirect other plain-HTTP requests |
+| `HttpsRedirectPort` | `0` | Public HTTPS port for that redirect; `0` uses `Webserver.Port`. Set it behind a port forward or container mapping (for example `443` with the listener on `8443`) |
+| `KeyType` | `EcdsaP256` | `EcdsaP256` or `Rsa2048` |
+| `ExternalAccountKeyId`, `ExternalAccountHmacKey` | none | External account binding; the HMAC key is masked by the management API |
+| `TrustedCaCertificateFile` | none | Extra CAs for the ACME service's HTTPS |
+| `RequestTimeoutMs` | `30000` | Per request to the ACME service |
+| `OrderTimeoutSeconds` | `180` | Whole order, from new order to download |
+
+Changes to `Acme` take effect after a restart. The account and the certificate need the database's secret
+key, so `Acme.Enable` generates one when none is configured, as the management API does.
+
+The certificate is served with the intermediates from the ACME service's chain (leaf first, root never sent),
+so clients that trust only the root can validate it. A full-chain `PfxCertificateFile` is served the same way.
 
 ---
 
@@ -1461,7 +1674,113 @@ curl -X POST -H "Authorization: Bearer your-token" http://localhost:8000/_sb/v1.
 curl -X POST -H "Authorization: Bearer your-token" http://localhost:8000/_sb/v1.0/system/restart
 ```
 
+#### Listing collections
+
+Every collection route (`/origins`, `/origins/health`, `/endpoints`, `/routes`, `/mappings`, `/rewrites`,
+`/headers`, `/users`, `/credentials`, `/history`) returns one page in an envelope, never an unbounded array:
+
+```json
+{
+  "Success": true, "MaxResults": 100, "Skip": 0, "ContinuationToken": "c2IxOm9yaWdpbi1i",
+  "EndOfResults": false, "TotalRecords": 250, "RecordsRemaining": 150, "TotalMs": 2.1,
+  "Objects": [ ... ]
+}
+```
+
+Page size is `maxResults` (default 100, clamped to 1-1000). Page with `skip`, or pass the previous page's
+`ContinuationToken` as `continuationToken` until `EndOfResults` is true. Sort with `ordering`
+(`CreatedDescending` by default, `CreatedAscending`, `NameAscending`, `NameDescending`), narrow with `search`,
+`createdAfterUtc`, `createdBeforeUtc`, and per-collection filters such as `endpoint`, `method`, `active`, or
+history's `status` and `success`. Each collection also accepts the same query as a JSON body at
+`POST .../enumerate`:
+
+```bash
+curl -H "Authorization: Bearer your-token" \
+  "http://localhost:8000/_sb/v1.0/origins?maxResults=25&ordering=NameAscending&search=api"
+
+curl -X POST -H "Authorization: Bearer your-token" -H "Content-Type: application/json" \
+  -d '{"MaxResults":25,"Ordering":"NameAscending","Search":"api"}' \
+  http://localhost:8000/_sb/v1.0/origins/enumerate
+```
+
+A malformed parameter returns `400` naming it. The pre-v6 `take`, `count`, `start`, and `end` parameters and
+the `/history/recent` and `/history/failed` routes were removed. In the .NET client, the list methods are
+`EnumerateAsync(query)` returning `EnumerationResult<T>`. See
+[REST_API.md](REST_API.md#enumeration) for the full parameter list, ordering rules, and the maximum sizes of
+lists embedded in endpoints and credentials.
+
 See [REST_API.md](REST_API.md) for complete API reference.
+
+### Management Authentication
+
+Every management call sends `Authorization: Bearer <token>`, where the token is one of:
+
+- **The admin token** (`Management.AdminToken`), compared in constant time.
+- **A credential's bearer token.** Credentials belong to users. Read-only credentials can only read, and
+  credentials with `ApiKeyEndpoints` are gateway API keys that the management API refuses.
+- **A sign-in session token** from `POST /_sb/v1.0/login`, for a user with a password.
+
+**Default credentials.** On first start (an empty database) Switchboard creates the administrator `admin`
+with email `admin@switchboard`, password `password`, and a credential with the bearer token `sbadmin`
+(also the default `Management.AdminToken`). These defaults are public: change the password and the admin
+token, and regenerate or delete the default credential, before exposing Switchboard. The server logs a
+warning at startup while `admin` still has the password `password`.
+
+**Password sign-in.** Other users have no password until an administrator sets one. Set one with the admin
+token, then sign in:
+
+```bash
+# Set a password (administrators only; 8 to 256 characters). Ends the user's sessions.
+curl -X PUT -H "Authorization: Bearer your-token" -H "Content-Type: application/json" \
+  -d '{"Password":"choose-a-long-password","MustChangePassword":false}' \
+  http://localhost:8000/_sb/v1.0/users/{guid}/password
+
+# Sign in with a username or email address; the response's Token is a session token
+curl -X POST -H "Content-Type: application/json" \
+  -d '{"Username":"admin","Password":"choose-a-long-password"}' \
+  http://localhost:8000/_sb/v1.0/login
+
+# Use the session, change your own password, and sign out
+curl -H "Authorization: Bearer sbs_..." http://localhost:8000/_sb/v1.0/me
+curl -X PUT -H "Authorization: Bearer sbs_..." -H "Content-Type: application/json" \
+  -d '{"CurrentPassword":"choose-a-long-password","NewPassword":"another-long-password"}' \
+  http://localhost:8000/_sb/v1.0/me/password
+curl -X POST -H "Authorization: Bearer sbs_..." http://localhost:8000/_sb/v1.0/logout
+```
+
+`POST /users/{guid}/password/reset` gives a user a random 16-character temporary password and sets
+`MustChangePassword`; until they change it, their session can only call `GET /me`, `PUT /me/password`, and
+`POST /logout` (everything else returns `403 PasswordChangeRequired`). Passwords are stored as salted
+PBKDF2-HMAC-SHA256 hashes (210,000 iterations) and are never logged or returned; user create and update
+ignore any password field. A wrong username and a wrong password give the same `401`, and after 10 failed
+attempts in 5 minutes from one address or for one username, sign-in returns `429` with `Retry-After`.
+
+**Sessions** are opaque tokens kept in memory (only their SHA-256 hashes), so they end on restart and are
+not shared between instances. A session has its user's permissions, including `IsAdmin`, and lasts
+`Management.SessionLifetimeMinutes` (default 480, from 5 to 10080). It also ends on logout, when an
+administrator sets or resets the user's password, when the user changes their password (other sessions
+only), and when the user is deactivated or deleted.
+
+**Token reveal.** Credential tokens are stored encrypted (AES-256-GCM, random nonce per token) when a
+credential is created or regenerated, so an administrator can read one again with
+`POST /_sb/v1.0/credentials/{guid}/reveal`. Every reveal is logged with who revealed which credential; the token itself is never logged.
+Credentials created before this release have no encrypted copy and return `409`; regenerate them to make
+their tokens revealable.
+
+**Encryption key.** The key is `Management.SecretEncryptionKey`: base64 of at least 32 random bytes,
+masked by the settings API, restart required. Leave it unset and Switchboard generates one on first start
+and writes it into `sb.json`, logging that it did. If the settings file cannot be written, a warning says
+that tokens stored now cannot be revealed after a restart; set the key yourself in that case (for example
+from `openssl rand -base64 32`). The sample settings in `Docker/` use the all-zero placeholder
+`AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=` so the demo starts the same way every time; anyone who knows
+that value can decrypt stored tokens, so the server logs a warning while it is in use, and you must replace it
+before storing real credentials. Keep the key with your backups: if it changes, authentication is
+unaffected but stored tokens can no longer be revealed until their credentials are regenerated.
+
+Administrator-only routes (setting and resetting passwords, revealing tokens) accept the admin token, or a
+session or non-read-only credential of a user with `IsAdmin`. Sign-in attempts are counted by the
+`switchboard_management_logins_total` metric, labelled by `result` (`success`, `failure`, `inactive`,
+`throttled`, `bad_request`).
 
 ### Running the Dashboard
 
@@ -1471,10 +1790,11 @@ endpoints, routes, users, credentials, blocked headers, and URL rewrites, live o
 monitoring (a status badge and bar histogram of recent checks per origin, plus a detail modal with
 uptime, consecutive counts, last error, and check timestamps), a form-based settings
 editor that flags which changes need a restart, a one-click server restart, an OpenAPI-driven API
-Explorer, and a first-run setup wizard. It ships in nine languages — English, Spanish, German,
-French, Portuguese, Mandarin, Cantonese, Japanese, and Farsi (Farsi with right-to-left layout) — and
-supports light and dark themes. Connect with an admin bearer token
-(`sbadmin` on a fresh install). See [dashboard/README.md](dashboard/README.md) for architecture and
+Explorer, and a first-run setup wizard. Every control has a hover tooltip explaining what it does. It
+ships in fourteen languages — English, Spanish, Portuguese, French, Italian, German, Mandarin, Cantonese,
+Japanese, Russian, Malay, Hindi, Arabic, and Persian (Arabic and Persian with right-to-left layout) — and
+supports light and dark themes. Sign in with email `admin@switchboard` and password `password`, or with the
+admin bearer token `sbadmin` (the defaults on a fresh install). See [dashboard/README.md](dashboard/README.md) for architecture and
 conventions.
 
 #### Development Mode
@@ -1509,24 +1829,25 @@ See [docs/DASHBOARD-GUIDE.md](docs/DASHBOARD-GUIDE.md) for the complete user gui
 
 ### Database Configuration
 
-Switchboard supports multiple database backends:
+Switchboard supports two databases: **SQLite** (the default) and **PostgreSQL**. MySQL and SQL Server were
+removed in v6.0.0; a settings file that still names `Mysql` or `SqlServer` stops the server at startup with a
+message saying so. Switchboard does not convert data between databases, so move any data you need into SQLite
+or PostgreSQL before upgrading.
 
 | Database | Configuration |
 |----------|---------------|
 | **SQLite** (default) | `"Type": "Sqlite", "Filename": "switchboard.db"` |
-| **MySQL** | `"Type": "Mysql", "Hostname": "...", "Port": 3306, ...` |
 | **PostgreSQL** | `"Type": "Postgres", "Hostname": "...", "Port": 5432, ...` |
-| **SQL Server** | `"Type": "SqlServer", "Hostname": "...", "Port": 1433, ...` |
 
-Example MySQL configuration:
+Example PostgreSQL configuration:
 
 ```json
 {
   "Database": {
     "Enable": true,
-    "Type": "Mysql",
+    "Type": "Postgres",
     "Hostname": "localhost",
-    "Port": 3306,
+    "Port": 5432,
     "DatabaseName": "switchboard",
     "Username": "switchboard",
     "Password": "your-password",
@@ -1559,13 +1880,17 @@ Track and analyze requests passing through Switchboard:
 Query history via API:
 
 ```bash
-# Get recent requests
+# Get the 100 most recent requests (newest first is the default ordering)
 curl -H "Authorization: Bearer your-token" \
-  http://localhost:8000/_sb/v1.0/history/recent?count=100
+  "http://localhost:8000/_sb/v1.0/history?maxResults=100"
 
 # Get failed requests
 curl -H "Authorization: Bearer your-token" \
-  http://localhost:8000/_sb/v1.0/history/failed
+  "http://localhost:8000/_sb/v1.0/history?success=false"
+
+# 4xx responses except 404 for one endpoint
+curl -H "Authorization: Bearer your-token" \
+  "http://localhost:8000/_sb/v1.0/history?endpoint=orders-api&status=4xx,!404"
 
 # Get statistics
 curl -H "Authorization: Bearer your-token" \
@@ -1650,9 +1975,27 @@ The dashboards are provisioned from `Docker/telemetry/grafana/dashboards/switchb
 | **Traffic & Endpoints** | Which endpoint is slow or failing? An endpoint scorecard (rate, share, 4xx/5xx ratio, p50/p95/p99, body sizes), top-N panels, and a latency heatmap. |
 | **Origins** | Which backends need attention? Built for large fleets: a *needs attention* table that lists only unhealthy, ejected, erroring, or check-failing origins; a sortable, filterable table of every origin (health, routing, uptime, rate, error ratio, p95, EWMA, active, queued, check failures, ejections); top-N outlier panels; and per-origin health timelines. |
 | **Origin Detail** | Everything about one origin (click any origin in the tables): health, errors including transport failures, latency, saturation, which endpoints route to it and at what share, and its failed and slow traces. |
-| **Load Balancing & Resilience** | How is traffic actually split? Endpoint-to-origin share, retries, failovers, retry ratio, and ejections. |
-| **Gateway & HTTP** | What is the gateway rejecting and why (400/401/413/429/502/505), plus Watson's HTTP layer: connections, throughput, and per-route latency for the management API. |
-| **Traces & Logs** | Failed and slow requests from Tempo, and warning/error log volume and search from Loki. |
+| **Load Balancing & Resilience** | How is traffic actually split? Endpoint-to-origin share, retries, failovers, retry ratio, ejections, retry-budget denials, timeouts by phase (connect, response headers, idle), and pinning. |
+| **Gateway & HTTP** | What is the gateway rejecting and why (400/401/403/413/429/500/502/503/504/505), plus Watson's HTTP layer: connections, throughput, and per-route latency for the management API. |
+| **Traces & Logs** | Failed and slow requests from Tempo, warning/error log volume and search from Loki, and log-derived policy events (top rate-limited keys, auth failure reasons, IP denials, health-check failure reasons). |
+| **Policies & Security** | What are the v6 policies doing? Per-client rate limiting (`switchboard_rate_limited_total`), built-in API key and JWT auth failures (`switchboard_auth_failures_total`), IP allow/deny rejections, maintenance mode and `503`s, and CORS preflights. |
+
+Traffic & Endpoints also has a WebSockets row (`switchboard_websocket_connections_total`, `_active`,
+`switchboard_websocket_bytes_total`, and `switchboard_websocket_tunnel_duration_seconds`), and every panel
+carries a hover description explaining how to read it.
+
+Every metric label takes values from a fixed list; raw client data (keys, IPs, paths) is never a label.
+`switchboard_gateway_rejections_total{reason,endpoint,policy}` says which policy answered: `no_route`,
+`host_mismatch`, `predicate_mismatch`, `ip_filter`, `maintenance`, `http10_blocked`, `auth`, `rate_limit`,
+`body_too_large`, `pinned_unavailable`, `origin_capacity`, `timeout`, `no_origin`, `relay_failed`,
+`upgrade_unsupported`, `cors_preflight_rejected`, or `exception`. `switchboard_auth_failures_total{endpoint,scheme,reason}`
+covers built-in API key and JWT auth (use `scheme`; `method` is a compatibility alias), and
+`switchboard_rate_limited_total` carries the policy's `key_source`. Health checks report a failure `reason`
+(`status_mismatch`, `redirect`, `body_mismatch`, `timeout`, `dns_error`, `tls_error`, `connection_error`,
+`error`). Other counters cover maintenance responses, CORS preflights and rejections, affinity cookies,
+rendezvous selections, unmatched routes, forwarded headers ignored from untrusted peers, and `Retry-After`
+pacing (with a `switchboard_retry_delay_seconds` histogram). Set an origin's `LogRequest` or `LogResponse`
+to log each proxied request or response at Debug level.
 
 Origin panels treat status code `0` (connection refused, reset, or timed out) as an error alongside 5xx,
 so a backend that is down shows up even though it never returned a status.

@@ -30,29 +30,13 @@ namespace Switchboard.Core.Client.Interfaces
         Task<Credential?> GetByGuidAsync(Guid guid, CancellationToken token = default);
 
         /// <summary>
-        /// Get all credentials for a user.
+        /// Enumerate credentials one page at a time. Filtering, ordering, and paging run in the database.
         /// </summary>
-        /// <param name="userGuid">User GUID.</param>
+        /// <param name="query">Query (paging, ordering, filters). Null uses the defaults (100 records, newest first).</param>
         /// <param name="token">Cancellation token.</param>
-        /// <returns>List of credentials.</returns>
-        Task<List<Credential>> GetByUserGuidAsync(Guid userGuid, CancellationToken token = default);
-
-        /// <summary>
-        /// Get all credentials.
-        /// </summary>
-        /// <param name="searchTerm">Optional search term for name or description.</param>
-        /// <param name="skip">Number of records to skip.</param>
-        /// <param name="take">Number of records to take.</param>
-        /// <param name="token">Cancellation token.</param>
-        /// <returns>List of credentials.</returns>
-        Task<List<Credential>> GetAllAsync(string? searchTerm = null, int skip = 0, int? take = null, CancellationToken token = default);
-
-        /// <summary>
-        /// Get all active credentials.
-        /// </summary>
-        /// <param name="token">Cancellation token.</param>
-        /// <returns>List of active credentials.</returns>
-        Task<List<Credential>> GetActiveCredentialsAsync(CancellationToken token = default);
+        /// <returns>One page of at most <see cref="EnumerationQuery.MaxResults"/> records.</returns>
+        /// <exception cref="Switchboard.Core.EnumerationQueryException">Thrown for a malformed or stale continuation token.</exception>
+        Task<EnumerationResult<Credential>> EnumerateAsync(CredentialEnumerationQuery? query = null, CancellationToken token = default);
 
         /// <summary>
         /// Validate a bearer token.

@@ -13,7 +13,9 @@
     "Enable": true,
     "BasePath": "/_sb/v1.0/",
     "AdminToken": "sbadmin",
-    "RequireAuthentication": true
+    "RequireAuthentication": true,
+    "SessionLifetimeMinutes": 480,
+    "SecretEncryptionKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
   },
   "RequestHistory": {
     "Enable": true,
@@ -23,7 +25,7 @@
     "CaptureResponseHeaders": true,
     "MaxRequestBodySize": 65536,
     "MaxResponseBodySize": 65536,
-    "RetentionDays": 7,
+    "RetentionDays": 45,
     "MaxRecords": 100000,
     "CleanupIntervalSeconds": 3600
   },

@@ -21,6 +21,16 @@
   min-width: 0;
 }
 
+/* The left group holds the sidebar toggle and the server URL chip; it takes the free space so a long
+   URL truncates instead of pushing the right-hand controls off screen. */
+.sb-topbar-left {
+  flex: 1 1 auto;
+}
+
+.sb-topbar-right {
+  flex: 0 0 auto;
+}
+
 .sb-topbar-titles {
   display: flex;
   flex-direction: column;
@@ -92,7 +102,8 @@
   display: inline-flex;
   align-items: center;
   gap: var(--spacing-1);
-  max-width: 320px;
+  min-width: 0;
+  max-width: min(420px, 100%);
   padding: 2px var(--spacing-2);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
@@ -101,6 +112,7 @@
 
 
 .sb-chip-value {
+  min-width: 0;
   font-family: var(--font-family-mono);
   font-size: var(--font-size-xs);
   color: var(--color-text);
@@ -124,8 +136,37 @@
 }
 
 @media (max-width: 900px) {
-  .sb-topbar-chip,
   .sb-health-label {
+    display: none;
+  }
+}
+
+@media (max-width: 560px) {
+  .sb-topbar-chip {
+    display: none;
+  }
+}
+
+/* User menu trigger: icon plus the signed-in name, truncated; the full name is in the tooltip. */
+.sb-action-menu__trigger.sb-user-menu {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-1);
+  width: auto;
+  max-inline-size: 200px;
+  padding-inline: var(--spacing-2);
+  border-radius: 999px;
+}
+
+.sb-user-menu__name {
+  overflow: hidden;
+  font-size: var(--font-size-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 720px) {
+  .sb-user-menu__name {
     display: none;
   }
 }

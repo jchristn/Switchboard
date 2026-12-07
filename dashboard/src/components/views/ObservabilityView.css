@@ -39,6 +39,15 @@
   gap: var(--spacing-4);
 }
 
+.obs-kpi {
+  display: flex;
+  min-width: 0;
+}
+
+.obs-kpi > .sb-metric {
+  flex: 1 1 auto;
+}
+
 .obs-signals {
   display: inline-flex;
   gap: var(--spacing-2);

@@ -38,13 +38,15 @@ export default function JsonViewerModal({ open = true, onClose, data, id, title 
 
   const subtitle = (
     <span className="sb-json__subtitle">
-      {id != null && id !== '' && <CopyableId value={id} />}
-      <span className="sb-json__bytes">{formatBytes(byteLength)}</span>
+      {id != null && id !== '' && <CopyableId value={id} tooltip={t('jsonViewer.idTip')} />}
+      <span className="sb-json__bytes" title={t('jsonViewer.bytesTip')}>
+        {formatBytes(byteLength)}
+      </span>
     </span>
   );
 
   const footer = (
-    <CopyButton value={text} className="sb-json__copy-btn" title={t('common.copy')} />
+    <CopyButton value={text} className="sb-json__copy-btn" title={t('jsonViewer.copyTip')} />
   );
 
   return (
@@ -56,7 +58,9 @@ export default function JsonViewerModal({ open = true, onClose, data, id, title 
       subtitle={subtitle}
       footer={footer}
     >
-      <pre className="json-view">{text}</pre>
+      <pre className="json-view" title={t('jsonViewer.bodyTip')}>
+        {text}
+      </pre>
     </Modal>
   );
 }

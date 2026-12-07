@@ -46,6 +46,13 @@ namespace Switchboard.Core.Policies
         /// </summary>
         public bool Expired { get; set; } = false;
 
+        /// <summary>
+        /// Bounded failure code for metrics (for example <c>missing</c>, <c>invalid</c>, <c>expired</c>,
+        /// <c>signature</c>, <c>claim</c>, <c>endpoint_not_allowed</c>; see
+        /// <see cref="Switchboard.Core.Telemetry.TelemetryLabels.AuthReason"/>). Null on success.
+        /// </summary>
+        public string? FailureCode { get; set; } = null;
+
         #endregion
 
         #region Constructors-and-Factories
@@ -62,10 +69,17 @@ namespace Switchboard.Core.Policies
         /// </summary>
         /// <param name="reason">Reason.</param>
         /// <param name="challenge">Optional WWW-Authenticate value.</param>
+        /// <param name="code">Bounded failure code for metrics; null records <c>invalid</c>.</param>
         /// <returns>Outcome.</returns>
-        public static AuthenticationOutcome Fail(string reason, string? challenge = null)
+        public static AuthenticationOutcome Fail(string reason, string? challenge = null, string? code = null)
         {
-            return new AuthenticationOutcome { Success = false, FailureReason = reason, Challenge = challenge };
+            return new AuthenticationOutcome
+            {
+                Success = false,
+                FailureReason = reason,
+                Challenge = challenge,
+                FailureCode = code ?? Switchboard.Core.Telemetry.TelemetryLabels.AuthReason.Invalid
+            };
         }
 
         /// <summary>

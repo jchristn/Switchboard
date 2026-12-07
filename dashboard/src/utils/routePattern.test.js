@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { validateRoutePattern, isCatchAllPattern, routePatternError } from './routePattern';
+import { validateRoutePattern, isCatchAllPattern, routePatternError, routePatternTip } from './routePattern';
 
 describe('validateRoutePattern', () => {
   it('accepts literal, parameter, and trailing catch-all patterns', () => {
@@ -63,5 +63,22 @@ describe('routePatternError', () => {
     expect(routePatternError(t, '/{*a}/b')).toBe('routePattern.catchAllNotLast:{*a}');
     expect(routePatternError(t, '/{*a}/{*b}')).toBe('routePattern.catchAllMultiple:{*b}');
     expect(routePatternError(t, '/x{*a}')).toBe('routePattern.catchAllPartial:{*a}');
+  });
+});
+
+describe('routePatternTip', () => {
+  const t = (key, opts) => `${key}${opts ? `:${opts.pattern ?? opts.segment ?? ''}` : ''}`;
+
+  it('describes literal, parameterized, and catch-all patterns', () => {
+    expect(routePatternTip(t, '/api/users')).toBe('routePattern.literalPatternTip:/api/users');
+    expect(routePatternTip(t, '/api/users/{id}')).toBe('routePattern.paramPatternTip:/api/users/{id}');
+    expect(routePatternTip(t, '/api/{*rest}')).toBe('routePattern.catchAllPatternTip:/api/{*rest}');
+    // {*} and {} are literals, not parameters.
+    expect(routePatternTip(t, '/a/{}/b')).toBe('routePattern.literalPatternTip:/a/{}/b');
+  });
+
+  it('returns the validation message for an invalid pattern', () => {
+    expect(routePatternTip(t, '/a/{*rest}/b')).toBe('routePattern.catchAllNotLast:{*rest}');
+    expect(routePatternTip(t, '')).toBe('endpoints.urlPatternRequired');
   });
 });

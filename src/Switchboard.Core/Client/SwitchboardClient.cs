@@ -64,6 +64,11 @@ namespace Switchboard.Core.Client
         public IRequestHistoryMethods RequestHistory { get; }
 
         /// <summary>
+        /// ACME state operations (account, certificate, pending challenges).
+        /// </summary>
+        public IAcmeRecordMethods AcmeRecords { get; }
+
+        /// <summary>
         /// Gets the underlying database driver.
         /// </summary>
         public IDatabaseDriver Database => _Database;
@@ -73,12 +78,24 @@ namespace Switchboard.Core.Client
         /// </summary>
         public bool IsConnected => _Database.IsOpen;
 
+        /// <summary>
+        /// Cipher used to store credential bearer tokens encrypted at rest when credentials are created or regenerated,
+        /// so they can be revealed later. Null (the default) stores no encrypted copy. The daemon sets it from
+        /// <c>Management.SecretEncryptionKey</c>.
+        /// </summary>
+        public Switchboard.Core.Security.TokenCipher? TokenCipher
+        {
+            get => _TokenCipher;
+            set => _TokenCipher = value;
+        }
+
         #endregion
 
         #region Private-Members
 
         private readonly IDatabaseDriver _Database;
         private bool _Disposed = false;
+        private Switchboard.Core.Security.TokenCipher? _TokenCipher = null;
 
         #endregion
 
@@ -108,8 +125,9 @@ namespace Switchboard.Core.Client
             UrlRewrites = new UrlRewriteMethods(_Database);
             BlockedHeaders = new BlockedHeaderMethods(_Database);
             Users = new UserMethods(_Database);
-            Credentials = new CredentialMethods(_Database);
+            Credentials = new CredentialMethods(_Database, () => _TokenCipher);
             RequestHistory = new RequestHistoryMethods(_Database);
+            AcmeRecords = new AcmeRecordMethods(_Database);
         }
 
         /// <summary>

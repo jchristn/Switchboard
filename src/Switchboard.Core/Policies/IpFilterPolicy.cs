@@ -27,6 +27,7 @@ namespace Switchboard.Core.Policies
         /// <summary>
         /// CIDR ranges or single addresses. Default is empty. An enabled Allow filter with no entries rejects
         /// every client; an enabled Deny filter with no entries permits every client.
+        /// At most 256 entries (<see cref="Switchboard.Core.Policies.PolicyValidator.MaxCidrs"/>); the management API rejects more with 400.
         /// </summary>
         public List<string> Cidrs
         {

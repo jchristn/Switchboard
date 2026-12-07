@@ -57,6 +57,19 @@ namespace Switchboard.Core.Policies
         /// </summary>
         public int MaxResponseHeadBytes { get; set; } = 65536;
 
+        /// <summary>
+        /// Invoked as bytes are relayed, with the direction (true for client to origin) and the byte count, so
+        /// callers can record throughput while the tunnel runs instead of only when it closes. Invoked from the
+        /// relay tasks; must be cheap, thread-safe, and must not throw. May be null.
+        /// </summary>
+        public Action<bool, long>? OnBytesRelayed { get; set; } = null;
+
+        /// <summary>
+        /// Invoked once when the origin's response head has been relayed to the client, with its status code
+        /// (101 when the upgrade was accepted). Must not throw. May be null.
+        /// </summary>
+        public Action<int>? OnResponseStarted { get; set; } = null;
+
         #endregion
 
         #region Constructors-and-Factories

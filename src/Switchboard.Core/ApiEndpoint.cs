@@ -123,8 +123,10 @@
         }
 
         /// <summary>
-        /// Origin server identifiers.
+        /// Origin server identifiers. In settings files this is written as <c>OriginServers</c> through
+        /// <see cref="OriginServerEntries"/>, which also accepts weight, priority, and canary per origin.
         /// </summary>
+        [JsonIgnore]
         public List<string> OriginServers
         {
             get
@@ -155,6 +157,44 @@
             {
                 if (value == null) value = new List<OriginBinding>();
                 _OriginBindings = value;
+            }
+        }
+
+        /// <summary>
+        /// The endpoint's origins as they appear in settings files under <c>OriginServers</c>: each entry is an
+        /// origin identifier, or an object such as <c>{ "Identifier": "standby", "Priority": 1 }</c> that also
+        /// sets <c>Weight</c> (default 100), <c>Priority</c> (default 0, lower is preferred), <c>CanaryHeader</c>,
+        /// and <c>CanaryValue</c>. Reading it returns <see cref="OriginBindings"/>, or a default binding per entry
+        /// of <see cref="OriginServers"/> when there are none; setting it sets both.
+        /// </summary>
+        [JsonPropertyName("OriginServers")]
+        [JsonConverter(typeof(OriginServerEntryListConverter))]
+        public List<OriginBinding> OriginServerEntries
+        {
+            get
+            {
+                if (_OriginBindings.Count > 0) return _OriginBindings;
+                List<OriginBinding> defaults = new List<OriginBinding>();
+                foreach (string id in _OriginServers)
+                {
+                    if (!String.IsNullOrEmpty(id)) defaults.Add(new OriginBinding(id));
+                }
+                return defaults;
+            }
+            set
+            {
+                List<OriginBinding> entries = value ?? new List<OriginBinding>();
+                List<string> ids = new List<string>();
+                List<OriginBinding> bindings = new List<OriginBinding>();
+                foreach (OriginBinding b in entries)
+                {
+                    if (b == null || String.IsNullOrEmpty(b.Identifier)) continue;
+                    ids.Add(b.Identifier);
+                    bindings.Add(b);
+                }
+                _OriginServers = ids;
+                // Keep the "no bindings means defaults" form when nothing is customized.
+                _OriginBindings = bindings.TrueForAll(OriginServerEntryListConverter.IsDefault) ? new List<OriginBinding>() : bindings;
             }
         }
 
@@ -329,6 +369,7 @@
         /// (<c>*.example.com</c>, which matches any subdomain but not the apex). Comparison is
         /// case-insensitive and ignores the port. Empty (the default) matches any host. When several
         /// endpoints match a request, exact hosts are preferred over wildcards, and wildcards over "any".
+        /// At most 64 entries (<see cref="Switchboard.Core.Policies.PolicyValidator.MaxHosts"/>); the management API rejects more with 400.
         /// </summary>
         public List<string> Hosts
         {
@@ -339,6 +380,7 @@
         /// <summary>
         /// Conditions on request headers, query parameters, or cookies that every route of this endpoint
         /// requires in addition to path and method. Default is empty.
+        /// At most 64 entries (<see cref="Switchboard.Core.Policies.PolicyValidator.MaxMatchConditions"/>); the management API rejects more with 400.
         /// </summary>
         public List<MatchCondition> MatchConditions
         {
@@ -348,6 +390,7 @@
 
         /// <summary>
         /// Header rules applied to forwarded requests and to responses, in order. Default is empty.
+        /// At most 128 entries (<see cref="Switchboard.Core.Policies.PolicyValidator.MaxHeaderRules"/>); the management API rejects more with 400.
         /// </summary>
         public List<HeaderRule> HeaderRules
         {
@@ -424,7 +467,26 @@
         }
 
         /// <summary>
+        /// Response compression (gzip, Brotli, deflate). Disabled by default. Never null.
+        /// </summary>
+        public CompressionPolicy Compression
+        {
+            get => _Compression;
+            set => _Compression = value ?? new CompressionPolicy();
+        }
+
+        /// <summary>
+        /// Response caching. Disabled by default. Never null.
+        /// </summary>
+        public CachePolicy Cache
+        {
+            get => _Cache;
+            set => _Cache = value ?? new CachePolicy();
+        }
+
+        /// <summary>
         /// Explicit key-to-origin pinning rules, evaluated before all other origin selection. Default is empty.
+        /// At most 64 entries (<see cref="Switchboard.Core.Policies.PolicyValidator.MaxPinningRules"/>); the management API rejects more with 400.
         /// </summary>
         public List<PinningRule> PinningRules
         {
@@ -458,6 +520,8 @@
         private MaintenancePolicy _Maintenance = new MaintenancePolicy();
         private RetryPolicy _RetryPolicy = new RetryPolicy();
         private TimeoutPolicy _Timeouts = new TimeoutPolicy();
+        private CompressionPolicy _Compression = new CompressionPolicy();
+        private CachePolicy _Cache = new CachePolicy();
         private List<PinningRule> _PinningRules = new List<PinningRule>();
 #nullable restore
 

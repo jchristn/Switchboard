@@ -299,8 +299,8 @@ namespace Test.Shared
                     Check.Equal(200, u.Status, "update: " + u.Body);
                     AssertFullPolicies(await GetEndpoint(h, e.GUID).ConfigureAwait(false));
 
-                    V6Response list = await Mgmt(h, "GET", "/endpoints", null).ConfigureAwait(false);
-                    List<ApiEndpointConfig> all = JsonSerializer.Deserialize<List<ApiEndpointConfig>>(list.Body, _Json)!;
+                    V6Response list = await Mgmt(h, "GET", "/endpoints?maxResults=1000", null).ConfigureAwait(false);
+                    List<ApiEndpointConfig> all = JsonSerializer.Deserialize<EnumerationResult<ApiEndpointConfig>>(list.Body, _Json)!.Objects;
                     AssertFullPolicies(all.First(x => x.Identifier == "v6-roundtrip-upd"));
                 }),
 
@@ -523,7 +523,47 @@ namespace Test.Shared
                         JsonElement cred = schemas.GetProperty("Credential").GetProperty("properties");
                         Check.True(cred.TryGetProperty("ApiKeyEndpoints", out _), "Credential.ApiKeyEndpoints");
                     }
-                }, s => s.OpenApi.Enable = false)
+                }, s => s.OpenApi.Enable = false),
+
+                MgmtCase(ValidationSuiteId, "OpenApiBasePathWithGatewayDocument", "With the gateway OpenAPI document at /openapi.json, the management document is served under the base path and the root stays the gateway's", async h =>
+                {
+                    V6Response mgmt = await Send(h, "GET", "/_sb/v1.0/openapi.json", null).ConfigureAwait(false);
+                    Check.Equal(200, mgmt.Status, "management document under base path");
+                    Check.True(IsManagementDocument(mgmt.Body), "base path serves the management document");
+                    V6Response root = await Send(h, "GET", "/openapi.json", null).ConfigureAwait(false);
+                    Check.Equal(200, root.Status, "root document");
+                    Check.False(IsManagementDocument(root.Body), "root serves the gateway document, not the management one");
+                }, s => s.OpenApi.Enable = true),
+
+                MgmtCase(ValidationSuiteId, "OpenApiBothPathsWithoutGatewayDocument", "With the gateway OpenAPI document disabled, the management document is served at the base path and at /openapi.json", async h =>
+                {
+                    V6Response mgmt = await Send(h, "GET", "/_sb/v1.0/openapi.json", null).ConfigureAwait(false);
+                    Check.Equal(200, mgmt.Status, "base path status");
+                    Check.True(IsManagementDocument(mgmt.Body), "base path document");
+                    V6Response root = await Send(h, "GET", "/openapi.json", null).ConfigureAwait(false);
+                    Check.Equal(200, root.Status, "root status");
+                    Check.True(IsManagementDocument(root.Body), "root document");
+                }, s => s.OpenApi.Enable = false),
+
+                MgmtCase(ValidationSuiteId, "OpenApiBasePathCors", "The base-path management document keeps permissive CORS for the dashboard API Explorer", async h =>
+                {
+                    V6Response r = await Send(h, "GET", "/_sb/v1.0/openapi.json", null, "Origin", "http://dashboard.example:3000").ConfigureAwait(false);
+                    Check.Equal(200, r.Status, "status");
+                    Check.Equal("*", r.Header("Access-Control-Allow-Origin"), "ACAO");
+                }, s => s.OpenApi.Enable = true),
+
+                MgmtCase(ValidationSuiteId, "OpenApiBasePathNoAuth", "The base-path management document does not require a token", async h =>
+                {
+                    V6Response r = await Send(h, "GET", "/_sb/v1.0/openapi.json", null).ConfigureAwait(false);
+                    Check.Equal(200, r.Status, "anonymous status");
+                }, s => s.OpenApi.Enable = false),
+
+                MgmtCase(ValidationSuiteId, "SwaggerBasePathPointsAtBasePathDocument", "The base-path Swagger UI loads the base-path management document", async h =>
+                {
+                    V6Response r = await Send(h, "GET", "/_sb/v1.0/swagger", null).ConfigureAwait(false);
+                    Check.Equal(200, r.Status, "swagger status");
+                    Check.True(r.Body.Contains("/_sb/v1.0/openapi.json"), "swagger references the base-path document");
+                }, s => s.OpenApi.Enable = true)
             };
 
             return new TestSuiteDescriptor(
@@ -552,6 +592,20 @@ namespace Test.Shared
                         Check.False(r.Body.Contains(AffinitySecret), "raw secret absent");
                         Check.Equal(AffinitySecret, h.Settings.AffinityCookieSecret, "live secret unchanged by GET");
                     }, s => s.AffinityCookieSecret = AffinitySecret),
+
+                    MgmtCase(SettingsSuiteId, "RedisPasswordMasked", "GET /settings masks ResponseCache.Redis.Password, and PUT /settings with the mask keeps it", async h =>
+                    {
+                        V6Response r = await Mgmt(h, "GET", "/settings", null).ConfigureAwait(false);
+                        Check.Equal(200, r.Status, "status");
+                        Check.False(r.Body.Contains("redis-cache-password-value", StringComparison.Ordinal), "raw password absent");
+                        JsonNode node = JsonNode.Parse(r.Body)!;
+                        Check.Equal("********", (string?)node["ResponseCache"]!["Redis"]!["Password"], "masked");
+                        node["ResponseCache"]!["Redis"]!["KeyPrefix"] = "edited:";
+                        V6Response put = await PutSettings(h, node).ConfigureAwait(false);
+                        Check.Equal(200, put.Status, "status: " + put.Body);
+                        Check.Equal("redis-cache-password-value", h.Settings.ResponseCache.Redis.Password, "password preserved");
+                        Check.Equal("edited:", h.Settings.ResponseCache.Redis.KeyPrefix, "other change saved");
+                    }, s => s.ResponseCache.Redis.Password = "redis-cache-password-value"),
 
                     MgmtCase(SettingsSuiteId, "AffinitySecretUnsetNotMasked", "GET /settings does not invent a mask when no secret is set", async h =>
                     {
@@ -961,6 +1015,11 @@ namespace Test.Shared
             V6Response r = await Mgmt(h, "POST", "/config/validate", body).ConfigureAwait(false);
             Check.Equal(200, r.Status, "validate status: " + r.Body);
             return JsonSerializer.Deserialize<ValidationResult>(r.Body, _Json)!;
+        }
+
+        private static bool IsManagementDocument(string body)
+        {
+            return body.Contains("\"/_sb/v1.0/origins") || body.Contains("\"/_sb/v1.0/endpoints");
         }
 
         private static async Task<JsonDocument> OpenApi(ProxyHarness h)

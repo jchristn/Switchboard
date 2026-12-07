@@ -16,6 +16,7 @@ export default function TablePagination({
   onPageSizeChange,
   onRefresh,
   pageSizeOptions = PAGE_SIZES,
+  loading = false,
   children,
 }) {
   const { t } = useTranslation();
@@ -39,10 +40,13 @@ export default function TablePagination({
   };
 
   return (
-    <div className="sb-pagination">
+    <div className="sb-pagination" aria-busy={loading || undefined}>
       <div className="sb-pagination__left">{children}</div>
       <div className="sb-pagination__right">
-        <span className="sb-pagination__showing">
+        <span
+          className="sb-pagination__showing"
+          title={t('table.showingTip', { from: formatNumber(from), to: formatNumber(to), total: formatNumber(total) })}
+        >
           {t('table.showing', {
             from: formatNumber(from),
             to: formatNumber(to),
@@ -50,7 +54,7 @@ export default function TablePagination({
           })}
         </span>
 
-        <label className="sb-pagination__pagesize">
+        <label className="sb-pagination__pagesize" title={t('table.pageSizeTip')}>
           <span className="sb-pagination__pagesize-label">{t('table.pageSize')}</span>
           <select
             className="sb-pagination__select"
@@ -74,7 +78,7 @@ export default function TablePagination({
             onClick={() => goTo(1)}
             disabled={current <= 1}
             aria-label={t('table.first')}
-            title={t('table.first')}
+            title={t('table.firstTip', { page: current, pages: totalPages })}
           >
             <ChevronLeft size={14} />
             <ChevronLeft size={14} className="sb-pagination__btn-stack" />
@@ -85,7 +89,7 @@ export default function TablePagination({
             onClick={() => goTo(current - 1)}
             disabled={current <= 1}
             aria-label={t('table.prev')}
-            title={t('table.prev')}
+            title={t('table.prevTip', { page: current, pages: totalPages })}
           >
             <ChevronLeft size={16} />
           </button>
@@ -99,9 +103,9 @@ export default function TablePagination({
               onChange={(e) => setJumpValue(e.target.value.replace(/[^0-9]/g, ''))}
               placeholder={String(current)}
               aria-label={t('table.jump')}
-              title={t('table.jump')}
+              title={t('table.jumpTip', { pages: totalPages })}
             />
-            <span className="sb-pagination__page-of">
+            <span className="sb-pagination__page-of" title={t('table.pageOfTip', { page: current, pages: totalPages })}>
               {t('table.page', { page: current, pages: totalPages })}
             </span>
           </form>
@@ -112,7 +116,7 @@ export default function TablePagination({
             onClick={() => goTo(current + 1)}
             disabled={current >= totalPages}
             aria-label={t('table.nextPage')}
-            title={t('table.nextPage')}
+            title={t('table.nextPageTip', { page: current, pages: totalPages })}
           >
             <ChevronRight size={16} />
           </button>
@@ -122,7 +126,7 @@ export default function TablePagination({
             onClick={() => goTo(totalPages)}
             disabled={current >= totalPages}
             aria-label={t('table.last')}
-            title={t('table.last')}
+            title={t('table.lastTip', { page: current, pages: totalPages })}
           >
             <ChevronRight size={14} />
             <ChevronRight size={14} className="sb-pagination__btn-stack" />
@@ -132,10 +136,10 @@ export default function TablePagination({
         {onRefresh && (
           <button
             type="button"
-            className="sb-pagination__btn sb-pagination__refresh"
+            className={`sb-pagination__btn sb-pagination__refresh${loading ? ' is-loading' : ''}`}
             onClick={onRefresh}
             aria-label={t('common.refresh')}
-            title={t('common.refresh')}
+            title={t('table.refreshTip')}
           >
             <Refresh size={16} />
           </button>
@@ -153,5 +157,6 @@ TablePagination.propTypes = {
   onPageSizeChange: PropTypes.func,
   onRefresh: PropTypes.func,
   pageSizeOptions: PropTypes.arrayOf(PropTypes.number),
+  loading: PropTypes.bool,
   children: PropTypes.node,
 };

@@ -47,11 +47,38 @@ namespace Switchboard.Core.Settings
         /// </summary>
         public bool RequireAuthentication { get; set; } = true;
 
+        /// <summary>
+        /// Key used to encrypt credential bearer tokens at rest (AES-256-GCM) so an administrator can reveal them later
+        /// through <c>POST /credentials/{guid}/reveal</c>. Base64 encoding of at least 32 random bytes.
+        /// Default is null: on startup Switchboard generates a key and writes it to the settings file so it survives
+        /// restarts. Changing or removing the key makes previously stored tokens unrecoverable (reveal returns 409 until
+        /// the credential is regenerated); existing tokens keep working for authentication. Restart required.
+        /// Masked by the management settings API.
+        /// </summary>
+        public string? SecretEncryptionKey { get; set; } = null;
+
+        /// <summary>
+        /// Lifetime in minutes of a sign-in session created by <c>POST /login</c>. Sessions expire this long after
+        /// sign-in; there is no sliding renewal. Default is 480 (8 hours). Minimum 5, maximum 10080 (7 days); values
+        /// outside the range are clamped. Applies to sessions created after a change.
+        /// </summary>
+        public int SessionLifetimeMinutes
+        {
+            get => _SessionLifetimeMinutes;
+            set
+            {
+                if (value < 5) value = 5;
+                if (value > 10080) value = 10080;
+                _SessionLifetimeMinutes = value;
+            }
+        }
+
         #endregion
 
         #region Private-Members
 
         private string _BasePath = "/_sb/v1.0/";
+        private int _SessionLifetimeMinutes = 480;
 
         #endregion
 

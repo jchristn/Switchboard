@@ -39,11 +39,11 @@
 }
 
 .data-table tbody tr.selected {
-  background-color: var(--color-primary-bg, rgba(37, 99, 235, 0.1));
+  background-color: color-mix(in srgb, var(--color-accent) 12%, transparent);
 }
 
 .data-table tbody tr.selected:hover {
-  background-color: var(--color-primary-bg-hover, rgba(37, 99, 235, 0.15));
+  background-color: color-mix(in srgb, var(--color-accent) 18%, transparent);
 }
 
 .data-table tbody tr:last-child td {
@@ -120,7 +120,7 @@
 
 .data-table-filter:focus {
   border-color: var(--color-primary);
-  box-shadow: 0 0 0 2px var(--color-primary-bg, rgba(37, 99, 235, 0.1));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent) 12%, transparent);
 }
 
 .data-table-filter::placeholder {

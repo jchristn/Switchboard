@@ -20,6 +20,12 @@ namespace Switchboard.Core.Services
         /// The attempt began streaming a response to the client (server-sent events or chunked transfer)
         /// and then failed. Bytes were already sent, so the request cannot be retried and must be aborted.
         /// </summary>
-        FailedResponseStarted
+        FailedResponseStarted,
+        /// <summary>
+        /// The client disconnected (or reset its HTTP/2 stream) while the request was queued for the origin,
+        /// waiting for its response headers, or being relayed. The origin request was cancelled and its
+        /// connection closed. Nothing is retried, nothing more is sent, and the origin is not blamed.
+        /// </summary>
+        ClientDisconnected
     }
 }

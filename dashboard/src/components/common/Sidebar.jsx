@@ -17,8 +17,12 @@ function Sidebar() {
   return (
     <aside className={`sb-sidebar${sidebarCollapsed ? ' is-collapsed' : ''}`}>
       <div className="sb-sidebar-brand">
-        <img src="/logo.png" alt="" className="sb-sidebar-logo" />
-        {!sidebarCollapsed && <span className="sb-sidebar-name">{t('app.name')}</span>}
+        <img src="/logo.png" alt="" className="sb-sidebar-logo" title={t('nav.brandTip')} />
+        {!sidebarCollapsed && (
+          <span className="sb-sidebar-name" title={t('nav.brandTip')}>
+            {t('app.name')}
+          </span>
+        )}
       </div>
 
       <nav className="sb-sidebar-nav" aria-label={t('app.name')}>
@@ -28,7 +32,9 @@ function Sidebar() {
           return (
             <div className="sb-nav-group" key={group.sectionKey}>
               {!sidebarCollapsed && (
-                <div className="sb-nav-group-label">{t(group.sectionKey)}</div>
+                <div className="sb-nav-group-label" title={t(group.sectionTipKey)}>
+                  {t(group.sectionKey)}
+                </div>
               )}
               {items.map((item) => {
                 const Ico = Icons[item.icon] || Icons.Server;
@@ -39,7 +45,10 @@ function Sidebar() {
                     end={item.end}
                     data-tour={`nav-${item.icon}`}
                     className={({ isActive }) => `sb-nav-item${isActive ? ' is-active' : ''}`}
-                    title={sidebarCollapsed ? t(item.labelKey) : undefined}
+                    title={
+                      sidebarCollapsed ? `${t(item.labelKey)}: ${t(item.tipKey)}` : t(item.tipKey)
+                    }
+                    aria-label={sidebarCollapsed ? t(item.labelKey) : undefined}
                   >
                     <span className="sb-nav-icon">
                       <Ico size={16} />
@@ -56,13 +65,13 @@ function Sidebar() {
       <div className="sb-sidebar-footer">
         {!sidebarCollapsed && (
           <>
-            <button type="button" className="sb-footer-btn" onClick={startWizard}>
+            <button type="button" className="sb-footer-btn" onClick={startWizard} title={t('nav.setupWizardTip')}>
               {t('nav.setupWizard')}
             </button>
-            <button type="button" className="sb-footer-btn" onClick={startTour}>
+            <button type="button" className="sb-footer-btn" onClick={startTour} title={t('nav.takeTourTip')}>
               {t('nav.takeTour')}
             </button>
-            <div className="sb-footer-version">{t('nav.version', { version: APP_VERSION })}</div>
+            <div className="sb-footer-version" title={t('nav.versionTip', { version: APP_VERSION })}>{t('nav.version', { version: APP_VERSION })}</div>
           </>
         )}
       </div>

@@ -74,6 +74,13 @@ compose-up.sh     # Linux/Mac
 # Stop Docker Compose
 compose-down.bat  # Windows
 compose-down.sh   # Linux/Mac
+
+# Shared response cache store variants (full stack plus the store; settings in Docker/cache/<name>/)
+docker compose -f compose.redis.yaml up -d            # Redis
+docker compose -f compose.pepperx-ram.yaml up -d      # PepperX Memory mode (REST)
+docker compose -f compose.pepperx-disk.yaml up -d     # PepperX Durable mode (REST)
+docker compose -f compose.pepperx-ram-resp.yaml up -d # PepperX Memory mode via the Redis store
+docker compose -f compose.pepperx-disk-resp.yaml up -d
 ```
 
 ## Architecture
@@ -109,7 +116,7 @@ v6 request policies. The source files are the spec; `POLICIES.md` at the repo ro
 - Endpoint policy surface: `IEndpointPolicies` (implemented by `ApiEndpoint` and `ApiEndpointConfig`):
   `Hosts`, `MatchConditions`, `HeaderRules`, `RateLimit`, `Cors` (null inherits `SwitchboardSettings.Cors`),
   `Affinity`, `Authentication` (`ApiKey`, `Jwt`, `InvokeCallback`), `IpFilter`, `Maintenance`, `RetryPolicy`,
-  `Timeouts`, `PinningRules`. Origin surface: `IOriginPolicies` (`HealthCheckRules`, `Connection`).
+  `Timeouts`, `Compression`, `Cache`, `PinningRules`. Origin surface: `IOriginPolicies` (`HealthCheckRules`, `Connection`).
 - Copying between runtime and config objects goes through `PolicyCloner`; persistence serializes the whole
   set through `EndpointPolicySet` / `OriginPolicySet` into one `policies_json` column. `Credential.ApiKeyEndpoints`
   is stored in `api_key_endpoints`. A new policy field therefore needs no new DB column, only the model,
@@ -126,6 +133,53 @@ v6 request policies. The source files are the spec; `POLICIES.md` at the repo ro
   clamped in their setters, not validated.
 - `UpgradeTunnel` implements the WebSocket tunnel (raw HTTP/1.1 upgrade relay).
 
+### Response cache (`Switchboard.Core/Caching`, namespace `Switchboard.Core.Caching`)
+
+RFC 9111 shared cache for endpoints with `Cache.Enabled` (`CachePolicy`); the store is global
+`SwitchboardSettings.ResponseCache` (`Memory`, `PepperX`, or `Redis`), created once at startup. `CACHING.md` at
+the repo root documents it end to end.
+
+- `HttpCacheRules` (static): Cache-Control parsing, freshness, age, what may be stored (`DecideStore`, with
+  the `not_stored` reason labels), conditional matching, vary hashing, and the key layout:
+  `{endpoint}|{pathAndQuery}|{scheme}://{host}|` plus `~` for the URL's vary record (JSON list of header
+  names) or `#{hash}` for one variant. Key parts escape `%` and `|` (`KeyPart`), so purges are prefix deletes
+  (`UrlPrefix`, `PathPrefix`).
+- `CachedResponse`: status, content type, end-to-end headers, the origin's (uncompressed) body, and the times
+  for age; serialized as `SBC1` + length + JSON header block + body.
+- `IResponseCacheStore`: `MemoryResponseCacheStore` (LRU with a byte cap), `PepperXResponseCacheStore`
+  (PepperX REST; failures are misses, warned at most once a minute), and `RedisResponseCacheStore`
+  (StackExchange.Redis, lazy connect, `BacklogPolicy.FailFast`, `KeyPrefix`, `SCAN` purges with `GlobEscape`;
+  also used against PepperX's RESP port). `RedisCacheSettings.Password` is masked by `ManagementService`.
+- Live store tests: `V6Int_CacheStores` (`V6CacheSuites.Stores.cs`) with `Harness/CacheStoreFixture` (Redis,
+  PepperX Memory and Durable nodes in Docker, shared per process; skipped without Docker).
+- `ResponseCacheService`: lookup, store, purge, counters, and miss coalescing (`JoinFillAsync` returns a
+  `FillTicket`; the leader's disposal releases waiters).
+- `GatewayService`: `TryServeFromCacheAsync` runs after the WebSocket check and before origin selection
+  (`ServeCachedAsync` sends a hit with `Age`, decorations, conditional `304`, and compression). In
+  `ProxyRequest`, the client's conditionals are replaced by the stored validators (`ApplyCacheConditionals`),
+  a `304` on a stale entry becomes `REVALIDATED`, responses are stored (`StoreResponseAsync`), and `X-Cache`
+  is set. `InvalidateAfterUnsafeRequestAsync` runs before the response is sent.
+- Management: `ManagementService.Cache.cs` (`GET /cache`, `POST /cache/purge`).
+
+### Automatic TLS (`Switchboard.Core/Acme`, namespace `Switchboard.Core.Acme`)
+
+In-house RFC 8555 client for `SwitchboardSettings.Acme` (`AcmeSettings`), created once at startup.
+
+- `AcmeClient`: directory, nonces (badNonce retried), account (ToS, contact, EAB via `AcmeJws`), order,
+  authorizations, finalize, and the PEM chain download. `AcmeJws` builds flattened ES256 JWS.
+- `IAcmeChallengeProvider` (only `HttpChallengeProvider` today; DNS-01 would be another one). Pending
+  challenges live in memory and in `AcmeStore`, so any instance sharing the database can answer them.
+- `AcmeChallengeListener`: a second Watson server on `HttpChallengePort` that answers
+  `/.well-known/acme-challenge/{token}` and redirects the rest to HTTPS (or 404).
+- `AcmeStore`: the `acme_records` table (`AcmeRecord`), values encrypted with the `TokenCipher`.
+- `AcmeCertificateService`: desired names (`HostNames` + endpoint hosts, wildcards/IPs/single labels skipped), placeholder
+  certificate until issuance, the renewal loop (`RenewalDue`), and `Apply`, which assigns
+  `Webserver.Ssl.SslCertificate` and `SslCertificateChain` (the PEM chain's intermediates, a new collection each
+  time) back to back. Watson reads both per handshake, so they hot-swap.
+- Management: `ManagementService.Acme.cs` (`GET /acme`, `POST /acme/renew`). Tests: `V6AcmeSuites` (unit, plus
+  integration against Pebble in Docker via `Harness/PebbleFixture`; skipped without Docker or with
+  `SWITCHBOARD_SKIP_DOCKER_TESTS=1`).
+
 ### Configuration
 
 Settings are configured via JSON files (typically `sb.json`) or programmatically via `SwitchboardSettings`. Key configuration areas:
@@ -138,6 +192,9 @@ Settings are configured via JSON files (typically `sb.json`) or programmatically
 - **Cors**: Global default CORS policy (disabled by default)
 - **ErrorResponses**: Body templates for responses Switchboard generates
 - **AffinityCookieSecret**: HMAC secret for affinity cookies (masked by the management API)
+- **ResponseCache**: response cache store (`Memory` with `MemoryMaxBytes`, `PepperX` with `Url`, `Container`,
+  `TimeoutMs`, or `Redis` with `Endpoint`, `Password`, `Database`, `KeyPrefix`, `TimeoutMs`); restart required
+- **Acme**: automatic TLS (`Enable`, `DirectoryUrl`, `AcceptTermsOfService`, `HostNames`, ...); restart required
 
 ### Load Balancing
 
@@ -148,7 +205,7 @@ availability/ejection → priority tier → affinity cookie → sticky affinity 
 `RoundRobin`, `Random`, `LeastConnections`, `PowerOfTwoChoices`, `Weighted`, and `LatencyBased`. Weight and
 priority are per endpoint-origin mapping; sticky/affinity/pinning/retry/timeouts are per endpoint; slow-start/ejection/connection settings are per origin.
 Passive ejection and EWMA latency are recorded in `GatewayService.RecordProxyOutcome`; retries/failover
-(with `RetryPolicy` backoff, `Retry-After`, and the `RetryBudget`) live in `DefaultRoute`. New DB columns require the three-location change in each of the four drivers plus a guarded
+(with `RetryPolicy` backoff, `Retry-After`, and the `RetryBudget`) live in `DefaultRoute`. New DB columns require the three-location change in each of the two drivers (SQLite and PostgreSQL) plus a guarded
 `ALTER TABLE` startup migration. See `LOAD_BALANCING.md` for the full design.
 
 ### Health Checking
@@ -157,6 +214,18 @@ Automatic health monitoring of origin servers with configurable:
 - Check intervals, URLs, and HTTP methods
 - Healthy/unhealthy thresholds
 - `HealthCheckRules`: expected status codes (disables redirect following), body match, headers, `Host`, port, timeout
+
+Switchboard's own liveness: `GET`/`HEAD /_sb/health` (`Constants.LivenessPath`), registered by `SwitchboardDaemon`
+before the management routes, answered whatever `Management.Enable` is, never proxied. At startup the daemon writes
+`LivenessUrl` to the file in `SWITCHBOARD_HEALTHCHECK_FILE` (the Docker image sets it; its HEALTHCHECK reads it).
+
+### Client Disconnects
+
+`GatewayService.ProxyRequest` links every origin wait (the `MaxParallelRequests` slot, response headers, each body
+read) to `ctx.Token`, which Watson cancels when the client disconnects (HTTP/1.1, polled every 50 ms) or resets its
+stream (HTTP/2/3), and treats a `false` from `SendChunk` as a disconnect. The result is `ProxyOutcome.ClientDisconnected`:
+no retry or failover, no passive-health failure, the origin response disposed. `OriginHttpClientCache` sets
+`MaxResponseDrainSize = 0` so disposing an unfinished response closes the origin connection immediately.
 
 ### Rate Limiting
 
@@ -197,25 +266,38 @@ gateway-only (the management API rejects them); credential/user changes through 
 9. **Body size** → 413
 10. **Affinity cookie** decoded and verified (`AffinityCookieCodec`)
 11. **WebSocket**: an upgrade request is tunneled by `ProxyWebSocketAsync()` (`UpgradeTunnel`), HTTP/1.1 only
+    - **Response cache** (`Cache.Enabled`, GET/HEAD): a fresh entry is sent from the cache (`X-Cache: HIT`);
+      `only-if-cached` with nothing cached → 504; concurrent misses coalesce behind one origin request
 12. **Origin Selection and retry loop**: `FindOriginServer()` → `OriginSelector`; a `Reject` pinning rule with
     an unavailable origin → 503. Per-origin concurrency check → 429. Idempotent methods retry up to
-    `MaxRetries` with backoff, `Retry-After`, and the retry budget
+    `MaxRetries` with backoff, `Retry-After`, and the retry budget; other methods (POST, PATCH) retry only when
+    the failed attempt never reached the origin (`ProxyAttemptState.RequestNotSent`: connect, DNS, or TLS failure)
 13. **URL Rewriting**: `UrlTools.RewriteUrl()` applies any configured URL transformations (method-specific rules before any-method rules; within each, non-catch-all before the most specific catch-all)
-14. **Proxy Request**: `GatewayService.ProxyRequest()` forwards using RestWrapper over the origin's pooled
-    `HttpClient` (`OriginHttpClientCache`). Outgoing headers: `X-Forwarded-*` (client values replaced),
+14. **Proxy Request**: `GatewayService.ProxyRequest()` forwards with the origin's pooled
+    `HttpClient` (`OriginHttpClientCache`) directly, not RestWrapper: `HttpRequestMessage` with the version from
+    `OriginProtocolSelector` (origin `Connection.Protocol`), `HttpCompletionOption.ResponseHeadersRead`, chunked
+    client uploads streamed through `ClientBodyContent`. Outgoing headers: `X-Forwarded-*` (client values replaced),
     `Forwarded` stripped from untrusted peers, API key stripped, JWT claims forwarded, request `HeaderRules`
     (blocked headers win). Timeouts → 504 `GatewayTimeout` (`connect`, `response_headers`); idle timeout aborts
     a stream. No successful origin → 502
 15. **Response Handling**: hop-by-hop headers stripped, `x-sb-origin-id` and `x-sb-request-id` added, CORS
     applied (replacing upstream CORS headers only when the policy is enabled), `RateLimit-*` headers, affinity
-    `Set-Cookie`, then response `HeaderRules`. Chunked and SSE responses stream through. Every error Switchboard
+    `Set-Cookie`, then response `HeaderRules`, then `Compression` (`ResponseCompressor.Decide`; chunked bodies
+    through `StreamingCompressor`, never SSE). Streamed responses (chunked, SSE, or unknown length) are relayed as raw bytes, chunk by chunk as each read completes, nothing held back and nothing re-framed. Every error Switchboard
     generates goes through `ErrorResponseRenderer` with `SwitchboardSettings.ErrorResponses`
 
 ### Special Request Types
 
-- **Chunked Transfer Encoding**: Switchboard forwards chunked requests/responses using `RestRequest.SendChunkAsync()` and handles streaming data
-- **Server-Sent Events (SSE)**: Detected by content-type `text/event-stream`, forwarded using `RestResponse.ReadEventAsync()`
+- **Chunked Transfer Encoding**: chunked client uploads stream to the origin through `ClientBodyContent`; chunked
+  or unknown-length responses are relayed as raw bytes with `ctx.Response.SendChunk` as each read completes
+- **Server-Sent Events (SSE)**: detected by content-type `text/event-stream` and relayed the same way, as raw
+  bytes (never parsed or re-serialized, so `id:`/`event:`/`retry:`/comments survive)
 - **WebSockets**: `GET` with `Upgrade: websocket` on a matched route, tunneled after the normal policy checks
+- **gRPC**: HTTP/2+ with `application/grpc` (`GrpcProtocol`). Always streamed, trailers relayed (`RelayTrailers`),
+  `TE: trailers` re-added for the origin, gateway errors sent as Trailers-Only `grpc-status` by `SendErrorAsync`.
+  All four call types: `StreamRequestBodies` is always on, gRPC request bodies are relayed through
+  `ClientBodyContent` as they arrive, and `BufferRequestBodyAsync` (pre-routing and `OptionsRoute`) reads every
+  other HTTP/2 and HTTP/3 body in full first, so the rest of the pipeline sees a buffered body
 - **OPTIONS Requests**: Handled by `GatewayService.OptionsRoute()` (see Request Flow step 2)
 
 ### CORS
@@ -223,7 +305,7 @@ gateway-only (the management API rejects them); credential/user changes through 
 Breaking in v6: gateway routes get no CORS headers unless a `CorsPolicy` is enabled (endpoint `Cors`, else
 global `SwitchboardSettings.Cors`, disabled by default). `SwitchboardDaemon.RemoveDefaultCorsHeaders` strips
 Watson's stock `Access-Control-*` default headers; management API and OpenAPI responses still receive
-`Access-Control-Allow-Origin: *` through a PreRouting hook (`AddInfrastructureCorsHeaders`).
+`Access-Control-Allow-Origin: *` through a PreRouting hook (`PreRoutingAsync`, which also buffers non-gRPC HTTP/2 and HTTP/3 request bodies).
 
 ## Coding Standards
 
@@ -292,7 +374,7 @@ Watson's stock `Access-Control-*` default headers; management API and OpenAPI re
 - Uses Watson webserver framework for HTTP handling
 - SerializationHelper for JSON configuration
 - SyslogLogging for logging infrastructure
-- RestWrapper for HTTP client operations (over a pooled `SocketsHttpHandler` per origin)
+- `HttpClient` over a pooled `SocketsHttpHandler` per origin for proxying (RestWrapper is still used elsewhere)
 - Microsoft.IdentityModel.JsonWebTokens for JWT validation
 
 ## Configuration File Structure (sb.json)
@@ -335,7 +417,7 @@ Configuration files follow this structure:
           "/api/users/{id}": "/users/{id}"  // Rewrite before forwarding
         }
       },
-      "OriginServers": ["server1", "server2"],
+      "OriginServers": ["server1", { "Identifier": "server2", "Priority": 1 }],  // strings or mapping objects
       // v6 policies (all optional; see POLICIES.md)
       "Hosts": [],
       "MatchConditions": [],
@@ -348,6 +430,8 @@ Configuration files follow this structure:
       "Maintenance": { "Enabled": false },
       "RetryPolicy": { "RetryOnStatusCodes": [] },
       "Timeouts": { "ConnectTimeoutMs": 0, "ResponseHeadersTimeoutMs": 0, "IdleTimeoutMs": 0 },
+      "Compression": { "Enabled": false },
+      "Cache": { "Enabled": false, "DefaultTtlSeconds": 0, "VaryHeaders": [] },
       "PinningRules": []
     }
   ],
@@ -366,7 +450,7 @@ Configuration files follow this structure:
       "MaxParallelRequests": 10,
       "RateLimitRequestsThreshold": 30,
       "HealthCheckRules": { "ExpectedStatusCodes": null, "TimeoutMs": 1000 },
-      "Connection": { "DnsRefreshSeconds": 300, "IdleConnectionSeconds": 90, "MaxConnections": 0 }
+      "Connection": { "DnsRefreshSeconds": 300, "IdleConnectionSeconds": 90, "MaxConnections": 0, "Protocol": "Http11", "ProtocolFallback": true }
     }
   ],
   "BlockedHeaders": ["connection", "host"],  // Global blocked headers
@@ -378,7 +462,8 @@ Configuration files follow this structure:
   "Forwarding": { "TrustedProxies": [] },
   "Cors": { "Enabled": false },
   "ErrorResponses": [],
-  "AffinityCookieSecret": null
+  "AffinityCookieSecret": null,
+  "ResponseCache": { "Store": "Memory", "MemoryMaxBytes": 67108864 }
 }
 ```
 

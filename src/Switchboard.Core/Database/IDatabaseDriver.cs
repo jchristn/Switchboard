@@ -7,6 +7,7 @@ namespace Switchboard.Core.Database
     using System.Linq.Expressions;
     using System.Threading;
     using System.Threading.Tasks;
+    using Switchboard.Core.Models;
 
     /// <summary>
     /// Database driver interface.
@@ -25,6 +26,14 @@ namespace Switchboard.Core.Database
         /// Gets the database type.
         /// </summary>
         DatabaseTypeEnum DatabaseType { get; }
+
+        /// <summary>
+        /// Orphan child rows (rows whose parent endpoint, origin, or user no longer exists) removed by
+        /// schema initialization since this driver was created, keyed by table name. Only tables with
+        /// removed rows are present; empty when nothing was removed. Only SQLite can hold orphans (its
+        /// foreign keys were not enforced before v6.0.0); the other drivers always report empty.
+        /// </summary>
+        IReadOnlyDictionary<string, int> OrphanRowsRemoved { get; }
 
         #endregion
 
@@ -69,21 +78,40 @@ namespace Switchboard.Core.Database
         Task<T> InsertAsync<T>(T record, CancellationToken token = default) where T : class;
 
         /// <summary>
-        /// Select all records of a type.
+        /// Enumerate one page of records. Filtering, ordering (with a primary-key tie-break), and paging all run in
+        /// SQL: LIMIT/OFFSET (or OFFSET/FETCH) for <see cref="EnumerationQuery.Skip"/>, a keyset predicate for
+        /// <see cref="EnumerationQuery.ContinuationToken"/>, and a COUNT(*) over the same filters for
+        /// <see cref="EnumerationResult{T}.TotalRecords"/>. Every value is parameterized.
         /// </summary>
-        /// <typeparam name="T">Record type.</typeparam>
+        /// <typeparam name="T">Record type: UserMaster, Credential, OriginServerConfig, ApiEndpointConfig,
+        /// EndpointOriginMapping, EndpointRoute, UrlRewrite, BlockedHeader, or RequestHistory.</typeparam>
+        /// <param name="query">Query: the base <see cref="EnumerationQuery"/> or the record type's typed subclass.</param>
         /// <param name="token">Cancellation token.</param>
-        /// <returns>List of all records.</returns>
-        Task<List<T>> SelectAllAsync<T>(CancellationToken token = default) where T : class;
+        /// <returns>One page of at most <see cref="EnumerationQuery.MaxResults"/> records.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when query is null.</exception>
+        /// <exception cref="ArgumentException">Thrown when the query class does not belong to the record type.</exception>
+        /// <exception cref="Switchboard.Core.EnumerationQueryException">Thrown for a malformed or stale continuation
+        /// token or an invalid status filter.</exception>
+        Task<EnumerationResult<T>> EnumerateAsync<T>(EnumerationQuery query, CancellationToken token = default) where T : class;
 
         /// <summary>
-        /// Select records matching a predicate.
+        /// Return the first record (in creation order) matching a predicate evaluated in memory, visiting the table
+        /// page by page so memory stays bounded. Intended for lookups on derived values (for example the
+        /// deterministic GUID of an endpoint) that have no column.
         /// </summary>
         /// <typeparam name="T">Record type.</typeparam>
         /// <param name="predicate">Filter predicate.</param>
         /// <param name="token">Cancellation token.</param>
-        /// <returns>List of matching records.</returns>
-        Task<List<T>> SelectAsync<T>(Expression<Func<T, bool>> predicate, CancellationToken token = default) where T : class;
+        /// <returns>The first matching record, or null.</returns>
+        Task<T?> SelectFirstAsync<T>(Expression<Func<T, bool>> predicate, CancellationToken token = default) where T : class;
+
+        /// <summary>
+        /// Delete every request history record with a timestamp before a cutoff, in one set-based statement.
+        /// </summary>
+        /// <param name="olderThanUtc">Cutoff (UTC, exclusive).</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Number of records deleted.</returns>
+        Task<int> DeleteRequestHistoryOlderThanAsync(DateTime olderThanUtc, CancellationToken token = default);
 
         /// <summary>
         /// Select a record by its identifier.
@@ -131,7 +159,7 @@ namespace Switchboard.Core.Database
         Task DeleteAsync<T>(T record, CancellationToken token = default) where T : class;
 
         /// <summary>
-        /// Delete records matching a predicate.
+        /// Delete records matching a predicate evaluated in memory, visiting the table page by page.
         /// </summary>
         /// <typeparam name="T">Record type.</typeparam>
         /// <param name="predicate">Filter predicate.</param>
@@ -167,7 +195,7 @@ namespace Switchboard.Core.Database
         Task<bool> ExistsAsync<T>(Guid guid, CancellationToken token = default) where T : class;
 
         /// <summary>
-        /// Check if a record exists matching a predicate.
+        /// Check if a record exists matching a predicate evaluated in memory, visiting the table page by page.
         /// </summary>
         /// <typeparam name="T">Record type.</typeparam>
         /// <param name="predicate">Filter predicate.</param>
@@ -184,7 +212,7 @@ namespace Switchboard.Core.Database
         Task<long> CountAsync<T>(CancellationToken token = default) where T : class;
 
         /// <summary>
-        /// Count records matching a predicate.
+        /// Count records matching a predicate evaluated in memory, visiting the table page by page.
         /// </summary>
         /// <typeparam name="T">Record type.</typeparam>
         /// <param name="predicate">Filter predicate.</param>

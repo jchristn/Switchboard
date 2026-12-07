@@ -174,19 +174,18 @@ export default function SetupWizard() {
     const errors = [];
     const warnings = [];
     try {
-      const [originList, endpointList] = await Promise.all([
-        apiClient.getOrigins(),
-        apiClient.getEndpoints(),
+      // Counts only: one-record enumerations and their TotalRecords.
+      const [originPage, endpointPage] = await Promise.all([
+        apiClient.enumerateOrigins({ maxResults: 1 }),
+        apiClient.enumerateEndpoints({ maxResults: 1 }),
       ]);
-      const originArr = Array.isArray(originList) ? originList : [];
-      const endpointArr = Array.isArray(endpointList) ? endpointList : [];
-      if (originArr.length === 0) errors.push(t('wizard.checkNoOrigin'));
-      if (endpointArr.length === 0) errors.push(t('wizard.checkNoEndpoint'));
+      if ((originPage?.totalRecords ?? 0) === 0) errors.push(t('wizard.checkNoOrigin'));
+      if ((endpointPage?.totalRecords ?? 0) === 0) errors.push(t('wizard.checkNoEndpoint'));
       if (endpoint) {
-        const mappings = await apiClient.getMappings().catch(() => []);
-        const mappingArr = Array.isArray(mappings) ? mappings : [];
-        const hasMapping = mappingArr.some((m) => m.endpointIdentifier === endpoint.identifier);
-        if (!hasMapping) warnings.push(t('wizard.checkNoMapping'));
+        const mappings = await apiClient
+          .enumerateMappings({ maxResults: 1, filters: { endpoint: endpoint.identifier } })
+          .catch(() => null);
+        if ((mappings?.totalRecords ?? 0) === 0) warnings.push(t('wizard.checkNoMapping'));
       }
     } catch (err) {
       errors.push(err.message || t('errors.generic'));
@@ -269,18 +268,30 @@ export default function SetupWizard() {
 
   const footer = (
     <>
-      <button type="button" className="sb-btn sb-btn--ghost sw-skip" onClick={skip}>
+      <button type="button" className="sb-btn sb-btn--ghost sw-skip" onClick={skip} title={t('wizard.skipTip')}>
         {t('wizard.skip')}
       </button>
-      <button type="button" className="sb-btn sb-btn--ghost" onClick={back} disabled={step === STEP_VERIFY}>
+      <button
+        type="button"
+        className="sb-btn sb-btn--ghost"
+        onClick={back}
+        disabled={step === STEP_VERIFY}
+        title={t('wizard.backTip')}
+      >
         {t('common.back')}
       </button>
       {step === STEP_DONE ? (
-        <button type="button" className="sb-btn sb-btn--primary" onClick={finish}>
+        <button type="button" className="sb-btn sb-btn--primary" onClick={finish} title={t('wizard.finishTip')}>
           {t('common.finish')}
         </button>
       ) : (
-        <button type="button" className="sb-btn sb-btn--primary" onClick={next} disabled={!canProceed}>
+        <button
+          type="button"
+          className="sb-btn sb-btn--primary"
+          onClick={next}
+          disabled={!canProceed}
+          title={canProceed ? t('wizard.nextTip') : t('wizard.nextBlockedTip')}
+        >
           {t('common.next')}
         </button>
       )}
@@ -302,7 +313,12 @@ export default function SetupWizard() {
         {stepLabels.map((label, i) => {
           const state = i < step ? 'done' : i === step ? 'active' : 'upcoming';
           return (
-            <li key={label} className={`sw-step sw-step--${state}`} aria-current={i === step ? 'step' : undefined}>
+            <li
+              key={label}
+              className={`sw-step sw-step--${state}`}
+              aria-current={i === step ? 'step' : undefined}
+              title={t(`wizard.stepState_${state}`, { step: i + 1, label })}
+            >
               <span className="sw-step__dot" aria-hidden="true">
                 {i < step ? <Icons.Check size={14} /> : i + 1}
               </span>
@@ -323,6 +339,7 @@ export default function SetupWizard() {
                 className="sb-btn sb-btn--ghost"
                 onClick={runHealthCheck}
                 disabled={healthLoading}
+                title={t('wizard.checkTip')}
               >
                 <Icons.Refresh size={16} />
                 <span>{healthLoading ? t('wizard.checking') : t('wizard.check')}</span>
@@ -330,16 +347,16 @@ export default function SetupWizard() {
               {healthChecked && !healthLoading && (
                 healthy ? (
                   <div className="sw-verify__result sw-verify__result--ok">
-                    <StatusBadge status="healthy" label={t('wizard.verifyOk')} />
+                    <StatusBadge status="healthy" label={t('wizard.verifyOk')} title={t('wizard.verifyOkTip')} />
                     {health?.version && (
-                      <span className="sw-verify__version">
+                      <span className="sw-verify__version" title={t('wizard.serverVersionTip')}>
                         {t('wizard.serverVersion', { version: health.version })}
                       </span>
                     )}
                   </div>
                 ) : (
                   <div className="sw-verify__result">
-                    <StatusBadge status="unhealthy" label={t('wizard.verifyFail')} />
+                    <StatusBadge status="unhealthy" label={t('wizard.verifyFail')} title={t('wizard.verifyFailTip')} />
                   </div>
                 )
               )}
@@ -416,7 +433,12 @@ export default function SetupWizard() {
                 </label>
               </div>
               <div className="sw-form-actions">
-                <button type="submit" className="sb-btn sb-btn--primary" disabled={creatingOrigin}>
+                <button
+                  type="submit"
+                  className="sb-btn sb-btn--primary"
+                  disabled={creatingOrigin}
+                  title={t('wizard.createOriginTip')}
+                >
                   <Icons.Plus size={16} />
                   <span>{origins.length > 0 ? t('wizard.addAnother') : t('common.create')}</span>
                 </button>
@@ -424,16 +446,22 @@ export default function SetupWizard() {
             </form>
 
             <div className="sw-created">
-              <div className="sw-created__label">{t('wizard.createdOrigins')}</div>
+              <div className="sw-created__label" title={t('wizard.createdOriginsTip')}>
+                {t('wizard.createdOrigins')}
+              </div>
               {origins.length === 0 ? (
-                <EmptyState icon={<Icons.Server size={28} />} message={t('origins.empty')} />
+                <EmptyState
+                  icon={<Icons.Server size={28} />}
+                  message={t('origins.empty')}
+                  tooltip={t('wizard.noOriginsTip')}
+                />
               ) : (
                 <ul className="sw-created__list">
                   {origins.map((o) => (
                     <li key={o.identifier} className="sw-created__item">
                       <Icons.Server size={16} />
                       <span className="sw-created__name">{o.name || o.identifier}</span>
-                      <CopyableId value={o.identifier} />
+                      <CopyableId value={o.identifier} tooltip={t('origins.identifierTip')} />
                     </li>
                   ))}
                 </ul>
@@ -448,15 +476,17 @@ export default function SetupWizard() {
             <p className="sw-panel__body">{t('wizard.endpointBody')}</p>
             {endpoint ? (
               <div className="sw-created">
-                <div className="sw-created__label">{t('wizard.createdEndpoint')}</div>
+                <div className="sw-created__label" title={t('wizard.createdEndpointTip')}>
+                  {t('wizard.createdEndpoint')}
+                </div>
                 <ul className="sw-created__list">
                   <li className="sw-created__item">
                     <Icons.Route size={16} />
                     <span className="sw-created__name">{endpoint.name || endpoint.identifier}</span>
-                    <CopyableId value={endpoint.identifier} />
+                    <CopyableId value={endpoint.identifier} tooltip={t('endpoints.identifierTip')} />
                   </li>
                 </ul>
-                <p className="sw-panel__note">{t('wizard.autoAttached', { origins: endpoint.attached })}</p>
+                <p className="sw-panel__note" title={t('wizard.autoAttachedTip')}>{t('wizard.autoAttached', { origins: endpoint.attached })}</p>
               </div>
             ) : (
               <form id="sw-endpoint-form" className="sw-form" onSubmit={createEndpoint}>
@@ -492,12 +522,17 @@ export default function SetupWizard() {
                     onChange={(e) => setEndpointField('loadBalancingMode', e.target.value)}
                     title={t('endpoints.loadBalancingTip')}
                   >
-                    <option value="RoundRobin">{t('endpoints.roundRobin')}</option>
-                    <option value="Random">{t('endpoints.random')}</option>
+                    <option value="RoundRobin" title={t('wizard.lbRoundRobinTip')}>{t('endpoints.roundRobin')}</option>
+                    <option value="Random" title={t('wizard.lbRandomTip')}>{t('endpoints.random')}</option>
                   </select>
                 </div>
                 <div className="sw-form-actions">
-                  <button type="submit" className="sb-btn sb-btn--primary" disabled={creatingEndpoint}>
+                  <button
+                    type="submit"
+                    className="sb-btn sb-btn--primary"
+                    disabled={creatingEndpoint}
+                    title={t('wizard.createEndpointTip')}
+                  >
                     <Icons.Plus size={16} />
                     <span>{creatingEndpoint ? t('common.saving') : t('common.create')}</span>
                   </button>
@@ -512,7 +547,13 @@ export default function SetupWizard() {
             <h3 className="sw-panel__title">{t('wizard.validateTitle')}</h3>
             <p className="sw-panel__body">{t('wizard.validateBody')}</p>
             <div className="sw-form-actions sw-form-actions--start">
-              <button type="button" className="sb-btn sb-btn--ghost" onClick={runValidate} disabled={validating}>
+              <button
+                type="button"
+                className="sb-btn sb-btn--ghost"
+                onClick={runValidate}
+                disabled={validating}
+                title={t('wizard.revalidateTip')}
+              >
                 <Icons.Refresh size={16} />
                 <span>{validating ? t('wizard.validating') : t('wizard.revalidate')}</span>
               </button>
@@ -521,13 +562,15 @@ export default function SetupWizard() {
               <div className="sw-validate">
                 {validation.valid && validation.warnings.length === 0 ? (
                   <div className="sw-validate__ok">
-                    <StatusBadge status="valid" label={t('wizard.validateOk')} />
+                    <StatusBadge status="valid" label={t('wizard.validateOk')} title={t('wizard.validateOkTip')} />
                   </div>
                 ) : (
                   <>
                     {validation.errors.length > 0 && (
                       <div className="sw-issues sw-issues--error">
-                        <div className="sw-issues__label">{t('wizard.validateErrors')}</div>
+                        <div className="sw-issues__label" title={t('wizard.validateErrorsTip')}>
+                          {t('wizard.validateErrors')}
+                        </div>
                         <ul>
                           {validation.errors.map((msg, i) => (
                             <li key={`e-${i}`}>{typeof msg === 'string' ? msg : msg?.message || String(msg)}</li>
@@ -537,7 +580,9 @@ export default function SetupWizard() {
                     )}
                     {validation.warnings.length > 0 && (
                       <div className="sw-issues sw-issues--warning">
-                        <div className="sw-issues__label">{t('wizard.validateWarnings')}</div>
+                        <div className="sw-issues__label" title={t('wizard.validateWarningsTip')}>
+                          {t('wizard.validateWarnings')}
+                        </div>
                         <ul>
                           {validation.warnings.map((msg, i) => (
                             <li key={`w-${i}`}>{typeof msg === 'string' ? msg : msg?.message || String(msg)}</li>
@@ -560,34 +605,55 @@ export default function SetupWizard() {
             <h3 className="sw-panel__title">{t('wizard.doneTitle')}</h3>
             <p className="sw-panel__body">{t('wizard.doneBody')}</p>
             <div className="sw-created">
-              <div className="sw-created__label">{t('wizard.doneRecap')}</div>
+              <div className="sw-created__label" title={t('wizard.doneRecapTip')}>
+                {t('wizard.doneRecap')}
+              </div>
               <ul className="sw-created__list">
                 {origins.map((o) => (
                   <li key={o.identifier} className="sw-created__item">
                     <Icons.Server size={16} />
                     <span className="sw-created__name">{o.name || o.identifier}</span>
-                    <Badge tone="success">{t('origins.title')}</Badge>
+                    <Badge tone="success" title={t('wizard.recapOriginTip')}>
+                      {t('origins.title')}
+                    </Badge>
                   </li>
                 ))}
                 {endpoint && (
                   <li className="sw-created__item">
                     <Icons.Route size={16} />
                     <span className="sw-created__name">{endpoint.name || endpoint.identifier}</span>
-                    <Badge tone="success">{t('endpoints.title')}</Badge>
+                    <Badge tone="success" title={t('wizard.recapEndpointTip')}>
+                      {t('endpoints.title')}
+                    </Badge>
                   </li>
                 )}
               </ul>
             </div>
             <div className="sw-links">
-              <button type="button" className="sb-btn sb-btn--ghost" onClick={() => goTo('/dashboard/origins')}>
+              <button
+                type="button"
+                className="sb-btn sb-btn--ghost"
+                onClick={() => goTo('/dashboard/origins')}
+                title={t('wizard.goOriginsTip')}
+              >
                 <Icons.Server size={16} />
                 <span>{t('wizard.goOrigins')}</span>
               </button>
-              <button type="button" className="sb-btn sb-btn--ghost" onClick={() => goTo('/dashboard/endpoints')}>
+              <button
+                type="button"
+                className="sb-btn sb-btn--ghost"
+                onClick={() => goTo('/dashboard/endpoints')}
+                title={t('wizard.goEndpointsTip')}
+              >
                 <Icons.Route size={16} />
                 <span>{t('wizard.goEndpoints')}</span>
               </button>
-              <button type="button" className="sb-btn sb-btn--ghost" onClick={() => goTo('/dashboard/api-explorer')}>
+              <button
+                type="button"
+                className="sb-btn sb-btn--ghost"
+                onClick={() => goTo('/dashboard/api-explorer')}
+                title={t('wizard.goApiExplorerTip')}
+              >
                 <Icons.Terminal size={16} />
                 <span>{t('wizard.goApiExplorer')}</span>
               </button>

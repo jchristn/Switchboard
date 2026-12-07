@@ -102,7 +102,7 @@
       "id": 2,
       "type": "stat",
       "title": "Health",
-      "description": "",
+      "description": "Health-check state of this origin: Healthy (1) or Unhealthy (0). Unhealthy origins receive no traffic.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -184,7 +184,7 @@
       "id": 3,
       "type": "stat",
       "title": "Routing",
-      "description": "",
+      "description": "Passive-health routing state: Ejected (1) means repeated proxy failures took it out of rotation until EjectionDurationMs elapses.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -266,7 +266,7 @@
       "id": 4,
       "type": "stat",
       "title": "Uptime",
-      "description": "",
+      "description": "Fraction of monitored time this origin has been healthy since Switchboard started.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -337,7 +337,7 @@
       "id": 5,
       "type": "stat",
       "title": "Requests / s",
-      "description": "",
+      "description": "Requests per second sent to this origin, including retries, failovers, and WebSocket upgrades.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -400,7 +400,7 @@
       "id": 6,
       "type": "stat",
       "title": "Error ratio",
-      "description": "",
+      "description": "Share of attempts to this origin that returned 5xx or no response (code 0: connection error or timeout).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -471,7 +471,7 @@
       "id": 7,
       "type": "stat",
       "title": "p95 latency",
-      "description": "",
+      "description": "95th percentile latency of proxied requests to this origin.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -541,7 +541,7 @@
       "id": 8,
       "type": "stat",
       "title": "Active",
-      "description": "",
+      "description": "Requests in flight to this origin now, including open WebSocket tunnels.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -603,7 +603,7 @@
       "id": 9,
       "type": "stat",
       "title": "Queued",
-      "description": "",
+      "description": "Requests waiting for a slot on this origin (MaxParallelRequests). A growing queue means the origin is saturated.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -673,7 +673,7 @@
       "id": 10,
       "type": "timeseries",
       "title": "Requests / s by status code",
-      "description": "",
+      "description": "Responses from this origin by status code. Code 0 means no response (connection error or timeout).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -734,7 +734,7 @@
       "id": 11,
       "type": "timeseries",
       "title": "Latency",
-      "description": "",
+      "description": "Latency percentiles for this origin, plus the EWMA the load balancer uses for latency-aware modes.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -900,7 +900,7 @@
       "id": 13,
       "type": "timeseries",
       "title": "Health checks by result",
-      "description": "",
+      "description": "Health-check probes per second by result. A probe fails when the origin misses the health-check rules (status, body, headers) or times out.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -961,7 +961,7 @@
       "id": 14,
       "type": "timeseries",
       "title": "Health and routing state",
-      "description": "",
+      "description": "Health (1 healthy, 0 unhealthy) and ejection (1 ejected) state over time.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1206,7 +1206,256 @@
           "tableType": "traces",
           "query": "{ .switchboard.origin = \"$origin\" && duration > 1s }"
         }
-      ]
+      ],
+      "description": "Most recent traces to this origin that took longer than 1 second."
+    },
+    {
+      "id": 19,
+      "type": "row",
+      "title": "Policies affecting this origin",
+      "gridPos": {
+        "x": 0,
+        "y": 38,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 20,
+      "type": "timeseries",
+      "title": "Pinned vs balanced selections",
+      "description": "How requests reach this origin: chosen by an explicit pinning rule (switchboard_pinned_requests_total) or by the load balancer, including affinity cookies and rendezvous hashing (all other switchboard_lb_selections_total).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 39,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(switchboard_pinned_requests_total{service_instance_id=~\"$instance\", origin=\"$origin\"}[$__rate_interval])) or vector(0)",
+          "legendFormat": "pinned",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "clamp_min(sum(rate(switchboard_lb_selections_total{service_instance_id=~\"$instance\", origin=\"$origin\"}[$__rate_interval])) - (sum(rate(switchboard_pinned_requests_total{service_instance_id=~\"$instance\", origin=\"$origin\"}[$__rate_interval])) or vector(0)), 0)",
+          "legendFormat": "load balanced",
+          "refId": "B",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "0",
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 21,
+      "type": "timeseries",
+      "title": "WebSocket upgrades / s to this origin by result",
+      "description": "WebSocket upgrade requests that reached this origin, by endpoint and result (upgraded or rejected_by_origin, or error when every attempt to this origin failed).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 39,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (endpoint, result) (rate(switchboard_websocket_connections_total{service_instance_id=~\"$instance\", origin=\"$origin\"}[$__rate_interval]))",
+          "legendFormat": "{{endpoint}} \u00b7 {{result}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "cps",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "0",
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 22,
+      "type": "bargauge",
+      "title": "Health-check failure reasons",
+      "description": "Failed probes for this origin over the time range by reason (switchboard_origin_health_checks_total). Every failed probe counts, not only the healthy-to-unhealthy transition; the debug log carries the error text.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 47,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (reason) (increase(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=\"$origin\", result=\"failure\"}[$__range]))",
+          "legendFormat": "{{reason}}",
+          "refId": "A",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "showUnfilled": true,
+        "valueMode": "color",
+        "namePlacement": "auto",
+        "sizing": "auto",
+        "minVizHeight": 16,
+        "maxVizHeight": 24
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "noValue": "None in range"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 23,
+      "type": "logs",
+      "title": "Health, ejection, and pinning events (logs)",
+      "description": "Log lines about this origin changing health state, being ejected from routing, or being required by a pinning rule while unavailable.",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 47,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "refId": "A",
+          "expr": "{service_name=\"switchboard\"} |~ `origin $origin (is now|ejected)|unavailable origin $origin `"
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "sortOrder": "Descending",
+        "enableLogDetails": true,
+        "dedupStrategy": "none"
+      }
     }
   ]
 }

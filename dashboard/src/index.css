@@ -31,6 +31,28 @@
   --color-accent-hover: var(--color-primary-hover);
   --color-focus-ring: rgba(30, 122, 46, 0.35);
 
+  /* Solid fills that carry white text (buttons) */
+  --color-danger-solid: #dc2626;
+  --color-danger-solid-hover: #b91c1c;
+  --color-danger-light: #fef2f2;
+
+  /* Pill (Badge) tones: text / background / border. Text meets WCAG AA (>= 4.5:1) on its background. */
+  --tone-neutral-fg: #475569;  --tone-neutral-bg: #eef2f5;  --tone-neutral-border: #dde3e9;
+  --tone-success-fg: #166534;  --tone-success-bg: #e3f4e7;  --tone-success-border: #c3e6cb;
+  --tone-warning-fg: #854d0e;  --tone-warning-bg: #fbf1d9;  --tone-warning-border: #f1dca6;
+  --tone-danger-fg: #a61b1b;   --tone-danger-bg: #fbe6e6;   --tone-danger-border: #f3c6c6;
+  --tone-info-fg: #1e4e8c;     --tone-info-bg: #e6eef8;     --tone-info-border: #c8d8ee;
+  --tone-accent-fg: #1e6b2c;   --tone-accent-bg: #e2f1e5;   --tone-accent-border: #c0dfc7;
+
+  /* HTTP method pills: one distinct, muted hue per method */
+  --method-get-fg: #1e4e8c;     --method-get-bg: #e6eef8;     --method-get-border: #c8d8ee;
+  --method-post-fg: #166534;    --method-post-bg: #e3f4e7;    --method-post-border: #c3e6cb;
+  --method-put-fg: #854d0e;     --method-put-bg: #fbf1d9;     --method-put-border: #f1dca6;
+  --method-patch-fg: #115e59;   --method-patch-bg: #dff2ef;   --method-patch-border: #bde3dd;
+  --method-delete-fg: #a61b1b;  --method-delete-bg: #fbe6e6;  --method-delete-border: #f3c6c6;
+  --method-head-fg: #5b3f9e;    --method-head-bg: #efeafa;    --method-head-border: #d9cff2;
+  --method-options-fg: #475569; --method-options-bg: #eef2f5; --method-options-border: #dde3e9;
+
   /* Chart series (theme-aware) */
   --color-chart-grid: #e2e8f0;
   --color-chart-1: #1e7a2e;
@@ -104,9 +126,9 @@
   --color-bg-secondary: #0f1512;
   --color-bg-tertiary: #18211c;
 
-  --color-text-primary: #f1f6f2;
-  --color-text-secondary: #c3cfc7;
-  --color-text-tertiary: #6f7d74;
+  --color-text-primary: #eef3ef;
+  --color-text-secondary: #bfcac3;
+  --color-text-tertiary: #7d8b82;
 
   --color-border: #1e2823;
   --color-border-hover: #2c3a32;
@@ -117,9 +139,45 @@
   --color-accent: var(--color-primary);
   --color-accent-hover: var(--color-primary-hover);
 
+  /* Status colors: desaturated so they sit calmly on near-black instead of glowing. Each still reads at
+     >= 5.9:1 against the card background. */
+  --color-success: #5cb071;
+  --color-warning: #d4a64a;
+  --color-danger: #e06c66;
+  --color-danger-hover: #c9524c;
+  --color-info: #7d9cc4;
+  --color-secondary: #8a968f;
+
+  --color-danger-solid: #b5443f;
+  --color-danger-solid-hover: #9e3a36;
+  --color-danger-light: #2c1716;
+
+  /* Pill tones: pale, low-chroma text on a dark tint of the same hue (all >= 8:1). */
+  --tone-neutral-fg: #b4beb8;  --tone-neutral-bg: #1a221e;  --tone-neutral-border: #2b3530;
+  --tone-success-fg: #8ec79b;  --tone-success-bg: #14241a;  --tone-success-border: #24402c;
+  --tone-warning-fg: #dcbc7e;  --tone-warning-bg: #272012;  --tone-warning-border: #46391f;
+  --tone-danger-fg: #e7a19c;   --tone-danger-bg: #2c1716;   --tone-danger-border: #4c2826;
+  --tone-info-fg: #a3b8d2;     --tone-info-bg: #18212c;     --tone-info-border: #2a3a4c;
+  --tone-accent-fg: #8cc898;   --tone-accent-bg: #13251a;   --tone-accent-border: #234430;
+
+  --method-get-fg: #a3b8d2;     --method-get-bg: #18212c;     --method-get-border: #2a3a4c;
+  --method-post-fg: #8ec79b;    --method-post-bg: #14241a;    --method-post-border: #24402c;
+  --method-put-fg: #dcbc7e;     --method-put-bg: #272012;     --method-put-border: #46391f;
+  --method-patch-fg: #8cc4bf;   --method-patch-bg: #122524;   --method-patch-border: #22413e;
+  --method-delete-fg: #e7a19c;  --method-delete-bg: #2c1716;  --method-delete-border: #4c2826;
+  --method-head-fg: #bcb0dc;    --method-head-bg: #1f1b2c;    --method-head-border: #373050;
+  --method-options-fg: #b4beb8; --method-options-bg: #1a221e; --method-options-border: #2b3530;
+
   --color-chart-grid: #1e2823;
   --color-chart-1: #2f9e43;
-  --color-focus-ring: rgba(74, 222, 128, 0.35);
+  --color-chart-2: #7d9cc4;
+  --color-chart-3: #d4a64a;
+  --color-chart-4: #a08fcf;
+  --color-focus-ring: rgba(92, 176, 113, 0.4);
+
+  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.4);
+  --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.45), 0 2px 4px -2px rgb(0 0 0 / 0.4);
+  --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.5), 0 4px 6px -4px rgb(0 0 0 / 0.45);
 }
 
 /* Respect users who prefer reduced motion */
@@ -143,6 +201,14 @@
   margin: 0;
   padding: 0;
 }
+
+/* Script-aware font stacks: the system UI font first, then fonts with good coverage for each script. */
+html:lang(zh) { --font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Segoe UI', sans-serif; }
+html:lang(yue) { --font-family: -apple-system, BlinkMacSystemFont, 'PingFang HK', 'Microsoft JhengHei', 'Noto Sans CJK TC', 'Segoe UI', sans-serif; }
+html:lang(ja) { --font-family: -apple-system, BlinkMacSystemFont, 'Hiragino Sans', 'Yu Gothic UI', 'Meiryo', 'Noto Sans CJK JP', 'Segoe UI', sans-serif; }
+html:lang(ar), html:lang(fa) { --font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Geeza Pro', 'Noto Sans Arabic', Tahoma, sans-serif; }
+html:lang(hi) { --font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Kohinoor Devanagari', 'Nirmala UI', 'Noto Sans Devanagari', 'Mangal', sans-serif; }
+html:lang(ru) { --font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif; }
 
 html {
   font-size: 16px;
@@ -249,12 +315,12 @@ input, select, textarea {
 }
 
 .btn-danger {
-  background-color: var(--color-danger);
+  background-color: var(--color-danger-solid);
   color: white;
 }
 
 .btn-danger:hover:not(:disabled) {
-  background-color: #dc2626;
+  background-color: var(--color-danger-solid-hover);
 }
 
 /* Form styles */
@@ -287,10 +353,19 @@ input, select, textarea {
   transition: border-color var(--transition-fast);
 }
 
+/* A select draws its own text box: vertical padding on a fixed-height select clips the option text, so selects
+   use the control height with no block padding and line up with text inputs. */
+select.form-input,
+select.sb-input {
+  height: var(--control-height-md);
+  padding-block: 0;
+  line-height: normal;
+}
+
 .form-input:focus {
   outline: none;
   border-color: var(--color-primary);
-  box-shadow: 0 0 0 3px rgba(30, 122, 46, 0.1);
+  box-shadow: 0 0 0 3px var(--color-focus-ring);
 }
 
 .form-input::placeholder {
@@ -327,23 +402,23 @@ input, select, textarea {
 }
 
 .badge-success {
-  background-color: rgba(34, 197, 94, 0.1);
-  color: var(--color-success);
+  background-color: var(--tone-success-bg);
+  color: var(--tone-success-fg);
 }
 
 .badge-warning {
-  background-color: rgba(245, 158, 11, 0.1);
-  color: var(--color-warning);
+  background-color: var(--tone-warning-bg);
+  color: var(--tone-warning-fg);
 }
 
 .badge-danger {
-  background-color: rgba(239, 68, 68, 0.1);
-  color: var(--color-danger);
+  background-color: var(--tone-danger-bg);
+  color: var(--tone-danger-fg);
 }
 
 .badge-info {
-  background-color: rgba(59, 130, 246, 0.1);
-  color: var(--color-info);
+  background-color: var(--tone-info-bg);
+  color: var(--tone-info-fg);
 }
 
 /* Table styles */

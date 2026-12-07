@@ -22,18 +22,18 @@ import {
   Field,
   FilterGrid,
   FilterActions,
+  EntityLookup,
 } from '../ui';
-import RequestDetailsModal from './RequestDetailsModal';
+import RequestDetailsModal, { statusTip, timestampTip } from './RequestDetailsModal';
 import './HistoryView.css';
-import { usePersistentPageSize } from '../../hooks/usePersistentPageSize';
-import { parseStatusFilter, NON_2XX_FILTER } from '../../utils/statusFilter';
+import { useServerTable } from '../../hooks/useServerTable';
+import { parseStatusFilter } from '../../utils/statusFilter';
 import { summarizeBuckets } from '../../utils/timeseries';
+import { endpointLookup, originLookup } from '../../utils/lookups';
 
 const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
 
-// The history API cannot filter by method, status, or path, so while one of those filters is active
-// the dashboard fetches this many of the most recent requests, filters them, and pages the result.
-const CLIENT_FILTER_WINDOW = 1000;
+const TEXT_DEBOUNCE_MS = 300;
 
 const EMPTY_FILTERS = {
   method: '',
@@ -42,7 +42,40 @@ const EMPTY_FILTERS = {
   from: '',
   to: '',
   failedOnly: false,
+  endpoint: '',
+  origin: '',
 };
+
+// Typed text (status grammar, path) waits for a pause before it becomes a server request.
+function useDebounced(value, ms = TEXT_DEBOUNCE_MS) {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    if (debounced === value) return undefined;
+    const id = setTimeout(() => setDebounced(value), ms);
+    return () => clearTimeout(id);
+  }, [value, ms, debounced]);
+  return debounced;
+}
+
+/**
+ * The server-side history query for the filter bar: every filter goes to the server
+ * (GET {base}/history), which applies them to the whole retained history before paging.
+ * `status` uses the statusFilter grammar and is only sent when it parses.
+ */
+export function historyQueryFilters(filters) {
+  const status = String(filters.status || '').trim();
+  const parsed = parseStatusFilter(status);
+  return {
+    method: filters.method || undefined,
+    status: status && parsed.valid ? status : undefined,
+    success: filters.failedOnly ? false : undefined,
+    endpoint: filters.endpoint || undefined,
+    origin: filters.origin || undefined,
+    search: String(filters.path || '').trim() || undefined,
+    createdAfterUtc: localInputToIso(filters.from),
+    createdBeforeUtc: localInputToIso(filters.to),
+  };
+}
 
 // Converts a millisecond timestamp into the value format a datetime-local input
 // expects ("YYYY-MM-DDTHH:mm") in the viewer's local time.
@@ -79,22 +112,27 @@ function HistoryView() {
   // KPI stats.
   const [stats, setStats] = useState(null);
 
-  // Table state.
-  const [rows, setRows] = useState([]);
-  // Filtered total when filtering in the browser (null when the server-side count applies), and
-  // whether the fetched window was full (older requests exist that the filter did not see).
-  const [clientTotal, setClientTotal] = useState(null);
-  const [clientWindowFull, setClientWindowFull] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-  const [pageNumber, setPageNumber] = useState(1);
-  const [pageSize, setPageSize] = usePersistentPageSize('history', 50);
-
   // Filters — `?failed=1` presets the failed-only toggle.
   const [filters, setFilters] = useState(() => ({
     ...EMPTY_FILTERS,
     failedOnly: searchParams.get('failed') === '1',
   }));
+  const endpoints = useMemo(() => endpointLookup(apiClient), [apiClient]);
+  const origins = useMemo(() => originLookup(apiClient), [apiClient]);
+
+  // Table state: one server page at a time, every filter applied by the server.
+  const debouncedStatus = useDebounced(filters.status);
+  const debouncedPath = useDebounced(filters.path);
+  const queryFilters = useMemo(
+    () => historyQueryFilters({ ...filters, status: debouncedStatus, path: debouncedPath }),
+    [filters, debouncedStatus, debouncedPath]
+  );
+  const table = useServerTable({
+    tableKey: 'history',
+    defaultPageSize: 50,
+    fetchPage: (query) => apiClient.enumerateHistory(query),
+    filters: queryFilters,
+  });
 
   // Modals.
   const [viewRecord, setViewRecord] = useState(null);
@@ -110,25 +148,25 @@ function HistoryView() {
           filters.path ||
           filters.from ||
           filters.to ||
-          filters.failedOnly
+          filters.failedOnly ||
+          filters.endpoint ||
+          filters.origin
       ),
     [filters]
   );
 
+  // Any filter change sends a new server query starting at page one (useServerTable resets the page).
   const updateFilter = (patch) => {
     setFilters((prev) => ({ ...prev, ...patch }));
-    setPageNumber(1);
   };
 
   const clearFilters = () => {
     setFilters({ ...EMPTY_FILTERS });
-    setPageNumber(1);
   };
 
-  // "Failures" KPI card: every status except 2xx, with all other filters cleared.
-  const showNon2xx = () => {
-    setFilters({ ...EMPTY_FILTERS, status: NON_2XX_FILTER });
-    setPageNumber(1);
+  // "Failures" KPI card: failed requests only (success=false on the server), other filters cleared.
+  const showFailures = () => {
+    setFilters({ ...EMPTY_FILTERS, failedOnly: true });
   };
 
   const statusFilter = useMemo(() => parseStatusFilter(filters.status), [filters.status]);
@@ -165,67 +203,6 @@ function HistoryView() {
     }
   }, [apiClient, rangeId]);
 
-  // ---- Table rows ----
-  const loadRows = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    const skip = (pageNumber - 1) * pageSize;
-    const take = pageSize;
-    const start = localInputToIso(filters.from);
-    const end = localInputToIso(filters.to);
-    // getFailedHistory is the server-side path for failed-only when no date window is
-    // applied; otherwise we fetch the window via getHistory and drop successes below.
-    const useFailedEndpoint = filters.failedOnly && !start && !end;
-    const clientFiltering = Boolean(filters.method || filters.path || (filters.status && statusFilter.valid));
-    const fetchSkip = clientFiltering ? 0 : skip;
-    const fetchTake = clientFiltering ? CLIENT_FILTER_WINDOW : take;
-    try {
-      let data = useFailedEndpoint
-        ? await apiClient.getFailedHistory({ skip: fetchSkip, take: fetchTake })
-        : await apiClient.getHistory({ skip: fetchSkip, take: fetchTake, start, end });
-      data = Array.isArray(data) ? data : [];
-      const windowFull = clientFiltering && data.length >= CLIENT_FILTER_WINDOW;
-
-      // Client-side fallback: the backend does not filter by method/status/path (nor
-      // by failed when a date window forced us onto getHistory), so apply those here.
-      if (filters.failedOnly && !useFailedEndpoint) {
-        data = data.filter((r) => r.success === false || (r.statusCode >= 400));
-      }
-      if (filters.method) {
-        const m = filters.method.toUpperCase();
-        data = data.filter((r) => String(r.httpMethod || '').toUpperCase() === m);
-      }
-      if (filters.status && statusFilter.valid) {
-        data = data.filter((r) => statusFilter.matches(r.statusCode));
-      }
-      if (filters.path) {
-        const needle = filters.path.trim().toLowerCase();
-        data = data.filter((r) => String(r.requestPath || '').toLowerCase().includes(needle));
-      }
-
-      if (clientFiltering) {
-        setClientTotal(data.length);
-        setClientWindowFull(windowFull);
-        setRows(data.slice(skip, skip + take));
-      } else {
-        setClientTotal(null);
-        setClientWindowFull(false);
-        setRows(data);
-      }
-    } catch (err) {
-      setError(err?.message || t('history.loadError'));
-      setClientTotal(null);
-      setClientWindowFull(false);
-      setRows([]);
-    } finally {
-      setLoading(false);
-    }
-  }, [apiClient, pageNumber, pageSize, filters, statusFilter, t]);
-
-  useEffect(() => {
-    loadRows();
-  }, [loadRows]);
-
   useEffect(() => {
     loadStats();
   }, [loadStats]);
@@ -235,7 +212,7 @@ function HistoryView() {
   }, [loadTimeseries]);
 
   const refreshAll = () => {
-    loadRows();
+    table.reload();
     loadStats();
     loadTimeseries();
   };
@@ -288,36 +265,32 @@ function HistoryView() {
   const rangeSummary = useMemo(() => summarizeBuckets(timeseries), [timeseries]);
   const rangeReady = !chartLoading || timeseries.length > 0;
 
-  const total = useMemo(() => {
-    if (clientTotal != null) return clientTotal;
-    if (stats) {
-      return filters.failedOnly ? stats.failedRequests ?? rows.length : stats.totalRequests ?? rows.length;
-    }
-    return rows.length;
-  }, [clientTotal, stats, filters.failedOnly, rows.length]);
-
   // ---- Table columns ----
   const columns = useMemo(
     () => [
       {
         key: 'timestampUtc',
         label: t('history.colWhen'),
-        sortable: true,
-        sortValue: (r) => Date.parse(r.timestampUtc) || 0,
-        render: (r) => (
-          <span title={`${fmt.dateTime(r.timestampUtc)} · ${fmt.relative(r.timestampUtc)}`}>
-            {fmt.dateTime(r.timestampUtc)}
-          </span>
-        ),
+        sortField: 'Created',
+        tooltip: t('history.colWhenTip'),
+        render: (r) => <span title={timestampTip(t, fmt, r.timestampUtc)}>{fmt.dateTime(r.timestampUtc)}</span>,
       },
       {
         key: 'httpMethod',
         label: t('history.colMethod'),
-        render: (r) => <MethodBadge method={r.httpMethod} />,
+        tooltip: t('history.colMethodTip'),
+        render: (r) => (
+          <MethodBadge
+            method={r.httpMethod}
+            title={t('history.methodCellTip', { method: String(r.httpMethod || '').toUpperCase() || '—' })}
+          />
+        ),
       },
       {
         key: 'requestPath',
         label: t('history.colPath'),
+        tooltip: t('history.colPathTip'),
+        sortField: 'Name',
         mono: true,
         render: (r) => (
           <span className="history-path" title={`${r.requestPath || ''}${r.queryString || ''}`}>
@@ -330,27 +303,54 @@ function HistoryView() {
         key: 'statusCode',
         label: t('history.colStatus'),
         align: 'center',
-        sortable: true,
-        sortValue: (r) => r.statusCode || 0,
-        render: (r) => <StatusBadge status={r.statusCode} />,
+        tooltip: t('history.colStatusTip'),
+        render: (r) => <StatusBadge status={r.statusCode} title={statusTip(t, r.statusCode)} />,
       },
       {
         key: 'durationMs',
         label: t('history.colDuration'),
         align: 'end',
-        sortable: true,
-        sortValue: (r) => r.durationMs || 0,
-        render: (r) => fmt.duration(r.durationMs),
+        tooltip: t('history.colDurationTip'),
+        render: (r) =>
+          r.durationMs == null ? (
+            '—'
+          ) : (
+            <span
+              title={t('history.durationCellTip', {
+                duration: fmt.duration(r.durationMs),
+                ms: fmt.number(r.durationMs),
+              })}
+            >
+              {fmt.duration(r.durationMs)}
+            </span>
+          ),
+      },
+      {
+        key: 'endpointIdentifier',
+        label: t('history.colEndpoint'),
+        tooltip: t('history.colEndpointTip'),
+        mono: true,
+        render: (r) =>
+          r.endpointIdentifier ? (
+            <span title={t('history.endpointCellTip', { endpoint: r.endpointIdentifier, origin: r.originIdentifier || '—' })}>
+              {r.endpointIdentifier}
+            </span>
+          ) : (
+            <span title={t('history.endpointNoneTip')}>—</span>
+          ),
       },
       {
         key: 'clientIp',
         label: t('history.colClient'),
         mono: true,
-        render: (r) => r.clientIp || '—',
+        tooltip: t('history.colClientTip'),
+        render: (r) =>
+          r.clientIp ? <span title={t('history.clientCellTip', { ip: r.clientIp })}>{r.clientIp}</span> : '—',
       },
       {
         key: 'actions',
         label: t('common.actions'),
+        tooltip: t('history.colActionsTip'),
         align: 'end',
         isAction: true,
         width: 56,
@@ -377,40 +377,50 @@ function HistoryView() {
     <div className="view history-view">
       <PageHeader title={t('history.title')} subtitle={t('history.subtitle')} />
 
-      <ActivityChart
-        data={timeseries}
-        rangeId={rangeId}
-        onRangeChange={setRangeId}
-        onBucketClick={handleBucketClick}
-        onRefresh={loadTimeseries}
-        loading={chartLoading}
-        nowMs={seriesNowMs || undefined}
-      />
+      <div className="history-chart" title={t('history.chartTip')}>
+        <ActivityChart
+          data={timeseries}
+          rangeId={rangeId}
+          onRangeChange={setRangeId}
+          onBucketClick={handleBucketClick}
+          onRefresh={loadTimeseries}
+          loading={chartLoading}
+          nowMs={seriesNowMs || undefined}
+        />
+      </div>
 
       <div className="history-kpis">
-        <Metric
-          label={<span title={t('history.kpiAllTip')}>{t('history.kpiRetained')}</span>}
-          value={rangeReady ? fmt.number(rangeSummary.total) : '—'}
-          note={stats ? t('kpi.allTimeCount', { count: fmt.number(stats.totalRequests ?? 0) }) : null}
-          onClick={clearFilters}
-        />
-        <Metric
-          label={<span title={t('history.kpiFailuresTip')}>{t('history.kpiFailures')}</span>}
-          value={rangeReady ? fmt.number(rangeSummary.failure) : '—'}
-          note={stats ? t('kpi.allTimeCount', { count: fmt.number(stats.failedRequests ?? 0) }) : null}
-          tone={rangeSummary.failure > 0 ? 'danger' : 'neutral'}
-          onClick={showNon2xx}
-        />
-        <Metric
-          label={t('history.kpiSuccessRate')}
-          value={rangeReady && rangeSummary.successRate != null ? fmt.percent(rangeSummary.successRate, 1) : '—'}
-          note={stats?.successRate != null ? t('kpi.allTimeRate', { rate: fmt.percent(stats.successRate, 1) }) : null}
-          tone="success"
-        />
-        <Metric
-          label={t('history.kpiAvgDuration')}
-          value={rangeReady && rangeSummary.avgDurationMs != null ? fmt.duration(rangeSummary.avgDurationMs) : '—'}
-        />
+        <div className="history-kpi" title={t('history.kpiAllTip')}>
+          <Metric
+            label={t('history.kpiRetained')}
+            value={rangeReady ? fmt.number(rangeSummary.total) : '—'}
+            note={stats ? t('kpi.allTimeCount', { count: fmt.number(stats.totalRequests ?? 0) }) : null}
+            onClick={clearFilters}
+          />
+        </div>
+        <div className="history-kpi" title={t('history.kpiFailuresTip')}>
+          <Metric
+            label={t('history.kpiFailures')}
+            value={rangeReady ? fmt.number(rangeSummary.failure) : '—'}
+            note={stats ? t('kpi.allTimeCount', { count: fmt.number(stats.failedRequests ?? 0) }) : null}
+            tone={rangeSummary.failure > 0 ? 'danger' : 'neutral'}
+            onClick={showFailures}
+          />
+        </div>
+        <div className="history-kpi" title={t('history.kpiSuccessRateTip')}>
+          <Metric
+            label={t('history.kpiSuccessRate')}
+            value={rangeReady && rangeSummary.successRate != null ? fmt.percent(rangeSummary.successRate, 1) : '—'}
+            note={stats?.successRate != null ? t('kpi.allTimeRate', { rate: fmt.percent(stats.successRate, 1) }) : null}
+            tone="success"
+          />
+        </div>
+        <div className="history-kpi" title={t('history.kpiAvgDurationTip')}>
+          <Metric
+            label={t('history.kpiAvgDuration')}
+            value={rangeReady && rangeSummary.avgDurationMs != null ? fmt.duration(rangeSummary.avgDurationMs) : '—'}
+          />
+        </div>
       </div>
 
       <FilterBar>
@@ -460,6 +470,35 @@ function HistoryView() {
                 onChange={(e) => updateFilter({ path: e.target.value })}
               />
             </Field>
+            <Field label={<span title={t('history.filterEndpointTip')}>{t('history.filterEndpoint')}</span>}>
+              <EntityLookup
+                value={filters.endpoint}
+                onChange={(identifier) => updateFilter({ endpoint: identifier })}
+                fetchPage={endpoints.fetchPage}
+                resolve={endpoints.resolve}
+                getValue={endpoints.getValue}
+                getLabel={endpoints.getLabel}
+                inputClassName="sb-input"
+                placeholder={t('history.endpointAny')}
+                ariaLabel={t('history.filterEndpoint')}
+                title={t('history.filterEndpointTip')}
+              />
+            </Field>
+            <Field label={<span title={t('history.filterOriginTip')}>{t('history.filterOrigin')}</span>}>
+              <EntityLookup
+                value={filters.origin}
+                onChange={(identifier) => updateFilter({ origin: identifier })}
+                fetchPage={origins.fetchPage}
+                resolve={origins.resolve}
+                getValue={origins.getValue}
+                getLabel={origins.getLabel}
+                getDetail={origins.getDetail}
+                inputClassName="sb-input"
+                placeholder={t('history.originAny')}
+                ariaLabel={t('history.filterOrigin')}
+                title={t('history.filterOriginTip')}
+              />
+            </Field>
             <Field label={<span title={t('history.filterFromTip')}>{t('history.filterFrom')}</span>}>
               <input
                 type="datetime-local"
@@ -492,38 +531,25 @@ function HistoryView() {
           </FilterGrid>
           {filtersActive && (
             <FilterActions>
-              <button type="button" className="sb-btn sb-btn--ghost" onClick={clearFilters}>
+              <button
+                type="button"
+                className="sb-btn sb-btn--ghost"
+                title={t('history.clearFiltersTip')}
+                onClick={clearFilters}
+              >
                 {t('common.clear')}
               </button>
             </FilterActions>
           )}
       </FilterBar>
 
-      {clientWindowFull && (
-        <p className="history-window-note" role="note">
-          {t('history.clientFilterWindow', { count: fmt.number(CLIENT_FILTER_WINDOW) })}
-        </p>
-      )}
-
-      <TablePagination
-        total={total}
-        pageNumber={pageNumber}
-        pageSize={pageSize}
-        onPageChange={setPageNumber}
-        onPageSizeChange={(size) => {
-          setPageSize(size);
-          setPageNumber(1);
-        }}
-        onRefresh={refreshAll}
-      />
+      <TablePagination {...table.paginationProps} onRefresh={refreshAll} />
 
       <DataTable
         columns={columns}
-        rows={rows}
-        rowKey={(r) => r.requestId ?? r.id}
-        loading={loading}
-        error={error}
-        onRetry={loadRows}
+        rows={table.rows}
+        rowKey={(r) => r.requestId ?? r.guid ?? r.id}
+        {...table.tableProps}
         onRowClick={(r) => openDetail(r, 'view')}
         emptyMessage={emptyMessage}
         emptyHint={filtersActive ? t('common.clear') : t('table.emptyHint')}

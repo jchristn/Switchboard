@@ -1,6 +1,7 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
 import Login from './components/Login';
+import { ForcedPasswordChange, DefaultPasswordPrompt } from './components/ChangePassword';
 import Dashboard from './components/Dashboard';
 import OverviewView from './components/views/OverviewView';
 import OriginsView from './components/views/OriginsView';
@@ -15,7 +16,7 @@ import ApiExplorerView from './components/views/ApiExplorerView';
 import ObservabilityView from './components/views/ObservabilityView';
 
 function ProtectedRoute({ children }) {
-  const { isAuthenticated, isRestoring } = useAuth();
+  const { isAuthenticated, isRestoring, mustChangePassword, usingDefaultPassword } = useAuth();
 
   // Don't flash the login screen while a stored session is being validated.
   if (isRestoring) {
@@ -23,6 +24,14 @@ function ProtectedRoute({ children }) {
   }
   if (!isAuthenticated) {
     return <Navigate to="/" replace />;
+  }
+  // A session that must change its password can do nothing else until it does.
+  if (mustChangePassword) {
+    return <ForcedPasswordChange />;
+  }
+  // Signed in with the default administrator password: suggest a change, which may be skipped.
+  if (usingDefaultPassword) {
+    return <DefaultPasswordPrompt />;
   }
   return children;
 }

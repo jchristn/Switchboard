@@ -17,7 +17,8 @@ services:
     depends_on:
       - otel-collector
     healthcheck:
-      test: curl --fail -I http://localhost:8000/ || exit 1
+      # Same as the image's own check: the liveness URL Switchboard writes at startup (configured port, http or https).
+      test: ["CMD-SHELL", "curl -fsk \"$$(cat /tmp/switchboard-health-url 2>/dev/null || echo http://127.0.0.1:8000/_sb/health)\" || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 2

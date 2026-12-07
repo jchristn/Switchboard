@@ -10,10 +10,12 @@ below match exactly what the server sends and accepts.
 - [Base URL](#base-url)
 - [JSON Conventions & Capitalization](#json-conventions--capitalization)
 - [Common Response Formats](#common-response-formats)
+- [Enumeration](#enumeration)
 - [Error Handling](#error-handling)
 - [Endpoints](#endpoints)
   - [Health](#health)
   - [Current User](#current-user)
+  - [Sign-in and Sessions](#sign-in-and-sessions)
   - [Origin Servers](#origin-servers)
   - [API Endpoints](#api-endpoints)
   - [Endpoint Routes](#endpoint-routes)
@@ -24,6 +26,7 @@ below match exactly what the server sends and accepts.
   - [Credentials](#credentials)
   - [Request History](#request-history)
   - [Settings](#settings)
+  - [Response Cache](#response-cache)
   - [System](#system)
   - [Configuration Validation](#configuration-validation)
 - [Data Models](#data-models)
@@ -40,8 +43,9 @@ applicable.
 
 - Full CRUD operations for all configuration entities
 - Bearer token authentication
-- Pagination via `skip` and `take` query parameters
-- Search/filtering on applicable endpoints
+- Every list is paged with `EnumerationQuery` and returned as `EnumerationResult` (`maxResults`, `skip`,
+  `continuationToken`, `ordering`), from `GET /{resource}` or `POST /{resource}/enumerate`
+- Search and typed filters on every list (see [Enumeration](#enumeration))
 
 ---
 
@@ -59,6 +63,15 @@ Authorization: Bearer <token>
 
 1. **Static Admin Token**: Configured in `sb.json` via `Management.AdminToken`
 2. **Database Credentials**: Bearer tokens stored in the `Credential` table
+3. **Sign-in sessions**: Opaque session tokens (`sbs_...`) returned by `POST /login` for a user with a
+   password. See [Sign-in and Sessions](#sign-in-and-sessions).
+
+All three are sent the same way. The admin token is compared in constant time.
+
+**Administrators.** A few routes are for administrators only: [setting and resetting user
+passwords](#user-passwords) and [revealing credential tokens](#reveal-a-credential-token). An administrator is
+the admin token, or a session or credential of a user with `IsAdmin`. Read-only credentials are refused
+(`403`) even when their user is an administrator.
 
 ### Example
 
@@ -66,16 +79,56 @@ Authorization: Bearer <token>
 curl -H "Authorization: Bearer sbadmin" http://localhost:8000/_sb/v1.0/health
 ```
 
-### First-Time Setup
+### First-Time Setup and Default Credentials
 
-On first startup, Switchboard creates a default administrator:
-- **Username**: `admin`
-- **Bearer Token**: `sbadmin` (the value of `Management.AdminToken`)
-- **Access**: Full administrator — can create, update, and delete resources. Rotate or replace it
-  before running in production.
+On first startup (an empty database), Switchboard creates a default administrator with these credentials:
+
+| What | Default | Used for |
+|------|---------|----------|
+| Username | `admin` | Dashboard **Email & password** sign-in, `POST /login` |
+| Email | `admin@switchboard` | Dashboard **Email & password** sign-in, `POST /login` |
+| Password | `password` | Dashboard **Email & password** sign-in, `POST /login` |
+| Bearer token | `sbadmin` | Dashboard **Access token** sign-in, `Authorization: Bearer` on any management call |
+
+The bearer token is both `Management.AdminToken` and the token of the "Default Admin Credential" created for
+the `admin` user. The administrator has full access: it can create, update, and delete resources.
+
+**These defaults are public. Change them before exposing Switchboard beyond your own machine:** change the
+password on the dashboard's **Users** page or with `PUT /me/password`, set a new `Management.AdminToken`,
+and regenerate or delete the default credential. While `admin` still has the password `password`, the server
+logs a warning at startup.
 
 Write operations (POST/PUT/DELETE) require a credential that is not read-only. A read-only credential
 may read but receives `403 Forbidden` (`AuthorizationFailed`) on a write; the session is not ended.
+
+```bash
+# Sign in with the default email and password; the response's Token is a session token
+curl -X POST -H "Content-Type: application/json" \
+  -d '{ "Username": "admin@switchboard", "Password": "password" }' \
+  http://localhost:8000/_sb/v1.0/login
+
+# Change the password with that session
+curl -X PUT -H "Authorization: Bearer sbs_..." -H "Content-Type: application/json" \
+  -d '{ "CurrentPassword": "password", "NewPassword": "choose-a-long-password" }' \
+  http://localhost:8000/_sb/v1.0/me/password
+```
+
+### Postman
+
+[`postman/Switchboard.postman_collection.json`](postman/Switchboard.postman_collection.json) covers every
+route. Its collection variables default to the credentials above:
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `baseUrl` | `http://localhost:8000/_sb/v1.0` | Management API base URL |
+| `accessToken` | `sbadmin` | Bearer token sent by every request |
+| `email` | `admin@switchboard` | Email (or username) for **Session > Login** |
+| `password` | `password` | Password for **Session > Login** |
+| `sessionToken` | (empty) | Set by **Login** from the response's `Token`; sent by **Logout** and **Change my password** |
+| `newPassword` | `choose-a-new-long-password` | New password for **Change my password**, which copies it into `password` on success |
+
+To send every request with your session instead of the admin token, run **Login** and set `accessToken` to
+the value of `sessionToken`.
 
 ---
 
@@ -101,7 +154,7 @@ Capitalization is **not uniform** across the API, so match these conventions exa
 | **Settings config tree** | **PascalCase** | `Logging`, `Webserver`, `Database`, `Management` |
 | **Settings metadata arrays** | **camelCase** | `restartRequiredSettings`, `runtimeEditableSettings` |
 | **Computed endpoints** (`/health`, `/me`, `/history/stats`, `/history/timeseries`, `/history/cleanup`, `/config/validate`) | **camelCase** | `totalRequests`, `bucketStartUtc`, `firstName` |
-| **Query-string parameters** | lowercase / camelCase | `skip`, `take`, `search`, `start`, `end`, `intervalMinutes` |
+| **Query-string parameters** | camelCase | `maxResults`, `skip`, `continuationToken`, `ordering`, `search`, `createdAfterUtc`; `start`, `end`, `intervalMinutes` on `/history/timeseries` |
 
 ### Request bodies
 
@@ -119,10 +172,15 @@ consistent with the shapes documented here.
 
 | Endpoint | Description |
 |----------|-------------|
-| `GET /openapi.json` | OpenAPI 3.0.3 specification document |
-| `GET /swagger` | Interactive Swagger UI |
+| `GET /_sb/v1.0/openapi.json` | OpenAPI 3.0.3 specification document for the management API |
+| `GET /_sb/v1.0/swagger` | Interactive Swagger UI for the management API |
+| `GET /openapi.json` | The same document at the root, unless the gateway OpenAPI document uses that path |
+| `GET /swagger` | The same Swagger UI at the root, unless the gateway Swagger UI uses that path |
 
-These endpoints do not require authentication, to allow API discovery and tooling integration.
+These endpoints do not require authentication, to allow API discovery and tooling integration. The
+base-path copies (under the management `BasePath`) are always available. When `OpenApi.Enable` is on and
+the gateway document or Swagger UI is configured at `/openapi.json` or `/swagger` (the defaults), the root
+paths serve the gateway's documentation and the management API's is only under the base path.
 
 ```
 http://localhost:8000/swagger
@@ -142,17 +200,167 @@ http://localhost:8000/swagger
 
 ### Pagination
 
-List endpoints support pagination via query-string parameters (lowercase):
+Every collection is paged. See [Enumeration](#enumeration).
 
-| Parameter | Type | Description |
-|-----------|------|-------------|
-| `skip` | integer | Number of records to skip (default: 0) |
-| `take` | integer | Maximum number of records to return (optional) |
+---
 
-Example:
+## Enumeration
+
+Every collection route returns one page of results in an `EnumerationResult` envelope. No route returns an
+unbounded array. Each collection can be read in two equivalent ways:
+
+| GET (query string) | POST (JSON body) | Objects |
+|---|---|---|
+| `GET /_sb/v1.0/origins` | `POST /_sb/v1.0/origins/enumerate` | [OriginServerConfig](#originserverconfig) |
+| `GET /_sb/v1.0/origins/health` | `POST /_sb/v1.0/origins/health/enumerate` | [OriginServerHealthStatus](#originserverhealthstatus) |
+| `GET /_sb/v1.0/endpoints` | `POST /_sb/v1.0/endpoints/enumerate` | [ApiEndpointConfig](#apiendpointconfig) |
+| `GET /_sb/v1.0/routes` | `POST /_sb/v1.0/routes/enumerate` | [EndpointRoute](#endpointroute) |
+| `GET /_sb/v1.0/mappings` | `POST /_sb/v1.0/mappings/enumerate` | [EndpointOriginMapping](#endpointoriginmapping) |
+| `GET /_sb/v1.0/rewrites` | `POST /_sb/v1.0/rewrites/enumerate` | [UrlRewrite](#urlrewrite) |
+| `GET /_sb/v1.0/headers` | `POST /_sb/v1.0/headers/enumerate` | [BlockedHeader](#blockedheader) |
+| `GET /_sb/v1.0/users` | `POST /_sb/v1.0/users/enumerate` | [UserMaster](#usermaster) |
+| `GET /_sb/v1.0/credentials` | `POST /_sb/v1.0/credentials/enumerate` | [Credential](#credential) |
+| `GET /_sb/v1.0/history` | `POST /_sb/v1.0/history/enumerate` | [RequestHistory](#requesthistory) |
+
+The same query returns the same page through either form. Both require authentication.
+
+### Query parameters
+
+| Query string | JSON body | Type | Description |
+|---|---|---|---|
+| `maxResults` | `MaxResults` | integer | Page size. Default `100`. Values below 1 become 1 and values above 1000 become 1000. |
+| `skip` | `Skip` | integer | Records to skip before the page (offset paging). Default `0`; negative values become 0. Ignored when a continuation token is supplied. |
+| `continuationToken` | `ContinuationToken` | string | The `ContinuationToken` of the previous page. The next page starts after that page's last record (keyset paging). Use the same ordering and filters as the previous request. |
+| `ordering` | `Ordering` | string | `CreatedAscending`, `CreatedDescending` (default), `NameAscending`, or `NameDescending`. Case-insensitive in the query string. |
+| `createdAfterUtc` | `CreatedAfterUtc` | ISO 8601 | Only records created at or after this time. |
+| `createdBeforeUtc` | `CreatedBeforeUtc` | ISO 8601 | Only records created before this time. |
+| `search` | `Search` | string | Case-insensitive substring match on the collection's searchable fields (below). `%` and `_` match literally. |
+
+A JSON body uses the PascalCase names. An empty body means the defaults. Unknown body members are ignored.
+
+### Typed filters
+
+| Collection | Query string | JSON body | Search matches |
+|---|---|---|---|
+| origins | | | Identifier, Name, Hostname |
+| origins/health | | | Identifier, Name |
+| endpoints | | | Identifier, Name |
+| routes | `endpoint`, `method` | `EndpointIdentifier`, `HttpMethod` | URL pattern |
+| mappings | `endpoint`, `origin` | `EndpointIdentifier`, `OriginIdentifier` | Endpoint and origin identifiers |
+| rewrites | `endpoint`, `method` | `EndpointIdentifier`, `HttpMethod` | Source and target patterns |
+| headers | | | Header name |
+| users | `active` (true/false) | `Active` | Username, Email, FirstName, LastName |
+| credentials | `user` (GUID), `active` (true/false) | `UserGUID`, `Active` | Name, Description |
+| history | see below | see below | Request path |
+
+`endpoint` and `origin` are exact identifier matches. `method` is an exact, case-insensitive match.
+
+Request history filters:
+
+| Query string | JSON body | Description |
+|---|---|---|
+| `endpoint` | `EndpointIdentifier` | Exact endpoint identifier |
+| `origin` | `OriginIdentifier` | Exact origin identifier |
+| `endpointGuid` | `EndpointGUID` | Endpoint GUID; resolved to its identifier on the server |
+| `originGuid` | `OriginGUID` | Origin GUID; resolved to its identifier on the server |
+| `method` | `HttpMethod` | HTTP method, case-insensitive |
+| `status` | `StatusFilter` | Comma-separated status terms: exact codes (`200`), ranges (`403-429`), classes (`4xx`), comparisons (`>=200,<300`, which AND together into one range), and exclusions (`!2xx`, `!404`). A code matches when it matches any included term (or there are none) and no exclusion. |
+| `success` | `Success` | `false` for failed requests, `true` for successful ones |
+
+For history, `createdAfterUtc` and `createdBeforeUtc` apply to `TimestampUtc`, and the Created orderings
+sort by `TimestampUtc`. Use `ordering=CreatedDescending` (the default) for the most recent requests and
+`success=false` for failed ones.
+
+### Ordering
+
+| Collection | Created orderings | Name orderings |
+|---|---|---|
+| origins, endpoints | `CreatedUtc` | `Name` (a missing name sorts as empty) |
+| users | `CreatedUtc` | `Username` |
+| credentials | `CreatedUtc` | `Name` |
+| routes, mappings, rewrites, headers | primary key `Id` (insertion order; these have no stored creation time) | URL pattern; `EndpointIdentifier`; source pattern; header name |
+| history | `TimestampUtc` | request path |
+| origins/health | `Identifier` (health is held in memory and has no creation time) | `Name` |
+
+Ties always break on the primary key, in the same direction as the ordering, so paging never skips or
+repeats a record. `createdAfterUtc` and `createdBeforeUtc` are ignored for routes, mappings, rewrites,
+headers, and origins/health.
+
+### Response
+
+Members appear in this order:
+
+```json
+{
+  "Success": true,
+  "MaxResults": 2,
+  "Skip": 0,
+  "ContinuationToken": "c2IxOm9yaWdpbi1i",
+  "EndOfResults": false,
+  "TotalRecords": 5,
+  "RecordsRemaining": 3,
+  "TotalMs": 1.42,
+  "Objects": [ { "Identifier": "origin-a", "...": "..." }, { "Identifier": "origin-b", "...": "..." } ]
+}
 ```
-GET /_sb/v1.0/origins?skip=10&take=25
+
+| Field | Description |
+|---|---|
+| `Success` | `true` when the query ran |
+| `MaxResults` | The effective page size, after clamping |
+| `Skip` | Records skipped before this page. `0` when a continuation token was used |
+| `ContinuationToken` | Opaque token for the next page; `null` on the last page. Do not parse it |
+| `EndOfResults` | `true` when no records follow this page |
+| `TotalRecords` | Records matching the filters (independent of paging) |
+| `RecordsRemaining` | Matching records after the last record on this page |
+| `TotalMs` | Server time spent on the query, in milliseconds |
+| `Objects` | The page of records |
+
+### Paging through a collection
+
 ```
+GET /_sb/v1.0/history?maxResults=500&success=false
+GET /_sb/v1.0/history?maxResults=500&success=false&continuationToken=<ContinuationToken from the previous page>
+```
+
+Repeat until `EndOfResults` is `true`. Continuation tokens stay correct while rows are added or deleted
+elsewhere in the collection. A token whose record has since been deleted returns `400`; start again from
+the first page.
+
+### Errors
+
+A malformed value returns `400 Bad Request` with a `Description` naming the parameter, for example
+`Invalid 'maxResults': 'ten' is not an integer between 1 and 1000.` This covers non-numbers, unknown
+orderings, bad dates, GUIDs, and booleans, an invalid `status` filter, a malformed continuation token, and a
+malformed JSON body.
+
+The pre-v6 `take`, `count`, `start`, and `end` parameters were removed with no aliases; like any other
+unrecognized parameter they are ignored. Use `maxResults`, `skip` or `continuationToken`, and
+`createdAfterUtc`/`createdBeforeUtc`. `GET /history/recent` and `GET /history/failed` were removed; use
+`ordering` and `success=false`. The history `endpoint` and `origin` parameters are now identifiers; use
+`endpointGuid` and `originGuid` for GUIDs.
+
+### Embedded list limits
+
+Lists embedded in a single record have fixed maximums. Create and update requests over a maximum return `400`
+naming the field (see [Policy Validation Errors](#policy-validation-errors)).
+
+| Record | List | Maximum |
+|---|---|---|
+| Endpoint | `Hosts` | 64 |
+| Endpoint | `MatchConditions` | 64 |
+| Endpoint | `HeaderRules` | 128 |
+| Endpoint | `PinningRules` | 64 |
+| Endpoint | `PinningRules[n].Values` | 256 |
+| Endpoint | `Authentication.ApiKey.Keys` | 256 |
+| Endpoint | `Authentication.Jwt.ValidIssuers`, `ValidAudiences`, `AllowedAlgorithms`, `ForwardClaims` | 64 each |
+| Endpoint | `RetryPolicy.RetryOnStatusCodes` | 64 |
+| Endpoint | `IpFilter.Cidrs` | 256 |
+| Endpoint, global settings | `Cors.AllowedOrigins`, `AllowedMethods`, `AllowedHeaders`, `ExposedHeaders` | 128 each |
+| Origin | `HealthCheckRules.Headers` | 64 |
+| Credential | `ApiKeyEndpoints` | 256 |
+| Global settings | `Forwarding.TrustedProxies` | 256 |
+| Origin health | `History` (check samples) | 200, oldest dropped first |
 
 ---
 
@@ -186,12 +394,13 @@ Error responses are **PascalCase**:
 | `DeserializationError` | 400 | Invalid request body format |
 | `Forbidden` | 403 | Rejected by an access policy (gateway: endpoint IP filter) |
 | `GatewayTimeout` | 504 | Gateway: the origin timed out connecting or sending response headers |
-| `Inactive` | 401 | Account, credentials, or resource is inactive |
+| `Inactive` | 401 | Account, credentials, or resource is inactive (`POST /login` returns it with `403` for an inactive user) |
 | `InternalError` | 500 | Internal server error |
 | `InvalidRange` | 400 | Invalid range specified |
 | `InUse` | 409 | Resource is currently in use |
 | `NotEmpty` | 400 | Resource is not empty |
 | `NotFound` | 404 | Resource not found |
+| `PasswordChangeRequired` | 403 | A sign-in session must change its password (`PUT /me/password`) before calling this route |
 | `ServiceUnavailable` | 503 | Gateway: endpoint in maintenance, or a pinning rule's origin is unavailable |
 | `SlowDown` | 429 | Rate limit exceeded |
 | `TokenExpired` | 401 | Authentication token has expired |
@@ -218,6 +427,10 @@ saved. `Description` lists every problem, separated by `; `, prefixed with `Inva
 }
 ```
 
+A list over its [maximum](#embedded-list-limits) is reported as, for example,
+`Hosts has 65 entries; the maximum is 64.` Credentials are checked the same way on create and update
+(`Invalid credential: ApiKeyEndpoints has 257 entries; the maximum is 256.`).
+
 Out-of-range numbers are not errors: they are clamped to the documented range.
 
 ---
@@ -226,11 +439,27 @@ Out-of-range numbers are not errors: they are clamped to the documented range.
 
 ### Health
 
+#### Liveness (gateway listener)
+
+```
+GET /_sb/health
+HEAD /_sb/health
+```
+
+Answered by Switchboard itself on the gateway listener with `200` and the text body `OK` (none for `HEAD`),
+with `Cache-Control: no-store`. It is not part of the management API: it works when `Management.Enable` is
+`false`, needs no credentials, is never forwarded to an origin (a catch-all route does not capture it), and
+takes precedence over a management API whose `BasePath` is `/_sb`. Use it for container, load balancer, and
+orchestrator probes. The Docker image's `HEALTHCHECK` uses it (see the README's Container Health Check).
+
 #### Get System Health
 
 ```
 GET /_sb/v1.0/health
 ```
+
+Requires credentials like the rest of the management API (when `Management.RequireAuthentication` is on). For
+an unauthenticated liveness probe use `GET /_sb/health` above.
 
 Returns the health status of the Switchboard instance. Response fields are **camelCase**:
 
@@ -252,18 +481,131 @@ Returns the health status of the Switchboard instance. Response fields are **cam
 GET /_sb/v1.0/me
 ```
 
-Returns information about the currently authenticated user. Response fields are **camelCase**:
+Returns information about the caller: the admin token, or the user behind a credential or sign-in session.
+Response fields are **camelCase**:
 
 ```json
 {
   "guid": "550e8400-e29b-41d4-a716-446655440000",
-  "username": "admin",
-  "firstName": "Admin",
-  "lastName": "User",
+  "username": "jsmith",
+  "email": "jsmith@example.com",
+  "firstName": "John",
+  "lastName": "Smith",
   "isAdmin": true,
-  "active": true
+  "active": true,
+  "hasPassword": true,
+  "authMethod": "Session",
+  "mustChangePassword": false,
+  "sessionExpiresUtc": "2026-07-29T18:30:00.0000000Z"
 }
 ```
+
+| Field | Description |
+|-------|-------------|
+| `authMethod` | `AdminToken`, `Credential`, or `Session` |
+| `mustChangePassword` | True when a session must change its password before calling anything else. Always false for the admin token and credentials |
+| `sessionExpiresUtc` | When the session expires. Sessions only; omitted otherwise |
+| `hasPassword` | Whether the user can sign in with a password. Users only; omitted for the admin token |
+
+A session whose user must change their password may still call `GET /me`.
+
+---
+
+### Sign-in and Sessions
+
+Users with a password can sign in and use the returned session token like any other bearer token.
+
+```
+POST /_sb/v1.0/login          (unauthenticated)
+POST /_sb/v1.0/logout
+PUT  /_sb/v1.0/me/password
+```
+
+#### Sign In
+
+```http
+POST /_sb/v1.0/login
+Content-Type: application/json
+
+{ "Username": "jsmith", "Password": "choose-a-long-password" }
+```
+
+`Username` may also be the user's email address. Response `200`:
+
+```json
+{
+  "Token": "sbs_0Yx2...",
+  "ExpiresUtc": "2026-07-29T18:30:00.0000000Z",
+  "MustChangePassword": false,
+  "UsingDefaultPassword": false,
+  "User": { "GUID": "770e8400-e29b-41d4-a716-446655440002", "Username": "jsmith", "HasPassword": true, "MustChangePassword": false, "...": "..." }
+}
+```
+
+`UsingDefaultPassword` is `true` when the user signed in with the default administrator password
+(`password`). It is a suggestion only: the session is not restricted. The dashboard offers to change the
+password and lets the user skip.
+
+| Status | When |
+|--------|------|
+| `400` | `Username` or `Password` is missing |
+| `401` | `AuthenticationFailed` with `"Description": "The username or password is incorrect."`. The same response for an unknown user, a wrong password, and a user with no password |
+| `403` | `Inactive`: the password is correct but the user is inactive |
+| `429` | `SlowDown` with `Retry-After` (seconds): too many failed attempts |
+
+**Throttling.** Failed attempts are counted per client address and per username. After 10 failures within 5
+minutes, sign-in returns `429` for that address or username until the oldest failure is 5 minutes old. A
+successful sign-in clears the username's count. Unknown users cost the same work as known ones, so response
+time does not reveal which accounts exist. Counts are in memory, per instance.
+
+**Sessions.** A session token is an opaque random value (`sbs_` followed by 32 random bytes, base64url). The
+server keeps only its SHA-256 hash, in memory, so sessions end when the server restarts and are not shared
+between instances. A session has the permissions of its user (`IsAdmin` included) and is never read-only. It
+ends:
+
+- `Management.SessionLifetimeMinutes` after sign-in (default 480; 5 to 10080). There is no sliding renewal.
+- On `POST /logout` with that token.
+- When an administrator sets or resets the user's password.
+- When the user changes their password (their other sessions end; the session used stays signed in).
+- When the user is deactivated or deleted.
+
+A request with an ended session returns `401` with a description saying the session expired or was ended.
+
+**Password change required.** While the user's `MustChangePassword` is true (after a reset, or when an
+administrator set it), a session may only call `GET /me`, `PUT /me/password`, and `POST /logout`. Every other
+route returns `403`:
+
+```json
+{
+  "Error": "PasswordChangeRequired",
+  "Message": "You must change your password before making this request.",
+  "StatusCode": 403,
+  "Description": "Change your password with PUT /_sb/v1.0/me/password before using the management API."
+}
+```
+
+#### Sign Out
+
+```
+POST /_sb/v1.0/logout
+```
+
+Ends the session whose token is sent. Returns `204`. With the admin token or a credential there is no
+session to end; the route still returns `204`. Without a valid token it returns `401`.
+
+#### Change Your Password
+
+```http
+PUT /_sb/v1.0/me/password
+Content-Type: application/json
+
+{ "CurrentPassword": "temporary-or-old-password", "NewPassword": "a-new-long-password" }
+```
+
+Session tokens only (the admin token and credentials get `403`). Returns `204`, clears `MustChangePassword`,
+and ends the user's other sessions. Returns `400` when a field is missing, the current password is wrong, the
+new password is outside 8 to 256 characters, or it equals the current one. Wrong current passwords count
+toward the sign-in throttle (`429`).
 
 ---
 
@@ -277,9 +619,14 @@ Origin servers are backend services that Switchboard proxies requests to.
 GET /_sb/v1.0/origins
 ```
 
-**Query Parameters:** `search` (filter by identifier or name), `skip`, `take`
+```
+POST /_sb/v1.0/origins/enumerate
+```
 
-**Response:** Array of [OriginServerConfig](#originserverconfig)
+**Query Parameters / Body:** the [enumeration parameters](#enumeration). `search` matches Identifier, Name,
+and Hostname.
+
+**Response:** [EnumerationResult](#response) of [OriginServerConfig](#originserverconfig)
 
 #### Create Origin Server
 
@@ -301,12 +648,13 @@ DELETE /_sb/v1.0/origins/{guid}
 ```
 
 `GET`/`PUT` return the [OriginServerConfig](#originserverconfig); `DELETE` returns `204 No Content`. `PUT`
-returns `400` when the origin's policies are invalid.
+returns `400` when the origin's policies are invalid. Deleting an origin also deletes its endpoint mappings.
 
 #### List Origin Server Health
 
 ```
-GET /_sb/v1.0/origins/health
+GET  /_sb/v1.0/origins/health
+POST /_sb/v1.0/origins/health/enumerate
 ```
 
 Returns the live health status of every origin server, including uptime, a rolling window of individual
@@ -314,7 +662,10 @@ check results, and the most recent error. Health is tracked in memory by the bac
 and is not persisted. Origins that resolve to the same target (method + scheme + host + port + URL) are
 probed by a single shared check and report consistent health.
 
-**Response:** Array of [OriginServerHealthStatus](#originserverhealthstatus)
+Accepts the [enumeration parameters](#enumeration). `search` matches Identifier and Name. Health has no
+creation time, so the Created orderings sort by Identifier and the created-time filters do not apply.
+
+**Response:** [EnumerationResult](#response) of [OriginServerHealthStatus](#originserverhealthstatus)
 
 #### Get Origin Server Health
 
@@ -365,11 +716,13 @@ API endpoints define the routes that Switchboard handles and how they map to ori
 #### List / Create
 
 ```
-GET  /_sb/v1.0/endpoints          (query: search, skip, take)
+GET  /_sb/v1.0/endpoints              (enumeration parameters)
+POST /_sb/v1.0/endpoints/enumerate    (enumeration query body)
 POST /_sb/v1.0/endpoints
 ```
 
-**Response:** Array of / created [ApiEndpointConfig](#apiendpointconfig). Create returns `400` when a
+**Response:** [EnumerationResult](#response) of [ApiEndpointConfig](#apiendpointconfig) (`search` matches
+Identifier and Name), or the created [ApiEndpointConfig](#apiendpointconfig). Create returns `400` when a
 policy is invalid (see [Policy Validation Errors](#policy-validation-errors)).
 
 #### Get / Update / Delete
@@ -380,7 +733,8 @@ PUT    /_sb/v1.0/endpoints/{guid}
 DELETE /_sb/v1.0/endpoints/{guid}
 ```
 
-`PUT` returns `400` when a policy is invalid. On update, pinning rules are also checked against the origins
+Deleting an endpoint also deletes its routes, origin mappings, and URL rewrites. `PUT` returns `400` when a
+policy is invalid. On update, pinning rules are also checked against the origins
 mapped to the endpoint: a rule whose `Origin` is not mapped is rejected. Policy changes take effect on the
 next request.
 
@@ -418,14 +772,16 @@ Content-Type: application/json
 Routes define URL patterns that map to API endpoints.
 
 ```
-GET    /_sb/v1.0/routes            (query: skip, take)
+GET    /_sb/v1.0/routes            (enumeration parameters; filters: endpoint, method)
+POST   /_sb/v1.0/routes/enumerate  (RouteEnumerationQuery body)
 POST   /_sb/v1.0/routes
 GET    /_sb/v1.0/routes/{id}
 PUT    /_sb/v1.0/routes/{id}
 DELETE /_sb/v1.0/routes/{id}
 ```
 
-**Body / Response:** [EndpointRoute](#endpointroute). The `{id}` is the integer primary key. Set
+**Body / Response:** [EndpointRoute](#endpointroute); the list routes return an [EnumerationResult](#response)
+(`search` matches the URL pattern). The `{id}` is the integer primary key. Set
 `EndpointGUID` on create (it is required).
 
 `UrlPattern` uses `{name}` for a single segment and `{*name}` as the entire last segment for a
@@ -454,13 +810,15 @@ a catch-all is only part of a segment:
 Mappings associate API endpoints with their backend origin servers.
 
 ```
-GET    /_sb/v1.0/mappings          (query: skip, take)
+GET    /_sb/v1.0/mappings            (enumeration parameters; filters: endpoint, origin)
+POST   /_sb/v1.0/mappings/enumerate  (MappingEnumerationQuery body)
 POST   /_sb/v1.0/mappings
 GET    /_sb/v1.0/mappings/{id}
 DELETE /_sb/v1.0/mappings/{id}
 ```
 
-**Body / Response:** [EndpointOriginMapping](#endpointoriginmapping). There is no `PUT` for mappings.
+**Body / Response:** [EndpointOriginMapping](#endpointoriginmapping); the list routes return an
+[EnumerationResult](#response) (`search` matches both identifiers). There is no `PUT` for mappings.
 Set both `EndpointGUID` and `OriginGUID` on create.
 
 ---
@@ -470,14 +828,16 @@ Set both `EndpointGUID` and `OriginGUID` on create.
 URL rewrites transform request URLs before forwarding to origin servers.
 
 ```
-GET    /_sb/v1.0/rewrites          (query: skip, take)
+GET    /_sb/v1.0/rewrites            (enumeration parameters; filters: endpoint, method)
+POST   /_sb/v1.0/rewrites/enumerate  (RewriteEnumerationQuery body)
 POST   /_sb/v1.0/rewrites
 GET    /_sb/v1.0/rewrites/{id}
 PUT    /_sb/v1.0/rewrites/{id}
 DELETE /_sb/v1.0/rewrites/{id}
 ```
 
-**Body / Response:** [UrlRewrite](#urlrewrite).
+**Body / Response:** [UrlRewrite](#urlrewrite); the list routes return an [EnumerationResult](#response)
+(`search` matches the source and target patterns).
 
 `SourcePattern` accepts the same syntax as a route `UrlPattern`, including a final `{*name}` catch-all.
 Values it captures replace `{name}` (or `{*name}`) placeholders in `TargetPattern`, so
@@ -492,13 +852,15 @@ invalid `SourcePattern` (message prefix `Invalid source pattern`).
 Globally blocked headers are not forwarded from client requests to origin servers.
 
 ```
-GET    /_sb/v1.0/headers           (query: skip, take)
+GET    /_sb/v1.0/headers             (enumeration parameters)
+POST   /_sb/v1.0/headers/enumerate   (enumeration query body)
 POST   /_sb/v1.0/headers
 GET    /_sb/v1.0/headers/{id}
 DELETE /_sb/v1.0/headers/{id}
 ```
 
-**Body / Response:** [BlockedHeader](#blockedheader). There is no `PUT` for blocked headers.
+**Body / Response:** [BlockedHeader](#blockedheader); the list routes return an [EnumerationResult](#response)
+(`search` matches the header name). There is no `PUT` for blocked headers.
 
 ---
 
@@ -507,14 +869,58 @@ DELETE /_sb/v1.0/headers/{id}
 User accounts for Management API access.
 
 ```
-GET    /_sb/v1.0/users             (query: search, skip, take)
+GET    /_sb/v1.0/users             (enumeration parameters; filter: active)
+POST   /_sb/v1.0/users/enumerate   (UserEnumerationQuery body)
 POST   /_sb/v1.0/users
 GET    /_sb/v1.0/users/{guid}
 PUT    /_sb/v1.0/users/{guid}
 DELETE /_sb/v1.0/users/{guid}
 ```
 
-**Body / Response:** [UserMaster](#usermaster) (`GUID` is auto-generated).
+**Body / Response:** [UserMaster](#usermaster) (`GUID` is auto-generated); the list routes return an
+[EnumerationResult](#response) (`search` matches Username, Email, FirstName, and LastName). Deleting a user also deletes
+their credentials and ends their sign-in sessions. Deactivating a user (`Active: false`) ends their sessions.
+
+Create and update never change a password: a `PasswordHash` field in the body is ignored, and
+`MustChangePassword` and `PasswordChangedUtc` keep their stored values on update (they are false and null on
+create). Use the password routes below. The password hash is never returned.
+
+#### User Passwords
+
+Administrators only (see [Authentication](#authentication)).
+
+```
+PUT  /_sb/v1.0/users/{guid}/password
+POST /_sb/v1.0/users/{guid}/password/reset
+```
+
+**Set a password.**
+
+```http
+PUT /_sb/v1.0/users/{guid}/password
+Content-Type: application/json
+
+{ "Password": "choose-a-long-password", "MustChangePassword": false }
+```
+
+Returns `204` and ends the user's sessions. `MustChangePassword` (default false) makes the user change the
+password at their next sign-in. `400` when the password is outside 8 to 256 characters (the description names
+the problem), `403` for a non-administrator or a read-only credential, `404` for an unknown user.
+
+**Reset a password.** No body. Generates a random 16-character temporary password (upper- and lower-case
+letters, digits, and symbols, without look-alike characters), sets `MustChangePassword`, and ends the user's
+sessions. Response `200`; the temporary password is shown only here:
+
+```json
+{
+  "UserGUID": "770e8400-e29b-41d4-a716-446655440002",
+  "TemporaryPassword": "q7R#mK2v!xP9tZ4w",
+  "MustChangePassword": true
+}
+```
+
+Passwords are stored as salted PBKDF2-HMAC-SHA256 hashes (210,000 iterations, 16-byte random salt) and are
+never logged or returned.
 
 ---
 
@@ -523,7 +929,8 @@ DELETE /_sb/v1.0/users/{guid}
 Bearer token credentials for API authentication.
 
 ```
-GET    /_sb/v1.0/credentials                 (query: search, skip, take)
+GET    /_sb/v1.0/credentials                 (enumeration parameters; filters: user, active)
+POST   /_sb/v1.0/credentials/enumerate       (CredentialEnumerationQuery body)
 POST   /_sb/v1.0/credentials
 GET    /_sb/v1.0/credentials/{guid}
 PUT    /_sb/v1.0/credentials/{guid}
@@ -531,10 +938,41 @@ DELETE /_sb/v1.0/credentials/{guid}
 POST   /_sb/v1.0/credentials/{guid}/regenerate
 ```
 
-**Body / Response:** [Credential](#credential).
+**Body / Response:** [Credential](#credential); the list routes return an [EnumerationResult](#response)
+(`search` matches Name and Description). `ApiKeyEndpoints` holds at most 256 entries.
 
-> **Important:** `BearerToken` is only returned on creation and on `regenerate`. Store it securely.
+> **Important:** `BearerToken` is only returned on creation and on `regenerate`. Store it securely, or
+> have an administrator [reveal](#reveal-a-credential-token) it later.
 > Read-only credentials cannot be updated, deleted, or regenerated.
+
+An update without `BearerToken` keeps the stored token. An update with `BearerToken` sets that token.
+
+#### Reveal a Credential Token
+
+```
+POST /_sb/v1.0/credentials/{guid}/reveal
+```
+
+Administrators only. Tokens are stored encrypted (AES-256-GCM, a random nonce per token, under
+`Management.SecretEncryptionKey`) when a credential is created or regenerated, so an administrator can read
+one again. No body. Response `200`, sent with `Cache-Control: no-store`:
+
+```json
+{
+  "CredentialGUID": "880e8400-e29b-41d4-a716-446655440003",
+  "BearerToken": "abc123xyz...",
+  "RevealedUtc": "2026-07-29T10:30:00.0000000Z"
+}
+```
+
+| Status | When |
+|--------|------|
+| `401` | Unauthenticated |
+| `403` | Not an administrator, or a read-only credential |
+| `404` | Unknown credential |
+| `409` | `Conflict`: the token cannot be recovered. The credential was created before tokens were stored encrypted, or `Management.SecretEncryptionKey` changed since it was stored. The description says which, and to regenerate the credential |
+
+Every reveal is logged at Info level with who revealed which credential. The token itself is never written to a log, and neither are passwords, temporary passwords, session tokens, or the encryption key.
 
 **Gateway API keys.** A credential with a non-empty `ApiKeyEndpoints` list can also be presented as an API key
 to the listed gateway endpoints (endpoint identifiers, or `*` for all) when the endpoint enables
@@ -568,22 +1006,23 @@ Track and analyze requests passing through Switchboard.
 #### List Request History
 
 ```
-GET /_sb/v1.0/history
+GET  /_sb/v1.0/history
+POST /_sb/v1.0/history/enumerate
 ```
 
-**Query Parameters:** `skip`, `take`, `start` (ISO 8601), `end` (ISO 8601), `endpoint` (GUID),
-`origin` (GUID)
-
-**Response:** Array of [RequestHistory](#requesthistory)
-
-#### Recent / Failed
+**Query Parameters / Body:** the [enumeration parameters](#enumeration) plus the history filters `endpoint`,
+`origin`, `endpointGuid`, `originGuid`, `method`, `status`, and `success`. `createdAfterUtc` and
+`createdBeforeUtc` bound `TimestampUtc`; `search` matches the request path.
 
 ```
-GET /_sb/v1.0/history/recent       (query: count, default 100, max 1000)
-GET /_sb/v1.0/history/failed       (query: skip, take)
+GET /_sb/v1.0/history?maxResults=50                                most recent 50
+GET /_sb/v1.0/history?success=false                                failed requests
+GET /_sb/v1.0/history?endpoint=orders-api&status=4xx,!404          one endpoint's 4xx responses except 404
 ```
 
-**Response:** Array of [RequestHistory](#requesthistory)
+**Response:** [EnumerationResult](#response) of [RequestHistory](#requesthistory)
+
+`GET /history/recent` and `GET /history/failed` were removed in v6.0.0; use `ordering` and `success=false`.
 
 #### Get / Delete by ID
 
@@ -634,7 +1073,9 @@ GET /_sb/v1.0/history/timeseries?start={iso8601}&end={iso8601}&intervalMinutes=6
 ```
 
 Query parameters are optional: `end` defaults to now, `start` to 24 hours before `end`, and
-`intervalMinutes` to 60 (minimum 1). The response wrapper and buckets are **camelCase**:
+`intervalMinutes` to 60 (minimum 1). A window and interval that would produce more than 1000 buckets returns
+`400`; use a shorter window or a larger interval. Rows are aggregated as they are read, a page at a time. The
+response wrapper and buckets are **camelCase**:
 
 ```json
 {
@@ -658,10 +1099,13 @@ GET /_sb/v1.0/settings
 ```
 
 Returns the full server configuration with secrets (`Database.Password`, `Management.AdminToken`,
-`Telemetry.Otlp.Headers`, `AffinityCookieSecret`) masked as `"********"`. The top-level configuration objects
-are **PascalCase** (`Logging`, `Endpoints`, `Origins`, `BlockedHeaders`, `Webserver`, `OpenApi`, `Database`,
-`Management`, `RequestHistory`, `Telemetry`, `Forwarding`, `Cors`, `ErrorResponses`,
-`AffinityCookieSecret`), plus two **camelCase** metadata arrays:
+`Management.SecretEncryptionKey`, `Telemetry.Otlp.Headers`, `AffinityCookieSecret`) masked as `"********"`. The top-level configuration objects
+are **PascalCase** (`Logging`, `Webserver`, `OpenApi`, `Database`, `Management`, `RequestHistory`, `Telemetry`,
+`Forwarding`, `Cors`, `ErrorResponses`, `AffinityCookieSecret`), plus two **camelCase** metadata arrays.
+
+The unbounded configuration lists `Endpoints`, `Origins`, and `BlockedHeaders` are not included (since
+v6.0.0); read them page by page from `GET /endpoints`, `GET /origins`, and `GET /headers` (see
+[Enumeration](#enumeration)). The metadata arrays are:
 
 - `restartRequiredSettings` — dotted paths that only take effect after a restart
 - `runtimeEditableSettings` — dotted paths that apply immediately
@@ -688,6 +1132,20 @@ fields require a restart except `Telemetry.Traces.PropagateToOrigin`, which appl
 
 Switchboard exposes no metrics port of its own — metrics reach Prometheus through the OpenTelemetry
 Collector's scrape surface.
+
+The `Management` block:
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `Management.Enable` | boolean | true | Serve the management API (restart required) |
+| `Management.BasePath` | string | `"/_sb/v1.0/"` | Base path (restart required) |
+| `Management.AdminToken` | string | `"sbadmin"` | Static admin bearer token (secret; masked; applies immediately) |
+| `Management.RequireAuthentication` | boolean | true | Require a token on management routes (applies immediately) |
+| `Management.SessionLifetimeMinutes` | integer | 480 | Lifetime of a sign-in session, minutes (5–10080, clamped). Applies to sessions created after a change |
+| `Management.SecretEncryptionKey` | string | generated | Base64 of at least 32 random bytes; encrypts credential tokens at rest for [reveal](#reveal-a-credential-token) (secret; masked; restart required). When absent, Switchboard generates one at startup and writes it into the settings file. The Docker demo settings use the all-zero placeholder `AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=`, which must be changed outside a local demo; the server logs a warning while it is in use. A `PUT` that sends it masked, empty, or not at all keeps the stored key |
+
+Changing `Management.SecretEncryptionKey` (or losing it) does not affect authentication, but tokens stored
+under the old key can no longer be revealed (`409`) until their credentials are regenerated.
 
 The v6 policy settings apply immediately (they are read on every request). See
 [POLICIES.md](POLICIES.md#global-settings) for details.
@@ -728,12 +1186,137 @@ Accepts the full settings tree (send back the object from `GET /settings` with y
 sections are reset to their defaults). Runtime-editable fields (logging severity, request-history
 capture, blocked headers, management options, `Forwarding`, `Cors`, `ErrorResponses`,
 `AffinityCookieSecret`) apply immediately; restart-required fields (including `Webserver` protocol and TLS
-settings) are persisted but take effect only after a restart. A masked secret value (`"********"`) is
-treated as "unchanged".
+settings and the `ResponseCache` store) are persisted but take effect only after a restart. A masked secret value (`"********"`) is
+treated as "unchanged". The configuration-file `BlockedHeaders` list is replaced only when the body includes
+a `BlockedHeaders` member, so sending back a `GET /settings` response (which omits it) leaves it unchanged.
 
-Returns `400` with `Invalid settings: ...` when `Forwarding.TrustedProxies` contains an invalid address,
+Returns `400` with `Invalid settings: ...` when `Forwarding.TrustedProxies` contains an invalid address
+or has more than 256 entries, a `Cors` list has more than 128 entries,
 the global `Cors` policy is invalid (for example `*` with `AllowCredentials`), or `ErrorResponses` repeats a
 status code or uses an unknown template variable. Nothing is applied in that case.
+
+---
+
+### Response Cache
+
+Statistics for, and purging of, the gateway's response cache (see [Cache](POLICIES.md#cache) in
+POLICIES.md). Responses are **camelCase**.
+
+#### Get Cache Statistics
+
+```
+GET /_sb/v1.0/cache
+```
+
+```json
+{
+  "store": "memory",
+  "entries": 42,
+  "bytes": 183204,
+  "hits": 1200,
+  "misses": 87,
+  "revalidations": 12,
+  "bypasses": 30,
+  "stores": 90,
+  "endpoints": [ "catalog" ]
+}
+```
+
+`store` is `memory`, `pepperx`, or `redis`. `entries` counts keys (each URL has one small vary record besides
+its entries) and `bytes` their size; both are omitted for the PepperX store, whose counts would include
+expired objects, and for the Redis store, whose database can hold other keys. The request counts are since
+startup, for this instance. `endpoints` lists the endpoints with caching enabled.
+
+#### Purge Cached Responses
+
+```
+POST /_sb/v1.0/cache/purge
+```
+
+Requires a non-read-only credential (`403` otherwise). The body chooses what to delete; every field is
+optional:
+
+| Field | Description |
+|---|---|
+| `EndpointIdentifier` | Only this endpoint's entries (`404` when no such endpoint). Omitted: every endpoint |
+| `Path` | Only this path and query, exactly as clients request it (`/api/items?page=2`). Every host and vary variant is deleted |
+| `Prefix` | Every path that starts with this string (`/api/items` also matches `/api/items-archive`; end it with `/` to stop at a segment) |
+
+`Path` and `Prefix` together return `400`. An empty body (or `{}`) deletes everything.
+
+```json
+{ "EndpointIdentifier": "catalog", "Prefix": "/api/items/" }
+```
+
+```json
+{ "deletedKeys": 6 }
+```
+
+`deletedKeys` counts entries and vary records. Every purge is logged with its scope and count.
+
+With the `Memory` store the purge clears only the instance that receives it; with `PepperX` or `Redis` it
+clears the shared cache (with `Redis`, only keys under `KeyPrefix`). When the store cannot be reached the
+purge returns `503` with the reason and
+the number of keys deleted before the failure, so a purge never reports success without having happened.
+
+---
+
+### Automatic TLS (ACME)
+
+Status of, and renewing, the listener certificate obtained through ACME (see
+[Automatic TLS](README.md#automatic-tls-acme--lets-encrypt) in the README).
+
+#### Get Certificate Status
+
+```
+GET /_sb/v1.0/acme
+```
+
+```json
+{
+  "Enabled": true,
+  "DirectoryUrl": "https://acme-v02.api.letsencrypt.org/directory",
+  "HostNames": [ "api.example.com", "www.example.com" ],
+  "SkippedHostNames": [ "*.example.com" ],
+  "RenewBeforeDays": 30,
+  "Certificate": {
+    "Subject": "CN=api.example.com",
+    "Issuer": "CN=E6, O=Let's Encrypt, C=US",
+    "DnsNames": [ "api.example.com", "www.example.com" ],
+    "NotBeforeUtc": "2026-12-01T08:12:40Z",
+    "NotAfterUtc": "2027-03-01T08:12:39Z",
+    "Thumbprint": "4F1C...",
+    "SerialNumber": "05A3...",
+    "Placeholder": false
+  },
+  "RenewalDueUtc": "2027-01-30T08:12:39Z",
+  "LastAttemptUtc": "2026-12-01T09:12:38Z",
+  "LastSuccessUtc": "2026-12-01T09:12:41Z",
+  "LastCheckUtc": "2026-12-05T09:12:41Z",
+  "NextCheckUtc": "2026-12-05T21:12:41Z",
+  "Renewing": false,
+  "Renewals": 1,
+  "Failures": 0
+}
+```
+
+`HostNames` are the names being certified (the configured `HostNames` plus endpoint host names when
+`IncludeEndpointHosts` is on); `SkippedHostNames` are configured names HTTP-01 cannot validate (wildcards, IP
+addresses, single-label names such as `localhost`, malformed names). `Placeholder` is `true` for the temporary self-signed certificate served before
+the first issuance. `LastError` is present when the last attempt failed; the previous certificate keeps
+being served. `Renewals` and `Failures` count this instance's attempts since startup. With automatic TLS off
+the response is only `Enabled: false`, `DirectoryUrl`, and `RenewBeforeDays`.
+
+#### Renew Now
+
+```
+POST /_sb/v1.0/acme/renew
+```
+
+Requires a non-read-only credential (`403` otherwise). Orders a new certificate now, whether or not renewal
+is due, waits for it, and returns the new status (`200`); new connections get the certificate at once. Returns
+`409` when automatic TLS is not enabled and `502` with the ACME service's reason when the order fails.
+ACME services rate-limit issuance, so do not call this in a loop.
 
 ---
 
@@ -866,7 +1449,7 @@ Validates the current configuration, or a proposed one supplied in the request b
     "Port": 9090,
     "TimeoutMs": 2000
   },
-  "Connection": { "DnsRefreshSeconds": 60, "IdleConnectionSeconds": 90, "MaxConnections": 0 }
+  "Connection": { "DnsRefreshSeconds": 60, "IdleConnectionSeconds": 90, "MaxConnections": 0, "Protocol": "Http11", "ProtocolFallback": true }
 }
 ```
 
@@ -897,7 +1480,7 @@ as input. All timestamps are UTC. Uptime and downtime include the current in-pro
 | `ConsecutiveSuccesses` | integer | Consecutive successful checks |
 | `ConsecutiveFailures` | integer | Consecutive failed checks |
 | `LastError` | string | Error from the most recent failed check (null when the last check succeeded) |
-| `History` | array | Rolling 24-hour window of [HealthCheckRecord](#healthcheckrecord) entries |
+| `History` | array | Rolling 24-hour window of [HealthCheckRecord](#healthcheckrecord) entries, at most 200 (oldest dropped first) |
 
 ---
 
@@ -927,7 +1510,7 @@ A single health check result within the rolling history window.
 | `RetryOn5xx` | boolean | No | true | Treat an upstream 5xx as a retryable failure |
 | `BlockHttp10` | boolean | No | false | Block HTTP/1.0 requests |
 | `MaxRequestBodySize` | integer | No | 536870912 | Maximum request body size (512MB) |
-| `LogRequestFull` | boolean | No | false | Log full request details |
+| `LogRequestFull` | boolean | No | false | Log full request details at Debug level (credential headers and the API-key query parameter are redacted) |
 | `LogRequestBody` | boolean | No | false | Log request bodies |
 | `LogResponseBody` | boolean | No | false | Log response bodies |
 | `IncludeAuthContextHeader` | boolean | No | true | Include auth context header |
@@ -939,18 +1522,19 @@ A single health check result within the rolling history window.
 | `CaptureResponseHeaders` | boolean | No | true | Capture response headers in history |
 | `MaxCaptureRequestBodySize` | integer | No | 65536 | Max request body capture size |
 | `MaxCaptureResponseBodySize` | integer | No | 65536 | Max response body capture size |
-| `Hosts` | string[] | No | `[]` | Host names served (exact or `*.example.com`); empty means any host |
-| `MatchConditions` | array | No | `[]` | Header, query, or cookie conditions every route requires |
-| `HeaderRules` | array | No | `[]` | Request and response header add/set/remove rules |
+| `Hosts` | string[] | No | `[]` | Host names served (exact or `*.example.com`); empty means any host. At most 64 |
+| `MatchConditions` | array | No | `[]` | Header, query, or cookie conditions every route requires. At most 64 |
+| `HeaderRules` | array | No | `[]` | Request and response header add/set/remove rules. At most 128 |
 | `RateLimit` | object | No | disabled | Per-client token-bucket rate limit |
 | `Cors` | object | No | null | CORS policy; null inherits the global `Cors` setting |
 | `Affinity` | object | No | legacy key, cookie disabled | Sticky key source and signed affinity cookie |
-| `Authentication` | object | No | disabled | Built-in API key and JWT authentication |
-| `IpFilter` | object | No | disabled | IP allow or deny list |
+| `Authentication` | object | No | disabled | Built-in API key and JWT authentication. At most 256 `ApiKey.Keys`; at most 64 entries in each JWT list |
+| `IpFilter` | object | No | disabled | IP allow or deny list. At most 256 `Cidrs` |
 | `Maintenance` | object | No | disabled | Maintenance mode |
-| `RetryPolicy` | object | No | v5 behavior | Retry status list, backoff, budget, `Retry-After` |
+| `RetryPolicy` | object | No | v5 behavior | Retry status list (at most 64 `RetryOnStatusCodes`), backoff, budget, `Retry-After` |
 | `Timeouts` | object | No | all 0 | Connect, response-headers, and idle timeouts |
-| `PinningRules` | array | No | `[]` | Key-to-origin pinning rules |
+| `Compression` | object | No | disabled | Response compression (Brotli, gzip, deflate). At most 64 `ContentTypes` |
+| `PinningRules` | array | No | `[]` | Key-to-origin pinning rules. At most 64, each with at most 256 values |
 | `CreatedUtc` | datetime | No | Current time | Creation timestamp |
 | `ModifiedUtc` | datetime | No | null | Last modification timestamp |
 
@@ -984,6 +1568,8 @@ The policy objects are summarized below with their defaults. Every field, range,
   "RetryPolicy": { "RetryOnStatusCodes": [], "BackoffBaseMs": 0, "BackoffMaxMs": 2000, "Jitter": true, "BudgetPercent": 0,
                    "BudgetMinRetries": 3, "BudgetWindowSeconds": 10, "RespectRetryAfter": true, "MaxRetryAfterMs": 2000 },
   "Timeouts": { "ConnectTimeoutMs": 0, "ResponseHeadersTimeoutMs": 0, "IdleTimeoutMs": 0 },
+  "Compression": { "Enabled": false, "Encodings": [ "Brotli", "Gzip" ], "Level": "Fastest", "MinSizeBytes": 1024,
+                   "ContentTypes": [ "text/*", "application/json", "application/*+json", "..." ], "CompressStreaming": true },
   "PinningRules": [
     { "Enabled": true, "Name": "acme", "KeySource": "Header", "KeyName": "x-tenant", "Values": [ "acme" ], "Origin": "eu-1", "Fallback": "Pool" }
   ]
@@ -1096,7 +1682,7 @@ another). See [LOAD_BALANCING.md](LOAD_BALANCING.md).
 | `HttpMethod` | string | No | `""` | HTTP method this rewrite applies to; an empty value applies to any method |
 | `SourcePattern` | string | Yes | - | URL pattern to match; supports `{name}` and a final `{*name}` catch-all |
 | `TargetPattern` | string | Yes | - | URL pattern to rewrite to; `{name}` or `{*name}` placeholders take values captured by the source |
-| `SortOrder` | integer | No | 0 | Priority (lower = first) |
+| `SortOrder` | integer | No | 0 | Evaluation order within the endpoint (lower first; equal values keep creation order). Method-specific rules are checked before any-method rules, and rules without a catch-all before catch-all rules; among matching catch-alls the most specific wins regardless of `SortOrder` |
 | `CreatedUtc` | datetime | No | Current time | Creation timestamp |
 
 **Example:**
@@ -1150,7 +1736,12 @@ another). See [LOAD_BALANCING.md](LOAD_BALANCING.md).
 | `IsAdmin` | boolean | No | false | Administrator privileges |
 | `CreatedUtc` | datetime | No | Current time | Creation timestamp |
 | `ModifiedUtc` | datetime | No | null | Last modification timestamp |
-| `LastLoginUtc` | datetime | No | null | Last login timestamp |
+| `LastLoginUtc` | datetime | No | null | Last password sign-in (`POST /login`) |
+| `HasPassword` | boolean | Read-only | false | The user has a password and can sign in with it |
+| `MustChangePassword` | boolean | Read-only here | false | The user must change their password before a session can call other routes. Set through the [password routes](#user-passwords) |
+| `PasswordChangedUtc` | datetime | Read-only | null | When the password was last set, reset, or changed |
+
+The password hash is never returned and is ignored in request bodies.
 
 **Example:**
 
@@ -1163,7 +1754,10 @@ another). See [LOAD_BALANCING.md](LOAD_BALANCING.md).
   "LastName": "Smith",
   "Active": true,
   "IsAdmin": false,
-  "CreatedUtc": "2026-07-15T10:00:00.0000000Z"
+  "CreatedUtc": "2026-07-15T10:00:00.0000000Z",
+  "HasPassword": true,
+  "MustChangePassword": false,
+  "PasswordChangedUtc": "2026-07-15T10:05:00.0000000Z"
 }
 ```
 
@@ -1181,7 +1775,7 @@ another). See [LOAD_BALANCING.md](LOAD_BALANCING.md).
 | `Active` | boolean | No | true | Credential is active |
 | `IsReadOnly` | boolean | No | false | Cannot be modified/deleted |
 | `ExpiresUtc` | datetime | No | null | Expiration timestamp (null = never) |
-| `ApiKeyEndpoints` | string[] | No | `[]` | Gateway endpoint identifiers (or `*`) this credential may call as an API key. Non-empty makes the credential gateway-only (rejected by the management API with `401`); empty means management API only |
+| `ApiKeyEndpoints` | string[] | No | `[]` | Gateway endpoint identifiers (or `*`) this credential may call as an API key. Non-empty makes the credential gateway-only (rejected by the management API with `401`); empty means management API only. At most 256 entries |
 | `CreatedUtc` | datetime | No | Current time | Creation timestamp |
 | `ModifiedUtc` | datetime | No | null | Last modification timestamp |
 | `LastUsedUtc` | datetime | No | null | Last usage timestamp |
@@ -1224,11 +1818,11 @@ another). See [LOAD_BALANCING.md](LOAD_BALANCING.md).
 | `ClientIp` | string | Client IP address |
 | `RequestBodySize` | long | Request body size in bytes |
 | `RequestBody` | string | Request body (if captured) |
-| `RequestHeaders` | string | Request headers as JSON |
+| `RequestHeaders` | string | Request headers as JSON. Credential headers (`Authorization`, `Proxy-Authorization`, `Cookie`, `X-Api-Key`, and the endpoint's API-key header) are stored as `[redacted]` |
 | `StatusCode` | integer | Response status code |
 | `ResponseBodySize` | long | Response body size in bytes |
 | `ResponseBody` | string | Response body (if captured) |
-| `ResponseHeaders` | string | Response headers as JSON |
+| `ResponseHeaders` | string | Response headers as JSON. `Set-Cookie` and the other credential headers are stored as `[redacted]` |
 | `DurationMs` | long | Total duration in milliseconds |
 | `WasAuthenticated` | boolean | Request was authenticated |
 | `ErrorMessage` | string | Error message if failed |

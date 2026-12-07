@@ -98,6 +98,14 @@
   flex: 0 0 auto;
 }
 
+/* Optional status text at the start of a footer (for example "Unsaved changes"); pushes buttons to the end. */
+.sb-modal__footer-status {
+  margin-inline-end: auto;
+  color: var(--color-warning);
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+}
+
 /* Confirm dialog */
 .sb-confirm {
   display: flex;
@@ -161,12 +169,12 @@
 }
 
 .sb-btn--danger {
-  background: var(--color-danger);
+  background: var(--color-danger-solid);
   color: #fff;
 }
 
 .sb-btn--danger:hover:not(:disabled) {
-  background: var(--color-danger-hover);
+  background: var(--color-danger-solid-hover);
 }
 
 .sb-btn--warning {

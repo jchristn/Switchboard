@@ -51,11 +51,44 @@
   color: var(--color-text-secondary);
 }
 
-/* Section stack. */
+/* Section stack. Every section is always expanded; the page simply scrolls. */
 .settings-sections {
   display: flex;
   flex-direction: column;
   gap: var(--spacing-4);
+}
+
+.settings-section {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.settings-section__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-2);
+  padding: var(--spacing-3) var(--spacing-4);
+  border-block-end: 1px solid var(--color-border);
+}
+
+.settings-section__title {
+  margin: 0;
+  min-width: 0;
+  color: var(--color-text);
+  font-size: var(--font-size-base);
+  font-weight: 600;
+}
+
+.settings-section__right {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+}
+
+.settings-section__body {
+  padding: var(--spacing-4);
 }
 
 .settings-fields {
@@ -152,59 +185,11 @@
   font-weight: 500;
 }
 
-/* Blocked headers editor. */
-.settings-header-add {
-  display: flex;
-  gap: var(--spacing-2);
-  margin-block-end: var(--spacing-4);
-}
-
-.settings-header-add .form-input {
-  flex: 1 1 auto;
-}
-
-.settings-header-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-/* Plain rows: header text on the left, a remove (X) control on the right — no card per header. */
-.settings-header-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--spacing-3);
-  padding-block: var(--spacing-2);
-  border-block-end: 1px solid var(--color-border);
-}
-
-.settings-header-item:last-child {
-  border-block-end: none;
-}
-
-.settings-header-item code {
-  font-family: var(--font-family-mono);
+/* Explanatory note inside a settings section. */
+.settings-note {
+  margin: 0 0 var(--spacing-3);
+  color: var(--color-text-muted);
   font-size: var(--font-size-sm);
-  color: var(--color-text-primary);
-}
-
-.settings-header-remove {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--spacing-1);
-  border-radius: var(--radius-sm);
-  color: var(--color-text-tertiary);
-  transition: color var(--transition-fast), background-color var(--transition-fast);
-}
-
-.settings-header-remove:hover {
-  color: var(--color-danger);
-  background-color: var(--color-surface-sunken);
 }
 
 /* Sticky save footer. */

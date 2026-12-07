@@ -6,13 +6,68 @@ describe('ApiClient', () => {
     global.fetch = vi.fn();
   });
 
-  it('builds the URL with basePath + query and drops empty params', async () => {
-    global.fetch.mockResolvedValue({ ok: true, status: 200, text: async () => '{"FooBar":1}' });
+  const ENVELOPE =
+    '{"Success":true,"MaxResults":25,"Skip":25,"ContinuationToken":null,"EndOfResults":false,"TotalRecords":80,"RecordsRemaining":30,"TotalMs":1.5,"Objects":[{"Identifier":"o1","GUID":"g1"}]}';
+
+  it('enumerates with the shared query builder and returns the camelCased EnumerationResult', async () => {
+    global.fetch.mockResolvedValue({ ok: true, status: 200, text: async () => ENVELOPE });
     const c = new ApiClient('http://x:8000/', 'tok');
-    const r = await c.getOrigins({ take: 5, skip: 0, search: '' });
-    const url = global.fetch.mock.calls[0][0];
-    expect(url).toBe('http://x:8000/_sb/v1.0/origins?take=5&skip=0');
-    expect(r).toEqual({ fooBar: 1 }); // response keys camelCased
+    const r = await c.enumerateOrigins({ page: 2, pageSize: 25, search: ' web ', ordering: 'NameAscending' });
+    const url = new URL(global.fetch.mock.calls[0][0]);
+    expect(url.origin + url.pathname).toBe('http://x:8000/_sb/v1.0/origins');
+    expect(Object.fromEntries(url.searchParams)).toEqual({ maxResults: '25', skip: '25', ordering: 'NameAscending', search: 'web' });
+    expect(r).toMatchObject({ success: true, maxResults: 25, skip: 25, totalRecords: 80, recordsRemaining: 30, endOfResults: false });
+    expect(r.objects).toEqual([{ identifier: 'o1', guid: 'g1' }]);
+  });
+
+  it.each([
+    ['enumerateOrigins', '/origins'],
+    ['enumerateOriginsHealth', '/origins/health'],
+    ['enumerateEndpoints', '/endpoints'],
+    ['enumerateRoutes', '/routes'],
+    ['enumerateMappings', '/mappings'],
+    ['enumerateRewrites', '/rewrites'],
+    ['enumerateBlockedHeaders', '/headers'],
+    ['enumerateUsers', '/users'],
+    ['enumerateCredentials', '/credentials'],
+    ['enumerateHistory', '/history'],
+  ])('%s calls GET %s with maxResults and skip', async (method, path) => {
+    global.fetch.mockResolvedValue({ ok: true, status: 200, text: async () => ENVELOPE });
+    const c = new ApiClient('http://x:8000', 'tok');
+    await c[method]({});
+    const url = new URL(global.fetch.mock.calls[0][0]);
+    expect(url.pathname).toBe(`/_sb/v1.0${path}`);
+    expect(url.searchParams.get('maxResults')).toBe('100');
+    expect(url.searchParams.get('skip')).toBe('0');
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends typed filters with their query-string names and never more than 1000 per page', async () => {
+    global.fetch.mockResolvedValue({ ok: true, status: 200, text: async () => ENVELOPE });
+    const c = new ApiClient('http://x:8000', 'tok');
+    await c.enumerateHistory({ pageSize: 5000, filters: { success: false, status: '4xx,!404', endpoint: 'ep-1', method: '' } });
+    const q = new URL(global.fetch.mock.calls[0][0]).searchParams;
+    expect(q.get('maxResults')).toBe('1000');
+    expect(q.get('success')).toBe('false');
+    expect(q.get('status')).toBe('4xx,!404');
+    expect(q.get('endpoint')).toBe('ep-1');
+    expect(q.has('method')).toBe(false);
+    expect(q.has('take')).toBe(false);
+  });
+
+  it('treats a bare array from an older server as an empty page, not the whole collection', async () => {
+    global.fetch.mockResolvedValue({ ok: true, status: 200, text: async () => '[{"Identifier":"o1"}]' });
+    const c = new ApiClient('http://x:8000', 'tok');
+    const r = await c.enumerateOrigins();
+    expect(r.objects).toEqual([]);
+    expect(r.totalRecords).toBe(0);
+  });
+
+  it('no longer offers the removed list helpers', () => {
+    const c = new ApiClient('http://x:8000', 'tok');
+    for (const name of ['getOrigins', 'getEndpoints', 'getRoutes', 'getMappings', 'getRewrites', 'getBlockedHeaders', 'getUsers', 'getCredentials', 'getHistory', 'getRecentHistory', 'getFailedHistory', 'getOriginsHealth']) {
+      expect(c[name], name).toBeUndefined();
+    }
   });
 
   it('sends the bearer token and PascalCases request bodies', async () => {
@@ -37,8 +92,8 @@ describe('ApiClient', () => {
       text: async () => '{"Description":"bad"}',
     });
     const c = new ApiClient('http://x:8000', 'tok');
-    await expect(c.getOrigins()).rejects.toMatchObject({ status: 400 });
-    await expect(c.getOrigins()).rejects.toBeInstanceOf(ApiError);
+    await expect(c.enumerateOrigins()).rejects.toMatchObject({ status: 400 });
+    await expect(c.enumerateOrigins()).rejects.toBeInstanceOf(ApiError);
   });
 
   it('dispatches auth:unauthorized on 401', async () => {
@@ -46,9 +101,87 @@ describe('ApiClient', () => {
     const spy = vi.fn();
     window.addEventListener('auth:unauthorized', spy);
     const c = new ApiClient('http://x:8000', 'tok');
-    await c.getOrigins().catch(() => {});
+    await c.enumerateOrigins().catch(() => {});
     expect(spy).toHaveBeenCalled();
     window.removeEventListener('auth:unauthorized', spy);
+  });
+
+  it('dispatches auth:passwordChangeRequired on 403 PasswordChangeRequired', async () => {
+    global.fetch.mockResolvedValue({ ok: false, status: 403, text: async () => '{"Error":"PasswordChangeRequired","Description":"Change your password."}' });
+    const spy = vi.fn();
+    window.addEventListener('auth:passwordChangeRequired', spy);
+    const c = new ApiClient('http://x:8000', 'tok');
+    await expect(c.enumerateOrigins()).rejects.toMatchObject({ status: 403 });
+    expect(spy).toHaveBeenCalledTimes(1);
+    window.removeEventListener('auth:passwordChangeRequired', spy);
+  });
+});
+
+describe('ApiClient passwords, sign-in, and token reveal', () => {
+  beforeEach(() => {
+    global.fetch = vi.fn().mockResolvedValue({ ok: true, status: 204, text: async () => '' });
+  });
+
+  const call = (i = 0) => {
+    const [url, opts] = global.fetch.mock.calls[i];
+    return { url, method: opts.method, body: opts.body ? JSON.parse(opts.body) : undefined, headers: opts.headers };
+  };
+
+  it('sets a user password with PUT /users/{guid}/password', async () => {
+    await new ApiClient('http://x:8000', 'tok').setUserPassword('u1', { password: 'longenough', mustChangePassword: true });
+    expect(call()).toMatchObject({
+      url: 'http://x:8000/_sb/v1.0/users/u1/password',
+      method: 'PUT',
+      body: { Password: 'longenough', MustChangePassword: true },
+    });
+  });
+
+  it('resets a user password with POST /users/{guid}/password/reset', async () => {
+    global.fetch.mockResolvedValue({ ok: true, status: 200, text: async () => '{"UserGUID":"u1","TemporaryPassword":"Tmp-1234567890ab","MustChangePassword":true}' });
+    const r = await new ApiClient('http://x:8000', 'tok').resetUserPassword('u1');
+    expect(call()).toMatchObject({ url: 'http://x:8000/_sb/v1.0/users/u1/password/reset', method: 'POST' });
+    expect(r).toEqual({ userGuid: 'u1', temporaryPassword: 'Tmp-1234567890ab', mustChangePassword: true });
+  });
+
+  it('reveals a credential token with POST /credentials/{guid}/reveal', async () => {
+    global.fetch.mockResolvedValue({ ok: true, status: 200, text: async () => '{"CredentialGUID":"c1","BearerToken":"secret","RevealedUtc":"2026-01-01T00:00:00Z"}' });
+    const r = await new ApiClient('http://x:8000', 'tok').revealCredential('c1');
+    expect(call()).toMatchObject({ url: 'http://x:8000/_sb/v1.0/credentials/c1/reveal', method: 'POST' });
+    expect(r.bearerToken).toBe('secret');
+    expect(r.credentialGuid).toBe('c1');
+  });
+
+  it('signs in without an Authorization header and keeps any stored session on a 401', async () => {
+    global.fetch.mockResolvedValue({ ok: false, status: 401, text: async () => '{"Error":"AuthenticationFailed","Description":"The username or password is incorrect."}' });
+    const spy = vi.fn();
+    window.addEventListener('auth:unauthorized', spy);
+    const c = new ApiClient('http://x:8000', null);
+    await expect(c.login('ada', 'wrong-password')).rejects.toMatchObject({ status: 401 });
+    const { url, method, body, headers } = call();
+    expect(url).toBe('http://x:8000/_sb/v1.0/login');
+    expect(method).toBe('POST');
+    expect(body).toEqual({ Username: 'ada', Password: 'wrong-password' });
+    expect(headers.Authorization).toBeUndefined();
+    expect(spy).not.toHaveBeenCalled();
+    window.removeEventListener('auth:unauthorized', spy);
+  });
+
+  it('keeps the Retry-After of a throttled sign-in', async () => {
+    global.fetch.mockResolvedValue({ ok: false, status: 429, headers: new Headers({ 'Retry-After': '30' }), text: async () => '' });
+    await expect(new ApiClient('http://x:8000', null).login('a', 'b')).rejects.toMatchObject({ status: 429, retryAfter: '30' });
+  });
+
+  it('changes the own password with PUT /me/password and signs out with POST /logout', async () => {
+    const c = new ApiClient('http://x:8000', 'sess');
+    await c.changeMyPassword('old-password', 'new-password');
+    await c.logout();
+    expect(call(0)).toMatchObject({
+      url: 'http://x:8000/_sb/v1.0/me/password',
+      method: 'PUT',
+      body: { CurrentPassword: 'old-password', NewPassword: 'new-password' },
+    });
+    expect(call(1)).toMatchObject({ url: 'http://x:8000/_sb/v1.0/logout', method: 'POST' });
+    expect(call(1).headers.Authorization).toBe('Bearer sess');
   });
 });
 

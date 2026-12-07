@@ -43,8 +43,11 @@ namespace Switchboard.Core.Client.Implementations
             if (route == null)
                 throw new ArgumentNullException(nameof(route));
 
+            if (String.IsNullOrEmpty(route.EndpointIdentifier))
+                throw new ArgumentException("EndpointIdentifier cannot be empty.", nameof(route));
+
             if (route.EndpointGUID == Guid.Empty)
-                throw new ArgumentException("EndpointGUID cannot be empty.", nameof(route));
+                route.EndpointGUID = DeterministicGuid.FromString(route.EndpointIdentifier);
 
             route.CreatedUtc = DateTime.UtcNow;
 
@@ -58,26 +61,17 @@ namespace Switchboard.Core.Client.Implementations
         }
 
         /// <inheritdoc />
-        public async Task<List<EndpointRoute>> GetByEndpointGuidAsync(Guid endpointGuid, CancellationToken token = default)
+        public async Task<EnumerationResult<EndpointRoute>> EnumerateAsync(RouteEnumerationQuery? query = null, CancellationToken token = default)
         {
-            List<EndpointRoute> routes = await _Database.SelectAsync<EndpointRoute>(
-                r => r.EndpointGUID == endpointGuid,
-                token).ConfigureAwait(false);
+            EnumerationResult<EndpointRoute> result = await _Database.EnumerateAsync<EndpointRoute>(query ?? new RouteEnumerationQuery(), token).ConfigureAwait(false);
 
-            return routes.OrderBy(r => r.SortOrder).ToList();
-        }
+            // GUIDs are not stored; they are derived from the identifiers.
+            foreach (EndpointRoute item in result.Objects)
+            {
+                item.EndpointGUID = DeterministicGuid.FromString(item.EndpointIdentifier);
+            }
 
-        /// <inheritdoc />
-        public async Task<List<EndpointRoute>> GetAllAsync(int skip = 0, int? take = null, CancellationToken token = default)
-        {
-            List<EndpointRoute> routes = await _Database.SelectAllAsync<EndpointRoute>(token).ConfigureAwait(false);
-
-            IEnumerable<EndpointRoute> result = routes.Skip(skip);
-
-            if (take.HasValue)
-                result = result.Take(take.Value);
-
-            return result.ToList();
+            return result;
         }
 
         /// <inheritdoc />
@@ -102,11 +96,10 @@ namespace Switchboard.Core.Client.Implementations
         /// <inheritdoc />
         public async Task DeleteByEndpointGuidAsync(Guid endpointGuid, CancellationToken token = default)
         {
-            List<EndpointRoute> routes = await GetByEndpointGuidAsync(endpointGuid, token).ConfigureAwait(false);
-            foreach (EndpointRoute route in routes)
-            {
-                await _Database.DeleteAsync(route, token).ConfigureAwait(false);
-            }
+            // The endpoint GUID is not persisted; it is derived from the endpoint identifier.
+            await _Database.DeleteAsync<EndpointRoute>(
+                r => DeterministicGuid.FromString(r.EndpointIdentifier) == endpointGuid,
+                token).ConfigureAwait(false);
         }
 
         /// <inheritdoc />
@@ -118,8 +111,9 @@ namespace Switchboard.Core.Client.Implementations
         /// <inheritdoc />
         public async Task<int> CountByEndpointGuidAsync(Guid endpointGuid, CancellationToken token = default)
         {
-            List<EndpointRoute> routes = await GetByEndpointGuidAsync(endpointGuid, token).ConfigureAwait(false);
-            return routes.Count;
+            return (int)await _Database.CountAsync<EndpointRoute>(
+                r => DeterministicGuid.FromString(r.EndpointIdentifier) == endpointGuid,
+                token).ConfigureAwait(false);
         }
 
         #endregion

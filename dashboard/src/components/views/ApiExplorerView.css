@@ -402,3 +402,15 @@
   font-size: var(--font-size-base);
   color: var(--color-text);
 }
+
+/* Tooltip wrapper around the response tab strip; hugs the strip instead of spanning the row. */
+.api-explorer__tabs {
+  align-self: flex-start;
+  display: inline-flex;
+}
+
+.api-explorer__hint {
+  margin: 0;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}

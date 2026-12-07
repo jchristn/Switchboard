@@ -13,6 +13,7 @@ namespace Switchboard.Core.Policies
     using System.Threading.Tasks;
     using Microsoft.IdentityModel.JsonWebTokens;
     using Microsoft.IdentityModel.Tokens;
+    using Switchboard.Core.Telemetry;
 
     /// <summary>
     /// Validates JWT bearer tokens: signature (JWKS and/or HMAC secret), lifetime, issuer, audience, and
@@ -110,7 +111,7 @@ namespace Switchboard.Core.Policies
         {
             ArgumentNullException.ThrowIfNull(settings);
             string? jwt = ReadBearerToken(facts);
-            if (jwt == null) return AuthenticationOutcome.Fail("Bearer token is missing.", "Bearer");
+            if (jwt == null) return AuthenticationOutcome.Fail("Bearer token is missing.", "Bearer", TelemetryLabels.AuthReason.Missing);
             return await ValidateAsync(jwt, settings, token).ConfigureAwait(false);
         }
 
@@ -125,7 +126,7 @@ namespace Switchboard.Core.Policies
         public async Task<AuthenticationOutcome> ValidateAsync(string? jwt, JwtAuthSettings settings, CancellationToken token = default)
         {
             ArgumentNullException.ThrowIfNull(settings);
-            if (String.IsNullOrWhiteSpace(jwt)) return AuthenticationOutcome.Fail("Bearer token is missing.", "Bearer");
+            if (String.IsNullOrWhiteSpace(jwt)) return AuthenticationOutcome.Fail("Bearer token is missing.", "Bearer", TelemetryLabels.AuthReason.Missing);
 
             TokenValidationResult result = await ValidateOnceAsync(jwt, settings, false, token).ConfigureAwait(false);
             if (!result.IsValid
@@ -139,7 +140,7 @@ namespace Switchboard.Core.Policies
             {
                 bool expired = result.Exception is SecurityTokenExpiredException;
                 string reason = expired ? "Token has expired." : DescribeFailure(result.Exception);
-                AuthenticationOutcome fail = AuthenticationOutcome.Fail(reason, "Bearer error=\"invalid_token\", error_description=\"" + reason.Replace("\"", "'") + "\"");
+                AuthenticationOutcome fail = AuthenticationOutcome.Fail(reason, "Bearer error=\"invalid_token\", error_description=\"" + reason.Replace("\"", "'") + "\"", FailureCode(result.Exception));
                 fail.Expired = expired;
                 return fail;
             }
@@ -153,10 +154,10 @@ namespace Switchboard.Core.Policies
                 if (String.IsNullOrWhiteSpace(required.Key)) continue;
                 List<string> values = result.ClaimsIdentity.Claims.Where(c => c.Type == required.Key).Select(c => c.Value).ToList();
                 if (values.Count == 0)
-                    return AuthenticationOutcome.Fail("Required claim '" + required.Key + "' is missing.", "Bearer error=\"insufficient_scope\"");
+                    return AuthenticationOutcome.Fail("Required claim '" + required.Key + "' is missing.", "Bearer error=\"insufficient_scope\"", TelemetryLabels.AuthReason.Claim);
                 string expected = required.Value ?? "*";
                 if (expected != "*" && !values.Any(v => v == expected || v.Split(' ').Contains(expected)))
-                    return AuthenticationOutcome.Fail("Required claim '" + required.Key + "' does not have the expected value.", "Bearer error=\"insufficient_scope\"");
+                    return AuthenticationOutcome.Fail("Required claim '" + required.Key + "' does not have the expected value.", "Bearer error=\"insufficient_scope\"", TelemetryLabels.AuthReason.Claim);
             }
 
             claims.TryGetValue(settings.IdentityClaim, out string? identity);
@@ -281,6 +282,29 @@ namespace Switchboard.Core.Policies
             finally
             {
                 entry.Gate.Release();
+            }
+        }
+
+        private static string FailureCode(Exception? e)
+        {
+            switch (e)
+            {
+                case SecurityTokenExpiredException:
+                    return TelemetryLabels.AuthReason.Expired;
+                case SecurityTokenNotYetValidException:
+                    return TelemetryLabels.AuthReason.NotYetValid;
+                case SecurityTokenInvalidIssuerException:
+                    return TelemetryLabels.AuthReason.Issuer;
+                case SecurityTokenInvalidAudienceException:
+                    return TelemetryLabels.AuthReason.Audience;
+                case SecurityTokenSignatureKeyNotFoundException:
+                case SecurityTokenInvalidSignatureException:
+                case SecurityTokenInvalidAlgorithmException:
+                    return TelemetryLabels.AuthReason.Signature;
+                case SecurityTokenMalformedException:
+                    return TelemetryLabels.AuthReason.Malformed;
+                default:
+                    return TelemetryLabels.AuthReason.Invalid;
             }
         }
 

@@ -184,13 +184,18 @@ namespace Switchboard.Core.Policies
                 if (leftover.Length > 0) await client.WriteAsync(leftover, 0, leftover.Length, token).ConfigureAwait(false);
                 await client.FlushAsync(token).ConfigureAwait(false);
                 result.BytesFromOrigin = relayedHead.Length + leftover.Length;
+                Action<bool, long>? onBytes = options.OnBytesRelayed;
+                onBytes?.Invoke(false, result.BytesFromOrigin);
+                options.OnResponseStarted?.Invoke(status);
 
                 if (status != 101)
                 {
                     // Relay a non-upgrade response body, then end the exchange. The body is framed by
                     // Transfer-Encoding: chunked, Content-Length, or (neither) the origin closing the connection;
                     // 1xx, 204, and 304 responses have no body.
-                    result.BytesFromOrigin += await RelayBodyAsync(originStream, client, responseHead, status, leftover, buffer, options.HandshakeTimeoutMs, token).ConfigureAwait(false);
+                    long body = await RelayBodyAsync(originStream, client, responseHead, status, leftover, buffer, options.HandshakeTimeoutMs, token).ConfigureAwait(false);
+                    result.BytesFromOrigin += body;
+                    if (body > 0) onBytes?.Invoke(false, body);
                     await client.FlushAsync(token).ConfigureAwait(false);
                     return result;
                 }
@@ -204,8 +209,10 @@ namespace Switchboard.Core.Policies
                     long fromClient = 0;
                     long fromOrigin = 0;
 
-                    Task c2o = PumpAsync(client, originStream, pumpCts.Token, n => { Interlocked.Add(ref fromClient, n); Interlocked.Exchange(ref lastActivity, Environment.TickCount64); });
-                    Task o2c = PumpAsync(originStream, client, pumpCts.Token, n => { Interlocked.Add(ref fromOrigin, n); Interlocked.Exchange(ref lastActivity, Environment.TickCount64); });
+                    // Byte counts are reported per relayed chunk (one callback per read, at most 16 KiB), so
+                    // throughput is visible while a long-lived tunnel runs.
+                    Task c2o = PumpAsync(client, originStream, pumpCts.Token, n => { Interlocked.Add(ref fromClient, n); Interlocked.Exchange(ref lastActivity, Environment.TickCount64); onBytes?.Invoke(true, n); });
+                    Task o2c = PumpAsync(originStream, client, pumpCts.Token, n => { Interlocked.Add(ref fromOrigin, n); Interlocked.Exchange(ref lastActivity, Environment.TickCount64); onBytes?.Invoke(false, n); });
                     Task idle = options.IdleTimeoutMs > 0
                         ? IdleWatchAsync(() => Interlocked.Read(ref lastActivity), options.IdleTimeoutMs, pumpCts.Token)
                         : Task.Delay(Timeout.Infinite, pumpCts.Token);

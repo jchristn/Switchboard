@@ -1,0 +1,116 @@
+.sb-lookup {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-inline-size: 0;
+}
+
+.sb-lookup .sb-lookup__input {
+  inline-size: 100%;
+  padding-inline-end: calc(var(--spacing-2) * 2 + 16px);
+  text-overflow: ellipsis;
+}
+
+.sb-lookup__btn,
+.sb-lookup__chevron {
+  position: absolute;
+  inset-inline-end: var(--spacing-1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 24px;
+  block-size: 24px;
+  color: var(--color-text-muted);
+}
+
+.sb-lookup__chevron {
+  pointer-events: none;
+}
+
+.sb-lookup__btn {
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  cursor: pointer;
+}
+
+.sb-lookup__btn:hover {
+  background: var(--color-surface-sunken);
+  color: var(--color-text);
+}
+
+/* Portalled to <body> so modal and table scroll containers never clip it. */
+.sb-lookup__panel {
+  position: fixed;
+  z-index: var(--z-popover);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.18);
+}
+
+.sb-lookup__list {
+  flex: 1 1 auto;
+  margin: 0;
+  padding: var(--spacing-1) 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.sb-lookup__option {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--spacing-2) var(--spacing-3);
+  cursor: pointer;
+  font-size: var(--font-size-sm);
+}
+
+.sb-lookup__option.is-active {
+  background: var(--color-surface-sunken);
+}
+
+.sb-lookup__option.is-selected .sb-lookup__label {
+  font-weight: 600;
+  color: var(--color-accent);
+}
+
+.sb-lookup__option.is-disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.sb-lookup__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sb-lookup__detail {
+  overflow: hidden;
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sb-lookup__status,
+.sb-lookup__hint {
+  padding: var(--spacing-2) var(--spacing-3);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+.sb-lookup__status--error {
+  color: var(--tone-danger-fg);
+}
+
+.sb-lookup__hint {
+  border-block-start: 1px solid var(--color-border);
+  background: var(--color-surface-alt);
+}

@@ -87,6 +87,22 @@ until every priority-0 origin is unhealthy or ejected. Because both weight and p
 one origin can be priority 0 for the endpoint that owns it and priority 1 (a backup) for a neighboring
 endpoint that borrows it.
 
+In a settings file (`sb.json`), an `OriginServers` entry can be an identifier (weight 100, priority 0) or an
+object carrying the mapping fields. This is the way to set up a primary and standby without the management API:
+
+```json
+"OriginServers": [
+  "conductor-primary",
+  { "Identifier": "conductor-standby", "Priority": 1 },
+  { "Identifier": "conductor-canary", "Weight": 5, "CanaryHeader": "X-Canary", "CanaryValue": "on" }
+]
+```
+
+`Identifier` is required in an object; `Weight`, `Priority`, `CanaryHeader`, and `CanaryValue` are optional.
+Endpoints defined in the settings file are applied at startup and on every reload, and their mappings replace
+the stored ones, so priority set here wins. Saving settings writes plain identifiers back as strings and
+customized entries as objects.
+
 ## Weighted canary and header routing
 
 There are two ways to run a canary, and they answer different questions.
@@ -206,7 +222,8 @@ payments origin might eject after two failures; a best-effort analytics origin m
 ## Retries and failover
 
 Ejection helps future requests. Retries help *this* one. When an attempt fails before any bytes have been
-sent to the client, and the request method is idempotent, Switchboard can try another origin. `MaxRetries`
+sent to the client, Switchboard can try another origin (for POST and PATCH, only when the origin never received
+the request; see below). `MaxRetries`
 on the endpoint caps the extra attempts (0-10). Each retry runs the full selection pipeline again but
 excludes the origins already tried, so a request never bounces back onto the backend that just failed it.
 
@@ -240,8 +257,11 @@ What counts as a failure:
 }
 ```
 
-Two rules keep this safe. Only idempotent methods (GET, HEAD, OPTIONS, PUT, DELETE, TRACE) are retried;
-POST and PATCH are never silently re-sent. And a response that has already begun streaming to the client —
+Two rules keep this safe. Idempotent methods (GET, HEAD, OPTIONS, PUT, DELETE, TRACE) are retried after any
+failure; POST and PATCH are retried only when the failed attempt provably never reached the origin (connection
+refused, DNS failure, TLS handshake failure, or the connect timeout, before any request body was sent), so a
+dead primary fails over to the standby but a request the origin may have processed is never re-sent. A
+response to a POST is always relayed, never held back for a retry. And a response that has already begun streaming to the client —
 server-sent events or chunked transfer — can't be retried, because the client has already seen bytes. In
 that case the request fails rather than double-delivering. WebSocket upgrades retry only the connection to
 the origin, before the handshake completes.
@@ -278,7 +298,7 @@ accepts camelCase for endpoints, origins, and mappings). The homes:
 
 **Origin server** (`origin_servers`): `SlowStartMs` (default 0), `MaxFailures` (default 5, 0 disables),
 `EjectionDurationMs` (default 30000), `Connection` (`DnsRefreshSeconds` 300, `IdleConnectionSeconds` 90,
-`MaxConnections` 0), and `HealthCheckRules` for the active probe.
+`MaxConnections` 0, `Protocol` `Http11`, `ProtocolFallback` true), and `HealthCheckRules` for the active probe.
 
 **Endpoint** (`api_endpoints`): `LoadBalancingMode` (`LoadBalancing` in `sb.json`, default `RoundRobin`),
 `StickySessionEnabled` (default false), `StickySessionHeader` (default null → client IP), `Affinity`
@@ -286,14 +306,15 @@ accepts camelCase for endpoints, origins, and mappings). The homes:
 `RetryPolicy`, `TimeoutMs` (default 60000), and `Timeouts`.
 
 **Endpoint-origin mapping** (`endpoint_origin_mappings`): `Weight` (default 100, 0 drains),
-`Priority` (default 0), `CanaryHeader` and `CanaryValue` (default null).
+`Priority` (default 0), `CanaryHeader` and `CanaryValue` (default null). In `sb.json`, set them with object
+entries in the endpoint's `OriginServers` list.
 
 **Global**: `AffinityCookieSecret` (default null → random per process) and `Forwarding.TrustedProxies`
 (which decides the client IP used by `ClientIp` keys).
 
 All numeric fields clamp to sane ranges rather than rejecting out-of-band values. The v6 endpoint and origin
 policies are stored in a `policies_json` column added to existing databases by idempotent startup
-migrations across SQLite, MySQL, PostgreSQL, and SQL Server. [POLICIES.md](POLICIES.md) lists every field
+migrations on SQLite and PostgreSQL. [POLICIES.md](POLICIES.md) lists every field
 with its range.
 
 ## Putting it together

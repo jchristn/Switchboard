@@ -634,20 +634,20 @@ namespace Test.Shared
                             Check.True(sw.ElapsedMilliseconds < 2500, "aborted before the origin finished (" + sw.ElapsedMilliseconds + "ms)");
                         }),
 
-                    IntCase(_Timeouts, "IdleTimeoutBeforeFirstByte504", "An idle timeout before any byte reached the client answers 504 GatewayTimeout",
+                    IntCase(_Timeouts, "IdleTimeoutAfterFirstChunkAborts", "An idle timeout after the first chunk was relayed aborts the started stream",
                         s => { Single(s); s.Endpoints[0].Timeouts.IdleTimeoutMs = 400; },
                         async (h, ct) =>
                         {
-                            // The relay holds one chunk back, so a 1.5s gap after the first chunk expires the
-                            // idle timer before anything was written to the client.
+                            // The first chunk is relayed at once (nothing is held back), so the 1.5s gap after it
+                            // expires the idle timer on a stream that already started: it is aborted, not a 504.
                             h.Origins[0].ChunkDelayMs = 1500;
                             Stopwatch sw = Stopwatch.StartNew();
                             StreamResult res = await ReadStreamAsync(h, "/chunked-download").ConfigureAwait(false);
                             sw.Stop();
-                            Check.Equal(504, res.Status, "gateway timeout");
-                            Check.Contains(res.Body, "GatewayTimeout", "error name");
-                            Check.Contains(res.Body, "idle", "idle phase in description");
-                            Check.True(sw.ElapsedMilliseconds < 1400, "timed out near 400ms (" + sw.ElapsedMilliseconds + "ms)");
+                            Check.Equal(200, res.Status, "stream had started");
+                            Check.False(res.Complete, "stream aborted");
+                            Check.True(res.Body.StartsWith(OriginHost.DownloadChunks[0], StringComparison.Ordinal), "first chunk was relayed: " + res.Body);
+                            Check.True(sw.ElapsedMilliseconds < 1400, "aborted near 400ms (" + sw.ElapsedMilliseconds + "ms)");
                         }),
 
                     IntCase(_Timeouts, "IdleTimeoutAllowsFastStream", "IdleTimeoutMs=1000 lets a stream with 50ms chunk gaps complete",

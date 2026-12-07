@@ -12,6 +12,82 @@ namespace Switchboard.Core.Policies
     /// </summary>
     public static class PolicyValidator
     {
+        #region Public-Members
+
+        /// <summary>
+        /// Maximum entries in an endpoint's <c>Hosts</c>.
+        /// </summary>
+        public const int MaxHosts = 64;
+
+        /// <summary>
+        /// Maximum entries in an endpoint's <c>MatchConditions</c>.
+        /// </summary>
+        public const int MaxMatchConditions = 64;
+
+        /// <summary>
+        /// Maximum entries in an endpoint's <c>HeaderRules</c>.
+        /// </summary>
+        public const int MaxHeaderRules = 128;
+
+        /// <summary>
+        /// Maximum entries in an endpoint's <c>PinningRules</c>.
+        /// </summary>
+        public const int MaxPinningRules = 64;
+
+        /// <summary>
+        /// Maximum entries in one pinning rule's <c>Values</c>.
+        /// </summary>
+        public const int MaxPinningValues = 256;
+
+        /// <summary>
+        /// Maximum entries in <c>Authentication.ApiKey.Keys</c>.
+        /// </summary>
+        public const int MaxApiKeys = 256;
+
+        /// <summary>
+        /// Maximum entries in each JWT list (<c>ValidIssuers</c>, <c>ValidAudiences</c>, <c>AllowedAlgorithms</c>,
+        /// <c>ForwardClaims</c>).
+        /// </summary>
+        public const int MaxJwtListEntries = 64;
+
+        /// <summary>
+        /// Maximum entries in <c>RetryPolicy.RetryOnStatusCodes</c>.
+        /// </summary>
+        public const int MaxRetryStatusCodes = 64;
+
+        /// <summary>
+        /// Maximum entries in <c>IpFilter.Cidrs</c> and in <c>Forwarding.TrustedProxies</c>.
+        /// </summary>
+        public const int MaxCidrs = 256;
+
+        /// <summary>
+        /// Maximum entries in each CORS list (<c>AllowedOrigins</c>, <c>AllowedMethods</c>, <c>AllowedHeaders</c>,
+        /// <c>ExposedHeaders</c>), endpoint or global.
+        /// </summary>
+        public const int MaxCorsListEntries = 128;
+
+        /// <summary>
+        /// Maximum entries in an origin's <c>HealthCheckRules.Headers</c>.
+        /// </summary>
+        public const int MaxHealthCheckHeaders = 64;
+
+        /// <summary>
+        /// Maximum entries in a credential's <c>ApiKeyEndpoints</c>.
+        /// </summary>
+        public const int MaxApiKeyEndpoints = 256;
+
+        /// <summary>
+        /// Maximum entries in <c>Compression.ContentTypes</c>.
+        /// </summary>
+        public const int MaxCompressionContentTypes = 64;
+
+        /// <summary>
+        /// Maximum entries in <c>Cache.VaryHeaders</c>.
+        /// </summary>
+        public const int MaxCacheVaryHeaders = 16;
+
+        #endregion
+
         #region Public-Methods
 
         /// <summary>
@@ -25,6 +101,24 @@ namespace Switchboard.Core.Policies
         {
             ArgumentNullException.ThrowIfNull(policies);
             List<string> errors = new List<string>();
+
+            // Embedded lists have fixed maximum sizes, so a single endpoint record stays bounded.
+            CheckCount(errors, "Hosts", policies.Hosts.Count, MaxHosts);
+            CheckCount(errors, "MatchConditions", policies.MatchConditions.Count, MaxMatchConditions);
+            CheckCount(errors, "HeaderRules", policies.HeaderRules.Count, MaxHeaderRules);
+            CheckCount(errors, "PinningRules", policies.PinningRules.Count, MaxPinningRules);
+            for (int i = 0; i < policies.PinningRules.Count; i++)
+                CheckCount(errors, "PinningRules[" + i + "].Values", policies.PinningRules[i].Values.Count, MaxPinningValues);
+            CheckCount(errors, "Authentication.ApiKey.Keys", policies.Authentication.ApiKey.Keys.Count, MaxApiKeys);
+            CheckCount(errors, "Authentication.Jwt.ValidIssuers", policies.Authentication.Jwt.ValidIssuers.Count, MaxJwtListEntries);
+            CheckCount(errors, "Authentication.Jwt.ValidAudiences", policies.Authentication.Jwt.ValidAudiences.Count, MaxJwtListEntries);
+            CheckCount(errors, "Authentication.Jwt.AllowedAlgorithms", policies.Authentication.Jwt.AllowedAlgorithms.Count, MaxJwtListEntries);
+            CheckCount(errors, "Authentication.Jwt.ForwardClaims", policies.Authentication.Jwt.ForwardClaims.Count, MaxJwtListEntries);
+            CheckCount(errors, "RetryPolicy.RetryOnStatusCodes", policies.RetryPolicy.RetryOnStatusCodes.Count, MaxRetryStatusCodes);
+            CheckCount(errors, "IpFilter.Cidrs", policies.IpFilter.Cidrs.Count, MaxCidrs);
+            CheckCount(errors, "Compression.ContentTypes", policies.Compression.ContentTypes.Count, MaxCompressionContentTypes);
+            CheckCount(errors, "Cache.VaryHeaders", policies.Cache.VaryHeaders.Count, MaxCacheVaryHeaders);
+            CheckCorsCounts(errors, "Cors", policies.Cors);
 
             foreach (string host in policies.Hosts)
             {
@@ -120,6 +214,19 @@ namespace Switchboard.Core.Policies
             if (policies.Maintenance.Body != null && !HeaderTemplate.Validate(policies.Maintenance.Body, out string? mUnknown))
                 errors.Add("Maintenance body uses unknown template variable '{" + mUnknown + "}'.");
 
+            if (policies.Compression.Enabled && policies.Compression.ContentTypes.Count == 0)
+                errors.Add("Compression is enabled but ContentTypes is empty, so nothing would be compressed.");
+            foreach (string ct in policies.Compression.ContentTypes)
+            {
+                if (!IsContentTypePattern(ct))
+                    errors.Add("Compression content type '" + ct + "' must be type/subtype, type/*, or type/*+suffix.");
+            }
+
+            foreach (string name in policies.Cache.VaryHeaders)
+            {
+                if (!IsToken(name)) errors.Add("Cache vary header '" + name + "' is not a valid header name.");
+            }
+
             foreach (int code in policies.RetryPolicy.RetryOnStatusCodes)
             {
                 if (code < 100 || code > 599) errors.Add("Retry status code " + code + " is not a valid HTTP status code.");
@@ -150,10 +257,23 @@ namespace Switchboard.Core.Policies
         /// <exception cref="ArgumentNullException">Thrown when policies is null.</exception>
         public static List<string> ValidateOrigin(IOriginPolicies policies)
         {
+            return ValidateOrigin(policies, null);
+        }
+
+        /// <summary>
+        /// Validate an origin's policies, including checks that depend on whether the origin uses TLS.
+        /// </summary>
+        /// <param name="policies">Origin policies.</param>
+        /// <param name="secure">True for an https origin, false for http, null when unknown (scheme checks skipped).</param>
+        /// <returns>Error messages; empty when valid.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when policies is null.</exception>
+        public static List<string> ValidateOrigin(IOriginPolicies policies, bool? secure)
+        {
             ArgumentNullException.ThrowIfNull(policies);
             List<string> errors = new List<string>();
 
             HealthCheckRules h = policies.HealthCheckRules;
+            CheckCount(errors, "HealthCheckRules.Headers", h.Headers.Count, MaxHealthCheckHeaders);
             if (!String.IsNullOrWhiteSpace(h.ExpectedStatusCodes) && !StatusCodeSet.TryParse(h.ExpectedStatusCodes, out _, out string? statusError))
                 errors.Add("Health check ExpectedStatusCodes is not valid: " + statusError);
             foreach (string name in h.Headers.Keys)
@@ -162,6 +282,9 @@ namespace Switchboard.Core.Policies
             }
             if (h.HostHeader != null && (h.HostHeader.Trim().Length == 0 || h.HostHeader.Contains(' ')))
                 errors.Add("Health check HostHeader is not valid.");
+
+            if (secure == false && policies.Connection.Protocol == OriginProtocolEnum.Http3)
+                errors.Add("Connection Protocol Http3 requires an https origin (Ssl true); HTTP/3 runs over QUIC with TLS.");
 
             return errors;
         }
@@ -179,12 +302,14 @@ namespace Switchboard.Core.Policies
 
             if (forwarding != null)
             {
+                CheckCount(errors, "Forwarding.TrustedProxies", forwarding.TrustedProxies.Count, MaxCidrs);
                 foreach (string cidr in forwarding.TrustedProxies)
                 {
                     if (!IpAddressMatcher.TryParseEntry(cidr, out _)) errors.Add("Trusted proxy '" + cidr + "' is not a valid address or CIDR range.");
                 }
             }
 
+            CheckCorsCounts(errors, "Cors", cors);
             errors.AddRange(CorsEvaluator.Validate(cors));
 
             if (errorResponses != null)
@@ -199,6 +324,19 @@ namespace Switchboard.Core.Policies
                 }
             }
 
+            return errors;
+        }
+
+        /// <summary>
+        /// Validate the embedded lists of a credential: <c>ApiKeyEndpoints</c> holds at most
+        /// <see cref="MaxApiKeyEndpoints"/> entries.
+        /// </summary>
+        /// <param name="apiKeyEndpoints">The credential's ApiKeyEndpoints; null is treated as empty.</param>
+        /// <returns>Error messages; empty when valid.</returns>
+        public static List<string> ValidateCredential(IReadOnlyCollection<string>? apiKeyEndpoints)
+        {
+            List<string> errors = new List<string>();
+            CheckCount(errors, "ApiKeyEndpoints", apiKeyEndpoints?.Count ?? 0, MaxApiKeyEndpoints);
             return errors;
         }
 
@@ -218,9 +356,44 @@ namespace Switchboard.Core.Policies
             return true;
         }
 
+        /// <summary>
+        /// Whether a value is a compressible content type pattern: <c>type/subtype</c>, <c>type/*</c>,
+        /// <c>type/*+suffix</c>, or <c>*/*</c>.
+        /// </summary>
+        /// <param name="value">Value; may be null.</param>
+        /// <returns>True when valid.</returns>
+        public static bool IsContentTypePattern(string? value)
+        {
+            if (String.IsNullOrWhiteSpace(value)) return false;
+            string v = value.Trim();
+            int slash = v.IndexOf('/');
+            if (slash <= 0 || slash == v.Length - 1 || v.IndexOf('/', slash + 1) >= 0) return false;
+            string type = v.Substring(0, slash);
+            string sub = v.Substring(slash + 1);
+            if (type == "*") return sub == "*";
+            if (!IsToken(type) || type.Contains('*')) return false;
+            if (sub == "*") return true;
+            if (sub.StartsWith("*+", StringComparison.Ordinal)) return sub.Length > 2 && IsToken(sub.Substring(2)) && !sub.Substring(2).Contains('*');
+            return IsToken(sub) && !sub.Contains('*');
+        }
+
         #endregion
 
         #region Private-Methods
+
+        private static void CheckCount(List<string> errors, string field, int count, int max)
+        {
+            if (count > max) errors.Add(field + " has " + count + " entries; the maximum is " + max + ".");
+        }
+
+        private static void CheckCorsCounts(List<string> errors, string label, CorsPolicy? cors)
+        {
+            if (cors == null) return;
+            CheckCount(errors, label + ".AllowedOrigins", cors.AllowedOrigins.Count, MaxCorsListEntries);
+            CheckCount(errors, label + ".AllowedMethods", cors.AllowedMethods.Count, MaxCorsListEntries);
+            CheckCount(errors, label + ".AllowedHeaders", cors.AllowedHeaders.Count, MaxCorsListEntries);
+            CheckCount(errors, label + ".ExposedHeaders", cors.ExposedHeaders.Count, MaxCorsListEntries);
+        }
 
         private static void ValidateKeySource(List<string> errors, string label, RequestKeySourceEnum source, string? name)
         {

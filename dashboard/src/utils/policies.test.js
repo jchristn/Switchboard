@@ -33,6 +33,12 @@ import {
   defaultCors,
   defaultRateLimit,
   ERROR_TEMPLATE_VARIABLES,
+  DEFAULT_COMPRESSION_CONTENT_TYPES,
+  validateResponseCacheSettings,
+  validateAcmeSettings,
+  isCertifiableHostName,
+  negotiateEncoding,
+  isContentTypePattern,
 } from './policies';
 
 // Translation stub: returns "key" or "key|{json params}" so assertions can check both.
@@ -541,7 +547,7 @@ describe('origin policies', () => {
     const p = normalizeOriginPolicies({ identifier: 'o', extra: 1, healthCheckRules: { bodyContains: 'ok', future: true } });
     expect(p.extra).toBe(1);
     expect(p.healthCheckRules).toEqual({ expectedStatusCodes: null, bodyContains: 'ok', headers: {}, hostHeader: null, port: 0, timeoutMs: 1000, future: true });
-    expect(p.connection).toEqual({ dnsRefreshSeconds: 300, idleConnectionSeconds: 90, maxConnections: 0 });
+    expect(p.connection).toEqual({ dnsRefreshSeconds: 300, idleConnectionSeconds: 90, maxConnections: 0, protocol: 'Http11', protocolFallback: true });
   });
 
   it('builds a payload with blank strings nulled and numbers coerced', () => {
@@ -550,11 +556,16 @@ describe('origin policies', () => {
       connection: { dnsRefreshSeconds: '', idleConnectionSeconds: 5, maxConnections: '' },
     });
     expect(p.healthCheckRules).toEqual({ expectedStatusCodes: null, bodyContains: null, headers: { 'X-Probe': '1' }, hostHeader: null, port: 0, timeoutMs: 1000 });
-    expect(p.connection).toEqual({ dnsRefreshSeconds: 300, idleConnectionSeconds: 5, maxConnections: 0 });
+    expect(p.connection).toEqual({ dnsRefreshSeconds: 300, idleConnectionSeconds: 5, maxConnections: 0, protocol: 'Http11', protocolFallback: true });
   });
 
   it('validates status codes, probe headers, host header, and ranges', () => {
     expect(validateOriginPolicies({}, t)).toEqual([]);
+    expect(keysOf(validateOriginPolicies({ ssl: false, connection: { protocol: 'Http3' } }, t))).toEqual(['policies.v.http3NeedsSsl']);
+    expect(validateOriginPolicies({ ssl: true, connection: { protocol: 'Http3' } }, t)).toEqual([]);
+    expect(validateOriginPolicies({ ssl: false, connection: { protocol: 'Http2' } }, t)).toEqual([]);
+    expect(buildOriginPayload({ connection: { protocol: 'Bogus', protocolFallback: 0 } }).connection).toMatchObject({ protocol: 'Http11', protocolFallback: true });
+    expect(buildOriginPayload({ connection: { protocol: 'MatchClient', protocolFallback: false } }).connection).toMatchObject({ protocol: 'MatchClient', protocolFallback: false });
     expect(validateOriginPolicies({ healthCheckRules: { expectedStatusCodes: '200-299,301' } }, t)).toEqual([]);
     expect(
       keysOf(
@@ -665,8 +676,9 @@ describe('activePolicyBadges / sectionSummary', () => {
       ipFilter: { enabled: true },
       affinity: { cookie: { enabled: true } },
       authentication: { apiKey: { enabled: true }, jwt: { enabled: true } },
+      compression: { enabled: true },
     }).map((b) => b.key);
-    expect(badges).toEqual(['auth', 'rateLimit', 'maintenance', 'cors', 'pinning', 'ipFilter', 'affinity', 'hosts', 'headerRules']);
+    expect(badges).toEqual(['auth', 'rateLimit', 'compression', 'maintenance', 'cors', 'pinning', 'ipFilter', 'affinity', 'hosts', 'headerRules']);
   });
 
   it('distinguishes API key and JWT, and skips disabled CORS/pinning', () => {
@@ -686,5 +698,152 @@ describe('activePolicyBadges / sectionSummary', () => {
     expect(s).toMatchObject({ hosts: 2, match: 1, headers: 0, rateLimit: false, cors: false, retry: true, timeouts: false, pinning: 0 });
     expect(sectionSummary({}).cors).toBeNull();
     expect(sectionSummary({ timeouts: { idleTimeoutMs: 5 } }).timeouts).toBe(true);
+  });
+});
+
+describe('compression', () => {
+  it('normalizes to the server defaults and drops unknown or duplicate encodings', () => {
+    const c = normalizeEndpointPolicies({}).compression;
+    expect(c).toEqual({
+      enabled: false,
+      encodings: ['Brotli', 'Gzip'],
+      level: 'Fastest',
+      minSizeBytes: 1024,
+      contentTypes: DEFAULT_COMPRESSION_CONTENT_TYPES,
+      compressStreaming: true,
+    });
+    expect(normalizeEndpointPolicies({ compression: { encodings: ['Gzip', 'Zstd', 'Gzip', 'Deflate'] } }).compression.encodings).toEqual(['Gzip', 'Deflate']);
+  });
+
+  it('builds a payload with trimmed, lower-cased types and a coerced size', () => {
+    const payload = buildEndpointPayload({ compression: { enabled: true, encodings: [], minSizeBytes: '', contentTypes: [' Application/JSON ', ''] } });
+    expect(payload.compression).toMatchObject({ enabled: true, encodings: ['Brotli', 'Gzip'], minSizeBytes: 1024, contentTypes: ['application/json'] });
+  });
+
+  it('negotiates like the server', () => {
+    const both = ['Brotli', 'Gzip'];
+    expect(negotiateEncoding('gzip, deflate, br, zstd', both)).toBe('Brotli');
+    expect(negotiateEncoding('gzip, deflate, br', ['Gzip', 'Brotli'])).toBe('Gzip');
+    expect(negotiateEncoding('br;q=0.5, gzip', both)).toBe('Gzip');
+    expect(negotiateEncoding('x-gzip', both)).toBe('Gzip');
+    expect(negotiateEncoding('*', both)).toBe('Brotli');
+    expect(negotiateEncoding('*;q=0, gzip', both)).toBe('Gzip');
+    expect(negotiateEncoding('br;q=0, gzip;q=0', both)).toBeNull();
+    expect(negotiateEncoding('identity', both)).toBeNull();
+    expect(negotiateEncoding('', both)).toBeNull();
+    expect(negotiateEncoding(null, both)).toBeNull();
+    expect(negotiateEncoding('gzip', [])).toBeNull();
+  });
+
+  it('recognizes content type patterns', () => {
+    ['text/*', 'application/json', 'application/*+json', 'image/svg+xml', '*/*'].forEach((v) => expect(isContentTypePattern(v), v).toBe(true));
+    ['json', '*/json', 'text/', '/json', 'a/b/c', 'application/*+', 'application/x*y', 'text/plain; charset=utf-8', ''].forEach((v) =>
+      expect(isContentTypePattern(v), v).toBe(false)
+    );
+  });
+
+  it('validates types, an empty list while enabled, the list size, and the minimum size', () => {
+    expect(validateEndpointPolicies({ compression: { enabled: true } }, t)).toEqual([]);
+    expect(keysOf(validateEndpointPolicies({ compression: { contentTypes: ['json'] } }, t))).toEqual(['policies.v.compressionType']);
+    expect(keysOf(validateEndpointPolicies({ compression: { enabled: true, contentTypes: [] } }, t))).toEqual(['policies.v.compressionTypesEmpty']);
+    expect(validateEndpointPolicies({ compression: { enabled: false, contentTypes: [] } }, t)).toEqual([]);
+    const many = Array.from({ length: 65 }, (_, i) => `application/x-${i}`);
+    expect(keysOf(validateEndpointPolicies({ compression: { contentTypes: many } }, t))).toEqual(['policies.v.compressionTypesTooMany']);
+    expect(keysOf(validateEndpointPolicies({ compression: { minSizeBytes: -1 } }, t))).toEqual(['policies.v.range']);
+  });
+
+  it('flags the section and the badge only when enabled', () => {
+    expect(sectionSummary({}).compression).toBe(false);
+    expect(sectionSummary({ compression: { enabled: true } }).compression).toBe(true);
+    expect(activePolicyBadges({ compression: { enabled: true } })).toEqual([{ key: 'compression', tone: 'info' }]);
+  });
+});
+
+describe('cache', () => {
+  it('normalizes to the server defaults', () => {
+    expect(normalizeEndpointPolicies({}).cache).toEqual({
+      enabled: false,
+      maxEntryBytes: 1048576,
+      defaultTtlSeconds: 0,
+      varyHeaders: [],
+      cacheAuthenticated: false,
+      staleRetentionSeconds: 3600,
+      coalesceMisses: true,
+    });
+    expect(normalizeEndpointPolicies({ cache: { varyHeaders: null, enabled: true } }).cache).toMatchObject({ enabled: true, varyHeaders: [] });
+  });
+
+  it('builds a payload with trimmed vary headers and coerced numbers', () => {
+    const payload = buildEndpointPayload({ cache: { enabled: true, varyHeaders: [' X-Tenant ', ''], maxEntryBytes: '', defaultTtlSeconds: '30', staleRetentionSeconds: '' } });
+    expect(payload.cache).toEqual({
+      enabled: true,
+      maxEntryBytes: 1048576,
+      defaultTtlSeconds: 30,
+      varyHeaders: ['X-Tenant'],
+      cacheAuthenticated: false,
+      staleRetentionSeconds: 3600,
+      coalesceMisses: true,
+    });
+  });
+
+  it('validates vary header names, their count, and the ranges', () => {
+    expect(validateEndpointPolicies({ cache: { enabled: true, varyHeaders: ['X-Tenant'] } }, t)).toEqual([]);
+    expect(keysOf(validateEndpointPolicies({ cache: { varyHeaders: ['bad header'] } }, t))).toEqual(['policies.v.cacheVaryHeader']);
+    const many = Array.from({ length: 17 }, (_, i) => `X-H${i}`);
+    expect(keysOf(validateEndpointPolicies({ cache: { varyHeaders: many } }, t))).toEqual(['policies.v.cacheVaryTooMany']);
+    expect(keysOf(validateEndpointPolicies({ cache: { maxEntryBytes: 0 } }, t))).toEqual(['policies.v.range']);
+    expect(keysOf(validateEndpointPolicies({ cache: { defaultTtlSeconds: -1 } }, t))).toEqual(['policies.v.range']);
+    expect(keysOf(validateEndpointPolicies({ cache: { staleRetentionSeconds: 604801 } }, t))).toEqual(['policies.v.range']);
+  });
+
+  it('flags the section and the badge only when enabled', () => {
+    expect(sectionSummary({}).cache).toBe(false);
+    expect(sectionSummary({ cache: { enabled: true } }).cache).toBe(true);
+    expect(activePolicyBadges({ cache: { enabled: true } })).toEqual([{ key: 'cache', tone: 'info' }]);
+  });
+
+  it('accepts only host names HTTP-01 can certify', () => {
+    for (const ok of ['example.com', 'WWW.Example.com', 'a-b.example.co.uk', 'example.com.']) expect(isCertifiableHostName(ok)).toBe(true);
+    for (const bad of ['', '*.example.com', '10.0.0.1', '::1', 'bad_name.example', '-a.example.com', 'a..example.com', 'x'.repeat(64) + '.com', 'localhost', 'intranet.'])
+      expect(isCertifiableHostName(bad)).toBe(false);
+  });
+
+  it('validates automatic TLS settings', () => {
+    expect(validateAcmeSettings(undefined, t)).toEqual([]);
+    expect(validateAcmeSettings({ enable: false, directoryUrl: '' }, t)).toEqual([]);
+    expect(validateAcmeSettings({ enable: true, directoryUrl: 'https://acme-v02.api.letsencrypt.org/directory', acceptTermsOfService: true, hostNames: ['example.com'] }, t)).toEqual([]);
+    expect(keysOf(validateAcmeSettings({ enable: true, directoryUrl: 'http://x/dir', acceptTermsOfService: false }, t))).toEqual(['policies.v.acmeDirectoryUrl', 'policies.v.acmeTerms']);
+    expect(keysOf(validateAcmeSettings({ hostNames: ['*.example.com'] }, t))).toEqual(['policies.v.acmeHostName']);
+    expect(keysOf(validateAcmeSettings({ externalAccountKeyId: 'kid' }, t))).toEqual(['policies.v.acmeEab']);
+    expect(validateAcmeSettings({ externalAccountKeyId: 'kid', externalAccountHmacKey: '********' }, t)).toEqual([]);
+    expect(keysOf(validateAcmeSettings({ keyType: 'Dsa' }, t))).toEqual(['policies.v.acmeKeyType']);
+    expect(keysOf(validateAcmeSettings({ renewBeforeDays: 90, httpChallengePort: 0 }, t))).toEqual(['policies.v.range', 'policies.v.range']);
+    expect(validateAcmeSettings({ httpsRedirectPort: 0 }, t)).toEqual([]);
+    expect(keysOf(validateAcmeSettings({ httpsRedirectPort: 70000 }, t))).toEqual(['policies.v.range']);
+  });
+
+  it('validates the global store settings', () => {
+    expect(validateResponseCacheSettings(undefined, t)).toEqual([]);
+    expect(validateResponseCacheSettings({ store: 'Memory', memoryMaxBytes: 67108864 }, t)).toEqual([]);
+    expect(validateResponseCacheSettings({ store: 'PepperX', pepperX: { url: 'http://pepperx:8000', container: 'c', timeoutMs: 2000 } }, t)).toEqual([]);
+    expect(keysOf(validateResponseCacheSettings({ store: 'Valkey' }, t))).toEqual(['policies.v.cacheStore']);
+    expect(validateResponseCacheSettings({ store: 'Redis', redis: { endpoint: 'redis:6379', database: 0, keyPrefix: 'sb:', timeoutMs: 2000 } }, t)).toEqual([]);
+    expect(keysOf(validateResponseCacheSettings({ store: 'Redis', redis: { endpoint: '  ' } }, t))).toEqual(['policies.v.cacheRedisEndpoint']);
+    expect(keysOf(validateResponseCacheSettings({ store: 'Redis', redis: { endpoint: 'r:6379', database: 256, timeoutMs: 99 } }, t))).toEqual([
+      'policies.v.range',
+      'policies.v.range',
+    ]);
+    // A Redis endpoint is not required while another store is selected.
+    expect(validateResponseCacheSettings({ store: 'PepperX', pepperX: { url: 'http://p:8000', container: 'c' }, redis: { endpoint: '' } }, t)).toEqual([]);
+    expect(keysOf(validateResponseCacheSettings({ store: 'Memory', memoryMaxBytes: 10 }, t))).toEqual(['policies.v.range']);
+    expect(keysOf(validateResponseCacheSettings({ store: 'PepperX', pepperX: { url: 'pepperx:8000', container: '' } }, t))).toEqual([
+      'policies.v.cachePepperXUrl',
+      'policies.v.cachePepperXContainer',
+    ]);
+    expect(keysOf(validateResponseCacheSettings({ store: 'Memory', pepperX: { timeoutMs: 50 } }, t))).toEqual(['policies.v.range']);
+    // A PepperX URL is not required while the memory store is selected.
+    expect(validateResponseCacheSettings({ store: 'Memory', pepperX: { url: '' } }, t)).toEqual([]);
+    expect(keysOf(validateGlobalPolicies({ responseCache: { store: 'Valkey' } }, t))).toEqual(['policies.v.cacheStore']);
+    expect(keysOf(validateGlobalPolicies({ responseCache: { store: 'Redis', redis: { endpoint: '' } } }, t))).toEqual(['policies.v.cacheRedisEndpoint']);
   });
 });

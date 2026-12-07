@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { createElement, useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Icons, CopyButton } from '../ui';
+import { Icons, CopyButton, ActionMenu } from '../ui';
+import { ChangePasswordModal } from '../ChangePassword';
 import LanguageSelector from './LanguageSelector';
 import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
@@ -14,9 +15,13 @@ const DISCORD_URL = 'https://discord.gg/tRAN8HgvK5';
 function Topbar() {
   const { t } = useTranslation();
   const location = useLocation();
-  const { toggleSidebar, theme, toggleTheme } = useApp();
-  const { serverUrl, currentUser, isAdmin, apiClient, disconnect } = useAuth();
+  const { toggleSidebar, sidebarCollapsed, theme, toggleTheme } = useApp();
+  const { serverUrl, currentUser, isAdmin, apiClient, disconnect, signOut, isSession } = useAuth();
+  const { showSuccess } = useApp();
   const [health, setHealth] = useState('checking');
+  const [changingPassword, setChangingPassword] = useState(false);
+  const doSignOut = signOut || disconnect;
+  const userLabel = currentUser?.username || currentUser?.email || '';
 
   const meta = metaForPath(location.pathname);
   // Keep the browser tab title in sync with the active page; the page title/subtitle themselves are
@@ -53,6 +58,13 @@ function Topbar() {
         ? t('topbar.unreachable')
         : t('topbar.checking');
 
+  const healthTip =
+    health === 'healthy'
+      ? t('topbar.healthyTip')
+      : health === 'unreachable'
+        ? t('topbar.unreachableTip')
+        : t('topbar.checkingTip');
+
   return (
     <header className="sb-topbar">
       <div className="sb-topbar-left">
@@ -60,28 +72,68 @@ function Topbar() {
           type="button"
           className="sb-icon-btn"
           onClick={toggleSidebar}
-          aria-label={t('nav.collapse')}
-          title={t('nav.collapse')}
+          aria-label={sidebarCollapsed ? t('nav.expand') : t('nav.collapse')}
+          aria-expanded={!sidebarCollapsed}
+          title={sidebarCollapsed ? t('nav.expandTip') : t('nav.collapseTip')}
         >
           <Icons.Menu size={20} />
         </button>
+
+        {serverUrl && (
+          <span className="sb-topbar-chip" data-testid="topbar-server">
+            <code className="sb-chip-value" title={t('topbar.serverTip', { url: serverUrl })}>
+              {serverUrl}
+            </code>
+            <CopyButton value={serverUrl} title={t('topbar.copyServerTip', { url: serverUrl })} size={14} />
+          </span>
+        )}
       </div>
 
       <div className="sb-topbar-right">
-        <span className={`sb-health sb-health--${health}`} title={healthLabel}>
+        <span className={`sb-health sb-health--${health}`} title={healthTip}>
           <span className="sb-health-dot" aria-hidden="true" />
           <span className="sb-health-label">{healthLabel}</span>
         </span>
 
-        <span className="sb-topbar-chip" title={t('topbar.server')}>
-          <code className="sb-chip-value">{serverUrl}</code>
-          <CopyButton value={serverUrl} title={t('topbar.copyServer')} size={14} />
-        </span>
-
         {currentUser && (
-          <span className={`sb-role-pill${isAdmin ? ' is-admin' : ''}`}>
+          <span
+            className={`sb-role-pill${isAdmin ? ' is-admin' : ''}`}
+            title={isAdmin ? t('topbar.roleAdminTip') : t('topbar.roleReadOnlyTip')}
+          >
             {isAdmin ? t('topbar.roleAdmin') : t('topbar.roleReadOnly')}
           </span>
+        )}
+
+        {currentUser && (
+          <ActionMenu
+            label={t('topbar.userMenu')}
+            triggerTip={isSession ? t('topbar.userMenuSessionTip', { name: userLabel }) : t('topbar.userMenuTokenTip', { name: userLabel })}
+            buttonClassName="sb-user-menu"
+            trigger={
+              <>
+                <Icons.User size={16} />
+                {userLabel && <span className="sb-user-menu__name">{userLabel}</span>}
+              </>
+            }
+            items={[
+              {
+                key: 'changePassword',
+                label: t('topbar.changePassword'),
+                tooltip: t('topbar.changePasswordTip'),
+                icon: createElement(Icons.Lock, { size: 16 }),
+                onClick: () => setChangingPassword(true),
+                hidden: !isSession,
+              },
+              {
+                key: 'signOut',
+                label: t('topbar.logout'),
+                tooltip: t('topbar.logoutTip'),
+                icon: createElement(Icons.Logout, { size: 16 }),
+                onClick: doSignOut,
+                danger: true,
+              },
+            ]}
+          />
         )}
 
         <a
@@ -90,7 +142,7 @@ function Topbar() {
           target="_blank"
           rel="noreferrer"
           aria-label={t('topbar.github')}
-          title={t('topbar.github')}
+          title={t('topbar.githubTip')}
         >
           <Icons.Github size={18} />
         </a>
@@ -101,7 +153,7 @@ function Topbar() {
           target="_blank"
           rel="noreferrer"
           aria-label={t('topbar.discord')}
-          title={t('topbar.discord')}
+          title={t('topbar.discordTip')}
         >
           <Icons.Discord size={18} />
         </a>
@@ -113,7 +165,7 @@ function Topbar() {
           className="sb-icon-btn"
           onClick={toggleTheme}
           aria-label={t('topbar.toggleTheme')}
-          title={t('topbar.toggleTheme')}
+          title={theme === 'dark' ? t('topbar.toLightTip') : t('topbar.toDarkTip')}
         >
           {theme === 'dark' ? <Icons.Sun size={18} /> : <Icons.Moon size={18} />}
         </button>
@@ -121,13 +173,21 @@ function Topbar() {
         <button
           type="button"
           className="sb-icon-btn sb-icon-btn--danger"
-          onClick={disconnect}
+          onClick={doSignOut}
           aria-label={t('topbar.logout')}
-          title={t('topbar.logout')}
+          title={t('topbar.logoutTip')}
         >
           <Icons.Logout size={18} />
         </button>
       </div>
+      <ChangePasswordModal
+        open={changingPassword}
+        onClose={() => setChangingPassword(false)}
+        onDone={() => {
+          setChangingPassword(false);
+          showSuccess?.(t('changePassword.done'));
+        }}
+      />
     </header>
   );
 }

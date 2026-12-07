@@ -43,11 +43,17 @@ namespace Switchboard.Core.Client.Implementations
             if (mapping == null)
                 throw new ArgumentNullException(nameof(mapping));
 
+            if (String.IsNullOrEmpty(mapping.EndpointIdentifier))
+                throw new ArgumentException("EndpointIdentifier cannot be empty.", nameof(mapping));
+
+            if (String.IsNullOrEmpty(mapping.OriginIdentifier))
+                throw new ArgumentException("OriginIdentifier cannot be empty.", nameof(mapping));
+
             if (mapping.EndpointGUID == Guid.Empty)
-                throw new ArgumentException("EndpointGUID cannot be empty.", nameof(mapping));
+                mapping.EndpointGUID = DeterministicGuid.FromString(mapping.EndpointIdentifier);
 
             if (mapping.OriginGUID == Guid.Empty)
-                throw new ArgumentException("OriginGUID cannot be empty.", nameof(mapping));
+                mapping.OriginGUID = DeterministicGuid.FromString(mapping.OriginIdentifier);
 
             mapping.CreatedUtc = DateTime.UtcNow;
 
@@ -61,68 +67,18 @@ namespace Switchboard.Core.Client.Implementations
         }
 
         /// <inheritdoc />
-        public async Task<List<EndpointOriginMapping>> GetByEndpointGuidAsync(Guid endpointGuid, CancellationToken token = default)
+        public async Task<EnumerationResult<EndpointOriginMapping>> EnumerateAsync(MappingEnumerationQuery? query = null, CancellationToken token = default)
         {
-            return await _Database.SelectAsync<EndpointOriginMapping>(
-                m => m.EndpointGUID == endpointGuid,
-                token).ConfigureAwait(false);
-        }
+            EnumerationResult<EndpointOriginMapping> result = await _Database.EnumerateAsync<EndpointOriginMapping>(query ?? new MappingEnumerationQuery(), token).ConfigureAwait(false);
 
-        /// <inheritdoc />
-        public async Task<List<EndpointOriginMapping>> GetByOriginGuidAsync(Guid originGuid, CancellationToken token = default)
-        {
-            return await _Database.SelectAsync<EndpointOriginMapping>(
-                m => m.OriginGUID == originGuid,
-                token).ConfigureAwait(false);
-        }
-
-        /// <inheritdoc />
-        public async Task<List<OriginServerConfig>> GetOriginsForEndpointAsync(Guid endpointGuid, CancellationToken token = default)
-        {
-            List<EndpointOriginMapping> mappings = await GetByEndpointGuidAsync(endpointGuid, token).ConfigureAwait(false);
-            List<OriginServerConfig> origins = new List<OriginServerConfig>();
-
-            foreach (EndpointOriginMapping mapping in mappings)
+            // GUIDs are not stored; they are derived from the identifiers.
+            foreach (EndpointOriginMapping item in result.Objects)
             {
-                OriginServerConfig? origin = await _Database.SelectByGuidAsync<OriginServerConfig>(mapping.OriginGUID, token).ConfigureAwait(false);
-                if (origin != null)
-                {
-                    origins.Add(origin);
-                }
+                item.EndpointGUID = DeterministicGuid.FromString(item.EndpointIdentifier);
+                item.OriginGUID = DeterministicGuid.FromString(item.OriginIdentifier);
             }
 
-            return origins;
-        }
-
-        /// <inheritdoc />
-        public async Task<List<ApiEndpointConfig>> GetEndpointsForOriginAsync(Guid originGuid, CancellationToken token = default)
-        {
-            List<EndpointOriginMapping> mappings = await GetByOriginGuidAsync(originGuid, token).ConfigureAwait(false);
-            List<ApiEndpointConfig> endpoints = new List<ApiEndpointConfig>();
-
-            foreach (EndpointOriginMapping mapping in mappings)
-            {
-                ApiEndpointConfig? endpoint = await _Database.SelectByGuidAsync<ApiEndpointConfig>(mapping.EndpointGUID, token).ConfigureAwait(false);
-                if (endpoint != null)
-                {
-                    endpoints.Add(endpoint);
-                }
-            }
-
-            return endpoints;
-        }
-
-        /// <inheritdoc />
-        public async Task<List<EndpointOriginMapping>> GetAllAsync(int skip = 0, int? take = null, CancellationToken token = default)
-        {
-            List<EndpointOriginMapping> mappings = await _Database.SelectAllAsync<EndpointOriginMapping>(token).ConfigureAwait(false);
-
-            IEnumerable<EndpointOriginMapping> result = mappings.Skip(skip);
-
-            if (take.HasValue)
-                result = result.Take(take.Value);
-
-            return result.ToList();
+            return result;
         }
 
         /// <inheritdoc />
@@ -138,28 +94,24 @@ namespace Switchboard.Core.Client.Implementations
         /// <inheritdoc />
         public async Task DeleteByEndpointGuidAsync(Guid endpointGuid, CancellationToken token = default)
         {
-            List<EndpointOriginMapping> mappings = await GetByEndpointGuidAsync(endpointGuid, token).ConfigureAwait(false);
-            foreach (EndpointOriginMapping mapping in mappings)
-            {
-                await _Database.DeleteAsync(mapping, token).ConfigureAwait(false);
-            }
+            await _Database.DeleteAsync<EndpointOriginMapping>(
+                m => DeterministicGuid.FromString(m.EndpointIdentifier) == endpointGuid,
+                token).ConfigureAwait(false);
         }
 
         /// <inheritdoc />
         public async Task DeleteByOriginGuidAsync(Guid originGuid, CancellationToken token = default)
         {
-            List<EndpointOriginMapping> mappings = await GetByOriginGuidAsync(originGuid, token).ConfigureAwait(false);
-            foreach (EndpointOriginMapping mapping in mappings)
-            {
-                await _Database.DeleteAsync(mapping, token).ConfigureAwait(false);
-            }
+            await _Database.DeleteAsync<EndpointOriginMapping>(
+                m => DeterministicGuid.FromString(m.OriginIdentifier) == originGuid,
+                token).ConfigureAwait(false);
         }
 
         /// <inheritdoc />
         public async Task<bool> ExistsAsync(Guid endpointGuid, Guid originGuid, CancellationToken token = default)
         {
             return await _Database.ExistsAsync<EndpointOriginMapping>(
-                m => m.EndpointGUID == endpointGuid && m.OriginGUID == originGuid,
+                m => DeterministicGuid.FromString(m.EndpointIdentifier) == endpointGuid && DeterministicGuid.FromString(m.OriginIdentifier) == originGuid,
                 token).ConfigureAwait(false);
         }
 

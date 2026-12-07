@@ -24,18 +24,25 @@ FilterGrid.propTypes = {
 
 // A labelled control. Associates the label with its input via a generated id when
 // `htmlFor` is not supplied by the caller.
-export function Field({ label, htmlFor, children, hint, className = '' }) {
+// `tooltip` is shown on hover over both the label and the control area.
+export function Field({ label, htmlFor, children, hint, tooltip, className = '' }) {
   const generatedId = useId();
   const controlId = htmlFor || generatedId;
   return (
     <div className={`sb-field ${className}`.trim()}>
       {label != null && (
-        <label className="sb-field__label" htmlFor={controlId}>
+        <label className="sb-field__label" htmlFor={controlId} title={tooltip}>
           {label}
         </label>
       )}
-      <div className="sb-field__control">{children}</div>
-      {hint && <div className="sb-field__hint">{hint}</div>}
+      <div className="sb-field__control" title={tooltip}>
+        {children}
+      </div>
+      {hint && (
+        <div className="sb-field__hint" title={tooltip}>
+          {hint}
+        </div>
+      )}
     </div>
   );
 }
@@ -45,6 +52,7 @@ Field.propTypes = {
   htmlFor: PropTypes.string,
   children: PropTypes.node,
   hint: PropTypes.node,
+  tooltip: PropTypes.string,
   className: PropTypes.string,
 };
 

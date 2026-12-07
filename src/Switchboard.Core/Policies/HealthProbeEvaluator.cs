@@ -54,7 +54,23 @@ namespace Switchboard.Core.Policies
         /// <returns>True when healthy.</returns>
         public static bool Evaluate(int statusCode, string? body, HealthCheckRules? rules, out string? failureReason)
         {
+            return Evaluate(statusCode, body, rules, out failureReason, out _);
+        }
+
+        /// <summary>
+        /// Evaluate a probe response, also returning a bounded failure code for metrics.
+        /// Without rules (or with an empty or invalid status set) any 2xx status is healthy.
+        /// </summary>
+        /// <param name="statusCode">HTTP status code.</param>
+        /// <param name="body">Response body text; may be null.</param>
+        /// <param name="rules">Rules; may be null.</param>
+        /// <param name="failureReason">Why the probe failed; null on success.</param>
+        /// <param name="failureCode">Bounded failure code (<c>status_mismatch</c>, <c>redirect</c>, or <c>body_mismatch</c>); null on success.</param>
+        /// <returns>True when healthy.</returns>
+        public static bool Evaluate(int statusCode, string? body, HealthCheckRules? rules, out string? failureReason, out string? failureCode)
+        {
             failureReason = null;
+            failureCode = null;
 
             StatusCodeSet? expected = null;
             if (rules != null && !String.IsNullOrWhiteSpace(rules.ExpectedStatusCodes))
@@ -65,6 +81,9 @@ namespace Switchboard.Core.Policies
             {
                 failureReason = "HTTP " + statusCode.ToString(CultureInfo.InvariantCulture)
                     + (expected != null ? " not in expected status codes " + rules!.ExpectedStatusCodes : "");
+                failureCode = statusCode >= 300 && statusCode <= 399
+                    ? Switchboard.Core.Telemetry.TelemetryLabels.HealthReason.Redirect
+                    : Switchboard.Core.Telemetry.TelemetryLabels.HealthReason.StatusMismatch;
                 return false;
             }
 
@@ -73,6 +92,7 @@ namespace Switchboard.Core.Policies
                 if (body == null || body.IndexOf(rules!.BodyContains!, StringComparison.Ordinal) < 0)
                 {
                     failureReason = "Response body does not contain expected text";
+                    failureCode = Switchboard.Core.Telemetry.TelemetryLabels.HealthReason.BodyMismatch;
                     return false;
                 }
             }

@@ -52,7 +52,7 @@ namespace Test.Shared
                     V6ModelUnitSuites.AssertEndpoint(read!, "by identifier");
                     ApiEndpointConfig? byGuid = await db.Client.ApiEndpoints.GetByGuidAsync(cfg.GUID);
                     V6ModelUnitSuites.AssertEndpoint(byGuid!, "by guid");
-                    List<ApiEndpointConfig> all = await db.Client.ApiEndpoints.GetAllAsync();
+                    List<ApiEndpointConfig> all = await db.Client.ApiEndpoints.AllAsync();
                     V6ModelUnitSuites.AssertEndpoint(all.Single(e => e.Identifier == "ep-full"), "get all");
                 }),
                 Case("EndpointDefaultsPersist", "An endpoint with default policies reads back with defaults (Cors inherits)", async db =>
@@ -107,7 +107,7 @@ namespace Test.Shared
                     OriginServerConfig? read = await db.Client.OriginServers.GetByIdentifierAsync("o-full");
                     V6ModelUnitSuites.AssertOrigin(read!, "by identifier");
                     Check.Equal(8001, read!.Port, "port intact");
-                    List<OriginServerConfig> all = await db.Client.OriginServers.GetAllAsync();
+                    List<OriginServerConfig> all = await db.Client.OriginServers.AllAsync();
                     V6ModelUnitSuites.AssertOrigin(all.Single(o => o.Identifier == "o-full"), "get all");
                 }),
                 Case("OriginUpdate", "Updating an origin persists policy changes and resets", async db =>

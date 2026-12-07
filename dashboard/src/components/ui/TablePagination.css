@@ -125,3 +125,19 @@
 .sb-pagination__refresh {
   margin-inline-start: var(--spacing-1);
 }
+
+.sb-pagination__refresh.is-loading svg {
+  animation: sb-pagination-spin 0.9s linear infinite;
+}
+
+@keyframes sb-pagination-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sb-pagination__refresh.is-loading svg {
+    animation: none;
+  }
+}

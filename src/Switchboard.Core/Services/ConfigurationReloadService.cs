@@ -127,12 +127,14 @@ namespace Switchboard.Core.Services
         /// <returns>True if settings were updated; false if nothing changed.</returns>
         public async Task<bool> ReloadAsync(CancellationToken token = default)
         {
-            List<OriginServerConfig> originConfigs = await _Client.OriginServers.GetAllAsync(null, 0, null, token).ConfigureAwait(false);
-            List<ApiEndpointConfig> endpointConfigs = await _Client.ApiEndpoints.GetAllAsync(null, 0, null, token).ConfigureAwait(false);
-            List<EndpointRoute> routes = await _Client.EndpointRoutes.GetAllAsync(0, null, token).ConfigureAwait(false);
-            List<EndpointOriginMapping> mappings = await _Client.EndpointOriginMappings.GetAllAsync(0, null, token).ConfigureAwait(false);
-            List<UrlRewrite> rewrites = await _Client.UrlRewrites.GetAllAsync(0, null, token).ConfigureAwait(false);
-            List<BlockedHeader> blockedHeaders = await _Client.BlockedHeaders.GetAllAsync(0, null, token).ConfigureAwait(false);
+            // The runtime configuration needs every row, so each table is read page by page (1000 rows per query)
+            // in creation order, which is the configuration order the gateway evaluates.
+            List<OriginServerConfig> originConfigs = await LoadAllAsync<EnumerationQuery, OriginServerConfig>(_Client.OriginServers.EnumerateAsync, token).ConfigureAwait(false);
+            List<ApiEndpointConfig> endpointConfigs = await LoadAllAsync<EnumerationQuery, ApiEndpointConfig>(_Client.ApiEndpoints.EnumerateAsync, token).ConfigureAwait(false);
+            List<EndpointRoute> routes = await LoadAllAsync<RouteEnumerationQuery, EndpointRoute>(_Client.EndpointRoutes.EnumerateAsync, token).ConfigureAwait(false);
+            List<EndpointOriginMapping> mappings = await LoadAllAsync<MappingEnumerationQuery, EndpointOriginMapping>(_Client.EndpointOriginMappings.EnumerateAsync, token).ConfigureAwait(false);
+            List<UrlRewrite> rewrites = await LoadAllAsync<RewriteEnumerationQuery, UrlRewrite>(_Client.UrlRewrites.EnumerateAsync, token).ConfigureAwait(false);
+            List<BlockedHeader> blockedHeaders = await LoadAllAsync<EnumerationQuery, BlockedHeader>(_Client.BlockedHeaders.EnumerateAsync, token).ConfigureAwait(false);
 
             string signature = ComputeSignature(originConfigs, endpointConfigs, routes, mappings, rewrites, blockedHeaders);
 
@@ -247,6 +249,16 @@ namespace Switchboard.Core.Services
 
         #region Private-Methods
 
+        private static async Task<List<T>> LoadAllAsync<TQuery, T>(
+            Func<TQuery, CancellationToken, Task<EnumerationResult<T>>> fetch,
+            CancellationToken token) where TQuery : EnumerationQuery, new()
+        {
+            List<T> items = new List<T>();
+            await foreach (T item in EnumerationPager.WalkAsync(fetch, EnumerationPager.CreationOrder<TQuery>(), token).ConfigureAwait(false))
+                items.Add(item);
+            return items;
+        }
+
         private async Task MonitorLoop(CancellationToken token)
         {
             while (!token.IsCancellationRequested)
@@ -294,7 +306,7 @@ namespace Switchboard.Core.Services
                 foreach (OriginServer origin in origins)
                 {
                     if (origin == null) continue;
-                    foreach (string error in PolicyValidator.ValidateOrigin(origin))
+                    foreach (string error in PolicyValidator.ValidateOrigin(origin, origin.Ssl))
                         problems.Add("origin '" + origin.Identifier + "': " + error);
                 }
             }
@@ -317,7 +329,9 @@ namespace Switchboard.Core.Services
             origin.SlowStartMs = cfg.SlowStartMs;
             origin.MaxFailures = cfg.MaxFailures;
             origin.EjectionDurationMs = cfg.EjectionDurationMs;
+            origin.LogRequest = cfg.LogRequest;
             origin.LogRequestBody = cfg.LogRequestBody;
+            origin.LogResponse = cfg.LogResponse;
             origin.LogResponseBody = cfg.LogResponseBody;
             origin.CaptureRequestBody = cfg.CaptureRequestBody;
             origin.CaptureResponseBody = cfg.CaptureResponseBody;
@@ -433,6 +447,11 @@ namespace Switchboard.Core.Services
                     .Append(o.UnhealthyThreshold).Append('|').Append(o.MaxParallelRequests).Append('|')
                     .Append(o.RateLimitRequestsThreshold).Append('|').Append(o.SlowStartMs).Append('|')
                     .Append(o.MaxFailures).Append('|').Append(o.EjectionDurationMs).Append('|')
+                    .Append(o.LogRequest).Append('|').Append(o.LogRequestBody).Append('|')
+                    .Append(o.LogResponse).Append('|').Append(o.LogResponseBody).Append('|')
+                    .Append(o.CaptureRequestBody).Append('|').Append(o.CaptureResponseBody).Append('|')
+                    .Append(o.CaptureRequestHeaders).Append('|').Append(o.CaptureResponseHeaders).Append('|')
+                    .Append(o.MaxCaptureRequestBodySize).Append('|').Append(o.MaxCaptureResponseBodySize).Append('|')
                     .Append(PolicyCloner.OriginSignature(o)).Append(';');
             }
 
@@ -444,7 +463,12 @@ namespace Switchboard.Core.Services
                     .Append(e.IncludeAuthContextHeader).Append('|').Append(e.AuthContextHeader).Append('|')
                     .Append(e.UseGlobalBlockedHeaders).Append('|').Append(e.StickySessionEnabled).Append('|')
                     .Append(e.StickySessionHeader).Append('|').Append(e.MaxRetries).Append('|')
-                    .Append(e.RetryOn5xx).Append('|').Append(PolicyCloner.EndpointSignature(e)).Append(';');
+                    .Append(e.RetryOn5xx).Append('|')
+                    .Append(e.LogRequestFull).Append('|').Append(e.LogRequestBody).Append('|').Append(e.LogResponseBody).Append('|')
+                    .Append(e.CaptureRequestBody).Append('|').Append(e.CaptureResponseBody).Append('|')
+                    .Append(e.CaptureRequestHeaders).Append('|').Append(e.CaptureResponseHeaders).Append('|')
+                    .Append(e.MaxCaptureRequestBodySize).Append('|').Append(e.MaxCaptureResponseBodySize).Append('|')
+                    .Append(PolicyCloner.EndpointSignature(e)).Append(';');
             }
 
             foreach (EndpointRoute r in routes

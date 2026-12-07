@@ -53,7 +53,7 @@ export default function CopyButton({ value, size = 16, className = '', title, ..
     [value]
   );
 
-  const label = copied ? t('common.copied') : title || t('common.copy');
+  const label = copied ? t('common.copied') : title || t('common.copyTip');
 
   return (
     <button

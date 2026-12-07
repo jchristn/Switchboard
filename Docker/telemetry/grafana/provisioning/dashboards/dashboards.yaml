@@ -3,7 +3,8 @@ apiVersion: 1
 providers:
 
   # All Switchboard dashboards live in one "Switchboard" folder, split by domain (Overview, Traffic &
-  # Endpoints, Origins, Origin Detail, Load Balancing & Resilience, Gateway & HTTP, Traces & Logs).
+  # Endpoints, Origins, Origin Detail, Load Balancing & Resilience, Gateway & HTTP, Traces & Logs,
+  # Policies & Security, Response Cache).
   # Start with Overview; every dashboard links to the others from its "Switchboard" menu.
   - name: Switchboard
     orgId: 1
@@ -15,4 +16,20 @@ providers:
     allowUiUpdates: true
     options:
       path: /var/lib/grafana/dashboards/switchboard
+      foldersFromFilesStructure: false
+
+  # PepperX dashboards, for compose.pepperx-*.yaml (PepperX as the response cache store).
+  # Copied from the PepperX repository's docker/grafana/dashboards for the image version in compose.yaml
+  # (v0.2.0, which adds Memory and Data Types); PepperX nodes push OTLP to the same collector, so they read the
+  # same Prometheus, Tempo, and Loki. Empty unless one of those files runs.
+  - name: PepperX
+    orgId: 1
+    folder: 'PepperX'
+    folderUid: 'pepperx'
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 30
+    allowUiUpdates: true
+    options:
+      path: /var/lib/grafana/dashboards/pepperx
       foldersFromFilesStructure: false

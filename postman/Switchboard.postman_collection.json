@@ -1,1428 +1,2235 @@
 {
-  "info": {
-    "name": "Switchboard Management API",
-    "description": "Management API for Switchboard (v6.0.0). Set the `baseUrl` and `token` collection variables. All requests use bearer auth inherited from the collection. Path variables like {{guid}} / {{id}} / {{userGuid}} are collection variables you can fill in.",
-    "version": "6.0.0",
-    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
-  },
-  "auth": {
-    "type": "bearer",
-    "bearer": [
-      {
-        "key": "token",
-        "value": "{{token}}",
-        "type": "string"
-      }
+    "info": {
+        "name": "Switchboard Management API",
+        "description": "Management API for Switchboard (v6.0.0).\n\nCollection variables:\n- `baseUrl`: management API base URL (default `http://localhost:8000/_sb/v1.0`).\n- `accessToken`: bearer token every request sends (default `sbadmin`, the admin token / default administrator credential).\n- `email` and `password`: sign-in for **Session > Login** (defaults `admin@switchboard` / `password`, the administrator created on first startup).\n- `sessionToken`: set by **Session > Login** from the response's `Token`; **Logout** and **Change my password** send it.\n- `newPassword`: the new password for **Change my password**, which copies it into `password` when the change succeeds.\n- `guid`, `id`, `userGuid`: path values you fill in.\n\nTo call everything with your session instead of the admin token, run **Login**, then set `accessToken` to the value of `sessionToken`.\n\nThe defaults are well known. Change the administrator password and `Management.AdminToken` before exposing Switchboard.",
+        "version": "6.0.0",
+        "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+    },
+    "auth": {
+        "type": "bearer",
+        "bearer": [
+            {
+                "key": "token",
+                "value": "{{accessToken}}",
+                "type": "string"
+            }
+        ]
+    },
+    "variable": [
+        {
+            "key": "baseUrl",
+            "value": "http://localhost:8000/_sb/v1.0"
+        },
+        {
+            "key": "accessToken",
+            "value": "sbadmin",
+            "type": "string",
+            "description": "Bearer token sent by every request (default administrator token)."
+        },
+        {
+            "key": "email",
+            "value": "admin@switchboard",
+            "type": "string",
+            "description": "Email (or username) for Session > Login."
+        },
+        {
+            "key": "password",
+            "value": "password",
+            "type": "string",
+            "description": "Password for Session > Login."
+        },
+        {
+            "key": "sessionToken",
+            "value": "",
+            "type": "string",
+            "description": "Session token saved by Session > Login."
+        },
+        {
+            "key": "newPassword",
+            "value": "choose-a-new-long-password",
+            "type": "string",
+            "description": "New password for Session > Change my password."
+        },
+        {
+            "key": "guid",
+            "value": ""
+        },
+        {
+            "key": "id",
+            "value": ""
+        },
+        {
+            "key": "userGuid",
+            "value": ""
+        }
+    ],
+    "item": [
+        {
+            "name": "Origins",
+            "item": [
+                {
+                    "name": "List origins",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/origins?maxResults=100&ordering=CreatedDescending",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "origins"
+                            ],
+                            "query": [
+                                {
+                                    "key": "maxResults",
+                                    "value": "100"
+                                },
+                                {
+                                    "key": "ordering",
+                                    "value": "CreatedDescending"
+                                },
+                                {
+                                    "key": "search",
+                                    "value": "",
+                                    "disabled": true
+                                }
+                            ]
+                        },
+                        "description": "Returns one page in an EnumerationResult envelope (Success, MaxResults, Skip, ContinuationToken, EndOfResults, TotalRecords, RecordsRemaining, TotalMs, Objects). Parameters: maxResults (1-1000, default 100), skip, continuationToken, ordering (CreatedAscending, CreatedDescending, NameAscending, NameDescending), createdAfterUtc, createdBeforeUtc, search. Search matches Identifier, Name, and Hostname."
+                    }
+                },
+                {
+                    "name": "Enumerate origins",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/origins/enumerate",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "origins",
+                                "enumerate"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"MaxResults\": 100,\n  \"Ordering\": \"NameAscending\",\n  \"Search\": \"api\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "description": "Same query as the GET list route, sent as a JSON body (PascalCase). An empty body uses the defaults. Search matches Identifier, Name, and Hostname."
+                    }
+                },
+                {
+                    "name": "List origin health",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/origins/health?maxResults=100&ordering=NameAscending",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "origins",
+                                "health"
+                            ],
+                            "query": [
+                                {
+                                    "key": "maxResults",
+                                    "value": "100"
+                                },
+                                {
+                                    "key": "ordering",
+                                    "value": "NameAscending"
+                                }
+                            ]
+                        },
+                        "description": "Returns one page in an EnumerationResult envelope (Success, MaxResults, Skip, ContinuationToken, EndOfResults, TotalRecords, RecordsRemaining, TotalMs, Objects). Parameters: maxResults (1-1000, default 100), skip, continuationToken, ordering (CreatedAscending, CreatedDescending, NameAscending, NameDescending), createdAfterUtc, createdBeforeUtc, search. Search matches Identifier and Name; Created orderings sort by Identifier."
+                    }
+                },
+                {
+                    "name": "Enumerate origin health",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/origins/health/enumerate",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "origins",
+                                "health",
+                                "enumerate"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"MaxResults\": 100,\n  \"Ordering\": \"NameAscending\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "description": "Same query as the GET list route, sent as a JSON body (PascalCase). An empty body uses the defaults. Search matches Identifier and Name; Created orderings sort by Identifier."
+                    }
+                },
+                {
+                    "name": "Get origin health",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/origins/{{guid}}/health",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "origins",
+                                "{{guid}}",
+                                "health"
+                            ]
+                        }
+                    }
+                },
+                {
+                    "name": "Create origin",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/origins",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "origins"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"identifier\": \"api-1\",\n  \"name\": \"API Server 1\",\n  \"hostname\": \"api.example.com\",\n  \"port\": 443,\n  \"ssl\": true,\n  \"healthCheckUrl\": \"/health\",\n  \"slowStartMs\": 0,\n  \"maxFailures\": 5,\n  \"ejectionDurationMs\": 30000\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "Create origin with health check rules",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/origins",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "origins"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"Identifier\": \"orders-1\",\n  \"Name\": \"Orders 1\",\n  \"Hostname\": \"orders-1.internal\",\n  \"Port\": 8080,\n  \"Ssl\": false,\n  \"HealthCheckMethod\": \"GET\",\n  \"HealthCheckUrl\": \"/healthz\",\n  \"HealthCheckRules\": {\n    \"ExpectedStatusCodes\": \"200-299,301\",\n    \"BodyContains\": \"ok\",\n    \"Headers\": {\n      \"x-health-token\": \"s3cret\"\n    },\n    \"HostHeader\": \"orders.internal\",\n    \"Port\": 9090,\n    \"TimeoutMs\": 2000\n  },\n  \"Connection\": {\n    \"DnsRefreshSeconds\": 60,\n    \"IdleConnectionSeconds\": 90,\n    \"MaxConnections\": 0,\n    \"Protocol\": \"Http2\",\n    \"ProtocolFallback\": true\n  }\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "description": "v6.0.0: an origin with HealthCheckRules (expected status codes, body match, probe headers, Host override, separate probe port, timeout) and Connection settings (DNS refresh, idle connections, max connections). Invalid rules return 400. See POLICIES.md."
+                    }
+                },
+                {
+                    "name": "Get origin",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/origins/{{guid}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "origins",
+                                "{{guid}}"
+                            ]
+                        }
+                    }
+                },
+                {
+                    "name": "Update origin",
+                    "request": {
+                        "method": "PUT",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/origins/{{guid}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "origins",
+                                "{{guid}}"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"identifier\": \"api-1\",\n  \"name\": \"API Server 1\",\n  \"hostname\": \"api.example.com\",\n  \"port\": 443,\n  \"ssl\": true,\n  \"healthCheckUrl\": \"/health\",\n  \"slowStartMs\": 0,\n  \"maxFailures\": 5,\n  \"ejectionDurationMs\": 30000\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "Delete origin",
+                    "request": {
+                        "method": "DELETE",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/origins/{{guid}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "origins",
+                                "{{guid}}"
+                            ]
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "name": "Endpoints",
+            "item": [
+                {
+                    "name": "List endpoints",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/endpoints?maxResults=100&ordering=CreatedDescending",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "endpoints"
+                            ],
+                            "query": [
+                                {
+                                    "key": "maxResults",
+                                    "value": "100"
+                                },
+                                {
+                                    "key": "ordering",
+                                    "value": "CreatedDescending"
+                                }
+                            ]
+                        },
+                        "description": "Returns one page in an EnumerationResult envelope (Success, MaxResults, Skip, ContinuationToken, EndOfResults, TotalRecords, RecordsRemaining, TotalMs, Objects). Parameters: maxResults (1-1000, default 100), skip, continuationToken, ordering (CreatedAscending, CreatedDescending, NameAscending, NameDescending), createdAfterUtc, createdBeforeUtc, search. Search matches Identifier and Name."
+                    }
+                },
+                {
+                    "name": "Enumerate endpoints",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/endpoints/enumerate",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "endpoints",
+                                "enumerate"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"MaxResults\": 100,\n  \"Ordering\": \"CreatedDescending\",\n  \"Search\": \"api\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "description": "Same query as the GET list route, sent as a JSON body (PascalCase). An empty body uses the defaults. Search matches Identifier and Name."
+                    }
+                },
+                {
+                    "name": "Create endpoint",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/endpoints",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "endpoints"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"identifier\": \"user-api\",\n  \"name\": \"User API\",\n  \"loadBalancingMode\": \"Weighted\",\n  \"stickySessionEnabled\": false,\n  \"stickySessionHeader\": null,\n  \"maxRetries\": 1,\n  \"retryOn5xx\": true\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "Create endpoint with policies",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/endpoints",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "endpoints"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"Identifier\": \"orders-api\",\n  \"Name\": \"Orders API\",\n  \"LoadBalancingMode\": \"LeastConnections\",\n  \"MaxRetries\": 2,\n  \"TimeoutMs\": 30000,\n  \"StickySessionEnabled\": true,\n  \"Hosts\": [\n    \"api.example.com\",\n    \"*.api.example.com\"\n  ],\n  \"MatchConditions\": [\n    {\n      \"Source\": \"Header\",\n      \"Name\": \"x-api-version\",\n      \"Operator\": \"In\",\n      \"Value\": \"2,2.1\"\n    }\n  ],\n  \"HeaderRules\": [\n    {\n      \"Phase\": \"Request\",\n      \"Action\": \"Set\",\n      \"Name\": \"x-client-ip\",\n      \"Value\": \"{client_ip}\"\n    },\n    {\n      \"Phase\": \"Response\",\n      \"Action\": \"Remove\",\n      \"Name\": \"x-sb-origin-id\"\n    }\n  ],\n  \"RateLimit\": {\n    \"Enabled\": true,\n    \"PermitLimit\": 100,\n    \"WindowSeconds\": 60,\n    \"Burst\": 20,\n    \"KeySource\": \"ClientIp\",\n    \"IncludeHeaders\": true\n  },\n  \"Cors\": {\n    \"Enabled\": true,\n    \"AllowedOrigins\": [\n      \"https://app.example.com\"\n    ],\n    \"AllowedMethods\": [\n      \"GET\",\n      \"POST\"\n    ],\n    \"AllowedHeaders\": [\n      \"*\"\n    ],\n    \"ExposedHeaders\": [\n      \"RateLimit-Remaining\"\n    ],\n    \"AllowCredentials\": true,\n    \"MaxAgeSeconds\": 600\n  },\n  \"Affinity\": {\n    \"KeySource\": \"AuthIdentity\",\n    \"Cookie\": {\n      \"Enabled\": true,\n      \"Name\": \"sb-affinity\",\n      \"TtlSeconds\": 3600,\n      \"Secure\": true,\n      \"HttpOnly\": true,\n      \"SameSite\": \"Lax\"\n    }\n  },\n  \"Authentication\": {\n    \"ApiKey\": {\n      \"Enabled\": true,\n      \"HeaderName\": \"x-api-key\",\n      \"Keys\": [\n        {\n          \"Name\": \"batch-job\",\n          \"Key\": \"replace-with-a-long-random-key\"\n        }\n      ],\n      \"UseCredentialStore\": true,\n      \"StripFromRequest\": true\n    },\n    \"Jwt\": {\n      \"Enabled\": true,\n      \"JwksUrl\": \"https://login.example.com/.well-known/jwks.json\",\n      \"ValidIssuers\": [\n        \"https://login.example.com/\"\n      ],\n      \"ValidAudiences\": [\n        \"orders-api\"\n      ],\n      \"ForwardClaims\": {\n        \"sub\": \"x-user-id\"\n      },\n      \"AllowedAlgorithms\": [\n        \"RS256\"\n      ]\n    },\n    \"InvokeCallback\": false\n  },\n  \"IpFilter\": {\n    \"Enabled\": true,\n    \"Mode\": \"Deny\",\n    \"Cidrs\": [\n      \"203.0.113.0/24\"\n    ]\n  },\n  \"Maintenance\": {\n    \"Enabled\": false,\n    \"StatusCode\": 503,\n    \"RetryAfterSeconds\": 600\n  },\n  \"RetryPolicy\": {\n    \"RetryOnStatusCodes\": [\n      502,\n      503,\n      504\n    ],\n    \"BackoffBaseMs\": 100,\n    \"BackoffMaxMs\": 1000,\n    \"Jitter\": true,\n    \"BudgetPercent\": 20,\n    \"BudgetMinRetries\": 3,\n    \"BudgetWindowSeconds\": 10,\n    \"RespectRetryAfter\": true,\n    \"MaxRetryAfterMs\": 2000\n  },\n  \"Timeouts\": {\n    \"ConnectTimeoutMs\": 2000,\n    \"ResponseHeadersTimeoutMs\": 10000,\n    \"IdleTimeoutMs\": 60000\n  },\n  \"Compression\": {\n    \"Enabled\": true,\n    \"Encodings\": [\n      \"Brotli\",\n      \"Gzip\"\n    ],\n    \"Level\": \"Fastest\",\n    \"MinSizeBytes\": 1024,\n    \"CompressStreaming\": true\n  },\n  \"Cache\": {\n    \"Enabled\": true,\n    \"MaxEntryBytes\": 1048576,\n    \"DefaultTtlSeconds\": 30,\n    \"VaryHeaders\": [\n      \"X-Tenant\"\n    ],\n    \"CacheAuthenticated\": false,\n    \"StaleRetentionSeconds\": 3600,\n    \"CoalesceMisses\": true\n  },\n  \"PinningRules\": []\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "description": "v6.0.0: an endpoint with host routing, match conditions, header rules, per-client rate limit, CORS, affinity cookie, API key + JWT authentication, IP deny list, retry policy, and timeouts. Pinning rules can be added with PUT once origins are mapped (a rule must target a mapped origin). Invalid policies return 400 listing every problem. See POLICIES.md."
+                    }
+                },
+                {
+                    "name": "Get endpoint",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/endpoints/{{guid}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "endpoints",
+                                "{{guid}}"
+                            ]
+                        }
+                    }
+                },
+                {
+                    "name": "Update endpoint",
+                    "request": {
+                        "method": "PUT",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/endpoints/{{guid}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "endpoints",
+                                "{{guid}}"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"identifier\": \"user-api\",\n  \"name\": \"User API\",\n  \"loadBalancingMode\": \"Weighted\",\n  \"stickySessionEnabled\": false,\n  \"stickySessionHeader\": null,\n  \"maxRetries\": 1,\n  \"retryOn5xx\": true\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "Delete endpoint",
+                    "request": {
+                        "method": "DELETE",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/endpoints/{{guid}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "endpoints",
+                                "{{guid}}"
+                            ]
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "name": "Routes",
+            "item": [
+                {
+                    "name": "List routes",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/routes?maxResults=100&ordering=CreatedDescending",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "routes"
+                            ],
+                            "query": [
+                                {
+                                    "key": "maxResults",
+                                    "value": "100"
+                                },
+                                {
+                                    "key": "ordering",
+                                    "value": "CreatedDescending"
+                                },
+                                {
+                                    "key": "endpoint",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "method",
+                                    "value": "",
+                                    "disabled": true
+                                }
+                            ]
+                        },
+                        "description": "Returns one page in an EnumerationResult envelope (Success, MaxResults, Skip, ContinuationToken, EndOfResults, TotalRecords, RecordsRemaining, TotalMs, Objects). Parameters: maxResults (1-1000, default 100), skip, continuationToken, ordering (CreatedAscending, CreatedDescending, NameAscending, NameDescending), createdAfterUtc, createdBeforeUtc, search. Filters: endpoint, method. Search matches the URL pattern."
+                    }
+                },
+                {
+                    "name": "Enumerate routes",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/routes/enumerate",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "routes",
+                                "enumerate"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"MaxResults\": 100,\n  \"Ordering\": \"NameAscending\",\n  \"EndpointIdentifier\": \"orders-api\",\n  \"HttpMethod\": \"GET\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "description": "Same query as the GET list route, sent as a JSON body (PascalCase). An empty body uses the defaults. Filters: endpoint, method. Search matches the URL pattern."
+                    }
+                },
+                {
+                    "name": "Create route",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/routes",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "routes"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"endpointIdentifier\": \"user-api\",\n  \"httpMethod\": \"GET\",\n  \"urlPattern\": \"/users/{id}\",\n  \"requiresAuthentication\": true\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "Create catch-all route",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/routes",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "routes"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"endpointIdentifier\": \"user-api\",\n  \"httpMethod\": \"GET\",\n  \"urlPattern\": \"/files/{*path}\",\n  \"requiresAuthentication\": false\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "description": "Create a catch-all route. Every GET under /files (including /files itself) is sent to the endpoint, unless a more specific route such as GET /files/{id} matches first. The captured remainder is available as `path`."
+                    }
+                },
+                {
+                    "name": "Get route",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/routes/{{id}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "routes",
+                                "{{id}}"
+                            ]
+                        }
+                    }
+                },
+                {
+                    "name": "Update route",
+                    "request": {
+                        "method": "PUT",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/routes/{{id}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "routes",
+                                "{{id}}"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"endpointIdentifier\": \"user-api\",\n  \"httpMethod\": \"GET\",\n  \"urlPattern\": \"/users/{id}\",\n  \"requiresAuthentication\": true\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "Delete route",
+                    "request": {
+                        "method": "DELETE",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/routes/{{id}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "routes",
+                                "{{id}}"
+                            ]
+                        }
+                    }
+                }
+            ],
+            "description": "Routes bind an HTTP method and URL pattern to an endpoint. `{name}` matches one path segment. `{*name}` as the entire last segment is a catch-all that matches zero or more remaining segments, for example `/api/{*rest}` matches `/api`, `/api/users`, and `/api/users/42/orders`. Routes without a catch-all always win; among catch-alls the longest literal prefix wins. Create and update return 400 for an invalid pattern, such as a catch-all that is not the last segment (`/api/{*rest}/edit`)."
+        },
+        {
+            "name": "Origin Mappings",
+            "item": [
+                {
+                    "name": "List mappings",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/mappings?maxResults=100&ordering=CreatedDescending",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "mappings"
+                            ],
+                            "query": [
+                                {
+                                    "key": "maxResults",
+                                    "value": "100"
+                                },
+                                {
+                                    "key": "ordering",
+                                    "value": "CreatedDescending"
+                                },
+                                {
+                                    "key": "endpoint",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "origin",
+                                    "value": "",
+                                    "disabled": true
+                                }
+                            ]
+                        },
+                        "description": "Returns one page in an EnumerationResult envelope (Success, MaxResults, Skip, ContinuationToken, EndOfResults, TotalRecords, RecordsRemaining, TotalMs, Objects). Parameters: maxResults (1-1000, default 100), skip, continuationToken, ordering (CreatedAscending, CreatedDescending, NameAscending, NameDescending), createdAfterUtc, createdBeforeUtc, search. Filters: endpoint, origin."
+                    }
+                },
+                {
+                    "name": "Enumerate mappings",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/mappings/enumerate",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "mappings",
+                                "enumerate"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"MaxResults\": 100,\n  \"EndpointIdentifier\": \"orders-api\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "description": "Same query as the GET list route, sent as a JSON body (PascalCase). An empty body uses the defaults. Filters: endpoint, origin."
+                    }
+                },
+                {
+                    "name": "Create mapping",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/mappings",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "mappings"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"endpointIdentifier\": \"user-api\",\n  \"originIdentifier\": \"api-1\",\n  \"weight\": 100,\n  \"priority\": 0,\n  \"canaryHeader\": null,\n  \"canaryValue\": null\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "Get mapping",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/mappings/{{id}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "mappings",
+                                "{{id}}"
+                            ]
+                        }
+                    }
+                },
+                {
+                    "name": "Delete mapping",
+                    "request": {
+                        "method": "DELETE",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/mappings/{{id}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "mappings",
+                                "{{id}}"
+                            ]
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "name": "URL Rewrites",
+            "item": [
+                {
+                    "name": "List rewrites",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/rewrites?maxResults=100&ordering=CreatedDescending",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "rewrites"
+                            ],
+                            "query": [
+                                {
+                                    "key": "maxResults",
+                                    "value": "100"
+                                },
+                                {
+                                    "key": "ordering",
+                                    "value": "CreatedDescending"
+                                },
+                                {
+                                    "key": "endpoint",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "method",
+                                    "value": "",
+                                    "disabled": true
+                                }
+                            ]
+                        },
+                        "description": "Returns one page in an EnumerationResult envelope (Success, MaxResults, Skip, ContinuationToken, EndOfResults, TotalRecords, RecordsRemaining, TotalMs, Objects). Parameters: maxResults (1-1000, default 100), skip, continuationToken, ordering (CreatedAscending, CreatedDescending, NameAscending, NameDescending), createdAfterUtc, createdBeforeUtc, search. Filters: endpoint, method. Search matches source and target patterns."
+                    }
+                },
+                {
+                    "name": "Enumerate rewrites",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/rewrites/enumerate",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "rewrites",
+                                "enumerate"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"MaxResults\": 100,\n  \"EndpointIdentifier\": \"orders-api\",\n  \"HttpMethod\": \"GET\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "description": "Same query as the GET list route, sent as a JSON body (PascalCase). An empty body uses the defaults. Filters: endpoint, method. Search matches source and target patterns."
+                    }
+                },
+                {
+                    "name": "Create rewrite",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/rewrites",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "rewrites"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"endpointIdentifier\": \"user-api\",\n  \"httpMethod\": \"GET\",\n  \"sourcePattern\": \"/api/v2/users/{id}\",\n  \"targetPattern\": \"/v1/users/{id}\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "Create catch-all rewrite",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/rewrites",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "rewrites"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"endpointIdentifier\": \"user-api\",\n  \"httpMethod\": \"\",\n  \"sourcePattern\": \"/legacy/{*rest}\",\n  \"targetPattern\": \"/v2/{rest}\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "description": "Forward an entire subtree to a new location: /legacy/users/5/ is sent to the origin as /v2/users/5/ (the raw remainder, trailing slash included)."
+                    }
+                },
+                {
+                    "name": "Get rewrite",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/rewrites/{{id}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "rewrites",
+                                "{{id}}"
+                            ]
+                        }
+                    }
+                },
+                {
+                    "name": "Update rewrite",
+                    "request": {
+                        "method": "PUT",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/rewrites/{{id}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "rewrites",
+                                "{{id}}"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"endpointIdentifier\": \"user-api\",\n  \"httpMethod\": \"GET\",\n  \"sourcePattern\": \"/api/v2/users/{id}\",\n  \"targetPattern\": \"/v1/users/{id}\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "Delete rewrite",
+                    "request": {
+                        "method": "DELETE",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/rewrites/{{id}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "rewrites",
+                                "{{id}}"
+                            ]
+                        }
+                    }
+                }
+            ],
+            "description": "Rewrites change the path sent to the origin. `sourcePattern` supports `{name}` and a final `{*name}` catch-all; captured values replace `{name}` or `{*name}` placeholders in `targetPattern`. An empty `httpMethod` applies to any method. Create and update return 400 for an invalid source pattern."
+        },
+        {
+            "name": "Blocked Headers",
+            "item": [
+                {
+                    "name": "List blocked headers",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/headers?maxResults=100&ordering=CreatedDescending",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "headers"
+                            ],
+                            "query": [
+                                {
+                                    "key": "maxResults",
+                                    "value": "100"
+                                },
+                                {
+                                    "key": "ordering",
+                                    "value": "CreatedDescending"
+                                }
+                            ]
+                        },
+                        "description": "Returns one page in an EnumerationResult envelope (Success, MaxResults, Skip, ContinuationToken, EndOfResults, TotalRecords, RecordsRemaining, TotalMs, Objects). Parameters: maxResults (1-1000, default 100), skip, continuationToken, ordering (CreatedAscending, CreatedDescending, NameAscending, NameDescending), createdAfterUtc, createdBeforeUtc, search. Search matches the header name."
+                    }
+                },
+                {
+                    "name": "Enumerate blocked headers",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/headers/enumerate",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "headers",
+                                "enumerate"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"MaxResults\": 100,\n  \"Ordering\": \"NameAscending\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "description": "Same query as the GET list route, sent as a JSON body (PascalCase). An empty body uses the defaults. Search matches the header name."
+                    }
+                },
+                {
+                    "name": "Create blocked header",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/headers",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "headers"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"headerName\": \"x-internal-token\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "Delete blocked header",
+                    "request": {
+                        "method": "DELETE",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/headers/{{id}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "headers",
+                                "{{id}}"
+                            ]
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "name": "Users",
+            "item": [
+                {
+                    "name": "List users",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/users?maxResults=100&ordering=CreatedDescending",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "users"
+                            ],
+                            "query": [
+                                {
+                                    "key": "maxResults",
+                                    "value": "100"
+                                },
+                                {
+                                    "key": "ordering",
+                                    "value": "CreatedDescending"
+                                },
+                                {
+                                    "key": "active",
+                                    "value": "",
+                                    "disabled": true
+                                }
+                            ]
+                        },
+                        "description": "Returns one page in an EnumerationResult envelope (Success, MaxResults, Skip, ContinuationToken, EndOfResults, TotalRecords, RecordsRemaining, TotalMs, Objects). Parameters: maxResults (1-1000, default 100), skip, continuationToken, ordering (CreatedAscending, CreatedDescending, NameAscending, NameDescending), createdAfterUtc, createdBeforeUtc, search. Filter: active. Search matches Username, Email, FirstName, LastName."
+                    }
+                },
+                {
+                    "name": "Enumerate users",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/users/enumerate",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "users",
+                                "enumerate"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"MaxResults\": 100,\n  \"Ordering\": \"NameAscending\",\n  \"Active\": true\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "description": "Same query as the GET list route, sent as a JSON body (PascalCase). An empty body uses the defaults. Filter: active. Search matches Username, Email, FirstName, LastName."
+                    }
+                },
+                {
+                    "name": "Create user",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/users",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "users"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"username\": \"operator\",\n  \"email\": \"op@example.com\",\n  \"active\": true,\n  \"isAdmin\": false\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "Get user",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/users/{{guid}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "users",
+                                "{{guid}}"
+                            ]
+                        }
+                    }
+                },
+                {
+                    "name": "Update user",
+                    "request": {
+                        "method": "PUT",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/users/{{guid}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "users",
+                                "{{guid}}"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"username\": \"operator\",\n  \"email\": \"op@example.com\",\n  \"active\": true,\n  \"isAdmin\": false\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "Delete user",
+                    "request": {
+                        "method": "DELETE",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/users/{{guid}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "users",
+                                "{{guid}}"
+                            ]
+                        }
+                    }
+                },
+                {
+                    "name": "Set user password",
+                    "request": {
+                        "method": "PUT",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/users/{{guid}}/password",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "users",
+                                "{{guid}}",
+                                "password"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"Password\": \"choose-a-long-password\",\n  \"MustChangePassword\": false\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "description": "Administrators only. 8 to 256 characters. Returns 204 and ends the user's sessions."
+                    }
+                },
+                {
+                    "name": "Reset user password",
+                    "request": {
+                        "method": "POST",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/users/{{guid}}/password/reset",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "users",
+                                "{{guid}}",
+                                "password",
+                                "reset"
+                            ]
+                        },
+                        "description": "Administrators only. Returns { UserGUID, TemporaryPassword, MustChangePassword: true } and ends the user's sessions."
+                    }
+                }
+            ]
+        },
+        {
+            "name": "Credentials",
+            "item": [
+                {
+                    "name": "List credentials",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/credentials?maxResults=100&ordering=CreatedDescending&user={{userGuid}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "credentials"
+                            ],
+                            "query": [
+                                {
+                                    "key": "maxResults",
+                                    "value": "100"
+                                },
+                                {
+                                    "key": "ordering",
+                                    "value": "CreatedDescending"
+                                },
+                                {
+                                    "key": "user",
+                                    "value": "{{userGuid}}"
+                                },
+                                {
+                                    "key": "active",
+                                    "value": "",
+                                    "disabled": true
+                                }
+                            ]
+                        },
+                        "description": "Returns one page in an EnumerationResult envelope (Success, MaxResults, Skip, ContinuationToken, EndOfResults, TotalRecords, RecordsRemaining, TotalMs, Objects). Parameters: maxResults (1-1000, default 100), skip, continuationToken, ordering (CreatedAscending, CreatedDescending, NameAscending, NameDescending), createdAfterUtc, createdBeforeUtc, search. Filters: user (GUID), active. Search matches Name and Description."
+                    }
+                },
+                {
+                    "name": "Enumerate credentials",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/credentials/enumerate",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "credentials",
+                                "enumerate"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"MaxResults\": 100,\n  \"UserGUID\": \"{{userGuid}}\",\n  \"Active\": true\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "description": "Same query as the GET list route, sent as a JSON body (PascalCase). An empty body uses the defaults. Filters: user (GUID), active. Search matches Name and Description."
+                    }
+                },
+                {
+                    "name": "Create credential",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/credentials",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "credentials"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"userGuid\": \"{{userGuid}}\",\n  \"name\": \"CI token\",\n  \"active\": true\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "Create API key credential (ApiKeyEndpoints)",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/credentials",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "credentials"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"UserGUID\": \"{{userGuid}}\",\n  \"Name\": \"partner-acme\",\n  \"Description\": \"Gateway API key for the Acme integration\",\n  \"Active\": true,\n  \"IsReadOnly\": true,\n  \"ApiKeyEndpoints\": [\n    \"orders-api\",\n    \"catalog-api\"\n  ]\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "description": "v6.0.0: a credential whose BearerToken is accepted as an API key (x-api-key header by default) by the listed gateway endpoints (or \"*\" for all) that enable Authentication.ApiKey with UseCredentialStore. The token also authenticates to the management API, so use a dedicated non-admin user and IsReadOnly."
+                    },
+                    "description": "v6.0.0: a credential whose BearerToken is accepted as an API key (x-api-key header by default) by the listed gateway endpoints (or \"*\" for all) that enable Authentication.ApiKey with UseCredentialStore. A credential with ApiKeyEndpoints is gateway-only: the management API rejects it with 401. Creating or changing it here clears the gateway's credential cache immediately."
+                },
+                {
+                    "name": "Get credential",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/credentials/{{guid}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "credentials",
+                                "{{guid}}"
+                            ]
+                        }
+                    }
+                },
+                {
+                    "name": "Update credential",
+                    "request": {
+                        "method": "PUT",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/credentials/{{guid}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "credentials",
+                                "{{guid}}"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"userGuid\": \"{{userGuid}}\",\n  \"name\": \"CI token\",\n  \"active\": true\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "Regenerate bearer token",
+                    "request": {
+                        "method": "POST",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/credentials/{{guid}}/regenerate",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "credentials",
+                                "{{guid}}",
+                                "regenerate"
+                            ]
+                        }
+                    }
+                },
+                {
+                    "name": "Delete credential",
+                    "request": {
+                        "method": "DELETE",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/credentials/{{guid}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "credentials",
+                                "{{guid}}"
+                            ]
+                        }
+                    }
+                },
+                {
+                    "name": "Reveal bearer token",
+                    "request": {
+                        "method": "POST",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/credentials/{{guid}}/reveal",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "credentials",
+                                "{{guid}}",
+                                "reveal"
+                            ]
+                        },
+                        "description": "Administrators only. Returns { CredentialGUID, BearerToken, RevealedUtc }. 409 for credentials created before tokens were stored encrypted (regenerate them)."
+                    }
+                }
+            ]
+        },
+        {
+            "name": "Request History",
+            "item": [
+                {
+                    "name": "List history",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/history?maxResults=100&ordering=CreatedDescending",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "history"
+                            ],
+                            "query": [
+                                {
+                                    "key": "maxResults",
+                                    "value": "100"
+                                },
+                                {
+                                    "key": "ordering",
+                                    "value": "CreatedDescending"
+                                },
+                                {
+                                    "key": "endpoint",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "status",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "success",
+                                    "value": "",
+                                    "disabled": true
+                                }
+                            ]
+                        },
+                        "description": "Returns one page in an EnumerationResult envelope (Success, MaxResults, Skip, ContinuationToken, EndOfResults, TotalRecords, RecordsRemaining, TotalMs, Objects). Parameters: maxResults (1-1000, default 100), skip, continuationToken, ordering (CreatedAscending, CreatedDescending, NameAscending, NameDescending), createdAfterUtc, createdBeforeUtc, search. Filters: endpoint, origin, endpointGuid, originGuid, method, status (200, 403-429, 4xx, >=200,<300, !404), success. createdAfterUtc/createdBeforeUtc apply to TimestampUtc; search matches the request path."
+                    }
+                },
+                {
+                    "name": "Enumerate history",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/history/enumerate",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "history",
+                                "enumerate"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"MaxResults\": 100,\n  \"Ordering\": \"CreatedDescending\",\n  \"EndpointIdentifier\": \"orders-api\",\n  \"StatusFilter\": \"4xx,!404\",\n  \"Success\": false\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "description": "Same query as the GET list route, sent as a JSON body (PascalCase). An empty body uses the defaults. Filters: endpoint, origin, endpointGuid, originGuid, method, status (200, 403-429, 4xx, >=200,<300, !404), success. createdAfterUtc/createdBeforeUtc apply to TimestampUtc; search matches the request path."
+                    }
+                },
+                {
+                    "name": "Failed history (most recent first)",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/history?success=false&maxResults=100",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "history"
+                            ],
+                            "query": [
+                                {
+                                    "key": "success",
+                                    "value": "false"
+                                },
+                                {
+                                    "key": "maxResults",
+                                    "value": "100"
+                                }
+                            ]
+                        },
+                        "description": "Replaces the removed GET /history/failed and /history/recent: failed requests, newest first."
+                    }
+                },
+                {
+                    "name": "History statistics",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/history/stats",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "history",
+                                "stats"
+                            ]
+                        }
+                    }
+                },
+                {
+                    "name": "History time series",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/history/timeseries?intervalMinutes=60",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "history",
+                                "timeseries"
+                            ],
+                            "query": [
+                                {
+                                    "key": "intervalMinutes",
+                                    "value": "60"
+                                }
+                            ]
+                        }
+                    }
+                },
+                {
+                    "name": "Get history entry",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/history/{{id}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "history",
+                                "{{id}}"
+                            ]
+                        }
+                    }
+                },
+                {
+                    "name": "Delete history entry",
+                    "request": {
+                        "method": "DELETE",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/history/{{id}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "history",
+                                "{{id}}"
+                            ]
+                        }
+                    }
+                },
+                {
+                    "name": "Run history cleanup",
+                    "request": {
+                        "method": "POST",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/history/cleanup",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "history",
+                                "cleanup"
+                            ]
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "name": "Settings",
+            "item": [
+                {
+                    "name": "Get settings",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/settings",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "settings"
+                            ]
+                        }
+                    }
+                },
+                {
+                    "name": "Update settings",
+                    "request": {
+                        "method": "PUT",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/settings",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "settings"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"_note\": \"PUT the object returned by GET /settings with your edits; masked secrets stay unchanged.\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "Update settings (Forwarding, CORS, error templates)",
+                    "request": {
+                        "method": "PUT",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/settings",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "settings"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"_note\": \"PUT /settings replaces the whole settings tree: start from the object returned by GET /settings and change only these blocks. Masked secrets (\\\"********\\\") are kept.\",\n  \"Forwarding\": {\n    \"TrustedProxies\": [\n      \"10.0.0.0/8\"\n    ],\n    \"TrustXForwardedHeaders\": true,\n    \"TrustForwardedHeader\": true,\n    \"SendXForwardedFor\": true,\n    \"SendXForwardedProto\": true,\n    \"SendXForwardedHost\": true,\n    \"SendXForwardedPort\": true\n  },\n  \"Cors\": {\n    \"Enabled\": true,\n    \"AllowedOrigins\": [\n      \"https://app.example.com\"\n    ],\n    \"AllowedMethods\": [\n      \"GET\",\n      \"HEAD\",\n      \"POST\",\n      \"PUT\",\n      \"PATCH\",\n      \"DELETE\",\n      \"OPTIONS\"\n    ],\n    \"AllowedHeaders\": [\n      \"*\"\n    ],\n    \"ExposedHeaders\": [],\n    \"AllowCredentials\": false,\n    \"MaxAgeSeconds\": 600\n  },\n  \"ErrorResponses\": [\n    {\n      \"StatusCode\": 503,\n      \"ContentType\": \"application/json\",\n      \"Body\": \"{ \\\"error\\\": \\\"{error}\\\", \\\"requestId\\\": \\\"{request_id}\\\" }\"\n    }\n  ],\n  \"AffinityCookieSecret\": \"********\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "description": "v6.0.0: Forwarding, Cors, ErrorResponses, and AffinityCookieSecret apply immediately. Merge these blocks into the full object from GET /settings before sending; omitted sections reset to defaults. Invalid values return 400 (Invalid settings: ...)."
+                    }
+                }
+            ]
+        },
+        {
+            "name": "Response Cache",
+            "item": [
+                {
+                    "name": "Get cache statistics",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/cache",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "cache"
+                            ]
+                        }
+                    }
+                },
+                {
+                    "name": "Purge one path",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/cache/purge",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "cache",
+                                "purge"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"EndpointIdentifier\": \"my-endpoint\",\n  \"Path\": \"/api/items?page=2\"\n}"
+                        }
+                    }
+                },
+                {
+                    "name": "Purge a path prefix",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/cache/purge",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "cache",
+                                "purge"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"EndpointIdentifier\": \"my-endpoint\",\n  \"Prefix\": \"/api/items/\"\n}"
+                        }
+                    }
+                },
+                {
+                    "name": "Purge everything",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/cache/purge",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "cache",
+                                "purge"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{}"
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "name": "Session",
+            "item": [
+                {
+                    "name": "Login",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/login",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "login"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"Username\": \"{{email}}\",\n  \"Password\": \"{{password}}\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "auth": {
+                            "type": "noauth"
+                        },
+                        "description": "Unauthenticated. Username may be an email address. Returns { Token, ExpiresUtc, MustChangePassword, User }; put Token in the token variable to use the session. 401 for a wrong username or password, 403 for an inactive user, 429 with Retry-After when throttled.\n\nSigns in with the `email` and `password` collection variables (defaults `admin@switchboard` / `password`) and saves the returned `Token` in `sessionToken`."
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "if (pm.response.code === 200) {",
+                                    "    const body = pm.response.json();",
+                                    "    pm.collectionVariables.set('sessionToken', body.Token);",
+                                    "}"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Logout",
+                    "request": {
+                        "method": "POST",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/logout",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "logout"
+                            ]
+                        },
+                        "description": "Ends the session whose token is sent. Returns 204.",
+                        "auth": {
+                            "type": "bearer",
+                            "bearer": [
+                                {
+                                    "key": "token",
+                                    "value": "{{sessionToken}}",
+                                    "type": "string"
+                                }
+                            ]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "if (pm.response.code === 204) {",
+                                    "    pm.collectionVariables.set('sessionToken', '');",
+                                    "}"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Change my password",
+                    "request": {
+                        "method": "PUT",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/me/password",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "me",
+                                "password"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"CurrentPassword\": \"{{password}}\",\n  \"NewPassword\": \"{{newPassword}}\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "description": "Session tokens only. Returns 204, clears MustChangePassword, and ends the user's other sessions.\n\nSent with `sessionToken` (run Login first). On success, `password` is updated to `newPassword`.",
+                        "auth": {
+                            "type": "bearer",
+                            "bearer": [
+                                {
+                                    "key": "token",
+                                    "value": "{{sessionToken}}",
+                                    "type": "string"
+                                }
+                            ]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "if (pm.response.code === 204) {",
+                                    "    pm.collectionVariables.set('password', pm.collectionVariables.get('newPassword'));",
+                                    "}"
+                                ]
+                            }
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "System",
+            "item": [
+                {
+                    "name": "Health",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/health",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "health"
+                            ]
+                        }
+                    }
+                },
+                {
+                    "name": "Current user",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/me",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "me"
+                            ]
+                        }
+                    }
+                },
+                {
+                    "name": "Validate configuration",
+                    "request": {
+                        "method": "POST",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/config/validate",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "config",
+                                "validate"
+                            ]
+                        },
+                        "description": "Errors include `InvalidRoutePattern` for a route whose pattern is invalid, for example a catch-all ({*name}) that is not the last segment."
+                    }
+                },
+                {
+                    "name": "Restart server",
+                    "request": {
+                        "method": "POST",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/system/restart",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "system",
+                                "restart"
+                            ]
+                        }
+                    }
+                }
+            ]
+        }
     ]
-  },
-  "variable": [
-    {
-      "key": "baseUrl",
-      "value": "http://localhost:8000/_sb/v1.0"
-    },
-    {
-      "key": "token",
-      "value": "sbadmin"
-    },
-    {
-      "key": "guid",
-      "value": ""
-    },
-    {
-      "key": "id",
-      "value": ""
-    },
-    {
-      "key": "userGuid",
-      "value": ""
-    }
-  ],
-  "item": [
-    {
-      "name": "Origins",
-      "item": [
-        {
-          "name": "List origins",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/origins?skip=0&take=25",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "origins"
-              ],
-              "query": [
-                {
-                  "key": "skip",
-                  "value": "0"
-                },
-                {
-                  "key": "take",
-                  "value": "25"
-                }
-              ]
-            }
-          }
-        },
-        {
-          "name": "List origin health",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/origins/health",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "origins",
-                "health"
-              ]
-            }
-          }
-        },
-        {
-          "name": "Get origin health",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/origins/{{guid}}/health",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "origins",
-                "{{guid}}",
-                "health"
-              ]
-            }
-          }
-        },
-        {
-          "name": "Create origin",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/origins",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "origins"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"identifier\": \"api-1\",\n  \"name\": \"API Server 1\",\n  \"hostname\": \"api.example.com\",\n  \"port\": 443,\n  \"ssl\": true,\n  \"healthCheckUrl\": \"/health\",\n  \"slowStartMs\": 0,\n  \"maxFailures\": 5,\n  \"ejectionDurationMs\": 30000\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          }
-        },
-        {
-          "name": "Create origin with health check rules",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/origins",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "origins"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"Identifier\": \"orders-1\",\n  \"Name\": \"Orders 1\",\n  \"Hostname\": \"orders-1.internal\",\n  \"Port\": 8080,\n  \"Ssl\": false,\n  \"HealthCheckMethod\": \"GET\",\n  \"HealthCheckUrl\": \"/healthz\",\n  \"HealthCheckRules\": {\n    \"ExpectedStatusCodes\": \"200-299,301\",\n    \"BodyContains\": \"ok\",\n    \"Headers\": {\n      \"x-health-token\": \"s3cret\"\n    },\n    \"HostHeader\": \"orders.internal\",\n    \"Port\": 9090,\n    \"TimeoutMs\": 2000\n  },\n  \"Connection\": {\n    \"DnsRefreshSeconds\": 60,\n    \"IdleConnectionSeconds\": 90,\n    \"MaxConnections\": 0\n  }\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "description": "v6.0.0: an origin with HealthCheckRules (expected status codes, body match, probe headers, Host override, separate probe port, timeout) and Connection settings (DNS refresh, idle connections, max connections). Invalid rules return 400. See POLICIES.md."
-          }
-        },
-        {
-          "name": "Get origin",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/origins/{{guid}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "origins",
-                "{{guid}}"
-              ]
-            }
-          }
-        },
-        {
-          "name": "Update origin",
-          "request": {
-            "method": "PUT",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/origins/{{guid}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "origins",
-                "{{guid}}"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"identifier\": \"api-1\",\n  \"name\": \"API Server 1\",\n  \"hostname\": \"api.example.com\",\n  \"port\": 443,\n  \"ssl\": true,\n  \"healthCheckUrl\": \"/health\",\n  \"slowStartMs\": 0,\n  \"maxFailures\": 5,\n  \"ejectionDurationMs\": 30000\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          }
-        },
-        {
-          "name": "Delete origin",
-          "request": {
-            "method": "DELETE",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/origins/{{guid}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "origins",
-                "{{guid}}"
-              ]
-            }
-          }
-        }
-      ]
-    },
-    {
-      "name": "Endpoints",
-      "item": [
-        {
-          "name": "List endpoints",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/endpoints",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "endpoints"
-              ]
-            }
-          }
-        },
-        {
-          "name": "Create endpoint",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/endpoints",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "endpoints"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"identifier\": \"user-api\",\n  \"name\": \"User API\",\n  \"loadBalancingMode\": \"Weighted\",\n  \"stickySessionEnabled\": false,\n  \"stickySessionHeader\": null,\n  \"maxRetries\": 1,\n  \"retryOn5xx\": true\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          }
-        },
-        {
-          "name": "Create endpoint with policies",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/endpoints",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "endpoints"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"Identifier\": \"orders-api\",\n  \"Name\": \"Orders API\",\n  \"LoadBalancingMode\": \"LeastConnections\",\n  \"MaxRetries\": 2,\n  \"TimeoutMs\": 30000,\n  \"StickySessionEnabled\": true,\n  \"Hosts\": [\n    \"api.example.com\",\n    \"*.api.example.com\"\n  ],\n  \"MatchConditions\": [\n    {\n      \"Source\": \"Header\",\n      \"Name\": \"x-api-version\",\n      \"Operator\": \"In\",\n      \"Value\": \"2,2.1\"\n    }\n  ],\n  \"HeaderRules\": [\n    {\n      \"Phase\": \"Request\",\n      \"Action\": \"Set\",\n      \"Name\": \"x-client-ip\",\n      \"Value\": \"{client_ip}\"\n    },\n    {\n      \"Phase\": \"Response\",\n      \"Action\": \"Remove\",\n      \"Name\": \"x-sb-origin-id\"\n    }\n  ],\n  \"RateLimit\": {\n    \"Enabled\": true,\n    \"PermitLimit\": 100,\n    \"WindowSeconds\": 60,\n    \"Burst\": 20,\n    \"KeySource\": \"ClientIp\",\n    \"IncludeHeaders\": true\n  },\n  \"Cors\": {\n    \"Enabled\": true,\n    \"AllowedOrigins\": [\n      \"https://app.example.com\"\n    ],\n    \"AllowedMethods\": [\n      \"GET\",\n      \"POST\"\n    ],\n    \"AllowedHeaders\": [\n      \"*\"\n    ],\n    \"ExposedHeaders\": [\n      \"RateLimit-Remaining\"\n    ],\n    \"AllowCredentials\": true,\n    \"MaxAgeSeconds\": 600\n  },\n  \"Affinity\": {\n    \"KeySource\": \"AuthIdentity\",\n    \"Cookie\": {\n      \"Enabled\": true,\n      \"Name\": \"sb-affinity\",\n      \"TtlSeconds\": 3600,\n      \"Secure\": true,\n      \"HttpOnly\": true,\n      \"SameSite\": \"Lax\"\n    }\n  },\n  \"Authentication\": {\n    \"ApiKey\": {\n      \"Enabled\": true,\n      \"HeaderName\": \"x-api-key\",\n      \"Keys\": [\n        {\n          \"Name\": \"batch-job\",\n          \"Key\": \"replace-with-a-long-random-key\"\n        }\n      ],\n      \"UseCredentialStore\": true,\n      \"StripFromRequest\": true\n    },\n    \"Jwt\": {\n      \"Enabled\": true,\n      \"JwksUrl\": \"https://login.example.com/.well-known/jwks.json\",\n      \"ValidIssuers\": [\n        \"https://login.example.com/\"\n      ],\n      \"ValidAudiences\": [\n        \"orders-api\"\n      ],\n      \"ForwardClaims\": {\n        \"sub\": \"x-user-id\"\n      },\n      \"AllowedAlgorithms\": [\n        \"RS256\"\n      ]\n    },\n    \"InvokeCallback\": false\n  },\n  \"IpFilter\": {\n    \"Enabled\": true,\n    \"Mode\": \"Deny\",\n    \"Cidrs\": [\n      \"203.0.113.0/24\"\n    ]\n  },\n  \"Maintenance\": {\n    \"Enabled\": false,\n    \"StatusCode\": 503,\n    \"RetryAfterSeconds\": 600\n  },\n  \"RetryPolicy\": {\n    \"RetryOnStatusCodes\": [\n      502,\n      503,\n      504\n    ],\n    \"BackoffBaseMs\": 100,\n    \"BackoffMaxMs\": 1000,\n    \"Jitter\": true,\n    \"BudgetPercent\": 20,\n    \"BudgetMinRetries\": 3,\n    \"BudgetWindowSeconds\": 10,\n    \"RespectRetryAfter\": true,\n    \"MaxRetryAfterMs\": 2000\n  },\n  \"Timeouts\": {\n    \"ConnectTimeoutMs\": 2000,\n    \"ResponseHeadersTimeoutMs\": 10000,\n    \"IdleTimeoutMs\": 60000\n  },\n  \"PinningRules\": []\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "description": "v6.0.0: an endpoint with host routing, match conditions, header rules, per-client rate limit, CORS, affinity cookie, API key + JWT authentication, IP deny list, retry policy, and timeouts. Pinning rules can be added with PUT once origins are mapped (a rule must target a mapped origin). Invalid policies return 400 listing every problem. See POLICIES.md."
-          }
-        },
-        {
-          "name": "Get endpoint",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/endpoints/{{guid}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "endpoints",
-                "{{guid}}"
-              ]
-            }
-          }
-        },
-        {
-          "name": "Update endpoint",
-          "request": {
-            "method": "PUT",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/endpoints/{{guid}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "endpoints",
-                "{{guid}}"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"identifier\": \"user-api\",\n  \"name\": \"User API\",\n  \"loadBalancingMode\": \"Weighted\",\n  \"stickySessionEnabled\": false,\n  \"stickySessionHeader\": null,\n  \"maxRetries\": 1,\n  \"retryOn5xx\": true\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          }
-        },
-        {
-          "name": "Delete endpoint",
-          "request": {
-            "method": "DELETE",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/endpoints/{{guid}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "endpoints",
-                "{{guid}}"
-              ]
-            }
-          }
-        }
-      ]
-    },
-    {
-      "name": "Routes",
-      "item": [
-        {
-          "name": "List routes",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/routes",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "routes"
-              ]
-            }
-          }
-        },
-        {
-          "name": "Create route",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/routes",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "routes"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"endpointIdentifier\": \"user-api\",\n  \"httpMethod\": \"GET\",\n  \"urlPattern\": \"/users/{id}\",\n  \"requiresAuthentication\": true\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          }
-        },
-        {
-          "name": "Create catch-all route",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/routes",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "routes"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"endpointIdentifier\": \"user-api\",\n  \"httpMethod\": \"GET\",\n  \"urlPattern\": \"/files/{*path}\",\n  \"requiresAuthentication\": false\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "description": "Create a catch-all route. Every GET under /files (including /files itself) is sent to the endpoint, unless a more specific route such as GET /files/{id} matches first. The captured remainder is available as `path`."
-          }
-        },
-        {
-          "name": "Get route",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/routes/{{id}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "routes",
-                "{{id}}"
-              ]
-            }
-          }
-        },
-        {
-          "name": "Update route",
-          "request": {
-            "method": "PUT",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/routes/{{id}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "routes",
-                "{{id}}"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"endpointIdentifier\": \"user-api\",\n  \"httpMethod\": \"GET\",\n  \"urlPattern\": \"/users/{id}\",\n  \"requiresAuthentication\": true\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          }
-        },
-        {
-          "name": "Delete route",
-          "request": {
-            "method": "DELETE",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/routes/{{id}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "routes",
-                "{{id}}"
-              ]
-            }
-          }
-        }
-      ],
-      "description": "Routes bind an HTTP method and URL pattern to an endpoint. `{name}` matches one path segment. `{*name}` as the entire last segment is a catch-all that matches zero or more remaining segments, for example `/api/{*rest}` matches `/api`, `/api/users`, and `/api/users/42/orders`. Routes without a catch-all always win; among catch-alls the longest literal prefix wins. Create and update return 400 for an invalid pattern, such as a catch-all that is not the last segment (`/api/{*rest}/edit`)."
-    },
-    {
-      "name": "Origin Mappings",
-      "item": [
-        {
-          "name": "List mappings",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/mappings",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "mappings"
-              ]
-            }
-          }
-        },
-        {
-          "name": "Create mapping",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/mappings",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "mappings"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"endpointIdentifier\": \"user-api\",\n  \"originIdentifier\": \"api-1\",\n  \"weight\": 100,\n  \"priority\": 0,\n  \"canaryHeader\": null,\n  \"canaryValue\": null\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          }
-        },
-        {
-          "name": "Get mapping",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/mappings/{{id}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "mappings",
-                "{{id}}"
-              ]
-            }
-          }
-        },
-        {
-          "name": "Delete mapping",
-          "request": {
-            "method": "DELETE",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/mappings/{{id}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "mappings",
-                "{{id}}"
-              ]
-            }
-          }
-        }
-      ]
-    },
-    {
-      "name": "URL Rewrites",
-      "item": [
-        {
-          "name": "List rewrites",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/rewrites",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "rewrites"
-              ]
-            }
-          }
-        },
-        {
-          "name": "Create rewrite",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/rewrites",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "rewrites"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"endpointIdentifier\": \"user-api\",\n  \"httpMethod\": \"GET\",\n  \"sourcePattern\": \"/api/v2/users/{id}\",\n  \"targetPattern\": \"/v1/users/{id}\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          }
-        },
-        {
-          "name": "Create catch-all rewrite",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/rewrites",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "rewrites"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"endpointIdentifier\": \"user-api\",\n  \"httpMethod\": \"\",\n  \"sourcePattern\": \"/legacy/{*rest}\",\n  \"targetPattern\": \"/v2/{rest}\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "description": "Forward an entire subtree to a new location: /legacy/users/5/ is sent to the origin as /v2/users/5/ (the raw remainder, trailing slash included)."
-          }
-        },
-        {
-          "name": "Get rewrite",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/rewrites/{{id}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "rewrites",
-                "{{id}}"
-              ]
-            }
-          }
-        },
-        {
-          "name": "Update rewrite",
-          "request": {
-            "method": "PUT",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/rewrites/{{id}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "rewrites",
-                "{{id}}"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"endpointIdentifier\": \"user-api\",\n  \"httpMethod\": \"GET\",\n  \"sourcePattern\": \"/api/v2/users/{id}\",\n  \"targetPattern\": \"/v1/users/{id}\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          }
-        },
-        {
-          "name": "Delete rewrite",
-          "request": {
-            "method": "DELETE",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/rewrites/{{id}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "rewrites",
-                "{{id}}"
-              ]
-            }
-          }
-        }
-      ],
-      "description": "Rewrites change the path sent to the origin. `sourcePattern` supports `{name}` and a final `{*name}` catch-all; captured values replace `{name}` or `{*name}` placeholders in `targetPattern`. An empty `httpMethod` applies to any method. Create and update return 400 for an invalid source pattern."
-    },
-    {
-      "name": "Blocked Headers",
-      "item": [
-        {
-          "name": "List blocked headers",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/headers",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "headers"
-              ]
-            }
-          }
-        },
-        {
-          "name": "Create blocked header",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/headers",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "headers"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"headerName\": \"x-internal-token\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          }
-        },
-        {
-          "name": "Delete blocked header",
-          "request": {
-            "method": "DELETE",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/headers/{{id}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "headers",
-                "{{id}}"
-              ]
-            }
-          }
-        }
-      ]
-    },
-    {
-      "name": "Users",
-      "item": [
-        {
-          "name": "List users",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/users",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "users"
-              ]
-            }
-          }
-        },
-        {
-          "name": "Create user",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/users",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "users"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"username\": \"operator\",\n  \"email\": \"op@example.com\",\n  \"active\": true,\n  \"isAdmin\": false\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          }
-        },
-        {
-          "name": "Get user",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/users/{{guid}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "users",
-                "{{guid}}"
-              ]
-            }
-          }
-        },
-        {
-          "name": "Update user",
-          "request": {
-            "method": "PUT",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/users/{{guid}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "users",
-                "{{guid}}"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"username\": \"operator\",\n  \"email\": \"op@example.com\",\n  \"active\": true,\n  \"isAdmin\": false\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          }
-        },
-        {
-          "name": "Delete user",
-          "request": {
-            "method": "DELETE",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/users/{{guid}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "users",
-                "{{guid}}"
-              ]
-            }
-          }
-        }
-      ]
-    },
-    {
-      "name": "Credentials",
-      "item": [
-        {
-          "name": "List credentials",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/credentials",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "credentials"
-              ]
-            }
-          }
-        },
-        {
-          "name": "Create credential",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/credentials",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "credentials"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"userGuid\": \"{{userGuid}}\",\n  \"name\": \"CI token\",\n  \"active\": true\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          }
-        },
-        {
-          "name": "Create API key credential (ApiKeyEndpoints)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/credentials",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "credentials"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"UserGUID\": \"{{userGuid}}\",\n  \"Name\": \"partner-acme\",\n  \"Description\": \"Gateway API key for the Acme integration\",\n  \"Active\": true,\n  \"IsReadOnly\": true,\n  \"ApiKeyEndpoints\": [\n    \"orders-api\",\n    \"catalog-api\"\n  ]\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "description": "v6.0.0: a credential whose BearerToken is accepted as an API key (x-api-key header by default) by the listed gateway endpoints (or \"*\" for all) that enable Authentication.ApiKey with UseCredentialStore. The token also authenticates to the management API, so use a dedicated non-admin user and IsReadOnly."
-          },
-          "description": "v6.0.0: a credential whose BearerToken is accepted as an API key (x-api-key header by default) by the listed gateway endpoints (or \"*\" for all) that enable Authentication.ApiKey with UseCredentialStore. A credential with ApiKeyEndpoints is gateway-only: the management API rejects it with 401. Creating or changing it here clears the gateway's credential cache immediately."
-        },
-        {
-          "name": "Get credential",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/credentials/{{guid}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "credentials",
-                "{{guid}}"
-              ]
-            }
-          }
-        },
-        {
-          "name": "Update credential",
-          "request": {
-            "method": "PUT",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/credentials/{{guid}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "credentials",
-                "{{guid}}"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"userGuid\": \"{{userGuid}}\",\n  \"name\": \"CI token\",\n  \"active\": true\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          }
-        },
-        {
-          "name": "Regenerate bearer token",
-          "request": {
-            "method": "POST",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/credentials/{{guid}}/regenerate",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "credentials",
-                "{{guid}}",
-                "regenerate"
-              ]
-            }
-          }
-        },
-        {
-          "name": "Delete credential",
-          "request": {
-            "method": "DELETE",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/credentials/{{guid}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "credentials",
-                "{{guid}}"
-              ]
-            }
-          }
-        }
-      ]
-    },
-    {
-      "name": "Request History",
-      "item": [
-        {
-          "name": "List history",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/history?skip=0&take=25",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "history"
-              ],
-              "query": [
-                {
-                  "key": "skip",
-                  "value": "0"
-                },
-                {
-                  "key": "take",
-                  "value": "25"
-                }
-              ]
-            }
-          }
-        },
-        {
-          "name": "Recent history",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/history/recent?count=100",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "history",
-                "recent"
-              ],
-              "query": [
-                {
-                  "key": "count",
-                  "value": "100"
-                }
-              ]
-            }
-          }
-        },
-        {
-          "name": "Failed history",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/history/failed",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "history",
-                "failed"
-              ]
-            }
-          }
-        },
-        {
-          "name": "History statistics",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/history/stats",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "history",
-                "stats"
-              ]
-            }
-          }
-        },
-        {
-          "name": "History time series",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/history/timeseries?intervalMinutes=60",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "history",
-                "timeseries"
-              ],
-              "query": [
-                {
-                  "key": "intervalMinutes",
-                  "value": "60"
-                }
-              ]
-            }
-          }
-        },
-        {
-          "name": "Get history entry",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/history/{{id}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "history",
-                "{{id}}"
-              ]
-            }
-          }
-        },
-        {
-          "name": "Delete history entry",
-          "request": {
-            "method": "DELETE",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/history/{{id}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "history",
-                "{{id}}"
-              ]
-            }
-          }
-        },
-        {
-          "name": "Run history cleanup",
-          "request": {
-            "method": "POST",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/history/cleanup",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "history",
-                "cleanup"
-              ]
-            }
-          }
-        }
-      ]
-    },
-    {
-      "name": "Settings",
-      "item": [
-        {
-          "name": "Get settings",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/settings",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "settings"
-              ]
-            }
-          }
-        },
-        {
-          "name": "Update settings",
-          "request": {
-            "method": "PUT",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/settings",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "settings"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"_note\": \"PUT the object returned by GET /settings with your edits; masked secrets stay unchanged.\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          }
-        },
-        {
-          "name": "Update settings (Forwarding, CORS, error templates)",
-          "request": {
-            "method": "PUT",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/settings",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "settings"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"_note\": \"PUT /settings replaces the whole settings tree: start from the object returned by GET /settings and change only these blocks. Masked secrets (\\\"********\\\") are kept.\",\n  \"Forwarding\": {\n    \"TrustedProxies\": [\n      \"10.0.0.0/8\"\n    ],\n    \"TrustXForwardedHeaders\": true,\n    \"TrustForwardedHeader\": true,\n    \"SendXForwardedFor\": true,\n    \"SendXForwardedProto\": true,\n    \"SendXForwardedHost\": true,\n    \"SendXForwardedPort\": true\n  },\n  \"Cors\": {\n    \"Enabled\": true,\n    \"AllowedOrigins\": [\n      \"https://app.example.com\"\n    ],\n    \"AllowedMethods\": [\n      \"GET\",\n      \"HEAD\",\n      \"POST\",\n      \"PUT\",\n      \"PATCH\",\n      \"DELETE\",\n      \"OPTIONS\"\n    ],\n    \"AllowedHeaders\": [\n      \"*\"\n    ],\n    \"ExposedHeaders\": [],\n    \"AllowCredentials\": false,\n    \"MaxAgeSeconds\": 600\n  },\n  \"ErrorResponses\": [\n    {\n      \"StatusCode\": 503,\n      \"ContentType\": \"application/json\",\n      \"Body\": \"{ \\\"error\\\": \\\"{error}\\\", \\\"requestId\\\": \\\"{request_id}\\\" }\"\n    }\n  ],\n  \"AffinityCookieSecret\": \"********\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "description": "v6.0.0: Forwarding, Cors, ErrorResponses, and AffinityCookieSecret apply immediately. Merge these blocks into the full object from GET /settings before sending; omitted sections reset to defaults. Invalid values return 400 (Invalid settings: ...)."
-          }
-        }
-      ]
-    },
-    {
-      "name": "System",
-      "item": [
-        {
-          "name": "Health",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/health",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "health"
-              ]
-            }
-          }
-        },
-        {
-          "name": "Current user",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/me",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "me"
-              ]
-            }
-          }
-        },
-        {
-          "name": "Validate configuration",
-          "request": {
-            "method": "POST",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/config/validate",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "config",
-                "validate"
-              ]
-            },
-            "description": "Errors include `InvalidRoutePattern` for a route whose pattern is invalid, for example a catch-all ({*name}) that is not the last segment."
-          }
-        },
-        {
-          "name": "Restart server",
-          "request": {
-            "method": "POST",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/system/restart",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "system",
-                "restart"
-              ]
-            }
-          }
-        }
-      ]
-    }
-  ]
 }

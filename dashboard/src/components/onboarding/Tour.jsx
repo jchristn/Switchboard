@@ -131,11 +131,11 @@ export default function Tour() {
       <div className="tour-tooltip" style={tooltipStyle} ref={tooltipRef}>
         <div className="tour-tooltip__header">
           <h3 className="tour-tooltip__title">{t(step.titleKey)}</h3>
-          <span className="tour-tooltip__count">{t('tour.step', { current: index + 1, total: steps.length })}</span>
+          <span className="tour-tooltip__count" title={t('tour.stepTip', { current: index + 1, total: steps.length })}>{t('tour.step', { current: index + 1, total: steps.length })}</span>
         </div>
         <p className="tour-tooltip__body">{t(step.bodyKey)}</p>
         <div className="tour-tooltip__actions">
-          <button type="button" className="sb-btn sb-btn--ghost tour-skip" onClick={finish}>
+          <button type="button" className="sb-btn sb-btn--ghost tour-skip" onClick={finish} title={t('tour.skipTip')}>
             {t('common.skip')}
           </button>
           <button
@@ -143,11 +143,12 @@ export default function Tour() {
             className="sb-btn sb-btn--ghost"
             onClick={() => setIndex((i) => Math.max(0, i - 1))}
             disabled={isFirst}
+            title={t('tour.backTip')}
           >
             {t('common.back')}
           </button>
           {isLast ? (
-            <button type="button" className="sb-btn sb-btn--primary" onClick={finish}>
+            <button type="button" className="sb-btn sb-btn--primary" onClick={finish} title={t('tour.doneTip')}>
               {t('tour.done')}
             </button>
           ) : (
@@ -155,6 +156,7 @@ export default function Tour() {
               type="button"
               className="sb-btn sb-btn--primary"
               onClick={() => setIndex((i) => Math.min(steps.length - 1, i + 1))}
+              title={t('tour.nextTip')}
             >
               {t('common.next')}
             </button>

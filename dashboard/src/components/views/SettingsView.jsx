@@ -1,20 +1,19 @@
 import { useState, useEffect, useCallback, useMemo, useRef, useId } from 'react';
 import PropTypes from 'prop-types';
 import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useApp } from '../../context/AppContext';
 import {
   PageHeader,
-  Collapsible,
   ConfirmModal,
   JsonViewerModal,
   Badge,
   ErrorBanner,
-  EmptyState,
   Icons,
 } from '../ui';
 import './SettingsView.css';
-import { validateGlobalPolicies, buildSettingsPayload } from '../../utils/policies';
+import { validateGlobalPolicies, buildSettingsPayload, LETS_ENCRYPT_PRODUCTION } from '../../utils/policies';
 import {
   ForwardingSettingsEditor,
   GlobalCorsEditor,
@@ -22,6 +21,8 @@ import {
   AffinitySecretEditor,
 } from '../policies/GlobalPolicySettings';
 import { ValidationList } from '../policies/PolicyControls';
+import ResponseCachePanel from '../policies/ResponseCachePanel';
+import AcmePanel from '../policies/AcmePanel';
 
 // Metadata arrays the server returns alongside the config tree. They describe the
 // tree but are not part of it, so they must be stripped before PUTting settings back.
@@ -38,22 +39,22 @@ const SECTIONS = [
   {
     key: 'webserver',
     titleKey: 'settings.sectionWebserver',
-    defaultOpen: true,
+    tipKey: 'settings.sectionWebserverTip',
     fields: [
       { path: 'webserver.hostname', labelKey: 'settings.fieldWebserverHostname', tipKey: 'settings.fieldWebserverHostnameTip', type: 'text', placeholder: 'localhost' },
       { path: 'webserver.port', labelKey: 'settings.fieldWebserverPort', tipKey: 'settings.fieldWebserverPortTip', type: 'number' },
       { path: 'webserver.ssl.enable', restartPath: 'webserver.ssl', labelKey: 'settings.fieldSslEnable', tipKey: 'settings.fieldSslEnableTip', type: 'toggle' },
-      { path: 'webserver.ssl.mutuallyAuthenticate', restartPath: 'webserver.ssl', restartAlways: true, labelKey: 'policies.settings.mutuallyAuthenticate', type: 'toggle' },
+      { path: 'webserver.ssl.mutuallyAuthenticate', restartPath: 'webserver.ssl', restartAlways: true, labelKey: 'policies.settings.mutuallyAuthenticate', tipKey: 'policies.settings.mutuallyAuthenticateTip', type: 'toggle' },
       // Protocol selection is read when the listener starts, so every change needs a restart.
-      { path: 'webserver.protocols.enableHttp2', restartAlways: true, labelKey: 'policies.settings.enableHttp2', type: 'toggle' },
-      { path: 'webserver.protocols.enableHttp3', restartAlways: true, labelKey: 'policies.settings.enableHttp3', type: 'toggle' },
-      { path: 'webserver.protocols.enableHttp2Cleartext', restartAlways: true, labelKey: 'policies.settings.enableHttp2Cleartext', type: 'toggle' },
+      { path: 'webserver.protocols.enableHttp2', restartAlways: true, labelKey: 'policies.settings.enableHttp2', tipKey: 'policies.settings.enableHttp2Tip', type: 'toggle' },
+      { path: 'webserver.protocols.enableHttp3', restartAlways: true, labelKey: 'policies.settings.enableHttp3', tipKey: 'policies.settings.enableHttp3Tip', type: 'toggle' },
+      { path: 'webserver.protocols.enableHttp2Cleartext', restartAlways: true, labelKey: 'policies.settings.enableHttp2Cleartext', tipKey: 'policies.settings.enableHttp2CleartextTip', type: 'toggle' },
     ],
   },
   {
     key: 'logging',
     titleKey: 'settings.sectionLogging',
-    defaultOpen: true,
+    tipKey: 'settings.sectionLoggingTip',
     fields: [
       { path: 'logging.minimumSeverity', labelKey: 'settings.fieldMinimumSeverity', tipKey: 'settings.fieldMinimumSeverityTip', type: 'number', min: 0, max: 7 },
       { path: 'logging.consoleLogging', labelKey: 'settings.fieldConsoleLogging', tipKey: 'settings.fieldConsoleLoggingTip', type: 'toggle' },
@@ -65,6 +66,7 @@ const SECTIONS = [
   {
     key: 'database',
     titleKey: 'settings.sectionDatabase',
+    tipKey: 'settings.sectionDatabaseTip',
     fields: [
       {
         path: 'database.type',
@@ -72,10 +74,8 @@ const SECTIONS = [
         tipKey: 'settings.fieldDbTypeTip',
         type: 'select',
         options: [
-          { value: 'Sqlite', labelKey: 'settings.dbSqlite' },
-          { value: 'Mysql', labelKey: 'settings.dbMysql' },
-          { value: 'Postgres', labelKey: 'settings.dbPostgres' },
-          { value: 'SqlServer', labelKey: 'settings.dbSqlServer' },
+          { value: 'Sqlite', labelKey: 'settings.dbSqlite', tipKey: 'settings.dbSqliteTip' },
+          { value: 'Postgres', labelKey: 'settings.dbPostgres', tipKey: 'settings.dbPostgresTip' },
         ],
       },
       { path: 'database.filename', labelKey: 'settings.fieldDbFilename', tipKey: 'settings.fieldDbFilenameTip', type: 'text', placeholder: 'switchboard.db' },
@@ -89,6 +89,7 @@ const SECTIONS = [
   {
     key: 'management',
     titleKey: 'settings.sectionManagement',
+    tipKey: 'settings.sectionManagementTip',
     fields: [
       { path: 'management.enable', labelKey: 'settings.fieldMgmtEnable', tipKey: 'settings.fieldMgmtEnableTip', type: 'toggle' },
       { path: 'management.basePath', labelKey: 'settings.fieldMgmtBasePath', tipKey: 'settings.fieldMgmtBasePathTip', type: 'text', placeholder: '/_sb/v1.0' },
@@ -99,6 +100,7 @@ const SECTIONS = [
   {
     key: 'requestHistory',
     titleKey: 'settings.sectionRequestHistory',
+    tipKey: 'settings.sectionRequestHistoryTip',
     fields: [
       { path: 'requestHistory.enable', labelKey: 'settings.fieldHistEnable', tipKey: 'settings.fieldHistEnableTip', type: 'toggle' },
       { path: 'requestHistory.captureRequestBody', labelKey: 'settings.fieldCaptureRequestBody', tipKey: 'settings.fieldCaptureRequestBodyTip', type: 'toggle' },
@@ -113,6 +115,7 @@ const SECTIONS = [
   {
     key: 'openApi',
     titleKey: 'settings.sectionOpenApi',
+    tipKey: 'settings.sectionOpenApiTip',
     fields: [
       { path: 'openApi.enable', labelKey: 'settings.fieldOpenApiEnable', tipKey: 'settings.fieldOpenApiEnableTip', type: 'toggle' },
       { path: 'openApi.enableSwaggerUi', labelKey: 'settings.fieldEnableSwaggerUi', tipKey: 'settings.fieldEnableSwaggerUiTip', type: 'toggle' },
@@ -122,8 +125,70 @@ const SECTIONS = [
     ],
   },
   {
+    // The store is created when the server starts, so every change needs a restart.
+    key: 'responseCache',
+    titleKey: 'policies.settings.responseCache',
+    tipKey: 'policies.settings.responseCacheTip',
+    fields: [
+      {
+        path: 'responseCache.store',
+        restartAlways: true,
+        labelKey: 'policies.settings.cacheStore',
+        tipKey: 'policies.settings.cacheStoreTip',
+        type: 'select',
+        options: [
+          { value: 'Memory', labelKey: 'policies.settings.cacheStoreMemory', tipKey: 'policies.settings.cacheStoreMemoryTip' },
+          { value: 'PepperX', labelKey: 'policies.settings.cacheStorePepperX', tipKey: 'policies.settings.cacheStorePepperXTip' },
+          { value: 'Redis', labelKey: 'policies.settings.cacheStoreRedis', tipKey: 'policies.settings.cacheStoreRedisTip' },
+        ],
+      },
+      { path: 'responseCache.memoryMaxBytes', restartAlways: true, labelKey: 'policies.settings.cacheMemoryMaxBytes', tipKey: 'policies.settings.cacheMemoryMaxBytesTip', type: 'number', min: 1048576, max: 17179869184 },
+      { path: 'responseCache.pepperX.url', restartAlways: true, labelKey: 'policies.settings.cachePepperXUrl', tipKey: 'policies.settings.cachePepperXUrlTip', type: 'text', placeholder: 'http://localhost:8100' },
+      { path: 'responseCache.pepperX.container', restartAlways: true, labelKey: 'policies.settings.cachePepperXContainer', tipKey: 'policies.settings.cachePepperXContainerTip', type: 'text', placeholder: 'switchboard-cache' },
+      { path: 'responseCache.pepperX.timeoutMs', restartAlways: true, labelKey: 'policies.settings.cachePepperXTimeoutMs', tipKey: 'policies.settings.cachePepperXTimeoutMsTip', type: 'number', min: 100, max: 60000 },
+      { path: 'responseCache.redis.endpoint', restartAlways: true, labelKey: 'policies.settings.cacheRedisEndpoint', tipKey: 'policies.settings.cacheRedisEndpointTip', type: 'text', placeholder: 'localhost:6379' },
+      { path: 'responseCache.redis.password', restartAlways: true, labelKey: 'policies.settings.cacheRedisPassword', tipKey: 'policies.settings.cacheRedisPasswordTip', type: 'password', secret: true },
+      { path: 'responseCache.redis.database', restartAlways: true, labelKey: 'policies.settings.cacheRedisDatabase', tipKey: 'policies.settings.cacheRedisDatabaseTip', type: 'number', min: 0, max: 255 },
+      { path: 'responseCache.redis.keyPrefix', restartAlways: true, labelKey: 'policies.settings.cacheRedisKeyPrefix', tipKey: 'policies.settings.cacheRedisKeyPrefixTip', type: 'text', placeholder: 'switchboard-cache:' },
+      { path: 'responseCache.redis.timeoutMs', restartAlways: true, labelKey: 'policies.settings.cacheRedisTimeoutMs', tipKey: 'policies.settings.cacheRedisTimeoutMsTip', type: 'number', min: 100, max: 60000 },
+    ],
+  },
+  {
+    // Certificates are obtained by the server from startup on, so every change needs a restart.
+    key: 'acme',
+    titleKey: 'policies.settings.acme',
+    tipKey: 'policies.settings.acmeTip',
+    fields: [
+      { path: 'acme.enable', restartAlways: true, labelKey: 'policies.settings.acmeEnable', tipKey: 'policies.settings.acmeEnableTip', type: 'toggle' },
+      { path: 'acme.directoryUrl', restartAlways: true, labelKey: 'policies.settings.acmeDirectoryUrl', tipKey: 'policies.settings.acmeDirectoryUrlTip', type: 'text', placeholder: LETS_ENCRYPT_PRODUCTION },
+      { path: 'acme.acceptTermsOfService', restartAlways: true, labelKey: 'policies.settings.acmeAcceptTerms', tipKey: 'policies.settings.acmeAcceptTermsTip', type: 'toggle' },
+      { path: 'acme.email', restartAlways: true, labelKey: 'policies.settings.acmeEmail', tipKey: 'policies.settings.acmeEmailTip', type: 'text', placeholder: 'ops@example.com' },
+      { path: 'acme.hostNames', restartAlways: true, labelKey: 'policies.settings.acmeHostNames', tipKey: 'policies.settings.acmeHostNamesTip', type: 'list', placeholder: 'example.com, www.example.com' },
+      { path: 'acme.includeEndpointHosts', restartAlways: true, labelKey: 'policies.settings.acmeIncludeEndpointHosts', tipKey: 'policies.settings.acmeIncludeEndpointHostsTip', type: 'toggle' },
+      { path: 'acme.renewBeforeDays', restartAlways: true, labelKey: 'policies.settings.acmeRenewBeforeDays', tipKey: 'policies.settings.acmeRenewBeforeDaysTip', type: 'number', min: 1, max: 89 },
+      { path: 'acme.httpChallengePort', restartAlways: true, labelKey: 'policies.settings.acmeHttpChallengePort', tipKey: 'policies.settings.acmeHttpChallengePortTip', type: 'number', min: 1, max: 65535 },
+      { path: 'acme.redirectHttpToHttps', restartAlways: true, labelKey: 'policies.settings.acmeRedirect', tipKey: 'policies.settings.acmeRedirectTip', type: 'toggle' },
+      { path: 'acme.httpsRedirectPort', restartAlways: true, labelKey: 'policies.settings.acmeHttpsRedirectPort', tipKey: 'policies.settings.acmeHttpsRedirectPortTip', type: 'number', min: 0, max: 65535 },
+      {
+        path: 'acme.keyType',
+        restartAlways: true,
+        labelKey: 'policies.settings.acmeKeyType',
+        tipKey: 'policies.settings.acmeKeyTypeTip',
+        type: 'select',
+        options: [
+          { value: 'EcdsaP256', labelKey: 'policies.settings.acmeKeyEcdsa', tipKey: 'policies.settings.acmeKeyEcdsaTip' },
+          { value: 'Rsa2048', labelKey: 'policies.settings.acmeKeyRsa', tipKey: 'policies.settings.acmeKeyRsaTip' },
+        ],
+      },
+      { path: 'acme.externalAccountKeyId', restartAlways: true, labelKey: 'policies.settings.acmeEabKeyId', tipKey: 'policies.settings.acmeEabKeyIdTip', type: 'text' },
+      { path: 'acme.externalAccountHmacKey', restartAlways: true, labelKey: 'policies.settings.acmeEabHmacKey', tipKey: 'policies.settings.acmeEabHmacKeyTip', type: 'password', secret: true },
+      { path: 'acme.trustedCaCertificateFile', restartAlways: true, labelKey: 'policies.settings.acmeTrustedCa', tipKey: 'policies.settings.acmeTrustedCaTip', type: 'text', placeholder: '/certs/private-ca.pem' },
+    ],
+  },
+  {
     key: 'telemetry',
     titleKey: 'settings.sectionTelemetry',
+    tipKey: 'settings.sectionTelemetryTip',
     fields: [
       { path: 'telemetry.enable', labelKey: 'settings.fieldTelemetryEnable', tipKey: 'settings.fieldTelemetryEnableTip', type: 'toggle' },
       { path: 'telemetry.serviceName', labelKey: 'settings.fieldTelemetryServiceName', tipKey: 'settings.fieldTelemetryServiceNameTip', type: 'text', placeholder: 'switchboard' },
@@ -140,8 +205,8 @@ const SECTIONS = [
         tipKey: 'settings.fieldTelemetryOtlpProtocolTip',
         type: 'select',
         options: [
-          { value: 'grpc', labelKey: 'settings.telemetryProtocolGrpc' },
-          { value: 'httpprotobuf', labelKey: 'settings.telemetryProtocolHttp' },
+          { value: 'grpc', labelKey: 'settings.telemetryProtocolGrpc', tipKey: 'settings.telemetryProtocolGrpcTip' },
+          { value: 'httpprotobuf', labelKey: 'settings.telemetryProtocolHttp', tipKey: 'settings.telemetryProtocolHttpTip' },
         ],
       },
       { path: 'telemetry.otlp.endpoint', labelKey: 'settings.fieldTelemetryOtlpEndpoint', tipKey: 'settings.fieldTelemetryOtlpEndpointTip', type: 'text', placeholder: 'http://localhost:4317' },
@@ -153,17 +218,17 @@ const SECTIONS = [
 
 // v6 runtime-editable settings with dedicated editors (rendered after SECTIONS).
 const POLICY_SECTIONS = [
-  { key: 'forwarding', path: 'forwarding', titleKey: 'policies.settings.forwarding' },
-  { key: 'cors', path: 'cors', titleKey: 'policies.settings.cors' },
-  { key: 'errorResponses', path: 'errorResponses', titleKey: 'policies.settings.errorResponses' },
-  { key: 'affinity', path: 'affinityCookieSecret', titleKey: 'policies.settings.affinitySecret' },
+  { key: 'forwarding', path: 'forwarding', titleKey: 'policies.settings.forwarding', tipKey: 'policies.settings.forwardingTip' },
+  { key: 'cors', path: 'cors', titleKey: 'policies.settings.cors', tipKey: 'policies.settings.corsTip' },
+  { key: 'errorResponses', path: 'errorResponses', titleKey: 'policies.settings.errorResponses', tipKey: 'policies.settings.errorResponsesTip' },
+  { key: 'affinity', path: 'affinityCookieSecret', titleKey: 'policies.settings.affinitySecret', tipKey: 'policies.settings.affinitySecretTip' },
 ];
 
-// Every scalar field across all sections, plus the blocked-headers list and the v6
-// policy subtrees, flattened for change detection.
+// Every scalar field across all sections plus the v6 policy subtrees, flattened for change detection.
+// Global blocked headers are a collection of their own (GET /headers, the Blocked Headers page); the
+// settings document does not carry them, and any value it does carry round-trips untouched.
 const ALL_FIELDS = [
   ...SECTIONS.flatMap((s) => s.fields),
-  { path: 'blockedHeaders', restartPath: 'blockedHeaders' },
   ...POLICY_SECTIONS.map((s) => ({ path: s.path })),
 ];
 
@@ -197,6 +262,7 @@ function SettingsView() {
   const { apiClient, isAdmin } = useAuth();
   const { showSuccess, showError } = useApp();
   const { t } = useTranslation();
+  const navigate = useNavigate();
 
   const [draft, setDraft] = useState(null); // full settings tree (with edits)
   const [original, setOriginal] = useState(null); // pristine snapshot for diffing
@@ -206,7 +272,6 @@ function SettingsView() {
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
 
-  const [newHeader, setNewHeader] = useState('');
   const [validationErrors, setValidationErrors] = useState([]);
   const [serverError, setServerError] = useState(null);
   const [jsonOpen, setJsonOpen] = useState(false);
@@ -260,30 +325,6 @@ function SettingsView() {
   const updateField = useCallback((path, value) => {
     setDraft((prev) => (prev ? setPath(prev, path, value) : prev));
   }, []);
-
-  // ---- blocked headers list mutations ----
-  const blockedHeaders = useMemo(
-    () => (Array.isArray(draft?.blockedHeaders) ? draft.blockedHeaders : []),
-    [draft]
-  );
-
-  const addHeader = () => {
-    const name = newHeader.trim();
-    if (!name) return;
-    if (blockedHeaders.some((h) => h.toLowerCase() === name.toLowerCase())) {
-      setNewHeader('');
-      return;
-    }
-    updateField('blockedHeaders', [...blockedHeaders, name]);
-    setNewHeader('');
-  };
-
-  const removeHeader = (name) => {
-    updateField(
-      'blockedHeaders',
-      blockedHeaders.filter((h) => h !== name)
-    );
-  };
 
   const dirty = useMemo(() => {
     if (!draft || !original) return false;
@@ -390,12 +431,18 @@ function SettingsView() {
         subtitle={t('settings.subtitle')}
         actions={
           <div className="settings-header-actions">
-            <button type="button" className="btn btn-secondary" onClick={() => setJsonOpen(true)}>
+            <button type="button" className="btn btn-secondary" title={t('settings.viewJsonTip')} onClick={() => setJsonOpen(true)}>
               <Icons.Code size={16} />
               {t('common.viewJson')}
             </button>
             {isAdmin && (
-              <button type="button" className="btn btn-danger" onClick={() => setConfirmRestart(true)} disabled={restarting}>
+              <button
+                type="button"
+                className="btn btn-danger"
+                title={t('settings.restartTip')}
+                onClick={() => setConfirmRestart(true)}
+                disabled={restarting}
+              >
                 <Icons.Power size={16} />
                 {t('settings.restart')}
               </button>
@@ -405,19 +452,25 @@ function SettingsView() {
       />
 
       {!isAdmin && (
-        <div className="settings-notice" role="note">
+        <div className="settings-notice" role="note" title={t('settings.readOnlyTip')}>
           {t('settings.readOnly')}
         </div>
       )}
 
       {restartPending && (
-        <div className="settings-pending" role="status">
+        <div className="settings-pending" role="status" title={t('settings.restartPendingTip')}>
           <div className="settings-pending__text">
             <strong>{t('settings.restartPending')}</strong>
             <span>{t('settings.restartPendingBody')}</span>
           </div>
           {isAdmin && (
-            <button type="button" className="btn btn-danger btn-sm" onClick={() => setConfirmRestart(true)} disabled={restarting}>
+            <button
+              type="button"
+              className="btn btn-danger btn-sm"
+              title={t('settings.restartTip')}
+              onClick={() => setConfirmRestart(true)}
+              disabled={restarting}
+            >
               <Icons.Power size={15} />
               {t('settings.restart')}
             </button>
@@ -427,7 +480,7 @@ function SettingsView() {
 
       <div className="settings-sections">
         {SECTIONS.map((section) => (
-          <Collapsible key={section.key} title={t(section.titleKey)} defaultOpen={!!section.defaultOpen}>
+          <SettingsSection key={section.key} id={section.key} title={t(section.titleKey)} tip={t(section.tipKey)}>
             <div className="settings-fields">
               {section.fields.map((field) => (
                 <SettingField
@@ -441,16 +494,21 @@ function SettingsView() {
                 />
               ))}
             </div>
-          </Collapsible>
+          </SettingsSection>
         ))}
 
         {/* v6 runtime-editable policy settings */}
         {POLICY_SECTIONS.map((section) => (
-          <Collapsible
+          <SettingsSection
             key={section.key}
+            id={section.key}
             title={t(section.titleKey)}
-            defaultOpen={false}
-            right={<span className="settings-field__live">{t('settings.appliesLive')}</span>}
+            tip={t(section.tipKey)}
+            right={
+              <span className="settings-field__live" title={t('settings.appliesLiveTip')}>
+                {t('settings.appliesLive')}
+              </span>
+            }
           >
             {section.key === 'forwarding' && (
               <ForwardingSettingsEditor
@@ -477,68 +535,40 @@ function SettingsView() {
                 onChange={(v) => updateField('affinityCookieSecret', v)}
               />
             )}
-          </Collapsible>
+          </SettingsSection>
         ))}
 
-        {/* Blocked Headers list editor */}
-        <Collapsible
-          title={t('settings.sectionBlockedHeaders')}
-          defaultOpen={false}
-          right={
-            isRestartRequired('blockedHeaders') ? (
-              <Badge tone="warning" title={t('settings.restartRequiredTip')}>
-                {t('settings.restartRequired')}
-              </Badge>
-            ) : null
-          }
+        {/* Response cache statistics and purging act on the running server, not on the settings draft. */}
+        <SettingsSection
+          id="responseCachePanel"
+          title={t('policies.cachePanel.title')}
+          tip={t('policies.cachePanel.titleTip')}
         >
-          {isAdmin && (
-            <div className="settings-header-add">
-              <input
-                type="text"
-                className="form-input"
-                placeholder={t('settings.headerName')}
-                value={newHeader}
-                onChange={(e) => setNewHeader(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    addHeader();
-                  }
-                }}
-                aria-label={t('settings.headerName')}
-                title={t('settings.headerNameTip')}
-              />
-              <button type="button" className="btn btn-primary" onClick={addHeader} disabled={!newHeader.trim()}>
-                <Icons.Plus size={16} />
-                {t('settings.addHeader')}
-              </button>
-            </div>
-          )}
+          <ResponseCachePanel apiClient={apiClient} canPurge={isAdmin} />
+        </SettingsSection>
 
-          {blockedHeaders.length === 0 ? (
-            <EmptyState message={t('blockedHeaders.empty')} hint={t('blockedHeaders.emptyHint')} />
-          ) : (
-            <ul className="settings-header-list">
-              {blockedHeaders.map((header) => (
-                <li key={header} className="settings-header-item">
-                  <code>{header}</code>
-                  {isAdmin && (
-                    <button
-                      type="button"
-                      className="settings-header-remove"
-                      onClick={() => removeHeader(header)}
-                      aria-label={t('common.delete')}
-                      title={t('common.delete')}
-                    >
-                      <Icons.Close size={16} />
-                    </button>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-        </Collapsible>
+        {/* Automatic TLS status and renewing act on the running server, not on the settings draft. */}
+        <SettingsSection id="acmePanel" title={t('policies.acmePanel.title')} tip={t('policies.acmePanel.titleTip')}>
+          <AcmePanel apiClient={apiClient} canRenew={isAdmin} />
+        </SettingsSection>
+
+        {/* Blocked headers live on their own paged page. */}
+        <SettingsSection
+          id="blockedHeaders"
+          title={t('settings.sectionBlockedHeaders')}
+          tip={t('settings.sectionBlockedHeadersTip')}
+        >
+          <p className="settings-note">{t('settings.blockedHeadersMoved')}</p>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => navigate('/dashboard/blocked-headers')}
+            title={t('settings.openBlockedHeadersTip')}
+          >
+            <Icons.Shield size={16} />
+            {t('settings.openBlockedHeaders')}
+          </button>
+        </SettingsSection>
       </div>
 
       <ValidationList title={t('policies.validationTitle')} errors={validationErrors} />
@@ -546,10 +576,15 @@ function SettingsView() {
 
       {/* Sticky save footer */}
       <div className="settings-footer">
-        {dirty && isAdmin && <span className="settings-footer__dirty">{t('settings.unsaved')}</span>}
+        {dirty && isAdmin && (
+          <span className="settings-footer__dirty" title={t('settings.unsavedTip')}>
+            {t('settings.unsaved')}
+          </span>
+        )}
         <button
           type="button"
           className="btn btn-primary"
+          title={isAdmin ? t('settings.saveTip') : t('settings.readOnly')}
           onClick={handleSave}
           disabled={!isAdmin || saving || !dirty}
         >
@@ -584,6 +619,31 @@ function SettingsView() {
 }
 
 // ---------------------------------------------------------------------------
+// Always-visible settings group: a heading (with an optional right-aligned annotation) above its body.
+function SettingsSection({ id, title, tip, right, children }) {
+  const headingId = `settings-section-${id}`;
+  return (
+    <section className="settings-section" aria-labelledby={headingId}>
+      <div className="settings-section__header">
+        <h2 id={headingId} className="settings-section__title" title={tip}>
+          {title}
+        </h2>
+        {right && <div className="settings-section__right">{right}</div>}
+      </div>
+      <div className="settings-section__body">{children}</div>
+    </section>
+  );
+}
+
+SettingsSection.propTypes = {
+  id: PropTypes.string.isRequired,
+  title: PropTypes.node.isRequired,
+  tip: PropTypes.string,
+  right: PropTypes.node,
+  children: PropTypes.node,
+};
+
+// ---------------------------------------------------------------------------
 // A single labeled setting row with its restart-required / applies-live annotation.
 function SettingField({ field, value, restartRequired, readOnly, onChange, t }) {
   const id = useId();
@@ -600,7 +660,9 @@ function SettingField({ field, value, restartRequired, readOnly, onChange, t }) 
       {t('settings.restartRequired')}
     </Badge>
   ) : (
-    <span className="settings-field__live">{t('settings.appliesLive')}</span>
+    <span className="settings-field__live" title={t('settings.appliesLiveTip')}>
+      {t('settings.appliesLive')}
+    </span>
   );
 
   const labelRow = (
@@ -648,7 +710,7 @@ function SettingField({ field, value, restartRequired, readOnly, onChange, t }) 
         title={tip}
       >
         {field.options.map((opt) => (
-          <option key={opt.value} value={opt.value}>
+          <option key={opt.value} value={opt.value} title={opt.tipKey ? t(opt.tipKey) : undefined}>
             {t(opt.labelKey)}
           </option>
         ))}
@@ -673,6 +735,8 @@ function SettingField({ field, value, restartRequired, readOnly, onChange, t }) 
         disabled={readOnly}
       />
     );
+  } else if (type === 'list') {
+    control = <ListInput id={id} value={value} placeholder={field.placeholder} readOnly={readOnly} tip={tip} onChange={onChange} />;
   } else if (type === 'password') {
     control = (
       <input
@@ -709,6 +773,48 @@ function SettingField({ field, value, restartRequired, readOnly, onChange, t }) 
     </div>
   );
 }
+
+// A list of strings edited as text separated by commas or spaces. The text is kept as typed, so separators
+// do not vanish mid-word; the parsed list is what changes in the draft.
+const splitList = (text) =>
+  String(text ?? '')
+    .split(/[\s,]+/)
+    .map((x) => x.trim())
+    .filter((x) => x !== '');
+
+function ListInput({ id, value, placeholder, readOnly, tip, onChange }) {
+  const list = Array.isArray(value) ? value : [];
+  const [text, setText] = useState(() => list.join(', '));
+  // Follow outside changes (load, discard) when they differ from what the text means.
+  useEffect(() => {
+    if (!valuesEqual(splitList(text), list)) setText(list.join(', '));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [JSON.stringify(list)]);
+  return (
+    <input
+      id={id}
+      type="text"
+      className="form-input"
+      value={text}
+      placeholder={placeholder}
+      title={tip}
+      disabled={readOnly}
+      onChange={(e) => {
+        setText(e.target.value);
+        onChange(splitList(e.target.value));
+      }}
+    />
+  );
+}
+
+ListInput.propTypes = {
+  id: PropTypes.string.isRequired,
+  value: PropTypes.arrayOf(PropTypes.string),
+  placeholder: PropTypes.string,
+  readOnly: PropTypes.bool,
+  tip: PropTypes.string,
+  onChange: PropTypes.func.isRequired,
+};
 
 SettingField.propTypes = {
   field: PropTypes.shape({

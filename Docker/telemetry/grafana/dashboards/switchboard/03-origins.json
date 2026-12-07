@@ -208,7 +208,7 @@
       "id": 3,
       "type": "stat",
       "title": "Healthy",
-      "description": "",
+      "description": "Origins whose latest health check left them healthy. Healthy origins can still be ejected (see Ejected).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -402,7 +402,7 @@
       "id": 6,
       "type": "stat",
       "title": "Fleet healthy",
-      "description": "",
+      "description": "Fraction of origins that are healthy. 100% is normal; any drop means at least one origin is failing its health check.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -473,7 +473,7 @@
       "id": 7,
       "type": "stat",
       "title": "Average uptime",
-      "description": "",
+      "description": "Average of each origin's health-check uptime ratio since Switchboard started. Origins with no completed check are excluded.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -544,7 +544,7 @@
       "id": 8,
       "type": "stat",
       "title": "Origin requests / s",
-      "description": "",
+      "description": "Requests per second proxied to the selected origins, including retries, failovers, and WebSocket upgrades.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -607,7 +607,7 @@
       "id": 9,
       "type": "stat",
       "title": "Origin error ratio",
-      "description": "",
+      "description": "Share of origin attempts that returned 5xx or no response at all (code 0: connection error or timeout).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -2501,7 +2501,7 @@
       "id": 22,
       "type": "timeseries",
       "title": "Origins by state",
-      "description": "",
+      "description": "Count of origins in each state over time. Ejected origins are also counted as healthy or unhealthy by their health check.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -2692,7 +2692,7 @@
       "id": 24,
       "type": "timeseries",
       "title": "Health checks by result",
-      "description": "",
+      "description": "Health-check probes per second by result. Health-check rules (expected status, body, headers) decide what counts as success. Failure reasons are in the logs; see Origin Detail.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -2781,12 +2781,74 @@
       }
     },
     {
+      "id": 28,
+      "type": "timeseries",
+      "title": "Health-check failures / s by origin and reason",
+      "description": "Failed active health-check probes by reason (switchboard_origin_health_checks_total, result failure): status_mismatch, redirect, body_mismatch, timeout, dns_error, tls_error, connection_error, error.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 55,
+        "w": 24,
+        "h": 9
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (origin, reason) (rate(switchboard_origin_health_checks_total{service_instance_id=~\"$instance\", origin=~\"$origin\", result=\"failure\"}[$__rate_interval]))",
+          "legendFormat": "{{origin}} \u00b7 {{reason}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "0",
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
       "id": 27,
       "type": "row",
       "title": "Per-origin timelines (filter with the Origin variable)",
       "gridPos": {
         "x": 0,
-        "y": 55,
+        "y": 64,
         "w": 24,
         "h": 1
       },
@@ -2802,7 +2864,7 @@
           },
           "gridPos": {
             "x": 0,
-            "y": 56,
+            "y": 65,
             "w": 24,
             "h": 12
           },
@@ -2878,7 +2940,7 @@
           },
           "gridPos": {
             "x": 0,
-            "y": 68,
+            "y": 77,
             "w": 24,
             "h": 8
           },

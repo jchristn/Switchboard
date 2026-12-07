@@ -52,12 +52,33 @@ function looksBinary(value) {
   return false;
 }
 
+// Tooltip for a status code cell: the code plus what its class means for this gateway.
+export function statusTip(t, code) {
+  const n = Number(code);
+  if (!code || Number.isNaN(n)) return t('history.statusNoneTip');
+  const cls = Math.floor(n / 100);
+  if (cls >= 1 && cls <= 5) return t(`history.status${cls}xxTip`, { code: n });
+  return t('history.statusNoneTip');
+}
+
+// Tooltip for a timestamp: local time, UTC time, and how long ago, each on its own line.
+export function timestampTip(t, fmt, value) {
+  if (!value) return undefined;
+  const ms = Date.parse(value);
+  if (Number.isNaN(ms)) return undefined;
+  return t('history.timestampCellTip', {
+    local: fmt.dateTime(value, { dateStyle: 'full', timeStyle: 'long' }),
+    utc: new Date(ms).toISOString().replace('T', ' ').replace('Z', ''),
+    relative: fmt.relative(value),
+  });
+}
+
 // A single stat tile for the hero row.
-function StatTile({ label, value, tone = 'neutral', tip }) {
+function StatTile({ label, value, tone = 'neutral', tip, valueTip }) {
   return (
     <div className={`rd-stat rd-stat--${tone}`} title={tip}>
       <span className="rd-stat__label" title={tip}>{label}</span>
-      <span className="rd-stat__value">{value}</span>
+      <span className="rd-stat__value" title={valueTip || tip}>{value}</span>
     </div>
   );
 }
@@ -67,10 +88,11 @@ StatTile.propTypes = {
   value: PropTypes.node,
   tone: PropTypes.string,
   tip: PropTypes.string,
+  valueTip: PropTypes.string,
 };
 
 // One header/body block with a copy affordance and optional truncated/binary pill.
-function ContentBlock({ title, titleTip, value, declaredSize, t }) {
+function ContentBlock({ title, titleTip, value, declaredSize, copyTip, t }) {
   const binary = looksBinary(typeof value === 'string' ? value : '');
   const { text, isJson } = binary ? { text: '', isJson: false } : prettify(value);
   const truncated =
@@ -81,20 +103,40 @@ function ContentBlock({ title, titleTip, value, declaredSize, t }) {
 
   const right = (
     <span className="rd-block__pills">
-      {binary && <Badge tone="warning">{t('history.binary')}</Badge>}
-      {truncated && <Badge tone="info">{t('history.truncated')}</Badge>}
-      {!binary && text ? <CopyButton value={text} /> : null}
+      {binary && (
+        <Badge tone="warning" title={t('history.binaryTip')}>
+          {t('history.binary')}
+        </Badge>
+      )}
+      {truncated && (
+        <Badge
+          tone="info"
+          title={t('history.truncatedTip', { captured: value.length, declared: declaredSize })}
+        >
+          {t('history.truncated')}
+        </Badge>
+      )}
+      {!binary && text ? <CopyButton value={text} title={copyTip} /> : null}
     </span>
   );
 
   return (
     <Collapsible title={<span title={titleTip}>{title}</span>} right={right} defaultOpen>
       {binary ? (
-        <div className="rd-block__empty">{t('history.binary')}</div>
+        <div className="rd-block__empty" title={t('history.binaryTip')}>
+          {t('history.binary')}
+        </div>
       ) : text ? (
-        <pre className={`rd-block__pre ${isJson ? 'rd-block__pre--json' : ''}`.trim()}>{text}</pre>
+        <pre
+          className={`rd-block__pre ${isJson ? 'rd-block__pre--json' : ''}`.trim()}
+          title={titleTip}
+        >
+          {text}
+        </pre>
       ) : (
-        <div className="rd-block__empty">{t('history.emptyBody')}</div>
+        <div className="rd-block__empty" title={t('history.emptyBodyTip')}>
+          {t('history.emptyBody')}
+        </div>
       )}
     </Collapsible>
   );
@@ -105,6 +147,7 @@ ContentBlock.propTypes = {
   titleTip: PropTypes.string,
   value: PropTypes.oneOfType([PropTypes.string, PropTypes.object]),
   declaredSize: PropTypes.number,
+  copyTip: PropTypes.string,
   t: PropTypes.func.isRequired,
 };
 
@@ -124,10 +167,15 @@ export default function RequestDetailsModal({ open, onClose, record, onViewJson 
 
   const footer = (
     <>
-      <button type="button" className="sb-btn sb-btn--ghost" onClick={onViewJson}>
+      <button
+        type="button"
+        className="sb-btn sb-btn--ghost"
+        title={t('history.viewJsonTip')}
+        onClick={onViewJson}
+      >
         {t('common.viewJson')}
       </button>
-      <button type="button" className="sb-btn sb-btn--primary" disabled title={t('history.replayInExplorer')}>
+      <button type="button" className="sb-btn sb-btn--primary" disabled title={t('history.replayTip')}>
         {t('history.replayInExplorer')}
       </button>
     </>
@@ -145,30 +193,72 @@ export default function RequestDetailsModal({ open, onClose, record, onViewJson 
         {/* Hero */}
         <div className="rd-hero">
           <div className="rd-hero__line">
-            <MethodBadge method={record.httpMethod} />
-            <StatusBadge status={record.statusCode} />
-            <span className="rd-hero__url" title={url}>
+            <MethodBadge
+              method={record.httpMethod}
+              title={t('history.methodCellTip', {
+                method: String(record.httpMethod || '').toUpperCase() || '—',
+              })}
+            />
+            <StatusBadge status={record.statusCode} title={statusTip(t, record.statusCode)} />
+            <span className="rd-hero__url" title={t('history.urlTip', { url })}>
               {url}
             </span>
-            <CopyButton value={url} title={t('common.copy')} />
+            <CopyButton value={url} title={t('history.copyUrlTip')} />
           </div>
           {record.errorMessage && (
-            <div className="rd-hero__error">{record.errorMessage}</div>
+            <div className="rd-hero__error" title={t('history.errorMessageTip')}>
+              {record.errorMessage}
+            </div>
           )}
         </div>
 
         {/* Stat tiles */}
         <div className="rd-stats">
-          <StatTile label={t('history.duration')} tip={t('history.durationTip')} value={fmt.duration(record.durationMs)} />
-          <StatTile label={t('history.status')} tip={t('history.statusTip')} value={record.statusCode ?? '—'} tone={statusTone} />
-          <StatTile label={t('history.requestSize')} tip={t('history.requestSizeTip')} value={fmt.bytes(record.requestBodySize || 0)} />
-          <StatTile label={t('history.responseSize')} tip={t('history.responseSizeTip')} value={fmt.bytes(record.responseBodySize || 0)} />
-          <StatTile label={t('history.when')} tip={t('history.whenTip')} value={fmt.dateTime(record.timestampUtc)} />
+          <StatTile
+            label={t('history.duration')}
+            tip={t('history.durationTip')}
+            valueTip={
+              record.durationMs != null
+                ? t('history.durationCellTip', {
+                    duration: fmt.duration(record.durationMs),
+                    ms: fmt.number(record.durationMs),
+                  })
+                : undefined
+            }
+            value={fmt.duration(record.durationMs)}
+          />
+          <StatTile
+            label={t('history.status')}
+            tip={t('history.statusTip')}
+            valueTip={statusTip(t, record.statusCode)}
+            value={record.statusCode ?? '—'}
+            tone={statusTone}
+          />
+          <StatTile
+            label={t('history.requestSize')}
+            tip={t('history.requestSizeTip')}
+            valueTip={`${fmt.number(record.requestBodySize || 0)} B`}
+            value={fmt.bytes(record.requestBodySize || 0)}
+          />
+          <StatTile
+            label={t('history.responseSize')}
+            tip={t('history.responseSizeTip')}
+            valueTip={`${fmt.number(record.responseBodySize || 0)} B`}
+            value={fmt.bytes(record.responseBodySize || 0)}
+          />
+          <StatTile
+            label={t('history.when')}
+            tip={t('history.whenTip')}
+            valueTip={timestampTip(t, fmt, record.timestampUtc)}
+            value={fmt.dateTime(record.timestampUtc)}
+          />
         </div>
 
         {/* Identifiers */}
         <section className="rd-section">
-          <h3 className="rd-section__title">{t('history.identifiers')}</h3>
+          <h3 className="rd-section__title" title={t('history.identifiersTip')}>
+            {t('history.identifiers')}
+          </h3>
           <div className="rd-idgrid">
             <div className="rd-idgrid__row">
               <span className="rd-idgrid__label" title={t('history.requestIdTip')}>{t('history.requestId')}</span>
@@ -179,7 +269,9 @@ export default function RequestDetailsModal({ open, onClose, record, onViewJson 
               {record.endpointIdentifier ? (
                 <CopyableId value={record.endpointIdentifier} />
               ) : (
-                <span className="rd-idgrid__muted">{t('common.none')}</span>
+                <span className="rd-idgrid__muted" title={t('history.noneValueTip')}>
+                  {t('common.none')}
+                </span>
               )}
             </div>
             <div className="rd-idgrid__row">
@@ -187,7 +279,9 @@ export default function RequestDetailsModal({ open, onClose, record, onViewJson 
               {record.originIdentifier ? (
                 <CopyableId value={record.originIdentifier} />
               ) : (
-                <span className="rd-idgrid__muted">{t('common.none')}</span>
+                <span className="rd-idgrid__muted" title={t('history.noneValueTip')}>
+                  {t('common.none')}
+                </span>
               )}
             </div>
             <div className="rd-idgrid__row">
@@ -195,12 +289,14 @@ export default function RequestDetailsModal({ open, onClose, record, onViewJson 
               {record.clientIp ? (
                 <CopyableId value={record.clientIp} />
               ) : (
-                <span className="rd-idgrid__muted">{t('common.none')}</span>
+                <span className="rd-idgrid__muted" title={t('history.noneValueTip')}>
+                  {t('common.none')}
+                </span>
               )}
             </div>
             <div className="rd-idgrid__row">
               <span className="rd-idgrid__label" title={t('history.authenticatedTip')}>{t('history.authenticated')}</span>
-              <span className="rd-idgrid__muted">
+              <span className="rd-idgrid__muted" title={t('history.authenticatedValueTip')}>
                 {record.wasAuthenticated ? t('common.yes') : t('common.no')}
               </span>
             </div>
@@ -210,16 +306,20 @@ export default function RequestDetailsModal({ open, onClose, record, onViewJson 
         {/* Request / Response panels */}
         <div className="rd-panels">
           <section className="rd-panel">
-            <h3 className="rd-panel__title">{t('history.request')}</h3>
+            <h3 className="rd-panel__title" title={t('history.requestPanelTip')}>
+              {t('history.request')}
+            </h3>
             <ContentBlock
               title={t('history.requestHeaders')}
               titleTip={t('history.requestHeadersTip')}
+              copyTip={t('history.copyHeadersTip')}
               value={record.requestHeaders}
               t={t}
             />
             <ContentBlock
               title={t('history.requestBody')}
               titleTip={t('history.requestBodyTip')}
+              copyTip={t('history.copyBodyTip')}
               value={record.requestBody}
               declaredSize={record.requestBodySize}
               t={t}
@@ -227,16 +327,20 @@ export default function RequestDetailsModal({ open, onClose, record, onViewJson 
           </section>
 
           <section className="rd-panel">
-            <h3 className="rd-panel__title">{t('history.response')}</h3>
+            <h3 className="rd-panel__title" title={t('history.responsePanelTip')}>
+              {t('history.response')}
+            </h3>
             <ContentBlock
               title={t('history.responseHeaders')}
               titleTip={t('history.responseHeadersTip')}
+              copyTip={t('history.copyHeadersTip')}
               value={record.responseHeaders}
               t={t}
             />
             <ContentBlock
               title={t('history.responseBody')}
               titleTip={t('history.responseBodyTip')}
+              copyTip={t('history.copyBodyTip')}
               value={record.responseBody}
               declaredSize={record.responseBodySize}
               t={t}

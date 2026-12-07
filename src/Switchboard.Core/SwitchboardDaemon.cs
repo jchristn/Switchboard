@@ -8,9 +8,12 @@
     using System.Threading;
     using System.Threading.Tasks;
     using SerializationHelper;
+    using Switchboard.Core.Acme;
+    using Switchboard.Core.Caching;
     using Switchboard.Core.Client;
     using Switchboard.Core.Database;
     using Switchboard.Core.Policies;
+    using Switchboard.Core.Security;
     using Switchboard.Core.Services;
     using SyslogLogging;
     using WatsonWebserver;
@@ -37,6 +40,14 @@
                 if (value == null) _Callbacks = new SwitchboardCallbacks();
                 _Callbacks = value;
             }
+        }
+
+        /// <summary>
+        /// Automatic TLS (ACME) service; null when <c>Acme.Enable</c> is false.
+        /// </summary>
+        public AcmeCertificateService AcmeService
+        {
+            get => _AcmeService;
         }
 
         /// <summary>
@@ -117,6 +128,9 @@
         private SwitchboardClient _Client = null;
         private ManagementService _ManagementService = null;
         private RequestHistoryCaptureService _RequestHistoryService = null;
+        private ResponseCacheService _ResponseCache = null;
+        private AcmeCertificateService _AcmeService = null;
+        private AcmeChallengeListener _AcmeListener = null;
         private ConfigurationReloadService _ConfigurationReloadService = null;
 
         private bool _IsDisposed = false;
@@ -155,6 +169,12 @@
                     _ConfigurationReloadService?.Dispose();
                     _ConfigurationReloadService = null;
 
+                    _AcmeService?.Dispose();
+                    _AcmeService = null;
+
+                    _AcmeListener?.Dispose();
+                    _AcmeListener = null;
+
                     _ManagementService?.Dispose();
                     _ManagementService = null;
 
@@ -165,6 +185,8 @@
                     _OpenApiService = null;
 
                     _GatewayService?.Dispose();
+                    _ResponseCache?.Dispose();
+                    _ResponseCache = null;
                     _GatewayService = null;
 
                     _TelemetryService?.Dispose();
@@ -211,18 +233,21 @@
             _Logging.Info(_Header + "first startup detected, creating default administrator account...");
 
             // Create default admin user
-            Models.UserMaster adminUser = new Models.UserMaster("admin", isAdmin: true)
+            Models.UserMaster adminUser = new Models.UserMaster(Constants.DefaultAdminUsername, isAdmin: true)
             {
-                Email = "admin@switchboard",
+                Email = Constants.DefaultAdminEmail,
                 FirstName = "Default",
                 LastName = "Administrator",
-                Active = true
+                Active = true,
+                PasswordHash = PasswordHasher.Hash(Constants.DefaultAdminPassword),
+                PasswordChangedUtc = DateTime.UtcNow,
+                MustChangePassword = false
             };
 
             adminUser = _Client.Users.CreateAsync(adminUser).GetAwaiter().GetResult();
 
             // Create credential for admin user with known token
-            string bearerToken = "sbadmin";
+            string bearerToken = Constants.DefaultAdminToken;
             Models.Credential adminCredential = new Models.Credential
             {
                 UserGUID = adminUser.GUID,
@@ -245,19 +270,32 @@
             Console.WriteLine("  A default administrator account has been created for first-time setup.");
             Console.WriteLine();
             Console.WriteLine("  Username:     " + adminUser.Username);
+            Console.WriteLine("  Email:        " + adminUser.Email);
+            Console.WriteLine("  Password:     " + Constants.DefaultAdminPassword);
             Console.WriteLine("  User GUID:    " + adminUser.GUID);
             Console.WriteLine("  Bearer Token: " + bearerToken);
             Console.WriteLine();
-            Console.WriteLine("  IMPORTANT: This bearer token will NOT be displayed again.");
-            Console.WriteLine("  Please copy and store it securely now.");
-            Console.WriteLine();
-            Console.WriteLine("  This credential has full administrative access. Store it securely,");
-            Console.WriteLine("  and rotate or replace it before running in production.");
+            Console.WriteLine("  These are well-known defaults with full administrative access. Change the");
+            Console.WriteLine("  password and replace the credential before running in production.");
             Console.WriteLine();
             Console.WriteLine("================================================================================");
             Console.WriteLine();
 
             _Logging.Info(_Header + "default administrator account created successfully");
+        }
+
+        private void WarnIfDefaultAdminPassword()
+        {
+            try
+            {
+                Models.UserMaster admin = _Client.Users.GetByUsernameAsync(Constants.DefaultAdminUsername).GetAwaiter().GetResult();
+                if (admin != null && admin.Active && PasswordHasher.Verify(Constants.DefaultAdminPassword, admin.PasswordHash))
+                    _Logging.Warn(_Header + "user '" + admin.Username + "' still has the default password; change it on the Users page or with PUT /me/password before exposing Switchboard");
+            }
+            catch (Exception e) when (e is InvalidOperationException || e is System.Data.Common.DbException)
+            {
+                _Logging.Warn(_Header + "could not check the default administrator password: " + e.Message);
+            }
         }
 
         private void ImportSettingsToDatabase()
@@ -274,11 +312,12 @@
 
             ImportResult result = importService.ImportAsync().GetAwaiter().GetResult();
 
-            if (result.EndpointsImported > 0 || result.OriginsImported > 0)
+            if (result.EndpointsImported > 0 || result.OriginsImported > 0 || result.BlockedHeadersImported > 0)
             {
                 _Logging.Info(_Header + "import complete: " + result.EndpointsImported + " endpoints, "
                     + result.OriginsImported + " origins, " + result.RoutesImported + " routes, "
-                    + result.MappingsImported + " mappings, " + result.RewritesImported + " rewrites imported");
+                    + result.MappingsImported + " mappings, " + result.RewritesImported + " rewrites, "
+                    + result.BlockedHeadersImported + " blocked headers imported");
             }
 
             if (result.EndpointsSkipped > 0 || result.OriginsSkipped > 0)
@@ -319,6 +358,10 @@
                 _Logging = new LoggingModule();
 
             _Logging.Settings.MinimumSeverity = (Severity)_Settings.Logging.MinimumSeverity;
+            // ConsoleLogging is an explicit choice, so skip SyslogLogging's interactive-terminal check: it fails in
+            // containers, Kubernetes pods, systemd services, and with redirected stdout, where stdout is still
+            // collected (docker logs, kubectl logs, journald). DetectConsole must be set before EnableConsole.
+            _Logging.Settings.DetectConsole = false;
             _Logging.Settings.EnableConsole = _Settings.Logging.ConsoleLogging;
             _Logging.Settings.EnableColors = _Settings.Logging.EnableColors;
 
@@ -345,13 +388,21 @@
             _DatabaseDriver = DatabaseDriverFactory.Create(_Settings.Database.Type, _Settings.Database.BuildConnectionString());
             _DatabaseDriver.OpenAsync().GetAwaiter().GetResult();
             _DatabaseDriver.InitializeSchemaAsync().GetAwaiter().GetResult();
+            foreach (KeyValuePair<string, int> kvp in _DatabaseDriver.OrphanRowsRemoved)
+                _Logging.Warn(_Header + "removed " + kvp.Value + " orphan row(s) from " + kvp.Key + " whose endpoint, origin, or user no longer exists");
 
             _Client = SwitchboardClient.CreateAsync(_DatabaseDriver).GetAwaiter().GetResult();
+
+            // Key for storing credential tokens encrypted at rest so administrators can reveal them. When the management
+            // API is enabled and no key is configured, one is generated and saved to the settings file.
+            // ACME needs one as well, for the account key and the certificate's private key.
+            _Client.TokenCipher = Switchboard.Core.Security.SecretEncryptionKeyLoader.Resolve(_Settings.Management, Constants.SettingsFile, _Logging, _Settings.Management.Enable || _Settings.Acme.Enable);
 
             _Logging.Info(_Header + "database initialized successfully");
 
             // Check if this is first startup (no users exist)
             CreateDefaultAdminIfNeeded();
+            WarnIfDefaultAdminPassword();
 
             // Import configuration from settings file to database
             ImportSettingsToDatabase();
@@ -405,6 +456,10 @@
                 _Serializer);
             _GatewayService.IsInfrastructurePath = IsInfrastructurePath;
 
+            _ResponseCache = new ResponseCacheService(_Settings.ResponseCache, _Logging);
+            _GatewayService.ResponseCache = _ResponseCache;
+            _Logging.Info(_Header + "response cache store: " + _ResponseCache.Store.Name);
+
             if (_Client != null)
             {
                 SwitchboardClient client = _Client;
@@ -444,11 +499,26 @@
                         _Logging,
                         _Settings,
                         Constants.SettingsFile);
+                    _ManagementService.ResponseCache = _ResponseCache;
 
                     _ManagementService.CredentialsChanged = () => _GatewayService?.ClearCredentialCache();
 
                     _Logging.Info(_Header + "management API enabled at " + _Settings.Management.BasePath);
                 }
+            }
+
+            #endregion
+
+            #region ACME
+
+            // Automatic TLS: serve the stored certificate (or a temporary self-signed one) before the listener starts.
+            if (_Settings.Acme.Enable && _Client != null)
+            {
+                if (!String.IsNullOrEmpty(_Settings.Webserver.Ssl.PfxCertificateFile))
+                    _Logging.Info(_Header + "ACME is enabled, so Webserver.Ssl.PfxCertificateFile is not used");
+                _AcmeService = new AcmeCertificateService(_Settings, new AcmeStore(_Client.AcmeRecords, _Client.TokenCipher), _Logging);
+                _AcmeService.InitializeAsync().GetAwaiter().GetResult();
+                if (_ManagementService != null) _ManagementService.Acme = _AcmeService;
             }
 
             #endregion
@@ -459,24 +529,49 @@
             // permissive CORS defaults. Values that differ from those defaults were set deliberately and
             // are kept. Infrastructure routes (management API, OpenAPI, Swagger) stay permissive below.
             RemoveDefaultCorsHeaders(_Settings.Webserver);
+            RemoveRequestHeaderDefaults(_Settings.Webserver);
+
+            // HTTP/2 and HTTP/3 requests are dispatched as soon as their headers arrive, so gRPC client and
+            // bidirectional streaming can be relayed. Every other body is buffered by the pre-routing hook.
+            _Settings.Webserver.Protocols.StreamRequestBodies = true;
 
             _Webserver = new Webserver(_Settings.Webserver, _GatewayService.DefaultRoute);
             _Webserver.Routes.Preflight = _GatewayService.OptionsRoute;
-            _Webserver.Routes.PreRouting = AddInfrastructureCorsHeaders;
+            _Webserver.Routes.PreRouting = PreRoutingAsync;
             _Webserver.Routes.AuthenticateRequest = _GatewayService.AuthenticateRequest;
 
             _GatewayService.InitializeRoutes(_Webserver);
             _OpenApiService.InitializeRoutes(_Webserver, _GatewayService.PermissivePreflightRoute);
+
+            // Liveness, on the gateway listener whatever the management settings are; never proxied and never
+            // authenticated. Registered before the management routes, so it also wins over a management API based at
+            // /_sb (the web server keeps the first route added for a path).
+            _Webserver.Routes.PreAuthentication.Static.Add(HttpMethod.GET, Constants.LivenessPath, LivenessAsync);
+            _Webserver.Routes.PreAuthentication.Static.Add(HttpMethod.HEAD, Constants.LivenessPath, LivenessAsync);
 
             if (_ManagementService != null)
             {
                 string serverUrl = (_Settings.Webserver.Ssl.Enable ? "https://" : "http://")
                     + _Settings.Webserver.Hostname
                     + ":" + _Settings.Webserver.Port;
-                _ManagementService.InitializeRoutes(_Webserver, serverUrl, _GatewayService.PermissivePreflightRoute);
+                // The gateway OpenAPI document and Swagger UI keep their configured paths; the management API then
+                // serves its own only under its base path, so the two never collide.
+                bool gatewayOpenApi = _Settings.OpenApi != null && _Settings.OpenApi.Enable;
+                bool gatewayOwnsDocument = gatewayOpenApi
+                    && String.Equals(_Settings.OpenApi!.DocumentPath ?? "/openapi.json", "/openapi.json", StringComparison.OrdinalIgnoreCase);
+                bool gatewayOwnsSwagger = gatewayOpenApi
+                    && _Settings.OpenApi!.EnableSwaggerUi
+                    && String.Equals(_Settings.OpenApi.SwaggerUiPath ?? "/swagger", "/swagger", StringComparison.OrdinalIgnoreCase);
+                _ManagementService.InitializeRoutes(
+                    _Webserver,
+                    serverUrl,
+                    _GatewayService.PermissivePreflightRoute,
+                    registerRootOpenApi: !gatewayOwnsDocument,
+                    registerRootSwagger: !gatewayOwnsSwagger);
             }
 
             _Webserver.Start();
+            WriteHealthcheckFile(Environment.GetEnvironmentVariable(Constants.HealthcheckFileVariable), _Settings.Webserver, _Logging);
 
             _Logging.Info(
                 _Header +
@@ -484,6 +579,24 @@
                 + (_Settings.Webserver.Ssl.Enable ? "https://" : "http://")
                 + _Settings.Webserver.Hostname
                 + ":" + _Settings.Webserver.Port);
+
+            if (_AcmeService != null)
+            {
+                try
+                {
+                    _AcmeListener = new AcmeChallengeListener(
+                        _Settings.Acme,
+                        _AcmeService.ChallengeProvider,
+                        _Settings.Webserver.Port,
+                        _Logging);
+                    _Logging.Info(_Header + "ACME HTTP-01 listener started on http://" + _Settings.Acme.HttpChallengeHostname + ":" + _Settings.Acme.HttpChallengePort);
+                }
+                catch (Exception e)
+                {
+                    _Logging.Warn(_Header + "could not start the ACME HTTP-01 listener on port " + _Settings.Acme.HttpChallengePort + " (" + e.Message + "); certificates cannot be validated until it can bind");
+                }
+                _AcmeService.Start();
+            }
 
             #endregion
         }
@@ -497,12 +610,18 @@
         public bool IsInfrastructurePath(string path)
         {
             if (String.IsNullOrEmpty(path) || _Settings == null) return false;
+            if (path.Equals(Constants.LivenessPath, StringComparison.OrdinalIgnoreCase)) return true;
 
             if (_Settings.Management != null && _Settings.Management.Enable)
             {
                 string basePath = _Settings.Management.BasePath ?? "/_sb/v1.0/";
                 if (path.StartsWith(basePath, StringComparison.OrdinalIgnoreCase)) return true;
                 if (path.Equals(basePath.TrimEnd('/'), StringComparison.OrdinalIgnoreCase)) return true;
+
+                // The management API always serves its OpenAPI document and Swagger UI at these fixed root
+                // paths, whether or not the gateway OpenAPI document is enabled.
+                if (path.Equals("/openapi.json", StringComparison.OrdinalIgnoreCase)) return true;
+                if (path.Equals("/swagger", StringComparison.OrdinalIgnoreCase)) return true;
             }
 
             if (_Settings.OpenApi != null && _Settings.OpenApi.Enable)
@@ -512,6 +631,55 @@
             }
 
             return false;
+        }
+
+        /// <summary>
+        /// The liveness URL for a listener: http or https, a loopback address when it listens on every address, the
+        /// port, and <see cref="Constants.LivenessPath"/>.
+        /// </summary>
+        /// <param name="webserver">Web server settings.</param>
+        /// <returns>URL.</returns>
+        public static string LivenessUrl(WebserverSettings webserver)
+        {
+            ArgumentNullException.ThrowIfNull(webserver);
+            string host = webserver.Hostname;
+            if (String.IsNullOrWhiteSpace(host) || host == "*" || host == "+" || host == "0.0.0.0" || host == "::" || host == "[::]")
+                host = "127.0.0.1";
+            else if (host.Contains(':') && !host.StartsWith("[", StringComparison.Ordinal))
+                host = "[" + host + "]";
+            return (webserver.Ssl != null && webserver.Ssl.Enable ? "https://" : "http://") + host + ":" + webserver.Port + Constants.LivenessPath;
+        }
+
+        /// <summary>
+        /// Write <see cref="LivenessUrl"/> to a file, for a container health check that cannot read the settings.
+        /// Nothing is written when the path is empty; a failure is logged, never thrown.
+        /// </summary>
+        /// <param name="path">File path; may be null.</param>
+        /// <param name="webserver">Web server settings.</param>
+        /// <param name="logging">Logging module; may be null.</param>
+        /// <returns>True when the file was written.</returns>
+        public static bool WriteHealthcheckFile(string path, WebserverSettings webserver, LoggingModule logging)
+        {
+            if (String.IsNullOrWhiteSpace(path) || webserver == null) return false;
+            try
+            {
+                File.WriteAllText(path, LivenessUrl(webserver));
+                return true;
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is NotSupportedException || e is ArgumentException)
+            {
+                logging?.Warn(_Header + "could not write the health check URL to " + path + ": " + e.Message);
+                return false;
+            }
+        }
+
+        private static async Task LivenessAsync(HttpContextBase ctx)
+        {
+            ctx.Response.StatusCode = 200;
+            ctx.Response.ContentType = Constants.TextContentType;
+            ctx.Response.Headers.Set("Cache-Control", "no-store");
+            if (ctx.Request.Method == HttpMethod.HEAD) await ctx.Response.Send().ConfigureAwait(false);
+            else await ctx.Response.Send("OK").ConfigureAwait(false);
         }
 
         /// <summary>
@@ -539,13 +707,40 @@
             }
         }
 
-        private async Task AddInfrastructureCorsHeaders(HttpContextBase ctx)
+        /// <summary>
+        /// Remove default response headers that a proxy must not add. Watson 8 no longer ships them, but settings files
+        /// written with earlier versions list them under <c>Webserver.Headers.DefaultHeaders</c>, and the web server adds
+        /// its defaults to every response that lacks them. <c>Accept</c>, <c>Accept-Language</c>, <c>Accept-Charset</c>,
+        /// and <c>Host</c> are request headers that mean nothing on a response and leak the container host name; they
+        /// are removed whatever their value. The old stock <c>Cache-Control: no-cache</c> would change the cacheability
+        /// of every proxied response that has no <c>Cache-Control</c> of its own; it is removed only when it still has
+        /// that value, so another one configured on purpose stays. Management API, OpenAPI, and Swagger responses
+        /// still get <c>no-cache</c> through the pre-routing hook.
+        /// </summary>
+        /// <param name="settings">Web server settings; may be null.</param>
+        public static void RemoveRequestHeaderDefaults(WebserverSettings settings)
         {
+            if (settings?.Headers?.DefaultHeaders == null) return;
+            foreach (string name in RequestOnlyDefaultHeaders) settings.Headers.DefaultHeaders.Remove(name);
+            if (settings.Headers.DefaultHeaders.TryGetValue("Cache-Control", out string cacheControl)
+                && String.Equals(cacheControl?.Trim(), "no-cache", StringComparison.OrdinalIgnoreCase))
+                settings.Headers.DefaultHeaders.Remove("Cache-Control");
+        }
+
+        /// <summary>
+        /// Request headers that earlier web server versions shipped as response defaults; see <see cref="RemoveRequestHeaderDefaults"/>.
+        /// </summary>
+        public static readonly IReadOnlyList<string> RequestOnlyDefaultHeaders = new[] { "Accept", "Accept-Language", "Accept-Charset", "Host" };
+
+        private async Task PreRoutingAsync(HttpContextBase ctx)
+        {
+            await GatewayService.BufferRequestBodyAsync(ctx).ConfigureAwait(false);
             if (!IsInfrastructurePath(ctx?.Request?.Url?.RawWithoutQuery)) return;
             ctx.Response.Headers.Set("Access-Control-Allow-Origin", "*");
             ctx.Response.Headers.Set("Access-Control-Allow-Methods", "OPTIONS, HEAD, GET, PUT, POST, DELETE, PATCH");
             ctx.Response.Headers.Set("Access-Control-Allow-Headers", "*");
-            await Task.CompletedTask.ConfigureAwait(false);
+            // Management responses carry state that changes; the gateway's own responses leave caching to the origin.
+            if (ctx.Response.Headers.Get("Cache-Control") == null) ctx.Response.Headers.Set("Cache-Control", "no-cache");
         }
 
         #endregion

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useMemo } from 'react';
 import PropTypes from 'prop-types';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../context/AuthContext';
@@ -14,11 +14,18 @@ import {
   JsonViewerModal,
   MethodBadge,
   CopyableId,
+  TableSearch,
+  EntityLookup,
   Icons,
 } from '../ui';
-import { routePatternError } from '../../utils/routePattern';
+import { routePatternError, routePatternTip } from '../../utils/routePattern';
+import { withItemTips } from './ResourceFormFields';
 import './ResourceViews.css';
-import { usePersistentPageSize } from '../../hooks/usePersistentPageSize';
+import { useServerTable } from '../../hooks/useServerTable';
+import { useResolved } from '../../hooks/useResolved';
+import { useFormatters } from '../../hooks/useFormatters';
+import { endpointLookup } from '../../utils/lookups';
+import { createdColumn } from './columns';
 
 const METHODS = ['', 'GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
 
@@ -53,14 +60,19 @@ export default function RewritesView() {
   const { t } = useTranslation();
   const { apiClient } = useAuth();
   const { showSuccess, showError } = useApp();
+  const fmt = useFormatters();
+  const endpoints = useMemo(() => endpointLookup(apiClient), [apiClient]);
 
-  const [rows, setRows] = useState([]);
-  const [endpoints, setEndpoints] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-
-  const [pageNumber, setPageNumber] = useState(1);
-  const [pageSize, setPageSize] = usePersistentPageSize('rewrites', 25);
+  const [endpointFilter, setEndpointFilter] = useState('');
+  const [methodFilter, setMethodFilter] = useState('');
+  const table = useServerTable({
+    tableKey: 'rewrites',
+    errorMessage: t('rewrites.loadError'),
+    fetchPage: (query) => apiClient.enumerateRewrites(query),
+    filters: { endpoint: endpointFilter, method: methodFilter },
+  });
+  const load = table.reload;
+  const endpointMap = useResolved(table.rows.map((r) => r.endpointIdentifier), endpoints.resolve);
 
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -72,27 +84,9 @@ export default function RewritesView() {
   const [deleteRow, setDeleteRow] = useState(null);
   const [deleting, setDeleting] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const [rewrites, eps] = await Promise.all([apiClient.getRewrites(), apiClient.getEndpoints()]);
-      setRows(Array.isArray(rewrites) ? rewrites : []);
-      setEndpoints(Array.isArray(eps) ? eps : []);
-    } catch (err) {
-      setError(err.message || t('rewrites.loadError'));
-    } finally {
-      setLoading(false);
-    }
-  }, [apiClient, t]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
-
   const openCreate = () => {
     setEditing(null);
-    setForm({ ...EMPTY_FORM, endpointIdentifier: endpoints[0]?.identifier || '' });
+    setForm({ ...EMPTY_FORM, endpointIdentifier: endpointFilter || '' });
     setFormOpen(true);
   };
 
@@ -112,6 +106,10 @@ export default function RewritesView() {
 
   const submit = async (e) => {
     e.preventDefault();
+    if (!form.endpointIdentifier) {
+      showError(t('rewrites.endpointRequired'));
+      return;
+    }
     const patternError = routePatternError(t, form.sourcePattern);
     if (patternError) {
       showError(patternError);
@@ -127,7 +125,7 @@ export default function RewritesView() {
         showSuccess(t('rewrites.created'));
       }
       setFormOpen(false);
-      await load();
+      load();
     } catch (err) {
       showError(`${t('rewrites.saveError')}: ${err.message}`);
     } finally {
@@ -142,7 +140,7 @@ export default function RewritesView() {
       await apiClient.deleteRewrite(deleteRow.id);
       showSuccess(t('rewrites.deleted'));
       setDeleteRow(null);
-      await load();
+      load();
     } catch (err) {
       showError(`${t('rewrites.deleteError')}: ${err.message}`);
     } finally {
@@ -150,71 +148,139 @@ export default function RewritesView() {
     }
   };
 
+  const endpointLabel = (identifier) => {
+    const ep = endpointMap[identifier];
+    return ep?.name ? `${ep.name} (${identifier})` : identifier;
+  };
+
   const columns = [
-    { key: 'endpointIdentifier', label: t('rewrites.endpoint'), sortable: true, filterable: true, mono: true, render: (r) => r.endpointIdentifier || '—' },
+    {
+      key: 'endpointIdentifier',
+      label: t('rewrites.endpoint'),
+      tooltip: t('rewrites.colEndpointTip'),
+      mono: true,
+      render: (r) =>
+        r.endpointIdentifier ? (
+          <span title={t('rewrites.endpointCellTip', { endpoint: endpointLabel(r.endpointIdentifier) })}>
+            {r.endpointIdentifier}
+          </span>
+        ) : (
+          <span title={t('rewrites.endpointNoneTip')}>—</span>
+        ),
+    },
     {
       key: 'httpMethod',
       label: t('rewrites.method'),
-      sortable: true,
-      render: (r) => (r.httpMethod ? <MethodBadge method={r.httpMethod} /> : t('rewrites.anyMethod')),
+      tooltip: t('rewrites.colMethodTip'),
+      render: (r) =>
+        r.httpMethod ? (
+          <MethodBadge method={r.httpMethod} title={t('rewrites.methodCellTip', { method: r.httpMethod })} />
+        ) : (
+          <span title={t('rewrites.anyMethodTip')}>{t('rewrites.anyMethod')}</span>
+        ),
     },
-    { key: 'sourcePattern', label: t('rewrites.sourcePattern'), sortable: true, filterable: true, mono: true },
-    { key: 'targetPattern', label: t('rewrites.targetPattern'), sortable: true, filterable: true, mono: true },
-    { key: 'sortOrder', label: t('rewrites.sortOrder'), align: 'end', sortable: true },
+    {
+      key: 'sourcePattern',
+      label: t('rewrites.sourcePattern'),
+      tooltip: t('rewrites.colSourceTip'),
+      sortField: 'Name',
+      mono: true,
+      render: (r) => <span title={routePatternTip(t, r.sourcePattern)}>{r.sourcePattern}</span>,
+    },
+    {
+      key: 'targetPattern',
+      label: t('rewrites.targetPattern'),
+      tooltip: t('rewrites.colTargetTip'),
+      mono: true,
+      render: (r) => (
+        <span title={t('rewrites.targetCellTip', { source: r.sourcePattern, target: r.targetPattern })}>{r.targetPattern}</span>
+      ),
+    },
+    {
+      key: 'sortOrder',
+      label: t('rewrites.sortOrder'),
+      tooltip: t('rewrites.sortOrderTip'),
+      align: 'end',
+      render: (r) => <span title={t('rewrites.sortOrderTip')}>{r.sortOrder ?? 0}</span>,
+    },
+    createdColumn(t, fmt),
     {
       key: 'actions',
       label: '',
+      tooltip: t('rewrites.colActionsTip'),
       isAction: true,
       align: 'end',
       width: '56px',
       render: (row) => (
         <ActionMenu
-          items={entityActions(t, {
-            onView: () => setViewRow(row),
-            onViewJson: () => setJsonRow(row),
-            onEdit: () => openEdit(row),
-            onDelete: () => setDeleteRow(row),
-          })}
+          label={t('rewrites.actionsFor', { source: row.sourcePattern })}
+          items={withItemTips(
+            entityActions(t, {
+              onView: () => setViewRow(row),
+              onViewJson: () => setJsonRow(row),
+              onEdit: () => openEdit(row),
+              onDelete: () => setDeleteRow(row),
+            }),
+            {
+              view: t('rewrites.menuViewTip'),
+              viewJson: t('rewrites.menuJsonTip'),
+              edit: t('rewrites.menuEditTip'),
+              delete: t('rewrites.menuDeleteTip'),
+            }
+          )}
         />
       ),
     },
   ];
 
-  const start = (pageNumber - 1) * pageSize;
-  const paged = rows.slice(start, start + pageSize);
-
   return (
     <div className="rv-view">
       <PageHeader
-        title={t('rewrites.title')}
+        title={<span title={t('rewrites.pageTip')}>{t('rewrites.title')}</span>}
         subtitle={t('rewrites.subtitle')}
         actions={
-          <button type="button" className="btn btn-primary" onClick={openCreate}>
+          <button type="button" className="btn btn-primary" onClick={openCreate} title={t('rewrites.addTip')}>
             <Icons.Plus size={16} />
             <span>{t('rewrites.add')}</span>
           </button>
         }
       />
 
-      <TablePagination
-        total={rows.length}
-        pageNumber={pageNumber}
-        pageSize={pageSize}
-        onPageChange={setPageNumber}
-        onPageSizeChange={(s) => {
-          setPageSize(s);
-          setPageNumber(1);
-        }}
-        onRefresh={load}
-      />
+      <TablePagination {...table.paginationProps}>
+        <TableSearch {...table.searchProps} title={t('rewrites.searchTip')} />
+        <EntityLookup
+          className="rv-toolbar-lookup"
+          value={endpointFilter}
+          onChange={(identifier) => setEndpointFilter(identifier)}
+          fetchPage={endpoints.fetchPage}
+          resolve={endpoints.resolve}
+          getValue={endpoints.getValue}
+          getLabel={endpoints.getLabel}
+          placeholder={t('rewrites.filterEndpoint')}
+          ariaLabel={t('rewrites.filterEndpoint')}
+          title={t('rewrites.filterEndpointTip')}
+        />
+        <select
+          className="form-input rv-toolbar-select"
+          value={methodFilter}
+          onChange={(e) => setMethodFilter(e.target.value)}
+          aria-label={t('rewrites.filterMethod')}
+          title={t('rewrites.filterMethodTip')}
+        >
+          <option value="">{t('rewrites.filterMethodAny')}</option>
+          {METHODS.filter(Boolean).map((m) => (
+            <option key={m} value={m}>
+              {m}
+            </option>
+          ))}
+        </select>
+      </TablePagination>
 
       <DataTable
         columns={columns}
-        rows={paged}
+        rows={table.rows}
         rowKey={(r) => r.id}
-        loading={loading}
-        error={error}
-        onRetry={load}
+        {...table.tableProps}
         onRowClick={(r) => openEdit(r)}
         emptyMessage={t('rewrites.empty')}
         emptyHint={t('rewrites.emptyHint')}
@@ -228,10 +294,21 @@ export default function RewritesView() {
         title={editing ? t('rewrites.editTitle') : t('rewrites.createTitle')}
         footer={
           <>
-            <button type="button" className="btn btn-secondary" onClick={() => setFormOpen(false)}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setFormOpen(false)}
+              title={t('rewrites.cancelFormTip')}
+            >
               {t('common.cancel')}
             </button>
-            <button type="submit" form="rewrite-form" className="btn btn-primary" disabled={saving}>
+            <button
+              type="submit"
+              form="rewrite-form"
+              className="btn btn-primary"
+              disabled={saving}
+              title={editing ? t('rewrites.updateTip') : t('rewrites.createTip')}
+            >
               {saving ? t('common.saving') : editing ? t('common.update') : t('common.create')}
             </button>
           </>
@@ -241,21 +318,19 @@ export default function RewritesView() {
           <div className="rv-form-grid">
             <div className="form-group">
               <label className="form-label" htmlFor="rw-endpoint" title={t('rewrites.endpointTip')}>{t('rewrites.endpoint')}</label>
-              <select
+              <EntityLookup
                 id="rw-endpoint"
-                className="form-input"
-                title={t('rewrites.endpointTip')}
                 value={form.endpointIdentifier}
-                onChange={(e) => setField('endpointIdentifier', e.target.value)}
+                onChange={(identifier) => setField('endpointIdentifier', identifier)}
+                fetchPage={endpoints.fetchPage}
+                resolve={endpoints.resolve}
+                getValue={endpoints.getValue}
+                getLabel={endpoints.getLabel}
+                placeholder={t('rewrites.endpointPick')}
+                ariaLabel={t('rewrites.endpoint')}
+                title={t('rewrites.endpointTip')}
                 required
-              >
-                <option value="">{t('common.none')}</option>
-                {endpoints.map((ep) => (
-                  <option key={ep.guid || ep.identifier} value={ep.identifier}>
-                    {ep.name ? `${ep.name} (${ep.identifier})` : ep.identifier}
-                  </option>
-                ))}
-              </select>
+              />
             </div>
             <div className="form-group">
               <label className="form-label" htmlFor="rw-method" title={t('rewrites.methodTip')}>{t('rewrites.method')}</label>
@@ -267,7 +342,7 @@ export default function RewritesView() {
                 onChange={(e) => setField('httpMethod', e.target.value)}
               >
                 {METHODS.map((m) => (
-                  <option key={m || 'any'} value={m}>
+                  <option key={m || 'any'} value={m} title={m ? t('rewrites.methodCellTip', { method: m }) : t('rewrites.anyMethodTip')}>
                     {m || t('rewrites.anyMethod')}
                   </option>
                 ))}
@@ -309,6 +384,7 @@ export default function RewritesView() {
               value={form.sortOrder}
               onChange={(e) => setField('sortOrder', parseInt(e.target.value, 10) || 0)}
             />
+            <span className="form-hint">{t('rewrites.sortOrderHint')}</span>
           </div>
         </form>
       </Modal>
@@ -322,7 +398,11 @@ export default function RewritesView() {
             </DetailItem>
             <DetailItem label={t('rewrites.endpoint')} mono title={t('rewrites.endpointTip')}>{viewRow.endpointIdentifier || '—'}</DetailItem>
             <DetailItem label={t('rewrites.method')} title={t('rewrites.methodTip')}>
-              {viewRow.httpMethod ? <MethodBadge method={viewRow.httpMethod} /> : t('rewrites.anyMethod')}
+              {viewRow.httpMethod ? (
+                <MethodBadge method={viewRow.httpMethod} title={t('rewrites.methodCellTip', { method: viewRow.httpMethod })} />
+              ) : (
+                <span title={t('rewrites.anyMethodTip')}>{t('rewrites.anyMethod')}</span>
+              )}
             </DetailItem>
             <DetailItem label={t('rewrites.sourcePattern')} full mono title={t('rewrites.sourcePatternTip')}>{viewRow.sourcePattern}</DetailItem>
             <DetailItem label={t('rewrites.targetPattern')} full mono title={t('rewrites.targetPatternTip')}>{viewRow.targetPattern}</DetailItem>

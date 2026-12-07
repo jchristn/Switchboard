@@ -55,14 +55,9 @@ namespace Switchboard.Core.Client.Implementations
         /// <inheritdoc />
         public async Task<OriginServerConfig?> GetByGuidAsync(Guid guid, CancellationToken token = default)
         {
-            // Origin servers are keyed by identifier and carry no persisted GUID column; the GUID is
-            // derived from the identifier, so resolve by matching in memory rather than querying a
-            // non-existent guid column.
-            List<OriginServerConfig> configs = await _Database.SelectAsync<OriginServerConfig>(
-                c => c.GUID == guid,
-                token).ConfigureAwait(false);
-
-            return configs.FirstOrDefault();
+            // Keyed by identifier with no persisted GUID column; the GUID is derived from the identifier, so the
+            // table is visited page by page and matched in memory.
+            return await _Database.SelectFirstAsync<OriginServerConfig>(c => c.GUID == guid, token).ConfigureAwait(false);
         }
 
         /// <inheritdoc />
@@ -71,33 +66,15 @@ namespace Switchboard.Core.Client.Implementations
             if (String.IsNullOrWhiteSpace(identifier))
                 throw new ArgumentNullException(nameof(identifier));
 
-            List<OriginServerConfig> configs = await _Database.SelectAsync<OriginServerConfig>(
-                c => c.Identifier == identifier,
-                token).ConfigureAwait(false);
-
-            return configs.FirstOrDefault();
+            // Primary-key lookup; the ordinal comparison keeps the match case-sensitive on every database.
+            OriginServerConfig? config = await _Database.SelectByIdAsync<OriginServerConfig>(identifier, token).ConfigureAwait(false);
+            return config != null && String.Equals(config.Identifier, identifier, StringComparison.Ordinal) ? config : null;
         }
 
         /// <inheritdoc />
-        public async Task<List<OriginServerConfig>> GetAllAsync(string? searchTerm = null, int skip = 0, int? take = null, CancellationToken token = default)
+        public async Task<EnumerationResult<OriginServerConfig>> EnumerateAsync(EnumerationQuery? query = null, CancellationToken token = default)
         {
-            List<OriginServerConfig> configs = await _Database.SelectAllAsync<OriginServerConfig>(token).ConfigureAwait(false);
-
-            IEnumerable<OriginServerConfig> result = configs;
-
-            if (!String.IsNullOrWhiteSpace(searchTerm))
-            {
-                result = result.Where(c =>
-                    (c.Identifier != null && c.Identifier.Contains(searchTerm, StringComparison.OrdinalIgnoreCase)) ||
-                    (c.Name != null && c.Name.Contains(searchTerm, StringComparison.OrdinalIgnoreCase)));
-            }
-
-            result = result.Skip(skip);
-
-            if (take.HasValue)
-                result = result.Take(take.Value);
-
-            return result.ToList();
+            return await _Database.EnumerateAsync<OriginServerConfig>(query ?? new EnumerationQuery(), token).ConfigureAwait(false);
         }
 
         /// <inheritdoc />
@@ -143,7 +120,7 @@ namespace Switchboard.Core.Client.Implementations
             if (String.IsNullOrWhiteSpace(identifier))
                 return false;
 
-            return await _Database.ExistsAsync<OriginServerConfig>(c => c.Identifier == identifier, token).ConfigureAwait(false);
+            return await GetByIdentifierAsync(identifier, token).ConfigureAwait(false) != null;
         }
 
         /// <inheritdoc />

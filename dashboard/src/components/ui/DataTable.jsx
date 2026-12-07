@@ -23,6 +23,14 @@ function compareValues(a, b) {
   return String(a).localeCompare(String(b), undefined, { numeric: true });
 }
 
+// Two modes:
+//  - Server mode (pass `onSortChange`): `rows` is one page from the server. Nothing is filtered or sorted
+//    in the browser; a column is sortable when it names a server ordering field (`sortField: 'Name'` or
+//    'Created'), and clicking it calls onSortChange({ key, field, dir }) or onSortChange(null) to return to
+//    the server default. Column filter inputs are not shown (filters belong in the page's filter bar and go
+//    to the server).
+//  - Local mode: for data the page already holds in a bounded form (an embedded list of one record).
+//    Sorting and column filters run over `rows`.
 export default function DataTable({
   columns = [],
   rows = [],
@@ -34,16 +42,27 @@ export default function DataTable({
   emptyMessage,
   emptyHint,
   className = '',
+  sort: serverSort,
+  onSortChange,
 }) {
   const { t } = useTranslation();
-  const [sort, setSort] = useState({ key: null, dir: 'asc' });
+  const serverMode = typeof onSortChange === 'function';
+  const [localSort, setLocalSort] = useState({ key: null, dir: 'asc' });
   const [filters, setFilters] = useState({});
+  const sort = serverMode ? { key: serverSort?.key ?? null, dir: serverSort?.dir ?? 'asc' } : localSort;
 
-  const hasFilterRow = columns.some((c) => c.filterable);
+  const isSortable = (col) => (serverMode ? Boolean(col.sortField) : Boolean(col.sortable));
+  const hasFilterRow = !serverMode && columns.some((c) => c.filterable);
 
   const toggleSort = (col) => {
-    if (!col.sortable) return;
-    setSort((prev) => {
+    if (!isSortable(col)) return;
+    if (serverMode) {
+      if (sort.key !== col.key) onSortChange({ key: col.key, field: col.sortField, dir: 'asc' });
+      else if (sort.dir === 'asc') onSortChange({ key: col.key, field: col.sortField, dir: 'desc' });
+      else onSortChange(null);
+      return;
+    }
+    setLocalSort((prev) => {
       if (prev.key !== col.key) return { key: col.key, dir: 'asc' };
       if (prev.dir === 'asc') return { key: col.key, dir: 'desc' };
       return { key: null, dir: 'asc' };
@@ -66,6 +85,7 @@ export default function DataTable({
   };
 
   const processed = useMemo(() => {
+    if (serverMode) return rows;
     let out = rows;
     const activeFilters = Object.entries(filters).filter(([, v]) => v && v.trim() !== '');
     if (activeFilters.length) {
@@ -77,17 +97,17 @@ export default function DataTable({
         })
       );
     }
-    if (sort.key) {
-      const col = columns.find((c) => c.key === sort.key);
+    if (localSort.key) {
+      const col = columns.find((c) => c.key === localSort.key);
       if (col) {
         out = [...out].sort((ra, rb) => {
           const res = compareValues(sortValue(ra, col), sortValue(rb, col));
-          return sort.dir === 'asc' ? res : -res;
+          return localSort.dir === 'asc' ? res : -res;
         });
       }
     }
     return out;
-  }, [rows, columns, filters, sort]);
+  }, [rows, columns, filters, localSort, serverMode]);
 
   const colCount = columns.length;
 
@@ -102,7 +122,9 @@ export default function DataTable({
       return (
         <tr>
           <td className="sb-dt__state" colSpan={colCount}>
-            <div className="sb-dt__loading">{t('common.loading')}</div>
+            <div className="sb-dt__loading" role="status" title={t('table.loadingTip')}>
+              {t('common.loading')}
+            </div>
           </td>
         </tr>
       );
@@ -156,7 +178,16 @@ export default function DataTable({
             <tr>
               {columns.map((col) => {
                 const isSorted = sort.key === col.key;
-                const ariaSort = col.sortable
+                const sortable = isSortable(col);
+                const colName = typeof col.label === 'string' ? col.label : col.key;
+                const sortTip = !sortable
+                  ? ''
+                  : !isSorted
+                    ? t('table.sortNoneTip', { column: colName })
+                    : sort.dir === 'asc'
+                      ? t('table.sortAscTip', { column: colName })
+                      : t('table.sortDescTip', { column: colName });
+                const ariaSort = sortable
                   ? isSorted
                     ? sort.dir === 'asc'
                       ? 'ascending'
@@ -166,16 +197,18 @@ export default function DataTable({
                 return (
                   <th
                     key={col.key}
-                    className={`sb-dt__th ${col.sortable ? 'sb-dt__th--sortable' : ''} ${col.isAction ? 'sb-dt__th--action' : ''}`.trim()}
+                    className={`sb-dt__th ${sortable ? 'sb-dt__th--sortable' : ''} ${col.isAction ? 'sb-dt__th--action' : ''}`.trim()}
                     style={{ textAlign: col.align || undefined, width: col.width }}
                     aria-sort={ariaSort}
                     scope="col"
+                    title={col.tooltip || undefined}
                   >
-                    {col.sortable ? (
+                    {sortable ? (
                       <button
                         type="button"
                         className="sb-dt__sort-btn"
                         onClick={() => toggleSort(col)}
+                        title={col.tooltip ? `${col.tooltip}\n\n${sortTip}` : sortTip}
                       >
                         <span>{col.label}</span>
                         {isSorted &&
@@ -202,7 +235,9 @@ export default function DataTable({
                           column: typeof col.label === 'string' ? col.label : col.key,
                         })}
                         placeholder={t('common.filter')}
-                        title={t('table.filterColumnTip')}
+                        title={t('table.filterColumnNamedTip', {
+                          column: typeof col.label === 'string' ? col.label : col.key,
+                        })}
                         data-row-click-ignore=""
                       />
                     ) : null}
@@ -223,9 +258,11 @@ DataTable.propTypes = {
     PropTypes.shape({
       key: PropTypes.string.isRequired,
       label: PropTypes.node,
+      tooltip: PropTypes.string,
       align: PropTypes.oneOf(['start', 'center', 'end', 'left', 'right']),
       render: PropTypes.func,
       sortable: PropTypes.bool,
+      sortField: PropTypes.oneOf(['Name', 'Created']),
       sortValue: PropTypes.func,
       filterable: PropTypes.bool,
       filterValue: PropTypes.func,
@@ -243,4 +280,6 @@ DataTable.propTypes = {
   emptyMessage: PropTypes.string,
   emptyHint: PropTypes.string,
   className: PropTypes.string,
+  sort: PropTypes.shape({ key: PropTypes.string, field: PropTypes.string, dir: PropTypes.oneOf(['asc', 'desc']) }),
+  onSortChange: PropTypes.func,
 };

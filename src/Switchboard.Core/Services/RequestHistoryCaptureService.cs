@@ -10,6 +10,7 @@ namespace Switchboard.Core.Services
     using SyslogLogging;
     using Switchboard.Core.Client;
     using Switchboard.Core.Models;
+    using Switchboard.Core.Security;
     using Switchboard.Core.Settings;
 
     /// <summary>
@@ -104,7 +105,7 @@ namespace Switchboard.Core.Services
         /// Per-endpoint and per-origin capture settings are read from the context.
         /// </summary>
         /// <param name="context">Request capture context with endpoint and origin configs.</param>
-        /// <param name="token">Cancellation token.</param>
+        /// <param name="token">Cancellation token. Do not pass a token that is cancelled when the response completes, or the write may be abandoned.</param>
         /// <returns>Captured request history record.</returns>
         public async Task<RequestHistory?> EndCaptureAsync(
             RequestCaptureContext context,
@@ -175,7 +176,7 @@ namespace Switchboard.Core.Services
                     TimestampUtc = context.StartTimeUtc,
                     HttpMethod = context.HttpMethod ?? "GET",
                     RequestPath = context.RequestPath ?? "/",
-                    QueryString = context.QueryString,
+                    QueryString = SecretRedactor.RedactQuery(context.QueryString, context.Endpoint),
                     EndpointIdentifier = context.EndpointIdentifier,
                     EndpointGUID = endpointConfig?.GUID,
                     OriginIdentifier = context.OriginIdentifier,
@@ -193,13 +194,13 @@ namespace Switchboard.Core.Services
                 // Capture request headers if enabled
                 if (captureRequestHeaders && context.RequestHeaders != null)
                 {
-                    history.RequestHeaders = JsonSerializer.Serialize(context.RequestHeaders, _JsonOptions);
+                    history.RequestHeaders = JsonSerializer.Serialize(SecretRedactor.RedactHeaders(context.RequestHeaders, context.Endpoint), _JsonOptions);
                 }
 
                 // Capture response headers if enabled
                 if (captureResponseHeaders && context.ResponseHeaders != null)
                 {
-                    history.ResponseHeaders = JsonSerializer.Serialize(context.ResponseHeaders, _JsonOptions);
+                    history.ResponseHeaders = JsonSerializer.Serialize(SecretRedactor.RedactHeaders(context.ResponseHeaders, context.Endpoint), _JsonOptions);
                 }
 
                 // Capture request body if enabled and within size limit
@@ -263,16 +264,22 @@ namespace Switchboard.Core.Services
                     {
                         int toDelete = (int)(currentCount - _Settings.MaxRecords);
 
-                        // Get oldest records and delete them
-                        List<RequestHistory> oldest = await _Client.RequestHistory.GetAllAsync(
-                            _Settings.MaxRecords,
-                            toDelete,
-                            token).ConfigureAwait(false);
-
-                        foreach (RequestHistory record in oldest)
+                        // Delete the oldest records, one bounded page (at most 1000) at a time.
+                        int remaining = toDelete;
+                        while (remaining > 0)
                         {
-                            await _Client.RequestHistory.DeleteByIdAsync(record.Id, token).ConfigureAwait(false);
-                            totalDeleted++;
+                            RequestHistoryEnumerationQuery oldestQuery = new RequestHistoryEnumerationQuery();
+                            oldestQuery.Ordering = EnumerationOrderEnum.CreatedAscending;
+                            oldestQuery.MaxResults = remaining;
+                            EnumerationResult<RequestHistory> oldest = await _Client.RequestHistory.EnumerateAsync(oldestQuery, token).ConfigureAwait(false);
+                            if (oldest.Objects.Count == 0) break;
+
+                            foreach (RequestHistory record in oldest.Objects)
+                            {
+                                await _Client.RequestHistory.DeleteByGuidAsync(record.RequestId, token).ConfigureAwait(false);
+                                totalDeleted++;
+                                remaining--;
+                            }
                         }
 
                         if (toDelete > 0)

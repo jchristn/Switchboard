@@ -1,24 +1,363 @@
 # Migration Guide
 
-This guide covers migrating from Switchboard v3.x to v4.0 and configuring the new features.
+This guide covers upgrading Switchboard between major versions. The newest upgrade comes first. If you are
+upgrading across several versions, start with the oldest section that applies and work forward.
 
 ## Table of Contents
 
-- [What's New in v4.0](#whats-new-in-v40)
-- [Breaking Changes](#breaking-changes)
-- [Migration Steps](#migration-steps)
-- [Database Configuration](#database-configuration)
-- [Management API Configuration](#management-api-configuration)
-- [Request History Configuration](#request-history-configuration)
-- [Configuration Reference](#configuration-reference)
+- [Migrating from v5.x to v6.0.0](#migrating-from-v5x-to-v600)
+  - [Breaking changes in v6.0.0](#breaking-changes-in-v600)
+  - [Upgrade steps](#upgrade-steps)
+  - [Affinity cookie secret](#affinity-cookie-secret)
+  - [New settings reference](#new-settings-reference)
+- [Migrating from v3.x to v4.0](#migrating-from-v3x-to-v40)
+  - [What's New in v4.0](#whats-new-in-v40)
+  - [Breaking Changes](#breaking-changes)
+  - [Migration Steps](#migration-steps)
+  - [Database Configuration](#database-configuration)
+  - [Management API Configuration](#management-api-configuration)
+  - [Request History Configuration](#request-history-configuration)
+  - [Configuration Reference](#configuration-reference)
+- [Troubleshooting](#troubleshooting)
+- [Getting Help](#getting-help)
 
 ---
 
-## What's New in v4.0
+## Migrating from v5.x to v6.0.0
+
+v6.0.0 adds endpoint and origin policies (header rules, rate limiting, CORS, built-in API key and JWT
+authentication, IP filtering, host routing, maintenance mode, WebSockets, affinity cookies, pinning, retry
+and timeout refinements), moves to .NET 10, and changes several proxy defaults. Every policy is documented
+field by field in [POLICIES.md](../POLICIES.md); the full list of changes is in
+[CHANGELOG.md](../CHANGELOG.md).
+
+Most deployments upgrade without editing `sb.json`. You need to act if any of these apply:
+
+| Situation | What to do |
+|-----------|------------|
+| Browser apps call gateway routes from another origin | Enable a global or per-endpoint `Cors` policy ([details](#cors-is-off-by-default-for-proxied-traffic)) |
+| Switchboard runs behind a load balancer, CDN, or ingress | List its addresses in `Forwarding.TrustedProxies` ([details](#forwarded-headers-and-trusted-proxies)) |
+| You run more than one instance and enable affinity cookies | Set the same `AffinityCookieSecret` on every instance ([details](#affinity-cookie-secret)) |
+| An origin relies on Switchboard following its redirects | Have the client follow them, or point the route at the final location ([details](#origin-redirects-and-cookies)) |
+| Alerts fire on `502` for slow origins | Alert on `504` as well ([details](#timeouts-return-504)) |
+| You build against the NuGet package or from source | Target `net10.0` ([details](#net-100-only)) |
+
+### Breaking changes in v6.0.0
+
+#### .NET 10.0 only
+
+Every project now targets `net10.0` only; the `net8.0` target has been removed. The NuGet package
+(`SwitchboardApplicationProxy`) ships `net10.0` assemblies only. Install the .NET 10 runtime, or use the
+`v6.0.0` Docker images. Projects that reference the package must target `net10.0`.
+
+#### CORS is off by default for proxied traffic
+
+In v5, every gateway response carried `Access-Control-Allow-Origin: *` and every `OPTIONS` request got a
+permissive preflight. In v6, gateway routes get CORS headers only when a `Cors` policy is enabled. The
+global `Cors` setting is disabled by default.
+
+- The management API (`/_sb/v1.0/...`), `/openapi.json`, and `/swagger` keep permissive CORS, so the
+  dashboard works from another origin without any change.
+- When CORS is disabled, an `OPTIONS` request that matches an endpoint `OPTIONS` route is proxied to the
+  origin (so an origin can implement CORS itself). Any other `OPTIONS` request gets `204` with an `Allow`
+  header and no CORS headers.
+- When a policy is enabled, Switchboard removes the origin's own `Access-Control-Allow-Origin`,
+  `-Allow-Credentials`, and `-Expose-Headers` and sends its own. When it is disabled, the origin's CORS
+  headers pass through untouched.
+- Switchboard removes the web server's stock CORS default headers at startup. If you set your own values
+  in `Webserver.Headers.DefaultHeaders`, values that differ from the stock ones are kept and sent on every
+  response, including gateway responses.
+
+To restore the v5 behavior for every gateway route, enable the global policy with the `*` origin.
+
+Before (v5, no setting needed):
+
+```json
+{
+  "Endpoints": [ ... ],
+  "Origins": [ ... ]
+}
+```
+
+After (v6):
+
+```json
+{
+  "Endpoints": [ ... ],
+  "Origins": [ ... ],
+  "Cors": {
+    "Enabled": true,
+    "AllowedOrigins": [ "*" ]
+  }
+}
+```
+
+A narrower policy is better where you know the calling origins. `AllowCredentials` cannot be combined with
+the `*` origin:
+
+```json
+"Cors": {
+  "Enabled": true,
+  "AllowedOrigins": [ "https://app.example.com", "https://*.example.com" ],
+  "AllowCredentials": true,
+  "MaxAgeSeconds": 600
+}
+```
+
+An endpoint can override the global policy with its own `Cors` object. The endpoint policy replaces the
+global one entirely (fields are not merged); `null` or omitted means "use the global policy", and
+`"Enabled": false` opts one endpoint out of an enabled global policy:
+
+```json
+{
+  "Identifier": "public-api",
+  "Name": "Public API",
+  "Cors": {
+    "Enabled": true,
+    "AllowedOrigins": [ "https://partner.example.com" ]
+  }
+}
+```
+
+`Cors` fields: `Enabled`, `AllowedOrigins`, `AllowedMethods` (default `GET, HEAD, POST, PUT, PATCH, DELETE,
+OPTIONS`), `AllowedHeaders` (default `["*"]`), `ExposedHeaders`, `AllowCredentials`, `MaxAgeSeconds`
+(default `600`). See [POLICIES.md](../POLICIES.md#cors).
+
+#### Forwarded headers and trusted proxies
+
+v6 adds the global `Forwarding` setting and changes how forwarding headers from clients are treated:
+
+- **`X-Forwarded-For` from untrusted peers is replaced, not appended.** Unless the connected peer is in
+  `Forwarding.TrustedProxies`, the `X-Forwarded-For` sent upstream contains only the peer address.
+- **`X-Forwarded-Proto`, `-Host`, and `-Port`** are now sent upstream (new in v6), and client-supplied
+  values are replaced with the values Switchboard resolved.
+- **`Forwarded` (RFC 7239)** is passed through only from trusted proxies and stripped otherwise.
+- When a `Forwarding.SendXForwarded*` flag is `false`, a client-supplied header of that name is stripped,
+  unless the peer is a trusted proxy, in which case it passes through unchanged.
+- The client IP used by sticky sessions, rate limiting, IP filtering, request history, and logs is the
+  connected peer unless that peer is a trusted proxy.
+
+`TrustedProxies` is empty by default, which trusts nobody. If Switchboard sits behind a load balancer,
+CDN, or ingress controller, list its addresses or CIDR ranges; otherwise every request appears to come from
+the load balancer, and its chain of `X-Forwarded-For` addresses is discarded.
+
+Before (v5, no setting existed):
+
+```json
+{
+  "Endpoints": [ ... ],
+  "Origins": [ ... ]
+}
+```
+
+After (v6, behind a load balancer in `10.0.0.0/8`):
+
+```json
+{
+  "Endpoints": [ ... ],
+  "Origins": [ ... ],
+  "Forwarding": {
+    "TrustedProxies": [ "10.0.0.0/8" ],
+    "TrustXForwardedHeaders": true,
+    "TrustForwardedHeader": true,
+    "SendXForwardedFor": true,
+    "SendXForwardedProto": true,
+    "SendXForwardedHost": true,
+    "SendXForwardedPort": true
+  }
+}
+```
+
+Only `TrustedProxies` needs to be set; the other fields above show their defaults. Origins that read
+`X-Forwarded-Proto`, `-Host`, or `-Port` now receive them; review origins that previously trusted a
+client-supplied value. See [POLICIES.md](../POLICIES.md#forwarding-trusted-proxies).
+
+#### Sticky sessions remap once
+
+Sticky sessions now use weighted rendezvous hashing instead of cumulative weight ranges. Each sticky client
+may move to a different origin once after the upgrade; afterwards, ejecting, draining, adding, or ramping
+one origin moves only that origin's clients. No configuration change is needed. With
+`StickySessionEnabled` and no `Affinity.KeySource`, the key is still `StickySessionHeader` when set, else
+the client IP.
+
+#### Origin redirects and cookies
+
+Requests to origins now go through a pooled `SocketsHttpHandler` with automatic redirects and the cookie
+container turned off:
+
+- A `3xx` from an origin is returned to the client instead of being followed by Switchboard.
+- Origin `Set-Cookie` headers reach the client and are no longer stored and replayed by Switchboard.
+
+If an origin relied on Switchboard following its redirects, have the client follow them, or point the
+route or the origin's `HealthCheckUrl` at the final location. Health checks still follow redirects unless
+`HealthCheckRules.ExpectedStatusCodes` is set.
+
+#### Hop-by-hop response headers are stripped
+
+`Connection`, `Keep-Alive`, `Proxy-Authenticate`, `Proxy-Connection`, `TE`, `Trailer`, and `Upgrade` from
+origins no longer reach the client.
+
+#### Timeouts return 504
+
+An origin that times out on the last attempt now produces `504 GatewayTimeout` instead of
+`502 BadGateway`. Update dashboards and alerts that treat `502` as "origin too slow". The new
+`Timeouts` endpoint policy sets separate connect, response-headers, and streaming idle timeouts.
+
+#### Gateway API key credentials cannot call the management API
+
+Credentials have a new `ApiKeyEndpoints` field (default `[]`). A credential with a non-empty
+`ApiKeyEndpoints` list is a gateway-only API key: the management API rejects its bearer token with `401`.
+Credentials with an empty list (every credential that existed before the upgrade) keep working for the
+management API and are never accepted as gateway API keys. Issue gateway API keys under a dedicated user
+per partner or application so they are easy to find, rotate, and revoke. See
+[POLICIES.md](../POLICIES.md#credential-api-key-scoping).
+
+### Upgrade steps
+
+#### Step 1: Back up the database
+
+The v6 schema changes are additive, but back up the database (or the SQLite file) before the first start,
+as with any major upgrade.
+
+#### Step 2: Install .NET 10 or pull the v6.0.0 images
+
+Install the .NET 10 runtime, or update the image tags in your compose files:
+
+| Image | v6 tag |
+|-------|--------|
+| `jchristn77/switchboard` | `v6.0.0` |
+| `jchristn77/switchboard-ui` | `v6.0.0` |
+
+The compose files and `sb*.json` files in `Docker/` already reference `v6.0.0` and include the new
+`Forwarding`, `Cors`, `ErrorResponses`, and `AffinityCookieSecret` settings with their defaults.
+
+#### Step 3: Start v6 once against the existing database
+
+Startup runs idempotent schema migrations on SQLite and PostgreSQL. No manual SQL is
+required. They add:
+
+| Table | Column | Contents |
+|-------|--------|----------|
+| `api_endpoints` | `policies_json` | Endpoint policies as one JSON document |
+| `origin_servers` | `policies_json` | Origin policies (`HealthCheckRules`, `Connection`) |
+| `credentials` | `api_key_endpoints` | The credential's `ApiKeyEndpoints` list |
+
+Existing endpoints, origins, and credentials load with default policies, which are disabled or reproduce v5
+behavior except for the breaking changes above.
+
+`sb.json` import still adds only endpoints and origins that do not exist in the database yet. To add
+policies to an endpoint or origin that already exists, use the dashboard (the **Policies** tab of the
+endpoint, or the origin editor) or the management API (`PUT /_sb/v1.0/endpoints/{guid}`,
+`PUT /_sb/v1.0/origins/{guid}`).
+
+#### Step 4: Apply the configuration changes that apply to you
+
+Add the global settings you need to `sb.json`, or set them with `PUT /_sb/v1.0/settings` or the
+dashboard's **Settings** page. `Forwarding`, `Cors`, `ErrorResponses`, and `AffinityCookieSecret` are
+validated and applied without a restart.
+
+1. **CORS:** if browsers call gateway routes cross-origin, add a global or per-endpoint `Cors` policy (see
+   [above](#cors-is-off-by-default-for-proxied-traffic)).
+2. **Trusted proxies:** if Switchboard runs behind a load balancer, CDN, or ingress, set
+   `Forwarding.TrustedProxies` (see [above](#forwarded-headers-and-trusted-proxies)).
+3. **Affinity cookie secret:** see [below](#affinity-cookie-secret).
+4. **Redirects:** see [Origin redirects and cookies](#origin-redirects-and-cookies).
+5. **Monitoring:** alert on `504` as well as `502`.
+
+#### Step 5: Verify
+
+```bash
+# Server is up and reports v6.0.0
+curl http://localhost:8000/_sb/v1.0/health
+
+# Configuration, including endpoint and origin policies, is consistent
+curl -X POST -H "Authorization: Bearer your-token" \
+  http://localhost:8000/_sb/v1.0/config/validate
+
+# A cross-origin preflight to a gateway route gets CORS headers (only when a Cors policy is enabled)
+curl -i -X OPTIONS \
+  -H "Origin: https://app.example.com" \
+  -H "Access-Control-Request-Method: GET" \
+  http://localhost:8000/api/users
+```
+
+`POST /config/validate` reports policy problems as `InvalidEndpointPolicy` and `InvalidOriginPolicy`.
+
+### Affinity cookie secret
+
+The new global `AffinityCookieSecret` signs affinity cookies (HMAC-SHA256), which endpoints issue when
+`Affinity.Cookie.Enabled` is `true`. When it is `null` or empty, a random secret is generated at startup,
+so cookies are not honored after a restart or by other instances, and a warning is logged if any endpoint
+enables cookie affinity. Nothing changes for deployments that do not use affinity cookies.
+
+With more than one instance, set the same value on each:
+
+```json
+{
+  "AffinityCookieSecret": "a-long-random-value-shared-by-every-instance"
+}
+```
+
+`GET /_sb/v1.0/settings` returns the secret masked as `********`; sending the masked value back in
+`PUT /_sb/v1.0/settings` keeps the stored secret.
+
+### New settings reference
+
+v6 adds these top-level settings to `sb.json`. All are optional; omitted values take the defaults shown.
+Nothing was renamed or removed.
+
+```json
+{
+  "Forwarding": {
+    "TrustedProxies": [],
+    "TrustXForwardedHeaders": true,
+    "TrustForwardedHeader": true,
+    "SendXForwardedFor": true,
+    "SendXForwardedProto": true,
+    "SendXForwardedHost": true,
+    "SendXForwardedPort": true
+  },
+  "Cors": {
+    "Enabled": false,
+    "AllowedOrigins": [],
+    "AllowedMethods": [ "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS" ],
+    "AllowedHeaders": [ "*" ],
+    "ExposedHeaders": [],
+    "AllowCredentials": false,
+    "MaxAgeSeconds": 600
+  },
+  "ErrorResponses": [],
+  "AffinityCookieSecret": null
+}
+```
+
+New optional objects on endpoints, origins, and credentials:
+
+| Object | New fields |
+|--------|------------|
+| Endpoint | `Hosts`, `MatchConditions`, `HeaderRules`, `RateLimit`, `Cors`, `Affinity`, `Authentication`, `IpFilter`, `Maintenance`, `RetryPolicy`, `Timeouts`, `Compression`, `PinningRules` |
+| Origin | `HealthCheckRules`, `Connection` |
+| Credential | `ApiKeyEndpoints` |
+
+Field names are the same in `sb.json` and the management API. The management API returns `400` with every
+problem listed when an endpoint or origin policy is invalid, and `PUT /settings` validates `Forwarding`,
+`Cors`, and `ErrorResponses` the same way. See [POLICIES.md](../POLICIES.md) for every field and
+[REST_API.md](../REST_API.md) for the API.
+
+The listener's HTTP/2, HTTP/3, and mutual TLS settings (`Webserver.Protocols`, `Webserver.AltSvc`,
+`Webserver.Ssl.MutuallyAuthenticate`) are now documented in the README and POLICIES.md. They are Watson
+settings that already passed through `sb.json`; nothing about them changed.
+
+---
+
+## Migrating from v3.x to v4.0
+
+
+### What's New in v4.0
 
 Switchboard 4.0 introduces several major features:
 
-- **Database Backend** - Store configuration in SQLite, MySQL, PostgreSQL, or SQL Server
+- **Database Backend** - Store configuration in SQLite (the default) or PostgreSQL
 - **Management REST API** - Full CRUD operations for runtime configuration
 - **Web Dashboard** - React-based UI for configuration and monitoring
 - **Request History** - Track and analyze requests with searchable history
@@ -27,9 +366,9 @@ Switchboard 4.0 introduces several major features:
 
 ---
 
-## Breaking Changes
+### Breaking Changes
 
-### Configuration File Changes
+#### Configuration File Changes
 
 v4.0 adds new top-level configuration sections. Existing v3.x configurations will continue to work, but won't have access to new features until updated.
 
@@ -43,11 +382,11 @@ v4.0 adds new top-level configuration sections. Existing v3.x configurations wil
 }
 ```
 
-### API Endpoint Configuration
+#### API Endpoint Configuration
 
 The `Endpoints` array structure remains compatible. However, when using the database backend, endpoint configuration is stored in the database and the JSON `Endpoints` array is only used for initial seeding.
 
-### Origin Server Configuration
+#### Origin Server Configuration
 
 The `Origins` array structure remains compatible. New optional fields have been added for request history capture:
 
@@ -64,9 +403,9 @@ The `Origins` array structure remains compatible. New optional fields have been 
 
 ---
 
-## Migration Steps
+### Migration Steps
 
-### Step 1: Update Configuration File
+#### Step 1: Update Configuration File
 
 Add the new sections to your `sb.json`:
 
@@ -95,7 +434,7 @@ Add the new sections to your `sb.json`:
 }
 ```
 
-### Step 2: Create Data Directory
+#### Step 2: Create Data Directory
 
 If using SQLite, create a directory for the database:
 
@@ -103,15 +442,17 @@ If using SQLite, create a directory for the database:
 mkdir data
 ```
 
-### Step 3: Start Switchboard
+#### Step 3: Start Switchboard
 
 Start Switchboard normally. On first startup with the database enabled:
 
 1. Database tables are created automatically
 2. Existing `Endpoints` and `Origins` from JSON are imported into the database
-3. A default admin user is created with the configured `AdminToken`
+3. A default admin user is created (if the database has no users): username `admin`, email
+   `admin@switchboard`, password `password`, and a credential with the bearer token `sbadmin`. Change the
+   password and token before exposing Switchboard
 
-### Step 4: Verify Migration
+#### Step 4: Verify Migration
 
 ```bash
 # Check health
@@ -126,15 +467,20 @@ curl -H "Authorization: Bearer your-token" \
   http://localhost:8000/_sb/v1.0/endpoints
 ```
 
-### Step 5: (Optional) Remove JSON Configuration
+#### Step 5: (Optional) Remove JSON Configuration
 
 After verifying the database contains your configuration, you can optionally remove the `Endpoints` and `Origins` arrays from `sb.json`. The database becomes the source of truth.
 
 ---
 
-## Database Configuration
+### Database Configuration
 
-### SQLite (Default)
+Switchboard supports two databases: **SQLite** (the default) and **PostgreSQL**. MySQL and SQL Server were
+removed in v6.0.0. If you run Switchboard on MySQL or SQL Server, move your configuration to SQLite or
+PostgreSQL before upgrading: Switchboard does not convert data between databases, and a settings file that
+still names `Mysql` or `SqlServer` stops the server at startup.
+
+#### SQLite (Default)
 
 Best for: Single-server deployments, development, small to medium workloads.
 
@@ -147,34 +493,7 @@ Best for: Single-server deployments, development, small to medium workloads.
 }
 ```
 
-### MySQL / MariaDB
-
-Best for: Production deployments requiring high availability.
-
-```json
-{
-  "Database": {
-    "Type": "Mysql",
-    "Hostname": "localhost",
-    "Port": 3306,
-    "DatabaseName": "switchboard",
-    "Username": "switchboard",
-    "Password": "your-password",
-    "Ssl": false
-  }
-}
-```
-
-**Setup:**
-
-```sql
-CREATE DATABASE switchboard;
-CREATE USER 'switchboard'@'%' IDENTIFIED BY 'your-password';
-GRANT ALL PRIVILEGES ON switchboard.* TO 'switchboard'@'%';
-FLUSH PRIVILEGES;
-```
-
-### PostgreSQL
+#### PostgreSQL
 
 Best for: Production deployments with complex query requirements.
 
@@ -201,44 +520,15 @@ CREATE USER switchboard WITH PASSWORD 'your-password';
 GRANT ALL PRIVILEGES ON DATABASE switchboard TO switchboard;
 ```
 
-### SQL Server
-
-Best for: Enterprise environments with existing SQL Server infrastructure.
-
-```json
-{
-  "Database": {
-    "Type": "SqlServer",
-    "Hostname": "localhost",
-    "Port": 1433,
-    "DatabaseName": "switchboard",
-    "Username": "switchboard",
-    "Password": "your-password",
-    "Ssl": false,
-    "TrustServerCertificate": true
-  }
-}
-```
-
-**Setup:**
-
-```sql
-CREATE DATABASE switchboard;
-CREATE LOGIN switchboard WITH PASSWORD = 'your-password';
-USE switchboard;
-CREATE USER switchboard FOR LOGIN switchboard;
-EXEC sp_addrolemember 'db_owner', 'switchboard';
-```
-
-### Using Connection Strings
+#### Using Connection Strings
 
 For advanced scenarios, you can provide a full connection string:
 
 ```json
 {
   "Database": {
-    "Type": "Mysql",
-    "ConnectionString": "Server=myserver;Port=3306;Database=switchboard;User=myuser;Password=mypassword;SslMode=Required;"
+    "Type": "Postgres",
+    "ConnectionString": "Host=myserver;Port=5432;Database=switchboard;Username=myuser;Password=mypassword;SSL Mode=Require"
   }
 }
 ```
@@ -247,9 +537,9 @@ When `ConnectionString` is provided, it takes precedence over individual paramet
 
 ---
 
-## Management API Configuration
+### Management API Configuration
 
-### Full Configuration
+#### Full Configuration
 
 ```json
 {
@@ -262,7 +552,7 @@ When `ConnectionString` is provided, it takes precedence over individual paramet
 }
 ```
 
-### Settings Reference
+#### Settings Reference
 
 | Setting | Type | Default | Description |
 |---------|------|---------|-------------|
@@ -271,7 +561,7 @@ When `ConnectionString` is provided, it takes precedence over individual paramet
 | `AdminToken` | string | `"sbadmin"` | Initial admin bearer token |
 | `RequireAuthentication` | boolean | `true` | Require authentication for API access |
 
-### Security Recommendations
+#### Security Recommendations
 
 1. **Use a strong AdminToken** - Generate a random token:
    ```bash
@@ -286,9 +576,9 @@ When `ConnectionString` is provided, it takes precedence over individual paramet
 
 ---
 
-## Request History Configuration
+### Request History Configuration
 
-### Full Configuration
+#### Full Configuration
 
 ```json
 {
@@ -307,7 +597,7 @@ When `ConnectionString` is provided, it takes precedence over individual paramet
 }
 ```
 
-### Settings Reference
+#### Settings Reference
 
 | Setting | Type | Default | Description |
 |---------|------|---------|-------------|
@@ -322,7 +612,7 @@ When `ConnectionString` is provided, it takes precedence over individual paramet
 | `MaxRecords` | integer | `100000` | Max records to retain (0 = unlimited) |
 | `CleanupIntervalSeconds` | integer | `3600` | Cleanup interval (60-86400 seconds) |
 
-### Performance Considerations
+#### Performance Considerations
 
 - **Body capture** significantly increases storage usage
 - Set appropriate `MaxRequestBodySize` and `MaxResponseBodySize` limits
@@ -331,9 +621,9 @@ When `ConnectionString` is provided, it takes precedence over individual paramet
 
 ---
 
-## Configuration Reference
+### Configuration Reference
 
-### Complete v4.0 Configuration Example
+#### Complete v4.0 Configuration Example
 
 ```json
 {
@@ -385,16 +675,14 @@ When `ConnectionString` is provided, it takes precedence over individual paramet
 }
 ```
 
-### Docker Compose Files
+#### Docker Compose Files
 
 Pre-configured compose files are available in the `Docker/` directory:
 
 | File | Database | Config File |
 |------|----------|-------------|
 | `compose.sqlite.yaml` | SQLite | `sb.sqlite.json` |
-| `compose.mysql.yaml` | MySQL 8.0 | `sb.mysql.json` |
 | `compose.postgres.yaml` | PostgreSQL | `sb.postgres.json` |
-| `compose.sqlserver.yaml` | SQL Server | `sb.sqlserver.json` |
 
 Example:
 
@@ -413,7 +701,7 @@ docker compose -f compose.sqlite.yaml up -d
 - Ensure the directory exists and is writable
 - Check file permissions
 
-**MySQL/PostgreSQL/SQL Server:**
+**PostgreSQL:**
 - Verify hostname and port are correct
 - Check firewall rules
 - Verify user credentials
@@ -432,6 +720,8 @@ docker compose -f compose.sqlite.yaml up -d
 2. Check that token matches `Management.AdminToken`
 3. Verify `Management.Enable` is `true`
 4. Check if credential has expired
+5. In v6.0.0 and later, check that the credential has an empty `ApiKeyEndpoints` list. Credentials scoped
+   as gateway API keys are rejected by the management API
 
 ### Request History Empty
 
@@ -440,11 +730,29 @@ docker compose -f compose.sqlite.yaml up -d
 3. Make requests through the proxy (not directly to origins)
 4. Verify endpoint routes are configured correctly
 
+### Browser Reports a CORS Error After Upgrading to v6
+
+Gateway routes no longer send CORS headers by default. Enable a global or per-endpoint `Cors` policy that
+lists the calling origin (see [CORS is off by default for proxied traffic](#cors-is-off-by-default-for-proxied-traffic)).
+The management API, `/openapi.json`, and `/swagger` are not affected.
+
+### Client IP Is the Load Balancer's Address After Upgrading to v6
+
+`X-Forwarded-For` is only read from trusted proxies. Add the load balancer's addresses or CIDR range to
+`Forwarding.TrustedProxies` (see [Forwarded headers and trusted proxies](#forwarded-headers-and-trusted-proxies)).
+IP filters, rate limits, and sticky sessions keyed on the client IP depend on this.
+
+### Affinity Cookies Are Ignored After a Restart or by Another Instance
+
+`AffinityCookieSecret` is not set, so each process signs cookies with its own random secret. Set the same
+value on every instance (see [Affinity cookie secret](#affinity-cookie-secret)).
+
 ---
 
 ## Getting Help
 
-- **Documentation**: See other files in `docs/`
-- **REST API Reference**: [docs/REST_API.md](REST_API.md)
-- **Dashboard Guide**: [docs/DASHBOARD-GUIDE.md](DASHBOARD-GUIDE.md)
+- **Documentation**: See [README.md](../README.md) and the other files in `docs/`
+- **REST API Reference**: [REST_API.md](../REST_API.md)
+- **Policy Reference**: [POLICIES.md](../POLICIES.md)
+- **Dashboard Guide**: [DASHBOARD-GUIDE.md](DASHBOARD-GUIDE.md)
 - **Issues**: [GitHub Issues](https://github.com/jchristn/switchboard/issues)

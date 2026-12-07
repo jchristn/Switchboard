@@ -14,7 +14,7 @@ export function FieldHint({ children }) {
 
 FieldHint.propTypes = { children: PropTypes.node };
 
-export function TextField({ label, value, onChange, readOnly = false, placeholder, hint, mono = false, multiline = false, rows = 4, name }) {
+export function TextField({ label, value, onChange, readOnly = false, placeholder, hint, mono = false, multiline = false, rows = 4, name, tip }) {
   const id = useId();
   const common = {
     id,
@@ -22,12 +22,13 @@ export function TextField({ label, value, onChange, readOnly = false, placeholde
     className: `form-input ${mono ? 'pol-mono' : ''}`.trim(),
     value: value ?? '',
     placeholder,
+    title: tip,
     disabled: readOnly,
     onChange: (e) => onChange(e.target.value),
   };
   return (
     <div className="form-group pol-field">
-      <label className="form-label" htmlFor={id}>
+      <label className="form-label" htmlFor={id} title={tip}>
         {label}
       </label>
       {multiline ? <textarea rows={rows} {...common} /> : <input type="text" autoComplete="off" {...common} />}
@@ -47,17 +48,18 @@ TextField.propTypes = {
   multiline: PropTypes.bool,
   rows: PropTypes.number,
   name: PropTypes.string,
+  tip: PropTypes.string,
 };
 
 // Number input that keeps an empty string while the user clears the field (coerced on save).
-export function NumberField({ label, value, onChange, readOnly = false, range, hint }) {
+export function NumberField({ label, value, onChange, readOnly = false, range, hint, tip }) {
   const id = useId();
   const { t } = useTranslation();
   const [min, max] = range || [];
   const rangeHint = range ? t('policies.rangeHint', { min, max }) : null;
   return (
     <div className="form-group pol-field">
-      <label className="form-label" htmlFor={id}>
+      <label className="form-label" htmlFor={id} title={tip}>
         {label}
       </label>
       <input
@@ -68,6 +70,7 @@ export function NumberField({ label, value, onChange, readOnly = false, range, h
         min={min}
         max={max}
         step={1}
+        title={tip}
         disabled={readOnly}
         onChange={(e) => {
           const v = e.target.value;
@@ -92,13 +95,14 @@ NumberField.propTypes = {
   readOnly: PropTypes.bool,
   range: PropTypes.arrayOf(PropTypes.number),
   hint: PropTypes.node,
+  tip: PropTypes.string,
 };
 
-export function CheckboxField({ label, checked, onChange, readOnly = false, hint }) {
+export function CheckboxField({ label, checked, onChange, readOnly = false, hint, tip }) {
   return (
     <div className="pol-check-wrap">
-      <label className="form-checkbox pol-check">
-        <input type="checkbox" checked={!!checked} disabled={readOnly} onChange={(e) => onChange(e.target.checked)} />
+      <label className="form-checkbox pol-check" title={tip}>
+        <input type="checkbox" checked={!!checked} disabled={readOnly} title={tip} onChange={(e) => onChange(e.target.checked)} />
         <span>{label}</span>
       </label>
       <FieldHint>{hint}</FieldHint>
@@ -112,18 +116,20 @@ CheckboxField.propTypes = {
   onChange: PropTypes.func.isRequired,
   readOnly: PropTypes.bool,
   hint: PropTypes.node,
+  tip: PropTypes.string,
 };
 
-export function SelectField({ label, value, onChange, options, readOnly = false, hint }) {
+// Options may carry a `tip` shown when hovering that option.
+export function SelectField({ label, value, onChange, options, readOnly = false, hint, tip }) {
   const id = useId();
   return (
     <div className="form-group pol-field">
-      <label className="form-label" htmlFor={id}>
+      <label className="form-label" htmlFor={id} title={tip}>
         {label}
       </label>
-      <select id={id} className="form-input" value={value ?? ''} disabled={readOnly} onChange={(e) => onChange(e.target.value)}>
+      <select id={id} className="form-input" value={value ?? ''} disabled={readOnly} title={tip} onChange={(e) => onChange(e.target.value)}>
         {options.map((o) => (
-          <option key={o.value} value={o.value}>
+          <option key={o.value} value={o.value} title={o.tip}>
             {o.label}
           </option>
         ))}
@@ -137,19 +143,20 @@ SelectField.propTypes = {
   label: PropTypes.node.isRequired,
   value: PropTypes.string,
   onChange: PropTypes.func.isRequired,
-  options: PropTypes.arrayOf(PropTypes.shape({ value: PropTypes.string.isRequired, label: PropTypes.node })).isRequired,
+  options: PropTypes.arrayOf(PropTypes.shape({ value: PropTypes.string.isRequired, label: PropTypes.node, tip: PropTypes.string })).isRequired,
   readOnly: PropTypes.bool,
   hint: PropTypes.node,
+  tip: PropTypes.string,
 };
 
 // Password-style input with a show/hide toggle.
-export function SecretField({ label, value, onChange, readOnly = false, hint, placeholder }) {
+export function SecretField({ label, value, onChange, readOnly = false, hint, placeholder, tip }) {
   const id = useId();
   const { t } = useTranslation();
   const [visible, setVisible] = useState(false);
   return (
     <div className="form-group pol-field">
-      <label className="form-label" htmlFor={id}>
+      <label className="form-label" htmlFor={id} title={tip}>
         {label}
       </label>
       <div className="pol-secret">
@@ -160,10 +167,16 @@ export function SecretField({ label, value, onChange, readOnly = false, hint, pl
           className="form-input pol-mono"
           value={value ?? ''}
           placeholder={placeholder}
+          title={tip}
           disabled={readOnly}
           onChange={(e) => onChange(e.target.value)}
         />
-        <button type="button" className="btn btn-secondary btn-sm" onClick={() => setVisible((v) => !v)}>
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm"
+          title={visible ? t('policies.hideTip') : t('policies.showTip')}
+          onClick={() => setVisible((v) => !v)}
+        >
           {visible ? t('policies.hide') : t('policies.show')}
         </button>
       </div>
@@ -179,10 +192,11 @@ SecretField.propTypes = {
   readOnly: PropTypes.bool,
   hint: PropTypes.node,
   placeholder: PropTypes.string,
+  tip: PropTypes.string,
 };
 
 // Editable list of strings (or integers with `numeric`) shown as removable chips.
-export function StringListEditor({ label, values, onChange, readOnly = false, placeholder, hint, numeric = false, suggestions, split = true }) {
+export function StringListEditor({ label, values, onChange, readOnly = false, placeholder, hint, numeric = false, suggestions, split = true, tip }) {
   const id = useId();
   const listId = useId();
   const { t } = useTranslation();
@@ -215,20 +229,20 @@ export function StringListEditor({ label, values, onChange, readOnly = false, pl
 
   return (
     <div className="form-group pol-field">
-      <label className="form-label" htmlFor={id}>
+      <label className="form-label" htmlFor={id} title={tip}>
         {label}
       </label>
       {items.length > 0 ? (
         <ul className="pol-chips">
           {items.map((v, i) => (
-            <li key={`${v}-${i}`} className="pol-chip">
+            <li key={`${v}-${i}`} className="pol-chip" title={tip}>
               <code>{String(v)}</code>
               {!readOnly && (
                 <button
                   type="button"
                   className="pol-chip__remove"
                   aria-label={`${t('policies.remove')} ${v}`}
-                  title={t('policies.remove')}
+                  title={t('policies.removeItemTip', { value: String(v) })}
                   onClick={() => onChange(items.filter((_, j) => j !== i))}
                 >
                   <Icons.Close size={14} />
@@ -238,7 +252,9 @@ export function StringListEditor({ label, values, onChange, readOnly = false, pl
           ))}
         </ul>
       ) : (
-        <span className="pol-muted">{t('policies.empty')}</span>
+        <span className="pol-muted" title={tip}>
+          {t('policies.empty')}
+        </span>
       )}
       {!readOnly && (
         <div className="pol-add-row">
@@ -248,6 +264,7 @@ export function StringListEditor({ label, values, onChange, readOnly = false, pl
             className={`form-input pol-mono ${invalid ? 'pol-invalid' : ''}`.trim()}
             value={draft}
             placeholder={placeholder}
+            title={tip}
             list={suggestions ? listId : undefined}
             onChange={(e) => {
               setDraft(e.target.value);
@@ -267,7 +284,13 @@ export function StringListEditor({ label, values, onChange, readOnly = false, pl
               ))}
             </datalist>
           )}
-          <button type="button" className="btn btn-secondary btn-sm" onClick={add} disabled={!draft.trim()}>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            title={split ? t('policies.addListTip') : t('policies.addOneTip')}
+            onClick={add}
+            disabled={!draft.trim()}
+          >
             <Icons.Plus size={14} />
             {t('policies.add')}
           </button>
@@ -288,11 +311,12 @@ StringListEditor.propTypes = {
   numeric: PropTypes.bool,
   suggestions: PropTypes.arrayOf(PropTypes.string),
   split: PropTypes.bool,
+  tip: PropTypes.string,
 };
 
 // Editable string->string dictionary. Keys are fixed once added (remove and re-add to rename);
 // values stay editable in place.
-export function KeyValueEditor({ label, value, onChange, readOnly = false, keyLabel, valueLabel, keyPlaceholder, valuePlaceholder, hint }) {
+export function KeyValueEditor({ label, value, onChange, readOnly = false, keyLabel, valueLabel, keyPlaceholder, valuePlaceholder, hint, tip, keyTip, valueTip }) {
   const { t } = useTranslation();
   const [newKey, setNewKey] = useState('');
   const [newValue, setNewValue] = useState('');
@@ -314,12 +338,22 @@ export function KeyValueEditor({ label, value, onChange, readOnly = false, keyLa
 
   return (
     <fieldset className="pol-fieldset">
-      <legend className="form-label">{label}</legend>
-      {entries.length === 0 && <span className="pol-muted">{t('policies.empty')}</span>}
+      <legend className="form-label" title={tip}>
+        {label}
+      </legend>
+      {entries.length === 0 && (
+        <span className="pol-muted" title={tip}>
+          {t('policies.empty')}
+        </span>
+      )}
       {entries.length > 0 && (
         <div className="pol-kv">
-          <span className="pol-kv__head">{keyLabel}</span>
-          <span className="pol-kv__head">{valueLabel}</span>
+          <span className="pol-kv__head" title={keyTip}>
+            {keyLabel}
+          </span>
+          <span className="pol-kv__head" title={valueTip}>
+            {valueLabel}
+          </span>
           <span />
           {entries.map(([k, v]) => (
             <KeyValueRow
@@ -329,6 +363,8 @@ export function KeyValueEditor({ label, value, onChange, readOnly = false, keyLa
               readOnly={readOnly}
               keyLabel={keyLabel}
               valueLabel={valueLabel}
+              keyTip={keyTip}
+              valueTip={valueTip}
               onValue={(nv) => onChange({ ...(value || {}), [k]: nv })}
               onRemove={() => remove(k)}
             />
@@ -341,6 +377,7 @@ export function KeyValueEditor({ label, value, onChange, readOnly = false, keyLa
             type="text"
             className="form-input pol-mono"
             aria-label={keyLabel}
+            title={keyTip}
             placeholder={keyPlaceholder || keyLabel}
             value={newKey}
             onChange={(e) => setNewKey(e.target.value)}
@@ -349,6 +386,7 @@ export function KeyValueEditor({ label, value, onChange, readOnly = false, keyLa
             type="text"
             className="form-input pol-mono"
             aria-label={valueLabel}
+            title={valueTip}
             placeholder={valuePlaceholder || valueLabel}
             value={newValue}
             onChange={(e) => setNewValue(e.target.value)}
@@ -359,7 +397,7 @@ export function KeyValueEditor({ label, value, onChange, readOnly = false, keyLa
               }
             }}
           />
-          <button type="button" className="btn btn-secondary btn-sm" onClick={add} disabled={!newKey.trim()}>
+          <button type="button" className="btn btn-secondary btn-sm" title={t('policies.addPairTip')} onClick={add} disabled={!newKey.trim()}>
             <Icons.Plus size={14} />
             {t('policies.add')}
           </button>
@@ -380,19 +418,23 @@ KeyValueEditor.propTypes = {
   keyPlaceholder: PropTypes.string,
   valuePlaceholder: PropTypes.string,
   hint: PropTypes.node,
+  tip: PropTypes.string,
+  keyTip: PropTypes.string,
+  valueTip: PropTypes.string,
 };
 
-function KeyValueRow({ k, v, readOnly, keyLabel, valueLabel, onValue, onRemove }) {
+function KeyValueRow({ k, v, readOnly, keyLabel, valueLabel, keyTip, valueTip, onValue, onRemove }) {
   const { t } = useTranslation();
   return (
     <>
-      <code className="pol-kv__key" title={keyLabel}>
+      <code className="pol-kv__key" title={keyTip || keyLabel}>
         {k}
       </code>
       <input
         type="text"
         className="form-input pol-mono"
         aria-label={`${valueLabel} ${k}`}
+        title={valueTip}
         value={v ?? ''}
         disabled={readOnly}
         onChange={(e) => onValue(e.target.value)}
@@ -400,7 +442,13 @@ function KeyValueRow({ k, v, readOnly, keyLabel, valueLabel, onValue, onRemove }
       {readOnly ? (
         <span />
       ) : (
-        <button type="button" className="btn btn-secondary btn-sm" aria-label={`${t('policies.remove')} ${k}`} onClick={onRemove}>
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm"
+          aria-label={`${t('policies.remove')} ${k}`}
+          title={t('policies.removePairTip', { key: k })}
+          onClick={onRemove}
+        >
           <Icons.Close size={14} />
         </button>
       )}
@@ -414,12 +462,15 @@ KeyValueRow.propTypes = {
   readOnly: PropTypes.bool,
   keyLabel: PropTypes.string,
   valueLabel: PropTypes.string,
+  keyTip: PropTypes.string,
+  valueTip: PropTypes.string,
   onValue: PropTypes.func.isRequired,
   onRemove: PropTypes.func.isRequired,
 };
 
 // Move/remove buttons for an ordered row.
-export function RowActions({ index, count, onMove, onRemove, readOnly = false }) {
+// `removeTip` should say what deleting this particular row loses.
+export function RowActions({ index, count, onMove, onRemove, readOnly = false, removeTip }) {
   const { t } = useTranslation();
   if (readOnly) return null;
   return (
@@ -430,7 +481,7 @@ export function RowActions({ index, count, onMove, onRemove, readOnly = false })
             type="button"
             className="btn btn-secondary btn-sm"
             aria-label={t('policies.moveUp')}
-            title={t('policies.moveUp')}
+            title={t('policies.moveUpTip')}
             disabled={index === 0}
             onClick={() => onMove(index, index - 1)}
           >
@@ -440,7 +491,7 @@ export function RowActions({ index, count, onMove, onRemove, readOnly = false })
             type="button"
             className="btn btn-secondary btn-sm"
             aria-label={t('policies.moveDown')}
-            title={t('policies.moveDown')}
+            title={t('policies.moveDownTip')}
             disabled={index === count - 1}
             onClick={() => onMove(index, index + 1)}
           >
@@ -448,7 +499,7 @@ export function RowActions({ index, count, onMove, onRemove, readOnly = false })
           </button>
         </>
       )}
-      <button type="button" className="btn btn-danger btn-sm" aria-label={t('policies.remove')} title={t('policies.remove')} onClick={() => onRemove(index)}>
+      <button type="button" className="btn btn-danger btn-sm" aria-label={t('policies.remove')} title={removeTip || t('policies.removeRowTip')} onClick={() => onRemove(index)}>
         <Icons.Trash size={14} />
       </button>
     </div>
@@ -461,6 +512,7 @@ RowActions.propTypes = {
   onMove: PropTypes.func,
   onRemove: PropTypes.func.isRequired,
   readOnly: PropTypes.bool,
+  removeTip: PropTypes.string,
 };
 
 export function moveItem(list, from, to) {

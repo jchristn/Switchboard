@@ -38,61 +38,13 @@ namespace Switchboard.Core.Client.Interfaces
         Task<RequestHistory?> GetByGuidAsync(Guid guid, CancellationToken token = default);
 
         /// <summary>
-        /// Get all request history for an API endpoint.
+        /// Enumerate request history one page at a time. Filtering, ordering, and paging run in the database. Created orderings and the created filters use the request timestamp.
         /// </summary>
-        /// <param name="endpointGuid">API endpoint GUID.</param>
-        /// <param name="skip">Number of records to skip.</param>
-        /// <param name="take">Number of records to take.</param>
+        /// <param name="query">Query (paging, ordering, filters). Null uses the defaults (100 records, newest first).</param>
         /// <param name="token">Cancellation token.</param>
-        /// <returns>List of request history records.</returns>
-        Task<List<RequestHistory>> GetByEndpointGuidAsync(Guid endpointGuid, int skip = 0, int? take = null, CancellationToken token = default);
-
-        /// <summary>
-        /// Get all request history for an origin server.
-        /// </summary>
-        /// <param name="originGuid">Origin server GUID.</param>
-        /// <param name="skip">Number of records to skip.</param>
-        /// <param name="take">Number of records to take.</param>
-        /// <param name="token">Cancellation token.</param>
-        /// <returns>List of request history records.</returns>
-        Task<List<RequestHistory>> GetByOriginGuidAsync(Guid originGuid, int skip = 0, int? take = null, CancellationToken token = default);
-
-        /// <summary>
-        /// Get request history within a time range.
-        /// </summary>
-        /// <param name="startUtc">Start of time range (UTC).</param>
-        /// <param name="endUtc">End of time range (UTC).</param>
-        /// <param name="skip">Number of records to skip.</param>
-        /// <param name="take">Number of records to take.</param>
-        /// <param name="token">Cancellation token.</param>
-        /// <returns>List of request history records.</returns>
-        Task<List<RequestHistory>> GetByTimeRangeAsync(DateTime startUtc, DateTime endUtc, int skip = 0, int? take = null, CancellationToken token = default);
-
-        /// <summary>
-        /// Get all request history.
-        /// </summary>
-        /// <param name="skip">Number of records to skip.</param>
-        /// <param name="take">Number of records to take.</param>
-        /// <param name="token">Cancellation token.</param>
-        /// <returns>List of request history records.</returns>
-        Task<List<RequestHistory>> GetAllAsync(int skip = 0, int? take = null, CancellationToken token = default);
-
-        /// <summary>
-        /// Get recent request history.
-        /// </summary>
-        /// <param name="count">Number of records to retrieve.</param>
-        /// <param name="token">Cancellation token.</param>
-        /// <returns>List of recent request history records.</returns>
-        Task<List<RequestHistory>> GetRecentAsync(int count = 100, CancellationToken token = default);
-
-        /// <summary>
-        /// Get failed requests.
-        /// </summary>
-        /// <param name="skip">Number of records to skip.</param>
-        /// <param name="take">Number of records to take.</param>
-        /// <param name="token">Cancellation token.</param>
-        /// <returns>List of failed request history records.</returns>
-        Task<List<RequestHistory>> GetFailedRequestsAsync(int skip = 0, int? take = null, CancellationToken token = default);
+        /// <returns>One page of at most <see cref="EnumerationQuery.MaxResults"/> records.</returns>
+        /// <exception cref="Switchboard.Core.EnumerationQueryException">Thrown for a malformed or stale continuation token.</exception>
+        Task<EnumerationResult<RequestHistory>> EnumerateAsync(RequestHistoryEnumerationQuery? query = null, CancellationToken token = default);
 
         /// <summary>
         /// Delete request history by ID.
