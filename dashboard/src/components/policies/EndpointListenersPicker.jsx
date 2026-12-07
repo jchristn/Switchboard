@@ -20,6 +20,17 @@ export function httpListenersFromSettings(settings) {
     .map((l) => ({ id: l.id, hostname: l.hostname, port: l.port, ssl: !!l.ssl?.enable }));
 }
 
+// The HTTP listeners this server runs, from GET /listeners (an EnumerationResult of ListenerInfo). TCP
+// listeners are left out because HTTP endpoints bind only to HTTP listeners. Returns null when the result is
+// not an enumeration page (the picker then accepts typed IDs only).
+export function httpListenersFromEnumeration(result) {
+  const objects = result?.objects;
+  if (!Array.isArray(objects)) return null;
+  return objects
+    .filter((l) => l && l.id && l.type === 'Http')
+    .map((l) => ({ id: l.id, hostname: l.address, port: l.port, ssl: !!l.tls }));
+}
+
 // ApiEndpointConfig.Listeners editor. An empty list serves every HTTP listener. IDs this server does not run
 // are kept and flagged (another instance sharing the database may run them), so a save never drops them.
 export default function EndpointListenersPicker({ value, onChange, available, readOnly = false }) {

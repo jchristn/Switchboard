@@ -554,9 +554,19 @@ export class ApiClient {
     return this.post(`/credentials/${guid}/reveal`);
   }
 
+  // ---- Listeners (read-only, from the settings file) ----
+  // Ordering by name or creation both sort by listener Id; search matches Id, Address, or Type.
+  enumerateListeners(query = {}) {
+    return this._enumerate('/listeners', query);
+  }
+  getListener(id) {
+    return this.get(`/listeners/${encodeURIComponent(id)}`);
+  }
+
   // ---- Request History ----
-  // filters: { endpoint, origin, endpointGuid, originGuid, method, status, success }; search matches the
-  // request path; createdAfterUtc/createdBeforeUtc bound the request timestamp.
+  // filters: { endpoint, origin, listener, endpointGuid, originGuid, method, status, success }; search matches
+  // the request path; createdAfterUtc/createdBeforeUtc bound the request timestamp. `listener` is the HTTP
+  // listener ID (ListenerId on the record), matched exactly.
   enumerateHistory(query = {}) {
     return this._enumerate('/history', query);
   }

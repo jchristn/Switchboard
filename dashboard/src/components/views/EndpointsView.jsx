@@ -42,7 +42,7 @@ import { MAX_RESULTS_CEILING } from '../../utils/enumeration';
 import { endpointLookup, originLookup, clearLookupCache } from '../../utils/lookups';
 import { createdColumn } from './columns';
 import EndpointListenersPicker, {
-  httpListenersFromSettings,
+  httpListenersFromEnumeration,
   LISTENER_ID_PATTERN,
   MAX_ENDPOINT_LISTENERS,
 } from '../policies/EndpointListenersPicker';
@@ -281,14 +281,14 @@ function EndpointsView() {
   const endpointsLookup = useMemo(() => endpointLookup(apiClient), [apiClient]);
   const originsLookup = useMemo(() => originLookup(apiClient), [apiClient]);
 
-  // HTTP listeners this server runs (GET /settings, Listeners.Http), for the endpoint listener picker. Null
-  // when the settings cannot be read; the picker then takes typed IDs only.
+  // HTTP listeners this server runs (GET /listeners, Type Http), for the endpoint listener picker. Null
+  // when the listeners cannot be read; the picker then takes typed IDs only.
   const [httpListeners, setHttpListeners] = useState(null);
   useEffect(() => {
     let cancelled = false;
-    Promise.resolve(apiClient.getSettings ? apiClient.getSettings() : null)
-      .then((settings) => {
-        if (!cancelled) setHttpListeners(httpListenersFromSettings(settings));
+    Promise.resolve(apiClient.enumerateListeners ? apiClient.enumerateListeners({ maxResults: MAX_RESULTS_CEILING }) : null)
+      .then((result) => {
+        if (!cancelled) setHttpListeners(httpListenersFromEnumeration(result));
       })
       .catch(() => {
         if (!cancelled) setHttpListeners(null);

@@ -1,0 +1,123 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import en from '../../i18n/locales/en/translation.json';
+
+const mocks = vi.hoisted(() => ({
+  auth: { apiClient: null, isAdmin: true },
+  app: { showSuccess: () => {}, showError: () => {} },
+}));
+
+vi.mock('../../context/AuthContext', () => ({ useAuth: () => mocks.auth }));
+vi.mock('../../context/AppContext', () => ({ useApp: () => mocks.app }));
+
+import ListenersView, { listenerTypeLabel } from './ListenersView';
+import { pagedFrom } from '../../test/enumeration';
+
+function listener(overrides = {}) {
+  return {
+    id: 'web',
+    type: 'Http',
+    address: 'api.example.com',
+    port: 8000,
+    tls: true,
+    bound: true,
+    endpointCount: 2,
+    endpoints: ['ep-one', 'ep-two'],
+    inFlight: 3,
+    history: { enabled: true, sampleRate: 0.5, alwaysRecordErrors: true },
+    source: 'SettingsFile',
+    ...overrides,
+  };
+}
+
+const LISTENERS = [
+  listener(),
+  listener({ id: 'resp', type: 'Tcp', address: '0.0.0.0', port: 6379, tls: false, bound: false, endpointCount: 0, endpoints: [], inFlight: 1, history: null }),
+  ...Array.from({ length: 28 }, (_, i) => listener({ id: `extra-${String(i).padStart(2, '0')}`, endpointCount: 0, endpoints: [] })),
+];
+
+function client(records = LISTENERS) {
+  return { enumerateListeners: vi.fn(pagedFrom(records)) };
+}
+
+beforeEach(() => {
+  localStorage.clear();
+});
+
+describe('ListenersView', () => {
+  it('renders listeners from the server with translated type, badges, and header tooltips', async () => {
+    const c = client();
+    mocks.auth.apiClient = c;
+    render(<ListenersView />);
+    const row = (await screen.findByText('web')).closest('tr');
+    expect(within(row).getByText('HTTP')).toBeInTheDocument();
+    expect(within(row).getByText('api.example.com')).toBeInTheDocument();
+    expect(within(row).getByText('8000')).toBeInTheDocument();
+    expect(within(row).getByText(en.listeners.bound)).toHaveAttribute('title', 'Listener web is bound and accepting connections.');
+    const tcpRow = screen.getByText('resp').closest('tr');
+    expect(within(tcpRow).getByText('TCP')).toBeInTheDocument();
+    expect(within(tcpRow).getByText(en.listeners.notBound)).toBeInTheDocument();
+    expect(within(tcpRow).getByText('1')).toHaveAttribute('title', 'Open TCP connections: 1');
+
+    document.querySelectorAll('th[scope="col"]').forEach((th) => expect(th.getAttribute('title')).toBeTruthy());
+    expect(screen.getByRole('note')).toHaveTextContent(en.listeners.readOnlyNotice);
+    expect(c.enumerateListeners.mock.calls[0][0]).toMatchObject({ page: 1, pageSize: 25, ordering: 'NameAscending' });
+  });
+
+  it('pages on the server through the pager above the table', async () => {
+    const c = client();
+    mocks.auth.apiClient = c;
+    render(<ListenersView />);
+    await screen.findByText('web');
+    expect(screen.getByText('Showing 1-25 of 30')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: en.table.nextPage }));
+    await waitFor(() => expect(c.enumerateListeners.mock.calls.at(-1)[0].page).toBe(2));
+    expect(await screen.findByText('extra-27')).toBeInTheDocument();
+    expect(screen.queryByText('web')).not.toBeInTheDocument();
+  });
+
+  it('is read-only: no add button and only View and View JSON in the row menu', async () => {
+    mocks.auth.apiClient = client();
+    render(<ListenersView />);
+    const row = (await screen.findByText('web')).closest('tr');
+    expect(screen.queryByRole('button', { name: /Add/ })).not.toBeInTheDocument();
+    fireEvent.click(within(row).getByRole('button', { name: 'Actions for listener web' }));
+    const items = screen.getAllByRole('menuitem').map((el) => el.textContent);
+    expect(items).toEqual(['View', 'View JSON']);
+  });
+
+  it('row click opens the View modal with the endpoints and history default', async () => {
+    mocks.auth.apiClient = client();
+    render(<ListenersView />);
+    fireEvent.click(await screen.findByText('web'));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Endpoints served (2)')).toBeInTheDocument();
+    expect(within(dialog).getByText('ep-one')).toBeInTheDocument();
+    expect(within(dialog).getByText('ep-two')).toBeInTheDocument();
+    expect(within(dialog).getByText('0.5')).toBeInTheDocument();
+    expect(within(dialog).getByText(en.listeners.sourceSettingsFile)).toBeInTheDocument();
+    expect(within(dialog).queryByText(/Showing the first/)).not.toBeInTheDocument();
+  });
+
+  it('notes when only the first 100 endpoints are listed', async () => {
+    const endpoints = Array.from({ length: 100 }, (_, i) => `ep-${i}`);
+    mocks.auth.apiClient = client([listener({ endpointCount: 150, endpoints })]);
+    render(<ListenersView />);
+    fireEvent.click(await screen.findByText('web'));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Showing the first 100 of 150 endpoints.')).toBeInTheDocument();
+  });
+
+  it('explains how to add a listener when there are none', async () => {
+    mocks.auth.apiClient = client([]);
+    render(<ListenersView />);
+    expect(await screen.findByText(en.listeners.empty)).toBeInTheDocument();
+    expect(screen.getByText(en.listeners.emptyHint)).toBeInTheDocument();
+  });
+
+  it('labels unknown types as sent', () => {
+    const t = (k) => k;
+    expect(listenerTypeLabel(t, 'Http')).toBe('listeners.typeHttp');
+    expect(listenerTypeLabel(t, 'Udp')).toBe('Udp');
+  });
+});
