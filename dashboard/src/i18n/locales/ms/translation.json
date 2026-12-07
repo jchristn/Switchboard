@@ -1153,7 +1153,9 @@
     "routesLoadErrorTip": "Laluan endpoint ini tidak dapat dimuatkan. Muat semula senarai untuk mencuba lagi.",
     "routesSearchTip": "Cari laluan endpoint ini mengikut corak URL merentas semua halaman.",
     "originOptionTip": "Lampirkan {{name}} pada endpoint ini dengan nilai berat, keutamaan dan canary di sebelah kanan.",
-    "originAlreadyMappedTip": "{{name}} sudah dilampirkan pada endpoint ini."
+    "originAlreadyMappedTip": "{{name}} sudah dilampirkan pada endpoint ini.",
+    "preserveHost": "Kekalkan Host klien",
+    "preserveHostTip": "Hantar pengepala Host klien (atau :authority HTTP/2) kepada origin tanpa perubahan, bukan hos dan port origin. Peraturan pengepala yang menetapkan Host masih diutamakan. Origin TLS mengekalkan nama pelayan sendiri untuk SNI dan semakan sijil. Lalai mati."
   },
   "users": {
     "title": "Pengguna",
@@ -1616,7 +1618,8 @@
       "timeouts": "Tamat masa",
       "pinning": "Peraturan pengepinan",
       "compression": "Pemampatan",
-      "cache": "Cache respons"
+      "cache": "Cache respons",
+      "history": "Sejarah"
     },
     "hosts": {
       "help": "Nama hos yang dihidangkan endpoint ini: nama tepat, '*.example.com' atau '*'. Biarkan kosong untuk menghidangkan sebarang hos. Endpoint dengan hos yang sepadan menang berbanding endpoint tanpa hos.",
@@ -2037,7 +2040,8 @@
       "hosts": "Hos",
       "headerRules": "Peraturan pengepala",
       "compression": "Pemampatan",
-      "cache": "Cache"
+      "cache": "Cache",
+      "history": "Sejarah"
     },
     "origin": {
       "healthRules": "Peraturan semakan kesihatan",
@@ -2303,7 +2307,8 @@
       "acmeEab": "TLS automatik: berikan kedua-dua ID kunci akaun luaran dan kunci HMAC, atau tidak kedua-duanya.",
       "acmeKeyType": "TLS automatik: jenis kunci tidak diketahui \"{{value}}\".",
       "tlsServerName": "Nama pelayan TLS pelayan asal mestilah nama hos.",
-      "tlsKeyWithoutCert": "Fail kunci klien TLS pelayan asal memerlukan fail sijil klien."
+      "tlsKeyWithoutCert": "Fail kunci klien TLS pelayan asal memerlukan fail sijil klien.",
+      "sampleRate": "{{field}} mestilah nombor dari 0 hingga 1."
     },
     "showTip": "Dedahkan rahsia sebagai teks biasa supaya anda dapat menyemaknya. Pastikan tiada sesiapa dapat melihat skrin anda.",
     "hideTip": "Topengkan rahsia semula.",
@@ -2343,7 +2348,8 @@
       "timeouts": "Had masa berasingan untuk menyambung, menunggu pengepala respons dan jurang melahu penstriman. Tamat masa mengembalikan 504.",
       "pinning": "Hantar pengguna, penyewa atau peranti tertentu ke pelayan asal pilihan, sebelum pengimbangan beban dijalankan.",
       "compression": "Memampatkan respons daripada origin (Brotli, gzip, Deflate) untuk klien yang menyokongnya, dan secara pilihan menyahmampat badan permintaan termampat. Dimatikan secara lalai.",
-      "cache": "Simpan respons pelayan asal dan jawab permintaan berulang daripada cache, mengikut Cache-Control, Expires, ETag, Last-Modified dan Vary pelayan asal."
+      "cache": "Simpan respons pelayan asal dan jawab permintaan berulang daripada cache, mengikut Cache-Control, Expires, ETag, Last-Modified dan Vary pelayan asal.",
+      "history": "Berapa banyak permintaan titik akhir ini ditulis ke sejarah permintaan."
     },
     "badgeTips": {
       "none": "Tiada dasar v6 aktif pada endpoint ini: tiada pengesahan terbina dalam, had kadar, penggantian CORS, penyelenggaraan, pengepinan, penapis IP, kuki afiniti, sekatan hos atau peraturan pengepala.",
@@ -2359,7 +2365,8 @@
       "hosts": "Endpoint ini hanya menjawab untuk nama Host tertentu.",
       "headerRules": "Peraturan pengepala menambah, menetapkan atau membuang pengepala permintaan atau respons.",
       "compression": "Respons dimampatkan untuk klien yang menghantar pengepala Accept-Encoding yang sepadan, atau badan permintaan termampat dinyahkod sebelum sampai ke origin.",
-      "cache": "Cache respons dihidupkan: permintaan GET dan HEAD berulang boleh dijawab daripada cache (X-Cache: HIT)."
+      "cache": "Cache respons dihidupkan: permintaan GET dan HEAD berulang boleh dijawab daripada cache (X-Cache: HIT).",
+      "history": "Sejarah permintaan untuk titik akhir ini disampel atau dimatikan."
     },
     "cache": {
       "help": "Respons dalam cache mengikut pengepala pelayan asal: Cache-Control, Expires, ETag, Last-Modified dan Vary menentukan apa yang disimpan dan untuk berapa lama. Respons no-store, private, Set-Cookie dan Vary: * tidak pernah disimpan. Setiap respons pada endpoint ini membawa X-Cache (HIT, MISS, REVALIDATED atau BYPASS).",
@@ -2509,6 +2516,23 @@
         "renewals": "Dikeluarkan / gagal",
         "renewalsTip": "Sijil yang diperoleh oleh instans ini, dan percubaan yang gagal, sejak ia dimulakan."
       }
+    },
+    "history": {
+      "help": "Mengawal berapa banyak permintaan titik akhir ini direkodkan dalam sejarah permintaan. Tetapan sejarah permintaan global masih mematikan semua rakaman.",
+      "mode": "Dasar",
+      "modeTip": "Warisi lalai, atau tetapkan kawalan sejarah untuk titik akhir ini.",
+      "inherit": "Warisi lalai",
+      "inheritTip": "Guna lalai pendengar atau global: setiap permintaan direkodkan.",
+      "custom": "Tersuai untuk titik akhir ini",
+      "customTip": "Tetapkan kawalan sejarah untuk titik akhir ini sahaja.",
+      "inheritHint": "Titik akhir ini menggunakan lalai dan merekodkan setiap permintaan.",
+      "enabled": "Rekod permintaan",
+      "enabledTip": "Apabila dimatikan, tiada apa dari titik akhir ini direkodkan, termasuk ralat.",
+      "sampleRate": "Kadar sampel",
+      "sampleRateTip": "Pecahan permintaan yang direkodkan, dipilih secara rawak: 1 merekod semua, 0 tiada (kecuali ralat yang disimpan di bawah).",
+      "sampleRateHint": "Contohnya 0.1 merekod kira-kira satu daripada setiap sepuluh permintaan.",
+      "alwaysRecordErrors": "Sentiasa rekod ralat",
+      "alwaysRecordErrorsTip": "Rekod setiap respons 4xx dan 5xx tanpa mengira kadar sampel."
     }
   },
   "copy": {

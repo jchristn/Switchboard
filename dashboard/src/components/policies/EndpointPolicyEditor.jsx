@@ -22,6 +22,7 @@ import {
   MAX_CACHE_VARY_HEADERS,
   negotiateEncoding,
   defaultCors,
+  defaultHistory,
   defaultMatchCondition,
   defaultHeaderRule,
   defaultStaticKey,
@@ -59,6 +60,7 @@ export const ENDPOINT_POLICY_SECTIONS = [
   'compression',
   'cache',
   'pinning',
+  'history',
 ];
 
 const JWT_ALGORITHMS = ['HS256', 'HS384', 'HS512', 'RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512', 'ES256', 'ES384', 'ES512'];
@@ -126,6 +128,7 @@ export default function EndpointPolicyEditor({ form, setForm, readOnly = false, 
         {section === 'compression' && <CompressionSection {...shared} />}
         {section === 'cache' && <CacheSection {...shared} />}
         {section === 'pinning' && <PinningSection {...shared} boundOrigins={boundOrigins} />}
+        {section === 'history' && <HistorySection {...shared} />}
       </section>
     </div>
   );
@@ -1230,3 +1233,56 @@ function PinningSection({ p, set, readOnly, t, boundOrigins }) {
   );
 }
 PinningSection.propTypes = { ...sectionPropTypes, boundOrigins: PropTypes.arrayOf(PropTypes.string) };
+
+// ---- History ----
+function HistorySection({ p, set, readOnly, t }) {
+  const custom = p.history != null;
+  const h = p.history || defaultHistory();
+  return (
+    <>
+      <Help>{t('policies.history.help')}</Help>
+      <fieldset className="pol-radios" disabled={readOnly}>
+        <legend className="form-label" title={t('policies.history.modeTip')}>
+          {t('policies.history.mode')}
+        </legend>
+        <label className="form-checkbox" title={t('policies.history.inheritTip')}>
+          <input type="radio" name="history-mode" title={t('policies.history.inheritTip')} checked={!custom} onChange={() => set('history', null)} />
+          <span>{t('policies.history.inherit')}</span>
+        </label>
+        <label className="form-checkbox" title={t('policies.history.customTip')}>
+          <input type="radio" name="history-mode" title={t('policies.history.customTip')} checked={custom} onChange={() => set('history', defaultHistory())} />
+          <span>{t('policies.history.custom')}</span>
+        </label>
+      </fieldset>
+      {custom ? (
+        <>
+          <CheckboxField label={t('policies.history.enabled')} tip={t('policies.history.enabledTip')} checked={h.enabled} readOnly={readOnly} onChange={(v) => set('history.enabled', v)} />
+          <div className="pol-grid">
+            <NumberField
+              label={t('policies.history.sampleRate')}
+              tip={t('policies.history.sampleRateTip')}
+              hint={t('policies.history.sampleRateHint')}
+              value={h.sampleRate}
+              range={[0, 1]}
+              step={0.01}
+              readOnly={readOnly}
+              onChange={(v) => set('history.sampleRate', v)}
+            />
+          </div>
+          <CheckboxField
+            label={t('policies.history.alwaysRecordErrors')}
+            tip={t('policies.history.alwaysRecordErrorsTip')}
+            checked={h.alwaysRecordErrors}
+            readOnly={readOnly}
+            onChange={(v) => set('history.alwaysRecordErrors', v)}
+          />
+        </>
+      ) : (
+        <p className="pol-muted" title={t('policies.history.inheritTip')}>
+          {t('policies.history.inheritHint')}
+        </p>
+      )}
+    </>
+  );
+}
+HistorySection.propTypes = sectionPropTypes;

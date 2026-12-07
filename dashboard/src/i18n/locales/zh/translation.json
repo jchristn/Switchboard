@@ -1153,7 +1153,9 @@
     "routesLoadErrorTip": "无法加载此端点的路由。请刷新列表重试。",
     "routesSearchTip": "按 URL 模式在所有页面中搜索此端点的路由。",
     "originOptionTip": "使用右侧的权重、优先级和金丝雀值将 {{name}} 关联到此端点。",
-    "originAlreadyMappedTip": "{{name}} 已关联到此端点。"
+    "originAlreadyMappedTip": "{{name}} 已关联到此端点。",
+    "preserveHost": "保留客户端 Host",
+    "preserveHostTip": "将客户端的 Host 头 (或 HTTP/2 的 :authority) 原样发送给源站，而不是源站的主机和端口。设置 Host 的请求头规则仍然优先。TLS 源站仍使用自己的服务器名称进行 SNI 和证书校验。默认关闭。"
   },
   "users": {
     "title": "用户",
@@ -1616,7 +1618,8 @@
       "timeouts": "超时",
       "pinning": "固定规则",
       "compression": "压缩",
-      "cache": "响应缓存"
+      "cache": "响应缓存",
+      "history": "历史记录"
     },
     "hosts": {
       "help": "此端点服务的主机名：精确名称、'*.example.com' 或 '*'。留空则服务任意主机。主机匹配的端点优先于不限主机的端点。",
@@ -2037,7 +2040,8 @@
       "hosts": "主机",
       "headerRules": "标头规则",
       "compression": "压缩",
-      "cache": "缓存"
+      "cache": "缓存",
+      "history": "历史记录"
     },
     "origin": {
       "healthRules": "健康检查规则",
@@ -2303,7 +2307,8 @@
       "acmeEab": "自动 TLS：外部账户密钥 ID 和 HMAC 密钥需同时提供，或都不提供。",
       "acmeKeyType": "自动 TLS：未知的密钥类型“{{value}}”。",
       "tlsServerName": "源服务器 TLS 服务器名称必须是主机名。",
-      "tlsKeyWithoutCert": "源服务器 TLS 客户端密钥文件需要配合客户端证书文件。"
+      "tlsKeyWithoutCert": "源服务器 TLS 客户端密钥文件需要配合客户端证书文件。",
+      "sampleRate": "{{field}} 必须是 0 到 1 之间的数字。"
     },
     "showTip": "以明文显示密钥，以便检查。请确保没有人能看到您的屏幕。",
     "hideTip": "再次掩码密钥。",
@@ -2343,7 +2348,8 @@
       "timeouts": "连接、等待响应头和流式传输空闲间隔的独立时间限制。超时会返回 504。",
       "pinning": "在负载均衡运行之前，将特定用户、租户或设备发送到选定的源服务器。",
       "compression": "为支持压缩的客户端压缩来自源站的响应（Brotli、gzip、Deflate），并可选择解压已压缩的请求体。默认关闭。",
-      "cache": "存储源服务器的响应，并从缓存应答重复请求，遵循源服务器的 Cache-Control、Expires、ETag、Last-Modified 和 Vary。"
+      "cache": "存储源服务器的响应，并从缓存应答重复请求，遵循源服务器的 Cache-Control、Expires、ETag、Last-Modified 和 Vary。",
+      "history": "此端点有多少请求写入请求历史记录。"
     },
     "badgeTips": {
       "none": "此端点上没有启用 v6 策略：没有内置身份验证、速率限制、CORS 覆盖、维护、固定规则、IP 过滤器、亲和性 Cookie、主机限制或标头规则。",
@@ -2359,7 +2365,8 @@
       "hosts": "此端点仅响应特定的 Host 名称。",
       "headerRules": "标头规则可添加、设置或移除请求头或响应头。",
       "compression": "对发送了匹配的 Accept-Encoding 标头的客户端压缩响应，或在已压缩的请求体到达源站之前对其进行解码。",
-      "cache": "响应缓存已开启：重复的 GET 和 HEAD 请求可以从缓存应答（X-Cache: HIT）。"
+      "cache": "响应缓存已开启：重复的 GET 和 HEAD 请求可以从缓存应答（X-Cache: HIT）。",
+      "history": "此端点的请求历史记录已采样或已关闭。"
     },
     "cache": {
       "help": "缓存遵循源服务器的标头：Cache-Control、Expires、ETag、Last-Modified 和 Vary 决定存储哪些内容以及存储多久。no-store、private、Set-Cookie 和 Vary: * 响应永远不会被存储。此端点的每个响应都带有 X-Cache（HIT、MISS、REVALIDATED 或 BYPASS）。",
@@ -2509,6 +2516,23 @@
         "renewals": "已签发 / 失败",
         "renewalsTip": "此实例自启动以来获取的证书数量以及失败的尝试次数。"
       }
+    },
+    "history": {
+      "help": "控制此端点有多少请求记录到请求历史中。全局请求历史设置仍可关闭所有记录。",
+      "mode": "策略",
+      "modeTip": "继承默认值，或为此端点设置历史记录控制。",
+      "inherit": "继承默认值",
+      "inheritTip": "使用监听器或全局默认值：记录每个请求。",
+      "custom": "为此端点自定义",
+      "customTip": "仅为此端点设置历史记录控制。",
+      "inheritHint": "此端点使用默认值，记录每个请求。",
+      "enabled": "记录请求",
+      "enabledTip": "关闭后，此端点不记录任何内容，包括错误。",
+      "sampleRate": "采样率",
+      "sampleRateTip": "随机选择记录的请求比例：1 记录全部，0 不记录 (下方保留的错误除外)。",
+      "sampleRateHint": "例如 0.1 大约每十个请求记录一个。",
+      "alwaysRecordErrors": "始终记录错误",
+      "alwaysRecordErrorsTip": "无论采样率如何，都记录每个 4xx 和 5xx 响应。"
     }
   },
   "copy": {

@@ -1153,7 +1153,9 @@
     "routesLoadErrorTip": "Impossible de charger les routes de ce point de terminaison. Actualisez la liste pour réessayer.",
     "routesSearchTip": "Recherche les routes de ce point de terminaison par modèle d'URL sur toutes les pages.",
     "originOptionTip": "Attacher {{name}} à ce point de terminaison avec les valeurs de poids, de priorité et de canary indiquées à droite.",
-    "originAlreadyMappedTip": "{{name}} est déjà attaché à ce point de terminaison."
+    "originAlreadyMappedTip": "{{name}} est déjà attaché à ce point de terminaison.",
+    "preserveHost": "Conserver le Host du client",
+    "preserveHostTip": "Envoie à l'origine l'en-tête Host du client (ou :authority en HTTP/2) sans modification, au lieu de l'hôte et du port de l'origine. Une règle d'en-tête qui définit Host reste prioritaire. Les origines TLS gardent leur propre nom de serveur pour le SNI et la vérification du certificat. Désactivé par défaut."
   },
   "users": {
     "title": "Utilisateurs",
@@ -1616,7 +1618,8 @@
       "timeouts": "Délais d'expiration",
       "pinning": "Règles d'épinglage",
       "compression": "Compression",
-      "cache": "Cache de réponses"
+      "cache": "Cache de réponses",
+      "history": "Historique"
     },
     "hosts": {
       "help": "Noms d'hôte servis par ce point de terminaison : un nom exact, '*.example.com' ou '*'. Laissez vide pour servir n'importe quel hôte. Les points de terminaison dont l'hôte correspond l'emportent sur ceux qui ne dépendent pas de l'hôte.",
@@ -2037,7 +2040,8 @@
       "hosts": "Hôtes",
       "headerRules": "Règles d'en-têtes",
       "compression": "Compression",
-      "cache": "Cache"
+      "cache": "Cache",
+      "history": "Historique"
     },
     "origin": {
       "healthRules": "Règles de vérification d'état",
@@ -2303,7 +2307,8 @@
       "acmeEab": "TLS automatique : indiquez à la fois l'ID de clé du compte externe et la clé HMAC, ou aucun des deux.",
       "acmeKeyType": "TLS automatique : type de clé inconnu « {{value}} ».",
       "tlsServerName": "Le nom de serveur TLS de l'origine doit être un nom d'hôte.",
-      "tlsKeyWithoutCert": "Le fichier de clé client TLS de l'origine nécessite un fichier de certificat client."
+      "tlsKeyWithoutCert": "Le fichier de clé client TLS de l'origine nécessite un fichier de certificat client.",
+      "sampleRate": "{{field}} doit être un nombre compris entre 0 et 1."
     },
     "showTip": "Affiche le secret en clair pour que vous puissiez le vérifier. Assurez-vous que personne ne peut voir votre écran.",
     "hideTip": "Masque à nouveau le secret.",
@@ -2343,7 +2348,8 @@
       "timeouts": "Délais distincts pour la connexion, l'attente des en-têtes de réponse et les périodes d'inactivité du streaming. Les dépassements renvoient 504.",
       "pinning": "Envoie des utilisateurs, tenants ou appareils précis vers une origine choisie, avant l'exécution de la répartition de charge.",
       "compression": "Compresse les réponses de l'origine (Brotli, gzip, Deflate) pour les clients qui l'acceptent, et décompresse éventuellement les corps de requête compressés. Désactivée par défaut.",
-      "cache": "Stocke les réponses de l'origine et répond aux requêtes répétées depuis le cache, en suivant les en-têtes Cache-Control, Expires, ETag, Last-Modified et Vary de l'origine."
+      "cache": "Stocke les réponses de l'origine et répond aux requêtes répétées depuis le cache, en suivant les en-têtes Cache-Control, Expires, ETag, Last-Modified et Vary de l'origine.",
+      "history": "Combien de requêtes de ce point de terminaison sont enregistrées dans l'historique des requêtes."
     },
     "badgeTips": {
       "none": "Aucune politique v6 n'est active sur ce point de terminaison : ni authentification intégrée, ni limite de débit, ni remplacement CORS, ni maintenance, ni épinglage, ni filtre IP, ni cookie d'affinité, ni restriction d'hôte, ni règles d'en-têtes.",
@@ -2359,7 +2365,8 @@
       "hosts": "Ce point de terminaison ne répond que pour des noms d'hôte (Host) précis.",
       "headerRules": "Les règles d'en-têtes ajoutent, définissent ou suppriment des en-têtes de requête ou de réponse.",
       "compression": "Les réponses sont compressées pour les clients qui envoient un en-tête Accept-Encoding correspondant, ou les corps de requête compressés sont décodés avant d'atteindre l'origine.",
-      "cache": "La mise en cache des réponses est activée : les requêtes GET et HEAD répétées peuvent être servies depuis le cache (X-Cache: HIT)."
+      "cache": "La mise en cache des réponses est activée : les requêtes GET et HEAD répétées peuvent être servies depuis le cache (X-Cache: HIT).",
+      "history": "L'historique des requêtes est échantillonné ou désactivé pour ce point de terminaison."
     },
     "cache": {
       "help": "Les réponses mises en cache suivent les en-têtes de l'origine : Cache-Control, Expires, ETag, Last-Modified et Vary déterminent ce qui est stocké et pour combien de temps. Les réponses no-store, private, avec Set-Cookie ou Vary: * ne sont jamais stockées. Chaque réponse de ce point de terminaison inclut X-Cache (HIT, MISS, REVALIDATED ou BYPASS).",
@@ -2509,6 +2516,23 @@
         "renewals": "Émis / échecs",
         "renewalsTip": "Certificats obtenus par cette instance, et tentatives échouées, depuis son démarrage."
       }
+    },
+    "history": {
+      "help": "Contrôle combien de requêtes de ce point de terminaison sont enregistrées dans l'historique. Le réglage global de l'historique désactive toujours tout enregistrement.",
+      "mode": "Politique",
+      "modeTip": "Hériter de la valeur par défaut, ou définir des réglages d'historique pour ce point de terminaison.",
+      "inherit": "Hériter de la valeur par défaut",
+      "inheritTip": "Utiliser la valeur par défaut du listener ou globale : chaque requête est enregistrée.",
+      "custom": "Personnalisé pour ce point de terminaison",
+      "customTip": "Définir des réglages d'historique pour ce point de terminaison uniquement.",
+      "inheritHint": "Ce point de terminaison utilise la valeur par défaut et enregistre chaque requête.",
+      "enabled": "Enregistrer les requêtes",
+      "enabledTip": "Désactivé, rien n'est enregistré pour ce point de terminaison, erreurs comprises.",
+      "sampleRate": "Taux d'échantillonnage",
+      "sampleRateTip": "Part des requêtes enregistrées, choisies au hasard : 1 les enregistre toutes, 0 aucune (hormis les erreurs conservées ci-dessous).",
+      "sampleRateHint": "Par exemple, 0.1 enregistre environ une requête sur dix.",
+      "alwaysRecordErrors": "Toujours enregistrer les erreurs",
+      "alwaysRecordErrorsTip": "Enregistrer chaque réponse 4xx et 5xx quel que soit le taux d'échantillonnage."
     }
   },
   "copy": {
