@@ -81,7 +81,8 @@ docker run -d --name switchboard -p 8000:8000 -p 9000:9000 \
 Port 8000 is the gateway (`Listeners.Http`); port 9000 is the management API, OpenAPI, and Swagger UI
 (`Management.Port`), which the dashboard connects to. The image's health check probes `/_sb/health`, which
 Switchboard answers itself on every listener, with or without the management API, and never forwards to an
-origin. Use the same path for your own load balancer or orchestrator probes.
+origin. Point a load balancer or orchestrator at `/_sb/ready` instead: it answers `503` while the instance is
+starting, drained, or shutting down, so traffic moves away before the process stops.
 
 Or run the server and dashboard together with Compose (from the repository's `Docker/` directory):
 
@@ -90,7 +91,7 @@ docker compose up -d
 ```
 
 That starts the proxy on `http://localhost:8000` (management API on `http://localhost:9000`) and the dashboard on `http://localhost:3000`, along
-with the observability stack — Grafana on `http://localhost:3001` and Prometheus on
+with the observability stack: Grafana on `http://localhost:3001` and Prometheus on
 `http://localhost:9090`. Grafana needs no login (anonymous Admin access); open it and find the
 pre-provisioned board under **Dashboards → Switchboard Overview** (panels fill once traffic flows through
 the proxy). Open the dashboard, connect with your server

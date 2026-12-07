@@ -121,6 +121,9 @@ for blue-green cutovers driven by a routing header, or for letting an internal c
 while everyone else stays on stable. The two compose: you can run a 5% weighted canary *and* let anyone with
 `X-Canary: on` reach it directly.
 
+The management API that takes this body listens on the management port (default 9000), for example
+`http://localhost:9000/_sb/v1.0/mappings`.
+
 ```json
 POST /_sb/v1.0/mappings
 { "endpointIdentifier": "checkout", "endpointGUID": "…", "originIdentifier": "checkout-v2", "originGUID": "…",
@@ -235,6 +238,14 @@ patching a backend.
 POST /_sb/v1.0/origins/{id}/drain      start draining (admin only)
 POST /_sb/v1.0/origins/{id}/undrain    take new requests again (admin only)
 GET  /_sb/v1.0/origins/{id}/drain      drain state and work in flight
+```
+
+These routes, like every management route, are served on the management listener (`Management.Port`, default
+9000), not on the gateway ports:
+
+```bash
+curl -X POST -H "Authorization: Bearer sbadmin" http://localhost:9000/_sb/v1.0/origins/api-1/drain
+curl -H "Authorization: Bearer sbadmin" http://localhost:9000/_sb/v1.0/origins/api-1/drain
 ```
 
 `{id}` is the origin's GUID or its identifier (URL-encoded). The GET answer, `OriginDrainStatus`, carries

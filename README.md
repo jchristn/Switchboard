@@ -494,9 +494,13 @@ Embed Switchboard directly into your .NET application:
 
 ```csharp
 using Switchboard.Core;
+using Switchboard.Core.Settings;
 
 // Initialize settings
 SwitchboardSettings settings = new SwitchboardSettings();
+
+// Gateway listener: proxied traffic on port 8000. Without one, a daemon with endpoints refuses to start.
+settings.Listeners.Http.Add(new HttpListenerSettings("default", "localhost", 8000));
 
 // Add API endpoint with parameterized URLs
 settings.Endpoints.Add(new ApiEndpoint

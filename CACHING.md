@@ -517,6 +517,12 @@ GET  /_sb/v1.0/cache          statistics
 POST /_sb/v1.0/cache/purge    delete entries
 ```
 
+Both are served on the management listener (`Management.Port`, default 9000), not on the gateway ports:
+
+```bash
+curl -H "Authorization: Bearer sbadmin" http://localhost:9000/_sb/v1.0/cache
+```
+
 ```json
 {
   "store": "redis",
