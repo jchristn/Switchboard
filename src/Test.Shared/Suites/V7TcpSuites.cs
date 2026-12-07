@@ -436,6 +436,29 @@ namespace Test.Shared
 
                 #endregion
 
+                #region OpenAPI
+
+                Sync("OpenApiDescribesTcpEndpoints", "The management OpenAPI document describes the TCP endpoint routes and schemas", () =>
+                {
+                    using (JsonDocument doc = JsonDocument.Parse(new SwitchboardOpenApiDocumentGenerator().GenerateManagementApiDocument()))
+                    {
+                        JsonElement paths = doc.RootElement.GetProperty("paths");
+                        JsonElement schemas = doc.RootElement.GetProperty("components").GetProperty("schemas");
+                        string prefix = paths.EnumerateObject().Select(p => p.Name).First(n => n.EndsWith("/origins", StringComparison.Ordinal));
+                        prefix = prefix.Substring(0, prefix.Length - "/origins".Length);
+                        foreach (string path in new[] { "/tcp-endpoints", "/tcp-endpoints/enumerate", "/tcp-endpoints/{guid}", "/tcp-endpoints/status", "/tcp-endpoints/status/enumerate" })
+                            Check.True(paths.TryGetProperty(prefix + path, out _), "path " + path);
+                        foreach (string schema in new[] { "TcpEndpointConfig", "TcpEndpointStatus", "TcpEndpointConfigEnumerationResult", "TcpEndpointStatusEnumerationResult", "IpFilterPolicy" })
+                            Check.True(schemas.TryGetProperty(schema, out _), "schema " + schema);
+                        Check.True(schemas.GetProperty("OriginServerHealthStatus").GetProperty("properties").TryGetProperty("TcpConnections", out _), "health TcpConnections");
+                        string modes = schemas.GetProperty("TcpEndpointConfig").GetProperty("properties").GetProperty("LoadBalancing").GetProperty("enum").ToString();
+                        Check.Contains(modes, "LeastConnections", "supported modes listed");
+                        Check.False(modes.Contains("Weighted"), "unsupported modes not listed");
+                    }
+                }),
+
+                #endregion
+
                 #region Telemetry
 
                 Sync("MetricNamesAndLabels", "TCP metrics use the documented names and the listener, endpoint, origin, and outcome labels", () =>

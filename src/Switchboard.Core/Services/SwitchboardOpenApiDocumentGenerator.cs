@@ -679,6 +679,7 @@ namespace Switchboard.Core.Services
             AddAcmeSchemas(schemas);
             AddDrainSchemas(schemas);
             AddListenerSchemas(schemas);
+            AddTcpEndpointSchemas(schemas);
             return schemas;
         }
 
@@ -1056,6 +1057,7 @@ namespace Switchboard.Core.Services
             AddAcmePaths(paths, basePath);
             AddDrainPaths(paths, basePath);
             AddListenerPaths(paths, basePath);
+            AddTcpEndpointPaths(paths, basePath);
 
             return paths;
         }
@@ -1365,7 +1367,8 @@ namespace Switchboard.Core.Services
             string[] resultTypes = new string[]
             {
                 "OriginServerConfig", "OriginServerHealthStatus", "ApiEndpointConfig", "EndpointRoute", "EndpointOriginMapping",
-                "UrlRewrite", "BlockedHeader", "UserMaster", "Credential", "RequestHistory", "ListenerInfo"
+                "UrlRewrite", "BlockedHeader", "UserMaster", "Credential", "RequestHistory", "ListenerInfo",
+                "TcpEndpointConfig", "TcpEndpointStatus"
             };
             foreach (string type in resultTypes)
             {
