@@ -186,6 +186,37 @@ const SECTIONS = [
     ],
   },
   {
+    // The store is created when the server starts, so every change needs a restart.
+    key: 'sharedState',
+    titleKey: 'policies.settings.sharedState',
+    tipKey: 'policies.settings.sharedStateTip',
+    fields: [
+      {
+        path: 'sharedState.store',
+        restartAlways: true,
+        labelKey: 'policies.settings.sharedStateStore',
+        tipKey: 'policies.settings.sharedStateStoreTip',
+        type: 'select',
+        options: [
+          { value: 'Memory', labelKey: 'policies.settings.sharedStateStoreMemory', tipKey: 'policies.settings.sharedStateStoreMemoryTip' },
+          { value: 'PepperX', labelKey: 'policies.settings.sharedStateStorePepperX', tipKey: 'policies.settings.sharedStateStorePepperXTip' },
+          { value: 'Redis', labelKey: 'policies.settings.sharedStateStoreRedis', tipKey: 'policies.settings.sharedStateStoreRedisTip' },
+        ],
+      },
+      { path: 'sharedState.memoryMaxEntries', restartAlways: true, labelKey: 'policies.settings.sharedStateMemoryMaxEntries', tipKey: 'policies.settings.sharedStateMemoryMaxEntriesTip', type: 'number', min: 1000, max: 100000000 },
+      { path: 'sharedState.pepperX.endpoint', restartAlways: true, labelKey: 'policies.settings.sharedStatePepperXEndpoint', tipKey: 'policies.settings.sharedStatePepperXEndpointTip', type: 'text', placeholder: 'localhost:6379' },
+      { path: 'sharedState.pepperX.password', restartAlways: true, labelKey: 'policies.settings.sharedStatePepperXPassword', tipKey: 'policies.settings.sharedStatePepperXPasswordTip', type: 'password', secret: true },
+      { path: 'sharedState.pepperX.database', restartAlways: true, labelKey: 'policies.settings.sharedStatePepperXDatabase', tipKey: 'policies.settings.sharedStatePepperXDatabaseTip', type: 'number', min: 0, max: 255 },
+      { path: 'sharedState.pepperX.keyPrefix', restartAlways: true, labelKey: 'policies.settings.sharedStatePepperXKeyPrefix', tipKey: 'policies.settings.sharedStatePepperXKeyPrefixTip', type: 'text', placeholder: 'switchboard-state:' },
+      { path: 'sharedState.pepperX.timeoutMs', restartAlways: true, labelKey: 'policies.settings.sharedStatePepperXTimeoutMs', tipKey: 'policies.settings.sharedStatePepperXTimeoutMsTip', type: 'number', min: 50, max: 60000 },
+      { path: 'sharedState.redis.endpoint', restartAlways: true, labelKey: 'policies.settings.sharedStateRedisEndpoint', tipKey: 'policies.settings.sharedStateRedisEndpointTip', type: 'text', placeholder: 'localhost:6379' },
+      { path: 'sharedState.redis.password', restartAlways: true, labelKey: 'policies.settings.sharedStateRedisPassword', tipKey: 'policies.settings.sharedStateRedisPasswordTip', type: 'password', secret: true },
+      { path: 'sharedState.redis.database', restartAlways: true, labelKey: 'policies.settings.sharedStateRedisDatabase', tipKey: 'policies.settings.sharedStateRedisDatabaseTip', type: 'number', min: 0, max: 255 },
+      { path: 'sharedState.redis.keyPrefix', restartAlways: true, labelKey: 'policies.settings.sharedStateRedisKeyPrefix', tipKey: 'policies.settings.sharedStateRedisKeyPrefixTip', type: 'text', placeholder: 'switchboard-state:' },
+      { path: 'sharedState.redis.timeoutMs', restartAlways: true, labelKey: 'policies.settings.sharedStateRedisTimeoutMs', tipKey: 'policies.settings.sharedStateRedisTimeoutMsTip', type: 'number', min: 50, max: 60000 },
+    ],
+  },
+  {
     key: 'telemetry',
     titleKey: 'settings.sectionTelemetry',
     tipKey: 'settings.sectionTelemetryTip',

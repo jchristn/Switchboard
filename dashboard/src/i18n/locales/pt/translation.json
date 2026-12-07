@@ -1709,12 +1709,32 @@
       "burst": "Rajada",
       "burstHint": "0 usa o limite por janela como rajada.",
       "includeHeaders": "Enviar cabeçalhos RateLimit-Limit / Remaining / Reset",
-      "enabledTip": "Ativa o limite para este endpoint. Desativado por predefinição. Os limites são contados por instância do Switchboard, pelo que N instâncias permitem até N vezes o limite.",
+      "enabledTip": "Ativa o limite para este endpoint. Desativado por predefinição. Os limites são contados por instância do Switchboard, pelo que N instâncias permitem até N vezes o limite. Defina o escopo como Compartilhado para contar entre instâncias.",
       "permitLimitTip": "Pedidos que cada cliente pode fazer por janela; é também o número de tokens repostos em cada janela. Predefinição 100. Intervalo de 1 a 1 000 000.",
       "windowSecondsTip": "Duração da janela de reposição em segundos. Com 100 pedidos por 60 segundos, um cliente obtém um ritmo constante de 100 por minuto. Predefinição 60. Intervalo de 1 a 86 400.",
       "burstTip": "Máximo de tokens que um cliente pode acumular, permitindo picos curtos acima do ritmo constante. 0 (a predefinição) faz o pico igual a Pedidos por janela. Intervalo de 0 a 1 000 000.",
       "keySourceTip": "O que identifica um cliente, para que cada cliente tenha o seu próprio bucket. A predefinição é o IP do cliente. Quando a origem escolhida não tem valor, é usado o IP do cliente.",
-      "includeHeadersTip": "Adiciona os cabeçalhos RateLimit-Limit, RateLimit-Remaining e RateLimit-Reset a todas as respostas para que os clientes possam regular o seu ritmo. O Retry-After é sempre enviado num 429. Ativado por predefinição."
+      "includeHeadersTip": "Adiciona os cabeçalhos RateLimit-Limit, RateLimit-Remaining e RateLimit-Reset a todas as respostas para que os clientes possam regular o seu ritmo. O Retry-After é sempre enviado num 429. Ativado por predefinição.",
+      "scope": "Escopo",
+      "scopeTip": "Onde as requisições são contadas. Instância (padrão) conta em cada instância do Switchboard. Compartilhado conta no armazenamento de estado compartilhado, para que o limite valha entre instâncias.",
+      "scopes": {
+        "Instance": "Instância",
+        "Shared": "Compartilhado"
+      },
+      "scopeTips": {
+        "Instance": "Um token bucket na memória de cada instância. N instâncias permitem até N vezes o limite.",
+        "Shared": "Um contador de janela deslizante no armazenamento de estado compartilhado (Configurações, Armazenamento de estado compartilhado). O burst não se aplica."
+      },
+      "onStoreFailure": "Quando o armazenamento está inacessível",
+      "onStoreFailureTip": "O que um limite compartilhado faz quando o armazenamento de estado compartilhado está inacessível. Em ambos os casos um aviso é registrado e a requisição é contada em switchboard_rate_limit_store_failures_total.",
+      "storeFailure": {
+        "LocalFallback": "Limitar por instância",
+        "FailOpen": "Permitir todas as requisições"
+      },
+      "storeFailureTips": {
+        "LocalFallback": "Aplicar o limite em cada instância até o armazenamento responder de novo. Padrão.",
+        "FailOpen": "Deixar passar todas as requisições, sem cabeçalhos RateLimit, até o armazenamento responder de novo."
+      }
     },
     "cors": {
       "help": "Partilha de recursos entre origens para clientes de navegador.",
@@ -1765,7 +1785,12 @@
         "None": "Enviado em todos os pedidos, incluindo entre sites. Os navegadores exigem que Secure também esteja marcado."
       },
       "secureTip": "Marca o cookie como Secure para que os navegadores só o enviem por HTTPS. Ative quando os clientes usam HTTPS; exigido pelos navegadores para SameSite=None. Desativado por predefinição.",
-      "httpOnlyTip": "Marca o cookie como HttpOnly para que o JavaScript da página não o possa ler. Ativado por predefinição; deixe-o ativado, a menos que o seu front end precise de ler o cookie."
+      "httpOnlyTip": "Marca o cookie como HttpOnly para que o JavaScript da página não o possa ler. Ativado por predefinição; deixe-o ativado, a menos que o seu front end precise de ler o cookie.",
+      "learnFromResponseHeader": "Aprender do cabeçalho de resposta",
+      "learnFromResponseHeaderHint": "Por exemplo Mcp-Session-Id. Deixe em branco para desativar o aprendizado.",
+      "learnFromResponseHeaderTip": "Quando a resposta de uma origem traz este cabeçalho, o valor é registrado para essa origem. Requisições posteriores com o valor (lido da fonte da chave ou, senão, do cabeçalho de requisição com este nome) vão para a mesma origem enquanto ela estiver disponível.",
+      "learnedTtlSeconds": "Duração das entradas aprendidas (segundos)",
+      "learnedTtlSecondsTip": "Quanto tempo uma entrada aprendida dura após ser registrada ou usada pela última vez. Padrão 300. Intervalo de 1 a 604.800."
     },
     "auth": {
       "help": "A autenticação integrada é executada antes do callback de autenticação. As falhas devolvem 401.",
@@ -2220,7 +2245,39 @@
       "acmeEabHmacKey": "Chave HMAC da conta externa",
       "acmeEabHmacKeyTip": "A chave HMAC que o serviço emitiu com o ID da chave. Segredo guardado; deixe vazio para manter o valor guardado.",
       "acmeTrustedCa": "Ficheiro de CA de confiança para o serviço ACME",
-      "acmeTrustedCaTip": "Um ficheiro PEM com certificados de CA em que confiar para o HTTPS próprio de um serviço ACME privado (step-ca, Pebble). Deixe vazio para serviços públicos."
+      "acmeTrustedCaTip": "Um ficheiro PEM com certificados de CA em que confiar para o HTTPS próprio de um serviço ACME privado (step-ca, Pebble). Deixe vazio para serviços públicos.",
+      "sharedState": "Armazenamento de estado compartilhado",
+      "sharedStateTip": "Onde ficam os contadores de limites compartilhados e a afinidade aprendida. Memória não compartilha nada entre instâncias. Alterações exigem reinício.",
+      "sharedStateStore": "Armazenamento",
+      "sharedStateStoreTip": "Memória guarda o estado apenas nesta instância. PepperX e Redis o compartilham com cada instância que aponta para o mesmo servidor.",
+      "sharedStateStoreMemory": "Memória",
+      "sharedStateStoreMemoryTip": "Somente esta instância. Correto para uma única instância; vazio após reiniciar.",
+      "sharedStateStorePepperX": "PepperX (RESP)",
+      "sharedStateStorePepperXTip": "A porta RESP de um nó PepperX, compartilhada por cada instância que aponta para ele.",
+      "sharedStateStoreRedis": "Redis",
+      "sharedStateStoreRedisTip": "Um servidor Redis, compartilhado por cada instância que aponta para ele.",
+      "sharedStateMemoryMaxEntries": "Entradas do armazenamento em memória",
+      "sharedStateMemoryMaxEntriesTip": "Máximo de chaves em memória. Padrão 1.000.000. Intervalo de 1.000 a 100.000.000.",
+      "sharedStatePepperXEndpoint": "Endpoint do PepperX",
+      "sharedStatePepperXEndpointTip": "host:port do servidor PepperX (RESP). Pode ser o servidor do cache de respostas.",
+      "sharedStatePepperXPassword": "Senha do PepperX",
+      "sharedStatePepperXPasswordTip": "Senha AUTH, ou em branco se não houver. Exibida mascarada.",
+      "sharedStatePepperXDatabase": "Banco de dados do PepperX",
+      "sharedStatePepperXDatabaseTip": "Número do banco de dados, de 0 a 255.",
+      "sharedStatePepperXKeyPrefix": "Prefixo de chaves do PepperX",
+      "sharedStatePepperXKeyPrefixTip": "Prefixo de cada chave. Instâncias que compartilham limites e afinidade devem usar o mesmo prefixo. Padrão switchboard-state:.",
+      "sharedStatePepperXTimeoutMs": "Tempo limite do PepperX (ms)",
+      "sharedStatePepperXTimeoutMsTip": "Tempo limite para conectar e para cada comando, de 50 a 60000. Padrão 500. Um comando que expira é uma falha do armazenamento.",
+      "sharedStateRedisEndpoint": "Endpoint do Redis",
+      "sharedStateRedisEndpointTip": "host:port do servidor Redis (RESP). Pode ser o servidor do cache de respostas.",
+      "sharedStateRedisPassword": "Senha do Redis",
+      "sharedStateRedisPasswordTip": "Senha AUTH, ou em branco se não houver. Exibida mascarada.",
+      "sharedStateRedisDatabase": "Banco de dados do Redis",
+      "sharedStateRedisDatabaseTip": "Número do banco de dados, de 0 a 255.",
+      "sharedStateRedisKeyPrefix": "Prefixo de chaves do Redis",
+      "sharedStateRedisKeyPrefixTip": "Prefixo de cada chave. Instâncias que compartilham limites e afinidade devem usar o mesmo prefixo. Padrão switchboard-state:.",
+      "sharedStateRedisTimeoutMs": "Tempo limite do Redis (ms)",
+      "sharedStateRedisTimeoutMsTip": "Tempo limite para conectar e para cada comando, de 50 a 60000. Padrão 500. Um comando que expira é uma falha do armazenamento."
     },
     "credential": {
       "apiKeyEndpoints": "Endpoints de chave de API",
@@ -2299,7 +2356,8 @@
       "acmeKeyType": "TLS automático: tipo de chave desconhecido \"{{value}}\".",
       "tlsServerName": "O nome do servidor TLS da origem tem de ser um nome de anfitrião.",
       "tlsKeyWithoutCert": "O ficheiro da chave de cliente TLS da origem requer um ficheiro de certificado de cliente.",
-      "sampleRate": "{{field}} deve ser um número de 0 a 1."
+      "sampleRate": "{{field}} deve ser um número de 0 a 1.",
+      "learnHeader": "O cabeçalho de resposta para aprender '{{value}}' não é um nome de cabeçalho válido."
     },
     "showTip": "Revela o segredo em texto simples para que o possa verificar. Certifique-se de que ninguém consegue ver o seu ecrã.",
     "hideTip": "Volta a ocultar o segredo.",

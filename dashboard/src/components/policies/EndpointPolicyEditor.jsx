@@ -20,6 +20,8 @@ import {
   COMPRESSION_TOKENS,
   DEFAULT_COMPRESSION_CONTENT_TYPES,
   MAX_CACHE_VARY_HEADERS,
+  RATE_LIMIT_SCOPES,
+  RATE_LIMIT_STORE_FAILURE,
   negotiateEncoding,
   defaultCors,
   defaultHistory,
@@ -363,6 +365,24 @@ function RateLimitSection({ p, set, readOnly, t }) {
         />
       </div>
       <CheckboxField label={t('policies.rateLimit.includeHeaders')} tip={t('policies.rateLimit.includeHeadersTip')} checked={rl.includeHeaders} readOnly={readOnly} onChange={(v) => set('rateLimit.includeHeaders', v)} />
+      <div className="pol-grid">
+        <SelectField
+          label={t('policies.rateLimit.scope')}
+          tip={t('policies.rateLimit.scopeTip')}
+          value={rl.scope}
+          options={RATE_LIMIT_SCOPES.map((v) => ({ value: v, label: t(`policies.rateLimit.scopes.${v}`), tip: t(`policies.rateLimit.scopeTips.${v}`) }))}
+          readOnly={readOnly}
+          onChange={(v) => set('rateLimit.scope', v)}
+        />
+        <SelectField
+          label={t('policies.rateLimit.onStoreFailure')}
+          tip={t('policies.rateLimit.onStoreFailureTip')}
+          value={rl.onStoreFailure}
+          options={RATE_LIMIT_STORE_FAILURE.map((v) => ({ value: v, label: t(`policies.rateLimit.storeFailure.${v}`), tip: t(`policies.rateLimit.storeFailureTips.${v}`) }))}
+          readOnly={readOnly || rl.scope !== 'Shared'}
+          onChange={(v) => set('rateLimit.onStoreFailure', v)}
+        />
+      </div>
     </>
   );
 }
@@ -465,6 +485,24 @@ function AffinitySection({ p, set, readOnly, t }) {
           tip={t('policies.keyNameTip')}
           readOnly={readOnly || !KEY_SOURCES_NEEDING_NAME.includes(a.keySource)}
           onChange={(v) => set('affinity.keyName', v)}
+        />
+        <TextField
+          label={t('policies.affinity.learnFromResponseHeader')}
+          value={a.learnFromResponseHeader}
+          mono
+          placeholder="Mcp-Session-Id"
+          hint={t('policies.affinity.learnFromResponseHeaderHint')}
+          tip={t('policies.affinity.learnFromResponseHeaderTip')}
+          readOnly={readOnly}
+          onChange={(v) => set('affinity.learnFromResponseHeader', v)}
+        />
+        <NumberField
+          label={t('policies.affinity.learnedTtlSeconds')}
+          value={a.learnedTtlSeconds}
+          range={RANGES['affinity.learnedTtlSeconds']}
+          tip={t('policies.affinity.learnedTtlSecondsTip')}
+          readOnly={readOnly || !a.learnFromResponseHeader}
+          onChange={(v) => set('affinity.learnedTtlSeconds', v)}
         />
       </div>
       <fieldset className="pol-fieldset">

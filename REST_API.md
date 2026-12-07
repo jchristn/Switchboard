@@ -1211,7 +1211,7 @@ Accepts the full settings tree (send back the object from `GET /settings` with y
 sections are reset to their defaults). Runtime-editable fields (logging severity, request-history
 capture, blocked headers, management options, `Forwarding`, `Cors`, `ErrorResponses`,
 `AffinityCookieSecret`) apply immediately; restart-required fields (including `Webserver` protocol and TLS
-settings and the `ResponseCache` store) are persisted but take effect only after a restart. A masked secret value (`"********"`) is
+settings, the `ResponseCache` store, and the `SharedState` store) are persisted but take effect only after a restart. A masked secret value (`"********"`) is
 treated as "unchanged". The configuration-file `BlockedHeaders` list is replaced only when the body includes
 a `BlockedHeaders` member, so sending back a `GET /settings` response (which omits it) leaves it unchanged.
 
@@ -1395,6 +1395,7 @@ Validates the current configuration, or a proposed one supplied in the request b
 | `InvalidHealthFrom` | error | An origin's `HealthFrom` is invalid (see [above](#origin-type-healthfrom-and-labels-errors)); with `origin` |
 | `InvalidOriginLabels` | error | An origin's `Labels` are invalid; one entry per problem, with `origin` |
 | `DuplicateOriginAddress` | warning | Two origin identifiers share the same hostname and port |
+| `SharedStateNotShared` | warning | An endpoint uses a `Shared` rate limit or learned affinity while `SharedState.Store` is `Memory`, so each instance keeps its own state; with `endpoint` |
 
 ---
 
@@ -1580,9 +1581,9 @@ A single health check result within the rolling history window.
 | `Hosts` | string[] | No | `[]` | Host names served (exact or `*.example.com`); empty means any host. At most 64 |
 | `MatchConditions` | array | No | `[]` | Header, query, or cookie conditions every route requires. At most 64 |
 | `HeaderRules` | array | No | `[]` | Request and response header add/set/remove rules. At most 128 |
-| `RateLimit` | object | No | disabled | Per-client token-bucket rate limit |
+| `RateLimit` | object | No | disabled | Per-client rate limit: a token bucket per instance, or a sliding window shared across instances (`Scope`) |
 | `Cors` | object | No | null | CORS policy; null inherits the global `Cors` setting |
-| `Affinity` | object | No | legacy key, cookie disabled | Sticky key source and signed affinity cookie |
+| `Affinity` | object | No | legacy key, cookie disabled | Sticky key source, signed affinity cookie, and affinity learned from a response header |
 | `Authentication` | object | No | disabled | Built-in API key and JWT authentication. At most 256 `ApiKey.Keys`; at most 64 entries in each JWT list |
 | `IpFilter` | object | No | disabled | IP allow or deny list. At most 256 `Cidrs` |
 | `Maintenance` | object | No | disabled | Maintenance mode |
@@ -1606,12 +1607,15 @@ The policy objects are summarized below with their defaults. Every field, range,
   "HeaderRules": [
     { "Phase": "Request", "Action": "Set", "Name": "x-client-ip", "Value": "{client_ip}" }
   ],
-  "RateLimit": { "Enabled": false, "PermitLimit": 100, "WindowSeconds": 60, "Burst": 0, "KeySource": "ClientIp", "KeyName": null, "IncludeHeaders": true },
+  "RateLimit": { "Enabled": false, "PermitLimit": 100, "WindowSeconds": 60, "Burst": 0, "KeySource": "ClientIp", "KeyName": null, "IncludeHeaders": true,
+                 "Scope": "Instance", "OnStoreFailure": "LocalFallback" },
   "Cors": null,
   "Affinity": {
     "KeySource": null,
     "KeyName": null,
-    "Cookie": { "Enabled": false, "Name": "sb-affinity", "TtlSeconds": 0, "Path": "/", "Secure": false, "HttpOnly": true, "SameSite": "Lax" }
+    "Cookie": { "Enabled": false, "Name": "sb-affinity", "TtlSeconds": 0, "Path": "/", "Secure": false, "HttpOnly": true, "SameSite": "Lax" },
+    "LearnFromResponseHeader": null,
+    "LearnedTtlSeconds": 300
   },
   "Authentication": {
     "ApiKey": { "Enabled": false, "HeaderName": "x-api-key", "QueryParameter": null, "Keys": [], "UseCredentialStore": true, "StripFromRequest": true },

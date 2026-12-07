@@ -77,6 +77,17 @@ namespace Switchboard.Core.Services
         /// </summary>
         public CacheRequestState? Cache { get; set; } = null;
 
+        /// <summary>
+        /// The request's learned affinity key (<c>Affinity.LearnFromResponseHeader</c>), or null when the endpoint does
+        /// not learn affinity or the request carries no key. Never logged.
+        /// </summary>
+        public string? LearnedKey { get; set; } = null;
+
+        /// <summary>
+        /// The origin a learned affinity entry routed this request to (a hit, whose TTL was refreshed), or null.
+        /// </summary>
+        public string? LearnedHitOrigin { get; set; } = null;
+
         #endregion
     }
 }

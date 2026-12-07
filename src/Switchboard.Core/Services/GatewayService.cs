@@ -56,6 +56,17 @@
         public ResponseCacheService ResponseCache { get; set; } = null;
 
         /// <summary>
+        /// Limiter for rate limits with <c>Scope</c> <c>Shared</c>, counting in the shared state store. Null makes
+        /// such limits count per instance, like <c>Instance</c> scope.
+        /// </summary>
+        public Switchboard.Core.SharedState.SharedRateLimiter SharedRateLimiter { get; set; } = null;
+
+        /// <summary>
+        /// Affinity learned from origin response headers (<c>Affinity.LearnFromResponseHeader</c>). Null disables it.
+        /// </summary>
+        public Switchboard.Core.SharedState.LearnedAffinityService LearnedAffinity { get; set; } = null;
+
+        /// <summary>
         /// Logging module.
         /// </summary>
         public LoggingModule Logging
@@ -451,8 +462,10 @@
                 if (endpoint.RateLimit.Enabled)
                 {
                     string key = RequestKeyResolver.ResolveOrClientIp(facts, endpoint.RateLimit.KeySource, endpoint.RateLimit.KeyName) ?? "unknown";
-                    RateLimitDecision decision = _RateLimiter.TryAcquire(endpoint.Identifier, key, endpoint.RateLimit);
-                    if (endpoint.RateLimit.IncludeHeaders) state.RateLimit = decision;
+                    RateLimitDecision decision = endpoint.RateLimit.Scope == RateLimitScopeEnum.Shared && SharedRateLimiter != null
+                        ? await SharedRateLimiter.TryAcquireAsync(endpoint.Identifier, key, endpoint.RateLimit).ConfigureAwait(false)
+                        : _RateLimiter.TryAcquire(endpoint.Identifier, key, endpoint.RateLimit);
+                    if (endpoint.RateLimit.IncludeHeaders && decision.Enforced) state.RateLimit = decision;
 
                     if (!decision.Allowed)
                     {
@@ -556,6 +569,19 @@
 
                 #endregion
 
+                #region Learned-Affinity
+
+                // The origin recorded for the request's learned key (Affinity.LearnFromResponseHeader). Never logged.
+                string learnedOrigin = null;
+                if (LearnedAffinity != null && Switchboard.Core.SharedState.LearnedAffinityService.IsEnabled(endpoint))
+                {
+                    state.LearnedKey = Switchboard.Core.SharedState.LearnedAffinityService.ResolveRequestKey(endpoint, facts);
+                    if (state.LearnedKey != null)
+                        learnedOrigin = await LearnedAffinity.LookupAsync(endpoint.Identifier, state.LearnedKey).ConfigureAwait(false);
+                }
+
+                #endregion
+
                 // Select an origin and proxy the request, retrying against other origins on failure when the
                 // endpoint permits it and the method is idempotent. Never retry once bytes have been sent.
                 HashSet<string> triedOrigins = new HashSet<string>(StringComparer.Ordinal);
@@ -592,7 +618,10 @@
                         if (delay > 0) await Task.Delay(delay).ConfigureAwait(false);
                     }
 
-                    OriginSelection selection = FindOriginServer(endpoint, facts, cookieOrigin, triedOrigins);
+                    OriginSelection selection = FindOriginServer(endpoint, facts, cookieOrigin, triedOrigins, learnedOrigin);
+                    if (attempt == 0 && state.LearnedKey != null && LearnedAffinity != null
+                        && await LearnedAffinity.OnSelectedAsync(endpoint, state.LearnedKey, learnedOrigin, selection, ctx.Request.Method == HttpMethod.DELETE).ConfigureAwait(false))
+                        state.LearnedHitOrigin = learnedOrigin;
                     if (selection.Rejected)
                     {
                         _Logging.Warn(_Header + "pinning rule '" + (selection.MatchedRule?.Name ?? selection.MatchedRule?.Origin) + "' requires unavailable origin " + selection.MatchedRule?.Origin + " for endpoint " + endpoint.Identifier);
@@ -787,6 +816,10 @@
                     await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.BadGateway, "No origin servers are available to service your request", captureContext, captureMessage: "No response from origin", policy: TelemetryLabels.Policy.NoOrigin).ConfigureAwait(false);
                     return;
                 }
+
+                // A DELETE carrying a learned key ends the session it names (MCP DELETE): forget it once proxied.
+                if (state.LearnedKey != null && LearnedAffinity != null && ctx.Request.Method == HttpMethod.DELETE)
+                    await LearnedAffinity.ForgetAsync(endpoint.Identifier, state.LearnedKey).ConfigureAwait(false);
 
                 if (captureContext != null)
                 {
@@ -1917,13 +1950,13 @@
             return RouteMatcher.FindEndpoint(_Settings.Endpoints, ctx.Request.Method.ToString(), ctx.Request.Url.RawWithoutQuery, facts);
         }
 
-        private OriginSelection FindOriginServer(ApiEndpoint endpoint, RequestFacts facts, string cookieOrigin, ISet<string> exclude)
+        private OriginSelection FindOriginServer(ApiEndpoint endpoint, RequestFacts facts, string cookieOrigin, ISet<string> exclude, string learnedOrigin = null)
         {
             if (endpoint == null) return new OriginSelection();
 
             lock (endpoint.Lock)
             {
-                return OriginSelector.SelectOrigin(endpoint, _Settings.Origins, facts, cookieOrigin, exclude, _Random, DateTime.UtcNow);
+                return OriginSelector.SelectOrigin(endpoint, _Settings.Origins, facts, cookieOrigin, learnedOrigin, exclude, _Random, DateTime.UtcNow);
             }
         }
 
@@ -3144,6 +3177,15 @@
                         }
 
                         #endregion
+
+                        // Learned affinity: this response is the one relayed, so record the value it issues (not on a
+                        // DELETE, whose entry is removed once it has been proxied).
+                        if (LearnedAffinity != null
+                            && Switchboard.Core.SharedState.LearnedAffinityService.IsEnabled(ep)
+                            && ctx.Request.Method != HttpMethod.DELETE)
+                        {
+                            await LearnedAffinity.LearnAsync(ep, origin.Identifier, originHeaders.Get(ep.Affinity.LearnFromResponseHeader), state.LearnedKey, state.LearnedHitOrigin).ConfigureAwait(false);
+                        }
 
                         #region Set-Headers
 

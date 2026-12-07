@@ -36,11 +36,39 @@ namespace Switchboard.Core.Policies
             set => _Cookie = value ?? new AffinityCookieSettings();
         }
 
+        /// <summary>
+        /// Name of an origin response header whose value is learned as an affinity key, for example
+        /// <c>MCP-Session-Id</c>. When an origin's response carries the header, Switchboard records value to origin in
+        /// the shared state store, per endpoint, and later requests carrying that value go to that origin while it is
+        /// available. The request's value is read from <see cref="KeySource"/> and <see cref="KeyName"/>; when
+        /// <see cref="KeySource"/> is null, from the request header with this same name. Takes effect even when
+        /// <c>StickySessionEnabled</c> is false. Null or empty (the default) disables learning. Learned values are never
+        /// logged.
+        /// </summary>
+        public string? LearnFromResponseHeader
+        {
+            get => _LearnFromResponseHeader;
+            set => _LearnFromResponseHeader = String.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        }
+
+        /// <summary>
+        /// How long, in seconds, a learned entry lives after it was recorded or last used; each request that uses it
+        /// starts the time again. Default is 300, matching the idle timeout of MCP sessions in PepperX. Minimum is 1.
+        /// Maximum is 604,800 (7 days). Values are clamped.
+        /// </summary>
+        public int LearnedTtlSeconds
+        {
+            get => _LearnedTtlSeconds;
+            set => _LearnedTtlSeconds = Math.Clamp(value, 1, 604800);
+        }
+
         #endregion
 
         #region Private-Members
 
         private AffinityCookieSettings _Cookie = new AffinityCookieSettings();
+        private string? _LearnFromResponseHeader = null;
+        private int _LearnedTtlSeconds = 300;
 
         #endregion
 

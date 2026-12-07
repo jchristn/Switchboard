@@ -38,6 +38,11 @@ namespace Switchboard.Core.Policies
         /// The endpoint's load-balancing mode chose the origin (or only one origin was available).
         /// </summary>
         [EnumMember(Value = "LoadBalancer")]
-        LoadBalancer
+        LoadBalancer,
+        /// <summary>
+        /// Learned affinity (<c>Affinity.LearnFromResponseHeader</c>) named the origin.
+        /// </summary>
+        [EnumMember(Value = "Learned")]
+        Learned
     }
 }

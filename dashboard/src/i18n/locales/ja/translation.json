@@ -1709,12 +1709,32 @@
       "burst": "バースト",
       "burstHint": "0 の場合、ウィンドウあたりの制限をバーストとして使用します。",
       "includeHeaders": "RateLimit-Limit / Remaining / Reset ヘッダーを送信",
-      "enabledTip": "このエンドポイントで制限をオンにします。既定ではオフです。制限は Switchboard のインスタンスごとにカウントされるため、N 個のインスタンスでは最大で制限の N 倍まで許可されます。",
+      "enabledTip": "このエンドポイントで制限をオンにします。既定ではオフです。制限は Switchboard のインスタンスごとにカウントされるため、N 個のインスタンスでは最大で制限の N 倍まで許可されます。 インスタンス間で数えるにはスコープを「共有」にします。",
       "permitLimitTip": "各クライアントがウィンドウごとに実行できるリクエスト数で、ウィンドウごとに補充されるトークン数でもあります。既定値は 100 です。範囲は 1〜1,000,000 です。",
       "windowSecondsTip": "補充ウィンドウの長さ (秒) です。60 秒あたり 100 リクエストの場合、クライアントには 1 分あたり 100 件が安定して許可されます。既定値は 60 です。範囲は 1〜86,400 です。",
       "burstTip": "クライアントが蓄積できるトークンの最大数で、安定したレートを超える短時間のバーストを許容します。0 (既定値) の場合、バーストはウィンドウあたりのリクエスト数と等しくなります。範囲は 0〜1,000,000 です。",
       "keySourceTip": "クライアントを識別するもので、各クライアントが専用のバケットを持ちます。既定値はクライアント IP です。選択したソースに値がない場合は、クライアント IP が使用されます。",
-      "includeHeadersTip": "すべてのレスポンスに RateLimit-Limit、RateLimit-Remaining、RateLimit-Reset ヘッダーを追加し、クライアントが送信ペースを調整できるようにします。429 では、Retry-After が常に送信されます。既定ではオンです。"
+      "includeHeadersTip": "すべてのレスポンスに RateLimit-Limit、RateLimit-Remaining、RateLimit-Reset ヘッダーを追加し、クライアントが送信ペースを調整できるようにします。429 では、Retry-After が常に送信されます。既定ではオンです。",
+      "scope": "スコープ",
+      "scopeTip": "リクエストを数える場所です。「インスタンス」(既定) は各 Switchboard インスタンスで数えます。「共有」は共有状態ストアで数えるため、制限がインスタンス全体に適用されます。",
+      "scopes": {
+        "Instance": "インスタンス",
+        "Shared": "共有"
+      },
+      "scopeTips": {
+        "Instance": "各インスタンスのメモリ内のトークンバケットです。N 個のインスタンスでは最大で制限の N 倍まで許可されます。",
+        "Shared": "共有状態ストア (設定、共有状態ストア) のスライディングウィンドウカウンターです。バーストは適用されません。"
+      },
+      "onStoreFailure": "ストアに接続できないとき",
+      "onStoreFailureTip": "共有状態ストアに接続できないときに共有制限がどう動くかです。どちらの場合も警告が記録され、リクエストは switchboard_rate_limit_store_failures_total に数えられます。",
+      "storeFailure": {
+        "LocalFallback": "インスタンスごとに制限",
+        "FailOpen": "すべて許可"
+      },
+      "storeFailureTips": {
+        "LocalFallback": "ストアが再び応答するまで、各インスタンスで制限を適用します。既定。",
+        "FailOpen": "ストアが再び応答するまで、RateLimit ヘッダーなしですべてのリクエストを通します。"
+      }
     },
     "cors": {
       "help": "ブラウザークライアント向けのクロスオリジンリソース共有です。",
@@ -1765,7 +1785,12 @@
         "None": "クロスサイトのものを含め、すべてのリクエストで送信されます。ブラウザーは、Secure もオンにすることを要求します。"
       },
       "secureTip": "Cookie に Secure を設定し、ブラウザーが HTTPS でのみ送信するようにします。クライアントが HTTPS を使用する場合にオンにしてください。SameSite=None ではブラウザーが必須としています。既定ではオフです。",
-      "httpOnlyTip": "Cookie に HttpOnly を設定し、ページの JavaScript から読み取れないようにします。既定ではオンです。フロントエンドが Cookie を読み取る必要がない限り、オンのままにしてください。"
+      "httpOnlyTip": "Cookie に HttpOnly を設定し、ページの JavaScript から読み取れないようにします。既定ではオンです。フロントエンドが Cookie を読み取る必要がない限り、オンのままにしてください。",
+      "learnFromResponseHeader": "応答ヘッダーから学習",
+      "learnFromResponseHeaderHint": "例: Mcp-Session-Id。空欄にすると学習しません。",
+      "learnFromResponseHeaderTip": "オリジンの応答にこのヘッダーがあると、その値をそのオリジンに記録します。以後その値を持つリクエスト (キーソース、なければ同名のリクエストヘッダーから読み取り) は、利用可能な間は同じオリジンに送られます。",
+      "learnedTtlSeconds": "学習エントリの有効期間 (秒)",
+      "learnedTtlSecondsTip": "学習エントリが記録または最後の使用から有効な期間です。既定 300。範囲 1 から 604,800。"
     },
     "auth": {
       "help": "組み込み認証は認証コールバックの前に実行されます。失敗すると 401 が返されます。",
@@ -2220,7 +2245,39 @@
       "acmeEabHmacKey": "外部アカウントの HMAC キー",
       "acmeEabHmacKeyTip": "サービスがキー ID とともに発行した HMAC キーです。シークレットとして保存されます。保存済みの値を保持するには空のままにしてください。",
       "acmeTrustedCa": "ACME サービス用の信頼する CA ファイル",
-      "acmeTrustedCaTip": "プライベート ACME サービス (step-ca、Pebble) 自体の HTTPS で信頼する CA 証明書の PEM ファイルです。パブリックなサービスの場合は空のままにしてください。"
+      "acmeTrustedCaTip": "プライベート ACME サービス (step-ca、Pebble) 自体の HTTPS で信頼する CA 証明書の PEM ファイルです。パブリックなサービスの場合は空のままにしてください。",
+      "sharedState": "共有状態ストア",
+      "sharedStateTip": "共有レート制限のカウンターと学習したアフィニティの保存先です。メモリはインスタンス間で何も共有しません。変更には再起動が必要です。",
+      "sharedStateStore": "ストア",
+      "sharedStateStoreTip": "メモリはこのインスタンスだけに状態を持ちます。PepperX と Redis は同じサーバーを指すすべてのインスタンスで共有します。",
+      "sharedStateStoreMemory": "メモリ",
+      "sharedStateStoreMemoryTip": "このインスタンスのみ。単一インスタンスなら正しく動作します。再起動後は空になります。",
+      "sharedStateStorePepperX": "PepperX (RESP)",
+      "sharedStateStorePepperXTip": "PepperX ノードの RESP ポート。指しているすべてのインスタンスで共有されます。",
+      "sharedStateStoreRedis": "Redis",
+      "sharedStateStoreRedisTip": "Redis サーバー。指しているすべてのインスタンスで共有されます。",
+      "sharedStateMemoryMaxEntries": "メモリストアのエントリ数",
+      "sharedStateMemoryMaxEntriesTip": "メモリストアが保持するキーの最大数です。既定 1,000,000。範囲 1,000 から 100,000,000。",
+      "sharedStatePepperXEndpoint": "PepperX エンドポイント",
+      "sharedStatePepperXEndpointTip": "PepperX サーバー (RESP) の host:port。応答キャッシュと同じサーバーでも構いません。",
+      "sharedStatePepperXPassword": "PepperX パスワード",
+      "sharedStatePepperXPasswordTip": "AUTH パスワード。なければ空欄。マスクして表示されます。",
+      "sharedStatePepperXDatabase": "PepperX データベース",
+      "sharedStatePepperXDatabaseTip": "データベース番号、0 から 255。",
+      "sharedStatePepperXKeyPrefix": "PepperX キープレフィックス",
+      "sharedStatePepperXKeyPrefixTip": "すべてのキーのプレフィックスです。制限とアフィニティを共有するインスタンスは同じプレフィックスを使う必要があります。既定 switchboard-state:。",
+      "sharedStatePepperXTimeoutMs": "PepperX タイムアウト (ms)",
+      "sharedStatePepperXTimeoutMsTip": "接続と各コマンドのタイムアウト、50 から 60000。既定 500。タイムアウトしたコマンドはストア障害です。",
+      "sharedStateRedisEndpoint": "Redis エンドポイント",
+      "sharedStateRedisEndpointTip": "Redis サーバー (RESP) の host:port。応答キャッシュと同じサーバーでも構いません。",
+      "sharedStateRedisPassword": "Redis パスワード",
+      "sharedStateRedisPasswordTip": "AUTH パスワード。なければ空欄。マスクして表示されます。",
+      "sharedStateRedisDatabase": "Redis データベース",
+      "sharedStateRedisDatabaseTip": "データベース番号、0 から 255。",
+      "sharedStateRedisKeyPrefix": "Redis キープレフィックス",
+      "sharedStateRedisKeyPrefixTip": "すべてのキーのプレフィックスです。制限とアフィニティを共有するインスタンスは同じプレフィックスを使う必要があります。既定 switchboard-state:。",
+      "sharedStateRedisTimeoutMs": "Redis タイムアウト (ms)",
+      "sharedStateRedisTimeoutMsTip": "接続と各コマンドのタイムアウト、50 から 60000。既定 500。タイムアウトしたコマンドはストア障害です。"
     },
     "credential": {
       "apiKeyEndpoints": "API キーのエンドポイント",
@@ -2299,7 +2356,8 @@
       "acmeKeyType": "自動 TLS: 不明なキーの種類「{{value}}」です。",
       "tlsServerName": "オリジン TLS のサーバー名はホスト名である必要があります。",
       "tlsKeyWithoutCert": "オリジン TLS のクライアントキーファイルにはクライアント証明書ファイルが必要です。",
-      "sampleRate": "{{field}} は 0 から 1 の数値である必要があります。"
+      "sampleRate": "{{field}} は 0 から 1 の数値である必要があります。",
+      "learnHeader": "学習する応答ヘッダー '{{value}}' は有効なヘッダー名ではありません。"
     },
     "showTip": "シークレットを平文で表示し、確認できるようにします。画面が他の人に見られていないことを確認してください。",
     "hideTip": "シークレットを再びマスクします。",

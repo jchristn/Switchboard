@@ -18,6 +18,7 @@ For load-balancing behavior (modes, weights, tiers, sticky sessions, pinning, re
   - [ErrorResponses](#errorresponses)
   - [AffinityCookieSecret](#affinitycookiesecret)
   - [ResponseCache (store)](#responsecache-store)
+  - [SharedState (store)](#sharedstate-store)
 - [Endpoint policies](#endpoint-policies)
   - [Hosts](#hosts)
   - [MatchConditions](#matchconditions)
@@ -342,6 +343,37 @@ store, its settings, and how to run it.
 }
 ```
 
+### SharedState (store)
+
+Where state shared between Switchboard instances is kept: counters for [RateLimit](#ratelimit) with
+`Scope: Shared`, and [learned affinity](#learned-affinity) entries. Read at startup: a change through
+`PUT /settings` is saved and takes effect after a restart.
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `Store` | string | `Memory` | `Memory`, `PepperX`, `Redis` | `Memory`: in-process, per instance, lost on restart; correct for a single instance only. `PepperX`: the RESP port of a [PepperX](https://github.com/jchristn/PepperX) node. `Redis`: a Redis server. Both are shared by every instance that points at them |
+| `MemoryMaxEntries` | int | `1000000` | 1,000-100,000,000 | Most keys the memory store holds. Past it, expired keys are dropped first, then the 10% closest to expiry |
+| `PepperX.Endpoint`, `Redis.Endpoint` | string | `localhost:6379` | | `host:port`, optionally followed by StackExchange.Redis options (`ssl=true`, `user=name`) |
+| `PepperX.Password`, `Redis.Password` | string | `null` | | Password; masked by `GET /settings` |
+| `PepperX.Database`, `Redis.Database` | int | `0` | 0-255 | Database number |
+| `PepperX.KeyPrefix`, `Redis.KeyPrefix` | string | `switchboard-state:` | | Prefix of every key written. Instances that share limits and affinity must use the same prefix |
+| `PepperX.TimeoutMs`, `Redis.TimeoutMs` | int | `500` | 50-60,000 | Timeout for connecting and for each command. A command that times out is a store failure |
+
+The store needs only `GET`, `SET` with `NX` and `PX`, `INCRBY`, `DEL`, and `MULTI`/`EXEC`; no scripting.
+Keys never contain client values: the rate limit key, affinity key, and learned value are stored as a SHA-256
+digest. A store that cannot be reached never fails a request: rate limits follow
+[`OnStoreFailure`](#ratelimit), and learned affinity falls back to normal selection. A warning is logged at
+most once a minute, and `switchboard_shared_state_up` is 1 while the store is connected (it reconnects on its own).
+It may be the same server as the [response cache](#responsecache-store), with a different `KeyPrefix`.
+[CACHING.md](CACHING.md#shared-state-store) covers running it.
+
+```json
+"SharedState": {
+  "Store": "Redis",
+  "Redis": { "Endpoint": "redis:6379", "Password": null, "KeyPrefix": "switchboard-state:", "TimeoutMs": 500 }
+}
+```
+
 ---
 
 ## Endpoint policies
@@ -445,7 +477,7 @@ Rules:
 
 ### RateLimit
 
-Per-client token bucket. Each partition (one per key) holds up to `Burst` tokens and refills at
+Per-client token bucket (with `Scope: Instance`, the default). Each partition (one per key) holds up to `Burst` tokens and refills at
 `PermitLimit` tokens per `WindowSeconds`, continuously. A request takes one token; a request that finds the
 bucket empty is rejected with `429 SlowDown` and `Retry-After`.
 
@@ -458,6 +490,8 @@ bucket empty is rejected with `429 SlowDown` and `Retry-After`.
 | `KeySource` | [key source](#request-key-sources) | `ClientIp` | | Partition key |
 | `KeyName` | string | `null` | | Name for `Header`, `Cookie`, `Query`, `RouteParameter` |
 | `IncludeHeaders` | bool | `true` | | Add `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset` to responses |
+| `Scope` | `Instance` \| `Shared` | `Instance` | | `Instance`: a token bucket in each instance's memory. `Shared`: a sliding window counter in the [shared state store](#sharedstate-store), so the limit holds across instances |
+| `OnStoreFailure` | `LocalFallback` \| `FailOpen` | `LocalFallback` | | `Shared` only: what to do when the shared state store cannot be reached. `LocalFallback` enforces the limit per instance (the token bucket); `FailOpen` lets every request through |
 
 Headers:
 
@@ -467,9 +501,37 @@ Headers:
 - `Retry-After` (on a `429` only, always sent): seconds until a token is available.
 
 Limits are kept in memory per Switchboard instance; N instances behind a load balancer allow up to N times
-the configured rate. Idle full buckets are evicted, and changing `PermitLimit`, `WindowSeconds`, or `Burst`
+the configured rate. Set `Scope` to `Shared` to enforce one limit across instances (below). Idle full buckets are evicted, and changing `PermitLimit`, `WindowSeconds`, or `Burst`
 resets the endpoint's buckets. This limit is independent of the per-origin concurrency limit
 (`RateLimitRequestsThreshold`), which protects origins rather than the service.
+
+#### Shared scope
+
+With `"Scope": "Shared"`, requests are counted in the [shared state store](#sharedstate-store) with a sliding
+window counter instead of a token bucket:
+
+- Time is cut into windows of `WindowSeconds`, aligned to the Unix epoch, with one counter per window and
+  key. A request increments the current window's counter and reads the previous one.
+- The estimate is `previous * (1 - elapsed fraction of the current window) + current`. The request is allowed
+  while the estimate is at most `PermitLimit`. A rejected request takes its increment back, so a client that
+  keeps retrying does not lock itself out.
+- `Burst` does not apply: the most a client can send in any window is about `PermitLimit`. Counters expire
+  after two windows.
+- Headers: `RateLimit-Limit` is `PermitLimit`; `RateLimit-Remaining` is `PermitLimit` minus the estimate,
+  rounded down; `RateLimit-Reset` is the seconds until the current window ends; `Retry-After` on a `429` is the
+  seconds until the estimate drops below the limit.
+- Each request makes one store round trip. Instances' clocks should agree to within a second or so.
+
+When the store cannot be reached (an error or `TimeoutMs`), `OnStoreFailure` decides:
+
+- `LocalFallback` (default): the request is counted by this instance's token bucket, as with `Instance`
+  scope, so N instances allow up to N times the limit until the store is back.
+- `FailOpen`: the request is allowed, and no `RateLimit-*` headers are sent.
+
+Either way a warning is logged (at most once a minute), `switchboard_rate_limit_store_failures_total` counts
+the request, and for the next second requests skip the store, so a store that times out does not slow every
+request. `/config/validate` warns (`SharedStateNotShared`) when `Shared` scope is used with the `Memory`
+store, which counts per instance.
 
 ```json
 "RateLimit": {
@@ -522,13 +584,16 @@ Simplest opt-in, equivalent to the v5 behavior for gateway routes:
 
 ### Affinity
 
-Session affinity for an endpoint. Works with `StickySessionEnabled` (hash-based) and adds signed cookies.
+Session affinity for an endpoint. Works with `StickySessionEnabled` (hash-based) and adds signed cookies and
+[learned affinity](#learned-affinity).
 
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `KeySource` | [key source](#request-key-sources) or `null` | `null` | Where the sticky key comes from. Used only when `StickySessionEnabled` is true. `null` keeps the v5 behavior: the `StickySessionHeader` value when configured and present, else the client IP. `Global` is not allowed |
 | `KeyName` | string | `null` | Name for `Header`, `Cookie`, `Query`, `RouteParameter` |
 | `Cookie` | object | see below | Cookie-based affinity |
+| `LearnFromResponseHeader` | string | `null` | Origin response header whose value is learned as an affinity key, for example `Mcp-Session-Id`. See [Learned affinity](#learned-affinity). `null` or blank disables learning |
+| `LearnedTtlSeconds` | int | `300` | How long a learned entry lives after it was recorded or last used. 1-604,800 |
 
 `Affinity.Cookie`:
 
@@ -563,6 +628,32 @@ How it works:
   "KeySource": "AuthIdentity",
   "Cookie": { "Enabled": true, "TtlSeconds": 3600, "Secure": true, "SameSite": "Lax" }
 }
+```
+
+#### Learned affinity
+
+Some origins hand out a session in a response header and expect every later request of that session to come
+back to them, for example an MCP server's `Mcp-Session-Id`. With `LearnFromResponseHeader` set:
+
+- When an origin's response carries the header, Switchboard records value to origin for the endpoint in the
+  [shared state store](#sharedstate-store), for `LearnedTtlSeconds`.
+- A later request carrying the value goes to that origin while it is available. The request's value is read
+  from `KeySource`/`KeyName` when set, else from the request header with the same name as
+  `LearnFromResponseHeader`. There is no client IP fallback. Each request that uses the entry starts its
+  lifetime again.
+- When the recorded origin is not available (unhealthy, ejected, draining, or no longer mapped), the entry is
+  removed and normal selection applies; the origin that serves the request and returns the header is learned.
+- A `DELETE` carrying the value removes the entry once it has been proxied (MCP ends a session with
+  `DELETE`).
+- Learned affinity is consulted after pinning rules and before the canary header, priority tiers, the affinity
+  cookie, and sticky hashing. It works without `StickySessionEnabled`.
+
+Values are stored only as SHA-256 digests and never logged. A store failure never fails a request: a lookup
+that fails is a miss, and a write that fails is skipped. With the `Memory` store each instance learns on its
+own, so `/config/validate` warns (`SharedStateNotShared`); behind more than one instance use Redis or PepperX.
+
+```json
+"Affinity": { "LearnFromResponseHeader": "Mcp-Session-Id", "LearnedTtlSeconds": 300 }
 ```
 
 ### Authentication
@@ -1315,7 +1406,7 @@ client may use HTTP/1.1 or HTTP/2, in any combination.
 |---|---|
 | `POST`/`PUT /endpoints`, `POST`/`PUT /origins` | `400 BadRequest`, description `Invalid endpoint policies: ...` / `Invalid origin policies: ...` (problems joined with `; `) |
 | `PUT /settings` | `400 BadRequest`, description `Invalid settings: ...` (forwarding, global CORS, error templates) |
-| `POST /config/validate` | Errors with codes `InvalidEndpointPolicy` and `InvalidOriginPolicy` |
+| `POST /config/validate` | Errors with codes `InvalidEndpointPolicy` and `InvalidOriginPolicy`; warning `SharedStateNotShared` for a `Shared` rate limit or learned affinity with the `Memory` shared state store |
 | Startup and configuration reload | Logged as warnings |
 
 Checks performed:
@@ -1329,7 +1420,7 @@ Checks performed:
   `RouteParameter`; `Global` rejected for affinity and pinning.
 - CORS: origins include a scheme; at most one leading-label wildcard; no empty entries; `*` not combined with
   `AllowCredentials`.
-- Affinity cookie: a valid cookie name.
+- Affinity cookie: a valid cookie name. `LearnFromResponseHeader`: a valid header name.
 - API keys: valid header name; each key has `Key` (16+ characters) or a 64-hex `KeySha256`; at least one
   key or the credential store.
 - JWT: `JwksUrl` or `SigningKey`; `JwksUrl` absolute http(s); `SigningKey` valid and at least 32 bytes;
@@ -1380,6 +1471,20 @@ New OpenTelemetry instruments in v6.0.0 (all counters unless noted):
 | `switchboard_cache_not_stored_total` | endpoint, reason | Cacheable-method responses not stored (see [Cache](#cache) for reasons) |
 | `switchboard_cache_purged_total` | reason (`purge`, `invalidation`) | Keys deleted by the purge API or by unsafe requests |
 | `switchboard_history_records_total` | outcome (`written`, `sampled_out`, `disabled`, `dropped`) | Request history decisions ([History](#history)), v7.0.0 |
+
+Added in v7.0.0:
+
+| Metric | Labels | Meaning |
+|---|---|---|
+| `switchboard_shared_state_operations_total` | store, operation (`get`, `set`, `setnx`, `incr`, `del`, `ping`), outcome (`success`, `failure`, `cancelled`) | [Shared state store](#sharedstate-store) operations |
+| `switchboard_shared_state_operation_duration_seconds` (histogram) | store, operation | Shared state store operation latency |
+| `switchboard_shared_state_up` (gauge) | store | 1 while the shared state store is connected (Memory: always), else 0 |
+| `switchboard_rate_limit_store_failures_total` | endpoint, action (`local_fallback`, `fail_open`) | `Shared` rate limit requests decided by [`OnStoreFailure`](#shared-scope) |
+| `switchboard_affinity_learned_total` | endpoint | Values recorded by [learned affinity](#learned-affinity) |
+| `switchboard_affinity_learned_hits_total` | endpoint, outcome (`hit`, `miss`, `origin_unavailable`) | Requests carrying a learned affinity value, by result |
+
+Shared state operations are traced as spans named `{store} sharedstate.{operation}`, for example
+`redis sharedstate.incr`.
 
 Rejections also continue to count in `switchboard_gateway_rejections_total` by status code.
 

@@ -37,6 +37,7 @@ Every row in this table is covered by automated tests against PepperX v0.2.0 (bo
   - [Redis protocol on PepperX](#redis-protocol-on-pepperx)
 - [When the store is unavailable](#when-the-store-is-unavailable)
 - [Running several Switchboard instances](#running-several-switchboard-instances)
+- [Shared state store](#shared-state-store)
 - [Keys and what the store holds](#keys-and-what-the-store-holds)
 - [Management API and dashboard](#management-api-and-dashboard)
 - [Metrics, logs, and Grafana](#metrics-logs-and-grafana)
@@ -451,6 +452,46 @@ when purges must take effect everywhere.
 
 ---
 
+## Shared state store
+
+Next to the response cache store, v7.0.0 adds a second global store, `SharedState`, for small values that
+instances must agree on: counters for rate limits with `"Scope": "Shared"` and entries for learned affinity
+(`Affinity.LearnFromResponseHeader`). It is configured separately from `ResponseCache`, and it is created
+once at startup, so a change needs a restart.
+
+| Store | Shared between instances | Notes |
+|---|---|---|
+| `Memory` (default) | No | Correct for one instance. `/config/validate` warns when a shared rate limit or learned affinity uses it |
+| `Redis` | Yes | Any Redis server |
+| `PepperX` | Yes | A PepperX node's RESP port (Memory or Durable mode) |
+
+PepperX is reached over RESP for shared state, not over REST, because the store needs atomic increments and
+set-if-absent with an expiry. Both server stores use the same StackExchange.Redis connection code as the
+`Redis` cache store (lazy connect, fail fast while disconnected, reconnect in the background). Only `GET`,
+`SET` (with `NX` and `PX`), `INCRBY`, `DEL`, and `MULTI`/`EXEC` are used.
+
+```json
+"SharedState": {
+  "Store": "PepperX",
+  "PepperX": { "Endpoint": "pepperx:6379", "KeyPrefix": "switchboard-state:", "TimeoutMs": 500 }
+}
+```
+
+The cache and the shared state can use the same server; keep their `KeyPrefix` values different so a cache
+purge never touches shared state. The default `TimeoutMs` is 500, shorter than the cache's, because a shared
+rate limit waits for the store on every request. Keys are `{KeyPrefix}rl|...` for rate limit counters and
+`{KeyPrefix}aff|...` for learned affinity, with every client value replaced by a SHA-256 digest. A Memory-mode
+PepperX node or Redis needs an eviction policy that removes keys with an expiry first (`volatile-lru` or
+`allkeys-lru`); every shared state key has one.
+
+When the store cannot be reached, requests are never failed because of it: a shared rate limit follows its
+`OnStoreFailure` (`LocalFallback` counts per instance, `FailOpen` allows), and learned affinity falls back to
+normal origin selection. `switchboard_shared_state_up` is 0 while the store is disconnected, and
+`switchboard_shared_state_operations_total` counts each operation by outcome. Every field is in
+[POLICIES.md](POLICIES.md#sharedstate-store).
+
+---
+
 ## Keys and what the store holds
 
 Each URL has one small **vary record** and one **entry** per variant:
@@ -613,3 +654,10 @@ Caching is covered by the suites in `src/Test.Shared/Suites/V6CacheSuites*.cs`:
 
 The live suite starts its servers in Docker and removes them when the run ends; it is skipped when Docker is
 missing or `SWITCHBOARD_SKIP_DOCKER_TESTS=1`.
+
+The shared state store is covered by `src/Test.Shared/Suites/V7SharedStateSuites*.cs`: unit suites for the
+memory store, the sliding window, and learned affinity; `V7Int_SharedState` for the gateway (learned affinity,
+failover, expiry, `DELETE`, and both `OnStoreFailure` behaviors against an unreachable store); and
+`V7Int_SharedStateStores` (Docker, same fixture) for the store contract, two gateways enforcing one limit, and
+learned affinity across two gateways, against Redis and PepperX Memory and Durable mode over RESP, plus a Redis
+that stops answering.

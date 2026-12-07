@@ -204,6 +204,32 @@ the repo root documents it end to end.
   is set. `InvalidateAfterUnsafeRequestAsync` runs before the response is sent.
 - Management: `ManagementService.Cache.cs` (`GET /cache`, `POST /cache/purge`).
 
+### Shared state (`Switchboard.Core/SharedState`, namespace `Switchboard.Core.SharedState`)
+
+v7 state shared between instances; the store is global `SwitchboardSettings.SharedState` (`Memory`, `PepperX`,
+or `Redis`; PepperX is reached over RESP), created once at startup by `SharedStateBootstrap.Start` (wired in
+`SwitchboardDaemon`), which sets `GatewayService.SharedRateLimiter` and `GatewayService.LearnedAffinity`.
+
+- `ISharedStateStore`: get, set with TTL, set-if-absent with TTL, increment with TTL, delete; failures throw
+  `SharedStateStoreException` (never carries keys). `MemorySharedStateStore` (injectable clock, entry cap),
+  `RedisSharedStateStore` (Redis and PepperX; increment is one `MULTI` of `SET NX PX` plus `INCRBY`, since PepperX
+  has no scripting), `InstrumentedSharedStateStore` (spans `{store} sharedstate.{op}`, counter, histogram).
+  `Caching/RedisConnection` is the multiplexer code shared with `RedisResponseCacheStore`.
+- `SharedStateKeys`: `rl|{endpoint}|{windowSeconds}|{digest}|{windowIndex}` and `aff|{endpoint}|{digest}`; client values only as
+  truncated SHA-256 digests. Never log keys or learned values.
+- `SharedRateLimiter`: `RateLimit.Scope = Shared`; sliding window counter (epoch-aligned windows, rejected
+  requests decremented back, `Burst` ignored). On a store failure, `OnStoreFailure` (`LocalFallback` uses the
+  per-instance `RateLimiter`; `FailOpen` returns `RateLimitDecision.Enforced = false`, so no headers), and the store
+  is skipped for `RetryAfterFailureMs`.
+- `LearnedAffinityService`: `Affinity.LearnFromResponseHeader`. Lookup before `FindOriginServer` (step 0b in
+  `OriginSelector`, after pinning), `OnSelectedAsync` after the first selection (hit refreshes the TTL, an
+  unavailable origin deletes the entry), `LearnAsync` in `ProxyRequest` before the response headers are set,
+  `ForgetAsync` after a proxied `DELETE`. Store failures are misses.
+- `SharedStateValidator`: `/config/validate` warning `SharedStateNotShared` (and a startup warning) for shared
+  limits or learned affinity on the `Memory` store.
+- Tests: `V7SharedStateSuites` (`.cs` unit, `.Integration.cs`, `.Stores.cs` live against Docker through
+  `CacheStoreFixture`), `Harness/FaultySharedStateStore`.
+
 ### Automatic TLS (`Switchboard.Core/Acme`, namespace `Switchboard.Core.Acme`)
 
 In-house RFC 8555 client for `SwitchboardSettings.Acme` (`AcmeSettings`), created once at startup.
@@ -235,13 +261,15 @@ Settings are configured via JSON files (typically `sb.json`) or programmatically
 - **Cors**: Global default CORS policy (disabled by default)
 - **ErrorResponses**: Body templates for responses Switchboard generates
 - **AffinityCookieSecret**: HMAC secret for affinity cookies (masked by the management API)
+- **SharedState**: shared state store (`Memory` with `MemoryMaxEntries`, or `PepperX`/`Redis` with `Endpoint`,
+  `Password`, `Database`, `KeyPrefix`, `TimeoutMs`); restart required
 - **ResponseCache**: response cache store (`Memory` with `MemoryMaxBytes`, `PepperX` with `Url`, `Container`,
   `TimeoutMs`, or `Redis` with `Endpoint`, `Password`, `Database`, `KeyPrefix`, `TimeoutMs`); restart required
 - **Acme**: automatic TLS (`Enable`, `DirectoryUrl`, `AcceptTermsOfService`, `HostNames`, ...); restart required
 
 ### Load Balancing
 
-Origin selection is a layered pipeline in `OriginSelector.SelectOrigin` (pinning rules → canary header →
+Origin selection is a layered pipeline in `OriginSelector.SelectOrigin` (pinning rules → learned affinity → canary header →
 availability/ejection → priority tier → affinity cookie → sticky affinity via weighted rendezvous hashing
 (`RendezvousHasher`) → mode), invoked by `GatewayService.FindOriginServer`. It returns an `OriginSelection`
 (origin, `SelectionReasonEnum`, matched pinning rule, `Rejected` for a `Reject` pinning fallback). The `LoadBalancingMode` enum has
@@ -292,7 +320,8 @@ no retry or failover, no passive-health failure, the origin response disposed. `
 Two independent limits:
 - Per-client token bucket per endpoint (`RateLimit`, `Policies/RateLimiter.cs`), keyed by client IP, header,
   cookie, query, route parameter, identity, or a global key; `429` with `Retry-After` and `RateLimit-*` headers.
-  In-memory, per instance.
+  In-memory, per instance, unless `RateLimit.Scope` is `Shared` (`SharedRateLimiter`, sliding window in the
+  shared state store).
 - Per-origin concurrency (`MaxParallelRequests`, `RateLimitRequestsThreshold`); `429` when exceeded.
 
 ### Authentication/Authorization

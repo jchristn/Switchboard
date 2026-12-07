@@ -1709,12 +1709,32 @@
       "burst": "Burst",
       "burstHint": "0 uses the per-window limit as the burst.",
       "includeHeaders": "Send RateLimit-Limit / Remaining / Reset headers",
-      "enabledTip": "Turn the limit on for this endpoint. Off by default. Limits are counted per Switchboard instance, so N instances allow up to N times the limit.",
+      "enabledTip": "Turn the limit on for this endpoint. Off by default. Limits are counted per Switchboard instance, so N instances allow up to N times the limit. Set Scope to Shared to count across instances.",
       "permitLimitTip": "Requests each client may make per window; also how many tokens are refilled each window. Default 100. Range 1 to 1,000,000.",
       "windowSecondsTip": "Length of the refill window in seconds. With 100 requests per 60 seconds a client gets a steady 100 per minute. Default 60. Range 1 to 86,400.",
       "burstTip": "Maximum tokens a client can save up, allowing short bursts above the steady rate. 0 (the default) makes the burst equal to Requests per window. Range 0 to 1,000,000.",
       "keySourceTip": "What identifies a client, so each client gets its own bucket. Default is the client IP. When the chosen source has no value, the client IP is used.",
-      "includeHeadersTip": "Add RateLimit-Limit, RateLimit-Remaining, and RateLimit-Reset headers to every response so clients can pace themselves. Retry-After is always sent on a 429. On by default."
+      "includeHeadersTip": "Add RateLimit-Limit, RateLimit-Remaining, and RateLimit-Reset headers to every response so clients can pace themselves. Retry-After is always sent on a 429. On by default.",
+      "scope": "Scope",
+      "scopeTip": "Where requests are counted. Instance (the default) counts in each Switchboard instance. Shared counts in the shared state store, so the limit holds across instances.",
+      "scopes": {
+        "Instance": "Instance",
+        "Shared": "Shared"
+      },
+      "scopeTips": {
+        "Instance": "A token bucket in each instance's memory. N instances allow up to N times the limit.",
+        "Shared": "A sliding window counter in the shared state store (Settings, Shared state store). Burst does not apply."
+      },
+      "onStoreFailure": "When the store is unreachable",
+      "onStoreFailureTip": "What a Shared limit does when the shared state store cannot be reached. Either way a warning is logged and the request is counted in switchboard_rate_limit_store_failures_total.",
+      "storeFailure": {
+        "LocalFallback": "Limit per instance",
+        "FailOpen": "Allow all requests"
+      },
+      "storeFailureTips": {
+        "LocalFallback": "Enforce the limit in each instance until the store answers again. The default.",
+        "FailOpen": "Let every request through, without RateLimit headers, until the store answers again."
+      }
     },
     "cors": {
       "help": "Cross-origin resource sharing for browser clients.",
@@ -1765,7 +1785,12 @@
         "None": "Sent on all requests, including cross-site ones. Browsers require Secure to be checked as well."
       },
       "secureTip": "Mark the cookie Secure so browsers send it only over HTTPS. Turn on when clients use HTTPS; required by browsers for SameSite=None. Off by default.",
-      "httpOnlyTip": "Mark the cookie HttpOnly so page JavaScript cannot read it. On by default; leave it on unless your front end needs to read the cookie."
+      "httpOnlyTip": "Mark the cookie HttpOnly so page JavaScript cannot read it. On by default; leave it on unless your front end needs to read the cookie.",
+      "learnFromResponseHeader": "Learn from response header",
+      "learnFromResponseHeaderHint": "For example Mcp-Session-Id. Leave blank to turn learning off.",
+      "learnFromResponseHeaderTip": "When an origin's response carries this header, its value is recorded against that origin. Later requests carrying the value (read from the key source, or else from the request header with this name) go to the same origin while it is available.",
+      "learnedTtlSeconds": "Learned entry lifetime (seconds)",
+      "learnedTtlSecondsTip": "How long a learned entry lives after it was recorded or last used. Default 300. Range 1 to 604,800."
     },
     "auth": {
       "help": "Built-in authentication runs before the authentication callback. Failures return 401.",
@@ -2220,7 +2245,39 @@
       "acmeEabHmacKey": "External account HMAC key",
       "acmeEabHmacKeyTip": "The HMAC key the service issued with the key ID. Stored secret; leave empty to keep the stored value.",
       "acmeTrustedCa": "Trusted CA file for the ACME service",
-      "acmeTrustedCaTip": "A PEM file of CA certificates to trust for a private ACME service's own HTTPS (step-ca, Pebble). Leave empty for public services."
+      "acmeTrustedCaTip": "A PEM file of CA certificates to trust for a private ACME service's own HTTPS (step-ca, Pebble). Leave empty for public services.",
+      "sharedState": "Shared state store",
+      "sharedStateTip": "Where shared rate limit counters and learned affinity are kept. Memory shares nothing between instances. Changes need a restart.",
+      "sharedStateStore": "State store",
+      "sharedStateStoreTip": "Memory keeps state in this instance only. PepperX and Redis share it with every instance that points at the same server.",
+      "sharedStateStoreMemory": "Memory",
+      "sharedStateStoreMemoryTip": "This instance only. Correct for a single instance; empty after a restart.",
+      "sharedStateStorePepperX": "PepperX (RESP)",
+      "sharedStateStorePepperXTip": "A PepperX node's RESP port, shared by every instance that points at it.",
+      "sharedStateStoreRedis": "Redis",
+      "sharedStateStoreRedisTip": "A Redis server, shared by every instance that points at it.",
+      "sharedStateMemoryMaxEntries": "Memory store entries",
+      "sharedStateMemoryMaxEntriesTip": "Most keys the memory store holds. Default 1,000,000. Range 1,000 to 100,000,000.",
+      "sharedStatePepperXEndpoint": "State store PepperX endpoint",
+      "sharedStatePepperXEndpointTip": "host:port of the PepperX server (RESP). It may be the server the response cache uses.",
+      "sharedStatePepperXPassword": "State store PepperX password",
+      "sharedStatePepperXPasswordTip": "AUTH password, or blank for none. Shown masked.",
+      "sharedStatePepperXDatabase": "State store PepperX database",
+      "sharedStatePepperXDatabaseTip": "Database number, 0 to 255.",
+      "sharedStatePepperXKeyPrefix": "State store PepperX key prefix",
+      "sharedStatePepperXKeyPrefixTip": "Prefix of every key. Instances that share limits and affinity must use the same prefix. Default switchboard-state:.",
+      "sharedStatePepperXTimeoutMs": "State store PepperX timeout (ms)",
+      "sharedStatePepperXTimeoutMsTip": "Timeout for connecting and for each command, 50 to 60000. Default 500. A command that times out is a store failure.",
+      "sharedStateRedisEndpoint": "State store Redis endpoint",
+      "sharedStateRedisEndpointTip": "host:port of the Redis server (RESP). It may be the server the response cache uses.",
+      "sharedStateRedisPassword": "State store Redis password",
+      "sharedStateRedisPasswordTip": "AUTH password, or blank for none. Shown masked.",
+      "sharedStateRedisDatabase": "State store Redis database",
+      "sharedStateRedisDatabaseTip": "Database number, 0 to 255.",
+      "sharedStateRedisKeyPrefix": "State store Redis key prefix",
+      "sharedStateRedisKeyPrefixTip": "Prefix of every key. Instances that share limits and affinity must use the same prefix. Default switchboard-state:.",
+      "sharedStateRedisTimeoutMs": "State store Redis timeout (ms)",
+      "sharedStateRedisTimeoutMsTip": "Timeout for connecting and for each command, 50 to 60000. Default 500. A command that times out is a store failure."
     },
     "credential": {
       "apiKeyEndpoints": "API key endpoints",
@@ -2299,7 +2356,8 @@
       "acmeKeyType": "Automatic TLS: unknown key type \"{{value}}\".",
       "tlsServerName": "Origin TLS server name must be a host name.",
       "tlsKeyWithoutCert": "Origin TLS client key file requires a client certificate file.",
-      "sampleRate": "{{field}} must be a number from 0 to 1."
+      "sampleRate": "{{field}} must be a number from 0 to 1.",
+      "learnHeader": "Learn from response header '{{value}}' is not a valid header name."
     },
     "showTip": "Reveal the secret as plain text so you can check it. Make sure nobody can see your screen.",
     "hideTip": "Mask the secret again.",

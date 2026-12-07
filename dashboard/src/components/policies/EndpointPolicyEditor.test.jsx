@@ -157,9 +157,22 @@ describe('rate limit', () => {
       keySource: 'Header',
       keyName: 'x-tenant',
       includeHeaders: false,
+      scope: 'Instance',
+      onStoreFailure: 'LocalFallback',
     });
     expect(buildEndpointPayload(state.current).rateLimit.windowSeconds).toBe(60);
     expect(within(p).getByText('Range 1 to 1000000.')).toBeInTheDocument();
+  });
+
+  it('sets a shared scope and enables the store failure choice only for it', () => {
+    const { state } = setup();
+    openSection('Rate limit');
+    const p = panel();
+    expect(within(p).getByLabelText('When the store is unreachable')).toBeDisabled();
+    fireEvent.change(within(p).getByLabelText('Scope'), { target: { value: 'Shared' } });
+    expect(within(p).getByLabelText('When the store is unreachable')).not.toBeDisabled();
+    fireEvent.change(within(p).getByLabelText('When the store is unreachable'), { target: { value: 'FailOpen' } });
+    expect(state.current.rateLimit).toMatchObject({ scope: 'Shared', onStoreFailure: 'FailOpen' });
   });
 
   it('offers every key source', () => {
@@ -224,9 +237,23 @@ describe('affinity', () => {
       keySource: 'Cookie',
       keyName: 'session',
       cookie: { enabled: true, name: 'sb-aff', ttlSeconds: 3600, path: '/api', secure: true, httpOnly: false, sameSite: 'Strict' },
+      learnFromResponseHeader: null,
+      learnedTtlSeconds: 300,
     });
     fireEvent.change(within(p).getByLabelText('Key source'), { target: { value: '' } });
     expect(state.current.affinity.keySource).toBeNull();
+  });
+
+  it('edits learned affinity and enables its lifetime only with a header', () => {
+    const { state } = setup();
+    openSection('Affinity');
+    const p = panel();
+    expect(within(p).getByLabelText('Learned entry lifetime (seconds)')).toBeDisabled();
+    type(within(p).getByLabelText('Learn from response header'), 'Mcp-Session-Id');
+    type(within(p).getByLabelText('Learned entry lifetime (seconds)'), '600');
+    expect(state.current.affinity).toMatchObject({ learnFromResponseHeader: 'Mcp-Session-Id', learnedTtlSeconds: 600 });
+    type(within(p).getByLabelText('Learn from response header'), '  ');
+    expect(buildEndpointPayload(state.current).affinity.learnFromResponseHeader).toBeNull();
   });
 });
 

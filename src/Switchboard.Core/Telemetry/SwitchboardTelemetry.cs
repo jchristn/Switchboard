@@ -73,7 +73,8 @@ namespace Switchboard.Core.Telemetry
         {
             "switchboard_request_duration_seconds",
             "switchboard_retry_delay_seconds",
-            "http.server.request.duration"
+            "http.server.request.duration",
+            "switchboard_shared_state_operation_duration_seconds"
         };
 
         /// <summary>
