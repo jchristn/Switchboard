@@ -674,6 +674,54 @@ returns `400` when the origin's policies, `Labels`, or `HealthFrom` are invalid,
 its endpoint mappings. `DELETE` returns `409 Conflict` (`OriginHasHealthFollowers`) while other origins name it
 in `HealthFrom`; change or clear their `HealthFrom` first.
 
+#### Drain an Origin Server
+
+```
+GET  /_sb/v1.0/origins/{guid}/drain
+POST /_sb/v1.0/origins/{guid}/drain
+POST /_sb/v1.0/origins/{guid}/undrain
+```
+
+A draining origin gets no new requests, while requests and WebSocket tunnels in flight finish. Its
+`HealthFrom` followers and its DNS instances drain with it, and affinity never pins a request to it: affinity
+cookies and sticky hashing pick another origin, and a pinning rule naming it falls back (`Reject` answers
+`503`). See [Draining an origin](LOAD_BALANCING.md#draining-an-origin) for a rolling-restart script.
+
+`{guid}` is the origin's GUID or its identifier (URL-encoded). An instance of an origin expanded from DNS can be
+addressed by its name (`api%4010.0.0.7`) or its GUID.
+
+- `POST .../drain` (admin only): starts the drain and stores it (`Draining`, `DrainStartedUtc`), so it survives
+  a restart and other Switchboard instances sharing the database apply it on their next configuration reload.
+  Draining a draining origin keeps the original start time. An instance's drain is held in memory by this
+  Switchboard instance only.
+- `POST .../undrain` (admin only): ends the drain. An instance whose address left DNS keeps draining.
+- `GET .../drain` (any credential): the current state and the work still in flight on this Switchboard
+  instance.
+
+**Response:** [OriginDrainStatus](#origindrainstatus); `401` without a credential, `403` for a read-only
+credential or a user who is not an administrator (POST only), `404` when no origin matches.
+
+**Example:**
+
+```json
+{
+  "Identifier": "backend-api-1",
+  "GUID": "550e8400-e29b-41d4-a716-446655440000",
+  "Parent": null,
+  "Address": null,
+  "Draining": true,
+  "DrainedDirectly": true,
+  "DrainSource": null,
+  "DrainStartedUtc": "2026-12-07T10:15:00.0000000Z",
+  "AddressRemoved": false,
+  "InFlightRequests": 3,
+  "TcpConnections": 0,
+  "Idle": false,
+  "Followers": [ "backend-api-1-grpc" ],
+  "Instances": null
+}
+```
+
 #### List Origin Server Health
 
 ```
@@ -699,7 +747,8 @@ GET /_sb/v1.0/origins/{guid}/health
 
 Returns the live health status of a single origin server, addressed by the same deterministic `GUID`
 used for its configuration. For an origin with a `HealthFrom`, `HealthFrom` names the source and every health
-field is the source's, read live.
+field is the source's, read live. For an origin with `Connection.ExpandAddresses`, `Instances` lists each
+instance (`origin@address`); the GUID of an instance's name returns that instance.
 
 **Response:** [OriginServerHealthStatus](#originserverhealthstatus) — `400` for a malformed GUID,
 `404` when no origin matches the GUID.
@@ -1437,6 +1486,8 @@ Validates the current configuration, or a proposed one supplied in the request b
 | `MaxCaptureResponseBodySize` | integer | No | 65536 | Max response body capture size (bytes) |
 | `HealthCheckRules` | object | No | see below | Extra health check criteria |
 | `Connection` | object | No | see below | Connection pooling and DNS refresh |
+| `Draining` | boolean | No | false | True while the origin is draining. Read-only: changed only with [`POST .../drain` and `.../undrain`](#drain-an-origin-server); create stores false and update keeps the stored value |
+| `DrainStartedUtc` | datetime | No | null | When the current drain started (UTC). Read-only |
 | `CreatedUtc` | datetime | No | Current time | Creation timestamp |
 | `ModifiedUtc` | datetime | No | null | Last modification timestamp |
 
@@ -1460,6 +1511,8 @@ Validates the current configuration, or a proposed one supplied in the request b
 | `MaxConnections` | integer | 0 | Maximum concurrent connections; 0 is unlimited (0-100000) |
 | `Protocol` | string | `Http11` | `Http11`, `Http2`, `Http3`, or `MatchClient` |
 | `ProtocolFallback` | boolean | true | Use a lower HTTP version when the origin does not negotiate the chosen one |
+| `ExpandAddresses` | boolean | false | Resolve the host name every `DnsRefreshSeconds` and keep one instance per A/AAAA address (`origin@address`), each with its own health, ejection, drain, and connection pool; `Host` and TLS keep the host name. Not with `Protocol` `Http3`. See [Origins expanded from DNS](LOAD_BALANCING.md#origins-expanded-from-dns) |
+| `MaxAddresses` | integer | 64 | Most instances kept when `ExpandAddresses` is on; the lowest addresses win (1-1024) |
 | `Tls` | object | defaults | TLS to an https origin, below |
 
 `Connection.Tls` (see [Connection.Tls](POLICIES.md#connectiontls) in POLICIES.md):
@@ -1522,7 +1575,12 @@ as input. All timestamps are UTC. Uptime and downtime include the current in-pro
 | `Port` | integer | Origin TCP port |
 | `Type` | string | `Http` or `Tcp` |
 | `HealthFrom` | string | Identifier of the origin this origin takes its health from (null when it has its own, or when its `HealthFrom` cannot be followed). When set, every health field below is the source's |
-| `IsHealthy` | boolean | Whether the origin is currently considered healthy |
+| `Draining` | boolean | True when a drain applies to the origin (its own, its `HealthFrom` source's, or its expanded parent's) |
+| `DrainStartedUtc` | datetime | When that drain started (null when not draining) |
+| `Parent` | string | For an instance expanded from DNS, the origin it belongs to (null otherwise) |
+| `Address` | string | For an instance expanded from DNS, the address it connects to (null otherwise) |
+| `Instances` | array | For an origin with `Connection.ExpandAddresses`, an `OriginServerHealthStatus` per instance, ordered by identifier (empty until the host name resolves); null for any other origin |
+| `IsHealthy` | boolean | Whether the origin is currently considered healthy. For an expanded origin: whether any instance still in DNS is |
 | `FirstCheckUtc` | datetime | First health check since startup (null if none yet) |
 | `LastCheckUtc` | datetime | Most recent health check (null if none yet) |
 | `LastHealthyUtc` | datetime | Most recent transition to healthy (null if never healthy) |
@@ -1535,6 +1593,30 @@ as input. All timestamps are UTC. Uptime and downtime include the current in-pro
 | `ConsecutiveFailures` | integer | Consecutive failed checks |
 | `LastError` | string | Error from the most recent failed check (null when the last check succeeded) |
 | `History` | array | Rolling 24-hour window of [HealthCheckRecord](#healthcheckrecord) entries, at most 200 (oldest dropped first) |
+
+---
+
+### OriginDrainStatus
+
+Read-only drain state of an origin, returned by the [drain routes](#drain-an-origin-server). Counts are this
+Switchboard instance's own.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `Identifier` | string | Origin identifier, or `origin@address` for an instance expanded from DNS |
+| `GUID` | string (GUID) | Deterministic GUID of the identifier |
+| `Parent` | string | For an instance, the origin it belongs to (null otherwise) |
+| `Address` | string | For an instance, its address (null otherwise) |
+| `Draining` | boolean | True when the origin takes no new requests because a drain applies to it |
+| `DrainedDirectly` | boolean | True when this origin itself was drained (through the API, or for an instance because its address left DNS) |
+| `DrainSource` | string | The origin whose drain applies when it is not this one (`HealthFrom` source or expanded parent); null otherwise |
+| `DrainStartedUtc` | datetime | When the drain that applies started (null when not draining) |
+| `AddressRemoved` | boolean | For an instance, true once its address left DNS; it is removed when idle |
+| `InFlightRequests` | integer (int64) | HTTP requests and WebSocket tunnels in flight to this origin, its instances, and the origins that drain with it |
+| `TcpConnections` | integer (int64) | Open TCP connections over the same origins; 0 until the TCP proxy reports connections |
+| `Idle` | boolean | True when `InFlightRequests` and `TcpConnections` are both 0 |
+| `Followers` | array of string | Origins that drain with this one (`HealthFrom` followers), in ordinal order |
+| `Instances` | array | For an origin expanded from DNS, an `OriginDrainStatus` per instance; null otherwise |
 
 ---
 

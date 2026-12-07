@@ -1046,6 +1046,8 @@ Each origin gets a pooled, keep-alive connection set (`SocketsHttpHandler`).
 | `DnsRefreshSeconds` | int | `300` | 0-86,400 | Maximum lifetime of a pooled connection; afterwards the hostname is re-resolved on the next connection. `0` keeps connections until they go idle |
 | `IdleConnectionSeconds` | int | `90` | 1-3,600 | Idle time before a pooled connection is closed |
 | `MaxConnections` | int | `0` | 0-100,000 | Maximum concurrent connections; `0` is unlimited (bounded in practice by `MaxParallelRequests`) |
+| `ExpandAddresses` | bool | `false` | | Resolve the hostname every `DnsRefreshSeconds` and balance over one instance per A/AAAA address (`origin@address`), each with its own health, ejection, drain, and pool connected to its address (`Host` and TLS keep the hostname). Not with `Http3`. See [Origins expanded from DNS](LOAD_BALANCING.md#origins-expanded-from-dns) |
+| `MaxAddresses` | int | `64` | 1-1,024 | Most instances kept when `ExpandAddresses` is on; the lowest addresses in ordinal order win |
 
 The proxy's HTTP client does not follow redirects (a 3xx from the origin is returned to the client) and does
 not store cookies (`Set-Cookie` from the origin goes to the client; nothing is replayed on later requests).

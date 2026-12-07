@@ -34,10 +34,11 @@ in this order. The first step that picks an origin wins.
    through to the normal pool rather than failing, so a canary target going down never takes traffic with it.
 2. **Availability filter.** Origins are dropped if they are not `Http` origins (see
    [Origin type](#origin-type)), failing active health checks, currently ejected by passive health checking,
-   drained (`Weight` of 0), or already tried earlier in this same request during a retry. For an origin with
-   a `HealthFrom`, the health and ejection checked are its source's (see
-   [Shared health with HealthFrom](#shared-health-with-healthfrom)). What remains is the set of origins that
-   can actually serve the request right now.
+   drained (`Weight` of 0), draining (see [Draining an origin](#draining-an-origin)), or already tried earlier
+   in this same request during a retry. For an origin with a `HealthFrom`, the health, ejection, and drain
+   checked are its source's (see [Shared health with HealthFrom](#shared-health-with-healthfrom)). What
+   remains is the set of origins that can actually serve the request right now. Affinity cookies and sticky
+   hashing only choose among these, so they never send a request to a draining origin.
 3. **Priority tier.** Among the available origins, only the lowest `Priority` number present is kept.
    Priority 0 is the primary tier; higher numbers are backups that see no traffic until the entire tier
    below them is gone. This gives you cold-standby and active/passive topologies without a separate feature.
@@ -224,6 +225,76 @@ Ejection is deliberately per-origin config, because tolerance is a property of t
 payments origin might eject after two failures; a best-effort analytics origin might tolerate fifty. Set
 `maxFailures` to 0 to turn passive ejection off for an origin entirely.
 
+## Draining an origin
+
+Draining takes an origin out of rotation without cutting the work it is doing: it gets no new requests, and
+requests (and WebSocket tunnels) already in flight run to completion. It is the step before restarting or
+patching a backend.
+
+```
+POST /_sb/v1.0/origins/{id}/drain      start draining (admin only)
+POST /_sb/v1.0/origins/{id}/undrain    take new requests again (admin only)
+GET  /_sb/v1.0/origins/{id}/drain      drain state and work in flight
+```
+
+`{id}` is the origin's GUID or its identifier (URL-encoded). The GET answer, `OriginDrainStatus`, carries
+`Draining`, `DrainStartedUtc`, `InFlightRequests`, `TcpConnections`, and `Idle` (true when both counts are 0).
+The counts are this Switchboard instance's own, so a script polls every instance it runs. `TcpConnections`
+stays 0 until the TCP proxy reports its connections.
+
+- The state is stored with the origin (`draining` and `drain_started_utc` columns), so it survives a restart,
+  and other Switchboard instances sharing the database apply it on their next configuration reload (the
+  database is polled every 3 seconds). Origins defined in the settings file are drained the same way.
+- Draining an origin that is already draining keeps the original start time. An origin update through the
+  management API keeps the drain; creating an origin always starts undrained. `Draining` is read-only in
+  origin bodies.
+- `HealthFrom` followers drain with their source, and the instances of an origin expanded from DNS drain with
+  it (see [Origins expanded from DNS](#origins-expanded-from-dns)).
+- Affinity: a draining origin gets no new requests, even pinned ones. Affinity cookies and sticky hashing move
+  the request to another origin. A pinning rule naming the origin falls back: `Pool` continues with normal
+  selection and `Reject` answers `503`, the same as for an unhealthy origin.
+- A drain is logged when it starts (with the requests in flight) and when it ends, and the
+  `switchboard_origin_draining` gauge is 1 for a draining origin, its followers, and its instances.
+
+Compared with a `Weight` of 0: weight is per endpoint mapping and is configuration, while a drain is per origin,
+applies to every endpoint at once, and is meant to be turned on and off by automation.
+
+### Rolling restart
+
+Drain one origin, wait until it is idle, restart it, wait until it is healthy, undrain it, and move on:
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+SB="${SB:-http://localhost:8000}/_sb/v1.0"
+AUTH="Authorization: Bearer ${SB_TOKEN:?set SB_TOKEN to an admin bearer token}"
+
+for origin in backend-1 backend-2 backend-3; do
+  curl -fsS -X POST -H "$AUTH" "$SB/origins/$origin/drain" > /dev/null
+  echo "$origin: draining"
+
+  # Wait until nothing is in flight (at most 5 minutes).
+  for _ in $(seq 1 300); do
+    idle=$(curl -fsS -H "$AUTH" "$SB/origins/$origin/drain" | jq -r '.Idle')
+    [ "$idle" = "true" ] && break
+    sleep 1
+  done
+
+  ./restart-backend.sh "$origin"     # your own restart step
+
+  # Wait until health checks pass again.
+  until curl -fsS -H "$AUTH" "$SB/origins/$origin/health" | jq -e '.IsHealthy' > /dev/null; do
+    sleep 2
+  done
+
+  curl -fsS -X POST -H "$AUTH" "$SB/origins/$origin/undrain" > /dev/null
+  echo "$origin: back in rotation"
+done
+```
+
+With several Switchboard instances, wait for the reload interval after the drain before polling, and poll
+each instance's `GET .../drain`.
+
 ## Shared health with HealthFrom
 
 Some origins are the same machine reached in different ways: an HTTP port and a TCP port on one node, or two
@@ -234,7 +305,8 @@ an origin to the identifier of another origin (its source) and the follower shar
 - Passive ejection is shared. A failure proxied to the follower counts toward the source's `MaxFailures`, and
   the ejection (for the source's `EjectionDurationMs`) takes the source and all its followers out of rotation.
   The EWMA latency used by `LatencyBased` stays per origin.
-- Drain state, when it arrives, is read from the source the same way.
+- Drain state is shared too: draining the source drains its followers. A follower can also be drained on its
+  own, which leaves the source in rotation.
 - The health API and the dashboard show the source's state for the follower, with `HealthFrom` naming the
   source; the `switchboard_origin_up`, `_ejected`, and `_uptime_ratio` gauges of the follower report the
   source's state.
@@ -329,6 +401,44 @@ longest a pooled connection lives, so an origin host name that moves to new addr
 a restart. `IdleConnectionSeconds` and `MaxConnections` bound idle and total connections. The pooled client
 does not follow redirects and does not keep cookies: both are returned to the client.
 
+## Origins expanded from DNS
+
+A host name that resolves to several addresses (a headless Kubernetes service, a DNS round-robin pool) is one
+origin to the connection pool, which spreads nothing and checks only one address. Set
+`Connection.ExpandAddresses` to true and Switchboard resolves the host name itself and keeps one instance per
+A/AAAA address, named `<origin>@<address>` (for example `api@10.0.0.7` or `api@fd00::7`):
+
+- Each instance has its own health check, passive ejection, drain state, request and connection counts, slow
+  start, and connection pool. Its connections go to its address, while the `Host` header and the TLS server
+  name stay the origin's host name, so virtual hosts and certificates work unchanged.
+- Endpoints still name the origin. Each instance is bound with the mapping's `Weight`, `Priority`, and canary
+  values, so the instances are peers that split the origin's place in the pool. Cookie affinity and sticky
+  hashing work on instance names, so a client sticks to one address. A pinning rule naming the origin matches
+  any of its instances.
+- The host name is resolved every `Connection.DnsRefreshSeconds` (with 0, once, and again when the host
+  name changes). A new
+  address starts unhealthy, joins when its checks pass, and ramps through `SlowStartMs`. An address that
+  disappears drains: it gets no new requests and is removed once nothing is in flight. If it comes back first,
+  it returns to rotation. A failed or empty answer keeps the current instances, logged once, and is retried
+  within 10 seconds.
+- `Connection.MaxAddresses` (default 64, 1 to 1024) caps the instances; the lowest addresses in ordinal order
+  are kept.
+- `HealthFrom` between two expanded origins pairs instances by address: `redis-tcp@10.0.0.7` follows
+  `redis-http@10.0.0.7`. An instance without a partner runs its own check. When only the source is expanded,
+  the follower follows the source's summary (healthy while any instance is).
+- Draining the origin drains every instance. An instance can be drained by its own name
+  (`POST /origins/api%4010.0.0.7/drain`); that drain is held by this Switchboard instance only and is not
+  stored, because instances themselves are never stored.
+- The health API returns the origin with its instances in `Instances` (the origin is healthy while any
+  instance is), and the dashboard shows the instance count with each instance's state. Origin metrics use the
+  instance names, carry the origin's labels, and `switchboard_origin_instances` counts the instances.
+  Resolutions are counted in `switchboard_dns_resolutions_total` and timed in
+  `switchboard_dns_resolution_duration_seconds`; instance changes in `switchboard_origin_instance_changes_total`.
+- `ExpandAddresses` cannot be combined with `Protocol` `Http3`.
+
+In tests and embedding applications, `SwitchboardDaemon.OriginExpansion.Resolver` accepts any
+`IOriginAddressResolver`.
+
 ## Configuration reference
 
 Every field is exposed through the management API, `sb.json`, and the OpenAPI document, and all of them
@@ -337,9 +447,10 @@ accepts camelCase for endpoints, origins, and mappings). The homes:
 
 **Origin server** (`origin_servers`): `SlowStartMs` (default 0), `MaxFailures` (default 5, 0 disables),
 `EjectionDurationMs` (default 30000), `Connection` (`DnsRefreshSeconds` 300, `IdleConnectionSeconds` 90,
-`MaxConnections` 0, `Protocol` `Http11`, `ProtocolFallback` true), `HealthCheckRules` for the active probe,
-`Type` (`type` column, default `Http`), `HealthFrom` (`health_from` column, default null), and `Labels`
-(`origin_labels` table, telemetry only).
+`MaxConnections` 0, `Protocol` `Http11`, `ProtocolFallback` true, `ExpandAddresses` false, `MaxAddresses` 64),
+`HealthCheckRules` for the active probe, `Type` (`type` column, default `Http`), `HealthFrom` (`health_from`
+column, default null), `Labels` (`origin_labels` table, telemetry only), and the drain state (`draining` and
+`drain_started_utc` columns, changed only through the drain routes).
 
 **Endpoint** (`api_endpoints`): `LoadBalancingMode` (`LoadBalancing` in `sb.json`, default `RoundRobin`),
 `StickySessionEnabled` (default false), `StickySessionHeader` (default null → client IP), `Affinity`
