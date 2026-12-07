@@ -919,7 +919,22 @@
     "vLabelKey": "Label key '{{key}}' must start with a lowercase letter and contain only lowercase letters, digits, and underscores, up to 32 characters.",
     "vLabelKeyReserved": "Label key '{{key}}' is a built-in metric attribute name and cannot be used.",
     "vLabelKeyDuplicate": "Label key '{{key}}' is used more than once.",
-    "vLabelValue": "The value of label '{{key}}' is longer than {{max}} characters."
+    "vLabelValue": "The value of label '{{key}}' is longer than {{max}} characters.",
+    "drain": "Drain",
+    "undrain": "Undrain",
+    "drainTip": "Stop sending new requests to this origin; requests in flight finish. Admin only.",
+    "undrainTip": "Let this origin take new requests again. Admin only.",
+    "drainTitle": "Drain origin",
+    "undrainTitle": "Undrain origin",
+    "drainMessage": "Drain '{{name}}'? It gets no new requests (nor do origins that take their health from it) and requests in flight finish. Other Switchboard instances sharing the database apply this on their next reload.",
+    "undrainMessage": "Undrain '{{name}}'? It takes new requests again once healthy.",
+    "drained": "Origin draining",
+    "undrained": "Origin undrained",
+    "drainError": "Failed to change the drain state",
+    "draining": "Draining",
+    "drainingTip": "This origin takes no new requests; requests in flight finish. Poll GET /origins/{id}/drain until Idle is true before restarting it.",
+    "instancesNote": "instances: {{count}}",
+    "instancesNoneTip": "No addresses resolved yet."
   },
   "endpoints": {
     "title": "API Endpoints",
@@ -2098,7 +2113,11 @@
       "clientCertificateFileTip": "Presented to the origin for mutual TLS.",
       "clientKeyFile": "Client key file",
       "clientKeyFileHint": "The PEM private key of a PEM client certificate.",
-      "clientKeyFileTip": "Leave empty when the key is in the certificate file or the certificate is PKCS#12."
+      "clientKeyFileTip": "Leave empty when the key is in the certificate file or the certificate is PKCS#12.",
+      "expandAddresses": "Expand DNS addresses",
+      "expandAddressesHint": "One instance per A/AAAA address, each with its own health check and connections.",
+      "expandAddressesTip": "Resolve the hostname on every DNS refresh and balance over one instance per address (origin@address). Host and TLS still use the hostname. Addresses that disappear drain; new ones start in slow start.",
+      "expandAddressesHttp3": "Expand DNS addresses cannot be used with HTTP/3."
     },
     "settings": {
       "forwarding": "Forwarding",

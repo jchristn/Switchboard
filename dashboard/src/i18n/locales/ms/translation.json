@@ -919,7 +919,22 @@
     "vLabelKey": "Kunci label '{{key}}' mesti bermula dengan huruf kecil dan hanya mengandungi huruf kecil, digit dan garis bawah, sehingga 32 aksara.",
     "vLabelKeyReserved": "Kunci label '{{key}}' ialah nama atribut metrik terbina dan tidak boleh digunakan.",
     "vLabelKeyDuplicate": "Kunci label '{{key}}' digunakan lebih daripada sekali.",
-    "vLabelValue": "Nilai label '{{key}}' melebihi {{max}} aksara."
+    "vLabelValue": "Nilai label '{{key}}' melebihi {{max}} aksara.",
+    "drain": "Salir",
+    "undrain": "Henti salir",
+    "drainTip": "Berhenti menghantar permintaan baharu ke origin ini; permintaan yang sedang berjalan akan selesai. Pentadbir sahaja.",
+    "undrainTip": "Benarkan origin ini menerima permintaan baharu semula. Pentadbir sahaja.",
+    "drainTitle": "Salir origin",
+    "undrainTitle": "Henti salir origin",
+    "drainMessage": "Salir '{{name}}'? Ia tidak menerima permintaan baharu (begitu juga origin yang mengambil status kesihatan daripadanya) dan permintaan yang sedang berjalan akan selesai. Instans Switchboard lain yang berkongsi pangkalan data menggunakannya pada muat semula seterusnya.",
+    "undrainMessage": "Henti salir '{{name}}'? Ia menerima permintaan semula apabila sihat.",
+    "drained": "Origin sedang disalir",
+    "undrained": "Salir dihentikan",
+    "drainError": "Gagal menukar keadaan salir",
+    "draining": "Sedang disalir",
+    "drainingTip": "Origin ini tidak menerima permintaan baharu; permintaan yang sedang berjalan akan selesai. Semak GET /origins/{id}/drain sehingga Idle bernilai true sebelum memulakannya semula.",
+    "instancesNote": "instans: {{count}}",
+    "instancesNoneTip": "Belum ada alamat yang diselesaikan."
   },
   "endpoints": {
     "title": "Endpoint API",
@@ -2098,7 +2113,11 @@
       "clientCertificateFileTip": "Dikemukakan kepada pelayan asal untuk TLS bersama.",
       "clientKeyFile": "Fail kunci klien",
       "clientKeyFileHint": "Kunci peribadi PEM bagi sijil klien PEM.",
-      "clientKeyFileTip": "Biarkan kosong apabila kunci berada dalam fail sijil atau sijil ialah PKCS#12."
+      "clientKeyFileTip": "Biarkan kosong apabila kunci berada dalam fail sijil atau sijil ialah PKCS#12.",
+      "expandAddresses": "Kembangkan alamat DNS",
+      "expandAddressesHint": "Satu instans bagi setiap alamat A/AAAA, masing-masing dengan semakan kesihatan dan sambungannya sendiri.",
+      "expandAddressesTip": "Selesaikan nama hos pada setiap muat semula DNS dan imbangkan beban merentas satu instans bagi setiap alamat (origin@alamat). Host dan TLS masih menggunakan nama hos. Alamat yang hilang disalir; alamat baharu bermula dengan mula perlahan.",
+      "expandAddressesHttp3": "Kembangkan alamat DNS tidak boleh digunakan dengan HTTP/3."
     },
     "settings": {
       "forwarding": "Forwarding",

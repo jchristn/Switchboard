@@ -213,7 +213,7 @@ DetailItem.propTypes = {
 export default function OriginsView() {
   const { t } = useTranslation();
   const fmt = useFormatters();
-  const { apiClient } = useAuth();
+  const { apiClient, isAdmin } = useAuth();
   const { showSuccess, showError } = useApp();
 
   const table = useServerTable({
@@ -239,6 +239,9 @@ export default function OriginsView() {
   const [jsonRow, setJsonRow] = useState(null);
   const [deleteRow, setDeleteRow] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  // Drain or undrain confirmation: { row, drain: boolean }.
+  const [drainAction, setDrainAction] = useState(null);
+  const [drainBusy, setDrainBusy] = useState(false);
 
   // Live per-origin health keyed by GUID, refreshed on an interval separate from the config load.
   const [health, setHealth] = useState({});
@@ -354,12 +357,35 @@ export default function OriginsView() {
     }
   };
 
+  const confirmDrain = async () => {
+    if (!drainAction) return;
+    const { row, drain } = drainAction;
+    setDrainBusy(true);
+    try {
+      if (drain) await apiClient.drainOrigin(row.guid);
+      else await apiClient.undrainOrigin(row.guid);
+      showSuccess(drain ? t('origins.drained') : t('origins.undrained'));
+      setDrainAction(null);
+      loadHealth();
+    } catch (err) {
+      showError(`${t('origins.drainError')}: ${err.message}`);
+    } finally {
+      setDrainBusy(false);
+    }
+  };
+
   // Health cell: live badge + recent probe histogram when telemetry is available, else the record's flag.
   const healthTip = (h, fallbackHealthy) => {
     if (!h) {
       return fallbackHealthy == null ? t('origins.healthUnknownTip') : fallbackHealthy ? t('origins.healthyTip') : t('origins.unhealthyTip');
     }
     return `${h.isHealthy ? t('origins.healthyTip') : t('origins.unhealthyTip')}\n${t('origins.healthHistogramTip')}`;
+  };
+
+  // One line per DNS instance for the instances tooltip.
+  const instanceLine = (i) => {
+    const state = i.draining ? t('origins.draining') : i.isHealthy ? t('status.healthy') : t('status.unhealthy');
+    return `${i.identifier}: ${state}`;
   };
 
   const renderHealth = (r, width) => {
@@ -394,6 +420,16 @@ export default function OriginsView() {
         {h.healthFrom && (
           <span className="rv-health-from" title={t('origins.healthFromCellTip', { id: h.healthFrom })}>
             {t('origins.healthFromNote', { id: h.healthFrom })}
+          </span>
+        )}
+        {h.draining && (
+          <Badge tone="warning" title={t('origins.drainingTip')}>
+            {t('origins.draining')}
+          </Badge>
+        )}
+        {Array.isArray(h.instances) && (
+          <span className="rv-health-from" title={h.instances.map((i) => instanceLine(i)).join('\n') || t('origins.instancesNoneTip')}>
+            {t('origins.instancesNote', { count: h.instances.length })}
           </span>
         )}
       </span>
@@ -512,6 +548,25 @@ export default function OriginsView() {
               onViewJson: () => setJsonRow(row),
               onEdit: () => openEdit(row),
               onDelete: () => setDeleteRow(row),
+              extra: isAdmin
+                ? [
+                    health[row.guid]?.draining
+                      ? {
+                          key: 'undrain',
+                          label: t('origins.undrain'),
+                          tooltip: t('origins.undrainTip'),
+                          icon: <Icons.Power size={16} />,
+                          onClick: () => setDrainAction({ row, drain: false }),
+                        }
+                      : {
+                          key: 'drain',
+                          label: t('origins.drain'),
+                          tooltip: t('origins.drainTip'),
+                          icon: <Icons.Power size={16} />,
+                          onClick: () => setDrainAction({ row, drain: true }),
+                        },
+                  ]
+                : [],
             }),
             menuTips
           )}
@@ -1007,6 +1062,19 @@ export default function OriginsView() {
         data={jsonRow}
         id={jsonRow?.guid}
         title={t('origins.viewTitle')}
+      />
+
+      <ConfirmModal
+        open={!!drainAction}
+        onCancel={() => setDrainAction(null)}
+        onConfirm={confirmDrain}
+        variant="warning"
+        title={drainAction?.drain ? t('origins.drainTitle') : t('origins.undrainTitle')}
+        message={t(drainAction?.drain ? 'origins.drainMessage' : 'origins.undrainMessage', {
+          name: drainAction?.row?.name || drainAction?.row?.identifier,
+        })}
+        confirmLabel={drainAction?.drain ? t('origins.drain') : t('origins.undrain')}
+        busy={drainBusy}
       />
 
       <ConfirmModal

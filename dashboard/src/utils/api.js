@@ -426,6 +426,16 @@ export class ApiClient {
   deleteOrigin(guid) {
     return this.del(`/origins/${guid}`);
   }
+  // Drain state and work in flight. Drain and undrain are admin-only.
+  getOriginDrain(guid) {
+    return this.get(`/origins/${guid}/drain`);
+  }
+  drainOrigin(guid) {
+    return this.post(`/origins/${guid}/drain`);
+  }
+  undrainOrigin(guid) {
+    return this.post(`/origins/${guid}/undrain`);
+  }
 
   // ---- Endpoints ----
   enumerateEndpoints(query = {}) {

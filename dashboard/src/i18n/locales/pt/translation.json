@@ -919,7 +919,22 @@
     "vLabelKey": "A chave '{{key}}' deve começar com uma letra minúscula e conter apenas letras minúsculas, dígitos e sublinhados, até 32 caracteres.",
     "vLabelKeyReserved": "A chave '{{key}}' é um nome de atributo de métrica interno e não pode ser usada.",
     "vLabelKeyDuplicate": "A chave '{{key}}' é usada mais de uma vez.",
-    "vLabelValue": "O valor do rótulo '{{key}}' tem mais de {{max}} caracteres."
+    "vLabelValue": "O valor do rótulo '{{key}}' tem mais de {{max}} caracteres.",
+    "drain": "Drenar",
+    "undrain": "Parar drenagem",
+    "drainTip": "Parar de enviar novas requisições a esta origem; as requisições em andamento terminam. Somente administradores.",
+    "undrainTip": "Permitir que esta origem receba novas requisições novamente. Somente administradores.",
+    "drainTitle": "Drenar origem",
+    "undrainTitle": "Parar drenagem da origem",
+    "drainMessage": "Drenar '{{name}}'? Ela não recebe novas requisições (nem as origens que seguem seu estado de saúde) e as requisições em andamento terminam. Outras instâncias do Switchboard que compartilham o banco aplicam isso no próximo recarregamento.",
+    "undrainMessage": "Parar a drenagem de '{{name}}'? Ela volta a receber requisições quando estiver saudável.",
+    "drained": "Origem em drenagem",
+    "undrained": "Drenagem encerrada",
+    "drainError": "Falha ao alterar o estado de drenagem",
+    "draining": "Drenando",
+    "drainingTip": "Esta origem não recebe novas requisições; as requisições em andamento terminam. Consulte GET /origins/{id}/drain até Idle ser true antes de reiniciá-la.",
+    "instancesNote": "instâncias: {{count}}",
+    "instancesNoneTip": "Nenhum endereço resolvido ainda."
   },
   "endpoints": {
     "title": "Endpoints de API",
@@ -2098,7 +2113,11 @@
       "clientCertificateFileTip": "Apresentado à origem para TLS mútuo.",
       "clientKeyFile": "Ficheiro da chave de cliente",
       "clientKeyFileHint": "A chave privada PEM de um certificado de cliente PEM.",
-      "clientKeyFileTip": "Deixe vazio quando a chave está no ficheiro do certificado ou o certificado é PKCS#12."
+      "clientKeyFileTip": "Deixe vazio quando a chave está no ficheiro do certificado ou o certificado é PKCS#12.",
+      "expandAddresses": "Expandir endereços DNS",
+      "expandAddressesHint": "Uma instância por endereço A/AAAA, cada uma com sua própria verificação de saúde e conexões.",
+      "expandAddressesTip": "Resolver o nome do host a cada atualização de DNS e balancear entre uma instância por endereço (origem@endereço). Host e TLS continuam usando o nome do host. Endereços que desaparecem são drenados; novos começam em início lento.",
+      "expandAddressesHttp3": "Expandir endereços DNS não pode ser usado com HTTP/3."
     },
     "settings": {
       "forwarding": "Reencaminhamento",

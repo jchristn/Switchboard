@@ -919,7 +919,22 @@
     "vLabelKey": "La clave de etiqueta '{{key}}' debe empezar por una letra minúscula y contener solo letras minúsculas, dígitos y guiones bajos, hasta 32 caracteres.",
     "vLabelKeyReserved": "La clave de etiqueta '{{key}}' es un nombre de atributo de métrica integrado y no se puede usar.",
     "vLabelKeyDuplicate": "La clave de etiqueta '{{key}}' se usa más de una vez.",
-    "vLabelValue": "El valor de la etiqueta '{{key}}' supera los {{max}} caracteres."
+    "vLabelValue": "El valor de la etiqueta '{{key}}' supera los {{max}} caracteres.",
+    "drain": "Drenar",
+    "undrain": "Dejar de drenar",
+    "drainTip": "Dejar de enviar solicitudes nuevas a este origen; las solicitudes en curso terminan. Solo administradores.",
+    "undrainTip": "Permitir que este origen vuelva a recibir solicitudes nuevas. Solo administradores.",
+    "drainTitle": "Drenar origen",
+    "undrainTitle": "Dejar de drenar origen",
+    "drainMessage": "¿Drenar '{{name}}'? No recibirá solicitudes nuevas (tampoco los orígenes que toman su estado de él) y las solicitudes en curso terminan. Otras instancias de Switchboard que comparten la base de datos lo aplican en su próxima recarga.",
+    "undrainMessage": "¿Dejar de drenar '{{name}}'? Recibirá solicitudes nuevas de nuevo cuando esté sano.",
+    "drained": "Origen en drenaje",
+    "undrained": "Drenaje finalizado",
+    "drainError": "No se pudo cambiar el estado de drenaje",
+    "draining": "Drenando",
+    "drainingTip": "Este origen no recibe solicitudes nuevas; las solicitudes en curso terminan. Consulte GET /origins/{id}/drain hasta que Idle sea true antes de reiniciarlo.",
+    "instancesNote": "instancias: {{count}}",
+    "instancesNoneTip": "Aún no se ha resuelto ninguna dirección."
   },
   "endpoints": {
     "title": "Endpoints de API",
@@ -2098,7 +2113,11 @@
       "clientCertificateFileTip": "Se presenta al origen para TLS mutuo.",
       "clientKeyFile": "Archivo de clave de cliente",
       "clientKeyFileHint": "La clave privada PEM de un certificado de cliente PEM.",
-      "clientKeyFileTip": "Déjelo vacío si la clave está en el archivo del certificado o si el certificado es PKCS#12."
+      "clientKeyFileTip": "Déjelo vacío si la clave está en el archivo del certificado o si el certificado es PKCS#12.",
+      "expandAddresses": "Expandir direcciones DNS",
+      "expandAddressesHint": "Una instancia por dirección A/AAAA, cada una con su propia comprobación de estado y conexiones.",
+      "expandAddressesTip": "Resolver el nombre de host en cada actualización de DNS y balancear entre una instancia por dirección (origen@dirección). Host y TLS siguen usando el nombre de host. Las direcciones que desaparecen se drenan; las nuevas empiezan con arranque lento.",
+      "expandAddressesHttp3": "Expandir direcciones DNS no se puede usar con HTTP/3."
     },
     "settings": {
       "forwarding": "Reenvío",

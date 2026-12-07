@@ -919,7 +919,22 @@
     "vLabelKey": "标签键 '{{key}}' 必须以小写字母开头，只能包含小写字母、数字和下划线，最多 32 个字符。",
     "vLabelKeyReserved": "标签键 '{{key}}' 是内置指标属性名，不能使用。",
     "vLabelKeyDuplicate": "标签键 '{{key}}' 被使用了多次。",
-    "vLabelValue": "标签 '{{key}}' 的值超过 {{max}} 个字符。"
+    "vLabelValue": "标签 '{{key}}' 的值超过 {{max}} 个字符。",
+    "drain": "排空",
+    "undrain": "取消排空",
+    "drainTip": "停止向此源站发送新请求；进行中的请求会完成。仅限管理员。",
+    "undrainTip": "让此源站重新接收新请求。仅限管理员。",
+    "drainTitle": "排空源站",
+    "undrainTitle": "取消排空源站",
+    "drainMessage": "排空 '{{name}}'？它将不再接收新请求（从它获取健康状态的源站也一样），进行中的请求会完成。共享同一数据库的其他 Switchboard 实例会在下次重新加载时应用。",
+    "undrainMessage": "取消排空 '{{name}}'？健康后它将重新接收请求。",
+    "drained": "源站正在排空",
+    "undrained": "已取消排空",
+    "drainError": "无法更改排空状态",
+    "draining": "排空中",
+    "drainingTip": "此源站不接收新请求；进行中的请求会完成。重启前请轮询 GET /origins/{id}/drain，直到 Idle 为 true。",
+    "instancesNote": "实例：{{count}}",
+    "instancesNoneTip": "尚未解析到地址。"
   },
   "endpoints": {
     "title": "API 端点",
@@ -2098,7 +2113,11 @@
       "clientCertificateFileTip": "用于双向 TLS，提供给源服务器。",
       "clientKeyFile": "客户端密钥文件",
       "clientKeyFileHint": "PEM 客户端证书的 PEM 私钥。",
-      "clientKeyFileTip": "如果密钥已包含在证书文件中，或证书为 PKCS#12，请留空。"
+      "clientKeyFileTip": "如果密钥已包含在证书文件中，或证书为 PKCS#12，请留空。",
+      "expandAddresses": "展开 DNS 地址",
+      "expandAddressesHint": "每个 A/AAAA 地址一个实例，各自有健康检查和连接。",
+      "expandAddressesTip": "每次 DNS 刷新时解析主机名，并在每个地址一个实例（origin@address）之间负载均衡。Host 和 TLS 仍使用主机名。消失的地址会被排空；新地址以慢启动开始。",
+      "expandAddressesHttp3": "展开 DNS 地址不能与 HTTP/3 一起使用。"
     },
     "settings": {
       "forwarding": "转发",

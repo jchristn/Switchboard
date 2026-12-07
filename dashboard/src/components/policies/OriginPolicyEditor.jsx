@@ -121,6 +121,14 @@ export default function OriginPolicyEditor({ form, setForm, readOnly = false }) 
             tip={t('policies.origin.protocolFallbackTip')}
             onChange={(v) => set('connection.protocolFallback', v)}
           />
+          <CheckboxField
+            label={t('policies.origin.expandAddresses')}
+            checked={c.expandAddresses === true}
+            readOnly={readOnly}
+            hint={c.expandAddresses === true && c.protocol === 'Http3' ? t('policies.origin.expandAddressesHttp3') : t('policies.origin.expandAddressesHint')}
+            tip={t('policies.origin.expandAddressesTip')}
+            onChange={(v) => set('connection.expandAddresses', v)}
+          />
         </div>
       </Collapsible>
       <Collapsible title={<span title={t('policies.origin.tlsTip')}>{t('policies.origin.tls')}</span>} defaultOpen={false}>

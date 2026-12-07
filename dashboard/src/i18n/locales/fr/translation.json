@@ -919,7 +919,22 @@
     "vLabelKey": "La clé '{{key}}' doit commencer par une lettre minuscule et ne contenir que des lettres minuscules, des chiffres et des tirets bas, jusqu'à 32 caractères.",
     "vLabelKeyReserved": "La clé '{{key}}' est un nom d'attribut de métrique intégré et ne peut pas être utilisée.",
     "vLabelKeyDuplicate": "La clé '{{key}}' est utilisée plusieurs fois.",
-    "vLabelValue": "La valeur du libellé '{{key}}' dépasse {{max}} caractères."
+    "vLabelValue": "La valeur du libellé '{{key}}' dépasse {{max}} caractères.",
+    "drain": "Drainer",
+    "undrain": "Arrêter le drainage",
+    "drainTip": "Ne plus envoyer de nouvelles requêtes à cette origine ; les requêtes en cours se terminent. Administrateurs uniquement.",
+    "undrainTip": "Permettre à cette origine de recevoir à nouveau des requêtes. Administrateurs uniquement.",
+    "drainTitle": "Drainer l'origine",
+    "undrainTitle": "Arrêter le drainage",
+    "drainMessage": "Drainer '{{name}}' ? Elle ne reçoit plus de nouvelles requêtes (ni les origines qui reprennent son état de santé) et les requêtes en cours se terminent. Les autres instances Switchboard partageant la base l'appliquent à leur prochain rechargement.",
+    "undrainMessage": "Arrêter le drainage de '{{name}}' ? Elle reçoit à nouveau des requêtes une fois saine.",
+    "drained": "Origine en drainage",
+    "undrained": "Drainage arrêté",
+    "drainError": "Impossible de modifier l'état de drainage",
+    "draining": "Drainage",
+    "drainingTip": "Cette origine ne reçoit plus de nouvelles requêtes ; les requêtes en cours se terminent. Interrogez GET /origins/{id}/drain jusqu'à ce que Idle soit true avant de la redémarrer.",
+    "instancesNote": "instances : {{count}}",
+    "instancesNoneTip": "Aucune adresse résolue pour l'instant."
   },
   "endpoints": {
     "title": "Points de terminaison API",
@@ -2098,7 +2113,11 @@
       "clientCertificateFileTip": "Présenté à l'origine pour le TLS mutuel.",
       "clientKeyFile": "Fichier de la clé client",
       "clientKeyFileHint": "La clé privée PEM d'un certificat client PEM.",
-      "clientKeyFileTip": "Laissez vide lorsque la clé est dans le fichier du certificat ou que le certificat est au format PKCS#12."
+      "clientKeyFileTip": "Laissez vide lorsque la clé est dans le fichier du certificat ou que le certificat est au format PKCS#12.",
+      "expandAddresses": "Développer les adresses DNS",
+      "expandAddressesHint": "Une instance par adresse A/AAAA, chacune avec sa propre vérification de santé et ses connexions.",
+      "expandAddressesTip": "Résoudre le nom d'hôte à chaque actualisation DNS et répartir sur une instance par adresse (origine@adresse). Host et TLS utilisent toujours le nom d'hôte. Les adresses qui disparaissent sont drainées ; les nouvelles démarrent en démarrage progressif.",
+      "expandAddressesHttp3": "Développer les adresses DNS ne peut pas être utilisé avec HTTP/3."
     },
     "settings": {
       "forwarding": "Transfert",
