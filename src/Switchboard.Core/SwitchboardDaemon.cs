@@ -81,6 +81,22 @@
         }
 
         /// <summary>
+        /// The TCP proxy (v7): relays connections accepted on the TCP listeners. Never null after construction.
+        /// </summary>
+        public Switchboard.Core.Tcp.TcpProxyService TcpProxy
+        {
+            get => _TcpProxy;
+        }
+
+        /// <summary>
+        /// The running TCP listeners, one per <c>Listeners.Tcp</c> entry, in configuration order. Never null.
+        /// </summary>
+        public IReadOnlyList<Switchboard.Core.Tcp.TcpListenerHost> TcpListeners
+        {
+            get => _TcpListeners;
+        }
+
+        /// <summary>
         /// Switchboard client for database operations.
         /// Use this to seed or manage data programmatically.
         /// </summary>
@@ -158,6 +174,8 @@
         private AcmeChallengeListener _AcmeListener = null;
         private ConfigurationReloadService _ConfigurationReloadService = null;
         private OriginAddressExpansionService _OriginExpansion = null;
+        private Switchboard.Core.Tcp.TcpProxyService _TcpProxy = null;
+        private List<Switchboard.Core.Tcp.TcpListenerHost> _TcpListeners = new List<Switchboard.Core.Tcp.TcpListenerHost>();
 
         private bool _IsDisposed = false;
 
@@ -242,6 +260,12 @@
 
                     foreach (GatewayListener listener in _Listeners) listener.Dispose();
                     _Listeners.Clear();
+
+                    // TCP proxy (v7): connections still open after the drain in StopListeners are closed here.
+                    foreach (Switchboard.Core.Tcp.TcpListenerHost tcpListener in _TcpListeners) tcpListener.Dispose();
+                    _TcpListeners.Clear();
+                    _TcpProxy?.Dispose();
+                    _TcpProxy = null;
 
                     _ManagementWebserver?.Dispose();
                     _ManagementWebserver = null;
@@ -363,12 +387,12 @@
 
             ImportResult result = importService.ImportAsync().GetAwaiter().GetResult();
 
-            if (result.EndpointsImported > 0 || result.OriginsImported > 0 || result.BlockedHeadersImported > 0)
+            if (result.EndpointsImported > 0 || result.OriginsImported > 0 || result.BlockedHeadersImported > 0 || result.TcpEndpointsImported > 0)
             {
                 _Logging.Info(_Header + "import complete: " + result.EndpointsImported + " endpoints, "
                     + result.OriginsImported + " origins, " + result.RoutesImported + " routes, "
                     + result.MappingsImported + " mappings, " + result.RewritesImported + " rewrites, "
-                    + result.BlockedHeadersImported + " blocked headers imported");
+                    + result.BlockedHeadersImported + " blocked headers, " + result.TcpEndpointsImported + " TCP endpoints imported");
             }
 
             if (result.EndpointsSkipped > 0 || result.OriginsSkipped > 0)
@@ -493,6 +517,13 @@
                 _Settings.Listeners,
                 _Settings.Endpoints.Where(e => e != null).Select(e => new KeyValuePair<string, List<string>>(e.Identifier, e.Listeners))))
                 _Logging.Warn(_Header + warning.Message);
+
+            // TCP endpoints (v7): problems are logged; an endpoint whose listener is not here is inactive.
+            Dictionary<string, OriginTypeEnum> originTypes = new Dictionary<string, OriginTypeEnum>(StringComparer.Ordinal);
+            foreach (OriginServer o in _Settings.Origins.Where(o => o != null && !String.IsNullOrEmpty(o.Identifier))) originTypes[o.Identifier] = o.Type;
+            foreach (TcpEndpoint tcpEndpoint in _Settings.TcpEndpoints.Where(t => t != null))
+                foreach (ListenerValidationIssue issue in TcpEndpointValidator.Validate(tcpEndpoint, _Settings.Listeners, originTypes, _Settings.TcpEndpoints, true))
+                    _Logging.Warn(_Header + issue.Code + ": " + issue.Message);
 
             #endregion
 
@@ -625,6 +656,16 @@
                     StartListener(listenerSettings.Id, listener.Url, listener.Start);
                 }
 
+                // TCP listeners (v7): one socket per Listeners.Tcp entry; connections go to the TCP proxy.
+                _TcpProxy = new Switchboard.Core.Tcp.TcpProxyService(_Settings, _Logging);
+                foreach (TcpListenerSettings tcpSettings in _Settings.Listeners.Tcp.Where(t => t != null))
+                {
+                    Switchboard.Core.Tcp.TcpListenerHost tcpListener = new Switchboard.Core.Tcp.TcpListenerHost(tcpSettings, _TcpProxy, _Logging);
+                    _TcpListeners.Add(tcpListener);
+                    StartListener(tcpSettings.Id, tcpListener.Url, tcpListener.Start);
+                }
+                if (_ManagementService != null) _ManagementService.TcpProxy = _TcpProxy;
+
                 if (_Settings.Management.Enable && _ManagementService != null)
                     StartManagementListener();
                 else
@@ -752,6 +793,11 @@
         private void StopListeners(TimeSpan timeout)
         {
             foreach (GatewayListener listener in _Listeners) listener.StopAccepting();
+
+            // TCP proxy (v7): stop accepting, then drain open connections (endpoint DrainTimeoutMs, capped by the
+            // shutdown timeout) alongside the HTTP requests in flight.
+            foreach (Switchboard.Core.Tcp.TcpListenerHost tcpListener in _TcpListeners) tcpListener.StopAccepting();
+            _TcpProxy?.BeginShutdown(timeout);
             if (_ManagementWebserver != null)
             {
                 try
@@ -770,6 +816,14 @@
                 if (remaining < TimeSpan.Zero) remaining = TimeSpan.Zero;
                 if (!listener.WaitForIdleAsync(remaining).GetAwaiter().GetResult())
                     _Logging?.Warn(_Header + "listener '" + listener.Id + "' still had " + listener.InFlightRequests + " request(s) in flight at shutdown");
+            }
+
+            if (_TcpProxy != null)
+            {
+                TimeSpan tcpRemaining = deadline - DateTime.UtcNow;
+                if (tcpRemaining < TimeSpan.Zero) tcpRemaining = TimeSpan.Zero;
+                if (!_TcpProxy.WaitForIdleAsync(tcpRemaining).GetAwaiter().GetResult())
+                    _Logging?.Warn(_Header + _TcpProxy.OpenConnections + " TCP connection(s) still open at shutdown; closing them");
             }
         }
 

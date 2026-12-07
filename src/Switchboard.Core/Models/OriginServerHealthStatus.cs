@@ -85,6 +85,12 @@ namespace Switchboard.Core.Models
         public List<OriginServerHealthStatus>? Instances { get; set; } = null;
 
         /// <summary>
+        /// Open TCP connections the TCP proxy relays to this origin on this Switchboard instance (v7). For an origin
+        /// expanded from DNS, the sum over its instances. Zero for an HTTP origin.
+        /// </summary>
+        public long TcpConnections { get; set; } = 0;
+
+        /// <summary>
         /// True if the origin server is currently considered healthy.
         /// </summary>
         public bool IsHealthy { get; set; } = false;
@@ -189,12 +195,14 @@ namespace Switchboard.Core.Models
             status.DrainStartedUtc = drainSource?.DrainStartedUtc;
             status.Parent = origin.Parent?.Identifier;
             status.Address = origin.Address?.ToString();
+            status.TcpConnections = origin.TcpConnections;
 
             IReadOnlyList<OriginServer> instances = origin.Instances;
             if (origin.Parent == null && (instances.Count > 0 || origin.Connection.ExpandAddresses))
             {
                 status.Instances = new List<OriginServerHealthStatus>();
                 foreach (OriginServer instance in instances) status.Instances.Add(FromOrigin(instance));
+                status.TcpConnections += status.Instances.Sum(i => i.TcpConnections);
             }
 
             // A HealthFrom follower reports its source's state, read live.

@@ -327,6 +327,7 @@ namespace Switchboard.Core.Services
             InitializeAuthRoutes(webserver, basePath);
             InitializeCacheRoutes(webserver, basePath);
             InitializeDrainRoutes(webserver, basePath);
+            InitializeTcpEndpointRoutes(webserver, basePath);
             InitializeAcmeRoutes(webserver, basePath);
 
             // OpenAPI and Swagger UI for the management API. They are always served under the management base path,
@@ -769,6 +770,15 @@ namespace Switchboard.Core.Services
                     await SendError(ctx, 409, ApiErrorEnum.Conflict,
                         OriginValidator.OriginHasHealthFollowersCode + ": origin '" + existing.Identifier + "' is the HealthFrom source of "
                         + String.Join(", ", followers) + "; change or clear their HealthFrom first.").ConfigureAwait(false);
+                    return;
+                }
+
+                List<string> tcpUsers = await TcpEndpointsUsingOriginAsync(existing.Identifier, ctx.Token).ConfigureAwait(false);
+                if (tcpUsers.Count > 0)
+                {
+                    await SendError(ctx, 409, ApiErrorEnum.Conflict,
+                        TcpEndpointValidator.CodeOriginInUse + ": origin '" + existing.Identifier + "' is used by TCP endpoint(s) "
+                        + String.Join(", ", tcpUsers) + "; remove it from their OriginServers first.").ConfigureAwait(false);
                     return;
                 }
 
@@ -1901,8 +1911,8 @@ namespace Switchboard.Core.Services
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
         }
 
-        // The settings response leaves out the unbounded configuration lists: Endpoints, Origins, and
-        // BlockedHeaders are enumerated through /endpoints, /origins, and /headers instead.
+        // The settings response leaves out the unbounded configuration lists: Endpoints, Origins, BlockedHeaders, and
+        // TcpEndpoints are enumerated through /endpoints, /origins, /headers, and /tcp-endpoints instead.
         private static string SerializeSettingsView(SettingsResponse view)
         {
             System.Text.Json.Nodes.JsonNode? node = JsonSerializer.SerializeToNode(view, _JsonOptions);
@@ -1911,6 +1921,7 @@ namespace Switchboard.Core.Services
                 obj.Remove(nameof(SwitchboardSettings.Endpoints));
                 obj.Remove(nameof(SwitchboardSettings.Origins));
                 obj.Remove(nameof(SwitchboardSettings.BlockedHeaders));
+                obj.Remove(nameof(SwitchboardSettings.TcpEndpoints));
             }
             return node == null ? "{}" : node.ToJsonString(_JsonOptions);
         }
@@ -2138,6 +2149,18 @@ namespace Switchboard.Core.Services
                 return false;
             }
 
+            if (isUpdate && config.Type != OriginTypeEnum.Tcp)
+            {
+                // TCP endpoints relay to Tcp origins only (v7).
+                List<string> tcpUsers = await TcpEndpointsUsingOriginAsync(config.Identifier, ctx.Token).ConfigureAwait(false);
+                if (tcpUsers.Count > 0
+                    && !OriginValidator.CheckEndpointOrigin(OriginTypeEnum.Tcp, tcpUsers[0], config.Identifier, config.Type, out string? tcpCode, out string? tcpMessage))
+                {
+                    await SendBadRequest(ctx, tcpCode + ": " + tcpMessage).ConfigureAwait(false);
+                    return false;
+                }
+            }
+
             if (isUpdate && config.Type != OriginTypeEnum.Http)
             {
                 MappingEnumerationQuery query = EnumerationPager.CreationOrder<MappingEnumerationQuery>();
@@ -2237,6 +2260,7 @@ namespace Switchboard.Core.Services
                 List<OriginServerConfig> origins;
                 List<EndpointRoute> routes;
                 List<EndpointOriginMapping> mappings;
+                List<TcpEndpointConfig> tcpEndpoints;
 
                 ConfigValidationRequest? posted = null;
                 if (ctx.Request.DataAsBytes != null && ctx.Request.DataAsBytes.Length > 0)
@@ -2248,6 +2272,7 @@ namespace Switchboard.Core.Services
                     origins = posted.Origins ?? new List<OriginServerConfig>();
                     routes = posted.Routes ?? new List<EndpointRoute>();
                     mappings = posted.Mappings ?? new List<EndpointOriginMapping>();
+                    tcpEndpoints = posted.TcpEndpoints ?? new List<TcpEndpointConfig>();
                 }
                 else
                 {
@@ -2256,6 +2281,7 @@ namespace Switchboard.Core.Services
                     origins = await LoadAllAsync<EnumerationQuery, OriginServerConfig>(_Client.OriginServers.EnumerateAsync, ctx.Token).ConfigureAwait(false);
                     routes = await LoadAllAsync<RouteEnumerationQuery, EndpointRoute>(_Client.EndpointRoutes.EnumerateAsync, ctx.Token).ConfigureAwait(false);
                     mappings = await LoadAllAsync<MappingEnumerationQuery, EndpointOriginMapping>(_Client.EndpointOriginMappings.EnumerateAsync, ctx.Token).ConfigureAwait(false);
+                    tcpEndpoints = await LoadAllAsync<EnumerationQuery, TcpEndpointConfig>(_Client.TcpEndpoints.EnumerateAsync, ctx.Token).ConfigureAwait(false);
                 }
 
                 List<object> errors = new List<object>();
@@ -2436,6 +2462,27 @@ namespace Switchboard.Core.Services
                             message = "Endpoint '" + endpoint.Identifier + "': " + problem,
                             endpoint = endpoint.Identifier
                         });
+                    }
+                }
+
+                // TCP endpoints (v7): listener, one endpoint per listener, Tcp origins, modes, IP filter. A listener this
+                // instance does not have is a warning (D15: instances sharing a database can run different listeners).
+                Dictionary<string, OriginTypeEnum> tcpOriginTypes = new Dictionary<string, OriginTypeEnum>(StringComparer.Ordinal);
+                foreach (OriginServerConfig origin in origins) tcpOriginTypes[origin.Identifier] = origin.Type;
+                foreach (TcpEndpointConfig tcpEndpoint in tcpEndpoints.Where(t => t != null))
+                {
+                    foreach (ListenerValidationIssue issue in TcpEndpointValidator.Validate(tcpEndpoint, _SwitchboardSettings?.Listeners, tcpOriginTypes, tcpEndpoints, true))
+                    {
+                        object item = new
+                        {
+                            code = issue.Code,
+                            message = issue.Message,
+                            listener = issue.ListenerId,
+                            field = issue.Field,
+                            endpoint = issue.EndpointId
+                        };
+                        if (issue.IsWarning) warnings.Add(item);
+                        else errors.Add(item);
                     }
                 }
 
