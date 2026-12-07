@@ -433,6 +433,26 @@ A list over its [maximum](#embedded-list-limits) is reported as, for example,
 
 Out-of-range numbers are not errors: they are clamped to the documented range.
 
+### Origin Type, HealthFrom, and Labels Errors
+
+An origin's `Type`, `HealthFrom`, and `Labels` are checked against the other origins and mappings. Each
+rejection is a `400 BadRequest` whose `Description` starts with its code, so clients can tell the cases apart:
+
+| Code | Status | When |
+|------|--------|------|
+| `InvalidOriginLabels` | 400 | More than 4 labels, a key that does not match `^[a-z][a-z0-9_]{0,31}$` or names a built-in metric attribute (such as `origin`, `endpoint`, `code`), or a value over 64 characters |
+| `InvalidHealthFrom` | 400 | `HealthFrom` names the origin itself, an origin that does not exist, or an origin with its own `HealthFrom` (one level only); or this origin is itself a `HealthFrom` source |
+| `HttpEndpointRequiresHttpOrigin` | 400 | A mapping from an HTTP endpoint to a `Tcp` origin is created, or a mapped origin is changed to `Tcp` |
+| `OriginHasHealthFollowers` | 409 | Deleting an origin that other origins name in `HealthFrom` |
+
+```json
+{
+  "Error": "BadRequest",
+  "StatusCode": 400,
+  "Description": "InvalidHealthFrom: HealthFrom names origin 'web-2', which takes its health from 'web-1'; only one level is allowed."
+}
+```
+
 ---
 
 ## Endpoints
@@ -637,7 +657,8 @@ POST /_sb/v1.0/origins
 **Request Body:** [OriginServerConfig](#originserverconfig) (`GUID` is derived from `Identifier`)
 
 **Response:** `201 Created` with the created [OriginServerConfig](#originserverconfig); `400` when
-`HealthCheckRules` is invalid (see [Policy Validation Errors](#policy-validation-errors))
+`HealthCheckRules` is invalid (see [Policy Validation Errors](#policy-validation-errors)), or when `Labels` or
+`HealthFrom` is invalid (see [Origin Type, HealthFrom, and Labels Errors](#origin-type-healthfrom-and-labels-errors))
 
 #### Get / Update / Delete Origin Server
 
@@ -648,7 +669,10 @@ DELETE /_sb/v1.0/origins/{guid}
 ```
 
 `GET`/`PUT` return the [OriginServerConfig](#originserverconfig); `DELETE` returns `204 No Content`. `PUT`
-returns `400` when the origin's policies are invalid. Deleting an origin also deletes its endpoint mappings.
+returns `400` when the origin's policies, `Labels`, or `HealthFrom` are invalid, or when it changes `Type` to
+`Tcp` while an HTTP endpoint maps the origin (`HttpEndpointRequiresHttpOrigin`). Deleting an origin also deletes
+its endpoint mappings. `DELETE` returns `409 Conflict` (`OriginHasHealthFollowers`) while other origins name it
+in `HealthFrom`; change or clear their `HealthFrom` first.
 
 #### List Origin Server Health
 
@@ -674,7 +698,8 @@ GET /_sb/v1.0/origins/{guid}/health
 ```
 
 Returns the live health status of a single origin server, addressed by the same deterministic `GUID`
-used for its configuration.
+used for its configuration. For an origin with a `HealthFrom`, `HealthFrom` names the source and every health
+field is the source's, read live.
 
 **Response:** [OriginServerHealthStatus](#originserverhealthstatus) — `400` for a malformed GUID,
 `404` when no origin matches the GUID.
@@ -1366,6 +1391,9 @@ Validates the current configuration, or a proposed one supplied in the request b
 | `InvalidRoutePattern` | error | A route's `UrlPattern` is invalid (for example a catch-all that is not the last segment); the entry also carries `endpoint` and `pattern` |
 | `InvalidEndpointPolicy` | error | An endpoint policy is invalid (CIDR, regex, template variable, CORS, API key, JWT, pinning to an unmapped origin, ...); one entry per problem, with `endpoint` |
 | `InvalidOriginPolicy` | error | An origin's `HealthCheckRules` are invalid (status list, header name, `HostHeader`); one entry per problem, with `origin` |
+| `HttpEndpointRequiresHttpOrigin` | error | A mapping sends an HTTP endpoint to a `Tcp` origin; with `endpoint` and `origin` |
+| `InvalidHealthFrom` | error | An origin's `HealthFrom` is invalid (see [above](#origin-type-healthfrom-and-labels-errors)); with `origin` |
+| `InvalidOriginLabels` | error | An origin's `Labels` are invalid; one entry per problem, with `origin` |
 | `DuplicateOriginAddress` | warning | Two origin identifiers share the same hostname and port |
 
 ---
@@ -1384,6 +1412,9 @@ Validates the current configuration, or a proposed one supplied in the request b
 | `Hostname` | string | Yes | `"localhost"` | Server hostname |
 | `Port` | integer | Yes | 8000 | TCP port (0-65535) |
 | `Ssl` | boolean | No | false | Enable HTTPS |
+| `Type` | string | No | `"Http"` | `Http` or `Tcp`. HTTP endpoints select only `Http` origins. The default health check is an HTTP request for `Http` and a TCP connect (bounded by `HealthCheckRules.TimeoutMs`) for `Tcp`; the other `HealthCheckRules` apply to HTTP checks only |
+| `HealthFrom` | string | No | null | Identifier of another origin whose health, passive ejection, and drain state this origin uses; this origin then runs no health check. The source must exist, must not be this origin, and must not have a `HealthFrom` of its own |
+| `Labels` | object | No | `{}` | Telemetry labels (string to string), added as attributes to this origin's metrics and spans. At most 4; keys match `^[a-z][a-z0-9_]{0,31}$` and may not be a built-in metric attribute name; values up to 64 characters. Stored in the `origin_labels` table |
 | `HealthCheckIntervalMs` | integer | No | 10000 | Health check interval in ms (min: 1000) |
 | `HealthCheckMethod` | string | No | `"HEAD"` | HTTP method for health checks |
 | `HealthCheckUrl` | string | No | `"/"` | URL path for health checks |
@@ -1453,6 +1484,9 @@ Saving an https origin whose certificate files cannot be read is rejected with `
   "Hostname": "api.example.com",
   "Port": 443,
   "Ssl": true,
+  "Type": "Http",
+  "HealthFrom": null,
+  "Labels": { "node_id": "node-a", "zone": "east" },
   "HealthCheckMethod": "GET",
   "HealthCheckUrl": "/health",
   "UnhealthyThreshold": 2,
@@ -1486,6 +1520,8 @@ as input. All timestamps are UTC. Uptime and downtime include the current in-pro
 | `Name` | string | Display name (may be null) |
 | `Hostname` | string | Origin hostname |
 | `Port` | integer | Origin TCP port |
+| `Type` | string | `Http` or `Tcp` |
+| `HealthFrom` | string | Identifier of the origin this origin takes its health from (null when it has its own, or when its `HealthFrom` cannot be followed). When set, every health field below is the source's |
 | `IsHealthy` | boolean | Whether the origin is currently considered healthy |
 | `FirstCheckUtc` | datetime | First health check since startup (null if none yet) |
 | `LastCheckUtc` | datetime | Most recent health check (null if none yet) |

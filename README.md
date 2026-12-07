@@ -2036,6 +2036,17 @@ to log each proxied request or response at Debug level.
 Origin panels treat status code `0` (connection refused, reset, or timed out) as an error alongside 5xx,
 so a backend that is down shows up even though it never returned a status.
 
+**Origin labels.** An origin's `Labels` (at most 4; keys `^[a-z][a-z0-9_]{0,31}$` that are not a built-in
+attribute name such as `origin` or `endpoint`; values up to 64 characters) are added as attributes to the
+`switchboard_origin_*` and `switchboard_lb_*` metrics, to `switchboard_failovers_total` (the labels of the
+origin whose attempt failed), and to proxy spans as `switchboard.origin.label.<key>`. Use them to group origins
+by node, zone, or rack, for example `sum by (node_id) (rate(switchboard_origin_requests_total[5m]))`. The
+Origins and Origin Detail dashboards have a *Node* variable over a `node_id` label; it lists nothing when no
+origin carries one. Labels cost cardinality: every distinct label value is a new series for each of those
+metrics, and `switchboard_failovers_total`, which has only an `endpoint` attribute otherwise, gains one series
+per label combination of the failing origins. Keep values bounded (a node or zone name, not a request id), and
+remember that changing a label starts new series rather than renaming old ones.
+
 The dashboard's **Observability** view (under *Operate*) shows live telemetry status (enabled signals,
 OTLP endpoint, sampling ratio) and cards for Grafana, Prometheus, Loki, and Tempo with their URLs and
 default credentials.
