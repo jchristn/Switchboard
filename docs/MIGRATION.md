@@ -5,6 +5,7 @@ upgrading across several versions, start with the oldest section that applies an
 
 ## Table of Contents
 
+- [Upgrading from v6 to v7](#upgrading-from-v6-to-v7)
 - [Upgrading from v6.0.0 to v6.0.1](#upgrading-from-v600-to-v601)
 - [Migrating from v5.x to v6.0.0](#migrating-from-v5x-to-v600)
   - [Breaking changes in v6.0.0](#breaking-changes-in-v600)
@@ -21,6 +22,15 @@ upgrading across several versions, start with the oldest section that applies an
   - [Configuration Reference](#configuration-reference)
 - [Troubleshooting](#troubleshooting)
 - [Getting Help](#getting-help)
+
+---
+
+## Upgrading from v6 to v7
+
+v7 (in progress on `feature/v7.0`) moves gateway traffic from `Webserver` to a new `Listeners` section and puts
+the management API on a port of its own (9000 by default). A v6 settings file with endpoints does not start
+under v7 until it has a listener. The upgrade has its own guide:
+[V6_TO_V7_MIGRATION.md](V6_TO_V7_MIGRATION.md).
 
 ---
 

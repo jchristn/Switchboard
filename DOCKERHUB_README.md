@@ -60,6 +60,10 @@ or `0` for no limit. See [POLICIES.md](https://github.com/jchristn/switchboard/b
   internationalization in fourteen languages including right-to-left Arabic and Persian)
 - SQLite (the default) or PostgreSQL for configuration storage
 
+> **Upgrading from v6:** the gateway now listens on the ports in `Listeners.Http`, and the management API and
+> dashboard connection move to port 9000. A v6 `sb.json` with endpoints does not start until it has a listener.
+> See the [v6 to v7 upgrade guide](https://github.com/jchristn/switchboard/blob/main/docs/V6_TO_V7_MIGRATION.md).
+
 > **Upgrading from v5:** gateway routes send no CORS headers unless a `Cors` policy is enabled, and
 > `X-Forwarded-For` from untrusted clients is replaced. See the
 > [change log](https://github.com/jchristn/switchboard/blob/main/CHANGELOG.md).

@@ -417,6 +417,9 @@ docker run -p 8000:8000 -p 9000:9000 -v $(pwd)/sb.json:/app/sb.json jchristn77/s
 Visit `http://localhost:8000/` to confirm Switchboard is running. Gateway traffic uses port 8000 (the HTTP
 listener); the management API, OpenAPI document, Swagger UI, and dashboard connection use port 9000.
 
+Upgrading a v6 installation? Read [docs/V6_TO_V7_MIGRATION.md](docs/V6_TO_V7_MIGRATION.md) first: a v6 `sb.json`
+with endpoints needs a `Listeners` section before v7 will start.
+
 ---
 
 ## Installation
@@ -2054,7 +2057,8 @@ Example PostgreSQL configuration:
 }
 ```
 
-See [docs/MIGRATION.md](docs/MIGRATION.md) for migration guide and detailed configuration options.
+See [docs/MIGRATION.md](docs/MIGRATION.md) for migration guide and detailed configuration options, and
+[docs/V6_TO_V7_MIGRATION.md](docs/V6_TO_V7_MIGRATION.md) for the upgrade from v6 to v7.
 
 To run several Switchboard instances on one PostgreSQL database behind a shared address (keepalived, Kubernetes,
 or a cloud load balancer), see [docs/HIGH_AVAILABILITY.md](docs/HIGH_AVAILABILITY.md).
