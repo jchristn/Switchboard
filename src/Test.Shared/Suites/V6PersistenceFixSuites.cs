@@ -701,7 +701,7 @@ namespace Test.Shared
                         await driver.InitializeSchemaAsync();
                         Dictionary<string, int> again = await ((SqliteDatabaseDriver)driver).RemoveOrphanRowsAsync();
                         Check.True(again.Values.All(v => v == 0), "explicit cleanup finds nothing");
-                        Check.Equal(5, again.Count, "every table reported (routes, rewrites, mappings, origin labels, credentials)");
+                        Check.Equal(7, again.Count, "every table reported (routes, rewrites, mappings, origin labels, credentials, TCP endpoint origins and CIDRs)");
                     });
                     await WithDriverAsync(db.DbPath, async (driver, client) =>
                     {

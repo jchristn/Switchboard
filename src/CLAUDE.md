@@ -279,11 +279,12 @@ Settings are configured via JSON files (typically `sb.json`) or programmatically
 - **Endpoints**: API route definitions with authentication groups and URL rewriting
 - **Origins**: Backend server definitions with health check and rate limiting parameters
 - **Listeners** (`Settings/ListenersSettings.cs`): `Http` (`HttpListenerSettings`: Watson `WebserverSettings` plus
-  `Id`; SSL/mTLS, `Protocols`, headers, access control per listener), `Tcp` (`TcpListenerSettings`, model and
-  validation only), `Http[].History` (listener history default); restart required. `ShutdownTimeoutMs` is a
+  `Id`; SSL/mTLS, `Protocols`, headers, access control per listener), `Tcp` (`TcpListenerSettings`, served by
+  `Tcp/TcpListenerHost`), `Http[].History` (listener history default); restart required. `ShutdownTimeoutMs` is a
   deprecated nullable alias applied to `Shutdown.DrainTimeoutMs` by `SwitchboardSettings.ApplyLegacyShutdownTimeout()`
 - **Shutdown** (`Settings/ShutdownSettings.cs`): `ReadinessGraceMs` (0), `DrainTimeoutMs` (10000); applies
   immediately
+- **TcpEndpoints**: TCP endpoints (`TcpEndpoint`); see TCP proxy below
 - **Management**: the management API and its listener (`Hostname` `*`, `Port` 9000, `Ssl`); the deprecated
   `Webserver` section is applied to it by `SwitchboardSettings.ApplyLegacyWebserver()` (fields `Management` sets win)
 - **Logging**: Syslog and file logging configuration
@@ -361,6 +362,48 @@ writes `LivenessUrl` of the management listener (or the first gateway listener w
   instances in place of expanded parents. Instances are never stored.
 - Tests: `V7DrainSuites.cs` (`V7Unit_Drain`, `V7Int_Drain`) and `V7DnsExpansionSuites.cs`
   (`V7Unit_DnsExpansion`, `V7Int_DnsExpansion`, which serves one host name on 127.0.0.1 and ::1).
+
+### TCP proxy (`Switchboard.Core/Tcp`, v7)
+
+Layer 4 relay from `Listeners.Tcp` to origins of `Type` `Tcp`, one `TcpEndpoint` per TCP listener.
+
+- `TcpEndpoint` (runtime, `SwitchboardSettings.TcpEndpoints`) and `Models/TcpEndpointConfig` (API and storage):
+  `Listener`, `OriginServers` (identifiers), `LoadBalancing` (`RoundRobin`, `Random`, `LeastConnections` only),
+  `ConnectTimeoutMs`, `IdleTimeoutMs`, `MaxConnectionLifetimeMs`, `DrainTimeoutMs`, `IpFilter`, `ProxyProtocol`
+  (`TcpProxyProtocolEnum`: `None`, `V2`). Stored in `tcp_endpoints` with typed child tables
+  `tcp_endpoint_origins` and `tcp_endpoint_cidrs` (no JSON, no FK to `origin_servers`;
+  `IDatabaseDriver.ReadTcpEndpointListsAsync`/`ReplaceTcpEndpointListsAsync`), unique index on `listener_id`.
+  Client: `SwitchboardClient.TcpEndpoints` (`ITcpEndpointMethods`, paging in SQL through `EnumerationTable`).
+  `ConfigurationReloadService` reloads them (settings-file endpoints are the baseline, like HTTP endpoints);
+  `SettingsImportService.ImportTcpEndpointAsync` syncs the settings file to the database.
+- `Policies/TcpEndpointValidator`: one code per rule (`TcpEndpointListenerNotFound`, `TcpEndpointListenerNotTcp`,
+  `TcpEndpointListenerInUse`, `TcpEndpointOriginNotFound`, `TcpEndpointLoadBalancingUnsupported`,
+  `TcpEndpointIpFilterInvalid`, ...); origin types through `OriginValidator.CheckEndpointOrigin`. Used by the
+  API, `/config/validate`, and startup warnings. Deleting an origin in use is `409 OriginInUseByTcpEndpoint`.
+- `TcpListenerHost`: one `Socket` listener per `Listeners.Tcp` entry (backlog, `MaxConnections` excess closed and
+  counted, keepalive, `NoDelay`). An `IListenerHost` registered in `SwitchboardDaemon.Drainables`: `StopAccepting`
+  closes the socket and calls `TcpProxyService.DrainListener`, so graceful shutdown and the listener API cover it.
+  A bind failure is a `ListenerConfigurationException` naming the listener.
+- `TcpProxyService` (`SwitchboardDaemon.TcpProxy`): finds the endpoint for a listener, applies `IpFilter`
+  (`IpAddressMatcher`) before origin choice, selects with `TcpOriginSelector` (skips unhealthy, ejected, and
+  draining origins through `StateOwner`; expands DNS instances; `LeastConnections` by
+  `OriginServer.TcpConnections`), connects with `ConnectTimeoutMs` and fails over, records passive ejection on
+  the owner. `OriginServer.TcpConnectionOpened` is called before connect, so `MaxParallelRequests` is a hard cap
+  on open connections (given back on failure). A 200 ms sweep applies idle and lifetime limits and drains
+  (endpoint deleted or moved, origin removed or draining from `DrainStartedUtc`, listener stopped, capped by
+  `Shutdown.DrainTimeoutMs`). `TcpEndpointStatus` reports per-endpoint counts.
+- Relay (`TcpProxyService.RelayAsync`, state in `TcpProxyConnection`): one pump per direction with `ArrayPool`
+  buffers. A FIN on one side shuts down sending on the other socket and the opposite direction continues; a
+  reset or error resets both (linger 0). Connect results go to `TcpOriginSelector.RecordConnectResult`.
+- `ProxyProtocolV2`: binary PROXY v2 header (`PROXY`, `TCP4`/`TCP6`) plus TLV `0xE0` with the listener Id.
+- `Telemetry/TcpTelemetry`: `switchboard_tcp_connections_total` (`outcome`), `switchboard_tcp_active_connections`,
+  `switchboard_tcp_connection_duration_seconds` (`reason`), `switchboard_tcp_bytes_total` (`direction`),
+  `switchboard_tcp_connect_failures_total` (`reason`), with origin labels; accept and connect spans. The client
+  address goes into logs and spans only when `RequestHistory.Enable` is true. No connection history table.
+- Management: `ManagementService.TcpEndpoints.cs` (`/tcp-endpoints` CRUD and enumerate, `/tcp-endpoints/status`;
+  admin only, `{id}` accepts a GUID or identifier). `OriginServerHealthStatus.TcpConnections`.
+- Tests: `V7TcpSuites.cs` (`V7Unit_Tcp`) and `V7TcpSuites.Integration.cs` (`V7Int_Tcp`, real sockets through
+  `Harness/TcpProxyHarness` and `Harness/TcpTestOrigin`).
 
 ### Client Disconnects
 

@@ -454,6 +454,28 @@ export class ApiClient {
     return this.del(`/endpoints/${guid}`);
   }
 
+  // ---- TCP endpoints (admin-only, reads included) ----
+  // Ordering by name or creation; search matches the identifier and name. {id} is the GUID or the identifier.
+  enumerateTcpEndpoints(query = {}) {
+    return this._enumerate('/tcp-endpoints', query);
+  }
+  getTcpEndpoint(id) {
+    return this.get(`/tcp-endpoints/${encodeURIComponent(id)}`);
+  }
+  createTcpEndpoint(data) {
+    return this.post('/tcp-endpoints', data);
+  }
+  updateTcpEndpoint(id, data) {
+    return this.put(`/tcp-endpoints/${encodeURIComponent(id)}`, data);
+  }
+  deleteTcpEndpoint(id) {
+    return this.del(`/tcp-endpoints/${encodeURIComponent(id)}`);
+  }
+  // Live state per TCP endpoint (listener bound, active and draining connections), paged like the list.
+  enumerateTcpEndpointStatus(query = {}) {
+    return this._enumerate('/tcp-endpoints/status', query);
+  }
+
   // ---- Routes ----
   // filters: { endpoint, method }; search matches the URL pattern.
   enumerateRoutes(query = {}) {

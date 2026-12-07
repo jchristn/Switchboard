@@ -82,6 +82,22 @@
         }
 
         /// <summary>
+        /// The TCP proxy (v7): relays connections accepted on the TCP listeners. Never null after construction.
+        /// </summary>
+        public Switchboard.Core.Tcp.TcpProxyService TcpProxy
+        {
+            get => _TcpProxy;
+        }
+
+        /// <summary>
+        /// The running TCP listeners, one per <c>Listeners.Tcp</c> entry, in configuration order. Never null.
+        /// </summary>
+        public IReadOnlyList<Switchboard.Core.Tcp.TcpListenerHost> TcpListeners
+        {
+            get => _TcpListeners;
+        }
+
+        /// <summary>
         /// The instance's readiness, answered on <see cref="Constants.ReadinessPath"/> on every listener:
         /// <see cref="InstanceStateEnum.Starting"/> until the constructor finishes, then ready unless drained through the
         /// management API, and <see cref="InstanceStateEnum.ShuttingDown"/> from <see cref="StopAsync"/> or disposal
@@ -185,6 +201,8 @@
         private AcmeChallengeListener _AcmeListener = null;
         private ConfigurationReloadService _ConfigurationReloadService = null;
         private OriginAddressExpansionService _OriginExpansion = null;
+        private Switchboard.Core.Tcp.TcpProxyService _TcpProxy = null;
+        private List<Switchboard.Core.Tcp.TcpListenerHost> _TcpListeners = new List<Switchboard.Core.Tcp.TcpListenerHost>();
 
         private bool _IsDisposed = false;
 
@@ -270,6 +288,16 @@
 
                     foreach (GatewayListener listener in _Listeners) listener.Dispose();
                     _Listeners.Clear();
+
+                    // TCP proxy (v7): connections still open after the drain in StopListeners are closed here.
+                    foreach (Switchboard.Core.Tcp.TcpListenerHost tcpListener in _TcpListeners)
+                    {
+                        _Drainables.Unregister(tcpListener);
+                        tcpListener.Dispose();
+                    }
+                    _TcpListeners.Clear();
+                    _TcpProxy?.Dispose();
+                    _TcpProxy = null;
 
                     _ManagementWebserver?.Dispose();
                     _ManagementWebserver = null;
@@ -437,12 +465,12 @@
 
             ImportResult result = importService.ImportAsync().GetAwaiter().GetResult();
 
-            if (result.EndpointsImported > 0 || result.OriginsImported > 0 || result.BlockedHeadersImported > 0)
+            if (result.EndpointsImported > 0 || result.OriginsImported > 0 || result.BlockedHeadersImported > 0 || result.TcpEndpointsImported > 0)
             {
                 _Logging.Info(_Header + "import complete: " + result.EndpointsImported + " endpoints, "
                     + result.OriginsImported + " origins, " + result.RoutesImported + " routes, "
                     + result.MappingsImported + " mappings, " + result.RewritesImported + " rewrites, "
-                    + result.BlockedHeadersImported + " blocked headers imported");
+                    + result.BlockedHeadersImported + " blocked headers, " + result.TcpEndpointsImported + " TCP endpoints imported");
             }
 
             if (result.EndpointsSkipped > 0 || result.OriginsSkipped > 0)
@@ -569,6 +597,13 @@
                 _Settings.Listeners,
                 _Settings.Endpoints.Where(e => e != null).Select(e => new KeyValuePair<string, List<string>>(e.Identifier, e.Listeners))))
                 _Logging.Warn(_Header + warning.Message);
+
+            // TCP endpoints (v7): problems are logged; an endpoint whose listener is not here is inactive.
+            Dictionary<string, OriginTypeEnum> originTypes = new Dictionary<string, OriginTypeEnum>(StringComparer.Ordinal);
+            foreach (OriginServer o in _Settings.Origins.Where(o => o != null && !String.IsNullOrEmpty(o.Identifier))) originTypes[o.Identifier] = o.Type;
+            foreach (TcpEndpoint tcpEndpoint in _Settings.TcpEndpoints.Where(t => t != null))
+                foreach (ListenerValidationIssue issue in TcpEndpointValidator.Validate(tcpEndpoint, _Settings.Listeners, originTypes, _Settings.TcpEndpoints, true))
+                    _Logging.Warn(_Header + issue.Code + ": " + issue.Message);
 
             #endregion
 
@@ -702,6 +737,17 @@
                     _Listeners.Add(listener);
                     StartListener(listenerSettings.Id, listener.Url, listener.Start);
                 }
+
+                // TCP listeners (v7): one socket per Listeners.Tcp entry; connections go to the TCP proxy.
+                _TcpProxy = new Switchboard.Core.Tcp.TcpProxyService(_Settings, _Logging);
+                foreach (TcpListenerSettings tcpSettings in _Settings.Listeners.Tcp.Where(t => t != null))
+                {
+                    Switchboard.Core.Tcp.TcpListenerHost tcpListener = new Switchboard.Core.Tcp.TcpListenerHost(tcpSettings, _TcpProxy, _Logging);
+                    _TcpListeners.Add(tcpListener);
+                    StartListener(tcpSettings.Id, tcpListener.Url, tcpListener.Start);
+                    _Drainables.Register(tcpListener);
+                }
+                if (_ManagementService != null) _ManagementService.TcpProxy = _TcpProxy;
 
                 if (_Settings.Management.Enable && _ManagementService != null)
                     StartManagementListener();

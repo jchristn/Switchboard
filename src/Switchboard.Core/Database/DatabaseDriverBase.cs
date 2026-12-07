@@ -370,6 +370,105 @@ namespace Switchboard.Core.Database
             }
         }
 
+        /// <inheritdoc />
+        public virtual async Task<Dictionary<string, TcpEndpointLists>> ReadTcpEndpointListsAsync(IReadOnlyCollection<string> endpointIdentifiers, CancellationToken token = default)
+        {
+            ThrowIfDisposed();
+            ThrowIfNotConnected();
+            ArgumentNullException.ThrowIfNull(endpointIdentifiers);
+
+            Dictionary<string, TcpEndpointLists> result = new Dictionary<string, TcpEndpointLists>(StringComparer.Ordinal);
+            List<KeyValuePair<string, object>> parameters = new List<KeyValuePair<string, object>>();
+            List<string> names = new List<string>();
+            foreach (string identifier in endpointIdentifiers)
+            {
+                if (String.IsNullOrEmpty(identifier)) continue;
+                names.Add(AddParameter(parameters, identifier));
+            }
+            if (names.Count == 0) return result;
+
+            string inList = String.Join(", ", names);
+            string[] queries = new string[]
+            {
+                "SELECT endpoint_identifier, origin_identifier FROM tcp_endpoint_origins WHERE endpoint_identifier IN (" + inList + ") ORDER BY endpoint_identifier, sort_order",
+                "SELECT endpoint_identifier, cidr FROM tcp_endpoint_cidrs WHERE endpoint_identifier IN (" + inList + ") ORDER BY endpoint_identifier, sort_order"
+            };
+
+            for (int i = 0; i < queries.Length; i++)
+            {
+                using (DbCommand cmd = await CreateEnumerationCommandAsync(token).ConfigureAwait(false))
+                {
+                    cmd.CommandText = queries[i];
+                    ApplyParameters(cmd, parameters);
+                    using (DbDataReader reader = await cmd.ExecuteReaderAsync(token).ConfigureAwait(false))
+                    {
+                        while (await reader.ReadAsync(token).ConfigureAwait(false))
+                        {
+                            string endpoint = reader.GetString(0);
+                            if (!result.TryGetValue(endpoint, out TcpEndpointLists? lists))
+                            {
+                                lists = new TcpEndpointLists();
+                                result[endpoint] = lists;
+                            }
+                            if (i == 0) lists.Origins.Add(reader.GetString(1));
+                            else lists.Cidrs.Add(reader.GetString(1));
+                        }
+                    }
+                }
+            }
+
+            return result;
+        }
+
+        /// <inheritdoc />
+        public virtual async Task ReplaceTcpEndpointListsAsync(string endpointIdentifier, IReadOnlyList<string>? origins, IReadOnlyList<string>? cidrs, CancellationToken token = default)
+        {
+            ThrowIfDisposed();
+            ThrowIfNotConnected();
+            if (String.IsNullOrEmpty(endpointIdentifier)) throw new ArgumentNullException(nameof(endpointIdentifier));
+
+            // One command holds the deletes and the inserts, so the lists change together.
+            List<KeyValuePair<string, object>> parameters = new List<KeyValuePair<string, object>>();
+            string endpoint = AddParameter(parameters, endpointIdentifier);
+            List<string> statements = new List<string>
+            {
+                "DELETE FROM tcp_endpoint_origins WHERE endpoint_identifier = " + endpoint,
+                "DELETE FROM tcp_endpoint_cidrs WHERE endpoint_identifier = " + endpoint
+            };
+
+            if (origins != null)
+            {
+                HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
+                int order = 0;
+                foreach (string origin in origins)
+                {
+                    if (String.IsNullOrEmpty(origin) || !seen.Add(origin)) continue;
+                    statements.Add("INSERT INTO tcp_endpoint_origins (endpoint_identifier, origin_identifier, sort_order) VALUES ("
+                        + endpoint + ", " + AddParameter(parameters, origin) + ", " + AddParameter(parameters, order) + ")");
+                    order++;
+                }
+            }
+
+            if (cidrs != null)
+            {
+                int order = 0;
+                foreach (string cidr in cidrs)
+                {
+                    if (String.IsNullOrWhiteSpace(cidr)) continue;
+                    statements.Add("INSERT INTO tcp_endpoint_cidrs (endpoint_identifier, sort_order, cidr) VALUES ("
+                        + endpoint + ", " + AddParameter(parameters, order) + ", " + AddParameter(parameters, cidr.Trim()) + ")");
+                    order++;
+                }
+            }
+
+            using (DbCommand cmd = await CreateEnumerationCommandAsync(token).ConfigureAwait(false))
+            {
+                cmd.CommandText = String.Join("; ", statements);
+                ApplyParameters(cmd, parameters);
+                await cmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+            }
+        }
+
         /// <summary>
         /// Dispose of the database driver.
         /// </summary>
@@ -404,6 +503,42 @@ namespace Switchboard.Core.Database
             if (!String.IsNullOrEmpty(value) && Enum.TryParse(value, true, out OriginTypeEnum parsed) && Enum.IsDefined(parsed))
                 return parsed;
             return OriginTypeEnum.Http;
+        }
+
+        /// <summary>
+        /// Parse a stored load-balancing mode. Null, empty, or unknown text is <see cref="LoadBalancingMode.RoundRobin"/>.
+        /// </summary>
+        /// <param name="value">Stored value; may be null.</param>
+        /// <returns>Mode.</returns>
+        protected static LoadBalancingMode ParseLoadBalancing(string? value)
+        {
+            if (!String.IsNullOrEmpty(value) && Enum.TryParse(value, true, out LoadBalancingMode parsed) && Enum.IsDefined(parsed))
+                return parsed;
+            return LoadBalancingMode.RoundRobin;
+        }
+
+        /// <summary>
+        /// Parse a stored PROXY protocol setting. Null, empty, or unknown text is <see cref="TcpProxyProtocolEnum.None"/>.
+        /// </summary>
+        /// <param name="value">Stored value; may be null.</param>
+        /// <returns>Setting.</returns>
+        protected static TcpProxyProtocolEnum ParseProxyProtocol(string? value)
+        {
+            if (!String.IsNullOrEmpty(value) && Enum.TryParse(value, true, out TcpProxyProtocolEnum parsed) && Enum.IsDefined(parsed))
+                return parsed;
+            return TcpProxyProtocolEnum.None;
+        }
+
+        /// <summary>
+        /// Parse a stored IP filter mode. Null, empty, or unknown text is <see cref="Policies.IpFilterModeEnum.Allow"/>.
+        /// </summary>
+        /// <param name="value">Stored value; may be null.</param>
+        /// <returns>Mode.</returns>
+        protected static Policies.IpFilterModeEnum ParseIpFilterMode(string? value)
+        {
+            if (!String.IsNullOrEmpty(value) && Enum.TryParse(value, true, out Policies.IpFilterModeEnum parsed) && Enum.IsDefined(parsed))
+                return parsed;
+            return Policies.IpFilterModeEnum.Allow;
         }
 
         /// <summary>

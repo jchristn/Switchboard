@@ -1,0 +1,237 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import en from '../../i18n/locales/en/translation.json';
+
+const mocks = vi.hoisted(() => ({
+  auth: { apiClient: null, isAdmin: true },
+  app: { showSuccess: () => {}, showError: () => {} },
+}));
+
+vi.mock('../../context/AuthContext', () => ({ useAuth: () => mocks.auth }));
+vi.mock('../../context/AppContext', () => ({ useApp: () => mocks.app }));
+
+import TcpEndpointsView, {
+  tcpEndpointToForm,
+  validateTcpEndpoint,
+  buildTcpEndpointPayload,
+  duplicateTcpEndpoint,
+  tcpListenersFromEnumeration,
+} from './TcpEndpointsView';
+import { page, pagedFrom } from '../../test/enumeration';
+
+const type = (el, value) => fireEvent.change(el, { target: { value } });
+const t = (key, opts) => `${key}${opts ? JSON.stringify(opts) : ''}`;
+
+function record(overrides = {}) {
+  return {
+    guid: 'g-redis',
+    identifier: 'redis',
+    name: 'Redis cache',
+    listener: 'resp',
+    originServers: ['redis-a', 'redis-b'],
+    loadBalancing: 'LeastConnections',
+    connectTimeoutMs: 5000,
+    idleTimeoutMs: 0,
+    maxConnectionLifetimeMs: 0,
+    drainTimeoutMs: 30000,
+    ipFilter: { enabled: true, mode: 'Allow', cidrs: ['10.0.0.0/8'] },
+    proxyProtocol: 'V2',
+    createdUtc: '2026-12-01T00:00:00Z',
+    modifiedUtc: '2026-12-02T00:00:00Z',
+    ...overrides,
+  };
+}
+
+const LISTENERS = [
+  { id: 'web', type: 'Http', address: '0.0.0.0', port: 8000 },
+  { id: 'resp', type: 'Tcp', address: '0.0.0.0', port: 6379 },
+  { id: 'pg', type: 'Tcp', address: '0.0.0.0', port: 5432 },
+];
+
+const ORIGINS = [
+  { guid: 'o1', identifier: 'redis-a', name: 'Redis A', type: 'Tcp', hostname: '10.0.0.1', port: 6379 },
+  { guid: 'o2', identifier: 'web-1', name: 'Web 1', type: 'Http', hostname: '10.0.0.2', port: 80 },
+  { guid: 'o3', identifier: 'redis-c', name: 'Redis C', type: 'Tcp', hostname: '10.0.0.3', port: 6379 },
+];
+
+function client(records = [record()]) {
+  return {
+    enumerateTcpEndpoints: vi.fn(pagedFrom(records)),
+    enumerateTcpEndpointStatus: vi.fn().mockResolvedValue(
+      page([{ guid: 'g-redis', identifier: 'redis', listener: 'resp', listenerActive: true, activeConnections: 7, drainingConnections: 2 }])
+    ),
+    enumerateListeners: vi.fn().mockResolvedValue(page(LISTENERS)),
+    enumerateOrigins: vi.fn(pagedFrom(ORIGINS)),
+    createTcpEndpoint: vi.fn().mockResolvedValue(record()),
+    updateTcpEndpoint: vi.fn().mockResolvedValue(record()),
+    deleteTcpEndpoint: vi.fn().mockResolvedValue(null),
+  };
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  mocks.auth.isAdmin = true;
+});
+
+describe('TcpEndpointsView', () => {
+  it('renders rows from the enumeration with live connection counts and header tooltips', async () => {
+    const c = client();
+    mocks.auth.apiClient = c;
+    render(<TcpEndpointsView />);
+    const row = (await screen.findByText('Redis cache')).closest('tr');
+    expect(within(row).getByText('redis')).toBeInTheDocument();
+    expect(within(row).getByText('resp')).toHaveAttribute('title', 'Bound to TCP listener resp.');
+    expect(within(row).getByText('redis-a, redis-b')).toBeInTheDocument();
+    expect(within(row).getByText(en.endpoints.leastConnections)).toBeInTheDocument();
+    expect(within(row).getByText(en.tcpEndpoints.proxyV2)).toHaveAttribute('title', en.tcpEndpoints.proxyV2Tip);
+    expect(await within(row).findByText('7')).toHaveAttribute('title', '7 open connections, 2 draining.');
+    document.querySelectorAll('th[scope="col"]').forEach((th) => expect(th.getAttribute('title')).toBeTruthy());
+    expect(c.enumerateTcpEndpoints.mock.calls[0][0]).toMatchObject({ page: 1, pageSize: 25 });
+    expect(c.enumerateTcpEndpointStatus.mock.calls[0][0]).toMatchObject({ page: 1, pageSize: 25 });
+  });
+
+  it('pages on the server through the pager above the table', async () => {
+    const records = Array.from({ length: 30 }, (_, i) =>
+      record({ guid: `g-${i}`, identifier: `tcp-${String(i).padStart(2, '0')}`, name: `Endpoint ${String(i).padStart(2, '0')}` })
+    );
+    const c = client(records);
+    mocks.auth.apiClient = c;
+    render(<TcpEndpointsView />);
+    await screen.findByText('Endpoint 00');
+    expect(screen.getByText('Showing 1-25 of 30')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: en.table.nextPage }));
+    await waitFor(() => expect(c.enumerateTcpEndpoints.mock.calls.at(-1)[0].page).toBe(2));
+    expect(await screen.findByText('Endpoint 29')).toBeInTheDocument();
+  });
+
+  it('offers View, Duplicate, View JSON, Edit, and Delete in the row menu', async () => {
+    mocks.auth.apiClient = client();
+    render(<TcpEndpointsView />);
+    const row = (await screen.findByText('Redis cache')).closest('tr');
+    fireEvent.click(within(row).getByRole('button', { name: 'Actions for TCP endpoint Redis cache' }));
+    const items = screen.getAllByRole('menuitem').map((el) => el.textContent);
+    expect(items).toEqual(['View', 'Duplicate', 'View JSON', 'Edit', 'Delete']);
+  });
+
+  it('lists only TCP listeners and only TCP origins in the form', async () => {
+    const c = client();
+    mocks.auth.apiClient = c;
+    render(<TcpEndpointsView />);
+    await screen.findByText('Redis cache');
+    fireEvent.click(screen.getByRole('button', { name: /Add TCP Endpoint/ }));
+    const dialog = await screen.findByRole('dialog');
+
+    const listener = within(dialog).getByLabelText(en.tcpEndpoints.listener);
+    await waitFor(() => expect(within(listener).getAllByRole('option')).toHaveLength(3));
+    const listenerOptions = within(listener).getAllByRole('option').map((o) => o.value);
+    expect(listenerOptions).toEqual(['', 'resp', 'pg']);
+
+    const lb = within(dialog).getByLabelText(en.tcpEndpoints.loadBalancing);
+    expect(within(lb).getAllByRole('option').map((o) => o.value)).toEqual(['RoundRobin', 'Random', 'LeastConnections']);
+
+    fireEvent.focus(within(dialog).getByRole('combobox', { name: en.tcpEndpoints.selectOrigin }));
+    const options = await screen.findAllByRole('option', { name: /Redis/ });
+    expect(options.map((o) => o.textContent)).toEqual(['Redis A (redis-a)10.0.0.1:6379', 'Redis C (redis-c)10.0.0.3:6379']);
+    expect(screen.queryByText('Web 1 (web-1)')).not.toBeInTheDocument();
+  });
+
+  it('creates an endpoint with the picked listener, origin, and IP filter', async () => {
+    const c = client();
+    mocks.auth.apiClient = c;
+    render(<TcpEndpointsView />);
+    await screen.findByText('Redis cache');
+    fireEvent.click(screen.getByRole('button', { name: /Add TCP Endpoint/ }));
+    const dialog = await screen.findByRole('dialog');
+    type(within(dialog).getByLabelText(en.tcpEndpoints.identifier), 'pg');
+    const listener = within(dialog).getByLabelText(en.tcpEndpoints.listener);
+    await waitFor(() => expect(within(listener).getAllByRole('option')).toHaveLength(3));
+    type(listener, 'pg');
+    fireEvent.focus(within(dialog).getByRole('combobox', { name: en.tcpEndpoints.selectOrigin }));
+    fireEvent.click(await screen.findByRole('option', { name: /Redis C/ }));
+    expect(within(dialog).getByText('redis-c')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByLabelText(en.tcpEndpoints.ipFilterEnabled));
+    type(within(dialog).getByLabelText(en.tcpEndpoints.ipFilterMode), 'Deny');
+    type(within(dialog).getByRole('textbox', { name: en.tcpEndpoints.addCidr }), '192.168.0.0/16');
+    fireEvent.click(within(dialog).getByRole('button', { name: en.tcpEndpoints.addCidr }));
+    type(within(dialog).getByLabelText(en.tcpEndpoints.proxyProtocol), 'V2');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
+    await waitFor(() => expect(c.createTcpEndpoint).toHaveBeenCalledTimes(1));
+    expect(c.createTcpEndpoint.mock.calls[0][0]).toMatchObject({
+      identifier: 'pg',
+      name: null,
+      listener: 'pg',
+      originServers: ['redis-c'],
+      loadBalancing: 'RoundRobin',
+      connectTimeoutMs: 5000,
+      ipFilter: { enabled: true, mode: 'Deny', cidrs: ['192.168.0.0/16'] },
+      proxyProtocol: 'V2',
+    });
+  });
+
+  it('shows the server error message, code included, in the form', async () => {
+    const c = client();
+    c.updateTcpEndpoint = vi.fn().mockRejectedValue(new Error('TcpEndpointListenerInUse: listener resp already serves endpoint other'));
+    mocks.auth.apiClient = c;
+    render(<TcpEndpointsView />);
+    fireEvent.click(await screen.findByText('Redis cache'));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Update' }));
+    expect(await within(dialog).findByText(/TcpEndpointListenerInUse: listener resp already serves/)).toBeInTheDocument();
+  });
+
+  it('deletes through the in-app confirm dialog', async () => {
+    const c = client();
+    mocks.auth.apiClient = c;
+    const confirmSpy = vi.spyOn(window, 'confirm');
+    render(<TcpEndpointsView />);
+    const row = (await screen.findByText('Redis cache')).closest('tr');
+    fireEvent.click(within(row).getByRole('button', { name: 'Actions for TCP endpoint Redis cache' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Delete/ }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(en.tcpEndpoints.deleteTitle)).toBeInTheDocument();
+    expect(c.deleteTcpEndpoint).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(c.deleteTcpEndpoint).toHaveBeenCalledWith('g-redis'));
+    expect(confirmSpy).not.toHaveBeenCalled();
+    confirmSpy.mockRestore();
+  });
+
+  it('hides write actions from read-only principals', async () => {
+    mocks.auth.isAdmin = false;
+    mocks.auth.apiClient = client();
+    render(<TcpEndpointsView />);
+    const row = (await screen.findByText('Redis cache')).closest('tr');
+    expect(screen.queryByRole('button', { name: /Add TCP Endpoint/ })).not.toBeInTheDocument();
+    fireEvent.click(within(row).getByRole('button', { name: 'Actions for TCP endpoint Redis cache' }));
+    expect(screen.getAllByRole('menuitem').map((el) => el.textContent)).toEqual(['View', 'View JSON']);
+  });
+});
+
+describe('TCP endpoint form model', () => {
+  it('fills defaults, validates ranges, and builds the payload', () => {
+    const empty = tcpEndpointToForm(null);
+    expect(empty).toMatchObject({ loadBalancing: 'RoundRobin', connectTimeoutMs: 5000, drainTimeoutMs: 30000, proxyProtocol: 'None' });
+    const problems = validateTcpEndpoint({ ...empty, connectTimeoutMs: 50 }, t);
+    expect(problems.some((e) => e.startsWith('policies.v.required'))).toBe(true);
+    expect(problems.some((e) => e.startsWith('tcpEndpoints.vListener'))).toBe(true);
+    expect(problems.some((e) => e.startsWith('tcpEndpoints.vOrigins'))).toBe(true);
+    expect(problems.some((e) => e.startsWith('policies.v.range'))).toBe(true);
+    expect(validateTcpEndpoint(tcpEndpointToForm(record()), t)).toEqual([]);
+
+    const payload = buildTcpEndpointPayload({ ...tcpEndpointToForm(record()), name: '  ', idleTimeoutMs: '60000' });
+    expect(payload).toMatchObject({ name: null, idleTimeoutMs: 60000, guid: 'g-redis' });
+  });
+
+  it('duplicates without server-assigned members', () => {
+    const copy = duplicateTcpEndpoint(record());
+    expect(copy.identifier).toBe('redis-copy');
+    expect(copy.guid).toBeUndefined();
+    expect(copy.createdUtc).toBeUndefined();
+    expect(copy.originServers).toEqual(['redis-a', 'redis-b']);
+  });
+
+  it('keeps only TCP listeners', () => {
+    expect(tcpListenersFromEnumeration(page(LISTENERS)).map((l) => l.id)).toEqual(['resp', 'pg']);
+    expect(tcpListenersFromEnumeration(null)).toBeNull();
+  });
+});

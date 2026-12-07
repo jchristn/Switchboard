@@ -69,6 +69,11 @@ namespace Switchboard.Core.Client
         public IAcmeRecordMethods AcmeRecords { get; }
 
         /// <summary>
+        /// TCP endpoint operations (<c>tcp_endpoints</c> with its origin and IP filter child tables).
+        /// </summary>
+        public ITcpEndpointMethods TcpEndpoints { get; }
+
+        /// <summary>
         /// Gets the underlying database driver.
         /// </summary>
         public IDatabaseDriver Database => _Database;
@@ -128,6 +133,7 @@ namespace Switchboard.Core.Client
             Credentials = new CredentialMethods(_Database, () => _TokenCipher);
             RequestHistory = new RequestHistoryMethods(_Database);
             AcmeRecords = new AcmeRecordMethods(_Database);
+            TcpEndpoints = new TcpEndpointMethods(_Database);
         }
 
         /// <summary>

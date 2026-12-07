@@ -240,7 +240,8 @@ GET  /_sb/v1.0/origins/{id}/drain      drain state and work in flight
 `{id}` is the origin's GUID or its identifier (URL-encoded). The GET answer, `OriginDrainStatus`, carries
 `Draining`, `DrainStartedUtc`, `InFlightRequests`, `TcpConnections`, and `Idle` (true when both counts are 0).
 The counts are this Switchboard instance's own, so a script polls every instance it runs. `TcpConnections`
-stays 0 until the TCP proxy reports its connections.
+counts open connections relayed by the TCP proxy; a draining origin's TCP connections get the TCP endpoint's
+`DrainTimeoutMs` (counted from `DrainStartedUtc`) and are then closed (see [TCP selection](#tcp-selection)).
 
 - The state is stored with the origin (`draining` and `drain_started_utc` columns), so it survives a restart,
   and other Switchboard instances sharing the database apply it on their next configuration reload (the
@@ -326,6 +327,35 @@ file that does it is reported at startup and the origin is skipped by selection.
 follows the type: an HTTP request for `Http`, a TCP connect to `Hostname:Port` for `Tcp`. A TCP connect check
 uses `HealthCheckRules.TimeoutMs` as its connect timeout; the other `HealthCheckRules` apply to HTTP checks
 only, and a `Tcp` origin's `HealthCheckUrl` and `HealthCheckMethod` are ignored.
+
+## TCP selection
+
+TCP endpoints (v7, `TcpEndpoints`; see the README's TCP Proxy section) pick an origin once per connection, from
+their `OriginServers` list of `Tcp` origins. The pipeline is much shorter than HTTP's: no pinning, canary,
+affinity, priority tiers, weights, or slow start.
+
+1. **Candidates**: each listed origin of `Type` `Tcp` (an origin expanded from DNS contributes its instances), in
+   list order, keeping only those that are healthy, not ejected, not draining (all read through the
+   `HealthFrom` source), and below `MaxParallelRequests` open TCP connections.
+2. **Order** by `LoadBalancing`:
+
+| Mode | Behavior |
+|------|----------|
+| `RoundRobin` (default) | Rotates the candidate list one step per connection. |
+| `Random` | Shuffles the candidates. |
+| `LeastConnections` | Sorts by open TCP connections (this instance's count), rotating among ties. |
+
+   `PowerOfTwoChoices`, `Weighted`, and `LatencyBased` are rejected for TCP endpoints
+   (`TcpEndpointLoadBalancingUnsupported`).
+3. **Connect** to each candidate in order with `ConnectTimeoutMs` (default 5000). A refused, timed-out, or
+   failed connect is a passive health failure on the origin (counting toward `MaxFailures` and ejection) and
+   fails over to the next candidate. A success resets the failure count. When none connects, the client is
+   closed and `switchboard_tcp_connections_total` counts `no_origin`.
+
+The connection slot on the origin is taken before connecting, so `MaxParallelRequests` is a hard cap on open
+TCP connections per origin (and per instance of an expanded origin); a failed connect gives it back. Once
+relayed, a connection stays on its origin until it closes, hits `IdleTimeoutMs` or `MaxConnectionLifetimeMs`,
+or is drained.
 
 ## Retries and failover
 

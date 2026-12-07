@@ -65,6 +65,17 @@
         }
 
         /// <summary>
+        /// TCP endpoints: where the connections accepted on each TCP listener are relayed (at most one per listener).
+        /// Entries in the settings file are synced to the database at startup, like <see cref="Endpoints"/>; the
+        /// database copy is merged in on every configuration reload. Default is empty. Null sets an empty list. Never null.
+        /// </summary>
+        public List<TcpEndpoint> TcpEndpoints
+        {
+            get => _TcpEndpoints;
+            set => _TcpEndpoints = value ?? new List<TcpEndpoint>();
+        }
+
+        /// <summary>
         /// List of blocked headers.  These headers are not forwarded from incoming requests to origin servers.
         /// </summary>
         public List<string> BlockedHeaders
@@ -336,6 +347,7 @@
         private LoggingSettings _Logging = new LoggingSettings();
         private List<ApiEndpoint> _Endpoints = new List<ApiEndpoint>();
         private List<OriginServer> _Origins = new List<OriginServer>();
+        private List<TcpEndpoint> _TcpEndpoints = new List<TcpEndpoint>();
         private WebserverSettings _Webserver = null;
         private ListenersSettings _Listeners = new ListenersSettings();
         private OpenApiDocumentSettings _OpenApi = new OpenApiDocumentSettings();

@@ -25,6 +25,7 @@ below match exactly what the server sends and accepts.
   - [Users](#users)
   - [Credentials](#credentials)
   - [Request History](#request-history)
+  - [TCP Endpoints](#tcp-endpoints)
   - [Listeners](#listeners)
   - [Instance](#instance)
   - [Settings](#settings)
@@ -461,6 +462,27 @@ rejection is a `400 BadRequest` whose `Description` starts with its code, so cli
 }
 ```
 
+### TCP Endpoint Errors
+
+TCP endpoints (see [TCP Endpoints](#tcp-endpoints)) are checked against the listeners and origins. Each rejection's
+`Description` starts with its code:
+
+| Code | Status | When |
+|------|--------|------|
+| `TcpEndpointIdentifierInvalid` | 400 | `Identifier` is empty or longer than 255 characters |
+| `TcpEndpointExists` | 409 | Create with an `Identifier` that already exists |
+| `TcpEndpointListenerRequired` | 400 | `Listener` is empty |
+| `TcpEndpointListenerNotFound` | 400 | `Listener` names no listener in this instance's settings (a warning in `/config/validate`, since another instance sharing the database may run it) |
+| `TcpEndpointListenerNotTcp` | 400 | `Listener` names an HTTP listener |
+| `TcpEndpointListenerInUse` | 409 | Another TCP endpoint already serves the listener (one endpoint per TCP listener) |
+| `TcpEndpointOriginsRequired` | 400 | `OriginServers` is empty |
+| `TcpEndpointOriginsInvalid` | 400 | `OriginServers` has more than 64 entries or names an origin twice |
+| `TcpEndpointOriginNotFound` | 400 | An entry of `OriginServers` names no origin |
+| `TcpEndpointRequiresTcpOrigin` | 400 | An entry of `OriginServers` names an origin whose `Type` is `Http`, or an origin a TCP endpoint uses is changed to `Http` |
+| `TcpEndpointLoadBalancingUnsupported` | 400 | `LoadBalancing` is not `RoundRobin`, `Random`, or `LeastConnections` |
+| `TcpEndpointIpFilterInvalid` | 400 | An `IpFilter.Cidrs` entry is not an address or CIDR range |
+| `OriginInUseByTcpEndpoint` | 409 | Deleting an origin that a TCP endpoint lists |
+
 ---
 
 ## Endpoints
@@ -695,7 +717,9 @@ DELETE /_sb/v1.0/origins/{guid}
 returns `400` when the origin's policies, `Labels`, or `HealthFrom` are invalid, or when it changes `Type` to
 `Tcp` while an HTTP endpoint maps the origin (`HttpEndpointRequiresHttpOrigin`). Deleting an origin also deletes
 its endpoint mappings. `DELETE` returns `409 Conflict` (`OriginHasHealthFollowers`) while other origins name it
-in `HealthFrom`; change or clear their `HealthFrom` first.
+in `HealthFrom`; change or clear their `HealthFrom` first. It also returns `409 Conflict`
+(`OriginInUseByTcpEndpoint`) while a TCP endpoint lists the origin. Changing the `Type` of an origin a TCP
+endpoint uses to `Http` is `400` (`TcpEndpointRequiresTcpOrigin`).
 
 #### Drain an Origin Server
 
@@ -1190,6 +1214,94 @@ response wrapper and buckets are **camelCase**:
 
 ---
 
+### TCP Endpoints
+
+A TCP endpoint relays raw TCP connections arriving on one `Listeners.Tcp` listener to origins of `Type` `Tcp` (see
+the README's [TCP Proxy](README.md#tcp-proxy) section). Every route requires an admin credential. Changes reach
+the proxy within a few seconds (configuration reload), and connections already open on a changed or deleted
+endpoint get its `DrainTimeoutMs` before they are closed.
+
+#### List / Create
+
+```
+GET  /_sb/v1.0/tcp-endpoints              (enumeration parameters)
+POST /_sb/v1.0/tcp-endpoints/enumerate    (enumeration query body)
+POST /_sb/v1.0/tcp-endpoints
+```
+
+Accepts the [enumeration parameters](#enumeration). `search` matches Identifier, Name, and Listener. Page by
+`skip` or by `continuationToken`, like every other collection:
+
+```
+GET /_sb/v1.0/tcp-endpoints?maxResults=50&ordering=NameAscending
+GET /_sb/v1.0/tcp-endpoints?maxResults=50&skip=50
+GET /_sb/v1.0/tcp-endpoints?maxResults=50&continuationToken=<ContinuationToken of the previous page>
+```
+
+**Response:** [EnumerationResult](#response) of [TcpEndpointConfig](#tcpendpointconfig), or `201` with the created
+[TcpEndpointConfig](#tcpendpointconfig). Create returns `400` or `409` with a code from
+[TCP Endpoint Errors](#tcp-endpoint-errors).
+
+```http
+POST /_sb/v1.0/tcp-endpoints
+Content-Type: application/json
+
+{
+  "Identifier": "resp",
+  "Name": "Redis",
+  "Listener": "resp",
+  "OriginServers": [ "redis-1", "redis-2" ],
+  "LoadBalancing": "LeastConnections",
+  "ConnectTimeoutMs": 2000,
+  "IdleTimeoutMs": 0,
+  "DrainTimeoutMs": 30000,
+  "IpFilter": { "Enabled": true, "Mode": "Allow", "Cidrs": [ "10.0.0.0/8" ] },
+  "ProxyProtocol": "V2"
+}
+```
+
+#### Get / Update / Delete
+
+```
+GET    /_sb/v1.0/tcp-endpoints/{id}
+PUT    /_sb/v1.0/tcp-endpoints/{id}
+DELETE /_sb/v1.0/tcp-endpoints/{id}
+```
+
+`{id}` is the endpoint's `GUID` or its `Identifier` (URL-encoded). `GET` and `PUT` return the
+[TcpEndpointConfig](#tcpendpointconfig) (`PUT` validates like create and keeps the stored identifier);
+`DELETE` returns `204 No Content`. `404` when no endpoint matches. An endpoint defined in the settings file is
+the baseline: deleting its database copy takes effect after a restart, as for HTTP endpoints.
+
+#### Live State
+
+```
+GET  /_sb/v1.0/tcp-endpoints/status
+POST /_sb/v1.0/tcp-endpoints/status/enumerate
+```
+
+The connections each TCP endpoint has open on this instance. Accepts the [enumeration parameters](#enumeration);
+`search` matches Identifier, Name, and Listener, and the Created orderings sort by Identifier.
+
+**Response:** [EnumerationResult](#response) of [TcpEndpointStatus](#tcpendpointstatus)
+
+```json
+{
+  "Identifier": "resp",
+  "GUID": "5c1f3c53-3f4e-5a4e-9d36-0b3f6f1f2e11",
+  "Name": "Redis",
+  "Listener": "resp",
+  "ListenerActive": true,
+  "ActiveConnections": 412,
+  "DrainingConnections": 0
+}
+```
+
+Per-origin counts are `TcpConnections` in [OriginServerHealthStatus](#originserverhealthstatus) and
+[OriginDrainStatus](#origindrainstatus).
+
+---
+
 ### Listeners
 
 The HTTP and TCP listeners this instance runs, read only. Listeners come from the `Listeners` section of the
@@ -1291,7 +1403,8 @@ settings file has one), plus two **camelCase** metadata arrays.
 
 The unbounded configuration lists `Endpoints`, `Origins`, and `BlockedHeaders` are not included (since
 v6.0.0); read them page by page from `GET /endpoints`, `GET /origins`, and `GET /headers` (see
-[Enumeration](#enumeration)). The metadata arrays are:
+[Enumeration](#enumeration)). `TcpEndpoints` (v7) is not included either; read it from `GET /tcp-endpoints`.
+The metadata arrays are:
 
 - `restartRequiredSettings` — dotted paths that only take effect after a restart
 - `runtimeEditableSettings` — dotted paths that apply immediately
@@ -1341,7 +1454,7 @@ The `Listeners` block (restart required; see the README, [Listeners](README.md#l
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `Listeners.Http` | array | `[]` | HTTP listeners: Watson `WebserverSettings` (`Hostname`, `Port`, `Ssl`, `Protocols`, `IO`, ...) plus `Id` (letters, digits, `-`, `_`, up to 64; unique across HTTP and TCP) |
-| `Listeners.Tcp` | array | `[]` | TCP listeners: `Id`, `IpAddress` (`"0.0.0.0"`), `Port`, `Backlog` (512, 1-65535), `MaxConnections` (0 for no limit), `KeepAlive` (true), `KeepAliveTimeSeconds` (60), `KeepAliveIntervalSeconds` (10), `KeepAliveRetryCount` (5), `NoDelay` (true). Validated; not yet served |
+| `Listeners.Tcp` | array | `[]` | TCP listeners: `Id`, `IpAddress` (`"0.0.0.0"`), `Port`, `Backlog` (512, 1-65535), `MaxConnections` (0 for no limit), `KeepAlive` (true), `KeepAliveTimeSeconds` (60), `KeepAliveIntervalSeconds` (10), `KeepAliveRetryCount` (5), `NoDelay` (true). Each is served by at most one [TCP endpoint](#tcp-endpoints) |
 | `Listeners.Http[].History` | object | null | Request history default (`Enabled`, `SampleRate`, `AlwaysRecordErrors`; see [POLICIES.md](POLICIES.md#history)) for endpoints served on this listener that set no `History`. Endpoint, then listener, then the built-in default |
 | `Listeners.ShutdownTimeoutMs` | integer | absent | Deprecated: read as `Shutdown.DrainTimeoutMs` when that is not set, with a warning. Not written when absent |
 
@@ -1555,7 +1668,7 @@ POST /_sb/v1.0/config/validate
 ```
 
 Validates the current configuration, or a proposed one supplied in the request body
-(`{ "endpoints": [...], "origins": [...], "routes": [...], "mappings": [...] }`). Response fields are
+(`{ "endpoints": [...], "origins": [...], "routes": [...], "mappings": [...], "tcpEndpoints": [...] }`). Response fields are
 **camelCase**:
 
 ```json
@@ -1594,6 +1707,8 @@ Validates the current configuration, or a proposed one supplied in the request b
 | `EndpointListenersNotFound` | warning | None of an endpoint's `Listeners` runs on this instance, so it is inactive here; with `endpoint` |
 | `EndpointListenerNotFound` | warning | One of an endpoint's `Listeners` does not run on this instance; with `endpoint` and `listener` |
 | `ListenerWithoutEndpoints` | warning | An HTTP listener serves no endpoint; with `listener` |
+| `TcpEndpoint*` | error | A TCP endpoint is invalid (codes in [TCP Endpoint Errors](#tcp-endpoint-errors)); with `endpoint`, and `field` and `listener` where they apply |
+| `TcpEndpointListenerNotFound` | warning | A TCP endpoint's `Listener` does not run on this instance, so it is inactive here; with `endpoint` and `listener` |
 
 The listener errors also stop startup, with a message naming the setting and
 [docs/V6_TO_V7_MIGRATION.md](docs/V6_TO_V7_MIGRATION.md).
@@ -1746,6 +1861,7 @@ as input. All timestamps are UTC. Uptime and downtime include the current in-pro
 | `ConsecutiveFailures` | integer | Consecutive failed checks |
 | `LastError` | string | Error from the most recent failed check (null when the last check succeeded) |
 | `History` | array | Rolling 24-hour window of [HealthCheckRecord](#healthcheckrecord) entries, at most 200 (oldest dropped first) |
+| `TcpConnections` | integer (int64) | Open TCP connections relayed to the origin on this instance (for an expanded origin, the sum over its instances) |
 
 ---
 
@@ -1766,7 +1882,7 @@ Switchboard instance's own.
 | `DrainStartedUtc` | datetime | When the drain that applies started (null when not draining) |
 | `AddressRemoved` | boolean | For an instance, true once its address left DNS; it is removed when idle |
 | `InFlightRequests` | integer (int64) | HTTP requests and WebSocket tunnels in flight to this origin, its instances, and the origins that drain with it |
-| `TcpConnections` | integer (int64) | Open TCP connections over the same origins; 0 until the TCP proxy reports connections |
+| `TcpConnections` | integer (int64) | Open TCP connections relayed by the TCP proxy over the same origins |
 | `Idle` | boolean | True when `InFlightRequests` and `TcpConnections` are both 0 |
 | `Followers` | array of string | Origins that drain with this one (`HealthFrom` followers), in ordinal order |
 | `Instances` | array | For an origin expanded from DNS, an `OriginDrainStatus` per instance; null otherwise |
@@ -2149,6 +2265,37 @@ The password hash is never returned and is ignored in request bodies.
   "Success": true
 }
 ```
+
+### TcpEndpointConfig
+
+| Field | Type | Required | Default | Description |
+|-------|------|----------|---------|-------------|
+| `Identifier` | string | Yes | | Unique identifier, 1 to 255 characters |
+| `GUID` | string (GUID) | No | derived | Deterministic GUID of the identifier; read only |
+| `Name` | string | No | null | Display name |
+| `Listener` | string | Yes | | `Id` of a `Listeners.Tcp` entry; at most one TCP endpoint per listener |
+| `OriginServers` | string[] | Yes | | 1 to 64 identifiers of origins with `Type` `Tcp`, in order; an origin expanded from DNS stands for its instances |
+| `LoadBalancing` | string | No | `"RoundRobin"` | `RoundRobin`, `Random`, or `LeastConnections` (fewest open TCP connections) |
+| `ConnectTimeoutMs` | integer | No | 5000 | Time to connect to one origin before failing over to the next (100 to 300000) |
+| `IdleTimeoutMs` | integer | No | 0 | Close a connection after this long with no bytes either way; 0 disables (up to 86400000) |
+| `MaxConnectionLifetimeMs` | integer (int64) | No | 0 | Close a connection this long after it opened; 0 disables (up to 604800000) |
+| `DrainTimeoutMs` | integer | No | 30000 | How long open connections continue after the endpoint is changed or deleted, an origin drains, or the listener stops (0 to 3600000; at shutdown at most `Shutdown.DrainTimeoutMs`) |
+| `IpFilter` | object | No | disabled | `Enabled`, `Mode` (`Allow` or `Deny`), `Cidrs`; checked before an origin is chosen, and a denied client is closed |
+| `ProxyProtocol` | string | No | `"None"` | `V2` sends the PROXY protocol v2 binary header, with TLV `0xE0` carrying the listener `Id` in UTF-8, before the first byte; `None` sends nothing |
+| `CreatedUtc` | datetime | No | now | Creation time; read only |
+| `ModifiedUtc` | datetime | No | null | Last update; read only |
+
+### TcpEndpointStatus
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `Identifier` | string | Endpoint identifier |
+| `GUID` | string (GUID) | Deterministic GUID |
+| `Name` | string | Display name (may be null) |
+| `Listener` | string | Listener the endpoint serves |
+| `ListenerActive` | boolean | True when this instance runs that TCP listener |
+| `ActiveConnections` | integer | Open connections on this instance |
+| `DrainingConnections` | integer | Open connections that are draining |
 
 ### ListenerInfo
 

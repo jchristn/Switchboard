@@ -190,6 +190,48 @@ Work on `feature/v7.0`, not yet released. See `V7_PLAN.md`.
   (default 10000) to finish. `Listeners.ShutdownTimeoutMs` is deprecated: it is read as
   `Shutdown.DrainTimeoutMs` when that is not set, with a warning.
 
+#### TCP proxy
+
+- **Listeners and endpoints.** Each `Listeners.Tcp` entry now runs (`TcpListenerHost`: `Backlog`,
+  `MaxConnections` with excess connections closed at once and counted, keepalive, `NoDelay`); a bind failure
+  stops startup naming the listener. A TCP endpoint (`TcpEndpoints`, one per TCP listener) relays to origins of
+  `Type` `Tcp`. Stored in `tcp_endpoints` with the child tables `tcp_endpoint_origins` and `tcp_endpoint_cidrs`
+  (SQLite and PostgreSQL, created at startup), imported from the settings file, and reloaded without a restart.
+- **Origin choice.** Once per connection: `RoundRobin`, `Random`, or `LeastConnections` (open TCP connections).
+  Unhealthy, ejected, and draining origins are skipped; DNS-expanded origins contribute their instances.
+  `ConnectTimeoutMs` (default 5000) per origin with failover; a failed connect counts toward passive ejection.
+  `MaxParallelRequests` caps an origin's open TCP connections.
+- **Relay.** Both directions with pooled buffers. Half-close is relayed: a FIN from one side finishes sending to
+  the other, and the opposite direction continues; a reset resets both. `IdleTimeoutMs` and
+  `MaxConnectionLifetimeMs` (both 0, off, by default). `IpFilter` is checked before an origin is chosen.
+- **Draining.** Deleting or moving an endpoint, removing or draining an origin, and stopping a listener give
+  open connections `DrainTimeoutMs` (default 30000; at shutdown at most `Shutdown.DrainTimeoutMs`). TCP listener
+  hosts are registered in `SwitchboardDaemon.Drainables`, so graceful shutdown and the listener API
+  (`Bound`, `EndpointCount`, `InFlight`) cover them.
+- **PROXY protocol v2.** `ProxyProtocol` `V2` sends the binary header (`TCP4` or `TCP6`, client and listener
+  addresses) plus a TLV of type `0xE0` with the listener `Id` before the first relayed byte; `None` (default)
+  sends nothing.
+- **API.** Admin-only `GET`/`POST /_sb/v1.0/tcp-endpoints`, `POST /tcp-endpoints/enumerate`,
+  `GET`/`PUT`/`DELETE /tcp-endpoints/{id}` (GUID or identifier), and `GET /tcp-endpoints/status` (with
+  `/status/enumerate`) for live connection counts, paged like every other collection. Validation codes
+  (`TcpEndpointListenerNotFound`, `TcpEndpointListenerNotTcp`, `TcpEndpointListenerInUse`,
+  `TcpEndpointRequiresTcpOrigin`, `TcpEndpointLoadBalancingUnsupported`, ...) in the API, `/config/validate`, and
+  startup warnings. Deleting an origin a TCP endpoint lists is `409 OriginInUseByTcpEndpoint`.
+  `OriginServerHealthStatus.TcpConnections`. In OpenAPI, REST_API.md, and Postman (a TCP Endpoints folder).
+- **Telemetry.** `switchboard_tcp_connections_total` (`outcome`), `switchboard_tcp_active_connections`,
+  `switchboard_tcp_connection_duration_seconds` (`reason`), `switchboard_tcp_bytes_total` (`direction`), and
+  `switchboard_tcp_connect_failures_total` (`reason`), with endpoint, listener, and origin labels; accept and
+  connect spans; open and close log lines. The client address is logged only when request history is enabled.
+  No connection history table in v7.0. The Grafana traffic dashboard has a TCP proxy row.
+- **Dashboard.** A TCP Endpoints page (list, detail, form; the origin picker offers `Tcp` origins only) and open
+  TCP connection counts per endpoint and per origin.
+- **Library.** `TcpEndpoint`, `TcpEndpointConfig`, `TcpEndpointStatus`, `TcpProxyProtocolEnum`,
+  `SwitchboardClient.TcpEndpoints` (`ITcpEndpointMethods`), `SwitchboardDaemon.TcpProxy` and `TcpListeners`.
+- **Tests.** `V7Unit_Tcp` (selection, PROXY v2 bytes for IPv4 and IPv6, validation, enumeration, OpenAPI) and
+  `V7Int_Tcp` on real sockets (1 GiB each way, half-close both ways, failover, least-connections spread, idle and
+  lifetime limits, 1,000 concurrent connections, `MaxConnections`, `IpFilter`, delete drains, reload, a
+  long-idle subscriber).
+
 ## Current Version
 
 v6.0.1

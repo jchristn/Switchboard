@@ -47,6 +47,7 @@ no enterprise edition, and no feature held back: everything in this README, incl
   - [Chunked Transfer Encoding](#chunked-transfer-encoding)
   - [Large Request and Response Bodies](#large-request-and-response-bodies)
   - [WebSocket Proxying](#websocket-proxying)
+  - [TCP Proxy](#tcp-proxy)
   - [OpenAPI Documentation](#openapi-documentation)
 - [Policies (v6)](#policies-v6)
   - [Host Routing and Match Conditions](#host-routing-and-match-conditions)
@@ -378,7 +379,7 @@ Switchboard is **intentionally lightweight**. As of v6.0.0 it does not include:
 - ❌ A web application firewall, bot detection, or request body inspection
 - ❌ A plugin or scripting system (extend Switchboard through its .NET callbacks when embedding it)
 - ❌ OAuth flows or token issuance (Switchboard validates JWTs; it does not issue them)
-- ❌ GraphQL federation, service mesh control planes, or Layer 4 (TCP/UDP) proxying
+- ❌ GraphQL federation, service mesh control planes, or UDP proxying (TCP is proxied in v7; see [TCP Proxy](#tcp-proxy))
 
 For these, pair Switchboard with specialized tools or use a full-featured gateway.
 
@@ -1038,8 +1039,7 @@ Upgrading from v6? See [docs/V6_TO_V7_MIGRATION.md](docs/V6_TO_V7_MIGRATION.md).
   `Ssl.Enable` true and no `PfxCertificateFile`.
 - **`Listeners.Tcp`**: TCP listener settings (`Id`, `IpAddress`, `Port`, `Backlog` default 512, `MaxConnections`
   default 0 for no limit, `KeepAlive`, `KeepAliveTimeSeconds`, `KeepAliveIntervalSeconds`,
-  `KeepAliveRetryCount`, `NoDelay`). They are validated today; the TCP proxy that uses them is not part of this
-  release yet.
+  `KeepAliveRetryCount`, `NoDelay`). Each is served by at most one TCP endpoint; see [TCP Proxy](#tcp-proxy).
 - **`Listeners.Http[].History`**: request history default (`Enabled`, `SampleRate`, `AlwaysRecordErrors`) for
   endpoints served on this listener that have no `History` policy of their own. The endpoint's policy wins, then
   the listener's, then the built-in default (record everything).
@@ -1088,6 +1088,73 @@ Give the process manager time for both (`stop_grace_period` in Docker Compose, w
 `terminationGracePeriodSeconds` in Kubernetes). `POST /_sb/v1.0/instance/drain` turns readiness to `503`
 without stopping anything, and `POST /_sb/v1.0/instance/undrain` turns it back; both need an admin credential
 with write access. `Shutdown` can be changed through `PUT /settings` without a restart.
+
+---
+
+### TCP Proxy
+
+v7 relays raw TCP (Redis/RESP, databases, MQTT, any protocol) from a `Listeners.Tcp` listener to origins of
+`Type` `Tcp`. A TCP endpoint ties one TCP listener to its origins:
+
+```json
+"Listeners": { "Tcp": [ { "Id": "resp", "IpAddress": "0.0.0.0", "Port": 6379, "MaxConnections": 10000 } ] },
+"Origins": [
+  { "Identifier": "redis-1", "Hostname": "10.0.0.11", "Port": 6379, "Type": "Tcp", "MaxParallelRequests": 5000 },
+  { "Identifier": "redis-2", "Hostname": "10.0.0.12", "Port": 6379, "Type": "Tcp", "MaxParallelRequests": 5000 }
+],
+"TcpEndpoints": [
+  {
+    "Identifier": "resp",
+    "Listener": "resp",
+    "OriginServers": [ "redis-1", "redis-2" ],
+    "LoadBalancing": "LeastConnections",
+    "ConnectTimeoutMs": 5000,
+    "IdleTimeoutMs": 0,
+    "MaxConnectionLifetimeMs": 0,
+    "DrainTimeoutMs": 30000,
+    "IpFilter": { "Enabled": true, "Mode": "Allow", "Cidrs": [ "10.0.0.0/8" ] },
+    "ProxyProtocol": "None"
+  }
+]
+```
+
+- **Origin choice**: once per connection, with `RoundRobin` (default), `Random`, or `LeastConnections` (fewest
+  open TCP connections). Other load-balancing modes are rejected for TCP endpoints. Unhealthy, ejected, and
+  draining origins are skipped; origins expanded from DNS stand for their instances.
+- **Connect and failover**: each origin gets `ConnectTimeoutMs` (default 5000); a refused or timed-out connect
+  fails over to the next origin and counts toward the origin's passive ejection (`MaxFailures`). When no origin
+  connects, the client connection is closed.
+- **Limits**: the listener's `MaxConnections` closes excess connections at once. An origin's
+  `MaxParallelRequests` caps its open TCP connections; a full origin is skipped. `IdleTimeoutMs` closes a
+  connection with no bytes in either direction, `MaxConnectionLifetimeMs` closes it after a fixed time (both 0,
+  off, by default).
+- **IP filter**: `IpFilter` is checked before an origin is chosen; a denied client is closed without
+  connecting to any origin.
+- **Half-close**: when one side finishes sending (FIN), Switchboard finishes sending to the other side and keeps
+  relaying the opposite direction until it finishes too. A reset or error on either side resets both.
+- **Draining**: deleting or moving the endpoint, removing an origin from it, draining an origin
+  (`POST /origins/{id}/drain`), or shutting down stops new connections there and gives open ones
+  `DrainTimeoutMs` (shutdown: at most `Shutdown.DrainTimeoutMs`) before they are closed.
+- **PROXY protocol**: `ProxyProtocol` `V2` sends the binary PROXY protocol v2 header (`PROXY` command, `TCP4` or
+  `TCP6`, client address and port, listener address and port) before the first relayed byte, followed by a TLV
+  of type `0xE0` whose value is the listener `Id` in UTF-8, so an origin behind several listeners can tell them
+  apart. `None` (default) sends nothing.
+- **Storage and API**: TCP endpoints live in the `tcp_endpoints` table (SQLite and PostgreSQL) and reload
+  without a restart. The admin-only API is `GET`/`POST /_sb/v1.0/tcp-endpoints`, `POST
+  /tcp-endpoints/enumerate`, `GET`/`PUT`/`DELETE /tcp-endpoints/{id}`, and `GET /tcp-endpoints/status` for live
+  connection counts; see [REST_API.md](REST_API.md#tcp-endpoints). The dashboard's TCP Endpoints page manages them.
+- **Validation** (startup, the API, and `POST /config/validate`): `TcpEndpointListenerNotFound`,
+  `TcpEndpointListenerNotTcp`, `TcpEndpointListenerInUse` (one endpoint per listener),
+  `TcpEndpointOriginNotFound`, `TcpEndpointRequiresTcpOrigin`, `TcpEndpointLoadBalancingUnsupported`,
+  `TcpEndpointIpFilterInvalid`, and the identifier and range checks. Deleting an origin a TCP endpoint uses
+  returns `409 OriginInUseByTcpEndpoint`.
+- **Telemetry**: `switchboard_tcp_connections_total` (`outcome`: relayed, rejected_limit, rejected_filter,
+  no_origin, no_endpoint, drained), `switchboard_tcp_active_connections`,
+  `switchboard_tcp_connection_duration_seconds` (`reason`: completed, reset, idle_timeout, lifetime, drained),
+  `switchboard_tcp_bytes_total` (`direction`), and `switchboard_tcp_connect_failures_total` (`reason`), with
+  endpoint, listener, and origin labels; accept and connect spans; and an open and close log line per
+  connection. The client address appears in logs and spans only when `RequestHistory.Enable` is true. There is
+  no per-connection history table in v7.0. The Grafana traffic dashboard has a TCP proxy row.
 
 ---
 

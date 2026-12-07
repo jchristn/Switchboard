@@ -92,7 +92,8 @@ namespace Switchboard.Core.Telemetry
 
         /// <summary>
         /// Histogram bucket boundaries, in seconds, applied to WebSocket tunnel lifetimes
-        /// (switchboard_websocket_tunnel_duration_seconds). Tunnels live far longer than requests, so the default
+        /// (switchboard_websocket_tunnel_duration_seconds) and TCP connection lifetimes
+        /// (switchboard_tcp_connection_duration_seconds). Tunnels live far longer than requests, so the default
         /// spans 100 ms to 24 h. Must be non-empty, positive, and strictly ascending. Set before the telemetry
         /// service starts.
         /// </summary>
@@ -108,7 +109,8 @@ namespace Switchboard.Core.Telemetry
         /// </summary>
         public static readonly IReadOnlyList<string> TunnelDurationHistogramNames = new List<string>
         {
-            "switchboard_websocket_tunnel_duration_seconds"
+            "switchboard_websocket_tunnel_duration_seconds",
+            "switchboard_tcp_connection_duration_seconds"
         };
 
         /// <summary>
@@ -1196,7 +1198,13 @@ namespace Switchboard.Core.Telemetry
 
         // Add the labels of the origin with this identifier to a metric's tags. Best-effort: an unknown origin, a
         // label replaced while it is read, or settings not yet set add nothing.
-        private static void AddOriginLabels(ref TagList tags, string? origin)
+        /// <summary>
+        /// Add the valid labels of an origin (or of an expanded instance's parent) to a tag list. Does nothing for an
+        /// unknown origin. Used by the other instrument classes (for example <see cref="TcpTelemetry"/>).
+        /// </summary>
+        /// <param name="tags">Tags to add to.</param>
+        /// <param name="origin">Origin identifier; may be null.</param>
+        internal static void AddOriginLabels(ref TagList tags, string? origin)
         {
             OriginServer? server = FindOrigin(origin);
             if (server == null) return;

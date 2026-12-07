@@ -88,6 +88,9 @@ namespace Switchboard.Core.Database
         private static readonly EnumerationTable _History = new EnumerationTable("request_history", "request_id", false, "timestamp_utc", "request_path",
             new[] { "request_path" }, typeof(RequestHistoryEnumerationQuery), r => ((RequestHistory)r).RequestId.ToString());
 
+        private static readonly EnumerationTable _TcpEndpoints = new EnumerationTable("tcp_endpoints", "identifier", false, "created_utc", "COALESCE(name, '')",
+            new[] { "identifier", "name", "listener_id" }, typeof(EnumerationQuery), r => ((TcpEndpointConfig)r).Identifier);
+
         #endregion
 
         #region Constructors-and-Factories
@@ -134,6 +137,7 @@ namespace Switchboard.Core.Database
             if (type == typeof(UrlRewrite)) return _Rewrites;
             if (type == typeof(BlockedHeader)) return _Headers;
             if (type == typeof(RequestHistory)) return _History;
+            if (type == typeof(TcpEndpointConfig)) return _TcpEndpoints;
             throw new NotSupportedException("Type " + type.Name + " cannot be enumerated.");
         }
 

@@ -225,13 +225,24 @@ namespace Test.Shared
                     Check.Equal(401, (await SendRaw(h, "GET", Base + "/listeners", null, false).ConfigureAwait(false)).Status, "no token");
                     Check.Equal(401, (await SendRaw(h, "GET", Base + "/listeners/default", null, false).ConfigureAwait(false)).Status, "no token on get");
                 }),
-                Case(s, "TcpListenerHost", "A TCP listener is listed unbound until an IListenerHost registers with the daemon's Drainables", st =>
+                Case(s, "TcpListenerHost", "A TCP listener reports the IListenerHost registered with the daemon's Drainables", st =>
                 {
                     st.Listeners.Tcp.Add(new TcpListenerSettings { Id = "resp", IpAddress = "127.0.0.1", Port = TestPorts.Next() });
                 }, async h =>
                 {
+                    // The daemon registers the TcpListenerHost it starts: bound, no TCP endpoint, no connections.
                     JsonNode before = JsonNode.Parse((await Mgmt(h, "GET", "/listeners/resp", null).ConfigureAwait(false)).Body)!;
                     Check.Equal("Tcp", before["Type"]!.GetValue<string>(), "type");
+                    Check.True(before["Bound"]!.GetValue<bool>(), "the daemon's host is bound");
+                    Check.Equal(0, before["EndpointCount"]!.GetValue<int>(), "no TCP endpoint");
+                    IListenerHost? found = h.Daemon!.Drainables.FindListenerHost("resp");
+                    Check.True(found != null, "registered");
+                    IListenerHost real = found!;
+
+                    // Whatever host is registered is what the API reports.
+                    h.Daemon!.Drainables.Unregister(real);
+                    JsonNode unbound = JsonNode.Parse((await Mgmt(h, "GET", "/listeners/resp", null).ConfigureAwait(false)).Body)!;
+                    Check.False(unbound["Bound"]!.GetValue<bool>(), "unbound without a host");
                     FakeListenerHost host = new FakeListenerHost("resp") { Bound = true, Active = 3, Endpoints = 1 };
                     h.Daemon!.Drainables.Register(host);
                     JsonNode after = JsonNode.Parse((await Mgmt(h, "GET", "/listeners/resp", null).ConfigureAwait(false)).Body)!;
@@ -239,6 +250,7 @@ namespace Test.Shared
                     Check.Equal(3, after["InFlight"]!.GetValue<int>(), "connections");
                     Check.Equal(1, after["EndpointCount"]!.GetValue<int>(), "endpoints");
                     h.Daemon!.Drainables.Unregister(host);
+                    h.Daemon!.Drainables.Register(real);
                 }),
                 Case(s, "EnumerationClampAndEmptyPage", "maxResults is clamped to 1..1000 and a search that matches nothing is an empty page", ManyListeners, async h =>
                 {

@@ -436,6 +436,15 @@ export default function OriginsView() {
     );
   };
 
+  // Open TCP connections relayed to a Tcp origin on this instance (TcpConnections from /origins/health).
+  const renderTcpConnections = (r) => {
+    if (r.type !== 'Tcp') return <span title={t('origins.tcpConnectionsNaTip')} />;
+    const h = health[r.guid];
+    if (!h) return <span title={t('origins.tcpConnectionsUnknownTip')}>-</span>;
+    const count = fmt.number(h.tcpConnections ?? 0);
+    return <span title={t('origins.tcpConnectionsCellTip', { connections: count })}>{count}</span>;
+  };
+
   const menuTips = {
     view: t('origins.menuViewTip'),
     viewJson: t('origins.menuJsonTip'),
@@ -521,6 +530,13 @@ export default function OriginsView() {
       label: t('origins.health'),
       tooltip: t('origins.colHealthTip'),
       render: (r) => renderHealth(r, 90),
+    },
+    {
+      key: 'tcpConnections',
+      label: t('origins.tcpConnections'),
+      tooltip: t('origins.colTcpConnectionsTip'),
+      align: 'end',
+      render: (r) => renderTcpConnections(r),
     },
     {
       key: 'maxParallelRequests',
@@ -1018,6 +1034,11 @@ export default function OriginsView() {
             <DetailItem label={t('origins.health')} title={t('origins.healthTip')} full>
               {renderHealth(viewRow, 140)}
             </DetailItem>
+            {viewRow.type === 'Tcp' && (
+              <DetailItem label={t('origins.tcpConnections')} title={t('origins.colTcpConnectionsTip')}>
+                {renderTcpConnections(viewRow)}
+              </DetailItem>
+            )}
             <DetailItem label={t('origins.healthCheckMethod')} title={t('origins.healthCheckMethodTip')}>{viewRow.healthCheckMethod || '—'}</DetailItem>
             <DetailItem label={t('origins.healthCheckUrl')} title={t('origins.healthCheckUrlTip')} mono>{viewRow.healthCheckUrl || '—'}</DetailItem>
             <DetailItem label={t('origins.healthCheckInterval')} title={t('origins.healthCheckIntervalTip')}>{viewRow.healthCheckIntervalMs ?? '—'}</DetailItem>
