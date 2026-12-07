@@ -192,6 +192,35 @@ describe('EndpointsView', () => {
     });
   });
 
+  it('offers the HTTP listeners from GET /listeners in the endpoint form', async () => {
+    const client = {
+      ...endpointClient(),
+      enumerateListeners: vi.fn().mockResolvedValue(
+        page([
+          { id: 'rest', type: 'Http', address: '*', port: 8000, tls: false },
+          { id: 'resp', type: 'Tcp', address: '0.0.0.0', port: 6379, tls: false },
+        ])
+      ),
+    };
+    mocks.auth.apiClient = client;
+    renderEndpoints();
+    fireEvent.click(await screen.findByText('Endpoint One'));
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText('rest (*:8000)')).toBeInTheDocument();
+    expect(within(dialog).queryByText('resp (0.0.0.0:6379)')).not.toBeInTheDocument();
+    expect(client.enumerateListeners).toHaveBeenCalledWith({ maxResults: 1000 });
+  });
+
+  it('falls back to typed listener IDs when the listeners cannot be read', async () => {
+    const client = { ...endpointClient(), enumerateListeners: vi.fn().mockRejectedValue(new Error('nope')) };
+    mocks.auth.apiClient = client;
+    renderEndpoints();
+    fireEvent.click(await screen.findByText('Endpoint One'));
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText(en.endpoints.listenersNoneKnown)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(en.endpoints.listenerAdd)).toBeInTheDocument();
+  });
+
   it('blocks saving an out-of-range general field and returns to the General tab', async () => {
     const client = endpointClient();
     mocks.auth.apiClient = client;

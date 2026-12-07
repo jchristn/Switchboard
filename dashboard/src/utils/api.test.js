@@ -31,6 +31,7 @@ describe('ApiClient', () => {
     ['enumerateUsers', '/users'],
     ['enumerateCredentials', '/credentials'],
     ['enumerateHistory', '/history'],
+    ['enumerateListeners', '/listeners'],
   ])('%s calls GET %s with maxResults and skip', async (method, path) => {
     global.fetch.mockResolvedValue({ ok: true, status: 200, text: async () => ENVELOPE });
     const c = new ApiClient('http://x:8000', 'tok');
@@ -45,12 +46,13 @@ describe('ApiClient', () => {
   it('sends typed filters with their query-string names and never more than 1000 per page', async () => {
     global.fetch.mockResolvedValue({ ok: true, status: 200, text: async () => ENVELOPE });
     const c = new ApiClient('http://x:8000', 'tok');
-    await c.enumerateHistory({ pageSize: 5000, filters: { success: false, status: '4xx,!404', endpoint: 'ep-1', method: '' } });
+    await c.enumerateHistory({ pageSize: 5000, filters: { success: false, status: '4xx,!404', endpoint: 'ep-1', listener: 'web', method: '' } });
     const q = new URL(global.fetch.mock.calls[0][0]).searchParams;
     expect(q.get('maxResults')).toBe('1000');
     expect(q.get('success')).toBe('false');
     expect(q.get('status')).toBe('4xx,!404');
     expect(q.get('endpoint')).toBe('ep-1');
+    expect(q.get('listener')).toBe('web');
     expect(q.has('method')).toBe(false);
     expect(q.has('take')).toBe(false);
   });

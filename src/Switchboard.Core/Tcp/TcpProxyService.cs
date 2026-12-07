@@ -206,6 +206,25 @@ namespace Switchboard.Core.Tcp
         }
 
         /// <summary>
+        /// Start draining the open connections of one listener (its host stopped accepting): each closes when it ends by
+        /// itself, or at its endpoint's <c>DrainTimeoutMs</c> capped at <c>Shutdown.DrainTimeoutMs</c>. Thread-safe.
+        /// </summary>
+        /// <param name="listenerId">Listener identifier; null or empty does nothing.</param>
+        public void DrainListener(string? listenerId)
+        {
+            if (String.IsNullOrEmpty(listenerId)) return;
+            TimeSpan cap = TimeSpan.FromMilliseconds(Math.Max(0, _Settings.Shutdown?.DrainTimeoutMs ?? 0));
+            DateTime now = DateTime.UtcNow;
+            foreach (TcpProxyConnection c in _Connections.Values)
+            {
+                if (!String.Equals(c.ListenerId, listenerId, StringComparison.OrdinalIgnoreCase)) continue;
+                TimeSpan drain = TimeSpan.FromMilliseconds(c.Endpoint?.DrainTimeoutMs ?? 0);
+                StartDrain(c, now + (drain < cap ? drain : cap), "listener " + listenerId + " stopped accepting");
+            }
+            Sweep();
+        }
+
+        /// <summary>
         /// Wait until no connection is open, or the timeout passes. Thread-safe.
         /// </summary>
         /// <param name="timeout">Longest wait.</param>

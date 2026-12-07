@@ -22,6 +22,14 @@ namespace Switchboard.Core
         public const string LivenessPath = "/_sb/health";
 
         /// <summary>
+        /// Readiness route on every HTTP listener and on the management listener: <c>GET</c> or <c>HEAD</c> answers
+        /// <c>200</c> when the instance should receive traffic, and <c>503</c> while it is starting, drained
+        /// (<c>POST /instance/drain</c>), or shutting down. Answered by Switchboard itself, never an origin. For load
+        /// balancers and Kubernetes readiness probes; container health checks keep using <see cref="LivenessPath"/>.
+        /// </summary>
+        public const string ReadinessPath = "/_sb/ready";
+
+        /// <summary>
         /// Environment variable naming a file to write the liveness URL (scheme, local address, port, and
         /// <see cref="LivenessPath"/>) to at startup. The Docker image sets it so its HEALTHCHECK probes the
         /// configured port and scheme.

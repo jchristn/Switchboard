@@ -8,6 +8,7 @@ namespace Switchboard.Core.Tcp
     using System.Threading;
     using System.Threading.Tasks;
     using Switchboard.Core.Policies;
+    using Switchboard.Core.Services;
     using Switchboard.Core.Settings;
     using Switchboard.Core.Telemetry;
     using SyslogLogging;
@@ -15,10 +16,11 @@ namespace Switchboard.Core.Tcp
     /// <summary>
     /// One socket for one <c>Listeners.Tcp</c> entry: binds with the configured backlog, accepts connections, applies
     /// keepalive and <c>NoDelay</c>, enforces <c>MaxConnections</c> (a connection over the limit is closed at once and
-    /// counted as <c>rejected_limit</c>), and hands the rest to <see cref="TcpProxyService"/>. Start, stop, and dispose
-    /// are thread-safe.
+    /// counted as <c>rejected_limit</c>), and hands the rest to <see cref="TcpProxyService"/>. Registered in
+    /// <c>SwitchboardDaemon.Drainables</c> as an <see cref="IListenerHost"/>, so graceful shutdown stops and waits for it
+    /// and the listener API reports it. Start, stop, and dispose are thread-safe.
     /// </summary>
-    public sealed class TcpListenerHost : IDisposable
+    public sealed class TcpListenerHost : IListenerHost, IDisposable
     {
         #region Public-Members
 
@@ -56,6 +58,31 @@ namespace Switchboard.Core.Tcp
         /// Connections closed at accept because the listener was at <c>MaxConnections</c>. Thread-safe.
         /// </summary>
         public long RejectedConnections => Interlocked.Read(ref _Rejected);
+
+        /// <summary>
+        /// Display name for shutdown logs (<c>TCP listener 'id'</c>).
+        /// </summary>
+        public string Name => "TCP listener '" + Id + "'";
+
+        /// <summary>
+        /// Listener identifier (same as <see cref="Id"/>).
+        /// </summary>
+        public string ListenerId => Id;
+
+        /// <summary>
+        /// True while the socket is bound and accepting.
+        /// </summary>
+        public bool IsBound => IsListening;
+
+        /// <summary>
+        /// TCP endpoints that serve this listener now: 1 or 0 (a TCP listener has at most one TCP endpoint).
+        /// </summary>
+        public int EndpointCount => _Proxy.FindEndpoint(Id) != null ? 1 : 0;
+
+        /// <summary>
+        /// Open connections (same as <see cref="OpenConnections"/>).
+        /// </summary>
+        public int ActiveCount => OpenConnections;
 
         #endregion
 
@@ -132,16 +159,35 @@ namespace Switchboard.Core.Tcp
         }
 
         /// <summary>
-        /// Stop accepting new connections. Open connections are left to the proxy service, which drains them.
-        /// Thread-safe and idempotent.
+        /// Stop accepting new connections and start draining the open ones: each closes when it ends by itself, or at
+        /// its endpoint's <c>DrainTimeoutMs</c> capped at <c>Shutdown.DrainTimeoutMs</c>. Thread-safe and idempotent.
         /// </summary>
         public void StopAccepting()
         {
             if (Interlocked.Exchange(ref _Listening, 0) == 0) return;
+            _Proxy.DrainListener(Id);
             try { _Cts.Cancel(); } catch (ObjectDisposedException) { }
             try { _Socket?.Close(); } catch (SocketException) { } catch (ObjectDisposedException) { }
             try { _AcceptTask?.Wait(TimeSpan.FromSeconds(5)); } catch (AggregateException) { }
             _Logging?.Info(_Header + "stopped accepting");
+        }
+
+        /// <summary>
+        /// Wait until no connection is open on this listener, or the timeout passes. Thread-safe.
+        /// </summary>
+        /// <param name="timeout">Longest wait; negative is treated as zero.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>True when every connection closed in time.</returns>
+        /// <exception cref="OperationCanceledException">Thrown when <paramref name="token"/> is cancelled.</exception>
+        public async Task<bool> WaitForIdleAsync(TimeSpan timeout, CancellationToken token = default)
+        {
+            DateTime deadline = DateTime.UtcNow + (timeout < TimeSpan.Zero ? TimeSpan.Zero : timeout);
+            while (OpenConnections > 0)
+            {
+                if (DateTime.UtcNow >= deadline) return false;
+                await Task.Delay(25, token).ConfigureAwait(false);
+            }
+            return true;
         }
 
         /// <summary>

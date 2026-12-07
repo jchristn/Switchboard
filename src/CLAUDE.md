@@ -101,10 +101,20 @@ Switchboard is a lightweight application proxy that combines reverse proxy and A
 ### Key Classes
 
 - **SwitchboardDaemon**: Main entry point: validates listeners, starts one `GatewayListener` per `Listeners.Http` entry
-  and the management listener (`ManagementWebserver`), and stops them on dispose
+  and the management listener (`ManagementWebserver`), and stops them on dispose. `StopAsync` is the graceful
+  shutdown: `InstanceReadiness.BeginShutdown`, wait `Shutdown.ReadinessGraceMs`, `StopAccepting` on every
+  gateway listener and every `Drainables` entry, then wait up to `Shutdown.DrainTimeoutMs` for them to be idle.
+  `Dispose` does the same without the grace period. `Switchboard.Server` calls `StopAsync` on SIGTERM and Ctrl+C
+- **InstanceReadiness** (`Services/InstanceReadiness.cs`): `Starting`, `Ready`, `Drained`, `ShuttingDown`
+  (`InstanceStateEnum`); answers `/_sb/ready` (`Constants.ReadinessPath`) on every listener. Drain and undrain via
+  `ManagementService.Listeners.cs` (`/instance`, `/instance/drain`, `/instance/undrain`)
+- **DrainableRegistry** (`SwitchboardDaemon.Drainables`): `IDrainable` (`StopAccepting`, `ActiveCount`,
+  `WaitForIdleAsync`) entries stopped and awaited at shutdown. `IListenerHost` (an `IDrainable` with
+  `ListenerId`, `IsBound`, `EndpointCount`) is how a TCP listener host reports to the listener API
+  (`ManagementService.DescribeListeners`, `/listeners`)
 - **GatewayListener** (`Services/GatewayListener.cs`): one Watson server for one HTTP listener (pre-routing ACME
-  challenge answer and body buffering, liveness, then `GatewayService.InitializeRoutes(server, listener)`), with an
-  in-flight request count for graceful shutdown
+  challenge answer and body buffering, liveness, readiness, then `GatewayService.InitializeRoutes(server, listener)`),
+  with an in-flight request count for graceful shutdown (`IDrainable`)
 - **ListenerValidator** (`Settings/ListenerValidator.cs`): listener and management-port rules (one code per rule,
   `ListenerValidationIssue`); `ListenerConfigurationException` stops startup
 - **SwitchboardSettings**: Configuration object containing endpoints, origin servers, and webserver settings
@@ -160,7 +170,8 @@ v6 request policies. The source files are the spec; `POLICIES.md` at the repo ro
   clamped in their setters, not validated.
 - `UpgradeTunnel` implements the WebSocket tunnel (raw HTTP/1.1 upgrade relay).
 - Request history: the gateway calls `RequestHistoryCaptureService.Submit(context, listenerDefault)` in
-  `DefaultRoute`'s finally block. It decides with `HistoryPolicyResolver.Decide` (sampling, errors kept) and
+  `DefaultRoute`'s finally block, with the request's `HttpListenerSettings.History` as the listener default, and
+  records `ListenerId` (`request_history.listener_id`, filter `listener`). It decides with `HistoryPolicyResolver.Decide` (sampling, errors kept) and
   queues the record on a bounded channel (`RequestHistory.QueueCapacity`) read by one background writer; a
   full queue drops the record. `FlushAsync` waits for the queue to drain (tests). `EndCaptureAsync` still
   writes directly. Outcomes go to `switchboard_history_records_total`.
@@ -269,7 +280,10 @@ Settings are configured via JSON files (typically `sb.json`) or programmatically
 - **Origins**: Backend server definitions with health check and rate limiting parameters
 - **Listeners** (`Settings/ListenersSettings.cs`): `Http` (`HttpListenerSettings`: Watson `WebserverSettings` plus
   `Id`; SSL/mTLS, `Protocols`, headers, access control per listener), `Tcp` (`TcpListenerSettings`, model and
-  validation only), `ShutdownTimeoutMs`; restart required
+  validation only), `Http[].History` (listener history default); restart required. `ShutdownTimeoutMs` is a
+  deprecated nullable alias applied to `Shutdown.DrainTimeoutMs` by `SwitchboardSettings.ApplyLegacyShutdownTimeout()`
+- **Shutdown** (`Settings/ShutdownSettings.cs`): `ReadinessGraceMs` (0), `DrainTimeoutMs` (10000); applies
+  immediately
 - **Management**: the management API and its listener (`Hostname` `*`, `Port` 9000, `Ssl`); the deprecated
   `Webserver` section is applied to it by `SwitchboardSettings.ApplyLegacyWebserver()` (fields `Management` sets win)
 - **Logging**: Syslog and file logging configuration
@@ -320,7 +334,9 @@ Automatic health monitoring of origin servers with configurable:
 - Tests: `Test.Shared/Suites/V7OriginSuites.cs` (`V7Unit_Origins`, `V7Int_Origins`).
 
 Switchboard's own liveness: `GET`/`HEAD /_sb/health` (`Constants.LivenessPath`, `SwitchboardDaemon.LivenessRouteAsync`),
-registered on every listener (gateway and management) before other routes, never proxied. At startup the daemon
+registered on every listener (gateway and management) before other routes, never proxied. Readiness:
+`GET`/`HEAD /_sb/ready` (`Constants.ReadinessPath`, `InstanceReadiness.RouteAsync`), registered the same way, `503`
+while starting, drained, or shutting down. At startup the daemon
 writes `LivenessUrl` of the management listener (or the first gateway listener when management is off) to the file in
 `SWITCHBOARD_HEALTHCHECK_FILE` (the Docker image sets it; its HEALTHCHECK reads it).
 
@@ -590,9 +606,9 @@ Configuration files follow this structure:
   "BlockedHeaders": ["connection", "host"],  // Global blocked headers
   "Listeners": {
     "Http": [ { "Id": "default", "Hostname": "localhost", "Port": 8000, "Ssl": { "Enable": false } } ],
-    "Tcp": [],
-    "ShutdownTimeoutMs": 10000
+    "Tcp": []
   },
+  "Shutdown": { "ReadinessGraceMs": 0, "DrainTimeoutMs": 10000 },
   "Management": { "Enable": true, "Hostname": "localhost", "Port": 9000, "Ssl": { "Enable": false } },
   // "Webserver" (v6) is deprecated: applied to the Management bind settings with a warning
   "Forwarding": { "TrustedProxies": [] },

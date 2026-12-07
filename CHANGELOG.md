@@ -117,13 +117,13 @@ Work on `feature/v7.0`, not yet released. See `V7_PLAN.md`.
   considers only the endpoints bound to the request's listener. An endpoint whose listeners are all absent on an
   instance is inactive there, not invalid.
 - `Listeners.Tcp` (TCP listener settings and validation; the TCP proxy itself is not in this release yet) and
-  `Listeners.ShutdownTimeoutMs` (default 10000).
+  `Listeners.ShutdownTimeoutMs` (default 10000; since replaced by `Shutdown.DrainTimeoutMs`, see below).
 - Validation at startup, in `PUT /settings`, and in `POST /config/validate`: `ListenerIdRequired`,
   `ListenerIdInvalid`, `ListenerIdDuplicate`, `ListenerPortInvalid`, `ListenerAddressConflict`,
   `ManagementPortInvalid`, `ManagementPortConflict`, `HttpListenersRequired`, `InvalidEndpointListeners`, and the
   warnings `EndpointListenersNotFound`, `EndpointListenerNotFound`, `ListenerWithoutEndpoints`.
 - A listener that cannot bind stops the listeners already started, and the error names it. At shutdown every
-  listener stops accepting, then requests in flight get `Listeners.ShutdownTimeoutMs` to finish.
+  listener stops accepting, then requests in flight get `Shutdown.DrainTimeoutMs` to finish.
 - ACME certificates are served on every listener with `Ssl.Enable` and no `PfxCertificateFile` (no longer
   switched on for you), and HTTP-01 challenges are answered on every plain-HTTP listener before routing.
 - `/_sb/health` answers on every listener. `RequestFacts.ListenerId` and the `{listener}` header template
@@ -164,6 +164,31 @@ Work on `feature/v7.0`, not yet released. See `V7_PLAN.md`.
   injectable `IOriginAddressResolver`; `OriginHttpClientCache.PinAddress` and `Remove`.
 - **Tests.** `V7Unit_Drain`, `V7Int_Drain`, `V7Unit_DnsExpansion`, and `V7Int_DnsExpansion` (skipped where `::1`
   cannot be bound).
+
+#### Listener API, telemetry, and readiness
+
+- **Listener API.** `GET /_sb/v1.0/listeners`, `POST /_sb/v1.0/listeners/enumerate`, and
+  `GET /_sb/v1.0/listeners/{id}` list the HTTP and TCP listeners read only (`ListenerInfo`: `Id`, `Type`,
+  `Address`, `Port`, `Tls`, `Bound`, `EndpointCount`, `Endpoints`, `InFlight`, `History`, `Source`), paged like every
+  other collection. Every ordering sorts by `Id`; the created filters do not apply. In OpenAPI and Postman.
+- **Dashboard.** A read-only Listeners page (labeled as coming from the settings file); the endpoint form's
+  listener picker uses the listener API; request history has a Listener column and filter.
+- **Telemetry.** `switchboard_requests_total`, `switchboard_request_duration_seconds`,
+  `switchboard_request_body_bytes`, and `switchboard_response_body_bytes` have a `listener` label (`none` when
+  there is no listener); server spans have `switchboard.listener.id`. The Grafana traffic dashboard has a
+  `listener` variable and a Listeners row.
+- **Request history.** A `listener_id` column (added at startup on SQLite and PostgreSQL), `RequestHistory.ListenerId`,
+  and the `listener` filter. `Listeners.Http[].History` is the history default for endpoints on that listener
+  that set none: endpoint, then listener, then the built-in default.
+- **Readiness.** `GET`/`HEAD /_sb/ready` on every listener: `200 Ready`, or `503` while starting, drained, or
+  shutting down. `/_sb/health` stays liveness, and the Docker health check still uses it.
+  `GET /_sb/v1.0/instance`, `POST /_sb/v1.0/instance/drain`, and `POST /_sb/v1.0/instance/undrain` (write
+  access) take an instance out of rotation without stopping it.
+- **Graceful shutdown.** On SIGTERM, and in `SwitchboardDaemon.StopAsync`, readiness turns `503`, listeners keep
+  serving for `Shutdown.ReadinessGraceMs` (default 0), stop accepting, and requests in flight and registered
+  drainables (`SwitchboardDaemon.Drainables`, for the TCP listeners) get up to `Shutdown.DrainTimeoutMs`
+  (default 10000) to finish. `Listeners.ShutdownTimeoutMs` is deprecated: it is read as
+  `Shutdown.DrainTimeoutMs` when that is not set, with a warning.
 
 ## Current Version
 

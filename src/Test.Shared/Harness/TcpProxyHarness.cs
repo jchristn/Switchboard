@@ -111,7 +111,7 @@ namespace Test.Shared.Harness
             settings.Management.Hostname = "127.0.0.1";
             settings.Management.Port = ManagementPort;
             settings.Listeners.Http.Clear();
-            settings.Listeners.ShutdownTimeoutMs = 2000;
+            settings.Shutdown.DrainTimeoutMs = 2000;
             settings.Listeners.Tcp.Add(new TcpListenerSettings { Id = ListenerId, IpAddress = "127.0.0.1", Port = TcpPort });
 
             for (int i = 0; i < Origins.Count; i++)

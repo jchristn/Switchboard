@@ -41,6 +41,7 @@ const historyRecord = {
   wasAuthenticated: true,
   endpointIdentifier: 'ep-1',
   originIdentifier: null,
+  listenerId: 'web',
 };
 
 beforeEach(() => {
@@ -122,7 +123,9 @@ describe('HistoryView', () => {
     await screen.findByText('/api/things');
 
     const headers = [...container.querySelectorAll('thead th[scope="col"]')];
-    expect(headers.length).toBe(8);
+    expect(headers.length).toBe(9);
+    expect(headers.map((th) => th.title)).toContain(t('history.colListenerTip'));
+    expect(screen.getByText('web')).toHaveAttribute('title', t('history.listenerCellTip', { listener: 'web' }));
     headers.forEach((th) => expect(th.getAttribute('title')).toBeTruthy());
     expect(headers.map((th) => th.title)).toContain(t('history.colStatusTip'));
 
@@ -132,7 +135,7 @@ describe('HistoryView', () => {
     expect(when.title).toContain('2026-12-01 10:15:30');
 
     const titles = new Set([...container.querySelectorAll('[title]')].map((el) => el.getAttribute('title')));
-    ['filterMethodTip', 'filterStatusTip', 'filterPathTip', 'filterFromTip', 'filterToTip', 'filterEndpointTip', 'filterOriginTip'].forEach((key) => {
+    ['filterMethodTip', 'filterStatusTip', 'filterPathTip', 'filterFromTip', 'filterToTip', 'filterEndpointTip', 'filterOriginTip', 'filterListenerTip'].forEach((key) => {
       expect(titles.has(t(`history.${key}`))).toBe(true);
     });
     expect(container.querySelectorAll('.history-kpi[title]').length).toBe(4);
@@ -172,6 +175,38 @@ describe('HistoryView', () => {
     expect(c.getFailedHistory).toBeUndefined();
   });
 
+  it('filters by listener with a select of the HTTP listeners', async () => {
+    const c = {
+      ...historyClient(),
+      enumerateListeners: vi.fn().mockResolvedValue(
+        page([
+          { id: 'web', type: 'Http' },
+          { id: 'admin', type: 'Http' },
+          { id: 'resp', type: 'Tcp' },
+        ])
+      ),
+    };
+    mocks.auth.apiClient = c;
+    inRouter(<HistoryView />);
+    await screen.findByText('/api/things');
+    const select = await screen.findByRole('combobox', { name: t('history.filterListener') });
+    await waitFor(() => expect(select.querySelectorAll('option')).toHaveLength(3));
+    expect([...select.querySelectorAll('option')].map((o) => o.value)).toEqual(['', 'web', 'admin']);
+    fireEvent.change(select, { target: { value: 'admin' } });
+    await waitFor(() => expect(lastQuery(c).filters.listener).toBe('admin'));
+    expect(lastQuery(c).page).toBe(1);
+  });
+
+  it('falls back to a text box for the listener filter when listeners cannot be read', async () => {
+    const c = historyClient();
+    mocks.auth.apiClient = c;
+    inRouter(<HistoryView />);
+    await screen.findByText('/api/things');
+    const box = screen.getByRole('textbox', { name: t('history.filterListener') });
+    fireEvent.change(box, { target: { value: ' web ' } });
+    await waitFor(() => expect(lastQuery(c).filters.listener).toBe('web'));
+  });
+
   it('the Failures KPI asks the server for success=false', async () => {
     const c = historyClient();
     mocks.auth.apiClient = c;
@@ -188,12 +223,13 @@ describe('HistoryView', () => {
       success: undefined,
       endpoint: undefined,
       origin: undefined,
+      listener: undefined,
       search: undefined,
       createdAfterUtc: undefined,
       createdBeforeUtc: undefined,
     });
-    const q = historyQueryFilters({ method: 'GET', status: '4xx,!404', path: ' /x ', from: '2026-01-01T00:00', to: '', failedOnly: true, endpoint: 'ep', origin: 'o' });
-    expect(q).toMatchObject({ method: 'GET', status: '4xx,!404', success: false, endpoint: 'ep', origin: 'o', search: '/x' });
+    const q = historyQueryFilters({ method: 'GET', status: '4xx,!404', path: ' /x ', from: '2026-01-01T00:00', to: '', failedOnly: true, endpoint: 'ep', origin: 'o', listener: 'web' });
+    expect(q).toMatchObject({ method: 'GET', status: '4xx,!404', success: false, endpoint: 'ep', origin: 'o', listener: 'web', search: '/x' });
     expect(q.createdAfterUtc).toBe(new Date('2026-01-01T00:00').toISOString());
   });
 });
@@ -208,6 +244,8 @@ describe('RequestDetailsModal', () => {
     expect(screen.getByText(t('common.none'))).toHaveAttribute('title', t('history.noneValueTip'));
     expect(screen.getByText(t('common.yes'))).toHaveAttribute('title', t('history.authenticatedValueTip'));
     expect(screen.getByRole('button', { name: t('history.copyUrlTip') })).toBeInTheDocument();
+    expect(screen.getByText(t('history.listener'))).toHaveAttribute('title', t('history.listenerTip'));
+    expect(screen.getByText('web')).toBeInTheDocument();
   });
 });
 

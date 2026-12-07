@@ -134,7 +134,8 @@ namespace Switchboard.Core.Services
             "Forwarding",
             "Cors",
             "ErrorResponses",
-            "AffinityCookieSecret"
+            "AffinityCookieSecret",
+            "Shutdown"
         };
 
         private Action _RestartAction = () => Environment.Exit(0);
@@ -329,6 +330,7 @@ namespace Switchboard.Core.Services
             InitializeDrainRoutes(webserver, basePath);
             InitializeTcpEndpointRoutes(webserver, basePath);
             InitializeAcmeRoutes(webserver, basePath);
+            InitializeListenerRoutes(webserver, basePath);
 
             // OpenAPI and Swagger UI for the management API. They are always served under the management base path,
             // which can never clash with gateway routes, and also at the root paths for discoverability unless the
@@ -1898,6 +1900,9 @@ namespace Switchboard.Core.Services
                 }
 
                 ApplySettings(incoming, replaceBlockedHeaders, replaceListeners, replaceWebserver);
+                // Shutdown settings are read when a shutdown starts, so they apply at once; replaced only when the body
+                // includes them, so a client that omits them cannot reset them.
+                if (BodyHasProperty(ctx, "Shutdown")) _SwitchboardSettings.Shutdown = incoming.Shutdown;
                 PersistSettings();
 
                 _Logging.Info(_Header + "settings updated");

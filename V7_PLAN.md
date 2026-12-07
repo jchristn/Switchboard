@@ -43,28 +43,28 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 | L1 | Listener settings model and validation | E1 | M1 | Done (2026-12-07, bf4ae74) |
 | L2 | One web server per HTTP listener | E1 | L1 | Done (2026-12-07, bf4ae74) |
 | L3 | Endpoints bound to listeners | E1 | L2 | Done (2026-12-07, bf4ae74) |
-| L4 | Listeners in the API, dashboard, and telemetry | E1 | L3 | Not started |
+| L4 | Listeners in the API, dashboard, and telemetry | E1 | L3 | In progress (2026-12-07) |
 | O1 | Origin `Type` | E2 | | Done (2026-12-07, 45163c0) |
 | O2 | Shared health and drain state (`HealthFrom`) | E2, E6 | O1 | Done (2026-12-07, 45163c0) |
-| O3 | Origin draining through the API | E6 | O2 | In progress (2026-12-07) |
-| T1 | TCP listeners | E2 | L1 | Not started |
-| T2 | TCP endpoints (entity, storage, API) | E2 | T1, O1 | Not started |
-| T3 | TCP relay | E2 | T2, O2 | Not started |
-| T4 | TCP draining, limits, and filtering | E2, E6 | T3, O3 | Not started |
-| T5 | TCP telemetry | E2 | T3 | Not started |
-| T6 | TCP in the dashboard | E2 | T2 | Not started |
+| O3 | Origin draining through the API | E6 | O2 | Merged (93bff64), verifying |
+| T1 | TCP listeners | E2 | L1 | In progress (2026-12-07) |
+| T2 | TCP endpoints (entity, storage, API) | E2 | T1, O1 | In progress (2026-12-07) |
+| T3 | TCP relay | E2 | T2, O2 | In progress (2026-12-07) |
+| T4 | TCP draining, limits, and filtering | E2, E6 | T3, O3 | In progress: origin drain wiring after O3 merge |
+| T5 | TCP telemetry | E2 | T3 | In progress (2026-12-07) |
+| T6 | TCP in the dashboard | E2 | T2 | In progress (2026-12-07) |
 | S1 | Shared state store | E3, E9 | | Done (2026-12-07, 744ab34) |
 | S2 | Distributed rate limits | E9 | S1 | Done (2026-12-07, 744ab34) |
 | A1 | Affinity learned from a response header | E3 | S1 | Done (2026-12-07, 744ab34) |
-| D1 | Origins expanded from DNS | E4 | O2 | In progress (2026-12-07) |
-| R1 | `V6_TO_V7_MIGRATION.md` | | M1, L3 | Not started |
+| D1 | Origins expanded from DNS | E4 | O2 | Merged (93bff64), verifying |
+| R1 | `V6_TO_V7_MIGRATION.md` | | M1, L3 | In progress: guide started with M1 and L1 to L3 |
 | R2 | Documentation | | all | Not started |
 | R3 | PepperX validation | E1, E2 | L4, T6 | Not started |
-| G1 | Readiness and graceful shutdown | E6, E13 | L2 | Not started |
+| G1 | Readiness and graceful shutdown | E6, E13 | L2 | In progress (2026-12-07) |
 | H1 | Keep the client's `Host` header | E12 | | Done (2026-12-07, beeeb9f); follow-ups H1.5, H1.6 |
-| H2 | Request history volume controls | | L2 (for H2.2 only) | In progress: H2.1, H2.3, H2.5 done; H2.2, H2.4, H2.6 open |
+| H2 | Request history volume controls | | L2 (for H2.2 only) | In progress: H2.2 in progress; H2.4, H2.6 open |
 | O4 | Origin labels in telemetry | E10 | | Done (2026-12-07, 45163c0) |
-| P1 | PROXY protocol v2 to origins | E5 | T3 | Not started |
+| P1 | PROXY protocol v2 to origins | E5 | T3 | In progress: TCP part (P1.1, P1.3, P1.4); HTTP part waits on Q10 |
 | R6 | High availability guide for Switchboard itself | E13 | | In progress: R6.5 after S1, O3, G1 |
 | B1 | Networking benchmarks | E1, E2 | L2, T3 | Not started |
 | R4 | Simulated user testing | | R1, R2 | Not started |
@@ -1064,6 +1064,10 @@ Only on the maintainer's instruction (`VERSIONING.md`).
       maintainer asks.
 
 Log:
+- 2026-12-07: at the maintainer's request, the `Docker/compose*.yaml` files use the `v7.0.0` image tags, and
+  test images `jchristn77/switchboard:v7.0.0` and `switchboard-ui:v7.0.0` are rebuilt from `feature/v7.0`
+  periodically. They are pushed **without** `latest`, so `latest` stays v6.0.1 until release. The software
+  version inside the images stays 6.0.1 until R5.1.
 
 ## Candidate additions
 

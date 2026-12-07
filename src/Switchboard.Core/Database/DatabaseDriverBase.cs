@@ -820,6 +820,7 @@ namespace Switchboard.Core.Database
                 case RequestHistoryEnumerationQuery history:
                     AddEquals(clauses, parameters, "endpoint_identifier", history.EndpointIdentifier);
                     AddEquals(clauses, parameters, "origin_identifier", history.OriginIdentifier);
+                    AddEquals(clauses, parameters, "listener_id", history.ListenerId);
                     if (history.EndpointGUID.HasValue)
                     {
                         Guid guid = history.EndpointGUID.Value;

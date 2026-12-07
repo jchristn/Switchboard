@@ -346,6 +346,22 @@ namespace Test.Shared
                     c.Dispose();
                 }, 1),
 
+                Int("ListenerApiReportsTcpHost", "The listener API reports the TCP listener as bound, with its endpoint and open connections", async (h, ct) =>
+                {
+                    using (Socket c = await h.ConnectAsync(ct))
+                    {
+                        await RoundTripAsync(c, new byte[] { 1 }, ct);
+                        Resp listeners = await Api(h, "GET", "/listeners", null);
+                        Check.Equal(200, listeners.Status, "listeners: " + listeners.Body);
+                        JsonElement tcp = FindById(JsonDocument.Parse(listeners.Body).RootElement, TcpProxyHarness.ListenerId)
+                            ?? throw new InvalidOperationException("tcp1 not listed: " + listeners.Body);
+                        Check.True(tcp.GetProperty("Bound").GetBoolean(), "bound");
+                        Check.Equal(1, tcp.GetProperty("EndpointCount").GetInt32(), "endpoint count");
+                        Check.Equal(1L, tcp.GetProperty("InFlight").GetInt64(), "open connections");
+                    }
+                    Check.True(h.Daemon.Drainables.FindListenerHost(TcpProxyHarness.ListenerId) != null, "registered as a drainable");
+                }, 1, enableManagement: true),
+
                 Int("OriginDrainSkipsAndCloses", "A draining origin takes no new connections and its open ones close after DrainTimeoutMs", async (h, ct) =>
                 {
                     OriginServer o1 = h.Settings.Origins[0];
@@ -569,6 +585,28 @@ namespace Test.Shared
                 expected.AddRange(Encoding.ASCII.GetBytes(TcpProxyHarness.ListenerId));
                 Check.Equal(BitConverter.ToString(expected.ToArray()), BitConverter.ToString(header), "header byte-exact");
             }
+        }
+
+        private static JsonElement? FindById(JsonElement element, string id)
+        {
+            if (element.ValueKind == JsonValueKind.Object)
+            {
+                if (element.TryGetProperty("Id", out JsonElement value) && value.ValueKind == JsonValueKind.String && value.GetString() == id) return element;
+                foreach (JsonProperty property in element.EnumerateObject())
+                {
+                    JsonElement? found = FindById(property.Value, id);
+                    if (found != null) return found;
+                }
+            }
+            else if (element.ValueKind == JsonValueKind.Array)
+            {
+                foreach (JsonElement item in element.EnumerateArray())
+                {
+                    JsonElement? found = FindById(item, id);
+                    if (found != null) return found;
+                }
+            }
+            return null;
         }
 
         private static string Body(string id, string listener, string origin)

@@ -322,6 +322,23 @@
             }
         }
 
+        /// <summary>
+        /// Graceful shutdown: how long the instance keeps serving after it reports not ready, and how long it waits for
+        /// requests and connections in flight. Read when the shutdown starts. Never null.
+        /// </summary>
+        public ShutdownSettings Shutdown
+        {
+            get
+            {
+                return _Shutdown;
+            }
+            set
+            {
+                if (value == null) value = new ShutdownSettings();
+                _Shutdown = value;
+            }
+        }
+
 
         #endregion
 
@@ -343,6 +360,7 @@
         private ResponseCacheSettings _ResponseCache = new ResponseCacheSettings();
         private AcmeSettings _Acme = new AcmeSettings();
         private SharedStateSettings _SharedState = new SharedStateSettings();
+        private ShutdownSettings _Shutdown = new ShutdownSettings();
         private List<ErrorResponseTemplate> _ErrorResponses = new List<ErrorResponseTemplate>();
         private List<string> _BlockedHeaders = new List<string>
         {
@@ -406,6 +424,29 @@
 
             if (!_Management.HostnameSpecified) _Management.Hostname = _Webserver.Hostname;
             if (!_Management.SslSpecified && _Webserver.Ssl != null) _Management.Ssl = _Webserver.Ssl;
+            return warning;
+        }
+
+        /// <summary>
+        /// Read the deprecated <c>Listeners.ShutdownTimeoutMs</c> as <c>Shutdown.DrainTimeoutMs</c> when the settings did
+        /// not set <c>Shutdown.DrainTimeoutMs</c>. A value set in <c>Shutdown</c> wins. Safe to call more than once.
+        /// </summary>
+        /// <returns>The deprecation warning to log, or null when <c>Listeners.ShutdownTimeoutMs</c> is absent.</returns>
+        public string ApplyLegacyShutdownTimeout()
+        {
+            if (_Listeners == null || !_Listeners.ShutdownTimeoutMs.HasValue) return null;
+
+            string warning = "Listeners.ShutdownTimeoutMs is deprecated; use Shutdown.DrainTimeoutMs";
+            if (_Shutdown.DrainTimeoutMsSpecified)
+            {
+                if (_Shutdown.DrainTimeoutMs != _Listeners.ShutdownTimeoutMs.Value)
+                    warning += ". Both are set; Shutdown.DrainTimeoutMs (" + _Shutdown.DrainTimeoutMs + ") is used";
+            }
+            else
+            {
+                _Shutdown.DrainTimeoutMs = _Listeners.ShutdownTimeoutMs.Value;
+            }
+
             return warning;
         }
 

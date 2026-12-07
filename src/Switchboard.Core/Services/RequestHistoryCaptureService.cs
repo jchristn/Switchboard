@@ -390,6 +390,7 @@ namespace Switchboard.Core.Services
                     OriginIdentifier = context.OriginIdentifier,
                     OriginGUID = originConfig?.GUID,
                     ClientIp = context.ClientIp,
+                    ListenerId = context.ListenerId,
                     RequestBodySize = context.RequestBodySize,
                     StatusCode = context.StatusCode,
                     ResponseBodySize = context.ResponseBodySize,

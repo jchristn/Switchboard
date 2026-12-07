@@ -208,9 +208,9 @@ namespace Test.Shared
                 {
                     ProxyHarness harness = new ProxyHarness(new List<string> { "Server 1" }, configure: settings =>
                     {
-                        settings.Webserver.Ssl.Enable = true;
-                        settings.Webserver.Ssl.SslCertificate = V7TestPki.Instance.LoopbackCert;
-                        settings.Webserver.Protocols.EnableHttp2 = true;
+                        settings.Listeners.Http[0].Ssl.Enable = true;
+                        settings.Listeners.Http[0].Ssl.SslCertificate = V7TestPki.Instance.LoopbackCert;
+                        settings.Listeners.Http[0].Protocols.EnableHttp2 = true;
                         foreach (ApiEndpoint ep in settings.Endpoints) ep.PreserveHost = true;
                     });
                     try

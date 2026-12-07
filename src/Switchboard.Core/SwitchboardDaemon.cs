@@ -14,6 +14,7 @@
     using Switchboard.Core.Caching;
     using Switchboard.Core.Client;
     using Switchboard.Core.Database;
+    using Switchboard.Core.Models;
     using Switchboard.Core.Policies;
     using Switchboard.Core.Security;
     using Switchboard.Core.Services;
@@ -97,6 +98,28 @@
         }
 
         /// <summary>
+        /// The instance's readiness, answered on <see cref="Constants.ReadinessPath"/> on every listener:
+        /// <see cref="InstanceStateEnum.Starting"/> until the constructor finishes, then ready unless drained through the
+        /// management API, and <see cref="InstanceStateEnum.ShuttingDown"/> from <see cref="StopAsync"/> or disposal
+        /// on. Never null.
+        /// </summary>
+        public InstanceReadiness Readiness
+        {
+            get => _Readiness;
+        }
+
+        /// <summary>
+        /// What shutdown drains besides the HTTP listeners. TCP listener hosts register here (as
+        /// <see cref="IListenerHost"/>, which the listener API also reads for <c>Bound</c>); at shutdown each one is told
+        /// to stop accepting and is waited for, together with the HTTP listeners, up to <c>Shutdown.DrainTimeoutMs</c>.
+        /// Never null.
+        /// </summary>
+        public DrainableRegistry Drainables
+        {
+            get => _Drainables;
+        }
+
+        /// <summary>
         /// Switchboard client for database operations.
         /// Use this to seed or manage data programmatically.
         /// </summary>
@@ -163,6 +186,10 @@
         private Webserver _ManagementWebserver = null;
         private WebserverSettings _ManagementWebserverSettings = null;
         private List<GatewayListener> _Listeners = new List<GatewayListener>();
+        private readonly InstanceReadiness _Readiness = new InstanceReadiness();
+        private readonly DrainableRegistry _Drainables = new DrainableRegistry();
+        private int _StopStarted = 0;
+        private int _ListenersStopped = 0;
 
         private IDatabaseDriver _DatabaseDriver = null;
         private SwitchboardClient _Client = null;
@@ -223,8 +250,9 @@
             {
                 if (disposing)
                 {
-                    // Stop accepting everywhere first, then let requests in flight finish (up to the shutdown timeout)
-                    // before anything they depend on is torn down.
+                    // Stop accepting everywhere first, then let requests in flight finish (up to the drain timeout)
+                    // before anything they depend on is torn down. After StopAsync this does not wait again.
+                    _Readiness.BeginShutdown();
                     StopListeners();
 
                     _ConfigurationReloadService?.Dispose();
@@ -262,7 +290,11 @@
                     _Listeners.Clear();
 
                     // TCP proxy (v7): connections still open after the drain in StopListeners are closed here.
-                    foreach (Switchboard.Core.Tcp.TcpListenerHost tcpListener in _TcpListeners) tcpListener.Dispose();
+                    foreach (Switchboard.Core.Tcp.TcpListenerHost tcpListener in _TcpListeners)
+                    {
+                        _Drainables.Unregister(tcpListener);
+                        tcpListener.Dispose();
+                    }
                     _TcpListeners.Clear();
                     _TcpProxy?.Dispose();
                     _TcpProxy = null;
@@ -293,6 +325,52 @@
         {
             Dispose(true);
             GC.SuppressFinalize(this);
+        }
+
+        /// <summary>
+        /// Shut down gracefully: report not ready on <see cref="Constants.ReadinessPath"/>, keep serving for
+        /// <c>Shutdown.ReadinessGraceMs</c> so load balancers stop sending traffic, stop accepting on every listener (and
+        /// every registered <see cref="Drainables"/> entry), then wait up to <c>Shutdown.DrainTimeoutMs</c> for HTTP
+        /// requests and TCP connections in flight. Call <see cref="Dispose()"/> afterwards to release everything; it does
+        /// not wait again. Only the first call does the work; later calls return at once.
+        /// </summary>
+        /// <param name="token">Cancellation token. Cancelling ends the grace period and the drain wait early.</param>
+        /// <returns>Task.</returns>
+        public async Task StopAsync(CancellationToken token = default)
+        {
+            if (_IsDisposed) return;
+            if (Interlocked.Exchange(ref _StopStarted, 1) == 1) return;
+
+            _Readiness.BeginShutdown();
+            int graceMs = _Settings?.Shutdown?.ReadinessGraceMs ?? 0;
+            int drainMs = _Settings?.Shutdown?.DrainTimeoutMs ?? 0;
+            _Logging?.Info(_Header + "shutting down: readiness reports not ready"
+                + (graceMs > 0 ? "; serving for " + graceMs + "ms before listeners stop accepting" : "")
+                + "; requests in flight get up to " + drainMs + "ms");
+
+            if (graceMs > 0)
+            {
+                try
+                {
+                    await Task.Delay(graceMs, token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                }
+            }
+
+            await StopListenersAsync(TimeSpan.FromMilliseconds(drainMs), token).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Describe the configured listeners with their runtime state (bound, in flight, endpoints served), in
+        /// configuration order: HTTP listeners, then TCP listeners. TCP listeners are reported bound only when an
+        /// <see cref="IListenerHost"/> for them is registered in <see cref="Drainables"/>.
+        /// </summary>
+        /// <returns>Listeners. Never null.</returns>
+        public List<ListenerInfo> DescribeListeners()
+        {
+            return ManagementService.DescribeListeners(_Settings, _Listeners.ToList(), _Drainables);
         }
 
         #endregion
@@ -461,6 +539,8 @@
             // A Webserver section from v6 now sets only the management listener's bind settings.
             string legacyWebserver = _Settings.ApplyLegacyWebserver();
             if (legacyWebserver != null) _Logging.Warn(_Header + legacyWebserver);
+            string legacyShutdown = _Settings.ApplyLegacyShutdownTimeout();
+            if (legacyShutdown != null) _Logging.Warn(_Header + legacyShutdown);
 
             // An invalid listener configuration never reaches socket binding.
             List<ListenerValidationIssue> listenerErrors = ListenerValidator.Validate(_Settings.Listeners, _Settings.Management);
@@ -620,6 +700,8 @@
                     _ManagementService.ResponseCache = _ResponseCache;
 
                     _ManagementService.CredentialsChanged = () => _GatewayService?.ClearCredentialCache();
+                    _ManagementService.Readiness = _Readiness;
+                    _ManagementService.ListenerSource = DescribeListeners;
 
                     _Logging.Info(_Header + "management API enabled at " + _Settings.Management.BasePath);
                 }
@@ -651,7 +733,7 @@
                 HttpChallengeProvider challenges = _AcmeService?.ChallengeProvider;
                 foreach (HttpListenerSettings listenerSettings in _Settings.Listeners.Http)
                 {
-                    GatewayListener listener = new GatewayListener(listenerSettings, _GatewayService, challenges, _Logging);
+                    GatewayListener listener = new GatewayListener(listenerSettings, _GatewayService, challenges, _Readiness, _Logging);
                     _Listeners.Add(listener);
                     StartListener(listenerSettings.Id, listener.Url, listener.Start);
                 }
@@ -663,6 +745,7 @@
                     Switchboard.Core.Tcp.TcpListenerHost tcpListener = new Switchboard.Core.Tcp.TcpListenerHost(tcpSettings, _TcpProxy, _Logging);
                     _TcpListeners.Add(tcpListener);
                     StartListener(tcpSettings.Id, tcpListener.Url, tcpListener.Start);
+                    _Drainables.Register(tcpListener);
                 }
                 if (_ManagementService != null) _ManagementService.TcpProxy = _TcpProxy;
 
@@ -688,6 +771,9 @@
             }
 
             #endregion
+
+            // Every listener is up: readiness answers 200 from now on (unless drained).
+            _Readiness.MarkStarted();
         }
 
         private void StartListener(string listenerId, string url, Action start)
@@ -732,6 +818,8 @@
             // added for a path); never authenticated.
             server.Routes.PreAuthentication.Static.Add(HttpMethod.GET, Constants.LivenessPath, LivenessRouteAsync);
             server.Routes.PreAuthentication.Static.Add(HttpMethod.HEAD, Constants.LivenessPath, LivenessRouteAsync);
+            server.Routes.PreAuthentication.Static.Add(HttpMethod.GET, Constants.ReadinessPath, _Readiness.RouteAsync);
+            server.Routes.PreAuthentication.Static.Add(HttpMethod.HEAD, Constants.ReadinessPath, _Readiness.RouteAsync);
 
             // The gateway OpenAPI document and Swagger UI are served here only. They keep their configured paths; the
             // management API then serves its own only under its base path, so the two never collide.
@@ -784,20 +872,40 @@
             }
         }
 
-        // Stop accepting on every listener, then wait for gateway requests in flight, up to the shutdown timeout.
+        // Stop accepting on every listener, then wait for requests and connections in flight, up to the drain timeout.
         private void StopListeners()
         {
-            StopListeners(TimeSpan.FromMilliseconds(_Settings?.Listeners?.ShutdownTimeoutMs ?? 0));
+            StopListeners(TimeSpan.FromMilliseconds(_Settings?.Shutdown?.DrainTimeoutMs ?? 0));
         }
 
         private void StopListeners(TimeSpan timeout)
         {
-            foreach (GatewayListener listener in _Listeners) listener.StopAccepting();
+            StopListenersAsync(timeout, CancellationToken.None).GetAwaiter().GetResult();
+        }
 
-            // TCP proxy (v7): stop accepting, then drain open connections (endpoint DrainTimeoutMs, capped by the
-            // shutdown timeout) alongside the HTTP requests in flight.
-            foreach (Switchboard.Core.Tcp.TcpListenerHost tcpListener in _TcpListeners) tcpListener.StopAccepting();
-            _TcpProxy?.BeginShutdown(timeout);
+        // Runs once: later calls (Dispose after StopAsync) return at once.
+        private async Task StopListenersAsync(TimeSpan timeout, CancellationToken token)
+        {
+            if (Interlocked.Exchange(ref _ListenersStopped, 1) == 1) return;
+
+            List<IDrainable> drainables = new List<IDrainable>(_Listeners);
+            foreach (IDrainable extra in _Drainables.All)
+            {
+                if (!drainables.Contains(extra)) drainables.Add(extra);
+            }
+
+            foreach (IDrainable drainable in drainables)
+            {
+                try
+                {
+                    drainable.StopAccepting();
+                }
+                catch (Exception e) when (e is InvalidOperationException || e is ObjectDisposedException || e is IOException || e is SocketException)
+                {
+                    _Logging?.Warn(_Header + drainable.Name + " did not stop accepting cleanly: " + e.Message);
+                }
+            }
+
             if (_ManagementWebserver != null)
             {
                 try
@@ -809,21 +917,26 @@
                 }
             }
 
-            DateTime deadline = DateTime.UtcNow.Add(timeout);
-            foreach (GatewayListener listener in _Listeners)
+            if (timeout < TimeSpan.Zero) timeout = TimeSpan.Zero;
+            List<Task<bool>> waits = new List<Task<bool>>();
+            foreach (IDrainable drainable in drainables) waits.Add(WaitForIdleAsync(drainable, timeout, token));
+            bool[] idle = await Task.WhenAll(waits).ConfigureAwait(false);
+            for (int i = 0; i < drainables.Count; i++)
             {
-                TimeSpan remaining = deadline - DateTime.UtcNow;
-                if (remaining < TimeSpan.Zero) remaining = TimeSpan.Zero;
-                if (!listener.WaitForIdleAsync(remaining).GetAwaiter().GetResult())
-                    _Logging?.Warn(_Header + "listener '" + listener.Id + "' still had " + listener.InFlightRequests + " request(s) in flight at shutdown");
+                if (!idle[i])
+                    _Logging?.Warn(_Header + drainables[i].Name + " still had " + drainables[i].ActiveCount + " request(s) or connection(s) in flight at shutdown");
             }
+        }
 
-            if (_TcpProxy != null)
+        private static async Task<bool> WaitForIdleAsync(IDrainable drainable, TimeSpan timeout, CancellationToken token)
+        {
+            try
             {
-                TimeSpan tcpRemaining = deadline - DateTime.UtcNow;
-                if (tcpRemaining < TimeSpan.Zero) tcpRemaining = TimeSpan.Zero;
-                if (!_TcpProxy.WaitForIdleAsync(tcpRemaining).GetAwaiter().GetResult())
-                    _Logging?.Warn(_Header + _TcpProxy.OpenConnections + " TCP connection(s) still open at shutdown; closing them");
+                return await drainable.WaitForIdleAsync(timeout, token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return drainable.ActiveCount == 0;
             }
         }
 

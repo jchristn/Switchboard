@@ -627,6 +627,8 @@ namespace Switchboard.Core.Services
                 new Dictionary<string, object> { ["name"] = "History", ["description"] = "Request history and statistics" },
                 new Dictionary<string, object> { ["name"] = "Cache", ["description"] = "Response cache statistics and purging" },
                 new Dictionary<string, object> { ["name"] = "TLS", ["description"] = "Automatic TLS certificates (ACME)" },
+                new Dictionary<string, object> { ["name"] = "Listeners", ["description"] = "Configured HTTP and TCP listeners (read only; defined in the settings file)" },
+                new Dictionary<string, object> { ["name"] = "Instance", ["description"] = "This instance's readiness: drain and undrain" },
                 new Dictionary<string, object> { ["name"] = "System", ["description"] = "Health check and system information" },
                 new Dictionary<string, object> { ["name"] = "Documentation", ["description"] = "OpenAPI, Swagger UI, and CORS preflight discovery surfaces" }
             };
@@ -676,6 +678,7 @@ namespace Switchboard.Core.Services
             AddCacheSchemas(schemas);
             AddAcmeSchemas(schemas);
             AddDrainSchemas(schemas);
+            AddListenerSchemas(schemas);
             return schemas;
         }
 
@@ -894,6 +897,7 @@ namespace Switchboard.Core.Services
                         ["Timestamp"] = new Dictionary<string, object> { ["type"] = "string", ["format"] = "date-time" },
                         ["EndpointGuid"] = new Dictionary<string, object> { ["type"] = "string", ["format"] = "uuid" },
                         ["OriginGuid"] = new Dictionary<string, object> { ["type"] = "string", ["format"] = "uuid" },
+                        ["ListenerId"] = new Dictionary<string, object> { ["type"] = "string", ["nullable"] = true, ["description"] = "HTTP listener that received the request; null for records written before v7." },
                         ["HttpMethod"] = new Dictionary<string, object> { ["type"] = "string" },
                         ["RequestUrl"] = new Dictionary<string, object> { ["type"] = "string" },
                         ["ResponseStatusCode"] = new Dictionary<string, object> { ["type"] = "integer" },
@@ -1051,6 +1055,7 @@ namespace Switchboard.Core.Services
             AddCachePaths(paths, basePath);
             AddAcmePaths(paths, basePath);
             AddDrainPaths(paths, basePath);
+            AddListenerPaths(paths, basePath);
 
             return paths;
         }
@@ -1249,6 +1254,7 @@ namespace Switchboard.Core.Services
                     parameters.Add(QueryParameter("origin", StringSchema(), "Exact origin identifier."));
                     parameters.Add(QueryParameter("endpointGuid", StringSchema("uuid"), "Endpoint GUID (resolved to its identifier)."));
                     parameters.Add(QueryParameter("originGuid", StringSchema("uuid"), "Origin GUID (resolved to its identifier)."));
+                    parameters.Add(QueryParameter("listener", StringSchema(), "Exact identifier of the HTTP listener that received the request."));
                     parameters.Add(QueryParameter("method", StringSchema(), "HTTP method (case-insensitive)."));
                     parameters.Add(QueryParameter("status", StringSchema(), "Status filter: exact codes (200), ranges (403-429), classes (4xx), comparisons (>=200,<300, ANDed into one range), exclusions (!2xx, !404); comma-separated."));
                     parameters.Add(QueryParameter("success", new Dictionary<string, object> { ["type"] = "boolean" }, "false for failed requests, true for successful ones."));
@@ -1342,6 +1348,7 @@ namespace Switchboard.Core.Services
                     ["OriginIdentifier"] = StringSchema(),
                     ["EndpointGUID"] = StringSchema("uuid"),
                     ["OriginGUID"] = StringSchema("uuid"),
+                    ["ListenerId"] = StringSchema(),
                     ["HttpMethod"] = StringSchema(),
                     ["StatusFilter"] = StringSchema(),
                     ["Success"] = new Dictionary<string, object> { ["type"] = "boolean", ["nullable"] = true }
@@ -1358,7 +1365,7 @@ namespace Switchboard.Core.Services
             string[] resultTypes = new string[]
             {
                 "OriginServerConfig", "OriginServerHealthStatus", "ApiEndpointConfig", "EndpointRoute", "EndpointOriginMapping",
-                "UrlRewrite", "BlockedHeader", "UserMaster", "Credential", "RequestHistory"
+                "UrlRewrite", "BlockedHeader", "UserMaster", "Credential", "RequestHistory", "ListenerInfo"
             };
             foreach (string type in resultTypes)
             {
