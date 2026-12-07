@@ -72,6 +72,18 @@
             "value": "",
             "type": "string",
             "description": "Continuation token saved by the Listeners paging requests."
+        },
+        {
+            "key": "tcpEndpointId",
+            "value": "",
+            "type": "string",
+            "description": "TCP endpoint GUID or URL-encoded identifier, saved by TCP Endpoints > Create TCP endpoint."
+        },
+        {
+            "key": "tcpEndpointToken",
+            "value": "",
+            "type": "string",
+            "description": "Continuation token saved by the TCP Endpoints paging requests."
         }
     ],
     "item": [
@@ -1900,6 +1912,356 @@
                                 "cleanup"
                             ]
                         }
+                    }
+                }
+            ]
+        },
+        {
+            "name": "TCP Endpoints",
+            "description": "TCP endpoints (v7): one per Listeners.Tcp listener, relaying raw TCP to origins of Type Tcp. Every request needs an admin credential. {id} is the GUID or the URL-encoded Identifier; Create saves it in the tcpEndpointId collection variable.",
+            "item": [
+                {
+                    "name": "List TCP endpoints",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/tcp-endpoints?maxResults=100&ordering=CreatedDescending",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "tcp-endpoints"
+                            ],
+                            "query": [
+                                {
+                                    "key": "maxResults",
+                                    "value": "100"
+                                },
+                                {
+                                    "key": "ordering",
+                                    "value": "CreatedDescending"
+                                }
+                            ]
+                        },
+                        "description": "Returns one page in an EnumerationResult envelope (Success, MaxResults, Skip, ContinuationToken, EndOfResults, TotalRecords, RecordsRemaining, TotalMs, Objects). Parameters: maxResults (1-1000, default 100), skip, continuationToken, ordering (CreatedAscending, CreatedDescending, NameAscending, NameDescending), createdAfterUtc, createdBeforeUtc, search. Search matches Identifier, Name, and Listener. Admin only."
+                    }
+                },
+                {
+                    "name": "List TCP endpoints, first page (saves the continuation token)",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/tcp-endpoints?maxResults=2&ordering=NameAscending",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "tcp-endpoints"
+                            ],
+                            "query": [
+                                {
+                                    "key": "maxResults",
+                                    "value": "2"
+                                },
+                                {
+                                    "key": "ordering",
+                                    "value": "NameAscending"
+                                }
+                            ]
+                        },
+                        "description": "First page of two TCP endpoints. The test script saves ContinuationToken in the tcpEndpointToken collection variable for the next request."
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "if (pm.response.code === 200) {",
+                                    "    const body = pm.response.json();",
+                                    "    pm.collectionVariables.set('tcpEndpointToken', body.ContinuationToken || '');",
+                                    "}"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "List TCP endpoints, next page by continuation token",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/tcp-endpoints?maxResults=2&ordering=NameAscending&continuationToken={{tcpEndpointToken}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "tcp-endpoints"
+                            ],
+                            "query": [
+                                {
+                                    "key": "maxResults",
+                                    "value": "2"
+                                },
+                                {
+                                    "key": "ordering",
+                                    "value": "NameAscending"
+                                },
+                                {
+                                    "key": "continuationToken",
+                                    "value": "{{tcpEndpointToken}}"
+                                }
+                            ]
+                        },
+                        "description": "Next page after the token saved by the previous request; the script saves the new token, so send it again to keep paging until EndOfResults is true."
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "if (pm.response.code === 200) {",
+                                    "    const body = pm.response.json();",
+                                    "    pm.collectionVariables.set('tcpEndpointToken', body.ContinuationToken || '');",
+                                    "}"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "List TCP endpoints, second page by skip",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/tcp-endpoints?maxResults=2&skip=2&ordering=NameAscending",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "tcp-endpoints"
+                            ],
+                            "query": [
+                                {
+                                    "key": "maxResults",
+                                    "value": "2"
+                                },
+                                {
+                                    "key": "skip",
+                                    "value": "2"
+                                },
+                                {
+                                    "key": "ordering",
+                                    "value": "NameAscending"
+                                }
+                            ]
+                        },
+                        "description": "The same second page by offset: skip the first two TCP endpoints."
+                    }
+                },
+                {
+                    "name": "Enumerate TCP endpoints",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/tcp-endpoints/enumerate",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "tcp-endpoints",
+                                "enumerate"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"MaxResults\": 100,\n  \"Ordering\": \"NameAscending\",\n  \"Search\": \"resp\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "description": "Same query as the GET list route, sent as a JSON body (PascalCase). An empty body uses the defaults."
+                    }
+                },
+                {
+                    "name": "Create TCP endpoint",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/tcp-endpoints",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "tcp-endpoints"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"Identifier\": \"resp\",\n  \"Name\": \"Redis\",\n  \"Listener\": \"resp\",\n  \"OriginServers\": [\n    \"redis-1\",\n    \"redis-2\"\n  ],\n  \"LoadBalancing\": \"LeastConnections\",\n  \"ConnectTimeoutMs\": 2000,\n  \"IdleTimeoutMs\": 0,\n  \"MaxConnectionLifetimeMs\": 0,\n  \"DrainTimeoutMs\": 30000,\n  \"IpFilter\": {\n    \"Enabled\": true,\n    \"Mode\": \"Allow\",\n    \"Cidrs\": [\n      \"10.0.0.0/8\"\n    ]\n  },\n  \"ProxyProtocol\": \"None\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "description": "Returns 201 with the endpoint. 400 or 409 with a code: TcpEndpointListenerNotFound, TcpEndpointListenerNotTcp, TcpEndpointListenerInUse (one endpoint per listener), TcpEndpointOriginNotFound, TcpEndpointRequiresTcpOrigin, TcpEndpointLoadBalancingUnsupported, TcpEndpointIpFilterInvalid, TcpEndpointExists. The origins must exist with Type Tcp and the listener in Listeners.Tcp."
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "if (pm.response.code === 201) {",
+                                    "    const body = pm.response.json();",
+                                    "    pm.collectionVariables.set('tcpEndpointId', body.GUID || body.Identifier || '');",
+                                    "}"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Get TCP endpoint",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/tcp-endpoints/{{tcpEndpointId}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "tcp-endpoints",
+                                "{{tcpEndpointId}}"
+                            ]
+                        }
+                    }
+                },
+                {
+                    "name": "Update TCP endpoint",
+                    "request": {
+                        "method": "PUT",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/tcp-endpoints/{{tcpEndpointId}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "tcp-endpoints",
+                                "{{tcpEndpointId}}"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"Identifier\": \"resp\",\n  \"Name\": \"Redis\",\n  \"Listener\": \"resp\",\n  \"OriginServers\": [\n    \"redis-1\",\n    \"redis-2\"\n  ],\n  \"LoadBalancing\": \"LeastConnections\",\n  \"ConnectTimeoutMs\": 2000,\n  \"IdleTimeoutMs\": 600000,\n  \"MaxConnectionLifetimeMs\": 0,\n  \"DrainTimeoutMs\": 30000,\n  \"IpFilter\": {\n    \"Enabled\": true,\n    \"Mode\": \"Allow\",\n    \"Cidrs\": [\n      \"10.0.0.0/8\"\n    ]\n  },\n  \"ProxyProtocol\": \"V2\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "description": "Validates like create. Open connections keep running; with a new listener or origin list, connections that no longer fit drain for DrainTimeoutMs. ProxyProtocol V2 sends the PROXY v2 header with TLV 0xE0 (listener Id) to new connections."
+                    }
+                },
+                {
+                    "name": "TCP endpoint live state",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/tcp-endpoints/status?maxResults=100",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "tcp-endpoints",
+                                "status"
+                            ],
+                            "query": [
+                                {
+                                    "key": "maxResults",
+                                    "value": "100"
+                                }
+                            ]
+                        },
+                        "description": "EnumerationResult of TcpEndpointStatus: ListenerActive, ActiveConnections, and DrainingConnections on this instance."
+                    }
+                },
+                {
+                    "name": "Enumerate TCP endpoint live state",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/tcp-endpoints/status/enumerate",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "tcp-endpoints",
+                                "status",
+                                "enumerate"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"MaxResults\": 100,\n  \"Ordering\": \"NameAscending\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "Delete TCP endpoint",
+                    "request": {
+                        "method": "DELETE",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/tcp-endpoints/{{tcpEndpointId}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "tcp-endpoints",
+                                "{{tcpEndpointId}}"
+                            ]
+                        },
+                        "description": "Returns 204. Open connections drain for the endpoint DrainTimeoutMs and are then closed."
                     }
                 }
             ]

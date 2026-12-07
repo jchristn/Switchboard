@@ -16,6 +16,7 @@ else needs to be done to the database.
 | Every endpoint answers on the one port | An endpoint serves the listeners in its `Listeners` list; an empty list (the default) serves every HTTP listener |
 | Database changes made elsewhere are picked up only with `Management.Enable` true | The 3-second database poll always runs |
 | `/_sb/health` is the only health endpoint | `/_sb/health` is liveness; `/_sb/ready` is readiness (`503` while starting, drained, or shutting down) |
+| No Layer 4 proxying | `Listeners.Tcp` listeners relay raw TCP to origins of `Type` `Tcp` through TCP endpoints (`TcpEndpoints`, `/tcp-endpoints`) |
 | SIGTERM stops the listeners at once | SIGTERM drains: readiness `503`, `Shutdown.ReadinessGraceMs` of serving, stop accepting, then up to `Shutdown.DrainTimeoutMs` for requests in flight |
 
 ## Startup errors
@@ -120,6 +121,17 @@ is inactive on it (another instance sharing the database may run them); `POST /c
 | `Listeners.Http[].History` | object or null | null | Request history default (`Enabled`, `SampleRate`, `AlwaysRecordErrors`) for endpoints served on this listener that set no `History` of their own. Resolution order: endpoint, then listener, then the built-in default (record everything) |
 | `Shutdown.ReadinessGraceMs` | integer | 0 | After SIGTERM, how long listeners keep serving while `/_sb/ready` answers `503`, ms (0 to 300000) |
 | `Shutdown.DrainTimeoutMs` | integer | 10000 | After listeners stop accepting, how long requests in flight and TCP connections get to finish, ms (0 to 3600000) |
+| `Listeners.Tcp[]` | array | `[]` | TCP listeners (`Id`, `IpAddress`, `Port`, `Backlog` 512, `MaxConnections` 0 for no limit, `KeepAlive`, `KeepAliveTimeSeconds`, `KeepAliveIntervalSeconds`, `KeepAliveRetryCount`, `NoDelay`); each is served by at most one TCP endpoint. Restart required |
+| `TcpEndpoints[]` | array | `[]` | TCP endpoints, also stored in the `tcp_endpoints` table and managed through `/tcp-endpoints` (reloaded without a restart). Fields below |
+| `TcpEndpoints[].Listener` | string | required | `Id` of a `Listeners.Tcp` entry |
+| `TcpEndpoints[].OriginServers` | string array | required | 1 to 64 identifiers of origins with `Type` `Tcp` |
+| `TcpEndpoints[].LoadBalancing` | string | `RoundRobin` | `RoundRobin`, `Random`, or `LeastConnections` only |
+| `TcpEndpoints[].ConnectTimeoutMs` | integer | 5000 | Connect timeout per origin before failing over, ms (100 to 300000) |
+| `TcpEndpoints[].IdleTimeoutMs` | integer | 0 | Close a connection idle in both directions this long, ms; 0 disables (up to 86400000) |
+| `TcpEndpoints[].MaxConnectionLifetimeMs` | integer | 0 | Close a connection this long after it opened, ms; 0 disables (up to 604800000) |
+| `TcpEndpoints[].DrainTimeoutMs` | integer | 30000 | Time open connections get after the endpoint changes or is deleted, an origin drains, or the listener stops, ms (0 to 3600000; at shutdown at most `Shutdown.DrainTimeoutMs`) |
+| `TcpEndpoints[].IpFilter` | object | disabled | `Enabled`, `Mode` (`Allow`/`Deny`), `Cidrs`; checked before an origin is chosen |
+| `TcpEndpoints[].ProxyProtocol` | string | `None` | `V2` sends the PROXY protocol v2 binary header with TLV `0xE0` (listener `Id`) before the first byte |
 | `Listeners.ShutdownTimeoutMs` | integer | absent | Deprecated (early v7 builds). Read as `Shutdown.DrainTimeoutMs` when that is not set, with a warning; ignored, with a warning, when it is |
 
 ## Management API clients
@@ -131,6 +143,10 @@ is inactive on it (another instance sharing the database may run them); `POST /c
 - New read-only listener routes: `GET /listeners`, `POST /listeners/enumerate`, `GET /listeners/{id}`. Listeners
   still come only from the settings file.
 - New instance routes: `GET /instance`, `POST /instance/drain`, `POST /instance/undrain`.
+- New TCP endpoint routes (admin only): `GET`/`POST /tcp-endpoints`, `POST /tcp-endpoints/enumerate`,
+  `GET`/`PUT`/`DELETE /tcp-endpoints/{id}`, `GET /tcp-endpoints/status`, `POST /tcp-endpoints/status/enumerate`.
+  `OriginServerHealthStatus` has `TcpConnections`. Deleting an origin a TCP endpoint lists is `409`
+  (`OriginInUseByTcpEndpoint`). `POST /config/validate` accepts `tcpEndpoints`.
 - `RequestHistory` records have `ListenerId`, and history enumeration filters by `listener` (query string) or
   `ListenerId` (body). Records written before v7 have none.
 - Metrics `switchboard_requests_total`, `switchboard_request_duration_seconds`, `switchboard_request_body_bytes`,
