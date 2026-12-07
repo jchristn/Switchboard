@@ -496,6 +496,19 @@
             set => _PinningRules = value ?? new List<PinningRule>();
         }
 
+        /// <summary>
+        /// Identifiers of the HTTP listeners (<c>Listeners.Http[].Id</c>) this endpoint serves. Empty (the default) serves
+        /// every HTTP listener. Requests on any other listener never match this endpoint. A listener this instance does
+        /// not have is not an error: the endpoint is inactive on such an instance, so instances with different listener
+        /// sets can share one database. At most 64 entries (<see cref="Switchboard.Core.Policies.PolicyValidator.MaxListeners"/>);
+        /// the management API rejects more with 400. Null sets an empty list. Never null.
+        /// </summary>
+        public List<string> Listeners
+        {
+            get => _Listeners;
+            set => _Listeners = value ?? new List<string>();
+        }
+
 #nullable restore
 
         #endregion
@@ -525,6 +538,7 @@
         private CompressionPolicy _Compression = new CompressionPolicy();
         private CachePolicy _Cache = new CachePolicy();
         private List<PinningRule> _PinningRules = new List<PinningRule>();
+        private List<string> _Listeners = new List<string>();
 #nullable restore
 
         private int _TimeoutMs = 60000;
@@ -555,6 +569,35 @@
         public ApiEndpoint()
         {
 
+        }
+
+        /// <summary>
+        /// Check whether this endpoint serves requests received on a listener: true when <see cref="Listeners"/> is empty,
+        /// when <paramref name="listenerId"/> is null (no listener context), or when the list names it (compared without
+        /// regard to case).
+        /// </summary>
+        /// <param name="listenerId">Listener identifier; may be null.</param>
+        /// <returns>True when the endpoint serves the listener.</returns>
+        public bool ServesListener(string listenerId)
+        {
+            return ServesListener(_Listeners, listenerId);
+        }
+
+        /// <summary>
+        /// Check whether a <c>Listeners</c> list serves a listener: true when the list is null or empty, when
+        /// <paramref name="listenerId"/> is null, or when the list names it (compared without regard to case).
+        /// </summary>
+        /// <param name="listeners">Listener identifiers; may be null.</param>
+        /// <param name="listenerId">Listener identifier; may be null.</param>
+        /// <returns>True when the list serves the listener.</returns>
+        public static bool ServesListener(List<string> listeners, string listenerId)
+        {
+            if (listenerId == null || listeners == null || listeners.Count == 0) return true;
+            foreach (string id in listeners)
+            {
+                if (String.Equals(id, listenerId, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            return false;
         }
 
         #endregion

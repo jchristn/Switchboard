@@ -218,6 +218,7 @@ namespace Switchboard.Core.Database.Postgres
                     sticky_session_header VARCHAR(255),
                     max_retries INTEGER NOT NULL DEFAULT 0,
                     retry_on_5xx BOOLEAN NOT NULL DEFAULT TRUE,
+                    listeners TEXT,
                     created_utc TIMESTAMP NOT NULL,
                     modified_utc TIMESTAMP
                 );
@@ -354,6 +355,8 @@ namespace Switchboard.Core.Database.Postgres
             await AddColumnIfNotExistsAsync("api_endpoints", "policies_json", "TEXT", token).ConfigureAwait(false);
             await AddColumnIfNotExistsAsync("origin_servers", "policies_json", "TEXT", token).ConfigureAwait(false);
             await AddColumnIfNotExistsAsync("credentials", "api_key_endpoints", "TEXT", token).ConfigureAwait(false);
+            // v7.0.0: the HTTP listeners an endpoint serves (JSON list; NULL or empty serves every listener).
+            await AddColumnIfNotExistsAsync("api_endpoints", "listeners", "TEXT", token).ConfigureAwait(false);
             await AddColumnIfNotExistsAsync("endpoint_origin_mappings", "weight", "INTEGER NOT NULL DEFAULT 100", token).ConfigureAwait(false);
             await AddColumnIfNotExistsAsync("endpoint_origin_mappings", "priority", "INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
             await AddColumnIfNotExistsAsync("endpoint_origin_mappings", "canary_header", "VARCHAR(255)", token).ConfigureAwait(false);
@@ -842,6 +845,7 @@ namespace Switchboard.Core.Database.Postgres
                     values["sticky_session_header"] = e.StickySessionHeader;
                     values["max_retries"] = e.MaxRetries;
                     values["retry_on_5xx"] = e.RetryOn5xx;
+                    values["listeners"] = PolicyCloner.Serialize(e.Listeners);
                     values["policies_json"] = EndpointPolicySet.ToJson(e);
                     values["created_utc"] = e.CreatedUtc;
                     values["modified_utc"] = e.ModifiedUtc;
@@ -1049,6 +1053,7 @@ namespace Switchboard.Core.Database.Postgres
                 if (!reader.IsDBNull(reader.GetOrdinal("modified_utc")))
                     e.ModifiedUtc = reader.GetDateTime(reader.GetOrdinal("modified_utc"));
                 EndpointPolicySet.ApplyJson(ReadNullableString(reader, "policies_json"), e);
+                e.Listeners = PolicyCloner.Deserialize<List<string>>(ReadNullableString(reader, "listeners")) ?? new List<string>();
                 return (e as T)!;
             }
 

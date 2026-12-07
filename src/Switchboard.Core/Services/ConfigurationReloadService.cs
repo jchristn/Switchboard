@@ -375,6 +375,7 @@ namespace Switchboard.Core.Services
 
             if (!String.IsNullOrEmpty(cfg.AuthContextHeader)) ep.AuthContextHeader = cfg.AuthContextHeader;
             PolicyCloner.CopyEndpointPolicies(cfg, ep);
+            ep.Listeners = new List<string>(cfg.Listeners);
 
             // Routes -> Unauthenticated/Authenticated parameterized URLs (method -> list of URL patterns).
             foreach (EndpointRoute route in routes
@@ -468,6 +469,7 @@ namespace Switchboard.Core.Services
                     .Append(e.CaptureRequestBody).Append('|').Append(e.CaptureResponseBody).Append('|')
                     .Append(e.CaptureRequestHeaders).Append('|').Append(e.CaptureResponseHeaders).Append('|')
                     .Append(e.MaxCaptureRequestBodySize).Append('|').Append(e.MaxCaptureResponseBodySize).Append('|')
+                    .Append(String.Join(",", e.Listeners)).Append('|')
                     .Append(PolicyCloner.EndpointSignature(e)).Append(';');
             }
 

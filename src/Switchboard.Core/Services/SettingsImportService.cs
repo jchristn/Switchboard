@@ -422,6 +422,7 @@ namespace Switchboard.Core.Services
                 MaxCaptureResponseBodySize = endpoint.MaxCaptureResponseBodySize
             };
             PolicyCloner.CopyEndpointPolicies(endpoint, config);
+            config.Listeners = new List<string>(endpoint.Listeners);
             return config;
         }
 

@@ -10,7 +10,7 @@ namespace Switchboard.Core.Policies
     /// <summary>
     /// Expands template variables in header rule values, maintenance bodies, and error templates.
     /// Supported variables: <c>{client_ip}</c>, <c>{peer_ip}</c>, <c>{request_id}</c>, <c>{host}</c>,
-    /// <c>{scheme}</c>, <c>{method}</c>, <c>{path}</c>, <c>{endpoint}</c>, <c>{origin}</c>, <c>{identity}</c>,
+    /// <c>{scheme}</c>, <c>{method}</c>, <c>{path}</c>, <c>{endpoint}</c>, <c>{origin}</c>, <c>{listener}</c> (the HTTP listener Id), <c>{identity}</c>,
     /// <c>{timestamp}</c> (UTC, ISO 8601), <c>{header:Name}</c>, <c>{query:name}</c>, <c>{cookie:name}</c>,
     /// and <c>{route:name}</c> (also <c>{route.name}</c>). Callers may supply extra variables. Unknown
     /// variables are left unchanged; a variable with no value expands to an empty string. Stateless and
@@ -125,6 +125,7 @@ namespace Switchboard.Core.Policies
                 case "path":
                 case "endpoint":
                 case "origin":
+                case "listener":
                 case "identity":
                 case "timestamp":
                     return true;
@@ -170,6 +171,7 @@ namespace Switchboard.Core.Policies
                 case "path": value = facts?.Path; return true;
                 case "endpoint": value = facts?.EndpointId; return true;
                 case "origin": value = facts?.OriginId; return true;
+                case "listener": value = facts?.ListenerId; return true;
                 case "identity": value = facts?.Identity; return true;
                 case "timestamp": value = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture); return true;
             }

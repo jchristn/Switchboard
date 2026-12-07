@@ -111,8 +111,7 @@ namespace SampleApplication
         {
             SwitchboardSettings settings = new SwitchboardSettings();
 
-            settings.Webserver.Hostname = "localhost";
-            settings.Webserver.Port = proxyPort;
+            settings.Listeners.Http.Add(new Switchboard.Core.Settings.HttpListenerSettings("default", "localhost", proxyPort));
 
             settings.Logging.ConsoleLogging = true;
             settings.Logging.EnableColors = true;

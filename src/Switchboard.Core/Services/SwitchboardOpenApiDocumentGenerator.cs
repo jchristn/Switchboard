@@ -768,7 +768,14 @@ namespace Switchboard.Core.Services
                         ["StickySessionEnabled"] = new Dictionary<string, object> { ["type"] = "boolean", ["description"] = "Enable session affinity via consistent hashing." },
                         ["StickySessionHeader"] = new Dictionary<string, object> { ["type"] = "string", ["nullable"] = true, ["description"] = "Header whose value is the affinity key; null uses client IP." },
                         ["MaxRetries"] = new Dictionary<string, object> { ["type"] = "integer", ["description"] = "Additional origins to try on failure (idempotent methods only)." },
-                        ["RetryOn5xx"] = new Dictionary<string, object> { ["type"] = "boolean", ["description"] = "Treat upstream 5xx as retryable." }
+                        ["RetryOn5xx"] = new Dictionary<string, object> { ["type"] = "boolean", ["description"] = "Treat upstream 5xx as retryable." },
+                        ["Listeners"] = new Dictionary<string, object>
+                        {
+                            ["type"] = "array",
+                            ["maxItems"] = Switchboard.Core.Policies.PolicyValidator.MaxListeners,
+                            ["items"] = new Dictionary<string, object> { ["type"] = "string", ["pattern"] = "^[A-Za-z0-9_-]{1,64}$" },
+                            ["description"] = "Identifiers of the HTTP listeners (Listeners.Http[].Id) this endpoint serves. Empty serves every HTTP listener. A listener this instance does not have makes the endpoint inactive here, not invalid. At most 64 entries."
+                        }
                     }
                 },
                 ["EndpointRoute"] = new Dictionary<string, object>

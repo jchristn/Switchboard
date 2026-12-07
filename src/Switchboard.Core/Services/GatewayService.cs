@@ -22,6 +22,7 @@
     using Switchboard.Core.Models;
     using Switchboard.Core.Policies;
     using Switchboard.Core.Security;
+    using Switchboard.Core.Settings;
     using Switchboard.Core.Telemetry;
     using SyslogLogging;
     using Timestamps;
@@ -93,12 +94,6 @@
                 _CachedCredentials = value == null ? null : new CachedCredentialLookup(value);
             }
         }
-
-        /// <summary>
-        /// Predicate identifying non-gateway paths (management API, OpenAPI document, Swagger UI) whose CORS
-        /// preflight requests are answered permissively, independent of gateway CORS policies. May be null.
-        /// </summary>
-        public Func<string, bool> IsInfrastructurePath { get; set; } = null;
 
         /// <summary>
         /// Per-client rate limiter shared by all endpoints. Exposed for diagnostics and tests.
@@ -210,37 +205,57 @@
         }
 
         /// <summary>
-        /// Initialize routes.
+        /// Initialize the gateway's built-in routes (the homepage and favicon, which a configured endpoint for the same
+        /// path takes over) on a web server with no listener context.
         /// </summary>
         /// <param name="webserver">Webserver.</param>
         public void InitializeRoutes(WebserverBase webserver)
         {
-            webserver.Routes.PreAuthentication.Static.Add(HttpMethod.GET, "/", GetRootRoute);
-            webserver.Routes.PreAuthentication.Static.Add(HttpMethod.HEAD, "/", HeadRootRoute);
+            InitializeRoutes(webserver, null);
+        }
+
+        /// <summary>
+        /// Initialize the gateway's built-in routes (the homepage and favicon, which a configured endpoint for the same
+        /// path takes over) on one HTTP listener's web server.
+        /// </summary>
+        /// <param name="webserver">Webserver.</param>
+        /// <param name="listener">The listener the web server serves; may be null (no listener context).</param>
+        /// <exception cref="ArgumentNullException">Thrown when webserver is null.</exception>
+        public void InitializeRoutes(WebserverBase webserver, HttpListenerSettings listener)
+        {
+            ArgumentNullException.ThrowIfNull(webserver);
+            webserver.Routes.PreAuthentication.Static.Add(HttpMethod.GET, "/", ctx => GetRootRoute(ctx, listener));
+            webserver.Routes.PreAuthentication.Static.Add(HttpMethod.HEAD, "/", ctx => HeadRootRoute(ctx, listener));
             webserver.Routes.PreAuthentication.Static.Add(HttpMethod.GET, "/favicon.ico", GetFaviconRoute);
             webserver.Routes.PreAuthentication.Static.Add(HttpMethod.HEAD, "/favicon.ico", HeadFaviconRoute);
         }
 
         /// <summary>
-        /// Route for handling every OPTIONS request. Infrastructure paths (management API, OpenAPI, Swagger)
-        /// receive a permissive CORS preflight response. For gateway paths, a CORS preflight is answered from
-        /// the matched endpoint's CORS policy (or the global default) when that policy is enabled; otherwise an
-        /// OPTIONS request that matches an endpoint's OPTIONS route is proxied to the origin, and any other
-        /// OPTIONS request receives 204 with an <c>Allow</c> header and no CORS headers.
+        /// Route for handling every OPTIONS request on a web server with no listener context. See
+        /// <see cref="OptionsRoute(HttpContextBase, HttpListenerSettings)"/>.
         /// </summary>
         /// <param name="ctx">HTTP context.</param>
         /// <returns>Task.</returns>
-        public async Task OptionsRoute(HttpContextBase ctx)
+        public Task OptionsRoute(HttpContextBase ctx)
+        {
+            return OptionsRoute(ctx, null);
+        }
+
+        /// <summary>
+        /// Route for handling every OPTIONS request on a gateway listener. A CORS preflight is answered from the matched
+        /// endpoint's CORS policy (or the global default) when that policy is enabled; otherwise an OPTIONS request that
+        /// matches an endpoint's OPTIONS route is proxied to the origin, and any other OPTIONS request receives 204 with
+        /// an <c>Allow</c> header and no CORS headers. Only endpoints that serve the listener are considered.
+        /// </summary>
+        /// <param name="ctx">HTTP context.</param>
+        /// <param name="listener">The listener that received the request; may be null (every endpoint is considered).</param>
+        /// <returns>Task.</returns>
+        public async Task OptionsRoute(HttpContextBase ctx, HttpListenerSettings listener)
         {
             await BufferRequestBodyAsync(ctx).ConfigureAwait(false);
             string path = ctx.Request.Url.RawWithoutQuery;
-            if (IsInfrastructurePath != null && IsInfrastructurePath(path))
-            {
-                await PermissivePreflightRoute(ctx).ConfigureAwait(false);
-                return;
-            }
 
-            RequestFacts facts = BuildFacts(ctx, Guid.NewGuid());
+            RequestFacts facts = BuildFacts(ctx, Guid.NewGuid(), listener);
             NameValueCollection headers = ctx.Request.Headers;
 
             if (CorsEvaluator.IsPreflight("OPTIONS", headers))
@@ -277,7 +292,7 @@
 
             if (RouteMatcher.FindEndpoint(_Settings.Endpoints, "OPTIONS", path, facts) != null)
             {
-                await DefaultRoute(ctx).ConfigureAwait(false);
+                await DefaultRoute(ctx, listener).ConfigureAwait(false);
                 return;
             }
 
@@ -291,8 +306,8 @@
         }
 
         /// <summary>
-        /// Permissive CORS preflight handler used for infrastructure paths (management API, OpenAPI, Swagger),
-        /// which browsers such as the dashboard call cross-origin.
+        /// Permissive CORS preflight handler used on the management listener (management API, OpenAPI, Swagger), which
+        /// browsers such as the dashboard call cross-origin. Never used on gateway listeners.
         /// </summary>
         /// <param name="ctx">HTTP context.</param>
         /// <returns>Task.</returns>
@@ -328,16 +343,28 @@
         }
 
         /// <summary>
-        /// Default request handler.
+        /// Default request handler on a web server with no listener context: every endpoint is considered.
         /// </summary>
         /// <param name="ctx">HTTP context.</param>
         /// <returns>Task.</returns>
-        public async Task DefaultRoute(HttpContextBase ctx)
+        public Task DefaultRoute(HttpContextBase ctx)
+        {
+            return DefaultRoute(ctx, null);
+        }
+
+        /// <summary>
+        /// Default request handler for a gateway listener: matches the request against the endpoints that serve the
+        /// listener, applies their policies, and proxies it.
+        /// </summary>
+        /// <param name="ctx">HTTP context.</param>
+        /// <param name="listener">The listener that received the request; may be null (every endpoint is considered).</param>
+        /// <returns>Task.</returns>
+        public async Task DefaultRoute(HttpContextBase ctx, HttpListenerSettings listener)
         {
             Guid requestGuid = Guid.NewGuid();
             AuthContext authContext = null;
             RequestCaptureContext captureContext = null;
-            RequestFacts facts = BuildFacts(ctx, requestGuid);
+            RequestFacts facts = BuildFacts(ctx, requestGuid, listener);
             ApiEndpoint endpoint = null;
 
             // Bounded labels for the request-level metrics recorded in the finally block. The endpoint
@@ -853,10 +880,24 @@
         /// <exception cref="ArgumentNullException">Thrown when ctx is null.</exception>
         public RequestFacts BuildFacts(HttpContextBase ctx, Guid requestGuid)
         {
+            return BuildFacts(ctx, requestGuid, null);
+        }
+
+        /// <summary>
+        /// Build the request facts for a request received on a listener, as <see cref="BuildFacts(HttpContextBase, Guid)"/>,
+        /// with <see cref="RequestFacts.ListenerId"/> set to the listener's identifier.
+        /// </summary>
+        /// <param name="ctx">HTTP context.</param>
+        /// <param name="requestGuid">Request identifier.</param>
+        /// <param name="listener">The listener that received the request; may be null.</param>
+        /// <returns>Request facts.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when ctx is null.</exception>
+        public RequestFacts BuildFacts(HttpContextBase ctx, Guid requestGuid, HttpListenerSettings listener)
+        {
             ArgumentNullException.ThrowIfNull(ctx);
 
             string localScheme = ctx.Request.Url?.Scheme;
-            if (String.IsNullOrEmpty(localScheme)) localScheme = _Settings.Webserver.Ssl.Enable ? "https" : "http";
+            if (String.IsNullOrEmpty(localScheme)) localScheme = listener != null && listener.Ssl.Enable ? "https" : "http";
 
             ResolvedClient client = ClientAddressResolver.Resolve(
                 ctx.Request.Source?.IpAddress,
@@ -876,7 +917,8 @@
                 PeerTrusted = client.PeerTrusted,
                 Scheme = client.Scheme,
                 TrustedForwardedFor = client.TrustedForwardedFor,
-                RequestId = requestGuid.ToString()
+                RequestId = requestGuid.ToString(),
+                ListenerId = listener?.Id
             };
 
             string host = client.Host;
@@ -1797,13 +1839,13 @@
             return false;
         }
 
-        private async Task GetRootRoute(HttpContextBase ctx)
+        private async Task GetRootRoute(HttpContextBase ctx, HttpListenerSettings listener)
         {
             // A configured API endpoint for GET / takes precedence over the built-in homepage, so the
             // root path can be proxied like any other route; the homepage is only a fallback.
-            if (FindApiEndpoint(ctx) != null)
+            if (FindApiEndpoint(ctx, listener) != null)
             {
-                await DefaultRoute(ctx).ConfigureAwait(false);
+                await DefaultRoute(ctx, listener).ConfigureAwait(false);
                 return;
             }
 
@@ -1812,12 +1854,12 @@
             await ctx.Response.Send(Constants.HtmlHomepage).ConfigureAwait(false);
         }
 
-        private async Task HeadRootRoute(HttpContextBase ctx)
+        private async Task HeadRootRoute(HttpContextBase ctx, HttpListenerSettings listener)
         {
             // A configured API endpoint for HEAD / takes precedence over the built-in homepage.
-            if (FindApiEndpoint(ctx) != null)
+            if (FindApiEndpoint(ctx, listener) != null)
             {
-                await DefaultRoute(ctx).ConfigureAwait(false);
+                await DefaultRoute(ctx, listener).ConfigureAwait(false);
                 return;
             }
 
@@ -1840,11 +1882,11 @@
             await ctx.Response.Send();
         }
 
-        private MatchingApiEndpoint FindApiEndpoint(HttpContextBase ctx)
+        private MatchingApiEndpoint FindApiEndpoint(HttpContextBase ctx, HttpListenerSettings listener)
         {
             // Routes without a catch-all win in configuration order; catch-all routes ({*name}) are a
             // fallback, most specific first. Host and condition tiers apply first. See RouteMatcher.
-            RequestFacts facts = BuildFacts(ctx, Guid.Empty);
+            RequestFacts facts = BuildFacts(ctx, Guid.Empty, listener);
             return RouteMatcher.FindEndpoint(_Settings.Endpoints, ctx.Request.Method.ToString(), ctx.Request.Url.RawWithoutQuery, facts);
         }
 
@@ -2516,6 +2558,7 @@
                 foreach (ApiEndpoint ep in endpoints)
                 {
                     if (ep == null) continue;
+                    if (!ep.ServesListener(facts?.ListenerId)) continue;
                     single[0] = ep;
                     if (RouteMatcher.FindEndpoint(single, method, path) == null) continue;
                     pathMatched = true;

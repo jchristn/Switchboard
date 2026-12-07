@@ -51,7 +51,7 @@ namespace Switchboard.Core.Acme
         private const string _Header = "[AcmeCertificateService] ";
         private readonly AcmeSettings _Acme;
         private readonly SwitchboardSettings _Settings;
-        private readonly SslSettings _Ssl;
+        private readonly List<SslSettings> _Targets;
         private readonly AcmeStore _Store;
         private readonly LoggingModule? _Logging;
         private readonly Func<AcmeClient> _ClientFactory;
@@ -81,17 +81,34 @@ namespace Switchboard.Core.Acme
         #region Constructors-and-Factories
 
         /// <summary>
-        /// Instantiate.
+        /// Instantiate, serving the certificate on the listeners chosen by <see cref="SelectTargets"/>.
         /// </summary>
-        /// <param name="settings">Live settings (ACME, the listener's TLS settings, and endpoints' host names).</param>
+        /// <param name="settings">Live settings (ACME, the listeners' TLS settings, and endpoints' host names).</param>
         /// <param name="store">Store for the account, certificate, and challenges.</param>
         /// <param name="logging">Logging module; may be null.</param>
         /// <param name="clientFactory">Creates the ACME client for each attempt; null uses <see cref="AcmeClient"/> with the settings.</param>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="settings"/> or <paramref name="store"/> is null.</exception>
         public AcmeCertificateService(SwitchboardSettings settings, AcmeStore store, LoggingModule? logging, Func<AcmeClient>? clientFactory = null)
+            : this(settings, SelectTargets(settings ?? throw new ArgumentNullException(nameof(settings))), store, logging, clientFactory)
+        {
+        }
+
+        /// <summary>
+        /// Instantiate, serving the certificate on the given TLS settings.
+        /// </summary>
+        /// <param name="settings">Live settings (ACME and endpoints' host names).</param>
+        /// <param name="targets">TLS settings of the listeners that serve the certificate; each gets TLS turned on and the
+        /// certificate assigned whenever it changes. May be empty (the certificate is obtained but served nowhere).</param>
+        /// <param name="store">Store for the account, certificate, and challenges.</param>
+        /// <param name="logging">Logging module; may be null.</param>
+        /// <param name="clientFactory">Creates the ACME client for each attempt; null uses <see cref="AcmeClient"/> with the settings.</param>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="settings"/>, <paramref name="targets"/>, or <paramref name="store"/> is null.</exception>
+        public AcmeCertificateService(SwitchboardSettings settings, IEnumerable<SslSettings> targets, AcmeStore store, LoggingModule? logging, Func<AcmeClient>? clientFactory = null)
         {
             _Settings = settings ?? throw new ArgumentNullException(nameof(settings));
+            ArgumentNullException.ThrowIfNull(targets);
             _Acme = settings.Acme;
-            _Ssl = settings.Webserver.Ssl;
+            _Targets = targets.Where(t => t != null).Distinct().ToList();
             _Store = store ?? throw new ArgumentNullException(nameof(store));
             _Logging = logging;
             _ClientFactory = clientFactory ?? (() => new AcmeClient(_Acme, _Logging));
@@ -101,6 +118,38 @@ namespace Switchboard.Core.Acme
         #endregion
 
         #region Public-Methods
+
+        /// <summary>
+        /// The TLS settings that serve the ACME certificate: every HTTP listener with <c>Ssl.Enable</c> set and no
+        /// <c>Ssl.PfxCertificateFile</c>, and the management listener (<c>Management.Ssl</c>) on the same terms when the
+        /// management API is enabled. A listener with a certificate file of its own keeps it.
+        /// </summary>
+        /// <param name="settings">Settings.</param>
+        /// <returns>The TLS settings objects (shared with the listeners, so a new certificate is used at the next
+        /// handshake). Never null.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="settings"/> is null.</exception>
+        public static List<SslSettings> SelectTargets(SwitchboardSettings settings)
+        {
+            ArgumentNullException.ThrowIfNull(settings);
+            List<SslSettings> targets = new List<SslSettings>();
+            foreach (HttpListenerSettings listener in settings.Listeners.Http)
+            {
+                if (listener?.Ssl != null && listener.Ssl.Enable && String.IsNullOrEmpty(listener.Ssl.PfxCertificateFile))
+                    targets.Add(listener.Ssl);
+            }
+            SslSettings management = settings.Management.Ssl;
+            if (settings.Management.Enable && management != null && management.Enable && String.IsNullOrEmpty(management.PfxCertificateFile))
+                targets.Add(management);
+            return targets;
+        }
+
+        /// <summary>
+        /// Number of TLS settings objects the certificate is served on.
+        /// </summary>
+        public int TargetCount
+        {
+            get => _Targets.Count;
+        }
 
         /// <summary>
         /// The host names to certify: <see cref="AcmeSettings.HostNames"/>, plus the exact host names endpoints route on
@@ -130,7 +179,9 @@ namespace Switchboard.Core.Acme
         /// <returns>Task.</returns>
         public async Task InitializeAsync(CancellationToken token = default)
         {
-            _Ssl.Enable = true;
+            foreach (SslSettings target in _Targets) target.Enable = true;
+            if (_Targets.Count == 0)
+                _Logging?.Warn(_Header + "no listener serves the certificate: set Ssl.Enable on a Listeners.Http entry (without a PfxCertificateFile) to serve it");
             List<string> desired = DesiredHostNames();
             foreach (string skipped in SkippedHostNames())
                 _Logging?.Warn(_Header + "cannot certify " + skipped + " with the HTTP-01 challenge (wildcards and IP addresses need other challenge types); leaving it out");
@@ -538,8 +589,11 @@ namespace Switchboard.Core.Acme
                 _CurrentChain = chain;
                 _CurrentIsPlaceholder = placeholder;
             }
-            _Ssl.SslCertificate = cert;
-            _Ssl.SslCertificateChain = chain;
+            foreach (SslSettings target in _Targets)
+            {
+                target.SslCertificate = cert;
+                target.SslCertificateChain = chain;
+            }
             retired?.Dispose();
             if (retiredChain != null)
             {

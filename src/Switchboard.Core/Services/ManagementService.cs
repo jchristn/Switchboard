@@ -79,6 +79,10 @@ namespace Switchboard.Core.Services
             "Webserver.Hostname",
             "Webserver.Port",
             "Webserver.Ssl",
+            "Management.Hostname",
+            "Management.Port",
+            "Management.Ssl",
+            "Listeners",
             "Database.Type",
             "Database.Filename",
             "Database.Hostname",
@@ -1828,13 +1832,22 @@ namespace Switchboard.Core.Services
                 bool replaceBlockedHeaders = BodyHasProperty(ctx, "BlockedHeaders");
 
                 List<string> settingsProblems = PolicyValidator.ValidateGlobal(incoming.Forwarding, incoming.Cors, incoming.ErrorResponses);
+
+                // Listener changes take effect at the next restart, so an invalid set is rejected now rather than at startup.
+                bool replaceListeners = BodyHasProperty(ctx, "Listeners");
+                bool replaceWebserver = BodyHasProperty(ctx, "Webserver");
+                ManagementSettings effectiveManagement = EffectiveManagementBind(incoming.Management);
+                foreach (ListenerValidationIssue issue in ListenerValidator.Validate(
+                    replaceListeners ? incoming.Listeners : _SwitchboardSettings.Listeners,
+                    effectiveManagement))
+                    settingsProblems.Add(issue.Code + ": " + issue.Message);
                 if (settingsProblems.Count > 0)
                 {
                     await SendBadRequest(ctx, "Invalid settings: " + String.Join("; ", settingsProblems)).ConfigureAwait(false);
                     return;
                 }
 
-                ApplySettings(incoming, replaceBlockedHeaders);
+                ApplySettings(incoming, replaceBlockedHeaders, replaceListeners, replaceWebserver);
                 PersistSettings();
 
                 _Logging.Info(_Header + "settings updated");
@@ -1926,7 +1939,7 @@ namespace Switchboard.Core.Services
         /// but the new values are reflected on subsequent reads and persisted). Masked secrets in the
         /// incoming payload are preserved from the existing stored values.
         /// </summary>
-        private void ApplySettings(SwitchboardSettings incoming, bool replaceBlockedHeaders)
+        private void ApplySettings(SwitchboardSettings incoming, bool replaceBlockedHeaders, bool replaceListeners, bool replaceWebserver)
         {
             SwitchboardSettings live = _SwitchboardSettings!;
 
@@ -1970,6 +1983,10 @@ namespace Switchboard.Core.Services
             if (!String.Equals(incoming.Management.AdminToken, MaskValue, StringComparison.Ordinal))
                 live.Management.AdminToken = incoming.Management.AdminToken;
             live.Management.SessionLifetimeMinutes = incoming.Management.SessionLifetimeMinutes;
+            // Restart required. Only the bind settings the body sets are changed.
+            if (incoming.Management.HostnameSpecified) live.Management.Hostname = incoming.Management.Hostname;
+            if (incoming.Management.PortSpecified) live.Management.Port = incoming.Management.Port;
+            if (incoming.Management.SslSpecified) live.Management.Ssl = incoming.Management.Ssl;
             // Restart required. A masked or omitted key keeps the stored key: losing it would make every stored
             // credential token unrecoverable.
             if (!String.IsNullOrWhiteSpace(incoming.Management.SecretEncryptionKey)
@@ -1981,8 +1998,10 @@ namespace Switchboard.Core.Services
                 incoming.Database.Password = live.Database.Password;
             live.Database = incoming.Database;
 
-            // ---- Webserver / OpenApi (restart required) ----
-            live.Webserver = incoming.Webserver;
+            // ---- Webserver (deprecated management bind settings) / Listeners / OpenApi (restart required). Listeners and
+            // Webserver are replaced only when the body includes them, so a client that omits them cannot clear them ----
+            if (replaceWebserver) live.Webserver = incoming.Webserver;
+            if (replaceListeners) live.Listeners = incoming.Listeners;
             live.OpenApi = incoming.OpenApi;
 
             // ---- Response cache store (restart required: the store is created at startup; keep the Redis
@@ -2011,9 +2030,24 @@ namespace Switchboard.Core.Services
                 live.AffinityCookieSecret = incoming.AffinityCookieSecret;
         }
 
+        // The management bind settings a settings update would leave: the body's values where it sets them, the live ones
+        // otherwise.
+        private ManagementSettings EffectiveManagementBind(ManagementSettings incoming)
+        {
+            ManagementSettings live = _SwitchboardSettings!.Management;
+            ManagementSettings effective = new ManagementSettings
+            {
+                Enable = incoming.Enable,
+                Hostname = incoming.HostnameSpecified ? incoming.Hostname : live.Hostname,
+                Port = incoming.PortSpecified ? incoming.Port : live.Port
+            };
+            return effective;
+        }
+
         private async Task<bool> ValidateEndpointPoliciesAsync(HttpContextBase ctx, ApiEndpointConfig config, IEnumerable<string>? boundOrigins)
         {
             List<string> problems = PolicyValidator.ValidateEndpoint(config, boundOrigins);
+            problems.AddRange(PolicyValidator.ValidateEndpointListeners(config.Listeners));
             if (problems.Count == 0) return true;
             await SendBadRequest(ctx, "Invalid endpoint policies: " + String.Join("; ", problems)).ConfigureAwait(false);
             return false;
@@ -2230,6 +2264,44 @@ namespace Switchboard.Core.Services
                             address = group.Key,
                             origins = distinctIds
                         });
+                    }
+                }
+
+                // Endpoint listener lists must be well formed.
+                foreach (ApiEndpointConfig endpoint in endpoints)
+                {
+                    foreach (string problem in PolicyValidator.ValidateEndpointListeners(endpoint.Listeners))
+                    {
+                        errors.Add(new
+                        {
+                            code = "InvalidEndpointListeners",
+                            message = "Endpoint '" + endpoint.Identifier + "': " + problem,
+                            endpoint = endpoint.Identifier
+                        });
+                    }
+                }
+
+                // The listeners this instance runs (from its settings file) and the management listener.
+                if (_SwitchboardSettings != null)
+                {
+                    List<ListenerValidationIssue> listenerIssues = ListenerValidator.Validate(_SwitchboardSettings.Listeners, _SwitchboardSettings.Management);
+                    ListenerValidationIssue? noListeners = ListenerValidator.CheckHttpListenersPresent(_SwitchboardSettings.Listeners, endpoints.Count);
+                    if (noListeners != null) listenerIssues.Add(noListeners);
+                    listenerIssues.AddRange(ListenerValidator.EndpointWarnings(
+                        _SwitchboardSettings.Listeners,
+                        endpoints.Select(e => new KeyValuePair<string, List<string>>(e.Identifier, e.Listeners))));
+                    foreach (ListenerValidationIssue issue in listenerIssues)
+                    {
+                        object item = new
+                        {
+                            code = issue.Code,
+                            message = issue.Message,
+                            listener = issue.ListenerId,
+                            field = issue.Field,
+                            endpoint = issue.EndpointId
+                        };
+                        if (issue.IsWarning) warnings.Add(item);
+                        else errors.Add(item);
                     }
                 }
 

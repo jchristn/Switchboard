@@ -86,8 +86,9 @@ namespace Switchboard.Core
         }
 
         /// <summary>
-        /// Find the endpoint for a request, honoring each endpoint's <c>Hosts</c> and <c>MatchConditions</c>.
-        /// Candidates are grouped into tiers, tried in order: exact host with conditions, exact host, wildcard
+        /// Find the endpoint for a request, honoring each endpoint's <c>Listeners</c>, <c>Hosts</c>, and
+        /// <c>MatchConditions</c>. Endpoints that do not serve the request's listener (<c>facts.ListenerId</c>) are left
+        /// out first, so precedence applies within a listener. Candidates are grouped into tiers, tried in order: exact host with conditions, exact host, wildcard
         /// host with conditions, wildcard host, any host with conditions, any host. Within a tier the usual
         /// path precedence applies (non-catch-all routes in configuration order, then the most specific
         /// catch-all). Endpoints whose host does not match or whose conditions fail are never considered.
@@ -106,6 +107,7 @@ namespace Switchboard.Core
             foreach (ApiEndpoint ep in endpoints)
             {
                 if (ep == null) continue;
+                if (!ep.ServesListener(facts.ListenerId)) continue;
                 int hostScore = HostMatcher.Score(ep.Hosts, facts.Host);
                 if (hostScore == HostMatcher.NoMatch) continue;
                 bool hasConditions = ep.MatchConditions.Count > 0;

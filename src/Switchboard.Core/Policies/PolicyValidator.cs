@@ -86,6 +86,11 @@ namespace Switchboard.Core.Policies
         /// </summary>
         public const int MaxCacheVaryHeaders = 16;
 
+        /// <summary>
+        /// Maximum entries in an endpoint's <c>Listeners</c>.
+        /// </summary>
+        public const int MaxListeners = 64;
+
         #endregion
 
         #region Public-Methods
@@ -348,6 +353,29 @@ namespace Switchboard.Core.Policies
         {
             List<string> errors = new List<string>();
             CheckCount(errors, "ApiKeyEndpoints", apiKeyEndpoints?.Count ?? 0, MaxApiKeyEndpoints);
+            return errors;
+        }
+
+        /// <summary>
+        /// Validate an endpoint's <c>Listeners</c> list: at most <see cref="MaxListeners"/> entries, each a valid listener
+        /// identifier (1 to 64 letters, digits, <c>-</c>, or <c>_</c>), without duplicates. A listener that does not exist
+        /// on this instance is not an error (the endpoint is then inactive here; <c>/config/validate</c> warns).
+        /// </summary>
+        /// <param name="listeners">The endpoint's Listeners; null is treated as empty.</param>
+        /// <returns>Error messages; empty when valid.</returns>
+        public static List<string> ValidateEndpointListeners(IReadOnlyCollection<string>? listeners)
+        {
+            List<string> errors = new List<string>();
+            if (listeners == null) return errors;
+            CheckCount(errors, "Listeners", listeners.Count, MaxListeners);
+            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string? id in listeners)
+            {
+                if (!Switchboard.Core.Settings.ListenerValidator.IsValidId(id))
+                    errors.Add("Listeners: '" + (id ?? "null") + "' is not a valid listener identifier (use 1 to 64 letters, digits, '-', or '_')");
+                else if (!seen.Add(id!))
+                    errors.Add("Listeners: '" + id + "' is listed more than once");
+            }
             return errors;
         }
 

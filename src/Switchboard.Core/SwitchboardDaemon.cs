@@ -3,6 +3,8 @@
     using System;
     using System.Collections.Generic;
     using System.IO;
+    using System.Linq;
+    using System.Net.Sockets;
     using System.Reflection;
     using System.Runtime.Loader;
     using System.Threading;
@@ -15,6 +17,7 @@
     using Switchboard.Core.Policies;
     using Switchboard.Core.Security;
     using Switchboard.Core.Services;
+    using Switchboard.Core.Settings;
     using SyslogLogging;
     using WatsonWebserver;
     using WatsonWebserver.Core;
@@ -51,11 +54,21 @@
         }
 
         /// <summary>
-        /// Webserver.
+        /// The management listener's web server (management API, dashboard backend, OpenAPI documents, Swagger UI, and
+        /// liveness). Null when <c>Management.Enable</c> is false.
         /// </summary>
-        public Webserver Webserver
+        public Webserver ManagementWebserver
         {
-            get => _Webserver;
+            get => _ManagementWebserver;
+        }
+
+        /// <summary>
+        /// The running HTTP listeners for gateway traffic, one per <c>Listeners.Http</c> entry, in configuration order.
+        /// Never null.
+        /// </summary>
+        public IReadOnlyList<GatewayListener> Listeners
+        {
+            get => _Listeners;
         }
 
         /// <summary>
@@ -122,7 +135,9 @@
         private HealthCheckService _HealthCheckService = null;
         private GatewayService _GatewayService = null;
         private OpenApiService _OpenApiService = null;
-        private Webserver _Webserver = null;
+        private Webserver _ManagementWebserver = null;
+        private WebserverSettings _ManagementWebserverSettings = null;
+        private List<GatewayListener> _Listeners = new List<GatewayListener>();
 
         private IDatabaseDriver _DatabaseDriver = null;
         private SwitchboardClient _Client = null;
@@ -143,11 +158,24 @@
         /// Instantiate.
         /// </summary>
         /// <param name="settings">Settings.</param>
+        /// <exception cref="ArgumentNullException">Thrown when settings is null.</exception>
+        /// <exception cref="ListenerConfigurationException">Thrown when the listener configuration is invalid (for example
+        /// endpoints with no <c>Listeners.Http</c>, or the management port shared with a listener), or when a listener
+        /// cannot bind. Nothing is left running.</exception>
         public SwitchboardDaemon(SwitchboardSettings settings)
         {
             _Settings = settings ?? throw new ArgumentNullException(nameof(settings));
 
-            InitializeGlobals();
+            try
+            {
+                InitializeGlobals();
+            }
+            catch (ListenerConfigurationException e)
+            {
+                _Logging?.Alert(_Header + e.Message);
+                Dispose();
+                throw;
+            }
 
             _Logging.Info(_Header + "Switchboard Server started using process ID " + _ProcessId);
         }
@@ -166,6 +194,10 @@
             {
                 if (disposing)
                 {
+                    // Stop accepting everywhere first, then let requests in flight finish (up to the shutdown timeout)
+                    // before anything they depend on is torn down.
+                    StopListeners();
+
                     _ConfigurationReloadService?.Dispose();
                     _ConfigurationReloadService = null;
 
@@ -192,8 +224,11 @@
                     _TelemetryService?.Dispose();
                     _TelemetryService = null;
 
-                    _Webserver?.Dispose();
-                    _Webserver = null;
+                    foreach (GatewayListener listener in _Listeners) listener.Dispose();
+                    _Listeners.Clear();
+
+                    _ManagementWebserver?.Dispose();
+                    _ManagementWebserver = null;
 
                     _DatabaseDriver?.Dispose();
                     _DatabaseDriver = null;
@@ -336,14 +371,14 @@
         {
             #region Logging
 
-            List<SyslogServer> syslogServers = new List<SyslogServer>();
+            List<SyslogLogging.SyslogServer> syslogServers = new List<SyslogLogging.SyslogServer>();
 
             if (_Settings.Logging.Servers != null && _Settings.Logging.Servers.Count > 0)
             {
                 foreach (Switchboard.Core.Settings.SyslogServer server in _Settings.Logging.Servers)
                 {
                     syslogServers.Add(
-                        new SyslogServer
+                        new SyslogLogging.SyslogServer
                         {
                             Hostname = server.Hostname,
                             Port = server.Port
@@ -378,6 +413,18 @@
                 _Logging.Settings.FileLogging = FileLoggingMode.FileWithDate;
                 _Logging.Settings.LogFilename = _Settings.Logging.LogFilename;
             }
+
+            #endregion
+
+            #region Listener-Validation
+
+            // A Webserver section from v6 now sets only the management listener's bind settings.
+            string legacyWebserver = _Settings.ApplyLegacyWebserver();
+            if (legacyWebserver != null) _Logging.Warn(_Header + legacyWebserver);
+
+            // An invalid listener configuration never reaches socket binding.
+            List<ListenerValidationIssue> listenerErrors = ListenerValidator.Validate(_Settings.Listeners, _Settings.Management);
+            if (listenerErrors.Count > 0) throw new ListenerConfigurationException(listenerErrors);
 
             #endregion
 
@@ -421,6 +468,16 @@
                 _Logging.Warn(_Header + "unable to load database configuration at startup, using file settings only: " + e.Message);
             }
 
+            // Endpoints from the settings file and the database are known now. Refuse to start when none of them could
+            // be served, rather than run and proxy nothing.
+            ListenerValidationIssue noListeners = ListenerValidator.CheckHttpListenersPresent(_Settings.Listeners, _Settings.Endpoints.Count);
+            if (noListeners != null) throw new ListenerConfigurationException(new List<ListenerValidationIssue> { noListeners });
+
+            foreach (ListenerValidationIssue warning in ListenerValidator.EndpointWarnings(
+                _Settings.Listeners,
+                _Settings.Endpoints.Where(e => e != null).Select(e => new KeyValuePair<string, List<string>>(e.Identifier, e.Listeners))))
+                _Logging.Warn(_Header + warning.Message);
+
             #endregion
 
             #region Services
@@ -442,19 +499,17 @@
                 _Logging,
                 _Serializer);
 
-            // Reconcile health checks on every subsequent reload. Only watch for ongoing changes when
-            // the management API is enabled, since that is the only way configuration is mutated in the
-            // database at runtime (via the dashboard or API).
+            // Reconcile health checks on every subsequent reload. The database is watched whatever Management.Enable
+            // is: another instance sharing the database (or a tool writing to it) can change the configuration, so a
+            // gateway-only instance must pick those changes up too.
             _ConfigurationReloadService.HealthCheckService = _HealthCheckService;
-            if (_Settings.Management.Enable)
-                _ConfigurationReloadService.StartMonitor();
+            _ConfigurationReloadService.StartMonitor();
 
             _GatewayService = new GatewayService(
                 _Settings,
                 _Callbacks,
                 _Logging,
                 _Serializer);
-            _GatewayService.IsInfrastructurePath = IsInfrastructurePath;
 
             _ResponseCache = new ResponseCacheService(_Settings.ResponseCache, _Logging);
             _GatewayService.ResponseCache = _ResponseCache;
@@ -514,8 +569,8 @@
             // Automatic TLS: serve the stored certificate (or a temporary self-signed one) before the listener starts.
             if (_Settings.Acme.Enable && _Client != null)
             {
-                if (!String.IsNullOrEmpty(_Settings.Webserver.Ssl.PfxCertificateFile))
-                    _Logging.Info(_Header + "ACME is enabled, so Webserver.Ssl.PfxCertificateFile is not used");
+                foreach (HttpListenerSettings l in _Settings.Listeners.Http.Where(l => l.Ssl.Enable && !String.IsNullOrEmpty(l.Ssl.PfxCertificateFile)))
+                    _Logging.Info(_Header + "ACME is enabled; listener '" + l.Id + "' keeps its own Ssl.PfxCertificateFile");
                 _AcmeService = new AcmeCertificateService(_Settings, new AcmeStore(_Client.AcmeRecords, _Client.TokenCipher), _Logging);
                 _AcmeService.InitializeAsync().GetAwaiter().GetResult();
                 if (_ManagementService != null) _ManagementService.Acme = _AcmeService;
@@ -523,114 +578,192 @@
 
             #endregion
 
-            #region Webserver
+            #region Listeners
 
-            // CORS for gateway traffic is governed by CORS policies, so drop the web server's built-in
-            // permissive CORS defaults. Values that differ from those defaults were set deliberately and
-            // are kept. Infrastructure routes (management API, OpenAPI, Swagger) stay permissive below.
-            RemoveDefaultCorsHeaders(_Settings.Webserver);
-            RemoveRequestHeaderDefaults(_Settings.Webserver);
+            if (_Settings.OpenApi != null && _Settings.OpenApi.Enable && !_Settings.Management.Enable)
+                _Logging.Warn(_Header + "OpenApi.Enable is set, but the gateway OpenAPI document is served on the management listener only, and Management.Enable is false");
 
-            // HTTP/2 and HTTP/3 requests are dispatched as soon as their headers arrive, so gRPC client and
-            // bidirectional streaming can be relayed. Every other body is buffered by the pre-routing hook.
-            _Settings.Webserver.Protocols.StreamRequestBodies = true;
-
-            _Webserver = new Webserver(_Settings.Webserver, _GatewayService.DefaultRoute);
-            _Webserver.Routes.Preflight = _GatewayService.OptionsRoute;
-            _Webserver.Routes.PreRouting = PreRoutingAsync;
-            _Webserver.Routes.AuthenticateRequest = _GatewayService.AuthenticateRequest;
-
-            _GatewayService.InitializeRoutes(_Webserver);
-            _OpenApiService.InitializeRoutes(_Webserver, _GatewayService.PermissivePreflightRoute);
-
-            // Liveness, on the gateway listener whatever the management settings are; never proxied and never
-            // authenticated. Registered before the management routes, so it also wins over a management API based at
-            // /_sb (the web server keeps the first route added for a path).
-            _Webserver.Routes.PreAuthentication.Static.Add(HttpMethod.GET, Constants.LivenessPath, LivenessAsync);
-            _Webserver.Routes.PreAuthentication.Static.Add(HttpMethod.HEAD, Constants.LivenessPath, LivenessAsync);
-
-            if (_ManagementService != null)
+            try
             {
-                string serverUrl = (_Settings.Webserver.Ssl.Enable ? "https://" : "http://")
-                    + _Settings.Webserver.Hostname
-                    + ":" + _Settings.Webserver.Port;
-                // The gateway OpenAPI document and Swagger UI keep their configured paths; the management API then
-                // serves its own only under its base path, so the two never collide.
-                bool gatewayOpenApi = _Settings.OpenApi != null && _Settings.OpenApi.Enable;
-                bool gatewayOwnsDocument = gatewayOpenApi
-                    && String.Equals(_Settings.OpenApi!.DocumentPath ?? "/openapi.json", "/openapi.json", StringComparison.OrdinalIgnoreCase);
-                bool gatewayOwnsSwagger = gatewayOpenApi
-                    && _Settings.OpenApi!.EnableSwaggerUi
-                    && String.Equals(_Settings.OpenApi.SwaggerUiPath ?? "/swagger", "/swagger", StringComparison.OrdinalIgnoreCase);
-                _ManagementService.InitializeRoutes(
-                    _Webserver,
-                    serverUrl,
-                    _GatewayService.PermissivePreflightRoute,
-                    registerRootOpenApi: !gatewayOwnsDocument,
-                    registerRootSwagger: !gatewayOwnsSwagger);
+                HttpChallengeProvider challenges = _AcmeService?.ChallengeProvider;
+                foreach (HttpListenerSettings listenerSettings in _Settings.Listeners.Http)
+                {
+                    GatewayListener listener = new GatewayListener(listenerSettings, _GatewayService, challenges, _Logging);
+                    _Listeners.Add(listener);
+                    StartListener(listenerSettings.Id, listener.Url, listener.Start);
+                }
+
+                if (_Settings.Management.Enable && _ManagementService != null)
+                    StartManagementListener();
+                else
+                    _Logging.Info(_Header + "management API disabled; no management listener started");
+            }
+            catch (ListenerConfigurationException)
+            {
+                // One listener could not start: close the ones that did, so the process does not run half configured.
+                StopListeners(TimeSpan.Zero);
+                throw;
             }
 
-            _Webserver.Start();
-            WriteHealthcheckFile(Environment.GetEnvironmentVariable(Constants.HealthcheckFileVariable), _Settings.Webserver, _Logging);
-
-            _Logging.Info(
-                _Header +
-                "webserver started on "
-                + (_Settings.Webserver.Ssl.Enable ? "https://" : "http://")
-                + _Settings.Webserver.Hostname
-                + ":" + _Settings.Webserver.Port);
+            WebserverSettings livenessListener = _ManagementWebserverSettings ?? (_Listeners.Count > 0 ? _Listeners[0].Settings : null);
+            WriteHealthcheckFile(Environment.GetEnvironmentVariable(Constants.HealthcheckFileVariable), livenessListener, _Logging);
 
             if (_AcmeService != null)
             {
-                try
-                {
-                    _AcmeListener = new AcmeChallengeListener(
-                        _Settings.Acme,
-                        _AcmeService.ChallengeProvider,
-                        _Settings.Webserver.Port,
-                        _Logging);
-                    _Logging.Info(_Header + "ACME HTTP-01 listener started on http://" + _Settings.Acme.HttpChallengeHostname + ":" + _Settings.Acme.HttpChallengePort);
-                }
-                catch (Exception e)
-                {
-                    _Logging.Warn(_Header + "could not start the ACME HTTP-01 listener on port " + _Settings.Acme.HttpChallengePort + " (" + e.Message + "); certificates cannot be validated until it can bind");
-                }
+                StartAcmeChallengeListener();
                 _AcmeService.Start();
             }
 
             #endregion
         }
 
-        /// <summary>
-        /// Determine whether a path belongs to Switchboard's own surfaces (management API, OpenAPI document,
-        /// Swagger UI), which keep permissive CORS regardless of gateway CORS policies.
-        /// </summary>
-        /// <param name="path">Request path; may be null.</param>
-        /// <returns>True for an infrastructure path.</returns>
-        public bool IsInfrastructurePath(string path)
+        private void StartListener(string listenerId, string url, Action start)
         {
-            if (String.IsNullOrEmpty(path) || _Settings == null) return false;
-            if (path.Equals(Constants.LivenessPath, StringComparison.OrdinalIgnoreCase)) return true;
-
-            if (_Settings.Management != null && _Settings.Management.Enable)
+            try
             {
-                string basePath = _Settings.Management.BasePath ?? "/_sb/v1.0/";
-                if (path.StartsWith(basePath, StringComparison.OrdinalIgnoreCase)) return true;
-                if (path.Equals(basePath.TrimEnd('/'), StringComparison.OrdinalIgnoreCase)) return true;
+                start();
+            }
+            catch (Exception e) when (e is SocketException
+                || e is WebserverConfigurationException
+                || e is InvalidOperationException
+                || e is IOException
+                || e is ArgumentException
+                || e is NotSupportedException
+                || e is UnauthorizedAccessException
+                || e is System.Security.Cryptography.CryptographicException)
+            {
+                throw new ListenerConfigurationException(
+                    listenerId,
+                    "listener '" + listenerId + "' could not start on " + url + ": " + e.Message,
+                    e);
+            }
+        }
 
-                // The management API always serves its OpenAPI document and Swagger UI at these fixed root
-                // paths, whether or not the gateway OpenAPI document is enabled.
-                if (path.Equals("/openapi.json", StringComparison.OrdinalIgnoreCase)) return true;
-                if (path.Equals("/swagger", StringComparison.OrdinalIgnoreCase)) return true;
+        private void StartManagementListener()
+        {
+            WebserverSettings web = _Settings.BuildManagementWebserverSettings();
+            _ManagementWebserverSettings = web;
+
+            // Management responses get permissive CORS from the pre-routing hook below, so the web server's stock CORS
+            // defaults are not needed; see RemoveRequestHeaderDefaults for the request-only defaults.
+            RemoveDefaultCorsHeaders(web);
+            RemoveRequestHeaderDefaults(web);
+            web.Protocols.StreamRequestBodies = true;
+
+            string serverUrl = (web.Ssl.Enable ? "https://" : "http://") + web.Hostname + ":" + web.Port;
+            Webserver server = new Webserver(web, ManagementNotFoundAsync);
+            server.Routes.Preflight = _GatewayService.PermissivePreflightRoute;
+            server.Routes.PreRouting = ManagementPreRoutingAsync;
+
+            // Liveness first, so it wins over a management API based at /_sb (the web server keeps the first route
+            // added for a path); never authenticated.
+            server.Routes.PreAuthentication.Static.Add(HttpMethod.GET, Constants.LivenessPath, LivenessRouteAsync);
+            server.Routes.PreAuthentication.Static.Add(HttpMethod.HEAD, Constants.LivenessPath, LivenessRouteAsync);
+
+            // The gateway OpenAPI document and Swagger UI are served here only. They keep their configured paths; the
+            // management API then serves its own only under its base path, so the two never collide.
+            _OpenApiService.InitializeRoutes(server, _GatewayService.PermissivePreflightRoute);
+            bool gatewayOpenApi = _Settings.OpenApi != null && _Settings.OpenApi.Enable;
+            bool gatewayOwnsDocument = gatewayOpenApi
+                && String.Equals(_Settings.OpenApi!.DocumentPath ?? "/openapi.json", "/openapi.json", StringComparison.OrdinalIgnoreCase);
+            bool gatewayOwnsSwagger = gatewayOpenApi
+                && _Settings.OpenApi!.EnableSwaggerUi
+                && String.Equals(_Settings.OpenApi.SwaggerUiPath ?? "/swagger", "/swagger", StringComparison.OrdinalIgnoreCase);
+            _ManagementService.InitializeRoutes(
+                server,
+                serverUrl,
+                _GatewayService.PermissivePreflightRoute,
+                registerRootOpenApi: !gatewayOwnsDocument,
+                registerRootSwagger: !gatewayOwnsSwagger);
+
+            _ManagementWebserver = server;
+            StartListener(ListenerValidator.ManagementListenerId, serverUrl, () => server.Start());
+            _Logging.Info(_Header + "management listener started on " + serverUrl);
+        }
+
+        private void StartAcmeChallengeListener()
+        {
+            // A gateway listener (or the management listener) without TLS on the challenge port already answers
+            // challenges; a second socket there would fail to bind.
+            int challengePort = _Settings.Acme.HttpChallengePort;
+            bool covered = _Listeners.Any(l => !l.Settings.Ssl.Enable && l.Settings.Port == challengePort)
+                || (_ManagementWebserverSettings != null && !_ManagementWebserverSettings.Ssl.Enable && _ManagementWebserverSettings.Port == challengePort);
+            if (covered)
+            {
+                _Logging.Info(_Header + "ACME HTTP-01 challenges are answered by the listener on port " + challengePort);
+                return;
             }
 
-            if (_Settings.OpenApi != null && _Settings.OpenApi.Enable)
+            GatewayListener tls = _Listeners.FirstOrDefault(l => l.Settings.Ssl.Enable);
+            int httpsPort = tls != null ? tls.Settings.Port : (_ManagementWebserverSettings?.Port ?? 443);
+            try
             {
-                if (path.Equals(_Settings.OpenApi.DocumentPath ?? "/openapi.json", StringComparison.OrdinalIgnoreCase)) return true;
-                if (_Settings.OpenApi.EnableSwaggerUi && path.Equals(_Settings.OpenApi.SwaggerUiPath ?? "/swagger", StringComparison.OrdinalIgnoreCase)) return true;
+                _AcmeListener = new AcmeChallengeListener(
+                    _Settings.Acme,
+                    _AcmeService.ChallengeProvider,
+                    httpsPort,
+                    _Logging);
+                _Logging.Info(_Header + "ACME HTTP-01 listener started on http://" + _Settings.Acme.HttpChallengeHostname + ":" + _Settings.Acme.HttpChallengePort);
+            }
+            catch (Exception e)
+            {
+                _Logging.Warn(_Header + "could not start the ACME HTTP-01 listener on port " + _Settings.Acme.HttpChallengePort + " (" + e.Message + "); certificates cannot be validated until it can bind");
+            }
+        }
+
+        // Stop accepting on every listener, then wait for gateway requests in flight, up to the shutdown timeout.
+        private void StopListeners()
+        {
+            StopListeners(TimeSpan.FromMilliseconds(_Settings?.Listeners?.ShutdownTimeoutMs ?? 0));
+        }
+
+        private void StopListeners(TimeSpan timeout)
+        {
+            foreach (GatewayListener listener in _Listeners) listener.StopAccepting();
+            if (_ManagementWebserver != null)
+            {
+                try
+                {
+                    if (_ManagementWebserver.IsListening) _ManagementWebserver.Stop();
+                }
+                catch (InvalidOperationException)
+                {
+                }
             }
 
-            return false;
+            DateTime deadline = DateTime.UtcNow.Add(timeout);
+            foreach (GatewayListener listener in _Listeners)
+            {
+                TimeSpan remaining = deadline - DateTime.UtcNow;
+                if (remaining < TimeSpan.Zero) remaining = TimeSpan.Zero;
+                if (!listener.WaitForIdleAsync(remaining).GetAwaiter().GetResult())
+                    _Logging?.Warn(_Header + "listener '" + listener.Id + "' still had " + listener.InFlightRequests + " request(s) in flight at shutdown");
+            }
+        }
+
+        private async Task ManagementNotFoundAsync(HttpContextBase ctx)
+        {
+            ctx.Response.StatusCode = 404;
+            ctx.Response.ContentType = Constants.JsonContentType;
+            await ctx.Response.Send(_Serializer.SerializeJson(
+                new ApiErrorResponse(ApiErrorEnum.NotFound, null, "No management route for " + ctx.Request.Method + " " + ctx.Request.Url.RawWithoutQuery + "; proxied traffic is served on the Listeners.Http ports"),
+                false)).ConfigureAwait(false);
+        }
+
+        private async Task ManagementPreRoutingAsync(HttpContextBase ctx)
+        {
+            // ACME HTTP-01 challenges, when this listener has no TLS (D18 applies to every HTTP listener).
+            if (_AcmeService != null && _ManagementWebserverSettings != null && !_ManagementWebserverSettings.Ssl.Enable
+                && await AcmeChallengeListener.TryAnswerChallengeAsync(ctx, _AcmeService.ChallengeProvider, _Logging).ConfigureAwait(false))
+                return;
+
+            // The management API reads its bodies itself, so HTTP/2 and HTTP/3 bodies are read in full whatever their size.
+            await GatewayService.BufferRequestBodyAsync(ctx, false).ConfigureAwait(false);
+            ctx.Response.Headers.Set("Access-Control-Allow-Origin", "*");
+            ctx.Response.Headers.Set("Access-Control-Allow-Methods", "OPTIONS, HEAD, GET, PUT, POST, DELETE, PATCH");
+            ctx.Response.Headers.Set("Access-Control-Allow-Headers", "*");
+            // Management responses carry state that changes.
+            if (ctx.Response.Headers.Get("Cache-Control") == null) ctx.Response.Headers.Set("Cache-Control", "no-cache");
         }
 
         /// <summary>
@@ -673,8 +806,15 @@
             }
         }
 
-        private static async Task LivenessAsync(HttpContextBase ctx)
+        /// <summary>
+        /// Liveness handler (<c>GET</c> and <c>HEAD</c> on <see cref="Constants.LivenessPath"/>): 200 <c>OK</c>, never
+        /// cached. Registered on every HTTP listener and on the management listener.
+        /// </summary>
+        /// <param name="ctx">HTTP context.</param>
+        /// <returns>Task.</returns>
+        public static async Task LivenessRouteAsync(HttpContextBase ctx)
         {
+            ArgumentNullException.ThrowIfNull(ctx);
             ctx.Response.StatusCode = 200;
             ctx.Response.ContentType = Constants.TextContentType;
             ctx.Response.Headers.Set("Cache-Control", "no-store");
@@ -731,19 +871,6 @@
         /// Request headers that earlier web server versions shipped as response defaults; see <see cref="RemoveRequestHeaderDefaults"/>.
         /// </summary>
         public static readonly IReadOnlyList<string> RequestOnlyDefaultHeaders = new[] { "Accept", "Accept-Language", "Accept-Charset", "Host" };
-
-        private async Task PreRoutingAsync(HttpContextBase ctx)
-        {
-            bool infrastructure = IsInfrastructurePath(ctx?.Request?.Url?.RawWithoutQuery);
-            // Infrastructure routes (the management API) read their bodies themselves; gateway routes stream large ones.
-            await GatewayService.BufferRequestBodyAsync(ctx, !infrastructure).ConfigureAwait(false);
-            if (!infrastructure) return;
-            ctx.Response.Headers.Set("Access-Control-Allow-Origin", "*");
-            ctx.Response.Headers.Set("Access-Control-Allow-Methods", "OPTIONS, HEAD, GET, PUT, POST, DELETE, PATCH");
-            ctx.Response.Headers.Set("Access-Control-Allow-Headers", "*");
-            // Management responses carry state that changes; the gateway's own responses leave caching to the origin.
-            if (ctx.Response.Headers.Get("Cache-Control") == null) ctx.Response.Headers.Set("Cache-Control", "no-cache");
-        }
 
         #endregion
     }

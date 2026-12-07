@@ -141,6 +141,13 @@ namespace Switchboard.Core.Policies
         /// </summary>
         public string? OriginId { get; set; } = null;
 
+        /// <summary>
+        /// Identifier of the HTTP listener (<c>Listeners.Http[].Id</c>) that received the request. Route matching considers
+        /// only endpoints that serve this listener. Null when the request did not come through a gateway listener (for
+        /// example in unit tests), in which case every endpoint is considered.
+        /// </summary>
+        public string? ListenerId { get; set; } = null;
+
         #endregion
 
         #region Private-Members
