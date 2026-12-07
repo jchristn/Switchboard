@@ -46,7 +46,7 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 | L4 | Listeners in the API, dashboard, and telemetry | E1 | L3 | Not started |
 | O1 | Origin `Type` | E2 | | Done (2026-12-07, 45163c0) |
 | O2 | Shared health and drain state (`HealthFrom`) | E2, E6 | O1 | Done (2026-12-07, 45163c0) |
-| O3 | Origin draining through the API | E6 | O2 | Not started |
+| O3 | Origin draining through the API | E6 | O2 | In progress (2026-12-07) |
 | T1 | TCP listeners | E2 | L1 | Not started |
 | T2 | TCP endpoints (entity, storage, API) | E2 | T1, O1 | Not started |
 | T3 | TCP relay | E2 | T2, O2 | Not started |
@@ -56,7 +56,7 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 | S1 | Shared state store | E3, E9 | | In progress (2026-12-07) |
 | S2 | Distributed rate limits | E9 | S1 | In progress (2026-12-07) |
 | A1 | Affinity learned from a response header | E3 | S1 | In progress (2026-12-07) |
-| D1 | Origins expanded from DNS | E4 | O2 | Not started |
+| D1 | Origins expanded from DNS | E4 | O2 | In progress (2026-12-07) |
 | R1 | `V6_TO_V7_MIGRATION.md` | | M1, L3 | Not started |
 | R2 | Documentation | | all | Not started |
 | R3 | PepperX validation | E1, E2 | L4, T6 | Not started |
@@ -532,7 +532,7 @@ Log:
 
 ### O3. Origin draining through the API
 
-Status: Not started · Depends on: O2
+Status: In progress · Depends on: O2
 
 - [ ] O3.1 A persisted `Draining` state on the origin, with `DrainStartedUtc`. Routes:
       `POST /_sb/v1.0/origins/{id}/drain` and `POST /_sb/v1.0/origins/{id}/undrain`. Instances sharing a
@@ -721,7 +721,7 @@ Log:
 
 ### D1. Origins expanded from DNS
 
-Status: Not started · Depends on: O2
+Status: In progress · Depends on: O2
 
 Completes the part of v6 item 21 that was deferred.
 
