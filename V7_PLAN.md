@@ -47,12 +47,12 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 | O1 | Origin `Type` | E2 | | Done (2026-12-07, 45163c0) |
 | O2 | Shared health and drain state (`HealthFrom`) | E2, E6 | O1 | Done (2026-12-07, 45163c0) |
 | O3 | Origin draining through the API | E6 | O2 | Merged (93bff64), verifying |
-| T1 | TCP listeners | E2 | L1 | In progress (2026-12-07) |
-| T2 | TCP endpoints (entity, storage, API) | E2 | T1, O1 | In progress (2026-12-07) |
-| T3 | TCP relay | E2 | T2, O2 | In progress (2026-12-07) |
-| T4 | TCP draining, limits, and filtering | E2, E6 | T3, O3 | In progress: origin drain wiring after O3 merge |
-| T5 | TCP telemetry | E2 | T3 | In progress (2026-12-07) |
-| T6 | TCP in the dashboard | E2 | T2 | In progress (2026-12-07) |
+| T1 | TCP listeners | E2 | L1 | Done (2026-12-07, v7-tcp) |
+| T2 | TCP endpoints (entity, storage, API) | E2 | T1, O1 | Done (2026-12-07, v7-tcp) |
+| T3 | TCP relay | E2 | T2, O2 | Done (2026-12-07, v7-tcp) |
+| T4 | TCP draining, limits, and filtering | E2, E6 | T3, O3 | Done (2026-12-07, v7-tcp) |
+| T5 | TCP telemetry | E2 | T3 | Done (2026-12-07, v7-tcp) |
+| T6 | TCP in the dashboard | E2 | T2 | Done (2026-12-07, v7-tcp); column selector via U1 |
 | S1 | Shared state store | E3, E9 | | Done (2026-12-07, 744ab34) |
 | S2 | Distributed rate limits | E9 | S1 | Done (2026-12-07, 744ab34) |
 | A1 | Affinity learned from a response header | E3 | S1 | Done (2026-12-07, 744ab34) |
@@ -64,7 +64,7 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 | H1 | Keep the client's `Host` header | E12 | | Done (2026-12-07, beeeb9f); H1.5 in progress, H1.6 open |
 | H2 | Request history volume controls | | L2 (for H2.2 only) | In progress: H2.6 in progress; H2.4 open |
 | O4 | Origin labels in telemetry | E10 | | Done (2026-12-07, 45163c0) |
-| P1 | PROXY protocol v2 to origins | E5 | T3 | In progress: TCP part (P1.1, P1.3, P1.4); HTTP part waits on Q10 |
+| P1 | PROXY protocol v2 to origins | E5 | T3 | In progress: TCP part done (P1.1, P1.3, P1.4); P1.2 waits on Q10; P1.5 PepperX |
 | R6 | High availability guide for Switchboard itself | E13 | | In progress: R6.5 (G1 done; remaining after S1/O3 review) |
 | U1 | Dashboard data table compliance | | | In progress (2026-12-07, with O2.6 and G1.6) |
 | B1 | Networking benchmarks | E1, E2 | L2, T3 | In progress: HTTP scenarios first, TCP after T3 |
@@ -113,7 +113,7 @@ Each question records who answered it, when, and the answer, then moves to [Deci
 |---|---|---|---|
 | Q1 | Is the gateway OpenAPI document (`OpenApi` section) served on the management listener only, or on chosen gateway listeners too? | L3 || Decided 2026-12-07, see D17. |
 | Q2 | Does the HTTP-01 challenge responder for ACME run on every HTTP listener, or only on a listener bound to port 80? | L2 || Decided 2026-12-07, see D18. |
-| Q3 | Are TCP connections recorded anywhere besides metrics and logs (a connection history table, like request history)? | T5 | |
+| Q3 | Are TCP connections recorded anywhere besides metrics and logs (a connection history table, like request history)? | T5 || Decided 2026-12-07: metrics and logs only in v7.0 (T5 log). |
 | Q4 | Does a draining HTTP origin still receive requests pinned to it by affinity until the drain timeout? | O3 | |
 | Q5 | Does the default for an endpoint's `Listeners` stay "every HTTP listener", or does an endpoint with no listeners serve nothing? | L3 || Decided 2026-12-07, see D19. |
 | Q6 | Which store holds learned affinity when no shared store is configured: memory (per instance) or the database? | A1 || Decided 2026-12-07, see D22. |
@@ -595,53 +595,60 @@ Log:
 
 ### T1. TCP listeners
 
-Status: Not started · Depends on: L1
+Status: Done · Depends on: L1
 
-- [ ] T1.1 A `TcpListenerHost` per `Listeners.Tcp` entry: it binds, accepts with the configured backlog, enforces
+- [x] T1.1 A `TcpListenerHost` per `Listeners.Tcp` entry: it binds, accepts with the configured backlog, enforces
       `MaxConnections` (new connections over the limit are closed immediately and counted), and sets keepalive
       and `NoDelay` on accepted sockets.
-- [ ] T1.2 Start and stop with the daemon; a bind failure is handled as in L2.4.
-- [ ] T1.3 Unit and integration tests for binding, the connection limit, and shutdown.
+- [x] T1.2 Start and stop with the daemon; a bind failure is handled as in L2.4.
+- [x] T1.3 Unit and integration tests for binding, the connection limit, and shutdown.
 
 Log:
 
 ### T2. TCP endpoints (entity, storage, API)
 
-Status: Not started · Depends on: T1, O1
+Status: Done · Depends on: T1, O1
 
-- [ ] T2.1 Model `TcpEndpoint` and `TcpEndpointConfig` with `Identifier`, `Name`, `Listener`, `OriginServers`,
+- [x] T2.1 Model `TcpEndpoint` and `TcpEndpointConfig` with `Identifier`, `Name`, `Listener`, `OriginServers`,
       `LoadBalancing`, `ConnectTimeoutMs`, `IdleTimeoutMs` (0 is none), `MaxConnectionLifetimeMs` (0 is none),
       `DrainTimeoutMs`, `IpFilter`, `ProxyProtocol` (`None` in v7.0; values reserved for PepperX `E5`), and the
       standard created and modified timestamps.
-- [ ] T2.2 New `tcp_endpoints` table in both drivers, created by a startup migration. Configuration reload
+- [x] T2.2 New `tcp_endpoints` table in both drivers, created by a startup migration. Configuration reload
       picks up changes as for HTTP endpoints.
-- [ ] T2.3 API:
+- [x] T2.3 API:
   - `GET`/`POST` on `/_sb/v1.0/tcp-endpoints` (enumeration and create), `POST .../enumerate`;
   - `GET`/`PUT`/`DELETE` on `/_sb/v1.0/tcp-endpoints/{id}`;
   - validation errors in the existing error shape.
-- [ ] T2.4 Validation: the listener exists and is a TCP listener, at most one TCP endpoint per listener, and
+- [x] T2.4 Validation: the listener exists and is a TCP listener, at most one TCP endpoint per listener, and
       origins are of type `Tcp` (O1.2).
-- [ ] T2.5 `SettingsImportService`, the OpenAPI schema, `REST_API.md`, and a Postman folder with paging requests.
-- [ ] T2.6 Tests for create, read, update, delete, enumeration and paging, validation, and reload.
+- [x] T2.5 `SettingsImportService`, the OpenAPI schema, `REST_API.md`, and a Postman folder with paging requests.
+- [x] T2.6 Tests for create, read, update, delete, enumeration and paging, validation, and reload.
 
 Log:
+- 2026-12-07: merged (v7-tcp). `TcpEndpoints[]` in settings (synced to the database like HTTP endpoints; deleting a
+  settings-file endpoint's database copy takes effect after a restart). Tables `tcp_endpoints`,
+  `tcp_endpoint_origins`, `tcp_endpoint_cidrs` (typed, no JSON column). Routes `/tcp-endpoints` (list, enumerate,
+  create), `/tcp-endpoints/{id}` (GUID or identifier; get, update, delete), `/tcp-endpoints/status` and
+  `/status/enumerate` (`TcpEndpointStatus`). Deleting an origin a TCP endpoint uses returns 409
+  `OriginInUseByTcpEndpoint`; changing it to `Http` returns 400 `TcpEndpointRequiresTcpOrigin`.
+  `/config/validate` reports a missing listener as the warning `TcpEndpointListenerNotFound` (D15).
 
 ### T3. TCP relay
 
-Status: Not started · Depends on: T2, O2
+Status: Done · Depends on: T2, O2
 
-- [ ] T3.1 For each accepted connection, choose an origin once with the endpoint's load-balancing mode. Support
+- [x] T3.1 For each accepted connection, choose an origin once with the endpoint's load-balancing mode. Support
       `RoundRobin`, `Random`, and `LeastConnections`, counting open connections. Modes that do not apply to
       connections are rejected by validation.
-- [ ] T3.2 Connect with `ConnectTimeoutMs`. On failure, try the next eligible origin (connect-time failover),
+- [x] T3.2 Connect with `ConnectTimeoutMs`. On failure, try the next eligible origin (connect-time failover),
       counting the failure toward passive ejection. If none can be reached, close the client connection.
-- [ ] T3.3 Relay both directions with pooled buffers. On end of stream from one side, shut down sending on the
+- [x] T3.3 Relay both directions with pooled buffers. On end of stream from one side, shut down sending on the
       other side and keep relaying the other direction (half-close). Close both sockets when both directions
       are done or either side resets.
-- [ ] T3.4 Apply `IdleTimeoutMs` across both directions (no bytes either way) and `MaxConnectionLifetimeMs`.
+- [x] T3.4 Apply `IdleTimeoutMs` across both directions (no bytes either way) and `MaxConnectionLifetimeMs`.
       Both default to none, for pub/sub subscribers and blocking commands.
-- [ ] T3.5 Per-origin connection counts feed `MaxParallelRequests` (as a connection cap) and LeastConnections.
-- [ ] T3.6 Tests with a test origin that echoes, sends without reading, half-closes, resets, and stays idle for
+- [x] T3.5 Per-origin connection counts feed `MaxParallelRequests` (as a connection cap) and LeastConnections.
+- [x] T3.6 Tests with a test origin that echoes, sends without reading, half-closes, resets, and stays idle for
       longer than the HTTP timeouts:
   - byte-exact relay of 1 GiB both ways;
   - half-close in each direction;
@@ -654,48 +661,65 @@ Acceptance criteria: a RESP client runs `SUBSCRIBE` and `BLPOP` through Switchbo
 disconnected, and reconnects to the surviving node when its node stops.
 
 Log:
+- 2026-12-07: merged (v7-tcp). Half-close: a FIN from one side shuts down sending on the other socket and the
+  other direction keeps relaying; a reset or error resets both (linger 0). `MaxParallelRequests` is a hard cap on
+  open connections per origin (and per DNS instance), taken before connecting. A 200 ms sweep applies idle,
+  lifetime, and drain limits. `OriginServer.TcpConnectionOpened/Closed` feed LeastConnections, the drain status,
+  and `OriginServerHealthStatus.TcpConnections`. Suites `V7Unit_Tcp` (22), `V7Int_Tcp` (24).
 
 ### T4. TCP draining, limits, and filtering
 
-Status: Not started · Depends on: T3, O3
+Status: Done · Depends on: T3, O3
 
-- [ ] T4.1 A draining origin (O3) gets no new connections. Its open connections close after the endpoint's
+- [x] T4.1 A draining origin (O3) gets no new connections. Its open connections close after the endpoint's
       `DrainTimeoutMs`. Deleting a TCP endpoint or stopping the daemon drains in the same way.
-- [ ] T4.2 `IpFilter` (the existing `IpFilterPolicy`) is checked before an origin is chosen; a rejected
+- [x] T4.2 `IpFilter` (the existing `IpFilterPolicy`) is checked before an origin is chosen; a rejected
       connection is closed and counted.
-- [ ] T4.3 Tests for each behavior.
+- [x] T4.3 Tests for each behavior.
 
 Log:
+- 2026-12-07: merged (v7-tcp). Draining origins (read through `StateOwner`) get no new connections; open ones close
+  `DrainTimeoutMs` after `DrainStartedUtc`. `TcpListenerHost` is an `IListenerHost` in `SwitchboardDaemon.Drainables`;
+  shutdown drains each listener at the endpoint's `DrainTimeoutMs`, capped by `Shutdown.DrainTimeoutMs`.
 
 ### T5. TCP telemetry
 
-Status: Not started · Depends on: T3
+Status: Done · Depends on: T3
 
-- [ ] T5.1 Metrics, labeled by `listener`, `endpoint`, and `origin` as applicable:
+- [x] T5.1 Metrics, labeled by `listener`, `endpoint`, and `origin` as applicable:
   - `switchboard_tcp_connections_total` (with `outcome`: `relayed`, `rejected_limit`, `rejected_filter`,
     `no_origin`, `drained`);
   - `switchboard_tcp_active_connections`;
   - `switchboard_tcp_connection_duration_seconds`;
   - `switchboard_tcp_bytes_total` (with `direction`);
   - `switchboard_tcp_connect_failures_total`.
-- [ ] T5.2 Logs for connection open and close (endpoint, origin, duration, bytes), with client addresses
+- [x] T5.2 Logs for connection open and close (endpoint, origin, duration, bytes), with client addresses
       governed by the same setting as request history.
-- [ ] T5.3 Resolve Q3, and implement connection history if it is accepted.
-- [ ] T5.4 A TCP row in the Switchboard Grafana dashboard.
-- [ ] T5.5 Tests that the metrics are recorded (using the existing telemetry test pattern).
+- [x] T5.3 Resolve Q3, and implement connection history if it is accepted.
+- [x] T5.4 A TCP row in the Switchboard Grafana dashboard.
+- [x] T5.5 Tests that the metrics are recorded (using the existing telemetry test pattern).
 
 Log:
+- 2026-12-07: merged (v7-tcp). Q3 decided: no connection history table in v7.0, metrics and logs only; the
+  client address appears in logs and spans only when `RequestHistory.Enable` is true. Outcomes add `no_endpoint`;
+  `switchboard_tcp_connection_duration_seconds` has `reason` (completed, reset, idle_timeout, lifetime, drained);
+  `switchboard_tcp_connect_failures_total` has `reason` (refused, timeout, dns_error, error). Grafana "TCP proxy"
+  row in `02-traffic-endpoints.json`.
 
 ### T6. TCP in the dashboard
 
-Status: Not started · Depends on: T2
+Status: Done · Depends on: T2
 
-- [ ] T6.1 TCP endpoints list, detail, and form, following the HTTP endpoints view. Origin pickers show only
+- [x] T6.1 TCP endpoints list, detail, and form, following the HTTP endpoints view. Origin pickers show only
       `Tcp` origins.
-- [ ] T6.2 Active connection counts per TCP endpoint and per origin on the health view.
-- [ ] T6.3 Translations in all 14 locales. Component tests for the list, the form, and its validation.
+- [x] T6.2 Active connection counts per TCP endpoint and per origin on the health view.
+- [x] T6.3 Translations in all 14 locales. Component tests for the list, the form, and its validation.
 
 Log:
+- 2026-12-07: merged (v7-tcp). TCP Endpoints page (admin only), TCP connections column on Origins, active and
+  draining counts per endpoint, Duplicate through the `entityActions` extra hook. No column selector (U1 adds it).
+- Follow-up T6.4: a server-side `type` filter on `/origins`, so the Tcp-only origin picker pages correctly.
+- Follow-up T3.7: remove the unused `TcpProxyService.BeginShutdown`.
 
 ## Phase 4: Shared state
 
@@ -921,17 +945,18 @@ Log:
 
 Status: Not started · Depends on: T3 · PepperX: E5 (PepperX must accept the header first)
 
-- [ ] P1.1 TCP endpoints: `ProxyProtocol` `None` or `V2`. With `V2`, write the binary v2 header (TCP over IPv4
+- [x] P1.1 TCP endpoints: `ProxyProtocol` `None` or `V2`. With `V2`, write the binary v2 header (TCP over IPv4
       or IPv6, source and destination address and port) before the first relayed byte.
 - [ ] P1.2 Resolve Q10 for HTTP origins, then implement the chosen design behind an origin
       `Connection.ProxyProtocol` setting.
-- [ ] P1.3 Optional TLV for the listener `Id` (a custom type in the 0xE0 to 0xEF range), documented.
-- [ ] P1.4 Tests with an origin that parses the header: IPv4, IPv6, header bytes exactly per the specification,
+- [x] P1.3 Optional TLV for the listener `Id` (a custom type in the 0xE0 to 0xEF range), documented.
+- [x] P1.4 Tests with an origin that parses the header: IPv4, IPv6, header bytes exactly per the specification,
       and an origin that expects no header is never sent one.
 - [ ] P1.5 Coordinate with PepperX: a matching item in its plan, and R3 covers `CLIENT LIST` showing real client
       addresses.
 
 Log:
+- 2026-12-07: P1.1, P1.3, P1.4 merged (v7-tcp). TLV `0xE0` carries the listener `Id` in UTF-8.
 
 ### U1. Dashboard data table compliance
 
