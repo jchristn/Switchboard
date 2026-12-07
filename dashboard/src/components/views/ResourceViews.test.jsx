@@ -391,6 +391,28 @@ describe('OriginsView', () => {
     });
   });
 
+  it('shows open TCP connections for TCP origins from origin health', async () => {
+    const c = client();
+    c.enumerateOrigins = vi.fn().mockResolvedValue(
+      page([origin, { ...origin, guid: 'og-tcp', identifier: 'redis-a', name: 'Redis A', type: 'Tcp' }])
+    );
+    c.enumerateOriginsHealth = vi.fn().mockResolvedValue(
+      page([
+        { guid: 'og', identifier: 'o1', isHealthy: true, history: [], tcpConnections: 0 },
+        { guid: 'og-tcp', identifier: 'redis-a', isHealthy: true, history: [], tcpConnections: 12 },
+      ])
+    );
+    mocks.auth.apiClient = c;
+    render(<OriginsView />);
+    const tcpRow = (await screen.findByText('Redis A')).closest('tr');
+    expect(await within(tcpRow).findByText('12')).toHaveAttribute(
+      'title',
+      '12 open TCP connections relayed to this origin on this instance.'
+    );
+    const httpRow = screen.getByText('Origin').closest('tr');
+    expect(httpRow.querySelector(`span[title="${en.origins.tcpConnectionsNaTip}"]`)).toBeTruthy();
+  });
+
   it('limits the label editor to four labels and removes them', async () => {
     const c = client();
     c.enumerateOrigins = vi.fn().mockResolvedValue(page([{ ...origin, labels: { a: '1', b: '2', c: '3', d: '4' } }]));

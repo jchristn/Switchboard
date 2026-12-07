@@ -71,6 +71,24 @@ export function originLookup(apiClient) {
   };
 }
 
+/**
+ * TCP origin picker plumbing: TCP endpoints relay only to origins whose Type is Tcp. The origins route has no
+ * type filter, so each bounded search page is narrowed to Tcp origins here. When the server reports more
+ * matches than the page held, the remainder stays in TotalRecords so the picker still asks for a narrower search.
+ */
+export function tcpOriginLookup(apiClient) {
+  return {
+    ...originLookup(apiClient),
+    fetchPage: async (query) => {
+      const result = await apiClient.enumerateOrigins(query);
+      const objects = (result?.objects || []).filter((o) => o && o.type === 'Tcp');
+      const remaining = Number.isFinite(result?.recordsRemaining) ? result.recordsRemaining : 0;
+      return { ...result, objects, totalRecords: objects.length + remaining, recordsRemaining: remaining };
+    },
+    getDetail: (o) => (o?.hostname ? `${o.hostname}:${o.port}` : ''),
+  };
+}
+
 /** User picker plumbing; the value is the user GUID. */
 export function userLookup(apiClient) {
   return {

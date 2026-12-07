@@ -32,6 +32,8 @@ describe('ApiClient', () => {
     ['enumerateCredentials', '/credentials'],
     ['enumerateHistory', '/history'],
     ['enumerateListeners', '/listeners'],
+    ['enumerateTcpEndpoints', '/tcp-endpoints'],
+    ['enumerateTcpEndpointStatus', '/tcp-endpoints/status'],
   ])('%s calls GET %s with maxResults and skip', async (method, path) => {
     global.fetch.mockResolvedValue({ ok: true, status: 200, text: async () => ENVELOPE });
     const c = new ApiClient('http://x:8000', 'tok');
