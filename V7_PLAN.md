@@ -99,6 +99,8 @@ Decisions already made. Change one only by recording the new decision, its date,
 | D18 | Q2: when ACME is enabled, HTTP-01 challenges (`/.well-known/acme-challenge/`) are answered on every HTTP listener without TLS, before routing. | 2026-12-07 |
 | D19 | Q5: an endpoint with an empty or missing `Listeners` list serves on every HTTP listener (as D4 says), so single-listener setups need no change to endpoints. | 2026-12-07 |
 | D20 | Q8: when the shared store is unreachable, shared rate limits fall back to per-instance limits by default (`RateLimit.OnStoreFailure`: `LocalFallback`, or `FailOpen`), with a metric and a warning. | 2026-12-07 |
+| D21 | Q7: PepperX MCP Streamable HTTP sessions live only in the issuing node's memory (Voltaic 2.4.1 `McpHttpServer._Sessions`, no shared store in Memory or Durable mode). A request with the session ID on another node gets 404 `SessionNotFound` for POST, GET (SSE), and DELETE alike. Affinity by `MCP-Session-Id` is needed for correctness, not only for streaming, so A1 is high priority. Sessions end after 300 s idle or on node restart. Stateless `2026-07-28` requests and MCP over TCP need no affinity. | 2026-12-07 |
+| D22 | Q6: learned affinity is kept in the shared state store (S1). Without one, it is kept in memory per instance, which is correct for a single Switchboard instance; `/config/validate` warns when learned affinity is used with the `Memory` store. | 2026-12-07 |
 | D16 | PepperX additions accepted into v7: keep the client's `Host` (H1), request history volume controls (H2), PROXY protocol v2 (P1), origin labels in telemetry (O4), and a high availability guide for Switchboard itself (R6). | 2026-12-07 |
 
 ## Open questions
@@ -112,8 +114,8 @@ Each question records who answered it, when, and the answer, then moves to [Deci
 | Q3 | Are TCP connections recorded anywhere besides metrics and logs (a connection history table, like request history)? | T5 | |
 | Q4 | Does a draining HTTP origin still receive requests pinned to it by affinity until the drain timeout? | O3 | |
 | Q5 | Does the default for an endpoint's `Listeners` stay "every HTTP listener", or does an endpoint with no listeners serve nothing? | L3 || Decided 2026-12-07, see D19. |
-| Q6 | Which store holds learned affinity when no shared store is configured: memory (per instance) or the database? | A1 | |
-| Q7 | Are PepperX's MCP Streamable HTTP sessions held in node memory? (PepperX `HA_PLAN.md` §6.) The answer sets the priority of A1. | A1 | |
+| Q6 | Which store holds learned affinity when no shared store is configured: memory (per instance) or the database? | A1 || Decided 2026-12-07, see D22. |
+| Q7 | Are PepperX's MCP Streamable HTTP sessions held in node memory? (PepperX `HA_PLAN.md` §6.) The answer sets the priority of A1. | A1 || Decided 2026-12-07, see D21. |
 | Q8 | When the shared store is unreachable, do distributed rate limits fail open, or fall back to per-instance limits? | S2 || Decided 2026-12-07, see D20. |
 | Q9 | Should settings-file endpoints be written to the database? (PepperX `HA_PLAN.md` §6.) Matters once several Switchboard instances with different listeners share a database. | L3 | They are already synced (maintainer, 2026-12-07). See D15. |
 | Q10 | PROXY protocol on HTTP origins: a pooled origin connection carries requests from many clients, but a PROXY header names one client per connection. Use one connection pool per client address, disable pooling for such origins, or support TCP origins only? | P1 | |
@@ -671,6 +673,9 @@ Status: Not started · Depends on: S1
 - [ ] A1.2 A later request carrying that value (taken from `KeySource`) goes to the recorded origin while it
       is available. If it is not available, fall back to normal selection, and record the new origin only when
       that response issues a new value.
+- [ ] A1.6 When the recorded origin is unavailable, PepperX answers the session with 404 on any other node, and the
+      client starts a new session (D21). Remove the entry when its origin goes down, so the new `initialize`
+      is recorded against the new origin. Default `LearnedTtlSeconds` to 300, matching Voltaic's idle timeout.
 - [ ] A1.3 Each use refreshes the TTL. A `DELETE` that ends the session (MCP `DELETE` with the session header)
       removes the entry.
 - [ ] A1.4 Never log learned values. Telemetry: `switchboard_affinity_learned_total` and
