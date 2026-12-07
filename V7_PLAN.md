@@ -38,7 +38,7 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 
 | ID | Item | PepperX | Depends on | Status |
 |---|---|---|---|---|
-| C1 | CI and repository baseline | | | In progress (2026-12-07) |
+| C1 | CI and repository baseline | | | In progress: C1.4 open |
 | M1 | Management API on its own listener | | | In progress (2026-12-07) |
 | L1 | Listener settings model and validation | E1 | M1 | In progress (2026-12-07) |
 | L2 | One web server per HTTP listener | E1 | L1 | In progress (2026-12-07) |
@@ -60,11 +60,12 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 | R1 | `V6_TO_V7_MIGRATION.md` | | M1, L3 | Not started |
 | R2 | Documentation | | all | Not started |
 | R3 | PepperX validation | E1, E2 | L4, T6 | Not started |
+| G1 | Readiness and graceful shutdown | E6, E13 | L2 | Not started |
 | H1 | Keep the client's `Host` header | E12 | | In progress (2026-12-07) |
 | H2 | Request history volume controls | | L2 (for H2.2 only) | In progress (2026-12-07) |
 | O4 | Origin labels in telemetry | E10 | | In progress (2026-12-07) |
 | P1 | PROXY protocol v2 to origins | E5 | T3 | Not started |
-| R6 | High availability guide for Switchboard itself | E13 | | In progress (2026-12-07) |
+| R6 | High availability guide for Switchboard itself | E13 | | In progress: R6.5 after S1, O3, G1 |
 | B1 | Networking benchmarks | E1, E2 | L2, T3 | Not started |
 | R4 | Simulated user testing | | R1, R2 | Not started |
 | R5 | Version and artifacts | | all | Not started |
@@ -320,18 +321,29 @@ Status: In progress · Depends on: none
 Gaps against `REPOSITORY_REQUIREMENTS.md` 15 and `BACKEND_TEST_ARCHITECTURE.md` (Continuous Integration) that
 v7 work should not be built on top of.
 
-- [ ] C1.1 `.github/workflows/tests.yaml`:
+- [x] C1.1 `.github/workflows/tests.yaml`:
   - run on `push` to every branch (no branch filter) and on `pull_request`;
   - run `Test.Automated` rather than the xUnit and NUnit hosts;
   - upload results with `if: always()`;
-  - add a PostgreSQL provider job.
-- [ ] C1.2 Decide whether Switchboard supports native AOT, and record it under an `AOT support` heading in the
+  - ~~add a PostgreSQL provider job~~ moved to C1.4: the shared suites are fixed to SQLite.
+- [x] C1.2 Decide whether Switchboard supports native AOT, and record it under an `AOT support` heading in the
       README. If it does, add `Test.Aot` and run it on Linux, Windows, and macOS.
-- [ ] C1.3 Add the dashboard's i18n checks (missing keys, orphan keys, hard-coded strings, pseudo-locale) to CI.
+- [x] C1.3 Add the dashboard's i18n checks (missing keys, orphan keys, hard-coded strings, pseudo-locale) to CI.
+
+- [ ] C1.4 A PostgreSQL provider job. Needs a `--provider` switch in `Test.Automated`, `TempDatabase`, and
+      `ProxyHarness`, and about 50 places in the suites that open SQLite files or run SQLite-only SQL.
 
 Acceptance criteria: a push to `feature/v7.0` runs the full backend and dashboard suites.
 
 Log:
+- 2026-12-07: C1.1 to C1.3 merged (bdd63dd). The workflow runs on every push and pull request, runs `Test.Automated`
+  (the xUnit and NUnit hosts still build but no longer run), uploads results with `if: always()`, and runs the
+  dashboard's lint, `i18n:check`, tests, and build on Node 22. AOT verdict: not supported. A trial publish gave
+  181 trim and AOT warnings, nearly all from `System.Text.Json` without source generation, plus reflection in
+  `GatewayService` and `PolicySchemaBuilder`; the native binary fails on its first JSON write. Recorded under
+  `AOT support` in the README; no `Test.Aot`. i18n: `npm run i18n:check` (key parity, placeholders, unused keys),
+  an ESLint rule for hard-coded JSX text, and `en-XA` and `ar-XB` pseudo-locales in dev and test builds. 41
+  unused keys and two dead components were removed. Windows and macOS CI runs are a follow-up.
 
 ## Phase 1: Listeners and the management split
 
@@ -357,6 +369,8 @@ The management API, dashboard backend, management OpenAPI document, and Swagger 
 - [ ] M1.6 Startup validation (D7, D9): refuse to start when endpoints exist and `Listeners.Http` is empty, or when
       the management port equals a listener port. The error names the setting and the upgrade guide.
 - [ ] M1.7 `Management.Enable = false` starts no management listener; the gateway listeners still run.
+- [ ] M1.11 Configuration reload from the database runs whether or not `Management.Enable` is true. Today the
+      3-second poll only runs with management enabled, so a gateway-only instance never sees changes.
 - [ ] M1.8 Dashboard: the server URL defaults to the management port. Update the first-run and connection
       screens, `dashboard/README.md`, and the dashboard image's defaults.
 - [ ] M1.9 Docker: expose the management port in both Dockerfiles, every compose file, `run.sh`, and `run.bat`.
@@ -431,7 +445,9 @@ Status: In progress · Depends on: L2
 - [ ] L3.3 Resolve Q5, and implement the default for an empty `Listeners` list.
 - [ ] L3.4 `/config/validate` warns about an endpoint none of whose listeners exist on this instance, and about a
       listener with no endpoints. Two instances with different listener sets on one database both start and
-      each serves only its own listeners' endpoints (D15); add an integration test for it.
+      each serves only its own listeners' endpoints (D15); add an integration test for it. Note that an instance
+      keeps its own `sb.json` origins and endpoints over the database copy (found in R6); decide whether that
+      still holds for v7 and record it.
 - [ ] L3.5 Integration tests: the same path on two listeners reaches different origins; an endpoint bound to
       `s3` does not answer on `rest`; an empty list follows the Q5 decision; host routing still works within a
       listener.
@@ -711,6 +727,27 @@ Log:
 
 ## Phase 5b: PepperX additions
 
+### G1. Readiness and graceful shutdown
+
+Status: Not started · Depends on: L2 · PepperX: E6, E13
+
+Found while writing the HA guide (R6): liveness always answers 200, and SIGTERM drains nothing, so a load
+balancer or Kubernetes in front of Switchboard cannot take an instance out of rotation before it stops.
+
+- [ ] G1.1 A readiness path (`/_sb/ready`) on every listener that answers 503 while the instance is starting,
+      draining, or shutting down, and 200 otherwise. Liveness keeps answering 200 while the process is up.
+- [ ] G1.2 On SIGTERM (and `SwitchboardDaemon.StopAsync`): report not ready, keep serving for
+      `Shutdown.ReadinessGraceMs` so load balancers notice, stop accepting, then wait for HTTP requests and TCP
+      connections up to `Shutdown.DrainTimeoutMs`.
+- [ ] G1.3 A management route to drain the instance itself without stopping it (`POST /_sb/v1.0/instance/drain`
+      and `/undrain`), for active and standby switchover.
+- [ ] G1.4 Docker healthchecks and the Kubernetes example in `docs/HIGH_AVAILABILITY.md` use readiness.
+- [ ] G1.5 Tests: readiness flips during shutdown, in-flight requests complete, new connections are refused after
+      the grace period.
+
+Log:
+
+
 ### H1. Keep the client's `Host` header
 
 Status: In progress · Depends on: none · PepperX: E12
@@ -877,19 +914,27 @@ Status: In progress · Depends on: none (revise once S1 and O3 land) · PepperX:
 Documentation only. Several Switchboard instances on one database already stay in sync. What a deployment adds
 is a shared address in front of them.
 
-- [ ] R6.1 `docs/HIGH_AVAILABILITY.md`:
+- [x] R6.1 `docs/HIGH_AVAILABILITY.md`:
   - running several instances on one database;
   - what must match across instances (`AffinityCookieSecret`, `SecretEncryptionKey`, the shared state store
     from S1);
   - what stays per instance (in-memory rate limits without S2, active connections, health check timing);
   - draining an instance before a restart.
-- [ ] R6.2 Active and standby with a floating address, using keepalived (VRRP) on hosts or VMs. Include a
+- [x] R6.2 Active and standby with a floating address, using keepalived (VRRP) on hosts or VMs. Include a
       reference `keepalived.conf` and a health script that calls liveness. Note that Docker Compose cannot float
       an address, and what to use instead (two entry ports, or DNS with health checks).
-- [ ] R6.3 Kubernetes: a Service in front of several replicas, readiness on liveness, and a `preStop` drain.
-- [ ] R6.4 Link from `README.md`, `DOCKERHUB_README.md`, and `LOAD_BALANCING.md`.
+- [x] R6.3 Kubernetes: a Service in front of several replicas, readiness on liveness, and a `preStop` drain.
+- [x] R6.4 Link from `README.md`, `DOCKERHUB_README.md`, and `LOAD_BALANCING.md`.
+- [ ] R6.5 Revise the guide once S1, O3, and G1 merge, and remove the "(v7.0)" markers for shipped features.
 
 Log:
+- 2026-12-07: R6.1 to R6.4 merged (bdd63dd). Checking v6 behavior against the code found these, now warned about
+  in the guide:
+  - the 3-second database poll runs only when `Management.Enable` is true (now task M1.11);
+  - an instance keeps its own `sb.json` origins and endpoints over the database copy;
+  - `PUT /settings` writes only the local settings file;
+  - dashboard sessions are held in memory per instance;
+  - liveness always answers 200, and SIGTERM drains nothing (now item G1).
 
 ### R4. Simulated user testing
 
