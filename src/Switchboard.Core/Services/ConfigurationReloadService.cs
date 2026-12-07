@@ -70,6 +70,8 @@ namespace Switchboard.Core.Services
         private readonly List<string> _BaselineBlockedHeaders;
         private readonly HashSet<string> _BaselineOriginIdentifiers;
         private readonly HashSet<string> _BaselineEndpointIdentifiers;
+        private readonly List<TcpEndpoint> _BaselineTcpEndpoints;
+        private readonly HashSet<string> _BaselineTcpEndpointIdentifiers;
 
         private readonly object _ReloadLock = new object();
         private string _LastSignature = null;
@@ -103,6 +105,10 @@ namespace Switchboard.Core.Services
 
             _BaselineOriginIdentifiers = new HashSet<string>(_BaselineOrigins.Where(o => o.Identifier != null).Select(o => o.Identifier));
             _BaselineEndpointIdentifiers = new HashSet<string>(_BaselineEndpoints.Where(e => e.Identifier != null).Select(e => e.Identifier));
+
+            // TCP endpoints (v7): settings-file entries are the baseline; database rows with other identifiers are added.
+            _BaselineTcpEndpoints = _Settings.TcpEndpoints != null ? _Settings.TcpEndpoints.Where(t => t != null).ToList() : new List<TcpEndpoint>();
+            _BaselineTcpEndpointIdentifiers = new HashSet<string>(_BaselineTcpEndpoints.Select(t => t.Identifier), StringComparer.Ordinal);
         }
 
         #endregion
@@ -136,7 +142,10 @@ namespace Switchboard.Core.Services
             List<UrlRewrite> rewrites = await LoadAllAsync<RewriteEnumerationQuery, UrlRewrite>(_Client.UrlRewrites.EnumerateAsync, token).ConfigureAwait(false);
             List<BlockedHeader> blockedHeaders = await LoadAllAsync<EnumerationQuery, BlockedHeader>(_Client.BlockedHeaders.EnumerateAsync, token).ConfigureAwait(false);
 
-            string signature = ComputeSignature(originConfigs, endpointConfigs, routes, mappings, rewrites, blockedHeaders);
+            List<TcpEndpointConfig> tcpConfigs = await LoadAllAsync<EnumerationQuery, TcpEndpointConfig>(_Client.TcpEndpoints.EnumerateAsync, token).ConfigureAwait(false);
+
+            string signature = ComputeSignature(originConfigs, endpointConfigs, routes, mappings, rewrites, blockedHeaders)
+                + TcpEndpointSignature(tcpConfigs);
 
             lock (_ReloadLock)
             {
@@ -217,6 +226,8 @@ namespace Switchboard.Core.Services
                 _Settings.Origins = newOrigins;
                 _Settings.Endpoints = newEndpoints;
                 _Settings.BlockedHeaders = newBlockedHeaders;
+                List<TcpEndpoint> newTcpEndpoints = ProjectTcpEndpoints(tcpConfigs);
+                _Settings.TcpEndpoints = newTcpEndpoints;
                 _LastSignature = signature;
 
                 // Invalid route and rewrite patterns never match; surface them once per configuration change.
@@ -231,7 +242,8 @@ namespace Switchboard.Core.Services
                 _Logging?.Debug(_Header + "reloaded configuration: "
                     + newOrigins.Count + " origin(s), "
                     + newEndpoints.Count + " endpoint(s), "
-                    + newBlockedHeaders.Count + " blocked header(s)");
+                    + newBlockedHeaders.Count + " blocked header(s), "
+                    + newTcpEndpoints.Count + " TCP endpoint(s)");
             }
 
             HealthCheckService?.SyncOrigins();
@@ -476,6 +488,29 @@ namespace Switchboard.Core.Services
             ep.OriginServers = bindings.Select(b => b.Identifier).ToList();
 
             return ep;
+        }
+
+        // Every TcpEndpoint field is in TcpEndpoint.Signature(), so a change to any of them (IP filter entries included)
+        // is a configuration change.
+        private static string TcpEndpointSignature(List<TcpEndpointConfig> tcpConfigs)
+        {
+            StringBuilder sb = new StringBuilder();
+            foreach (TcpEndpointConfig t in tcpConfigs.OrderBy(x => x.Identifier, StringComparer.Ordinal))
+                sb.Append("T|").Append(t.Signature()).Append(';');
+            return sb.ToString();
+        }
+
+        // Settings-file TCP endpoints first (they win over a database row with the same identifier), then database rows.
+        // Each is a new copy, so a connection's snapshot never changes under it.
+        private List<TcpEndpoint> ProjectTcpEndpoints(List<TcpEndpointConfig> tcpConfigs)
+        {
+            List<TcpEndpoint> result = new List<TcpEndpoint>(_BaselineTcpEndpoints);
+            foreach (TcpEndpointConfig cfg in tcpConfigs)
+            {
+                if (String.IsNullOrEmpty(cfg.Identifier) || _BaselineTcpEndpointIdentifiers.Contains(cfg.Identifier)) continue;
+                result.Add(cfg.Clone());
+            }
+            return result;
         }
 
         private static string ComputeSignature(

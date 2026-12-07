@@ -320,6 +320,41 @@ namespace Switchboard.Core.Database.Sqlite
                     updated_utc TEXT NOT NULL
                 );
 
+                -- TCP endpoints (v7.0.0): one per TCP listener
+                CREATE TABLE IF NOT EXISTS tcp_endpoints (
+                    identifier TEXT PRIMARY KEY,
+                    name TEXT,
+                    listener_id TEXT NOT NULL,
+                    load_balancing_mode TEXT NOT NULL DEFAULT 'RoundRobin',
+                    connect_timeout_ms INTEGER NOT NULL DEFAULT 5000,
+                    idle_timeout_ms INTEGER NOT NULL DEFAULT 0,
+                    max_connection_lifetime_ms INTEGER NOT NULL DEFAULT 0,
+                    drain_timeout_ms INTEGER NOT NULL DEFAULT 30000,
+                    ip_filter_enabled INTEGER NOT NULL DEFAULT 0,
+                    ip_filter_mode TEXT NOT NULL DEFAULT 'Allow',
+                    proxy_protocol TEXT NOT NULL DEFAULT 'None',
+                    created_utc TEXT NOT NULL,
+                    modified_utc TEXT
+                );
+
+                -- TCP endpoint origins (v7.0.0), in order, at most 64 per endpoint
+                CREATE TABLE IF NOT EXISTS tcp_endpoint_origins (
+                    endpoint_identifier TEXT NOT NULL,
+                    origin_identifier TEXT NOT NULL,
+                    sort_order INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY (endpoint_identifier, origin_identifier),
+                    FOREIGN KEY (endpoint_identifier) REFERENCES tcp_endpoints(identifier) ON DELETE CASCADE
+                );
+
+                -- TCP endpoint IP filter entries (v7.0.0), in order, at most 256 per endpoint
+                CREATE TABLE IF NOT EXISTS tcp_endpoint_cidrs (
+                    endpoint_identifier TEXT NOT NULL,
+                    sort_order INTEGER NOT NULL,
+                    cidr TEXT NOT NULL,
+                    PRIMARY KEY (endpoint_identifier, sort_order),
+                    FOREIGN KEY (endpoint_identifier) REFERENCES tcp_endpoints(identifier) ON DELETE CASCADE
+                );
+
                 -- Request history
                 CREATE TABLE IF NOT EXISTS request_history (
                     request_id TEXT PRIMARY KEY,
@@ -362,6 +397,9 @@ namespace Switchboard.Core.Database.Sqlite
                 CREATE INDEX IF NOT EXISTS idx_url_rewrites_source ON url_rewrites(source_pattern);
                 CREATE INDEX IF NOT EXISTS idx_history_path ON request_history(request_path);
                 CREATE INDEX IF NOT EXISTS idx_history_origin ON request_history(origin_identifier);
+                CREATE INDEX IF NOT EXISTS idx_tcp_endpoints_created ON tcp_endpoints(created_utc);
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_tcp_endpoints_listener ON tcp_endpoints(listener_id);
+                CREATE INDEX IF NOT EXISTS idx_tcp_endpoint_origins_origin ON tcp_endpoint_origins(origin_identifier);
 
                 -- Insert initial schema version if not exists
                 INSERT OR IGNORE INTO schema_version (version, applied_utc, description)
@@ -449,6 +487,12 @@ namespace Switchboard.Core.Database.Sqlite
                 token).ConfigureAwait(false);
             removed["origin_labels"] = await ExecuteDeleteAsync(
                 "DELETE FROM origin_labels WHERE NOT EXISTS (SELECT 1 FROM origin_servers o WHERE o.identifier = origin_labels.origin_identifier)",
+                token).ConfigureAwait(false);
+            removed["tcp_endpoint_origins"] = await ExecuteDeleteAsync(
+                "DELETE FROM tcp_endpoint_origins WHERE NOT EXISTS (SELECT 1 FROM tcp_endpoints t WHERE t.identifier = tcp_endpoint_origins.endpoint_identifier)",
+                token).ConfigureAwait(false);
+            removed["tcp_endpoint_cidrs"] = await ExecuteDeleteAsync(
+                "DELETE FROM tcp_endpoint_cidrs WHERE NOT EXISTS (SELECT 1 FROM tcp_endpoints t WHERE t.identifier = tcp_endpoint_cidrs.endpoint_identifier)",
                 token).ConfigureAwait(false);
             removed["credentials"] = await ExecuteDeleteAsync(
                 "DELETE FROM credentials WHERE NOT EXISTS (SELECT 1 FROM user_master u WHERE u.guid = credentials.user_guid)",
@@ -846,6 +890,7 @@ namespace Switchboard.Core.Database.Sqlite
                 nameof(RequestHistory) => "request_history",
                 nameof(SchemaVersion) => "schema_version",
                 nameof(AcmeRecord) => "acme_records",
+                nameof(TcpEndpointConfig) => "tcp_endpoints",
                 _ => throw new NotSupportedException($"Type {type.Name} is not supported.")
             };
         }
@@ -866,6 +911,7 @@ namespace Switchboard.Core.Database.Sqlite
                 nameof(RequestHistory) => "request_id",
                 nameof(SchemaVersion) => "version",
                 nameof(AcmeRecord) => "id",
+                nameof(TcpEndpointConfig) => "identifier",
                 _ => throw new NotSupportedException($"Type {type.Name} is not supported.")
             };
         }
@@ -1022,6 +1068,23 @@ namespace Switchboard.Core.Database.Sqlite
                     values["id"] = ar.Id;
                     values["value"] = ar.Value;
                     values["updated_utc"] = ar.UpdatedUtc.ToString("o");
+                    break;
+
+                case TcpEndpointConfig t:
+                    // The origin list and the IP filter entries live in child tables (ReplaceTcpEndpointListsAsync).
+                    values["identifier"] = t.Identifier;
+                    values["name"] = t.Name;
+                    values["listener_id"] = t.Listener ?? "";
+                    values["load_balancing_mode"] = t.LoadBalancing.ToString();
+                    values["connect_timeout_ms"] = t.ConnectTimeoutMs;
+                    values["idle_timeout_ms"] = t.IdleTimeoutMs;
+                    values["max_connection_lifetime_ms"] = t.MaxConnectionLifetimeMs;
+                    values["drain_timeout_ms"] = t.DrainTimeoutMs;
+                    values["ip_filter_enabled"] = t.IpFilter.Enabled ? 1 : 0;
+                    values["ip_filter_mode"] = t.IpFilter.Mode.ToString();
+                    values["proxy_protocol"] = t.ProxyProtocol.ToString();
+                    values["created_utc"] = t.CreatedUtc.ToString("o");
+                    values["modified_utc"] = t.ModifiedUtc?.ToString("o");
                     break;
 
                 case RequestHistory rh:
@@ -1309,6 +1372,29 @@ namespace Switchboard.Core.Database.Sqlite
                         System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal)
                 };
                 return (ar as T)!;
+            }
+
+            if (type == typeof(TcpEndpointConfig))
+            {
+                TcpEndpointConfig t = new TcpEndpointConfig
+                {
+                    Identifier = reader.GetString(reader.GetOrdinal("identifier")),
+                    Name = ReadNullableString(reader, "name"),
+                    Listener = reader.GetString(reader.GetOrdinal("listener_id")),
+                    LoadBalancing = ParseLoadBalancing(reader.GetString(reader.GetOrdinal("load_balancing_mode"))),
+                    ConnectTimeoutMs = reader.GetInt32(reader.GetOrdinal("connect_timeout_ms")),
+                    IdleTimeoutMs = reader.GetInt32(reader.GetOrdinal("idle_timeout_ms")),
+                    MaxConnectionLifetimeMs = reader.GetInt64(reader.GetOrdinal("max_connection_lifetime_ms")),
+                    DrainTimeoutMs = reader.GetInt32(reader.GetOrdinal("drain_timeout_ms")),
+                    ProxyProtocol = ParseProxyProtocol(reader.GetString(reader.GetOrdinal("proxy_protocol"))),
+                    CreatedUtc = DateTime.Parse(reader.GetString(reader.GetOrdinal("created_utc")), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal)
+                };
+                t.IpFilter.Enabled = reader.GetInt32(reader.GetOrdinal("ip_filter_enabled")) == 1;
+                t.IpFilter.Mode = ParseIpFilterMode(reader.GetString(reader.GetOrdinal("ip_filter_mode")));
+                string? modified = ReadNullableString(reader, "modified_utc");
+                if (!String.IsNullOrEmpty(modified))
+                    t.ModifiedUtc = DateTime.Parse(modified, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal);
+                return (t as T)!;
             }
 
             if (type == typeof(SchemaVersion))

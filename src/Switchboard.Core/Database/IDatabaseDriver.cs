@@ -84,7 +84,7 @@ namespace Switchboard.Core.Database
         /// <see cref="EnumerationResult{T}.TotalRecords"/>. Every value is parameterized.
         /// </summary>
         /// <typeparam name="T">Record type: UserMaster, Credential, OriginServerConfig, ApiEndpointConfig,
-        /// EndpointOriginMapping, EndpointRoute, UrlRewrite, BlockedHeader, or RequestHistory.</typeparam>
+        /// EndpointOriginMapping, EndpointRoute, UrlRewrite, BlockedHeader, RequestHistory, or TcpEndpointConfig.</typeparam>
         /// <param name="query">Query: the base <see cref="EnumerationQuery"/> or the record type's typed subclass.</param>
         /// <param name="token">Cancellation token.</param>
         /// <returns>One page of at most <see cref="EnumerationQuery.MaxResults"/> records.</returns>
@@ -240,6 +240,30 @@ namespace Switchboard.Core.Database
         /// <returns>Task.</returns>
         /// <exception cref="ArgumentNullException">Thrown when <paramref name="originIdentifier"/> is null or empty.</exception>
         Task ReplaceOriginLabelsAsync(string originIdentifier, IReadOnlyDictionary<string, string>? labels, CancellationToken token = default);
+
+        /// <summary>
+        /// Read the origin lists and IP filter entries of the given TCP endpoints from <c>tcp_endpoint_origins</c> and
+        /// <c>tcp_endpoint_cidrs</c>, in their stored order.
+        /// </summary>
+        /// <param name="endpointIdentifiers">TCP endpoint identifiers; null or empty entries are skipped. Cannot be null.
+        /// An empty collection reads nothing.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Lists keyed by endpoint identifier (ordinal). Endpoints with neither origins nor entries are absent.
+        /// Never null.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="endpointIdentifiers"/> is null.</exception>
+        Task<Dictionary<string, TcpEndpointLists>> ReadTcpEndpointListsAsync(IReadOnlyCollection<string> endpointIdentifiers, CancellationToken token = default);
+
+        /// <summary>
+        /// Replace the origin list and IP filter entries of one TCP endpoint: existing rows are deleted and the given
+        /// values inserted in order, in one command. The endpoint row must exist. Values are not validated here.
+        /// </summary>
+        /// <param name="endpointIdentifier">TCP endpoint identifier. Cannot be null or empty.</param>
+        /// <param name="origins">Origin identifiers; null or empty removes every origin. Duplicates after the first are skipped.</param>
+        /// <param name="cidrs">IP filter entries; null or empty removes every entry.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Task.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="endpointIdentifier"/> is null or empty.</exception>
+        Task ReplaceTcpEndpointListsAsync(string endpointIdentifier, IReadOnlyList<string>? origins, IReadOnlyList<string>? cidrs, CancellationToken token = default);
 
         #endregion
     }

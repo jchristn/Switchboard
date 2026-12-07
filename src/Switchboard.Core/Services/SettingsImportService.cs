@@ -61,6 +61,16 @@ namespace Switchboard.Core.Services
         /// catch-all ({*name}) that is not the last segment. Each skip is logged as a warning.
         /// </summary>
         public int InvalidPatternsSkipped { get; set; } = 0;
+
+        /// <summary>
+        /// Number of TCP endpoints imported (v7).
+        /// </summary>
+        public int TcpEndpointsImported { get; set; } = 0;
+
+        /// <summary>
+        /// Number of TCP endpoints skipped (already exist).
+        /// </summary>
+        public int TcpEndpointsSkipped { get; set; } = 0;
     }
 
     /// <summary>
@@ -110,7 +120,8 @@ namespace Switchboard.Core.Services
         /// <returns>True if there are endpoints, origins, or blocked headers in the settings file.</returns>
         public Task<bool> HasItemsToImportAsync(CancellationToken token = default)
         {
-            bool hasItems = (_Settings.Endpoints?.Count > 0) || (_Settings.Origins?.Count > 0) || (_Settings.BlockedHeaders?.Count > 0);
+            bool hasItems = (_Settings.Endpoints?.Count > 0) || (_Settings.Origins?.Count > 0) || (_Settings.BlockedHeaders?.Count > 0)
+                || (_Settings.TcpEndpoints?.Count > 0);
             return Task.FromResult(hasItems);
         }
 
@@ -141,6 +152,17 @@ namespace Switchboard.Core.Services
                 {
                     token.ThrowIfCancellationRequested();
                     await ImportEndpointAsync(endpoint, result, token).ConfigureAwait(false);
+                }
+            }
+
+            // TCP endpoints reference origins too.
+            if (_Settings.TcpEndpoints != null)
+            {
+                foreach (TcpEndpoint tcpEndpoint in _Settings.TcpEndpoints)
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (tcpEndpoint == null) continue;
+                    await ImportTcpEndpointAsync(tcpEndpoint, result, token).ConfigureAwait(false);
                 }
             }
 
@@ -186,6 +208,37 @@ namespace Switchboard.Core.Services
             result.OriginsImported++;
 
             _Logging.Debug(_Header + "imported origin '" + origin.Identifier + "'");
+        }
+
+        private async Task ImportTcpEndpointAsync(TcpEndpoint endpoint, ImportResult result, CancellationToken token)
+        {
+            if (String.IsNullOrEmpty(endpoint.Identifier))
+            {
+                _Logging.Warn(_Header + "skipping TCP endpoint with null identifier");
+                return;
+            }
+
+            if (await _Client.TcpEndpoints.ExistsByIdentifierAsync(endpoint.Identifier, token).ConfigureAwait(false))
+            {
+                _Logging.Debug(_Header + "TCP endpoint '" + endpoint.Identifier + "' already exists, skipping");
+                result.TcpEndpointsSkipped++;
+                return;
+            }
+
+            // The listener_id column is unique; a second settings-file endpoint on the same listener is reported by
+            // validation and not stored.
+            TcpEndpointConfig config = TcpEndpointConfig.FromEndpoint(endpoint);
+            try
+            {
+                await _Client.TcpEndpoints.CreateAsync(config, token).ConfigureAwait(false);
+            }
+            catch (System.Data.Common.DbException e)
+            {
+                _Logging.Warn(_Header + "TCP endpoint '" + endpoint.Identifier + "' was not imported: " + e.Message);
+                return;
+            }
+            result.TcpEndpointsImported++;
+            _Logging.Debug(_Header + "imported TCP endpoint '" + endpoint.Identifier + "'");
         }
 
         private async Task ImportEndpointAsync(ApiEndpoint endpoint, ImportResult result, CancellationToken token)

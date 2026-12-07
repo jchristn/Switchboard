@@ -282,6 +282,39 @@ namespace Switchboard.Core.Database.Postgres
                     updated_utc TIMESTAMP(6) NOT NULL
                 );
 
+                -- TCP endpoints (v7.0.0): one per TCP listener
+                CREATE TABLE IF NOT EXISTS tcp_endpoints (
+                    identifier VARCHAR(255) PRIMARY KEY,
+                    name VARCHAR(255),
+                    listener_id VARCHAR(64) NOT NULL,
+                    load_balancing_mode VARCHAR(50) NOT NULL DEFAULT 'RoundRobin',
+                    connect_timeout_ms INTEGER NOT NULL DEFAULT 5000,
+                    idle_timeout_ms INTEGER NOT NULL DEFAULT 0,
+                    max_connection_lifetime_ms BIGINT NOT NULL DEFAULT 0,
+                    drain_timeout_ms INTEGER NOT NULL DEFAULT 30000,
+                    ip_filter_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+                    ip_filter_mode VARCHAR(16) NOT NULL DEFAULT 'Allow',
+                    proxy_protocol VARCHAR(16) NOT NULL DEFAULT 'None',
+                    created_utc TIMESTAMP NOT NULL,
+                    modified_utc TIMESTAMP
+                );
+
+                -- TCP endpoint origins (v7.0.0), in order, at most 64 per endpoint
+                CREATE TABLE IF NOT EXISTS tcp_endpoint_origins (
+                    endpoint_identifier VARCHAR(255) NOT NULL REFERENCES tcp_endpoints(identifier) ON DELETE CASCADE,
+                    origin_identifier VARCHAR(255) NOT NULL,
+                    sort_order INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY (endpoint_identifier, origin_identifier)
+                );
+
+                -- TCP endpoint IP filter entries (v7.0.0), in order, at most 256 per endpoint
+                CREATE TABLE IF NOT EXISTS tcp_endpoint_cidrs (
+                    endpoint_identifier VARCHAR(255) NOT NULL REFERENCES tcp_endpoints(identifier) ON DELETE CASCADE,
+                    sort_order INTEGER NOT NULL,
+                    cidr VARCHAR(128) NOT NULL,
+                    PRIMARY KEY (endpoint_identifier, sort_order)
+                );
+
                 -- Request history
                 CREATE TABLE IF NOT EXISTS request_history (
                     request_id VARCHAR(36) PRIMARY KEY,
@@ -324,6 +357,9 @@ namespace Switchboard.Core.Database.Postgres
                 CREATE INDEX IF NOT EXISTS idx_url_rewrites_source ON url_rewrites(source_pattern);
                 CREATE INDEX IF NOT EXISTS idx_history_path ON request_history(request_path);
                 CREATE INDEX IF NOT EXISTS idx_history_origin ON request_history(origin_identifier);
+                CREATE INDEX IF NOT EXISTS idx_tcp_endpoints_created ON tcp_endpoints(created_utc);
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_tcp_endpoints_listener ON tcp_endpoints(listener_id);
+                CREATE INDEX IF NOT EXISTS idx_tcp_endpoint_origins_origin ON tcp_endpoint_origins(origin_identifier);
             ";
 
             string[] statements = sql.Split(new[] { ";\r\n", ";\n" }, StringSplitOptions.RemoveEmptyEntries);
@@ -740,6 +776,7 @@ namespace Switchboard.Core.Database.Postgres
                 nameof(RequestHistory) => "request_history",
                 nameof(SchemaVersion) => "schema_version",
                 nameof(AcmeRecord) => "acme_records",
+                nameof(TcpEndpointConfig) => "tcp_endpoints",
                 _ => throw new NotSupportedException($"Type {type.Name} is not supported.")
             };
         }
@@ -760,6 +797,7 @@ namespace Switchboard.Core.Database.Postgres
                 nameof(RequestHistory) => "request_id",
                 nameof(SchemaVersion) => "version",
                 nameof(AcmeRecord) => "id",
+                nameof(TcpEndpointConfig) => "identifier",
                 _ => throw new NotSupportedException($"Type {type.Name} is not supported.")
             };
         }
@@ -916,6 +954,23 @@ namespace Switchboard.Core.Database.Postgres
                     values["id"] = ar.Id;
                     values["value"] = ar.Value;
                     values["updated_utc"] = ar.UpdatedUtc;
+                    break;
+
+                case TcpEndpointConfig t:
+                    // The origin list and the IP filter entries live in child tables (ReplaceTcpEndpointListsAsync).
+                    values["identifier"] = t.Identifier;
+                    values["name"] = t.Name;
+                    values["listener_id"] = t.Listener ?? "";
+                    values["load_balancing_mode"] = t.LoadBalancing.ToString();
+                    values["connect_timeout_ms"] = t.ConnectTimeoutMs;
+                    values["idle_timeout_ms"] = t.IdleTimeoutMs;
+                    values["max_connection_lifetime_ms"] = t.MaxConnectionLifetimeMs;
+                    values["drain_timeout_ms"] = t.DrainTimeoutMs;
+                    values["ip_filter_enabled"] = t.IpFilter.Enabled;
+                    values["ip_filter_mode"] = t.IpFilter.Mode.ToString();
+                    values["proxy_protocol"] = t.ProxyProtocol.ToString();
+                    values["created_utc"] = t.CreatedUtc;
+                    values["modified_utc"] = t.ModifiedUtc;
                     break;
 
                 case RequestHistory rh:
@@ -1180,6 +1235,28 @@ namespace Switchboard.Core.Database.Postgres
                 if (!reader.IsDBNull(reader.GetOrdinal("error_message")))
                     rh.ErrorMessage = reader.GetString(reader.GetOrdinal("error_message"));
                 return (rh as T)!;
+            }
+
+            if (type == typeof(TcpEndpointConfig))
+            {
+                TcpEndpointConfig t = new TcpEndpointConfig
+                {
+                    Identifier = reader.GetString(reader.GetOrdinal("identifier")),
+                    Name = ReadNullableString(reader, "name"),
+                    Listener = reader.GetString(reader.GetOrdinal("listener_id")),
+                    LoadBalancing = ParseLoadBalancing(reader.GetString(reader.GetOrdinal("load_balancing_mode"))),
+                    ConnectTimeoutMs = reader.GetInt32(reader.GetOrdinal("connect_timeout_ms")),
+                    IdleTimeoutMs = reader.GetInt32(reader.GetOrdinal("idle_timeout_ms")),
+                    MaxConnectionLifetimeMs = reader.GetInt64(reader.GetOrdinal("max_connection_lifetime_ms")),
+                    DrainTimeoutMs = reader.GetInt32(reader.GetOrdinal("drain_timeout_ms")),
+                    ProxyProtocol = ParseProxyProtocol(reader.GetString(reader.GetOrdinal("proxy_protocol"))),
+                    CreatedUtc = DateTime.SpecifyKind(reader.GetDateTime(reader.GetOrdinal("created_utc")), DateTimeKind.Utc)
+                };
+                t.IpFilter.Enabled = reader.GetBoolean(reader.GetOrdinal("ip_filter_enabled"));
+                t.IpFilter.Mode = ParseIpFilterMode(reader.GetString(reader.GetOrdinal("ip_filter_mode")));
+                if (!reader.IsDBNull(reader.GetOrdinal("modified_utc")))
+                    t.ModifiedUtc = DateTime.SpecifyKind(reader.GetDateTime(reader.GetOrdinal("modified_utc")), DateTimeKind.Utc);
+                return (t as T)!;
             }
 
             if (type == typeof(AcmeRecord))
