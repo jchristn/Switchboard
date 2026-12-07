@@ -1064,6 +1064,10 @@ Only on the maintainer's instruction (`VERSIONING.md`).
       maintainer asks.
 
 Log:
+- 2026-12-07: at the maintainer's request, the `Docker/compose*.yaml` files use the `v7.0.0` image tags, and
+  test images `jchristn77/switchboard:v7.0.0` and `switchboard-ui:v7.0.0` are rebuilt from `feature/v7.0`
+  periodically. They are pushed **without** `latest`, so `latest` stays v6.0.1 until release. The software
+  version inside the images stays 6.0.1 until R5.1.
 
 ## Candidate additions
 
