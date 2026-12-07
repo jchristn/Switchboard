@@ -269,8 +269,7 @@ namespace Test.Shared
             {
                 SwitchboardSettings settings = new SwitchboardSettings();
 
-                settings.Webserver.Hostname = "127.0.0.1";
-                settings.Webserver.Port = proxyPort;
+                settings.Listeners.Http.Add(new Switchboard.Core.Settings.HttpListenerSettings("default", "127.0.0.1", proxyPort));
                 settings.Logging.ConsoleLogging = false;
                 settings.Logging.MinimumSeverity = 7;
                 settings.Database.Type = DatabaseTypeEnum.Sqlite;

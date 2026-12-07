@@ -24,6 +24,7 @@ namespace Test.Shared.Harness
         private readonly bool _WaitForHealthy;
         private readonly IReadOnlyList<string> _OriginNames;
         private int _ProxyPort;
+        private int _ManagementPort;
         private IReadOnlyList<KeyValuePair<string, int>> _OriginPorts = new List<KeyValuePair<string, int>>();
         private readonly int _MaxParallelRequests;
         private readonly int _RateLimitThreshold;
@@ -76,6 +77,23 @@ namespace Test.Shared.Harness
         }
 
         /// <summary>
+        /// The port the management listener uses (management API, OpenAPI documents, Swagger UI). Allocated whether or
+        /// not the management API is enabled.
+        /// </summary>
+        public int ManagementPort
+        {
+            get { return _ManagementPort; }
+        }
+
+        /// <summary>
+        /// The gateway listener ("default") the harness configures. Populated after <see cref="StartAsync"/>.
+        /// </summary>
+        public HttpListenerSettings Listener
+        {
+            get { return _Settings.Listeners.Http[0]; }
+        }
+
+        /// <summary>
         /// The settings the daemon was constructed with. Populated after <see cref="StartAsync"/>.
         /// </summary>
         public SwitchboardSettings Settings
@@ -110,6 +128,36 @@ namespace Test.Shared.Harness
         }
 
         /// <summary>
+        /// Build an absolute URL on the management listener for the given path (and optional query).
+        /// </summary>
+        /// <param name="pathAndQuery">Path beginning with '/'.</param>
+        /// <returns>Absolute URL against the management listener.</returns>
+        public string ManagementUrl(string pathAndQuery)
+        {
+            return "http://127.0.0.1:" + _ManagementPort + pathAndQuery;
+        }
+
+        /// <summary>
+        /// Build an absolute URL on the listener that serves a path in v7: the management listener for the management API
+        /// (the configured base path), <c>/openapi.json</c>, and <c>/swagger</c>; the gateway listener for every other
+        /// path. Tests that mean to reach a gateway route on one of those paths use <see cref="Url"/>.
+        /// </summary>
+        /// <param name="pathAndQuery">Path beginning with '/'.</param>
+        /// <returns>Absolute URL.</returns>
+        public string UrlForPath(string pathAndQuery)
+        {
+            string path = pathAndQuery ?? "/";
+            int q = path.IndexOf('?');
+            if (q >= 0) path = path.Substring(0, q);
+            string basePath = (_Settings?.Management?.BasePath ?? "/_sb/v1.0/").TrimEnd('/');
+            bool management = path.StartsWith(basePath + "/", StringComparison.OrdinalIgnoreCase)
+                || path.Equals(basePath, StringComparison.OrdinalIgnoreCase)
+                || path.Equals("/openapi.json", StringComparison.OrdinalIgnoreCase)
+                || path.Equals("/swagger", StringComparison.OrdinalIgnoreCase);
+            return management ? ManagementUrl(pathAndQuery!) : Url(pathAndQuery!);
+        }
+
+        /// <summary>
         /// Start the origins and daemon (idempotent) and wait for all origins to become healthy.
         /// </summary>
         /// <param name="token">Cancellation token.</param>
@@ -125,6 +173,7 @@ namespace Test.Shared.Harness
                 // Allocate a random free localhost port for the proxy and for each origin so parallel
                 // runs and leftover processes never collide on a fixed port.
                 _ProxyPort = FreeTcpPort();
+                _ManagementPort = FreeTcpPort();
                 List<KeyValuePair<string, int>> originPorts = new List<KeyValuePair<string, int>>();
                 foreach (string name in _OriginNames)
                     originPorts.Add(new KeyValuePair<string, int>(name, FreeTcpPort()));
@@ -184,8 +233,10 @@ namespace Test.Shared.Harness
             // first, and every connection to an IPv4-only listener waits out a failed ::1 connect
             // (~2s) before falling back — paid on both the client->proxy and proxy->origin hops, which
             // is what made the integration suite slow.
-            settings.Webserver.Hostname = "127.0.0.1";
-            settings.Webserver.Port = _ProxyPort;
+            // Gateway traffic on one HTTP listener; the management API on a port of its own.
+            settings.Listeners.Http.Add(new HttpListenerSettings("default", "127.0.0.1", _ProxyPort));
+            settings.Management.Hostname = "127.0.0.1";
+            settings.Management.Port = _ManagementPort;
 
             settings.Logging.ConsoleLogging = false;
             settings.Logging.EnableColors = false;

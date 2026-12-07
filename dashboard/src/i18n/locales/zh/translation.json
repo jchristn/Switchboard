@@ -157,6 +157,8 @@
     "connect": "连接",
     "connecting": "连接中…",
     "serverUrlTip": "Switchboard 服务器管理 API 的基础 URL，例如 http://localhost:8000；仪表板会访问其下的 /_sb/v1.0。",
+    "failed": "无法连接。请检查 URL 和令牌。",
+    "serverUrlTip": "Switchboard 服务器管理 API 的基础 URL，例如 http://localhost:9000；仪表板会访问其下的 /_sb/v1.0。",
     "tokenTip": "服务器调用管理 API 时所需的 Bearer 访问密钥；请粘贴在您的 Switchboard 实例上配置的管理员令牌。它仅存储在您浏览器的本地。",
     "showToken": "显示令牌",
     "hideToken": "隐藏令牌",
@@ -170,7 +172,7 @@
       "detailTip": "服务器或浏览器返回的技术详情。",
       "httpStatus": "HTTP {{status}}",
       "invalidUrlTitle": "该服务器 URL 无效",
-      "invalidUrl": "请输入以 http:// 或 https:// 开头的完整 URL，例如 http://localhost:8000。",
+      "invalidUrl": "请输入以 http:// 或 https:// 开头的完整 URL，例如 http://localhost:9000。",
       "invalidUrlTip": "无法解析该 URL，或其使用的协议不是 http 或 https。",
       "mixedContentTitle": "已阻止：HTTPS 页面访问 HTTP 服务器",
       "mixedContent": "此仪表板通过 HTTPS 加载，因此浏览器不允许其调用纯 HTTP 服务器。请使用 https:// 服务器 URL，或通过 HTTP 打开仪表板。",
@@ -663,7 +665,26 @@
     "telemetryProtocolHttpTip": "通过 HTTP 传输、负载为 protobuf 的 OTLP，通常使用收集器端口 4318。当 gRPC 被代理或负载均衡器阻止时使用。",
     "blockedHeadersMoved": "全局屏蔽的请求头在“屏蔽的请求头”页面上管理，该页面在服务器端进行分页和搜索。",
     "openBlockedHeaders": "打开“屏蔽的请求头”",
-    "openBlockedHeadersTip": "前往“屏蔽的请求头”页面，添加、搜索或移除全局屏蔽的请求头。"
+    "openBlockedHeadersTip": "前往“屏蔽的请求头”页面，添加、搜索或移除全局屏蔽的请求头。",
+    "sectionManagementListener": "管理监听器",
+    "sectionManagementListenerTip": "管理 API、OpenAPI 文档和 Swagger UI 的地址与端口。它们只在此监听器上提供，从不在网关监听器上提供。启动时读取。",
+    "fieldMgmtHostname": "管理主机名",
+    "fieldMgmtHostnameTip": "管理监听器绑定的地址：* 表示所有地址，或主机名或 IP，例如 127.0.0.1。重启后生效。",
+    "fieldMgmtPort": "管理端口",
+    "fieldMgmtPortTip": "管理监听器的 TCP 端口 (1-65535，默认 9000)。必须与所有网关监听器端口不同。请将控制台指向此端口。重启后生效。",
+    "fieldMgmtSslEnableTip": "通过 HTTPS 提供管理 API。重启后生效。",
+    "sectionListeners": "网关监听器",
+    "sectionListenersTip": "承载网关流量的 HTTP 和 TCP 监听器 (sb.json 中的 Listeners)。端点通过 ID 绑定到它们。启动时读取。",
+    "listenersNone": "未配置监听器。网关流量至少需要一个 HTTP 监听器。",
+    "listenersNoneTip": "在 sb.json 的 Listeners.Http 中添加条目并重启服务器。",
+    "listenersColId": "ID",
+    "listenersColIdTip": "端点引用的监听器 ID。",
+    "listenersColKind": "类型",
+    "listenersColKindTip": "HTTP、HTTPS (已启用 TLS) 或 TCP。",
+    "listenersColAddress": "地址",
+    "listenersColAddressTip": "绑定的地址和端口。",
+    "listenersEdit": "在 sb.json (或 JSON 视图) 中编辑监听器，然后重启服务器。",
+    "listenersEditTip": "监听器在服务器启动时读取，修改后需要重启。"
   },
   "wizard": {
     "title": "设置向导",
@@ -1059,7 +1080,9 @@
     "sectionCaptureTip": "请求历史数据库为此端点流量存储的内容。每个开关都与全局请求历史设置和源服务器的设置取“或”。需要启用请求历史。",
     "v": {
       "authContextHeader": "身份验证上下文请求头名称不得包含空格或冒号。",
-      "stickySessionHeader": "会话保持请求头名称不得包含空格或冒号。"
+      "stickySessionHeader": "会话保持请求头名称不得包含空格或冒号。",
+      "listenerId": "监听器 ID '{{id}}' 无效：请使用字母、数字、- 和 _ (最多 64 个字符)。",
+      "listenersMax": "一个端点最多可以指定 {{max}} 个监听器。"
     },
     "lbTip": {
       "roundRobin": "轮询：依次选取可用的源服务器。忽略权重。",
@@ -1153,7 +1176,19 @@
     "originOptionTip": "使用右侧的权重、优先级和金丝雀值将 {{name}} 关联到此端点。",
     "originAlreadyMappedTip": "{{name}} 已关联到此端点。",
     "preserveHost": "保留客户端 Host",
-    "preserveHostTip": "将客户端的 Host 头 (或 HTTP/2 的 :authority) 原样发送给源站，而不是源站的主机和端口。设置 Host 的请求头规则仍然优先。TLS 源站仍使用自己的服务器名称进行 SNI 和证书校验。默认关闭。"
+    "preserveHostTip": "将客户端的 Host 头 (或 HTTP/2 的 :authority) 原样发送给源站，而不是源站的主机和端口。设置 Host 的请求头规则仍然优先。TLS 源站仍使用自己的服务器名称进行 SNI 和证书校验。默认关闭。",
+    "listeners": "监听器",
+    "listenersTip": "此端点服务的 HTTP 监听器 ID。留空则服务所有 HTTP 监听器。本服务器没有的 ID 会被保留；如果其监听器都不存在，端点在此服务器上处于非活动状态。",
+    "listenersAll": "未选择监听器：端点服务所有 HTTP 监听器。",
+    "listenersSome": "已选择的监听器：{{count}}",
+    "listenerOptionTip": "在监听器 {{id}} ({{address}}) 上提供此端点。",
+    "listenerUnknown": "{{id}} (不在此服务器上)",
+    "listenerUnknownTip": "此服务器没有监听器 {{id}}。共享同一数据库的其他实例可能运行它。",
+    "listenersNoneKnown": "无法读取监听器列表；请在下方输入监听器 ID。",
+    "listenersNoneKnownTip": "服务器设置不可用，因此需要按 ID 输入监听器。",
+    "listenerAdd": "添加监听器",
+    "listenerAddPlaceholder": "listener-id",
+    "listenerAddTip": "添加监听器 ID (字母、数字、- 和 _，最多 64 个字符)，例如在其他实例上运行的监听器。"
   },
   "users": {
     "title": "用户",

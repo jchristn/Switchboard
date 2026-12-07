@@ -157,6 +157,8 @@
     "connect": "Connect",
     "connecting": "Connecting…",
     "serverUrlTip": "Base URL of the Switchboard server's management API, e.g. http://localhost:8000; the dashboard talks to /_sb/v1.0 under it.",
+    "failed": "Could not connect. Check the URL and token.",
+    "serverUrlTip": "Base URL of the Switchboard server's management API, e.g. http://localhost:9000; the dashboard talks to /_sb/v1.0 under it.",
     "tokenTip": "Bearer access key the server requires for management API calls; paste the admin token configured on your Switchboard instance. It is stored locally in your browser only.",
     "showToken": "Show token",
     "hideToken": "Hide token",
@@ -170,7 +172,7 @@
       "detailTip": "Technical detail returned by the server or browser.",
       "httpStatus": "HTTP {{status}}",
       "invalidUrlTitle": "That server URL isn't valid",
-      "invalidUrl": "Enter a full URL starting with http:// or https://, for example http://localhost:8000.",
+      "invalidUrl": "Enter a full URL starting with http:// or https://, for example http://localhost:9000.",
       "invalidUrlTip": "The URL could not be parsed, or uses a scheme other than http or https.",
       "mixedContentTitle": "Blocked: HTTP server from an HTTPS page",
       "mixedContent": "This dashboard is loaded over HTTPS, so the browser won't let it call a plain-HTTP server. Use an https:// server URL, or open the dashboard over HTTP.",
@@ -663,7 +665,26 @@
     "telemetryProtocolHttpTip": "OTLP over HTTP with protobuf payloads, usually on collector port 4318. Use when gRPC is blocked by a proxy or load balancer.",
     "blockedHeadersMoved": "Global blocked headers are managed on the Blocked Headers page, which pages and searches them on the server.",
     "openBlockedHeaders": "Open Blocked Headers",
-    "openBlockedHeadersTip": "Go to the Blocked Headers page to add, search, or remove globally blocked request headers."
+    "openBlockedHeadersTip": "Go to the Blocked Headers page to add, search, or remove globally blocked request headers.",
+    "sectionManagementListener": "Management listener",
+    "sectionManagementListenerTip": "Address and port of the management API, the OpenAPI document, and the Swagger UI. They are served on this listener only, never on gateway listeners. Read at startup.",
+    "fieldMgmtHostname": "Management hostname",
+    "fieldMgmtHostnameTip": "Address the management listener binds: * for all addresses, or a hostname or IP such as 127.0.0.1. Takes effect only after a restart.",
+    "fieldMgmtPort": "Management port",
+    "fieldMgmtPortTip": "TCP port of the management listener (1-65535, default 9000). It must differ from every gateway listener port. Point the dashboard at this port. Takes effect only after a restart.",
+    "fieldMgmtSslEnableTip": "Serve the management API over HTTPS. Takes effect only after a restart.",
+    "sectionListeners": "Gateway listeners",
+    "sectionListenersTip": "The HTTP and TCP listeners that carry gateway traffic (Listeners in sb.json). Endpoints bind to them by ID. Read at startup.",
+    "listenersNone": "No listeners are configured. Gateway traffic needs at least one HTTP listener.",
+    "listenersNoneTip": "Add entries to Listeners.Http in sb.json and restart the server.",
+    "listenersColId": "ID",
+    "listenersColIdTip": "Listener ID that endpoints refer to.",
+    "listenersColKind": "Type",
+    "listenersColKindTip": "HTTP, HTTPS (TLS on), or TCP.",
+    "listenersColAddress": "Address",
+    "listenersColAddressTip": "Bound address and port.",
+    "listenersEdit": "Edit listeners in sb.json (or the JSON view) and restart the server.",
+    "listenersEditTip": "Listeners are read when the server starts; changes need a restart."
   },
   "wizard": {
     "title": "Setup Wizard",
@@ -1059,7 +1080,9 @@
     "sectionCaptureTip": "What the Request History database stores for this endpoint's traffic. Each switch is OR'd with the global request-history settings and the origin's settings. Requires request history to be enabled.",
     "v": {
       "authContextHeader": "Auth context header name must not contain spaces or colons.",
-      "stickySessionHeader": "Sticky session header name must not contain spaces or colons."
+      "stickySessionHeader": "Sticky session header name must not contain spaces or colons.",
+      "listenerId": "Listener ID '{{id}}' is not valid: use letters, digits, - and _ (up to 64 characters).",
+      "listenersMax": "An endpoint can name at most {{max}} listeners."
     },
     "lbTip": {
       "roundRobin": "Round Robin: takes the available origins in turn. Ignores weight.",
@@ -1153,7 +1176,19 @@
     "originOptionTip": "Attach {{name}} to this endpoint with the weight, priority, and canary values to the right.",
     "originAlreadyMappedTip": "{{name}} is already attached to this endpoint.",
     "preserveHost": "Preserve client Host",
-    "preserveHostTip": "Send the client's Host header (or HTTP/2 :authority) to the origin unchanged instead of the origin's host and port. A request header rule that sets Host still wins. TLS origins keep their own server name for SNI and certificate checks. Default off."
+    "preserveHostTip": "Send the client's Host header (or HTTP/2 :authority) to the origin unchanged instead of the origin's host and port. A request header rule that sets Host still wins. TLS origins keep their own server name for SNI and certificate checks. Default off.",
+    "listeners": "Listeners",
+    "listenersTip": "HTTP listeners this endpoint serves, by ID. Leave empty to serve every HTTP listener. An ID this server does not run is kept; the endpoint is inactive here if none of its listeners exist.",
+    "listenersAll": "No listener selected: the endpoint serves every HTTP listener.",
+    "listenersSome": "Listeners selected: {{count}}",
+    "listenerOptionTip": "Serve this endpoint on listener {{id}} ({{address}}).",
+    "listenerUnknown": "{{id}} (not on this server)",
+    "listenerUnknownTip": "This server has no listener {{id}}. Another instance sharing the database may run it.",
+    "listenersNoneKnown": "The listener list could not be read; type listener IDs below.",
+    "listenersNoneKnownTip": "The server settings were not available, so listeners must be typed by ID.",
+    "listenerAdd": "Add listener",
+    "listenerAddPlaceholder": "listener-id",
+    "listenerAddTip": "Add a listener ID (letters, digits, - and _, up to 64 characters), for example one that runs on another instance."
   },
   "users": {
     "title": "Users",

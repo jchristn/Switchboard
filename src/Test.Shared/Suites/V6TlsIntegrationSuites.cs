@@ -69,9 +69,9 @@ namespace Test.Shared
 
                 Tls(S, "HttpsFromPfxFile", "Ssl.PfxCertificateFile + password also serves HTTPS", s =>
                 {
-                    s.Webserver.Ssl.SslCertificate = null;
-                    s.Webserver.Ssl.PfxCertificateFile = V6Certificates.WriteServerPfx();
-                    s.Webserver.Ssl.PfxCertificatePassword = V6Certificates.PfxPassword;
+                    s.Listeners.Http[0].Ssl.SslCertificate = null;
+                    s.Listeners.Http[0].Ssl.PfxCertificateFile = V6Certificates.WriteServerPfx();
+                    s.Listeners.Http[0].Ssl.PfxCertificatePassword = V6Certificates.PfxPassword;
                 }, async (h, ct) =>
                 {
                     try
@@ -84,7 +84,7 @@ namespace Test.Shared
                     }
                     finally
                     {
-                        TryDelete(h.Settings.Webserver.Ssl.PfxCertificateFile);
+                        TryDelete(h.Settings.Listeners.Http[0].Ssl.PfxCertificateFile);
                     }
                 }),
 
@@ -215,7 +215,7 @@ namespace Test.Shared
         private static TestSuiteDescriptor Http2()
         {
             const string S = "V6Int_Tls_Http2";
-            Action<SwitchboardSettings> h2 = s => s.Webserver.Protocols.EnableHttp2 = true;
+            Action<SwitchboardSettings> h2 = s => s.Listeners.Http[0].Protocols.EnableHttp2 = true;
             return new TestSuiteDescriptor(S, "V6 TLS: HTTP/2 on the proxy listener", new List<TestCaseDescriptor>
             {
                 Tls(S, "Http2OverTls", "HTTP/2 (exact) over TLS: response version 2.0 and proxied body correct", h2, async (h, ct) =>
@@ -311,8 +311,8 @@ namespace Test.Shared
 
                 Plain(S, "Http2CleartextPriorKnowledge", "EnableHttp2Cleartext: prior-knowledge h2c over plain HTTP returns version 2.0", s =>
                 {
-                    s.Webserver.Protocols.EnableHttp2 = true;
-                    s.Webserver.Protocols.EnableHttp2Cleartext = true;
+                    s.Listeners.Http[0].Protocols.EnableHttp2 = true;
+                    s.Listeners.Http[0].Protocols.EnableHttp2Cleartext = true;
                 }, async (h, ct) =>
                 {
                     using (HttpClient http = Client(HttpVersion.Version20))
@@ -326,15 +326,17 @@ namespace Test.Shared
                 PolicyTestKit.Case(S, "Http3SettingsRoundTrip", "HTTP/3 (needs QUIC) is not exercised: EnableHttp3 and Http3 settings round-trip through settings JSON", () =>
                 {
                     SwitchboardSettings s = new SwitchboardSettings();
-                    s.Webserver.Protocols.EnableHttp3 = true;
-                    s.Webserver.Protocols.EnableHttp2 = true;
-                    s.Webserver.Protocols.EnableHttp2Cleartext = true;
+                    s.Listeners.Http.Add(new HttpListenerSettings("h3", "127.0.0.1", 8443));
+                    s.Listeners.Http[0].Protocols.EnableHttp3 = true;
+                    s.Listeners.Http[0].Protocols.EnableHttp2 = true;
+                    s.Listeners.Http[0].Protocols.EnableHttp2Cleartext = true;
                     string json = IntegrationSupport.Json.SerializeJson(s, false);
                     SwitchboardSettings back = IntegrationSupport.Json.DeserializeJson<SwitchboardSettings>(json);
-                    Check.True(back.Webserver.Protocols.EnableHttp3, "EnableHttp3 round-trips");
-                    Check.True(back.Webserver.Protocols.EnableHttp2, "EnableHttp2 round-trips");
-                    Check.True(back.Webserver.Protocols.EnableHttp2Cleartext, "EnableHttp2Cleartext round-trips");
-                    Check.True(back.Webserver.Protocols.Http3 != null, "Http3 settings object present");
+                    Check.True(back.Listeners.Http[0].Protocols.EnableHttp3, "EnableHttp3 round-trips");
+                    Check.True(back.Listeners.Http[0].Protocols.EnableHttp2, "EnableHttp2 round-trips");
+                    Check.True(back.Listeners.Http[0].Protocols.EnableHttp2Cleartext, "EnableHttp2Cleartext round-trips");
+                    Check.True(back.Listeners.Http[0].Protocols.Http3 != null, "Http3 settings object present");
+                    Check.Equal("h3", back.Listeners.Http[0].Id, "listener Id round-trips");
                 })
             });
         }
@@ -344,8 +346,8 @@ namespace Test.Shared
             const string S = "V6Int_Tls_Mutual";
             Action<SwitchboardSettings> mtls = s =>
             {
-                s.Webserver.Ssl.MutuallyAuthenticate = true;
-                s.Webserver.Ssl.AcceptInvalidAcertificates = true;
+                s.Listeners.Http[0].Ssl.MutuallyAuthenticate = true;
+                s.Listeners.Http[0].Ssl.AcceptInvalidAcertificates = true;
             };
             return new TestSuiteDescriptor(S, "V6 TLS: mutual TLS on the proxy listener", new List<TestCaseDescriptor>
             {
@@ -359,7 +361,7 @@ namespace Test.Shared
                 Tls(S, "NoClientCertificateFailsHttp2", "MutuallyAuthenticate with HTTP/2 enabled: a request without a client certificate fails", s =>
                 {
                     mtls(s);
-                    s.Webserver.Protocols.EnableHttp2 = true;
+                    s.Listeners.Http[0].Protocols.EnableHttp2 = true;
                 }, async (h, ct) =>
                 {
                     Check.True(await FailsAsync(h, HttpVersion.Version20, null, ct).ConfigureAwait(false), "rejected over HTTP/2");
@@ -380,8 +382,8 @@ namespace Test.Shared
 
                 Tls(S, "SelfSignedClientCertRejectedWithoutAcceptInvalid", "MutuallyAuthenticate without AcceptInvalidAcertificates rejects an untrusted self-signed client certificate", s =>
                 {
-                    s.Webserver.Ssl.MutuallyAuthenticate = true;
-                    s.Webserver.Ssl.AcceptInvalidAcertificates = false;
+                    s.Listeners.Http[0].Ssl.MutuallyAuthenticate = true;
+                    s.Listeners.Http[0].Ssl.AcceptInvalidAcertificates = false;
                 }, async (h, ct) =>
                 {
                     using (X509Certificate2 clientCert = V6Certificates.Client())
@@ -392,7 +394,7 @@ namespace Test.Shared
 
                 Tls(S, "ClientCertificateOptionalWhenNotRequired", "MutuallyAuthenticate=false: presenting a client certificate is harmless (HTTP/1.1 and HTTP/2)", s =>
                 {
-                    s.Webserver.Protocols.EnableHttp2 = true;
+                    s.Listeners.Http[0].Protocols.EnableHttp2 = true;
                 }, async (h, ct) =>
                 {
                     using (X509Certificate2 clientCert = V6Certificates.Client())
@@ -414,11 +416,12 @@ namespace Test.Shared
                 PolicyTestKit.Case(S, "SslSettingsDefaults", "Watson SslSettings defaults: Enable=false, MutuallyAuthenticate=false, AcceptInvalidAcertificates=true", () =>
                 {
                     SwitchboardSettings s = new SwitchboardSettings();
-                    Check.False(s.Webserver.Ssl.Enable, "Enable default");
-                    Check.False(s.Webserver.Ssl.MutuallyAuthenticate, "MutuallyAuthenticate default");
-                    Check.True(s.Webserver.Ssl.AcceptInvalidAcertificates, "AcceptInvalidAcertificates default");
-                    Check.False(s.Webserver.Protocols.EnableHttp2, "EnableHttp2 default");
-                    Check.True(s.Webserver.Protocols.EnableHttp1, "EnableHttp1 default");
+                    s.Listeners.Http.Add(new HttpListenerSettings());
+                    Check.False(s.Listeners.Http[0].Ssl.Enable, "Enable default");
+                    Check.False(s.Listeners.Http[0].Ssl.MutuallyAuthenticate, "MutuallyAuthenticate default");
+                    Check.True(s.Listeners.Http[0].Ssl.AcceptInvalidAcertificates, "AcceptInvalidAcertificates default");
+                    Check.False(s.Listeners.Http[0].Protocols.EnableHttp2, "EnableHttp2 default");
+                    Check.True(s.Listeners.Http[0].Protocols.EnableHttp1, "EnableHttp1 default");
                 })
             });
         }
@@ -448,8 +451,8 @@ namespace Test.Shared
         {
             return Plain(suiteId, caseId, displayName, s =>
             {
-                s.Webserver.Ssl.Enable = true;
-                s.Webserver.Ssl.SslCertificate = V6Certificates.Server();
+                s.Listeners.Http[0].Ssl.Enable = true;
+                s.Listeners.Http[0].Ssl.SslCertificate = V6Certificates.Server();
                 configure?.Invoke(s);
             }, body);
         }
@@ -480,9 +483,9 @@ namespace Test.Shared
                 ws.Start();
                 ProxyHarness harness = new ProxyHarness(new List<string> { "Server 1" }, configure: s =>
                 {
-                    s.Webserver.Ssl.Enable = true;
-                    s.Webserver.Ssl.SslCertificate = V6Certificates.Server();
-                    s.Webserver.Protocols.EnableHttp2 = enableHttp2;
+                    s.Listeners.Http[0].Ssl.Enable = true;
+                    s.Listeners.Http[0].Ssl.SslCertificate = V6Certificates.Server();
+                    s.Listeners.Http[0].Protocols.EnableHttp2 = enableHttp2;
                     s.Origins.Add(V6WebSocketIntegrationSuites.BuildOrigin(ws));
                     s.Endpoints.Add(V6WebSocketIntegrationSuites.BuildEndpoint("wss-ep", new List<V6WebSocketOriginHost> { ws }));
                 });

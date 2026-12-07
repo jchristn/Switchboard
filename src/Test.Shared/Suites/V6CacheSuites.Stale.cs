@@ -263,7 +263,7 @@ namespace Test.Shared
                     await Task.Delay(1300);
                     o.ForceStatus = 503;
                     await V6IntKit.GetAsync(h, p);
-                    V6Response stats = await V6IntKit.GetAsync(h, "/_sb/v1.0/cache", "Authorization", "Bearer " + h.Settings.Management.AdminToken);
+                    V6Response stats = await V6IntKit.SendUrlAsync(h.ManagementUrl("/_sb/v1.0/cache"), System.Net.Http.HttpMethod.Get, null, null, "Authorization", "Bearer " + h.Settings.Management.AdminToken);
                     Check.Contains(stats.Body, "\"stale\": 1", "stale counted: " + stats.Body);
                 }, management: true),
             };

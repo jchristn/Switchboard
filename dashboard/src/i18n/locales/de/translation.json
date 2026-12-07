@@ -157,6 +157,8 @@
     "connect": "Verbinden",
     "connecting": "Verbindung wird hergestellt…",
     "serverUrlTip": "Basis-URL der Verwaltungs-API des Switchboard-Servers, z. B. http://localhost:8000; das Dashboard kommuniziert darunter mit /_sb/v1.0.",
+    "failed": "Verbindung fehlgeschlagen. Prüfen Sie URL und Token.",
+    "serverUrlTip": "Basis-URL der Verwaltungs-API des Switchboard-Servers, z. B. http://localhost:9000; das Dashboard kommuniziert darunter mit /_sb/v1.0.",
     "tokenTip": "Bearer-Zugriffsschlüssel, den der Server für Aufrufe der Verwaltungs-API verlangt; fügen Sie das auf Ihrer Switchboard-Instanz konfigurierte Admin-Token ein. Er wird nur lokal in Ihrem Browser gespeichert.",
     "showToken": "Token anzeigen",
     "hideToken": "Token ausblenden",
@@ -170,7 +172,7 @@
       "detailTip": "Technische Details, die vom Server oder Browser zurückgegeben wurden.",
       "httpStatus": "HTTP {{status}}",
       "invalidUrlTitle": "Diese Server-URL ist ungültig",
-      "invalidUrl": "Geben Sie eine vollständige URL ein, die mit http:// oder https:// beginnt, zum Beispiel http://localhost:8000.",
+      "invalidUrl": "Geben Sie eine vollständige URL ein, die mit http:// oder https:// beginnt, zum Beispiel http://localhost:9000.",
       "invalidUrlTip": "Die URL konnte nicht geparst werden oder verwendet ein anderes Schema als http oder https.",
       "mixedContentTitle": "Blockiert: HTTP-Server von einer HTTPS-Seite",
       "mixedContent": "Dieses Dashboard wurde über HTTPS geladen, daher erlaubt der Browser keinen Aufruf eines reinen HTTP-Servers. Verwenden Sie eine Server-URL mit https:// oder öffnen Sie das Dashboard über HTTP.",
@@ -663,7 +665,26 @@
     "telemetryProtocolHttpTip": "OTLP über HTTP mit Protobuf-Nutzdaten, üblicherweise auf Collector-Port 4318. Verwenden Sie dies, wenn gRPC von einem Proxy oder Load Balancer blockiert wird.",
     "blockedHeadersMoved": "Global blockierte Header werden auf der Seite „Blockierte Header“ verwaltet, die sie serverseitig seitenweise anzeigt und durchsucht.",
     "openBlockedHeaders": "Blockierte Header öffnen",
-    "openBlockedHeadersTip": "Wechselt zur Seite „Blockierte Header“, um global blockierte Anfrage-Header hinzuzufügen, zu suchen oder zu entfernen."
+    "openBlockedHeadersTip": "Wechselt zur Seite „Blockierte Header“, um global blockierte Anfrage-Header hinzuzufügen, zu suchen oder zu entfernen.",
+    "sectionManagementListener": "Management-Listener",
+    "sectionManagementListenerTip": "Adresse und Port der Management-API, des OpenAPI-Dokuments und der Swagger-UI. Sie werden nur auf diesem Listener bereitgestellt, nie auf Gateway-Listenern. Wird beim Start gelesen.",
+    "fieldMgmtHostname": "Management-Hostname",
+    "fieldMgmtHostnameTip": "Adresse, an die der Management-Listener bindet: * für alle Adressen oder ein Hostname bzw. eine IP wie 127.0.0.1. Wirkt erst nach einem Neustart.",
+    "fieldMgmtPort": "Management-Port",
+    "fieldMgmtPortTip": "TCP-Port des Management-Listeners (1-65535, Standard 9000). Er muss sich von jedem Gateway-Listener-Port unterscheiden. Richten Sie das Dashboard auf diesen Port. Wirkt erst nach einem Neustart.",
+    "fieldMgmtSslEnableTip": "Die Management-API über HTTPS bereitstellen. Wirkt erst nach einem Neustart.",
+    "sectionListeners": "Gateway-Listener",
+    "sectionListenersTip": "Die HTTP- und TCP-Listener für den Gateway-Verkehr (Listeners in sb.json). Endpunkte binden sich per ID daran. Wird beim Start gelesen.",
+    "listenersNone": "Keine Listener konfiguriert. Gateway-Verkehr braucht mindestens einen HTTP-Listener.",
+    "listenersNoneTip": "Fügen Sie Eintraege zu Listeners.Http in sb.json hinzu und starten Sie den Server neu.",
+    "listenersColId": "ID",
+    "listenersColIdTip": "Listener-ID, auf die Endpunkte verweisen.",
+    "listenersColKind": "Typ",
+    "listenersColKindTip": "HTTP, HTTPS (TLS an) oder TCP.",
+    "listenersColAddress": "Adresse",
+    "listenersColAddressTip": "Gebundene Adresse und Port.",
+    "listenersEdit": "Listener in sb.json (oder der JSON-Ansicht) bearbeiten und den Server neu starten.",
+    "listenersEditTip": "Listener werden beim Serverstart gelesen; Änderungen erfordern einen Neustart."
   },
   "wizard": {
     "title": "Einrichtungsassistent",
@@ -1059,7 +1080,9 @@
     "sectionCaptureTip": "Was die Datenbank des Anfrageverlaufs für den Datenverkehr dieses Endpunkts speichert. Jeder Schalter wird mit den globalen Anfrageverlauf-Einstellungen und denen des Ursprungsservers per ODER verknüpft. Erfordert, dass der Anfrageverlauf aktiviert ist.",
     "v": {
       "authContextHeader": "Der Name des Auth-Kontext-Headers darf keine Leerzeichen oder Doppelpunkte enthalten.",
-      "stickySessionHeader": "Der Name des Sticky-Session-Headers darf keine Leerzeichen oder Doppelpunkte enthalten."
+      "stickySessionHeader": "Der Name des Sticky-Session-Headers darf keine Leerzeichen oder Doppelpunkte enthalten.",
+      "listenerId": "Listener-ID '{{id}}' ist ungültig: Buchstaben, Ziffern, - und _ verwenden (bis zu 64 Zeichen).",
+      "listenersMax": "Ein Endpunkt kann höchstens {{max}} Listener nennen."
     },
     "lbTip": {
       "roundRobin": "Round Robin: nimmt die verfügbaren Ursprungsserver der Reihe nach. Ignoriert das Gewicht.",
@@ -1153,7 +1176,19 @@
     "originOptionTip": "{{name}} mit den rechts angegebenen Werten für Gewicht, Priorität und Canary an diesen Endpunkt anhängen.",
     "originAlreadyMappedTip": "{{name}} ist bereits an diesen Endpunkt angehängt.",
     "preserveHost": "Host des Clients beibehalten",
-    "preserveHostTip": "Sendet den Host-Header des Clients (oder HTTP/2 :authority) unverändert an den Origin statt Host und Port des Origins. Eine Header-Regel, die Host setzt, hat Vorrang. TLS-Origins behalten ihren eigenen Servernamen für SNI und Zertifikatsprüfung. Standard: aus."
+    "preserveHostTip": "Sendet den Host-Header des Clients (oder HTTP/2 :authority) unverändert an den Origin statt Host und Port des Origins. Eine Header-Regel, die Host setzt, hat Vorrang. TLS-Origins behalten ihren eigenen Servernamen für SNI und Zertifikatsprüfung. Standard: aus.",
+    "listeners": "Listener",
+    "listenersTip": "HTTP-Listener, die dieser Endpunkt bedient, per ID. Leer lassen, um jeden HTTP-Listener zu bedienen. Eine ID, die dieser Server nicht betreibt, bleibt erhalten; existiert keiner der Listener, ist der Endpunkt hier inaktiv.",
+    "listenersAll": "Kein Listener ausgewählt: Der Endpunkt bedient jeden HTTP-Listener.",
+    "listenersSome": "Ausgewählte Listener: {{count}}",
+    "listenerOptionTip": "Diesen Endpunkt auf Listener {{id}} ({{address}}) bereitstellen.",
+    "listenerUnknown": "{{id}} (nicht auf diesem Server)",
+    "listenerUnknownTip": "Dieser Server hat keinen Listener {{id}}. Eine andere Instanz mit derselben Datenbank kann ihn betreiben.",
+    "listenersNoneKnown": "Die Listener-Liste konnte nicht gelesen werden; geben Sie Listener-IDs unten ein.",
+    "listenersNoneKnownTip": "Die Servereinstellungen waren nicht verfügbar, daher müssen Listener per ID eingegeben werden.",
+    "listenerAdd": "Listener hinzufügen",
+    "listenerAddPlaceholder": "listener-id",
+    "listenerAddTip": "Eine Listener-ID hinzufügen (Buchstaben, Ziffern, - und _, bis zu 64 Zeichen), etwa eine, die auf einer anderen Instanz laeuft."
   },
   "users": {
     "title": "Benutzer",

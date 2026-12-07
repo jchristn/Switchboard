@@ -283,7 +283,7 @@ a commercial edition, a third-party module, or custom code, it is marked ⚠️ 
     does support exponential backoff with jitter; most of the others have no backoff with jitter.
 12. Possible in code in the host application (for example Polly for retries, a custom configuration
     provider, ASP.NET Core OpenAPI).
-13. Through Watson's listener settings (`Webserver.Protocols.EnableHttp3`); requires QUIC support from the
+13. Through Watson's listener settings (`Listeners.Http[].Protocols.EnableHttp3`); requires QUIC support from the
     .NET runtime: libmsquic on Linux (included in the Docker image) or Windows 11 and Server 2022. Not
     available on macOS.
 14. Kong stopped publishing open-source Gateway releases after 3.9.x (latest 3.9.5); 3.10 and later are
@@ -411,10 +411,11 @@ dotnet Switchboard.Server.dll
 
 ```bash
 docker pull jchristn77/switchboard
-docker run -p 8000:8000 -v $(pwd)/sb.json:/app/sb.json jchristn77/switchboard
+docker run -p 8000:8000 -p 9000:9000 -v $(pwd)/sb.json:/app/sb.json jchristn77/switchboard
 ```
 
-Visit `http://localhost:8000/` to confirm Switchboard is running!
+Visit `http://localhost:8000/` to confirm Switchboard is running. Gateway traffic uses port 8000 (the HTTP
+listener); the management API, OpenAPI document, Swagger UI, and dashboard connection use port 9000.
 
 ---
 
@@ -666,12 +667,20 @@ Run Switchboard as an independent server using a configuration file:
       "RateLimitRequestsThreshold": 30
     }
   ],
-  "Webserver": {
+  "Listeners": {
+    "Http": [
+      { "Id": "default", "Hostname": "localhost", "Port": 8000 }
+    ]
+  },
+  "Management": {
     "Hostname": "localhost",
-    "Port": 8000
+    "Port": 9000
   }
 }
 ```
+
+Gateway traffic is served on the HTTP listeners in `Listeners.Http`; the management API is served on its own
+port (`Management.Port`, default 9000). See [Listeners](#listeners).
 
 #### 2. Start the server:
 
@@ -686,7 +695,7 @@ dotnet Switchboard.Server.dll
 Switchboard Server v6.0.1
 
 Loading from settings file ./sb.json
-[INFO] Webserver started on http://localhost:8000
+[INFO] listener 'default' started on http://localhost:8000/
 [INFO] Switchboard Server started
 ```
 
@@ -718,7 +727,8 @@ This starts every service in the stack. Default URLs and credentials:
 
 | Service | URL | Credentials |
 |---------|-----|-------------|
-| **Switchboard Server** (proxy + management API) | `http://localhost:8000` | Admin bearer token `sbadmin` (management API under `/_sb/v1.0/`) |
+| **Switchboard Server** (gateway) | `http://localhost:8000` | Per endpoint |
+| **Switchboard Server** (management API, OpenAPI, Swagger UI) | `http://localhost:9000` | Admin bearer token `sbadmin` (management API under `/_sb/v1.0/`) |
 | **Web Dashboard** | `http://localhost:3000` | Email `admin@switchboard` and password `password`, or **Access token** `sbadmin` |
 | **Grafana** | `http://localhost:3001` | No login — anonymous Admin access (if you disable it, Grafana defaults to `admin` / `admin`) |
 | **Prometheus** | `http://localhost:9090` | None |
@@ -819,8 +829,8 @@ curl -sk https://localhost:15000/roots/0 > pebble-root.pem
 curl --cacert pebble-root.pem --resolve switchboard.acme.test:8000:127.0.0.1 https://switchboard.acme.test:8000/
 ```
 
-With TLS on, open the dashboard against `https://localhost:8000` (accept the browser's warning once, since
-the name and root are not trusted). `acme/pebble.minica.pem` is Pebble's published test CA for its own
+The TLS listener in `sb.acme.json` is the gateway listener (`Listeners.Http`, `Ssl.Enable` true); the management
+listener stays plain HTTP on port 9000, so the dashboard connects to `http://localhost:9000` as before. `acme/pebble.minica.pem` is Pebble's published test CA for its own
 directory URL; `sb.acme.json` trusts it for ACME requests only. Stop with the same two `-f` options and
 `down`; to go back to plain HTTP, start without `compose.acme.yaml`.
 
@@ -846,6 +856,8 @@ Example `sb.sqlite.json` (recommended starting point):
   },
   "Management": {
     "Enable": true,
+    "Hostname": "*",
+    "Port": 9000,
     "BasePath": "/_sb/v1.0/",
     "AdminToken": "sbadmin",
     "SecretEncryptionKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
@@ -855,9 +867,10 @@ Example `sb.sqlite.json` (recommended starting point):
     "Enable": true,
     "RetentionDays": 7
   },
-  "Webserver": {
-    "Hostname": "*",
-    "Port": 8000
+  "Listeners": {
+    "Http": [
+      { "Id": "default", "Hostname": "*", "Port": 8000 }
+    ]
   }
 }
 ```
@@ -865,7 +878,7 @@ Example `sb.sqlite.json` (recommended starting point):
 #### Connecting to the Dashboard
 
 1. Open `http://localhost:3000` in your browser
-2. Enter the server URL: `http://localhost:8000`
+2. Enter the server URL: `http://localhost:9000` (the management listener, not the gateway port)
 3. Sign in with email `admin@switchboard` and password `password` (the defaults), or choose **Access
    token** and enter the admin token from your config (default: `sbadmin`)
 4. Change the default password on the **Users** page before exposing Switchboard
@@ -888,6 +901,7 @@ To run just the Switchboard server without compose:
 docker run -d \
   --name switchboard \
   -p 8000:8000 \
+  -p 9000:9000 \
   -v $(pwd)/sb.json:/app/sb.json \
   -v $(pwd)/logs:/app/logs \
   -v $(pwd)/data:/app/data \
@@ -896,19 +910,21 @@ docker run -d \
 
 #### Container Health Check
 
-Switchboard answers `GET` or `HEAD /_sb/health` on its listener with `200 OK` itself: with or without the
-management API, without credentials, and never by forwarding to an origin (so a catch-all `/{*path}` route
-does not send health checks to your backend). Use it for load balancer, Kubernetes, and compose probes.
+Switchboard answers `GET` or `HEAD /_sb/health` with `200 OK` itself on every listener (each gateway listener
+and the management listener): with or without the management API, without credentials, and never by
+forwarding to an origin (so a catch-all `/{*path}` route does not send health checks to your backend). Use it
+for load balancer, Kubernetes, and compose probes.
 
-The image's built-in `HEALTHCHECK` needs no configuration. At startup Switchboard writes its own liveness URL,
-with `http` or `https` and the configured `Webserver.Port`, to the file named by
-`SWITCHBOARD_HEALTHCHECK_FILE` (the image sets `/tmp/switchboard-health-url`), and the check probes it. If you
-write your own compose `healthcheck`, the same command works (`$$` escapes `$` in compose):
+The image's built-in `HEALTHCHECK` needs no configuration. At startup Switchboard writes its own liveness URL
+(the management listener, or the first gateway listener when the management API is off, on `127.0.0.1` with
+`http` or `https`) to the file named by `SWITCHBOARD_HEALTHCHECK_FILE` (the image sets
+`/tmp/switchboard-health-url`), and the check probes it. If you write your own compose `healthcheck`, the same
+command works (`$$` escapes `$` in compose):
 
 ```yaml
 healthcheck:
-  test: ["CMD-SHELL", "curl -fsk \"$$(cat /tmp/switchboard-health-url 2>/dev/null || echo http://127.0.0.1:8000/_sb/health)\" || exit 1"]
-  interval: 10s
+  test: ["CMD-SHELL", "curl -fsk \"$$(cat /tmp/switchboard-health-url 2>/dev/null || echo http://127.0.0.1:9000/_sb/health)\" || exit 1"]
+  interval: 5s
   timeout: 5s
   retries: 2
 ```
@@ -935,7 +951,10 @@ See [docs/DASHBOARD-GUIDE.md](docs/DASHBOARD-GUIDE.md) for dashboard usage detai
 
 By default, Switchboard:
 
-- Listens on **`http://localhost:8000/`**
+- Serves gateway traffic on the HTTP listeners in `Listeners.Http` (the generated `sb.json` has one,
+  `default`, on **`http://localhost:8000/`**)
+- Serves the management API, OpenAPI document, and Swagger UI on the management listener (**`http://localhost:9000/`**
+  in the generated `sb.json`) when `Management.Enable` is true
 - Returns a default homepage at `/` (GET/HEAD requests)
 - Answers `GET`/`HEAD /_sb/health` with `200 OK` (liveness; see [Container Health Check](#container-health-check))
 - Requires explicit API endpoint and origin server configuration
@@ -973,7 +992,9 @@ For standalone deployment, customize `sb.json` with:
 - **Endpoints** – API routes, authentication groups, URL rewrites
 - **Origins** – Backend servers, health checks, rate limits
 - **BlockedHeaders** – Headers to filter from requests forwarded to origins
-- **Webserver** – Hostname, port, SSL/mTLS, HTTP/2 and HTTP/3, and listener-wide access control
+- **Listeners** – The HTTP listeners (`Http`: Watson's settings per listener, so hostname, port, SSL/mTLS,
+  HTTP/2 and HTTP/3, and listener-wide access control) and TCP listeners (`Tcp`) that carry gateway traffic; see [Listeners](#listeners)
+- **Management** – The management API, including its own listener (`Hostname`, `Port`, `Ssl`)
 - **Forwarding** – Trusted proxies and the `X-Forwarded-*` headers sent to origins
 - **Cors** – Default CORS policy for endpoints without their own
 - **ErrorResponses** – Templates for responses Switchboard generates (401, 403, 429, 502, 503, 504, ...)
@@ -984,6 +1005,57 @@ Endpoints and origins carry their own policies (header rules, rate limits, authe
 rules, and more). See [POLICIES.md](POLICIES.md) for every field.
 
 Refer to the `Test` project for a comprehensive configuration example.
+
+### Listeners
+
+v7 serves gateway traffic on any number of listeners and the management API on a listener of its own.
+Upgrading from v6? See [docs/V6_TO_V7_MIGRATION.md](docs/V6_TO_V7_MIGRATION.md).
+
+```json
+"Management": { "Enable": true, "Hostname": "*", "Port": 9000, "Ssl": { "Enable": false } },
+"Listeners": {
+  "Http": [
+    { "Id": "rest", "Hostname": "*", "Port": 8000 },
+    { "Id": "s3", "Hostname": "*", "Port": 8001, "Ssl": { "Enable": true, "PfxCertificateFile": "./s3.pfx" } }
+  ],
+  "Tcp": [
+    { "Id": "resp", "IpAddress": "0.0.0.0", "Port": 6379, "MaxConnections": 10000 }
+  ],
+  "ShutdownTimeoutMs": 10000
+}
+```
+
+- **`Listeners.Http`**: one web server per entry. Each entry is Watson's `WebserverSettings` plus an `Id`, so
+  `Hostname`, `Port`, `Ssl` (certificate, mTLS), `Protocols` (HTTP/2, HTTP/3, h2c), `IO`, `AccessControl`, and
+  the other Watson settings are set per listener. ACME certificates are served on every listener with
+  `Ssl.Enable` true and no `PfxCertificateFile`.
+- **`Listeners.Tcp`**: TCP listener settings (`Id`, `IpAddress`, `Port`, `Backlog` default 512, `MaxConnections`
+  default 0 for no limit, `KeepAlive`, `KeepAliveTimeSeconds`, `KeepAliveIntervalSeconds`,
+  `KeepAliveRetryCount`, `NoDelay`). They are validated today; the TCP proxy that uses them is not part of this
+  release yet.
+- **`Listeners.ShutdownTimeoutMs`**: on shutdown every listener stops accepting, then requests in flight get this
+  long to finish (default 10000, 0 to 300000).
+- **`Management.Hostname`, `Management.Port`, `Management.Ssl`**: the management listener (defaults `*`, 9000,
+  TLS off). It serves the management API, `/openapi.json`, and `/swagger`; gateway listeners never do, so a
+  gateway route may use those paths. `Management.Enable` false starts no management listener.
+- **Endpoint `Listeners`**: the listener IDs an endpoint serves. Empty (the default) serves every HTTP listener.
+  Route matching only considers endpoints bound to the listener the request arrived on, so the same path can
+  go to different origins on different listeners. An endpoint whose listeners are all absent on this instance
+  is inactive here (another instance sharing the database may run them), and `/config/validate` warns.
+- The `{listener}` header template variable is the listener ID of the request.
+- `/_sb/health` answers on every listener.
+
+Validation at startup and in `POST /config/validate` (each with its own code): `ListenerIdRequired`,
+`ListenerIdInvalid` (letters, digits, `-`, `_`, up to 64), `ListenerIdDuplicate` (across HTTP and TCP, ignoring
+case), `ListenerPortInvalid`, `ListenerAddressConflict` (same port on overlapping addresses; `*`, `0.0.0.0`, and
+`::` overlap everything), `ManagementPortInvalid`, `ManagementPortConflict` (the management port may not equal
+any listener port), and `HttpListenersRequired` (endpoints exist but `Listeners.Http` is empty). Startup refuses
+to run on any of these. Warnings: `EndpointListenersNotFound`, `EndpointListenerNotFound`, and
+`ListenerWithoutEndpoints`. If a listener cannot bind, the listeners already started are stopped and the error
+names the listener.
+
+A v6 `Webserver` section still works: it sets the management listener's `Hostname`, `Port`, and `Ssl` (fields
+`Management` sets itself win) and logs one deprecation warning.
 
 ---
 
@@ -1270,13 +1342,14 @@ Routes without explicit `OpenApiDocumentation` are automatically documented with
 
 #### Accessing Documentation
 
-Once enabled, access your API documentation at:
+Once enabled, access your API documentation on the management listener (v7 serves it there only, and
+`Management.Enable` must be true):
 
-- **OpenAPI JSON:** `http://localhost:8000/openapi.json`
-- **Swagger UI:** `http://localhost:8000/swagger`
+- **OpenAPI JSON:** `http://localhost:9000/openapi.json`
+- **Swagger UI:** `http://localhost:9000/swagger`
 
 The management API's own document and Swagger UI then stay available under its base path, at
-`http://localhost:8000/_sb/v1.0/openapi.json` and `http://localhost:8000/_sb/v1.0/swagger`.
+`http://localhost:9000/_sb/v1.0/openapi.json` and `http://localhost:9000/_sb/v1.0/swagger`.
 
 ---
 
@@ -1422,7 +1495,7 @@ endpoints with `ApiKeyEndpoints` (requires a database).
 
 ```bash
 # Issue a key for two endpoints (the response's BearerToken is the API key)
-curl -X POST http://localhost:8000/_sb/v1.0/credentials -H "Authorization: Bearer sbadmin" \
+curl -X POST http://localhost:9000/_sb/v1.0/credentials -H "Authorization: Bearer sbadmin" \
   -H "Content-Type: application/json" \
   -d '{ "UserGUID": "<user-guid>", "Name": "partner-acme", "IsReadOnly": true, "ApiKeyEndpoints": [ "orders-api", "catalog-api" ] }'
 ```
@@ -1456,7 +1529,7 @@ one succeeds), and `InvokeCallback` also runs your `AuthenticateAndAuthorize` ca
 ### IP Allow and Deny Lists
 
 Evaluated against the resolved client IP (which honors trusted proxies). Rejected clients get `403`. For a
-listener-wide list, use Watson's `Webserver.AccessControl`.
+listener-wide list, use Watson's `AccessControl` on the listener (`Listeners.Http[]`).
 
 ```json
 "IpFilter": { "Enabled": true, "Mode": "Allow", "Cidrs": [ "10.0.0.0/8", "2001:db8::/32" ] }
@@ -1571,12 +1644,13 @@ origin cookies; both go back to the client.
 
 ### HTTP/2, HTTP/3, and mTLS
 
-The `Webserver` block is Watson's `WebserverSettings`, so the listener's protocols and TLS are configured
-there. Origins are reached over HTTP/1.1 unless the origin's `Connection.Protocol` says otherwise
+Each `Listeners.Http` entry is Watson's `WebserverSettings` (plus an `Id`), so a listener's protocols and TLS
+are configured there. Origins are reached over HTTP/1.1 unless the origin's `Connection.Protocol` says otherwise
 (`Http2`, `Http3`, or `MatchClient`; see [POLICIES.md](POLICIES.md#connection)).
 
 ```json
-"Webserver": {
+"Listeners": { "Http": [ {
+  "Id": "secure",
   "Hostname": "*",
   "Port": 8443,
   "Ssl": {
@@ -1588,7 +1662,7 @@ there. Origins are reached over HTTP/1.1 unless the origin's `Connection.Protoco
   },
   "Protocols": { "EnableHttp1": true, "EnableHttp2": true, "EnableHttp3": false },
   "AltSvc": { "Enabled": false }
-}
+} ] }
 ```
 
 HTTP/2 is verified by tests over TLS and, with `EnableHttp2Cleartext`, as h2c on a plain-text listener.
@@ -1601,11 +1675,12 @@ CA trusted by the host operating system: Watson 8.0.1 has no custom validation h
 ### Automatic TLS (ACME / Let's Encrypt)
 
 Switchboard can get its listener certificate from Let's Encrypt, or any other ACME service, and renew it
-before it expires. Turn it on with the `Acme` block; `Webserver.Ssl` is then switched on for you and any
-`PfxCertificateFile` is ignored.
+before it expires. Turn it on with the `Acme` block. The certificate is served on every HTTP listener with
+`Ssl.Enable` true and no `PfxCertificateFile` (and on the management listener on the same terms); a listener
+with its own `PfxCertificateFile` keeps it. Plain-HTTP listeners answer HTTP-01 challenges themselves.
 
 ```json
-"Webserver": { "Hostname": "*", "Port": 443 },
+"Listeners": { "Http": [ { "Id": "default", "Hostname": "*", "Port": 443, "Ssl": { "Enable": true } } ] },
 "Acme": {
   "Enable": true,
   "AcceptTermsOfService": true,
@@ -1641,7 +1716,7 @@ How it works:
   Google Trust Services) also need `ExternalAccountKeyId` and `ExternalAccountHmacKey`. For a private
   service (step-ca, Pebble), `TrustedCaCertificateFile` names a PEM file of CAs to trust for its own HTTPS.
 - **Docker and port forwards.** Publish port 80 as well as the listener port, for example
-  `-p 80:8080 -p 443:8443` with `"Webserver": { "Port": 8443 }`, `"HttpChallengePort": 8080`, and
+  `-p 80:8080 -p 443:8443` with a TLS listener on port 8443, `"HttpChallengePort": 8080`, and
   `"HttpsRedirectPort": 443` so redirects point at the public port. The image's health check tries HTTP
   and then HTTPS.
 - **Try it locally.** `Docker/compose.acme.yaml` layers Pebble (Let's Encrypt's test ACME server) onto the
@@ -1666,7 +1741,7 @@ Status and renewing on demand are in the management API (`GET /_sb/v1.0/acme`,
 | `HttpChallengePort` | `80` | Port of the challenge listener |
 | `HttpChallengeHostname` | `*` | Address the challenge listener binds |
 | `RedirectHttpToHttps` | `true` | Redirect other plain-HTTP requests |
-| `HttpsRedirectPort` | `0` | Public HTTPS port for that redirect; `0` uses `Webserver.Port`. Set it behind a port forward or container mapping (for example `443` with the listener on `8443`) |
+| `HttpsRedirectPort` | `0` | Public HTTPS port for that redirect; `0` uses the first TLS listener's port. Set it behind a port forward or container mapping (for example `443` with the listener on `8443`) |
 | `KeyType` | `EcdsaP256` | `EcdsaP256` or `Rsa2048` |
 | `ExternalAccountKeyId`, `ExternalAccountHmacKey` | none | External account binding; the HMAC key is masked by the management API |
 | `TrustedCaCertificateFile` | none | Extra CAs for the ACME service's HTTPS |
@@ -1705,27 +1780,28 @@ Add the following to your `sb.json`:
 }
 ```
 
-Once enabled, access the API at `http://localhost:8000/_sb/v1.0/`:
+Once enabled, access the API on the management listener (`Management.Port`, default 9000) at
+`http://localhost:9000/_sb/v1.0/`:
 
 ```bash
 # List origin servers
-curl -H "Authorization: Bearer your-token" http://localhost:8000/_sb/v1.0/origins
+curl -H "Authorization: Bearer your-token" http://localhost:9000/_sb/v1.0/origins
 
 # Create a new origin
 curl -X POST -H "Authorization: Bearer your-token" \
   -H "Content-Type: application/json" \
   -d '{"identifier":"api-1","hostname":"api.example.com","port":443,"ssl":true}' \
-  http://localhost:8000/_sb/v1.0/origins
+  http://localhost:9000/_sb/v1.0/origins
 
 # Check system health
-curl -H "Authorization: Bearer your-token" http://localhost:8000/_sb/v1.0/health
+curl -H "Authorization: Bearer your-token" http://localhost:9000/_sb/v1.0/health
 
 # Live origin server health (uptime, rolling check history, last error) for all origins
-curl -H "Authorization: Bearer your-token" http://localhost:8000/_sb/v1.0/origins/health
+curl -H "Authorization: Bearer your-token" http://localhost:9000/_sb/v1.0/origins/health
 
 # Live health for a single origin by GUID
 curl -H "Authorization: Bearer your-token" \
-  http://localhost:8000/_sb/v1.0/origins/{guid}/health
+  http://localhost:9000/_sb/v1.0/origins/{guid}/health
 ```
 
 The management API also exposes endpoints that back the dashboard's overview, settings, and
@@ -1734,20 +1810,20 @@ operations surfaces:
 ```bash
 # Bucketed request activity for the activity chart
 curl -H "Authorization: Bearer your-token" \
-  "http://localhost:8000/_sb/v1.0/history/timeseries?intervalMinutes=60"
+  "http://localhost:9000/_sb/v1.0/history/timeseries?intervalMinutes=60"
 
 # Read the full server configuration (secrets masked) plus restart-required metadata
-curl -H "Authorization: Bearer your-token" http://localhost:8000/_sb/v1.0/settings
+curl -H "Authorization: Bearer your-token" http://localhost:9000/_sb/v1.0/settings
 
 # Update configuration (runtime-editable fields apply immediately; others need a restart)
 curl -X PUT -H "Authorization: Bearer your-token" -H "Content-Type: application/json" \
-  -d @settings.json http://localhost:8000/_sb/v1.0/settings
+  -d @settings.json http://localhost:9000/_sb/v1.0/settings
 
 # Validate the current configuration (or a proposed one in the request body)
-curl -X POST -H "Authorization: Bearer your-token" http://localhost:8000/_sb/v1.0/config/validate
+curl -X POST -H "Authorization: Bearer your-token" http://localhost:9000/_sb/v1.0/config/validate
 
 # Gracefully restart the server (returns 202, then exits so a supervisor can restart it)
-curl -X POST -H "Authorization: Bearer your-token" http://localhost:8000/_sb/v1.0/system/restart
+curl -X POST -H "Authorization: Bearer your-token" http://localhost:9000/_sb/v1.0/system/restart
 ```
 
 #### Listing collections
@@ -1772,11 +1848,11 @@ history's `status` and `success`. Each collection also accepts the same query as
 
 ```bash
 curl -H "Authorization: Bearer your-token" \
-  "http://localhost:8000/_sb/v1.0/origins?maxResults=25&ordering=NameAscending&search=api"
+  "http://localhost:9000/_sb/v1.0/origins?maxResults=25&ordering=NameAscending&search=api"
 
 curl -X POST -H "Authorization: Bearer your-token" -H "Content-Type: application/json" \
   -d '{"MaxResults":25,"Ordering":"NameAscending","Search":"api"}' \
-  http://localhost:8000/_sb/v1.0/origins/enumerate
+  http://localhost:9000/_sb/v1.0/origins/enumerate
 ```
 
 A malformed parameter returns `400` naming it. The pre-v6 `take`, `count`, `start`, and `end` parameters and
@@ -1809,19 +1885,19 @@ token, then sign in:
 # Set a password (administrators only; 8 to 256 characters). Ends the user's sessions.
 curl -X PUT -H "Authorization: Bearer your-token" -H "Content-Type: application/json" \
   -d '{"Password":"choose-a-long-password","MustChangePassword":false}' \
-  http://localhost:8000/_sb/v1.0/users/{guid}/password
+  http://localhost:9000/_sb/v1.0/users/{guid}/password
 
 # Sign in with a username or email address; the response's Token is a session token
 curl -X POST -H "Content-Type: application/json" \
   -d '{"Username":"admin","Password":"choose-a-long-password"}' \
-  http://localhost:8000/_sb/v1.0/login
+  http://localhost:9000/_sb/v1.0/login
 
 # Use the session, change your own password, and sign out
-curl -H "Authorization: Bearer sbs_..." http://localhost:8000/_sb/v1.0/me
+curl -H "Authorization: Bearer sbs_..." http://localhost:9000/_sb/v1.0/me
 curl -X PUT -H "Authorization: Bearer sbs_..." -H "Content-Type: application/json" \
   -d '{"CurrentPassword":"choose-a-long-password","NewPassword":"another-long-password"}' \
-  http://localhost:8000/_sb/v1.0/me/password
-curl -X POST -H "Authorization: Bearer sbs_..." http://localhost:8000/_sb/v1.0/logout
+  http://localhost:9000/_sb/v1.0/me/password
+curl -X POST -H "Authorization: Bearer sbs_..." http://localhost:9000/_sb/v1.0/logout
 ```
 
 `POST /users/{guid}/password/reset` gives a user a random 16-character temporary password and sets
@@ -1967,19 +2043,19 @@ Query history via API:
 ```bash
 # Get the 100 most recent requests (newest first is the default ordering)
 curl -H "Authorization: Bearer your-token" \
-  "http://localhost:8000/_sb/v1.0/history?maxResults=100"
+  "http://localhost:9000/_sb/v1.0/history?maxResults=100"
 
 # Get failed requests
 curl -H "Authorization: Bearer your-token" \
-  "http://localhost:8000/_sb/v1.0/history?success=false"
+  "http://localhost:9000/_sb/v1.0/history?success=false"
 
 # 4xx responses except 404 for one endpoint
 curl -H "Authorization: Bearer your-token" \
-  "http://localhost:8000/_sb/v1.0/history?endpoint=orders-api&status=4xx,!404"
+  "http://localhost:9000/_sb/v1.0/history?endpoint=orders-api&status=4xx,!404"
 
 # Get statistics
 curl -H "Authorization: Bearer your-token" \
-  http://localhost:8000/_sb/v1.0/history/stats
+  http://localhost:9000/_sb/v1.0/history/stats
 ```
 
 ---

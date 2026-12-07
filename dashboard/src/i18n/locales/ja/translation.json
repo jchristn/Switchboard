@@ -157,6 +157,8 @@
     "connect": "接続",
     "connecting": "接続中…",
     "serverUrlTip": "Switchboard サーバーの管理APIのベース URL です (例: http://localhost:8000)。ダッシュボードはその配下の /_sb/v1.0 と通信します。",
+    "failed": "接続できませんでした。URL とトークンを確認してください。",
+    "serverUrlTip": "Switchboard サーバーの管理APIのベース URL です (例: http://localhost:9000)。ダッシュボードはその配下の /_sb/v1.0 と通信します。",
     "tokenTip": "サーバーが管理API呼び出しに要求するベアラーアクセスキーです。Switchboard インスタンスに設定されている管理者トークンを貼り付けてください。トークンはお使いのブラウザー内にのみ保存されます。",
     "showToken": "トークンを表示",
     "hideToken": "トークンを非表示",
@@ -170,7 +172,7 @@
       "detailTip": "サーバーまたはブラウザーから返された技術的な詳細です。",
       "httpStatus": "HTTP {{status}}",
       "invalidUrlTitle": "サーバー URL が正しくありません",
-      "invalidUrl": "http:// または https:// で始まる完全な URL を入力してください (例: http://localhost:8000)。",
+      "invalidUrl": "http:// または https:// で始まる完全な URL を入力してください (例: http://localhost:9000)。",
       "invalidUrlTip": "URL を解析できないか、http または https 以外のスキームが使われています。",
       "mixedContentTitle": "ブロックされました: HTTPS ページから HTTP サーバーへの接続",
       "mixedContent": "このダッシュボードは HTTPS で読み込まれているため、ブラウザーは平文 HTTP のサーバーへの呼び出しを許可しません。https:// のサーバー URL を使用するか、ダッシュボードを HTTP で開いてください。",
@@ -663,7 +665,26 @@
     "telemetryProtocolHttpTip": "protobuf ペイロードを使用する HTTP 経由の OTLP で、通常はコレクターのポート 4318 を使用します。プロキシやロードバランサーによって gRPC がブロックされる場合に使用します。",
     "blockedHeadersMoved": "グローバルにブロックされたヘッダーは [ブロックされたヘッダー] ページで管理します。このページではサーバー側でページングと検索が行われます。",
     "openBlockedHeaders": "[ブロックされたヘッダー] を開く",
-    "openBlockedHeadersTip": "[ブロックされたヘッダー] ページに移動し、グローバルにブロックするリクエストヘッダーを追加、検索、または削除します。"
+    "openBlockedHeadersTip": "[ブロックされたヘッダー] ページに移動し、グローバルにブロックするリクエストヘッダーを追加、検索、または削除します。",
+    "sectionManagementListener": "管理リスナー",
+    "sectionManagementListenerTip": "管理 API、OpenAPI ドキュメント、Swagger UI のアドレスとポート。これらはこのリスナーでのみ提供され、ゲートウェイのリスナーでは提供されません。起動時に読み込まれます。",
+    "fieldMgmtHostname": "管理ホスト名",
+    "fieldMgmtHostnameTip": "管理リスナーがバインドするアドレス。すべてのアドレスなら *、または 127.0.0.1 などのホスト名や IP。再起動後に反映されます。",
+    "fieldMgmtPort": "管理ポート",
+    "fieldMgmtPortTip": "管理リスナーの TCP ポート (1-65535、既定は 9000)。どのゲートウェイリスナーのポートとも異なる必要があります。ダッシュボードはこのポートに接続します。再起動後に反映されます。",
+    "fieldMgmtSslEnableTip": "管理 API を HTTPS で提供します。再起動後に反映されます。",
+    "sectionListeners": "ゲートウェイリスナー",
+    "sectionListenersTip": "ゲートウェイのトラフィックを受ける HTTP と TCP のリスナー (sb.json の Listeners)。エンドポイントは ID でこれらに紐付きます。起動時に読み込まれます。",
+    "listenersNone": "リスナーが設定されていません。ゲートウェイのトラフィックには HTTP リスナーが 1 つ以上必要です。",
+    "listenersNoneTip": "sb.json の Listeners.Http にエントリを追加し、サーバーを再起動してください。",
+    "listenersColId": "ID",
+    "listenersColIdTip": "エンドポイントが参照するリスナー ID。",
+    "listenersColKind": "種類",
+    "listenersColKindTip": "HTTP、HTTPS (TLS 有効)、または TCP。",
+    "listenersColAddress": "アドレス",
+    "listenersColAddressTip": "バインドしたアドレスとポート。",
+    "listenersEdit": "リスナーは sb.json (または JSON 表示) で編集し、サーバーを再起動してください。",
+    "listenersEditTip": "リスナーはサーバー起動時に読み込まれるため、変更には再起動が必要です。"
   },
   "wizard": {
     "title": "セットアップウィザード",
@@ -1059,7 +1080,9 @@
     "sectionCaptureTip": "このエンドポイントのトラフィックについて、リクエスト履歴データベースに保存する内容です。各スイッチは、グローバルのリクエスト履歴設定およびオリジンの設定と OR で結合されます。リクエスト履歴が有効である必要があります。",
     "v": {
       "authContextHeader": "認証コンテキストヘッダー名に、スペースやコロンを含めることはできません。",
-      "stickySessionHeader": "スティッキーセッションヘッダー名に、スペースやコロンを含めることはできません。"
+      "stickySessionHeader": "スティッキーセッションヘッダー名に、スペースやコロンを含めることはできません。",
+      "listenerId": "リスナー ID '{{id}}' は無効です。英数字、- と _ を使用してください (64 文字以内)。",
+      "listenersMax": "エンドポイントに指定できるリスナーは最大 {{max}} 個です。"
     },
     "lbTip": {
       "roundRobin": "ラウンドロビン: 利用可能なオリジンを順番に選択します。重みは無視されます。",
@@ -1153,7 +1176,19 @@
     "originOptionTip": "右側の重み、優先度、カナリアの値を使用して、{{name}} をこのエンドポイントに割り当てます。",
     "originAlreadyMappedTip": "{{name}} はすでにこのエンドポイントに割り当てられています。",
     "preserveHost": "クライアントの Host を保持",
-    "preserveHostTip": "オリジンのホストとポートの代わりに、クライアントの Host ヘッダー (HTTP/2 では :authority) をそのままオリジンへ送ります。Host を設定するヘッダールールが引き続き優先されます。TLS オリジンでは SNI と証明書の検証に自身のサーバー名を使います。既定はオフです。"
+    "preserveHostTip": "オリジンのホストとポートの代わりに、クライアントの Host ヘッダー (HTTP/2 では :authority) をそのままオリジンへ送ります。Host を設定するヘッダールールが引き続き優先されます。TLS オリジンでは SNI と証明書の検証に自身のサーバー名を使います。既定はオフです。",
+    "listeners": "リスナー",
+    "listenersTip": "このエンドポイントが提供される HTTP リスナーの ID。空にするとすべての HTTP リスナーで提供されます。このサーバーにない ID は保持され、リスナーが 1 つも存在しない場合このサーバーではエンドポイントが無効になります。",
+    "listenersAll": "リスナー未選択: エンドポイントはすべての HTTP リスナーで提供されます。",
+    "listenersSome": "選択中のリスナー: {{count}}",
+    "listenerOptionTip": "このエンドポイントをリスナー {{id}} ({{address}}) で提供します。",
+    "listenerUnknown": "{{id}} (このサーバーにはありません)",
+    "listenerUnknownTip": "このサーバーにはリスナー {{id}} がありません。同じデータベースを共有する別のインスタンスが実行している可能性があります。",
+    "listenersNoneKnown": "リスナー一覧を読み込めませんでした。下にリスナー ID を入力してください。",
+    "listenersNoneKnownTip": "サーバー設定を取得できなかったため、リスナーは ID で入力します。",
+    "listenerAdd": "リスナーを追加",
+    "listenerAddPlaceholder": "listener-id",
+    "listenerAddTip": "リスナー ID (英数字、- と _、64 文字以内) を追加します。別のインスタンスで動作するリスナーなど。"
   },
   "users": {
     "title": "ユーザー",

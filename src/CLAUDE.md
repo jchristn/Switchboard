@@ -42,7 +42,9 @@ Test conventions:
   integration suites kept separate). Shared helpers for policy tests are in `Suites/PolicyTestKit.cs`
   (`Case`, `AsyncCase`, `Nvc`, `Facts`, `ManualClock`); assertions are in `Check.cs`.
 - Integration tests boot a real daemon through `Test.Shared/Harness/ProxyHarness` with `OriginHost` origins
-  on ports from `TestPorts.Next()`. Use generous timing margins; no tight timing assertions.
+  on ports from `TestPorts.Next()`. The harness has one HTTP listener (`default`, `Url`) and the management API on
+  its own port (`ManagementUrl`; `UrlForPath` picks the listener a path is served on). Use generous timing
+  margins; no tight timing assertions.
 
 ### Run Switchboard Server (Standalone)
 ```bash
@@ -98,7 +100,13 @@ Switchboard is a lightweight application proxy that combines reverse proxy and A
 
 ### Key Classes
 
-- **SwitchboardDaemon**: Main entry point that manages the web server and proxy functionality
+- **SwitchboardDaemon**: Main entry point: validates listeners, starts one `GatewayListener` per `Listeners.Http` entry
+  and the management listener (`ManagementWebserver`), and stops them on dispose
+- **GatewayListener** (`Services/GatewayListener.cs`): one Watson server for one HTTP listener (pre-routing ACME
+  challenge answer and body buffering, liveness, then `GatewayService.InitializeRoutes(server, listener)`), with an
+  in-flight request count for graceful shutdown
+- **ListenerValidator** (`Settings/ListenerValidator.cs`): listener and management-port rules (one code per rule,
+  `ListenerValidationIssue`); `ListenerConfigurationException` stops startup
 - **SwitchboardSettings**: Configuration object containing endpoints, origin servers, and webserver settings
 - **SwitchboardCallbacks**: Hooks for custom authentication, authorization, and request processing
 - **ApiEndpoint**: Defines API routes with authentication requirements and URL rewriting rules
@@ -145,7 +153,8 @@ v6 request policies. The source files are the spec; `POLICIES.md` at the repo ro
   trust, so the mutual TLS origin is a small `SslStream` server. HTTP/3 cases skip without QUIC (macOS); run them
   on Linux with libmsquic (the SDK image plus `apt-get install libmsquic` from packages.microsoft.com).
 - `RequestFacts` is the per-request view (resolved client IP, peer IP, scheme, host, port, headers, query,
-  cookies, route parameters, endpoint, origin, identity) used by templates, key sources, and conditions.
+  cookies, route parameters, endpoint, origin, identity, listener ID) used by templates (`{listener}`), key sources,
+  and conditions.
 - `PolicyValidator` validates endpoint, origin, and global policies (management API `400`, `/config/validate`
   codes `InvalidEndpointPolicy` / `InvalidOriginPolicy`, warnings at startup and reload). Numeric fields are
   clamped in their setters, not validated.
@@ -239,12 +248,15 @@ In-house RFC 8555 client for `SwitchboardSettings.Acme` (`AcmeSettings`), create
 - `IAcmeChallengeProvider` (only `HttpChallengeProvider` today; DNS-01 would be another one). Pending
   challenges live in memory and in `AcmeStore`, so any instance sharing the database can answer them.
 - `AcmeChallengeListener`: a second Watson server on `HttpChallengePort` that answers
-  `/.well-known/acme-challenge/{token}` and redirects the rest to HTTPS (or 404).
+  `/.well-known/acme-challenge/{token}` and redirects the rest to HTTPS (or 404). Not started when a plain-HTTP
+  listener (gateway or management) already uses that port: every plain-HTTP listener answers challenges in
+  pre-routing (`AcmeChallengeListener.TryAnswerChallengeAsync`).
 - `AcmeStore`: the `acme_records` table (`AcmeRecord`), values encrypted with the `TokenCipher`.
 - `AcmeCertificateService`: desired names (`HostNames` + endpoint hosts, wildcards/IPs/single labels skipped), placeholder
   certificate until issuance, the renewal loop (`RenewalDue`), and `Apply`, which assigns
-  `Webserver.Ssl.SslCertificate` and `SslCertificateChain` (the PEM chain's intermediates, a new collection each
-  time) back to back. Watson reads both per handshake, so they hot-swap.
+  `SslCertificate` and `SslCertificateChain` (the PEM chain's intermediates, a new collection each time) back to
+  back on every target (`SelectTargets`: each HTTP listener with `Ssl.Enable` and no `PfxCertificateFile`, and
+  `Management.Ssl` on the same terms). Watson reads both per handshake, so they hot-swap.
 - Management: `ManagementService.Acme.cs` (`GET /acme`, `POST /acme/renew`). Tests: `V6AcmeSuites` (unit, plus
   integration against Pebble in Docker via `Harness/PebbleFixture`; skipped without Docker or with
   `SWITCHBOARD_SKIP_DOCKER_TESTS=1`).
@@ -255,7 +267,11 @@ Settings are configured via JSON files (typically `sb.json`) or programmatically
 
 - **Endpoints**: API route definitions with authentication groups and URL rewriting
 - **Origins**: Backend server definitions with health check and rate limiting parameters
-- **Webserver**: Watson `WebserverSettings`: SSL/mTLS, `Protocols` (HTTP/2, HTTP/3), headers, and access control
+- **Listeners** (`Settings/ListenersSettings.cs`): `Http` (`HttpListenerSettings`: Watson `WebserverSettings` plus
+  `Id`; SSL/mTLS, `Protocols`, headers, access control per listener), `Tcp` (`TcpListenerSettings`, model and
+  validation only), `ShutdownTimeoutMs`; restart required
+- **Management**: the management API and its listener (`Hostname` `*`, `Port` 9000, `Ssl`); the deprecated
+  `Webserver` section is applied to it by `SwitchboardSettings.ApplyLegacyWebserver()` (fields `Management` sets win)
 - **Logging**: Syslog and file logging configuration
 - **Forwarding**: Trusted proxies and `X-Forwarded-*` handling
 - **Cors**: Global default CORS policy (disabled by default)
@@ -303,9 +319,10 @@ Automatic health monitoring of origin servers with configurable:
   `OriginLabelIndex` (looked up by origin identifier from the settings).
 - Tests: `Test.Shared/Suites/V7OriginSuites.cs` (`V7Unit_Origins`, `V7Int_Origins`).
 
-Switchboard's own liveness: `GET`/`HEAD /_sb/health` (`Constants.LivenessPath`), registered by `SwitchboardDaemon`
-before the management routes, answered whatever `Management.Enable` is, never proxied. At startup the daemon writes
-`LivenessUrl` to the file in `SWITCHBOARD_HEALTHCHECK_FILE` (the Docker image sets it; its HEALTHCHECK reads it).
+Switchboard's own liveness: `GET`/`HEAD /_sb/health` (`Constants.LivenessPath`, `SwitchboardDaemon.LivenessRouteAsync`),
+registered on every listener (gateway and management) before other routes, never proxied. At startup the daemon
+writes `LivenessUrl` of the management listener (or the first gateway listener when management is off) to the file in
+`SWITCHBOARD_HEALTHCHECK_FILE` (the Docker image sets it; its HEALTHCHECK reads it).
 
 ### Client Disconnects
 
@@ -336,14 +353,16 @@ gateway-only (the management API rejects them); credential/user changes through 
 
 ### Request Flow
 
-1. **Request Reception**: Watson webserver receives the request. `GatewayService.BuildFacts()` resolves the
-   client IP, scheme, host, and port with `ClientAddressResolver` (forwarding headers trusted only from
-   `Forwarding.TrustedProxies`)
-2. **OPTIONS**: `GatewayService.OptionsRoute()` handles every OPTIONS request. Management API, `/openapi.json`,
-   and `/swagger` get a permissive preflight. A gateway CORS preflight is answered (204) from the effective
-   `CorsPolicy` (endpoint `Cors` or global `Cors`) when enabled; otherwise an OPTIONS that matches an endpoint
-   OPTIONS route is proxied, else 204 with `Allow` and no CORS headers
-3. **Endpoint Matching**: `RouteMatcher.FindEndpoint(endpoints, method, url, facts)`: host tiers (exact,
+1. **Request Reception**: the `GatewayListener` for one `Listeners.Http` entry receives the request (the
+   management API, `/openapi.json`, and `/swagger` are on the separate management listener and never reach the
+   gateway). Pre-routing answers ACME HTTP-01 challenges on plain-HTTP listeners and buffers non-gRPC HTTP/2 and
+   HTTP/3 bodies. `GatewayService.BuildFacts()` sets `RequestFacts.ListenerId` and resolves the client IP, scheme,
+   host, and port with `ClientAddressResolver` (forwarding headers trusted only from `Forwarding.TrustedProxies`)
+2. **OPTIONS**: `GatewayService.OptionsRoute()` handles every OPTIONS request. A gateway CORS preflight is
+   answered (204) from the effective `CorsPolicy` (endpoint `Cors` or global `Cors`) when enabled; otherwise an
+   OPTIONS that matches an endpoint OPTIONS route is proxied, else 204 with `Allow` and no CORS headers
+3. **Endpoint Matching**: `RouteMatcher.FindEndpoint(endpoints, method, url, facts)`: only endpoints that serve
+   `facts.ListenerId` (`ApiEndpoint.ServesListener`: empty `Listeners` serves every listener), then host tiers (exact,
    wildcard, any; endpoints with `MatchConditions` first within a tier), then path precedence (non-catch-all
    in configuration order, then the most specific catch-all). No match → 400
 4. **IP Filter** → 403 `Forbidden`
@@ -395,8 +414,9 @@ gateway-only (the management API rejects them); credential/user changes through 
 
 Breaking in v6: gateway routes get no CORS headers unless a `CorsPolicy` is enabled (endpoint `Cors`, else
 global `SwitchboardSettings.Cors`, disabled by default). `SwitchboardDaemon.RemoveDefaultCorsHeaders` strips
-Watson's stock `Access-Control-*` default headers; management API and OpenAPI responses still receive
-`Access-Control-Allow-Origin: *` through a PreRouting hook (`PreRoutingAsync`, which also buffers non-gRPC HTTP/2 and HTTP/3 request bodies).
+Watson's stock `Access-Control-*` default headers; management API and OpenAPI responses (on the management listener)
+still receive `Access-Control-Allow-Origin: *` through its pre-routing hook (`ManagementPreRoutingAsync`, which also
+answers ACME challenges when its TLS is off and buffers request bodies). Unknown paths there are `404`.
 
 ## Coding Standards
 
@@ -509,6 +529,7 @@ Configuration files follow this structure:
         }
       },
       "OriginServers": ["server1", { "Identifier": "server2", "Priority": 1 }],  // strings or mapping objects
+      "Listeners": [],                 // HTTP listener IDs; empty serves every HTTP listener
       // v6 policies (all optional; see POLICIES.md)
       "Hosts": [],
       "MatchConditions": [],
@@ -545,11 +566,13 @@ Configuration files follow this structure:
     }
   ],
   "BlockedHeaders": ["connection", "host"],  // Global blocked headers
-  "Webserver": {
-    "Hostname": "localhost",
-    "Port": 8000,
-    "Ssl": { "Enable": false }
+  "Listeners": {
+    "Http": [ { "Id": "default", "Hostname": "localhost", "Port": 8000, "Ssl": { "Enable": false } } ],
+    "Tcp": [],
+    "ShutdownTimeoutMs": 10000
   },
+  "Management": { "Enable": true, "Hostname": "localhost", "Port": 9000, "Ssl": { "Enable": false } },
+  // "Webserver" (v6) is deprecated: applied to the Management bind settings with a warning
   "Forwarding": { "TrustedProxies": [] },
   "Cors": { "Enabled": false },
   "ErrorResponses": [],

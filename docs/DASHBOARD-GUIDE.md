@@ -26,7 +26,7 @@ docker compose -f compose.sqlite.yaml up -d
 ```
 
 This starts:
-- **Switchboard Server** at `http://localhost:8000`
+- **Switchboard Server** at `http://localhost:8000` (gateway) and `http://localhost:9000` (management API)
 - **Web Dashboard** at `http://localhost:3000`
 
 The images are `jchristn77/switchboard:v6.0.1` and `jchristn77/switchboard-ui:v6.0.1`.
@@ -47,7 +47,7 @@ npm install
 npm run dev
 ```
 
-The dashboard will be available at `http://localhost:5173`. The dev server proxies `/_sb` to `http://localhost:8000`.
+The dashboard will be available at `http://localhost:5173`. The dev server proxies `/_sb` to `http://localhost:9000` (the management listener).
 
 #### Production Build
 
@@ -61,7 +61,7 @@ The built files will be in `dashboard/dist/` and can be served by any static fil
 ### Connecting to Switchboard
 
 1. Open the dashboard in your browser
-2. Enter your Switchboard server URL (e.g., `http://localhost:8000`)
+2. Enter your Switchboard management URL (e.g., `http://localhost:9000`; since v7 the management API has its own port, `Management.Port`)
 3. Choose how to sign in:
    - **Email & password** (the default) - Enter the email address or username and the password of a user who has a password, then click **Sign in**. The server issues a session token. On a fresh install, use email `admin@switchboard` and password `password`. The dashboard then suggests choosing a new password; click **Skip for now** to go straight to the dashboard and change it later from the user menu
    - **Access token** - Enter a bearer token: the admin token (configured in `sb.json` as `Management.AdminToken`, default: `sbadmin`) or a credential's bearer token, then click **Connect**
@@ -69,7 +69,7 @@ The built files will be in `dashboard/dist/` and can be served by any static fil
 The default credentials (`admin@switchboard` / `password`, and the token `sbadmin`) are public. Change the password on the **Users** page (or from the user menu) and replace the admin token before exposing Switchboard.
 
 **Docker Default Credentials:**
-- Server URL: `http://localhost:8000`
+- Server URL: `http://localhost:9000`
 - Admin Token: `sbadmin` (from `sb.sqlite.json`)
 
 The URL and token (or session token) are stored in the browser's local storage so the session is restored on the next visit. The dashboard remembers which sign-in method you used last. Use the log out button in the top bar to clear them; for a password sign-in this also ends the session on the server.
@@ -283,6 +283,7 @@ Policy badges:
    - **Timeout (ms)** - Overall request timeout
    - **Max Request Body Size (bytes)**
    - **Max Retries** and **Retry on 5xx** - Retry failed idempotent requests against other origins
+   - **Listeners** - The HTTP listeners (by ID) the endpoint serves. None selected serves every HTTP listener. The checkboxes list this server's listeners; type an ID to add one that only another instance sharing the database runs (shown as "not on this server")
    - **Sticky sessions** and **Sticky Session Header**
    - **Block HTTP/1.0 requests**, **Include auth context header**, **Auth Context Header**, **Use global blocked headers**
 3. Optionally set policies on the **Policies** tab (see [Endpoint Policies](#endpoint-policies))
@@ -473,7 +474,8 @@ Settings is one scrolling page. Each field is marked **Restart required** or **A
 
 Sections:
 
-- **Webserver** - Hostname, port, SSL/TLS, **Require client certificates (mutual TLS)**, **Enable HTTP/2**, **Enable HTTP/3**, and **Enable HTTP/2 cleartext (h2c)**. All need a restart
+- **Management listener** - Hostname, port, SSL/TLS, and **Require client certificates (mutual TLS)** of the management API's own listener. All need a restart
+- **Gateway listeners** - Read-only list of the HTTP and TCP listeners (`Listeners` in `sb.json`: ID, type, address). Edit them in `sb.json` and restart
 - **Logging** - Minimum severity, console logging, colored output, log directory and filename
 - **Database** - Type (SQLite or PostgreSQL) and connection fields
 - **Management** - Enable, base path, admin token, require authentication

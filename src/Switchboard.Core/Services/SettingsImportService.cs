@@ -426,6 +426,7 @@ namespace Switchboard.Core.Services
             };
             config.PreserveHost = endpoint.PreserveHost;
             PolicyCloner.CopyEndpointPolicies(endpoint, config);
+            config.Listeners = new List<string>(endpoint.Listeners);
             return config;
         }
 

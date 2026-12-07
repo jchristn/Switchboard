@@ -112,8 +112,10 @@
                 Console.WriteLine("Settings file " + Constants.SettingsFile + " does not exist, creating");
                 _Settings = new SwitchboardSettings();
 
-                _Settings.Webserver.Port = 8000;
-                _Settings.Webserver.Ssl.Enable = false;
+                // Gateway traffic on port 8000, the management API and dashboard backend on port 9000.
+                _Settings.Listeners.Http.Add(new Switchboard.Core.Settings.HttpListenerSettings("default", "localhost", 8000));
+                _Settings.Management.Hostname = "localhost";
+                _Settings.Management.Port = 9000;
 
                 _Settings.Database.Type = Core.Database.DatabaseTypeEnum.Sqlite;
                 _Settings.Database.Filename = "sb.db";

@@ -506,8 +506,8 @@ namespace Test.Shared
                         {
                             if (h2c)
                             {
-                                settings.Webserver.Protocols.EnableHttp2 = true;
-                                settings.Webserver.Protocols.EnableHttp2Cleartext = true;
+                                settings.Listeners.Http[0].Protocols.EnableHttp2 = true;
+                                settings.Listeners.Http[0].Protocols.EnableHttp2Cleartext = true;
                             }
                             ApiEndpoint ep = V6IntKit.Endpoint("big", list[0].Name, "/{*rest}");
                             V6IntKit.Routes(ep, "PUT", "/{*rest}");

@@ -65,15 +65,18 @@ RUN curl -fsSL -o /tmp/packages-microsoft-prod.deb "https://packages.microsoft.c
 
 WORKDIR /app
 COPY --from=publish /app/publish .
+# 8000: the default gateway listener (Listeners.Http). 9000: the management API, OpenAPI, and Swagger UI
+# (Management.Port).
 EXPOSE 8000
+EXPOSE 9000
 
 # Health check
-# At startup Switchboard writes the URL of its liveness route (/_sb/health, answered whatever the management API
-# setting is) to SWITCHBOARD_HEALTHCHECK_FILE, with the configured port and http or https, so the check follows
-# Webserver.Port and TLS. -k because a certificate names the public host, not 127.0.0.1. Until the file exists
-# (startup), the default port is tried.
+# At startup Switchboard writes the URL of its liveness route (/_sb/health, answered on every listener) to
+# SWITCHBOARD_HEALTHCHECK_FILE: the management listener, or the first gateway listener when management is off, on
+# 127.0.0.1 with its port and http or https. -k because a certificate names the public host, not 127.0.0.1. Until the
+# file exists (startup), the default management port is tried.
 ENV SWITCHBOARD_HEALTHCHECK_FILE=/tmp/switchboard-health-url
-HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=2 \
-    CMD curl -fsk "$(cat /tmp/switchboard-health-url 2>/dev/null || echo http://127.0.0.1:8000/_sb/health)" || exit 1
+HEALTHCHECK --interval=5s --timeout=5s --start-period=10s --retries=2 \
+    CMD curl -fsk "$(cat /tmp/switchboard-health-url 2>/dev/null || echo http://127.0.0.1:9000/_sb/health)" || exit 1
 
 ENTRYPOINT ["dotnet", "Switchboard.Server.dll"]

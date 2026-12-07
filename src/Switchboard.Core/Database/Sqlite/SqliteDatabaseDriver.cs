@@ -263,6 +263,7 @@ namespace Switchboard.Core.Database.Sqlite
                     sticky_session_header TEXT,
                     max_retries INTEGER NOT NULL DEFAULT 0,
                     retry_on_5xx INTEGER NOT NULL DEFAULT 1,
+                    listeners TEXT,
                     created_utc TEXT NOT NULL,
                     modified_utc TEXT
                 );
@@ -389,6 +390,8 @@ namespace Switchboard.Core.Database.Sqlite
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('api_endpoints') WHERE name='policies_json'", "ALTER TABLE api_endpoints ADD COLUMN policies_json TEXT", token).ConfigureAwait(false);
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('origin_servers') WHERE name='policies_json'", "ALTER TABLE origin_servers ADD COLUMN policies_json TEXT", token).ConfigureAwait(false);
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('credentials') WHERE name='api_key_endpoints'", "ALTER TABLE credentials ADD COLUMN api_key_endpoints TEXT", token).ConfigureAwait(false);
+            // v7.0.0: the HTTP listeners an endpoint serves (JSON list; NULL or empty serves every listener).
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('api_endpoints') WHERE name='listeners'", "ALTER TABLE api_endpoints ADD COLUMN listeners TEXT", token).ConfigureAwait(false);
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('endpoint_origin_mappings') WHERE name='weight'", "ALTER TABLE endpoint_origin_mappings ADD COLUMN weight INTEGER NOT NULL DEFAULT 100", token).ConfigureAwait(false);
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('endpoint_origin_mappings') WHERE name='priority'", "ALTER TABLE endpoint_origin_mappings ADD COLUMN priority INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('endpoint_origin_mappings') WHERE name='canary_header'", "ALTER TABLE endpoint_origin_mappings ADD COLUMN canary_header TEXT", token).ConfigureAwait(false);
@@ -968,6 +971,7 @@ namespace Switchboard.Core.Database.Sqlite
                     values["sticky_session_header"] = e.StickySessionHeader;
                     values["max_retries"] = e.MaxRetries;
                     values["retry_on_5xx"] = e.RetryOn5xx ? 1 : 0;
+                    values["listeners"] = PolicyCloner.Serialize(e.Listeners);
                     values["policies_json"] = EndpointPolicySet.ToJson(e);
                     values["created_utc"] = e.CreatedUtc.ToString("o");
                     values["modified_utc"] = e.ModifiedUtc?.ToString("o");
@@ -1179,6 +1183,7 @@ namespace Switchboard.Core.Database.Sqlite
                 if (!reader.IsDBNull(reader.GetOrdinal("modified_utc")))
                     e.ModifiedUtc = DateTime.Parse(reader.GetString(reader.GetOrdinal("modified_utc")));
                 EndpointPolicySet.ApplyJson(ReadNullableString(reader, "policies_json"), e);
+                e.Listeners = PolicyCloner.Deserialize<List<string>>(ReadNullableString(reader, "listeners")) ?? new List<string>();
                 return (e as T)!;
             }
 

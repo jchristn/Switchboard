@@ -34,7 +34,7 @@ server-side of its own — everything it shows comes from the API. The user guid
 
 ```bash
 npm install
-npm run dev        # Vite dev server on :5173, proxying /_sb to http://localhost:8000
+npm run dev        # Vite dev server on :5173, proxying /_sb to http://localhost:9000 (the management listener)
 npm run build      # production build into dist/
 npm run preview    # serve the production build
 npm run lint       # eslint, zero-warning gate
@@ -49,7 +49,7 @@ To build the Docker image (nginx serving `dist/`):
 docker build -t jchristn77/switchboard-ui:v6.0.1 .
 ```
 
-The dev server proxies the management API, so point a Switchboard server at `localhost:8000` (or
+The dev server proxies the management API, so point a Switchboard server's management listener at `localhost:9000` (the default `Management.Port`; or
 change the proxy target in `vite.config.js`) and sign in with email `admin@switchboard` and password
 `password`, or with the admin token `sbadmin` (the defaults on a fresh install).
 

@@ -1163,7 +1163,7 @@ namespace Test.Shared
 
         private static async Task<Resp> Send(ProxyHarness h, string method, string path, string? body, params string[] headers)
         {
-            using (HttpRequestMessage req = new HttpRequestMessage(new HttpMethod(method), h.Url(path)))
+            using (HttpRequestMessage req = new HttpRequestMessage(new HttpMethod(method), h.UrlForPath(path)))
             {
                 for (int i = 0; i + 1 < headers.Length; i += 2)
                     req.Headers.TryAddWithoutValidation(headers[i], headers[i + 1]);

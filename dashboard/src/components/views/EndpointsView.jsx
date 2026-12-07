@@ -41,6 +41,11 @@ import { useFormatters } from '../../hooks/useFormatters';
 import { MAX_RESULTS_CEILING } from '../../utils/enumeration';
 import { endpointLookup, originLookup, clearLookupCache } from '../../utils/lookups';
 import { createdColumn } from './columns';
+import EndpointListenersPicker, {
+  httpListenersFromSettings,
+  LISTENER_ID_PATTERN,
+  MAX_ENDPOINT_LISTENERS,
+} from '../policies/EndpointListenersPicker';
 
 // Routes shown inline per endpoint in the master table; the cell asks for this many and shows "+N" for the
 // rest using the server's TotalRecords.
@@ -113,6 +118,7 @@ const EMPTY_ENDPOINT = {
   captureResponseBody: false,
   maxCaptureRequestBodySize: 65536,
   maxCaptureResponseBodySize: 65536,
+  listeners: [],
 };
 
 // General numeric fields with the ranges the server accepts: [field, min, max, label key].
@@ -157,6 +163,7 @@ export function endpointToForm(e) {
     captureResponseBody: boolOr(e.captureResponseBody, d.captureResponseBody),
     maxCaptureRequestBodySize: e.maxCaptureRequestBodySize ?? d.maxCaptureRequestBodySize,
     maxCaptureResponseBodySize: e.maxCaptureResponseBodySize ?? d.maxCaptureResponseBodySize,
+    listeners: Array.isArray(e.listeners) ? e.listeners : [],
   };
 }
 
@@ -171,6 +178,11 @@ export function validateEndpointGeneral(form, t) {
   if (form.stickySessionEnabled && /[\s:]/.test(String(form.stickySessionHeader || '').trim())) {
     errors.push(t('endpoints.v.stickySessionHeader'));
   }
+  const listeners = Array.isArray(form.listeners) ? form.listeners : [];
+  if (listeners.length > MAX_ENDPOINT_LISTENERS) errors.push(t('endpoints.v.listenersMax', { max: MAX_ENDPOINT_LISTENERS }));
+  listeners
+    .filter((id) => !LISTENER_ID_PATTERN.test(String(id)))
+    .forEach((id) => errors.push(t('endpoints.v.listenerId', { id })));
   return errors;
 }
 
@@ -268,6 +280,23 @@ function EndpointsView() {
   const location = useLocation();
   const endpointsLookup = useMemo(() => endpointLookup(apiClient), [apiClient]);
   const originsLookup = useMemo(() => originLookup(apiClient), [apiClient]);
+
+  // HTTP listeners this server runs (GET /settings, Listeners.Http), for the endpoint listener picker. Null
+  // when the settings cannot be read; the picker then takes typed IDs only.
+  const [httpListeners, setHttpListeners] = useState(null);
+  useEffect(() => {
+    let cancelled = false;
+    Promise.resolve(apiClient.getSettings ? apiClient.getSettings() : null)
+      .then((settings) => {
+        if (!cancelled) setHttpListeners(httpListenersFromSettings(settings));
+      })
+      .catch(() => {
+        if (!cancelled) setHttpListeners(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [apiClient]);
 
   // ---- Master list (server-paged) ----
   const table = useServerTable({
@@ -775,7 +804,7 @@ function EndpointsView() {
             />
             {formTab === 'general' ? (
               <>
-                <EndpointFormFields form={form} setForm={setForm} disableIdentifier={!!editingGuid} t={t} />
+                <EndpointFormFields form={form} setForm={setForm} disableIdentifier={!!editingGuid} t={t} listeners={httpListeners} />
                 {!editingGuid && (
                   <p className="form-hint" title={t('endpoints.createHintTip')}>
                     {t('endpoints.createHint')}
@@ -914,6 +943,7 @@ function EndpointsView() {
                     readOnly={!isAdmin}
                     t={t}
                     idPrefix="ep-settings"
+                    listeners={httpListeners}
                   />
                 ) : (
                   <EndpointPolicyEditor
@@ -1000,7 +1030,7 @@ function EndpointsView() {
 
 // ---------------------------------------------------------------------------
 // Shared endpoint field set (create modal + settings tab).
-function EndpointFormFields({ form, setForm, disableIdentifier = false, readOnly = false, t, idPrefix = 'ep' }) {
+function EndpointFormFields({ form, setForm, disableIdentifier = false, readOnly = false, t, idPrefix = 'ep', listeners = null }) {
   const set = (patch) => setForm((prev) => ({ ...prev, ...patch }));
   const id = (name) => `${idPrefix}-${name}`;
   const bind = (key) => ({ value: form[key], onChange: (v) => set({ [key]: v }), disabled: readOnly });
@@ -1091,6 +1121,12 @@ function EndpointFormFields({ form, setForm, disableIdentifier = false, readOnly
           disabled={readOnly || !form.stickySessionEnabled}
         />
       </div>
+      <EndpointListenersPicker
+        value={form.listeners}
+        onChange={(v) => set({ listeners: v })}
+        available={listeners}
+        readOnly={readOnly}
+      />
       <div className="form-checks">
         <CheckField label={t('endpoints.retryOn5xx')} tip={t('endpoints.retryOn5xxTip')} {...check('retryOn5xx')} />
         <CheckField
@@ -1200,6 +1236,7 @@ EndpointFormFields.propTypes = {
   readOnly: PropTypes.bool,
   t: PropTypes.func.isRequired,
   idPrefix: PropTypes.string,
+  listeners: PropTypes.array,
 };
 
 // ---------------------------------------------------------------------------

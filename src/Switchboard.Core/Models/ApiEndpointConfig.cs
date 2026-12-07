@@ -364,6 +364,19 @@ namespace Switchboard.Core.Models
         /// </summary>
         public HistoryPolicy? History { get; set; } = null;
 
+        /// <summary>
+        /// Identifiers of the HTTP listeners (<c>Listeners.Http[].Id</c>) this endpoint serves. Empty (the default) serves
+        /// every HTTP listener. A listener this instance does not have is not an error: the endpoint is inactive on such an
+        /// instance. Stored in the <c>listeners</c> column. At most 64 entries
+        /// (<see cref="Switchboard.Core.Policies.PolicyValidator.MaxListeners"/>); the management API rejects more with 400.
+        /// Null sets an empty list. Never null.
+        /// </summary>
+        public List<string> Listeners
+        {
+            get => _Listeners;
+            set => _Listeners = value ?? new List<string>();
+        }
+
 #nullable restore
 
         #endregion
@@ -383,6 +396,7 @@ namespace Switchboard.Core.Models
         private CompressionPolicy _Compression = new CompressionPolicy();
         private CachePolicy _Cache = new CachePolicy();
         private List<PinningRule> _PinningRules = new List<PinningRule>();
+        private List<string> _Listeners = new List<string>();
 #nullable restore
 
         private string _Identifier = Guid.NewGuid().ToString();

@@ -81,7 +81,11 @@
         }
 
         /// <summary>
-        /// Webserver settings.
+        /// Deprecated in v7. Before v7 this section configured the single web server that carried both gateway and
+        /// management traffic. It is still read, as the management listener's bind and Watson settings (see
+        /// <see cref="ApplyLegacyWebserver"/>), with a warning at startup; it no longer carries gateway traffic, which
+        /// <see cref="Listeners"/> configures. Use <c>Management.Hostname</c>, <c>Management.Port</c>, and
+        /// <c>Management.Ssl</c> instead. Default is null (absent). Restart required.
         /// </summary>
         public WebserverSettings Webserver
         {
@@ -91,8 +95,25 @@
             }
             set
             {
-                if (value == null) throw new ArgumentNullException(nameof(Webserver));
                 _Webserver = value;
+            }
+        }
+
+        /// <summary>
+        /// The sockets that carry proxied traffic: HTTP listeners and TCP listeners. Endpoints name the listeners they
+        /// serve. When endpoints are configured, at least one HTTP listener is required. Default is no listeners. Never
+        /// null. Restart required.
+        /// </summary>
+        public ListenersSettings Listeners
+        {
+            get
+            {
+                return _Listeners;
+            }
+            set
+            {
+                if (value == null) value = new ListenersSettings();
+                _Listeners = value;
             }
         }
 
@@ -298,7 +319,8 @@
         private LoggingSettings _Logging = new LoggingSettings();
         private List<ApiEndpoint> _Endpoints = new List<ApiEndpoint>();
         private List<OriginServer> _Origins = new List<OriginServer>();
-        private WebserverSettings _Webserver = new WebserverSettings();
+        private WebserverSettings _Webserver = null;
+        private ListenersSettings _Listeners = new ListenersSettings();
         private OpenApiDocumentSettings _OpenApi = new OpenApiDocumentSettings();
         private DatabaseSettings _Database = new DatabaseSettings();
         private ManagementSettings _Management = new ManagementSettings();
@@ -342,6 +364,55 @@
         #endregion
 
         #region Public-Methods
+
+        /// <summary>
+        /// Read a legacy <see cref="Webserver"/> section as the management listener's bind settings: its
+        /// <c>Hostname</c>, <c>Port</c>, and <c>Ssl</c> fill each of <c>Management.Hostname</c>, <c>Management.Port</c>,
+        /// and <c>Management.Ssl</c> that the settings did not set. A value set in <c>Management</c> wins. Safe to call
+        /// more than once.
+        /// </summary>
+        /// <returns>The deprecation warning to log (naming the replacement, and saying when <c>Management.Port</c>
+        /// overrides <c>Webserver.Port</c>), or null when there is no <see cref="Webserver"/> section.</returns>
+        public string ApplyLegacyWebserver()
+        {
+            if (_Webserver == null) return null;
+
+            string warning = "the Webserver section is deprecated: in v7 it only sets the management listener's address, "
+                + "port, and TLS (use Management.Hostname, Management.Port, and Management.Ssl instead), and gateway traffic "
+                + "is served by Listeners.Http; see docs/V6_TO_V7_MIGRATION.md";
+
+            if (_Management.PortSpecified)
+            {
+                if (_Management.Port != _Webserver.Port)
+                    warning += ". Both Management.Port (" + _Management.Port + ") and Webserver.Port (" + _Webserver.Port
+                        + ") are set; Management.Port is used";
+            }
+            else
+            {
+                _Management.Port = _Webserver.Port;
+            }
+
+            if (!_Management.HostnameSpecified) _Management.Hostname = _Webserver.Hostname;
+            if (!_Management.SslSpecified && _Webserver.Ssl != null) _Management.Ssl = _Webserver.Ssl;
+            return warning;
+        }
+
+        /// <summary>
+        /// Build the Watson settings for the management listener: the legacy <see cref="Webserver"/> section when there is
+        /// one (keeping its protocol, IO, header, and access control settings), otherwise Watson's defaults, with
+        /// <c>Hostname</c>, <c>Port</c>, and <c>Ssl</c> taken from <see cref="Management"/>. The returned object shares
+        /// <c>Management.Ssl</c>, so a certificate assigned to one is seen by the other. Call
+        /// <see cref="ApplyLegacyWebserver"/> first.
+        /// </summary>
+        /// <returns>Web server settings. Never null.</returns>
+        public WebserverSettings BuildManagementWebserverSettings()
+        {
+            WebserverSettings web = _Webserver ?? new WebserverSettings();
+            web.Hostname = String.IsNullOrWhiteSpace(_Management.Hostname) ? "*" : _Management.Hostname;
+            web.Port = _Management.Port < 0 ? 0 : _Management.Port;
+            web.Ssl = _Management.Ssl;
+            return web;
+        }
 
         #endregion
 

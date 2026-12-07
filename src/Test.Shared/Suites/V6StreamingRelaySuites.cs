@@ -389,14 +389,17 @@ namespace Test.Shared
                     Check.Equal(0, o[0].RequestCount, "the origin was not called");
 
                     V6Response other = await V6IntKit.GetAsync(h, "/_sb/v1.0/health").ConfigureAwait(false);
-                    Check.Contains(other.Body, "ok GET /_sb/v1.0/health", "the management path goes to the catch-all route (management is off)");
+                    Check.Contains(other.Body, "ok GET /_sb/v1.0/health", "the management path goes to the catch-all route (gateway listeners never serve management routes)");
                 }),
                 Raw(s, "ManagementOn", "With the management API on (authentication required), /_sb/health still answers 200 without credentials", 1, null, async (h, o) =>
                 {
                     V6Response live = await V6IntKit.GetAsync(h, "/_sb/health").ConfigureAwait(false);
                     Check.Equal(200, live.Status, "liveness");
                     Check.Equal("OK", live.Body, "liveness body");
-                    Check.Equal(401, (await V6IntKit.GetAsync(h, "/_sb/v1.0/health").ConfigureAwait(false)).Status, "the management health route still requires credentials");
+                    V6Response mgmtLive = await V6IntKit.SendUrlAsync(h.ManagementUrl("/_sb/health"), System.Net.Http.HttpMethod.Get, null, null).ConfigureAwait(false);
+                    Check.Equal(200, mgmtLive.Status, "liveness on the management listener");
+                    Check.Equal("OK", mgmtLive.Body, "management liveness body");
+                    Check.Equal(401, (await V6IntKit.SendUrlAsync(h.ManagementUrl("/_sb/v1.0/health"), System.Net.Http.HttpMethod.Get, null, null).ConfigureAwait(false)).Status, "the management health route still requires credentials");
                     Check.Equal(0, o[0].RequestCount, "the origin was not called");
                 }, management: true),
                 Raw(s, "ManagementAtSb", "A management API based at /_sb does not take over /_sb/health: GET and HEAD answer 200 without credentials", 1, null, async (h, o) =>
@@ -405,6 +408,10 @@ namespace Test.Shared
                     Check.Equal(200, live.Status, "GET");
                     Check.Equal("OK", live.Body, "the liveness route, not the management one");
                     Check.Equal(200, (await V6IntKit.SendAsync(h, System.Net.Http.HttpMethod.Head, "/_sb/health", null, null).ConfigureAwait(false)).Status, "HEAD");
+                    V6Response mgmtLive = await V6IntKit.SendUrlAsync(h.ManagementUrl("/_sb/health"), System.Net.Http.HttpMethod.Get, null, null).ConfigureAwait(false);
+                    Check.Equal(200, mgmtLive.Status, "GET on the management listener");
+                    Check.Equal("OK", mgmtLive.Body, "the liveness route on the management listener, not the management one");
+                    Check.Equal(200, (await V6IntKit.SendUrlAsync(h.ManagementUrl("/_sb/health"), System.Net.Http.HttpMethod.Head, null, null).ConfigureAwait(false)).Status, "HEAD on the management listener");
                     Check.Equal(0, o[0].RequestCount, "the origin was not called");
                 }, management: true, configureSettings: st => st.Management.BasePath = "/_sb/"),
             };
@@ -537,7 +544,7 @@ namespace Test.Shared
                     {
                         await h.StartAsync(ct).ConfigureAwait(false);
                         string basePath = h.Settings.Management.BasePath.TrimEnd('/');
-                        RawHttpExchange x = await RawHttpExchange.SendAsync(h.ProxyPort, "GET", basePath + "/endpoints").ConfigureAwait(false);
+                        RawHttpExchange x = await RawHttpExchange.SendAsync(h.ManagementPort, "GET", basePath + "/endpoints").ConfigureAwait(false);
                         Check.Equal("no-cache", String.Join(" | ", x.Values("Cache-Control")), "management response (status " + x.Status + ")");
                     }
                     finally
@@ -631,8 +638,8 @@ namespace Test.Shared
                         {
                             if (h2cListener)
                             {
-                                settings.Webserver.Protocols.EnableHttp2 = true;
-                                settings.Webserver.Protocols.EnableHttp2Cleartext = true;
+                                settings.Listeners.Http[0].Protocols.EnableHttp2 = true;
+                                settings.Listeners.Http[0].Protocols.EnableHttp2Cleartext = true;
                             }
                             ApiEndpoint ep;
                             if (endpointJson)
@@ -729,8 +736,8 @@ namespace Test.Shared
                     {
                         if (clientH2c)
                         {
-                            settings.Webserver.Protocols.EnableHttp2 = true;
-                            settings.Webserver.Protocols.EnableHttp2Cleartext = true;
+                            settings.Listeners.Http[0].Protocols.EnableHttp2 = true;
+                            settings.Listeners.Http[0].Protocols.EnableHttp2Cleartext = true;
                         }
                         ApiEndpoint ep = V6IntKit.Endpoint("h2", "h2origin", "/{*rest}");
                         settings.Endpoints.Clear();

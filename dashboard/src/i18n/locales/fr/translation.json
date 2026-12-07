@@ -157,6 +157,8 @@
     "connect": "Se connecter",
     "connecting": "Connexion…",
     "serverUrlTip": "URL de base de l'API de gestion du serveur Switchboard, p. ex. http://localhost:8000 ; le tableau de bord communique avec /_sb/v1.0 sous cette URL.",
+    "failed": "Connexion impossible. Vérifiez l'URL et le jeton.",
+    "serverUrlTip": "URL de base de l'API de gestion du serveur Switchboard, p. ex. http://localhost:9000 ; le tableau de bord communique avec /_sb/v1.0 sous cette URL.",
     "tokenTip": "Clé d'accès bearer exigée par le serveur pour les appels à l'API de gestion ; collez le jeton d'administration configuré sur votre instance Switchboard. Il est stocké uniquement en local dans votre navigateur.",
     "showToken": "Afficher le jeton",
     "hideToken": "Masquer le jeton",
@@ -170,7 +172,7 @@
       "detailTip": "Détail technique renvoyé par le serveur ou le navigateur.",
       "httpStatus": "HTTP {{status}}",
       "invalidUrlTitle": "Cette URL de serveur n'est pas valide",
-      "invalidUrl": "Saisissez une URL complète commençant par http:// ou https://, par exemple http://localhost:8000.",
+      "invalidUrl": "Saisissez une URL complète commençant par http:// ou https://, par exemple http://localhost:9000.",
       "invalidUrlTip": "L'URL n'a pas pu être analysée ou utilise un schéma autre que http ou https.",
       "mixedContentTitle": "Bloqué : serveur HTTP depuis une page HTTPS",
       "mixedContent": "Ce tableau de bord est chargé en HTTPS ; le navigateur ne lui permet donc pas d'appeler un serveur en HTTP simple. Utilisez une URL de serveur en https:// ou ouvrez le tableau de bord en HTTP.",
@@ -663,7 +665,26 @@
     "telemetryProtocolHttpTip": "OTLP sur HTTP avec des charges utiles protobuf, généralement sur le port 4318 du collecteur. À utiliser lorsque gRPC est bloqué par un proxy ou un répartiteur de charge.",
     "blockedHeadersMoved": "Les en-têtes bloqués globaux sont gérés sur la page En-têtes bloqués, qui les pagine et les recherche sur le serveur.",
     "openBlockedHeaders": "Ouvrir En-têtes bloqués",
-    "openBlockedHeadersTip": "Accéder à la page En-têtes bloqués pour ajouter, rechercher ou supprimer des en-têtes de requête bloqués globalement."
+    "openBlockedHeadersTip": "Accéder à la page En-têtes bloqués pour ajouter, rechercher ou supprimer des en-têtes de requête bloqués globalement.",
+    "sectionManagementListener": "Listener d'administration",
+    "sectionManagementListenerTip": "Adresse et port de l'API d'administration, du document OpenAPI et de Swagger UI. Ils sont servis uniquement sur ce listener, jamais sur les listeners de la passerelle. Lu au démarrage.",
+    "fieldMgmtHostname": "Hôte d'administration",
+    "fieldMgmtHostnameTip": "Adresse d'écoute du listener d'administration : * pour toutes, ou un nom d'hôte ou une IP comme 127.0.0.1. Prend effet après un redémarrage.",
+    "fieldMgmtPort": "Port d'administration",
+    "fieldMgmtPortTip": "Port TCP du listener d'administration (1-65535, 9000 par défaut). Il doit différer de tous les ports des listeners de la passerelle. Pointez le tableau de bord sur ce port. Prend effet après un redémarrage.",
+    "fieldMgmtSslEnableTip": "Servir l'API d'administration en HTTPS. Prend effet après un redémarrage.",
+    "sectionListeners": "Listeners de la passerelle",
+    "sectionListenersTip": "Les listeners HTTP et TCP qui portent le trafic de la passerelle (Listeners dans sb.json). Les endpoints s'y rattachent par ID. Lu au démarrage.",
+    "listenersNone": "Aucun listener configuré. Le trafic de la passerelle nécessite au moins un listener HTTP.",
+    "listenersNoneTip": "Ajoutez des entrées à Listeners.Http dans sb.json et redémarrez le serveur.",
+    "listenersColId": "ID",
+    "listenersColIdTip": "ID du listener auquel les endpoints se réfèrent.",
+    "listenersColKind": "Type",
+    "listenersColKindTip": "HTTP, HTTPS (TLS activé) ou TCP.",
+    "listenersColAddress": "Adresse",
+    "listenersColAddressTip": "Adresse et port liés.",
+    "listenersEdit": "Modifiez les listeners dans sb.json (ou la vue JSON) puis redémarrez le serveur.",
+    "listenersEditTip": "Les listeners sont lus au démarrage du serveur ; les changements nécessitent un redémarrage."
   },
   "wizard": {
     "title": "Assistant de configuration",
@@ -1059,7 +1080,9 @@
     "sectionCaptureTip": "Ce que la base de l'historique des requêtes stocke pour le trafic de ce point de terminaison. Chaque option est combinée par OU avec les paramètres globaux de l'historique des requêtes et ceux de l'origine. Nécessite que l'historique des requêtes soit activé.",
     "v": {
       "authContextHeader": "Le nom de l'en-tête de contexte d'authentification ne doit contenir ni espaces ni deux-points.",
-      "stickySessionHeader": "Le nom de l'en-tête de session persistante ne doit contenir ni espaces ni deux-points."
+      "stickySessionHeader": "Le nom de l'en-tête de session persistante ne doit contenir ni espaces ni deux-points.",
+      "listenerId": "L'ID de listener '{{id}}' n'est pas valide : utilisez des lettres, chiffres, - et _ (64 caractères au plus).",
+      "listenersMax": "Un endpoint peut nommer au plus {{max}} listeners."
     },
     "lbTip": {
       "roundRobin": "Round Robin : parcourt tour à tour les origines disponibles. Ignore le poids.",
@@ -1153,7 +1176,19 @@
     "originOptionTip": "Attacher {{name}} à ce point de terminaison avec les valeurs de poids, de priorité et de canary indiquées à droite.",
     "originAlreadyMappedTip": "{{name}} est déjà attaché à ce point de terminaison.",
     "preserveHost": "Conserver le Host du client",
-    "preserveHostTip": "Envoie à l'origine l'en-tête Host du client (ou :authority en HTTP/2) sans modification, au lieu de l'hôte et du port de l'origine. Une règle d'en-tête qui définit Host reste prioritaire. Les origines TLS gardent leur propre nom de serveur pour le SNI et la vérification du certificat. Désactivé par défaut."
+    "preserveHostTip": "Envoie à l'origine l'en-tête Host du client (ou :authority en HTTP/2) sans modification, au lieu de l'hôte et du port de l'origine. Une règle d'en-tête qui définit Host reste prioritaire. Les origines TLS gardent leur propre nom de serveur pour le SNI et la vérification du certificat. Désactivé par défaut.",
+    "listeners": "Listeners",
+    "listenersTip": "Listeners HTTP servis par cet endpoint, par ID. Laissez vide pour servir tous les listeners HTTP. Un ID que ce serveur n'exécute pas est conservé ; l'endpoint est inactif ici si aucun de ses listeners n'existe.",
+    "listenersAll": "Aucun listener sélectionné : l'endpoint sert tous les listeners HTTP.",
+    "listenersSome": "Listeners sélectionnés : {{count}}",
+    "listenerOptionTip": "Servir cet endpoint sur le listener {{id}} ({{address}}).",
+    "listenerUnknown": "{{id}} (absent de ce serveur)",
+    "listenerUnknownTip": "Ce serveur n'a pas de listener {{id}}. Une autre instance partageant la base de données peut l'exécuter.",
+    "listenersNoneKnown": "La liste des listeners est illisible ; saisissez les ID ci-dessous.",
+    "listenersNoneKnownTip": "Les paramètres du serveur n'étaient pas disponibles, les listeners se saisissent donc par ID.",
+    "listenerAdd": "Ajouter un listener",
+    "listenerAddPlaceholder": "listener-id",
+    "listenerAddTip": "Ajoutez un ID de listener (lettres, chiffres, - et _, 64 caractères au plus), par exemple un listener d'une autre instance."
   },
   "users": {
     "title": "Utilisateurs",

@@ -76,7 +76,7 @@ the admin token, or a session or credential of a user with `IsAdmin`. Read-only 
 ### Example
 
 ```bash
-curl -H "Authorization: Bearer sbadmin" http://localhost:8000/_sb/v1.0/health
+curl -H "Authorization: Bearer sbadmin" http://localhost:9000/_sb/v1.0/health
 ```
 
 ### First-Time Setup and Default Credentials
@@ -105,12 +105,12 @@ may read but receives `403 Forbidden` (`AuthorizationFailed`) on a write; the se
 # Sign in with the default email and password; the response's Token is a session token
 curl -X POST -H "Content-Type: application/json" \
   -d '{ "Username": "admin@switchboard", "Password": "password" }' \
-  http://localhost:8000/_sb/v1.0/login
+  http://localhost:9000/_sb/v1.0/login
 
 # Change the password with that session
 curl -X PUT -H "Authorization: Bearer sbs_..." -H "Content-Type: application/json" \
   -d '{ "CurrentPassword": "password", "NewPassword": "choose-a-long-password" }' \
-  http://localhost:8000/_sb/v1.0/me/password
+  http://localhost:9000/_sb/v1.0/me/password
 ```
 
 ### Postman
@@ -120,7 +120,7 @@ route. Its collection variables default to the credentials above:
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
-| `baseUrl` | `http://localhost:8000/_sb/v1.0` | Management API base URL |
+| `baseUrl` | `http://localhost:9000/_sb/v1.0` | Management API base URL |
 | `accessToken` | `sbadmin` | Bearer token sent by every request |
 | `email` | `admin@switchboard` | Email (or username) for **Session > Login** |
 | `password` | `password` | Password for **Session > Login** |
@@ -136,8 +136,12 @@ the value of `sessionToken`.
 
 The default base path is `/_sb/v1.0/`. This can be configured via `Management.BasePath` in settings.
 
+Since v7 the management API is served on a listener of its own (`Management.Hostname`, `Management.Port`
+default 9000, `Management.Ssl`), never on the gateway listeners (`Listeners.Http`). A request for the base path
+on a gateway port is routed like any other gateway request.
+
 ```
-http://localhost:8000/_sb/v1.0/
+http://localhost:9000/_sb/v1.0/
 ```
 
 ---
@@ -176,14 +180,16 @@ consistent with the shapes documented here.
 | `GET /_sb/v1.0/swagger` | Interactive Swagger UI for the management API |
 | `GET /openapi.json` | The same document at the root, unless the gateway OpenAPI document uses that path |
 | `GET /swagger` | The same Swagger UI at the root, unless the gateway Swagger UI uses that path |
+| `GET`/`HEAD /_sb/health` | Liveness (`200 OK`, no authentication); answered on every listener |
 
 These endpoints do not require authentication, to allow API discovery and tooling integration. The
 base-path copies (under the management `BasePath`) are always available. When `OpenApi.Enable` is on and
 the gateway document or Swagger UI is configured at `/openapi.json` or `/swagger` (the defaults), the root
-paths serve the gateway's documentation and the management API's is only under the base path.
+paths serve the gateway's documentation and the management API's is only under the base path. All of these,
+including the gateway's document, are served on the management listener only (v7).
 
 ```
-http://localhost:8000/swagger
+http://localhost:9000/swagger
 ```
 
 ---
@@ -1125,8 +1131,9 @@ GET /_sb/v1.0/settings
 
 Returns the full server configuration with secrets (`Database.Password`, `Management.AdminToken`,
 `Management.SecretEncryptionKey`, `Telemetry.Otlp.Headers`, `AffinityCookieSecret`) masked as `"********"`. The top-level configuration objects
-are **PascalCase** (`Logging`, `Webserver`, `OpenApi`, `Database`, `Management`, `RequestHistory`, `Telemetry`,
-`Forwarding`, `Cors`, `ErrorResponses`, `AffinityCookieSecret`), plus two **camelCase** metadata arrays.
+are **PascalCase** (`Logging`, `Listeners`, `OpenApi`, `Database`, `Management`, `RequestHistory`, `Telemetry`,
+`Forwarding`, `Cors`, `ErrorResponses`, `AffinityCookieSecret`, and the deprecated `Webserver`, null unless the
+settings file has one), plus two **camelCase** metadata arrays.
 
 The unbounded configuration lists `Endpoints`, `Origins`, and `BlockedHeaders` are not included (since
 v6.0.0); read them page by page from `GET /endpoints`, `GET /origins`, and `GET /headers` (see
@@ -1162,7 +1169,10 @@ The `Management` block:
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `Management.Enable` | boolean | true | Serve the management API (restart required) |
+| `Management.Enable` | boolean | true | Serve the management API; false starts no management listener (restart required) |
+| `Management.Hostname` | string | `"*"` | Address the management listener binds (restart required) |
+| `Management.Port` | integer | 9000 | Port of the management listener, 1-65535; must differ from every listener port (restart required) |
+| `Management.Ssl` | object | TLS off | Watson `SslSettings` for the management listener (restart required) |
 | `Management.BasePath` | string | `"/_sb/v1.0/"` | Base path (restart required) |
 | `Management.AdminToken` | string | `"sbadmin"` | Static admin bearer token (secret; masked; applies immediately) |
 | `Management.RequireAuthentication` | boolean | true | Require a token on management routes (applies immediately) |
@@ -1171,6 +1181,17 @@ The `Management` block:
 
 Changing `Management.SecretEncryptionKey` (or losing it) does not affect authentication, but tokens stored
 under the old key can no longer be revealed (`409`) until their credentials are regenerated.
+
+The `Listeners` block (restart required; see the README, [Listeners](README.md#listeners)):
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `Listeners.Http` | array | `[]` | HTTP listeners: Watson `WebserverSettings` (`Hostname`, `Port`, `Ssl`, `Protocols`, `IO`, ...) plus `Id` (letters, digits, `-`, `_`, up to 64; unique across HTTP and TCP) |
+| `Listeners.Tcp` | array | `[]` | TCP listeners: `Id`, `IpAddress` (`"0.0.0.0"`), `Port`, `Backlog` (512, 1-65535), `MaxConnections` (0 for no limit), `KeepAlive` (true), `KeepAliveTimeSeconds` (60), `KeepAliveIntervalSeconds` (10), `KeepAliveRetryCount` (5), `NoDelay` (true). Validated; not yet served |
+| `Listeners.ShutdownTimeoutMs` | integer | 10000 | How long requests in flight get to finish at shutdown, ms (0-300000) |
+
+A deprecated v6 `Webserver` object, when present, sets the management listener's `Hostname`, `Port`, and `Ssl`
+for any of them `Management` does not set.
 
 The v6 policy settings apply immediately (they are read on every request). See
 [POLICIES.md](POLICIES.md#global-settings) for details.
@@ -1210,13 +1231,16 @@ PUT /_sb/v1.0/settings
 Accepts the full settings tree (send back the object from `GET /settings` with your edits; omitted
 sections are reset to their defaults). Runtime-editable fields (logging severity, request-history
 capture, blocked headers, management options, `Forwarding`, `Cors`, `ErrorResponses`,
-`AffinityCookieSecret`) apply immediately; restart-required fields (including `Webserver` protocol and TLS
-settings, the `ResponseCache` store, and the `SharedState` store) are persisted but take effect only after a restart. A masked secret value (`"********"`) is
+`AffinityCookieSecret`) apply immediately; restart-required fields (including `Listeners`, the management
+listener's `Management.Hostname`, `Management.Port`, and `Management.Ssl`, the `ResponseCache` store, and the `SharedState` store) are
+persisted but take effect only after a restart. `Listeners` and `Webserver` are replaced only when the body
+includes them. A masked secret value (`"********"`) is
 treated as "unchanged". The configuration-file `BlockedHeaders` list is replaced only when the body includes
 a `BlockedHeaders` member, so sending back a `GET /settings` response (which omits it) leaves it unchanged.
 
-Returns `400` with `Invalid settings: ...` when `Forwarding.TrustedProxies` contains an invalid address
-or has more than 256 entries, a `Cors` list has more than 128 entries,
+Returns `400` with `Invalid settings: ...` when the listeners or the management listener are invalid (the
+listener codes under [Configuration Validation](#configuration-validation)), when `Forwarding.TrustedProxies`
+contains an invalid address or has more than 256 entries, a `Cors` list has more than 128 entries,
 the global `Cors` policy is invalid (for example `*` with `AllowCredentials`), or `ErrorResponses` repeats a
 status code or uses an unknown template variable. Nothing is applied in that case.
 
@@ -1396,6 +1420,21 @@ Validates the current configuration, or a proposed one supplied in the request b
 | `InvalidOriginLabels` | error | An origin's `Labels` are invalid; one entry per problem, with `origin` |
 | `DuplicateOriginAddress` | warning | Two origin identifiers share the same hostname and port |
 | `SharedStateNotShared` | warning | An endpoint uses a `Shared` rate limit or learned affinity while `SharedState.Store` is `Memory`, so each instance keeps its own state; with `endpoint` |
+| `InvalidEndpointListeners` | error | An endpoint's `Listeners` is invalid (an ID that is not letters, digits, `-`, `_`; a duplicate; more than 64) |
+| `ListenerIdRequired` | error | A listener has no `Id`; with `listener` and `field` |
+| `ListenerIdInvalid` | error | A listener `Id` is not letters, digits, `-`, `_` (up to 64) |
+| `ListenerIdDuplicate` | error | Two listeners (HTTP or TCP) share an `Id`, ignoring case |
+| `ListenerPortInvalid` | error | A listener port is outside 1-65535 |
+| `ListenerAddressConflict` | error | Two listeners use the same port on overlapping addresses (`*`, `0.0.0.0`, and `::` overlap every address) |
+| `ManagementPortInvalid` | error | `Management.Port` is outside 1-65535 |
+| `ManagementPortConflict` | error | `Management.Port` equals a listener port |
+| `HttpListenersRequired` | error | Endpoints exist but `Listeners.Http` is empty |
+| `EndpointListenersNotFound` | warning | None of an endpoint's `Listeners` runs on this instance, so it is inactive here; with `endpoint` |
+| `EndpointListenerNotFound` | warning | One of an endpoint's `Listeners` does not run on this instance; with `endpoint` and `listener` |
+| `ListenerWithoutEndpoints` | warning | An HTTP listener serves no endpoint; with `listener` |
+
+The listener errors also stop startup, with a message naming the setting and
+[docs/V6_TO_V7_MIGRATION.md](docs/V6_TO_V7_MIGRATION.md).
 
 ---
 
@@ -1563,6 +1602,7 @@ A single health check result within the rolling history window.
 | `StickySessionHeader` | string | No | null | Header whose value is the affinity key; null uses client IP. Ignored when `Affinity.KeySource` is set |
 | `MaxRetries` | integer | No | 0 | Additional origins to try on failure, idempotent methods only (0 disables; max 10) |
 | `RetryOn5xx` | boolean | No | true | Treat an upstream 5xx as a retryable failure |
+| `Listeners` | string[] | No | `[]` | IDs of the HTTP listeners (`Listeners.Http`) this endpoint serves; empty serves every HTTP listener. At most 64; letters, digits, `-`, `_`. An ID this instance does not run is accepted (another instance sharing the database may run it); an endpoint with none of its listeners here is inactive here |
 | `BlockHttp10` | boolean | No | false | Block HTTP/1.0 requests |
 | `PreserveHost` | boolean | No | false | Send the client's `Host` (or `:authority`) to the origin instead of the origin's host and port. A request header rule that sets `Host` wins; TLS origins keep their own name for SNI and certificate checks. See [POLICIES.md](POLICIES.md#origin-host-header-and-preservehost) (v7.0.0) |
 | `MaxRequestBodySize` | integer (int64) | No | 536870912 | Maximum request body size in bytes (512 MiB); `0` for no limit. Values past 2 GiB are accepted |
@@ -1924,7 +1964,7 @@ Request bodies use PascalCase.
 #### 1. Create an Origin Server
 
 ```bash
-curl -X POST http://localhost:8000/_sb/v1.0/origins \
+curl -X POST http://localhost:9000/_sb/v1.0/origins \
   -H "Authorization: Bearer sbadmin" \
   -H "Content-Type: application/json" \
   -d '{
@@ -1940,7 +1980,7 @@ curl -X POST http://localhost:8000/_sb/v1.0/origins \
 #### 2. Create an API Endpoint
 
 ```bash
-curl -X POST http://localhost:8000/_sb/v1.0/endpoints \
+curl -X POST http://localhost:9000/_sb/v1.0/endpoints \
   -H "Authorization: Bearer sbadmin" \
   -H "Content-Type: application/json" \
   -d '{
@@ -1955,7 +1995,7 @@ The endpoint's `GUID` is derived from its `Identifier`; read it from the respons
 #### 3. Create Routes
 
 ```bash
-curl -X POST http://localhost:8000/_sb/v1.0/routes \
+curl -X POST http://localhost:9000/_sb/v1.0/routes \
   -H "Authorization: Bearer sbadmin" \
   -H "Content-Type: application/json" \
   -d '{
@@ -1967,7 +2007,7 @@ curl -X POST http://localhost:8000/_sb/v1.0/routes \
   }'
 
 # A catch-all route: everything under /api/files is sent to this endpoint
-curl -X POST http://localhost:8000/_sb/v1.0/routes \
+curl -X POST http://localhost:9000/_sb/v1.0/routes \
   -H "Authorization: Bearer sbadmin" \
   -H "Content-Type: application/json" \
   -d '{
@@ -1982,7 +2022,7 @@ curl -X POST http://localhost:8000/_sb/v1.0/routes \
 #### 4. Map Endpoint to Origin
 
 ```bash
-curl -X POST http://localhost:8000/_sb/v1.0/mappings \
+curl -X POST http://localhost:9000/_sb/v1.0/mappings \
   -H "Authorization: Bearer sbadmin" \
   -H "Content-Type: application/json" \
   -d '{
