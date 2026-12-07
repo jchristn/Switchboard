@@ -39,10 +39,10 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 | ID | Item | PepperX | Depends on | Status |
 |---|---|---|---|---|
 | C1 | CI and repository baseline | | | In progress: C1.4 open |
-| M1 | Management API on its own listener | | | In progress (2026-12-07) |
-| L1 | Listener settings model and validation | E1 | M1 | In progress (2026-12-07) |
-| L2 | One web server per HTTP listener | E1 | L1 | In progress (2026-12-07) |
-| L3 | Endpoints bound to listeners | E1 | L2 | In progress (2026-12-07) |
+| M1 | Management API on its own listener | | | Done (2026-12-07, bf4ae74) |
+| L1 | Listener settings model and validation | E1 | M1 | Done (2026-12-07, bf4ae74) |
+| L2 | One web server per HTTP listener | E1 | L1 | Done (2026-12-07, bf4ae74) |
+| L3 | Endpoints bound to listeners | E1 | L2 | Done (2026-12-07, bf4ae74) |
 | L4 | Listeners in the API, dashboard, and telemetry | E1 | L3 | Not started |
 | O1 | Origin `Type` | E2 | | Done (2026-12-07, 45163c0) |
 | O2 | Shared health and drain state (`HealthFrom`) | E2, E6 | O1 | Done (2026-12-07, 45163c0) |
@@ -349,34 +349,34 @@ Log:
 
 ### M1. Management API on its own listener
 
-Status: In progress · Depends on: none
+Status: Done · Depends on: none
 
 The management API, dashboard backend, management OpenAPI document, and Swagger UI move off the gateway port
 (D5, D6, D8, D9). This is the breaking change in v7.
 
-- [ ] M1.1 Add `Hostname`, `Port`, and `Ssl` to `ManagementSettings`, with documented defaults (`*`, `9000`, TLS
+- [x] M1.1 Add `Hostname`, `Port`, and `Ssl` to `ManagementSettings`, with documented defaults (`*`, `9000`, TLS
       off) and validation (port 1 to 65535).
-- [ ] M1.2 Read a `Webserver` section, when present, as the management bind settings. Log one deprecation
+- [x] M1.2 Read a `Webserver` section, when present, as the management bind settings. Log one deprecation
       warning at startup that names the replacement. If both sections set a port, `Management` wins and the
       warning says so.
-- [ ] M1.3 Start a dedicated web server for the management listener in `SwitchboardDaemon`. Register only
+- [x] M1.3 Start a dedicated web server for the management listener in `SwitchboardDaemon`. Register only
       management routes, the management OpenAPI and Swagger routes, and liveness on it.
-- [ ] M1.4 Remove the management and infrastructure paths from gateway route handling: `IsInfrastructurePath`,
+- [x] M1.4 Remove the management and infrastructure paths from gateway route handling: `IsInfrastructurePath`,
       the infrastructure branch in `PreRoutingAsync` (including `BufferRequestBodyAsync(ctx, !infrastructure)`),
       and the permissive CORS for infrastructure paths on gateway ports. Management CORS applies on the
       management listener only.
-- [ ] M1.5 Serve liveness (`Constants.LivenessPath`) on every listener (D8).
-- [ ] M1.6 Startup validation (D7, D9): refuse to start when endpoints exist and `Listeners.Http` is empty, or when
+- [x] M1.5 Serve liveness (`Constants.LivenessPath`) on every listener (D8).
+- [x] M1.6 Startup validation (D7, D9): refuse to start when endpoints exist and `Listeners.Http` is empty, or when
       the management port equals a listener port. The error names the setting and the upgrade guide.
-- [ ] M1.7 `Management.Enable = false` starts no management listener; the gateway listeners still run.
-- [ ] M1.11 Configuration reload from the database runs whether or not `Management.Enable` is true. Today the
+- [x] M1.7 `Management.Enable = false` starts no management listener; the gateway listeners still run.
+- [x] M1.11 Configuration reload from the database runs whether or not `Management.Enable` is true. Today the
       3-second poll only runs with management enabled, so a gateway-only instance never sees changes.
-- [ ] M1.8 Dashboard: the server URL defaults to the management port. Update the first-run and connection
+- [x] M1.8 Dashboard: the server URL defaults to the management port. Update the first-run and connection
       screens, `dashboard/README.md`, and the dashboard image's defaults.
-- [ ] M1.9 Docker: expose the management port in both Dockerfiles, every compose file, `run.sh`, and `run.bat`.
+- [x] M1.9 Docker: expose the management port in both Dockerfiles, every compose file, `run.sh`, and `run.bat`.
       Point the server container's healthcheck at liveness on `127.0.0.1` with `interval: 5s`, `retries: 2`
       (`REPOSITORY_REQUIREMENTS.md` 11). Update all `Docker/sb*.json` files and `Docker/factory`.
-- [ ] M1.10 Tests: the management API is not reachable on a gateway port; a gateway route on `/_sb/v1.0/x`,
+- [x] M1.10 Tests: the management API is not reachable on a gateway port; a gateway route on `/_sb/v1.0/x`,
       `/openapi.json`, and `/swagger` reaches the origin; liveness answers on both; the `Webserver` alias works
       and warns; each startup error in M1.6 fires.
 
@@ -388,67 +388,84 @@ Acceptance criteria:
 - No gateway listener answers a management route.
 
 Log:
+- 2026-12-07: merged (bf4ae74). `Management.Hostname`, `Port` (default 9000), `Ssl`. A `Webserver` section fills
+  each of Hostname, Port, and Ssl into `Management` only where `Management` does not set it; differing ports log
+  that `Management.Port` is used. The management listener answers unknown paths with 404, keeps permissive CORS,
+  and answers ACME challenges when its TLS is off. The Docker health check file points at the management
+  listener's liveness (or the first gateway listener when management is off), on 127.0.0.1. M1.11 test:
+  `GatewayOnlyPollsDatabase`. The dashboard's Settings page replaces the Webserver section (which had the
+  HTTP/2, HTTP/3, and h2c toggles) with a Management listener section; gateway listeners are listed read-only.
+  Upgrade guide started: `docs/V6_TO_V7_MIGRATION.md` (R1).
 
 ### L1. Listener settings model and validation
 
-Status: In progress · Depends on: M1
+Status: Done · Depends on: M1
 
-- [ ] L1.1 `ListenersSettings` with `Http` (`List<HttpListenerSettings>`) and `Tcp` (`List<TcpListenerSettings>`),
+- [x] L1.1 `ListenersSettings` with `Http` (`List<HttpListenerSettings>`) and `Tcp` (`List<TcpListenerSettings>`),
       one class per file, in `Switchboard.Core/Settings`.
-- [ ] L1.2 `HttpListenerSettings` with `Id`, `Hostname`, `Port`, and `Ssl`, plus the Watson protocol options v6
+- [x] L1.2 `HttpListenerSettings` with `Id`, `Hostname`, `Port`, and `Ssl`, plus the Watson protocol options v6
       already exposes through `Webserver` (HTTP/2, HTTP/3, mutual TLS, IO settings). Settings that
       Watson's own server settings already carry should be passed through, not copied field by field.
-- [ ] L1.3 `TcpListenerSettings` with `Id`, `IpAddress`, `Port`, `Backlog`, `MaxConnections`, `KeepAlive`
+- [x] L1.3 `TcpListenerSettings` with `Id`, `IpAddress`, `Port`, `Backlog`, `MaxConnections`, `KeepAlive`
       (with time and interval), and `NoDelay`, with documented defaults and ranges.
-- [ ] L1.4 Validation at startup and in `/config/validate`:
+- [x] L1.4 Validation at startup and in `/config/validate`:
   - an `Id` is required and unique across both lists (letters, digits, `-`, `_`);
   - no two listeners, and not the management listener, share an address and port;
   - the port is in range.
   Each failure has its own error code.
-- [ ] L1.5 Unit tests for every validation rule and for JSON round trips.
+- [x] L1.5 Unit tests for every validation rule and for JSON round trips.
 
 Acceptance criteria: an invalid listener configuration never reaches socket binding, and the error names the
 listener `Id` and the field.
 
 Log:
+- 2026-12-07: merged (bf4ae74). `Listeners.Http[]` are Watson settings plus `Id`. `Listeners.Tcp[]`: `Id`,
+  `IpAddress`, `Port`, `Backlog`, `MaxConnections`, `KeepAlive`, `KeepAliveTimeSeconds`, `KeepAliveIntervalSeconds`,
+  `KeepAliveRetryCount`, `NoDelay` (validated; served by T1). Error codes `ListenerIdRequired`, `ListenerIdInvalid`,
+  `ListenerIdDuplicate`, `ListenerPortInvalid`, `ListenerAddressConflict`, `ManagementPortInvalid`,
+  `ManagementPortConflict`, `HttpListenersRequired`. Suites `V7_ListenerValidation`, `V7_ListenerModel`.
 
 ### L2. One web server per HTTP listener
 
-Status: In progress · Depends on: L1
+Status: Done · Depends on: L1
 
-- [ ] L2.1 `SwitchboardDaemon` starts and stops one Watson server per HTTP listener. Each server has the same
+- [x] L2.1 `SwitchboardDaemon` starts and stops one Watson server per HTTP listener. Each server has the same
       gateway route handlers, and knows its listener `Id`.
-- [ ] L2.2 Expose the listener `Id` on the request context (`RequestFacts.ListenerId`), so routing, templates,
+- [x] L2.2 Expose the listener `Id` on the request context (`RequestFacts.ListenerId`), so routing, templates,
       match conditions, logging, and telemetry can use it.
-- [ ] L2.3 Per-listener TLS, including ACME-managed certificates. Resolve Q2, then serve HTTP-01 challenges as
+- [x] L2.3 Per-listener TLS, including ACME-managed certificates. Resolve Q2, then serve HTTP-01 challenges as
       decided.
-- [ ] L2.4 If one listener fails to bind, stop the listeners that already started, and report which listener
+- [x] L2.4 If one listener fails to bind, stop the listeners that already started, and report which listener
       failed and why.
-- [ ] L2.5 Shutdown stops accepting on every listener first, then waits for in-flight requests up to the
+- [x] L2.5 Shutdown stops accepting on every listener first, then waits for in-flight requests up to the
       existing shutdown timeout.
-- [ ] L2.6 Integration tests: two listeners on two ports serve independently; one listener with TLS and one
+- [x] L2.6 Integration tests: two listeners on two ports serve independently; one listener with TLS and one
       without; a bind failure is reported with the listener `Id`.
 
 Acceptance criteria: four HTTP listeners run in one process, and stopping the daemon closes all of them.
 
 Log:
+- 2026-12-07: merged (bf4ae74). New setting `Listeners.ShutdownTimeoutMs` (default 10000, 0 to 300000) for the
+  in-flight wait (L2.5). ACME no longer turns TLS on by itself: the certificate goes to every HTTP listener with
+  `Ssl.Enable` true and no `PfxCertificateFile`, and to the management listener on the same terms
+  (`Docker/sb.acme.json` updated; R1 must cover it). New template variable `{listener}`. Suite `V7Int_HttpListeners`.
 
 ### L3. Endpoints bound to listeners
 
-Status: In progress · Depends on: L2
+Status: Done · Depends on: L2
 
-- [ ] L3.1 Add `Listeners` (`List<string>`) to `ApiEndpoint` and `ApiEndpointConfig`. Store it in both database
+- [x] L3.1 Add `Listeners` (`List<string>`) to `ApiEndpoint` and `ApiEndpointConfig`. Store it in both database
       drivers with a guarded migration; existing rows get an empty list. Support it in `SettingsImportService`,
       the OpenAPI schema, and `PolicyValidator`. A listener ID this instance does not have is not an error (D15).
-- [ ] L3.2 Route matching considers only endpoints bound to the request's listener, before host and path
+- [x] L3.2 Route matching considers only endpoints bound to the request's listener, before host and path
       matching. Precedence rules (README "Precedence") apply within a listener.
-- [ ] L3.3 Resolve Q5, and implement the default for an empty `Listeners` list.
-- [ ] L3.4 `/config/validate` warns about an endpoint none of whose listeners exist on this instance, and about a
+- [x] L3.3 Resolve Q5, and implement the default for an empty `Listeners` list.
+- [x] L3.4 `/config/validate` warns about an endpoint none of whose listeners exist on this instance, and about a
       listener with no endpoints. Two instances with different listener sets on one database both start and
       each serves only its own listeners' endpoints (D15); add an integration test for it. Note that an instance
       keeps its own `sb.json` origins and endpoints over the database copy (found in R6); decide whether that
       still holds for v7 and record it.
-- [ ] L3.5 Integration tests: the same path on two listeners reaches different origins; an endpoint bound to
+- [x] L3.5 Integration tests: the same path on two listeners reaches different origins; an endpoint bound to
       `s3` does not answer on `rest`; an empty list follows the Q5 decision; host routing still works within a
       listener.
 
@@ -456,6 +473,16 @@ Acceptance criteria: the PepperX endpoints in [Target configuration](#target-con
 no path rules.
 
 Log:
+- 2026-12-07: merged (bf4ae74). Column `api_endpoints.listeners`. Error `InvalidEndpointListeners` (more than 64,
+  bad IDs, duplicates); warnings `EndpointListenersNotFound`, `EndpointListenerNotFound`,
+  `ListenerWithoutEndpoints`. The endpoint form's listener picker reads `Listeners.Http` from `GET /settings` and
+  falls back to typed IDs when that call fails, so L4.1 was not needed yet. Bug found and fixed: the reload
+  service's change check ignored `Listeners`. Settings-file endpoints keep their file definition at runtime, so
+  editing their `Listeners` through the API is stored but has no live effect (true of every field since v6;
+  see the R6 finding). Test harness gained `ManagementUrl` and `UrlForPath`; tests that call management routes
+  must use them. Suites `V7_EndpointListeners`, `V7Int_ManagementListener`, `V7Int_EndpointListeners`.
+- Follow-up L3.6: decide whether settings-file endpoints should still override the database copy in v7 (an
+  instance with a different `sb.json` cannot be changed from the dashboard). Ties to D15.
 
 ### L4. Listeners in the API, dashboard, and telemetry
 
@@ -464,6 +491,7 @@ Status: Not started · Depends on: L3
 - [ ] L4.1 Read-only API: `GET /_sb/v1.0/listeners` and `POST /_sb/v1.0/listeners/enumerate`
       (`EnumerationResult`), and `GET /_sb/v1.0/listeners/{id}`. Each entry shows type, address, port, TLS,
       whether it is bound, and its endpoint count.
+- [ ] L4.4b Editing listeners in the dashboard's Settings page (today read-only; edited in `sb.json`).
 - [ ] L4.2 Dashboard: a Listeners view (read only, labeled as coming from the settings file) and a listener picker
       on the endpoint form.
 - [ ] L4.3 Telemetry: add a `listener` label to `switchboard_requests_total`,
