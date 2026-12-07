@@ -1021,7 +1021,7 @@ function EndpointFormFields({ form, setForm, disableIdentifier = false, readOnly
           id={id('name')}
           label={t('endpoints.name')}
           tip={t('endpoints.nameTip')}
-          placeholder="My API"
+          placeholder={t('endpoints.namePlaceholder')}
           {...bind('name')}
         />
       </div>

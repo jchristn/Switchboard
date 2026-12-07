@@ -2,6 +2,8 @@
 // here and a catalog under ./locales/<code>/ — no application logic changes. Direction metadata drives
 // the document `dir` attribute so RTL locales lay out correctly.
 
+import { PSEUDO_LOCALES } from './pseudo';
+
 export const STORAGE_KEY = 'switchboard_locale';
 export const DEFAULT_LOCALE = 'en';
 export const FALLBACK_LOCALE = 'en';
@@ -30,5 +32,6 @@ export function localeMeta(code) {
 }
 
 export function directionFor(code) {
-  return localeMeta(code).dir;
+  const pseudo = PSEUDO_LOCALES.find((p) => p.code === code);
+  return pseudo ? pseudo.dir : localeMeta(code).dir;
 }

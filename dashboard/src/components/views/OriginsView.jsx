@@ -503,7 +503,7 @@ export default function OriginsView() {
               tip={t('origins.nameTip')}
               value={form.name}
               onChange={(v) => setField('name', v)}
-              placeholder="Web server 1"
+              placeholder={t('origins.namePlaceholder')}
             />
           </div>
 
