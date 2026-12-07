@@ -152,6 +152,13 @@ export const defaultMaintenance = () => ({
   retryAfterSeconds: 0,
 });
 
+// Request history volume controls (HistoryPolicy). An endpoint whose history is null inherits the default.
+export const defaultHistory = () => ({
+  enabled: true,
+  sampleRate: 1,
+  alwaysRecordErrors: true,
+});
+
 export const defaultRetryPolicy = () => ({
   retryOnStatusCodes: [],
   backoffBaseMs: 0,
@@ -414,7 +421,15 @@ export function normalizeEndpointPolicies(endpoint) {
     compression: normalizeCompression(e.compression),
     cache: normalizeCache(e.cache),
     pinningRules: arr(e.pinningRules).map((r) => withDefaults(defaultPinningRule(), r)),
+    history: isPlainObject(e.history) ? withDefaults(defaultHistory(), e.history) : null,
   };
+}
+
+// A history sample rate from the form: a number from 0 to 1, or null when it is not one.
+export function parseSampleRate(value) {
+  if (value === '' || value == null) return null;
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 && n <= 1 ? n : null;
 }
 
 function normalizeCache(value) {
@@ -530,6 +545,11 @@ export function buildEndpointPayload(form) {
     keyName: blankToNull(r.keyName),
     values: arr(r.values).map((v) => String(v)),
   }));
+
+  if (p.history) {
+    const rate = parseSampleRate(p.history.sampleRate);
+    p.history.sampleRate = rate == null ? 1 : rate;
+  }
 
   let out = p;
   for (const [path, fallback] of Object.entries(NUMBER_DEFAULTS)) {
@@ -975,6 +995,9 @@ export function validateEndpointPolicies(form, t, boundOrigins = null) {
     else if (bound && !bound.has(origin)) errors.push(t('policies.v.pinningNotBound', { n, origin }));
   });
 
+  if (p.history && p.history.sampleRate !== '' && parseSampleRate(p.history.sampleRate) == null)
+    errors.push(t('policies.v.sampleRate', { field: t('policies.history.sampleRate') }));
+
   return errors;
 }
 
@@ -1132,6 +1155,7 @@ export function activePolicyBadges(endpoint) {
   if (p.affinity.cookie.enabled) out.push({ key: 'affinity', tone: 'neutral' });
   if (p.hosts.length > 0) out.push({ key: 'hosts', tone: 'neutral' });
   if (p.headerRules.length > 0) out.push({ key: 'headerRules', tone: 'neutral' });
+  if (p.history && (!p.history.enabled || Number(p.history.sampleRate) < 1)) out.push({ key: 'history', tone: 'neutral' });
   return out;
 }
 
@@ -1153,5 +1177,6 @@ export function sectionSummary(form) {
     compression: p.compression.enabled || p.compression.decompressRequests,
     cache: p.cache.enabled,
     pinning: p.pinningRules.length,
+    history: p.history == null ? null : !p.history.enabled || Number(p.history.sampleRate) < 1,
   };
 }

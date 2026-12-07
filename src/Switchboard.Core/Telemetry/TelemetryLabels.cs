@@ -272,5 +272,24 @@ namespace Switchboard.Core.Telemetry
         }
 
         #endregion
+
+        #region History-Outcomes
+
+        /// <summary>
+        /// Values of the <c>outcome</c> label on <c>switchboard_history_records_total</c>.
+        /// </summary>
+        public static class HistoryOutcome
+        {
+            /// <summary>The record was written to the database.</summary>
+            public const string Written = "written";
+            /// <summary>Not recorded: the request fell outside the endpoint's History.SampleRate.</summary>
+            public const string SampledOut = "sampled_out";
+            /// <summary>Not recorded: History.Enabled is false for the endpoint.</summary>
+            public const string Disabled = "disabled";
+            /// <summary>Not recorded: the write queue was full, or the database write failed.</summary>
+            public const string Dropped = "dropped";
+        }
+
+        #endregion
     }
 }

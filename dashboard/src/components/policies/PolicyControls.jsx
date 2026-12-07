@@ -52,7 +52,7 @@ TextField.propTypes = {
 };
 
 // Number input that keeps an empty string while the user clears the field (coerced on save).
-export function NumberField({ label, value, onChange, readOnly = false, range, hint, tip }) {
+export function NumberField({ label, value, onChange, readOnly = false, range, hint, tip, step = 1 }) {
   const id = useId();
   const { t } = useTranslation();
   const [min, max] = range || [];
@@ -69,7 +69,7 @@ export function NumberField({ label, value, onChange, readOnly = false, range, h
         value={value ?? ''}
         min={min}
         max={max}
-        step={1}
+        step={step}
         title={tip}
         disabled={readOnly}
         onChange={(e) => {
@@ -96,6 +96,7 @@ NumberField.propTypes = {
   range: PropTypes.arrayOf(PropTypes.number),
   hint: PropTypes.node,
   tip: PropTypes.string,
+  step: PropTypes.number,
 };
 
 export function CheckboxField({ label, checked, onChange, readOnly = false, hint, tip }) {

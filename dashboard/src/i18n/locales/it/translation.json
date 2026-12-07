@@ -1121,7 +1121,9 @@
     "routesLoadErrorTip": "Impossibile caricare le route di questo endpoint. Aggiorna l'elenco per riprovare.",
     "routesSearchTip": "Cerca le route di questo endpoint per pattern URL in tutte le pagine.",
     "originOptionTip": "Associa {{name}} a questo endpoint con i valori di peso, priorità e canary indicati a destra.",
-    "originAlreadyMappedTip": "{{name}} è già associato a questo endpoint."
+    "originAlreadyMappedTip": "{{name}} è già associato a questo endpoint.",
+    "preserveHost": "Mantieni l'Host del client",
+    "preserveHostTip": "Invia all'origine l'intestazione Host del client (o :authority in HTTP/2) invariata, invece di host e porta dell'origine. Una regola di intestazione che imposta Host ha comunque la precedenza. Le origini TLS mantengono il proprio nome server per SNI e verifica del certificato. Disattivato per impostazione predefinita."
   },
   "users": {
     "title": "Utenti",
@@ -1577,7 +1579,8 @@
       "timeouts": "Timeout",
       "pinning": "Regole di pinning",
       "compression": "Compressione",
-      "cache": "Cache delle risposte"
+      "cache": "Cache delle risposte",
+      "history": "Cronologia"
     },
     "hosts": {
       "help": "Nomi host serviti da questo endpoint: un nome esatto, '*.example.com' oppure '*'. Lascia vuoto per servire qualsiasi host. Gli endpoint con un host corrispondente prevalgono su quelli indifferenti all'host.",
@@ -1998,7 +2001,8 @@
       "hosts": "Host",
       "headerRules": "Regole sugli header",
       "compression": "Compressione",
-      "cache": "Cache"
+      "cache": "Cache",
+      "history": "Cronologia"
     },
     "origin": {
       "healthRules": "Regole dell'health check",
@@ -2264,7 +2268,8 @@
       "acmeEab": "TLS automatico: specifica sia l'ID chiave dell'account esterno sia la chiave HMAC, oppure nessuno dei due.",
       "acmeKeyType": "TLS automatico: tipo di chiave sconosciuto \"{{value}}\".",
       "tlsServerName": "Il nome del server TLS dell'origine deve essere un hostname.",
-      "tlsKeyWithoutCert": "Il file della chiave client TLS dell'origine richiede un file del certificato client."
+      "tlsKeyWithoutCert": "Il file della chiave client TLS dell'origine richiede un file del certificato client.",
+      "sampleRate": "{{field}} deve essere un numero da 0 a 1."
     },
     "showTip": "Mostra il secret in chiaro per poterlo controllare. Assicurati che nessuno possa vedere il tuo schermo.",
     "hideTip": "Maschera di nuovo il secret.",
@@ -2304,7 +2309,8 @@
       "timeouts": "Limiti di tempo separati per la connessione, l'attesa degli header della risposta e le pause di inattività dello streaming. I timeout restituiscono 504.",
       "pinning": "Invia utenti, tenant o dispositivi specifici a un'origine scelta, prima che venga eseguito il bilanciamento del carico.",
       "compression": "Comprime le risposte dell'origine (Brotli, gzip, Deflate) per i client che la supportano e, facoltativamente, decomprime i corpi delle richieste compressi. Disattivata per impostazione predefinita.",
-      "cache": "Memorizza le risposte dell'origine e risponde alle richieste ripetute dalla cache, seguendo Cache-Control, Expires, ETag, Last-Modified e Vary dell'origine."
+      "cache": "Memorizza le risposte dell'origine e risponde alle richieste ripetute dalla cache, seguendo Cache-Control, Expires, ETag, Last-Modified e Vary dell'origine.",
+      "history": "Quante richieste di questo endpoint vengono salvate nella cronologia delle richieste."
     },
     "badgeTips": {
       "none": "Nessuna policy v6 è attiva su questo endpoint: nessuna autenticazione integrata, limite di frequenza, override CORS, manutenzione, pinning, filtro IP, cookie di affinità, restrizione host o regola sugli header.",
@@ -2320,7 +2326,8 @@
       "hosts": "Questo endpoint risponde solo a specifici nomi Host.",
       "headerRules": "Le regole sugli header aggiungono, impostano o rimuovono header di richiesta o di risposta.",
       "compression": "Le risposte vengono compresse per i client che inviano un'intestazione Accept-Encoding compatibile, oppure i corpi delle richieste compressi vengono decodificati prima di raggiungere l'origine.",
-      "cache": "Il caching delle risposte è attivo: le richieste GET e HEAD ripetute possono essere servite dalla cache (X-Cache: HIT)."
+      "cache": "Il caching delle risposte è attivo: le richieste GET e HEAD ripetute possono essere servite dalla cache (X-Cache: HIT).",
+      "history": "La cronologia delle richieste è campionata o disattivata per questo endpoint."
     },
     "cache": {
       "help": "Le risposte in cache seguono gli header dell'origine: Cache-Control, Expires, ETag, Last-Modified e Vary decidono cosa viene memorizzato e per quanto tempo. Le risposte con no-store, private, Set-Cookie o Vary: * non vengono mai memorizzate. Ogni risposta di questo endpoint include X-Cache (HIT, MISS, REVALIDATED o BYPASS).",
@@ -2470,6 +2477,23 @@
         "renewals": "Emessi / non riusciti",
         "renewalsTip": "Certificati ottenuti da questa istanza e tentativi non riusciti, dal suo avvio."
       }
+    },
+    "history": {
+      "help": "Controlla quante richieste di questo endpoint vengono registrate nella cronologia. L'impostazione globale della cronologia disattiva comunque ogni registrazione.",
+      "mode": "Criterio",
+      "modeTip": "Ereditare il valore predefinito o impostare controlli della cronologia per questo endpoint.",
+      "inherit": "Eredita predefinito",
+      "inheritTip": "Usa il valore predefinito del listener o globale: ogni richiesta viene registrata.",
+      "custom": "Personalizzato per questo endpoint",
+      "customTip": "Imposta controlli della cronologia solo per questo endpoint.",
+      "inheritHint": "Questo endpoint usa il valore predefinito e registra ogni richiesta.",
+      "enabled": "Registra le richieste",
+      "enabledTip": "Se disattivato, non viene registrato nulla di questo endpoint, errori compresi.",
+      "sampleRate": "Frequenza di campionamento",
+      "sampleRateTip": "Frazione delle richieste registrate, scelte a caso: 1 le registra tutte, 0 nessuna (a parte gli errori mantenuti sotto).",
+      "sampleRateHint": "Ad esempio 0.1 registra circa una richiesta su dieci.",
+      "alwaysRecordErrors": "Registra sempre gli errori",
+      "alwaysRecordErrorsTip": "Registra ogni risposta 4xx e 5xx qualunque sia la frequenza di campionamento."
     }
   },
   "copy": {

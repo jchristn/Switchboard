@@ -1121,7 +1121,9 @@
     "routesLoadErrorTip": "No se pudieron cargar las rutas de este endpoint. Actualice la lista para volver a intentarlo.",
     "routesSearchTip": "Busca las rutas de este endpoint por patrón de URL en todas las páginas.",
     "originOptionTip": "Adjuntar {{name}} a este endpoint con los valores de peso, prioridad y canary indicados a la derecha.",
-    "originAlreadyMappedTip": "{{name}} ya está adjuntado a este endpoint."
+    "originAlreadyMappedTip": "{{name}} ya está adjuntado a este endpoint.",
+    "preserveHost": "Conservar el Host del cliente",
+    "preserveHostTip": "Envía al origen el encabezado Host del cliente (o :authority de HTTP/2) sin cambios, en lugar del host y puerto del origen. Una regla de encabezado que establece Host sigue teniendo prioridad. Los orígenes TLS conservan su propio nombre de servidor para SNI y la verificación del certificado. Desactivado por defecto."
   },
   "users": {
     "title": "Usuarios",
@@ -1577,7 +1579,8 @@
       "timeouts": "Tiempos de espera",
       "pinning": "Reglas de fijación",
       "compression": "Compresión",
-      "cache": "Caché de respuestas"
+      "cache": "Caché de respuestas",
+      "history": "Historial"
     },
     "hosts": {
       "help": "Nombres de host que atiende este endpoint: un nombre exacto, '*.example.com' o '*'. Déjalo vacío para atender cualquier host. Los endpoints con un host coincidente tienen prioridad sobre los endpoints independientes del host.",
@@ -1998,7 +2001,8 @@
       "hosts": "Hosts",
       "headerRules": "Reglas de encabezados",
       "compression": "Compresión",
-      "cache": "Caché"
+      "cache": "Caché",
+      "history": "Historial"
     },
     "origin": {
       "healthRules": "Reglas de comprobación de estado",
@@ -2264,7 +2268,8 @@
       "acmeEab": "TLS automático: indique tanto el ID de clave de la cuenta externa como la clave HMAC, o ninguno de los dos.",
       "acmeKeyType": "TLS automático: tipo de clave desconocido \"{{value}}\".",
       "tlsServerName": "El nombre del servidor TLS del origen debe ser un nombre de host.",
-      "tlsKeyWithoutCert": "El archivo de clave de cliente TLS del origen requiere un archivo de certificado de cliente."
+      "tlsKeyWithoutCert": "El archivo de clave de cliente TLS del origen requiere un archivo de certificado de cliente.",
+      "sampleRate": "{{field}} debe ser un número entre 0 y 1."
     },
     "showTip": "Muestra el secreto como texto sin formato para que pueda verificarlo. Asegúrese de que nadie pueda ver su pantalla.",
     "hideTip": "Vuelve a enmascarar el secreto.",
@@ -2304,7 +2309,8 @@
       "timeouts": "Límites de tiempo independientes para conectar, esperar los encabezados de respuesta y los intervalos de inactividad del streaming. Los tiempos de espera devuelven 504.",
       "pinning": "Envía usuarios, inquilinos o dispositivos concretos a un origen elegido, antes de que se ejecute el balanceo de carga.",
       "compression": "Comprime las respuestas del origen (Brotli, gzip, Deflate) para los clientes que lo admiten y, opcionalmente, descomprime los cuerpos de solicitud comprimidos. Desactivada de forma predeterminada.",
-      "cache": "Almacena las respuestas del origen y responde a las solicitudes repetidas desde la caché, según Cache-Control, Expires, ETag, Last-Modified y Vary del origen."
+      "cache": "Almacena las respuestas del origen y responde a las solicitudes repetidas desde la caché, según Cache-Control, Expires, ETag, Last-Modified y Vary del origen.",
+      "history": "Cuántas solicitudes de este endpoint se guardan en el historial de solicitudes."
     },
     "badgeTips": {
       "none": "No hay políticas v6 activas en este endpoint: ni autenticación integrada, ni límite de tasa, ni anulación de CORS, ni mantenimiento, ni fijación, ni filtro de IP, ni cookie de afinidad, ni restricción de host, ni reglas de encabezados.",
@@ -2320,7 +2326,8 @@
       "hosts": "Este endpoint solo responde a nombres de Host concretos.",
       "headerRules": "Las reglas de encabezados agregan, establecen o eliminan encabezados de solicitud o de respuesta.",
       "compression": "Las respuestas se comprimen para los clientes que envían un encabezado Accept-Encoding compatible, o los cuerpos de solicitud comprimidos se decodifican antes de llegar al origen.",
-      "cache": "El almacenamiento en caché de respuestas está activado: las solicitudes GET y HEAD repetidas pueden responderse desde la caché (X-Cache: HIT)."
+      "cache": "El almacenamiento en caché de respuestas está activado: las solicitudes GET y HEAD repetidas pueden responderse desde la caché (X-Cache: HIT).",
+      "history": "El historial de solicitudes se muestrea o está desactivado para este endpoint."
     },
     "cache": {
       "help": "Las respuestas en caché siguen los encabezados del origen: Cache-Control, Expires, ETag, Last-Modified y Vary deciden qué se almacena y durante cuánto tiempo. Las respuestas con no-store, private, Set-Cookie o Vary: * nunca se almacenan. Todas las respuestas de este endpoint incluyen X-Cache (HIT, MISS, REVALIDATED o BYPASS).",
@@ -2470,6 +2477,23 @@
         "renewals": "Emitidos / fallidos",
         "renewalsTip": "Certificados que ha obtenido esta instancia, e intentos fallidos, desde que se inició."
       }
+    },
+    "history": {
+      "help": "Controla cuántas solicitudes de este endpoint se registran en el historial. La configuración global del historial sigue desactivando todo el registro.",
+      "mode": "Política",
+      "modeTip": "Heredar el valor predeterminado o definir controles de historial para este endpoint.",
+      "inherit": "Heredar predeterminado",
+      "inheritTip": "Usar el valor predeterminado del listener o el global: se registran todas las solicitudes.",
+      "custom": "Personalizado para este endpoint",
+      "customTip": "Definir controles de historial solo para este endpoint.",
+      "inheritHint": "Este endpoint usa el valor predeterminado y registra todas las solicitudes.",
+      "enabled": "Registrar solicitudes",
+      "enabledTip": "Si está desactivado, no se registra nada de este endpoint, ni siquiera los errores.",
+      "sampleRate": "Tasa de muestreo",
+      "sampleRateTip": "Fracción de solicitudes registradas, elegidas al azar: 1 registra todas, 0 ninguna (salvo los errores que se conservan abajo).",
+      "sampleRateHint": "Por ejemplo, 0.1 registra aproximadamente una de cada diez solicitudes.",
+      "alwaysRecordErrors": "Registrar siempre los errores",
+      "alwaysRecordErrorsTip": "Registrar cada respuesta 4xx y 5xx sea cual sea la tasa de muestreo."
     }
   },
   "copy": {

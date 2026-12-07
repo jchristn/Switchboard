@@ -102,6 +102,7 @@ namespace Switchboard.Core.Policies
             to.Compression = Clone(from.Compression) ?? new CompressionPolicy();
             to.Cache = Clone(from.Cache) ?? new CachePolicy();
             to.PinningRules = Clone(from.PinningRules) ?? new List<PinningRule>();
+            to.History = Clone(from.History);
         }
 
         /// <summary>
@@ -142,7 +143,8 @@ namespace Switchboard.Core.Policies
                 Serialize(policies.Timeouts),
                 Serialize(policies.Compression),
                 Serialize(policies.Cache),
-                Serialize(policies.PinningRules));
+                Serialize(policies.PinningRules),
+                Serialize(policies.History) ?? "inherit");
         }
 
         /// <summary>

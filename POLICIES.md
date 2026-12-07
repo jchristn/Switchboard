@@ -33,10 +33,12 @@ For load-balancing behavior (modes, weights, tiers, sticky sessions, pinning, re
   - [Compression](#compression)
   - [Cache](#cache)
   - [PinningRules](#pinningrules)
+  - [History](#history)
 - [Origin policies](#origin-policies)
   - [HealthCheckRules](#healthcheckrules)
   - [Connection](#connection)
 - [Credential API key scoping](#credential-api-key-scoping)
+- [Origin Host header and PreserveHost](#origin-host-header-and-preservehost)
 - [WebSocket proxying](#websocket-proxying)
 - [gRPC proxying](#grpc-proxying)
 - [Listener protocols: HTTP/2, HTTP/3, and mTLS](#listener-protocols-http2-http3-and-mtls)
@@ -52,14 +54,14 @@ For load-balancing behavior (modes, weights, tiers, sticky sessions, pinning, re
 | Scope | Object | Fields |
 |---|---|---|
 | Global | `SwitchboardSettings` (top level of `sb.json`, `PUT /settings`) | `Forwarding`, `Cors`, `ErrorResponses`, `AffinityCookieSecret`, `ResponseCache` |
-| Endpoint | `ApiEndpoint` in `sb.json`, `ApiEndpointConfig` in the management API | `Hosts`, `MatchConditions`, `HeaderRules`, `RateLimit`, `Cors`, `Affinity`, `Authentication`, `IpFilter`, `Maintenance`, `RetryPolicy`, `Timeouts`, `Compression`, `Cache`, `PinningRules` |
+| Endpoint | `ApiEndpoint` in `sb.json`, `ApiEndpointConfig` in the management API | `Hosts`, `MatchConditions`, `HeaderRules`, `RateLimit`, `Cors`, `Affinity`, `Authentication`, `IpFilter`, `Maintenance`, `RetryPolicy`, `Timeouts`, `Compression`, `Cache`, `PinningRules`, `History` |
 | Origin | `OriginServer` in `sb.json`, `OriginServerConfig` in the management API | `HealthCheckRules`, `Connection` |
 | Credential | `Credential` in the management API | `ApiKeyEndpoints` |
 
 Field names are identical in `sb.json` and in the management API, and all are PascalCase. Enum values
 are strings (`"Header"`, `"Allow"`, `"Request"`). Every policy object is optional: an omitted object takes the
 defaults listed below, which reproduce v5 behavior except where the [breaking changes](CHANGELOG.md) say
-otherwise. Endpoint `Cors` is the one nullable policy: `null` (or omitted) means "use the global default".
+otherwise. Endpoint `Cors` and `History` are nullable: `null` (or omitted) means "use the default".
 
 In the database, endpoint and origin policies are stored as one JSON document in a `policies_json` column on
 `api_endpoints` and `origin_servers`, and credential scopes in `api_key_endpoints` on `credentials`. The
@@ -419,7 +421,10 @@ response returned to the client. Rules run in list order.
 Rules:
 
 - Request rules run after blocked-header filtering, and a rule cannot set a header the endpoint's blocked
-  list removes (blocked headers win).
+  list removes (blocked headers win). `Host` is the exception: a request rule that sets or adds `Host`
+  replaces the `Host` sent to the origin, even though `host` is in the default `BlockedHeaders`, and it wins
+  over `PreserveHost` (see [Origin Host header and PreserveHost](#origin-host-header-and-preservehost)). In
+  v6 such a rule was ignored.
 - Neither phase can touch hop-by-hop or framing headers (`connection`, `content-length`, `keep-alive`,
   `proxy-connection`, `te`, `trailer`, `transfer-encoding`, `upgrade`); validation rejects such rules.
 - Response rules run last, after CORS, rate-limit, and affinity headers, and also on responses Switchboard
@@ -976,6 +981,27 @@ Pinned requests increment `switchboard_pinned_requests_total`.
 ]
 ```
 
+### History
+
+`HistoryPolicy`, default `null` (inherit). How many of the endpoint's requests are written to request history.
+`null` inherits the default, which records every request. The global `RequestHistory.Enable` setting still
+turns all recording off, whatever this policy says.
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `Enabled` | bool | `true` | Record the endpoint's requests. `false` records nothing, errors included |
+| `SampleRate` | number | `1.0` | Fraction of requests recorded, chosen at random per request. Clamped to 0.0 to 1.0 |
+| `AlwaysRecordErrors` | bool | `true` | Record every response with a status from 400 to 599 whatever `SampleRate` says |
+
+Records are written off the request path: the gateway puts each record on a bounded queue
+(`RequestHistory.QueueCapacity`, default 10000) and one background writer saves them. When the queue is
+full the record is dropped, never the request. `switchboard_history_records_total` counts each decision by
+`outcome`: `written`, `sampled_out`, `disabled`, `dropped`.
+
+```json
+"History": { "Enabled": true, "SampleRate": 0.1, "AlwaysRecordErrors": true }
+```
+
 ---
 
 ## Origin policies
@@ -1050,7 +1076,7 @@ TLS to an `Ssl: true` origin: proxied requests, WebSocket tunnels, and health ch
 |---|---|---|---|
 | `ValidateCertificate` | bool | `true` | The origin's certificate must chain to a trusted root and name the server. `false` accepts any certificate: the connection is still encrypted, but the origin is not authenticated. For development only |
 | `TrustedCaCertificateFile` | string | `null` | A PEM file of CA certificates trusted for this origin in addition to the system's roots, for origins with certificates from a private CA. A certificate from another CA, or one that names another host, is still refused |
-| `ServerName` | string | `null` | The name sent in SNI and checked against the certificate, when it differs from `Hostname` (an origin reached by IP address, or a front end that routes on SNI). It is also the `Host` header of requests and health checks to the origin, with the port when it is not 443 (a health check's `HostHeader` still wins): .NET's HTTP client takes the TLS server name from the `Host` header, so the two are always the same |
+| `ServerName` | string | `null` | The name sent in SNI and checked against the certificate, when it differs from `Hostname` (an origin reached by IP address, or a front end that routes on SNI). It is also the `Host` header of requests and health checks to the origin, with the port when it is not 443 (a health check's `HostHeader` still wins). A request header rule that sets `Host`, or the endpoint's `PreserveHost`, changes the `Host` but not the SNI name: see [Origin Host header and PreserveHost](#origin-host-header-and-preservehost) |
 | `ClientCertificateFile` | string | `null` | A client certificate presented to the origin (mutual TLS): a PEM certificate, with its key in `ClientKeyFile`, or a PKCS#12 (`.pfx`, `.p12`) file holding both. The key must not be password-protected; protect the file with permissions |
 | `ClientKeyFile` | string | `null` | The PEM private key of a PEM `ClientCertificateFile`. Empty when the key is in the certificate file or the certificate is PKCS#12 |
 
@@ -1096,6 +1122,31 @@ A credential with a non-empty `ApiKeyEndpoints` list is **gateway-only**: the ma
 token with `401`. Credentials with an empty list are management API tokens and are never accepted as gateway
 API keys. Keeping gateway keys under a dedicated user (one per partner or application) makes them easy to
 find, rotate, and revoke together.
+
+---
+
+## Origin Host header and PreserveHost
+
+Endpoint `PreserveHost` (bool, default `false`) sends the client's `Host` header (or the HTTP/2 and HTTP/3
+`:authority`) to the origin unchanged. The `Host` sent to the origin is the first of:
+
+1. The value of the last request-phase [HeaderRules](#headerrules) rule that sets or adds `Host`.
+2. The client's `Host`, when `PreserveHost` is on.
+3. The origin's `Connection.Tls.ServerName`, with the port when it is not 443.
+4. The origin's `Hostname:Port`.
+
+The same order applies to proxied requests, gRPC calls, and WebSocket upgrades. `X-Forwarded-Host` still
+carries the client's host in every case.
+
+A TLS origin keeps its own name for SNI and certificate validation when the `Host` comes from steps 1 or 2:
+`Connection.Tls.ServerName`, else `Hostname`. .NET's HTTP client takes the TLS server name from the `Host`
+header, so Switchboard opens these connections itself (TCP connect and TLS handshake with the origin's
+TLS settings, in a separate connection pool per origin) and sends the request over them. Limits of this path:
+
+- `Connection.Protocol` `Http3` is sent as HTTP/2, and there is no protocol fallback: an `Http2` origin must
+  offer `h2` in ALPN.
+- HTTP/2 requests carry `:scheme http` over the TLS connection. Most servers ignore it; servers that check
+  it (Kestrel without `AllowAlternateSchemes`) reject the request.
 
 ---
 
@@ -1328,6 +1379,7 @@ New OpenTelemetry instruments in v6.0.0 (all counters unless noted):
 | `switchboard_cache_stores_total` | endpoint | Responses stored |
 | `switchboard_cache_not_stored_total` | endpoint, reason | Cacheable-method responses not stored (see [Cache](#cache) for reasons) |
 | `switchboard_cache_purged_total` | reason (`purge`, `invalidation`) | Keys deleted by the purge API or by unsafe requests |
+| `switchboard_history_records_total` | outcome (`written`, `sampled_out`, `disabled`, `dropped`) | Request history decisions ([History](#history)), v7.0.0 |
 
 Rejections also continue to count in `switchboard_gateway_rejections_total` by status code.
 

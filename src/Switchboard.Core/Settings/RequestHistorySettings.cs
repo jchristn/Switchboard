@@ -121,10 +121,23 @@ namespace Switchboard.Core.Settings
             }
         }
 
+        /// <summary>
+        /// Records waiting to be written. Records are written to the database by a background writer, never on the
+        /// request path; when this many are waiting, further records are dropped (counted as <c>dropped</c> in
+        /// <c>switchboard_history_records_total</c>) rather than slowing requests. Read once at startup.
+        /// Default is 10000. Minimum is 1. Maximum is 1000000. Values are clamped.
+        /// </summary>
+        public int QueueCapacity
+        {
+            get => _QueueCapacity;
+            set => _QueueCapacity = Math.Clamp(value, 1, 1000000);
+        }
+
         #endregion
 
         #region Private-Members
 
+        private int _QueueCapacity = 10000;
         private int _MaxRequestBodySize = 65536;
         private int _MaxResponseBodySize = 65536;
         private int _RetentionDays = 7;

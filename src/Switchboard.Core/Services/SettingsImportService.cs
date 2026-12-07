@@ -421,6 +421,7 @@ namespace Switchboard.Core.Services
                 MaxCaptureRequestBodySize = endpoint.MaxCaptureRequestBodySize,
                 MaxCaptureResponseBodySize = endpoint.MaxCaptureResponseBodySize
             };
+            config.PreserveHost = endpoint.PreserveHost;
             PolicyCloner.CopyEndpointPolicies(endpoint, config);
             return config;
         }

@@ -22,6 +22,33 @@ Work on `feature/v7.0`, not yet released. See `V7_PLAN.md`.
 - `docs/HIGH_AVAILABILITY.md`: running several Switchboard instances on one database, what must match across
   them, draining before a restart, active and standby with keepalived, and Kubernetes.
 
+#### Origin Host header
+
+- **Endpoint `PreserveHost`** (default `false`) sends the client's `Host` (or HTTP/2 and HTTP/3 `:authority`)
+  to the origin instead of the origin's `Hostname:Port`. It applies to proxied requests, gRPC calls, and
+  WebSocket upgrades. Stored in a new `preserve_host` column on `api_endpoints` (added by a startup migration on
+  SQLite and PostgreSQL), and available in `sb.json`, the management API, OpenAPI, settings import, and the
+  dashboard. `X-Forwarded-Host` is unchanged.
+- **Behavior change: a request header rule that sets or adds `Host` now applies.** In v6 such a rule was
+  ignored because `host` is a blocked header. The `Host` sent to the origin is, in order: the last request rule
+  that sets `Host`, the client's `Host` when `PreserveHost` is on, the origin's `Connection.Tls.ServerName`,
+  then `Hostname:Port`.
+- TLS origins keep their own name for SNI and certificate validation (`Connection.Tls.ServerName`, else
+  `Hostname`) when the `Host` comes from a rule or `PreserveHost`. Such requests use a separate connection pool
+  per origin whose connections Switchboard opens itself; on that path an `Http3` origin is reached over HTTP/2,
+  there is no protocol fallback, and HTTP/2 requests carry `:scheme http`. See
+  [POLICIES.md](POLICIES.md#origin-host-header-and-preservehost).
+
+#### Request history volume
+
+- **Endpoint `History` policy** (`Enabled`, `SampleRate` 0.0 to 1.0, `AlwaysRecordErrors`), stored in the
+  endpoint policies. `null` inherits the default, which records every request. The global
+  `RequestHistory.Enable` still turns all recording off.
+- History records are now written off the request path by one background writer from a bounded queue
+  (`RequestHistory.QueueCapacity`, default 10000, read at startup). A record that does not fit is dropped.
+- New metric `switchboard_history_records_total` with `outcome` `written`, `sampled_out`, `disabled`, or
+  `dropped`.
+
 ## Current Version
 
 v6.0.1

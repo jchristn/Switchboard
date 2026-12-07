@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { useState } from 'react';
 import { render, screen, within, fireEvent } from '@testing-library/react';
 import EndpointPolicyEditor, { ENDPOINT_POLICY_SECTIONS } from './EndpointPolicyEditor';
-import { buildEndpointPayload } from '../../utils/policies';
+import { buildEndpointPayload, validateEndpointPolicies } from '../../utils/policies';
 
 // Holds the edited endpoint in real React state and exposes it for assertions.
 function Harness({ initial, boundOrigins = null, readOnly = false, initialSection, onState }) {
@@ -38,6 +38,7 @@ const SECTION_LABELS = {
   compression: 'Compression',
   cache: 'Response cache',
   pinning: 'Pinning rules',
+  history: 'History',
 };
 
 describe('EndpointPolicyEditor navigation', () => {
@@ -553,7 +554,7 @@ describe('EndpointPolicyEditor tooltips', () => {
     };
     for (const key of ENDPOINT_POLICY_SECTIONS) {
       openSection(SECTION_LABELS[key]);
-      if (key === 'cors') fireEvent.click(within(panel()).getByLabelText('Custom for this endpoint'));
+      if (key === 'cors' || key === 'history') fireEvent.click(within(panel()).getByLabelText('Custom for this endpoint'));
       if (addButtons[key]) fireEvent.click(within(panel()).getByRole('button', { name: addButtons[key] }));
       const missing = untitled(panel()).map((el) => `${el.tagName} ${el.textContent || el.getAttribute('aria-label') || ''}`);
       expect([key, missing]).toEqual([key, []]);
@@ -564,6 +565,27 @@ describe('EndpointPolicyEditor tooltips', () => {
     setup({ identifier: 'ep' }, { initialSection: 'rateLimit' });
     expect(within(panel()).getByLabelText('Requests per window').getAttribute('title')).toMatch(/Default 100/);
     expect(within(panel()).getByLabelText('Window (seconds)').getAttribute('title')).toMatch(/seconds/);
+  });
+});
+
+describe('history', () => {
+  it('inherits by default, then sets enabled, sample rate, and errors for this endpoint', () => {
+    const { state } = setup();
+    openSection('History');
+    expect(buildEndpointPayload(state.current).history).toBeNull();
+    fireEvent.click(within(panel()).getByLabelText('Custom for this endpoint'));
+    type(within(panel()).getByLabelText('Sample rate'), '0.25');
+    fireEvent.click(within(panel()).getByLabelText('Always record errors'));
+    expect(buildEndpointPayload(state.current).history).toEqual({ enabled: true, sampleRate: 0.25, alwaysRecordErrors: false });
+    expect(screen.getByRole('tab', { name: /^History/ })).toHaveTextContent('Enabled');
+    fireEvent.click(within(panel()).getByLabelText('Inherit default'));
+    expect(buildEndpointPayload(state.current).history).toBeNull();
+  });
+
+  it('rejects a sample rate outside 0 to 1', () => {
+    const t = (key, opts) => `${key}${opts ? JSON.stringify(opts) : ''}`;
+    expect(validateEndpointPolicies({ history: { enabled: true, sampleRate: 1.5, alwaysRecordErrors: true } }, t).some((e) => e.startsWith('policies.v.sampleRate'))).toBe(true);
+    expect(validateEndpointPolicies({ history: { enabled: true, sampleRate: 0.5, alwaysRecordErrors: true } }, t).some((e) => e.startsWith('policies.v.sampleRate'))).toBe(false);
   });
 });
 

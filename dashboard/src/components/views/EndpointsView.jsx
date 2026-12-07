@@ -95,6 +95,7 @@ const EMPTY_ENDPOINT = {
   loadBalancingMode: 'RoundRobin',
   timeoutMs: 60000,
   blockHttp10: false,
+  preserveHost: false,
   maxRequestBodySize: 536870912,
   includeAuthContextHeader: true,
   authContextHeader: 'x-sb-auth-context',
@@ -138,6 +139,7 @@ export function endpointToForm(e) {
     loadBalancingMode: e.loadBalancingMode || 'RoundRobin',
     timeoutMs: e.timeoutMs ?? d.timeoutMs,
     blockHttp10: boolOr(e.blockHttp10, d.blockHttp10),
+    preserveHost: boolOr(e.preserveHost, d.preserveHost),
     maxRequestBodySize: e.maxRequestBodySize ?? d.maxRequestBodySize,
     includeAuthContextHeader: boolOr(e.includeAuthContextHeader, d.includeAuthContextHeader),
     authContextHeader: e.authContextHeader ?? d.authContextHeader,
@@ -1132,6 +1134,7 @@ function EndpointFormFields({ form, setForm, disableIdentifier = false, readOnly
           {...check('useGlobalBlockedHeaders')}
         />
         <CheckField label={t('endpoints.blockHttp10')} tip={t('endpoints.blockHttp10Tip')} {...check('blockHttp10')} />
+        <CheckField label={t('endpoints.preserveHost')} tip={t('endpoints.preserveHostTip')} {...check('preserveHost')} />
       </div>
 
       <h4 className="ep-form-section" title={t('endpoints.sectionLoggingTip')}>

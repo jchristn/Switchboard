@@ -1527,6 +1527,7 @@ A single health check result within the rolling history window.
 | `MaxRetries` | integer | No | 0 | Additional origins to try on failure, idempotent methods only (0 disables; max 10) |
 | `RetryOn5xx` | boolean | No | true | Treat an upstream 5xx as a retryable failure |
 | `BlockHttp10` | boolean | No | false | Block HTTP/1.0 requests |
+| `PreserveHost` | boolean | No | false | Send the client's `Host` (or `:authority`) to the origin instead of the origin's host and port. A request header rule that sets `Host` wins; TLS origins keep their own name for SNI and certificate checks. See [POLICIES.md](POLICIES.md#origin-host-header-and-preservehost) (v7.0.0) |
 | `MaxRequestBodySize` | integer (int64) | No | 536870912 | Maximum request body size in bytes (512 MiB); `0` for no limit. Values past 2 GiB are accepted |
 | `LogRequestFull` | boolean | No | false | Log full request details at Debug level (credential headers and the API-key query parameter are redacted) |
 | `LogRequestBody` | boolean | No | false | Log request bodies |
@@ -1553,6 +1554,7 @@ A single health check result within the rolling history window.
 | `Timeouts` | object | No | all 0 | Connect, response-headers, and idle timeouts |
 | `Compression` | object | No | disabled | Response compression (Brotli, gzip, deflate). At most 64 `ContentTypes` |
 | `PinningRules` | array | No | `[]` | Key-to-origin pinning rules. At most 64, each with at most 256 values |
+| `History` | object | No | null | Request history controls (`Enabled`, `SampleRate` 0.0 to 1.0, `AlwaysRecordErrors`); null inherits the default, which records every request (v7.0.0) |
 | `CreatedUtc` | datetime | No | Current time | Creation timestamp |
 | `ModifiedUtc` | datetime | No | null | Last modification timestamp |
 
@@ -1591,7 +1593,8 @@ The policy objects are summarized below with their defaults. Every field, range,
                    "DecompressRequests": false, "MaxDecompressedRequestBytes": 104857600 },
   "PinningRules": [
     { "Enabled": true, "Name": "acme", "KeySource": "Header", "KeyName": "x-tenant", "Values": [ "acme" ], "Origin": "eu-1", "Fallback": "Pool" }
-  ]
+  ],
+  "History": null
 }
 ```
 

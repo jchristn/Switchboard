@@ -1121,7 +1121,9 @@
     "routesLoadErrorTip": "This endpoint's routes could not be loaded. Refresh the list to try again.",
     "routesSearchTip": "Search this endpoint's routes by URL pattern across every page.",
     "originOptionTip": "Attach {{name}} to this endpoint with the weight, priority, and canary values to the right.",
-    "originAlreadyMappedTip": "{{name}} is already attached to this endpoint."
+    "originAlreadyMappedTip": "{{name}} is already attached to this endpoint.",
+    "preserveHost": "Preserve client Host",
+    "preserveHostTip": "Send the client's Host header (or HTTP/2 :authority) to the origin unchanged instead of the origin's host and port. A request header rule that sets Host still wins. TLS origins keep their own server name for SNI and certificate checks. Default off."
   },
   "users": {
     "title": "Users",
@@ -1577,7 +1579,8 @@
       "timeouts": "Timeouts",
       "pinning": "Pinning rules",
       "compression": "Compression",
-      "cache": "Response cache"
+      "cache": "Response cache",
+      "history": "History"
     },
     "hosts": {
       "help": "Host names this endpoint serves: an exact name, '*.example.com', or '*'. Leave empty to serve any host. Endpoints with a matching host win over host-agnostic endpoints.",
@@ -1998,7 +2001,8 @@
       "hosts": "Hosts",
       "headerRules": "Header rules",
       "compression": "Compression",
-      "cache": "Cache"
+      "cache": "Cache",
+      "history": "History"
     },
     "origin": {
       "healthRules": "Health check rules",
@@ -2264,7 +2268,8 @@
       "acmeEab": "Automatic TLS: give both the external account key ID and the HMAC key, or neither.",
       "acmeKeyType": "Automatic TLS: unknown key type \"{{value}}\".",
       "tlsServerName": "Origin TLS server name must be a host name.",
-      "tlsKeyWithoutCert": "Origin TLS client key file requires a client certificate file."
+      "tlsKeyWithoutCert": "Origin TLS client key file requires a client certificate file.",
+      "sampleRate": "{{field}} must be a number from 0 to 1."
     },
     "showTip": "Reveal the secret as plain text so you can check it. Make sure nobody can see your screen.",
     "hideTip": "Mask the secret again.",
@@ -2304,7 +2309,8 @@
       "timeouts": "Separate time limits for connecting, waiting for response headers, and streaming idle gaps. Timeouts return 504.",
       "pinning": "Send specific users, tenants, or devices to a chosen origin, before load balancing runs.",
       "compression": "Compress responses from the origin (Brotli, gzip, deflate) for clients that accept it, and optionally decompress compressed request bodies. Off by default.",
-      "cache": "Store origin responses and answer repeat requests from the cache, following the origin's Cache-Control, Expires, ETag, Last-Modified, and Vary."
+      "cache": "Store origin responses and answer repeat requests from the cache, following the origin's Cache-Control, Expires, ETag, Last-Modified, and Vary.",
+      "history": "How many of this endpoint's requests are written to request history."
     },
     "badgeTips": {
       "none": "No v6 policies are active on this endpoint: no built-in auth, rate limit, CORS override, maintenance, pinning, IP filter, affinity cookie, host restriction, or header rules.",
@@ -2320,7 +2326,8 @@
       "hosts": "This endpoint only answers for specific Host names.",
       "headerRules": "Header rules add, set, or remove request or response headers.",
       "compression": "Responses are compressed for clients that send a matching Accept-Encoding header, or compressed request bodies are decoded before they reach the origin.",
-      "cache": "Response caching is on: repeat GET and HEAD requests can be answered from the cache (X-Cache: HIT)."
+      "cache": "Response caching is on: repeat GET and HEAD requests can be answered from the cache (X-Cache: HIT).",
+      "history": "Request history is sampled or turned off for this endpoint."
     },
     "cache": {
       "help": "Cached responses follow the origin's headers: Cache-Control, Expires, ETag, Last-Modified, and Vary decide what is stored and for how long. no-store, private, Set-Cookie, and Vary: * responses are never stored. Every response on this endpoint carries X-Cache (HIT, MISS, REVALIDATED, or BYPASS).",
@@ -2470,6 +2477,23 @@
         "renewals": "Issued / failed",
         "renewalsTip": "Certificates this instance obtained, and failed attempts, since it started."
       }
+    },
+    "history": {
+      "help": "Controls how many of this endpoint's requests are recorded in request history. The global request history setting still turns all recording off.",
+      "mode": "Policy",
+      "modeTip": "Inherit the default, or set history controls for this endpoint.",
+      "inherit": "Inherit default",
+      "inheritTip": "Use the listener or global default: every request is recorded.",
+      "custom": "Custom for this endpoint",
+      "customTip": "Set history controls for this endpoint only.",
+      "inheritHint": "This endpoint uses the default and records every request.",
+      "enabled": "Record requests",
+      "enabledTip": "When off, nothing from this endpoint is recorded, errors included.",
+      "sampleRate": "Sample rate",
+      "sampleRateTip": "Fraction of requests recorded, chosen at random: 1 records all, 0 records none (apart from errors kept below).",
+      "sampleRateHint": "For example 0.1 records about one request in ten.",
+      "alwaysRecordErrors": "Always record errors",
+      "alwaysRecordErrorsTip": "Record every 4xx and 5xx response whatever the sample rate."
     }
   },
   "copy": {

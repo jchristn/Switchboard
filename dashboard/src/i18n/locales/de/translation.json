@@ -1121,7 +1121,9 @@
     "routesLoadErrorTip": "Die Routen dieses Endpunkts konnten nicht geladen werden. Aktualisieren Sie die Liste, um es erneut zu versuchen.",
     "routesSearchTip": "Durchsucht die Routen dieses Endpunkts auf allen Seiten nach URL-Muster.",
     "originOptionTip": "{{name}} mit den rechts angegebenen Werten für Gewicht, Priorität und Canary an diesen Endpunkt anhängen.",
-    "originAlreadyMappedTip": "{{name}} ist bereits an diesen Endpunkt angehängt."
+    "originAlreadyMappedTip": "{{name}} ist bereits an diesen Endpunkt angehängt.",
+    "preserveHost": "Host des Clients beibehalten",
+    "preserveHostTip": "Sendet den Host-Header des Clients (oder HTTP/2 :authority) unverändert an den Origin statt Host und Port des Origins. Eine Header-Regel, die Host setzt, hat Vorrang. TLS-Origins behalten ihren eigenen Servernamen für SNI und Zertifikatsprüfung. Standard: aus."
   },
   "users": {
     "title": "Benutzer",
@@ -1577,7 +1579,8 @@
       "timeouts": "Zeitüberschreitungen",
       "pinning": "Pinning-Regeln",
       "compression": "Komprimierung",
-      "cache": "Antwort-Cache"
+      "cache": "Antwort-Cache",
+      "history": "Verlauf"
     },
     "hosts": {
       "help": "Hostnamen, die dieser Endpunkt bedient: ein exakter Name, '*.example.com' oder '*'. Leer lassen, um jeden Host zu bedienen. Endpunkte mit passendem Host haben Vorrang vor hostunabhängigen Endpunkten.",
@@ -1998,7 +2001,8 @@
       "hosts": "Hosts",
       "headerRules": "Header-Regeln",
       "compression": "Komprimierung",
-      "cache": "Cache"
+      "cache": "Cache",
+      "history": "Verlauf"
     },
     "origin": {
       "healthRules": "Regeln für die Zustandsprüfung",
@@ -2264,7 +2268,8 @@
       "acmeEab": "Automatisches TLS: Geben Sie sowohl die Schlüssel-ID des externen Kontos als auch den HMAC-Schlüssel an oder keines von beiden.",
       "acmeKeyType": "Automatisches TLS: Unbekannter Schlüsseltyp „{{value}}“.",
       "tlsServerName": "Der TLS-Servername des Ursprungsservers muss ein Hostname sein.",
-      "tlsKeyWithoutCert": "Die TLS-Clientschlüsseldatei des Ursprungsservers erfordert eine Clientzertifikatsdatei."
+      "tlsKeyWithoutCert": "Die TLS-Clientschlüsseldatei des Ursprungsservers erfordert eine Clientzertifikatsdatei.",
+      "sampleRate": "{{field}} muss eine Zahl von 0 bis 1 sein."
     },
     "showTip": "Zeigt das Geheimnis als Klartext an, damit Sie es überprüfen können. Stellen Sie sicher, dass niemand Ihren Bildschirm sehen kann.",
     "hideTip": "Maskiert das Geheimnis wieder.",
@@ -2304,7 +2309,8 @@
       "timeouts": "Getrennte Zeitlimits für den Verbindungsaufbau, das Warten auf Antwort-Header und Leerlaufpausen beim Streaming. Zeitüberschreitungen liefern 504.",
       "pinning": "Sendet bestimmte Benutzer, Mandanten oder Geräte an einen gewählten Ursprungsserver, bevor die Lastverteilung läuft.",
       "compression": "Komprimiert Antworten des Ursprungsservers (Brotli, gzip, Deflate) für Clients, die das unterstützen, und dekomprimiert optional komprimierte Anfragetexte. Standardmäßig aus.",
-      "cache": "Speichert Antworten des Ursprungsservers und beantwortet wiederholte Anfragen aus dem Cache, gemäß Cache-Control, Expires, ETag, Last-Modified und Vary des Ursprungsservers."
+      "cache": "Speichert Antworten des Ursprungsservers und beantwortet wiederholte Anfragen aus dem Cache, gemäß Cache-Control, Expires, ETag, Last-Modified und Vary des Ursprungsservers.",
+      "history": "Wie viele Anfragen dieses Endpunkts im Anfrageverlauf gespeichert werden."
     },
     "badgeTips": {
       "none": "Auf diesem Endpunkt sind keine v6-Richtlinien aktiv: keine integrierte Authentifizierung, Ratenbegrenzung, CORS-Überschreibung, Wartung, Pinning, IP-Filter, Affinitäts-Cookie, Host-Einschränkung oder Header-Regeln.",
@@ -2320,7 +2326,8 @@
       "hosts": "Dieser Endpunkt antwortet nur für bestimmte Hostnamen.",
       "headerRules": "Header-Regeln fügen Anfrage- oder Antwort-Header hinzu, setzen oder entfernen sie.",
       "compression": "Antworten werden für Clients komprimiert, die einen passenden Accept-Encoding-Header senden, oder komprimierte Anfragetexte werden dekodiert, bevor sie den Ursprungsserver erreichen.",
-      "cache": "Antwort-Caching ist aktiv: Wiederholte GET- und HEAD-Anfragen können aus dem Cache beantwortet werden (X-Cache: HIT)."
+      "cache": "Antwort-Caching ist aktiv: Wiederholte GET- und HEAD-Anfragen können aus dem Cache beantwortet werden (X-Cache: HIT).",
+      "history": "Der Anfrageverlauf wird für diesen Endpunkt gesampelt oder ist ausgeschaltet."
     },
     "cache": {
       "help": "Zwischengespeicherte Antworten folgen den Headern des Ursprungsservers: Cache-Control, Expires, ETag, Last-Modified und Vary bestimmen, was wie lange gespeichert wird. Antworten mit no-store, private, Set-Cookie oder Vary: * werden nie gespeichert. Jede Antwort dieses Endpunkts enthält X-Cache (HIT, MISS, REVALIDATED oder BYPASS).",
@@ -2470,6 +2477,23 @@
         "renewals": "Ausgestellt / fehlgeschlagen",
         "renewalsTip": "Von dieser Instanz seit ihrem Start bezogene Zertifikate und fehlgeschlagene Versuche."
       }
+    },
+    "history": {
+      "help": "Steuert, wie viele Anfragen dieses Endpunkts im Anfrageverlauf gespeichert werden. Die globale Einstellung für den Anfrageverlauf schaltet weiterhin alles aus.",
+      "mode": "Richtlinie",
+      "modeTip": "Den Standard übernehmen oder eigene Verlaufseinstellungen für diesen Endpunkt festlegen.",
+      "inherit": "Standard übernehmen",
+      "inheritTip": "Den Standard des Listeners oder den globalen Standard verwenden: Jede Anfrage wird gespeichert.",
+      "custom": "Eigene für diesen Endpunkt",
+      "customTip": "Verlaufseinstellungen nur für diesen Endpunkt festlegen.",
+      "inheritHint": "Dieser Endpunkt verwendet den Standard und speichert jede Anfrage.",
+      "enabled": "Anfragen speichern",
+      "enabledTip": "Wenn aus, wird von diesem Endpunkt nichts gespeichert, auch keine Fehler.",
+      "sampleRate": "Stichprobenrate",
+      "sampleRateTip": "Anteil der gespeicherten Anfragen, zufällig gewählt: 1 speichert alle, 0 keine (außer den unten behaltenen Fehlern).",
+      "sampleRateHint": "Zum Beispiel speichert 0.1 etwa jede zehnte Anfrage.",
+      "alwaysRecordErrors": "Fehler immer speichern",
+      "alwaysRecordErrorsTip": "Jede 4xx- und 5xx-Antwort unabhängig von der Stichprobenrate speichern."
     }
   },
   "copy": {

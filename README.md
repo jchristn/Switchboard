@@ -1318,7 +1318,8 @@ Operators: `Equals`, `NotEquals`, `Present`, `Absent`, `Prefix`, `Suffix`, `Cont
 
 Add, set, or remove headers on the request to the origin or on the response to the client. Values can use
 variables such as `{client_ip}`, `{request_id}`, `{identity}`, `{route:name}`, `{header:Name}`, and
-`{timestamp}`. Blocked headers always win, and hop-by-hop headers cannot be targeted.
+`{timestamp}`. Blocked headers always win, and hop-by-hop headers cannot be targeted. `Host` is the exception:
+a request rule that sets `Host` replaces the `Host` sent to the origin.
 
 ```json
 "HeaderRules": [
@@ -1328,6 +1329,14 @@ variables such as `{client_ip}`, `{request_id}`, `{identity}`, `{route:name}`, `
   { "Phase": "Response", "Action": "Set", "Name": "strict-transport-security", "Value": "max-age=31536000" }
 ]
 ```
+
+### Preserving the Client Host
+
+By default the origin receives its own `Hostname:Port` as `Host`. Set `"PreserveHost": true` on an endpoint
+to send the client's `Host` instead, for origins that route by virtual host. A request header rule that sets
+`Host` still wins, and a TLS origin keeps validating its certificate against `Connection.Tls.ServerName` or
+its `Hostname`. WebSocket upgrades and gRPC calls follow the same rule. See
+[POLICIES.md](POLICIES.md#origin-host-header-and-preservehost).
 
 ### Per-Client Rate Limiting
 
@@ -1934,10 +1943,16 @@ Track and analyze requests passing through Switchboard:
     "MaxResponseBodySize": 65536,
     "RetentionDays": 7,
     "MaxRecords": 10000,
-    "CleanupIntervalSeconds": 3600
+    "CleanupIntervalSeconds": 3600,
+    "QueueCapacity": 10000
   }
 }
 ```
+
+Records are written by a background writer from a bounded queue (`QueueCapacity`, default 10000); when the
+queue is full a record is dropped rather than slowing the request. An endpoint's `History` policy can sample
+or turn off recording for that endpoint (`{ "Enabled": true, "SampleRate": 0.1, "AlwaysRecordErrors": true }`),
+and `switchboard_history_records_total` counts records by outcome. See [POLICIES.md](POLICIES.md#history).
 
 Query history via API:
 
@@ -2039,7 +2054,7 @@ The dashboards are provisioned from `Docker/telemetry/grafana/dashboards/switchb
 | **Origin Detail** | Everything about one origin (click any origin in the tables): health, errors including transport failures, latency, saturation, which endpoints route to it and at what share, and its failed and slow traces. |
 | **Load Balancing & Resilience** | How is traffic actually split? Endpoint-to-origin share, retries, failovers, retry ratio, ejections, retry-budget denials, timeouts by phase (connect, response headers, idle), and pinning. |
 | **Gateway & HTTP** | What is the gateway rejecting and why (400/401/403/413/429/500/502/503/504/505), plus Watson's HTTP layer: connections, throughput, and per-route latency for the management API. |
-| **Traces & Logs** | Failed and slow requests from Tempo, warning/error log volume and search from Loki, and log-derived policy events (top rate-limited keys, auth failure reasons, IP denials, health-check failure reasons). |
+| **Traces & Logs** | Failed and slow requests from Tempo, warning/error log volume and search from Loki, and log-derived policy events (top rate-limited keys, auth failure reasons, IP denials, health-check failure reasons), and request history records by outcome (`switchboard_history_records_total`). |
 | **Policies & Security** | What are the v6 policies doing? Per-client rate limiting (`switchboard_rate_limited_total`), built-in API key and JWT auth failures (`switchboard_auth_failures_total`), IP allow/deny rejections, maintenance mode and `503`s, and CORS preflights. |
 
 Traffic & Endpoints also has a WebSockets row (`switchboard_websocket_connections_total`, `_active`,

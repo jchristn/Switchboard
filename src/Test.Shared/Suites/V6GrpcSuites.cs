@@ -103,6 +103,18 @@ namespace Test.Shared
                     Check.Equal("yes", trailers.GetValue("x-echo-trailer"), "custom trailer relayed");
                     Check.Equal("trailers", trailers.GetValue("x-saw-te"), "te: trailers reached the origin");
                 }),
+                Rig(s, "PreserveHost", "PreserveHost (v7): the origin sees the client's :authority, not its own host and port", ep => ep.PreserveHost = true, async (h, o, invoker) =>
+                {
+                    AsyncUnaryCall<byte[]> call = invoker.AsyncUnaryCall(M(MethodType.Unary, "Unary"), null, Options(), Encoding.UTF8.GetBytes("hello"));
+                    Check.Equal("hello", Encoding.UTF8.GetString(await call.ResponseAsync.ConfigureAwait(false)), "echo");
+                    Check.Equal("127.0.0.1:" + h.ProxyPort, call.GetTrailers().GetValue("x-saw-host"), "client authority reached the origin");
+                }),
+                Rig(s, "DefaultHost", "Without PreserveHost the origin sees its own host and port as :authority", null, async (h, o, invoker) =>
+                {
+                    AsyncUnaryCall<byte[]> call = invoker.AsyncUnaryCall(M(MethodType.Unary, "Unary"), null, Options(), Encoding.UTF8.GetBytes("hello"));
+                    await call.ResponseAsync.ConfigureAwait(false);
+                    Check.Equal("127.0.0.1:" + o.Port, call.GetTrailers().GetValue("x-saw-host"), "origin authority");
+                }),
                 Rig(s, "StreamedNoContentLength", "A streamed gRPC response to an HTTP/2 client has no Content-Length (strict clients reject a wrong one)", null, async (h, o, invoker) =>
                 {
                     using System.Net.Http.HttpClient http = new System.Net.Http.HttpClient { DefaultRequestVersion = System.Net.HttpVersion.Version20, DefaultVersionPolicy = System.Net.Http.HttpVersionPolicy.RequestVersionExact };

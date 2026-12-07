@@ -827,9 +827,11 @@
                 // End request capture
                 if (captureContext != null && RequestHistoryService != null)
                 {
-                    // Not the request's token: it is cancelled once the response is sent, which would abandon the
-                    // write on an asynchronous database such as PostgreSQL.
-                    _ = RequestHistoryService.EndCaptureAsync(captureContext);
+                    // The endpoint's History policy decides whether the record is kept; a kept record is queued for
+                    // the background writer, so the database write never runs on the request path. The listener
+                    // argument is where a listener-level History default is passed in.
+                    if (captureContext.StatusCode == 0) captureContext.StatusCode = ctx.Response.StatusCode;
+                    RequestHistoryService.Submit(captureContext, null);
                 }
             }
         }
@@ -1323,8 +1325,73 @@
                 }
             }
 
-            HeaderRuleApplier.Apply(endpoint.HeaderRules, HeaderRulePhaseEnum.Request, outgoing, facts, name => !ShouldForwardRequestHeader(name, endpoint));
+            // The client's Host is never copied above, so a Host in the result comes from a request rule that sets
+            // it; OriginHostOverride takes it out and sends it as the Host header (it wins over PreserveHost).
+            HeaderRuleApplier.Apply(endpoint.HeaderRules, HeaderRulePhaseEnum.Request, outgoing, facts, name => !IsHostHeader(name) && !ShouldForwardRequestHeader(name, endpoint));
             return outgoing;
+        }
+
+        private static bool IsHostHeader(string name)
+        {
+            return name != null && name.Trim().Equals("host", StringComparison.OrdinalIgnoreCase);
+        }
+
+        // The Host header to send to the origin instead of the origin's own name, or null for the default. In order:
+        // a request header rule that sets Host (taken out of the outgoing headers), then the client's Host when the
+        // endpoint has PreserveHost.
+        private static string OriginHostOverride(HttpContextBase ctx, ApiEndpoint endpoint, NameValueCollection outgoing)
+        {
+            string[] ruleValues = outgoing.GetValues("Host");
+            outgoing.Remove("Host");
+            if (ruleValues != null)
+            {
+                for (int i = ruleValues.Length - 1; i >= 0; i--)
+                {
+                    string value = CleanHostValue(ruleValues[i]);
+                    if (value != null) return value;
+                }
+            }
+
+            return endpoint.PreserveHost ? ClientHostHeader(ctx) : null;
+        }
+
+        // The client's Host header as received (HTTP/2 and HTTP/3 carry it as :authority), or null when the request
+        // has none.
+        private static string ClientHostHeader(HttpContextBase ctx)
+        {
+            string host = CleanHostValue(ctx.Request.Headers?.Get("Host"));
+            if (host == null) host = CleanHostValue(ctx.Request.Headers?.Get(":authority"));
+
+            // Watson carries an HTTP/2 or HTTP/3 :authority in the request URL rather than as a header. The URL as
+            // built keeps the authority as sent (with or without a port); Url.Port alone would add a default port.
+            string full = ctx.Request.Url?.Full;
+            if (host == null && !String.IsNullOrEmpty(full))
+            {
+                int start = full.IndexOf("://", StringComparison.Ordinal);
+                if (start >= 0)
+                {
+                    start += 3;
+                    int end = full.IndexOfAny(new char[] { '/', '?', '#' }, start);
+                    host = CleanHostValue(end < 0 ? full.Substring(start) : full.Substring(start, end - start));
+                }
+            }
+
+            if (host == null && !String.IsNullOrEmpty(ctx.Request.Url?.Host))
+            {
+                string name = ctx.Request.Url.Host.Contains(':') && !ctx.Request.Url.Host.StartsWith("[", StringComparison.Ordinal)
+                    ? "[" + ctx.Request.Url.Host + "]"
+                    : ctx.Request.Url.Host;
+                host = ctx.Request.Url.Port is int urlPort && urlPort > 0 ? name + ":" + urlPort.ToString(CultureInfo.InvariantCulture) : name;
+            }
+
+            return host;
+        }
+
+        private static string CleanHostValue(string value)
+        {
+            if (String.IsNullOrWhiteSpace(value)) return null;
+            value = value.Replace("\r", "").Replace("\n", "").Trim();
+            return value.Length > 0 ? value : null;
         }
 
         private static string ForwardedHostValue(RequestFacts facts)
@@ -1503,12 +1570,14 @@
                 }
 
                 NameValueCollection headers = BuildOutgoingHeaders(ctx, endpoint, facts, authContext, requestGuid);
+                // The tunnel makes its own TLS connection with the origin's server name, so only Host changes here.
+                string hostOverride = OriginHostOverride(ctx, endpoint, headers);
                 headers.Remove("Host");
                 headers.Remove("Upgrade");
                 headers.Remove("Connection");
                 headers.Remove("Content-Length");
                 NameValueCollection head = new NameValueCollection(StringComparer.InvariantCultureIgnoreCase);
-                head.Add("Host", OriginTls.HostHeader(origin) ?? origin.Hostname + ":" + origin.Port.ToString(CultureInfo.InvariantCulture));
+                head.Add("Host", hostOverride ?? OriginTls.HostHeader(origin) ?? origin.Hostname + ":" + origin.Port.ToString(CultureInfo.InvariantCulture));
                 head.Add("Upgrade", "websocket");
                 head.Add("Connection", "Upgrade");
                 head.Add(headers);
@@ -2749,6 +2818,7 @@
                         #region Request-Headers
 
                         NameValueCollection outgoing = BuildOutgoingHeaders(ctx, ep, facts, authResult, requestGuid);
+                        string hostOverride = OriginHostOverride(ctx, ep, outgoing);
                         if (state.Cache != null && !state.Cache.Bypass) ApplyCacheConditionals(outgoing, state.Cache);
                         foreach (string key in outgoing.AllKeys)
                         {
@@ -2786,10 +2856,38 @@
                         if (clientTe != null && clientTe.IndexOf("trailers", StringComparison.OrdinalIgnoreCase) >= 0)
                             req.Headers.TryAddWithoutValidation("TE", "trailers");
 
-                        // The handler takes the TLS server name from the Host header, so a configured server name is
-                        // sent as both.
-                        string tlsHost = OriginTls.HostHeader(origin);
-                        if (tlsHost != null) req.Headers.Host = tlsHost;
+                        if (hostOverride == null)
+                        {
+                            // The handler takes the TLS server name from the Host header, so a configured server name is
+                            // sent as both.
+                            string tlsHost = OriginTls.HostHeader(origin);
+                            if (tlsHost != null) req.Headers.Host = tlsHost;
+                        }
+                        else
+                        {
+                            req.Headers.TryAddWithoutValidation("Host", hostOverride);
+                            if (String.Equals(originUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+                            {
+                                // The handler would take SNI and the certificate check from this Host, so the TLS
+                                // connection is made by OriginHttpClientCache.GetOwnTls with the origin's own server
+                                // name, and the handler is given an http URI on that connection. HTTP/2 is negotiated
+                                // with ALPN on that connection, so it is requested exactly; HTTP/3 becomes HTTP/2.
+                                client = _HttpClients.GetOwnTls(origin, ep.Timeouts.ConnectTimeoutMs);
+                                UriBuilder cleartext = new UriBuilder(originUri) { Scheme = Uri.UriSchemeHttp, Port = originUri.Port };
+                                req.RequestUri = cleartext.Uri;
+                                if (req.Version.Major >= 2)
+                                {
+                                    req.Version = System.Net.HttpVersion.Version20;
+                                    req.VersionPolicy = HttpVersionPolicy.RequestVersionExact;
+                                }
+                                else
+                                {
+                                    req.VersionPolicy = HttpVersionPolicy.RequestVersionOrLower;
+                                }
+                                requestVersion = req.Version;
+                                versionPolicy = req.VersionPolicy;
+                            }
+                        }
 
                         #endregion
 

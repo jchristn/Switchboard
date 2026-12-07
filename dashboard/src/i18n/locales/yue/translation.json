@@ -1121,7 +1121,9 @@
     "routesLoadErrorTip": "無法載入呢個端點嘅路由。請重新整理列表再試。",
     "routesSearchTip": "按 URL 模式喺所有頁面搜尋呢個端點嘅路由。",
     "originOptionTip": "用右邊嘅權重、優先級同金絲雀值，將 {{name}} 連接到呢個端點。",
-    "originAlreadyMappedTip": "{{name}} 已經連接到呢個端點。"
+    "originAlreadyMappedTip": "{{name}} 已經連接到呢個端點。",
+    "preserveHost": "保留客戶端 Host",
+    "preserveHostTip": "將客戶端嘅 Host 標頭 (或者 HTTP/2 嘅 :authority) 原封不動咁傳畀源站，而唔係源站嘅主機同埠。設定 Host 嘅請求標頭規則仍然優先。TLS 源站仍然用自己嘅伺服器名稱做 SNI 同證書檢查。預設關閉。"
   },
   "users": {
     "title": "用戶",
@@ -1577,7 +1579,8 @@
       "timeouts": "逾時",
       "pinning": "固定規則",
       "compression": "壓縮",
-      "cache": "回應快取"
+      "cache": "回應快取",
+      "history": "歷史記錄"
     },
     "hosts": {
       "help": "呢個端點服務嘅主機名稱：精確名稱、'*.example.com' 或者 '*'。留空就服務任何主機。主機符合嘅端點會優先於唔分主機嘅端點。",
@@ -1998,7 +2001,8 @@
       "hosts": "主機",
       "headerRules": "標頭規則",
       "compression": "壓縮",
-      "cache": "快取"
+      "cache": "快取",
+      "history": "歷史記錄"
     },
     "origin": {
       "healthRules": "健康檢查規則",
@@ -2264,7 +2268,8 @@
       "acmeEab": "自動 TLS：外部帳戶金鑰 ID 同 HMAC 金鑰要兩個都填，或者兩個都唔填。",
       "acmeKeyType": "自動 TLS：未知嘅金鑰類型「{{value}}」。",
       "tlsServerName": "來源 TLS 伺服器名稱必須係主機名稱。",
-      "tlsKeyWithoutCert": "來源 TLS 客戶端金鑰檔案需要配合客戶端憑證檔案。"
+      "tlsKeyWithoutCert": "來源 TLS 客戶端金鑰檔案需要配合客戶端憑證檔案。",
+      "sampleRate": "{{field}} 一定要係 0 至 1 之間嘅數字。"
     },
     "showTip": "以純文字顯示密鑰，方便你核對。請確保冇人睇到你嘅螢幕。",
     "hideTip": "再次遮蔽密鑰。",
@@ -2304,7 +2309,8 @@
       "timeouts": "連線、等待回應標頭同串流閒置間隔嘅獨立時間限制。逾時會傳回 504。",
       "pinning": "喺負載平衡運行之前，將特定用戶、租戶或裝置送到指定來源。",
       "compression": "為支援壓縮嘅客戶端壓縮來自源站嘅回應（Brotli、gzip、Deflate），亦可以選擇解壓縮已壓縮嘅請求主體。預設關閉。",
-      "cache": "儲存來源嘅回應，並用快取答覆重複請求，跟從來源嘅 Cache-Control、Expires、ETag、Last-Modified 同 Vary。"
+      "cache": "儲存來源嘅回應，並用快取答覆重複請求，跟從來源嘅 Cache-Control、Expires、ETag、Last-Modified 同 Vary。",
+      "history": "呢個端點有幾多請求寫入請求歷史記錄。"
     },
     "badgeTips": {
       "none": "此端點未啟用任何 v6 策略：冇內建驗證、速率限制、CORS 覆寫、維護、固定、IP 篩選、親和性 cookie、主機限制或標頭規則。",
@@ -2320,7 +2326,8 @@
       "hosts": "此端點只回應特定 Host 名稱。",
       "headerRules": "標頭規則會新增、設定或移除請求或回應標頭。",
       "compression": "對傳送咗相符 Accept-Encoding 標頭嘅客戶端壓縮回應，或者喺已壓縮嘅請求主體到達源站之前將佢解碼。",
-      "cache": "回應快取已開啟：重複嘅 GET 同 HEAD 請求可以由快取答覆（X-Cache: HIT）。"
+      "cache": "回應快取已開啟：重複嘅 GET 同 HEAD 請求可以由快取答覆（X-Cache: HIT）。",
+      "history": "呢個端點嘅請求歷史記錄已經抽樣或者已經關閉。"
     },
     "cache": {
       "help": "快取會跟從來源嘅標頭：Cache-Control、Expires、ETag、Last-Modified 同 Vary 決定儲存咩同儲存幾耐。no-store、private、Set-Cookie 同 Vary: * 嘅回應永遠唔會儲存。呢個端點嘅每個回應都會帶 X-Cache（HIT、MISS、REVALIDATED 或者 BYPASS）。",
@@ -2470,6 +2477,23 @@
         "renewals": "已簽發 / 失敗",
         "renewalsTip": "呢個實例自啟動以嚟取得嘅憑證數目，以及失敗嘗試次數。"
       }
+    },
+    "history": {
+      "help": "控制呢個端點有幾多請求記錄落請求歷史度。全域請求歷史設定仍然可以關閉所有記錄。",
+      "mode": "策略",
+      "modeTip": "繼承預設值，或者為呢個端點設定歷史記錄控制。",
+      "inherit": "繼承預設值",
+      "inheritTip": "用監聽器或者全域預設值：記錄每個請求。",
+      "custom": "為呢個端點自訂",
+      "customTip": "淨係為呢個端點設定歷史記錄控制。",
+      "inheritHint": "呢個端點用緊預設值，記錄每個請求。",
+      "enabled": "記錄請求",
+      "enabledTip": "關閉之後，呢個端點乜都唔會記錄，包括錯誤。",
+      "sampleRate": "抽樣率",
+      "sampleRateTip": "隨機揀選記錄嘅請求比例：1 記錄全部，0 唔記錄 (下面保留嘅錯誤除外)。",
+      "sampleRateHint": "例如 0.1 大約每十個請求記錄一個。",
+      "alwaysRecordErrors": "一定記錄錯誤",
+      "alwaysRecordErrorsTip": "無論抽樣率係幾多，都記錄每個 4xx 同 5xx 回應。"
     }
   },
   "copy": {

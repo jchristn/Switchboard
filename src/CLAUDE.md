@@ -116,7 +116,8 @@ v6 request policies. The source files are the spec; `POLICIES.md` at the repo ro
 - Endpoint policy surface: `IEndpointPolicies` (implemented by `ApiEndpoint` and `ApiEndpointConfig`):
   `Hosts`, `MatchConditions`, `HeaderRules`, `RateLimit`, `Cors` (null inherits `SwitchboardSettings.Cors`),
   `Affinity`, `Authentication` (`ApiKey`, `Jwt`, `InvokeCallback`), `IpFilter`, `Maintenance`, `RetryPolicy`,
-  `Timeouts`, `Compression`, `Cache`, `PinningRules`. Origin surface: `IOriginPolicies` (`HealthCheckRules`, `Connection`).
+  `Timeouts`, `Compression`, `Cache`, `PinningRules`, `History` (null inherits; resolved by
+  `HistoryPolicyResolver.Resolve(endpoint, listenerDefault)`). Origin surface: `IOriginPolicies` (`HealthCheckRules`, `Connection`).
 - Copying between runtime and config objects goes through `PolicyCloner`; persistence serializes the whole
   set through `EndpointPolicySet` / `OriginPolicySet` into one `policies_json` column. `Credential.ApiKeyEndpoints`
   is stored in `api_key_endpoints`. A new policy field therefore needs no new DB column, only the model,
@@ -128,7 +129,11 @@ v6 request policies. The source files are the spec; `POLICIES.md` at the repo ro
   `OriginHttpClientCache` (pooled `SocketsHttpHandler` per origin, no redirects, no cookies), `AffinityCookieCodec`.
   `OriginTls` applies origin `Connection.Tls` (validation, private CA, server name, client certificate) to the
   proxy handler, the health check handler, and WebSocket tunnels; `ServerName` is also sent as `Host`, because
-  the handler takes SNI from the Host header. `ClientBodyContent` enforces endpoint `MaxRequestBodySize` (a `long`;
+  the handler takes SNI from the Host header. When the origin `Host` differs (a request `HeaderRules` Host rule,
+  else endpoint `PreserveHost`; `GatewayService.OriginHostOverride`, also used by WebSocket tunnels), an https
+  origin goes through `OriginHttpClientCache.GetOwnTls`: a separate pool whose `ConnectCallback` does the TLS
+  handshake with the origin's own name (`ServerName` or `Hostname`), the request URI is rewritten to `http`, and
+  HTTP/2 is sent as prior knowledge (no HTTP/3, no fallback). `ClientBodyContent` enforces endpoint `MaxRequestBodySize` (a `long`;
   0 is no limit) on streamed bodies (`RequestBodyTooLargeException`; the gateway answers 413, `RESOURCE_EXHAUSTED`
   on gRPC); with a known length it sends `Content-Length`, and `OnStarted`/`OnCompleted` pause and restart the
   response headers timer around a streamed upload (not gRPC).
@@ -145,6 +150,11 @@ v6 request policies. The source files are the spec; `POLICIES.md` at the repo ro
   codes `InvalidEndpointPolicy` / `InvalidOriginPolicy`, warnings at startup and reload). Numeric fields are
   clamped in their setters, not validated.
 - `UpgradeTunnel` implements the WebSocket tunnel (raw HTTP/1.1 upgrade relay).
+- Request history: the gateway calls `RequestHistoryCaptureService.Submit(context, listenerDefault)` in
+  `DefaultRoute`'s finally block. It decides with `HistoryPolicyResolver.Decide` (sampling, errors kept) and
+  queues the record on a bounded channel (`RequestHistory.QueueCapacity`) read by one background writer; a
+  full queue drops the record. `FlushAsync` waits for the queue to drain (tests). `EndCaptureAsync` still
+  writes directly. Outcomes go to `switchboard_history_records_total`.
 - Large bodies (v6.0.1): `Constants.BufferedBodyLimit` (1 MiB). `GatewayService.IsStreamedRequestBody` is true for
   gRPC, chunked uploads, and a declared `Content-Length` over the limit, unless the body was already read
   (`IsRequestBodyBuffered` inspects Watson's private `_DataAsBytes`, since reading `DataAsBytes` would read the
