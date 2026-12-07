@@ -39,6 +39,7 @@ namespace Switchboard.Core.Policies
             typeof(CompressionPolicy),
             typeof(CachePolicy),
             typeof(PinningRule),
+            typeof(HistoryPolicy),
             typeof(ErrorResponseTemplate),
             typeof(ForwardingSettings),
             typeof(HealthCheckRules),

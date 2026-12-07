@@ -92,6 +92,15 @@
         public bool BlockHttp10 { get; set; } = false;
 
         /// <summary>
+        /// True to send the client's <c>Host</c> header (the <c>:authority</c> pseudo-header on HTTP/2 and HTTP/3) to
+        /// the origin unchanged, instead of the origin's <c>hostname:port</c>. Default is false. A request
+        /// <see cref="HeaderRules"/> rule that sets <c>Host</c> takes precedence. For https origins the TLS server
+        /// name (SNI) and the certificate check still use the origin's <c>Connection.Tls.ServerName</c>, or its
+        /// hostname when none is set.
+        /// </summary>
+        public bool PreserveHost { get; set; } = false;
+
+        /// <summary>
         /// True to enable logging of the full request.
         /// </summary>
         public bool LogRequestFull { get; set; } = false;
@@ -495,6 +504,12 @@
             get => _PinningRules;
             set => _PinningRules = value ?? new List<PinningRule>();
         }
+
+        /// <summary>
+        /// Request history volume controls (enabled, sample rate, errors always kept). Null (the default) inherits
+        /// the listener's default, else records every request (see <see cref="HistoryPolicyResolver"/>).
+        /// </summary>
+        public HistoryPolicy? History { get; set; } = null;
 
 #nullable restore
 

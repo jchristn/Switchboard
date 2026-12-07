@@ -4,8 +4,12 @@ namespace Switchboard.Core.Policies
 {
     using System;
     using System.Collections.Concurrent;
+    using System.Collections.Generic;
     using System.Net;
     using System.Net.Http;
+    using System.Net.Security;
+    using System.Net.Sockets;
+    using System.Security.Authentication;
     using System.Threading;
 
     /// <summary>
@@ -76,6 +80,109 @@ namespace Switchboard.Core.Policies
                 _Clients.TryRemove(new System.Collections.Generic.KeyValuePair<string, Lazy<HttpClient>>(key, lazy));
                 throw;
             }
+        }
+
+        /// <summary>
+        /// Get (or create) the client for requests to an https origin whose <c>Host</c> header is not the origin's
+        /// own name (an endpoint with <c>PreserveHost</c>, or a request header rule that sets <c>Host</c>). The
+        /// handler takes the TLS server name from the <c>Host</c> header, so this client makes the TLS connection
+        /// itself (see <see cref="CreateOwnTlsHandler"/>): send it requests with an <c>http</c> URI, which the handler
+        /// then treats as cleartext, and the origin's server name is used for SNI and the certificate check whatever
+        /// the <c>Host</c>. HTTP/2 needs <see cref="HttpVersionPolicy.RequestVersionExact"/>; HTTP/3 is not
+        /// available on this client. One pool per origin, shared by every <c>Host</c>.
+        /// </summary>
+        /// <param name="origin">Origin.</param>
+        /// <param name="connectTimeoutMs">Connect timeout in milliseconds, including the TLS handshake; zero or less means none.</param>
+        /// <returns>Client; never null. Do not dispose it.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when origin is null.</exception>
+        /// <exception cref="ObjectDisposedException">Thrown after disposal.</exception>
+        /// <exception cref="OriginTlsException">Thrown when a certificate file in Tls cannot be read.</exception>
+        public HttpClient GetOwnTls(OriginServer origin, int connectTimeoutMs)
+        {
+            ArgumentNullException.ThrowIfNull(origin);
+            ObjectDisposedException.ThrowIf(_Disposed, this);
+
+            OriginConnectionSettings c = origin.Connection;
+            string key = BuildKey(origin.Identifier, c, connectTimeoutMs) + "|own-tls";
+            string hostname = origin.Hostname;
+            Lazy<HttpClient> lazy = _Clients.GetOrAdd(key, _ => new Lazy<HttpClient>(() => new HttpClient(CreateOwnTlsHandler(c, connectTimeoutMs, hostname), true)
+            {
+                Timeout = Timeout.InfiniteTimeSpan
+            }, LazyThreadSafetyMode.ExecutionAndPublication));
+            try
+            {
+                return lazy.Value;
+            }
+            catch (OriginTlsException)
+            {
+                _Clients.TryRemove(new System.Collections.Generic.KeyValuePair<string, Lazy<HttpClient>>(key, lazy));
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// Build a handler whose connections are TLS connections made by Switchboard rather than by the handler: the
+        /// <see cref="SocketsHttpHandler.ConnectCallback"/> connects and authenticates with the origin's TLS settings
+        /// (<c>Tls.ServerName</c>, else the hostname, for SNI and the certificate check; the trusted CA; the client
+        /// certificate). ALPN offers <c>h2</c> when the handler opens an HTTP/2 connection (request version 2.0 with
+        /// <see cref="HttpVersionPolicy.RequestVersionExact"/> or <see cref="HttpVersionPolicy.RequestVersionOrHigher"/>),
+        /// else <c>http/1.1</c>. Requests sent through it must use an <c>http</c> URI.
+        /// </summary>
+        /// <param name="settings">Connection settings.</param>
+        /// <param name="connectTimeoutMs">Connect timeout in milliseconds, including the TLS handshake; zero or less means none.</param>
+        /// <param name="hostname">The origin's hostname, the TLS server name unless Tls.ServerName is set.</param>
+        /// <returns>A configured handler. The caller owns it.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when settings or hostname is null.</exception>
+        /// <exception cref="OriginTlsException">Thrown when a certificate file in Tls cannot be read.</exception>
+        public static SocketsHttpHandler CreateOwnTlsHandler(OriginConnectionSettings settings, int connectTimeoutMs, string hostname)
+        {
+            ArgumentNullException.ThrowIfNull(settings);
+            ArgumentNullException.ThrowIfNull(hostname);
+            SocketsHttpHandler handler = CreateHandler(settings, connectTimeoutMs, null);
+            handler.SslOptions = new SslClientAuthenticationOptions();
+
+            // Read the certificate files now, so a bad file fails here (and is retried) rather than on each connection.
+            SslClientAuthenticationOptions template = new SslClientAuthenticationOptions();
+            OriginTls.Apply(template, settings.Tls, hostname);
+
+            handler.ConnectCallback = async (context, token) =>
+            {
+                Socket socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+                try
+                {
+                    await socket.ConnectAsync(context.DnsEndPoint, token).ConfigureAwait(false);
+                }
+                catch (Exception)
+                {
+                    socket.Dispose();
+                    throw;
+                }
+
+                HttpRequestMessage request = context.InitialRequestMessage;
+                bool http2 = request.Version.Major >= 2 && request.VersionPolicy != HttpVersionPolicy.RequestVersionOrLower;
+                SslStream ssl = new SslStream(new NetworkStream(socket, true), false);
+                try
+                {
+                    SslClientAuthenticationOptions options = new SslClientAuthenticationOptions
+                    {
+                        TargetHost = template.TargetHost,
+                        RemoteCertificateValidationCallback = template.RemoteCertificateValidationCallback,
+                        ClientCertificates = template.ClientCertificates,
+                        LocalCertificateSelectionCallback = template.LocalCertificateSelectionCallback,
+                        ApplicationProtocols = new List<SslApplicationProtocol> { http2 ? SslApplicationProtocol.Http2 : SslApplicationProtocol.Http11 }
+                    };
+                    await ssl.AuthenticateAsClientAsync(options, token).ConfigureAwait(false);
+                    if (http2 && ssl.NegotiatedApplicationProtocol != SslApplicationProtocol.Http2)
+                        throw new AuthenticationException("The origin did not negotiate HTTP/2 (ALPN h2) with " + template.TargetHost + ".");
+                    return ssl;
+                }
+                catch (Exception)
+                {
+                    await ssl.DisposeAsync().ConfigureAwait(false);
+                    throw;
+                }
+            };
+            return handler;
         }
 
         /// <summary>

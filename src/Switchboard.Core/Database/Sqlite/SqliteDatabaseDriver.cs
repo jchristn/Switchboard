@@ -234,6 +234,7 @@ namespace Switchboard.Core.Database.Sqlite
                     timeout_ms INTEGER NOT NULL DEFAULT 60000,
                     load_balancing_mode TEXT NOT NULL DEFAULT 'RoundRobin',
                     block_http10 INTEGER NOT NULL DEFAULT 0,
+                    preserve_host INTEGER NOT NULL DEFAULT 0,
                     max_request_body_size INTEGER NOT NULL DEFAULT 536870912,
                     log_request_full INTEGER NOT NULL DEFAULT 0,
                     log_request_body INTEGER NOT NULL DEFAULT 0,
@@ -386,6 +387,9 @@ namespace Switchboard.Core.Database.Sqlite
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('user_master') WHERE name='password_hash'", "ALTER TABLE user_master ADD COLUMN password_hash TEXT", token).ConfigureAwait(false);
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('user_master') WHERE name='must_change_password'", "ALTER TABLE user_master ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('user_master') WHERE name='password_changed_utc'", "ALTER TABLE user_master ADD COLUMN password_changed_utc TEXT", token).ConfigureAwait(false);
+
+            // Schema migration (v7.0.0, H1): endpoint PreserveHost.
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('api_endpoints') WHERE name='preserve_host'", "ALTER TABLE api_endpoints ADD COLUMN preserve_host INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
 
             // Before foreign keys were enabled, deleting an endpoint, origin, or user left its child rows
             // behind. Remove them now; this is idempotent and removes nothing on a consistent database.
@@ -927,6 +931,7 @@ namespace Switchboard.Core.Database.Sqlite
                     values["timeout_ms"] = e.TimeoutMs;
                     values["load_balancing_mode"] = e.LoadBalancingMode;
                     values["block_http10"] = e.BlockHttp10 ? 1 : 0;
+                    values["preserve_host"] = e.PreserveHost ? 1 : 0;
                     values["max_request_body_size"] = e.MaxRequestBodySize;
                     values["log_request_full"] = e.LogRequestFull ? 1 : 0;
                     values["log_request_body"] = e.LogRequestBody ? 1 : 0;
@@ -1126,6 +1131,7 @@ namespace Switchboard.Core.Database.Sqlite
                     TimeoutMs = reader.GetInt32(reader.GetOrdinal("timeout_ms")),
                     LoadBalancingMode = reader.GetString(reader.GetOrdinal("load_balancing_mode")),
                     BlockHttp10 = reader.GetInt32(reader.GetOrdinal("block_http10")) == 1,
+                    PreserveHost = reader.GetInt32(reader.GetOrdinal("preserve_host")) == 1,
                     MaxRequestBodySize = reader.GetInt64(reader.GetOrdinal("max_request_body_size")),
                     LogRequestFull = reader.GetInt32(reader.GetOrdinal("log_request_full")) == 1,
                     LogRequestBody = reader.GetInt32(reader.GetOrdinal("log_request_body")) == 1,

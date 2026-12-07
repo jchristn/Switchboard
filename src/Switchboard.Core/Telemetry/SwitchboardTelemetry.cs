@@ -212,6 +212,8 @@ namespace Switchboard.Core.Telemetry
             "switchboard_retry_after_honored_total", "retries", "Retries delayed by an origin's Retry-After header, by endpoint.");
         private static readonly Histogram<double> _RetryDelaySeconds = Meter.CreateHistogram<double>(
             "switchboard_retry_delay_seconds", "s", "Delay before each retry attempt in seconds (the larger of backoff and Retry-After), by endpoint.");
+        private static readonly Counter<long> _HistoryRecordsTotal = Meter.CreateCounter<long>(
+            "switchboard_history_records_total", "{record}", "Request history records by outcome (written, sampled_out, disabled, dropped).");
 
         private static readonly Histogram<double> _RequestDurationSeconds = Meter.CreateHistogram<double>(
             "switchboard_request_duration_seconds", "s", "Proxied-request latency in seconds, by endpoint and origin.");
@@ -785,6 +787,15 @@ namespace Switchboard.Core.Telemetry
         public static void RecordRetryDelay(string endpoint, double seconds)
         {
             _RetryDelaySeconds.Record(seconds, new KeyValuePair<string, object?>("endpoint", endpoint));
+        }
+
+        /// <summary>
+        /// Record the outcome of one request history record.
+        /// </summary>
+        /// <param name="outcome">Outcome; see <see cref="TelemetryLabels.HistoryOutcome"/>.</param>
+        public static void RecordHistoryRecord(string outcome)
+        {
+            _HistoryRecordsTotal.Add(1, new KeyValuePair<string, object?>("outcome", outcome));
         }
 
         #endregion

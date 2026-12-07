@@ -106,6 +106,11 @@ namespace Switchboard.Core.Policies
             set => _PinningRules = value ?? new List<PinningRule>();
         }
 
+        /// <summary>
+        /// Request history volume controls. Null (the default) inherits.
+        /// </summary>
+        public HistoryPolicy? History { get; set; } = null;
+
         #endregion
 
         #region Private-Members

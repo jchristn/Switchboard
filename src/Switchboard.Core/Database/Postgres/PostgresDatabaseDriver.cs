@@ -201,6 +201,7 @@ namespace Switchboard.Core.Database.Postgres
                     timeout_ms INTEGER NOT NULL DEFAULT 60000,
                     load_balancing_mode VARCHAR(50) NOT NULL DEFAULT 'RoundRobin',
                     block_http10 BOOLEAN NOT NULL DEFAULT FALSE,
+                    preserve_host BOOLEAN NOT NULL DEFAULT FALSE,
                     max_request_body_size BIGINT NOT NULL DEFAULT 536870912,
                     log_request_full BOOLEAN NOT NULL DEFAULT FALSE,
                     log_request_body BOOLEAN NOT NULL DEFAULT FALSE,
@@ -363,6 +364,9 @@ namespace Switchboard.Core.Database.Postgres
             await AddColumnIfNotExistsAsync("user_master", "password_hash", "TEXT", token).ConfigureAwait(false);
             await AddColumnIfNotExistsAsync("user_master", "must_change_password", "BOOLEAN NOT NULL DEFAULT FALSE", token).ConfigureAwait(false);
             await AddColumnIfNotExistsAsync("user_master", "password_changed_utc", "TIMESTAMP", token).ConfigureAwait(false);
+
+            // Schema migration (v7.0.0, H1): endpoint PreserveHost.
+            await AddColumnIfNotExistsAsync("api_endpoints", "preserve_host", "BOOLEAN NOT NULL DEFAULT FALSE", token).ConfigureAwait(false);
         }
 
         private async Task AddColumnIfNotExistsAsync(string tableName, string columnName, string columnDefinition, CancellationToken token)
@@ -825,6 +829,7 @@ namespace Switchboard.Core.Database.Postgres
                     values["timeout_ms"] = e.TimeoutMs;
                     values["load_balancing_mode"] = e.LoadBalancingMode;
                     values["block_http10"] = e.BlockHttp10;
+                    values["preserve_host"] = e.PreserveHost;
                     values["max_request_body_size"] = e.MaxRequestBodySize;
                     values["log_request_full"] = e.LogRequestFull;
                     values["log_request_body"] = e.LogRequestBody;
@@ -1023,6 +1028,7 @@ namespace Switchboard.Core.Database.Postgres
                     TimeoutMs = reader.GetInt32(reader.GetOrdinal("timeout_ms")),
                     LoadBalancingMode = reader.GetString(reader.GetOrdinal("load_balancing_mode")),
                     BlockHttp10 = reader.GetBoolean(reader.GetOrdinal("block_http10")),
+                    PreserveHost = reader.GetBoolean(reader.GetOrdinal("preserve_host")),
                     MaxRequestBodySize = reader.GetInt64(reader.GetOrdinal("max_request_body_size")),
                     LogRequestFull = reader.GetBoolean(reader.GetOrdinal("log_request_full")),
                     LogRequestBody = reader.GetBoolean(reader.GetOrdinal("log_request_body")),
