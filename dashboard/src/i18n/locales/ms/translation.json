@@ -175,7 +175,7 @@
     "connect": "Sambung",
     "connecting": "Menyambung…",
     "failed": "Tidak dapat menyambung. Semak URL dan token.",
-    "serverUrlTip": "URL asas bagi API pengurusan pelayan Switchboard, cth. http://localhost:8000; papan pemuka berhubung dengan /_sb/v1.0 di bawahnya.",
+    "serverUrlTip": "URL asas bagi API pengurusan pelayan Switchboard, cth. http://localhost:9000; papan pemuka berhubung dengan /_sb/v1.0 di bawahnya.",
     "tokenTip": "Kunci akses pembawa yang diperlukan pelayan untuk panggilan API pengurusan; tampal token pentadbir yang dikonfigurasikan pada instans Switchboard anda. Ia disimpan secara setempat dalam pelayar anda sahaja.",
     "showToken": "Tunjukkan token",
     "hideToken": "Sembunyikan token",
@@ -189,7 +189,7 @@
       "detailTip": "Butiran teknikal yang dikembalikan oleh pelayan atau pelayar.",
       "httpStatus": "HTTP {{status}}",
       "invalidUrlTitle": "URL pelayan itu tidak sah",
-      "invalidUrl": "Masukkan URL penuh yang bermula dengan http:// atau https://, contohnya http://localhost:8000.",
+      "invalidUrl": "Masukkan URL penuh yang bermula dengan http:// atau https://, contohnya http://localhost:9000.",
       "invalidUrlTip": "URL tidak dapat dihuraikan, atau menggunakan skema selain http atau https.",
       "mixedContentTitle": "Disekat: pelayan HTTP daripada halaman HTTPS",
       "mixedContent": "Papan pemuka ini dimuatkan melalui HTTPS, jadi pelayar tidak membenarkannya memanggil pelayan HTTP biasa. Gunakan URL pelayan https://, atau buka papan pemuka melalui HTTP.",
@@ -694,7 +694,26 @@
     "telemetryProtocolHttpTip": "OTLP melalui HTTP dengan muatan protobuf, biasanya pada port pengumpul 4318. Gunakan apabila gRPC disekat oleh proksi atau pengimbang beban.",
     "blockedHeadersMoved": "Pengepala disekat global diurus pada halaman Pengepala Disekat, yang menomborkan halaman dan mencarinya pada pelayan.",
     "openBlockedHeaders": "Buka Pengepala Disekat",
-    "openBlockedHeadersTip": "Pergi ke halaman Pengepala Disekat untuk menambah, mencari atau mengalih keluar pengepala permintaan yang disekat secara global."
+    "openBlockedHeadersTip": "Pergi ke halaman Pengepala Disekat untuk menambah, mencari atau mengalih keluar pengepala permintaan yang disekat secara global.",
+    "sectionManagementListener": "Pendengar pengurusan",
+    "sectionManagementListenerTip": "Alamat dan port API pengurusan, dokumen OpenAPI dan Swagger UI. Ia hanya disajikan pada pendengar ini, tidak pernah pada pendengar gateway. Dibaca semasa permulaan.",
+    "fieldMgmtHostname": "Nama hos pengurusan",
+    "fieldMgmtHostnameTip": "Alamat yang diikat oleh pendengar pengurusan: * untuk semua alamat, atau nama hos atau IP seperti 127.0.0.1. Berkuat kuasa hanya selepas dimulakan semula.",
+    "fieldMgmtPort": "Port pengurusan",
+    "fieldMgmtPortTip": "Port TCP pendengar pengurusan (1-65535, lalai 9000). Ia mesti berbeza daripada setiap port pendengar gateway. Halakan papan pemuka ke port ini. Berkuat kuasa hanya selepas dimulakan semula.",
+    "fieldMgmtSslEnableTip": "Sajikan API pengurusan melalui HTTPS. Berkuat kuasa hanya selepas dimulakan semula.",
+    "sectionListeners": "Pendengar gateway",
+    "sectionListenersTip": "Pendengar HTTP dan TCP yang membawa trafik gateway (Listeners dalam sb.json). Titik akhir terikat kepadanya melalui ID. Dibaca semasa permulaan.",
+    "listenersNone": "Tiada pendengar dikonfigurasi. Trafik gateway memerlukan sekurang-kurangnya satu pendengar HTTP.",
+    "listenersNoneTip": "Tambah entri pada Listeners.Http dalam sb.json dan mulakan semula pelayan.",
+    "listenersColId": "ID",
+    "listenersColIdTip": "ID pendengar yang dirujuk oleh titik akhir.",
+    "listenersColKind": "Jenis",
+    "listenersColKindTip": "HTTP, HTTPS (TLS hidup) atau TCP.",
+    "listenersColAddress": "Alamat",
+    "listenersColAddressTip": "Alamat dan port yang diikat.",
+    "listenersEdit": "Sunting pendengar dalam sb.json (atau paparan JSON) dan mulakan semula pelayan.",
+    "listenersEditTip": "Pendengar dibaca semasa pelayan bermula; perubahan memerlukan mula semula."
   },
   "wizard": {
     "title": "Wizard Persediaan",
@@ -1061,7 +1080,9 @@
     "sectionCaptureTip": "Apa yang disimpan oleh pangkalan data Sejarah Permintaan untuk trafik endpoint ini. Setiap suis di-OR dengan tetapan sejarah permintaan global dan tetapan pelayan asal. Memerlukan sejarah permintaan didayakan.",
     "v": {
       "authContextHeader": "Nama pengepala konteks pengesahan tidak boleh mengandungi ruang atau titik bertindih.",
-      "stickySessionHeader": "Nama pengepala sesi melekat tidak boleh mengandungi ruang atau titik bertindih."
+      "stickySessionHeader": "Nama pengepala sesi melekat tidak boleh mengandungi ruang atau titik bertindih.",
+      "listenerId": "ID pendengar '{{id}}' tidak sah: gunakan huruf, digit, - dan _ (sehingga 64 aksara).",
+      "listenersMax": "Titik akhir boleh menamakan paling banyak {{max}} pendengar."
     },
     "lbTip": {
       "roundRobin": "Round Robin: mengambil pelayan asal yang tersedia secara bergilir. Mengabaikan berat.",
@@ -1153,7 +1174,19 @@
     "routesLoadErrorTip": "Laluan endpoint ini tidak dapat dimuatkan. Muat semula senarai untuk mencuba lagi.",
     "routesSearchTip": "Cari laluan endpoint ini mengikut corak URL merentas semua halaman.",
     "originOptionTip": "Lampirkan {{name}} pada endpoint ini dengan nilai berat, keutamaan dan canary di sebelah kanan.",
-    "originAlreadyMappedTip": "{{name}} sudah dilampirkan pada endpoint ini."
+    "originAlreadyMappedTip": "{{name}} sudah dilampirkan pada endpoint ini.",
+    "listeners": "Pendengar",
+    "listenersTip": "Pendengar HTTP yang dilayan oleh titik akhir ini, mengikut ID. Biarkan kosong untuk melayan setiap pendengar HTTP. ID yang tidak dijalankan oleh pelayan ini dikekalkan; titik akhir tidak aktif di sini jika tiada pendengarnya wujud.",
+    "listenersAll": "Tiada pendengar dipilih: titik akhir melayan setiap pendengar HTTP.",
+    "listenersSome": "Pendengar dipilih: {{count}}",
+    "listenerOptionTip": "Sajikan titik akhir ini pada pendengar {{id}} ({{address}}).",
+    "listenerUnknown": "{{id}} (tiada pada pelayan ini)",
+    "listenerUnknownTip": "Pelayan ini tiada pendengar {{id}}. Instans lain yang berkongsi pangkalan data mungkin menjalankannya.",
+    "listenersNoneKnown": "Senarai pendengar tidak dapat dibaca; taip ID pendengar di bawah.",
+    "listenersNoneKnownTip": "Tetapan pelayan tidak tersedia, jadi pendengar perlu ditaip mengikut ID.",
+    "listenerAdd": "Tambah pendengar",
+    "listenerAddPlaceholder": "listener-id",
+    "listenerAddTip": "Tambah ID pendengar (huruf, digit, - dan _, sehingga 64 aksara), contohnya yang berjalan pada instans lain."
   },
   "users": {
     "title": "Pengguna",

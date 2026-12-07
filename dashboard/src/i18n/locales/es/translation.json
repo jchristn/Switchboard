@@ -175,7 +175,7 @@
     "connect": "Conectar",
     "connecting": "Conectando…",
     "failed": "No se pudo conectar. Comprueba la URL y el token.",
-    "serverUrlTip": "URL base de la API de administración del servidor Switchboard, p. ej. http://localhost:8000; el panel se comunica con /_sb/v1.0 bajo ella.",
+    "serverUrlTip": "URL base de la API de administración del servidor Switchboard, p. ej. http://localhost:9000; el panel se comunica con /_sb/v1.0 bajo ella.",
     "tokenTip": "Clave de acceso bearer que el servidor exige para las llamadas a la API de administración; pegue el token de administrador configurado en su instancia de Switchboard. Se almacena únicamente de forma local en su navegador.",
     "showToken": "Mostrar token",
     "hideToken": "Ocultar token",
@@ -189,7 +189,7 @@
       "detailTip": "Detalle técnico devuelto por el servidor o el navegador.",
       "httpStatus": "HTTP {{status}}",
       "invalidUrlTitle": "Esa URL de servidor no es válida",
-      "invalidUrl": "Introduzca una URL completa que empiece por http:// o https://, por ejemplo http://localhost:8000.",
+      "invalidUrl": "Introduzca una URL completa que empiece por http:// o https://, por ejemplo http://localhost:9000.",
       "invalidUrlTip": "No se pudo analizar la URL, o usa un esquema distinto de http o https.",
       "mixedContentTitle": "Bloqueado: servidor HTTP desde una página HTTPS",
       "mixedContent": "Este panel se cargó mediante HTTPS, por lo que el navegador no permite que llame a un servidor HTTP sin cifrar. Use una URL de servidor https:// o abra el panel mediante HTTP.",
@@ -694,7 +694,26 @@
     "telemetryProtocolHttpTip": "OTLP sobre HTTP con cargas protobuf, normalmente en el puerto 4318 del colector. Úselo cuando un proxy o balanceador de carga bloquee gRPC.",
     "blockedHeadersMoved": "Los encabezados bloqueados globales se gestionan en la página Encabezados bloqueados, que los pagina y busca en el servidor.",
     "openBlockedHeaders": "Abrir Encabezados bloqueados",
-    "openBlockedHeadersTip": "Ir a la página Encabezados bloqueados para agregar, buscar o eliminar encabezados de solicitud bloqueados globalmente."
+    "openBlockedHeadersTip": "Ir a la página Encabezados bloqueados para agregar, buscar o eliminar encabezados de solicitud bloqueados globalmente.",
+    "sectionManagementListener": "Listener de administración",
+    "sectionManagementListenerTip": "Dirección y puerto de la API de administración, el documento OpenAPI y Swagger UI. Solo se sirven en este listener, nunca en los listeners del gateway. Se lee al iniciar.",
+    "fieldMgmtHostname": "Host de administración",
+    "fieldMgmtHostnameTip": "Dirección en la que escucha el listener de administración: * para todas, o un nombre de host o IP como 127.0.0.1. Surte efecto tras reiniciar.",
+    "fieldMgmtPort": "Puerto de administración",
+    "fieldMgmtPortTip": "Puerto TCP del listener de administración (1-65535, por defecto 9000). Debe ser distinto de todos los puertos de los listeners del gateway. Apunte el panel a este puerto. Surte efecto tras reiniciar.",
+    "fieldMgmtSslEnableTip": "Servir la API de administración por HTTPS. Surte efecto tras reiniciar.",
+    "sectionListeners": "Listeners del gateway",
+    "sectionListenersTip": "Los listeners HTTP y TCP que llevan el tráfico del gateway (Listeners en sb.json). Los endpoints se vinculan a ellos por ID. Se lee al iniciar.",
+    "listenersNone": "No hay listeners configurados. El tráfico del gateway necesita al menos un listener HTTP.",
+    "listenersNoneTip": "Añada entradas a Listeners.Http en sb.json y reinicie el servidor.",
+    "listenersColId": "ID",
+    "listenersColIdTip": "ID del listener al que se refieren los endpoints.",
+    "listenersColKind": "Tipo",
+    "listenersColKindTip": "HTTP, HTTPS (TLS activo) o TCP.",
+    "listenersColAddress": "Dirección",
+    "listenersColAddressTip": "Dirección y puerto vinculados.",
+    "listenersEdit": "Edite los listeners en sb.json (o en la vista JSON) y reinicie el servidor.",
+    "listenersEditTip": "Los listeners se leen al iniciar el servidor; los cambios requieren reiniciar."
   },
   "wizard": {
     "title": "Asistente de configuración",
@@ -1061,7 +1080,9 @@
     "sectionCaptureTip": "Qué almacena la base de datos del historial de solicitudes para el tráfico de este endpoint. Cada interruptor se combina con OR con la configuración global del historial de solicitudes y la del origen. Requiere que el historial de solicitudes esté habilitado.",
     "v": {
       "authContextHeader": "El nombre del encabezado de contexto de autenticación no debe contener espacios ni dos puntos.",
-      "stickySessionHeader": "El nombre del encabezado de sesión persistente no debe contener espacios ni dos puntos."
+      "stickySessionHeader": "El nombre del encabezado de sesión persistente no debe contener espacios ni dos puntos.",
+      "listenerId": "El ID de listener '{{id}}' no es válido: use letras, dígitos, - y _ (hasta 64 caracteres).",
+      "listenersMax": "Un endpoint puede nombrar como máximo {{max}} listeners."
     },
     "lbTip": {
       "roundRobin": "Round Robin: toma por turnos los orígenes disponibles. Ignora el peso.",
@@ -1153,7 +1174,19 @@
     "routesLoadErrorTip": "No se pudieron cargar las rutas de este endpoint. Actualice la lista para volver a intentarlo.",
     "routesSearchTip": "Busca las rutas de este endpoint por patrón de URL en todas las páginas.",
     "originOptionTip": "Adjuntar {{name}} a este endpoint con los valores de peso, prioridad y canary indicados a la derecha.",
-    "originAlreadyMappedTip": "{{name}} ya está adjuntado a este endpoint."
+    "originAlreadyMappedTip": "{{name}} ya está adjuntado a este endpoint.",
+    "listeners": "Listeners",
+    "listenersTip": "Listeners HTTP que atiende este endpoint, por ID. Déjelo vacío para atender todos los listeners HTTP. Un ID que este servidor no ejecuta se conserva; el endpoint queda inactivo aquí si no existe ninguno de sus listeners.",
+    "listenersAll": "Ningún listener seleccionado: el endpoint atiende todos los listeners HTTP.",
+    "listenersSome": "Listeners seleccionados: {{count}}",
+    "listenerOptionTip": "Servir este endpoint en el listener {{id}} ({{address}}).",
+    "listenerUnknown": "{{id}} (no está en este servidor)",
+    "listenerUnknownTip": "Este servidor no tiene el listener {{id}}. Otra instancia que comparte la base de datos puede ejecutarlo.",
+    "listenersNoneKnown": "No se pudo leer la lista de listeners; escriba los ID abajo.",
+    "listenersNoneKnownTip": "La configuración del servidor no estaba disponible, así que los listeners se escriben por ID.",
+    "listenerAdd": "Añadir listener",
+    "listenerAddPlaceholder": "listener-id",
+    "listenerAddTip": "Añada un ID de listener (letras, dígitos, - y _, hasta 64 caracteres), por ejemplo uno que se ejecuta en otra instancia."
   },
   "users": {
     "title": "Usuarios",

@@ -233,3 +233,16 @@
   color: var(--color-text-primary);
   box-shadow: var(--shadow-lg);
 }
+
+.settings-listeners {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.settings-listeners th,
+.settings-listeners td {
+  text-align: left;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--color-border);
+}

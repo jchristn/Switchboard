@@ -37,18 +37,16 @@ const SECRET_MASK = '********';
 // against the server's restartRequiredSettings metadata.
 const SECTIONS = [
   {
-    key: 'webserver',
-    titleKey: 'settings.sectionWebserver',
-    tipKey: 'settings.sectionWebserverTip',
+    // v7: the management API, OpenAPI, and Swagger UI listen on a port of their own. Gateway traffic uses
+    // Listeners (shown read-only below). Every bind setting is read at startup, so changes need a restart.
+    key: 'managementListener',
+    titleKey: 'settings.sectionManagementListener',
+    tipKey: 'settings.sectionManagementListenerTip',
     fields: [
-      { path: 'webserver.hostname', labelKey: 'settings.fieldWebserverHostname', tipKey: 'settings.fieldWebserverHostnameTip', type: 'text', placeholder: 'localhost' },
-      { path: 'webserver.port', labelKey: 'settings.fieldWebserverPort', tipKey: 'settings.fieldWebserverPortTip', type: 'number' },
-      { path: 'webserver.ssl.enable', restartPath: 'webserver.ssl', labelKey: 'settings.fieldSslEnable', tipKey: 'settings.fieldSslEnableTip', type: 'toggle' },
-      { path: 'webserver.ssl.mutuallyAuthenticate', restartPath: 'webserver.ssl', restartAlways: true, labelKey: 'policies.settings.mutuallyAuthenticate', tipKey: 'policies.settings.mutuallyAuthenticateTip', type: 'toggle' },
-      // Protocol selection is read when the listener starts, so every change needs a restart.
-      { path: 'webserver.protocols.enableHttp2', restartAlways: true, labelKey: 'policies.settings.enableHttp2', tipKey: 'policies.settings.enableHttp2Tip', type: 'toggle' },
-      { path: 'webserver.protocols.enableHttp3', restartAlways: true, labelKey: 'policies.settings.enableHttp3', tipKey: 'policies.settings.enableHttp3Tip', type: 'toggle' },
-      { path: 'webserver.protocols.enableHttp2Cleartext', restartAlways: true, labelKey: 'policies.settings.enableHttp2Cleartext', tipKey: 'policies.settings.enableHttp2CleartextTip', type: 'toggle' },
+      { path: 'management.hostname', restartAlways: true, labelKey: 'settings.fieldMgmtHostname', tipKey: 'settings.fieldMgmtHostnameTip', type: 'text', placeholder: '*' },
+      { path: 'management.port', restartAlways: true, labelKey: 'settings.fieldMgmtPort', tipKey: 'settings.fieldMgmtPortTip', type: 'number', min: 1, max: 65535 },
+      { path: 'management.ssl.enable', restartAlways: true, labelKey: 'settings.fieldSslEnable', tipKey: 'settings.fieldMgmtSslEnableTip', type: 'toggle' },
+      { path: 'management.ssl.mutuallyAuthenticate', restartAlways: true, labelKey: 'policies.settings.mutuallyAuthenticate', tipKey: 'policies.settings.mutuallyAuthenticateTip', type: 'toggle' },
     ],
   },
   {
@@ -497,6 +495,20 @@ function SettingsView() {
           </SettingsSection>
         ))}
 
+        {/* v7 gateway listeners: read at startup, edited in sb.json (or the JSON view). */}
+        <SettingsSection
+          id="listeners"
+          title={t('settings.sectionListeners')}
+          tip={t('settings.sectionListenersTip')}
+          right={
+            <Badge tone="warning" title={t('settings.restartRequiredTip')}>
+              {t('settings.restartRequired')}
+            </Badge>
+          }
+        >
+          <ListenersSummary listeners={draft.listeners} t={t} />
+        </SettingsSection>
+
         {/* v6 runtime-editable policy settings */}
         {POLICY_SECTIONS.map((section) => (
           <SettingsSection
@@ -641,6 +653,60 @@ SettingsSection.propTypes = {
   tip: PropTypes.string,
   right: PropTypes.node,
   children: PropTypes.node,
+};
+
+// ---------------------------------------------------------------------------
+// Read-only table of the HTTP and TCP listeners (Listeners.Http, Listeners.Tcp).
+function ListenersSummary({ listeners, t }) {
+  const rows = [
+    ...(Array.isArray(listeners?.http) ? listeners.http : []).map((l) => ({
+      kind: l?.ssl?.enable ? 'HTTPS' : 'HTTP',
+      id: l?.id || '',
+      address: `${l?.hostname ?? ''}:${l?.port ?? ''}`,
+    })),
+    ...(Array.isArray(listeners?.tcp) ? listeners.tcp : []).map((l) => ({
+      kind: 'TCP',
+      id: l?.id || '',
+      address: `${l?.ipAddress ?? ''}:${l?.port ?? ''}`,
+    })),
+  ];
+  if (rows.length === 0) {
+    return (
+      <p className="form-hint" title={t('settings.listenersNoneTip')}>
+        {t('settings.listenersNone')}
+      </p>
+    );
+  }
+  return (
+    <>
+      <table className="settings-listeners">
+        <thead>
+          <tr>
+            <th title={t('settings.listenersColIdTip')}>{t('settings.listenersColId')}</th>
+            <th title={t('settings.listenersColKindTip')}>{t('settings.listenersColKind')}</th>
+            <th title={t('settings.listenersColAddressTip')}>{t('settings.listenersColAddress')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={`${r.kind}-${r.id}`}>
+              <td className="mono">{r.id}</td>
+              <td>{r.kind}</td>
+              <td className="mono">{r.address}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="form-hint" title={t('settings.listenersEditTip')}>
+        {t('settings.listenersEdit')}
+      </p>
+    </>
+  );
+}
+
+ListenersSummary.propTypes = {
+  listeners: PropTypes.object,
+  t: PropTypes.func.isRequired,
 };
 
 // ---------------------------------------------------------------------------

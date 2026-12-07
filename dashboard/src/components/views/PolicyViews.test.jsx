@@ -265,10 +265,11 @@ describe('OriginsView with policies', () => {
 describe('SettingsView with v6 settings', () => {
   function settings() {
     return {
-      webserver: { hostname: 'localhost', port: 8000, ssl: { enable: false, mutuallyAuthenticate: false }, protocols: { enableHttp2: false, enableHttp3: false, enableHttp2Cleartext: false } },
+      webserver: null,
+      listeners: { http: [{ id: 'rest', hostname: '*', port: 8000, ssl: { enable: false } }, { id: 's3', hostname: '*', port: 8001, ssl: { enable: true } }], tcp: [{ id: 'resp', ipAddress: '0.0.0.0', port: 6379 }] },
       logging: { minimumSeverity: 0 },
       database: { type: 'Sqlite', password: SECRET },
-      management: { adminToken: SECRET },
+      management: { adminToken: SECRET, hostname: '*', port: 9000, ssl: { enable: false, mutuallyAuthenticate: false } },
       requestHistory: {},
       openApi: {},
       telemetry: { otlp: {} },
@@ -277,7 +278,7 @@ describe('SettingsView with v6 settings', () => {
       errorResponses: [],
       affinityCookieSecret: SECRET,
       futureSetting: { a: 1 },
-      restartRequiredSettings: ['Webserver.Hostname', 'Webserver.Port', 'Webserver.Ssl'],
+      restartRequiredSettings: ['Management.Hostname', 'Management.Port', 'Management.Ssl', 'Listeners'],
       runtimeEditableSettings: ['Forwarding', 'Cors', 'ErrorResponses', 'AffinityCookieSecret'],
     };
   }
@@ -290,20 +291,30 @@ describe('SettingsView with v6 settings', () => {
     };
   }
 
-  it('renders webserver protocol/TLS toggles as restart-required', async () => {
+  it('renders the management listener bind settings as restart-required', async () => {
     mocks.auth.apiClient = client();
     render(<MemoryRouter><SettingsView /></MemoryRouter>);
-    for (const label of ['Enable HTTP/2', 'Enable HTTP/3', 'Enable HTTP/2 cleartext (h2c)', 'Require client certificates (mutual TLS)']) {
-      const toggle = await screen.findByLabelText(label);
-      expect(toggle.closest('.settings-field')).toHaveTextContent('Restart required');
+    for (const label of ['Management hostname', 'Management port', 'Require client certificates (mutual TLS)']) {
+      const field = await screen.findByLabelText(label);
+      expect(field.closest('.settings-field')).toHaveTextContent('Restart required');
     }
+    expect(screen.getByLabelText('Management port')).toHaveValue(9000);
+  });
+
+  it('lists the HTTP and TCP listeners read-only', async () => {
+    mocks.auth.apiClient = client();
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    expect(await screen.findByText('*:8001')).toBeInTheDocument();
+    expect(screen.getByText('HTTPS')).toBeInTheDocument();
+    expect(screen.getByText('0.0.0.0:6379')).toBeInTheDocument();
+    expect(screen.getByText('resp')).toBeInTheDocument();
   });
 
   it('saves forwarding, CORS, error templates, and keeps the masked secret', async () => {
     const c = client();
     mocks.auth.apiClient = c;
     render(<MemoryRouter><SettingsView /></MemoryRouter>);
-    fireEvent.click(await screen.findByLabelText('Enable HTTP/2'));
+    fireEvent.click(await screen.findByLabelText('Require client certificates (mutual TLS)'));
     type(screen.getByLabelText('Trusted proxies'), '10.0.0.0/8');
     fireEvent.keyDown(screen.getByLabelText('Trusted proxies'), { key: 'Enter' });
     fireEvent.click(screen.getByLabelText('Send X-Forwarded-Port'));
@@ -318,7 +329,8 @@ describe('SettingsView with v6 settings', () => {
     expect(body.futureSetting).toEqual({ a: 1 });
     expect(body.affinityCookieSecret).toBe(SECRET);
     expect(body.database.password).toBe(SECRET);
-    expect(body.webserver.protocols.enableHttp2).toBe(true);
+    expect(body.management.ssl.mutuallyAuthenticate).toBe(true);
+    expect(body.listeners.http).toHaveLength(2);
     expect(body.forwarding).toMatchObject({ trustedProxies: ['10.0.0.0/8'], sendXForwardedPort: false });
     expect(body.cors.enabled).toBe(true);
     expect(body.errorResponses).toEqual([{ statusCode: 500, contentType: 'application/json', body: '' }]);
@@ -339,10 +351,10 @@ describe('SettingsView with v6 settings', () => {
   it('shows every section expanded with a titled heading and no collapse toggles', async () => {
     mocks.auth.apiClient = client();
     const { container } = render(<MemoryRouter><SettingsView /></MemoryRouter>);
-    await screen.findByLabelText('Enable HTTP/2');
+    await screen.findByLabelText('Management port');
     const headings = screen.getAllByRole('heading', { level: 2 });
     const names = headings.map((h) => h.textContent);
-    for (const name of ['Webserver', 'Logging', 'Database', 'Forwarding', 'CORS (global default)', 'Error responses', 'Session affinity', 'Blocked Headers']) {
+    for (const name of ['Management listener', 'Gateway listeners', 'Logging', 'Database', 'Forwarding', 'CORS (global default)', 'Error responses', 'Session affinity', 'Blocked Headers']) {
       expect(names).toContain(name);
     }
     headings.forEach((h) => expect(h.getAttribute('title')).toBeTruthy());
@@ -368,7 +380,7 @@ describe('SettingsView with v6 settings', () => {
   it('gives every settings control and label a tooltip', async () => {
     mocks.auth.apiClient = client();
     const { container } = render(<MemoryRouter><SettingsView /></MemoryRouter>);
-    await screen.findByLabelText('Enable HTTP/2');
+    await screen.findByLabelText('Management port');
     const untitled = [...container.querySelectorAll('.settings-sections input, .settings-sections select, .settings-sections textarea, .settings-sections button, .settings-sections label, .settings-view .sb-page-header button, .settings-footer button')]
       .filter((el) => !(el.getAttribute('title') || '').trim())
       .map((el) => el.outerHTML.slice(0, 100));

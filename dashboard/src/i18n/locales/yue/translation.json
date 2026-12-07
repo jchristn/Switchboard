@@ -175,7 +175,7 @@
     "connect": "連接",
     "connecting": "連接中…",
     "failed": "無法連接。請檢查 URL 同 token。",
-    "serverUrlTip": "Switchboard 伺服器管理 API 嘅基礎 URL，例如 http://localhost:8000；儀表板會喺其下嘅 /_sb/v1.0 通訊。",
+    "serverUrlTip": "Switchboard 伺服器管理 API 嘅基礎 URL，例如 http://localhost:9000；儀表板會喺其下嘅 /_sb/v1.0 通訊。",
     "tokenTip": "伺服器管理 API 呼叫所需嘅 Bearer 存取金鑰；請貼上喺你 Switchboard 實例設定嘅管理員 token。只會儲存喺你嘅瀏覽器本機。",
     "showToken": "顯示 token",
     "hideToken": "隱藏 token",
@@ -189,7 +189,7 @@
       "detailTip": "伺服器或瀏覽器傳回嘅技術詳情。",
       "httpStatus": "HTTP {{status}}",
       "invalidUrlTitle": "呢個伺服器 URL 無效",
-      "invalidUrl": "請輸入以 http:// 或 https:// 開頭嘅完整 URL，例如 http://localhost:8000。",
+      "invalidUrl": "請輸入以 http:// 或 https:// 開頭嘅完整 URL，例如 http://localhost:9000。",
       "invalidUrlTip": "URL 無法解析，或者使用 http 同 https 以外嘅協定。",
       "mixedContentTitle": "已封鎖：HTTPS 頁面連接 HTTP 伺服器",
       "mixedContent": "此儀表板經 HTTPS 載入，所以瀏覽器唔會容許佢呼叫純 HTTP 伺服器。請使用 https:// 伺服器 URL，或者改用 HTTP 開啟儀表板。",
@@ -694,7 +694,26 @@
     "telemetryProtocolHttpTip": "透過 HTTP 以 protobuf 負載嘅 OTLP，通常用收集器連接埠 4318。當 gRPC 被代理或負載平衡器封鎖時使用。",
     "blockedHeadersMoved": "全域封鎖標頭喺「封鎖標頭」頁面管理，該頁面會喺伺服器上分頁同搜尋。",
     "openBlockedHeaders": "開啟「封鎖標頭」",
-    "openBlockedHeadersTip": "前往「封鎖標頭」頁面，新增、搜尋或移除全域封鎖嘅請求標頭。"
+    "openBlockedHeadersTip": "前往「封鎖標頭」頁面，新增、搜尋或移除全域封鎖嘅請求標頭。",
+    "sectionManagementListener": "管理監聽器",
+    "sectionManagementListenerTip": "管理 API、OpenAPI 文件同 Swagger UI 嘅地址同埠。佢哋只喺呢個監聽器提供，唔會喺網關監聽器提供。啟動時讀取。",
+    "fieldMgmtHostname": "管理主機名",
+    "fieldMgmtHostnameTip": "管理監聽器綁定嘅地址：* 代表所有地址，或者主機名或 IP，例如 127.0.0.1。重新啟動後先生效。",
+    "fieldMgmtPort": "管理埠",
+    "fieldMgmtPortTip": "管理監聽器嘅 TCP 埠 (1-65535，預設 9000)。一定要同所有網關監聽器嘅埠唔同。將控制台指向呢個埠。重新啟動後先生效。",
+    "fieldMgmtSslEnableTip": "經 HTTPS 提供管理 API。重新啟動後先生效。",
+    "sectionListeners": "網關監聽器",
+    "sectionListenersTip": "承載網關流量嘅 HTTP 同 TCP 監聽器 (sb.json 入面嘅 Listeners)。端點用 ID 綁定佢哋。啟動時讀取。",
+    "listenersNone": "未設定監聽器。網關流量最少要一個 HTTP 監聽器。",
+    "listenersNoneTip": "喺 sb.json 嘅 Listeners.Http 加入項目，再重新啟動伺服器。",
+    "listenersColId": "ID",
+    "listenersColIdTip": "端點引用嘅監聽器 ID。",
+    "listenersColKind": "類型",
+    "listenersColKindTip": "HTTP、HTTPS (已開 TLS) 或者 TCP。",
+    "listenersColAddress": "地址",
+    "listenersColAddressTip": "綁定嘅地址同埠。",
+    "listenersEdit": "喺 sb.json (或者 JSON 檢視) 編輯監聽器，再重新啟動伺服器。",
+    "listenersEditTip": "監聽器喺伺服器啟動時讀取，改咗要重新啟動。"
   },
   "wizard": {
     "title": "設定精靈",
@@ -1061,7 +1080,9 @@
     "sectionCaptureTip": "請求記錄資料庫為此端點流量儲存咩內容。每個開關都會同全域請求歷史設定同來源設定取聯集（OR）。需要啟用請求歷史。",
     "v": {
       "authContextHeader": "驗證內容標頭名稱不可包含空格或冒號。",
-      "stickySessionHeader": "會話保持標頭名稱不可包含空格或冒號。"
+      "stickySessionHeader": "會話保持標頭名稱不可包含空格或冒號。",
+      "listenerId": "監聽器 ID '{{id}}' 無效：請用字母、數字、- 同 _ (最多 64 個字元)。",
+      "listenersMax": "一個端點最多可以指定 {{max}} 個監聽器。"
     },
     "lbTip": {
       "roundRobin": "輪詢：按次序輪流使用可用來源。忽略權重。",
@@ -1153,7 +1174,19 @@
     "routesLoadErrorTip": "無法載入呢個端點嘅路由。請重新整理列表再試。",
     "routesSearchTip": "按 URL 模式喺所有頁面搜尋呢個端點嘅路由。",
     "originOptionTip": "用右邊嘅權重、優先級同金絲雀值，將 {{name}} 連接到呢個端點。",
-    "originAlreadyMappedTip": "{{name}} 已經連接到呢個端點。"
+    "originAlreadyMappedTip": "{{name}} 已經連接到呢個端點。",
+    "listeners": "監聽器",
+    "listenersTip": "呢個端點服務嘅 HTTP 監聽器 ID。留空就服務所有 HTTP 監聽器。呢部伺服器冇嘅 ID 會保留；如果佢嘅監聽器全部唔存在，端點喺呢度就唔啟用。",
+    "listenersAll": "未揀監聽器：端點服務所有 HTTP 監聽器。",
+    "listenersSome": "已揀監聽器：{{count}}",
+    "listenerOptionTip": "喺監聽器 {{id}} ({{address}}) 提供呢個端點。",
+    "listenerUnknown": "{{id}} (唔喺呢部伺服器)",
+    "listenerUnknownTip": "呢部伺服器冇監聽器 {{id}}。共用同一個資料庫嘅其他實例可能會運行佢。",
+    "listenersNoneKnown": "讀唔到監聽器清單；請喺下面輸入監聽器 ID。",
+    "listenersNoneKnownTip": "攞唔到伺服器設定，所以要用 ID 輸入監聽器。",
+    "listenerAdd": "加入監聽器",
+    "listenerAddPlaceholder": "listener-id",
+    "listenerAddTip": "加入監聽器 ID (字母、數字、- 同 _，最多 64 個字元)，例如喺其他實例運行嘅監聽器。"
   },
   "users": {
     "title": "用戶",

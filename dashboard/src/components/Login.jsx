@@ -56,7 +56,7 @@ function Login() {
   const { t } = useTranslation();
   const { connect, signIn, isLoading, error, isAuthenticated, serverUrl: savedUrl, clearError } = useAuth();
 
-  const [serverUrl, setServerUrl] = useState(savedUrl || 'http://localhost:8000');
+  const [serverUrl, setServerUrl] = useState(savedUrl || 'http://localhost:9000');
   const [mode, setModeState] = useState(readMode);
   const [token, setToken] = useState('');
   const [username, setUsername] = useState('');
@@ -110,7 +110,7 @@ function Login() {
               id="serverUrl"
               type="url"
               className="form-input"
-              placeholder="http://localhost:8000"
+              placeholder="http://localhost:9000"
               value={serverUrl}
               onChange={(e) => {
                 setServerUrl(e.target.value);
