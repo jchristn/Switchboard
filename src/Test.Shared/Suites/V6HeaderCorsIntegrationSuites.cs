@@ -658,13 +658,13 @@ namespace Test.Shared
                             Check.Equal("allowed-here", h.Origins[0].LastRequestHeader("X-Blocked-Secret"), "set");
                         }),
 
-                    H("ReqHostRuleIgnored", "A request rule cannot override the Host header",
+                    H("ReqHostRuleIgnored", "A request rule that sets Host overrides the origin Host header (v7)",
                         ep => ep.HeaderRules.Add(Req(HeaderRuleActionEnum.Set, "Host", "evil.example")),
                         async h =>
                         {
                             V6IntKit.Status(200, await V6IntKit.GetAsync(h, "/api/users").ConfigureAwait(false), "proxied");
                             string host = h.Origins[0].LastRequestHeader("Host") ?? "";
-                            Check.False(host.Contains("evil.example"), "origin Host not overridden: " + host);
+                            Check.Equal("evil.example", host, "origin Host set by the rule");
                         }),
 
                     H("ReqRuleNotInResponse", "Request-phase rules do not affect the response and vice versa",
