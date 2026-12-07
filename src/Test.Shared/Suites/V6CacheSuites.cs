@@ -879,7 +879,7 @@ namespace Test.Shared
                 {
                     Check.Equal(400, (await Mgmt(h, "POST", "/cache/purge", new CachePurgeRequest { Path = "/a", Prefix = "/b" })).Status, "path and prefix");
                     Check.Equal(404, (await Mgmt(h, "POST", "/cache/purge", new CachePurgeRequest { EndpointIdentifier = "nope" })).Status, "unknown endpoint");
-                    using HttpRequestMessage req = new HttpRequestMessage(HttpMethod.Post, h.Url("/_sb/v1.0/cache/purge"));
+                    using HttpRequestMessage req = new HttpRequestMessage(HttpMethod.Post, h.ManagementUrl("/_sb/v1.0/cache/purge"));
                     using HttpResponseMessage resp = await _Http.SendAsync(req);
                     Check.Equal(401, (int)resp.StatusCode, "no credentials");
                 }, management: true),
@@ -954,7 +954,7 @@ namespace Test.Shared
 
         private static async Task<Raw> Mgmt(ProxyHarness h, string method, string path, object? body)
         {
-            using HttpRequestMessage req = new HttpRequestMessage(new HttpMethod(method), h.Url("/_sb/v1.0" + path));
+            using HttpRequestMessage req = new HttpRequestMessage(new HttpMethod(method), h.ManagementUrl("/_sb/v1.0" + path));
             req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", "sbadmin");
             if (body != null) req.Content = new StringContent(JsonSerializer.Serialize(body, body.GetType()), Encoding.UTF8, "application/json");
             return await Read(req).ConfigureAwait(false);

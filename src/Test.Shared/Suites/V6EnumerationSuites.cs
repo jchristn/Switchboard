@@ -879,7 +879,7 @@ namespace Test.Shared
 
         private static async Task<Resp> SendRaw(ProxyHarness h, string method, string path, string? body, bool withToken = true)
         {
-            using (HttpRequestMessage req = new HttpRequestMessage(new HttpMethod(method), h.Url(path)))
+            using (HttpRequestMessage req = new HttpRequestMessage(new HttpMethod(method), h.UrlForPath(path)))
             {
                 if (withToken) req.Headers.TryAddWithoutValidation("Authorization", "Bearer " + AdminToken);
                 if (body != null) req.Content = new StringContent(body, Encoding.UTF8, "application/json");

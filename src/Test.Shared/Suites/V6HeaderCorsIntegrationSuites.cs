@@ -1096,6 +1096,8 @@ namespace Test.Shared
             return V6IntKit.SendAsync(h, HttpMethod.Options, path, null, null, "Origin", origin, "Access-Control-Request-Method", method, "Access-Control-Request-Headers", requestHeaders);
         }
 
+        // Management listener paths (management API, OpenAPI documents, Swagger UI) keep permissive CORS whatever the
+        // gateway policy. In v7 they are served on the management listener only, so the management API is always on here.
         private static TestCaseDescriptor Infra(string caseId, string name, HttpMethod method, string path, bool management, bool gatewayOpenApi = true)
         {
             return V6IntKit.Case(CorsSuite, caseId, name, 1, s =>
@@ -1104,12 +1106,27 @@ namespace Test.Shared
                 if (!gatewayOpenApi) s.OpenApi.Enable = false;
             }, async h =>
             {
+                string url = h.ManagementUrl(path);
                 V6Response r = method == HttpMethod.Options
-                    ? await Preflight(h, path, "https://dashboard.example.net", "GET", "Authorization").ConfigureAwait(false)
-                    : await V6IntKit.SendAsync(h, method, path, null, null, "Origin", "https://dashboard.example.net").ConfigureAwait(false);
+                    ? await V6IntKit.SendUrlAsync(url, HttpMethod.Options, null, null, "Origin", "https://dashboard.example.net", "Access-Control-Request-Method", "GET", "Access-Control-Request-Headers", "Authorization").ConfigureAwait(false)
+                    : await V6IntKit.SendUrlAsync(url, method, null, null, "Origin", "https://dashboard.example.net").ConfigureAwait(false);
                 Check.True(r.Status < 500, "infrastructure path answered: " + r);
                 Check.Equal("*", r.Header("Access-Control-Allow-Origin"), "permissive ACAO on " + path);
-            }, management);
+            }, true);
+        }
+
+        // v7: the management and documentation paths are not reserved on gateway listeners. A preflight there follows the
+        // gateway CORS policy like any other path.
+        private static TestCaseDescriptor GatewayInfraPath(string caseId, string path)
+        {
+            return V6IntKit.Case(CorsSuite, caseId, "OPTIONS " + path + " on a gateway listener follows the gateway CORS policy, not the permissive management one", 1, s =>
+            {
+                s.Cors = Policy("https://only.example.com");
+            }, async h =>
+            {
+                V6Response r = await Preflight(h, path, "https://dashboard.example.net", "GET", "Authorization").ConfigureAwait(false);
+                Check.True(r.Header("Access-Control-Allow-Origin") != "*", "no permissive ACAO on the gateway for " + path);
+            }, true);
         }
 
         private static TestCaseDescriptor Wild(string caseId, string origin, bool allowed)
@@ -1483,6 +1500,8 @@ namespace Test.Shared
                     Infra("InfraMgmtOpenApiGatewayOff", "GET /openapi.json served by the management API keeps ACAO * when the gateway OpenAPI is disabled (dashboard API Explorer)", HttpMethod.Get, "/openapi.json", true, false),
                     Infra("InfraMgmtOpenApiGatewayOffOptions", "OPTIONS /openapi.json keeps ACAO * when the gateway OpenAPI is disabled", HttpMethod.Options, "/openapi.json", true, false),
                     Infra("InfraMgmtSwaggerGatewayOff", "GET /swagger served by the management API keeps ACAO * when the gateway OpenAPI is disabled", HttpMethod.Get, "/swagger", true, false),
+                    GatewayInfraPath("GatewayManagementPathNotPermissive", "/_sb/v1.0/endpoints"),
+                    GatewayInfraPath("GatewayOpenApiPathNotPermissive", "/openapi.json"),
                 }
             );
         }

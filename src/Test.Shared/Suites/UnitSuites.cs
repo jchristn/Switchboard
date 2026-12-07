@@ -282,13 +282,18 @@ namespace Test.Shared
                         return Task.CompletedTask;
                     }),
 
-                    Case("Models", "SettingsDefaults", "SwitchboardSettings has default blocked headers and non-null Webserver", ct =>
+                    Case("Models", "SettingsDefaults", "SwitchboardSettings has default blocked headers, no legacy Webserver, and non-null Listeners", ct =>
                     {
                         SwitchboardSettings s = new SwitchboardSettings();
-                        Check.True(s.Webserver != null, "Webserver not null");
+                        Check.True(s.Webserver == null, "no legacy Webserver section by default");
+                        Check.True(s.Listeners != null && s.Listeners.Http.Count == 0 && s.Listeners.Tcp.Count == 0, "empty Listeners");
+                        Check.Equal(9000, s.Management.Port, "management port default");
+                        Check.Equal("*", s.Management.Hostname, "management hostname default");
+                        Check.False(s.Management.Ssl.Enable, "management TLS off by default");
                         Check.True(s.BlockedHeaders.Contains("host"), "default blocked headers include host");
                         Check.True(s.BlockedHeaders.Contains("connection"), "default blocked headers include connection");
-                        Check.Throws<ArgumentNullException>(() => s.Webserver = null!, "null Webserver rejected");
+                        s.Listeners = null!;
+                        Check.True(s.Listeners != null, "null Listeners replaced with an empty section");
                         return Task.CompletedTask;
                     })
                 });
@@ -346,7 +351,9 @@ namespace Test.Shared
                         SwitchboardSettings original = new SwitchboardSettings();
                         string json = serializer.SerializeJson(original, true);
                         SwitchboardSettings restored = serializer.DeserializeJson<SwitchboardSettings>(json);
-                        Check.True(restored.Webserver != null, "webserver preserved");
+                        Check.True(restored.Webserver == null, "no legacy webserver section");
+                        Check.True(restored.Listeners != null, "listeners section preserved");
+                        Check.Equal(9000, restored.Management.Port, "management port preserved");
                         Check.True(restored.BlockedHeaders.Count > 0, "blocked headers preserved");
                         return Task.CompletedTask;
                     })

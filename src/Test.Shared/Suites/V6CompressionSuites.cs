@@ -617,7 +617,7 @@ namespace Test.Shared
 
         private static async Task<Raw> Mgmt(ProxyHarness h, string method, string path, object? body)
         {
-            using (HttpRequestMessage req = new HttpRequestMessage(new HttpMethod(method), h.Url("/_sb/v1.0" + path)))
+            using (HttpRequestMessage req = new HttpRequestMessage(new HttpMethod(method), h.ManagementUrl("/_sb/v1.0" + path)))
             {
                 req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", "sbadmin");
                 if (body != null) req.Content = new StringContent(JsonSerializer.Serialize(body, body.GetType()), Encoding.UTF8, "application/json");

@@ -48,7 +48,7 @@ namespace Test.Shared
                 {
                     Case("ListOriginsAuthorized", "GET /origins with admin token returns imported origins", async (h, ct) =>
                     {
-                        using (RestRequest req = new RestRequest(h.Url("/_sb/v1.0/origins")))
+                        using (RestRequest req = new RestRequest(h.ManagementUrl("/_sb/v1.0/origins")))
                         {
                             req.Authorization.BearerToken = AdminToken;
                             using (RestResponse resp = await req.SendAsync())
@@ -61,14 +61,14 @@ namespace Test.Shared
 
                     Case("ListOriginsUnauthorized", "GET /origins without a token returns 401", async (h, ct) =>
                     {
-                        using (RestRequest req = new RestRequest(h.Url("/_sb/v1.0/origins")))
+                        using (RestRequest req = new RestRequest(h.ManagementUrl("/_sb/v1.0/origins")))
                         using (RestResponse resp = await req.SendAsync())
                             Check.Equal(401, resp.StatusCode, "unauthorized list status");
                     }),
 
                     Case("ListOriginsBadToken", "GET /origins with a wrong token returns 401", async (h, ct) =>
                     {
-                        using (RestRequest req = new RestRequest(h.Url("/_sb/v1.0/origins")))
+                        using (RestRequest req = new RestRequest(h.ManagementUrl("/_sb/v1.0/origins")))
                         {
                             req.Authorization.BearerToken = "not-the-admin-token";
                             using (RestResponse resp = await req.SendAsync())
@@ -78,7 +78,7 @@ namespace Test.Shared
 
                     Case("ListEndpointsAuthorized", "GET /endpoints with admin token returns imported endpoints", async (h, ct) =>
                     {
-                        using (RestRequest req = new RestRequest(h.Url("/_sb/v1.0/endpoints")))
+                        using (RestRequest req = new RestRequest(h.ManagementUrl("/_sb/v1.0/endpoints")))
                         {
                             req.Authorization.BearerToken = AdminToken;
                             using (RestResponse resp = await req.SendAsync())
@@ -104,7 +104,7 @@ namespace Test.Shared
                         string start = windowStart.ToString("yyyy-MM-ddTHH:mm:ssZ");
                         string end = windowEnd.ToString("yyyy-MM-ddTHH:mm:ssZ");
 
-                        string url = h.Url("/_sb/v1.0/history/timeseries?start=" + start + "&end=" + end + "&intervalMinutes=60");
+                        string url = h.ManagementUrl("/_sb/v1.0/history/timeseries?start=" + start + "&end=" + end + "&intervalMinutes=60");
                         using (RestRequest req = new RestRequest(url))
                         {
                             req.Authorization.BearerToken = AdminToken;
@@ -136,7 +136,7 @@ namespace Test.Shared
 
                     Case("TimeSeriesUnauthorized", "GET /history/timeseries without a token returns 401", async (h, ct) =>
                     {
-                        using (RestRequest req = new RestRequest(h.Url("/_sb/v1.0/history/timeseries")))
+                        using (RestRequest req = new RestRequest(h.ManagementUrl("/_sb/v1.0/history/timeseries")))
                         using (RestResponse resp = await req.SendAsync())
                             Check.Equal(401, resp.StatusCode, "timeseries unauthorized status");
                     }),
@@ -166,7 +166,7 @@ namespace Test.Shared
 
                     Case("SettingsGetMasked", "GET /settings masks secrets and includes restart metadata", async (h, ct) =>
                     {
-                        using (RestRequest req = new RestRequest(h.Url("/_sb/v1.0/settings")))
+                        using (RestRequest req = new RestRequest(h.ManagementUrl("/_sb/v1.0/settings")))
                         {
                             req.Authorization.BearerToken = AdminToken;
                             using (RestResponse resp = await req.SendAsync())
@@ -185,7 +185,7 @@ namespace Test.Shared
                     Case("SettingsPutRoundTrip", "PUT /settings applies a hot-swappable field live and preserves masked secrets", async (h, ct) =>
                     {
                         SettingsResponse settings;
-                        using (RestRequest getReq = new RestRequest(h.Url("/_sb/v1.0/settings")))
+                        using (RestRequest getReq = new RestRequest(h.ManagementUrl("/_sb/v1.0/settings")))
                         {
                             getReq.Authorization.BearerToken = AdminToken;
                             using (RestResponse getResp = await getReq.SendAsync())
@@ -195,7 +195,7 @@ namespace Test.Shared
                         // Mutate a runtime-editable field and round-trip the masked admin token unchanged.
                         settings.Logging.MinimumSeverity = 4;
 
-                        using (RestRequest putReq = new RestRequest(h.Url("/_sb/v1.0/settings"), HttpMethod.Put))
+                        using (RestRequest putReq = new RestRequest(h.ManagementUrl("/_sb/v1.0/settings"), HttpMethod.Put))
                         {
                             putReq.Authorization.BearerToken = AdminToken;
                             putReq.ContentType = "application/json";
@@ -205,7 +205,7 @@ namespace Test.Shared
 
                         // A subsequent authorized GET proves the admin token was preserved (masked value not stored)
                         // and reflects the live-applied severity change.
-                        using (RestRequest verifyReq = new RestRequest(h.Url("/_sb/v1.0/settings")))
+                        using (RestRequest verifyReq = new RestRequest(h.ManagementUrl("/_sb/v1.0/settings")))
                         {
                             verifyReq.Authorization.BearerToken = AdminToken;
                             using (RestResponse verifyResp = await verifyReq.SendAsync())
@@ -222,11 +222,11 @@ namespace Test.Shared
                         // Substitute a no-op restart action so the endpoint does not kill the test process.
                         h.Daemon!.ManagementService.RestartAction = () => { };
 
-                        using (RestRequest noAuth = new RestRequest(h.Url("/_sb/v1.0/system/restart"), HttpMethod.Post))
+                        using (RestRequest noAuth = new RestRequest(h.ManagementUrl("/_sb/v1.0/system/restart"), HttpMethod.Post))
                         using (RestResponse resp = await noAuth.SendAsync())
                             Check.Equal(401, resp.StatusCode, "restart unauthorized status");
 
-                        using (RestRequest req = new RestRequest(h.Url("/_sb/v1.0/system/restart"), HttpMethod.Post))
+                        using (RestRequest req = new RestRequest(h.ManagementUrl("/_sb/v1.0/system/restart"), HttpMethod.Post))
                         {
                             req.Authorization.BearerToken = AdminToken;
                             using (RestResponse resp = await req.SendAsync())
@@ -244,7 +244,7 @@ namespace Test.Shared
                             Mappings = new List<EndpointOriginMapping> { new EndpointOriginMapping("e1", "missing-origin") }
                         };
 
-                        using (RestRequest req = new RestRequest(h.Url("/_sb/v1.0/config/validate"), HttpMethod.Post))
+                        using (RestRequest req = new RestRequest(h.ManagementUrl("/_sb/v1.0/config/validate"), HttpMethod.Post))
                         {
                             req.Authorization.BearerToken = AdminToken;
                             req.ContentType = "application/json";
@@ -268,7 +268,7 @@ namespace Test.Shared
                             Mappings = new List<EndpointOriginMapping> { new EndpointOriginMapping("e1", "o1") }
                         };
 
-                        using (RestRequest req = new RestRequest(h.Url("/_sb/v1.0/config/validate"), HttpMethod.Post))
+                        using (RestRequest req = new RestRequest(h.ManagementUrl("/_sb/v1.0/config/validate"), HttpMethod.Post))
                         {
                             req.Authorization.BearerToken = AdminToken;
                             req.ContentType = "application/json";
@@ -295,7 +295,7 @@ namespace Test.Shared
                             Mappings = new List<EndpointOriginMapping> { new EndpointOriginMapping("e1", "o1") }
                         };
 
-                        using (RestRequest req = new RestRequest(h.Url("/_sb/v1.0/config/validate"), HttpMethod.Post))
+                        using (RestRequest req = new RestRequest(h.ManagementUrl("/_sb/v1.0/config/validate"), HttpMethod.Post))
                         {
                             req.Authorization.BearerToken = AdminToken;
                             req.ContentType = "application/json";
@@ -329,7 +329,7 @@ namespace Test.Shared
 
                     Case("OpenApiDocument", "GET /openapi.json returns the OpenAPI document", async (h, ct) =>
                     {
-                        using (RestRequest req = new RestRequest(h.Url("/openapi.json")))
+                        using (RestRequest req = new RestRequest(h.ManagementUrl("/openapi.json")))
                         using (RestResponse resp = await req.SendAsync())
                         {
                             Check.Equal(200, resp.StatusCode, "openapi status");
@@ -339,7 +339,7 @@ namespace Test.Shared
 
                     Case("SwaggerUi", "GET /swagger returns the Swagger UI", async (h, ct) =>
                     {
-                        using (RestRequest req = new RestRequest(h.Url("/swagger")))
+                        using (RestRequest req = new RestRequest(h.ManagementUrl("/swagger")))
                         using (RestResponse resp = await req.SendAsync())
                             Check.Equal(200, resp.StatusCode, "swagger status");
                     }),
@@ -801,7 +801,7 @@ namespace Test.Shared
         private static async Task<(int Status, string Body)> Send(
             ProxyHarness h, HttpMethod method, string path, object? body = null, string? token = AdminToken)
         {
-            using (RestRequest req = new RestRequest(h.Url("/_sb/v1.0" + path), method))
+            using (RestRequest req = new RestRequest(h.ManagementUrl("/_sb/v1.0" + path), method))
             {
                 if (token != null) req.Authorization.BearerToken = token;
 

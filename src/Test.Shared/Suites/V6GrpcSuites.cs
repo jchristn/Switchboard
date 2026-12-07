@@ -439,8 +439,8 @@ namespace Test.Shared
                     GrpcTestOrigin origin = new GrpcTestOrigin();
                     ProxyHarness harness = new ProxyHarness(new List<string> { "Server 1" }, configure: settings =>
                     {
-                        settings.Webserver.Protocols.EnableHttp2 = true;
-                        settings.Webserver.Protocols.EnableHttp2Cleartext = true;
+                        settings.Listeners.Http[0].Protocols.EnableHttp2 = true;
+                        settings.Listeners.Http[0].Protocols.EnableHttp2Cleartext = true;
                         ApiEndpoint ep = V6IntKit.Endpoint("grpc", "grpc-origin", "/");
                         V6IntKit.Routes(ep, "POST", "/{*rest}");
                         mutate?.Invoke(ep);

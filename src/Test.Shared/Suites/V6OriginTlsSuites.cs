@@ -314,10 +314,10 @@ namespace Test.Shared
                 {
                     ProxyHarness harness = new ProxyHarness(new List<string> { "Server 1" }, configure: settings =>
                     {
-                        settings.Webserver.Ssl.Enable = true;
-                        settings.Webserver.Ssl.SslCertificate = _Pki.Value.ServerCert;
-                        settings.Webserver.Protocols.EnableHttp2 = true;
-                        settings.Webserver.Protocols.EnableHttp3 = true;
+                        settings.Listeners.Http[0].Ssl.Enable = true;
+                        settings.Listeners.Http[0].Ssl.SslCertificate = _Pki.Value.ServerCert;
+                        settings.Listeners.Http[0].Protocols.EnableHttp2 = true;
+                        settings.Listeners.Http[0].Protocols.EnableHttp3 = true;
                     });
                     try
                     {
