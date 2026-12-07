@@ -1,7 +1,7 @@
 {
     "info": {
         "name": "Switchboard Management API",
-        "description": "Management API for Switchboard (v6.0.1).\n\nCollection variables:\n- `baseUrl`: management API base URL (default `http://localhost:8000/_sb/v1.0`).\n- `accessToken`: bearer token every request sends (default `sbadmin`, the admin token / default administrator credential).\n- `email` and `password`: sign-in for **Session > Login** (defaults `admin@switchboard` / `password`, the administrator created on first startup).\n- `sessionToken`: set by **Session > Login** from the response's `Token`; **Logout** and **Change my password** send it.\n- `newPassword`: the new password for **Change my password**, which copies it into `password` when the change succeeds.\n- `guid`, `id`, `userGuid`: path values you fill in.\n\nTo call everything with your session instead of the admin token, run **Login**, then set `accessToken` to the value of `sessionToken`.\n\nThe defaults are well known. Change the administrator password and `Management.AdminToken` before exposing Switchboard.",
+        "description": "Management API for Switchboard (v6.0.1).\n\nCollection variables:\n- `baseUrl`: management API base URL (default `http://localhost:9000/_sb/v1.0`; the management listener, `Management.Port`, since v7).\n- `accessToken`: bearer token every request sends (default `sbadmin`, the admin token / default administrator credential).\n- `email` and `password`: sign-in for **Session > Login** (defaults `admin@switchboard` / `password`, the administrator created on first startup).\n- `sessionToken`: set by **Session > Login** from the response's `Token`; **Logout** and **Change my password** send it.\n- `newPassword`: the new password for **Change my password**, which copies it into `password` when the change succeeds.\n- `guid`, `id`, `userGuid`: path values you fill in.\n\nTo call everything with your session instead of the admin token, run **Login**, then set `accessToken` to the value of `sessionToken`.\n\nThe defaults are well known. Change the administrator password and `Management.AdminToken` before exposing Switchboard.",
         "version": "6.0.1",
         "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
     },
@@ -18,7 +18,7 @@
     "variable": [
         {
             "key": "baseUrl",
-            "value": "http://localhost:8000/_sb/v1.0"
+            "value": "http://localhost:9000/_sb/v1.0"
         },
         {
             "key": "accessToken",
@@ -421,7 +421,7 @@
                         },
                         "body": {
                             "mode": "raw",
-                            "raw": "{\n  \"identifier\": \"user-api\",\n  \"name\": \"User API\",\n  \"loadBalancingMode\": \"Weighted\",\n  \"stickySessionEnabled\": false,\n  \"stickySessionHeader\": null,\n  \"maxRetries\": 1,\n  \"retryOn5xx\": true\n}",
+                            "raw": "{\n  \"identifier\": \"user-api\",\n  \"name\": \"User API\",\n  \"loadBalancingMode\": \"Weighted\",\n  \"stickySessionEnabled\": false,\n  \"stickySessionHeader\": null,\n  \"maxRetries\": 1,\n  \"retryOn5xx\": true,\n  \"listeners\": []\n}",
                             "options": {
                                 "raw": {
                                     "language": "json"
@@ -500,7 +500,7 @@
                         },
                         "body": {
                             "mode": "raw",
-                            "raw": "{\n  \"identifier\": \"user-api\",\n  \"name\": \"User API\",\n  \"loadBalancingMode\": \"Weighted\",\n  \"stickySessionEnabled\": false,\n  \"stickySessionHeader\": null,\n  \"maxRetries\": 1,\n  \"retryOn5xx\": true\n}",
+                            "raw": "{\n  \"identifier\": \"user-api\",\n  \"name\": \"User API\",\n  \"loadBalancingMode\": \"Weighted\",\n  \"stickySessionEnabled\": false,\n  \"stickySessionHeader\": null,\n  \"maxRetries\": 1,\n  \"retryOn5xx\": true,\n  \"listeners\": []\n}",
                             "options": {
                                 "raw": {
                                     "language": "json"

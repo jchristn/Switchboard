@@ -69,13 +69,14 @@ or `0` for no limit. See [POLICIES.md](https://github.com/jchristn/switchboard/b
 Run the server on its own:
 
 ```bash
-docker run -d --name switchboard -p 8000:8000 \
+docker run -d --name switchboard -p 8000:8000 -p 9000:9000 \
   -v "$(pwd)/sb.json:/app/sb.json" \
   jchristn77/switchboard:v6.0.1
 ```
 
-The image's health check probes `/_sb/health`, which Switchboard answers itself on whatever port and scheme
-`sb.json` configures (`Webserver.Port`, TLS), with or without the management API, and never forwards to an
+Port 8000 is the gateway (`Listeners.Http`); port 9000 is the management API, OpenAPI, and Swagger UI
+(`Management.Port`), which the dashboard connects to. The image's health check probes `/_sb/health`, which
+Switchboard answers itself on every listener, with or without the management API, and never forwards to an
 origin. Use the same path for your own load balancer or orchestrator probes.
 
 Or run the server and dashboard together with Compose (from the repository's `Docker/` directory):
@@ -84,12 +85,12 @@ Or run the server and dashboard together with Compose (from the repository's `Do
 docker compose up -d
 ```
 
-That starts the proxy on `http://localhost:8000` and the dashboard on `http://localhost:3000`, along
+That starts the proxy on `http://localhost:8000` (management API on `http://localhost:9000`) and the dashboard on `http://localhost:3000`, along
 with the observability stack — Grafana on `http://localhost:3001` and Prometheus on
 `http://localhost:9090`. Grafana needs no login (anonymous Admin access); open it and find the
 pre-provisioned board under **Dashboards → Switchboard Overview** (panels fill once traffic flows through
 the proxy). Open the dashboard, connect with your server
-URL and email `admin@switchboard` with password `password` (or the admin bearer token `sbadmin`; these are
+URL (`http://localhost:9000`) and email `admin@switchboard` with password `password` (or the admin bearer token `sbadmin`; these are
 the defaults on a fresh install, so change them before exposing the server), and the setup wizard will walk you through
 your first origin server and API endpoint.
 
@@ -100,12 +101,13 @@ all-zero placeholder `AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=` (generate on
 
 ## Configuration
 
-The server reads `sb.json` (or a database) at startup. A minimal configuration defines a webserver,
+The server reads `sb.json` (or a database) at startup. A minimal configuration defines an HTTP listener,
 one or more origin servers, and endpoints that map routes to those origins:
 
 ```json
 {
-  "Webserver": { "Hostname": "localhost", "Port": 8000 },
+  "Listeners": { "Http": [ { "Id": "default", "Hostname": "localhost", "Port": 8000 } ] },
+  "Management": { "Hostname": "localhost", "Port": 9000 },
   "Origins": [
     { "Identifier": "backend-1", "Hostname": "api.example.com", "Port": 443, "Ssl": true }
   ],

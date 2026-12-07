@@ -4,6 +4,45 @@
 
 v6.0.1
 
+### Changes in v7.0.0 (in progress)
+
+Unreleased. Upgrade steps are in [docs/V6_TO_V7_MIGRATION.md](docs/V6_TO_V7_MIGRATION.md).
+
+#### Listeners and the management listener
+
+- **Breaking: the management API has its own listener.** The management API, `/openapi.json`, and `/swagger`
+  (the gateway's document and Swagger UI too) are served on `Management.Hostname`, `Management.Port`, and
+  `Management.Ssl` (defaults `*`, 9000, TLS off), and never on a gateway listener, where those paths are routed
+  like any other. `Management.Enable` false starts no management listener. The dashboard's default server URL
+  is `http://localhost:9000`.
+- **Breaking: gateway traffic is served on `Listeners.Http`.** One web server per entry; each entry is Watson's
+  `WebserverSettings` plus an `Id`, so TLS, mTLS, HTTP/2, HTTP/3, and the other listener settings are per
+  listener. Startup refuses to run when endpoints exist and `Listeners.Http` is empty, or when the management
+  port equals a listener port; the error names the setting and the upgrade guide.
+- **`Webserver` is deprecated.** A v6 `Webserver` section sets the management listener's bind settings (fields
+  `Management` sets itself win) and logs one warning.
+- **Endpoints bind to listeners.** `ApiEndpointConfig.Listeners` (IDs; empty serves every HTTP listener) is
+  stored in a new `listeners` column (added at startup on SQLite and PostgreSQL), imported from the settings
+  file, editable in the dashboard's endpoint form, and validated by the management API (`400`). Route matching
+  considers only the endpoints bound to the request's listener. An endpoint whose listeners are all absent on an
+  instance is inactive there, not invalid.
+- `Listeners.Tcp` (TCP listener settings and validation; the TCP proxy itself is not in this release yet) and
+  `Listeners.ShutdownTimeoutMs` (default 10000).
+- Validation at startup, in `PUT /settings`, and in `POST /config/validate`: `ListenerIdRequired`,
+  `ListenerIdInvalid`, `ListenerIdDuplicate`, `ListenerPortInvalid`, `ListenerAddressConflict`,
+  `ManagementPortInvalid`, `ManagementPortConflict`, `HttpListenersRequired`, `InvalidEndpointListeners`, and the
+  warnings `EndpointListenersNotFound`, `EndpointListenerNotFound`, `ListenerWithoutEndpoints`.
+- A listener that cannot bind stops the listeners already started, and the error names it. At shutdown every
+  listener stops accepting, then requests in flight get `Listeners.ShutdownTimeoutMs` to finish.
+- ACME certificates are served on every listener with `Ssl.Enable` and no `PfxCertificateFile` (no longer
+  switched on for you), and HTTP-01 challenges are answered on every plain-HTTP listener before routing.
+- `/_sb/health` answers on every listener. `RequestFacts.ListenerId` and the `{listener}` header template
+  variable carry the request's listener.
+- The database poll (every 3 seconds) runs whatever `Management.Enable` is, so a gateway-only instance picks up
+  configuration another instance writes to the shared database.
+- Docker: the image exposes 8000 and 9000, the compose files publish 9000, and the health check probes the
+  management listener's liveness on 127.0.0.1 every 5 seconds.
+
 ### Changes in v6.0.1
 
 A fix release for large request and response bodies, such as object storage and file transfers. Settings files,
