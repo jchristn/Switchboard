@@ -955,6 +955,7 @@ For standalone deployment, customize `sb.json` with:
 - **Cors** – Default CORS policy for endpoints without their own
 - **ErrorResponses** – Templates for responses Switchboard generates (401, 403, 429, 502, 503, 504, ...)
 - **AffinityCookieSecret** – Secret for signing affinity cookies; set the same value on every instance
+- **SharedState** – Store for state shared between instances (`Memory`, `Redis`, or `PepperX` over RESP): shared rate limit counters and learned affinity
 
 Endpoints and origins carry their own policies (header rules, rate limits, authentication, health check
 rules, and more). See [POLICIES.md](POLICIES.md) for every field.
@@ -1311,7 +1312,9 @@ variables such as `{client_ip}`, `{request_id}`, `{identity}`, `{route:name}`, `
 A token bucket per client. The key can be the client IP (default), a header, cookie, query parameter, route
 parameter, the authenticated identity, or one global bucket. Excess requests get `429` with `Retry-After`,
 and responses carry `RateLimit-Limit`, `RateLimit-Remaining`, and `RateLimit-Reset`. Limits are per
-Switchboard instance.
+Switchboard instance by default; with `"Scope": "Shared"` they are counted in the `SharedState` store (Redis or
+PepperX) with a sliding window, so one limit holds across instances. `OnStoreFailure` (`LocalFallback` or
+`FailOpen`) decides what happens when that store is unreachable.
 
 ```json
 "RateLimit": {
@@ -1448,6 +1451,11 @@ it. Pinning rules send specific tenants or users to a specific origin before any
 `Affinity.KeySource` applies only with `StickySessionEnabled`; the cookie works with or without it and is
 marked `Secure` on HTTPS requests. Set the global `AffinityCookieSecret` to the same value on every instance
 so they all honor the same cookies. See [LOAD_BALANCING.md](LOAD_BALANCING.md) for how these layers fit the selection pipeline.
+
+For origins that issue their own session ids, such as MCP servers, `Affinity.LearnFromResponseHeader` (for
+example `Mcp-Session-Id`) records which origin issued each value and routes later requests carrying it back to
+that origin while it is available, for `LearnedTtlSeconds` (default 300) after each use. A `DELETE` ends the
+entry. Entries live in the `SharedState` store, so every instance sees them.
 
 ### Retries and Timeouts
 

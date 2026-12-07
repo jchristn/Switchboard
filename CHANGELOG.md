@@ -4,6 +4,32 @@
 
 v6.0.1
 
+### v7.0.0 (in progress)
+
+#### New
+
+- **Shared state store.** A new global `SharedState` setting (`Memory` by default, `Redis`, or `PepperX` over
+  RESP) holds state that instances share. Settings: `Store`, `MemoryMaxEntries`, and for each server store
+  `Endpoint`, `Password` (masked), `Database`, `KeyPrefix` (default `switchboard-state:`), and `TimeoutMs`
+  (default 500). Restart required. Client values are stored only as SHA-256 digests.
+- **Shared rate limits.** `RateLimit.Scope`: `Instance` (default, the token bucket per instance) or `Shared` (a
+  sliding window counter in the shared state store, one limit across instances; `Burst` does not apply).
+  `RateLimit.OnStoreFailure`: `LocalFallback` (default, count per instance) or `FailOpen` (allow, without
+  `RateLimit-*` headers) while the store is unreachable, with a warning and
+  `switchboard_rate_limit_store_failures_total`.
+- **Learned affinity.** `Affinity.LearnFromResponseHeader` (for example `Mcp-Session-Id`) records which origin
+  issued a value and routes later requests carrying it to that origin while it is available.
+  `Affinity.LearnedTtlSeconds` (default 300) restarts on each use; a `DELETE` removes the entry; an unavailable
+  origin removes it and normal selection applies. Values are never logged.
+- `/config/validate` warns with `SharedStateNotShared` when a shared rate limit or learned affinity uses the
+  `Memory` store.
+- Metrics: `switchboard_shared_state_operations_total`, `switchboard_shared_state_operation_duration_seconds`,
+  `switchboard_shared_state_up`, `switchboard_rate_limit_store_failures_total`,
+  `switchboard_affinity_learned_total`, and `switchboard_affinity_learned_hits_total`. Spans
+  `{store} sharedstate.{operation}`.
+- Dashboard: the endpoint editor has the new rate limit and affinity fields, and Settings has a Shared state
+  store section.
+
 ### Changes in v6.0.1
 
 A fix release for large request and response bodies, such as object storage and file transfers. Settings files,
