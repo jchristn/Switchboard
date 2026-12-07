@@ -247,6 +247,20 @@ namespace Test.Shared
                     await h.Daemon.StopAsync().ConfigureAwait(false);
                     Check.Equal(1, host.StopCalls, "a second StopAsync does nothing");
                 }),
+                Case(s, "ReadOnlyCannotDrain", "A read-only credential can read GET /instance but gets 403 from drain and undrain", null, async h =>
+                {
+                    V6Response user = await Send(h, "POST", "/users", h.Settings.Management.AdminToken!, "{ \"Username\": \"ro-admin\", \"IsAdmin\": true, \"Active\": true }").ConfigureAwait(false);
+                    Check.Equal(201, user.Status, "create user: " + user.Body);
+                    string userGuid = JsonNode.Parse(user.Body)!["GUID"]!.GetValue<string>();
+                    V6Response cred = await Send(h, "POST", "/credentials", h.Settings.Management.AdminToken!, "{ \"UserGUID\": \"" + userGuid + "\", \"IsReadOnly\": true, \"Name\": \"ro\" }").ConfigureAwait(false);
+                    Check.Equal(201, cred.Status, "create credential: " + cred.Body);
+                    string token = JsonNode.Parse(cred.Body)!["BearerToken"]!.GetValue<string>();
+
+                    Check.Equal(200, (await Send(h, "GET", "/instance", token, null).ConfigureAwait(false)).Status, "read allowed");
+                    Check.Equal(403, (await Send(h, "POST", "/instance/drain", token, "").ConfigureAwait(false)).Status, "drain forbidden");
+                    Check.Equal(403, (await Send(h, "POST", "/instance/undrain", token, "").ConfigureAwait(false)).Status, "undrain forbidden");
+                    Check.Equal(InstanceStateEnum.Ready, h.Daemon!.Readiness.State, "still ready");
+                }),
                 Case(s, "DrainRefusedWhileShuttingDown", "Drain and undrain answer 409 once the instance is shutting down", st =>
                 {
                     st.Shutdown.ReadinessGraceMs = 3000;
@@ -286,6 +300,23 @@ namespace Test.Shared
                     Status = (int)resp.StatusCode,
                     Body = await resp.Content.ReadAsStringAsync().ConfigureAwait(false)
                 };
+            }
+        }
+
+        private static async Task<V6Response> Send(ProxyHarness h, string method, string path, string token, string? body)
+        {
+            using (HttpRequestMessage req = new HttpRequestMessage(new HttpMethod(method), h.ManagementUrl(Base + path)))
+            {
+                req.Headers.TryAddWithoutValidation("Authorization", "Bearer " + token);
+                if (body != null) req.Content = new StringContent(body, Encoding.UTF8, "application/json");
+                using (HttpResponseMessage resp = await _Http.SendAsync(req).ConfigureAwait(false))
+                {
+                    return new V6Response
+                    {
+                        Status = (int)resp.StatusCode,
+                        Body = await resp.Content.ReadAsStringAsync().ConfigureAwait(false)
+                    };
+                }
             }
         }
 
