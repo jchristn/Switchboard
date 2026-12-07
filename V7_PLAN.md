@@ -57,7 +57,7 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 | S2 | Distributed rate limits | E9 | S1 | Done (2026-12-07, 744ab34) |
 | A1 | Affinity learned from a response header | E3 | S1 | Done (2026-12-07, 744ab34) |
 | D1 | Origins expanded from DNS | E4 | O2 | Merged (93bff64), verifying |
-| R1 | `V6_TO_V7_MIGRATION.md` | | M1, L3 | In progress: guide for everything merged so far |
+| R1 | `V6_TO_V7_MIGRATION.md` | | M1, L3 | In progress: R1.1 to R1.4 merged (1b9ed07); R1.5 open |
 | R2 | Documentation | | all | Not started |
 | R3 | PepperX validation | E1, E2 | L4, T6 | Not started |
 | G1 | Readiness and graceful shutdown | E6, E13 | L2 | Done (2026-12-07, 1dc84f4); G1.6 open |
@@ -982,22 +982,31 @@ Status: Not started · Depends on: M1, L3
 A standalone upgrade guide at `docs/V6_TO_V7_MIGRATION.md`, linked from `docs/MIGRATION.md`, `README.md`,
 `DOCKERHUB_README.md`, and `CHANGELOG.md`.
 
-- [ ] R1.1 Breaking changes, each with what breaks, how you notice it (the exact startup error or symptom), and
+- [x] R1.1 Breaking changes, each with what breaks, how you notice it (the exact startup error or symptom), and
       the fix:
   - gateway traffic moves from `Webserver` to `Listeners`;
   - the management API moves to its own port;
   - the management paths are freed on gateway ports;
   - the dashboard and Docker port changes;
   - library API changes for embedders.
-- [ ] R1.2 A before and after `sb.json` for the common single-port v6 setup, and for a v6 setup with TLS and
+- [x] R1.2 A before and after `sb.json` for the common single-port v6 setup, and for a v6 setup with TLS and
       ACME.
-- [ ] R1.3 Upgrade steps in order (settings file, Docker ports, dashboard URL, scripts calling the management
+- [x] R1.3 Upgrade steps in order (settings file, Docker ports, dashboard URL, scripts calling the management
       API, firewall rules), plus how to roll back to v6.0.1. Say whether the database schema remains readable
       by v6 after the v7 migrations run.
-- [ ] R1.4 New settings reference for every field added in v7.
+- [x] R1.4 New settings reference for every field added in v7.
 - [ ] R1.5 Check every step against a real v6.0.1 Docker installation, upgraded to the v7 image.
 
 Log:
+- 2026-12-07: merged (1b9ed07). Ten breaking changes documented with their exact startup errors, including two found
+  while writing: an endpoint created only in the database also triggers `HttpListenersRequired`, and the
+  library's `SwitchboardSettings.Webserver` is now null by default and `SwitchboardDaemon.Webserver` is renamed
+  `ManagementWebserver`. Rollback verdict: v6.0.1 can open a v7-migrated database (v7 only adds nullable or
+  defaulted columns and new tables; v6 reads rows by column name), but ignores v7 fields and drops v7 policy
+  fields if an endpoint is edited under v6; the v7 migration runs even when v7 then refuses to start, so back
+  up first. The server now exits with a one-line error and code 1 on invalid listener configuration
+  (`SwitchboardServer.Main`), and the `AcmeSettings.HttpsRedirectPort` doc no longer names `Webserver.Port`.
+  Open: R1.5 (a real v6.0.1 Docker install upgraded to v7), and the Docker Hub link points at `main` until release.
 
 ### R2. Documentation
 
