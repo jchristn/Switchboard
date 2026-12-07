@@ -190,8 +190,18 @@ namespace Switchboard.Core.Database.Postgres
                     slow_start_ms INTEGER NOT NULL DEFAULT 0,
                     max_failures INTEGER NOT NULL DEFAULT 5,
                     ejection_duration_ms INTEGER NOT NULL DEFAULT 30000,
+                    type VARCHAR(16) NOT NULL DEFAULT 'Http',
+                    health_from VARCHAR(255),
                     created_utc TIMESTAMP NOT NULL,
                     modified_utc TIMESTAMP
+                );
+
+                -- Origin telemetry labels (v7.0.0), at most 4 per origin
+                CREATE TABLE IF NOT EXISTS origin_labels (
+                    origin_identifier VARCHAR(255) NOT NULL REFERENCES origin_servers(identifier) ON DELETE CASCADE,
+                    label_key VARCHAR(32) NOT NULL,
+                    label_value VARCHAR(64) NOT NULL,
+                    PRIMARY KEY (origin_identifier, label_key)
                 );
 
                 -- API endpoints
@@ -363,6 +373,10 @@ namespace Switchboard.Core.Database.Postgres
             await AddColumnIfNotExistsAsync("user_master", "password_hash", "TEXT", token).ConfigureAwait(false);
             await AddColumnIfNotExistsAsync("user_master", "must_change_password", "BOOLEAN NOT NULL DEFAULT FALSE", token).ConfigureAwait(false);
             await AddColumnIfNotExistsAsync("user_master", "password_changed_utc", "TIMESTAMP", token).ConfigureAwait(false);
+
+            // v7.0.0: origin Type and HealthFrom. The origin_labels table is created with the schema above.
+            await AddColumnIfNotExistsAsync("origin_servers", "type", "VARCHAR(16) NOT NULL DEFAULT 'Http'", token).ConfigureAwait(false);
+            await AddColumnIfNotExistsAsync("origin_servers", "health_from", "VARCHAR(255)", token).ConfigureAwait(false);
         }
 
         private async Task AddColumnIfNotExistsAsync(string tableName, string columnName, string columnDefinition, CancellationToken token)
@@ -814,6 +828,8 @@ namespace Switchboard.Core.Database.Postgres
                     values["slow_start_ms"] = o.SlowStartMs;
                     values["max_failures"] = o.MaxFailures;
                     values["ejection_duration_ms"] = o.EjectionDurationMs;
+                    values["type"] = o.Type.ToString();
+                    values["health_from"] = o.HealthFrom;
                     values["policies_json"] = OriginPolicySet.ToJson(o);
                     values["created_utc"] = o.CreatedUtc;
                     values["modified_utc"] = o.ModifiedUtc;
@@ -1011,6 +1027,8 @@ namespace Switchboard.Core.Database.Postgres
                     o.Name = reader.GetString(reader.GetOrdinal("name"));
                 if (!reader.IsDBNull(reader.GetOrdinal("modified_utc")))
                     o.ModifiedUtc = reader.GetDateTime(reader.GetOrdinal("modified_utc"));
+                o.Type = ParseOriginType(ReadNullableString(reader, "type"));
+                o.HealthFrom = ReadNullableString(reader, "health_from");
                 OriginPolicySet.ApplyJson(ReadNullableString(reader, "policies_json"), o);
                 return (o as T)!;
             }

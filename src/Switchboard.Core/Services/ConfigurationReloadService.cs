@@ -310,6 +310,20 @@ namespace Switchboard.Core.Services
                         problems.Add("origin '" + origin.Identifier + "': " + error);
                 }
             }
+
+            // Origin Type, HealthFrom, and Labels, checked across origins and the HTTP endpoints that use them.
+            Dictionary<string, List<string>> endpointOrigins = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            if (endpoints != null)
+            {
+                foreach (ApiEndpoint ep in endpoints)
+                {
+                    if (ep == null || String.IsNullOrEmpty(ep.Identifier)) continue;
+                    endpointOrigins[ep.Identifier] = (ep.OriginBindings != null && ep.OriginBindings.Count > 0)
+                        ? ep.OriginBindings.Select(b => b.Identifier).ToList()
+                        : (ep.OriginServers ?? new List<string>());
+                }
+            }
+            problems.AddRange(OriginValidator.FindProblems(origins, endpointOrigins));
             return problems;
         }
 
@@ -319,6 +333,9 @@ namespace Switchboard.Core.Services
             origin.Hostname = cfg.Hostname;
             origin.Port = cfg.Port;
             origin.Ssl = cfg.Ssl;
+            origin.Type = cfg.Type;
+            origin.HealthFrom = cfg.HealthFrom;
+            origin.Labels = cfg.Labels;
             origin.HealthCheckIntervalMs = cfg.HealthCheckIntervalMs;
             origin.HealthCheckMethod = Enum.TryParse(cfg.HealthCheckMethod, true, out HttpMethod method) ? method : HttpMethod.GET;
             origin.HealthCheckUrl = cfg.HealthCheckUrl;
@@ -452,6 +469,8 @@ namespace Switchboard.Core.Services
                     .Append(o.CaptureRequestBody).Append('|').Append(o.CaptureResponseBody).Append('|')
                     .Append(o.CaptureRequestHeaders).Append('|').Append(o.CaptureResponseHeaders).Append('|')
                     .Append(o.MaxCaptureRequestBodySize).Append('|').Append(o.MaxCaptureResponseBodySize).Append('|')
+                    .Append(o.Type).Append('|').Append(o.HealthFrom).Append('|')
+                    .Append(String.Join(",", o.Labels.OrderBy(l => l.Key, StringComparer.Ordinal).Select(l => l.Key + "=" + l.Value))).Append('|')
                     .Append(PolicyCloner.OriginSignature(o)).Append(';');
             }
 

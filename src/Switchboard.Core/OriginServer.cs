@@ -64,6 +64,60 @@
         public bool Ssl { get; set; } = false;
 
         /// <summary>
+        /// What kind of traffic this origin receives. Default is <see cref="OriginTypeEnum.Http"/>. HTTP endpoints
+        /// may reference only <c>Http</c> origins. The default health check follows the type: an HTTP request
+        /// for <c>Http</c>, a TCP connect for <c>Tcp</c> (<see cref="HealthCheckRules"/> apply to HTTP checks only).
+        /// </summary>
+        public OriginTypeEnum Type { get; set; } = OriginTypeEnum.Http;
+
+#nullable enable
+
+        /// <summary>
+        /// Identifier of another origin whose health, passive ejection, and drain state this origin uses, or
+        /// null (the default) for an origin with its own. An origin with a source runs no health check of its
+        /// own; its state is read live from the source, not copied. The source must exist, must not be this
+        /// origin, and must not have a <c>HealthFrom</c> of its own (one level only). Empty is stored as null.
+        /// </summary>
+        public string? HealthFrom
+        {
+            get => _HealthFrom;
+            set => _HealthFrom = String.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        }
+
+        /// <summary>
+        /// Telemetry labels: up to 4 key and value pairs added as attributes to this origin's metrics and spans.
+        /// Keys match <c>^[a-z][a-z0-9_]{0,31}$</c> and may not shadow an existing metric attribute; values are
+        /// at most 64 characters (see <see cref="Switchboard.Core.Policies.OriginValidator"/>). Never null; null
+        /// is stored as empty. The setter copies the dictionary. To change labels at runtime, assign a new
+        /// dictionary rather than editing this one in place.
+        /// </summary>
+        public Dictionary<string, string> Labels
+        {
+            get => _Labels;
+            set => _Labels = value == null
+                ? new Dictionary<string, string>(StringComparer.Ordinal)
+                : new Dictionary<string, string>(value, StringComparer.Ordinal);
+        }
+
+        /// <summary>
+        /// The origin whose health, passive ejection, and drain state this origin uses: the resolved
+        /// <see cref="HealthFrom"/> source, or this origin when it has none or the source could not be resolved.
+        /// Every decision about whether an origin can take traffic reads its state from this object. The source
+        /// is resolved by the health check service whenever the origin list changes. Never null. Thread-safe.
+        /// </summary>
+        [JsonIgnore]
+        public OriginServer StateOwner
+        {
+            get
+            {
+                OriginServer? source = Volatile.Read(ref _HealthSource);
+                return source ?? this;
+            }
+        }
+
+#nullable restore
+
+        /// <summary>
         /// Interval at which health is checked against this origin.
         /// Default is 10 seconds (10000).  Minimum is 1 second (1000).
         /// </summary>
@@ -342,6 +396,16 @@
         internal int ActiveRequests = 0;
         internal int PendingRequests = 0;
 
+#nullable enable
+        // The resolved HealthFrom source, or null when this origin owns its state. Set by
+        // OriginStateResolver.Resolve; read through StateOwner.
+        internal OriginServer? HealthSource
+        {
+            get => Volatile.Read(ref _HealthSource);
+            set => Volatile.Write(ref _HealthSource, value);
+        }
+#nullable restore
+
         // Runtime health telemetry, maintained by HealthCheckService under Lock and surfaced through
         // OriginServerHealthStatus.FromOrigin. In-memory only; never persisted.
         internal DateTime? FirstCheckUtc = null;
@@ -398,6 +462,9 @@
 #nullable enable
         private HealthCheckRules _HealthCheckRules = new HealthCheckRules();
         private OriginConnectionSettings _Connection = new OriginConnectionSettings();
+        private string? _HealthFrom = null;
+        private Dictionary<string, string> _Labels = new Dictionary<string, string>(StringComparer.Ordinal);
+        private OriginServer? _HealthSource = null;
 #nullable restore
 
         private string _Hostname = "localhost";

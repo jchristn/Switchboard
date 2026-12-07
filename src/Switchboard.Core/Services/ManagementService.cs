@@ -679,6 +679,7 @@ namespace Switchboard.Core.Services
                 OriginServerConfig? config = await ReadBody<OriginServerConfig>(ctx).ConfigureAwait(false);
                 if (config == null) { await SendBadRequest(ctx, "Invalid request body").ConfigureAwait(false); return; }
                 if (!await ValidateOriginPoliciesAsync(ctx, config).ConfigureAwait(false)) return;
+                if (!await ValidateOriginRelationsAsync(ctx, config, false).ConfigureAwait(false)) return;
 
                 OriginServerConfig created = await _Client.OriginServers.CreateAsync(config, ctx.Token).ConfigureAwait(false);
 
@@ -724,6 +725,7 @@ namespace Switchboard.Core.Services
 
                 // The identifier is the primary key; the URL GUID identifies the record to update.
                 config.Identifier = existing.Identifier;
+                if (!await ValidateOriginRelationsAsync(ctx, config, true).ConfigureAwait(false)) return;
                 OriginServerConfig updated = await _Client.OriginServers.UpdateAsync(config, ctx.Token).ConfigureAwait(false);
 
                 _Logging.Info(_Header + "updated origin server " + updated.Identifier);
@@ -744,6 +746,19 @@ namespace Switchboard.Core.Services
 
                 OriginServerConfig? existing = await _Client.OriginServers.GetByGuidAsync(guid, ctx.Token).ConfigureAwait(false);
                 if (existing == null) { await SendNotFound(ctx, "Origin server not found").ConfigureAwait(false); return; }
+
+                List<string> followers = (await LoadAllAsync<EnumerationQuery, OriginServerConfig>(_Client.OriginServers.EnumerateAsync, ctx.Token).ConfigureAwait(false))
+                    .Where(o => String.Equals(o.HealthFrom, existing.Identifier, StringComparison.Ordinal))
+                    .Select(o => o.Identifier)
+                    .OrderBy(id => id, StringComparer.Ordinal)
+                    .ToList();
+                if (followers.Count > 0)
+                {
+                    await SendError(ctx, 409, ApiErrorEnum.Conflict,
+                        OriginValidator.OriginHasHealthFollowersCode + ": origin '" + existing.Identifier + "' is the HealthFrom source of "
+                        + String.Join(", ", followers) + "; change or clear their HealthFrom first.").ConfigureAwait(false);
+                    return;
+                }
 
                 await _Client.OriginServers.DeleteByGuidAsync(guid, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "deleted origin server " + existing.Identifier);
@@ -1070,9 +1085,16 @@ namespace Switchboard.Core.Services
                     return;
                 }
 
-                if (!await _Client.OriginServers.ExistsByIdentifierAsync(mapping.OriginIdentifier, ctx.Token).ConfigureAwait(false))
+                OriginServerConfig? mappedOrigin = await _Client.OriginServers.GetByIdentifierAsync(mapping.OriginIdentifier, ctx.Token).ConfigureAwait(false);
+                if (mappedOrigin == null)
                 {
                     await SendBadRequest(ctx, "Origin '" + mapping.OriginIdentifier + "' does not exist").ConfigureAwait(false);
+                    return;
+                }
+
+                if (!OriginValidator.CheckEndpointOrigin(OriginTypeEnum.Http, mapping.EndpointIdentifier, mappedOrigin.Identifier, mappedOrigin.Type, out string? typeCode, out string? typeMessage))
+                {
+                    await SendBadRequest(ctx, typeCode + ": " + typeMessage).ConfigureAwait(false);
                     return;
                 }
 
@@ -2027,6 +2049,48 @@ namespace Switchboard.Core.Services
             return false;
         }
 
+        // Labels, HealthFrom, and (on update) Type against the HTTP endpoints already mapped to the origin. Each
+        // rejection starts with its error code so clients can tell the cases apart.
+        private async Task<bool> ValidateOriginRelationsAsync(HttpContextBase ctx, OriginServerConfig config, bool isUpdate)
+        {
+            List<string> labelProblems = OriginValidator.ValidateLabels(config.Labels);
+            if (labelProblems.Count > 0)
+            {
+                await SendBadRequest(ctx, OriginValidator.InvalidOriginLabelsCode + ": " + String.Join(" ", labelProblems)).ConfigureAwait(false);
+                return false;
+            }
+
+            List<OriginServerConfig> origins = await LoadAllAsync<EnumerationQuery, OriginServerConfig>(_Client.OriginServers.EnumerateAsync, ctx.Token).ConfigureAwait(false);
+            Dictionary<string, string?> healthFromById = new Dictionary<string, string?>(StringComparer.Ordinal);
+            foreach (OriginServerConfig origin in origins) healthFromById[origin.Identifier] = origin.HealthFrom;
+            healthFromById[config.Identifier] = config.HealthFrom;
+
+            List<string> healthProblems = OriginValidator.ValidateHealthFrom(config.Identifier, config.HealthFrom, healthFromById);
+            if (healthProblems.Count > 0)
+            {
+                await SendBadRequest(ctx, OriginValidator.InvalidHealthFromCode + ": " + String.Join(" ", healthProblems)).ConfigureAwait(false);
+                return false;
+            }
+
+            if (isUpdate && config.Type != OriginTypeEnum.Http)
+            {
+                MappingEnumerationQuery query = EnumerationPager.CreationOrder<MappingEnumerationQuery>();
+                query.OriginIdentifier = config.Identifier;
+                await foreach (EndpointOriginMapping mapping in EnumerationPager.WalkAsync<MappingEnumerationQuery, EndpointOriginMapping>(
+                    _Client.EndpointOriginMappings.EnumerateAsync, query, ctx.Token).ConfigureAwait(false))
+                {
+                    if (!String.Equals(mapping.OriginIdentifier, config.Identifier, StringComparison.Ordinal)) continue;
+                    if (!OriginValidator.CheckEndpointOrigin(OriginTypeEnum.Http, mapping.EndpointIdentifier, config.Identifier, config.Type, out string? code, out string? message))
+                    {
+                        await SendBadRequest(ctx, code + ": " + message).ConfigureAwait(false);
+                        return false;
+                    }
+                }
+            }
+
+            return true;
+        }
+
         private static Serializer CreateSerializer()
         {
             Serializer serializer = new Serializer();
@@ -2209,6 +2273,53 @@ namespace Switchboard.Core.Services
                         errors.Add(new
                         {
                             code = "InvalidOriginPolicy",
+                            message = "Origin '" + origin.Identifier + "': " + problem,
+                            origin = origin.Identifier
+                        });
+                    }
+                }
+
+                // Origin Type against the HTTP endpoints that map it, HealthFrom, and Labels.
+                Dictionary<string, OriginServerConfig> originsById = new Dictionary<string, OriginServerConfig>(StringComparer.Ordinal);
+                Dictionary<string, string?> healthFromById = new Dictionary<string, string?>(StringComparer.Ordinal);
+                foreach (OriginServerConfig origin in origins)
+                {
+                    originsById[origin.Identifier] = origin;
+                    healthFromById[origin.Identifier] = origin.HealthFrom;
+                }
+
+                foreach (EndpointOriginMapping mapping in mappings)
+                {
+                    if (!originsById.TryGetValue(mapping.OriginIdentifier, out OriginServerConfig? mapped)) continue;
+                    if (!OriginValidator.CheckEndpointOrigin(OriginTypeEnum.Http, mapping.EndpointIdentifier, mapped.Identifier, mapped.Type, out string? typeCode, out string? typeMessage))
+                    {
+                        errors.Add(new
+                        {
+                            code = typeCode,
+                            message = typeMessage,
+                            endpoint = mapping.EndpointIdentifier,
+                            origin = mapped.Identifier
+                        });
+                    }
+                }
+
+                foreach (OriginServerConfig origin in origins)
+                {
+                    foreach (string problem in OriginValidator.ValidateHealthFrom(origin.Identifier, origin.HealthFrom, healthFromById))
+                    {
+                        errors.Add(new
+                        {
+                            code = OriginValidator.InvalidHealthFromCode,
+                            message = "Origin '" + origin.Identifier + "': " + problem,
+                            origin = origin.Identifier
+                        });
+                    }
+
+                    foreach (string problem in OriginValidator.ValidateLabels(origin.Labels))
+                    {
+                        errors.Add(new
+                        {
+                            code = OriginValidator.InvalidOriginLabelsCode,
                             message = "Origin '" + origin.Identifier + "': " + problem,
                             origin = origin.Identifier
                         });
