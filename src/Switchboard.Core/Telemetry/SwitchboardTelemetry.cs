@@ -40,6 +40,18 @@ namespace Switchboard.Core.Telemetry
         public static readonly Meter Meter = new Meter(SourceName, Constants.SoftwareVersion);
 
         /// <summary>
+        /// Span attribute that carries the identifier of the HTTP listener that received the request
+        /// (<c>switchboard.listener.id</c>), set on every gateway server span.
+        /// </summary>
+        public const string ListenerIdAttribute = "switchboard.listener.id";
+
+        /// <summary>
+        /// The <c>listener</c> label value used when a request did not arrive through a configured listener (for
+        /// example a gateway embedded without listeners): <c>none</c>.
+        /// </summary>
+        public const string NoListener = "none";
+
+        /// <summary>
         /// Histogram bucket boundaries, in seconds, applied to the latency histograms
         /// (switchboard_request_duration_seconds and Watson's http.server.request.duration).
         /// The OpenTelemetry default boundaries (0, 5, 10, ... 10000) are sized for milliseconds, so
@@ -279,10 +291,34 @@ namespace Switchboard.Core.Telemetry
         /// <param name="statusCode">Final response status code.</param>
         public static void RecordRequest(string endpoint, string method, int statusCode)
         {
+            RecordRequest(endpoint, method, statusCode, NoListener);
+        }
+
+        /// <summary>
+        /// Record a completed gateway request received on a listener.
+        /// </summary>
+        /// <param name="endpoint">Endpoint identifier, or a bounded placeholder such as "none".</param>
+        /// <param name="method">HTTP method.</param>
+        /// <param name="statusCode">Final response status code.</param>
+        /// <param name="listener">Listener identifier (the <c>listener</c> label); null or empty is <see cref="NoListener"/>.</param>
+        public static void RecordRequest(string endpoint, string method, int statusCode, string? listener)
+        {
             _RequestsTotal.Add(1,
                 new KeyValuePair<string, object?>("endpoint", endpoint),
                 new KeyValuePair<string, object?>("method", method),
-                new KeyValuePair<string, object?>("code", StatusText(statusCode)));
+                new KeyValuePair<string, object?>("code", StatusText(statusCode)),
+                new KeyValuePair<string, object?>("listener", ListenerLabel(listener)));
+        }
+
+        /// <summary>
+        /// The <c>listener</c> label value for a listener identifier. Listener identifiers come from the settings file,
+        /// so the label's cardinality is bounded by the configured listeners.
+        /// </summary>
+        /// <param name="listenerId">Listener identifier; may be null.</param>
+        /// <returns>The identifier, or <see cref="NoListener"/> when it is null or empty. Never null.</returns>
+        public static string ListenerLabel(string? listenerId)
+        {
+            return String.IsNullOrEmpty(listenerId) ? NoListener : listenerId;
         }
 
         /// <summary>
@@ -357,9 +393,22 @@ namespace Switchboard.Core.Telemetry
         /// <param name="seconds">Latency in seconds.</param>
         public static void RecordDuration(string endpoint, string origin, double seconds)
         {
+            RecordDuration(endpoint, origin, seconds, NoListener);
+        }
+
+        /// <summary>
+        /// Record proxied-request latency for a request received on a listener.
+        /// </summary>
+        /// <param name="endpoint">Endpoint identifier.</param>
+        /// <param name="origin">Origin identifier.</param>
+        /// <param name="seconds">Latency in seconds.</param>
+        /// <param name="listener">Listener identifier (the <c>listener</c> label); null or empty is <see cref="NoListener"/>.</param>
+        public static void RecordDuration(string endpoint, string origin, double seconds, string? listener)
+        {
             _RequestDurationSeconds.Record(seconds,
                 new KeyValuePair<string, object?>("endpoint", endpoint),
-                new KeyValuePair<string, object?>("origin", origin));
+                new KeyValuePair<string, object?>("origin", origin),
+                new KeyValuePair<string, object?>("listener", ListenerLabel(listener)));
         }
 
         /// <summary>
@@ -370,9 +419,22 @@ namespace Switchboard.Core.Telemetry
         /// <param name="responseBytes">Response body size in bytes (negative values ignored).</param>
         public static void RecordBodySizes(string endpoint, long requestBytes, long responseBytes)
         {
-            KeyValuePair<string, object?> tag = new KeyValuePair<string, object?>("endpoint", endpoint);
-            if (requestBytes >= 0) _RequestBodyBytes.Record(requestBytes, tag);
-            if (responseBytes >= 0) _ResponseBodyBytes.Record(responseBytes, tag);
+            RecordBodySizes(endpoint, requestBytes, responseBytes, NoListener);
+        }
+
+        /// <summary>
+        /// Record request and response body sizes for an endpoint, for a request received on a listener.
+        /// </summary>
+        /// <param name="endpoint">Endpoint identifier.</param>
+        /// <param name="requestBytes">Request body size in bytes (negative values ignored).</param>
+        /// <param name="responseBytes">Response body size in bytes (negative values ignored).</param>
+        /// <param name="listener">Listener identifier (the <c>listener</c> label); null or empty is <see cref="NoListener"/>.</param>
+        public static void RecordBodySizes(string endpoint, long requestBytes, long responseBytes, string? listener)
+        {
+            KeyValuePair<string, object?> endpointTag = new KeyValuePair<string, object?>("endpoint", endpoint);
+            KeyValuePair<string, object?> listenerTag = new KeyValuePair<string, object?>("listener", ListenerLabel(listener));
+            if (requestBytes >= 0) _RequestBodyBytes.Record(requestBytes, endpointTag, listenerTag);
+            if (responseBytes >= 0) _ResponseBodyBytes.Record(responseBytes, endpointTag, listenerTag);
         }
 
         /// <summary>

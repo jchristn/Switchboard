@@ -4,6 +4,7 @@
     using System.Collections.Generic;
     using System.IO;
     using System.Reflection;
+    using System.Runtime.InteropServices;
     using System.Runtime.Loader;
     using System.Threading;
     using System.Threading.Tasks;
@@ -57,12 +58,34 @@
                     eventArgs.Cancel = true;
                 };
 
+                // SIGTERM (docker stop, Kubernetes, systemd) would end the process as soon as the handlers return.
+                // Cancel the default action so Main can drain first: readiness reports not ready, the listeners keep
+                // serving for Shutdown.ReadinessGraceMs, then requests in flight get Shutdown.DrainTimeoutMs.
+                List<PosixSignalRegistration> signals = new List<PosixSignalRegistration>();
+                foreach (PosixSignal signal in new[] { PosixSignal.SIGTERM })
+                {
+                    try
+                    {
+                        signals.Add(PosixSignalRegistration.Create(signal, (context) =>
+                        {
+                            context.Cancel = true;
+                            waitHandle.Set();
+                        }));
+                    }
+                    catch (PlatformNotSupportedException)
+                    {
+                    }
+                }
+
                 bool waitHandleSignal = false;
                 do
                 {
                     waitHandleSignal = waitHandle.WaitOne(1000);
                 }
                 while (!waitHandleSignal);
+
+                await _Switchboard.StopAsync(CancellationToken.None).ConfigureAwait(false);
+                foreach (PosixSignalRegistration registration in signals) registration.Dispose();
             }
         }
 

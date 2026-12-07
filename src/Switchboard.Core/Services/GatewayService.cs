@@ -382,6 +382,7 @@
             // identifier stays "none" until a matching endpoint is found.
             string telemetryEndpoint = "none";
             string telemetryMethod = ctx.Request.Method.ToString();
+            string telemetryListener = SwitchboardTelemetry.ListenerLabel(facts.ListenerId);
 
             // Start request capture if enabled
             if (RequestHistoryService != null)
@@ -391,6 +392,7 @@
                 captureContext.RequestPath = ctx.Request.Url.RawWithoutQuery;
                 captureContext.QueryString = ctx.Request.Query?.Querystring;
                 captureContext.ClientIp = facts.ClientIp;
+                captureContext.ListenerId = facts.ListenerId;
                 captureContext.RequestBodySize = ctx.Request.ContentLength;
 
                 // Capture request headers
@@ -881,17 +883,17 @@
             finally
             {
                 // Record the request-level metrics from the final response, regardless of outcome.
-                SwitchboardTelemetry.RecordRequest(telemetryEndpoint, telemetryMethod, ctx.Response.StatusCode);
-                SwitchboardTelemetry.RecordBodySizes(telemetryEndpoint, ctx.Request.ContentLength, ctx.Response.ContentLength);
+                SwitchboardTelemetry.RecordRequest(telemetryEndpoint, telemetryMethod, ctx.Response.StatusCode, telemetryListener);
+                SwitchboardTelemetry.RecordBodySizes(telemetryEndpoint, ctx.Request.ContentLength, ctx.Response.ContentLength, telemetryListener);
 
                 // End request capture
                 if (captureContext != null && RequestHistoryService != null)
                 {
-                    // The endpoint's History policy decides whether the record is kept; a kept record is queued for
-                    // the background writer, so the database write never runs on the request path. The listener
-                    // argument is where a listener-level History default is passed in.
+                    // The endpoint's History policy decides whether the record is kept, else the History default of
+                    // the listener the request arrived on; a kept record is queued for the background writer, so the
+                    // database write never runs on the request path.
                     if (captureContext.StatusCode == 0) captureContext.StatusCode = ctx.Response.StatusCode;
-                    RequestHistoryService.Submit(captureContext, null);
+                    RequestHistoryService.Submit(captureContext, listener?.History);
                 }
             }
         }
@@ -1207,7 +1209,7 @@
                 SwitchboardTelemetry.RecordWebSocketConnection(endpointId, "none", TelemetryLabels.WebSocketResult.PolicyDenied);
             }
 
-            using (Activity activity = StartGatewayActivity(ctx, "reject " + endpointId))
+            using (Activity activity = StartGatewayActivity(ctx, "reject " + endpointId, facts?.ListenerId))
             {
                 if (activity != null)
                 {
@@ -1743,7 +1745,7 @@
                     // A long-lived tunnel's duration says nothing about origin latency, so only non-upgrade
                     // responses feed passive health and latency tracking.
                     if (result.Upgraded) SwitchboardTelemetry.RecordOriginRequest(origin.Identifier, result.StatusCode);
-                    else RecordProxyOutcome(origin, endpoint.Identifier, result.StatusCode, true, sw.Elapsed.TotalMilliseconds);
+                    else RecordProxyOutcome(origin, endpoint.Identifier, facts?.ListenerId, result.StatusCode, true, sw.Elapsed.TotalMilliseconds);
                     if (issuesCookie) SwitchboardTelemetry.RecordAffinityCookie(endpointId, TelemetryLabels.AffinityResult.Issued);
 
                     if (captureContext != null)
@@ -1756,7 +1758,7 @@
                     return;
                 }
 
-                RecordProxyOutcome(origin, endpoint.Identifier, 0, false, sw.Elapsed.TotalMilliseconds);
+                RecordProxyOutcome(origin, endpoint.Identifier, facts?.ListenerId, 0, false, sw.Elapsed.TotalMilliseconds);
                 if (result.TimedOut)
                 {
                     timeoutPhase = result.FailedPhase == "connect" ? "connect" : "response_headers";
@@ -2540,7 +2542,7 @@
         // Record a proxied-request outcome onto the origin for passive health checking and latency-aware
         // load balancing. A null response or a 5xx status is a failure; enough consecutive failures ejects
         // the origin from routing for its ejection window. Successful latencies feed the EWMA.
-        private void RecordProxyOutcome(OriginServer origin, string endpointId, int statusCode, bool hadResponse, double latencyMs, string protocol = "1.1")
+        private void RecordProxyOutcome(OriginServer origin, string endpointId, string listenerId, int statusCode, bool hadResponse, double latencyMs, string protocol = "1.1")
         {
             bool failure = !hadResponse || statusCode >= 500;
             bool ejectedNow = false;
@@ -2589,12 +2591,20 @@
             // Emit telemetry outside the origin lock. When there was no response (null), the origin request
             // still counts, tagged with code 0.
             SwitchboardTelemetry.RecordOriginRequest(origin.Identifier, statusCode, hadResponse ? protocol : "unknown");
-            SwitchboardTelemetry.RecordDuration(endpointId, origin.Identifier, latencyMs / 1000.0);
+            SwitchboardTelemetry.RecordDuration(endpointId, origin.Identifier, latencyMs / 1000.0, SwitchboardTelemetry.ListenerLabel(listenerId));
             if (ejectedNow) SwitchboardTelemetry.RecordEjection(owner.Identifier);
         }
 
         // Start a gateway span, continuing the client's trace when an inbound W3C traceparent is present.
         // Returns null when no tracing provider is listening, in which case the caller records nothing.
+        private static Activity StartGatewayActivity(HttpContextBase ctx, string name, string listenerId)
+        {
+            if (!SwitchboardTelemetry.ActivitySource.HasListeners()) return null;
+            Activity activity = StartGatewayActivity(ctx, name);
+            if (activity != null && !String.IsNullOrEmpty(listenerId)) activity.SetTag(SwitchboardTelemetry.ListenerIdAttribute, listenerId);
+            return activity;
+        }
+
         private static Activity StartGatewayActivity(HttpContextBase ctx, string name)
         {
             if (!SwitchboardTelemetry.ActivitySource.HasListeners()) return null;
@@ -2614,6 +2624,7 @@
         // Start the per-proxy-attempt span with the routing and policy context that explains the attempt.
         private static Activity StartProxyActivity(
             HttpContextBase ctx,
+            string listenerId,
             ApiEndpoint endpoint,
             string originId,
             string method,
@@ -2621,7 +2632,7 @@
             int attempt,
             PinningRule pinningRule)
         {
-            Activity activity = StartGatewayActivity(ctx, "proxy " + endpoint.Identifier);
+            Activity activity = StartGatewayActivity(ctx, "proxy " + endpoint.Identifier, listenerId);
 
             if (activity != null)
             {
@@ -2755,7 +2766,7 @@
             CancellationTokenSource headersCts = CancellationTokenSource.CreateLinkedTokenSource(clientToken);
             CancellationTokenSource idleCts = ep.Timeouts.IdleTimeoutMs > 0 ? CancellationTokenSource.CreateLinkedTokenSource(clientToken) : null;
 
-            using (Activity activity = StartProxyActivity(ctx, ep, origin.Identifier, ctx.Request.Method.ToString(), authResult, attempt, pinningRule))
+            using (Activity activity = StartProxyActivity(ctx, facts?.ListenerId, ep, origin.Identifier, ctx.Request.Method.ToString(), authResult, attempt, pinningRule))
             using (Timestamp ts = new Timestamp())
             {
                 try
@@ -3494,7 +3505,7 @@
                     // response is disposed. A null response or a 5xx status counts as a failure.
                     // A client that left before the origin answered says nothing about the origin.
                     if (resp != null || !clientDisconnected)
-                        RecordProxyOutcome(origin, ep.Identifier, resp != null ? (int)resp.StatusCode : 0, resp != null, (double)ts.TotalMs, resp != null ? OriginProtocolSelector.Label(resp.Version) : "unknown");
+                        RecordProxyOutcome(origin, ep.Identifier, facts?.ListenerId, resp != null ? (int)resp.StatusCode : 0, resp != null, (double)ts.TotalMs, resp != null ? OriginProtocolSelector.Label(resp.Version) : "unknown");
 
                     if (resp != null) resp.Dispose();
                     headersCts.Dispose();
