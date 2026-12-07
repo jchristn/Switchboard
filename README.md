@@ -912,8 +912,14 @@ docker run -d \
 
 Switchboard answers `GET` or `HEAD /_sb/health` with `200 OK` itself on every listener (each gateway listener
 and the management listener): with or without the management API, without credentials, and never by
-forwarding to an origin (so a catch-all `/{*path}` route does not send health checks to your backend). Use it
-for load balancer, Kubernetes, and compose probes.
+forwarding to an origin (so a catch-all `/{*path}` route does not send health checks to your backend). It is
+liveness: it stays `200` while the instance is drained or shutting down. Use it for restart decisions and
+container health checks.
+
+Readiness is `GET` or `HEAD /_sb/ready` on every listener, with the same rules: `200 Ready`, or `503` with the
+state (`Starting`, `Drained`, `ShuttingDown`) as the body. Point load balancers and Kubernetes readiness probes
+at it, so an instance leaves rotation when you drain it (`POST /_sb/v1.0/instance/drain`) or stop it. See
+[Graceful shutdown](#graceful-shutdown) and [docs/HIGH_AVAILABILITY.md](docs/HIGH_AVAILABILITY.md).
 
 The image's built-in `HEALTHCHECK` needs no configuration. At startup Switchboard writes its own liveness URL
 (the management listener, or the first gateway listener when the management API is off, on `127.0.0.1` with
@@ -957,6 +963,7 @@ By default, Switchboard:
   in the generated `sb.json`) when `Management.Enable` is true
 - Returns a default homepage at `/` (GET/HEAD requests)
 - Answers `GET`/`HEAD /_sb/health` with `200 OK` (liveness; see [Container Health Check](#container-health-check))
+  and `GET`/`HEAD /_sb/ready` with `200` or `503` (readiness)
 - Requires explicit API endpoint and origin server configuration
 
 ### Health Check Defaults
@@ -1020,9 +1027,9 @@ Upgrading from v6? See [docs/V6_TO_V7_MIGRATION.md](docs/V6_TO_V7_MIGRATION.md).
   ],
   "Tcp": [
     { "Id": "resp", "IpAddress": "0.0.0.0", "Port": 6379, "MaxConnections": 10000 }
-  ],
-  "ShutdownTimeoutMs": 10000
-}
+  ]
+},
+"Shutdown": { "ReadinessGraceMs": 0, "DrainTimeoutMs": 10000 }
 ```
 
 - **`Listeners.Http`**: one web server per entry. Each entry is Watson's `WebserverSettings` plus an `Id`, so
@@ -1033,8 +1040,11 @@ Upgrading from v6? See [docs/V6_TO_V7_MIGRATION.md](docs/V6_TO_V7_MIGRATION.md).
   default 0 for no limit, `KeepAlive`, `KeepAliveTimeSeconds`, `KeepAliveIntervalSeconds`,
   `KeepAliveRetryCount`, `NoDelay`). They are validated today; the TCP proxy that uses them is not part of this
   release yet.
-- **`Listeners.ShutdownTimeoutMs`**: on shutdown every listener stops accepting, then requests in flight get this
-  long to finish (default 10000, 0 to 300000).
+- **`Listeners.Http[].History`**: request history default (`Enabled`, `SampleRate`, `AlwaysRecordErrors`) for
+  endpoints served on this listener that have no `History` policy of their own. The endpoint's policy wins, then
+  the listener's, then the built-in default (record everything).
+- **`Shutdown`**: see [Graceful shutdown](#graceful-shutdown). `Listeners.ShutdownTimeoutMs` from early v7
+  builds is deprecated and read as `Shutdown.DrainTimeoutMs`, with a warning.
 - **`Management.Hostname`, `Management.Port`, `Management.Ssl`**: the management listener (defaults `*`, 9000,
   TLS off). It serves the management API, `/openapi.json`, and `/swagger`; gateway listeners never do, so a
   gateway route may use those paths. `Management.Enable` false starts no management listener.
@@ -1043,7 +1053,13 @@ Upgrading from v6? See [docs/V6_TO_V7_MIGRATION.md](docs/V6_TO_V7_MIGRATION.md).
   go to different origins on different listeners. An endpoint whose listeners are all absent on this instance
   is inactive here (another instance sharing the database may run them), and `/config/validate` warns.
 - The `{listener}` header template variable is the listener ID of the request.
-- `/_sb/health` answers on every listener.
+- `/_sb/health` (liveness) and `/_sb/ready` (readiness) answer on every listener.
+- `GET /_sb/v1.0/listeners` (paged like every other collection), `POST /_sb/v1.0/listeners/enumerate`, and
+  `GET /_sb/v1.0/listeners/{id}` list the HTTP and TCP listeners read-only: address, port, TLS, whether each is
+  bound, the endpoints it serves, and requests or connections in flight. The dashboard's Listeners page shows them.
+- Request metrics (`switchboard_requests_total`, `switchboard_request_duration_seconds`, and the body size
+  histograms) carry a `listener` label, server spans the `switchboard.listener.id` attribute, and request
+  history records the `ListenerId` (filter with `?listener=`).
 
 Validation at startup and in `POST /config/validate` (each with its own code): `ListenerIdRequired`,
 `ListenerIdInvalid` (letters, digits, `-`, `_`, up to 64), `ListenerIdDuplicate` (across HTTP and TCP, ignoring
@@ -1056,6 +1072,22 @@ names the listener.
 
 A v6 `Webserver` section still works: it sets the management listener's `Hostname`, `Port`, and `Ssl` (fields
 `Management` sets itself win) and logs one deprecation warning.
+
+### Graceful shutdown
+
+On SIGTERM (or `SwitchboardDaemon.StopAsync` when embedded) Switchboard:
+
+1. answers `503` on `/_sb/ready` at once (liveness stays `200`);
+2. keeps serving on every listener for `Shutdown.ReadinessGraceMs` (default 0, up to 300000), so load balancers
+   probing readiness stop sending new connections;
+3. stops accepting connections on every listener;
+4. waits up to `Shutdown.DrainTimeoutMs` (default 10000, up to 3600000) for requests in flight and TCP
+   connections to finish, then exits.
+
+Give the process manager time for both (`stop_grace_period` in Docker Compose, whose default is 10 seconds;
+`terminationGracePeriodSeconds` in Kubernetes). `POST /_sb/v1.0/instance/drain` turns readiness to `503`
+without stopping anything, and `POST /_sb/v1.0/instance/undrain` turns it back; both need an admin credential
+with write access. `Shutdown` can be changed through `PUT /settings` without a restart.
 
 ---
 
@@ -2036,7 +2068,9 @@ Track and analyze requests passing through Switchboard:
 Records are written by a background writer from a bounded queue (`QueueCapacity`, default 10000); when the
 queue is full a record is dropped rather than slowing the request. An endpoint's `History` policy can sample
 or turn off recording for that endpoint (`{ "Enabled": true, "SampleRate": 0.1, "AlwaysRecordErrors": true }`),
-and `switchboard_history_records_total` counts records by outcome. See [POLICIES.md](POLICIES.md#history).
+and `switchboard_history_records_total` counts records by outcome. A listener's `History`
+(`Listeners.Http[].History`) is the default for endpoints served on it that set none. Each record has the
+`ListenerId` of the HTTP listener that received it. See [POLICIES.md](POLICIES.md#history).
 
 Query history via API:
 

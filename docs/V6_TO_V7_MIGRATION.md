@@ -2,7 +2,8 @@
 
 v7 separates the management API from gateway traffic and lets one Switchboard serve several listeners. This
 guide covers the settings file changes for a single-port v6 setup. The database schema is upgraded at startup
-(a `listeners` column is added to `api_endpoints`); nothing else needs to be done to the database.
+(a `listeners` column is added to `api_endpoints` and a `listener_id` column to `request_history`); nothing
+else needs to be done to the database.
 
 ## What changed
 
@@ -14,6 +15,8 @@ guide covers the settings file changes for a single-port v6 setup. The database 
 | `Acme` switches TLS on for `Webserver` | The ACME certificate is served on each listener with `Ssl.Enable` true and no `PfxCertificateFile` |
 | Every endpoint answers on the one port | An endpoint serves the listeners in its `Listeners` list; an empty list (the default) serves every HTTP listener |
 | Database changes made elsewhere are picked up only with `Management.Enable` true | The 3-second database poll always runs |
+| `/_sb/health` is the only health endpoint | `/_sb/health` is liveness; `/_sb/ready` is readiness (`503` while starting, drained, or shutting down) |
+| SIGTERM stops the listeners at once | SIGTERM drains: readiness `503`, `Shutdown.ReadinessGraceMs` of serving, stop accepting, then up to `Shutdown.DrainTimeoutMs` for requests in flight |
 
 ## Startup errors
 
@@ -110,10 +113,26 @@ go to different origins on different ports. An endpoint that names only listener
 is inactive on it (another instance sharing the database may run them); `POST /config/validate` warns with
 `EndpointListenersNotFound`.
 
+## New settings reference
+
+| Setting | Type | Default | Meaning |
+|---|---|---|---|
+| `Listeners.Http[].History` | object or null | null | Request history default (`Enabled`, `SampleRate`, `AlwaysRecordErrors`) for endpoints served on this listener that set no `History` of their own. Resolution order: endpoint, then listener, then the built-in default (record everything) |
+| `Shutdown.ReadinessGraceMs` | integer | 0 | After SIGTERM, how long listeners keep serving while `/_sb/ready` answers `503`, ms (0 to 300000) |
+| `Shutdown.DrainTimeoutMs` | integer | 10000 | After listeners stop accepting, how long requests in flight and TCP connections get to finish, ms (0 to 3600000) |
+| `Listeners.ShutdownTimeoutMs` | integer | absent | Deprecated (early v7 builds). Read as `Shutdown.DrainTimeoutMs` when that is not set, with a warning; ignored, with a warning, when it is |
+
 ## Management API clients
 
 - The settings document (`GET /settings`) has `Listeners` and the management bind settings; `Webserver` is
   null unless the settings file has one. `PUT /settings` replaces `Listeners` and `Webserver` only when the body
   includes them, and validates them (`400`). All of them need a restart.
 - `ApiEndpointConfig` has `Listeners` (string array).
+- New read-only listener routes: `GET /listeners`, `POST /listeners/enumerate`, `GET /listeners/{id}`. Listeners
+  still come only from the settings file.
+- New instance routes: `GET /instance`, `POST /instance/drain`, `POST /instance/undrain`.
+- `RequestHistory` records have `ListenerId`, and history enumeration filters by `listener` (query string) or
+  `ListenerId` (body). Records written before v7 have none.
+- Metrics `switchboard_requests_total`, `switchboard_request_duration_seconds`, `switchboard_request_body_bytes`,
+  and `switchboard_response_body_bytes` have a `listener` label; server spans have `switchboard.listener.id`.
 - Gateway responses on the old management paths now come from your origins (or `400` when no endpoint matches).

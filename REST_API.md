@@ -25,6 +25,8 @@ below match exactly what the server sends and accepts.
   - [Users](#users)
   - [Credentials](#credentials)
   - [Request History](#request-history)
+  - [Listeners](#listeners)
+  - [Instance](#instance)
   - [Settings](#settings)
   - [Response Cache](#response-cache)
   - [System](#system)
@@ -477,6 +479,21 @@ with `Cache-Control: no-store`. It is not part of the management API: it works w
 `false`, needs no credentials, is never forwarded to an origin (a catch-all route does not capture it), and
 takes precedence over a management API whose `BasePath` is `/_sb`. Use it for container, load balancer, and
 orchestrator probes. The Docker image's `HEALTHCHECK` uses it (see the README's Container Health Check).
+
+It is liveness only: it stays `200` while the instance is drained or shutting down.
+
+#### Readiness (every listener)
+
+```
+GET /_sb/ready
+HEAD /_sb/ready
+```
+
+Answered by Switchboard itself on every gateway listener and on the management listener, with the same rules
+as `/_sb/health` (no credentials, never forwarded, `Cache-Control: no-store`, no body for `HEAD`). It answers
+`200` with the text body `Ready` when the instance wants traffic, and `503` while it is starting, drained (see
+[Instance](#instance)), or shutting down, with the state as the body: `Starting`, `Drained`, or
+`ShuttingDown`. Point load balancer health checks and Kubernetes readiness probes at it.
 
 #### Get System Health
 
@@ -1042,13 +1059,16 @@ POST /_sb/v1.0/history/enumerate
 ```
 
 **Query Parameters / Body:** the [enumeration parameters](#enumeration) plus the history filters `endpoint`,
-`origin`, `endpointGuid`, `originGuid`, `method`, `status`, and `success`. `createdAfterUtc` and
+`origin`, `endpointGuid`, `originGuid`, `listener`, `method`, `status`, and `success` (in a JSON body,
+`ListenerId` for `listener`). `listener` is the exact ID of the HTTP listener that received the request;
+records written before v7 have none and never match it. `createdAfterUtc` and
 `createdBeforeUtc` bound `TimestampUtc`; `search` matches the request path.
 
 ```
 GET /_sb/v1.0/history?maxResults=50                                most recent 50
 GET /_sb/v1.0/history?success=false                                failed requests
 GET /_sb/v1.0/history?endpoint=orders-api&status=4xx,!404          one endpoint's 4xx responses except 404
+GET /_sb/v1.0/history?listener=s3                                  requests received on listener s3
 ```
 
 **Response:** [EnumerationResult](#response) of [RequestHistory](#requesthistory)
@@ -1121,6 +1141,91 @@ response wrapper and buckets are **camelCase**:
 
 ---
 
+### Listeners
+
+The HTTP and TCP listeners this instance runs, read only. Listeners come from the `Listeners` section of the
+settings file and bind at startup; change them in the file (or with `PUT /settings`) and restart. Requires an
+admin credential, like the rest of the management API.
+
+#### List Listeners
+
+```
+GET  /_sb/v1.0/listeners
+POST /_sb/v1.0/listeners/enumerate
+```
+
+Accepts the [enumeration parameters](#enumeration). `search` matches `Id`, `Address`, and `Type` (case
+insensitive). Listeners have no creation time and no name apart from their ID, so every ordering sorts by `Id`
+(ordinal): `CreatedAscending` and `NameAscending` ascending, `CreatedDescending` and `NameDescending`
+descending. The created-time filters do not apply. The continuation token is the last listener ID of the page;
+a token naming a listener that no longer exists is `400`.
+
+```
+GET /_sb/v1.0/listeners?maxResults=2
+GET /_sb/v1.0/listeners?maxResults=2&skip=2
+GET /_sb/v1.0/listeners?maxResults=2&continuationToken=<ContinuationToken of the previous page>
+```
+
+**Response:** [EnumerationResult](#response) of [ListenerInfo](#listenerinfo)
+
+#### Get Listener
+
+```
+GET /_sb/v1.0/listeners/{id}
+```
+
+Returns one listener by ID (case insensitive). `404` when no listener has that ID.
+
+**Response:** [ListenerInfo](#listenerinfo)
+
+```json
+{
+  "Id": "s3",
+  "Type": "Http",
+  "Address": "*",
+  "Port": 8001,
+  "Tls": true,
+  "Bound": true,
+  "EndpointCount": 2,
+  "Endpoints": [ "s3-api", "shared" ],
+  "InFlight": 3,
+  "History": { "Enabled": true, "SampleRate": 0.1, "AlwaysRecordErrors": true },
+  "Source": "SettingsFile"
+}
+```
+
+---
+
+### Instance
+
+Readiness of this instance (the one whose management API you call). The state is in memory and per instance:
+it is not shared through the database, and a restart starts ready again.
+
+```
+GET  /_sb/v1.0/instance
+POST /_sb/v1.0/instance/drain
+POST /_sb/v1.0/instance/undrain
+```
+
+`GET` reports the state. `drain` makes [`/_sb/ready`](#readiness-every-listener) answer `503` on every
+listener while the instance still serves every request it receives, so load balancers take it out of rotation;
+`undrain` makes it ready again. Both need a credential with write access (`403` for a read-only credential),
+send no body, and are idempotent. Both answer `409` once the instance is shutting down. Shutdown itself is
+governed by the [`Shutdown` settings](#get-settings).
+
+**Response:** [InstanceStatus](#instancestatus)
+
+```json
+{
+  "State": "Drained",
+  "Ready": false,
+  "Drained": true,
+  "ChangedUtc": "2026-12-07T10:30:00.0000000Z"
+}
+```
+
+---
+
 ### Settings
 
 #### Get Settings
@@ -1188,7 +1293,15 @@ The `Listeners` block (restart required; see the README, [Listeners](README.md#l
 |-------|------|---------|-------------|
 | `Listeners.Http` | array | `[]` | HTTP listeners: Watson `WebserverSettings` (`Hostname`, `Port`, `Ssl`, `Protocols`, `IO`, ...) plus `Id` (letters, digits, `-`, `_`, up to 64; unique across HTTP and TCP) |
 | `Listeners.Tcp` | array | `[]` | TCP listeners: `Id`, `IpAddress` (`"0.0.0.0"`), `Port`, `Backlog` (512, 1-65535), `MaxConnections` (0 for no limit), `KeepAlive` (true), `KeepAliveTimeSeconds` (60), `KeepAliveIntervalSeconds` (10), `KeepAliveRetryCount` (5), `NoDelay` (true). Validated; not yet served |
-| `Listeners.ShutdownTimeoutMs` | integer | 10000 | How long requests in flight get to finish at shutdown, ms (0-300000) |
+| `Listeners.Http[].History` | object | null | Request history default (`Enabled`, `SampleRate`, `AlwaysRecordErrors`; see [POLICIES.md](POLICIES.md#history)) for endpoints served on this listener that set no `History`. Endpoint, then listener, then the built-in default |
+| `Listeners.ShutdownTimeoutMs` | integer | absent | Deprecated: read as `Shutdown.DrainTimeoutMs` when that is not set, with a warning. Not written when absent |
+
+The `Shutdown` block (applies immediately; replaced by `PUT /settings` only when the body includes it):
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `Shutdown.ReadinessGraceMs` | integer | 0 | After SIGTERM, how long every listener keeps serving while `/_sb/ready` answers `503`, ms (0-300000) |
+| `Shutdown.DrainTimeoutMs` | integer | 10000 | After the listeners stop accepting, how long requests in flight and TCP connections get to finish, ms (0-3600000) |
 
 A deprecated v6 `Webserver` object, when present, sets the management listener's `Hostname`, `Port`, and `Ssl`
 for any of them `Management` does not set.
@@ -1231,10 +1344,10 @@ PUT /_sb/v1.0/settings
 Accepts the full settings tree (send back the object from `GET /settings` with your edits; omitted
 sections are reset to their defaults). Runtime-editable fields (logging severity, request-history
 capture, blocked headers, management options, `Forwarding`, `Cors`, `ErrorResponses`,
-`AffinityCookieSecret`) apply immediately; restart-required fields (including `Listeners`, the management
+`AffinityCookieSecret`, `Shutdown`) apply immediately; restart-required fields (including `Listeners`, the management
 listener's `Management.Hostname`, `Management.Port`, and `Management.Ssl`, the `ResponseCache` store, and the `SharedState` store) are
-persisted but take effect only after a restart. `Listeners` and `Webserver` are replaced only when the body
-includes them. A masked secret value (`"********"`) is
+persisted but take effect only after a restart. `Listeners`, `Webserver`, and `Shutdown` are replaced only when
+the body includes them. A masked secret value (`"********"`) is
 treated as "unchanged". The configuration-file `BlockedHeaders` list is replaced only when the body includes
 a `BlockedHeaders` member, so sending back a `GET /settings` response (which omits it) leaves it unchanged.
 
@@ -1917,6 +2030,7 @@ The password hash is never returned and is ignored in request bodies.
 | `EndpointGUID` | string (GUID) | Matched endpoint GUID |
 | `OriginIdentifier` | string | Selected origin identifier |
 | `OriginGUID` | string (GUID) | Selected origin GUID |
+| `ListenerId` | string | ID of the HTTP listener that received the request; null for records written before v7 |
 | `ClientIp` | string | Client IP address |
 | `RequestBodySize` | long | Request body size in bytes |
 | `RequestBody` | string | Request body (if captured) |
@@ -1943,6 +2057,7 @@ The password hash is never returned and is ignored in request bodies.
   "QueryString": "include=profile",
   "EndpointIdentifier": "user-api",
   "OriginIdentifier": "backend-api-1",
+  "ListenerId": "default",
   "ClientIp": "192.0.2.100",
   "RequestBodySize": 0,
   "StatusCode": 200,
@@ -1952,6 +2067,31 @@ The password hash is never returned and is ignored in request bodies.
   "Success": true
 }
 ```
+
+### ListenerInfo
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `Id` | string | Listener ID from the settings file |
+| `Type` | string | `Http` or `Tcp` |
+| `Address` | string | `Hostname` of an HTTP listener (`*` for every address), `IpAddress` of a TCP listener |
+| `Port` | integer | Port |
+| `Tls` | boolean | HTTP listener with `Ssl.Enable`; always false for TCP |
+| `Bound` | boolean | Accepting connections now. False when the listener failed to bind, is shutting down, or (TCP) has no running host |
+| `EndpointCount` | integer | Endpoints served: HTTP endpoints whose `Listeners` names it or is empty; for TCP, as reported by its host |
+| `Endpoints` | string[] | Identifiers of the HTTP endpoints served, in configuration order, at most 100; never null |
+| `InFlight` | integer | HTTP requests being handled, or open TCP connections |
+| `History` | object | The listener's request history default, or null (HTTP only) |
+| `Source` | string | Always `SettingsFile` |
+
+### InstanceStatus
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `State` | string | `Starting`, `Ready`, `Drained`, or `ShuttingDown` |
+| `Ready` | boolean | `/_sb/ready` answers `200` |
+| `Drained` | boolean | Drained through `POST /instance/drain` (and not since undrained) |
+| `ChangedUtc` | datetime | When the state last changed |
 
 ---
 
