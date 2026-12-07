@@ -44,8 +44,8 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 | L2 | One web server per HTTP listener | E1 | L1 | In progress (2026-12-07) |
 | L3 | Endpoints bound to listeners | E1 | L2 | In progress (2026-12-07) |
 | L4 | Listeners in the API, dashboard, and telemetry | E1 | L3 | Not started |
-| O1 | Origin `Type` | E2 | | In progress (2026-12-07) |
-| O2 | Shared health and drain state (`HealthFrom`) | E2, E6 | O1 | In progress (2026-12-07) |
+| O1 | Origin `Type` | E2 | | Done (2026-12-07, 45163c0) |
+| O2 | Shared health and drain state (`HealthFrom`) | E2, E6 | O1 | Done (2026-12-07, 45163c0) |
 | O3 | Origin draining through the API | E6 | O2 | Not started |
 | T1 | TCP listeners | E2 | L1 | Not started |
 | T2 | TCP endpoints (entity, storage, API) | E2 | T1, O1 | Not started |
@@ -63,7 +63,7 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 | G1 | Readiness and graceful shutdown | E6, E13 | L2 | Not started |
 | H1 | Keep the client's `Host` header | E12 | | Done (2026-12-07, beeeb9f); follow-ups H1.5, H1.6 |
 | H2 | Request history volume controls | | L2 (for H2.2 only) | In progress: H2.1, H2.3, H2.5 done; H2.2, H2.4, H2.6 open |
-| O4 | Origin labels in telemetry | E10 | | In progress (2026-12-07) |
+| O4 | Origin labels in telemetry | E10 | | Done (2026-12-07, 45163c0) |
 | P1 | PROXY protocol v2 to origins | E5 | T3 | Not started |
 | R6 | High availability guide for Switchboard itself | E13 | | In progress: R6.5 after S1, O3, G1 |
 | B1 | Networking benchmarks | E1, E2 | L2, T3 | Not started |
@@ -483,37 +483,52 @@ Log:
 
 ### O1. Origin `Type`
 
-Status: In progress · Depends on: none
+Status: Done · Depends on: none
 
-- [ ] O1.1 Add `OriginTypeEnum` (`Http`, `Tcp`) and `OriginServer.Type` (default `Http`). Store it in both
+- [x] O1.1 Add `OriginTypeEnum` (`Http`, `Tcp`) and `OriginServer.Type` (default `Http`). Store it in both
       drivers with a migration, and add it to the API, OpenAPI, import, the dashboard, and translations.
-- [ ] O1.2 Validation: an HTTP endpoint may only use `Http` origins, and a TCP endpoint only `Tcp` origins.
+- [x] O1.2 Validation: an HTTP endpoint may only use `Http` origins, and a TCP endpoint only `Tcp` origins.
       Each mismatch has its own error code.
-- [ ] O1.3 The default health check follows the type: HTTP request for `Http`, TCP connect for `Tcp`.
+- [x] O1.3 The default health check follows the type: HTTP request for `Http`, TCP connect for `Tcp`.
       `HealthCheckRules` apply to HTTP checks only.
-- [ ] O1.4 Tests for validation and both default checks.
+- [x] O1.4 Tests for validation and both default checks.
 
 Acceptance criteria: a `Tcp` origin with no `HealthFrom` is marked down when its port refuses connections.
 
 Log:
+- 2026-12-07: merged (45163c0). `OriginTypeEnum`, column `origin_servers.type` (default `Http`). Error codes
+  `HttpEndpointRequiresHttpOrigin` and `TcpEndpointRequiresTcpOrigin` (for T2), from `Policies/OriginValidator.cs`
+  (`CheckEndpointOrigin`). A TCP health check is a connect bounded by `HealthCheckRules.TimeoutMs`. Suites
+  `V7Unit_Origins` and `V7Int_Origins` (shared with O2 and O4). PostgreSQL persistence of the new columns is not
+  covered by tests (C1.4).
 
 ### O2. Shared health and drain state (`HealthFrom`)
 
-Status: In progress · Depends on: O1
+Status: Done · Depends on: O1
 
-- [ ] O2.1 Add `OriginServer.HealthFrom` (an origin identifier or null), stored and exposed like O1.1.
-- [ ] O2.2 An origin with `HealthFrom` runs no health check of its own. Its health, ejection, and drain state are
+- [x] O2.1 Add `OriginServer.HealthFrom` (an origin identifier or null), stored and exposed like O1.1.
+- [x] O2.2 An origin with `HealthFrom` runs no health check of its own. Its health, ejection, and drain state are
       the source origin's, read live, not copied.
-- [ ] O2.3 Validation: the source exists, is not the origin itself, and has no `HealthFrom` of its own (one
+- [x] O2.3 Validation: the source exists, is not the origin itself, and has no `HealthFrom` of its own (one
       level only, so no cycles).
-- [ ] O2.4 The health API and dashboard show "health from: `<id>`" for such origins.
-- [ ] O2.5 Tests: the source going down marks its followers down; recovery restores them; passive ejection of a
+- [x] O2.4 The health API and dashboard show "health from: `<id>`" for such origins.
+- [x] O2.5 Tests: the source going down marks its followers down; recovery restores them; passive ejection of a
       follower; the validation rules.
 
 Acceptance criteria: stopping one PepperX node's REST port takes all six of that node's origins out of
 rotation within one health check interval plus the unhealthy threshold.
 
+- [ ] O2.6 Dashboard: make "Health from" a picker of existing origins instead of free text.
+
 Log:
+- 2026-12-07: merged (45163c0). Column `origin_servers.health_from`. `OriginServer.StateOwner` (set by
+  `OriginStateResolver` at startup and on each reload) is the extension point for O3: keep drain state on the
+  owner and read it through `origin.StateOwner`, as `OriginSelector` does for health and ejection. Decisions:
+  - a follower's passive failures count toward the source's `MaxFailures`, and an ejection removes the whole
+    group; latency averaging (EWMA) stays per origin;
+  - an origin that others follow cannot have a `HealthFrom` itself, and deleting it returns 409
+    `OriginHasHealthFollowers`;
+  - an unresolvable `HealthFrom` from a settings file keeps the origin's own health check and reports a warning.
 
 ### O3. Origin draining through the API
 
@@ -810,18 +825,24 @@ Log:
 
 ### O4. Origin labels in telemetry
 
-Status: In progress · Depends on: none · PepperX: E10
+Status: Done · Depends on: none · PepperX: E10
 
-- [ ] O4.1 Origin `Labels`: up to 4 key and value pairs. Keys must match `^[a-z][a-z0-9_]{0,31}$` and may not
+- [x] O4.1 Origin `Labels`: up to 4 key and value pairs. Keys must match `^[a-z][a-z0-9_]{0,31}$` and may not
       shadow existing attribute names. Values are at most 64 characters. Stored as typed data, with the API,
       OpenAPI, import, dashboard, and translations.
-- [ ] O4.2 Labels are added as attributes to the origin metrics (`switchboard_origin_*`, `switchboard_lb_*`,
+- [x] O4.2 Labels are added as attributes to the origin metrics (`switchboard_origin_*`, `switchboard_lb_*`,
       `switchboard_failovers_total`, and later `switchboard_tcp_*`) and to origin spans. Document the
       cardinality cost in `README.md`'s telemetry section.
-- [ ] O4.3 A Grafana variable for each documented label (for PepperX, `node_id`) on the origin panels.
-- [ ] O4.4 Tests: validation limits, and labels present on the recorded metrics.
+- [x] O4.3 A Grafana variable for each documented label (for PepperX, `node_id`) on the origin panels.
+- [x] O4.4 Tests: validation limits, and labels present on the recorded metrics.
 
 Log:
+- 2026-12-07: merged (45163c0). Typed child table `origin_labels` (deleted with its origin, included in orphan
+  cleanup). Error code `InvalidOriginLabels`. Labels are metric attributes as planned, and span attributes named
+  `switchboard.origin.label.<key>`; `switchboard_failovers_total` carries the failed origin's labels. Telemetry
+  skips invalid or reserved keys from a settings file. Grafana Origins and Origin Detail dashboards have a
+  *Node* variable (`node_id`) whose "All" also matches unlabeled origins. The dashboard API client now passes
+  label keys through without case conversion.
 
 ### P1. PROXY protocol v2 to origins
 
