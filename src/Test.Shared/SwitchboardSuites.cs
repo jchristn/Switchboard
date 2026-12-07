@@ -79,6 +79,9 @@ namespace Test.Shared
                 suites.AddRange(V6AcmeSuites.Integration);
                 suites.AddRange(V6OriginTlsSuites.Unit);
                 suites.AddRange(V6OriginTlsSuites.Integration);
+                suites.AddRange(V7SharedStateSuites.Unit);
+                suites.AddRange(V7SharedStateSuites.Integration);
+                suites.AddRange(V7SharedStateSuites.Stores);
                 return suites;
             }
         }
@@ -120,6 +123,7 @@ namespace Test.Shared
                     .Concat(V6CacheSuites.Unit)
                     .Concat(V6AcmeSuites.Unit)
                     .Concat(V6OriginTlsSuites.Unit)
+                    .Concat(V7SharedStateSuites.Unit)
                     .ToList();
             }
         }
