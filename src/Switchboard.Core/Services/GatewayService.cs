@@ -2969,20 +2969,12 @@
                             {
                                 // The handler would take SNI and the certificate check from this Host, so the TLS
                                 // connection is made by OriginHttpClientCache.GetOwnTls with the origin's own server
-                                // name, and the handler is given an http URI on that connection. HTTP/2 is negotiated
-                                // with ALPN on that connection, so it is requested exactly; HTTP/3 becomes HTTP/2.
+                                // name and handed to the handler, which keeps the https URI (HTTP/2 sends :scheme
+                                // https). HTTP/2 and the HTTP/1.1 fallback are negotiated with ALPN on that
+                                // connection; HTTP/3 would bypass it, so it becomes HTTP/2.
                                 client = _HttpClients.GetOwnTls(origin, ep.Timeouts.ConnectTimeoutMs);
-                                UriBuilder cleartext = new UriBuilder(originUri) { Scheme = Uri.UriSchemeHttp, Port = originUri.Port };
-                                req.RequestUri = cleartext.Uri;
-                                if (req.Version.Major >= 2)
-                                {
-                                    req.Version = System.Net.HttpVersion.Version20;
-                                    req.VersionPolicy = HttpVersionPolicy.RequestVersionExact;
-                                }
-                                else
-                                {
-                                    req.VersionPolicy = HttpVersionPolicy.RequestVersionOrLower;
-                                }
+                                if (req.Version.Major >= 3) req.Version = System.Net.HttpVersion.Version20;
+                                if (req.VersionPolicy == HttpVersionPolicy.RequestVersionOrHigher) req.VersionPolicy = HttpVersionPolicy.RequestVersionOrLower;
                                 requestVersion = req.Version;
                                 versionPolicy = req.VersionPolicy;
                             }

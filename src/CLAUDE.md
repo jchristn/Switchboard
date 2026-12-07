@@ -150,8 +150,9 @@ v6 request policies. The source files are the spec; `POLICIES.md` at the repo ro
   the handler takes SNI from the Host header. When the origin `Host` differs (a request `HeaderRules` Host rule,
   else endpoint `PreserveHost`; `GatewayService.OriginHostOverride`, also used by WebSocket tunnels), an https
   origin goes through `OriginHttpClientCache.GetOwnTls`: a separate pool whose `ConnectCallback` does the TLS
-  handshake with the origin's own name (`ServerName` or `Hostname`), the request URI is rewritten to `http`, and
-  HTTP/2 is sent as prior knowledge (no HTTP/3, no fallback). `ClientBodyContent` enforces endpoint `MaxRequestBodySize` (a `long`;
+  handshake with the origin's own name (`ServerName` or `Hostname`) and returns the `SslStream`, which the handler
+  uses as is for the `https` URI (so HTTP/2 sends `:scheme https`; ALPN decides h2 or http/1.1; HTTP/3 becomes
+  HTTP/2, since QUIC would bypass the callback; the handler pools per `Host`). Test origin: `SchemeEchoHttp2Origin`. `ClientBodyContent` enforces endpoint `MaxRequestBodySize` (a `long`;
   0 is no limit) on streamed bodies (`RequestBodyTooLargeException`; the gateway answers 413, `RESOURCE_EXHAUSTED`
   on gRPC); with a known length it sends `Content-Length`, and `OnStarted`/`OnCompleted` pause and restart the
   response headers timer around a streamed upload (not gRPC).

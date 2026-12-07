@@ -1234,12 +1234,14 @@ carries the client's host in every case.
 A TLS origin keeps its own name for SNI and certificate validation when the `Host` comes from steps 1 or 2:
 `Connection.Tls.ServerName`, else `Hostname`. .NET's HTTP client takes the TLS server name from the `Host`
 header, so Switchboard opens these connections itself (TCP connect and TLS handshake with the origin's
-TLS settings, in a separate connection pool per origin) and sends the request over them. Limits of this path:
+TLS settings, in a separate connection pool per origin) and sends the request over them. The request keeps
+its `https` scheme, so HTTP/2 requests carry `:scheme https`. HTTP/2 is negotiated with ALPN on that
+connection, and with `ProtocolFallback` an `Http2` origin that offers only `http/1.1` is reached over
+HTTP/1.1. Limits of this path:
 
-- `Connection.Protocol` `Http3` is sent as HTTP/2, and there is no protocol fallback: an `Http2` origin must
-  offer `h2` in ALPN.
-- HTTP/2 requests carry `:scheme http` over the TLS connection. Most servers ignore it; servers that check
-  it (Kestrel without `AllowAlternateSchemes`) reject the request.
+- `Connection.Protocol` `Http3` is sent as HTTP/2 (with `ProtocolFallback`, HTTP/2 or HTTP/1.1).
+- Connections are pooled per `Host` value, so with `PreserveHost` each distinct client host opens its own
+  connections to the origin.
 
 ---
 

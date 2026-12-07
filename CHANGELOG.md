@@ -37,8 +37,9 @@ Work on `feature/v7.0`, not yet released. See `V7_PLAN.md`.
   then `Hostname:Port`.
 - TLS origins keep their own name for SNI and certificate validation (`Connection.Tls.ServerName`, else
   `Hostname`) when the `Host` comes from a rule or `PreserveHost`. Such requests use a separate connection pool
-  per origin whose connections Switchboard opens itself; on that path an `Http3` origin is reached over HTTP/2,
-  there is no protocol fallback, and HTTP/2 requests carry `:scheme http`. See
+  per origin whose connections Switchboard opens itself. On that path HTTP/2 requests carry `:scheme https`
+  (servers such as Kestrel reject `http` over TLS), `ProtocolFallback` falls back from HTTP/2 to HTTP/1.1
+  through ALPN, an `Http3` origin is reached over HTTP/2, and connections are pooled per `Host` value. See
   [POLICIES.md](POLICIES.md#origin-host-header-and-preservehost).
 
 #### Request history volume

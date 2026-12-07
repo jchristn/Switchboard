@@ -192,6 +192,17 @@ namespace Test.Shared
                         Check.Equal(502, r.Status, "refused");
                     }, waitForHealthy: false),
                 TlsHttp2Case(s),
+                TlsSchemeCase(s, "TlsHttp2SchemePreserveHost", true),
+                TlsSchemeCase(s, "TlsHttp2SchemeDefault", false),
+                TlsCase(s, "TlsHttp2FallbackToHttp11", "PreserveHost to an Http2 origin with ProtocolFallback that offers only http/1.1 in ALPN: the request falls back to HTTP/1.1",
+                    () => V7TestPki.Instance.NamedCert, "127.0.0.1", tls => { tls.TrustedCaCertificateFile = V7TestPki.Instance.CaFile; tls.ServerName = "origin.test"; },
+                    async (h, origin) =>
+                    {
+                        V6Response r = await V6IntKit.GetHostAsync(h, ClientHost, "/api/users").ConfigureAwait(false);
+                        Check.Equal(200, r.Status, "status " + r);
+                        Check.Equal("sni=origin.test;host=" + ClientHost, r.Body, "sni and host");
+                    },
+                    connection: c => { c.Protocol = OriginProtocolEnum.Http2; c.ProtocolFallback = true; }),
                 WebSocketCase(s, "WebSocketPreserveHost", true),
                 WebSocketCase(s, "WebSocketDefaultHost", false),
             };
@@ -248,7 +259,8 @@ namespace Test.Shared
             string originHostname,
             Action<OriginTlsSettings> tls,
             Func<ProxyHarness, SniEchoOrigin, Task> body,
-            bool waitForHealthy = true)
+            bool waitForHealthy = true,
+            Action<OriginConnectionSettings>? connection = null)
         {
             return new TestCaseDescriptor(
                 suiteId: suiteId,
@@ -265,6 +277,7 @@ namespace Test.Shared
                         settings.Endpoints.Add(ep);
                         OriginServer o = TlsOrigin(originHostname, origin.Port, waitForHealthy);
                         tls(o.Connection.Tls);
+                        connection?.Invoke(o.Connection);
                         settings.Origins.Add(o);
                     }, waitForHealthy: false);
                     try
@@ -333,6 +346,48 @@ namespace Test.Shared
                     {
                         harness.Dispose();
                         try { server.Stop(); } catch (Exception) { }
+                    }
+                });
+        }
+
+        private static TestCaseDescriptor TlsSchemeCase(string suiteId, string caseId, bool preserveHost)
+        {
+            return new TestCaseDescriptor(
+                suiteId: suiteId,
+                caseId: caseId,
+                displayName: (preserveHost ? "PreserveHost" : "Without PreserveHost") + " to an HTTP/2 origin over TLS: requests carry :scheme https",
+                executeAsync: async ct =>
+                {
+                    using SchemeEchoHttp2Origin origin = new SchemeEchoHttp2Origin(V7TestPki.Instance.NamedCert);
+                    ProxyHarness harness = new ProxyHarness(new List<string> { "Server 1" }, configure: settings =>
+                    {
+                        ApiEndpoint ep = V6IntKit.Endpoint("tls", "tlsorigin", "/api/users");
+                        ep.PreserveHost = preserveHost;
+                        settings.Endpoints.Clear();
+                        settings.Endpoints.Add(ep);
+                        OriginServer o = TlsOrigin("127.0.0.1", origin.Port, true);
+                        o.Connection.Protocol = OriginProtocolEnum.Http2;
+                        o.Connection.ProtocolFallback = false;
+                        o.Connection.Tls.TrustedCaCertificateFile = V7TestPki.Instance.CaFile;
+                        o.Connection.Tls.ServerName = "origin.test";
+                        settings.Origins.Add(o);
+                    }, waitForHealthy: false);
+                    try
+                    {
+                        await harness.StartAsync(ct).ConfigureAwait(false);
+                        OriginServer live = harness.Settings.Origins.Single(x => x.Identifier == "tlsorigin");
+                        Check.True(await V6IntKit.WaitUntilAsync(() => live.Healthy, 10000).ConfigureAwait(false), "origin became healthy");
+                        for (int i = 0; i < 3; i++)
+                        {
+                            V6Response r = await V6IntKit.GetHostAsync(harness, ClientHost, "/api/users").ConfigureAwait(false);
+                            Check.Equal(200, r.Status, "status " + r);
+                            Check.Equal("scheme=https", r.Body, "scheme seen by the origin");
+                        }
+                        Check.True(origin.Schemes.All(x => x == "https"), "every request, health checks included, carried https: " + String.Join(",", origin.Schemes));
+                    }
+                    finally
+                    {
+                        harness.Dispose();
                     }
                 });
         }

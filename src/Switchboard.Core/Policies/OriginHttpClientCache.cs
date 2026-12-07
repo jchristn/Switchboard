@@ -87,10 +87,11 @@ namespace Switchboard.Core.Policies
         /// Get (or create) the client for requests to an https origin whose <c>Host</c> header is not the origin's
         /// own name (an endpoint with <c>PreserveHost</c>, or a request header rule that sets <c>Host</c>). The
         /// handler takes the TLS server name from the <c>Host</c> header, so this client makes the TLS connection
-        /// itself (see <see cref="CreateOwnTlsHandler"/>): send it requests with an <c>http</c> URI, which the handler
-        /// then treats as cleartext, and the origin's server name is used for SNI and the certificate check whatever
-        /// the <c>Host</c>. HTTP/2 needs <see cref="HttpVersionPolicy.RequestVersionExact"/>; HTTP/3 is not
-        /// available on this client. One pool per origin, shared by every <c>Host</c>.
+        /// itself (see <see cref="CreateOwnTlsHandler"/>), and the origin's server name is used for SNI and the
+        /// certificate check whatever the <c>Host</c>. Requests keep their <c>https</c> URI. HTTP/3 is not available
+        /// on this client: send requests at version 2.0 or lower without
+        /// <see cref="HttpVersionPolicy.RequestVersionOrHigher"/>. One client per origin; inside it the handler keeps
+        /// a connection pool per <c>Host</c> value.
         /// </summary>
         /// <param name="origin">Origin.</param>
         /// <param name="connectTimeoutMs">Connect timeout in milliseconds, including the TLS handshake; zero or less means none.</param>
@@ -126,9 +127,13 @@ namespace Switchboard.Core.Policies
         /// Build a handler whose connections are TLS connections made by Switchboard rather than by the handler: the
         /// <see cref="SocketsHttpHandler.ConnectCallback"/> connects and authenticates with the origin's TLS settings
         /// (<c>Tls.ServerName</c>, else the hostname, for SNI and the certificate check; the trusted CA; the client
-        /// certificate). ALPN offers <c>h2</c> when the handler opens an HTTP/2 connection (request version 2.0 with
-        /// <see cref="HttpVersionPolicy.RequestVersionExact"/> or <see cref="HttpVersionPolicy.RequestVersionOrHigher"/>),
-        /// else <c>http/1.1</c>. Requests sent through it must use an <c>http</c> URI.
+        /// certificate) and returns the authenticated <see cref="SslStream"/>, which the handler uses as is for an
+        /// <c>https</c> request instead of making a TLS connection of its own. Requests therefore keep their
+        /// <c>https</c> URI, so HTTP/2 requests carry <c>:scheme https</c>. ALPN offers <c>h2</c> alone when the
+        /// request requires HTTP/2 (version 2.0 or higher, not <see cref="HttpVersionPolicy.RequestVersionOrLower"/>),
+        /// <c>h2</c> and <c>http/1.1</c> when either will do, else <c>http/1.1</c>. Send requests at version 2.0 or
+        /// lower without <see cref="HttpVersionPolicy.RequestVersionOrHigher"/>: the handler would otherwise try
+        /// HTTP/3, which does not go through this callback. The handler keeps a pool per <c>Host</c> header value.
         /// </summary>
         /// <param name="settings">Connection settings.</param>
         /// <param name="connectTimeoutMs">Connect timeout in milliseconds, including the TLS handshake; zero or less means none.</param>
@@ -163,8 +168,16 @@ namespace Switchboard.Core.Policies
                     throw;
                 }
 
+                // Offer the protocols the handler itself would offer for this request: h2 only when HTTP/2 is
+                // required, h2 then http/1.1 when either will do, else http/1.1. The handler reads the negotiated
+                // protocol from the returned stream and falls back to HTTP/1.1 when it is allowed.
                 HttpRequestMessage request = context.InitialRequestMessage;
-                bool http2 = request.Version.Major >= 2 && request.VersionPolicy != HttpVersionPolicy.RequestVersionOrLower;
+                bool http2Only = request.Version.Major >= 2 && request.VersionPolicy != HttpVersionPolicy.RequestVersionOrLower;
+                bool http2Allowed = request.Version.Major >= 2 || request.VersionPolicy == HttpVersionPolicy.RequestVersionOrHigher;
+                List<SslApplicationProtocol> protocols = new List<SslApplicationProtocol>();
+                if (http2Only || http2Allowed) protocols.Add(SslApplicationProtocol.Http2);
+                if (!http2Only) protocols.Add(SslApplicationProtocol.Http11);
+
                 SslStream ssl = new SslStream(new NetworkStream(socket, true), false);
                 try
                 {
@@ -174,10 +187,10 @@ namespace Switchboard.Core.Policies
                         RemoteCertificateValidationCallback = template.RemoteCertificateValidationCallback,
                         ClientCertificates = template.ClientCertificates,
                         LocalCertificateSelectionCallback = template.LocalCertificateSelectionCallback,
-                        ApplicationProtocols = new List<SslApplicationProtocol> { http2 ? SslApplicationProtocol.Http2 : SslApplicationProtocol.Http11 }
+                        ApplicationProtocols = protocols
                     };
                     await ssl.AuthenticateAsClientAsync(options, token).ConfigureAwait(false);
-                    if (http2 && ssl.NegotiatedApplicationProtocol != SslApplicationProtocol.Http2)
+                    if (http2Only && ssl.NegotiatedApplicationProtocol != SslApplicationProtocol.Http2)
                         throw new AuthenticationException("The origin did not negotiate HTTP/2 (ALPN h2) with " + template.TargetHost + ".");
                     return ssl;
                 }
