@@ -1,0 +1,943 @@
+# Switchboard v7 Plan
+
+Status: **in progress on `feature/v7.0`** (started 2026-12-07). Target release: **v7.0.0** (major, breaking).
+Work happens on `feature/v7.0` and merges to `main` when the release checklist in [Phase 6](#phase-6-release) is complete.
+
+v7 turns Switchboard into an application delivery controller that can front a multiprotocol service such as
+PepperX (`~/Code/PepperX`, see its `HA_PLAN.md`). PepperX exposes four HTTP surfaces and two raw TCP surfaces on
+six ports per node, and expects a load balancer to keep that port layout. v7 adds what that needs:
+
+- several HTTP listeners, with endpoints bound to the listeners they serve;
+- a management API on a port of its own, which makes this a breaking release;
+- a Layer 4 TCP proxy;
+- origin draining through the API, with health and drain state shared between related origins;
+- affinity learned from a response header (`MCP-Session-Id`);
+- rate limits shared across Switchboard instances;
+- origins expanded from DNS.
+
+Large request and response bodies (PepperX `E7`) shipped in v6.0.1 and are not repeated here.
+
+## How to use this plan
+
+Each work item has an ID (for example `L3`), a status, the PepperX enhancement it serves (`E1` to `E13` in
+PepperX's `HA_PLAN.md`), its dependencies, a task list, and acceptance criteria. To record progress:
+
+1. Change the item's status in the [status board](#status-board) and in the item's heading line.
+2. Tick tasks as they land: `- [x] L3.2 ... (jdoe, 2027-01-12, #123)`.
+3. Add notes under the item's **Log** line: decisions made during the work, deviations from the plan, and
+   follow-ups. Do not delete planned text that turned out wrong; strike it out (`~~text~~`) and say why.
+4. An item is **Done** only when every task is ticked, every acceptance criterion holds, and its documentation
+   and tests are merged.
+
+Status values: `Not started`, `In progress`, `Blocked (reason)`, `Done`, `Deferred`, `Dropped (reason)`.
+
+Version numbers are not changed as part of any item. The version moves to 7.0.0 only in [R5](#r5-version-and-artifacts),
+and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING.md`).
+
+## Status board
+
+| ID | Item | PepperX | Depends on | Status |
+|---|---|---|---|---|
+| C1 | CI and repository baseline | | | Not started |
+| M1 | Management API on its own listener | | | Not started |
+| L1 | Listener settings model and validation | E1 | M1 | Not started |
+| L2 | One web server per HTTP listener | E1 | L1 | Not started |
+| L3 | Endpoints bound to listeners | E1 | L2 | Not started |
+| L4 | Listeners in the API, dashboard, and telemetry | E1 | L3 | Not started |
+| O1 | Origin `Type` | E2 | | Not started |
+| O2 | Shared health and drain state (`HealthFrom`) | E2, E6 | O1 | Not started |
+| O3 | Origin draining through the API | E6 | O2 | Not started |
+| T1 | TCP listeners | E2 | L1 | Not started |
+| T2 | TCP endpoints (entity, storage, API) | E2 | T1, O1 | Not started |
+| T3 | TCP relay | E2 | T2, O2 | Not started |
+| T4 | TCP draining, limits, and filtering | E2, E6 | T3, O3 | Not started |
+| T5 | TCP telemetry | E2 | T3 | Not started |
+| T6 | TCP in the dashboard | E2 | T2 | Not started |
+| S1 | Shared state store | E3, E9 | | Not started |
+| S2 | Distributed rate limits | E9 | S1 | Not started |
+| A1 | Affinity learned from a response header | E3 | S1 | Not started |
+| D1 | Origins expanded from DNS | E4 | O2 | Not started |
+| R1 | `V6_TO_V7_MIGRATION.md` | | M1, L3 | Not started |
+| R2 | Documentation | | all | Not started |
+| R3 | PepperX validation | E1, E2 | L4, T6 | Not started |
+| H1 | Keep the client's `Host` header | E12 | | Not started |
+| H2 | Request history volume controls | | L2 | Not started |
+| O4 | Origin labels in telemetry | E10 | | Not started |
+| P1 | PROXY protocol v2 to origins | E5 | T3 | Not started |
+| R6 | High availability guide for Switchboard itself | E13 | | Not started |
+| B1 | Networking benchmarks | E1, E2 | L2, T3 | Not started |
+| R4 | Simulated user testing | | R1, R2 | Not started |
+| R5 | Version and artifacts | | all | Not started |
+
+Suggested order: C1 first, so every later push runs the full suite. Then M1 and L1 to L4, which carry the
+breaking change and which every later item builds on. O1 to O3 next, then T1 to T6. S1, S2, A1, and D1 do
+not depend on TCP and can run alongside it. H1, H2, O4, and R6 are small and can be picked up at any time. P1
+follows the TCP relay. B1 starts once there is a relay to measure.
+
+## Decisions
+
+Decisions already made. Change one only by recording the new decision, its date, and the reason here.
+
+| # | Decision | Date |
+|---|---|---|
+| D1 | Proxied traffic is served by listeners in a new `Listeners` section, with `Http` and `Tcp` lists. The HTTP list is called `Http`, not `Rest`, because it carries S3, WebSockets, SSE, and gRPC as well. | 2026-12-07 |
+| D2 | A listener describes a socket only: `Id`, address, port, TLS, protocol options, and connection limits. Routing and policy stay on endpoints. | 2026-12-07 |
+| D3 | CORS is not a listener setting. It stays global and per endpoint, as in v6. | 2026-12-07 |
+| D4 | Endpoints name their listeners (`"Listeners": ["s3"]`); listeners do not list endpoints. An empty or missing list means every HTTP listener. | 2026-12-07 |
+| D5 | The management API, dashboard backend, management OpenAPI document, and Swagger UI move to a listener of their own, configured in the existing `Management` section (`Hostname`, `Port`, `Ssl`). The `/_sb/v1.0/`, `/openapi.json`, and `/swagger` paths are no longer reserved on gateway listeners. | 2026-12-07 |
+| D6 | A `Webserver` section is still read in v7 as the management listener's bind settings, with a deprecation warning at startup. It no longer carries gateway traffic. | 2026-12-07 |
+| D7 | If endpoints are configured and `Listeners.Http` is empty, Switchboard refuses to start, with an error that points to `V6_TO_V7_MIGRATION.md`. It never starts up and proxies nothing without saying so. | 2026-12-07 |
+| D8 | The liveness path (`/_sb/health`) answers on every HTTP listener and on the management listener. | 2026-12-07 |
+| D9 | The management listener cannot share a port with a gateway listener. | 2026-12-07 |
+| D10 | Raw TCP is routed by a new entity, the TCP endpoint (one per TCP listener), stored in the database and managed through the API and the dashboard like HTTP endpoints. | 2026-12-07 |
+| D11 | Origins gain a `Type` (`Http` default, `Tcp`), used for validation and for the default health check. Routing comes from the endpoint that references the origin. | 2026-12-07 |
+| D12 | Origins gain `HealthFrom`: an origin that names another origin takes its health and drain state. A PepperX node is six origins; five of them follow the node's REST origin. | 2026-12-07 |
+| D13 | Listeners are read from the settings file at startup. Adding or changing a listener needs a restart in v7.0. Endpoints, TCP endpoints, and origins reload from the database as today. | 2026-12-07 |
+| D14 | The release is v7.0.0 under Semantic Versioning, with its upgrade guide in `V6_TO_V7_MIGRATION.md`. | 2026-12-07 |
+| D15 | Endpoints from the settings file are synced to the database (answer to Q9), so every instance sharing a database sees every endpoint. An endpoint that names a listener this instance does not have is inactive on this instance, not an error. `/config/validate` reports it as a warning, so instances with different listener sets can share one database. | 2026-12-07 |
+| D16 | PepperX additions accepted into v7: keep the client's `Host` (H1), request history volume controls (H2), PROXY protocol v2 (P1), origin labels in telemetry (O4), and a high availability guide for Switchboard itself (R6). | 2026-12-07 |
+
+## Open questions
+
+Each question records who answered it, when, and the answer, then moves to [Decisions](#decisions).
+
+| # | Question | Blocks | Answer |
+|---|---|---|---|
+| Q1 | Is the gateway OpenAPI document (`OpenApi` section) served on the management listener only, or on chosen gateway listeners too? | L3 | |
+| Q2 | Does the HTTP-01 challenge responder for ACME run on every HTTP listener, or only on a listener bound to port 80? | L2 | |
+| Q3 | Are TCP connections recorded anywhere besides metrics and logs (a connection history table, like request history)? | T5 | |
+| Q4 | Does a draining HTTP origin still receive requests pinned to it by affinity until the drain timeout? | O3 | |
+| Q5 | Does the default for an endpoint's `Listeners` stay "every HTTP listener", or does an endpoint with no listeners serve nothing? | L3 | |
+| Q6 | Which store holds learned affinity when no shared store is configured: memory (per instance) or the database? | A1 | |
+| Q7 | Are PepperX's MCP Streamable HTTP sessions held in node memory? (PepperX `HA_PLAN.md` §6.) The answer sets the priority of A1. | A1 | |
+| Q8 | When the shared store is unreachable, do distributed rate limits fail open, or fall back to per-instance limits? | S2 | |
+| Q9 | Should settings-file endpoints be written to the database? (PepperX `HA_PLAN.md` §6.) Matters once several Switchboard instances with different listeners share a database. | L3 | They are already synced (maintainer, 2026-12-07). See D15. |
+| Q10 | PROXY protocol on HTTP origins: a pooled origin connection carries requests from many clients, but a PROXY header names one client per connection. Use one connection pool per client address, disable pooling for such origins, or support TCP origins only? | P1 | |
+
+## Target configuration
+
+`sb.json` for PepperX with two nodes:
+
+```json
+{
+  "Management": {
+    "Enable": true,
+    "Hostname": "*",
+    "Port": 9000,
+    "Ssl": { "Enable": false },
+    "BasePath": "/_sb/v1.0/",
+    "AdminToken": "sbadmin",
+    "RequireAuthentication": true,
+    "SessionLifetimeMinutes": 480,
+    "SecretEncryptionKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+  },
+  "Listeners": {
+    "Http": [
+      { "Id": "rest", "Hostname": "*", "Port": 8000, "Ssl": { "Enable": false } },
+      { "Id": "s3",   "Hostname": "*", "Port": 8001, "Ssl": { "Enable": false } },
+      { "Id": "ws",   "Hostname": "*", "Port": 8002, "Ssl": { "Enable": false } },
+      { "Id": "mcp",  "Hostname": "*", "Port": 8003, "Ssl": { "Enable": false } }
+    ],
+    "Tcp": [
+      { "Id": "mcp-tcp", "IpAddress": "0.0.0.0", "Port": 8004, "MaxConnections": 10000, "KeepAlive": true },
+      { "Id": "resp",    "IpAddress": "0.0.0.0", "Port": 6379, "MaxConnections": 10000, "KeepAlive": true }
+    ]
+  }
+}
+```
+
+Origins (database or API). node2 repeats node1 with `pepperx-node2` and `pepperx2-*`:
+
+```json
+[
+  { "Identifier": "pepperx1-rest",    "Type": "Http", "Hostname": "pepperx-node1", "Port": 8000,
+    "HealthCheckMethod": "GET", "HealthCheckUrl": "/v1.0/api/health", "HealthCheckIntervalMs": 2000 },
+  { "Identifier": "pepperx1-s3",      "Type": "Http", "Hostname": "pepperx-node1", "Port": 8001, "HealthFrom": "pepperx1-rest" },
+  { "Identifier": "pepperx1-ws",      "Type": "Http", "Hostname": "pepperx-node1", "Port": 8002, "HealthFrom": "pepperx1-rest" },
+  { "Identifier": "pepperx1-mcp",     "Type": "Http", "Hostname": "pepperx-node1", "Port": 8003, "HealthFrom": "pepperx1-rest" },
+  { "Identifier": "pepperx1-mcp-tcp", "Type": "Tcp",  "Hostname": "pepperx-node1", "Port": 8004, "HealthFrom": "pepperx1-rest" },
+  { "Identifier": "pepperx1-resp",    "Type": "Tcp",  "Hostname": "pepperx-node1", "Port": 6379, "HealthFrom": "pepperx1-rest" }
+]
+```
+
+HTTP endpoints (v6 model plus `Listeners`):
+
+```json
+[
+  { "Identifier": "pepperx-rest", "Listeners": [ "rest" ],
+    "Unauthenticated": { "ParameterizedUrls": { "GET": [ "/{*path}" ], "POST": [ "/{*path}" ], "PUT": [ "/{*path}" ], "DELETE": [ "/{*path}" ] } },
+    "OriginServers": [ "pepperx1-rest", "pepperx2-rest" ], "LoadBalancing": "RoundRobin" },
+
+  { "Identifier": "pepperx-s3", "Listeners": [ "s3" ],
+    "Unauthenticated": { "ParameterizedUrls": { "GET": [ "/{*path}" ], "HEAD": [ "/{*path}" ], "PUT": [ "/{*path}" ], "POST": [ "/{*path}" ], "DELETE": [ "/{*path}" ] } },
+    "OriginServers": [ "pepperx1-s3", "pepperx2-s3" ], "LoadBalancing": "RoundRobin",
+    "MaxRequestBodySize": 0, "Timeouts": { "IdleTimeoutMs": 60000 } },
+
+  { "Identifier": "pepperx-ws", "Listeners": [ "ws" ],
+    "Unauthenticated": { "ParameterizedUrls": { "GET": [ "/{*path}" ] } },
+    "OriginServers": [ "pepperx1-ws", "pepperx2-ws" ], "LoadBalancing": "RoundRobin" },
+
+  { "Identifier": "pepperx-mcp", "Listeners": [ "mcp" ],
+    "Unauthenticated": { "ParameterizedUrls": { "GET": [ "/{*path}" ], "POST": [ "/{*path}" ], "DELETE": [ "/{*path}" ] } },
+    "OriginServers": [ "pepperx1-mcp", "pepperx2-mcp" ], "LoadBalancing": "RoundRobin",
+    "Affinity": { "KeySource": "Header", "KeyName": "MCP-Session-Id", "LearnFromResponseHeader": "MCP-Session-Id", "LearnedTtlSeconds": 3600 } }
+]
+```
+
+TCP endpoints (new):
+
+```json
+[
+  { "Identifier": "pepperx-resp", "Listener": "resp",
+    "OriginServers": [ "pepperx1-resp", "pepperx2-resp" ], "LoadBalancing": "LeastConnections",
+    "ConnectTimeoutMs": 5000, "IdleTimeoutMs": 0, "DrainTimeoutMs": 300000, "ProxyProtocol": "None" },
+
+  { "Identifier": "pepperx-mcp-tcp", "Listener": "mcp-tcp",
+    "OriginServers": [ "pepperx1-mcp-tcp", "pepperx2-mcp-tcp" ], "LoadBalancing": "LeastConnections",
+    "ConnectTimeoutMs": 5000, "IdleTimeoutMs": 0, "DrainTimeoutMs": 300000, "ProxyProtocol": "None" }
+]
+```
+
+Field names in these examples are proposals. The names that ship are the ones in the merged code and in
+`REST_API.md`; record any rename in the item's log.
+
+## Conventions for every item
+
+These apply to every item below, in addition to its own tasks. They come from `src/CLAUDE.md`, the v6
+conventions in `V6_PLAN.md` §4, and `~/Code/Agents/requirements`.
+
+**Code** (`CODE_STYLE.md`)
+- Usings go inside the namespace. Public members have XML documentation, with defaults, minimums, maximums,
+  thrown exceptions, nullability, and thread safety.
+- One class or enum per file. No `var`, no tuples, no `Console.WriteLine` in library code.
+- Private fields are named `_PascalCase`. Async methods take a `CancellationToken` and use `ConfigureAwait(false)`.
+- Settings use public properties with validating backing fields, not constants.
+- Use specific exception types with messages that give context.
+- No em-dashes in code, comments, documentation, or the Postman collection.
+- The solution builds with 0 warnings and 0 errors.
+
+**Persistence**
+- A new persisted field changes three places in each database driver (SQLite and PostgreSQL), plus a guarded
+  `ALTER TABLE` startup migration.
+- It also needs the matching `*Config` model property, management API support, `SettingsImportService` support,
+  OpenAPI schema (`SwitchboardOpenApiDocumentGenerator`), a dashboard field, and translations in all 14 locales.
+
+**API** (`REPOSITORY_REQUIREMENTS.md` 13, `BACKEND_ARCHITECTURE.md` Retrieval and Enumeration)
+- Every new collection route returns an `EnumerationResult<T>`. It is offered as `GET` with query parameters and
+  as `POST .../enumerate` with a JSON body, and supports `maxResults`, `skip`, `continuationToken`, `ordering`,
+  `createdAfterUtc`, `createdBeforeUtc`, and `search`. No route returns an unbounded list.
+- Collection responses keep the `EnumerationResult` member order (`Success`, `MaxResults`, `Skip`,
+  `ContinuationToken`, `EndOfResults`, `TotalRecords`, `RecordsRemaining`, `TotalMs`, `Objects`). They are
+  registered in OpenAPI as `EnumerationResult<T>`, and paging happens in SQL, not in memory.
+- A model that embeds a child list states the list's cap in its XML documentation and in `REST_API.md`.
+- Every new route is admin-only unless stated otherwise, is mapped in the one place that maps routes to
+  permissions, and returns errors in the existing error shape with explicit status codes
+  (`AUTHENTICATION.md` Operation Scope Mapping). Drain, TCP endpoint, and settings routes never fall back to
+  unauthenticated access.
+- Fixed request and response contracts are typed classes, not `JsonElement`.
+- Every new route is in `REST_API.md`, in the Postman collection (described at the folder and request level,
+  with variables and paging requests), and in the management OpenAPI document.
+- Settings that need a restart (`Listeners`, the management bind settings) are marked as such in the settings
+  API and in the dashboard's settings page.
+
+**Telemetry** (`TELEMETRY_REQUIREMENTS.md`)
+- New metrics use the `switchboard_` prefix and the existing naming pattern (`_total` for counters, `_seconds`
+  and `_bytes` units).
+- Labels have bounded cardinality: identifiers of configured objects only, never client addresses or session
+  keys. New metrics go into the Grafana dashboards under `Docker/telemetry/grafana/dashboards/switchboard/`.
+- Every new code path has a meter and a span: TCP accept, origin connect, half-close, idle timeout, drain, DNS
+  refresh, and every shared store call. Span names follow `<component> <operation>` (for example
+  `redis ratelimit.incr`) and set their status explicitly. Connection IDs, client addresses, and session keys go
+  on spans, never on metric labels.
+- Each outbound integration (Redis, PepperX, DNS) gets a counter by operation and outcome, a latency histogram,
+  and a span.
+- Instrumentation is best-effort: a failed metric or span never affects traffic.
+- Logs never contain tokens, passwords, keys, or session identifiers in clear text.
+
+**Tests** (`BACKEND_TEST_ARCHITECTURE.md`)
+- Unit and integration cases are Touchstone descriptors in `Test.Shared`, registered in `SwitchboardSuites`, so
+  `Test.Automated`, `Test.Xunit`, and `Test.Nunit` all run them.
+- Test servers and clients bind to `127.0.0.1`, never `localhost`. TCP and listener tests use real sockets.
+- Every new collection route gets the enumeration tests: page size clamped at 1000, three pages through `skip`
+  and through `continuationToken`, `GET` and `POST .../enumerate` returning the same page, every `Ordering`
+  value, and an empty collection.
+- A test that cannot run in some environment (HTTP/3 without QUIC, for example) skips with a `skipReason` that
+  names the reason, rather than being excluded.
+- The full suite passes before an item is marked Done, and `.github/workflows/tests.yaml` runs the new suites.
+
+**Dashboard** (`DASHBOARD_STYLE_AND_USABILITY.md`, `FRONTEND_ARCHITECTURE.md`, `I18N.md`)
+- New list views follow the data table rules:
+  - server-side paging, with the pager above the table ("Showing 1-25 of N", first, previous, jump, next,
+    last, page size, refresh);
+  - a column selector with pinned columns;
+  - a row menu with View, Edit, View JSON, Duplicate, and Delete, and a row click that opens Edit;
+  - an `+ Add` button that opens a purpose-built form, not raw JSON;
+  - destructive actions (delete, drain) confirmed in the app's own dialog, never the browser's `confirm`.
+- Write the route inventory for new views before building them.
+- Every string goes through i18n in all 14 locales, including `aria-label` and `title` text, enum display
+  names (origin `Type`, drain state), and formatters, which take an explicit locale. The missing-key,
+  orphan-key, and hard-coded-string checks pass.
+- Visual QA with Playwright at 1280, 768, and 390 px wide, in light and dark themes.
+- `npm test` and `npm run lint` pass.
+
+**Documentation**
+- Each item updates `README.md`, the topic documents it touches (`POLICIES.md`, `LOAD_BALANCING.md`,
+  `CACHING.md`), `REST_API.md`, the Postman collection, `CHANGELOG.md`, `src/CLAUDE.md`, and the upgrade guide
+  ([R1](#r1-v6_to_v7_migrationmd)) when behavior changes for existing users.
+- Documents follow `WRITING_DOCUMENTS.md`. There are no em-dashes anywhere, including commit messages, and new
+  prose gets a human-voice review (the `humanizer` skill, then a manual read) before merge. The existing
+  documents contain em-dashes (README, LOAD_BALANCING, CHANGELOG, REST_API, DOCKERHUB_README, V6_PLAN).
+  Remove them from any paragraph an item edits, and do not copy them into new text.
+
+## Requirements compliance and standing divergences
+
+`~/Code/Agents/requirements` says to meet the stricter requirement or name the conflict. Switchboard diverges
+from these requirements on purpose, and v7 keeps each divergence. New v7 code must not widen any of them.
+
+| Requirement | Switchboard | v7 position |
+|---|---|---|
+| Four database providers named `Sqlite`, `Mysql`, `Postgresql`, `SqlServer` (`BACKEND_ARCHITECTURE.md` Database Type Naming) | SQLite and PostgreSQL only, since v6.0.0 | Kept. New tables and columns are written for both supported drivers. |
+| Versioned `SchemaMigration` records in a `schema_migrations` table (Migrations) | `schema_version`, plus guarded `ALTER TABLE` statements at startup | Kept for v7. Each v7 schema change is one guarded, idempotent step, listed in the item's log with the version it belongs to. Changing the migration framework is a separate decision. |
+| No catch-all JSON columns (Structured Persistence Rule) | Endpoint policies live in `policies_json` | New v7 entities (`tcp_endpoints`, origin `type`, `health_from`, drain state, endpoint listeners) use typed columns. Policy objects on HTTP endpoints stay in `policies_json`. |
+| Prefixed, K-sortable IDs from an `IdGenerator` (Identifier Strategy) | `Identifier` strings chosen by the operator, and a `GUID` derived from them | Kept, so TCP endpoints match HTTP endpoints and origins. |
+| `/api/v1/...` paths (API Rules) | `/_sb/v1.0/...` | Kept. The prefix keeps management routes from colliding with proxied paths. With M1 it is used only on the management listener. |
+| Tenant-scoped data (Multi-Tenancy) | Not multi-tenant | Kept. Nothing in v7 adds tenant assumptions. |
+| `src/Test.Benchmark` and `benchmarks/` (`BENCHMARKING.md` Repository Layout) | `src/LoadGenerator` | B1 adds the benchmark harness in the required layout. `LoadGenerator` stays as a demo tool. |
+| Unknown or invalid configuration refuses to start (`SIMULATED_USER_TESTING.md` Configuration) | v6 ignores unknown sections | M1.6 makes the main v6-to-v7 mistake an error (D7). A `Webserver` section only warns (D6), because v7 still reads it with a defined meaning. |
+
+## Phase 0: Baseline
+
+### C1. CI and repository baseline
+
+Status: Not started · Depends on: none
+
+Gaps against `REPOSITORY_REQUIREMENTS.md` 15 and `BACKEND_TEST_ARCHITECTURE.md` (Continuous Integration) that
+v7 work should not be built on top of.
+
+- [ ] C1.1 `.github/workflows/tests.yaml`:
+  - run on `push` to every branch (no branch filter) and on `pull_request`;
+  - run `Test.Automated` rather than the xUnit and NUnit hosts;
+  - upload results with `if: always()`;
+  - add a PostgreSQL provider job.
+- [ ] C1.2 Decide whether Switchboard supports native AOT, and record it under an `AOT support` heading in the
+      README. If it does, add `Test.Aot` and run it on Linux, Windows, and macOS.
+- [ ] C1.3 Add the dashboard's i18n checks (missing keys, orphan keys, hard-coded strings, pseudo-locale) to CI.
+
+Acceptance criteria: a push to `feature/v7.0` runs the full backend and dashboard suites.
+
+Log:
+
+## Phase 1: Listeners and the management split
+
+### M1. Management API on its own listener
+
+Status: Not started · Depends on: none
+
+The management API, dashboard backend, management OpenAPI document, and Swagger UI move off the gateway port
+(D5, D6, D8, D9). This is the breaking change in v7.
+
+- [ ] M1.1 Add `Hostname`, `Port`, and `Ssl` to `ManagementSettings`, with documented defaults (`*`, `9000`, TLS
+      off) and validation (port 1 to 65535).
+- [ ] M1.2 Read a `Webserver` section, when present, as the management bind settings. Log one deprecation
+      warning at startup that names the replacement. If both sections set a port, `Management` wins and the
+      warning says so.
+- [ ] M1.3 Start a dedicated web server for the management listener in `SwitchboardDaemon`. Register only
+      management routes, the management OpenAPI and Swagger routes, and liveness on it.
+- [ ] M1.4 Remove the management and infrastructure paths from gateway route handling: `IsInfrastructurePath`,
+      the infrastructure branch in `PreRoutingAsync` (including `BufferRequestBodyAsync(ctx, !infrastructure)`),
+      and the permissive CORS for infrastructure paths on gateway ports. Management CORS applies on the
+      management listener only.
+- [ ] M1.5 Serve liveness (`Constants.LivenessPath`) on every listener (D8).
+- [ ] M1.6 Startup validation (D7, D9): refuse to start when endpoints exist and `Listeners.Http` is empty, or when
+      the management port equals a listener port. The error names the setting and the upgrade guide.
+- [ ] M1.7 `Management.Enable = false` starts no management listener; the gateway listeners still run.
+- [ ] M1.8 Dashboard: the server URL defaults to the management port. Update the first-run and connection
+      screens, `dashboard/README.md`, and the dashboard image's defaults.
+- [ ] M1.9 Docker: expose the management port in both Dockerfiles, every compose file, `run.sh`, and `run.bat`.
+      Point the server container's healthcheck at liveness on `127.0.0.1` with `interval: 5s`, `retries: 2`
+      (`REPOSITORY_REQUIREMENTS.md` 11). Update all `Docker/sb*.json` files and `Docker/factory`.
+- [ ] M1.10 Tests: the management API is not reachable on a gateway port; a gateway route on `/_sb/v1.0/x`,
+      `/openapi.json`, and `/swagger` reaches the origin; liveness answers on both; the `Webserver` alias works
+      and warns; each startup error in M1.6 fires.
+
+Acceptance criteria:
+- A v6 `sb.json` with only `Webserver` and no endpoints starts, serves the management API on `Webserver.Port`,
+  and logs the deprecation warning.
+- A v6 `sb.json` with endpoints and no `Listeners` refuses to start with an error that names
+  `V6_TO_V7_MIGRATION.md`.
+- No gateway listener answers a management route.
+
+Log:
+
+### L1. Listener settings model and validation
+
+Status: Not started · Depends on: M1
+
+- [ ] L1.1 `ListenersSettings` with `Http` (`List<HttpListenerSettings>`) and `Tcp` (`List<TcpListenerSettings>`),
+      one class per file, in `Switchboard.Core/Settings`.
+- [ ] L1.2 `HttpListenerSettings` with `Id`, `Hostname`, `Port`, and `Ssl`, plus the Watson protocol options v6
+      already exposes through `Webserver` (HTTP/2, HTTP/3, mutual TLS, IO settings). Settings that
+      Watson's own server settings already carry should be passed through, not copied field by field.
+- [ ] L1.3 `TcpListenerSettings` with `Id`, `IpAddress`, `Port`, `Backlog`, `MaxConnections`, `KeepAlive`
+      (with time and interval), and `NoDelay`, with documented defaults and ranges.
+- [ ] L1.4 Validation at startup and in `/config/validate`:
+  - an `Id` is required and unique across both lists (letters, digits, `-`, `_`);
+  - no two listeners, and not the management listener, share an address and port;
+  - the port is in range.
+  Each failure has its own error code.
+- [ ] L1.5 Unit tests for every validation rule and for JSON round trips.
+
+Acceptance criteria: an invalid listener configuration never reaches socket binding, and the error names the
+listener `Id` and the field.
+
+Log:
+
+### L2. One web server per HTTP listener
+
+Status: Not started · Depends on: L1
+
+- [ ] L2.1 `SwitchboardDaemon` starts and stops one Watson server per HTTP listener. Each server has the same
+      gateway route handlers, and knows its listener `Id`.
+- [ ] L2.2 Expose the listener `Id` on the request context (`RequestFacts.ListenerId`), so routing, templates,
+      match conditions, logging, and telemetry can use it.
+- [ ] L2.3 Per-listener TLS, including ACME-managed certificates. Resolve Q2, then serve HTTP-01 challenges as
+      decided.
+- [ ] L2.4 If one listener fails to bind, stop the listeners that already started, and report which listener
+      failed and why.
+- [ ] L2.5 Shutdown stops accepting on every listener first, then waits for in-flight requests up to the
+      existing shutdown timeout.
+- [ ] L2.6 Integration tests: two listeners on two ports serve independently; one listener with TLS and one
+      without; a bind failure is reported with the listener `Id`.
+
+Acceptance criteria: four HTTP listeners run in one process, and stopping the daemon closes all of them.
+
+Log:
+
+### L3. Endpoints bound to listeners
+
+Status: Not started · Depends on: L2
+
+- [ ] L3.1 Add `Listeners` (`List<string>`) to `ApiEndpoint` and `ApiEndpointConfig`. Store it in both database
+      drivers with a guarded migration; existing rows get an empty list. Support it in `SettingsImportService`,
+      the OpenAPI schema, and `PolicyValidator`. A listener ID this instance does not have is not an error (D15).
+- [ ] L3.2 Route matching considers only endpoints bound to the request's listener, before host and path
+      matching. Precedence rules (README "Precedence") apply within a listener.
+- [ ] L3.3 Resolve Q5, and implement the default for an empty `Listeners` list.
+- [ ] L3.4 `/config/validate` warns about an endpoint none of whose listeners exist on this instance, and about a
+      listener with no endpoints. Two instances with different listener sets on one database both start and
+      each serves only its own listeners' endpoints (D15); add an integration test for it.
+- [ ] L3.5 Integration tests: the same path on two listeners reaches different origins; an endpoint bound to
+      `s3` does not answer on `rest`; an empty list follows the Q5 decision; host routing still works within a
+      listener.
+
+Acceptance criteria: the PepperX endpoints in [Target configuration](#target-configuration) route by port with
+no path rules.
+
+Log:
+
+### L4. Listeners in the API, dashboard, and telemetry
+
+Status: Not started · Depends on: L3
+
+- [ ] L4.1 Read-only API: `GET /_sb/v1.0/listeners` and `POST /_sb/v1.0/listeners/enumerate`
+      (`EnumerationResult`), and `GET /_sb/v1.0/listeners/{id}`. Each entry shows type, address, port, TLS,
+      whether it is bound, and its endpoint count.
+- [ ] L4.2 Dashboard: a Listeners view (read only, labeled as coming from the settings file) and a listener picker
+      on the endpoint form.
+- [ ] L4.3 Telemetry: add a `listener` label to `switchboard_requests_total`,
+      `switchboard_request_duration_seconds`, and the request body and response body histograms. Add a
+      `switchboard.listener.id` attribute to server spans. Add a `listener` panel filter in Grafana.
+- [ ] L4.4 Request history: add a `listener_id` column (both drivers, with a migration), a filter in the API,
+      and a column in the dashboard.
+- [ ] L4.5 Tests for the API (paging with `skip` and `continuationToken`), the history filter, and the dashboard
+      components.
+
+Acceptance criteria: an operator can see from the dashboard which listener served a request and which endpoints
+each listener serves.
+
+Log:
+
+## Phase 2: Origins
+
+### O1. Origin `Type`
+
+Status: Not started · Depends on: none
+
+- [ ] O1.1 Add `OriginTypeEnum` (`Http`, `Tcp`) and `OriginServer.Type` (default `Http`). Store it in both
+      drivers with a migration, and add it to the API, OpenAPI, import, the dashboard, and translations.
+- [ ] O1.2 Validation: an HTTP endpoint may only use `Http` origins, and a TCP endpoint only `Tcp` origins.
+      Each mismatch has its own error code.
+- [ ] O1.3 The default health check follows the type: HTTP request for `Http`, TCP connect for `Tcp`.
+      `HealthCheckRules` apply to HTTP checks only.
+- [ ] O1.4 Tests for validation and both default checks.
+
+Acceptance criteria: a `Tcp` origin with no `HealthFrom` is marked down when its port refuses connections.
+
+Log:
+
+### O2. Shared health and drain state (`HealthFrom`)
+
+Status: Not started · Depends on: O1
+
+- [ ] O2.1 Add `OriginServer.HealthFrom` (an origin identifier or null), stored and exposed like O1.1.
+- [ ] O2.2 An origin with `HealthFrom` runs no health check of its own. Its health, ejection, and drain state are
+      the source origin's, read live, not copied.
+- [ ] O2.3 Validation: the source exists, is not the origin itself, and has no `HealthFrom` of its own (one
+      level only, so no cycles).
+- [ ] O2.4 The health API and dashboard show "health from: `<id>`" for such origins.
+- [ ] O2.5 Tests: the source going down marks its followers down; recovery restores them; passive ejection of a
+      follower; the validation rules.
+
+Acceptance criteria: stopping one PepperX node's REST port takes all six of that node's origins out of
+rotation within one health check interval plus the unhealthy threshold.
+
+Log:
+
+### O3. Origin draining through the API
+
+Status: Not started · Depends on: O2
+
+- [ ] O3.1 A persisted `Draining` state on the origin, with `DrainStartedUtc`. Routes:
+      `POST /_sb/v1.0/origins/{id}/drain` and `POST /_sb/v1.0/origins/{id}/undrain`. Instances sharing a
+      database pick up the state on their next configuration reload.
+- [ ] O3.2 A draining origin gets no new HTTP requests and no new TCP connections. Requests in flight finish.
+      Followers (O2) drain with their source. Resolve Q4 for affinity-pinned requests.
+- [ ] O3.3 `GET /_sb/v1.0/origins/{id}/drain` returns the drain state, the requests in flight, and the open TCP
+      connections, so a script can wait until the origin is idle before restarting it.
+- [ ] O3.4 Dashboard: drain and undrain actions with a confirmation dialog, and a draining badge in the origin
+      list.
+- [ ] O3.5 Telemetry: `switchboard_origin_draining` gauge, and a log entry at the start and end of a drain.
+- [ ] O3.6 Document a rolling-restart script (drain, wait, restart, undrain) in `LOAD_BALANCING.md`.
+- [ ] O3.7 Tests: no new requests reach a draining origin, requests in flight complete, the state is shared
+      between two instances on one database, and undrain restores traffic.
+
+Acceptance criteria: a PepperX node restarts under steady load with no failed HTTP requests, using only the API.
+
+Log:
+
+## Phase 3: TCP proxy
+
+### T1. TCP listeners
+
+Status: Not started · Depends on: L1
+
+- [ ] T1.1 A `TcpListenerHost` per `Listeners.Tcp` entry: it binds, accepts with the configured backlog, enforces
+      `MaxConnections` (new connections over the limit are closed immediately and counted), and sets keepalive
+      and `NoDelay` on accepted sockets.
+- [ ] T1.2 Start and stop with the daemon; a bind failure is handled as in L2.4.
+- [ ] T1.3 Unit and integration tests for binding, the connection limit, and shutdown.
+
+Log:
+
+### T2. TCP endpoints (entity, storage, API)
+
+Status: Not started · Depends on: T1, O1
+
+- [ ] T2.1 Model `TcpEndpoint` and `TcpEndpointConfig` with `Identifier`, `Name`, `Listener`, `OriginServers`,
+      `LoadBalancing`, `ConnectTimeoutMs`, `IdleTimeoutMs` (0 is none), `MaxConnectionLifetimeMs` (0 is none),
+      `DrainTimeoutMs`, `IpFilter`, `ProxyProtocol` (`None` in v7.0; values reserved for PepperX `E5`), and the
+      standard created and modified timestamps.
+- [ ] T2.2 New `tcp_endpoints` table in both drivers, created by a startup migration. Configuration reload
+      picks up changes as for HTTP endpoints.
+- [ ] T2.3 API:
+  - `GET`/`POST` on `/_sb/v1.0/tcp-endpoints` (enumeration and create), `POST .../enumerate`;
+  - `GET`/`PUT`/`DELETE` on `/_sb/v1.0/tcp-endpoints/{id}`;
+  - validation errors in the existing error shape.
+- [ ] T2.4 Validation: the listener exists and is a TCP listener, at most one TCP endpoint per listener, and
+      origins are of type `Tcp` (O1.2).
+- [ ] T2.5 `SettingsImportService`, the OpenAPI schema, `REST_API.md`, and a Postman folder with paging requests.
+- [ ] T2.6 Tests for create, read, update, delete, enumeration and paging, validation, and reload.
+
+Log:
+
+### T3. TCP relay
+
+Status: Not started · Depends on: T2, O2
+
+- [ ] T3.1 For each accepted connection, choose an origin once with the endpoint's load-balancing mode. Support
+      `RoundRobin`, `Random`, and `LeastConnections`, counting open connections. Modes that do not apply to
+      connections are rejected by validation.
+- [ ] T3.2 Connect with `ConnectTimeoutMs`. On failure, try the next eligible origin (connect-time failover),
+      counting the failure toward passive ejection. If none can be reached, close the client connection.
+- [ ] T3.3 Relay both directions with pooled buffers. On end of stream from one side, shut down sending on the
+      other side and keep relaying the other direction (half-close). Close both sockets when both directions
+      are done or either side resets.
+- [ ] T3.4 Apply `IdleTimeoutMs` across both directions (no bytes either way) and `MaxConnectionLifetimeMs`.
+      Both default to none, for pub/sub subscribers and blocking commands.
+- [ ] T3.5 Per-origin connection counts feed `MaxParallelRequests` (as a connection cap) and LeastConnections.
+- [ ] T3.6 Tests with a test origin that echoes, sends without reading, half-closes, resets, and stays idle for
+      longer than the HTTP timeouts:
+  - byte-exact relay of 1 GiB both ways;
+  - half-close in each direction;
+  - failover when the first origin refuses;
+  - least-connections spread;
+  - idle and lifetime limits;
+  - 1,000 concurrent connections.
+
+Acceptance criteria: a RESP client runs `SUBSCRIBE` and `BLPOP` through Switchboard for an hour without being
+disconnected, and reconnects to the surviving node when its node stops.
+
+Log:
+
+### T4. TCP draining, limits, and filtering
+
+Status: Not started · Depends on: T3, O3
+
+- [ ] T4.1 A draining origin (O3) gets no new connections. Its open connections close after the endpoint's
+      `DrainTimeoutMs`. Deleting a TCP endpoint or stopping the daemon drains in the same way.
+- [ ] T4.2 `IpFilter` (the existing `IpFilterPolicy`) is checked before an origin is chosen; a rejected
+      connection is closed and counted.
+- [ ] T4.3 Tests for each behavior.
+
+Log:
+
+### T5. TCP telemetry
+
+Status: Not started · Depends on: T3
+
+- [ ] T5.1 Metrics, labeled by `listener`, `endpoint`, and `origin` as applicable:
+  - `switchboard_tcp_connections_total` (with `outcome`: `relayed`, `rejected_limit`, `rejected_filter`,
+    `no_origin`, `drained`);
+  - `switchboard_tcp_active_connections`;
+  - `switchboard_tcp_connection_duration_seconds`;
+  - `switchboard_tcp_bytes_total` (with `direction`);
+  - `switchboard_tcp_connect_failures_total`.
+- [ ] T5.2 Logs for connection open and close (endpoint, origin, duration, bytes), with client addresses
+      governed by the same setting as request history.
+- [ ] T5.3 Resolve Q3, and implement connection history if it is accepted.
+- [ ] T5.4 A TCP row in the Switchboard Grafana dashboard.
+- [ ] T5.5 Tests that the metrics are recorded (using the existing telemetry test pattern).
+
+Log:
+
+### T6. TCP in the dashboard
+
+Status: Not started · Depends on: T2
+
+- [ ] T6.1 TCP endpoints list, detail, and form, following the HTTP endpoints view. Origin pickers show only
+      `Tcp` origins.
+- [ ] T6.2 Active connection counts per TCP endpoint and per origin on the health view.
+- [ ] T6.3 Translations in all 14 locales. Component tests for the list, the form, and its validation.
+
+Log:
+
+## Phase 4: Shared state
+
+### S1. Shared state store
+
+Status: Not started · Depends on: none
+
+Learned affinity (A1) and distributed rate limits (S2) need state that every Switchboard instance sees. The
+response cache already connects to PepperX and Redis (`IResponseCacheStore`). Reuse those connections rather
+than adding another integration.
+
+- [ ] S1.1 A `SharedState` settings section (`Memory`, `PepperX`, `Redis`). It may point at the same store as
+      `ResponseCache`. Document what the default `Memory` mode does and does not share.
+- [ ] S1.2 An `ISharedStateStore` with atomic operations: get, set with TTL, set-if-absent with TTL,
+      increment with TTL, and delete. Implement it for memory, Redis, and PepperX (RESP mode).
+- [ ] S1.3 Timeouts, reconnection, and a health signal per store. Telemetry:
+      `switchboard_shared_state_operations_total` (with `operation` and `outcome`) and
+      `switchboard_shared_state_up`.
+- [ ] S1.4 Tests for each store, run against containers in the same way as `V6Int_CacheStores`.
+
+Log:
+
+### S2. Distributed rate limits
+
+Status: Not started · Depends on: S1
+
+- [ ] S2.1 `RateLimit.Scope`: `Instance` (default, as in v6) or `Shared`. `Shared` counts in the shared store
+      with a fixed or sliding window. Record the algorithm in `POLICIES.md`, including how it differs from the
+      per-instance token bucket.
+- [ ] S2.2 Resolve Q8, and implement the behavior when the store is unreachable, with a metric and a warning
+      log.
+- [ ] S2.3 `RateLimit-*` and `Retry-After` headers stay correct in `Shared` scope.
+- [ ] S2.4 Tests: two gateway instances on one store enforce one limit; store failure behaves as decided in Q8.
+
+Log:
+
+## Phase 5: Affinity and discovery
+
+### A1. Affinity learned from a response header
+
+Status: Not started · Depends on: S1
+
+- [ ] A1.1 `Affinity.LearnFromResponseHeader` and `Affinity.LearnedTtlSeconds`. When an origin's response
+      carries the header, record value → origin in the shared store (Q6), keyed by endpoint.
+- [ ] A1.2 A later request carrying that value (taken from `KeySource`) goes to the recorded origin while it
+      is available. If it is not available, fall back to normal selection, and record the new origin only when
+      that response issues a new value.
+- [ ] A1.3 Each use refreshes the TTL. A `DELETE` that ends the session (MCP `DELETE` with the session header)
+      removes the entry.
+- [ ] A1.4 Never log learned values. Telemetry: `switchboard_affinity_learned_total` and
+      `switchboard_affinity_learned_hits_total` (with `outcome`: `hit`, `miss`, `origin_unavailable`).
+- [ ] A1.5 Tests: MCP `initialize`, then calls landing on the issuing origin, across two gateway instances with a
+      shared store; failover when that origin stops; TTL expiry; delete.
+
+Acceptance criteria: MCP Streamable HTTP sessions spread across both PepperX nodes and each session stays on
+its node, with no `ClientIp` affinity.
+
+Log:
+
+### D1. Origins expanded from DNS
+
+Status: Not started · Depends on: O2
+
+Completes the part of v6 item 21 that was deferred.
+
+- [ ] D1.1 `Connection.ExpandAddresses` on an origin: on each DNS refresh (`DnsRefreshSeconds`), one virtual
+      instance per A/AAAA address, named `<origin>@<address>`. Each instance has its own health, ejection,
+      drain, and connection counts.
+- [ ] D1.2 `HealthFrom` between expanded origins pairs instances by address, so a node's RESP instance follows
+      the same node's REST instance.
+- [ ] D1.3 Addresses that disappear drain (O3) instead of being cut. New addresses start in slow start.
+- [ ] D1.4 The health API and dashboard list instances under their origin. Telemetry labels use the instance
+      name.
+- [ ] D1.5 Tests with a test DNS resolver: scale up, scale down, address change, and `HealthFrom` pairing.
+
+Acceptance criteria: `docker compose up --scale node=3` in PepperX adds the third node to every endpoint
+with no Switchboard configuration change.
+
+Log:
+
+## Phase 5b: PepperX additions
+
+### H1. Keep the client's `Host` header
+
+Status: Not started · Depends on: none · PepperX: E12
+
+v6 sends the origin's `hostname:port` as `Host`. PepperX would reject SigV4 signatures once it verifies them, and
+a PepperX listener bound to a specific host name answers 404.
+
+- [ ] H1.1 Endpoint `PreserveHost` (default `false`). When true, the client's `Host` (or `:authority`) is sent to
+      the origin unchanged. Store it in both drivers, and add it to the API, OpenAPI, import, the dashboard, and
+      translations.
+- [ ] H1.2 TLS origins: the handler takes SNI from the `Host` header (`src/CLAUDE.md`, `OriginTls`). With
+      `PreserveHost`, SNI must still be the origin's `Connection.Tls.ServerName` or host name, set explicitly
+      rather than through `Host`. Certificate validation uses the same name.
+- [ ] H1.3 `X-Forwarded-Host` stays correct either way. Header rules that set `Host` still win over
+      `PreserveHost`; document the order.
+- [ ] H1.4 Tests: the origin sees the client's `Host` over HTTP/1.1 and HTTP/2; a TLS origin with `PreserveHost`
+      still validates its certificate by its own name; WebSocket tunnels honor the setting.
+
+Log:
+
+### H2. Request history volume controls
+
+Status: Not started · Depends on: L2
+
+One history row per proxied request, written to a database PepperX shares, is too much for S3 traffic.
+
+- [ ] H2.1 Endpoint `History` policy: `Enabled` (default `true`), `SampleRate` (0.0 to 1.0, default 1.0), and
+      `AlwaysRecordErrors` (default `true`, keeps 4xx and 5xx regardless of sampling). Stored in the endpoint's
+      policies, with the API, OpenAPI, import, dashboard, and translations.
+- [ ] H2.2 Listener-level default (`Listeners.Http[].History`) that endpoints inherit when they do not set their
+      own. Resolve inheritance order: endpoint, then listener, then the global `RequestHistory` section.
+- [ ] H2.3 Writes are batched off the request path, if they are not already, and a full queue drops records
+      rather than slowing requests. Metric: `switchboard_history_records_total` (with `outcome`: `written`,
+      `sampled_out`, `disabled`, `dropped`).
+- [ ] H2.4 TCP connections follow the Q3 decision with the same controls.
+- [ ] H2.5 Tests: sampling rate within tolerance over 10,000 requests, errors always kept, disabled endpoint
+      writes nothing, listener default inherited.
+
+Log:
+
+### O4. Origin labels in telemetry
+
+Status: Not started · Depends on: none · PepperX: E10
+
+- [ ] O4.1 Origin `Labels`: up to 4 key and value pairs. Keys must match `^[a-z][a-z0-9_]{0,31}$` and may not
+      shadow existing attribute names. Values are at most 64 characters. Stored as typed data, with the API,
+      OpenAPI, import, dashboard, and translations.
+- [ ] O4.2 Labels are added as attributes to the origin metrics (`switchboard_origin_*`, `switchboard_lb_*`,
+      `switchboard_failovers_total`, and later `switchboard_tcp_*`) and to origin spans. Document the
+      cardinality cost in `README.md`'s telemetry section.
+- [ ] O4.3 A Grafana variable for each documented label (for PepperX, `node_id`) on the origin panels.
+- [ ] O4.4 Tests: validation limits, and labels present on the recorded metrics.
+
+Log:
+
+### P1. PROXY protocol v2 to origins
+
+Status: Not started · Depends on: T3 · PepperX: E5 (PepperX must accept the header first)
+
+- [ ] P1.1 TCP endpoints: `ProxyProtocol` `None` or `V2`. With `V2`, write the binary v2 header (TCP over IPv4
+      or IPv6, source and destination address and port) before the first relayed byte.
+- [ ] P1.2 Resolve Q10 for HTTP origins, then implement the chosen design behind an origin
+      `Connection.ProxyProtocol` setting.
+- [ ] P1.3 Optional TLV for the listener `Id` (a custom type in the 0xE0 to 0xEF range), documented.
+- [ ] P1.4 Tests with an origin that parses the header: IPv4, IPv6, header bytes exactly per the specification,
+      and an origin that expects no header is never sent one.
+- [ ] P1.5 Coordinate with PepperX: a matching item in its plan, and R3 covers `CLIENT LIST` showing real client
+      addresses.
+
+Log:
+
+## Phase 6: Release
+
+### R1. `V6_TO_V7_MIGRATION.md`
+
+Status: Not started · Depends on: M1, L3
+
+A standalone upgrade guide at `docs/V6_TO_V7_MIGRATION.md`, linked from `docs/MIGRATION.md`, `README.md`,
+`DOCKERHUB_README.md`, and `CHANGELOG.md`.
+
+- [ ] R1.1 Breaking changes, each with what breaks, how you notice it (the exact startup error or symptom), and
+      the fix:
+  - gateway traffic moves from `Webserver` to `Listeners`;
+  - the management API moves to its own port;
+  - the management paths are freed on gateway ports;
+  - the dashboard and Docker port changes;
+  - library API changes for embedders.
+- [ ] R1.2 A before and after `sb.json` for the common single-port v6 setup, and for a v6 setup with TLS and
+      ACME.
+- [ ] R1.3 Upgrade steps in order (settings file, Docker ports, dashboard URL, scripts calling the management
+      API, firewall rules), plus how to roll back to v6.0.1. Say whether the database schema remains readable
+      by v6 after the v7 migrations run.
+- [ ] R1.4 New settings reference for every field added in v7.
+- [ ] R1.5 Check every step against a real v6.0.1 Docker installation, upgraded to the v7 image.
+
+Log:
+
+### R2. Documentation
+
+Status: Not started · Depends on: all
+
+- [ ] R2.1 `README.md`:
+  - a listeners section and a TCP proxy section;
+  - remove "Layer 4 (TCP/UDP) proxying" from "What It Doesn't Do" (UDP stays);
+  - an `AOT support` heading (`REPOSITORY_REQUIREMENTS.md` 15).
+- [ ] R2.2 `LOAD_BALANCING.md` (TCP selection, `HealthFrom`, draining, DNS expansion), `POLICIES.md` (shared
+      rate limits, learned affinity), and `CACHING.md` (shared state next to the cache store).
+- [ ] R2.3 `REST_API.md`, the Postman collection, and the management OpenAPI document cover every new route and
+      model.
+- [ ] R2.4 `DOCKERHUB_README.md`, `docs/DASHBOARD-GUIDE.md`, and `src/CLAUDE.md` (request flow, listener
+      model, TCP relay).
+- [ ] R2.5 `CHANGELOG.md` v7.0.0 entry with breaking changes first.
+- [ ] R2.6 A writing review of every changed document: no em-dashes, a `humanizer` pass, then a manual read.
+- [ ] R2.7 Mark this plan's items Done or Deferred, and record the date at the top.
+
+Log:
+
+### R3. PepperX validation
+
+Status: Not started · Depends on: L4, T6
+
+Run PepperX's `HA_PLAN.md` H-05 smoke tests through v7, with listeners matching PepperX's port layout (its
+H-07).
+
+- [ ] R3.1 A compose stack: two PepperX nodes (Durable mode), Switchboard v7 with the
+      [target configuration](#target-configuration), the shared PostgreSQL, and the telemetry stack.
+- [ ] R3.2 REST CRUD, S3 single and multipart uploads of at least 1 GiB, a WebSocket round trip, MCP over HTTP
+      (`initialize`, then `tools/call`), MCP over TCP, and RESP (`SET`/`GET`, `SUBSCRIBE`, `BLPOP`).
+- [ ] R3.3 Stop a node during the run: confirm failover on every surface, and reconnection for TCP clients.
+- [ ] R3.4 Rolling restart of both nodes through the drain API, with no failed HTTP requests.
+- [ ] R3.5 Record the results in this plan's log, and give PepperX the compose file and `sb.json` for its H-07.
+
+Log:
+
+### B1. Networking benchmarks
+
+Status: Not started · Depends on: L2, T3
+
+Follows `BENCHMARKING.md`: a plan in a root `BENCHMARKING.md`, the harness in `src/Test.Benchmark` (process
+name `Switchboard.Benchmark`), scripts and results in `benchmarks/`, and findings in `IMPROVEMENTS.md`.
+
+- [ ] B1.1 Write `BENCHMARKING.md` with hypotheses, phases, a status checklist, and a "Where the implementation
+      departs from this plan" section.
+- [ ] B1.2 Stub origins (HTTP and TCP) and a reference run that connects to the stubs directly, so the proxy's
+      own cost is measured.
+- [ ] B1.3 Run both open-loop and closed-loop. Measure:
+  - the correct-route rate across listeners;
+  - payload checksum integrity;
+  - connection setup time and connections per second;
+  - failover time;
+  - memory per TCP connection;
+  - p50, p95, and p99 latency for HTTP requests.
+- [ ] B1.4 `benchmarks/ci-gate.sh` and `ci-gate.bat`: the deterministic checks (routing correctness and
+      payload integrity) run on every push. Latency regressions (`--latency-tolerance`) are compared on the
+      same machine only.
+- [ ] B1.5 Record the v7 baseline numbers in this plan's log.
+
+Log:
+
+### R6. High availability guide for Switchboard itself
+
+Status: Not started · Depends on: none (revise once S1 and O3 land) · PepperX: E13
+
+Documentation only. Several Switchboard instances on one database already stay in sync. What a deployment adds
+is a shared address in front of them.
+
+- [ ] R6.1 `docs/HIGH_AVAILABILITY.md`:
+  - running several instances on one database;
+  - what must match across instances (`AffinityCookieSecret`, `SecretEncryptionKey`, the shared state store
+    from S1);
+  - what stays per instance (in-memory rate limits without S2, active connections, health check timing);
+  - draining an instance before a restart.
+- [ ] R6.2 Active and standby with a floating address, using keepalived (VRRP) on hosts or VMs. Include a
+      reference `keepalived.conf` and a health script that calls liveness. Note that Docker Compose cannot float
+      an address, and what to use instead (two entry ports, or DNS with health checks).
+- [ ] R6.3 Kubernetes: a Service in front of several replicas, readiness on liveness, and a `preStop` drain.
+- [ ] R6.4 Link from `README.md`, `DOCKERHUB_README.md`, and `LOAD_BALANCING.md`.
+
+Log:
+
+### R4. Simulated user testing
+
+Status: Not started · Depends on: R1, R2
+
+Follows `SIMULATED_USER_TESTING.md`.
+
+- [ ] R4.1 A simulated session covering every new surface:
+  - listeners;
+  - the management port;
+  - TCP endpoints;
+  - drain and undrain;
+  - learned affinity;
+  - shared rate limits;
+  - DNS expansion.
+- [ ] R4.2 An operator who follows `V6_TO_V7_MIGRATION.md` exactly as written, from a v6.0.1 installation,
+      including the settings change and the restart.
+- [ ] R4.3 A ranked findings report at `user-testing/<date>-v7.md`. Fixes are made only with the
+      maintainer's approval, and each accepted fix is recorded in the affected item's log.
+
+Log:
+
+### R5. Version and artifacts
+
+Status: Not started · Depends on: all
+
+Only on the maintainer's instruction (`VERSIONING.md`).
+
+- [ ] R5.1 Change 6.0.1 to 7.0.0 in every place v6.0.1 used:
+  - `Constants.SoftwareVersion` and the `.csproj`;
+  - the dashboard `package.json`, `package-lock.json`, and `version.js`;
+  - the Dockerfiles, compose tags, and `sb*.json` OpenAPI versions;
+  - the build scripts, the Postman collection, the LoadGenerator user agent, and the documentation.
+- [ ] R5.2 Full test suite green: `Test.Automated` and the dashboard's `npm test` and `npm run lint`.
+- [ ] R5.3 `build-all v7.0.0`, then a container smoke test of the server and dashboard images.
+- [ ] R5.4 Merge `feature/v7.0` to `main`. Tag, create the GitHub release, and publish to NuGet when the
+      maintainer asks.
+
+Log:
+
+## Candidate additions
+
+Items from PepperX's `HA_PLAN.md` that are not yet in v7. To accept one, give it an ID and a section above, and
+add it to the [status board](#status-board).
+
+| PepperX | Item | Notes |
+|---|---|---|
+| E8 | Health from PepperX's cluster view | Partly covered: v6 `HealthCheckRules` can match the health response body. A "node dead in `pepperx_nodes`" check would be new. |
+| E11 | S3 virtual-host to path-style rewrite | A host-to-path rewrite rule on the endpoint. |
+| | `Location` and absolute URL rewriting in responses | PepperX `HA_PLAN.md` §6 asks whether responses leak node host names. Response `HeaderRules` may already cover `Location`. Verify first. |
+| | Listener changes without a restart | Deferred by D13. |
+| | UDP proxying | Not needed by PepperX. |
+
+## Where the implementation departs from this plan
+
+Record each departure here as it happens: the item, what the plan said, what was done instead, why, and the
+date. Example: `T2.1, 2027-01-20: ProxyProtocol renamed OriginProxyProtocol to avoid a clash with ... (#140)`.
+
+| Item | Date | Planned | Done instead | Why |
+|---|---|---|---|---|
