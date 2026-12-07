@@ -11,6 +11,11 @@
   },
   "Management": {
     "Enable": true,
+    "Hostname": "*",
+    "Port": 9000,
+    "Ssl": {
+      "Enable": false
+    },
     "BasePath": "/_sb/v1.0/",
     "AdminToken": "sbadmin",
     "RequireAuthentication": true
@@ -52,12 +57,18 @@
     "x-forwarded-for",
     "x-request-id"
   ],
-  "Webserver": {
-    "Hostname": "*",
-    "Port": 8000,
-    "Ssl": {
-      "Enable": false
-    }
+  "Listeners": {
+    "Http": [
+      {
+        "Id": "default",
+        "Hostname": "*",
+        "Port": 8000,
+        "Ssl": {
+          "Enable": false
+        }
+      }
+    ],
+    "Tcp": []
   },
   "Forwarding": {
     "TrustedProxies": [],

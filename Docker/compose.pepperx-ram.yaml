@@ -22,6 +22,7 @@ services:
     image: 'jchristn77/switchboard:v6.0.1'
     ports:
       - "8000:8000"
+      - "9000:9000"
     volumes:
       - ./cache/pepperx-ram/sb.json:/app/sb.json
       - ./logs/:/app/logs/
@@ -32,9 +33,9 @@ services:
       pepperx:
         condition: service_healthy
     healthcheck:
-      # Same as the image's own check: the liveness URL Switchboard writes at startup (configured port, http or https).
-      test: ["CMD-SHELL", "curl -fsk \"$$(cat /tmp/switchboard-health-url 2>/dev/null || echo http://127.0.0.1:8000/_sb/health)\" || exit 1"]
-      interval: 10s
+      # Same as the image's own check: the liveness URL Switchboard writes at startup (the management listener, or the first gateway listener when management is off).
+      test: ["CMD-SHELL", "curl -fsk \"$$(cat /tmp/switchboard-health-url 2>/dev/null || echo http://127.0.0.1:9000/_sb/health)\" || exit 1"]
+      interval: 5s
       timeout: 5s
       retries: 2
     restart: unless-stopped
