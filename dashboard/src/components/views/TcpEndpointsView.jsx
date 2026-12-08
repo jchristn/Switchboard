@@ -34,7 +34,7 @@ import {
   withItemTips,
   checkIntField,
   isSettingsFileResource,
-  SettingsFileBadge,
+  ConfigFilePill,
 } from './ResourceFormFields';
 import { parseSampleRate } from '../../utils/policies';
 
@@ -398,7 +398,7 @@ export default function TcpEndpointsView() {
       render: (r) => (
         <span className="rv-identifier-cell">
           <CopyableId value={r.identifier} />
-          {isSettingsFileResource(r) && <SettingsFileBadge label={t('tcpEndpoints.sourceSettingsFile')} tip={t('tcpEndpoints.sourceSettingsFileTip')} />}
+          {isSettingsFileResource(r) && <ConfigFilePill tip={t('tcpEndpoints.configPillTip')} />}
         </span>
       ),
     },

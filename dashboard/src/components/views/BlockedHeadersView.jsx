@@ -15,7 +15,7 @@ import {
 import './ResourceViews.css';
 import { useServerTable } from '../../hooks/useServerTable';
 import { useFormatters } from '../../hooks/useFormatters';
-import { withItemTips, isSettingsFileResource, SettingsFileBadge } from './ResourceFormFields';
+import { withItemTips, isSettingsFileResource, ConfigFilePill } from './ResourceFormFields';
 import { createdColumn } from './columns';
 
 export default function BlockedHeadersView() {
@@ -81,7 +81,7 @@ export default function BlockedHeadersView() {
       render: (row) => (
         <span className="rv-identifier-cell">
           <span title={t('blockedHeaders.headerCellTip', { name: row.headerName })}>{row.headerName}</span>
-          {isSettingsFileResource(row) && <SettingsFileBadge label={t('blockedHeaders.sourceSettingsFile')} tip={t('blockedHeaders.sourceSettingsFileTip')} />}
+          {isSettingsFileResource(row) && <ConfigFilePill tip={t('blockedHeaders.configPillTip')} />}
         </span>
       ),
     },

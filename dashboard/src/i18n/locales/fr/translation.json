@@ -108,7 +108,8 @@
     "update": "Mettre à jour",
     "regenerate": "Régénérer",
     "copyTip": "Copie cette valeur dans le presse-papiers.",
-    "duplicate": "Dupliquer"
+    "duplicate": "Dupliquer",
+    "configPill": "Config"
   },
   "table": {
     "empty": "Aucun enregistrement",
@@ -1224,7 +1225,7 @@
     "menuDuplicateTip": "Ouvre un nouveau formulaire d'origine prérempli à partir de cette origine. Donnez à la copie son propre identifiant avant d'enregistrer.",
     "healthFromPlaceholder": "Rechercher des origines",
     "healthFromOptionTip": "Prendre l'état de santé, d'éjection et de drainage de {{name}}.",
-    "sourceSettingsFile": "Fichier de configuration",
+    "configPillTip": "Ce serveur d'origine est défini dans le fichier de configuration du nœud.",
     "sourceSettingsFileTip": "Défini dans le fichier de configuration du serveur, qui reste la référence. Il ne peut pas être modifié ni supprimé ici : modifiez le fichier et redémarrez le serveur.",
     "settingsFileNotice": "Cette origine est définie dans le fichier de configuration du serveur et est en lecture seule ici ; le drainage reste possible. Pour la modifier ou la supprimer, modifiez le fichier et redémarrez le serveur."
   },
@@ -1428,7 +1429,7 @@
     "menuJsonTip": "Affiche la configuration stockée du point de terminaison au format JSON, telle que renvoyée par l'API de gestion.",
     "menuEditTip": "Modifie les paramètres généraux et les politiques du point de terminaison.",
     "menuDeleteTip": "Supprime le point de terminaison ainsi que ses routes, ses associations d'origines et ses réécritures. Demande une confirmation.",
-    "sourceSettingsFile": "Fichier de configuration",
+    "configPillTip": "Ce point de terminaison d'API est défini dans le fichier de configuration du nœud.",
     "sourceSettingsFileTip": "Défini dans le fichier de configuration du serveur, qui reste la référence. Il ne peut pas être modifié ni supprimé ici : modifiez le fichier et redémarrez le serveur.",
     "settingsFileNotice": "Ce point de terminaison est défini dans le fichier de configuration du serveur et est en lecture seule ici. Pour le modifier ou le supprimer, modifiez le fichier et redémarrez le serveur.",
     "colMethodTip": "Méthode HTTP à laquelle la route correspond.",
@@ -1705,8 +1706,7 @@
     "addDisabledTip": "Saisissez d'abord un nom d'en-tête.",
     "pageTip": "Liste globale des en-têtes de requête supprimés avant transmission, utilisée par les points de terminaison pour lesquels « Utiliser les en-têtes bloqués globaux » est activé.",
     "searchTip": "Recherche des en-têtes bloqués par nom sur toutes les pages.",
-    "sourceSettingsFile": "Fichier de configuration",
-    "sourceSettingsFileTip": "Bloqué par le fichier de configuration du serveur, qui reste la référence. Il ne peut pas être supprimé ici : modifiez le fichier et redémarrez le serveur."
+    "configPillTip": "Cet en-tête bloqué est défini dans le fichier de configuration du nœud."
   },
   "rewrites": {
     "title": "Réécritures d'URL",
@@ -1768,7 +1768,7 @@
     "endpointPick": "Rechercher des points de terminaison…",
     "endpointRequired": "Choisissez le point de terminaison auquel appartient cette réécriture.",
     "menuDuplicateTip": "Ouvre un nouveau formulaire de réécriture prérempli à partir de cette règle.",
-    "sourceSettingsFile": "Fichier de configuration",
+    "configPillTip": "Cette réécriture d'URL est définie dans le fichier de configuration du nœud.",
     "sourceSettingsFileTip": "Appartient à un point de terminaison défini dans le fichier de configuration du serveur, qui reste la référence. Elle ne peut pas être modifiée ni supprimée ici : modifiez le fichier et redémarrez le serveur.",
     "settingsFileNotice": "Cette réécriture appartient à un point de terminaison défini dans le fichier de configuration du serveur et est en lecture seule ici. Pour la modifier ou la supprimer, modifiez le fichier et redémarrez le serveur."
   },
@@ -3445,7 +3445,7 @@
     "viewTitle": "Listener",
     "source": "Source",
     "sourceTip": "Où le listener est défini.",
-    "sourceSettingsFile": "Fichier de paramètres",
+    "configPillTip": "Ce listener est défini dans le fichier de configuration du nœud.",
     "historyEnabled": "Historique des requêtes",
     "historyEnabledTip": "Le History par défaut des points de terminaison servis par ce listener : historique des requêtes sur un listener HTTP, lignes de journal de connexion sur un listener TCP.",
     "historyNone": "Non défini",
@@ -3602,7 +3602,7 @@
     "logsOff": "Désactivé",
     "logsSummary": "Taux d'échantillonnage {{rate}}",
     "logsSummaryResets": "Taux d'échantillonnage {{rate}}, réinitialisations toujours journalisées",
-    "sourceSettingsFile": "Fichier de configuration",
+    "configPillTip": "Ce point de terminaison TCP est défini dans le fichier de configuration du nœud.",
     "sourceSettingsFileTip": "Défini dans le fichier de configuration du serveur, qui reste la référence. Il ne peut pas être modifié ni supprimé ici : modifiez le fichier et redémarrez le serveur.",
     "settingsFileNotice": "Ce point de terminaison TCP est défini dans le fichier de configuration du serveur et est en lecture seule ici. Pour le modifier ou le supprimer, modifiez le fichier et redémarrez le serveur."
   },

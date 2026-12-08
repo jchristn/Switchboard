@@ -108,7 +108,8 @@
     "update": "更新",
     "regenerate": "重新生成",
     "copyTip": "将此值复制到剪贴板。",
-    "duplicate": "复制"
+    "duplicate": "复制",
+    "configPill": "配置"
   },
   "table": {
     "empty": "无记录",
@@ -1224,7 +1225,7 @@
     "menuDuplicateTip": "打开一个根据此源站预先填写的新源站表单。保存前请为副本设置自己的标识符。",
     "healthFromPlaceholder": "搜索源站",
     "healthFromOptionTip": "从 {{name}} 获取健康、剔除和排空状态。",
-    "sourceSettingsFile": "配置文件",
+    "configPillTip": "此源服务器在节点的配置文件中定义。",
     "sourceSettingsFileTip": "在服务器的配置文件中定义，以配置文件为准。无法在此编辑或删除：请修改该文件并重启服务器。",
     "settingsFileNotice": "此源站在服务器的配置文件中定义，在此为只读；排空仍可使用。如需更改或删除，请编辑该文件并重启服务器。"
   },
@@ -1428,7 +1429,7 @@
     "menuJsonTip": "以 JSON 显示端点的已存储配置，与管理 API 返回的一致。",
     "menuEditTip": "编辑端点的常规设置和策略。",
     "menuDeleteTip": "删除端点及其路由、源服务器映射和重写。会要求确认。",
-    "sourceSettingsFile": "配置文件",
+    "configPillTip": "此 API 端点在节点的配置文件中定义。",
     "sourceSettingsFileTip": "在服务器的配置文件中定义，以配置文件为准。无法在此编辑或删除：请修改该文件并重启服务器。",
     "settingsFileNotice": "此端点在服务器的配置文件中定义，在此为只读。如需更改或删除，请编辑该文件并重启服务器。",
     "colMethodTip": "路由匹配的 HTTP 方法。",
@@ -1705,8 +1706,7 @@
     "addDisabledTip": "请先输入请求头名称。",
     "pageTip": "转发前被剥离的请求头的全局列表，供开启了“使用全局屏蔽的请求头”的端点使用。",
     "searchTip": "按名称在所有页面中搜索屏蔽的请求头。",
-    "sourceSettingsFile": "配置文件",
-    "sourceSettingsFileTip": "由服务器的配置文件阻止，以配置文件为准。无法在此删除：请修改该文件并重启服务器。"
+    "configPillTip": "此屏蔽的请求头在节点的配置文件中定义。"
   },
   "rewrites": {
     "title": "URL 重写",
@@ -1768,7 +1768,7 @@
     "endpointPick": "搜索端点…",
     "endpointRequired": "请选择此重写规则所属的端点。",
     "menuDuplicateTip": "打开一个根据此规则预先填写的新重写表单。",
-    "sourceSettingsFile": "配置文件",
+    "configPillTip": "此 URL 重写在节点的配置文件中定义。",
     "sourceSettingsFileTip": "属于在服务器配置文件中定义的端点，以配置文件为准。无法在此编辑或删除：请修改该文件并重启服务器。",
     "settingsFileNotice": "此重写属于在服务器配置文件中定义的端点，在此为只读。如需更改或删除，请编辑该文件并重启服务器。"
   },
@@ -3439,7 +3439,7 @@
     "viewTitle": "监听器",
     "source": "来源",
     "sourceTip": "监听器的定义位置。",
-    "sourceSettingsFile": "设置文件",
+    "configPillTip": "此监听器在节点的配置文件中定义。",
     "historyEnabled": "请求历史",
     "historyEnabledTip": "此监听器所服务端点的 History 默认值:HTTP 监听器用于请求历史,TCP 监听器用于连接日志行。",
     "historyNone": "未设置",
@@ -3596,7 +3596,7 @@
     "logsOff": "关闭",
     "logsSummary": "采样率 {{rate}}",
     "logsSummaryResets": "采样率 {{rate}},始终记录重置",
-    "sourceSettingsFile": "配置文件",
+    "configPillTip": "此 TCP 端点在节点的配置文件中定义。",
     "sourceSettingsFileTip": "在服务器的配置文件中定义，以配置文件为准。无法在此编辑或删除：请修改该文件并重启服务器。",
     "settingsFileNotice": "此 TCP 端点在服务器的配置文件中定义，在此为只读。如需更改或删除，请编辑该文件并重启服务器。"
   },

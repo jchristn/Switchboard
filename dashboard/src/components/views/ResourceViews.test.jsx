@@ -263,7 +263,7 @@ describe('EndpointsView', () => {
     mocks.auth.apiClient = client;
     renderEndpoints();
     const row = (await screen.findByText('Endpoint One')).closest('tr');
-    expect(within(row).getByText(en.endpoints.sourceSettingsFile)).toHaveAttribute('title', en.endpoints.sourceSettingsFileTip);
+    expect(within(row).getByText(en.common.configPill)).toHaveAttribute('title', en.endpoints.configPillTip);
 
     fireEvent.click(within(row).getByRole('button', { name: 'Actions for endpoint Endpoint One' }));
     expect(screen.getByRole('menuitem', { name: 'View' })).toBeInTheDocument();
@@ -295,7 +295,7 @@ describe('EndpointsView', () => {
     mocks.auth.apiClient = endpointClient(endpointRecord({ source: 'Database' }));
     renderEndpoints();
     const row = (await screen.findByText('Endpoint One')).closest('tr');
-    expect(within(row).queryByText(en.endpoints.sourceSettingsFile)).toBeNull();
+    expect(within(row).queryByText(en.common.configPill)).toBeNull();
     fireEvent.click(within(row).getByRole('button', { name: 'Actions for endpoint Endpoint One' }));
     expect(screen.getByRole('menuitem', { name: 'Edit' })).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeInTheDocument();
@@ -729,7 +729,8 @@ describe('OriginsView', () => {
     mocks.auth.apiClient = c;
     render(<OriginsView />);
     const row = (await screen.findByText('Origin')).closest('tr');
-    expect(within(row).getByText(en.origins.sourceSettingsFile)).toHaveAttribute('title', en.origins.sourceSettingsFileTip);
+    expect(within(row).getByText(en.common.configPill)).toHaveAttribute('title', en.origins.configPillTip);
+    expect(within(row).getByRole('note', { name: `${en.common.configPill}: ${en.origins.configPillTip}` })).toHaveAttribute('tabindex', '0');
 
     fireEvent.click(within(row).getByRole('button', { name: /Actions for/ }));
     expect(screen.getByRole('menuitem', { name: 'View' })).toBeInTheDocument();
@@ -761,7 +762,7 @@ describe('OriginsView', () => {
     mocks.auth.apiClient = c;
     render(<OriginsView />);
     const row = (await screen.findByText('Origin')).closest('tr');
-    expect(within(row).queryByText(en.origins.sourceSettingsFile)).toBeNull();
+    expect(within(row).queryByText(en.common.configPill)).toBeNull();
     fireEvent.click(within(row).getByRole('button', { name: /Actions for/ }));
     expect(screen.getByRole('menuitem', { name: 'Edit' })).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeInTheDocument();
@@ -785,7 +786,7 @@ describe('Configuration-file rewrites and blocked headers', () => {
     mocks.auth.apiClient = c;
     render(<RewritesView />);
     const row = (await screen.findByText('/old/{id}')).closest('tr');
-    expect(within(row).getByText(en.rewrites.sourceSettingsFile)).toHaveAttribute('title', en.rewrites.sourceSettingsFileTip);
+    expect(within(row).getByText(en.common.configPill)).toHaveAttribute('title', en.rewrites.configPillTip);
     fireEvent.click(within(row).getByRole('button', { name: /Actions for/ }));
     expect(screen.getByRole('menuitem', { name: 'View' })).toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: 'Edit' })).toBeNull();
@@ -805,7 +806,7 @@ describe('Configuration-file rewrites and blocked headers', () => {
     mocks.auth.apiClient = rewriteClient({ ...rewrite, source: 'Database' });
     render(<RewritesView />);
     const row = (await screen.findByText('/old/{id}')).closest('tr');
-    expect(within(row).queryByText(en.rewrites.sourceSettingsFile)).toBeNull();
+    expect(within(row).queryByText(en.common.configPill)).toBeNull();
     fireEvent.click(within(row).getByRole('button', { name: /Actions for/ }));
     expect(screen.getByRole('menuitem', { name: 'Edit' })).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeInTheDocument();
@@ -823,14 +824,14 @@ describe('Configuration-file rewrites and blocked headers', () => {
     };
     render(<BlockedHeadersView />);
     const fileRow = (await screen.findByText('x-file')).closest('tr');
-    expect(within(fileRow).getByText(en.blockedHeaders.sourceSettingsFile)).toHaveAttribute('title', en.blockedHeaders.sourceSettingsFileTip);
+    expect(within(fileRow).getByText(en.common.configPill)).toHaveAttribute('title', en.blockedHeaders.configPillTip);
     fireEvent.click(within(fileRow).getByRole('button', { name: /Actions for/ }));
     expect(screen.getByRole('menuitem', { name: 'View JSON' })).toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: 'Delete' })).toBeNull();
     fireEvent.keyDown(document, { key: 'Escape' });
 
     const dbRow = screen.getByText('x-db').closest('tr');
-    expect(within(dbRow).queryByText(en.blockedHeaders.sourceSettingsFile)).toBeNull();
+    expect(within(dbRow).queryByText(en.common.configPill)).toBeNull();
     fireEvent.click(within(dbRow).getByRole('button', { name: /Actions for/ }));
     expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeInTheDocument();
   });

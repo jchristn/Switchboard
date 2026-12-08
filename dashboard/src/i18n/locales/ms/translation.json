@@ -108,7 +108,8 @@
     "update": "Kemas kini",
     "regenerate": "Jana semula",
     "copyTip": "Salin nilai ini ke papan keratan.",
-    "duplicate": "Pendua"
+    "duplicate": "Pendua",
+    "configPill": "Konfig"
   },
   "table": {
     "empty": "Tiada rekod",
@@ -1224,7 +1225,7 @@
     "menuDuplicateTip": "Buka borang asal baharu yang diisi daripada asal ini. Beri salinan itu pengecam sendiri sebelum menyimpan.",
     "healthFromPlaceholder": "Cari asal",
     "healthFromOptionTip": "Ambil keadaan kesihatan, penyingkiran dan salir daripada {{name}}.",
-    "sourceSettingsFile": "Fail konfigurasi",
+    "configPillTip": "Pelayan asal ini ditakrifkan dalam fail konfigurasi nod.",
     "sourceSettingsFileTip": "Ditakrifkan dalam fail konfigurasi pelayan, yang kekal sebagai sumber rujukan. Tidak boleh disunting atau dipadam di sini: ubah fail itu dan mulakan semula pelayan.",
     "settingsFileNotice": "Asal ini ditakrifkan dalam fail konfigurasi pelayan dan baca sahaja di sini; penyaliran masih berfungsi. Untuk mengubah atau membuangnya, sunting fail itu dan mulakan semula pelayan."
   },
@@ -1428,7 +1429,7 @@
     "menuJsonTip": "Tunjukkan konfigurasi tersimpan endpoint sebagai JSON, seperti yang dikembalikan oleh API pengurusan.",
     "menuEditTip": "Edit tetapan am dan dasar endpoint.",
     "menuDeleteTip": "Padam endpoint bersama laluan, pemetaan pelayan asal dan penulisan semulanya. Meminta pengesahan.",
-    "sourceSettingsFile": "Fail konfigurasi",
+    "configPillTip": "Endpoint API ini ditakrifkan dalam fail konfigurasi nod.",
     "sourceSettingsFileTip": "Ditakrifkan dalam fail konfigurasi pelayan, yang kekal sebagai sumber rujukan. Tidak boleh disunting atau dipadam di sini: ubah fail itu dan mulakan semula pelayan.",
     "settingsFileNotice": "Endpoint ini ditakrifkan dalam fail konfigurasi pelayan dan baca sahaja di sini. Untuk mengubah atau membuangnya, sunting fail itu dan mulakan semula pelayan.",
     "colMethodTip": "Kaedah HTTP yang dipadankan oleh laluan.",
@@ -1705,8 +1706,7 @@
     "addDisabledTip": "Taip nama pengepala dahulu.",
     "pageTip": "Senarai global pengepala permintaan yang dibuang sebelum pemajuan, digunakan oleh endpoint yang menghidupkan \"Gunakan pengepala disekat global\".",
     "searchTip": "Cari pengepala disekat mengikut nama merentas semua halaman.",
-    "sourceSettingsFile": "Fail konfigurasi",
-    "sourceSettingsFileTip": "Disekat oleh fail konfigurasi pelayan, yang kekal sebagai sumber rujukan. Tidak boleh dipadam di sini: ubah fail itu dan mulakan semula pelayan."
+    "configPillTip": "Pengepala disekat ini ditakrifkan dalam fail konfigurasi nod."
   },
   "rewrites": {
     "title": "Tulis Semula URL",
@@ -1768,7 +1768,7 @@
     "endpointPick": "Cari endpoint…",
     "endpointRequired": "Pilih endpoint yang memiliki peraturan tulis semula ini.",
     "menuDuplicateTip": "Buka borang tulis semula baharu yang diisi daripada peraturan ini.",
-    "sourceSettingsFile": "Fail konfigurasi",
+    "configPillTip": "Tulis semula URL ini ditakrifkan dalam fail konfigurasi nod.",
     "sourceSettingsFileTip": "Milik endpoint yang ditakrifkan dalam fail konfigurasi pelayan, yang kekal sebagai sumber rujukan. Tidak boleh disunting atau dipadam di sini: ubah fail itu dan mulakan semula pelayan.",
     "settingsFileNotice": "Tulis semula ini milik endpoint yang ditakrifkan dalam fail konfigurasi pelayan dan baca sahaja di sini. Untuk mengubah atau membuangnya, sunting fail itu dan mulakan semula pelayan."
   },
@@ -3439,7 +3439,7 @@
     "viewTitle": "Pendengar",
     "source": "Sumber",
     "sourceTip": "Tempat pendengar ditakrifkan.",
-    "sourceSettingsFile": "Fail tetapan",
+    "configPillTip": "Pendengar ini ditakrifkan dalam fail konfigurasi nod.",
     "historyEnabled": "Sejarah permintaan",
     "historyEnabledTip": "Lalai History untuk titik akhir yang dilayan oleh pendengar ini: sejarah permintaan pada pendengar HTTP, baris log sambungan pada pendengar TCP.",
     "historyNone": "Tidak ditetapkan",
@@ -3596,7 +3596,7 @@
     "logsOff": "Mati",
     "logsSummary": "Kadar sampel {{rate}}",
     "logsSummaryResets": "Kadar sampel {{rate}}, tetapan semula sentiasa dilog",
-    "sourceSettingsFile": "Fail konfigurasi",
+    "configPillTip": "Endpoint TCP ini ditakrifkan dalam fail konfigurasi nod.",
     "sourceSettingsFileTip": "Ditakrifkan dalam fail konfigurasi pelayan, yang kekal sebagai sumber rujukan. Tidak boleh disunting atau dipadam di sini: ubah fail itu dan mulakan semula pelayan.",
     "settingsFileNotice": "Endpoint TCP ini ditakrifkan dalam fail konfigurasi pelayan dan baca sahaja di sini. Untuk mengubah atau membuangnya, sunting fail itu dan mulakan semula pelayan."
   },

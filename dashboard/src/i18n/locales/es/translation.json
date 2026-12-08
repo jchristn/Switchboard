@@ -108,7 +108,8 @@
     "update": "Actualizar",
     "regenerate": "Regenerar",
     "copyTip": "Copia este valor al portapapeles.",
-    "duplicate": "Duplicar"
+    "duplicate": "Duplicar",
+    "configPill": "Config"
   },
   "table": {
     "empty": "Sin registros",
@@ -1224,7 +1225,7 @@
     "menuDuplicateTip": "Abre un formulario de origen nuevo rellenado a partir de este origen. Dale a la copia su propio identificador antes de guardar.",
     "healthFromPlaceholder": "Buscar orígenes",
     "healthFromOptionTip": "Tomar el estado de salud, expulsión y drenaje de {{name}}.",
-    "sourceSettingsFile": "Archivo de configuración",
+    "configPillTip": "Este servidor de origen está definido en el archivo de configuración del nodo.",
     "sourceSettingsFileTip": "Definido en el archivo de configuración del servidor, que sigue siendo la referencia. No se puede editar ni eliminar aquí: cambie el archivo y reinicie el servidor.",
     "settingsFileNotice": "Este origen está definido en el archivo de configuración del servidor y aquí es de solo lectura; el drenaje sigue funcionando. Para cambiarlo o eliminarlo, edite el archivo y reinicie el servidor."
   },
@@ -1428,7 +1429,7 @@
     "menuJsonTip": "Muestra la configuración almacenada del endpoint como JSON, tal como la devuelve la API de administración.",
     "menuEditTip": "Edita la configuración general y las políticas del endpoint.",
     "menuDeleteTip": "Elimina el endpoint junto con sus rutas, asignaciones de orígenes y reescrituras. Pide confirmación.",
-    "sourceSettingsFile": "Archivo de configuración",
+    "configPillTip": "Este endpoint de API está definido en el archivo de configuración del nodo.",
     "sourceSettingsFileTip": "Definido en el archivo de configuración del servidor, que sigue siendo la referencia. No se puede editar ni eliminar aquí: cambie el archivo y reinicie el servidor.",
     "settingsFileNotice": "Este endpoint está definido en el archivo de configuración del servidor y aquí es de solo lectura. Para cambiarlo o eliminarlo, edite el archivo y reinicie el servidor.",
     "colMethodTip": "Método HTTP con el que coincide la ruta.",
@@ -1705,8 +1706,7 @@
     "addDisabledTip": "Escriba primero un nombre de encabezado.",
     "pageTip": "Lista global de encabezados de solicitud que se eliminan antes de reenviar, usada por los endpoints que tienen activado \"Usar encabezados bloqueados globales\".",
     "searchTip": "Busca encabezados bloqueados por nombre en todas las páginas.",
-    "sourceSettingsFile": "Archivo de configuración",
-    "sourceSettingsFileTip": "Bloqueado por el archivo de configuración del servidor, que sigue siendo la referencia. No se puede eliminar aquí: cambie el archivo y reinicie el servidor."
+    "configPillTip": "Este encabezado bloqueado está definido en el archivo de configuración del nodo."
   },
   "rewrites": {
     "title": "Reescrituras de URL",
@@ -1768,7 +1768,7 @@
     "endpointPick": "Buscar endpoints…",
     "endpointRequired": "Elija el endpoint al que pertenece esta reescritura.",
     "menuDuplicateTip": "Abre un formulario de reescritura nuevo rellenado a partir de esta regla.",
-    "sourceSettingsFile": "Archivo de configuración",
+    "configPillTip": "Esta reescritura de URL está definida en el archivo de configuración del nodo.",
     "sourceSettingsFileTip": "Pertenece a un endpoint definido en el archivo de configuración del servidor, que sigue siendo la referencia. No se puede editar ni eliminar aquí: cambie el archivo y reinicie el servidor.",
     "settingsFileNotice": "Esta reescritura pertenece a un endpoint definido en el archivo de configuración del servidor y aquí es de solo lectura. Para cambiarla o eliminarla, edite el archivo y reinicie el servidor."
   },
@@ -3445,7 +3445,7 @@
     "viewTitle": "Listener",
     "source": "Origen",
     "sourceTip": "Dónde está definido el listener.",
-    "sourceSettingsFile": "Archivo de configuración",
+    "configPillTip": "Este listener está definido en el archivo de configuración del nodo.",
     "historyEnabled": "Historial de solicitudes",
     "historyEnabledTip": "El History predeterminado para los endpoints de este listener: historial de solicitudes en un listener HTTP, líneas de registro de conexión en un listener TCP.",
     "historyNone": "Sin definir",
@@ -3602,7 +3602,7 @@
     "logsOff": "Desactivado",
     "logsSummary": "Tasa de muestreo {{rate}}",
     "logsSummaryResets": "Tasa de muestreo {{rate}}, reinicios siempre registrados",
-    "sourceSettingsFile": "Archivo de configuración",
+    "configPillTip": "Este endpoint TCP está definido en el archivo de configuración del nodo.",
     "sourceSettingsFileTip": "Definido en el archivo de configuración del servidor, que sigue siendo la referencia. No se puede editar ni eliminar aquí: cambie el archivo y reinicie el servidor.",
     "settingsFileNotice": "Este endpoint TCP está definido en el archivo de configuración del servidor y aquí es de solo lectura. Para cambiarlo o eliminarlo, edite el archivo y reinicie el servidor."
   },

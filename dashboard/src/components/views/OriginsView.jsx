@@ -38,7 +38,7 @@ import {
   withItemTips,
   checkIntField,
   isSettingsFileResource,
-  SettingsFileBadge,
+  ConfigFilePill,
 } from './ResourceFormFields';
 
 const INT_MAX = 2147483647;
@@ -557,7 +557,7 @@ export default function OriginsView() {
       render: (r) => (
         <span className="rv-identifier-cell">
           <CopyableId value={r.identifier} />
-          {isSettingsFileResource(r) && <SettingsFileBadge label={t('origins.sourceSettingsFile')} tip={t('origins.sourceSettingsFileTip')} />}
+          {isSettingsFileResource(r) && <ConfigFilePill tip={t('origins.configPillTip')} />}
         </span>
       ),
     },

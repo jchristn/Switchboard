@@ -17,7 +17,7 @@ import EntityAnalytics from '../analytics/panels/EntityAnalytics';
 import './ResourceViews.css';
 import { useServerTable } from '../../hooks/useServerTable';
 import { useFormatters } from '../../hooks/useFormatters';
-import { withItemTips } from './ResourceFormFields';
+import { withItemTips, isSettingsFileResource, ConfigFilePill } from './ResourceFormFields';
 
 // Listener types the server reports (ListenerInfo.Type).
 export const LISTENER_TYPES = ['Http', 'Tcp'];
@@ -226,7 +226,7 @@ export default function ListenersView() {
             <DetailItem label={t('listeners.colBound')} title={t('listeners.colBoundTip')}>{boundBadge(viewRow)}</DetailItem>
             <DetailItem label={t('listeners.colInFlight')} title={inFlightTip(viewRow)}>{fmt.number(viewRow.inFlight ?? 0)}</DetailItem>
             <DetailItem label={t('listeners.source')} title={t('listeners.sourceTip')}>
-              {viewRow.source === 'SettingsFile' ? t('listeners.sourceSettingsFile') : String(viewRow.source ?? '')}
+              {isSettingsFileResource(viewRow) ? <ConfigFilePill tip={t('listeners.configPillTip')} /> : String(viewRow.source ?? '')}
             </DetailItem>
             <DetailItem label={t('listeners.historyEnabled')} title={t('listeners.historyEnabledTip')}>
               {history ? yesNo(history.enabled) : t('listeners.historyNone')}

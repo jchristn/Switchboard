@@ -125,7 +125,7 @@ describe('TcpEndpointsView', () => {
     mocks.auth.apiClient = c;
     render(<TcpEndpointsView />);
     const row = (await screen.findByText('Redis cache')).closest('tr');
-    expect(within(row).getByText(en.tcpEndpoints.sourceSettingsFile)).toHaveAttribute('title', en.tcpEndpoints.sourceSettingsFileTip);
+    expect(within(row).getByText(en.common.configPill)).toHaveAttribute('title', en.tcpEndpoints.configPillTip);
     fireEvent.click(within(row).getByRole('button', { name: 'Actions for TCP endpoint Redis cache' }));
     expect(screen.getAllByRole('menuitem').map((el) => el.textContent)).toEqual(['View', 'View JSON', 'Duplicate']);
     fireEvent.keyDown(document, { key: 'Escape' });

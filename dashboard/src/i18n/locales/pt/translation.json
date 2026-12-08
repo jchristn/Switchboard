@@ -108,7 +108,8 @@
     "update": "Atualizar",
     "regenerate": "Regenerar",
     "copyTip": "Copia este valor para a área de transferência.",
-    "duplicate": "Duplicar"
+    "duplicate": "Duplicar",
+    "configPill": "Config"
   },
   "table": {
     "empty": "Sem registos",
@@ -1224,7 +1225,7 @@
     "menuDuplicateTip": "Abre um novo formulário de origem preenchido a partir desta origem. Dê à cópia um identificador próprio antes de salvar.",
     "healthFromPlaceholder": "Pesquisar origens",
     "healthFromOptionTip": "Usar o estado de integridade, ejeção e drenagem de {{name}}.",
-    "sourceSettingsFile": "Ficheiro de configuração",
+    "configPillTip": "Este servidor de origem está definido no ficheiro de configuração do nó.",
     "sourceSettingsFileTip": "Definido no ficheiro de configuração do servidor, que continua a ser a referência. Não pode ser editado nem eliminado aqui: altere o ficheiro e reinicie o servidor.",
     "settingsFileNotice": "Esta origem está definida no ficheiro de configuração do servidor e é só de leitura aqui; o escoamento continua a funcionar. Para a alterar ou remover, edite o ficheiro e reinicie o servidor."
   },
@@ -1428,7 +1429,7 @@
     "menuJsonTip": "Mostra a configuração armazenada do endpoint em JSON, tal como devolvida pela API de gestão.",
     "menuEditTip": "Edita as definições gerais e as políticas do endpoint.",
     "menuDeleteTip": "Elimina o endpoint juntamente com as suas rotas, mapeamentos de origens e reescritas. Pede confirmação.",
-    "sourceSettingsFile": "Ficheiro de configuração",
+    "configPillTip": "Este endpoint de API está definido no ficheiro de configuração do nó.",
     "sourceSettingsFileTip": "Definido no ficheiro de configuração do servidor, que continua a ser a referência. Não pode ser editado nem eliminado aqui: altere o ficheiro e reinicie o servidor.",
     "settingsFileNotice": "Este endpoint está definido no ficheiro de configuração do servidor e é só de leitura aqui. Para o alterar ou remover, edite o ficheiro e reinicie o servidor.",
     "colMethodTip": "Método HTTP a que a rota corresponde.",
@@ -1705,8 +1706,7 @@
     "addDisabledTip": "Escreva primeiro um nome de cabeçalho.",
     "pageTip": "Lista global de cabeçalhos de pedido removidos antes do encaminhamento, usada pelos endpoints que têm \"Usar cabeçalhos bloqueados globais\" ativado.",
     "searchTip": "Pesquisa cabeçalhos bloqueados por nome em todas as páginas.",
-    "sourceSettingsFile": "Ficheiro de configuração",
-    "sourceSettingsFileTip": "Bloqueado pelo ficheiro de configuração do servidor, que continua a ser a referência. Não pode ser eliminado aqui: altere o ficheiro e reinicie o servidor."
+    "configPillTip": "Este cabeçalho bloqueado está definido no ficheiro de configuração do nó."
   },
   "rewrites": {
     "title": "Reescritas de URL",
@@ -1768,7 +1768,7 @@
     "endpointPick": "Pesquisar endpoints…",
     "endpointRequired": "Escolha o endpoint a que esta reescrita pertence.",
     "menuDuplicateTip": "Abre um novo formulário de reescrita preenchido a partir desta regra.",
-    "sourceSettingsFile": "Ficheiro de configuração",
+    "configPillTip": "Esta reescrita de URL está definida no ficheiro de configuração do nó.",
     "sourceSettingsFileTip": "Pertence a um endpoint definido no ficheiro de configuração do servidor, que continua a ser a referência. Não pode ser editada nem eliminada aqui: altere o ficheiro e reinicie o servidor.",
     "settingsFileNotice": "Esta reescrita pertence a um endpoint definido no ficheiro de configuração do servidor e é só de leitura aqui. Para a alterar ou remover, edite o ficheiro e reinicie o servidor."
   },
@@ -3445,7 +3445,7 @@
     "viewTitle": "Listener",
     "source": "Fonte",
     "sourceTip": "Onde o listener está definido.",
-    "sourceSettingsFile": "Ficheiro de definições",
+    "configPillTip": "Este listener está definido no ficheiro de configuração do nó.",
     "historyEnabled": "Histórico de pedidos",
     "historyEnabledTip": "O History padrão para endpoints atendidos por este listener: histórico de requisições em um listener HTTP, linhas de log de conexão em um listener TCP.",
     "historyNone": "Não definido",
@@ -3602,7 +3602,7 @@
     "logsOff": "Desativado",
     "logsSummary": "Taxa de amostragem {{rate}}",
     "logsSummaryResets": "Taxa de amostragem {{rate}}, resets sempre registrados",
-    "sourceSettingsFile": "Ficheiro de configuração",
+    "configPillTip": "Este endpoint TCP está definido no ficheiro de configuração do nó.",
     "sourceSettingsFileTip": "Definido no ficheiro de configuração do servidor, que continua a ser a referência. Não pode ser editado nem eliminado aqui: altere o ficheiro e reinicie o servidor.",
     "settingsFileNotice": "Este endpoint TCP está definido no ficheiro de configuração do servidor e é só de leitura aqui. Para o alterar ou remover, edite o ficheiro e reinicie o servidor."
   },

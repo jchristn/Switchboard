@@ -99,7 +99,7 @@ describe('ListenersView', () => {
     expect(within(dialog).getByText('ep-one')).toBeInTheDocument();
     expect(within(dialog).getByText('ep-two')).toBeInTheDocument();
     expect(within(dialog).getByText('0.5')).toBeInTheDocument();
-    expect(within(dialog).getByText(en.listeners.sourceSettingsFile)).toBeInTheDocument();
+    expect(within(dialog).getByText(en.common.configPill)).toHaveAttribute('title', en.listeners.configPillTip);
     expect(within(dialog).queryByText(/Showing the first/)).not.toBeInTheDocument();
   });
 
@@ -116,7 +116,7 @@ describe('ListenersView', () => {
     const tab = await within(dialog).findByTestId('entity-analytics');
     expect(tab.dataset.kind).toBe(kind);
     expect(tab.dataset.identifier).toBe(id);
-    expect(within(dialog).queryByText(en.listeners.sourceSettingsFile)).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(en.common.configPill)).not.toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('radio', { name: en.analyticsSurfaces.entity.details }));
     expect(within(dialog).queryByTestId('entity-analytics')).not.toBeInTheDocument();
   });
