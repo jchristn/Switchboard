@@ -56,7 +56,7 @@ describe('TablePagination tooltips', () => {
 describe('ActivityChart', () => {
   it('plots at twice the original height (360 of a 400-unit viewBox)', () => {
     const { container } = render(<ActivityChart data={[]} rangeId="hour" nowMs={NOW} />);
-    expect(container.querySelector('svg').getAttribute('viewBox')).toBe('0 0 1000 400');
+    expect(container.querySelector('svg.sb-chart__svg').getAttribute('viewBox')).toBe('0 0 1000 400');
   });
 
   it('has tooltips on the title, range options, legend, and axes', () => {

@@ -120,6 +120,7 @@ export function timeTable(times, series, format, t, fmt) {
         key: item.key,
         label: item.label,
         align: 'right',
+        unit: format.unit,
         render: (row) => (isReading(row.values[item.key]) ? format(row.values[item.key]) : t('analytics.chart.gap')),
         csv: (row) => (isReading(row.values[item.key]) ? row.values[item.key] : ''),
       })),
