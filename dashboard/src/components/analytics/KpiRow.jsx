@@ -5,7 +5,7 @@
 
 import { useTranslation } from 'react-i18next';
 import { Metric } from '../ui';
-import { useAnalyticsFormat } from '../../hooks/useAnalyticsFormat';
+import { MISSING_VALUE, useAnalyticsFormat } from '../../hooks/useAnalyticsFormat';
 import { isAnalyticsUnavailable } from '../../utils/analytics';
 import { useAnalytics, useAnalyticsData } from './AnalyticsContext';
 import { viewRequests, viewTiles, windowSeconds } from './kpis';
@@ -62,13 +62,13 @@ export default function KpiRow({ view }) {
       {tiles.map((tile) => {
         const label = t(`analytics.kpi.${tile.key}.label`, { pct: pctLabel });
         const tip = t(`analytics.kpi.${tile.key}.tip`, { pct: pctLabel });
-        let shown = { value: '—', note: null, tone: 'neutral' };
+        let shown = { value: MISSING_VALUE, note: null, tone: 'neutral' };
         if (answers) {
           const needed = tile.requests.map((id) => answers[id] ?? {});
           if (needed.some((answer) => answer.skipped)) {
-            shown = { value: '—', note: t('analytics.kpiNotes.notApplicable') };
+            shown = { value: MISSING_VALUE, note: t('analytics.kpiNotes.notApplicable') };
           } else if (needed.some((answer) => answer.error)) {
-            shown = { value: '—', note: t('analytics.kpiNotes.failed'), tone: 'neutral' };
+            shown = { value: MISSING_VALUE, note: t('analytics.kpiNotes.failed'), tone: 'neutral' };
           } else {
             const data = Object.fromEntries(tile.requests.map((id) => [id, answers[id].data]));
             shown = { note: null, tone: 'neutral', ...tile.read(data, x) };

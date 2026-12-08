@@ -8,7 +8,6 @@
     "groupGovern": "管治",
     "groupSystem": "系統",
     "overview": "概覽",
-    "history": "請求記錄",
     "origins": "來源伺服器",
     "endpoints": "API 端點",
     "rewrites": "URL 重寫",
@@ -31,9 +30,6 @@
     "groupGovernTip": "用嚟控制存取嘅頁面：邊個可以登入、有邊啲憑據同 API 金鑰，以及會移除邊啲標頭。",
     "groupSystemTip": "全伺服器設定，以及可直接呼叫管理 API 嘅控制台。",
     "overviewTip": "首頁：來源健康狀態、請求活動走勢、成功率，以及常用工作嘅捷徑。",
-    "historyTip": "每個經代理嘅請求嘅可搜尋記錄，包括方法、路徑、狀態、來源同耗時。撳一行可睇完整請求同回應詳情。",
-    "managementHistory": "管理 API",
-    "managementHistoryTip": "邊個調用咗管理 API、邊條路由同埋結果點樣。只限管理員。",
     "observabilityTip": "閘道嘅即時指標：延遲、吞吐量、錯誤率，以及各來源嘅負載平衡狀態。",
     "originsTip": "Switchboard 轉發請求嘅後端伺服器。可新增、編輯或移除來源，並查看其健康檢查狀態。",
     "endpointsTip": "閘道接受嘅路由以及各自嘅處理方式：已附加來源、負載平衡、驗證同請求策略。",
@@ -49,7 +45,9 @@
     "listeners": "監聽器",
     "listenersTip": "呢部伺服器運行嘅 HTTP 同 TCP 監聽器唯讀清單，嚟自設定檔：地址、埠、TLS、有冇喺度監聽，同埋各自服務嘅端點。",
     "tcpEndpoints": "TCP 端點",
-    "tcpEndpointsTip": "只限管理員。第 4 層代理：每個 TCP 端點會將 TCP 監聽器接受嘅連線轉發去佢嘅 TCP 來源伺服器。"
+    "tcpEndpointsTip": "只限管理員。第 4 層代理：每個 TCP 端點會將 TCP 監聽器接受嘅連線轉發去佢嘅 TCP 來源伺服器。",
+    "analytics": "分析",
+    "analyticsTip": "每個監聽器、協定、端點同來源伺服器嘅流量、延遲、錯誤同連線，第一個分頁係請求記錄。"
   },
   "topbar": {
     "roleAdmin": "管理員",
@@ -943,8 +941,6 @@
     "originsBody": "註冊 Switchboard 代理嘅後端伺服器並監察佢哋嘅狀態。",
     "endpointsTitle": "API 端點",
     "endpointsBody": "定義路由群組、附加來源，同為傳入嘅請求設定負載平衡。",
-    "historyTitle": "請求記錄",
-    "historyBody": "檢查已代理嘅請求同回應，並深入了解失敗情況。",
     "settingsTitle": "設定",
     "settingsBody": "調整網頁伺服器、記錄、資料庫同其他伺服器組態。",
     "apiExplorerTitle": "API Explorer",
@@ -953,7 +949,9 @@
     "skipTip": "立即結束導覽。你可以喺側欄嘅「導覽」重新開始。",
     "backTip": "返回上一個導覽步驟。",
     "nextTip": "前往下一個導覽步驟。",
-    "doneTip": "完成導覽。"
+    "doneTip": "完成導覽。",
+    "analyticsTitle": "分析",
+    "analyticsBody": "每個監聽器同協定嘅圖表，仲有請求記錄，用嚟檢視已代理嘅請求同深入追查失敗。"
   },
   "origins": {
     "title": "來源伺服器",
@@ -3171,5 +3169,519 @@
     "logsOff": "關閉",
     "logsSummary": "抽樣率 {{rate}}",
     "logsSummaryResets": "抽樣率 {{rate}},一定記錄重置"
+  },
+  "analytics": {
+    "title": "分析",
+    "subtitle": "所有監聽器、協定、端點同來源伺服器嘅流量、延遲、錯誤同連線。",
+    "pageTitle": "分析：{{view}}",
+    "mock": "模擬資料（{{scenario}}）",
+    "mockTip": "呢個開發版本用內置嘅模擬資料回應分析路由，唔係用伺服器嘅資料。",
+    "viewSelect": {
+      "label": "檢視",
+      "tip": "揀選要睇啲乜。範圍同篩選條件保持不變。"
+    },
+    "viewGroups": {
+      "history": "記錄",
+      "traffic": "流量",
+      "performance": "效能",
+      "tcpOrigins": "TCP 同來源伺服器",
+      "operations": "營運"
+    },
+    "views": {
+      "requests": {
+        "title": "請求記錄",
+        "subtitle": "已代理嘅 HTTP 請求同佢哋嘅結果，包括完整嘅請求同回應詳情。"
+      },
+      "tcp-sessions": {
+        "title": "TCP 工作階段",
+        "subtitle": "TCP 連線，每個連線一行，包括已開啟同已關閉嘅連線。"
+      },
+      "management": {
+        "title": "管理 API",
+        "subtitle": "對管理 API 嘅呼叫、邊個發出，以及點樣結束。只限管理員。"
+      },
+      "traffic": {
+        "title": "流量",
+        "subtitle": "每個監聽器上嘅請求同連線。",
+        "about": "按監聽器計嘅請求同連線隨時間嘅變化，以及各實例之間嘅比較。"
+      },
+      "protocols": {
+        "title": "協定",
+        "subtitle": "閘道承載啲乜：HTTP/1.1、HTTP/2、HTTP/3、WebSocket、SSE、gRPC 同 TCP。",
+        "about": "按用戶端協定計嘅流量、WebSocket 隧道、伺服器發送事件串流，以及同來源伺服器協商嘅協定。"
+      },
+      "latency": {
+        "title": "延遲",
+        "subtitle": "首位元組時間、總時間、來源伺服器時間同連線建立。",
+        "about": "首位元組時間同總時間嘅百分位數、兩端嘅連線建立、喺 Switchboard 入面嘅時間對比等待來源伺服器嘅時間，以及最慢嘅請求。"
+      },
+      "errors": {
+        "title": "錯誤",
+        "subtitle": "用戶端同伺服器錯誤，以及被 Switchboard 拒絕嘅請求。",
+        "about": "錯誤率隨時間嘅變化、來源伺服器狀態碼對比 Switchboard 產生嘅回應、閘道拒絕、按類型計嘅逾時，以及 gRPC 狀態碼。"
+      },
+      "throughput": {
+        "title": "吞吐量",
+        "subtitle": "每個監聽器同協定上嘅流入同流出位元組。",
+        "about": "按監聽器同協定計嘅每秒位元組、請求同回應大小，以及以串流方式傳輸嘅大型內容。"
+      },
+      "connections": {
+        "title": "連線",
+        "subtitle": "已開啟、峰值同並行連線，以及連線變動。",
+        "about": "每個監聽器嘅即時連線、並行連線隨時間嘅變化、已開啟同已關閉嘅連線，以及相對於上限嘅使用情況。"
+      },
+      "tcp": {
+        "title": "TCP",
+        "subtitle": "TCP 監聽器上嘅連線、點樣結束，以及佢哋嘅位元組。",
+        "about": "按結果計嘅連線、雙向吞吐量、工作階段時長，以及 PROXY v2 協定嘅使用情況。"
+      },
+      "origins": {
+        "title": "來源伺服器",
+        "subtitle": "每個來源伺服器嘅健康狀況、負載同延遲。",
+        "about": "來源伺服器健康狀況隨時間嘅變化、各來源伺服器之間嘅負載、按來源伺服器計嘅延遲、剔除同連線壓力。"
+      },
+      "resilience": {
+        "title": "韌性",
+        "subtitle": "重試、故障轉移、剔除同工作階段親和性。",
+        "about": "重試、故障轉移同重試預算、被動剔除同退避，以及工作階段親和性。"
+      },
+      "policies": {
+        "title": "原則",
+        "subtitle": "速率限制、快取、驗證同壓縮。",
+        "about": "被速率限制嘅請求、回應快取嘅命中同未命中、按方案計嘅驗證失敗，以及壓縮節省量。"
+      },
+      "hotspots": {
+        "title": "熱點",
+        "subtitle": "最繁忙、最慢同失敗最多嘅端點、主機同用戶端。",
+        "about": "按請求、錯誤、延遲同位元組排名靠前嘅端點，以及排名靠前嘅主機同用戶端。"
+      },
+      "instances": {
+        "title": "實例",
+        "subtitle": "共用資料庫嘅每個 Switchboard 實例。",
+        "about": "實例嘅就緒狀態同運行時間、處理程序資源、共用狀態儲存，以及記錄擷取。"
+      },
+      "security": {
+        "title": "安全",
+        "subtitle": "憑證、用戶端 TLS 同管理登入。",
+        "about": "憑證到期同續期、用戶端 TLS 握手同失敗，以及管理 API 嘅使用情況。"
+      },
+      "live": {
+        "title": "即時",
+        "subtitle": "呢個實例而家嘅情況，讀取自記憶體。",
+        "about": "最近 10 秒嘅每秒請求數、處理緊嘅請求、已開啟嘅連線，以及而家排緊空嘅來源伺服器。"
+      }
+    },
+    "placeholder": {
+      "title": "呢個檢視將會有更多圖表",
+      "surfaces": "計劃中嘅圖表：{{surfaces}}",
+      "surfacesTip": "分析計劃放喺呢個檢視上嘅圖表識別碼。",
+      "openHistory": "喺請求記錄入面開啟相符嘅請求"
+    },
+    "toolbar": {
+      "label": "分析範圍同篩選條件",
+      "range": "範圍",
+      "rangeTip": "呢個檢視上每個圖表同圖塊回溯嘅時間長度。",
+      "rangeHourTip": "最近 60 分鐘，按 {{minutes}} 分鐘分組。",
+      "rangeDayTip": "最近 24 小時，按 {{minutes}} 分鐘分組。",
+      "rangeWeekTip": "最近 7 日，按 {{minutes}} 分鐘分組。",
+      "rangeMonthTip": "最近 30 日，按 {{minutes}} 分鐘分組。",
+      "window": "{{from}} 至 {{to}}",
+      "windowTip": "喺圖表上拖曳設定嘅自訂視窗。移除佢就可以返回該範圍。",
+      "clearWindow": "移除自訂視窗",
+      "percentile": "百分位數",
+      "percentileTip": "延遲圖塊同圖表顯示嘅百分位數。",
+      "autoRefresh": "自動重新整理",
+      "autoRefreshTip": "定期重新載入呢個檢視。上一次重新載入仲未完成嘅時候，會略過今次重新載入。",
+      "refreshOff": "關閉",
+      "refreshSeconds": "每 {{value}} 秒",
+      "refreshMinutes": "每 {{value}} 分鐘",
+      "refreshTip": "即時重新載入呢個檢視上每個圖表同圖塊。",
+      "activeFilters": "使用中嘅篩選條件",
+      "filterChip": "{{name}}：{{value}}",
+      "removeFilter": "移除篩選條件 {{name}}：{{value}}",
+      "clearFilters": "清除篩選條件",
+      "clearFiltersTip": "移除所有篩選條件，保留範圍。"
+    },
+    "filters": {
+      "any": "任何",
+      "instance": "實例",
+      "instanceTip": "只限某一個 Switchboard 實例處理嘅流量。",
+      "instanceNotAlive": "{{id}}（未回報）",
+      "listener": "監聽器",
+      "listenerTip": "只限某一個 HTTP 或 TCP 監聽器上嘅流量。",
+      "listenerOption": "{{id}}（{{type}}）",
+      "protocol": "協定",
+      "protocolTip": "只限某一種用戶端協定。",
+      "endpoint": "端點",
+      "endpointTip": "只限某一個 HTTP 端點相符嘅請求。",
+      "tcpEndpoint": "TCP 端點",
+      "tcpEndpointTip": "只限某一個 TCP 端點中繼嘅連線。",
+      "origin": "來源伺服器",
+      "originTip": "只限某一個來源伺服器提供服務嘅流量。",
+      "statusClass": "狀態",
+      "statusClassTip": "只限成功、用戶端錯誤或伺服器錯誤。"
+    },
+    "listenerTypes": {
+      "Http": "HTTP",
+      "Tcp": "TCP"
+    },
+    "protocols": {
+      "Http11": "HTTP/1.1",
+      "Http2": "HTTP/2",
+      "Http3": "HTTP/3",
+      "WebSocket": "WebSocket",
+      "Sse": "伺服器發送事件",
+      "Grpc": "gRPC",
+      "Tcp": "TCP",
+      "TcpProxyV2": "帶 PROXY v2 嘅 TCP"
+    },
+    "statusClasses": {
+      "Success": "成功",
+      "ClientError": "用戶端錯誤",
+      "ServerError": "伺服器錯誤"
+    },
+    "percentiles": {
+      "p50": "P50",
+      "p95": "P95",
+      "p99": "P99",
+      "p999": "P99.9",
+      "avg": "平均值",
+      "max": "最大值"
+    },
+    "units": {
+      "perSecond": "{{value}}/秒",
+      "ms": "{{value}} 毫秒",
+      "seconds": "{{value}} 秒",
+      "days": "{{value}} 日"
+    },
+    "kpiNotes": {
+      "live": "而家即時",
+      "peak": "峰值 {{value}}",
+      "errors": "{{value}} 個錯誤",
+      "average": "平均值",
+      "averageRate": "平均 {{value}}",
+      "share": "佔總數嘅 {{value}}",
+      "hits": "{{value}} 次命中",
+      "errorRate": "錯誤率 {{value}}",
+      "overflow": "{{value}} 已合併到 (other)",
+      "latest": "最新讀數",
+      "lastTenSeconds": "最近 10 秒",
+      "notApplicable": "唔適用於呢啲篩選條件",
+      "failed": "無法載入"
+    },
+    "kpi": {
+      "requestsHttp": {
+        "label": "HTTP 請求",
+        "tip": "視窗內完成嘅 HTTP 請求（包括 WebSocket、SSE 同 gRPC）。備註係最繁忙時嘅速率。"
+      },
+      "connectionsTcp": {
+        "label": "TCP 連線",
+        "tip": "視窗內結束嘅 TCP 監聽器連線。備註係最繁忙時嘅速率。"
+      },
+      "activeConnections": {
+        "label": "已開啟嘅連線",
+        "tip": "而家每個監聽器上開住嘅用戶端連線：HTTP keep-alive、WebSocket 隧道同 TCP 中繼。"
+      },
+      "errorRate": {
+        "label": "錯誤率",
+        "tip": "用戶端同伺服器錯誤佔視窗內所有請求同連線嘅比例。"
+      },
+      "successRate": {
+        "label": "成功率",
+        "tip": "回應狀態低於 400 嘅 HTTP 請求，佔視窗內所有 HTTP 請求嘅比例。"
+      },
+      "bandwidthIn": {
+        "label": "流入位元組",
+        "tip": "視窗內嚟自用戶端嘅請求內容位元組同 TCP 位元組。備註係每秒平均值。"
+      },
+      "bandwidthOut": {
+        "label": "流出位元組",
+        "tip": "視窗內發往用戶端嘅回應內容位元組同 TCP 位元組。備註係每秒平均值。"
+      },
+      "ttfbPct": {
+        "label": "{{pct}} 首位元組時間",
+        "tip": "由請求被解析到回應標頭發送畀用戶端嘅時間，取 {{pct}}。"
+      },
+      "totalPct": {
+        "label": "{{pct}} 總時間",
+        "tip": "由請求被解析到最後一個位元組發出嘅時間，取 {{pct}}。"
+      },
+      "originPct": {
+        "label": "{{pct}} 來源伺服器時間",
+        "tip": "等待來源伺服器回應標頭嘅時間，取 {{pct}}。"
+      },
+      "overheadPct": {
+        "label": "{{pct}} 閘道開銷",
+        "tip": "喺 Switchboard 入面花嘅時間（路由、原則、等待連線），取 {{pct}}。"
+      },
+      "originSetup": {
+        "label": "來源伺服器連線",
+        "tip": "同來源伺服器建立新 TCP 連線嘅平均時間。"
+      },
+      "busiestProtocol": {
+        "label": "最繁忙嘅協定",
+        "tip": "視窗內請求同連線最多嘅用戶端協定。"
+      },
+      "protocolsSeen": {
+        "label": "使用中嘅協定",
+        "tip": "視窗內有流量嘅用戶端協定。"
+      },
+      "wsOpen": {
+        "label": "WebSocket 隧道",
+        "tip": "而家開住嘅 WebSocket 隧道。"
+      },
+      "sseOpen": {
+        "label": "事件串流",
+        "tip": "而家開住嘅伺服器發送事件串流。"
+      },
+      "grpcRequests": {
+        "label": "gRPC 呼叫",
+        "tip": "視窗內完成嘅 gRPC 呼叫。"
+      },
+      "clientErrors": {
+        "label": "用戶端錯誤",
+        "tip": "狀態為 400 至 499 嘅回應，以及因用戶端重設、逾時或拒絕而關閉嘅 TCP 連線。"
+      },
+      "serverErrors": {
+        "label": "伺服器錯誤",
+        "tip": "狀態為 500 或以上嘅回應，以及來源伺服器失敗或重設嘅 TCP 連線。"
+      },
+      "rejections": {
+        "label": "被 Switchboard 拒絕",
+        "tip": "由 Switchboard 自己而唔係來源伺服器回應嘅請求：無路由、驗證、速率限制、IP 篩選、CORS、太大、無來源伺服器、逾時或維護。"
+      },
+      "timeouts": {
+        "label": "逾時",
+        "tip": "Switchboard 喺連線或回應標頭逾時後以 504 回應嘅請求。"
+      },
+      "httpBytes": {
+        "label": "HTTP 位元組",
+        "tip": "視窗內 HTTP 監聽器上嘅請求內容同回應內容位元組。"
+      },
+      "tcpBytes": {
+        "label": "TCP 位元組",
+        "tip": "視窗內 TCP 監聽器上雙向中繼嘅位元組。"
+      },
+      "avgResponseSize": {
+        "label": "平均回應",
+        "tip": "視窗內 HTTP 請求嘅平均回應內容大小。"
+      },
+      "peakLastHour": {
+        "label": "最近一小時嘅峰值",
+        "tip": "最近 60 分鐘內所有監聽器上同時開住嘅最多連線數。"
+      },
+      "peakConcurrent": {
+        "label": "並行峰值",
+        "tip": "視窗內任何一個時間組入面同時處理緊嘅最多請求同連線數。"
+      },
+      "avgConcurrent": {
+        "label": "平均並行",
+        "tip": "視窗內平均同時處理緊嘅請求同連線數。"
+      },
+      "opened": {
+        "label": "已開啟嘅連線",
+        "tip": "視窗內開啟嘅用戶端連線。"
+      },
+      "closed": {
+        "label": "已關閉嘅連線",
+        "tip": "視窗內關閉嘅用戶端連線。"
+      },
+      "tcpActive": {
+        "label": "已開啟嘅 TCP 連線",
+        "tip": "而家 TCP 監聽器上開住嘅連線。"
+      },
+      "tcpAccepted": {
+        "label": "已接受嘅連線",
+        "tip": "視窗內結束嘅 TCP 監聽器連線。備註係最繁忙時嘅速率。"
+      },
+      "tcpConnectSuccess": {
+        "label": "連線成功率",
+        "tip": "去到來源伺服器嘅 TCP 連線，佔視窗內所有連線嘅比例。撥號失敗同拒絕都計作失敗。"
+      },
+      "tcpFailureReset": {
+        "label": "失敗同重設",
+        "tip": "未能去到來源伺服器，或者以重設或逾時結束嘅 TCP 連線，佔所有連線嘅比例。"
+      },
+      "tcpBandwidthIn": {
+        "label": "用戶端到來源伺服器",
+        "tip": "視窗內用戶端透過 TCP 監聽器發送嘅位元組。備註係每秒平均值。"
+      },
+      "tcpBandwidthOut": {
+        "label": "來源伺服器到用戶端",
+        "tip": "視窗內來源伺服器透過 TCP 監聽器回傳嘅位元組。備註係每秒平均值。"
+      },
+      "tcpDialLatency": {
+        "label": "撥號延遲",
+        "tip": "由接受 TCP 連線到連上來源伺服器嘅平均時間。"
+      },
+      "tcpSessionDuration": {
+        "label": "工作階段時長",
+        "tip": "TCP 連線嘅平均存續時間。"
+      },
+      "originsSeen": {
+        "label": "來源伺服器",
+        "tip": "視窗內有流量嘅來源伺服器，加上已設定嘅來源伺服器。"
+      },
+      "originRequests": {
+        "label": "發往來源伺服器嘅請求",
+        "tip": "視窗內去到來源伺服器嘅請求同連線。"
+      },
+      "unhealthyOrigins": {
+        "label": "而家唔健康",
+        "tip": "最新取樣中唔健康或者被剔除嘅來源伺服器。"
+      },
+      "drainingOrigins": {
+        "label": "而家排緊空",
+        "tip": "呢個實例上而家排緊空嘅來源伺服器。"
+      },
+      "retries": {
+        "label": "重試",
+        "tip": "視窗內針對來源伺服器嘅重試次數。"
+      },
+      "failovers": {
+        "label": "故障轉移",
+        "tip": "轉移到較低優先級來源伺服器層級嘅請求。"
+      },
+      "retryBudget": {
+        "label": "重試預算已用盡",
+        "tip": "因為重試預算用晒而被拒絕嘅重試。"
+      },
+      "ejections": {
+        "label": "剔除",
+        "tip": "被被動健康檢查移出輪替嘅來源伺服器。"
+      },
+      "affinityHitRate": {
+        "label": "親和命中",
+        "tip": "發送到其工作階段所綁定來源伺服器嘅請求，佔有親和性嘅請求嘅比例。"
+      },
+      "rateLimited": {
+        "label": "被速率限制",
+        "tip": "被端點速率限制拒絕嘅請求。"
+      },
+      "cacheHitRatio": {
+        "label": "快取命中率",
+        "tip": "由回應快取提供嘅回應，佔快取命中同未命中嘅比例。"
+      },
+      "authFailures": {
+        "label": "驗證失敗",
+        "tip": "被 API 金鑰、JWT 或回呼驗證拒絕嘅請求。"
+      },
+      "compressed": {
+        "label": "已壓縮嘅回應",
+        "tip": "Switchboard 為用戶端壓縮嘅回應。"
+      },
+      "endpointsSeen": {
+        "label": "端點",
+        "tip": "視窗內有流量嘅端點，加上已設定嘅端點。"
+      },
+      "busiestEndpoint": {
+        "label": "最繁忙嘅端點",
+        "tip": "視窗內請求最多嘅端點。"
+      },
+      "slowestEndpoint": {
+        "label": "最慢嘅端點",
+        "tip": "視窗內 {{pct}} 總時間最高嘅端點。"
+      },
+      "errorEndpoint": {
+        "label": "錯誤最多",
+        "tip": "視窗內錯誤率最高嘅端點。"
+      },
+      "seriesCount": {
+        "label": "序列",
+        "tip": "視窗內記錄嘅監聽器、協定、端點、來源伺服器同狀態嘅不同組合。"
+      },
+      "instances": {
+        "label": "實例",
+        "tip": "視窗內記錄咗流量嘅 Switchboard 實例。"
+      },
+      "instancesAlive": {
+        "label": "已回報",
+        "tip": "喺最近兩個寫入間隔內寫入咗分析資料嘅實例。"
+      },
+      "cpu": {
+        "label": "CPU",
+        "tip": "視窗內各實例嘅處理程序平均 CPU 使用率。"
+      },
+      "workingSet": {
+        "label": "記憶體",
+        "tip": "最新取樣中所有實例嘅處理程序工作集。"
+      },
+      "storedBytes": {
+        "label": "分析儲存",
+        "tip": "資料庫入面分析表格嘅大約大小。"
+      },
+      "certificates": {
+        "label": "憑證",
+        "tip": "Switchboard 持有嘅憑證：ACME 憑證同監聽器憑證。"
+      },
+      "soonestExpiry": {
+        "label": "最近到期",
+        "tip": "下一張憑證到期前嘅日數，以及係邊一張。"
+      },
+      "tlsHandshakes": {
+        "label": "TLS 握手",
+        "tip": "視窗內 HTTP 監聽器上完成嘅用戶端 TLS 握手。"
+      },
+      "tlsFailures": {
+        "label": "TLS 失敗",
+        "tip": "視窗內失敗嘅用戶端 TLS 握手。"
+      },
+      "loginFailures": {
+        "label": "登入失敗",
+        "tip": "視窗內失敗嘅管理 API 登入。"
+      },
+      "liveRps": {
+        "label": "每秒請求數",
+        "tip": "最近 10 秒內每秒結束嘅 HTTP 請求同 TCP 連線。"
+      },
+      "liveActive": {
+        "label": "處理緊",
+        "tip": "而家處理緊嘅 HTTP 請求加上開住嘅 TCP 連線。"
+      }
+    },
+    "chart": {
+      "open": "仲喺度填充",
+      "gap": "冇資料",
+      "total": "總計",
+      "count": "數量",
+      "share": "佔比",
+      "binRange": "{{from}} 至 {{to}}",
+      "legend": "圖例",
+      "showTable": "顯示資料表",
+      "hideTable": "隱藏資料表",
+      "tableTip": "以表格形式顯示或者隱藏呢個圖表背後嘅數值。",
+      "openHistory": "喺記錄入面開啟",
+      "openHistoryTip": "喺記錄分頁入面開啟相符嘅記錄，用相同嘅視窗同篩選條件。",
+      "loadingTip": "載入緊圖表資料。",
+      "helpSelect": "按 Enter 或者點擊某個時間組，就可以喺記錄入面開啟佢嘅記錄。",
+      "helpWindow": "喺時間組上拖曳，或者喺第一個同最後一個時間組上面按空白鍵，就可以縮放到自訂視窗。",
+      "helpMove": "用方向鍵喺時間組之間移動。"
+    },
+    "share": {
+      "label": "分享",
+      "pageLabel": "分享呢個檢視",
+      "copyLink": "複製呢個檢視嘅連結",
+      "copyLinkTip": "複製一個連結，開啟後會用相同範圍同篩選條件顯示呢個檢視。",
+      "copyPinned": "複製呢個確切視窗嘅連結",
+      "copyPinnedTip": "複製一個永遠顯示而家熒幕上視窗嘅連結，而唔係會隨時間移動嘅範圍。",
+      "copied": "連結已複製",
+      "copyFailed": "無法複製連結",
+      "csv": "下載 CSV",
+      "csvTip": "將呢個圖表背後嘅數值下載成 CSV 檔案。"
+    },
+    "empty": {
+      "disabledTitle": "分析記錄已關閉",
+      "disabled": "喺設定入面開啟 Analytics.Enable，就可以為呢啲圖表記錄流量。",
+      "disabledBanner": "分析記錄已關閉，所以唔會記錄新嘅流量。",
+      "openSettings": "開啟設定",
+      "openSettingsTip": "開啟設定頁面。",
+      "unavailableTitle": "分析無法使用",
+      "unavailable": "呢個伺服器冇分析路由。請將佢升級到 Switchboard 7 或以上版本。",
+      "notApplicableTitle": "唔適用",
+      "notApplicable": "呢個圖表唔適用於目前嘅篩選條件。",
+      "noDataTitle": "呢個視窗內冇記錄",
+      "noData": "冇請求或連線符合該範圍同篩選條件。請擴大範圍或者移除篩選條件。",
+      "partial": "呢個視窗有一部分早過已儲存嘅記錄，所以可能欠咗一啲時間組。"
+    }
   }
 }

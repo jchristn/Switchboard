@@ -16,6 +16,7 @@ import { useApp } from '../../context/AppContext';
 import { Badge, PageHeader } from '../ui';
 import { copyText } from '../ui/CopyButton';
 import HistoryView from './HistoryView';
+import ManagementHistoryView from './ManagementHistoryView';
 import AnalyticsToolbar from '../analytics/AnalyticsToolbar';
 import AnalyticsViewSelect from '../analytics/AnalyticsViewSelect';
 import ShareMenu from '../analytics/ShareMenu';
@@ -39,24 +40,43 @@ import {
 import '../analytics/Analytics.css';
 
 /**
- * History tabs with a panel. The TCP Sessions tab (F11.6, `tcp-sessions`) and the Management API tab (F10.4,
- * `management`) are built as standalone pages first; register them here when they move in, and the view
- * selector, the route, and the click-through from TCP charts (`historyLink`) pick them up.
+ * History tabs with a panel. `adminOnly` tabs are left out of the view selector for other users; opening one
+ * anyway shows the panel's own administrators-only notice. The TCP Sessions tab (F11.6, `tcp-sessions`) is
+ * built as a standalone page first; register it here when it moves in, and the view selector, the route, and
+ * the click-through from TCP charts (`historyLink`) pick it up.
  */
 export const HISTORY_PANELS = {
-  requests: function RequestsPanel() {
-    return <HistoryView embedded />;
+  requests: {
+    adminOnly: false,
+    Panel: function RequestsPanel() {
+      return <HistoryView embedded />;
+    },
+  },
+  management: {
+    adminOnly: true,
+    Panel: function ManagementPanel() {
+      return <ManagementHistoryView embedded />;
+    },
   },
 };
 
 const HISTORY_TAB_KEYS = Object.keys(HISTORY_PANELS);
 
-export const AVAILABLE_VIEWS = [...HISTORY_TAB_KEYS, ...CHART_VIEWS];
+/** Every view with a route, in selector order. */
+export const ROUTED_VIEWS = [...HISTORY_TAB_KEYS, ...CHART_VIEWS];
+
+/** The views the selector offers this user. */
+export function availableViews(isAdmin) {
+  return ROUTED_VIEWS.filter((key) => isAdmin || !HISTORY_PANELS[key]?.adminOnly);
+}
+
+/** History tabs a chart's click-through may open (TCP buckets open `tcp-sessions` once it is registered). */
+const CLICK_THROUGH_TABS = HISTORY_TAB_KEYS.filter((key) => !HISTORY_PANELS[key].adminOnly);
 
 export default function AnalyticsView() {
   const { view } = useParams();
   const location = useLocation();
-  if (!AVAILABLE_VIEWS.includes(view)) {
+  if (!ROUTED_VIEWS.includes(view)) {
     return <Navigate to={`${ANALYTICS_BASE}/${DEFAULT_VIEW}${location.search}`} replace />;
   }
   return <AnalyticsPage view={view} />;
@@ -86,7 +106,7 @@ function ViewPlaceholder({ view, historyHref }) {
 function AnalyticsPage({ view }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { apiClient } = useAuth();
+  const { apiClient, isAdmin } = useAuth();
   const { showSuccess, showError } = useApp();
   const { params, search, setRange, setWindow, clearWindow, setFilter, clearFilters, setRefresh, setPercentile, query } =
     useAnalyticsParams();
@@ -134,7 +154,7 @@ function AnalyticsPage({ view }) {
   const catalog = catalogResult.data;
   const unavailable = isAnalyticsUnavailable(catalogResult.error);
 
-  const historyLinkFor = useCallback((selection = {}) => historyLink(params, selection, HISTORY_TAB_KEYS), [params]);
+  const historyLinkFor = useCallback((selection = {}) => historyLink(params, selection, CLICK_THROUGH_TABS), [params]);
 
   const context = useMemo(
     () => ({ view, params, query, window: timeWindow, refreshKey, track, catalog, setWindow, setFilter, setRange, historyLinkFor }),
@@ -163,7 +183,7 @@ function AnalyticsPage({ view }) {
     history ? null : { key: 'pinned', label: t('analytics.share.copyPinned'), title: t('analytics.share.copyPinnedTip'), onSelect: () => copyLink(true) },
   ];
 
-  const HistoryPanel = HISTORY_PANELS[view];
+  const HistoryPanel = HISTORY_PANELS[view]?.Panel;
   const viewTitle = t(`analytics.views.${view}.title`);
 
   return (
@@ -190,7 +210,7 @@ function AnalyticsPage({ view }) {
             view={
               <AnalyticsViewSelect
                 value={view}
-                available={AVAILABLE_VIEWS}
+                available={availableViews(isAdmin)}
                 onChange={(key) => navigate(`${ANALYTICS_BASE}/${key}${search ? `?${search}` : ''}`)}
               />
             }

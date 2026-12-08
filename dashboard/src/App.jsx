@@ -39,13 +39,13 @@ function ProtectedRoute({ children }) {
 }
 
 // Request History moved into Analytics as its first tab (AD6); the old address keeps working, query string included.
-function HistoryRedirect() {
+export function HistoryRedirect() {
   const location = useLocation();
   return <Navigate to={`/dashboard/analytics/requests${location.search}`} replace />;
 }
 
 // The Management API page moved into Analytics as an administrator tab; the old address keeps working too.
-function ManagementHistoryRedirect() {
+export function ManagementHistoryRedirect() {
   const location = useLocation();
   return <Navigate to={`/dashboard/analytics/management${location.search}`} replace />;
 }

@@ -8,7 +8,6 @@
     "groupGovern": "Gouvernance",
     "groupSystem": "Système",
     "overview": "Vue d'ensemble",
-    "history": "Historique des requêtes",
     "origins": "Serveurs d'origine",
     "endpoints": "Points de terminaison API",
     "rewrites": "Réécritures d'URL",
@@ -31,9 +30,6 @@
     "groupGovernTip": "Pages de contrôle d'accès : qui peut se connecter, quels identifiants et clés d'API existent, et quels en-têtes sont supprimés.",
     "groupSystemTip": "Configuration à l'échelle du serveur et console pour appeler directement l'API de gestion.",
     "overviewTip": "Page d'accueil : état de santé des origines, activité des requêtes au fil du temps, taux de réussite et raccourcis vers les tâches courantes.",
-    "historyTip": "Journal consultable de chaque requête proxifiée avec sa méthode, son chemin, son statut, son origine et sa durée. Cliquez sur une ligne pour afficher les détails complets de la requête et de la réponse.",
-    "managementHistory": "API d'administration",
-    "managementHistoryTip": "Qui a appelé l'API d'administration, sur quelle route et avec quel résultat. Administrateurs uniquement.",
     "observabilityTip": "Métriques en direct de la passerelle : latence, débit, taux d'erreur et état de répartition de charge par origine.",
     "originsTip": "Serveurs backend vers lesquels Switchboard transmet les requêtes. Ajoutez, modifiez ou supprimez des origines et consultez l'état de leurs vérifications d'état.",
     "endpointsTip": "Routes acceptées par la passerelle et façon dont chacune est traitée : origines associées, répartition de charge, authentification et politiques de requêtes.",
@@ -49,7 +45,9 @@
     "listeners": "Listeners",
     "listenersTip": "Liste en lecture seule des listeners HTTP et TCP exécutés par ce serveur, issue du fichier de paramètres : adresse, port, TLS, état d'écoute de chacun et endpoints qu'il sert.",
     "tcpEndpoints": "Points de terminaison TCP",
-    "tcpEndpointsTip": "Réservé aux administrateurs. Proxys de couche 4 : chaque point de terminaison TCP relaie les connexions acceptées par un listener TCP vers ses origines TCP."
+    "tcpEndpointsTip": "Réservé aux administrateurs. Proxys de couche 4 : chaque point de terminaison TCP relaie les connexions acceptées par un listener TCP vers ses origines TCP.",
+    "analytics": "Analytique",
+    "analyticsTip": "Trafic, latence, erreurs et connexions de chaque listener, protocole, point de terminaison et serveur d'origine, avec l'historique des requêtes comme premier onglet."
   },
   "topbar": {
     "roleAdmin": "Administrateur",
@@ -943,8 +941,6 @@
     "originsBody": "Enregistrez les serveurs backend vers lesquels Switchboard proxifie et surveillez leur état.",
     "endpointsTitle": "Points de terminaison API",
     "endpointsBody": "Définissez des groupes de routes, attachez des origines et configurez la répartition de charge pour les requêtes entrantes.",
-    "historyTitle": "Historique des requêtes",
-    "historyBody": "Inspectez les requêtes et réponses proxifiées, et analysez les échecs en détail.",
     "settingsTitle": "Paramètres",
     "settingsBody": "Réglez le serveur web, la journalisation, la base de données et d'autres configurations du serveur.",
     "apiExplorerTitle": "API Explorer",
@@ -953,7 +949,9 @@
     "skipTip": "Termine la visite maintenant. Vous pouvez la relancer depuis Visite guidée dans la barre latérale.",
     "backTip": "Revient à l'étape précédente de la visite.",
     "nextTip": "Passe à l'étape suivante de la visite.",
-    "doneTip": "Termine la visite."
+    "doneTip": "Termine la visite.",
+    "analyticsTitle": "Analytique",
+    "analyticsBody": "Des graphiques pour chaque listener et protocole, et l'historique des requêtes pour inspecter les requêtes proxifiées et analyser les échecs en détail."
   },
   "origins": {
     "title": "Serveurs d'origine",
@@ -3171,5 +3169,519 @@
     "logsOff": "Désactivé",
     "logsSummary": "Taux d'échantillonnage {{rate}}",
     "logsSummaryResets": "Taux d'échantillonnage {{rate}}, réinitialisations toujours journalisées"
+  },
+  "analytics": {
+    "title": "Analytique",
+    "subtitle": "Trafic, latence, erreurs et connexions pour chaque listener, protocole, point de terminaison et serveur d'origine.",
+    "pageTitle": "Analytique : {{view}}",
+    "mock": "Données fictives ({{scenario}})",
+    "mockTip": "Cette version de développement répond aux routes d'analytique avec des données fictives intégrées, et non avec le serveur.",
+    "viewSelect": {
+      "label": "Vue",
+      "tip": "Choisissez ce que vous voulez examiner. La période et les filtres restent inchangés."
+    },
+    "viewGroups": {
+      "history": "Historique",
+      "traffic": "Trafic",
+      "performance": "Performances",
+      "tcpOrigins": "TCP et origines",
+      "operations": "Exploitation"
+    },
+    "views": {
+      "requests": {
+        "title": "Historique des requêtes",
+        "subtitle": "Requêtes HTTP proxifiées et leurs résultats, avec le détail complet des requêtes et des réponses."
+      },
+      "tcp-sessions": {
+        "title": "Sessions TCP",
+        "subtitle": "Connexions TCP, une ligne par connexion, ouvertes et fermées."
+      },
+      "management": {
+        "title": "API d'administration",
+        "subtitle": "Appels à l'API d'administration, qui les a effectués et comment ils se sont terminés. Réservé aux administrateurs."
+      },
+      "traffic": {
+        "title": "Trafic",
+        "subtitle": "Requêtes et connexions sur chaque listener.",
+        "about": "Requêtes et connexions par listener au fil du temps, et comparaison des instances."
+      },
+      "protocols": {
+        "title": "Protocoles",
+        "subtitle": "Ce que transporte la passerelle : HTTP/1.1, HTTP/2, HTTP/3, WebSocket, SSE, gRPC et TCP.",
+        "about": "Trafic par protocole client, tunnels WebSocket, flux d'événements serveur, et protocoles négociés avec les serveurs d'origine."
+      },
+      "latency": {
+        "title": "Latence",
+        "subtitle": "Délai avant le premier octet, durée totale, durée côté origine et établissement de la connexion.",
+        "about": "Percentiles du délai avant le premier octet et de la durée totale, établissement de la connexion des deux côtés, temps passé dans Switchboard par rapport à l'attente des serveurs d'origine, et requêtes les plus lentes."
+      },
+      "errors": {
+        "title": "Erreurs",
+        "subtitle": "Erreurs client et serveur, et requêtes refusées par Switchboard.",
+        "about": "Taux d'erreur au fil du temps, codes de statut de l'origine comparés aux réponses générées par Switchboard, rejets de la passerelle, délais d'attente par type, et codes de statut gRPC."
+      },
+      "throughput": {
+        "title": "Débit",
+        "subtitle": "Octets entrants et sortants pour chaque listener et protocole.",
+        "about": "Octets par seconde par listener et protocole, tailles des requêtes et des réponses, et gros corps transmis en flux."
+      },
+      "connections": {
+        "title": "Connexions",
+        "subtitle": "Connexions ouvertes, pic et simultanées, et rotation des connexions.",
+        "about": "Connexions actives par listener, connexions simultanées au fil du temps, connexions ouvertes et fermées, et utilisation par rapport aux limites."
+      },
+      "tcp": {
+        "title": "TCP",
+        "subtitle": "Connexions sur les listeners TCP, leur issue et leurs octets.",
+        "about": "Connexions par issue, débit dans les deux sens, durée des sessions et utilisation du protocole PROXY v2."
+      },
+      "origins": {
+        "title": "Serveurs d'origine",
+        "subtitle": "État de santé, charge et latence de chaque serveur d'origine.",
+        "about": "État de santé des origines au fil du temps, charge répartie entre les origines, latence par origine, éjections et pression sur les connexions."
+      },
+      "resilience": {
+        "title": "Résilience",
+        "subtitle": "Nouvelles tentatives, basculements, éjections et affinité de session.",
+        "about": "Nouvelles tentatives, basculements et budget de tentatives, éjections passives et temporisations, et affinité de session."
+      },
+      "policies": {
+        "title": "Politiques",
+        "subtitle": "Limitation de débit, mise en cache, authentification et compression.",
+        "about": "Requêtes limitées en débit, succès et échecs du cache de réponses, échecs d'authentification par schéma, et gains de compression."
+      },
+      "hotspots": {
+        "title": "Points chauds",
+        "subtitle": "Les points de terminaison, hôtes et clients les plus sollicités, les plus lents et ceux qui échouent le plus.",
+        "about": "Principaux points de terminaison par requêtes, erreurs, latence et octets, principaux hôtes et principaux clients."
+      },
+      "instances": {
+        "title": "Instances",
+        "subtitle": "Toutes les instances Switchboard qui partagent la base de données.",
+        "about": "Disponibilité et durée de fonctionnement des instances, ressources du processus, magasin d'état partagé et capture de l'historique."
+      },
+      "security": {
+        "title": "Sécurité",
+        "subtitle": "Certificats, TLS client et connexions à l'administration.",
+        "about": "Expiration et renouvellement des certificats, négociations TLS client et échecs, et utilisation de l'API d'administration."
+      },
+      "live": {
+        "title": "En direct",
+        "subtitle": "Cette instance en ce moment, lue depuis la mémoire.",
+        "about": "Requêtes par seconde sur les 10 dernières secondes, requêtes en cours, connexions ouvertes et origines en cours de vidage."
+      }
+    },
+    "placeholder": {
+      "title": "D'autres graphiques arrivent dans cette vue",
+      "surfaces": "Graphiques prévus : {{surfaces}}",
+      "surfacesTip": "Identifiants des graphiques que le plan d'analytique place dans cette vue.",
+      "openHistory": "Ouvrir les requêtes correspondantes dans l'historique des requêtes"
+    },
+    "toolbar": {
+      "label": "Période et filtres de l'analytique",
+      "range": "Période",
+      "rangeTip": "Profondeur historique de chaque graphique et indicateur de cette vue.",
+      "rangeHourTip": "La dernière heure, en intervalles de {{minutes}} minutes.",
+      "rangeDayTip": "Les dernières 24 heures, en intervalles de {{minutes}} minutes.",
+      "rangeWeekTip": "Les 7 derniers jours, en intervalles de {{minutes}} minutes.",
+      "rangeMonthTip": "Les 30 derniers jours, en intervalles de {{minutes}} minutes.",
+      "window": "{{from}} à {{to}}",
+      "windowTip": "Une fenêtre personnalisée, définie en faisant glisser la souris sur un graphique. Supprimez-la pour revenir à la période.",
+      "clearWindow": "Supprimer la fenêtre personnalisée",
+      "percentile": "Percentile",
+      "percentileTip": "Percentile affiché par les indicateurs et graphiques de latence.",
+      "autoRefresh": "Actualisation automatique",
+      "autoRefreshTip": "Recharge cette vue périodiquement. Un rechargement est ignoré tant que le précédent est en cours.",
+      "refreshOff": "Désactivée",
+      "refreshSeconds": "Toutes les {{value}} s",
+      "refreshMinutes": "Toutes les {{value}} min",
+      "refreshTip": "Recharge maintenant chaque graphique et indicateur de cette vue.",
+      "activeFilters": "Filtres actifs",
+      "filterChip": "{{name}} : {{value}}",
+      "removeFilter": "Supprimer le filtre {{name}} : {{value}}",
+      "clearFilters": "Effacer les filtres",
+      "clearFiltersTip": "Supprime tous les filtres et conserve la période."
+    },
+    "filters": {
+      "any": "Tous",
+      "instance": "Instance",
+      "instanceTip": "Uniquement le trafic traité par une instance Switchboard.",
+      "instanceNotAlive": "{{id}} (ne répond plus)",
+      "listener": "Listener",
+      "listenerTip": "Uniquement le trafic d'un listener HTTP ou TCP.",
+      "listenerOption": "{{id}} ({{type}})",
+      "protocol": "Protocole",
+      "protocolTip": "Un seul protocole client.",
+      "endpoint": "Point de terminaison",
+      "endpointTip": "Uniquement les requêtes associées à un point de terminaison HTTP.",
+      "tcpEndpoint": "Point de terminaison TCP",
+      "tcpEndpointTip": "Uniquement les connexions relayées par un point de terminaison TCP.",
+      "origin": "Serveur d'origine",
+      "originTip": "Uniquement le trafic servi par une origine.",
+      "statusClass": "Statut",
+      "statusClassTip": "Uniquement les succès, les erreurs client ou les erreurs serveur."
+    },
+    "listenerTypes": {
+      "Http": "HTTP",
+      "Tcp": "TCP"
+    },
+    "protocols": {
+      "Http11": "HTTP/1.1",
+      "Http2": "HTTP/2",
+      "Http3": "HTTP/3",
+      "WebSocket": "WebSocket",
+      "Sse": "Événements envoyés par le serveur",
+      "Grpc": "gRPC",
+      "Tcp": "TCP",
+      "TcpProxyV2": "TCP avec PROXY v2"
+    },
+    "statusClasses": {
+      "Success": "Réussite",
+      "ClientError": "Erreur client",
+      "ServerError": "Erreur serveur"
+    },
+    "percentiles": {
+      "p50": "P50",
+      "p95": "P95",
+      "p99": "P99",
+      "p999": "P99.9",
+      "avg": "Moyenne",
+      "max": "Maximum"
+    },
+    "units": {
+      "perSecond": "{{value}}/s",
+      "ms": "{{value}} ms",
+      "seconds": "{{value}} s",
+      "days": "{{value}} jours"
+    },
+    "kpiNotes": {
+      "live": "En direct",
+      "peak": "Pic : {{value}}",
+      "errors": "{{value}} erreurs",
+      "average": "Moyenne",
+      "averageRate": "Moyenne : {{value}}",
+      "share": "{{value}} du total",
+      "hits": "{{value}} succès",
+      "errorRate": "Taux d'erreur : {{value}}",
+      "overflow": "{{value}} regroupés dans (other)",
+      "latest": "Dernière mesure",
+      "lastTenSeconds": "10 dernières secondes",
+      "notApplicable": "Non applicable avec ces filtres",
+      "failed": "Chargement impossible"
+    },
+    "kpi": {
+      "requestsHttp": {
+        "label": "Requêtes HTTP",
+        "tip": "Requêtes HTTP (y compris WebSocket, SSE et gRPC) terminées dans la fenêtre. La note indique le débit le plus élevé."
+      },
+      "connectionsTcp": {
+        "label": "Connexions TCP",
+        "tip": "Connexions sur les listeners TCP terminées dans la fenêtre. La note indique le débit le plus élevé."
+      },
+      "activeConnections": {
+        "label": "Connexions ouvertes",
+        "tip": "Connexions client ouvertes en ce moment sur tous les listeners : HTTP keep-alive, tunnels WebSocket et relais TCP."
+      },
+      "errorRate": {
+        "label": "Taux d'erreur",
+        "tip": "Erreurs client et serveur en proportion de toutes les requêtes et connexions de la fenêtre."
+      },
+      "successRate": {
+        "label": "Taux de réussite",
+        "tip": "Requêtes HTTP ayant reçu un statut inférieur à 400, en proportion de toutes les requêtes HTTP de la fenêtre."
+      },
+      "bandwidthIn": {
+        "label": "Octets entrants",
+        "tip": "Octets des corps de requête et octets TCP reçus des clients dans la fenêtre. La note indique la moyenne par seconde."
+      },
+      "bandwidthOut": {
+        "label": "Octets sortants",
+        "tip": "Octets des corps de réponse et octets TCP envoyés aux clients dans la fenêtre. La note indique la moyenne par seconde."
+      },
+      "ttfbPct": {
+        "label": "Délai avant le premier octet ({{pct}})",
+        "tip": "Temps écoulé entre l'analyse de la requête et l'envoi des en-têtes de réponse au client, à {{pct}}."
+      },
+      "totalPct": {
+        "label": "Durée totale ({{pct}})",
+        "tip": "Temps écoulé entre l'analyse de la requête et l'envoi du dernier octet, à {{pct}}."
+      },
+      "originPct": {
+        "label": "Durée côté origine ({{pct}})",
+        "tip": "Temps d'attente des en-têtes de réponse de l'origine, à {{pct}}."
+      },
+      "overheadPct": {
+        "label": "Surcoût de la passerelle ({{pct}})",
+        "tip": "Temps passé dans Switchboard (routage, politiques, attente d'une connexion), à {{pct}}."
+      },
+      "originSetup": {
+        "label": "Connexion à l'origine",
+        "tip": "Temps moyen d'ouverture d'une nouvelle connexion TCP vers une origine."
+      },
+      "busiestProtocol": {
+        "label": "Protocole le plus utilisé",
+        "tip": "Le protocole client qui totalise le plus de requêtes et de connexions dans la fenêtre."
+      },
+      "protocolsSeen": {
+        "label": "Protocoles utilisés",
+        "tip": "Protocoles client ayant du trafic dans la fenêtre."
+      },
+      "wsOpen": {
+        "label": "Tunnels WebSocket",
+        "tip": "Tunnels WebSocket ouverts en ce moment."
+      },
+      "sseOpen": {
+        "label": "Flux d'événements",
+        "tip": "Flux d'événements serveur ouverts en ce moment."
+      },
+      "grpcRequests": {
+        "label": "Appels gRPC",
+        "tip": "Appels gRPC terminés dans la fenêtre."
+      },
+      "clientErrors": {
+        "label": "Erreurs client",
+        "tip": "Réponses avec un statut de 400 à 499, et connexions TCP fermées par une réinitialisation du client, un délai d'attente ou un rejet."
+      },
+      "serverErrors": {
+        "label": "Erreurs serveur",
+        "tip": "Réponses avec un statut de 500 et plus, et connexions TCP dont l'origine a échoué ou réinitialisé la connexion."
+      },
+      "rejections": {
+        "label": "Refusées par Switchboard",
+        "tip": "Requêtes auxquelles Switchboard a répondu lui-même au lieu d'une origine : aucune route, authentification, limite de débit, filtre IP, CORS, trop volumineuse, aucune origine, délai d'attente ou maintenance."
+      },
+      "timeouts": {
+        "label": "Délais d'attente dépassés",
+        "tip": "Requêtes auxquelles Switchboard a répondu par 504 après un délai d'attente de connexion ou des en-têtes de réponse."
+      },
+      "httpBytes": {
+        "label": "Octets HTTP",
+        "tip": "Octets des corps de requête et de réponse sur les listeners HTTP dans la fenêtre."
+      },
+      "tcpBytes": {
+        "label": "Octets TCP",
+        "tip": "Octets relayés dans les deux sens sur les listeners TCP dans la fenêtre."
+      },
+      "avgResponseSize": {
+        "label": "Réponse moyenne",
+        "tip": "Taille moyenne du corps de réponse des requêtes HTTP dans la fenêtre."
+      },
+      "peakLastHour": {
+        "label": "Pic de la dernière heure",
+        "tip": "Le plus grand nombre de connexions ouvertes simultanément sur tous les listeners au cours des 60 dernières minutes."
+      },
+      "peakConcurrent": {
+        "label": "Pic de simultanéité",
+        "tip": "Le plus grand nombre de requêtes et de connexions en cours simultanément dans un intervalle de la fenêtre."
+      },
+      "avgConcurrent": {
+        "label": "Simultanéité moyenne",
+        "tip": "Nombre moyen de requêtes et de connexions en cours sur la fenêtre."
+      },
+      "opened": {
+        "label": "Connexions ouvertes",
+        "tip": "Connexions client ouvertes dans la fenêtre."
+      },
+      "closed": {
+        "label": "Connexions fermées",
+        "tip": "Connexions client fermées dans la fenêtre."
+      },
+      "tcpActive": {
+        "label": "Connexions TCP ouvertes",
+        "tip": "Connexions ouvertes en ce moment sur les listeners TCP."
+      },
+      "tcpAccepted": {
+        "label": "Connexions acceptées",
+        "tip": "Connexions sur les listeners TCP terminées dans la fenêtre. La note indique le débit le plus élevé."
+      },
+      "tcpConnectSuccess": {
+        "label": "Connexions réussies",
+        "tip": "Connexions TCP qui ont atteint une origine, en proportion de toutes les connexions de la fenêtre. Les échecs de connexion et les rejets comptent contre ce taux."
+      },
+      "tcpFailureReset": {
+        "label": "Échecs et réinitialisations",
+        "tip": "Connexions TCP qui n'ont pas atteint une origine ou se sont terminées par une réinitialisation ou un délai d'attente, en proportion de toutes les connexions."
+      },
+      "tcpBandwidthIn": {
+        "label": "Client vers origine",
+        "tip": "Octets envoyés par les clients via les listeners TCP dans la fenêtre. La note indique la moyenne par seconde."
+      },
+      "tcpBandwidthOut": {
+        "label": "Origine vers client",
+        "tip": "Octets renvoyés par les origines via les listeners TCP dans la fenêtre. La note indique la moyenne par seconde."
+      },
+      "tcpDialLatency": {
+        "label": "Latence de connexion",
+        "tip": "Temps moyen entre l'acceptation d'une connexion TCP et la connexion à l'origine."
+      },
+      "tcpSessionDuration": {
+        "label": "Durée de session",
+        "tip": "Durée de vie moyenne d'une connexion TCP."
+      },
+      "originsSeen": {
+        "label": "Serveurs d'origine",
+        "tip": "Origines ayant du trafic dans la fenêtre, plus les origines configurées."
+      },
+      "originRequests": {
+        "label": "Requêtes vers les origines",
+        "tip": "Requêtes et connexions qui ont atteint une origine dans la fenêtre."
+      },
+      "unhealthyOrigins": {
+        "label": "Défaillantes actuellement",
+        "tip": "Origines défaillantes ou éjectées lors de leur dernier échantillon."
+      },
+      "drainingOrigins": {
+        "label": "En vidage actuellement",
+        "tip": "Origines en cours de vidage sur cette instance en ce moment."
+      },
+      "retries": {
+        "label": "Nouvelles tentatives",
+        "tip": "Nouvelles tentatives vers les origines dans la fenêtre."
+      },
+      "failovers": {
+        "label": "Basculements",
+        "tip": "Requêtes déplacées vers un niveau de priorité inférieur d'origines."
+      },
+      "retryBudget": {
+        "label": "Budget de tentatives épuisé",
+        "tip": "Nouvelles tentatives refusées parce que le budget de tentatives était épuisé."
+      },
+      "ejections": {
+        "label": "Éjections",
+        "tip": "Origines retirées de la rotation par les vérifications de santé passives."
+      },
+      "affinityHitRate": {
+        "label": "Succès d'affinité",
+        "tip": "Requêtes envoyées à l'origine à laquelle leur session est épinglée, en proportion des requêtes avec affinité."
+      },
+      "rateLimited": {
+        "label": "Limitées en débit",
+        "tip": "Requêtes refusées par une limite de débit de point de terminaison."
+      },
+      "cacheHitRatio": {
+        "label": "Taux de succès du cache",
+        "tip": "Réponses servies depuis le cache de réponses, en proportion des succès et échecs du cache."
+      },
+      "authFailures": {
+        "label": "Échecs d'authentification",
+        "tip": "Requêtes refusées par l'authentification par clé API, JWT ou rappel."
+      },
+      "compressed": {
+        "label": "Réponses compressées",
+        "tip": "Réponses que Switchboard a compressées pour le client."
+      },
+      "endpointsSeen": {
+        "label": "Points de terminaison",
+        "tip": "Points de terminaison ayant du trafic dans la fenêtre, plus les points de terminaison configurés."
+      },
+      "busiestEndpoint": {
+        "label": "Point de terminaison le plus sollicité",
+        "tip": "Le point de terminaison qui reçoit le plus de requêtes dans la fenêtre."
+      },
+      "slowestEndpoint": {
+        "label": "Point de terminaison le plus lent",
+        "tip": "Le point de terminaison dont la durée totale à {{pct}} est la plus élevée dans la fenêtre."
+      },
+      "errorEndpoint": {
+        "label": "Le plus d'erreurs",
+        "tip": "Le point de terminaison dont le taux d'erreur est le plus élevé dans la fenêtre."
+      },
+      "seriesCount": {
+        "label": "Séries",
+        "tip": "Combinaisons distinctes de listener, protocole, point de terminaison, origine et statut enregistrées dans la fenêtre."
+      },
+      "instances": {
+        "label": "Instances",
+        "tip": "Instances Switchboard ayant enregistré du trafic dans la fenêtre."
+      },
+      "instancesAlive": {
+        "label": "Actives",
+        "tip": "Instances ayant transmis leurs données d'analytique au cours des deux derniers intervalles d'envoi."
+      },
+      "cpu": {
+        "label": "CPU",
+        "tip": "Utilisation moyenne du CPU par le processus sur l'ensemble des instances pendant la fenêtre."
+      },
+      "workingSet": {
+        "label": "Mémoire",
+        "tip": "Espace de travail du processus de toutes les instances lors du dernier échantillon."
+      },
+      "storedBytes": {
+        "label": "Stockage de l'analytique",
+        "tip": "Taille approximative des tables d'analytique dans la base de données."
+      },
+      "certificates": {
+        "label": "Certificats",
+        "tip": "Certificats détenus par Switchboard : certificats ACME et certificats de listener."
+      },
+      "soonestExpiry": {
+        "label": "Prochaine expiration",
+        "tip": "Nombre de jours avant l'expiration du prochain certificat, et lequel."
+      },
+      "tlsHandshakes": {
+        "label": "Négociations TLS",
+        "tip": "Négociations TLS client terminées sur les listeners HTTP dans la fenêtre."
+      },
+      "tlsFailures": {
+        "label": "Échecs TLS",
+        "tip": "Négociations TLS client ayant échoué dans la fenêtre."
+      },
+      "loginFailures": {
+        "label": "Connexions échouées",
+        "tip": "Connexions échouées à l'API d'administration dans la fenêtre."
+      },
+      "liveRps": {
+        "label": "Requêtes par seconde",
+        "tip": "Requêtes HTTP et connexions TCP terminées par seconde sur les 10 dernières secondes."
+      },
+      "liveActive": {
+        "label": "En cours",
+        "tip": "Requêtes HTTP en cours plus connexions TCP ouvertes en ce moment."
+      }
+    },
+    "chart": {
+      "open": "en cours de remplissage",
+      "gap": "aucune donnée",
+      "total": "Total",
+      "count": "Nombre",
+      "share": "Part",
+      "binRange": "{{from}} à {{to}}",
+      "legend": "Légende",
+      "showTable": "Afficher le tableau de données",
+      "hideTable": "Masquer le tableau de données",
+      "tableTip": "Affiche ou masque sous forme de tableau les valeurs de ce graphique.",
+      "openHistory": "Ouvrir dans l'historique",
+      "openHistoryTip": "Ouvre les enregistrements correspondants dans l'onglet d'historique, avec la même fenêtre et les mêmes filtres.",
+      "loadingTip": "Chargement des données du graphique.",
+      "helpSelect": "Appuyez sur Entrée ou cliquez sur un intervalle pour ouvrir ses enregistrements dans l'historique.",
+      "helpWindow": "Faites glisser sur plusieurs intervalles, ou appuyez sur Espace sur le premier et le dernier intervalle, pour zoomer sur une fenêtre personnalisée.",
+      "helpMove": "Utilisez les touches fléchées pour passer d'un intervalle à l'autre."
+    },
+    "share": {
+      "label": "Partager",
+      "pageLabel": "Partager cette vue",
+      "copyLink": "Copier le lien de cette vue",
+      "copyLinkTip": "Copie un lien qui ouvre cette vue avec la même période et les mêmes filtres.",
+      "copyPinned": "Copier le lien de cette fenêtre exacte",
+      "copyPinnedTip": "Copie un lien qui affiche toujours la fenêtre actuellement à l'écran, et non une période qui évolue avec le temps.",
+      "copied": "Lien copié",
+      "copyFailed": "Impossible de copier le lien",
+      "csv": "Télécharger en CSV",
+      "csvTip": "Télécharge les valeurs de ce graphique sous forme de fichier CSV."
+    },
+    "empty": {
+      "disabledTitle": "L'enregistrement de l'analytique est désactivé",
+      "disabled": "Activez Analytics.Enable dans les paramètres pour enregistrer le trafic de ces graphiques.",
+      "disabledBanner": "L'enregistrement de l'analytique est désactivé : le nouveau trafic n'est donc pas enregistré.",
+      "openSettings": "Ouvrir les paramètres",
+      "openSettingsTip": "Ouvre la page des paramètres.",
+      "unavailableTitle": "L'analytique n'est pas disponible",
+      "unavailable": "Ce serveur ne dispose pas des routes d'analytique. Mettez-le à niveau vers Switchboard 7 ou une version ultérieure.",
+      "notApplicableTitle": "Non applicable",
+      "notApplicable": "Ce graphique ne s'applique pas aux filtres actuels.",
+      "noDataTitle": "Rien n'a été enregistré dans cette fenêtre",
+      "noData": "Aucune requête ni connexion ne correspond à la période et aux filtres. Élargissez la période ou supprimez un filtre.",
+      "partial": "Une partie de cette fenêtre est plus ancienne que l'historique conservé, certains intervalles peuvent donc manquer."
+    }
   }
 }

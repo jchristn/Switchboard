@@ -192,7 +192,11 @@ ManagementHistoryDetailModal.propTypes = {
   onViewJson: PropTypes.func,
 };
 
-function ManagementHistoryView() {
+/**
+ * Management API history. On its own it has a page header; inside Analytics (`embedded`, the `management` tab)
+ * the Analytics page header and toolbar sit above it instead.
+ */
+function ManagementHistoryView({ embedded = false }) {
   const { t } = useTranslation();
   const fmt = useFormatters();
   const { apiClient, isAdmin } = useAuth();
@@ -406,7 +410,7 @@ function ManagementHistoryView() {
   if (!isAdmin) {
     return (
       <div className="view history-view">
-        <PageHeader title={t('managementHistory.title')} subtitle={t('managementHistory.subtitle')} />
+        {embedded ? null : <PageHeader title={t('managementHistory.title')} subtitle={t('managementHistory.subtitle')} />}
         <EmptyState message={t('managementHistory.adminOnly')} hint={t('managementHistory.adminOnlyHint')} />
       </div>
     );
@@ -414,7 +418,7 @@ function ManagementHistoryView() {
 
   return (
     <div className="view history-view">
-      <PageHeader title={t('managementHistory.title')} subtitle={t('managementHistory.subtitle')} />
+      {embedded ? null : <PageHeader title={t('managementHistory.title')} subtitle={t('managementHistory.subtitle')} />}
 
       <div className="history-chart" title={t('managementHistory.chartTip')}>
         <ActivityChart
@@ -590,5 +594,9 @@ function ManagementHistoryView() {
     </div>
   );
 }
+
+ManagementHistoryView.propTypes = {
+  embedded: PropTypes.bool,
+};
 
 export default ManagementHistoryView;

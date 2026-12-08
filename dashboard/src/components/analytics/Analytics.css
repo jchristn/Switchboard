@@ -437,6 +437,22 @@
     display: none;
   }
 
+  /* The range takes a row of its own, its four options sharing the width. */
+  .sb-an-field--range {
+    flex-basis: 100%;
+  }
+
+  .sb-an-field--range .sb-segmented {
+    display: flex;
+    width: 100%;
+  }
+
+  .sb-an-field--range .sb-segmented__option {
+    flex: 1 1 0;
+    min-width: 0;
+    padding-inline: var(--spacing-1);
+  }
+
   .sb-an-kpis {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--spacing-3);

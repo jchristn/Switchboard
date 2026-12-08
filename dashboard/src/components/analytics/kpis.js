@@ -17,6 +17,7 @@ import {
   scopedProtocols,
   windowQuery,
 } from '../../utils/analytics';
+import { MISSING_VALUE } from '../../hooks/useAnalyticsFormat';
 
 const PCT_FIELD = { p50: 'p50', p95: 'p95', p99: 'p99', p999: 'p999', avg: 'avg', max: 'max' };
 
@@ -89,7 +90,7 @@ const TILES = {
     read: (r, x) => {
       const rate = totals(r.http)?.errorRate;
       return {
-        value: rate === null || rate === undefined ? '—' : x.f.share(1 - rate),
+        value: rate === null || rate === undefined ? MISSING_VALUE : x.f.share(1 - rate),
         tone: rate > 0.05 ? 'danger' : rate > 0.01 ? 'warning' : 'success',
         note: x.errors(totals(r.http)),
       };
@@ -141,7 +142,7 @@ export const VIEW_KPIS = {
           const top = (r.protocols?.rows ?? []).find((row) => !row.other);
           return top
             ? { value: x.t(`analytics.protocols.${top.value}`, { defaultValue: top.value }), note: x.t('analytics.kpiNotes.share', { value: x.f.share(top.sharePercent / 100) }) }
-            : { value: '—' };
+            : { value: MISSING_VALUE };
         },
       },
       {
@@ -192,7 +193,7 @@ export const VIEW_KPIS = {
         request: 'http',
         read: (r, x) => {
           const data = totals(r.http);
-          return { value: data?.count ? x.f.bytes(data.bytesOut / data.count) : '—' };
+          return { value: data?.count ? x.f.bytes(data.bytesOut / data.count) : MISSING_VALUE };
         },
       },
     ],
@@ -243,7 +244,7 @@ export const VIEW_KPIS = {
         request: 'outcomes',
         read: (r, x) => {
           const total = r.outcomes?.totalCount ?? 0;
-          if (!total) return { value: '—' };
+          if (!total) return { value: MISSING_VALUE };
           const failed = (rowValue(r.outcomes, 'DialFailure')?.count ?? 0) + (rowValue(r.outcomes, 'Rejected')?.count ?? 0);
           const rate = 1 - failed / total;
           return { value: x.f.share(rate), tone: rate < 0.95 ? 'danger' : rate < 0.99 ? 'warning' : 'success' };
@@ -254,7 +255,7 @@ export const VIEW_KPIS = {
         request: 'outcomes',
         read: (r, x) => {
           const total = r.outcomes?.totalCount ?? 0;
-          if (!total) return { value: '—' };
+          if (!total) return { value: MISSING_VALUE };
           const bad = (rowValue(r.outcomes, 'DialFailure')?.count ?? 0) + (rowValue(r.outcomes, 'ResetOrTimeout')?.count ?? 0);
           return { value: x.f.share(bad / total), tone: bad / total > 0.05 ? 'danger' : bad / total > 0.01 ? 'warning' : 'neutral' };
         },
@@ -316,7 +317,7 @@ export const VIEW_KPIS = {
         read: (r, x) => {
           const hits = counterTotal(r.hits) ?? 0;
           const misses = counterTotal(r.misses) ?? 0;
-          return { value: hits + misses ? x.f.share(hits / (hits + misses)) : '—' };
+          return { value: hits + misses ? x.f.share(hits / (hits + misses)) : MISSING_VALUE };
         },
       },
     ],
@@ -339,7 +340,7 @@ export const VIEW_KPIS = {
         read: (r, x) => {
           const hits = counterTotal(r.cacheHits) ?? 0;
           const misses = counterTotal(r.cacheMisses) ?? 0;
-          return { value: hits + misses ? x.f.share(hits / (hits + misses)) : '—', note: x.t('analytics.kpiNotes.hits', { value: x.f.count(hits) }) };
+          return { value: hits + misses ? x.f.share(hits / (hits + misses)) : MISSING_VALUE, note: x.t('analytics.kpiNotes.hits', { value: x.f.count(hits) }) };
         },
       },
       {
@@ -364,7 +365,7 @@ export const VIEW_KPIS = {
         request: 'busiest',
         read: (r, x) => {
           const row = (r.busiest?.rows ?? []).find((entry) => !entry.other);
-          return row ? { value: row.value, mono: true, note: x.t('analytics.kpiNotes.share', { value: x.f.share(row.sharePercent / 100) }) } : { value: '—' };
+          return row ? { value: row.value, mono: true, note: x.t('analytics.kpiNotes.share', { value: x.f.share(row.sharePercent / 100) }) } : { value: MISSING_VALUE };
         },
       },
       {
@@ -373,7 +374,7 @@ export const VIEW_KPIS = {
         percentile: true,
         read: (r, x) => {
           const row = (r.slowest?.rows ?? []).find((entry) => !entry.other);
-          return row ? { value: row.value, mono: true, note: x.f.latency(pctOf(row.latency, x.pct)) } : { value: '—' };
+          return row ? { value: row.value, mono: true, note: x.f.latency(pctOf(row.latency, x.pct)) } : { value: MISSING_VALUE };
         },
       },
       {
@@ -381,7 +382,7 @@ export const VIEW_KPIS = {
         request: 'failing',
         read: (r, x) => {
           const row = (r.failing?.rows ?? []).find((entry) => !entry.other);
-          return row ? { value: row.value, mono: true, note: x.t('analytics.kpiNotes.errorRate', { value: x.f.share(row.errorRate) }) } : { value: '—' };
+          return row ? { value: row.value, mono: true, note: x.t('analytics.kpiNotes.errorRate', { value: x.f.share(row.errorRate) }) } : { value: MISSING_VALUE };
         },
       },
       {
@@ -435,7 +436,7 @@ export const VIEW_KPIS = {
         request: 'certificates',
         read: (r, x) => {
           const days = (r.certificates?.series ?? []).map((entry) => lastReading(entry)).filter((value) => value !== null);
-          if (!days.length) return { value: '—' };
+          if (!days.length) return { value: MISSING_VALUE };
           const soonest = Math.min(...days);
           const which = (r.certificates.series ?? []).find((entry) => lastReading(entry) === soonest);
           return { value: x.f.days(soonest), tone: soonest < 14 ? 'danger' : soonest < 30 ? 'warning' : 'success', note: which?.value ?? null };

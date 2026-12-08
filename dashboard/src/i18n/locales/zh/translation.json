@@ -8,7 +8,6 @@
     "groupGovern": "治理",
     "groupSystem": "系统",
     "overview": "概览",
-    "history": "请求历史",
     "origins": "源服务器",
     "endpoints": "API 端点",
     "rewrites": "URL 重写",
@@ -31,9 +30,6 @@
     "groupGovernTip": "用于访问控制的页面：谁可以登录、存在哪些凭据和 API 密钥，以及哪些请求头会被剥离。",
     "groupSystemTip": "服务器级配置，以及可直接调用管理 API 的控制台。",
     "overviewTip": "主页：源服务器健康状况、随时间变化的请求活动、成功率，以及常见任务的快捷入口。",
-    "historyTip": "可搜索的日志，记录每个被代理的请求的方法、路径、状态、源服务器和耗时。点击某一行可查看完整的请求和响应详情。",
-    "managementHistory": "管理 API",
-    "managementHistoryTip": "谁调用了管理 API、哪个路由以及结果如何。仅限管理员。",
     "observabilityTip": "网关的实时指标：延迟、吞吐量、错误率，以及各源服务器的负载均衡状态。",
     "originsTip": "Switchboard 转发请求的后端服务器。可添加、编辑或移除源服务器，并查看其健康检查状态。",
     "endpointsTip": "网关接受的路由及各自的处理方式：已附加的源服务器、负载均衡、身份验证和请求策略。",
@@ -49,7 +45,9 @@
     "listeners": "监听器",
     "listenersTip": "此服务器运行的 HTTP 和 TCP 监听器的只读列表，来自设置文件：地址、端口、TLS、是否正在监听，以及各自服务的端点。",
     "tcpEndpoints": "TCP 端点",
-    "tcpEndpointsTip": "仅限管理员。第 4 层代理：每个 TCP 端点将 TCP 监听器接受的连接转发到其 TCP 源服务器。"
+    "tcpEndpointsTip": "仅限管理员。第 4 层代理：每个 TCP 端点将 TCP 监听器接受的连接转发到其 TCP 源服务器。",
+    "analytics": "分析",
+    "analyticsTip": "每个监听器、协议、端点和源服务器的流量、延迟、错误和连接，第一个选项卡是请求历史。"
   },
   "topbar": {
     "roleAdmin": "管理员",
@@ -943,8 +941,6 @@
     "originsBody": "注册 Switchboard 代理的后端服务器并监控其健康状况。",
     "endpointsTitle": "API 端点",
     "endpointsBody": "定义路由组、附加源服务器，并为传入请求设置负载均衡。",
-    "historyTitle": "请求历史",
-    "historyBody": "检查代理的请求和响应，并深入分析失败情况。",
     "settingsTitle": "设置",
     "settingsBody": "调整 Web 服务器、日志、数据库及其他服务器配置。",
     "apiExplorerTitle": "API 浏览器",
@@ -953,7 +949,9 @@
     "skipTip": "立即结束导览。可从侧边栏的“开始导览”重新开始。",
     "backTip": "返回上一个导览步骤。",
     "nextTip": "转到下一个导览步骤。",
-    "doneTip": "完成导览。"
+    "doneTip": "完成导览。",
+    "analyticsTitle": "分析",
+    "analyticsBody": "每个监听器和协议的图表，以及用于检查已代理请求并深入排查失败的请求历史。"
   },
   "origins": {
     "title": "源服务器",
@@ -3171,5 +3169,519 @@
     "logsOff": "关闭",
     "logsSummary": "采样率 {{rate}}",
     "logsSummaryResets": "采样率 {{rate}},始终记录重置"
+  },
+  "analytics": {
+    "title": "分析",
+    "subtitle": "所有监听器、协议、端点和源服务器的流量、延迟、错误和连接。",
+    "pageTitle": "分析：{{view}}",
+    "mock": "模拟数据（{{scenario}}）",
+    "mockTip": "此开发构建使用内置模拟数据响应分析路由，而不是使用服务器的数据。",
+    "viewSelect": {
+      "label": "视图",
+      "tip": "选择要查看的内容。范围和筛选条件保持不变。"
+    },
+    "viewGroups": {
+      "history": "历史",
+      "traffic": "流量",
+      "performance": "性能",
+      "tcpOrigins": "TCP 和源服务器",
+      "operations": "运维"
+    },
+    "views": {
+      "requests": {
+        "title": "请求历史",
+        "subtitle": "已代理的 HTTP 请求及其结果，包含完整的请求和响应详情。"
+      },
+      "tcp-sessions": {
+        "title": "TCP 会话",
+        "subtitle": "TCP 连接，每个连接一行，包括已打开和已关闭的连接。"
+      },
+      "management": {
+        "title": "管理 API",
+        "subtitle": "对管理 API 的调用、调用者以及结束方式。仅限管理员。"
+      },
+      "traffic": {
+        "title": "流量",
+        "subtitle": "每个监听器上的请求和连接。",
+        "about": "按监听器统计的请求和连接随时间的变化，以及各实例之间的对比。"
+      },
+      "protocols": {
+        "title": "协议",
+        "subtitle": "网关承载的内容：HTTP/1.1、HTTP/2、HTTP/3、WebSocket、SSE、gRPC 和 TCP。",
+        "about": "按客户端协议统计的流量、WebSocket 隧道、服务器发送事件流，以及与源服务器协商的协议。"
+      },
+      "latency": {
+        "title": "延迟",
+        "subtitle": "首字节时间、总时间、源服务器时间和连接建立。",
+        "about": "首字节时间和总时间的百分位数、两端的连接建立、在 Switchboard 中的时间与等待源服务器的时间对比，以及最慢的请求。"
+      },
+      "errors": {
+        "title": "错误",
+        "subtitle": "客户端和服务器错误，以及被 Switchboard 拒绝的请求。",
+        "about": "错误率随时间的变化、源服务器状态码与 Switchboard 生成的响应对比、网关拒绝、按类型统计的超时，以及 gRPC 状态码。"
+      },
+      "throughput": {
+        "title": "吞吐量",
+        "subtitle": "每个监听器和协议上的入站和出站字节数。",
+        "about": "按监听器和协议统计的每秒字节数、请求和响应大小，以及以流方式传输的大请求体。"
+      },
+      "connections": {
+        "title": "连接",
+        "subtitle": "已打开、峰值和并发连接，以及连接变动。",
+        "about": "每个监听器的活动连接、并发连接随时间的变化、已打开和已关闭的连接，以及相对于限制的使用情况。"
+      },
+      "tcp": {
+        "title": "TCP",
+        "subtitle": "TCP 监听器上的连接、结束方式及其字节数。",
+        "about": "按结果统计的连接、双向吞吐量、会话时长，以及 PROXY v2 协议的使用情况。"
+      },
+      "origins": {
+        "title": "源服务器",
+        "subtitle": "每个源服务器的健康状况、负载和延迟。",
+        "about": "源服务器健康状况随时间的变化、各源服务器的负载、按源服务器统计的延迟、剔除和连接压力。"
+      },
+      "resilience": {
+        "title": "弹性",
+        "subtitle": "重试、故障转移、剔除和会话亲和性。",
+        "about": "重试、故障转移和重试预算、被动剔除和退避，以及会话亲和性。"
+      },
+      "policies": {
+        "title": "策略",
+        "subtitle": "速率限制、缓存、身份验证和压缩。",
+        "about": "被速率限制的请求、响应缓存的命中和未命中、按方案统计的身份验证失败，以及压缩节省量。"
+      },
+      "hotspots": {
+        "title": "热点",
+        "subtitle": "最繁忙、最慢和失败最多的端点、主机和客户端。",
+        "about": "按请求、错误、延迟和字节数排名靠前的端点，以及排名靠前的主机和客户端。"
+      },
+      "instances": {
+        "title": "实例",
+        "subtitle": "共享数据库的每个 Switchboard 实例。",
+        "about": "实例的就绪状态和运行时间、进程资源、共享状态存储，以及历史记录捕获。"
+      },
+      "security": {
+        "title": "安全",
+        "subtitle": "证书、客户端 TLS 和管理登录。",
+        "about": "证书到期和续期、客户端 TLS 握手及失败，以及管理 API 的使用情况。"
+      },
+      "live": {
+        "title": "实时",
+        "subtitle": "此实例的当前状态，读取自内存。",
+        "about": "最近 10 秒的每秒请求数、处理中的请求、打开的连接，以及当前正在排空的源服务器。"
+      }
+    },
+    "placeholder": {
+      "title": "此视图将增加更多图表",
+      "surfaces": "计划的图表：{{surfaces}}",
+      "surfacesTip": "分析计划放在此视图上的图表标识符。",
+      "openHistory": "在请求历史中打开匹配的请求"
+    },
+    "toolbar": {
+      "label": "分析范围和筛选条件",
+      "range": "范围",
+      "rangeTip": "此视图上每个图表和图块回溯的时间长度。",
+      "rangeHourTip": "最近 60 分钟，按 {{minutes}} 分钟分桶。",
+      "rangeDayTip": "最近 24 小时，按 {{minutes}} 分钟分桶。",
+      "rangeWeekTip": "最近 7 天，按 {{minutes}} 分钟分桶。",
+      "rangeMonthTip": "最近 30 天，按 {{minutes}} 分钟分桶。",
+      "window": "{{from}} 至 {{to}}",
+      "windowTip": "通过在图表上拖动设置的自定义窗口。移除它即可返回该范围。",
+      "clearWindow": "移除自定义窗口",
+      "percentile": "百分位数",
+      "percentileTip": "延迟图块和图表显示的百分位数。",
+      "autoRefresh": "自动刷新",
+      "autoRefreshTip": "定期重新加载此视图。上一次重新加载仍在进行时会跳过本次重新加载。",
+      "refreshOff": "关闭",
+      "refreshSeconds": "每 {{value}} 秒",
+      "refreshMinutes": "每 {{value}} 分钟",
+      "refreshTip": "立即重新加载此视图上的每个图表和图块。",
+      "activeFilters": "生效的筛选条件",
+      "filterChip": "{{name}}：{{value}}",
+      "removeFilter": "移除筛选条件 {{name}}：{{value}}",
+      "clearFilters": "清除筛选条件",
+      "clearFiltersTip": "移除所有筛选条件并保留范围。"
+    },
+    "filters": {
+      "any": "任意",
+      "instance": "实例",
+      "instanceTip": "仅限某一个 Switchboard 实例处理的流量。",
+      "instanceNotAlive": "{{id}}（未上报）",
+      "listener": "监听器",
+      "listenerTip": "仅限某一个 HTTP 或 TCP 监听器上的流量。",
+      "listenerOption": "{{id}}（{{type}}）",
+      "protocol": "协议",
+      "protocolTip": "仅限某一种客户端协议。",
+      "endpoint": "端点",
+      "endpointTip": "仅限某一个 HTTP 端点匹配的请求。",
+      "tcpEndpoint": "TCP 端点",
+      "tcpEndpointTip": "仅限某一个 TCP 端点中继的连接。",
+      "origin": "源服务器",
+      "originTip": "仅限某一个源服务器提供服务的流量。",
+      "statusClass": "状态",
+      "statusClassTip": "仅限成功、客户端错误或服务器错误。"
+    },
+    "listenerTypes": {
+      "Http": "HTTP",
+      "Tcp": "TCP"
+    },
+    "protocols": {
+      "Http11": "HTTP/1.1",
+      "Http2": "HTTP/2",
+      "Http3": "HTTP/3",
+      "WebSocket": "WebSocket",
+      "Sse": "服务器发送事件",
+      "Grpc": "gRPC",
+      "Tcp": "TCP",
+      "TcpProxyV2": "带 PROXY v2 的 TCP"
+    },
+    "statusClasses": {
+      "Success": "成功",
+      "ClientError": "客户端错误",
+      "ServerError": "服务器错误"
+    },
+    "percentiles": {
+      "p50": "P50",
+      "p95": "P95",
+      "p99": "P99",
+      "p999": "P99.9",
+      "avg": "平均值",
+      "max": "最大值"
+    },
+    "units": {
+      "perSecond": "{{value}}/秒",
+      "ms": "{{value}} 毫秒",
+      "seconds": "{{value}} 秒",
+      "days": "{{value}} 天"
+    },
+    "kpiNotes": {
+      "live": "当前实时",
+      "peak": "峰值 {{value}}",
+      "errors": "{{value}} 个错误",
+      "average": "平均值",
+      "averageRate": "平均 {{value}}",
+      "share": "占总数的 {{value}}",
+      "hits": "{{value}} 次命中",
+      "errorRate": "错误率 {{value}}",
+      "overflow": "{{value}} 已合并到 (other)",
+      "latest": "最新读数",
+      "lastTenSeconds": "最近 10 秒",
+      "notApplicable": "不适用于这些筛选条件",
+      "failed": "无法加载"
+    },
+    "kpi": {
+      "requestsHttp": {
+        "label": "HTTP 请求",
+        "tip": "窗口内完成的 HTTP 请求（包括 WebSocket、SSE 和 gRPC）。备注为最繁忙时的速率。"
+      },
+      "connectionsTcp": {
+        "label": "TCP 连接",
+        "tip": "窗口内结束的 TCP 监听器连接。备注为最繁忙时的速率。"
+      },
+      "activeConnections": {
+        "label": "打开的连接",
+        "tip": "当前每个监听器上打开的客户端连接：HTTP keep-alive、WebSocket 隧道和 TCP 中继。"
+      },
+      "errorRate": {
+        "label": "错误率",
+        "tip": "客户端和服务器错误占窗口内所有请求和连接的比例。"
+      },
+      "successRate": {
+        "label": "成功率",
+        "tip": "响应状态低于 400 的 HTTP 请求占窗口内所有 HTTP 请求的比例。"
+      },
+      "bandwidthIn": {
+        "label": "入站字节",
+        "tip": "窗口内来自客户端的请求体字节和 TCP 字节。备注为每秒平均值。"
+      },
+      "bandwidthOut": {
+        "label": "出站字节",
+        "tip": "窗口内发往客户端的响应体字节和 TCP 字节。备注为每秒平均值。"
+      },
+      "ttfbPct": {
+        "label": "{{pct}} 首字节时间",
+        "tip": "从请求被解析到响应头发送给客户端的时间，取 {{pct}}。"
+      },
+      "totalPct": {
+        "label": "{{pct}} 总时间",
+        "tip": "从请求被解析到最后一个字节发出的时间，取 {{pct}}。"
+      },
+      "originPct": {
+        "label": "{{pct}} 源服务器时间",
+        "tip": "等待源服务器返回响应头的时间，取 {{pct}}。"
+      },
+      "overheadPct": {
+        "label": "{{pct}} 网关开销",
+        "tip": "在 Switchboard 中花费的时间（路由、策略、等待连接），取 {{pct}}。"
+      },
+      "originSetup": {
+        "label": "源服务器连接",
+        "tip": "与源服务器建立新 TCP 连接的平均时间。"
+      },
+      "busiestProtocol": {
+        "label": "最繁忙的协议",
+        "tip": "窗口内请求和连接最多的客户端协议。"
+      },
+      "protocolsSeen": {
+        "label": "使用中的协议",
+        "tip": "窗口内有流量的客户端协议。"
+      },
+      "wsOpen": {
+        "label": "WebSocket 隧道",
+        "tip": "当前打开的 WebSocket 隧道。"
+      },
+      "sseOpen": {
+        "label": "事件流",
+        "tip": "当前打开的服务器发送事件流。"
+      },
+      "grpcRequests": {
+        "label": "gRPC 调用",
+        "tip": "窗口内完成的 gRPC 调用。"
+      },
+      "clientErrors": {
+        "label": "客户端错误",
+        "tip": "状态为 400 到 499 的响应，以及因客户端重置、超时或拒绝而关闭的 TCP 连接。"
+      },
+      "serverErrors": {
+        "label": "服务器错误",
+        "tip": "状态为 500 及以上的响应，以及源服务器失败或重置的 TCP 连接。"
+      },
+      "rejections": {
+        "label": "被 Switchboard 拒绝",
+        "tip": "由 Switchboard 自己而非源服务器应答的请求：无路由、身份验证、速率限制、IP 过滤、CORS、过大、无源服务器、超时或维护。"
+      },
+      "timeouts": {
+        "label": "超时",
+        "tip": "Switchboard 在连接或响应头超时后以 504 应答的请求。"
+      },
+      "httpBytes": {
+        "label": "HTTP 字节",
+        "tip": "窗口内 HTTP 监听器上的请求体和响应体字节。"
+      },
+      "tcpBytes": {
+        "label": "TCP 字节",
+        "tip": "窗口内 TCP 监听器上双向中继的字节。"
+      },
+      "avgResponseSize": {
+        "label": "平均响应",
+        "tip": "窗口内 HTTP 请求的平均响应体大小。"
+      },
+      "peakLastHour": {
+        "label": "最近一小时的峰值",
+        "tip": "最近 60 分钟内所有监听器上同时打开的最大连接数。"
+      },
+      "peakConcurrent": {
+        "label": "并发峰值",
+        "tip": "窗口内任一时间桶中同时处理的最大请求和连接数。"
+      },
+      "avgConcurrent": {
+        "label": "平均并发",
+        "tip": "窗口内平均同时处理的请求和连接数。"
+      },
+      "opened": {
+        "label": "已打开的连接",
+        "tip": "窗口内打开的客户端连接。"
+      },
+      "closed": {
+        "label": "已关闭的连接",
+        "tip": "窗口内关闭的客户端连接。"
+      },
+      "tcpActive": {
+        "label": "打开的 TCP 连接",
+        "tip": "当前 TCP 监听器上打开的连接。"
+      },
+      "tcpAccepted": {
+        "label": "已接受的连接",
+        "tip": "窗口内结束的 TCP 监听器连接。备注为最繁忙时的速率。"
+      },
+      "tcpConnectSuccess": {
+        "label": "连接成功率",
+        "tip": "到达源服务器的 TCP 连接占窗口内所有连接的比例。拨号失败和拒绝计为失败。"
+      },
+      "tcpFailureReset": {
+        "label": "失败和重置",
+        "tip": "未能到达源服务器，或以重置或超时结束的 TCP 连接占所有连接的比例。"
+      },
+      "tcpBandwidthIn": {
+        "label": "客户端到源服务器",
+        "tip": "窗口内客户端通过 TCP 监听器发送的字节。备注为每秒平均值。"
+      },
+      "tcpBandwidthOut": {
+        "label": "源服务器到客户端",
+        "tip": "窗口内源服务器通过 TCP 监听器回传的字节。备注为每秒平均值。"
+      },
+      "tcpDialLatency": {
+        "label": "拨号延迟",
+        "tip": "从接受 TCP 连接到连上源服务器的平均时间。"
+      },
+      "tcpSessionDuration": {
+        "label": "会话时长",
+        "tip": "TCP 连接的平均存续时间。"
+      },
+      "originsSeen": {
+        "label": "源服务器",
+        "tip": "窗口内有流量的源服务器，加上已配置的源服务器。"
+      },
+      "originRequests": {
+        "label": "发往源服务器的请求",
+        "tip": "窗口内到达源服务器的请求和连接。"
+      },
+      "unhealthyOrigins": {
+        "label": "当前不健康",
+        "tip": "最新采样中不健康或被剔除的源服务器。"
+      },
+      "drainingOrigins": {
+        "label": "当前正在排空",
+        "tip": "此实例上当前正在排空的源服务器。"
+      },
+      "retries": {
+        "label": "重试",
+        "tip": "窗口内针对源服务器的重试次数。"
+      },
+      "failovers": {
+        "label": "故障转移",
+        "tip": "转移到较低优先级源服务器层级的请求。"
+      },
+      "retryBudget": {
+        "label": "重试预算已耗尽",
+        "tip": "因重试预算用完而被拒绝的重试。"
+      },
+      "ejections": {
+        "label": "剔除",
+        "tip": "被被动健康检查移出轮询的源服务器。"
+      },
+      "affinityHitRate": {
+        "label": "亲和命中",
+        "tip": "发送到其会话所绑定源服务器的请求占具有亲和性的请求的比例。"
+      },
+      "rateLimited": {
+        "label": "被速率限制",
+        "tip": "被端点速率限制拒绝的请求。"
+      },
+      "cacheHitRatio": {
+        "label": "缓存命中率",
+        "tip": "从响应缓存提供的响应占缓存命中和未命中的比例。"
+      },
+      "authFailures": {
+        "label": "身份验证失败",
+        "tip": "被 API 密钥、JWT 或回调身份验证拒绝的请求。"
+      },
+      "compressed": {
+        "label": "已压缩的响应",
+        "tip": "Switchboard 为客户端压缩的响应。"
+      },
+      "endpointsSeen": {
+        "label": "端点",
+        "tip": "窗口内有流量的端点，加上已配置的端点。"
+      },
+      "busiestEndpoint": {
+        "label": "最繁忙的端点",
+        "tip": "窗口内请求最多的端点。"
+      },
+      "slowestEndpoint": {
+        "label": "最慢的端点",
+        "tip": "窗口内 {{pct}} 总时间最高的端点。"
+      },
+      "errorEndpoint": {
+        "label": "错误最多",
+        "tip": "窗口内错误率最高的端点。"
+      },
+      "seriesCount": {
+        "label": "序列",
+        "tip": "窗口内记录的监听器、协议、端点、源服务器和状态的不同组合。"
+      },
+      "instances": {
+        "label": "实例",
+        "tip": "窗口内记录了流量的 Switchboard 实例。"
+      },
+      "instancesAlive": {
+        "label": "已上报",
+        "tip": "在最近两个刷写间隔内刷写了分析数据的实例。"
+      },
+      "cpu": {
+        "label": "CPU",
+        "tip": "窗口内各实例的进程平均 CPU 使用率。"
+      },
+      "workingSet": {
+        "label": "内存",
+        "tip": "最新采样中所有实例的进程工作集。"
+      },
+      "storedBytes": {
+        "label": "分析存储",
+        "tip": "数据库中分析表的大致大小。"
+      },
+      "certificates": {
+        "label": "证书",
+        "tip": "Switchboard 持有的证书：ACME 证书和监听器证书。"
+      },
+      "soonestExpiry": {
+        "label": "最近到期",
+        "tip": "下一个证书到期前的天数，以及是哪一个。"
+      },
+      "tlsHandshakes": {
+        "label": "TLS 握手",
+        "tip": "窗口内 HTTP 监听器上完成的客户端 TLS 握手。"
+      },
+      "tlsFailures": {
+        "label": "TLS 失败",
+        "tip": "窗口内失败的客户端 TLS 握手。"
+      },
+      "loginFailures": {
+        "label": "登录失败",
+        "tip": "窗口内失败的管理 API 登录。"
+      },
+      "liveRps": {
+        "label": "每秒请求数",
+        "tip": "最近 10 秒内每秒结束的 HTTP 请求和 TCP 连接。"
+      },
+      "liveActive": {
+        "label": "处理中",
+        "tip": "当前处理中的 HTTP 请求加上打开的 TCP 连接。"
+      }
+    },
+    "chart": {
+      "open": "仍在填充",
+      "gap": "无数据",
+      "total": "总计",
+      "count": "数量",
+      "share": "占比",
+      "binRange": "{{from}} 至 {{to}}",
+      "legend": "图例",
+      "showTable": "显示数据表",
+      "hideTable": "隐藏数据表",
+      "tableTip": "以表格形式显示或隐藏此图表背后的数值。",
+      "openHistory": "在历史中打开",
+      "openHistoryTip": "在历史选项卡中打开匹配的记录，使用相同的窗口和筛选条件。",
+      "loadingTip": "正在加载图表数据。",
+      "helpSelect": "按 Enter 或点击某个时间桶，即可在历史中打开其记录。",
+      "helpWindow": "在时间桶上拖动，或在第一个和最后一个时间桶上按空格键，即可缩放到自定义窗口。",
+      "helpMove": "使用方向键在时间桶之间移动。"
+    },
+    "share": {
+      "label": "分享",
+      "pageLabel": "分享此视图",
+      "copyLink": "复制此视图的链接",
+      "copyLinkTip": "复制一个链接，打开后显示相同范围和筛选条件的此视图。",
+      "copyPinned": "复制此确切窗口的链接",
+      "copyPinnedTip": "复制一个始终显示当前屏幕上窗口的链接，而不是随时间移动的范围。",
+      "copied": "链接已复制",
+      "copyFailed": "无法复制链接",
+      "csv": "下载 CSV",
+      "csvTip": "将此图表背后的数值下载为 CSV 文件。"
+    },
+    "empty": {
+      "disabledTitle": "分析记录已关闭",
+      "disabled": "在设置中开启 Analytics.Enable，以记录这些图表所用的流量。",
+      "disabledBanner": "分析记录已关闭，因此不会记录新的流量。",
+      "openSettings": "打开设置",
+      "openSettingsTip": "打开设置页面。",
+      "unavailableTitle": "分析不可用",
+      "unavailable": "此服务器没有分析路由。请将其升级到 Switchboard 7 或更高版本。",
+      "notApplicableTitle": "不适用",
+      "notApplicable": "此图表不适用于当前的筛选条件。",
+      "noDataTitle": "此窗口内没有任何记录",
+      "noData": "没有请求或连接符合该范围和筛选条件。请扩大范围或移除筛选条件。",
+      "partial": "此窗口的一部分早于已存储的历史记录，因此可能缺少一些时间桶。"
+    }
   }
 }

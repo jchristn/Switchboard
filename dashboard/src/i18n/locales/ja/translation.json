@@ -8,7 +8,6 @@
     "groupGovern": "ガバナンス",
     "groupSystem": "システム",
     "overview": "概要",
-    "history": "リクエスト履歴",
     "origins": "オリジンサーバー",
     "endpoints": "APIエンドポイント",
     "rewrites": "URLリライト",
@@ -31,9 +30,6 @@
     "groupGovernTip": "アクセス制御のページです。サインインできるユーザー、存在する認証情報とAPIキー、削除されるヘッダーを管理します。",
     "groupSystemTip": "サーバー全体の設定と、管理APIを直接呼び出すためのコンソールです。",
     "overviewTip": "ホームページです。オリジンのヘルス状況、時間経過に伴うリクエスト状況、成功率、よく使う作業へのショートカットを表示します。",
-    "historyTip": "プロキシされたすべてのリクエストを、メソッド、パス、ステータス、オリジン、所要時間とともに検索できるログです。行をクリックすると、リクエストとレスポンスの詳細を表示します。",
-    "managementHistory": "管理 API",
-    "managementHistoryTip": "管理 API を誰が、どのルートで呼び出し、結果がどうだったか。管理者のみ。",
     "observabilityTip": "ゲートウェイのライブメトリクスです。レイテンシ、スループット、エラー率、オリジンごとのロードバランシング状態を表示します。",
     "originsTip": "Switchboard がリクエストを転送するバックエンドサーバーです。オリジンの追加、編集、削除と、ヘルスチェックの状態確認ができます。",
     "endpointsTip": "ゲートウェイが受け付けるルートと、その処理方法です。割り当てられたオリジン、ロードバランシング、認証、リクエストポリシーを設定します。",
@@ -49,7 +45,9 @@
     "listeners": "リスナー",
     "listenersTip": "このサーバーが実行している HTTP と TCP のリスナーの読み取り専用一覧です。設定ファイルから取得した、アドレス、ポート、TLS、リッスン中かどうか、提供しているエンドポイントを表示します。",
     "tcpEndpoints": "TCP エンドポイント",
-    "tcpEndpointsTip": "管理者専用。レイヤー 4 プロキシです。各 TCP エンドポイントは、TCP リスナーが受け付けた接続を TCP オリジンへ中継します。"
+    "tcpEndpointsTip": "管理者専用。レイヤー 4 プロキシです。各 TCP エンドポイントは、TCP リスナーが受け付けた接続を TCP オリジンへ中継します。",
+    "analytics": "アナリティクス",
+    "analyticsTip": "すべてのリスナー、プロトコル、エンドポイント、オリジンのトラフィック、レイテンシ、エラー、接続を表示します。最初のタブはリクエスト履歴です。"
   },
   "topbar": {
     "roleAdmin": "管理者",
@@ -943,8 +941,6 @@
     "originsBody": "Switchboard がプロキシするバックエンドサーバーを登録し、その状態を監視します。",
     "endpointsTitle": "APIエンドポイント",
     "endpointsBody": "ルートグループを定義し、オリジンを接続し、受信リクエストの負荷分散を設定します。",
-    "historyTitle": "リクエスト履歴",
-    "historyBody": "プロキシされたリクエストとレスポンスを調査し、失敗の詳細を掘り下げます。",
     "settingsTitle": "設定",
     "settingsBody": "Web サーバー、ロギング、データベース、その他のサーバー構成を調整します。",
     "apiExplorerTitle": "APIエクスプローラー",
@@ -953,7 +949,9 @@
     "skipTip": "今すぐツアーを終了します。サイドバーのツアーを開始から再開できます。",
     "backTip": "ツアーの前のステップに戻ります。",
     "nextTip": "ツアーの次のステップに進みます。",
-    "doneTip": "ツアーを終了します。"
+    "doneTip": "ツアーを終了します。",
+    "analyticsTitle": "アナリティクス",
+    "analyticsBody": "すべてのリスナーとプロトコルのグラフに加え、リクエスト履歴でプロキシされたリクエストを確認し、障害を掘り下げて調べられます。"
   },
   "origins": {
     "title": "オリジンサーバー",
@@ -3171,5 +3169,519 @@
     "logsOff": "オフ",
     "logsSummary": "サンプルレート {{rate}}",
     "logsSummaryResets": "サンプルレート {{rate}}、リセットは常に記録"
+  },
+  "analytics": {
+    "title": "アナリティクス",
+    "subtitle": "すべてのリスナー、プロトコル、エンドポイント、オリジンにわたるトラフィック、レイテンシ、エラー、接続。",
+    "pageTitle": "アナリティクス: {{view}}",
+    "mock": "モックデータ ({{scenario}})",
+    "mockTip": "この開発ビルドは、サーバーではなく組み込みのモックデータでアナリティクスのルートに応答します。",
+    "viewSelect": {
+      "label": "ビュー",
+      "tip": "表示する内容を選択します。範囲とフィルターはそのまま維持されます。"
+    },
+    "viewGroups": {
+      "history": "履歴",
+      "traffic": "トラフィック",
+      "performance": "パフォーマンス",
+      "tcpOrigins": "TCPとオリジン",
+      "operations": "運用"
+    },
+    "views": {
+      "requests": {
+        "title": "リクエスト履歴",
+        "subtitle": "プロキシされた HTTP リクエストとその結果。リクエストとレスポンスの詳細をすべて確認できます。"
+      },
+      "tcp-sessions": {
+        "title": "TCP セッション",
+        "subtitle": "TCP 接続を1接続につき1行で表示します。開いているものも閉じたものも含みます。"
+      },
+      "management": {
+        "title": "管理 API",
+        "subtitle": "管理 API の呼び出し、実行者、終了状況。管理者のみ。"
+      },
+      "traffic": {
+        "title": "トラフィック",
+        "subtitle": "すべてのリスナーのリクエストと接続。",
+        "about": "リスナーごとのリクエストと接続の時間推移、およびインスタンス間の比較。"
+      },
+      "protocols": {
+        "title": "プロトコル",
+        "subtitle": "ゲートウェイが扱うもの: HTTP/1.1、HTTP/2、HTTP/3、WebSocket、SSE、gRPC、TCP。",
+        "about": "クライアントプロトコル別のトラフィック、WebSocket トンネル、サーバー送信イベントのストリーム、オリジンとネゴシエートされたプロトコル。"
+      },
+      "latency": {
+        "title": "レイテンシ",
+        "subtitle": "最初のバイトまでの時間、合計時間、オリジンの時間、接続確立。",
+        "about": "最初のバイトまでの時間と合計時間のパーセンタイル、両側の接続確立、Switchboard 内の時間とオリジン待ちの時間の比較、最も遅いリクエスト。"
+      },
+      "errors": {
+        "title": "エラー",
+        "subtitle": "クライアントエラーとサーバーエラー、および Switchboard が拒否したリクエスト。",
+        "about": "エラー率の時間推移、オリジンのステータスコードと Switchboard が生成したレスポンスの比較、ゲートウェイによる拒否、種類別のタイムアウト、gRPC ステータスコード。"
+      },
+      "throughput": {
+        "title": "スループット",
+        "subtitle": "すべてのリスナーとプロトコルの受信・送信バイト数。",
+        "about": "リスナーとプロトコルごとの毎秒バイト数、リクエストとレスポンスのサイズ、ストリーミングされた大きなボディ。"
+      },
+      "connections": {
+        "title": "接続",
+        "subtitle": "開いている接続、ピーク、同時接続数、接続の入れ替わり。",
+        "about": "リスナーごとのライブ接続、同時接続数の時間推移、開かれた接続と閉じられた接続、上限に対する使用状況。"
+      },
+      "tcp": {
+        "title": "TCP",
+        "subtitle": "TCP リスナーの接続、その終了状況、バイト数。",
+        "about": "結果別の接続、双方向のスループット、セッション継続時間、PROXY protocol v2 の使用状況。"
+      },
+      "origins": {
+        "title": "オリジン",
+        "subtitle": "すべてのオリジンの正常性、負荷、レイテンシ。",
+        "about": "オリジンの正常性の時間推移、オリジン間の負荷、オリジン別のレイテンシ、排除、接続の負荷状況。"
+      },
+      "resilience": {
+        "title": "耐障害性",
+        "subtitle": "リトライ、フェイルオーバー、排除、セッションアフィニティ。",
+        "about": "リトライ、フェイルオーバー、リトライ予算、パッシブ排除とバックオフ、セッションアフィニティ。"
+      },
+      "policies": {
+        "title": "ポリシー",
+        "subtitle": "レート制限、キャッシュ、認証、圧縮。",
+        "about": "レート制限されたリクエスト、レスポンスキャッシュのヒットとミス、方式別の認証失敗、圧縮による削減量。"
+      },
+      "hotspots": {
+        "title": "ホットスポット",
+        "subtitle": "最も混雑している、最も遅い、最も失敗の多いエンドポイント、ホスト、クライアント。",
+        "about": "リクエスト数、エラー、レイテンシ、バイト数の上位エンドポイント、上位ホスト、上位クライアント。"
+      },
+      "instances": {
+        "title": "インスタンス",
+        "subtitle": "データベースを共有しているすべての Switchboard インスタンス。",
+        "about": "インスタンスの準備状況と稼働時間、プロセスのリソース、共有ステートストア、履歴の取得状況。"
+      },
+      "security": {
+        "title": "セキュリティ",
+        "subtitle": "証明書、クライアント TLS、管理サインイン。",
+        "about": "証明書の有効期限と更新、クライアント TLS ハンドシェイクとその失敗、管理 API の使用状況。"
+      },
+      "live": {
+        "title": "ライブ",
+        "subtitle": "このインスタンスの現在の状態。メモリから読み取っています。",
+        "about": "過去10秒間の毎秒リクエスト数、処理中のリクエスト、開いている接続、現在ドレイン中のオリジン。"
+      }
+    },
+    "placeholder": {
+      "title": "このビューには今後さらにグラフが追加されます",
+      "surfaces": "予定されているグラフ: {{surfaces}}",
+      "surfacesTip": "アナリティクス計画でこのビューに配置されるグラフの識別子です。",
+      "openHistory": "一致するリクエストをリクエスト履歴で開く"
+    },
+    "toolbar": {
+      "label": "アナリティクスの範囲とフィルター",
+      "range": "範囲",
+      "rangeTip": "このビューのすべてのグラフとタイルをどこまで遡って表示するかを指定します。",
+      "rangeHourTip": "過去60分間を{{minutes}}分間隔で表示します。",
+      "rangeDayTip": "過去24時間を{{minutes}}分間隔で表示します。",
+      "rangeWeekTip": "過去7日間を{{minutes}}分間隔で表示します。",
+      "rangeMonthTip": "過去30日間を{{minutes}}分間隔で表示します。",
+      "window": "{{from}} から {{to}}",
+      "windowTip": "グラフ上をドラッグして設定したカスタム期間です。削除すると範囲の指定に戻ります。",
+      "clearWindow": "カスタム期間を削除",
+      "percentile": "パーセンタイル",
+      "percentileTip": "レイテンシのタイルとグラフに表示するパーセンタイルです。",
+      "autoRefresh": "自動更新",
+      "autoRefreshTip": "このビューを定期的に再読み込みします。前回の再読み込みが実行中の間はスキップされます。",
+      "refreshOff": "オフ",
+      "refreshSeconds": "{{value}}秒ごと",
+      "refreshMinutes": "{{value}}分ごと",
+      "refreshTip": "このビューのすべてのグラフとタイルを今すぐ再読み込みします。",
+      "activeFilters": "有効なフィルター",
+      "filterChip": "{{name}}: {{value}}",
+      "removeFilter": "フィルター {{name}}: {{value}} を削除",
+      "clearFilters": "フィルターをクリア",
+      "clearFiltersTip": "範囲は維持したまま、すべてのフィルターを削除します。"
+    },
+    "filters": {
+      "any": "すべて",
+      "instance": "インスタンス",
+      "instanceTip": "1つの Switchboard インスタンスが処理したトラフィックのみ。",
+      "instanceNotAlive": "{{id}} (応答なし)",
+      "listener": "リスナー",
+      "listenerTip": "1つの HTTP または TCP リスナーのトラフィックのみ。",
+      "listenerOption": "{{id}} ({{type}})",
+      "protocol": "プロトコル",
+      "protocolTip": "1つのクライアントプロトコルのみ。",
+      "endpoint": "エンドポイント",
+      "endpointTip": "1つの HTTP エンドポイントに一致したリクエストのみ。",
+      "tcpEndpoint": "TCP エンドポイント",
+      "tcpEndpointTip": "1つの TCP エンドポイントが中継した接続のみ。",
+      "origin": "オリジン",
+      "originTip": "1つのオリジンが処理したトラフィックのみ。",
+      "statusClass": "ステータス",
+      "statusClassTip": "成功、クライアントエラー、サーバーエラーのいずれかのみ。"
+    },
+    "listenerTypes": {
+      "Http": "HTTP",
+      "Tcp": "TCP"
+    },
+    "protocols": {
+      "Http11": "HTTP/1.1",
+      "Http2": "HTTP/2",
+      "Http3": "HTTP/3",
+      "WebSocket": "WebSocket",
+      "Sse": "サーバー送信イベント",
+      "Grpc": "gRPC",
+      "Tcp": "TCP",
+      "TcpProxyV2": "TCP (PROXY v2 付き)"
+    },
+    "statusClasses": {
+      "Success": "成功",
+      "ClientError": "クライアントエラー",
+      "ServerError": "サーバーエラー"
+    },
+    "percentiles": {
+      "p50": "P50",
+      "p95": "P95",
+      "p99": "P99",
+      "p999": "P99.9",
+      "avg": "平均",
+      "max": "最大"
+    },
+    "units": {
+      "perSecond": "{{value}}/秒",
+      "ms": "{{value}} ms",
+      "seconds": "{{value}}秒",
+      "days": "{{value}}日"
+    },
+    "kpiNotes": {
+      "live": "現在",
+      "peak": "ピーク {{value}}",
+      "errors": "エラー {{value}} 件",
+      "average": "平均",
+      "averageRate": "平均 {{value}}",
+      "share": "全体の {{value}}",
+      "hits": "ヒット {{value}} 件",
+      "errorRate": "エラー率 {{value}}",
+      "overflow": "{{value}} 件は (other) にまとめられています",
+      "latest": "最新の測定値",
+      "lastTenSeconds": "過去10秒間",
+      "notApplicable": "これらのフィルターには該当しません",
+      "failed": "読み込めませんでした"
+    },
+    "kpi": {
+      "requestsHttp": {
+        "label": "HTTP リクエスト",
+        "tip": "期間内に完了した HTTP リクエスト (WebSocket、SSE、gRPC を含む)。注記は最も混雑したときのレートです。"
+      },
+      "connectionsTcp": {
+        "label": "TCP 接続",
+        "tip": "期間内に終了した TCP リスナーの接続。注記は最も混雑したときのレートです。"
+      },
+      "activeConnections": {
+        "label": "開いている接続",
+        "tip": "すべてのリスナーで現在開いているクライアント接続: HTTP keep-alive、WebSocket トンネル、TCP リレー。"
+      },
+      "errorRate": {
+        "label": "エラー率",
+        "tip": "期間内のすべてのリクエストと接続に対する、クライアントエラーとサーバーエラーの割合。"
+      },
+      "successRate": {
+        "label": "成功率",
+        "tip": "期間内のすべての HTTP リクエストに対する、ステータス 400 未満で応答した HTTP リクエストの割合。"
+      },
+      "bandwidthIn": {
+        "label": "受信バイト数",
+        "tip": "期間内にクライアントから受信したリクエストボディのバイト数と TCP バイト数。注記は毎秒の平均です。"
+      },
+      "bandwidthOut": {
+        "label": "送信バイト数",
+        "tip": "期間内にクライアントへ送信したレスポンスボディのバイト数と TCP バイト数。注記は毎秒の平均です。"
+      },
+      "ttfbPct": {
+        "label": "{{pct}} 最初のバイトまでの時間",
+        "tip": "リクエストの解析からレスポンスヘッダーがクライアントに送られるまでの時間 ({{pct}})。"
+      },
+      "totalPct": {
+        "label": "{{pct}} 合計時間",
+        "tip": "リクエストの解析から最後のバイトの送信までの時間 ({{pct}})。"
+      },
+      "originPct": {
+        "label": "{{pct}} オリジン時間",
+        "tip": "オリジンからのレスポンスヘッダーを待った時間 ({{pct}})。"
+      },
+      "overheadPct": {
+        "label": "{{pct}} ゲートウェイのオーバーヘッド",
+        "tip": "Switchboard 内で費やした時間 (ルーティング、ポリシー、接続待ち) ({{pct}})。"
+      },
+      "originSetup": {
+        "label": "オリジンへの接続",
+        "tip": "オリジンへの新しい TCP 接続を開くまでの平均時間。"
+      },
+      "busiestProtocol": {
+        "label": "最も多いプロトコル",
+        "tip": "期間内にリクエストと接続が最も多かったクライアントプロトコル。"
+      },
+      "protocolsSeen": {
+        "label": "使用中のプロトコル",
+        "tip": "期間内にトラフィックがあったクライアントプロトコル。"
+      },
+      "wsOpen": {
+        "label": "WebSocket トンネル",
+        "tip": "現在開いている WebSocket トンネル。"
+      },
+      "sseOpen": {
+        "label": "イベントストリーム",
+        "tip": "現在開いているサーバー送信イベントのストリーム。"
+      },
+      "grpcRequests": {
+        "label": "gRPC 呼び出し",
+        "tip": "期間内に完了した gRPC 呼び出し。"
+      },
+      "clientErrors": {
+        "label": "クライアントエラー",
+        "tip": "ステータス 400 から 499 のレスポンス、およびクライアントのリセット、タイムアウト、拒否で閉じられた TCP 接続。"
+      },
+      "serverErrors": {
+        "label": "サーバーエラー",
+        "tip": "ステータス 500 以上のレスポンス、およびオリジンが失敗またはリセットした TCP 接続。"
+      },
+      "rejections": {
+        "label": "Switchboard が拒否",
+        "tip": "オリジンではなく Switchboard 自身が応答したリクエスト: ルートなし、認証、レート制限、IP フィルター、CORS、サイズ超過、オリジンなし、タイムアウト、メンテナンス。"
+      },
+      "timeouts": {
+        "label": "タイムアウト",
+        "tip": "接続またはレスポンスヘッダーのタイムアウト後に Switchboard が 504 で応答したリクエスト。"
+      },
+      "httpBytes": {
+        "label": "HTTP バイト数",
+        "tip": "期間内の HTTP リスナーにおけるリクエストとレスポンスのボディのバイト数。"
+      },
+      "tcpBytes": {
+        "label": "TCP バイト数",
+        "tip": "期間内に TCP リスナーで双方向に中継されたバイト数。"
+      },
+      "avgResponseSize": {
+        "label": "平均レスポンス",
+        "tip": "期間内の HTTP リクエストの平均レスポンスボディサイズ。"
+      },
+      "peakLastHour": {
+        "label": "過去1時間のピーク",
+        "tip": "過去60分間に、すべてのリスナーで同時に開いていた接続の最大数。"
+      },
+      "peakConcurrent": {
+        "label": "同時処理のピーク",
+        "tip": "期間内のいずれかの区間で、同時に処理中だったリクエストと接続の最大数。"
+      },
+      "avgConcurrent": {
+        "label": "同時処理の平均",
+        "tip": "期間全体での、処理中のリクエストと接続の平均数。"
+      },
+      "opened": {
+        "label": "開かれた接続",
+        "tip": "期間内に開かれたクライアント接続。"
+      },
+      "closed": {
+        "label": "閉じられた接続",
+        "tip": "期間内に閉じられたクライアント接続。"
+      },
+      "tcpActive": {
+        "label": "開いている TCP 接続",
+        "tip": "現在 TCP リスナーで開いている接続。"
+      },
+      "tcpAccepted": {
+        "label": "受け入れた接続",
+        "tip": "期間内に終了した TCP リスナーの接続。注記は最も混雑したときのレートです。"
+      },
+      "tcpConnectSuccess": {
+        "label": "接続成功率",
+        "tip": "期間内のすべての接続に対する、オリジンに到達した TCP 接続の割合。接続失敗と拒否は不利に働きます。"
+      },
+      "tcpFailureReset": {
+        "label": "失敗とリセット",
+        "tip": "すべての接続に対する、オリジンに到達できなかった、またはリセットかタイムアウトで終了した TCP 接続の割合。"
+      },
+      "tcpBandwidthIn": {
+        "label": "クライアントからオリジン",
+        "tip": "期間内にクライアントが TCP リスナー経由で送信したバイト数。注記は毎秒の平均です。"
+      },
+      "tcpBandwidthOut": {
+        "label": "オリジンからクライアント",
+        "tip": "期間内にオリジンが TCP リスナー経由で返送したバイト数。注記は毎秒の平均です。"
+      },
+      "tcpDialLatency": {
+        "label": "接続レイテンシ",
+        "tip": "TCP 接続を受け付けてからオリジンに接続されるまでの平均時間。"
+      },
+      "tcpSessionDuration": {
+        "label": "セッション継続時間",
+        "tip": "TCP 接続の平均存続時間。"
+      },
+      "originsSeen": {
+        "label": "オリジン",
+        "tip": "期間内にトラフィックがあったオリジンと、設定済みのオリジン。"
+      },
+      "originRequests": {
+        "label": "オリジンへのリクエスト",
+        "tip": "期間内にオリジンに到達したリクエストと接続。"
+      },
+      "unhealthyOrigins": {
+        "label": "現在異常",
+        "tip": "最新のサンプルで異常または排除されているオリジン。"
+      },
+      "drainingOrigins": {
+        "label": "現在ドレイン中",
+        "tip": "このインスタンスで現在ドレイン中のオリジン。"
+      },
+      "retries": {
+        "label": "リトライ",
+        "tip": "期間内のオリジンに対するリトライ試行。"
+      },
+      "failovers": {
+        "label": "フェイルオーバー",
+        "tip": "より低い優先度階層のオリジンに移されたリクエスト。"
+      },
+      "retryBudget": {
+        "label": "リトライ予算の枯渇",
+        "tip": "リトライ予算を使い切ったために拒否されたリトライ。"
+      },
+      "ejections": {
+        "label": "排除",
+        "tip": "パッシブヘルスチェックによってローテーションから外されたオリジン。"
+      },
+      "affinityHitRate": {
+        "label": "アフィニティヒット",
+        "tip": "アフィニティのあるリクエストに対する、セッションが固定されたオリジンに送られたリクエストの割合。"
+      },
+      "rateLimited": {
+        "label": "レート制限",
+        "tip": "エンドポイントのレート制限によって拒否されたリクエスト。"
+      },
+      "cacheHitRatio": {
+        "label": "キャッシュヒット率",
+        "tip": "キャッシュのヒットとミスに対する、レスポンスキャッシュから返されたレスポンスの割合。"
+      },
+      "authFailures": {
+        "label": "認証失敗",
+        "tip": "API キー、JWT、またはコールバック認証によって拒否されたリクエスト。"
+      },
+      "compressed": {
+        "label": "圧縮されたレスポンス",
+        "tip": "Switchboard がクライアント向けに圧縮したレスポンス。"
+      },
+      "endpointsSeen": {
+        "label": "エンドポイント",
+        "tip": "期間内にトラフィックがあったエンドポイントと、設定済みのエンドポイント。"
+      },
+      "busiestEndpoint": {
+        "label": "最も混雑しているエンドポイント",
+        "tip": "期間内にリクエストが最も多かったエンドポイント。"
+      },
+      "slowestEndpoint": {
+        "label": "最も遅いエンドポイント",
+        "tip": "期間内で {{pct}} の合計時間が最も高いエンドポイント。"
+      },
+      "errorEndpoint": {
+        "label": "エラーが最多",
+        "tip": "期間内でエラー率が最も高いエンドポイント。"
+      },
+      "seriesCount": {
+        "label": "系列",
+        "tip": "期間内に記録されたリスナー、プロトコル、エンドポイント、オリジン、ステータスの異なる組み合わせ。"
+      },
+      "instances": {
+        "label": "インスタンス",
+        "tip": "期間内にトラフィックを記録した Switchboard インスタンス。"
+      },
+      "instancesAlive": {
+        "label": "レポート中",
+        "tip": "直近2回のフラッシュ間隔内にアナリティクスをフラッシュしたインスタンス。"
+      },
+      "cpu": {
+        "label": "CPU",
+        "tip": "期間内の全インスタンスにわたるプロセスの平均 CPU 使用率。"
+      },
+      "workingSet": {
+        "label": "メモリ",
+        "tip": "最新のサンプルにおける全インスタンスのプロセスワーキングセット。"
+      },
+      "storedBytes": {
+        "label": "アナリティクスのストレージ",
+        "tip": "データベース内のアナリティクステーブルのおおよそのサイズ。"
+      },
+      "certificates": {
+        "label": "証明書",
+        "tip": "Switchboard が保持する証明書: ACME 証明書とリスナー証明書。"
+      },
+      "soonestExpiry": {
+        "label": "最も近い有効期限",
+        "tip": "次の証明書の有効期限までの日数と、その証明書。"
+      },
+      "tlsHandshakes": {
+        "label": "TLS ハンドシェイク",
+        "tip": "期間内に HTTP リスナーで完了したクライアント TLS ハンドシェイク。"
+      },
+      "tlsFailures": {
+        "label": "TLS 失敗",
+        "tip": "期間内に失敗したクライアント TLS ハンドシェイク。"
+      },
+      "loginFailures": {
+        "label": "サインイン失敗",
+        "tip": "期間内の管理 API へのサインイン失敗。"
+      },
+      "liveRps": {
+        "label": "毎秒リクエスト数",
+        "tip": "過去10秒間に毎秒終了した HTTP リクエストと TCP 接続。"
+      },
+      "liveActive": {
+        "label": "処理中",
+        "tip": "現在処理中の HTTP リクエストと開いている TCP 接続の合計。"
+      }
+    },
+    "chart": {
+      "open": "集計中",
+      "gap": "データなし",
+      "total": "合計",
+      "count": "件数",
+      "share": "割合",
+      "binRange": "{{from}} から {{to}}",
+      "legend": "凡例",
+      "showTable": "データテーブルを表示",
+      "hideTable": "データテーブルを非表示",
+      "tableTip": "このグラフの元になっている値を表として表示または非表示にします。",
+      "openHistory": "履歴で開く",
+      "openHistoryTip": "同じ期間とフィルターで、一致するレコードを履歴タブで開きます。",
+      "loadingTip": "グラフのデータを読み込んでいます。",
+      "helpSelect": "Enter キーを押すか区間をクリックすると、その区間のレコードを履歴で開きます。",
+      "helpWindow": "区間をドラッグするか、最初と最後の区間でスペースキーを押すと、カスタム期間にズームします。",
+      "helpMove": "矢印キーで区間を移動できます。"
+    },
+    "share": {
+      "label": "共有",
+      "pageLabel": "このビューを共有",
+      "copyLink": "このビューのリンクをコピー",
+      "copyLinkTip": "同じ範囲とフィルターでこのビューを開くリンクをコピーします。",
+      "copyPinned": "この期間そのもののリンクをコピー",
+      "copyPinnedTip": "時間とともに移動する範囲ではなく、現在画面に表示している期間を常に表示するリンクをコピーします。",
+      "copied": "リンクをコピーしました",
+      "copyFailed": "リンクをコピーできませんでした",
+      "csv": "CSV をダウンロード",
+      "csvTip": "このグラフの元になっている値を CSV ファイルとしてダウンロードします。"
+    },
+    "empty": {
+      "disabledTitle": "アナリティクスの記録はオフです",
+      "disabled": "これらのグラフ用にトラフィックを記録するには、設定で Analytics.Enable をオンにしてください。",
+      "disabledBanner": "アナリティクスの記録がオフのため、新しいトラフィックは記録されません。",
+      "openSettings": "設定を開く",
+      "openSettingsTip": "設定ページを開きます。",
+      "unavailableTitle": "アナリティクスは利用できません",
+      "unavailable": "このサーバーにはアナリティクスのルートがありません。Switchboard 7 以降にアップグレードしてください。",
+      "notApplicableTitle": "該当なし",
+      "notApplicable": "このグラフは現在のフィルターには該当しません。",
+      "noDataTitle": "この期間に記録されたものはありません",
+      "noData": "範囲とフィルターに一致するリクエストや接続はありません。範囲を広げるか、フィルターを外してください。",
+      "partial": "この期間の一部は保存されている履歴より古いため、一部の区間が欠けている可能性があります。"
+    }
   }
 }

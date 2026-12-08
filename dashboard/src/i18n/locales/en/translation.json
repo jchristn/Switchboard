@@ -8,7 +8,6 @@
     "groupGovern": "Govern",
     "groupSystem": "System",
     "overview": "Overview",
-    "history": "Request History",
     "origins": "Origin Servers",
     "endpoints": "API Endpoints",
     "rewrites": "URL Rewrites",
@@ -31,9 +30,6 @@
     "groupGovernTip": "Pages for access control: who can sign in, which credentials and API keys exist, and which headers are stripped.",
     "groupSystemTip": "Server-wide configuration and a console for calling the management API directly.",
     "overviewTip": "Home page: origin health, request activity over time, success rate, and shortcuts to common tasks.",
-    "historyTip": "Searchable log of every proxied request with its method, path, status, origin, and timing. Click a row for full request and response details.",
-    "managementHistory": "Management API",
-    "managementHistoryTip": "Who called the management API, which route, and the outcome. Administrators only.",
     "observabilityTip": "Live metrics for the gateway: latency, throughput, error rates, and per-origin load-balancing state.",
     "originsTip": "Backend servers Switchboard forwards requests to. Add, edit, or remove origins and see their health-check status.",
     "endpointsTip": "Routes the gateway accepts and how each is handled: attached origins, load balancing, authentication, and request policies.",
@@ -49,7 +45,9 @@
     "listeners": "Listeners",
     "listenersTip": "Read-only list of the HTTP and TCP listeners this server runs, from the settings file: address, port, TLS, whether each is listening, and the endpoints it serves.",
     "tcpEndpoints": "TCP Endpoints",
-    "tcpEndpointsTip": "Administrator-only. Layer 4 proxies: each TCP endpoint relays the connections a TCP listener accepts to its TCP origins."
+    "tcpEndpointsTip": "Administrator-only. Layer 4 proxies: each TCP endpoint relays the connections a TCP listener accepts to its TCP origins.",
+    "analytics": "Analytics",
+    "analyticsTip": "Traffic, latency, errors, and connections for every listener, protocol, endpoint, and origin, with Request History as the first tab."
   },
   "topbar": {
     "roleAdmin": "Admin",
@@ -943,8 +941,6 @@
     "originsBody": "Register the backend servers Switchboard proxies to and monitor their health.",
     "endpointsTitle": "API Endpoints",
     "endpointsBody": "Define route groups, attach origins, and set load balancing for incoming requests.",
-    "historyTitle": "Request History",
-    "historyBody": "Inspect proxied requests and responses, and drill into failures.",
     "settingsTitle": "Settings",
     "settingsBody": "Tune the webserver, logging, database, and other server configuration.",
     "apiExplorerTitle": "API Explorer",
@@ -953,7 +949,9 @@
     "skipTip": "End the tour now. You can restart it from Take Tour in the sidebar.",
     "backTip": "Go back to the previous tour step.",
     "nextTip": "Go to the next tour step.",
-    "doneTip": "Finish the tour."
+    "doneTip": "Finish the tour.",
+    "analyticsTitle": "Analytics",
+    "analyticsBody": "Charts for every listener and protocol, and Request History to inspect proxied requests and drill into failures."
   },
   "origins": {
     "title": "Origin Servers",
@@ -3171,5 +3169,519 @@
     "logsOff": "Off",
     "logsSummary": "Sample rate {{rate}}",
     "logsSummaryResets": "Sample rate {{rate}}, resets always logged"
+  },
+  "analytics": {
+    "title": "Analytics",
+    "subtitle": "Traffic, latency, errors, and connections across every listener, protocol, endpoint, and origin.",
+    "pageTitle": "Analytics: {{view}}",
+    "mock": "Mock data ({{scenario}})",
+    "mockTip": "This development build answers the analytics routes with built-in mock data, not the server.",
+    "viewSelect": {
+      "label": "View",
+      "tip": "Choose what to look at. The range and filters stay as they are."
+    },
+    "viewGroups": {
+      "history": "History",
+      "traffic": "Traffic",
+      "performance": "Performance",
+      "tcpOrigins": "TCP and origins",
+      "operations": "Operations"
+    },
+    "views": {
+      "requests": {
+        "title": "Request History",
+        "subtitle": "Proxied HTTP requests and their outcomes, with full request and response details."
+      },
+      "tcp-sessions": {
+        "title": "TCP Sessions",
+        "subtitle": "TCP connections, one row per connection, open and closed."
+      },
+      "management": {
+        "title": "Management API",
+        "subtitle": "Calls to the management API, who made them, and how they ended. Administrators only."
+      },
+      "traffic": {
+        "title": "Traffic",
+        "subtitle": "Requests and connections on every listener.",
+        "about": "Requests and connections by listener over time, and how instances compare."
+      },
+      "protocols": {
+        "title": "Protocols",
+        "subtitle": "What the gateway carries: HTTP/1.1, HTTP/2, HTTP/3, WebSocket, SSE, gRPC, and TCP.",
+        "about": "Traffic by client protocol, WebSocket tunnels, server-sent event streams, and the protocols negotiated with origins."
+      },
+      "latency": {
+        "title": "Latency",
+        "subtitle": "Time to first byte, total time, origin time, and connection setup.",
+        "about": "Percentiles of time to first byte and total time, connection setup on both sides, time in Switchboard against time waiting on origins, and the slowest requests."
+      },
+      "errors": {
+        "title": "Errors",
+        "subtitle": "Client and server errors, and the requests Switchboard refused.",
+        "about": "Error rate over time, origin status codes against responses Switchboard generated, gateway rejections, timeouts by kind, and gRPC status codes."
+      },
+      "throughput": {
+        "title": "Throughput",
+        "subtitle": "Bytes in and out on every listener and protocol.",
+        "about": "Bytes per second by listener and protocol, request and response sizes, and streamed large bodies."
+      },
+      "connections": {
+        "title": "Connections",
+        "subtitle": "Open, peak, and concurrent connections, and connection churn.",
+        "about": "Live connections per listener, concurrent connections over time, connections opened and closed, and use against limits."
+      },
+      "tcp": {
+        "title": "TCP",
+        "subtitle": "Connections on TCP listeners, how they ended, and their bytes.",
+        "about": "Connections by outcome, throughput in both directions, session durations, and PROXY protocol v2 use."
+      },
+      "origins": {
+        "title": "Origins",
+        "subtitle": "Health, load, and latency of every origin.",
+        "about": "Origin health over time, load across origins, latency by origin, ejections, and connection pressure."
+      },
+      "resilience": {
+        "title": "Resilience",
+        "subtitle": "Retries, failovers, ejections, and session affinity.",
+        "about": "Retries, failovers, and the retry budget, passive ejections and backoffs, and session affinity."
+      },
+      "policies": {
+        "title": "Policies",
+        "subtitle": "Rate limiting, caching, authentication, and compression.",
+        "about": "Requests rate limited, response cache hits and misses, authentication failures by scheme, and compression savings."
+      },
+      "hotspots": {
+        "title": "Hotspots",
+        "subtitle": "The busiest, slowest, and most failing endpoints, hosts, and clients.",
+        "about": "Top endpoints by requests, errors, latency, and bytes, top hosts, and top clients."
+      },
+      "instances": {
+        "title": "Instances",
+        "subtitle": "Every Switchboard instance sharing the database.",
+        "about": "Instance readiness and uptime, process resources, the shared state store, and history capture."
+      },
+      "security": {
+        "title": "Security",
+        "subtitle": "Certificates, client TLS, and management sign-ins.",
+        "about": "Certificate expiry and renewals, client TLS handshakes and failures, and management API use."
+      },
+      "live": {
+        "title": "Live",
+        "subtitle": "This instance right now, read from memory.",
+        "about": "Requests per second over the last 10 seconds, requests in flight, open connections, and origins draining now."
+      }
+    },
+    "placeholder": {
+      "title": "More charts are coming to this view",
+      "surfaces": "Planned charts: {{surfaces}}",
+      "surfacesTip": "Identifiers of the charts the analytics plan puts on this view.",
+      "openHistory": "Open matching requests in Request History"
+    },
+    "toolbar": {
+      "label": "Analytics range and filters",
+      "range": "Range",
+      "rangeTip": "How far back every chart and tile on this view looks.",
+      "rangeHourTip": "The last 60 minutes in {{minutes}}-minute buckets.",
+      "rangeDayTip": "The last 24 hours in {{minutes}}-minute buckets.",
+      "rangeWeekTip": "The last 7 days in {{minutes}}-minute buckets.",
+      "rangeMonthTip": "The last 30 days in {{minutes}}-minute buckets.",
+      "window": "{{from}} to {{to}}",
+      "windowTip": "A custom window, set by dragging across a chart. Remove it to return to the range.",
+      "clearWindow": "Remove the custom window",
+      "percentile": "Percentile",
+      "percentileTip": "Which percentile the latency tiles and charts show.",
+      "autoRefresh": "Auto refresh",
+      "autoRefreshTip": "Reload this view periodically. A reload is skipped while the previous one is still running.",
+      "refreshOff": "Off",
+      "refreshSeconds": "Every {{value}} s",
+      "refreshMinutes": "Every {{value}} min",
+      "refreshTip": "Reload every chart and tile on this view now.",
+      "activeFilters": "Active filters",
+      "filterChip": "{{name}}: {{value}}",
+      "removeFilter": "Remove filter {{name}}: {{value}}",
+      "clearFilters": "Clear filters",
+      "clearFiltersTip": "Remove every filter and keep the range."
+    },
+    "filters": {
+      "any": "Any",
+      "instance": "Instance",
+      "instanceTip": "Only traffic one Switchboard instance handled.",
+      "instanceNotAlive": "{{id}} (not reporting)",
+      "listener": "Listener",
+      "listenerTip": "Only traffic on one HTTP or TCP listener.",
+      "listenerOption": "{{id}} ({{type}})",
+      "protocol": "Protocol",
+      "protocolTip": "Only one client protocol.",
+      "endpoint": "Endpoint",
+      "endpointTip": "Only requests one HTTP endpoint matched.",
+      "tcpEndpoint": "TCP endpoint",
+      "tcpEndpointTip": "Only connections one TCP endpoint relayed.",
+      "origin": "Origin",
+      "originTip": "Only traffic one origin served.",
+      "statusClass": "Status",
+      "statusClassTip": "Only successes, client errors, or server errors."
+    },
+    "listenerTypes": {
+      "Http": "HTTP",
+      "Tcp": "TCP"
+    },
+    "protocols": {
+      "Http11": "HTTP/1.1",
+      "Http2": "HTTP/2",
+      "Http3": "HTTP/3",
+      "WebSocket": "WebSocket",
+      "Sse": "Server-sent events",
+      "Grpc": "gRPC",
+      "Tcp": "TCP",
+      "TcpProxyV2": "TCP with PROXY v2"
+    },
+    "statusClasses": {
+      "Success": "Success",
+      "ClientError": "Client error",
+      "ServerError": "Server error"
+    },
+    "percentiles": {
+      "p50": "P50",
+      "p95": "P95",
+      "p99": "P99",
+      "p999": "P99.9",
+      "avg": "Average",
+      "max": "Maximum"
+    },
+    "units": {
+      "perSecond": "{{value}}/s",
+      "ms": "{{value}} ms",
+      "seconds": "{{value}} s",
+      "days": "{{value}} days"
+    },
+    "kpiNotes": {
+      "live": "Live now",
+      "peak": "Peak {{value}}",
+      "errors": "{{value}} errors",
+      "average": "Average",
+      "averageRate": "Average {{value}}",
+      "share": "{{value}} of the total",
+      "hits": "{{value}} hits",
+      "errorRate": "{{value}} error rate",
+      "overflow": "{{value}} folded into (other)",
+      "latest": "Latest reading",
+      "lastTenSeconds": "Last 10 seconds",
+      "notApplicable": "Not applicable to these filters",
+      "failed": "Could not load"
+    },
+    "kpi": {
+      "requestsHttp": {
+        "label": "HTTP requests",
+        "tip": "HTTP requests (including WebSocket, SSE, and gRPC) completed in the window. The note is the busiest rate."
+      },
+      "connectionsTcp": {
+        "label": "TCP connections",
+        "tip": "Connections on TCP listeners that ended in the window. The note is the busiest rate."
+      },
+      "activeConnections": {
+        "label": "Open connections",
+        "tip": "Client connections open right now on every listener: HTTP keep-alive, WebSocket tunnels, and TCP relays."
+      },
+      "errorRate": {
+        "label": "Error rate",
+        "tip": "Client and server errors as a share of every request and connection in the window."
+      },
+      "successRate": {
+        "label": "Success rate",
+        "tip": "HTTP requests answered below status 400, as a share of all HTTP requests in the window."
+      },
+      "bandwidthIn": {
+        "label": "Bytes in",
+        "tip": "Request body bytes and TCP bytes from clients in the window. The note is the average per second."
+      },
+      "bandwidthOut": {
+        "label": "Bytes out",
+        "tip": "Response body bytes and TCP bytes to clients in the window. The note is the average per second."
+      },
+      "ttfbPct": {
+        "label": "{{pct}} time to first byte",
+        "tip": "Time from the request being parsed to the response headers going to the client, at {{pct}}."
+      },
+      "totalPct": {
+        "label": "{{pct}} total time",
+        "tip": "Time from the request being parsed to the last byte sent, at {{pct}}."
+      },
+      "originPct": {
+        "label": "{{pct}} origin time",
+        "tip": "Time waiting on the origin for response headers, at {{pct}}."
+      },
+      "overheadPct": {
+        "label": "{{pct}} gateway overhead",
+        "tip": "Time spent in Switchboard (routing, policies, waiting for a connection), at {{pct}}."
+      },
+      "originSetup": {
+        "label": "Origin connect",
+        "tip": "Average time to open a new TCP connection to an origin."
+      },
+      "busiestProtocol": {
+        "label": "Busiest protocol",
+        "tip": "The client protocol with the most requests and connections in the window."
+      },
+      "protocolsSeen": {
+        "label": "Protocols in use",
+        "tip": "Client protocols with traffic in the window."
+      },
+      "wsOpen": {
+        "label": "WebSocket tunnels",
+        "tip": "WebSocket tunnels open right now."
+      },
+      "sseOpen": {
+        "label": "Event streams",
+        "tip": "Server-sent event streams open right now."
+      },
+      "grpcRequests": {
+        "label": "gRPC calls",
+        "tip": "gRPC calls completed in the window."
+      },
+      "clientErrors": {
+        "label": "Client errors",
+        "tip": "Responses with status 400 to 499, and TCP connections closed by a client reset, a timeout, or a rejection."
+      },
+      "serverErrors": {
+        "label": "Server errors",
+        "tip": "Responses with status 500 and up, and TCP connections whose origin failed or reset."
+      },
+      "rejections": {
+        "label": "Refused by Switchboard",
+        "tip": "Requests Switchboard answered itself instead of an origin: no route, authentication, rate limit, IP filter, CORS, too large, no origin, timeout, or maintenance."
+      },
+      "timeouts": {
+        "label": "Timeouts",
+        "tip": "Requests Switchboard answered with 504 after a connect or response headers timeout."
+      },
+      "httpBytes": {
+        "label": "HTTP bytes",
+        "tip": "Request and response body bytes on HTTP listeners in the window."
+      },
+      "tcpBytes": {
+        "label": "TCP bytes",
+        "tip": "Bytes relayed both ways on TCP listeners in the window."
+      },
+      "avgResponseSize": {
+        "label": "Average response",
+        "tip": "Average response body size of HTTP requests in the window."
+      },
+      "peakLastHour": {
+        "label": "Peak in the last hour",
+        "tip": "The most connections open at once on all listeners in the last 60 minutes."
+      },
+      "peakConcurrent": {
+        "label": "Peak concurrent",
+        "tip": "The most requests and connections in flight at once in any bucket of the window."
+      },
+      "avgConcurrent": {
+        "label": "Average concurrent",
+        "tip": "Requests and connections in flight on average over the window."
+      },
+      "opened": {
+        "label": "Connections opened",
+        "tip": "Client connections opened in the window."
+      },
+      "closed": {
+        "label": "Connections closed",
+        "tip": "Client connections closed in the window."
+      },
+      "tcpActive": {
+        "label": "Open TCP connections",
+        "tip": "Connections open right now on TCP listeners."
+      },
+      "tcpAccepted": {
+        "label": "Connections accepted",
+        "tip": "Connections on TCP listeners that ended in the window. The note is the busiest rate."
+      },
+      "tcpConnectSuccess": {
+        "label": "Connect success",
+        "tip": "TCP connections that reached an origin, as a share of all connections in the window. Dial failures and rejections count against it."
+      },
+      "tcpFailureReset": {
+        "label": "Failures and resets",
+        "tip": "TCP connections that failed to reach an origin or ended in a reset or timeout, as a share of all connections."
+      },
+      "tcpBandwidthIn": {
+        "label": "Client to origin",
+        "tip": "Bytes clients sent through TCP listeners in the window. The note is the average per second."
+      },
+      "tcpBandwidthOut": {
+        "label": "Origin to client",
+        "tip": "Bytes origins sent back through TCP listeners in the window. The note is the average per second."
+      },
+      "tcpDialLatency": {
+        "label": "Dial latency",
+        "tip": "Average time from accepting a TCP connection to the origin being connected."
+      },
+      "tcpSessionDuration": {
+        "label": "Session duration",
+        "tip": "Average lifetime of a TCP connection."
+      },
+      "originsSeen": {
+        "label": "Origins",
+        "tip": "Origins with traffic in the window, plus configured origins."
+      },
+      "originRequests": {
+        "label": "Requests to origins",
+        "tip": "Requests and connections that reached an origin in the window."
+      },
+      "unhealthyOrigins": {
+        "label": "Unhealthy now",
+        "tip": "Origins that are unhealthy or ejected in their latest sample."
+      },
+      "drainingOrigins": {
+        "label": "Draining now",
+        "tip": "Origins draining on this instance right now."
+      },
+      "retries": {
+        "label": "Retries",
+        "tip": "Retry attempts against origins in the window."
+      },
+      "failovers": {
+        "label": "Failovers",
+        "tip": "Requests that moved to a lower priority tier of origins."
+      },
+      "retryBudget": {
+        "label": "Retry budget exhausted",
+        "tip": "Retries refused because the retry budget was spent."
+      },
+      "ejections": {
+        "label": "Ejections",
+        "tip": "Origins taken out of rotation by passive health checks."
+      },
+      "affinityHitRate": {
+        "label": "Affinity hits",
+        "tip": "Requests sent to the origin their session is pinned to, as a share of requests with affinity."
+      },
+      "rateLimited": {
+        "label": "Rate limited",
+        "tip": "Requests refused by an endpoint rate limit."
+      },
+      "cacheHitRatio": {
+        "label": "Cache hit ratio",
+        "tip": "Responses served from the response cache, as a share of cache hits and misses."
+      },
+      "authFailures": {
+        "label": "Authentication failures",
+        "tip": "Requests refused by API key, JWT, or callback authentication."
+      },
+      "compressed": {
+        "label": "Responses compressed",
+        "tip": "Responses Switchboard compressed for the client."
+      },
+      "endpointsSeen": {
+        "label": "Endpoints",
+        "tip": "Endpoints with traffic in the window, plus configured endpoints."
+      },
+      "busiestEndpoint": {
+        "label": "Busiest endpoint",
+        "tip": "The endpoint with the most requests in the window."
+      },
+      "slowestEndpoint": {
+        "label": "Slowest endpoint",
+        "tip": "The endpoint with the highest {{pct}} total time in the window."
+      },
+      "errorEndpoint": {
+        "label": "Most errors",
+        "tip": "The endpoint with the highest error rate in the window."
+      },
+      "seriesCount": {
+        "label": "Series",
+        "tip": "Distinct combinations of listener, protocol, endpoint, origin, and status recorded in the window."
+      },
+      "instances": {
+        "label": "Instances",
+        "tip": "Switchboard instances that recorded traffic in the window."
+      },
+      "instancesAlive": {
+        "label": "Reporting",
+        "tip": "Instances that flushed analytics within the last two flush intervals."
+      },
+      "cpu": {
+        "label": "CPU",
+        "tip": "Average process CPU use across instances over the window."
+      },
+      "workingSet": {
+        "label": "Memory",
+        "tip": "Process working set of all instances in the latest sample."
+      },
+      "storedBytes": {
+        "label": "Analytics storage",
+        "tip": "Approximate size of the analytics tables in the database."
+      },
+      "certificates": {
+        "label": "Certificates",
+        "tip": "Certificates Switchboard holds: ACME certificates and listener certificates."
+      },
+      "soonestExpiry": {
+        "label": "Soonest expiry",
+        "tip": "Days until the next certificate expires, and which one."
+      },
+      "tlsHandshakes": {
+        "label": "TLS handshakes",
+        "tip": "Client TLS handshakes completed on HTTP listeners in the window."
+      },
+      "tlsFailures": {
+        "label": "TLS failures",
+        "tip": "Client TLS handshakes that failed in the window."
+      },
+      "loginFailures": {
+        "label": "Failed sign-ins",
+        "tip": "Failed management API sign-ins in the window."
+      },
+      "liveRps": {
+        "label": "Requests per second",
+        "tip": "HTTP requests and TCP connections ended per second over the last 10 seconds."
+      },
+      "liveActive": {
+        "label": "In flight",
+        "tip": "HTTP requests in progress plus open TCP connections right now."
+      }
+    },
+    "chart": {
+      "open": "still filling",
+      "gap": "no data",
+      "total": "Total",
+      "count": "Count",
+      "share": "Share",
+      "binRange": "{{from}} to {{to}}",
+      "legend": "Legend",
+      "showTable": "Show data table",
+      "hideTable": "Hide data table",
+      "tableTip": "Show or hide the values behind this chart as a table.",
+      "openHistory": "Open in history",
+      "openHistoryTip": "Open the matching records in the history tab, with the same window and filters.",
+      "loadingTip": "Loading chart data.",
+      "helpSelect": "Press Enter or click a bucket to open its records in history.",
+      "helpWindow": "Drag across buckets, or press Space on the first and last bucket, to zoom to a custom window.",
+      "helpMove": "Use the arrow keys to move between buckets."
+    },
+    "share": {
+      "label": "Share",
+      "pageLabel": "Share this view",
+      "copyLink": "Copy link to this view",
+      "copyLinkTip": "Copy a link that opens this view with the same range and filters.",
+      "copyPinned": "Copy link to this exact window",
+      "copyPinnedTip": "Copy a link that always shows the window on screen now, not a range that moves with time.",
+      "copied": "Link copied",
+      "copyFailed": "Could not copy the link",
+      "csv": "Download CSV",
+      "csvTip": "Download the values behind this chart as a CSV file."
+    },
+    "empty": {
+      "disabledTitle": "Analytics recording is off",
+      "disabled": "Turn on Analytics.Enable in the settings to record traffic for these charts.",
+      "disabledBanner": "Analytics recording is off, so new traffic is not recorded.",
+      "openSettings": "Open Settings",
+      "openSettingsTip": "Open the Settings page.",
+      "unavailableTitle": "Analytics is not available",
+      "unavailable": "This server does not have the analytics routes. Upgrade it to Switchboard 7 or later.",
+      "notApplicableTitle": "Not applicable",
+      "notApplicable": "This chart does not apply to the current filters.",
+      "noDataTitle": "Nothing recorded in this window",
+      "noData": "No requests or connections match the range and filters. Widen the range or remove a filter.",
+      "partial": "Part of this window is older than the stored history, so some buckets may be missing."
+    }
   }
 }

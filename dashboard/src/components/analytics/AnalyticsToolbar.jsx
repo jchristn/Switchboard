@@ -95,7 +95,7 @@ export default function AnalyticsToolbar({
         {view}
         {history ? null : (
           <>
-            <div className="sb-an-field" title={t('analytics.toolbar.rangeTip')}>
+            <div className="sb-an-field sb-an-field--range" title={t('analytics.toolbar.rangeTip')}>
               <span className="sb-an-field__label">{t('analytics.toolbar.range')}</span>
               <Segmented
                 size="sm"
