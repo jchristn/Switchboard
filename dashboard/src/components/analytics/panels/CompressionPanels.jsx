@@ -1,4 +1,4 @@
-// Compression on the Policies view (V7_ANALYTICS_PLAN.md AN-47): responses the gateway compressed and requests it
+// Compression on the Policies view (../../../../../archive/V7_ANALYTICS_PLAN.md AN-47): responses the gateway compressed and requests it
 // decompressed (endpoint `Compression`), the bytes compression saved, and the same per endpoint or listener. The
 // counters are `ResponsesCompressed`, `RequestsDecompressed`, and `CompressionBytesSaved` (body bytes before less
 // bytes after, for each compressed response). The share of responses compressed is against the window's HTTP

@@ -22,7 +22,7 @@ namespace Test.Shared
 
     /// <summary>
     /// Named analytics counters and the learned sessions gauge wired at their sources for the wave B surfaces
-    /// (V7_ANALYTICS_PLAN.md AN-21, AN-22, AN-28, AN-31, AN-34): rate limit store fallbacks, cache keys purged,
+    /// (../../../archive/V7_ANALYTICS_PLAN.md AN-21, AN-22, AN-28, AN-31, AN-34): rate limit store fallbacks, cache keys purged,
     /// endpoint timeouts, backoff doublings, affinity hits, misses, cookie pins, pins moved by drains, and learned
     /// affinity sessions per origin; and for wave C (AN-51), server-sent events relayed.
     /// </summary>

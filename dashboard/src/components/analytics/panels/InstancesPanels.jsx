@@ -1,4 +1,4 @@
-// The Instances view's panels (V7_ANALYTICS_PLAN.md "All listeners"): AN-32 instance readiness and uptime, AN-35
+// The Instances view's panels (../../../../../archive/V7_ANALYTICS_PLAN.md "All listeners"): AN-32 instance readiness and uptime, AN-35
 // instance comparison (one metric per instance over time, and a table of every instance), AN-42 process resources per
 // instance (CPU, memory, GC, thread pool, handles), and AN-41 the shared state store (up, operations, failures,
 // latency, and rate limit decisions taken without it). Every Switchboard instance sharing the database is listed

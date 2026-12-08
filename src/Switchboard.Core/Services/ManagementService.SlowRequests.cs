@@ -12,7 +12,7 @@ namespace Switchboard.Core.Services
     using Switchboard.Core.Models.Analytics;
 
     /// <summary>
-    /// Management API: slow requests (ANALYTICS.md, Slow requests; V7_ANALYTICS_PLAN.md F8). Reads accept read-only
+    /// Management API: slow requests (ANALYTICS.md, Slow requests; ../../../archive/V7_ANALYTICS_PLAN.md F8). Reads accept read-only
     /// credentials: <c>GET /analytics/slow-requests</c> (query string) and <c>POST /analytics/slow-requests/enumerate</c>
     /// (JSON <see cref="SlowRequestEnumerationQuery"/>), both answering an <see cref="EnumerationResult{T}"/> of
     /// <see cref="SlowRequest"/>.

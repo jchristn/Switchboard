@@ -1,4 +1,4 @@
-// The Traffic view's charts, the Analytics landing page (V7_ANALYTICS_PLAN.md "All listeners"): AN-01 requests by
+// The Traffic view's charts, the Analytics landing page (../../../../../archive/V7_ANALYTICS_PLAN.md "All listeners"): AN-01 requests by
 // listener, a stacked area with one band per HTTP listener (requests) and one per TCP listener (connections), with
 // the window's total and its busiest bucket; then four at-a-glance cards, each a compact form of a detail view's
 // chart with a "More on <view>" link that keeps the range and filters: status over time (Errors), latency

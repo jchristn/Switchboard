@@ -1,4 +1,4 @@
-// Helpers shared by the TCP and Connections views' panels (V7_ANALYTICS_PLAN.md AN-04, AN-05, AN-15, AN-17,
+// Helpers shared by the TCP and Connections views' panels (../../../../../archive/V7_ANALYTICS_PLAN.md AN-04, AN-05, AN-15, AN-17,
 // AN-65, AN-68): data hooks bound to the toolbar's window and filters, conversions from the camelCased series and
 // gauge responses to chart input, the data tables behind the charts, and the click-through to the TCP Sessions
 // and Request History tabs. Modeled on PepperX `views/analytics/panelKit.jsx`.

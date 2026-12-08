@@ -1004,6 +1004,9 @@ limits); the new count fields are additions, and a client that reads only the li
   pseudo-locales, which are available in the dev server with `?lang=en-XA` or `?lang=ar-XB`. 41 unused keys were
   removed from every catalog, the endpoint and origin name placeholders are translated, and the API Explorer
   formats duration and size for the active locale.
+- The `API documentation coverage` CI job runs `scripts/check-api-docs.py`: every management route is in
+  `REST_API.md`, the Postman collection, and the management OpenAPI document (fetched from the built server, which
+  the script starts and stops), and every OpenAPI schema is documented.
 - `docs/HIGH_AVAILABILITY.md`: running several Switchboard instances on one database, what must match across
   them, draining before a restart, active and standby with keepalived, and Kubernetes.
 

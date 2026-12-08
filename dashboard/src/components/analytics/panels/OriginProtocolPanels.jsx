@@ -1,4 +1,4 @@
-// The origin side's protocols on the Protocols view (V7_ANALYTICS_PLAN.md AN-40): requests per bucket by the HTTP
+// The origin side's protocols on the Protocols view (../../../../../archive/V7_ANALYTICS_PLAN.md AN-40): requests per bucket by the HTTP
 // version the origin answered with (`groupBy=originProtocol`), and the requests that got less than asked for:
 // HTTP/3 downgrades (an HTTP/3 attempt retried on HTTP/2 or HTTP/1.1) and protocol fallbacks (an HTTP/2 or HTTP/3
 // request answered on a lower major version), per bucket and per origin, from the `Http3Downgrades` and

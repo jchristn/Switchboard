@@ -1,4 +1,4 @@
-// AN-52 Management API usage, on the Management API tab (V7_ANALYTICS_PLAN.md "Management listener"): the
+// AN-52 Management API usage, on the Management API tab (../../../../../archive/V7_ANALYTICS_PLAN.md "Management listener"): the
 // management API calls in the tab's window grouped by route group (`origins`, `endpoints`, `login`) or by user or
 // credential, with their failures, from `GET /management-history/breakdown`; and the sign-ins and failed sign-ins
 // in the same window, from the `ManagementLogins` and `ManagementLoginFailures` counters. A bar filters the table

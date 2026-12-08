@@ -1,4 +1,4 @@
-// The Security view's panels (V7_ANALYTICS_PLAN.md "Security and certificates"): AN-39 certificates, as days until
+// The Security view's panels (../../../../../archive/V7_ANALYTICS_PLAN.md "Security and certificates"): AN-39 certificates, as days until
 // each certificate Switchboard holds expires (listener PFX files, the management listener's, and the ACME
 // certificate), over the window and now; and automatic TLS (ACME): renewals and failures over time from the
 // `AcmeRenewals` and `AcmeRenewalFailures` counters, with the order's names, the names HTTP-01 cannot validate, and

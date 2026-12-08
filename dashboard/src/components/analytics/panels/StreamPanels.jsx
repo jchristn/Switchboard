@@ -1,4 +1,4 @@
-// Server-sent event streams on the Protocols view and gRPC status codes on the Errors view (V7_ANALYTICS_PLAN.md
+// Server-sent event streams on the Protocols view and gRPC status codes on the Errors view (../../../../../archive/V7_ANALYTICS_PLAN.md
 // AN-51, AN-50). SSE: streams open (the `SseStreamsOpen` gauge, average and peak per bucket), streams ended (the
 // `Sse` records, one when a stream closes), events relayed (the `SseEventsRelayed` counter, counted on the
 // blank-line event terminators the gateway relays), and how long streams stay open (DurationPanel narrowed to

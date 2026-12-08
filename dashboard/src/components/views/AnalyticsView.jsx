@@ -1,4 +1,4 @@
-// Analytics (V7_ANALYTICS_PLAN.md F6): Request History as the first tab (AD6), plus pre-aggregated rollups of
+// Analytics (../../../../archive/V7_ANALYTICS_PLAN.md F6): Request History as the first tab (AD6), plus pre-aggregated rollups of
 // every request and TCP connection on every listener, and sampled gauges, over the last hour, day, week, or
 // month. Modeled on PepperX `views/AnalyticsView.jsx`.
 //

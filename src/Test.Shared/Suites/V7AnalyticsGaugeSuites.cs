@@ -20,7 +20,7 @@ namespace Test.Shared
     using Touchstone.Core;
 
     /// <summary>
-    /// v7 analytics gauges, slow requests, and the recorder additions (V7_ANALYTICS_PLAN.md F3, F8, and the core gaps):
+    /// v7 analytics gauges, slow requests, and the recorder additions (../../../archive/V7_ANALYTICS_PLAN.md F3, F8, and the core gaps):
     /// the gauge catalog, sample rows, series building (gaps, summed and averaged gauges, shared rows, ranking), the
     /// sampler on the selected database provider with several instances, the top-values sketch, the slow request ring
     /// and its storage, dimension caps, open-connection tracking, zero allocation, and peak concurrency.

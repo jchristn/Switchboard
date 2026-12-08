@@ -13,7 +13,7 @@ namespace Switchboard.Core.Analytics
     using SyslogLogging;
 
     /// <summary>
-    /// The gauge sampler (ANALYTICS.md, Gauges; V7_ANALYTICS_PLAN.md F3): every <c>Analytics.SampleIntervalSeconds</c> it
+    /// The gauge sampler (ANALYTICS.md, Gauges; ../../../archive/V7_ANALYTICS_PLAN.md F3): every <c>Analytics.SampleIntervalSeconds</c> it
     /// reads every gauge, folds each reading into the open bucket of every tier (last, minimum, maximum, sum, count), and
     /// writes the open buckets to <c>analytics_samples</c>. <c>Shared</c> gauges are sampled only while this instance is
     /// the shared sampler (<see cref="AnalyticsReader.SharedSampler"/>: the live instance with the lowest identifier,

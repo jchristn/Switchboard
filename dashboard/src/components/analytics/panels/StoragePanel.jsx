@@ -1,4 +1,4 @@
-// AN-70 Storage, on the Instances view (V7_ANALYTICS_PLAN.md AD20): how much database Switchboard uses per table
+// AN-70 Storage, on the Instances view (../../../../../archive/V7_ANALYTICS_PLAN.md AD20): how much database Switchboard uses per table
 // group (analytics rollups and the other analytics tables, request history, TCP session history, management
 // history, and the rest), how fast it grows, where it settles at the configured retention, the free disk on the
 // SQLite volume, the size over time from the `DatabaseBytes` gauge, the analytics tiers, and the tips with the

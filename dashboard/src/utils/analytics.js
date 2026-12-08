@@ -1,4 +1,4 @@
-// Analytics constants and pure helpers (V7_ANALYTICS_PLAN.md F6, contract in ANALYTICS.md).
+// Analytics constants and pure helpers (../../../archive/V7_ANALYTICS_PLAN.md F6, contract in ANALYTICS.md).
 //
 // The Analytics page reads pre-aggregated rollups from `/_sb/v1.0/analytics/*`. Everything here is pure so the
 // views, the toolbar, the mock data layer (analyticsMock.js), the visual QA fixtures, and the tests agree on
@@ -53,7 +53,7 @@ export const ANALYTICS_VIEW_GROUPS = [
 export const DEFAULT_VIEW = 'traffic';
 
 /**
- * The surfaces each view will hold (V7_ANALYTICS_PLAN.md, "Surfaces ranked by total score"). The page shell
+ * The surfaces each view will hold (../../../archive/V7_ANALYTICS_PLAN.md, "Surfaces ranked by total score"). The page shell
  * lists them in each view's placeholder until the surface waves fill the views in.
  */
 export const VIEW_SURFACES = {

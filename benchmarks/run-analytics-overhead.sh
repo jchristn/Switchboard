@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Switchboard analytics overhead budget (BENCHMARKING.md, "Analytics overhead budget"; V7_ANALYTICS_PLAN.md F9.3).
+# Switchboard analytics overhead budget (BENCHMARKING.md, "Analytics overhead budget"; ../archive/V7_ANALYTICS_PLAN.md F9.3).
 #
 # Usage: benchmarks/run-analytics-overhead.sh <round-label> [harness options forwarded to every command]
 #

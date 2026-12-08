@@ -1,4 +1,4 @@
-// AN-33 Slow requests (V7_ANALYTICS_PLAN.md F8, Latency view): the requests whose total time reached
+// AN-33 Slow requests (../../../../../archive/V7_ANALYTICS_PLAN.md F8, Latency view): the requests whose total time reached
 // `Analytics.SlowRequestThresholdMs` and the TCP connections whose dial did, newest first, paged on the server
 // (`/analytics/slow-requests`, EnumerationQuery and EnumerationResult) with the toolbar's window and filters. They
 // are kept apart from request history, so sampled-out requests are here too. A row opens its details, with links
