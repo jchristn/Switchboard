@@ -4,6 +4,8 @@ import PropTypes from 'prop-types';
 import { useTranslation } from 'react-i18next';
 import Segmented from './Segmented';
 import { Refresh } from './Icons';
+import ShareMenu from '../analytics/ShareMenu';
+import { useChartShare, useWindowFooter } from '../../hooks/useChartShare';
 import { formatNumber, formatDateTime, formatPercent } from '../../i18n/formatters';
 import './ActivityChart.css';
 
@@ -136,6 +138,27 @@ function tooltipPosition(x, y) {
   return style;
 }
 
+/**
+ * The data table behind the chart, for its CSV: one row per bucket with its start time (UTC) and either each
+ * series' count or the success and failure counts, then the total.
+ */
+export function activityTable(buckets, series, t) {
+  const counts = series
+    ? series.map((s) => ({ key: s.key, label: typeof s.label === 'string' ? s.label : s.key }))
+    : [
+        { key: 'success', label: t('chart.success') },
+        { key: 'failure', label: t('chart.failure') },
+      ];
+  return {
+    columns: [
+      { key: 'time', label: t('analytics.panel.bucket'), unit: 'utc', csv: (row) => new Date(row.startMs).toISOString() },
+      ...counts.map((column) => ({ ...column, unit: 'count', csv: (row) => Number(row[column.key]) || 0 })),
+      { key: 'total', label: t('analytics.chart.total'), unit: 'count', csv: (row) => row.total || 0 },
+    ],
+    rows: buckets,
+  };
+}
+
 function bucketMinutes(rangeId) {
   return Math.round((TIME_RANGES[rangeId] || TIME_RANGES.hour).bucketMs / 60000);
 }
@@ -161,12 +184,14 @@ export default function ActivityChart({
   title,
   nowMs,
   series,
+  exportName = 'activity',
 }) {
   const { t } = useTranslation();
   const seriesList = Array.isArray(series) && series.length > 0 ? series : null;
   const seriesKeys = useMemo(() => (seriesList ? seriesList.map((s) => s.key) : []), [seriesList]);
   const [tooltip, setTooltip] = useState(null);
   const svgRef = useRef(null);
+  const rootRef = useRef(null);
 
   const buckets = useMemo(() => {
     const serverBuckets = Array.isArray(data)
@@ -238,8 +263,19 @@ export default function ActivityChart({
 
   const labelFmt = labelFormatFor(rangeId);
 
+  const span = rangeWindow(rangeId, effectiveNow);
+  const footer = useWindowFooter(span.startMs, span.endMs);
+  const shareItems = useChartShare({
+    rootRef,
+    table: activityTable(buckets, seriesList, t),
+    exportName,
+    footer,
+    stampMs: span.endMs,
+  });
+  const shareName = typeof chartTitle === 'string' ? t('analytics.share.chartLabel', { title: chartTitle }) : t('analytics.share.label');
+
   return (
-    <div className="sb-chart">
+    <div className="sb-chart" ref={rootRef}>
       <div className="sb-chart__header">
         <div
           className="sb-chart__title"
@@ -297,6 +333,9 @@ export default function ActivityChart({
               <Refresh size={16} />
             </button>
           )}
+          {!loading ? (
+            <ShareMenu items={shareItems} label={shareName} tip={t('analytics.share.chartTip')} buttonClassName="sb-chart__refresh sb-chart__share" />
+          ) : null}
         </div>
       </div>
 
@@ -649,6 +688,7 @@ ActivityChart.propTypes = {
   onToggleAutoRefresh: PropTypes.func,
   title: PropTypes.node,
   nowMs: PropTypes.number,
+  exportName: PropTypes.string,
   series: PropTypes.arrayOf(
     PropTypes.shape({
       key: PropTypes.string.isRequired,

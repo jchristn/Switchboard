@@ -4,6 +4,8 @@
 //   npm run qa:visual                       # every page, 1280/768/390 px, light and dark
 //   npm run qa:visual -- --pages origins    # a subset (comma-separated page names)
 //   npm run qa:visual -- --themes dark      # one theme (light, dark)
+//   npm run qa:visual -- --widths 1280,390  # a subset of the viewport widths
+//   QA_PORT=19199 npm run qa:visual         # another port (default 5199)
 //
 // Builds the dashboard into qa/dist and serves it with `vite preview` on 127.0.0.1 (a production build is a
 // handful of files; the dev server's hundreds of module requests per page exhaust local ports over a full run),
@@ -25,8 +27,8 @@ import { CHART_VIEWS } from '../src/utils/analytics.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, 'qa');
-const PORT = 5199;
-const API_ORIGIN = 'http://127.0.0.1:5199';
+const PORT = Number(process.env.QA_PORT) || 5199;
+const API_ORIGIN = `http://127.0.0.1:${PORT}`;
 const VIEWPORTS = [
   { width: 1280, height: 800 },
   { width: 768, height: 1024 },
@@ -407,6 +409,12 @@ const PAGES = [
     act: async (page) => page.getByRole('button', { name: 'Share this view' }).click(),
   },
   {
+    // Every chart's share menu: Copy CSV, Copy PNG, Download CSV, Download PNG.
+    name: 'analytics-chart-share-menu',
+    path: '/dashboard/analytics/traffic',
+    act: async (page) => page.getByRole('button', { name: /^Share chart: / }).first().click(),
+  },
+  {
     // The TCP outcome chart switched to close reasons as a 100% area (AN-05).
     name: 'analytics-tcp-reasons',
     path: '/dashboard/analytics/tcp',
@@ -505,6 +513,7 @@ async function main() {
   };
   const only = arg('--pages');
   const themes = arg('--themes');
+  const widths = arg('--widths');
   mkdirSync(OUT, { recursive: true });
 
   const outDir = join(OUT, 'dist');
@@ -519,7 +528,7 @@ async function main() {
   const report = [];
   try {
     for (const theme of THEMES.filter((th) => !themes || themes.has(th))) {
-      for (const viewport of VIEWPORTS) {
+      for (const viewport of VIEWPORTS.filter((vp) => !widths || widths.has(String(vp.width)))) {
         for (const def of PAGES) {
           if (only && !only.has(def.name)) continue;
           const context = await browser.newContext({ viewport, locale: 'en-US', reducedMotion: 'reduce' });

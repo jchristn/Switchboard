@@ -1,15 +1,16 @@
 // The frame every Analytics chart sits in: a <figure> with a title, a legend, the chart, and a <figcaption>
 // holding a summary sentence built from the data; the loading, error, and empty states; a "Show data table"
 // toggle that renders the same points in a DataTable, so color never carries meaning alone and every value is
-// reachable without the chart; a share menu with "Download CSV"; an "Open in history" link (AN-14); and a Grafana
-// link to the matching dashboard panel with the same window and filters (AN-44), shown when a Grafana URL is set.
+// reachable without the chart; an icon-only share menu with "Copy CSV" (the data table) and "Copy PNG" (the frame
+// as an image with the time window); an "Open in history" link (AN-14); and a Grafana link to the matching
+// dashboard panel with the same window and filters (AN-44), shown when a Grafana URL is set.
 // Modeled on PepperX `components/analytics/ChartFrame.jsx`.
 //
 // Empty states tell apart: analytics disabled (link to Settings), nothing recorded in this window, part of the
 // window older than retention (`Partial`), not applicable to the filters, and a server without the analytics
 // routes. Gaps (`SampleCount: 0`) are drawn by the charts themselves.
 
-import { useContext, useId, useState } from 'react';
+import { useContext, useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { DataTable, EmptyState, ErrorBanner } from '../ui';
@@ -17,30 +18,10 @@ import { LegendSwatch } from './chartKit';
 import ShareMenu from './ShareMenu';
 import { AnalyticsContext } from './AnalyticsContext';
 import { useGrafanaBase } from '../../hooks/useGrafanaBase';
+import { useChartShare, useWindowFooter } from '../../hooks/useChartShare';
 import { grafanaChartUrl } from '../../utils/grafana';
 
-/** CSV text for a table ({ columns: [{ key, label, csv? }], rows }), RFC 4180 quoting. */
-export function tableCsv(table) {
-  const quote = (value) => {
-    const text = value === null || value === undefined ? '' : String(value);
-    return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-  };
-  const header = table.columns.map((column) => quote(typeof column.label === 'string' ? column.label : column.key)).join(',');
-  const lines = table.rows.map((row) => table.columns.map((column) => quote(column.csv ? column.csv(row) : row[column.key])).join(','));
-  return [header, ...lines].join('\r\n') + '\r\n';
-}
-
-function downloadText(text, fileName) {
-  const blob = new Blob([text], { type: 'text/csv;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = fileName;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  URL.revokeObjectURL(url);
-}
+export { tableCsv } from '../../utils/chartShare';
 
 export function AnalyticsEmpty({ kind, message = null }) {
   const { t } = useTranslation();
@@ -100,6 +81,7 @@ export default function ChartFrame({
   historyHref = null,
   height = 240,
   className = '',
+  share = true,
   children,
 }) {
   const { t } = useTranslation();
@@ -109,6 +91,7 @@ export default function ChartFrame({
   const grafanaHref = analytics ? grafanaChartUrl(exportName, analytics.params, grafanaBase) : null;
   const tableId = useId();
   const titleId = useId();
+  const frameRef = useRef(null);
 
   let body;
   if (notApplicable) body = <AnalyticsEmpty kind="notApplicable" message={notApplicableMessage} />;
@@ -120,12 +103,13 @@ export default function ChartFrame({
   else body = children;
 
   const showData = !notApplicable && !state.unavailable && !state.loading && !state.error && !state.empty && !state.disabled;
-  const shareItems = showData && table
-    ? [{ key: 'csv', label: t('analytics.share.csv'), title: t('analytics.share.csvTip'), onSelect: () => downloadText(tableCsv(table), `${exportName}.csv`) }]
-    : [];
+  const footer = useWindowFooter(analytics?.window?.fromMs, analytics?.window?.toMs);
+  const chartShare = useChartShare({ rootRef: frameRef, table, exportName, footer, stampMs: analytics?.window?.toMs });
+  const shareItems = showData && share ? chartShare : [];
+  const titleText = typeof title === 'string' ? title : '';
 
   return (
-    <figure className={`sb-an-frame ${className}`.trim()} aria-labelledby={titleId}>
+    <figure ref={frameRef} className={`sb-an-frame ${className}`.trim()} aria-labelledby={titleId}>
       <div className="sb-an-frame__header">
         <div className="sb-an-frame__titles">
           <h3 className="sb-an-frame__title" id={titleId} title={typeof help === 'string' ? help : undefined}>
@@ -157,7 +141,11 @@ export default function ChartFrame({
               {showTable ? t('analytics.chart.hideTable') : t('analytics.chart.showTable')}
             </button>
           ) : null}
-          <ShareMenu items={shareItems} />
+          <ShareMenu
+            items={shareItems}
+            label={titleText ? t('analytics.share.chartLabel', { title: titleText }) : t('analytics.share.label')}
+            tip={t('analytics.share.chartTip')}
+          />
         </div>
       </div>
 

@@ -377,6 +377,7 @@ function OverviewView() {
       {/* Request activity chart */}
       <section className="ov-panel" aria-label={t('chart.title')} title={t('overview.chartTip')}>
         <ActivityChart
+          exportName="overview-activity"
           data={timeseries}
           rangeId={rangeId}
           onRangeChange={setRangeId}

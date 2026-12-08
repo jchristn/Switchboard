@@ -370,7 +370,7 @@ export function ClientSetupNotMeasured() {
   const { t } = useTranslation();
   return (
     <div id="an-65-client" className="sb-an-slot" data-surface="setup-client">
-      <ChartFrame title={t('analytics.http.setup.clientTitle')} exportName="setup-client">
+      <ChartFrame title={t('analytics.http.setup.clientTitle')} exportName="setup-client" share={false}>
         <p className="sb-an-notice" role="note" data-testid="client-setup-not-measured">
           {t('analytics.http.setup.clientNotMeasured')}
         </p>

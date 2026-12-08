@@ -629,6 +629,13 @@ limits); the new count fields are additions, and a client that reads only the li
   `Telemetry.GrafanaUrl` (applies immediately, editable in Settings); the catalog reports it as `GrafanaUrl` while
   telemetry and metrics export are on, and the links are hidden when it is not set. The Observability page uses it
   too, in place of the build-time Grafana address. The Docker settings files set it to `http://localhost:3001`, the bundled Grafana.
+- **Chart share menu**: every Analytics chart and table, and the activity charts on Request History, TCP Sessions,
+  Management API, and Overview, has one icon-only share button with Copy CSV, Copy PNG, Download CSV, and Download
+  PNG (replacing the single Download CSV). CSV headers carry units (`p99 (ms)`, `Bucket (UTC)`), times are
+  ISO-8601 UTC, and gaps are empty cells. The PNG is painted at a pixel ratio of at least 2 from the chart as
+  shown, with its title, legend, and time window, in the current theme. Files are named from the chart and the
+  window's end (`live-now-2026-12-08T0745Z.png`). Without a clipboard (plain http away from localhost) a copy
+  downloads the file and the toast says so.
 - **Fixes.** Count sentences use plural forms in every locale (`1 origin`, Russian `2 дня`, `5 дней`; the i18n
   check now requires each locale's own plural categories). Count charts put ticks on whole numbers only. An
   origin's state gauges have no reading until its first health check completes (a gap, where it used to read

@@ -451,6 +451,7 @@ function HistoryView({ embedded = false }) {
 
       <div className="history-chart" title={t('history.chartTip')}>
         <ActivityChart
+          exportName="request-activity"
           data={timeseries}
           rangeId={rangeId}
           onRangeChange={setRangeId}

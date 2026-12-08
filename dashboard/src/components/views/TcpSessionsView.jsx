@@ -649,6 +649,7 @@ function TcpSessionsView({ embedded = false }) {
 
       <div className="history-chart" title={t('tcpSessions.chartTip')}>
         <ActivityChart
+          exportName="tcp-session-activity"
           data={timeseries}
           rangeId={rangeId}
           onRangeChange={setRangeId}
