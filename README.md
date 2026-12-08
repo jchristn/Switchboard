@@ -454,10 +454,10 @@ Pull from Docker Hub:
 
 ```bash
 # Switchboard Server
-docker pull jchristn77/switchboard:v6.0.1
+docker pull jchristn77/switchboard:v7.0.0
 
 # Switchboard Dashboard (Web UI)
-docker pull jchristn77/switchboard-ui:v6.0.1
+docker pull jchristn77/switchboard-ui:v7.0.0
 ```
 
 Docker images:
@@ -922,7 +922,7 @@ docker run -d \
   -v $(pwd)/sb.json:/app/sb.json \
   -v $(pwd)/logs:/app/logs \
   -v $(pwd)/data:/app/data \
-  jchristn77/switchboard:v6.0.1
+  jchristn77/switchboard:v7.0.0
 ```
 
 #### Container Health Check
