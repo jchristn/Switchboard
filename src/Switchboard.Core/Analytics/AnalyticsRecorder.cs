@@ -207,7 +207,7 @@ namespace Switchboard.Core.Analytics
         private readonly ConcurrentDictionary<AnalyticsSetupKey, AnalyticsSetupHandle> _SetupAliases = new ConcurrentDictionary<AnalyticsSetupKey, AnalyticsSetupHandle>();
         private readonly ConcurrentDictionary<AnalyticsCounterKey, AnalyticsCounterHandle> _Counters = new ConcurrentDictionary<AnalyticsCounterKey, AnalyticsCounterHandle>();
         private readonly ConcurrentDictionary<AnalyticsCounterKey, AnalyticsCounterHandle> _CounterAliases = new ConcurrentDictionary<AnalyticsCounterKey, AnalyticsCounterHandle>();
-        private readonly ConcurrentDictionary<AnalyticsCounterKey, AnalyticsCounterHandle> _Dimensions = new ConcurrentDictionary<AnalyticsCounterKey, AnalyticsCounterHandle>();
+        private readonly ConcurrentDictionary<AnalyticsCounterKey, AnalyticsDimensionHandle> _Dimensions = new ConcurrentDictionary<AnalyticsCounterKey, AnalyticsDimensionHandle>();
         private readonly ConcurrentDictionary<AnalyticsCounterKey, AnalyticsSketch> _Sketches = new ConcurrentDictionary<AnalyticsCounterKey, AnalyticsSketch>();
         private readonly AnalyticsSlowRequestRing _SlowRequests = new AnalyticsSlowRequestRing();
         private readonly AnalyticsOpenTracker _Connections = new AnalyticsOpenTracker();
@@ -359,16 +359,19 @@ namespace Switchboard.Core.Analytics
         }
 
         /// <summary>
-        /// Add to a dimension count. Dimension kinds have bounded values, so they are not capped.
+        /// Add to a dimension count, by the status class of the requests counted. Dimension kinds have bounded values,
+        /// so they are not capped.
         /// </summary>
         /// <param name="key">Dimension key (name is the kind, value the counted value).</param>
+        /// <param name="statusClass">Status class of the requests (for <see cref="AnalyticsDimensionKinds.GrpcStatus"/>,
+        /// <see cref="AnalyticsClassifier.GrpcStatusClass"/>).</param>
         /// <param name="delta">Amount; 1 by default.</param>
-        public void AddDimension(in AnalyticsCounterKey key, long delta = 1)
+        public void AddDimension(in AnalyticsCounterKey key, StatusClassEnum statusClass, long delta = 1)
         {
             if (!_Enabled) return;
-            if (!_Dimensions.TryGetValue(key, out AnalyticsCounterHandle? handle))
-                handle = _Dimensions.GetOrAdd(key, k => new AnalyticsCounterHandle(k));
-            handle.Add(delta);
+            if (!_Dimensions.TryGetValue(key, out AnalyticsDimensionHandle? handle))
+                handle = _Dimensions.GetOrAdd(key, k => new AnalyticsDimensionHandle(k));
+            handle.Add(statusClass, delta);
         }
 
         /// <summary>
@@ -380,7 +383,8 @@ namespace Switchboard.Core.Analytics
         /// <param name="listener">Listener identifier.</param>
         /// <param name="endpoint">Endpoint identifier, or null.</param>
         /// <param name="value">Value; null or empty is ignored.</param>
-        public void AddSketch(string kind, string? listener, string? endpoint, string? value)
+        /// <param name="statusClass">Status class of the request.</param>
+        public void AddSketch(string kind, string? listener, string? endpoint, string? value, StatusClassEnum statusClass)
         {
             if (!_Enabled || String.IsNullOrEmpty(value)) return;
             if (!_CaptureClients && AnalyticsDimensionKinds.IsClient(kind)) return;
@@ -390,7 +394,7 @@ namespace Switchboard.Core.Analytics
                 if (_Sketches.Count >= MaxSketches) key = new AnalyticsCounterKey(kind, listener, AnalyticsSeriesKey.Other, null, null, null);
                 sketch = _Sketches.GetOrAdd(key, k => new AnalyticsSketch(SketchCapacity));
             }
-            sketch.Offer(value);
+            sketch.Offer(value, statusClass);
         }
 
         /// <summary>
@@ -573,16 +577,16 @@ namespace Switchboard.Core.Analytics
                 long value = kvp.Value.Collect(reset);
                 if (value != 0) set.Counters[kvp.Key] = value;
             }
-            foreach (KeyValuePair<AnalyticsCounterKey, AnalyticsCounterHandle> kvp in _Dimensions)
+            foreach (KeyValuePair<AnalyticsCounterKey, AnalyticsDimensionHandle> kvp in _Dimensions)
             {
-                long value = kvp.Value.Collect(reset);
-                if (value != 0) set.Dimensions[kvp.Key] = value;
+                AnalyticsDimensionCount? value = kvp.Value.Collect(reset);
+                if (value != null) set.Dimensions[kvp.Key] = value;
             }
             foreach (KeyValuePair<AnalyticsCounterKey, AnalyticsSketch> kvp in _Sketches)
             {
-                List<KeyValuePair<string, long>> top = reset ? kvp.Value.Drain() : kvp.Value.Top();
+                List<KeyValuePair<string, AnalyticsDimensionCount>> top = reset ? kvp.Value.Drain() : kvp.Value.Top();
                 AnalyticsCounterKey k = kvp.Key;
-                foreach (KeyValuePair<string, long> v in top)
+                foreach (KeyValuePair<string, AnalyticsDimensionCount> v in top)
                     set.AddDimension(new AnalyticsCounterKey(k.Name, k.Listener, k.Endpoint, k.TcpEndpoint, k.Origin, v.Key), v.Value);
             }
             return set;

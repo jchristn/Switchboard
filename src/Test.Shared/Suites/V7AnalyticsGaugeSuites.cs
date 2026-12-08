@@ -127,21 +127,27 @@ namespace Test.Shared
                     Check.Equal(1L, rows[2].SampleCount, "input rows unchanged");
                 }),
 
-                PolicyTestKit.Case(s, "Sketch", "The top-values sketch keeps its capacity, the most frequent values, and the total count", () =>
+                PolicyTestKit.Case(s, "Sketch", "The top-values sketch keeps its capacity, the most frequent values, the total count, and status counts that add up", () =>
                 {
                     AnalyticsSketch sketch = new AnalyticsSketch(3);
-                    for (int i = 0; i < 50; i++) sketch.Offer("a");
-                    for (int i = 0; i < 20; i++) sketch.Offer("b");
-                    for (int i = 0; i < 10; i++) sketch.Offer("c");
-                    for (int i = 0; i < 5; i++) sketch.Offer("rare" + i);
-                    sketch.Offer(null);
-                    sketch.Offer("");
+                    for (int i = 0; i < 50; i++) sketch.Offer("a", i < 40 ? StatusClassEnum.Success : StatusClassEnum.ServerError);
+                    for (int i = 0; i < 20; i++) sketch.Offer("b", i < 15 ? StatusClassEnum.Success : StatusClassEnum.ClientError);
+                    for (int i = 0; i < 10; i++) sketch.Offer("c", StatusClassEnum.Success);
+                    for (int i = 0; i < 5; i++) sketch.Offer("rare" + i, StatusClassEnum.ClientError);
+                    sketch.Offer(null, StatusClassEnum.Success);
+                    sketch.Offer("", StatusClassEnum.Success);
                     Check.Equal(3, sketch.Count, "capacity");
                     Check.Equal(85L, sketch.TotalCount, "total");
-                    List<KeyValuePair<string, long>> top = sketch.Top();
+                    List<KeyValuePair<string, AnalyticsDimensionCount>> top = sketch.Top();
                     Check.Equal("a", top[0].Key, "first");
-                    Check.Equal(50L, top[0].Value, "exact first count");
+                    Check.Equal(50L, top[0].Value.Count, "exact first count");
+                    Check.Equal(40L, top[0].Value.SuccessCount, "first successes");
+                    Check.Equal(10L, top[0].Value.ServerErrorCount, "first server errors");
+                    Check.Equal(0L, top[0].Value.ClientErrorCount, "first client errors");
                     Check.Equal("b", top[1].Key, "second");
+                    Check.Equal(5L, top[1].Value.ClientErrorCount, "second client errors");
+                    Check.Equal(85L, top.Sum(v => v.Value.SuccessCount + v.Value.ClientErrorCount + v.Value.ServerErrorCount), "status counts add up past evictions");
+                    Check.Equal(10L, top.Sum(v => v.Value.ClientErrorCount), "client errors inherited, not lost");
                     Check.Equal(3, sketch.Drain().Count, "drained");
                     Check.Equal(0, sketch.Count, "empty after drain");
                 }),
@@ -194,22 +200,28 @@ namespace Test.Shared
                     AnalyticsRecorder recorder = new AnalyticsRecorder(new AnalyticsSettings { CaptureClients = false });
                     for (int i = 0; i < 40; i++)
                     {
-                        for (int n = 0; n <= i; n++) recorder.AddSketch(AnalyticsDimensionKinds.Host, "default", "ep", "host" + i + ".example");
+                        for (int n = 0; n <= i; n++)
+                            recorder.AddSketch(AnalyticsDimensionKinds.Host, "default", "ep", "host" + i + ".example", n == 0 ? StatusClassEnum.ServerError : StatusClassEnum.Success);
                     }
-                    recorder.AddSketch(AnalyticsDimensionKinds.ClientIp, "default", "ep", "10.0.0.1");
-                    recorder.AddSketch(AnalyticsDimensionKinds.UserAgent, "default", "ep", "curl");
+                    recorder.AddSketch(AnalyticsDimensionKinds.ClientIp, "default", "ep", "10.0.0.1", StatusClassEnum.Success);
+                    recorder.AddSketch(AnalyticsDimensionKinds.UserAgent, "default", "ep", "curl", StatusClassEnum.Success);
                     AnalyticsRollupSet set = recorder.Drain();
                     Check.True(set.Dimensions.Keys.All(k => k.Name == AnalyticsDimensionKinds.Host), "no client kinds without CaptureClients");
-                    long total = set.Dimensions.Values.Sum();
+                    long total = set.Dimensions.Values.Sum(v => v.Count);
                     Check.Equal(820L, total, "every host request counted");
+                    Check.Equal(40L, set.Dimensions.Values.Sum(v => v.ServerErrorCount), "one server error per host");
                     int folded = set.CapDimensions();
                     Check.Equal(8, folded, "40 hosts keep 32");
                     Check.Equal(33, set.Dimensions.Count, "32 plus (other)");
-                    Check.Equal(total, set.Dimensions.Values.Sum(), "counts still add up");
-                    Check.Equal(36L, set.Dimensions.Single(k => k.Key.Value == AnalyticsSeriesKey.Other).Value, "the smallest eight in (other)");
+                    Check.Equal(total, set.Dimensions.Values.Sum(v => v.Count), "counts still add up");
+                    AnalyticsDimensionCount other = set.Dimensions.Single(k => k.Key.Value == AnalyticsSeriesKey.Other).Value;
+                    Check.Equal(36L, other.Count, "the smallest eight in (other)");
+                    Check.Equal(8L, other.ServerErrorCount, "their errors in (other)");
+                    Check.Equal(28L, other.SuccessCount, "their successes in (other)");
+                    Check.Equal(40L, set.Dimensions.Values.Sum(v => v.ServerErrorCount), "errors still add up");
 
                     recorder.ApplySettings(new AnalyticsSettings { CaptureClients = true });
-                    recorder.AddSketch(AnalyticsDimensionKinds.ClientIp, "default", "ep", "10.0.0.1");
+                    recorder.AddSketch(AnalyticsDimensionKinds.ClientIp, "default", "ep", "10.0.0.1", StatusClassEnum.Success);
                     Check.Equal(1, recorder.Drain().Dimensions.Count, "client kind with CaptureClients");
                 }),
 
@@ -293,8 +305,8 @@ namespace Test.Shared
                     for (int i = 0; i < 1000; i++)
                     {
                         recorder.AddCounter(counter);
-                        recorder.AddDimension(dimension);
-                        recorder.AddSketch(AnalyticsDimensionKinds.Host, "default", "ep", "api.example");
+                        recorder.AddDimension(dimension, StatusClassEnum.Success);
+                        recorder.AddSketch(AnalyticsDimensionKinds.Host, "default", "ep", "api.example", StatusClassEnum.ClientError);
                         recorder.Record(key, i, i, i, 0, i, i, cell.Open());
                         cell.Close();
                     }
@@ -302,15 +314,17 @@ namespace Test.Shared
                     for (int i = 0; i < 100000; i++)
                     {
                         recorder.AddCounter(counter);
-                        recorder.AddDimension(dimension);
-                        recorder.AddSketch(AnalyticsDimensionKinds.Host, "default", "ep", "api.example");
+                        recorder.AddDimension(dimension, StatusClassEnum.Success);
+                        recorder.AddSketch(AnalyticsDimensionKinds.Host, "default", "ep", "api.example", StatusClassEnum.ClientError);
                         recorder.Record(key, i, i, i, 0, i, i, cell.Open());
                         cell.Close();
                     }
                     Check.Equal(0L, GC.GetAllocatedBytesForCurrentThread() - before, "bytes allocated by 100,000 rounds");
                     AnalyticsRollupSet set = recorder.Drain();
                     Check.Equal(101000L, set.Counters[counter], "counted");
-                    Check.Equal(101000L, set.Dimensions[dimension], "dimension");
+                    Check.Equal(101000L, set.Dimensions[dimension].Count, "dimension");
+                    Check.Equal(101000L, set.Dimensions[dimension].SuccessCount, "dimension successes");
+                    Check.Equal(101000L, set.Dimensions.Single(k => k.Key.Name == AnalyticsDimensionKinds.Host).Value.ClientErrorCount, "sketch client errors");
                     Check.Equal(1L, set.Series[key].PeakConcurrent, "one at a time");
                 }),
 

@@ -32,6 +32,33 @@ namespace Switchboard.Core.Analytics
         }
 
         /// <summary>
+        /// Status class of a <c>grpc-status</c> code, from the HTTP status <c>google.rpc.Code</c> maps it to: <c>OK</c>
+        /// is a success; <c>CANCELLED</c>, <c>INVALID_ARGUMENT</c>, <c>NOT_FOUND</c>, <c>ALREADY_EXISTS</c>,
+        /// <c>PERMISSION_DENIED</c>, <c>RESOURCE_EXHAUSTED</c>, <c>FAILED_PRECONDITION</c>, <c>ABORTED</c>,
+        /// <c>OUT_OF_RANGE</c>, and <c>UNAUTHENTICATED</c> are client errors; every other code is a server error.
+        /// </summary>
+        /// <param name="grpcStatus">gRPC status code.</param>
+        /// <returns>Status class.</returns>
+        public static StatusClassEnum GrpcStatusClass(int grpcStatus)
+        {
+            switch (grpcStatus)
+            {
+                case 0: return StatusClassEnum.Success;
+                case 1:
+                case 3:
+                case 5:
+                case 6:
+                case 7:
+                case 8:
+                case 9:
+                case 10:
+                case 11:
+                case 16: return StatusClassEnum.ClientError;
+                default: return StatusClassEnum.ServerError;
+            }
+        }
+
+        /// <summary>
         /// Client HTTP version from the request's protocol string (<c>HTTP/1.1</c>, <c>HTTP/2</c>, <c>HTTP/3</c>).
         /// HTTP/1.0 and anything unknown count as HTTP/1.1.
         /// </summary>

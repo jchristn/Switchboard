@@ -909,9 +909,15 @@ curl -H "Authorization: Bearer sbadmin" \
 | `Rows[].SetupMeasured` | boolean | As in series |
 
 `groupBy=grpcStatus`, `host`, `clientIp`, `userAgent`, and `credential` fill `Value`, `Other`, `Count`,
-`SharePercent`, and the success and error counts; byte fields are 0 and latency fields null. At most 64 status
-codes, 17 gRPC status values, and 32 hosts or client values are kept per bucket and listener; the rest are counted
-under `(other)`. A setup kind (`latency=clientTls`, ...) fills `Count`, `SharePercent`, and `Latency`; the rest are
+`SharePercent`, and the success and error counts; byte fields are 0 and latency fields null. `orderBy` `errors`
+and `errorRate` rank by those counts (ties by count); every other `orderBy` but `value` ranks by count. The status
+class is the request's, except for `grpcStatus`: `OK` is a success; `CANCELLED`, `INVALID_ARGUMENT`, `NOT_FOUND`,
+`ALREADY_EXISTS`, `PERMISSION_DENIED`, `RESOURCE_EXHAUSTED`, `FAILED_PRECONDITION`, `ABORTED`, `OUT_OF_RANGE`, and
+`UNAUTHENTICATED` are client errors; the other codes are server errors (the HTTP status `google.rpc.Code` maps each
+code to). For the estimated kinds, a value that replaced a less frequent one in the sketch inherits its status
+counts as well as its count. Counts stored before the status was kept per value have 0 in every class. At most 64
+status codes, 17 gRPC status values, and 32 hosts or client values are kept per bucket and listener; the rest are
+counted under `(other)`. A setup kind (`latency=clientTls`, ...) fills `Count`, `SharePercent`, and `Latency`; the rest are
 0 or null.
 
 ### `GET /analytics/histogram`

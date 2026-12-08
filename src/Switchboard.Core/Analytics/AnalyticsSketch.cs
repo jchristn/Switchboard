@@ -4,13 +4,15 @@ namespace Switchboard.Core.Analytics
 {
     using System;
     using System.Collections.Generic;
+    using Switchboard.Core.Models.Analytics;
 
     /// <summary>
     /// A bounded heavy-hitter counter (Space-Saving, as PepperX's <c>SpaceSavingSketch</c>) over string values: it keeps
     /// at most <see cref="Capacity"/> values; a new value past the capacity replaces the smallest one and inherits its
     /// count, so the counts of the kept values always add up to <see cref="TotalCount"/> and a value's count
-    /// overestimates by at most the count it inherited. Used for hosts and client identities (ANALYTICS.md, Privacy).
-    /// Offering a value already kept allocates nothing. Thread-safe (one lock).
+    /// overestimates by at most the count it inherited. Each value also keeps its requests by status class; a replacing
+    /// value inherits those of the value it replaces too, so they add up the same way. Used for hosts and client
+    /// identities (ANALYTICS.md, Privacy). Offering a value already kept allocates nothing. Thread-safe (one lock).
     /// </summary>
     public sealed class AnalyticsSketch
     {
@@ -81,21 +83,27 @@ namespace Switchboard.Core.Analytics
         /// Count a value.
         /// </summary>
         /// <param name="value">Value; null or empty is ignored.</param>
+        /// <param name="statusClass">Status class of the requests counted.</param>
         /// <param name="count">Amount, at least 1.</param>
-        public void Offer(string? value, long count = 1)
+        public void Offer(string? value, StatusClassEnum statusClass, long count = 1)
         {
             if (String.IsNullOrEmpty(value) || count < 1) return;
+            int slot = Slot(statusClass);
             lock (_Lock)
             {
                 _TotalCount += count;
                 if (_Entries.TryGetValue(value, out long[]? cell))
                 {
                     cell[0] += count;
+                    cell[slot] += count;
                     return;
                 }
                 if (_Entries.Count < Capacity)
                 {
-                    _Entries[value] = new long[] { count };
+                    cell = new long[4];
+                    cell[0] = count;
+                    cell[slot] = count;
+                    _Entries[value] = cell;
                     return;
                 }
 
@@ -109,8 +117,11 @@ namespace Switchboard.Core.Analytics
                         minKey = kvp.Key;
                     }
                 }
+                long[] inherited = _Entries[minKey!];
                 _Entries.Remove(minKey!);
-                _Entries[value] = new long[] { minCount + count };
+                inherited[0] += count;
+                inherited[slot] += count;
+                _Entries[value] = inherited;
             }
         }
 
@@ -118,14 +129,14 @@ namespace Switchboard.Core.Analytics
         /// The kept values and their counts, highest first (ties by value, ordinal).
         /// </summary>
         /// <returns>Values and counts.</returns>
-        public List<KeyValuePair<string, long>> Top()
+        public List<KeyValuePair<string, AnalyticsDimensionCount>> Top()
         {
-            List<KeyValuePair<string, long>> result = new List<KeyValuePair<string, long>>();
+            List<KeyValuePair<string, AnalyticsDimensionCount>> result = new List<KeyValuePair<string, AnalyticsDimensionCount>>();
             lock (_Lock)
             {
-                foreach (KeyValuePair<string, long[]> kvp in _Entries) result.Add(new KeyValuePair<string, long>(kvp.Key, kvp.Value[0]));
+                foreach (KeyValuePair<string, long[]> kvp in _Entries) result.Add(Entry(kvp));
             }
-            result.Sort((a, b) => a.Value != b.Value ? b.Value.CompareTo(a.Value) : String.CompareOrdinal(a.Key, b.Key));
+            result.Sort(Compare);
             return result;
         }
 
@@ -133,16 +144,41 @@ namespace Switchboard.Core.Analytics
         /// The kept values and their counts, highest first, and start over empty.
         /// </summary>
         /// <returns>Values and counts.</returns>
-        public List<KeyValuePair<string, long>> Drain()
+        public List<KeyValuePair<string, AnalyticsDimensionCount>> Drain()
         {
-            List<KeyValuePair<string, long>> result = new List<KeyValuePair<string, long>>();
+            List<KeyValuePair<string, AnalyticsDimensionCount>> result = new List<KeyValuePair<string, AnalyticsDimensionCount>>();
             lock (_Lock)
             {
-                foreach (KeyValuePair<string, long[]> kvp in _Entries) result.Add(new KeyValuePair<string, long>(kvp.Key, kvp.Value[0]));
+                foreach (KeyValuePair<string, long[]> kvp in _Entries) result.Add(Entry(kvp));
                 _Entries.Clear();
             }
-            result.Sort((a, b) => a.Value != b.Value ? b.Value.CompareTo(a.Value) : String.CompareOrdinal(a.Key, b.Key));
+            result.Sort(Compare);
             return result;
+        }
+
+        #endregion
+
+        #region Private-Methods
+
+        private static int Slot(StatusClassEnum statusClass)
+        {
+            switch (statusClass)
+            {
+                case StatusClassEnum.Success: return 1;
+                case StatusClassEnum.ClientError: return 2;
+                default: return 3;
+            }
+        }
+
+        private static KeyValuePair<string, AnalyticsDimensionCount> Entry(KeyValuePair<string, long[]> kvp)
+        {
+            long[] c = kvp.Value;
+            return new KeyValuePair<string, AnalyticsDimensionCount>(kvp.Key, new AnalyticsDimensionCount(c[0], c[1], c[2], c[3]));
+        }
+
+        private static int Compare(KeyValuePair<string, AnalyticsDimensionCount> a, KeyValuePair<string, AnalyticsDimensionCount> b)
+        {
+            return a.Value.Count != b.Value.Count ? b.Value.Count.CompareTo(a.Value.Count) : String.CompareOrdinal(a.Key, b.Key);
         }
 
         #endregion

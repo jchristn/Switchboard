@@ -15,6 +15,7 @@ namespace Test.Shared
     using Switchboard.Core.Analytics;
     using Switchboard.Core.Models;
     using Switchboard.Core.Models.Analytics;
+    using Switchboard.Core.Policies;
     using Switchboard.Core.Settings;
     using Test.Shared.Harness;
     using Touchstone.Core;
@@ -349,8 +350,8 @@ namespace Test.Shared
                 {
                     r.Recorder.AddCounter(new AnalyticsCounterKey(AnalyticsCounterNames.OriginConnectionsReused, "default", "ep1", null, "o1"), 3);
                     r.Recorder.AddCounter(new AnalyticsCounterKey(AnalyticsCounterNames.OriginConnectionsReused, "default", "ep1", null, "o2"), 1);
-                    r.Recorder.AddDimension(new AnalyticsCounterKey(AnalyticsDimensionKinds.GrpcStatus, "default", "ep1", null, null, "14"), 2);
-                    r.Recorder.AddDimension(new AnalyticsCounterKey(AnalyticsDimensionKinds.GrpcStatus, "default", "ep1", null, null, "0"), 6);
+                    r.Recorder.AddDimension(new AnalyticsCounterKey(AnalyticsDimensionKinds.GrpcStatus, "default", "ep1", null, null, "14"), StatusClassEnum.ServerError, 2);
+                    r.Recorder.AddDimension(new AnalyticsCounterKey(AnalyticsDimensionKinds.GrpcStatus, "default", "ep1", null, null, "0"), StatusClassEnum.Success, 6);
                     await r.FlushAsync().ConfigureAwait(false);
 
                     AnalyticsSeriesResponse counter = await r.Query.SeriesAsync(Parse(AnalyticsViewEnum.Series, "range=hour&metric=counter&counter=originconnectionsreused&groupBy=origin")).ConfigureAwait(false);
@@ -594,6 +595,42 @@ namespace Test.Shared
                     Check.Equal(200, doc.Status, "document");
                     foreach (string needle in new[] { "/analytics/series", "/analytics/breakdown", "/analytics/histogram", "/analytics/gauges", "/analytics/catalog", "/analytics/live", "AnalyticsSeriesResponse", "AnalyticsLiveResponse", "LatencySummary" })
                         Check.Contains(doc.Body, needle, needle);
+                }),
+
+                GrpcCase(s, "CountBreakdownErrors", "Host, userAgent, and grpcStatus breakdowns carry success and error counts from the gateway, ordered by errors and errorRate", async (h, origin) =>
+                {
+                    for (int i = 0; i < 3; i++)
+                        V6IntKit.Status(200, await V6IntKit.GetHostAsync(h, "shop.example.test", "/api/users", "User-Agent", "curl/8.4.0").ConfigureAwait(false), "shop ok");
+                    for (int i = 0; i < 2; i++)
+                        V6IntKit.Status(400, await V6IntKit.GetHostAsync(h, "api.example.test", "/no/such/route", "User-Agent", "okhttp/4.12.0").ConfigureAwait(false), "api no route");
+                    h.Origins[0].ForcedStatusCode = 500;
+                    V6IntKit.Status(500, await V6IntKit.GetHostAsync(h, "api.example.test", "/api/users", "User-Agent", "okhttp/4.12.0").ConfigureAwait(false), "api origin error");
+                    h.Origins[0].ForcedStatusCode = 0;
+                    foreach (string method in new[] { "Unary", "Unary", "Fail", "TrailersOnly" }) await GrpcCallAsync(h, method).ConfigureAwait(false);
+                    Check.True(await V6IntKit.WaitUntilAsync(() => h.Daemon!.AnalyticsFlush.SnapshotUnflushed().RecordCount >= 10, 5000).ConfigureAwait(false), "ten records");
+                    Check.True(await h.Daemon!.AnalyticsFlush.FlushAsync().ConfigureAwait(false), "flushed");
+
+                    JsonNode hosts = await OkJson(h, "/analytics/breakdown?range=hour&groupBy=host").ConfigureAwait(false);
+                    Check.Equal("127.0.0.1,api.example.test,shop.example.test", RowValues(hosts), "hosts by count");
+                    CheckRow(Row(hosts, "shop.example.test"), 3, 3, 0, 0, "shop");
+                    CheckRow(Row(hosts, "api.example.test"), 3, 0, 2, 1, "api");
+                    CheckRow(Row(hosts, "127.0.0.1"), 4, 4, 0, 0, "gRPC calls end in HTTP 200");
+                    Check.Equal(1.0, (double)Row(hosts, "api.example.test")["ErrorRate"]!, "api error rate");
+                    Check.Equal("api.example.test,127.0.0.1,shop.example.test", RowValues(await OkJson(h, "/analytics/breakdown?range=hour&groupBy=host&orderBy=errors").ConfigureAwait(false)), "by errors");
+                    Check.Equal("api.example.test,127.0.0.1,shop.example.test", RowValues(await OkJson(h, "/analytics/breakdown?range=hour&groupBy=host&orderBy=errorRate").ConfigureAwait(false)), "by error rate, ties by count");
+                    JsonNode top1 = await OkJson(h, "/analytics/breakdown?range=hour&groupBy=host&orderBy=errors&top=1").ConfigureAwait(false);
+                    CheckRow(top1["Rows"]!.AsArray()[1]!, 7, 7, 0, 0, "(other) sums the rest");
+
+                    JsonNode agents = await OkJson(h, "/analytics/breakdown?range=hour&groupBy=userAgent").ConfigureAwait(false);
+                    CheckRow(Row(agents, "curl"), 3, 3, 0, 0, "curl");
+                    CheckRow(Row(agents, "okhttp"), 3, 0, 2, 1, "okhttp");
+                    Check.Equal("okhttp", (string?)(await OkJson(h, "/analytics/breakdown?range=hour&groupBy=userAgent&orderBy=errorRate").ConfigureAwait(false))["Rows"]!.AsArray()[0]!["Value"], "okhttp first by error rate");
+
+                    JsonNode grpc = await OkJson(h, "/analytics/breakdown?range=hour&groupBy=grpcStatus&orderBy=errors").ConfigureAwait(false);
+                    Check.Equal("FAILED_PRECONDITION,NOT_FOUND,OK", RowValues(grpc), "gRPC statuses by errors");
+                    CheckRow(Row(grpc, "OK"), 2, 2, 0, 0, "OK");
+                    CheckRow(Row(grpc, "NOT_FOUND"), 1, 0, 1, 0, "NOT_FOUND is a client error");
+                    CheckRow(Row(grpc, "FAILED_PRECONDITION"), 1, 0, 1, 0, "FAILED_PRECONDITION is a client error");
                 })
             };
             return new TestSuiteDescriptor(suiteId: s, displayName: "v7 analytics API (" + TestDatabaseProvider.Name + ")", cases: cases);
@@ -707,6 +744,91 @@ namespace Test.Shared
                         h.Dispose();
                     }
                 });
+        }
+
+        // A harness with the default endpoint and a gRPC endpoint (POST /{*rest}) on GrpcTestOrigin, over h2c.
+        private static TestCaseDescriptor GrpcCase(string suiteId, string caseId, string name, Func<ProxyHarness, GrpcTestOrigin, Task> body)
+        {
+            return new TestCaseDescriptor(
+                suiteId: suiteId,
+                caseId: caseId,
+                displayName: name,
+                executeAsync: async ct =>
+                {
+                    GrpcTestOrigin origin = new GrpcTestOrigin();
+                    ProxyHarness h = new ProxyHarness(new List<string> { "Server 1" }, enableManagement: true, configure: settings =>
+                    {
+                        settings.Listeners.Http[0].Protocols.EnableHttp2 = true;
+                        settings.Listeners.Http[0].Protocols.EnableHttp2Cleartext = true;
+                        ApiEndpoint ep = V6IntKit.Endpoint("grpc", "grpc-origin");
+                        V6IntKit.Routes(ep, "POST", "/test.Echo/{*rest}");
+                        settings.Endpoints.Add(ep);
+                        OriginServer o = new OriginServer
+                        {
+                            Identifier = "grpc-origin",
+                            Name = "grpc-origin",
+                            Hostname = "127.0.0.1",
+                            Port = origin.Port,
+                            Ssl = false,
+                            HealthCheckIntervalMs = 60000,
+                            HealthyThreshold = 1,
+                            MaxParallelRequests = 100,
+                            RateLimitRequestsThreshold = 1000
+                        };
+                        o.Connection.Protocol = OriginProtocolEnum.Http2;
+                        settings.Origins.Add(o);
+                    });
+                    try
+                    {
+                        await h.StartAsync(ct).ConfigureAwait(false);
+                        await body(h, origin).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        h.Dispose();
+                        origin.Dispose();
+                    }
+                });
+        }
+
+        // One unary gRPC call over h2c, read to the end so the trailers arrive.
+        private static async Task GrpcCallAsync(ProxyHarness h, string method)
+        {
+            using (HttpClient http = new HttpClient { DefaultRequestVersion = System.Net.HttpVersion.Version20, DefaultVersionPolicy = HttpVersionPolicy.RequestVersionExact })
+            using (HttpRequestMessage req = new HttpRequestMessage(HttpMethod.Post, h.Url("/test.Echo/" + method)))
+            {
+                req.Version = System.Net.HttpVersion.Version20;
+                req.VersionPolicy = HttpVersionPolicy.RequestVersionExact;
+                req.Content = new ByteArrayContent(GrpcTestOrigin.Frame(Encoding.UTF8.GetBytes("x")));
+                req.Content.Headers.TryAddWithoutValidation("Content-Type", "application/grpc");
+                req.Headers.TryAddWithoutValidation("TE", "trailers");
+                using (HttpResponseMessage resp = await http.SendAsync(req).ConfigureAwait(false))
+                {
+                    Check.Equal(200, (int)resp.StatusCode, "gRPC " + method + " HTTP status");
+                    await resp.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
+                }
+            }
+        }
+
+        private static string RowValues(JsonNode breakdown)
+        {
+            return String.Join(",", breakdown["Rows"]!.AsArray().Select(r => (string?)r!["Value"] ?? "(other)"));
+        }
+
+        private static JsonNode Row(JsonNode breakdown, string value)
+        {
+            JsonNode? row = breakdown["Rows"]!.AsArray().FirstOrDefault(r => (string?)r!["Value"] == value);
+            Check.True(row != null, "row " + value + " in " + RowValues(breakdown));
+            return row!;
+        }
+
+        private static void CheckRow(JsonNode row, long count, long success, long clientErrors, long serverErrors, string label)
+        {
+            Check.Equal(count, (long)row["Count"]!, label + " count");
+            Check.Equal(success, (long)row["SuccessCount"]!, label + " successes");
+            Check.Equal(clientErrors, (long)row["ClientErrorCount"]!, label + " client errors");
+            Check.Equal(serverErrors, (long)row["ServerErrorCount"]!, label + " server errors");
+            Check.Equal(count == 0 ? 0.0 : Math.Round((double)(clientErrors + serverErrors) / count, 4), (double)row["ErrorRate"]!, label + " error rate");
         }
 
         private static async Task<JsonNode> OkJson(ProxyHarness h, string path)

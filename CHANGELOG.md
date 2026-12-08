@@ -645,7 +645,8 @@ limits); the new count fields are additions, and a client that reads only the li
 
 - **Hotspots view** adds top hosts (the `Host` header without the port) and top clients by address, User-Agent
   product, or credential, both marked as estimated (bounded sketch). With `Analytics.CaptureClients` off, top
-  clients says capture is off. Error columns appear only when the server counted status per value.
+  clients says capture is off. Error columns appear when the rows carry status per value (rows stored before the
+  server kept it have only the count).
 - **Throughput view** adds request and response body sizes: the power-of-two distribution, p50 to p99.9 read from
   the buckets (upper bounds) with the toolbar's percentile highlighted, the exact average, and average and p95 per
   endpoint; and streamed large bodies (requests and responses of at least `Analytics.LargeBodyThresholdBytes`) per
@@ -718,7 +719,12 @@ them.
   ACME renewals, and history outcomes.
 - Status code, host, user agent, client address, and credential counts per listener and endpoint (top values,
   the rest in `(other)`); the client kinds only while `Analytics.CaptureClients` is on. The gRPC status is stored
-  by name (`OK`, `UNAVAILABLE`, ...), errors Switchboard sends itself included.
+  by name (`OK`, `UNAVAILABLE`, ...), errors Switchboard sends itself included. Each value keeps its requests by status class
+  (the request's; for the gRPC status, `OK` is a success and the other codes are client or server errors as
+  `google.rpc.Code` maps them to HTTP), so `groupBy=grpcStatus`, `host`, `clientIp`, `userAgent`, and `credential`
+  fill `SuccessCount`, `ClientErrorCount`, `ServerErrorCount`, and `ErrorRate`, and `orderBy=errors` and
+  `errorRate` work for them. New columns `analytics_dimension_counts.success_count`, `client_error_count`, and
+  `server_error_count`, added at startup to existing databases (rows already stored read 0 in each).
 - `PeakConcurrent` per series and bucket: the most requests (or TCP connections) in flight at once in the
   listener and endpoint, reported by `metric=concurrency`. New column `analytics_rollups.peak_concurrent`, added
   at startup to existing databases. The live route's `PeakConnectionsLastHour` and `PeakLastHour` come from the
