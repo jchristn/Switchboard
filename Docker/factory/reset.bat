@@ -71,7 +71,8 @@ echo     cd %DOCKER_DIR%
 echo     docker compose up -d
 echo.
 echo   Dashboard: http://localhost:3000
-echo   API:       http://localhost:8000
+echo   Management API (dashboard server URL): http://localhost:9000
+echo   Gateway:   http://localhost:8000
 echo ========================================================================
 
 endlocal
