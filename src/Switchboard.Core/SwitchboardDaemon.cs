@@ -138,6 +138,15 @@
         }
 
         /// <summary>
+        /// Management API history recorder. Null when the management API is disabled. Exposed so hosts and tests can
+        /// read its counters and wait for queued records (<see cref="ManagementHistoryCaptureService.FlushAsync"/>).
+        /// </summary>
+        public ManagementHistoryCaptureService ManagementHistoryService
+        {
+            get => _ManagementHistoryService;
+        }
+
+        /// <summary>
         /// Logging module.
         /// When set, propagates to all internal services.
         /// </summary>
@@ -163,6 +172,9 @@
 
                 if (_ManagementService != null)
                     _ManagementService.Logging = value;
+
+                if (_ManagementHistoryService != null)
+                    _ManagementHistoryService.Logging = value;
 
                 if (_ConfigurationReloadService != null)
                     _ConfigurationReloadService.Logging = value;
@@ -196,6 +208,7 @@
         private SwitchboardClient _Client = null;
         private ManagementService _ManagementService = null;
         private RequestHistoryCaptureService _RequestHistoryService = null;
+        private ManagementHistoryCaptureService _ManagementHistoryService = null;
         private ResponseCacheService _ResponseCache = null;
         private Switchboard.Core.SharedState.ISharedStateStore _SharedState = null;
         private AcmeCertificateService _AcmeService = null;
@@ -270,6 +283,9 @@
 
                     _ManagementService?.Dispose();
                     _ManagementService = null;
+
+                    _ManagementHistoryService?.Dispose();
+                    _ManagementHistoryService = null;
 
                     _RequestHistoryService?.Dispose();
                     _RequestHistoryService = null;
@@ -709,6 +725,16 @@
                     _ManagementService.ListenerSource = DescribeListeners;
                     _ManagementService.IsSettingsFileEndpoint = _ConfigurationReloadService.IsSettingsFileEndpoint;
 
+                    // Management API history (F10): always created with the management API, so ManagementHistory.Enable
+                    // can be switched on and off without a restart.
+                    _ManagementHistoryService = new ManagementHistoryCaptureService(
+                        _Settings.ManagementHistory,
+                        _Client,
+                        _Logging,
+                        Environment.MachineName + ":" + _Settings.Management.Port,
+                        _Settings.Management.BasePath);
+                    _ManagementService.ManagementHistoryCapture = _ManagementHistoryService;
+
                     _Logging.Info(_Header + "management API enabled at " + _Settings.Management.BasePath);
                 }
             }
@@ -819,6 +845,8 @@
             Webserver server = new Webserver(web, ManagementNotFoundAsync);
             server.Routes.Preflight = _GatewayService.PermissivePreflightRoute;
             server.Routes.PreRouting = ManagementPreRoutingAsync;
+            // Each finished management request is recorded in management history, after its response is sent.
+            server.Routes.PostRouting = _ManagementService.RecordManagementRequestAsync;
 
             // Liveness first, so it wins over a management API based at /_sb (the web server keeps the first route
             // added for a path); never authenticated.

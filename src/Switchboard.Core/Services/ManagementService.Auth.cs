@@ -378,7 +378,12 @@ namespace Switchboard.Core.Services
             return !String.IsNullOrWhiteSpace(adminToken) && PasswordHasher.FixedTimeEquals(token, adminToken);
         }
 
-        private async Task<ManagementPrincipal?> ResolvePrincipalAsync(HttpContextBase ctx)
+        private Task<ManagementPrincipal?> ResolvePrincipalAsync(HttpContextBase ctx)
+        {
+            return ResolvePrincipalAsync(ctx, ctx.Token);
+        }
+
+        private async Task<ManagementPrincipal?> ResolvePrincipalAsync(HttpContextBase ctx, CancellationToken cancel)
         {
             string? token = ReadBearerToken(ctx);
             if (token != null)
@@ -389,7 +394,7 @@ namespace Switchboard.Core.Services
                 ManagementSession? session = token.StartsWith(ManagementSessionStore.TokenPrefix, StringComparison.Ordinal) ? _Sessions.Get(token) : null;
                 if (session != null)
                 {
-                    UserMaster? user = await _Client.Users.GetByGuidAsync(session.UserGUID, ctx.Token).ConfigureAwait(false);
+                    UserMaster? user = await _Client.Users.GetByGuidAsync(session.UserGUID, cancel).ConfigureAwait(false);
                     if (user != null && user.Active)
                     {
                         return new ManagementPrincipal
@@ -406,10 +411,10 @@ namespace Switchboard.Core.Services
                 else
                 {
                     // A credential scoped as a gateway API key (ApiKeyEndpoints) never grants management access.
-                    Credential? credential = await _Client.Credentials.ValidateBearerTokenAsync(token, ctx.Token).ConfigureAwait(false);
+                    Credential? credential = await _Client.Credentials.ValidateBearerTokenAsync(token, cancel).ConfigureAwait(false);
                     if (credential != null && credential.ApiKeyEndpoints.Count == 0)
                     {
-                        UserMaster? owner = await _Client.Users.GetByGuidAsync(credential.UserGUID, ctx.Token).ConfigureAwait(false);
+                        UserMaster? owner = await _Client.Users.GetByGuidAsync(credential.UserGUID, cancel).ConfigureAwait(false);
                         if (owner != null && owner.Active)
                         {
                             return new ManagementPrincipal

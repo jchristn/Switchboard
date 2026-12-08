@@ -1925,6 +1925,177 @@
             ]
         },
         {
+            "name": "Management API History",
+            "item": [
+                {
+                    "name": "List management API history",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/management-history?maxResults=100&ordering=CreatedDescending",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "management-history"
+                            ],
+                            "query": [
+                                {
+                                    "key": "maxResults",
+                                    "value": "100"
+                                },
+                                {
+                                    "key": "ordering",
+                                    "value": "CreatedDescending"
+                                },
+                                {
+                                    "key": "user",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "route",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "method",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "status",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "success",
+                                    "value": "",
+                                    "disabled": true
+                                }
+                            ]
+                        },
+                        "description": "Administrators only. Returns one page of ManagementHistoryRecord in an EnumerationResult envelope. Filters: user (user name, credential name, or AdminToken), route (exact route template), method, status (200, 403-429, 4xx, !404), success. createdAfterUtc/createdBeforeUtc apply to TimestampUtc; search matches the request path."
+                    }
+                },
+                {
+                    "name": "Enumerate management API history",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/management-history/enumerate",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "management-history",
+                                "enumerate"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"MaxResults\": 100,\n  \"Ordering\": \"CreatedDescending\",\n  \"Principal\": \"admin\",\n  \"HttpMethod\": \"PUT\",\n  \"Success\": false\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "description": "Same query as the GET list route, sent as a JSON body (PascalCase): Principal, RouteTemplate, HttpMethod, StatusFilter, Success. Administrators only."
+                    }
+                },
+                {
+                    "name": "Management API history statistics",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/management-history/stats",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "management-history",
+                                "stats"
+                            ]
+                        }
+                    }
+                },
+                {
+                    "name": "Management API history time series",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/management-history/timeseries?intervalMinutes=60",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "management-history",
+                                "timeseries"
+                            ],
+                            "query": [
+                                {
+                                    "key": "intervalMinutes",
+                                    "value": "60"
+                                }
+                            ]
+                        },
+                        "description": "The /history/timeseries shape plus distinctPrincipals."
+                    }
+                },
+                {
+                    "name": "Get management API history entry",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/management-history/{{id}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "management-history",
+                                "{{id}}"
+                            ]
+                        },
+                        "description": "{id} is the record GUID or its numeric Id."
+                    }
+                },
+                {
+                    "name": "Run management API history cleanup",
+                    "request": {
+                        "method": "POST",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/management-history/cleanup?days=30",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "management-history",
+                                "cleanup"
+                            ],
+                            "query": [
+                                {
+                                    "key": "days",
+                                    "value": "30"
+                                }
+                            ]
+                        }
+                    }
+                }
+            ]
+        },
+        {
             "name": "TCP Endpoints",
             "description": "TCP endpoints (v7): one per Listeners.Tcp listener, relaying raw TCP to origins of Type Tcp. Every request needs an admin credential. {id} is the GUID or the URL-encoded Identifier; Create saves it in the tcpEndpointId collection variable.",
             "item": [

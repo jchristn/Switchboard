@@ -7,6 +7,7 @@ namespace Switchboard.Core.Services
     using System.Globalization;
     using Switchboard.Core;
     using Switchboard.Core.Models;
+    using Switchboard.Core.Models.Analytics;
 
     /// <summary>
     /// Parses enumeration query-string parameters into an <see cref="EnumerationQuery"/> (or a typed subclass). Every
@@ -148,6 +149,24 @@ namespace Switchboard.Core.Services
                             return false;
                         }
                         history.StatusFilter = status;
+                    }
+                    break;
+
+                case ManagementHistoryEnumerationQuery management:
+                    management.Principal = Value(get, "user");
+                    management.RouteTemplate = Value(get, "route");
+                    management.HttpMethod = Value(get, "method");
+                    if (!TryBool(get, "success", out bool? managementSuccess, out error)) return false;
+                    management.Success = managementSuccess;
+                    string? managementStatus = Value(get, "status");
+                    if (managementStatus != null)
+                    {
+                        if (!StatusCodeFilter.TryParse(managementStatus, out _, out string? managementInvalid))
+                        {
+                            error = "Invalid 'status' filter: '" + managementInvalid + "' is not an exact code (200), range (403-429), class (4xx), comparison (>=200), or exclusion (!2xx).";
+                            return false;
+                        }
+                        management.StatusFilter = managementStatus;
                     }
                     break;
             }

@@ -114,6 +114,19 @@ const SECTIONS = [
     ],
   },
   {
+    // Management API history: every field applies without a restart.
+    key: 'managementHistory',
+    titleKey: 'settings.sectionManagementHistory',
+    tipKey: 'settings.sectionManagementHistoryTip',
+    fields: [
+      { path: 'managementHistory.enable', labelKey: 'settings.fieldMgmtHistEnable', tipKey: 'settings.fieldMgmtHistEnableTip', type: 'toggle' },
+      { path: 'managementHistory.retentionDays', labelKey: 'settings.fieldMgmtHistRetentionDays', tipKey: 'settings.fieldMgmtHistRetentionDaysTip', type: 'number', min: 0, max: 3650 },
+      { path: 'managementHistory.excludePaths', labelKey: 'settings.fieldMgmtHistExcludePaths', tipKey: 'settings.fieldMgmtHistExcludePathsTip', type: 'list', placeholder: '/_sb/v1.0/analytics*, /_sb/health' },
+      { path: 'managementHistory.captureWriteRequestBodies', labelKey: 'settings.fieldMgmtHistCaptureBodies', tipKey: 'settings.fieldMgmtHistCaptureBodiesTip', type: 'toggle' },
+      { path: 'managementHistory.maxRequestBodySize', labelKey: 'settings.fieldMgmtHistMaxBody', tipKey: 'settings.fieldMgmtHistMaxBodyTip', type: 'number', min: 0, max: 1048576 },
+    ],
+  },
+  {
     // Applies without a restart; the stop period guidance below the fields adds the two values up.
     key: 'shutdown',
     titleKey: 'settings.sectionShutdown',

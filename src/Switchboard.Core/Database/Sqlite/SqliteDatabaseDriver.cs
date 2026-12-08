@@ -12,6 +12,7 @@ namespace Switchboard.Core.Database.Sqlite
     using System.Threading.Tasks;
     using Microsoft.Data.Sqlite;
     using Switchboard.Core.Models;
+    using Switchboard.Core.Models.Analytics;
     using Switchboard.Core.Policies;
 
     /// <summary>
@@ -467,6 +468,12 @@ namespace Switchboard.Core.Database.Sqlite
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('tcp_endpoints') WHERE name='history_enabled'", "ALTER TABLE tcp_endpoints ADD COLUMN history_enabled INTEGER", token).ConfigureAwait(false);
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('tcp_endpoints') WHERE name='history_sample_rate'", "ALTER TABLE tcp_endpoints ADD COLUMN history_sample_rate REAL", token).ConfigureAwait(false);
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('tcp_endpoints') WHERE name='history_always_record_errors'", "ALTER TABLE tcp_endpoints ADD COLUMN history_always_record_errors INTEGER", token).ConfigureAwait(false);
+            // Schema migrations (v7.0.0, F10): management API history, and the indexes behind its time window, user, and
+            // route filters.
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='management_history'", ManagementHistoryTableSql, token).ConfigureAwait(false);
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='idx_mgmt_history_timestamp'", "CREATE INDEX IF NOT EXISTS idx_mgmt_history_timestamp ON management_history(timestamp_utc)", token).ConfigureAwait(false);
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='idx_mgmt_history_principal'", "CREATE INDEX IF NOT EXISTS idx_mgmt_history_principal ON management_history(principal)", token).ConfigureAwait(false);
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='idx_mgmt_history_route'", "CREATE INDEX IF NOT EXISTS idx_mgmt_history_route ON management_history(route_template)", token).ConfigureAwait(false);
 
             // Before foreign keys were enabled, deleting an endpoint, origin, or user left its child rows
             // behind. Remove them now; this is idempotent and removes nothing on a consistent database.
@@ -542,6 +549,25 @@ namespace Switchboard.Core.Database.Sqlite
             }
         }
 
+        private const string ManagementHistoryTableSql = @"
+            CREATE TABLE IF NOT EXISTS management_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                guid TEXT NOT NULL UNIQUE,
+                timestamp_utc TEXT NOT NULL,
+                instance_id TEXT,
+                http_method TEXT NOT NULL,
+                route_template TEXT NOT NULL,
+                request_path TEXT NOT NULL,
+                status_code INTEGER NOT NULL,
+                success INTEGER NOT NULL DEFAULT 0,
+                duration_ms REAL NOT NULL DEFAULT 0,
+                principal TEXT,
+                auth_method TEXT NOT NULL DEFAULT 'None',
+                client_ip TEXT,
+                request_body_size INTEGER NOT NULL DEFAULT 0,
+                request_body TEXT
+            )";
+
         private async Task ExecuteMigrationIfNeededAsync(string checkSql, string migrateSql, CancellationToken token)
         {
             object? result;
@@ -613,6 +639,17 @@ namespace Switchboard.Core.Database.Sqlite
         /// <inheritdoc />
         public override async Task<int> InsertRequestHistoryBatchAsync(IReadOnlyList<RequestHistory> records, CancellationToken token = default)
         {
+            return await InsertBatchAsync("request_history", records, token).ConfigureAwait(false);
+        }
+
+        /// <inheritdoc />
+        public override async Task<int> InsertManagementHistoryBatchAsync(IReadOnlyList<ManagementHistoryRecord> records, CancellationToken token = default)
+        {
+            return await InsertBatchAsync("management_history", records, token).ConfigureAwait(false);
+        }
+
+        private async Task<int> InsertBatchAsync<T>(string tableName, IReadOnlyList<T> records, CancellationToken token) where T : class
+        {
             ThrowIfDisposed();
             ThrowIfNotConnected();
             ArgumentNullException.ThrowIfNull(records);
@@ -622,7 +659,7 @@ namespace Switchboard.Core.Database.Sqlite
             // One statement, prepared once and run per record, inside one transaction: a single commit (and journal
             // sync) for the whole batch instead of one per record.
             List<string> columns = GetColumnValues(records[0]).Keys.ToList();
-            string sql = "INSERT INTO request_history (" + String.Join(", ", columns) + ") VALUES (" + String.Join(", ", columns.Select(c => "@" + c)) + ")";
+            string sql = "INSERT INTO " + tableName + " (" + String.Join(", ", columns) + ") VALUES (" + String.Join(", ", columns.Select(c => "@" + c)) + ")";
 
             using (SqliteCommand cmd = await CreateCommandAsync(token).ConfigureAwait(false))
             using (SqliteTransaction transaction = _Connection!.BeginTransaction())
@@ -633,7 +670,7 @@ namespace Switchboard.Core.Database.Sqlite
 
                 try
                 {
-                    foreach (RequestHistory record in records)
+                    foreach (T record in records)
                     {
                         token.ThrowIfCancellationRequested();
                         foreach (KeyValuePair<string, object?> kvp in GetColumnValues(record))
@@ -957,6 +994,7 @@ namespace Switchboard.Core.Database.Sqlite
                 nameof(UrlRewrite) => "url_rewrites",
                 nameof(BlockedHeader) => "blocked_headers",
                 nameof(RequestHistory) => "request_history",
+                nameof(ManagementHistoryRecord) => "management_history",
                 nameof(SchemaVersion) => "schema_version",
                 nameof(AcmeRecord) => "acme_records",
                 nameof(TcpEndpointConfig) => "tcp_endpoints",
@@ -978,6 +1016,7 @@ namespace Switchboard.Core.Database.Sqlite
                 nameof(UrlRewrite) => "id",
                 nameof(BlockedHeader) => "id",
                 nameof(RequestHistory) => "request_id",
+                nameof(ManagementHistoryRecord) => "id",
                 nameof(SchemaVersion) => "version",
                 nameof(AcmeRecord) => "id",
                 nameof(TcpEndpointConfig) => "identifier",
@@ -1182,6 +1221,24 @@ namespace Switchboard.Core.Database.Sqlite
                     values["was_authenticated"] = rh.WasAuthenticated ? 1 : 0;
                     values["error_message"] = rh.ErrorMessage;
                     values["success"] = rh.Success ? 1 : 0;
+                    break;
+
+                case ManagementHistoryRecord mh:
+                    // id is assigned by the database.
+                    values["guid"] = mh.GUID.ToString();
+                    values["timestamp_utc"] = NormalizeUtc(mh.TimestampUtc).ToString("o");
+                    values["instance_id"] = mh.InstanceId;
+                    values["http_method"] = mh.HttpMethod;
+                    values["route_template"] = mh.RouteTemplate;
+                    values["request_path"] = mh.RequestPath;
+                    values["status_code"] = mh.StatusCode;
+                    values["success"] = mh.Success ? 1 : 0;
+                    values["duration_ms"] = mh.DurationMs;
+                    values["principal"] = mh.Principal;
+                    values["auth_method"] = mh.AuthMethod;
+                    values["client_ip"] = mh.ClientIp;
+                    values["request_body_size"] = mh.RequestBodySize;
+                    values["request_body"] = mh.RequestBody;
                     break;
 
                 case SchemaVersion sv:
@@ -1433,6 +1490,29 @@ namespace Switchboard.Core.Database.Sqlite
                 if (!reader.IsDBNull(reader.GetOrdinal("error_message")))
                     rh.ErrorMessage = reader.GetString(reader.GetOrdinal("error_message"));
                 return (rh as T)!;
+            }
+
+            if (type == typeof(ManagementHistoryRecord))
+            {
+                ManagementHistoryRecord mh = new ManagementHistoryRecord
+                {
+                    Id = reader.GetInt64(reader.GetOrdinal("id")),
+                    GUID = Guid.Parse(reader.GetString(reader.GetOrdinal("guid"))),
+                    TimestampUtc = ReadUtc(reader, "timestamp_utc"),
+                    InstanceId = ReadNullableString(reader, "instance_id"),
+                    HttpMethod = reader.GetString(reader.GetOrdinal("http_method")),
+                    RouteTemplate = reader.GetString(reader.GetOrdinal("route_template")),
+                    RequestPath = reader.GetString(reader.GetOrdinal("request_path")),
+                    StatusCode = reader.GetInt32(reader.GetOrdinal("status_code")),
+                    Success = reader.GetInt32(reader.GetOrdinal("success")) == 1,
+                    DurationMs = reader.GetDouble(reader.GetOrdinal("duration_ms")),
+                    Principal = ReadNullableString(reader, "principal"),
+                    AuthMethod = reader.GetString(reader.GetOrdinal("auth_method")),
+                    ClientIp = ReadNullableString(reader, "client_ip"),
+                    RequestBodySize = reader.GetInt64(reader.GetOrdinal("request_body_size")),
+                    RequestBody = ReadNullableString(reader, "request_body")
+                };
+                return (mh as T)!;
             }
 
             if (type == typeof(AcmeRecord))
