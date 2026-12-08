@@ -469,7 +469,7 @@ reused rather than duplicated.
 | Requested | Switchboard instrument | Work |
 |---|---|---|
 | `switchboard.tcp.connections.active` (gauge by listener, origin) | `switchboard_tcp_active_connections` (listener, endpoint, origin) | Exists |
-| `switchboard.tcp.connections.total` (by status, close reason) | `switchboard_tcp_connections_total` (outcome) | Exists; outcome values gain the F11.2 groups for closed connections |
+| `switchboard.tcp.connections.total` (by status, close reason) | `switchboard_tcp_connections_total` (outcome) | Exists; counts each accepted connection once, at accept (`relayed`, `rejected_limit`, `rejected_filter`, `no_origin`, `no_endpoint`); closes are counted by the duration histogram |
 | `switchboard.tcp.connections.closed` (by reason) | The count of `switchboard_tcp_connection_duration_seconds` by `reason` | Exists; `reason` values become the F11.2 close reasons (`client_fin`, `origin_fin`, `client_rst`, `origin_rst`, `idle_timeout`, `lifetime`, `drained`, `shut_down`) instead of `completed` and `reset` |
 | `switchboard.tcp.session.duration` (histogram) | `switchboard_tcp_connection_duration_seconds` | Exists |
 | `switchboard.tcp.bytes.received`, `switchboard.tcp.bytes.sent` | `switchboard_tcp_bytes_total` (direction `client_to_origin`, `origin_to_client`) | Exists; one counter with a direction label |
@@ -485,7 +485,7 @@ reused rather than duplicated.
 
 Log:
 
-- 2026-12-07: Done (merged a76ffb5). New TCP instruments and close-reason labels; migration note for the label change. Note: a relayed connection is counted in `switchboard_tcp_connections_total` at relay and at close.
+- 2026-12-07: Done (merged a76ffb5). New TCP instruments and close-reason labels; migration note for the label change. Note: a relayed connection was counted at relay and again at close; fixed 2026-12-07 (6e7c45a, merged d68a38f): counted once at accept, closes by `switchboard_tcp_connection_duration_seconds` `_count` by `reason`. Tcp origins also ignore `Ssl` now (no TLS validation or probe client).
 
 ### F13. Grafana dashboards reorganized by protocol
 
