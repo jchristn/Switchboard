@@ -28,6 +28,11 @@ namespace Test.Benchmark.Probes
         /// <summary>
         /// POST that the stub echoes back; checks route and that the body came back unchanged.
         /// </summary>
-        Echo
+        Echo,
+
+        /// <summary>
+        /// TCP only: checks the PROXY protocol header the origin received (or that it received none).
+        /// </summary>
+        ProxyHeader
     }
 }

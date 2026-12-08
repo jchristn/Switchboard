@@ -18,6 +18,7 @@ namespace Test.Benchmark.Reporting
     /// only with <c>--latency-tolerance</c> and only when both reports come from the same machine.</item>
     /// <item>Failover: scenarios pair by name. Gated on the stopped origin never serving and the origin recovering;
     /// timings are shown, not gated (they depend on health check timing).</item>
+    /// <item>Drain: scenarios pair by name. Gated on <see cref="DrainResult.Passed"/>; timings are shown, not gated.</item>
     /// </list>
     /// </remarks>
     public static class ReportComparer
@@ -66,6 +67,9 @@ namespace Test.Benchmark.Reporting
                     break;
                 case "failover":
                     CompareFailover(baseline, candidate, result);
+                    break;
+                case "drain":
+                    CompareDrain(baseline, candidate, result);
                     break;
                 default:
                     result.Notes.Add("Unknown report kind " + candidate.Kind + ".");
@@ -227,6 +231,41 @@ namespace Test.Benchmark.Reporting
                     Metric = "failover ms",
                     Baseline = bf != null ? MarkdownRenderer.F(bf.FailoverMs, "0") : "",
                     Candidate = MarkdownRenderer.F(cf.FailoverMs, "0"),
+                    Note = "informational"
+                });
+            }
+        }
+
+        private static void CompareDrain(BenchReport baseline, BenchReport candidate, ComparisonResult result)
+        {
+            result.MissingInCandidate = baseline.Drain.Count(bd => candidate.Drain.All(cd => cd.Scenario != bd.Scenario));
+            result.MissingInBaseline = candidate.Drain.Count(cd => baseline.Drain.All(bd => bd.Scenario != cd.Scenario));
+            foreach (DrainResult cd in candidate.Drain)
+            {
+                DrainResult? bd = baseline.Drain.FirstOrDefault(x => x.Scenario == cd.Scenario);
+                result.Rows.Add(new ComparisonRow
+                {
+                    Key = cd.Scenario,
+                    Metric = "drain checks",
+                    Baseline = bd != null ? (bd.Passed ? "pass" : "fail") : "",
+                    Candidate = cd.Passed ? "pass" : "fail",
+                    Regression = !cd.Passed,
+                    Note = "gated: no early close, none left open, no new connection to the drained origin, recovery after undrain"
+                });
+                result.Rows.Add(new ComparisonRow
+                {
+                    Key = cd.Scenario,
+                    Metric = "last close ms",
+                    Baseline = bd != null ? MarkdownRenderer.F(bd.DrainedLastCloseMs, "0") : "",
+                    Candidate = MarkdownRenderer.F(cd.DrainedLastCloseMs, "0"),
+                    Note = "informational (DrainTimeoutMs " + cd.DrainTimeoutMs + ")"
+                });
+                result.Rows.Add(new ComparisonRow
+                {
+                    Key = cd.Scenario,
+                    Metric = "undrain recovery ms",
+                    Baseline = bd != null ? MarkdownRenderer.F(bd.UndrainRecoveryMs, "0") : "",
+                    Candidate = MarkdownRenderer.F(cd.UndrainRecoveryMs, "0"),
                     Note = "informational"
                 });
             }

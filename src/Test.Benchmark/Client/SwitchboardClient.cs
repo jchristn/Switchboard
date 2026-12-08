@@ -98,6 +98,18 @@ namespace Test.Benchmark.Client
         }
 
         /// <summary>
+        /// URL of an origin's drain or undrain route on the management API.
+        /// </summary>
+        /// <param name="topology">Topology (for the management port).</param>
+        /// <param name="originId">Origin identifier.</param>
+        /// <param name="drain">True for <c>drain</c>, false for <c>undrain</c>.</param>
+        /// <returns>URL. Never null.</returns>
+        public static string OriginDrainUrl(BenchTopology topology, string originId, bool drain)
+        {
+            return "http://127.0.0.1:" + topology.ManagementPort + "/_sb/v1.0/origins/" + Uri.EscapeDataString(originId) + (drain ? "/drain" : "/undrain");
+        }
+
+        /// <summary>
         /// Readiness URL of a listener.
         /// </summary>
         /// <param name="listener">Listener.</param>

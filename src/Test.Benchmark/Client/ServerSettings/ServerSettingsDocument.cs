@@ -44,6 +44,11 @@ namespace Test.Benchmark.Client.ServerSettings
         public List<ServerEndpoint> Endpoints { get; set; } = new List<ServerEndpoint>();
 
         /// <summary>
+        /// TCP endpoints. Never null.
+        /// </summary>
+        public List<ServerTcpEndpoint> TcpEndpoints { get; set; } = new List<ServerTcpEndpoint>();
+
+        /// <summary>
         /// Origin servers. Never null.
         /// </summary>
         public List<ServerOrigin> Origins { get; set; } = new List<ServerOrigin>();

@@ -44,8 +44,9 @@ jobs:
           if-no-files-found: warn
 
   # The deterministic benchmark subset (BENCHMARKING.md, "CI gate"): correct routes across four HTTP listeners and
-  # payload checksums for buffered and streamed bodies, through Switchboard and straight to the stub origins,
-  # compared against benchmarks/baselines/. Latency is never gated here; it is only compared on one machine.
+  # payload checksums for buffered and streamed bodies, then the same for the TCP listeners (greeting route, PROXY
+  # v2 header, byte integrity), through Switchboard and straight to the stub origins, compared against
+  # benchmarks/baselines/. Latency is never gated here; it is only compared on one machine.
   bench-gate:
     name: Benchmark gate (routing and payload integrity)
     runs-on: ubuntu-latest

@@ -5,10 +5,12 @@ namespace Test.Benchmark.Sut
     using System.Diagnostics;
     using System.IO;
     using System.Linq;
+    using System.Net;
     using System.Net.Http;
     using System.Threading;
     using System.Threading.Tasks;
     using Test.Benchmark.Client;
+    using Test.Benchmark.Load;
     using Test.Benchmark.Stub;
     using Test.Benchmark.Topology;
 
@@ -64,7 +66,7 @@ namespace Test.Benchmark.Sut
         public BenchStack(StackOptions options)
         {
             Options = options ?? throw new ArgumentNullException(nameof(options));
-            Topology = BenchTopology.Build(options.Listeners, options.OriginsPerGroup, options.PortBase);
+            Topology = BenchTopology.Build(options.Listeners, options.OriginsPerGroup, options.PortBase, options.TcpListeners);
             Stubs = new StubFarm(Topology);
         }
 
@@ -169,6 +171,75 @@ namespace Test.Benchmark.Sut
 
             List<string> missing = group.Origins.Where(o => !seen.Contains(o.Id)).Select(o => o.Id).ToList();
             return "Origins never reached through listener " + listener.Id + " /" + prefix + "/: " + String.Join(", ", missing);
+        }
+
+        /// <summary>
+        /// Wait until every TCP listener is usable: each one with an endpoint has relayed a connection to every origin of
+        /// its group, and the one with no endpoint accepts connections. Call after <see cref="StartAsync"/>.
+        /// </summary>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Null when every TCP listener is usable, else a message naming what is not.</returns>
+        public async Task<string?> WaitForTcpAsync(CancellationToken token)
+        {
+            if (Topology.TcpListeners.Count == 0) return "The topology has no TCP listeners (--tcp-listeners 0).";
+            DateTime deadline = DateTime.UtcNow.AddSeconds(Options.StartupTimeoutSeconds);
+            foreach (TopologyTcpListener listener in Topology.TcpListeners)
+            {
+                string? missing;
+                if (listener.HasEndpoint)
+                {
+                    missing = await WaitForTcpOriginsAsync(listener, Topology.TcpGroup(listener.GroupId), deadline, token).ConfigureAwait(false);
+                }
+                else
+                {
+                    missing = "TCP listener " + listener.Id + " (port " + listener.Port + ") never accepted a connection.";
+                    while (DateTime.UtcNow < deadline)
+                    {
+                        using (TcpStubConnection c = await TcpStubConnection.OpenAsync(new IPEndPoint(IPAddress.Loopback, listener.Port), null, 2000, token).ConfigureAwait(false))
+                        {
+                            if (c.ConnectMs > 0 && c.Error != "socket-ConnectionRefused")
+                            {
+                                missing = null;
+                                break;
+                            }
+                        }
+                        await Task.Delay(100, token).ConfigureAwait(false);
+                    }
+                }
+                if (missing != null) return missing + (Server != null ? " Server output:\n" + Server.Tail(20) : "");
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// Wait until every origin of a TCP group has greeted a connection made through a TCP listener.
+        /// </summary>
+        /// <param name="listener">TCP listener.</param>
+        /// <param name="group">Group expected to answer.</param>
+        /// <param name="deadline">Give up at this time.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Null when every origin greeted, else a message naming the ones that did not.</returns>
+        public static async Task<string?> WaitForTcpOriginsAsync(TopologyTcpListener listener, TopologyGroup group, DateTime deadline, CancellationToken token)
+        {
+            HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
+            IPEndPoint endpoint = new IPEndPoint(IPAddress.Loopback, listener.Port);
+            while (DateTime.UtcNow < deadline)
+            {
+                using (TcpStubConnection c = await TcpStubConnection.OpenAsync(endpoint, null, 5000, token).ConfigureAwait(false))
+                {
+                    if (c.Error == null && String.Equals(c.Greeting!.GroupId, group.Id, StringComparison.Ordinal))
+                    {
+                        seen.Add(c.Greeting.OriginId);
+                        await c.OnceAsync(Array.Empty<byte>(), 5000).ConfigureAwait(false);
+                    }
+                }
+
+                if (group.Origins.All(o => seen.Contains(o.Id))) return null;
+                await Task.Delay(50, token).ConfigureAwait(false);
+            }
+
+            List<string> missing = group.Origins.Where(o => !seen.Contains(o.Id)).Select(o => o.Id).ToList();
+            return "TCP origins never reached through listener " + listener.Id + " (port " + listener.Port + "): " + String.Join(", ", missing) + ".";
         }
 
         /// <inheritdoc />

@@ -10,8 +10,9 @@ namespace Test.Benchmark.Runners
 
     /// <summary>
     /// <c>gate</c>: what <c>benchmarks/ci-gate.sh</c> runs. The deterministic subset (the <c>routing</c> command: correct
-    /// routes across listeners and payload integrity) compared against the committed baseline in
-    /// <c>benchmarks/baselines/</c>; any failed probe fails the gate. With <c>--latency-tolerance</c>, also a short
+    /// routes across listeners and payload integrity, for HTTP and then for TCP) compared against the committed baselines
+    /// in <c>benchmarks/baselines/</c> (<c>routing-multilistener</c> and <c>routing-multilistener-tcp</c>); any failed probe
+    /// fails the gate. <c>--tcp-listeners 0</c> skips the TCP part. With <c>--latency-tolerance</c>, also a short
     /// closed-loop load run compared against a baseline from this machine kept in <c>benchmarks/.run/baselines/</c>
     /// (never committed). <c>--update</c> writes new baselines instead of comparing.
     /// </summary>
@@ -28,7 +29,7 @@ namespace Test.Benchmark.Runners
         /// <inheritdoc />
         public string Description
         {
-            get { return "CI gate: routing and integrity against the committed baseline; optional same-machine latency check."; }
+            get { return "CI gate: HTTP and TCP routing and integrity against the committed baselines; optional same-machine latency check."; }
         }
 
         /// <summary>
@@ -52,34 +53,25 @@ namespace Test.Benchmark.Runners
 
             CleanPreviousGateOutputs(context);
 
-            string committedBase = Path.Combine(context.BaselinesDirectory, "routing-" + BenchTopology.Build(stackOptions.Listeners, stackOptions.OriginsPerGroup, stackOptions.PortBase).Name);
+            BenchTopology topology = BenchTopology.Build(stackOptions.Listeners, stackOptions.OriginsPerGroup, stackOptions.PortBase, stackOptions.TcpListeners);
+            string httpBase = Path.Combine(context.BaselinesDirectory, "routing-" + topology.Name);
             BenchReport routing = await RoutingRunner.ExecuteAsync(context, stackOptions, GateLabel, repeat, true).ConfigureAwait(false);
-            string routingPath = await RunnerSupport.WriteAsync(context, routing, false).ConfigureAwait(false);
-            if (routing.Incomplete) return Finish(ExitCodes.Incomplete);
+            int exit = await CheckRoutingAsync(context, routing, httpBase, update, "routing-" + GateLabel).ConfigureAwait(false);
+            if (exit == ExitCodes.Incomplete) return Finish(exit);
 
-            int exit = ExitCodes.Success;
-            if (update)
+            if (topology.TcpListeners.Count > 0)
             {
-                if (!routing.Passed)
-                {
-                    Console.Error.WriteLine("Not updating the baseline: the routing run failed. Fix the failures first.");
-                    return Finish(ExitCodes.Failure);
-                }
-                ProvenanceCollector.Scrub(routing.Provenance);
-                await ReportWriter.WriteToAsync(context, routing, committedBase, context.Token).ConfigureAwait(false);
-                Console.WriteLine("Baseline written: " + context.Relative(committedBase) + ".json (commit it with the reason in the message)");
-            }
-            else if (!File.Exists(committedBase + ".json"))
-            {
-                Console.Error.WriteLine("No committed baseline at " + context.Relative(committedBase) + ".json. Run ci-gate --update and commit it.");
-                exit = ExitCodes.Failure;
+                string tcpBase = Path.Combine(context.BaselinesDirectory, "routing-" + RunnerSupport.TcpDatasetName(topology));
+                BenchReport tcpRouting = await RoutingRunner.ExecuteTcpAsync(context, stackOptions, GateLabel, repeat, true).ConfigureAwait(false);
+                int tcpExit = await CheckRoutingAsync(context, tcpRouting, tcpBase, update, "routing-tcp-" + GateLabel).ConfigureAwait(false);
+                if (tcpExit == ExitCodes.Incomplete) return Finish(tcpExit);
+                if (tcpExit != ExitCodes.Success) exit = tcpExit;
             }
             else
             {
-                ComparisonResult cmp = await CompareRunner.CompareAndWriteAsync(context, committedBase + ".json", routingPath, 0, false, false, "routing-" + GateLabel)
-                    .ConfigureAwait(false);
-                if (cmp.Regression) exit = ExitCodes.Failure;
+                Console.WriteLine("TCP routing skipped: --tcp-listeners 0.");
             }
+            if (exit != ExitCodes.Success && update) return Finish(exit);
 
             if (latencyTolerance > 0 || (update && a.Has("latency-tolerance")))
             {
@@ -93,6 +85,33 @@ namespace Test.Benchmark.Runners
         #endregion
 
         #region Private-Methods
+
+        private static async Task<int> CheckRoutingAsync(BenchmarkContext context, BenchReport routing, string committedBase, bool update, string compareName)
+        {
+            string routingPath = await RunnerSupport.WriteAsync(context, routing, false).ConfigureAwait(false);
+            if (routing.Incomplete) return ExitCodes.Incomplete;
+
+            if (update)
+            {
+                if (!routing.Passed)
+                {
+                    Console.Error.WriteLine("Not updating " + context.Relative(committedBase) + ".json: the routing run failed. Fix the failures first.");
+                    return ExitCodes.Failure;
+                }
+                ProvenanceCollector.Scrub(routing.Provenance);
+                await ReportWriter.WriteToAsync(context, routing, committedBase, context.Token).ConfigureAwait(false);
+                Console.WriteLine("Baseline written: " + context.Relative(committedBase) + ".json (commit it with the reason in the message)");
+                return ExitCodes.Success;
+            }
+            if (!File.Exists(committedBase + ".json"))
+            {
+                Console.Error.WriteLine("No committed baseline at " + context.Relative(committedBase) + ".json. Run ci-gate --update and commit it.");
+                return ExitCodes.Failure;
+            }
+
+            ComparisonResult cmp = await CompareRunner.CompareAndWriteAsync(context, committedBase + ".json", routingPath, 0, false, false, compareName).ConfigureAwait(false);
+            return cmp.Regression ? ExitCodes.Failure : ExitCodes.Success;
+        }
 
         private static async Task<int> LatencyGateAsync(BenchmarkContext context, StackOptions stackOptions, bool update, double tolerance)
         {

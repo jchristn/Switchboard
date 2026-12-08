@@ -3,7 +3,8 @@
 # Switchboard benchmark CI gate (BENCHMARKING.md, "CI gate").
 #
 # Builds Switchboard.Server and the harness, then runs the deterministic subset: correct routes across every HTTP
-# listener and payload integrity (buffered and streamed bodies, both directions), compared against the committed
+# listener and payload integrity (buffered and streamed bodies, both directions), then the same for every TCP
+# listener (greeting route, PROXY v2 header, echo, upload, and download), each compared against its committed
 # baseline in benchmarks/baselines/. Any failed probe fails the gate.
 #
 # Usage:

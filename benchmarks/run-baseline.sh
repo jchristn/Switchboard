@@ -1,3 +1,8 @@
+dotnet "$BENCH" routing --protocol tcp --configuration "$CONFIGURATION" --label "$LABEL" "$@" || STATUS=$?
+dotnet "$BENCH" load --protocol tcp --configuration "$CONFIGURATION" --label "$LABEL" "$@" || STATUS=$?
+dotnet "$BENCH" connect --protocol tcp --configuration "$CONFIGURATION" --label "$LABEL" "$@" || STATUS=$?
+dotnet "$BENCH" failover --protocol tcp --configuration "$CONFIGURATION" --label "$LABEL" "$@" || STATUS=$?
+dotnet "$BENCH" drain --configuration "$CONFIGURATION" --label "$LABEL" "$@" || STATUS=$?
 #!/usr/bin/env bash
 #
 # Switchboard benchmark standard suite (BENCHMARKING.md, "run-baseline").
@@ -10,6 +15,7 @@
 #   load      the same with listener keep-alive on (label suffix -keepalive)
 #   connect   connection setup, connections per second, memory per held connection
 #   failover  origin stopped and restarted mid-run, with and without retries (keep-alive on)
+#   then the TCP round: routing, load, connect, and failover with --protocol tcp, and drain
 #
 # Reports go to benchmarks/results/. Environment: BENCH_CONFIGURATION (default Release).
 # Do not run anything else on the machine while this runs; latency numbers are only comparable on one machine.

@@ -4,7 +4,8 @@ rem
 rem Usage: benchmarks\run-baseline.bat <round-label> [harness options forwarded to every command]
 rem
 rem Runs, in order: routing; load (shipped listener settings, keep-alive off); load with keep-alive on (label
-rem suffix -keepalive); connect; failover (keep-alive on). Reports go to benchmarks\results\.
+rem suffix -keepalive); connect; failover (keep-alive on); then the TCP round: routing, load, connect, and
+rem failover with --protocol tcp, and drain. Reports go to benchmarks\results\.
 rem Environment: BENCH_CONFIGURATION (default Release).
 
 setlocal EnableDelayedExpansion
@@ -41,6 +42,16 @@ if errorlevel 1 set STATUS=!errorlevel!
 dotnet "%BENCH%" connect --configuration %CONFIGURATION% --label "%LABEL%" %REST%
 if errorlevel 1 set STATUS=!errorlevel!
 dotnet "%BENCH%" failover --configuration %CONFIGURATION% --label "%LABEL%-keepalive" --keepalive %REST%
+if errorlevel 1 set STATUS=!errorlevel!
+dotnet "%BENCH%" routing --protocol tcp --configuration %CONFIGURATION% --label "%LABEL%" %REST%
+if errorlevel 1 set STATUS=!errorlevel!
+dotnet "%BENCH%" load --protocol tcp --configuration %CONFIGURATION% --label "%LABEL%" %REST%
+if errorlevel 1 set STATUS=!errorlevel!
+dotnet "%BENCH%" connect --protocol tcp --configuration %CONFIGURATION% --label "%LABEL%" %REST%
+if errorlevel 1 set STATUS=!errorlevel!
+dotnet "%BENCH%" failover --protocol tcp --configuration %CONFIGURATION% --label "%LABEL%" %REST%
+if errorlevel 1 set STATUS=!errorlevel!
+dotnet "%BENCH%" drain --configuration %CONFIGURATION% --label "%LABEL%" %REST%
 if errorlevel 1 set STATUS=!errorlevel!
 
 echo run-baseline finished with status %STATUS%; reports in benchmarks\results\

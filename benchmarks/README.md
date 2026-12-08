@@ -15,6 +15,11 @@ worth isolating for these measurements: it runs with a fresh SQLite file, and th
   so no settings or database survive between runs.
 - **Stub origins** are Kestrel servers inside the harness process, two per group. They answer any path and tag
   every response with `X-Stub-Id` and `X-Stub-Group`.
+- **TCP stub origins** are raw socket servers inside the harness process, two per TCP group. On every connection
+  they read a PROXY v2 header first (on the `resp-pp2` group), then send a greeting line,
+  `SBTCP {origin} {group} {proxy}` (`proxy` is `-`, `v2,{source},{destination},{listener}`, or `bad,{reason}`),
+  then answer one command line: `ECHO` (echo until the client half-closes), `ONCE n` (echo n bytes and close
+  first), `UPLOAD` (read to the half-close, answer `length:sha256`), or `DOWNLOAD size seed`.
 - **The reference arm** sends the same requests straight to the stubs, so the difference between the arms is
   what the proxy costs.
 
@@ -23,8 +28,11 @@ Everything binds to `127.0.0.1`. The port block starts at 26000 (`--port-base`):
 | Ports | Use |
 |---|---|
 | 26000 to 26003 | Switchboard HTTP listeners `rest`, `s3`, `ws`, `mcp` |
+| 26050 to 26052 | Switchboard TCP listeners `resp`, `mcp-tcp`, `resp-pp2` (PROXY v2) |
+| 26059 | Switchboard TCP listener `tcp-none` (no TCP endpoint: connections are closed) |
 | 26090 | Switchboard management API |
 | 26100 to 26109 | Stub origins (`rest-a`, `rest-b`, ..., `shared-a`, `shared-b`) |
+| 26250 to 26255 | TCP stub origins (`resp-a`, `resp-b`, `mcp-tcp-a`, `mcp-tcp-b`, `resp-pp2-a`, `resp-pp2-b`) |
 
 The block sits below every OS's ephemeral port range and away from the 15xxx, 18xxx, 25xxx, 28xxx, 35xxx, and
 38xxx blocks used by sibling suites.
@@ -40,6 +48,10 @@ The block sits below every OS's ephemeral port range and away from the 15xxx, 18
 Every listener serves `/api/` from a different group, so a request that lands on the wrong group exposes a
 listener binding error. `/<other-id>/` on a listener is a negative probe: no endpoint serves it there, and the
 correct outcome is a 4xx from Switchboard with no stub reached.
+
+Each TCP listener except `tcp-none` has one TCP endpoint with the same identifier, `RoundRobin` over its own two
+`Tcp` origins, and `DrainTimeoutMs` from `--tcp-drain-timeout`; `resp-pp2` sends `ProxyProtocol` `V2`. TCP groups
+never share origins with HTTP groups, so TCP adds no executions to the HTTP reports.
 
 ## Commands
 
@@ -57,9 +69,23 @@ BENCH="dotnet src/Test.Benchmark/bin/Release/net10.0/Switchboard.Benchmark.dll"
 | `load` | Requests per second, p50/p90/p95/p99/max latency, error rate, server memory; closed loop per concurrency and open loop per arrival rate | 0, 1 on any failed request, 3 |
 | `connect` | TCP connect time, first request on a new connection, new connections per second, server memory per held keep-alive connection | 0, 1, 3 |
 | `failover` | One origin stopped mid-run and restarted: errors, failover time, latency while degraded, recovery time; with and without retries | 0, 1 if the stopped origin keeps serving or never recovers, 3 |
+| `drain` | TCP only: one origin drained through the management API while connections are held on both: early closes, connections left open past `DrainTimeoutMs`, new connections reaching the drained origin, recovery after undrain | 0, 1 on any failed check, 3 |
 | `compare` | Paired comparison of two reports of the same kind | 0, 1 on regression |
 | `gate` | What `ci-gate` runs | 0, 1, 3 |
 | `stub` | The stub origins alone, until Ctrl+C | 0 |
+
+`routing`, `load`, `connect`, and `failover` take `--protocol http` (default) or `--protocol tcp`. TCP reports use
+the dataset name `multilistener-tcp`, so they never pair with HTTP reports in `compare`. With `--protocol tcp`:
+
+- `routing` runs 40 TCP probes per arm: the greeting route on every endpoint listener, the PROXY v2 header (its
+  source, destination, and listener TLV) on `resp-pp2` and its absence elsewhere, echo of 1 B to 64 MiB, upload and
+  download integrity, and a negative probe on `tcp-none`.
+- `load` measures echo round trips of `--size` bytes on open connections. Arms: `switchboard` (`resp`, `mcp-tcp`),
+  `switchboard-pp2` (`resp-pp2`), and `direct` (the plain groups' stubs).
+- `connect` opens a new connection per operation (connect, greeting, one echo, the stub closes first), on the same
+  three arms; `--hold` measures server memory per relayed connection.
+- `failover` stops `resp-a` behind `resp`; scenarios `connect` (a new connection per operation) and `persistent`
+  (held connections, reconnecting after a failure).
 
 Every command exits 2 on bad usage (including an unknown option) and 130 on Ctrl+C. Exit 3 means the stack did not
 come up (a listener never answered `/_sb/ready`, or an origin was never reached through Switchboard); the report
@@ -74,6 +100,11 @@ $BENCH load --label round1-keepalive --keepalive
 $BENCH load --label history-off --history false --modes closed --concurrency 64
 $BENCH connect --label round1 --connections 500 --hold 1000
 $BENCH failover --label round1 --keepalive
+$BENCH routing --protocol tcp --label round1
+$BENCH load --protocol tcp --label round1 --concurrency 1,16,64 --rates 1000,5000,10000
+$BENCH connect --protocol tcp --label round1 --connections 500 --hold 1000
+$BENCH failover --protocol tcp --label round1
+$BENCH drain --label round1
 $BENCH compare --baseline benchmarks/results/A.json --candidate benchmarks/results/B.json --latency-tolerance 0.2
 benchmarks/run-baseline.sh round1
 benchmarks/ci-gate.sh
@@ -99,6 +130,8 @@ Options common to every command that starts the stack:
 | `--rate-limit-threshold` | 100000 | Origin `RateLimitRequestsThreshold` (shipped default 30) |
 | `--max-retries` | 1 | Endpoint `MaxRetries` on the main routes |
 | `--startup-timeout` | 60 | Seconds to wait for readiness and every origin |
+| `--tcp-listeners` | 2 | Plain TCP listeners with an endpoint (0 to 8); `resp-pp2` and `tcp-none` are added when above 0 |
+| `--tcp-drain-timeout` | 5000 | TCP endpoint `DrainTimeoutMs` (shipped default 30000) |
 | `--scrub` | false | Replace the machine name in the report (for anything committed) |
 | `--environment-note` | none | Anything else running on the machine, recorded in the report |
 | `--repo-root` | found | Repository root, when it cannot be found from the executable |
@@ -109,12 +142,15 @@ Command options:
 |---|---|---|---|
 | `routing`, `gate` | `--repeat` | 2 | Runs per probe per arm (2 reaches both origins of a group) |
 | `routing`, `load`, `connect` | `--direct` | true | Also run the reference arm |
+| `routing`, `load`, `connect`, `failover` | `--protocol` | `http` | `http` or `tcp` |
+| `load`, `connect` | `--proxy-v2` | true | With `--protocol tcp`, also run the `switchboard-pp2` arm |
+| `connect` | `--size` | 64 | With `--protocol tcp`, bytes echoed per new connection |
 | `load` | `--concurrency` | `1,16,64` | Closed-loop worker counts |
 | `load` | `--rates` | `1000,5000,10000` | Open-loop arrival rates per second |
 | `load` | `--modes` | `closed,open` | Which loops to run |
-| `load` | `--size` | 1024 | Response body bytes |
+| `load` | `--size` | 1024 | Response body bytes (TCP: bytes per round trip, minimum 1) |
 | `load` | `--duration`, `--warmup` | 10, 5 | Seconds per level, measured and untimed |
-| `load` | `--connections` | 1024 | HTTP client connection limit per host |
+| `load` | `--connections` | 1024 | HTTP client connection limit per host (HTTP only) |
 | `load` | `--max-outstanding` | 10000 | Open-loop in-flight cap; sends past it count as errors |
 | `connect` | `--connections` | 500 | Sequential new connections |
 | `connect` | `--connect-concurrency`, `--duration` | 16, 3 | Workers and seconds for the parallel connection rate |
@@ -122,7 +158,13 @@ Command options:
 | `failover` | `--concurrency` | 8 | Closed-loop workers |
 | `failover` | `--steady`, `--stopped` | 3, 8 | Seconds before the stop, and with the origin stopped |
 | `failover` | `--recovery-timeout` | 60 | Seconds to wait for the restarted origin to serve again |
-| `failover` | `--scenarios` | `retry,noretry` | Which routes to run |
+| `failover` | `--scenarios` | `retry,noretry` (TCP: `connect,persistent`) | Which scenarios to run |
+| `failover` | `--think-ms` | 0 | With `--protocol tcp`, pause per worker between operations |
+| `drain` | `--held` | 20 | Connections held open (they alternate between the two origins) |
+| `drain` | `--ping-interval` | 50 | Milliseconds between round trips on each held connection |
+| `drain` | `--steady` | 1 | Seconds before the drain call |
+| `drain` | `--grace` | 3000 | Milliseconds past `DrainTimeoutMs` to wait for the drained origin's connections to close |
+| `drain` | `--recovery-timeout` | 30 | Seconds to wait, after undrain, for a new connection to reach the origin |
 | `compare` | `--baseline`, `--candidate` | required | JSON reports |
 | `compare`, `gate` | `--latency-tolerance` | 0 (not gated) | Relative p95 and req/s tolerance, same machine only |
 | `compare` | `--allow-partial` | false | Accept reports whose probe or level sets differ |
@@ -137,7 +179,7 @@ build, then call the harness. `BENCH_CONFIGURATION` overrides the build configur
 | Script | Does |
 |---|---|
 | `ci-gate.sh` / `.bat` | Builds, runs `gate`. Arguments go to the harness (`--update`, `--latency-tolerance 0.2`). Deletes the previous gate outputs from `results/` first |
-| `run-baseline.sh` / `.bat <label>` | Builds, then runs `routing`, `load` (shipped listener settings), `load --keepalive`, `connect`, and `failover --keepalive`. Further arguments go to every command |
+| `run-baseline.sh` / `.bat <label>` | Builds, then runs `routing`, `load` (shipped listener settings), `load --keepalive`, `connect`, and `failover --keepalive`, then the TCP round: `routing`, `load`, `connect`, and `failover` with `--protocol tcp`, and `drain`. Further arguments go to every command |
 
 There is no `start-bench-server` script: every command starts its own Switchboard with a generated settings file
 and stops it afterwards. To poke at the stack by hand, run `stub` and start `Switchboard.Server` with a copy of
@@ -146,8 +188,9 @@ and stops it afterwards. To poke at the stack by hand, run `stub` and start `Swi
 ## The CI gate
 
 `ci-gate` runs `routing` (about 400 probe executions in two arms, under 5 seconds once built) and compares it with
-`benchmarks/baselines/routing-multilistener.json`, a committed report written by `ci-gate --update` with the
-machine name scrubbed. Every probe is deterministic, so any probe that fails is a regression; probe sets that
+`benchmarks/baselines/routing-multilistener.json`, then `routing --protocol tcp` (about 160 executions, including
+the 64 MiB echoes) against `benchmarks/baselines/routing-multilistener-tcp.json`. Both are committed reports written
+by `ci-gate --update` with the machine name scrubbed; `--tcp-listeners 0` skips the TCP part. Every probe is deterministic, so any probe that fails is a regression; probe sets that
 differ from the baseline fail too. `.github/workflows/tests.yaml` runs it on every push and pull request
 (`bench-gate` job, `ubuntu-latest`) and uploads `benchmarks/results/` even when it fails.
 
@@ -160,7 +203,7 @@ compare p95 latency and requests per second against it. `compare` refuses to gat
 carry different machine fingerprints.
 
 The gate's stack runs on `ubuntu-latest` and needs nothing else, so no part of it is excluded from CI. The
-`load`, `connect`, and `failover` commands are not in CI because their results depend on the machine; they run by
+`load`, `connect`, `failover`, and `drain` commands are not in CI because their results depend on the machine; they run by
 hand with `run-baseline` on the maintainer's machine before a release and after any change to the proxy path.
 
 ## Reports

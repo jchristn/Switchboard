@@ -5,9 +5,9 @@ namespace Test.Benchmark.Stub
     using System.Threading.Tasks;
 
     /// <summary>
-    /// A stub origin the harness hosts in-process. Implemented by <see cref="HttpStubOrigin"/>; a TCP echo stub for the
-    /// TCP scenarios (V7_PLAN.md T3) implements the same interface, so <see cref="StubFarm"/> and the failover runner
-    /// can start, stop, and restart it without change.
+    /// A stub origin the harness hosts in-process. Implemented by <see cref="HttpStubOrigin"/> and by
+    /// <see cref="TcpStubOrigin"/> for the TCP scenarios, so <see cref="StubFarm"/> and the failover and drain runners
+    /// start, stop, and restart either the same way.
     /// </summary>
     public interface IStubOrigin : IAsyncDisposable
     {

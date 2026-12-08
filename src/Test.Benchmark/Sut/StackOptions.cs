@@ -63,6 +63,18 @@ namespace Test.Benchmark.Sut
         /// </summary>
         public int StartupTimeoutSeconds { get; set; } = 60;
 
+        /// <summary>
+        /// Plain TCP listeners (<c>resp</c>, <c>mcp-tcp</c>, ...). Default 2. 0 leaves TCP out of the topology entirely;
+        /// above 0 the PROXY v2 listener and the listener with no endpoint are added. Maximum 8.
+        /// </summary>
+        public int TcpListeners { get; set; } = 2;
+
+        /// <summary>
+        /// TCP endpoint <c>DrainTimeoutMs</c>. Default 5000, so the drain scenario finishes in seconds (shipped default
+        /// 30000).
+        /// </summary>
+        public int TcpDrainTimeoutMs { get; set; } = 5000;
+
         #endregion
 
         #region Public-Methods
@@ -92,6 +104,8 @@ namespace Test.Benchmark.Sut
             options.RateLimitRequestsThreshold = a.GetInt("rate-limit-threshold", options.RateLimitRequestsThreshold, 1, Int32.MaxValue);
             options.MaxRetries = a.GetInt("max-retries", options.MaxRetries, 0, 10);
             options.StartupTimeoutSeconds = a.GetInt("startup-timeout", options.StartupTimeoutSeconds, 5, 600);
+            options.TcpListeners = a.GetInt("tcp-listeners", options.TcpListeners, 0, 8);
+            options.TcpDrainTimeoutMs = a.GetInt("tcp-drain-timeout", options.TcpDrainTimeoutMs, 0, 3600000);
             return options;
         }
 
