@@ -1,6 +1,6 @@
 # Switchboard Dashboard User Guide
 
-The Switchboard Dashboard is a web-based management interface for configuring and monitoring your Switchboard API gateway. This guide covers dashboard v6.0.1.
+The Switchboard Dashboard is a web-based management interface for configuring and monitoring your Switchboard API gateway. This guide covers the v7.0.0 dashboard.
 
 Everything the dashboard shows and changes goes through the Switchboard management API. Policy fields are described here by their dashboard labels; [POLICIES.md](../POLICIES.md) documents the matching configuration fields, defaults, and ranges.
 
@@ -29,7 +29,7 @@ This starts:
 - **Switchboard Server** at `http://localhost:8000` (gateway) and `http://localhost:9000` (management API)
 - **Web Dashboard** at `http://localhost:3000`
 
-The images are `jchristn77/switchboard:v6.0.1` and `jchristn77/switchboard-ui:v6.0.1`.
+The images are `jchristn77/switchboard:v7.0.0` and `jchristn77/switchboard-ui:v7.0.0`, as named in the compose files.
 
 Stop the services:
 
@@ -111,6 +111,8 @@ The sidebar groups the pages:
 | Govern | Users, Credentials, Blocked Headers |
 | System | Settings, API Explorer |
 
+**TCP Endpoints**, **Users**, and **Credentials** are shown to administrators only. When the sidebar is collapsed to icons, each item shows its name and purpose in a tooltip on hover or keyboard focus.
+
 The sidebar footer has buttons to launch the **Setup Wizard** and **Take Tour**, and shows the dashboard version.
 
 ### Top Bar
@@ -120,15 +122,23 @@ From left to right:
 - **Collapse navigation** button, followed by the **server URL** you are connected to, with a copy button
 - **Server health** indicator (Healthy, Unreachable, or Checking), refreshed every 30 seconds
 - **Role** (Admin or Read-only)
-- Links to GitHub and Discord
+- Links to GitHub and Discord (hidden on phone-sized screens)
 - **Language** selector
 - **Theme** toggle (light or dark)
 - **Account menu** - Your user name. **Change password** (password sign-ins only) and **Sign out**
 - **Log out**
 
+On narrow screens the collapse button keeps its size and the right-hand controls give way first.
+
 ### Tooltips
 
 Every control has a hover tooltip that describes what it does, the values it accepts, and, for settings, whether a change applies live or needs a restart. Hover over a field label or input to see it.
+
+Icon-only buttons (chart table and share buttons, refresh, copy, row action menus, the top bar icons, the pager, search clear, password show and hide, modal and toast close, and collapsed sidebar items) show a styled tooltip about 300 ms after the pointer enters, and at once when you move focus to them with Tab. It hides when the pointer leaves, focus moves, you press `Esc`, the page scrolls, or the button opens a menu. Only one tooltip shows at a time, and screen readers announce it as the button's description.
+
+### Config pill
+
+Origins, API endpoints, TCP endpoints, URL rewrites, blocked headers, and listeners that come from the settings file (`sb.json`) show a **Config** pill. Its tooltip names the kind of resource, for example "This origin server is defined in the node's configuration file." The management API refuses to change or delete these records (`409`), so they open read-only, with **View** in place of **Edit** and no **Delete**. **Duplicate** still makes an editable copy, and origins from the file can still be drained. Change the originals in `sb.json` and restart.
 
 ### Tables, Search, and Pickers
 
@@ -156,9 +166,10 @@ The **Setup Wizard** (sidebar footer) verifies the connection, creates your firs
 
 The Overview page provides a live summary of your gateway:
 
-- **KPI tiles** - Origin servers (with how many are healthy; with more than 100 origins the healthy count is a sample of the first 100 by name), API endpoints, total and failed requests, success rate, average duration, active credentials, and blocked headers
+- **KPI tiles** - Origin servers (with how many are healthy; with more than 100 origins the healthy count is a sample of the first 100 by name), API endpoints, total and failed requests, success rate, active credentials, blocked headers, and **Database** (the database size, its growth a day, and its steady state at the configured retention; click it to open the [Storage panel](#storage-panel))
+- **Listeners, last hour** - One tile per HTTP and TCP listener: requests or connections per second, error rate, p99 request time (or connection duration for TCP), open connections (with the limit for a TCP listener), and a per-minute sparkline. A listener that is not bound shows **Not bound**. Click a tile to open Analytics filtered to that listener. The KPI tiles and listener tiles share one column grid
 - **Request Activity** chart - Successful and failed requests over the last hour, day, week, or month, with optional auto-refresh. The request counts in the tiles describe the same window as the chart
-- **Attention** - Unhealthy origins, endpoints with no healthy origin, and failed requests in the selected window
+- **Attention** - Unhealthy origins, failed requests in the selected window, and storage warnings (the projected database growth is larger than, or close to, the free disk, or a history is kept with no limit)
 - **Quick Actions** - Add an origin, create an endpoint, open the API Explorer, view failures
 
 ### Analytics
@@ -225,15 +236,36 @@ open the Request History tab, TCP charts the TCP Sessions tab, filtered to that 
 | **Origins** | Origin health timeline, load and latency by origin, origin protocol mix and HTTP/3 downgrades, and DNS instance changes |
 | **Resilience** | Retries, ejections by origin, learned sessions, and affinity hits and misses |
 | **Policies** | Rate limiting, response cache lookups, stores and purges, authentication failures, and compression |
-| **Instances** | Readiness and uptime of every instance sharing the database, an instance comparison, process resources, the shared state store, and history capture (queue, rows written, sampled out, dropped) |
+| **Instances** | Readiness and uptime of every instance sharing the database, an instance comparison, process resources, the shared state store, history capture (queue, rows written, sampled out, dropped), and the [Storage panel](#storage-panel). Readiness is counted only among instances that are still reporting: an instance that has not flushed for two flush intervals is marked not reporting, sorts last, shows no state or uptime, and is left out of the resource and shared store summaries |
 | **Security** | Certificate expiry, ACME renewals, management sign-ins, and client TLS (requests over TLS by listener and their HTTP versions) |
 
 A chart with nothing in its window says so rather than drawing an empty axis. A range older than a tier keeps, or
 an instance that stopped writing, marks the answer as partial. Client TLS handshakes and the time from accept to
 the first request are not measured; their charts say so.
 
-The endpoint, origin, and TCP endpoint detail views have an **Analytics** tab with the same charts
-filtered to that object, and the Overview page shows a listener KPI strip.
+The endpoint, origin, TCP endpoint, and listener detail views have an **Analytics** tab with the same charts
+filtered to that object, and the Overview page shows a tile per listener.
+
+#### Storage panel
+
+The Storage panel on the Instances view shows how much of the database analytics and history take, for every
+instance sharing it (from `GET /analytics/storage`):
+
+- **Database totals** - The database size, free pages inside the SQLite file, rows, growth a day, the steady state
+  at the configured retention, and the free disk of the SQLite volume
+- **Database size by table group** - Rows, size, bytes per row, growth a day, retention, and steady state for the
+  analytics rollups, connection setup rollups, counters, dimension counts, gauge samples, slow requests, request
+  history, TCP session history, management history, and everything else
+- **Analytics tiers** - The minute, 15-minute, hour, and 6-hour tiers, each with its rows and bytes now, one
+  bucket at the current rate, and its steady state
+- **Database size over time** - The measured size, sampled with the gauges
+- **Ways to use less storage** - Tips that name a setting, a suggested value, and the estimated saving, with a
+  link to the setting (or to the endpoints, for request history sampling)
+
+Warnings say when the projected growth is larger than, or close to, the free disk, and when a history is kept
+until deleted. On SQLite the split over table groups is estimated from sampled row sizes, and the panel says so.
+The Settings page shows the current size and the projected change next to the retention, client capture, and
+series cap fields. See [ANALYTICS.md](../ANALYTICS.md#get-analyticsstorage) for how the figures are measured.
 
 ### Request History
 
@@ -266,10 +298,14 @@ Click any row to see full request details:
 
 #### Cleanup
 
-To purge old history:
+The server deletes old history on its own: records older than `RequestHistory.RetentionDays`, and the oldest records past `RequestHistory.MaxRecords`. The first run is 60 to 90 seconds after startup, then every `RequestHistory.CleanupIntervalSeconds`. Deletes run in batches of at most 5,000 rows, so new history keeps being written while they run.
+
+To purge old history by hand:
 1. Click **Clean up**
 2. Enter the number of days to retain
 3. Confirm deletion
+
+The TCP Sessions tab has the same **Clean up** button for closed sessions.
 
 ### Observability
 
@@ -327,6 +363,16 @@ With Type **TCP**, the form shows only what a TCP origin uses. A TCP origin rela
 Values of the hidden HTTP fields are kept, since the server ignores them on a TCP origin. Switching an origin to TCP turns **Use SSL/TLS** off and sets an HTTP/3 protocol back to HTTP/1.1, because the server still validates those, and the form says so. The origin's view and the list leave the HTTP-only values out for TCP origins.
 
 Changes take effect immediately without restarting Switchboard. If the server rejects a policy, the problems are listed in the form.
+
+#### Draining an Origin
+
+Administrators can take an origin out of rotation before restarting it:
+
+1. Choose **Drain** from the origin's action menu and confirm. The origin, and every origin that takes its health from it, gets no new requests or TCP connections. Requests in flight finish, and sessions already pinned to it by learned or cookie affinity keep reaching it until the endpoint's drain hold (**Drain hold for pinned sessions** in the Affinity policy) ends
+2. The health column shows a **Draining** badge. The **Live** view of [Analytics](#analytics) has a drain monitor with the requests in flight, TCP connections still open, and when the affinity pins are released for each draining origin. The origin is done when it is idle and its pins are released
+3. Choose **Undrain** from the menu to let it take new requests again once healthy
+
+Other Switchboard instances sharing the database apply a drain on their next reload. Origins defined in the settings file can be drained too.
 
 #### Deleting an Origin
 
@@ -452,6 +498,8 @@ Ordered rules that **Add**, **Set**, or **Remove** a header in the **Request** p
 
 **Enforce rate limit** with a token bucket per client key: **Requests per window**, **Window (seconds)**, **Burst** (0 uses the per-window limit), the key source, and whether to send the `RateLimit-Limit`, `RateLimit-Remaining`, and `RateLimit-Reset` headers. Requests over the limit receive `429` with `Retry-After`.
 
+**Scope** sets where requests are counted. **Instance** (the default) keeps a token bucket in each Switchboard instance, so N instances allow up to N times the limit. **Shared** keeps a sliding window counter in the shared state store (Settings, **Shared state store**), so the limit holds across instances; **Burst** does not apply. **When the store is unreachable** picks **Limit per instance** (the default) or **Allow all requests** until the store answers again.
+
 #### CORS
 
 Choose **Inherit global default** (the global policy under Settings) or **Custom for this endpoint**. A custom policy sets **Emit CORS headers**, **Allowed origins** (full origins with scheme, `https://*.example.com`, or `*`), **Allowed methods**, **Allowed headers**, **Exposed headers**, **Allow credentials** (not allowed with `*`), and **Preflight max age (seconds)**. A custom policy with CORS headers turned off opts the endpoint out of an enabled global policy.
@@ -461,6 +509,8 @@ CORS is off by default for proxied traffic in v6.0.0. See [MIGRATION.md](MIGRATI
 #### Affinity
 
 Keeps a client on the same origin. The **Key source** selects what identifies a client for sticky sessions; **Legacy** uses the sticky session header, else the client IP. The **Affinity cookie** section issues and honors a signed cookie naming the origin, with **Cookie name**, **Lifetime (seconds)** (0 issues a session cookie), **Path**, **Secure**, **HttpOnly**, and **SameSite**. Set the **Affinity cookie secret** under Settings when you run more than one instance.
+
+**Learn from response header** (for example `MCP-Session-Id`) records the header's value against the origin that returned it; later requests carrying the value go to the same origin. **Learned entry lifetime (seconds)** sets how long an entry lives after it was recorded or last used (default 300). Learned entries are kept in the shared state store, so every instance sees them when the store is PepperX or Redis. **Drain hold for pinned sessions (ms)** keeps requests pinned by a learned entry or the cookie reaching a draining origin for this long after the drain starts (default 30,000; 0 moves them at once).
 
 #### Authentication
 
@@ -497,6 +547,29 @@ Phase-specific timeouts: **Connect timeout (ms)**, **Response headers timeout (m
 #### Pinning Rules
 
 Route requests whose key matches one of the listed **Values** to a specific attached **Origin**. Each rule has a name, an Enabled flag, a key source, and a fallback **When the origin is unavailable**: **Use the normal pool** or **Reject with 503**. Rules can be reordered. Only origins attached to the endpoint can be selected; attach origins on the Origin Servers tab first.
+
+### TCP Endpoints
+
+Admin only. A TCP endpoint relays raw TCP connections from one TCP listener (`Listeners.Tcp` in `sb.json`) to a pool of origins of type **TCP**. A TCP listener serves one TCP endpoint.
+
+The table shows the identifier, name, listener, origins, load balancing, PROXY protocol, and **Active connections** on this instance (refreshed every 15 seconds; the tooltip also counts connections still draining).
+
+To add one, click **Add TCP Endpoint** and fill in:
+
+- **Identifier** and **Name**
+- **Routing** - The **Listener**, picked from the TCP listeners this server runs (if the listeners cannot be read, type the ID; a saved listener this server does not run is shown as "not run by this server"), the **Origins** (1 to 64, only origins of type TCP are offered), **Load balancing** (Round Robin, Random, or Least Connections), and **PROXY protocol** (**None**, or **Version 2** to send the client address to origins that expect it)
+- **Connection** - **Connect timeout (ms)** (100 to 300000), **Idle timeout (ms)**, **Max connection lifetime (ms)**, and **Drain timeout (ms)**, how long open connections may continue after the endpoint changes or is deleted. 0 means no limit for the idle timeout and lifetime
+- **IP filter** - **Filter client addresses** in **Allow listed ranges** or **Deny listed ranges** mode, with a list of CIDR ranges
+
+The view shows whether the listener is bound on this instance and has an **Analytics** tab. Deleting a TCP endpoint drains its connections within its drain timeout. If no TCP listener is configured, the page explains how to add one: a listener under `Listeners.Tcp` in `sb.json`, origins of type TCP, then the TCP endpoint.
+
+### Listeners
+
+The Listeners page lists every gateway listener this server runs, HTTP and TCP, from the `Listeners` section of `sb.json`. It is read-only: add, change, or remove listeners on the [Settings](#settings) page or in the file, then restart.
+
+The table shows the ID, type, address (host name for HTTP, IP address for TCP), port, TLS, status (**Listening** or **Not listening**; check the server log for a bind error), the number of endpoints served, and the requests in flight (HTTP) or open connections (TCP). An HTTP endpoint with an empty **Listeners** list counts toward every HTTP listener.
+
+A listener's details show its source (the **Config** pill), its request history defaults, the endpoints it serves (the first 100), and an **Analytics** tab.
 
 ### URL Rewrites
 
@@ -570,7 +643,7 @@ Sections:
 - **Instance readiness** - The state of the instance serving this management API (**Ready**, **Drained**, **Starting**, or **Shutting down**), what its readiness probe `/_sb/ready` answers, and when that last changed. **Drain instance** makes `/_sb/ready` answer `503` on every listener so load balancers take the instance out of rotation, while it keeps serving the requests it receives; **Undrain instance** makes it ready again. Both ask for confirmation and need write access. The drain state is held in memory, so a restart makes the instance ready again
 - **Shutdown** - **Readiness grace (ms)** and **Drain timeout (ms)** (`Shutdown.ReadinessGraceMs` and `Shutdown.DrainTimeoutMs`). Applies live. With a grace period set, the section shows the minimum Docker Compose `stop_grace_period` and Kubernetes `terminationGracePeriodSeconds` (grace plus drain timeout)
 - **Management listener** - Hostname, port, SSL/TLS, and **Require client certificates (mutual TLS)** of the management API's own listener. All need a restart
-- **Gateway listeners** - Read-only list of the HTTP and TCP listeners (`Listeners` in `sb.json`: ID, type, address). Edit them in `sb.json` and restart
+- **Gateway listeners** - Add, change, and remove HTTP listeners (ID, address, port, TLS with PFX file and password, mutual TLS) and TCP listeners (ID, IP address, port, maximum connections). Removing a listener asks for confirmation, and other listener options are kept as they are. The form checks the listener rules before saving and shows each problem at its field. Restart required
 - **Logging** - Minimum severity, console logging, colored output, log directory and filename
 - **Database** - Type (SQLite or PostgreSQL) and connection fields
 - **Management** - Enable, base path, admin token, require authentication
@@ -583,11 +656,16 @@ Sections:
   Instance ID and recorder stripes need a restart; the rest apply live
 - **TCP session history** - Enable and retention days. Applies live
 - **OpenAPI & Swagger** - Enable OpenAPI and Swagger UI; title, version, and description
+- **Response cache store** - Where endpoints with response caching keep their entries: memory, PepperX, or Redis, with the connection fields. Restart required (see [CACHING.md](../CACHING.md))
+- **Automatic TLS (ACME)** - Obtain and renew a listener's certificate from Let's Encrypt or another ACME service: directory URL, terms, contact email, host names (at most 100), endpoint host names, renewal window, HTTP-01 port and redirect, key type, and external account binding. Restart required
+- **Shared state store** - Where shared rate limit counters and learned affinity are kept: **Memory** (this instance only), **PepperX (RESP)**, or **Redis**, with the endpoint, password, database, key prefix, and timeout. Instances that share limits and affinity must point at the same server with the same key prefix. Restart required
 - **Telemetry & Observability** - Service name, metrics, traces (sampling ratio, propagation to origins), logs, and the OTLP protocol, endpoint, timeout, and headers
 - **Forwarding** - **Trusted proxies** (addresses or CIDR ranges whose forwarding headers are trusted; empty trusts none), whether to trust `X-Forwarded-*` and `Forwarded` from them, and whether to send `X-Forwarded-For`, `-Proto`, `-Host`, and `-Port` upstream
 - **CORS (global default)** - The CORS policy for endpoints without their own. Disabled by default
 - **Error responses** - Replacement bodies, by status code, for responses Switchboard generates itself (400, 401, 403, 413, 429, 502, 503, 504, 505). Each template has a status, content type, and body, and can use `{status}`, `{error}`, `{message}`, `{description}`, and the request template variables such as `{request_id}`. Responses from origins are never altered
 - **Session affinity** - **Affinity cookie secret**, used to sign affinity cookies. Set the same value on every instance. Empty generates a random secret at startup. **Generate** fills in a random value; **Clear stored secret** removes a stored value
+- **Response cache** - Statistics for the running server's response cache, and purging
+- **Automatic TLS certificate** - The certificate the running server serves, and renewing it now
 - **Blocked Headers** - A link to the [Blocked Headers](#blocked-headers) page, where the global list is managed
 
 Shutdown, Forwarding, CORS, Error responses, and the affinity cookie secret apply live.
