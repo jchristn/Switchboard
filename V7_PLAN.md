@@ -71,7 +71,7 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 | C2 | Enumeration compliance audit | | | Done (2026-12-07; C2.10 2aea2c9) |
 | AN | Analytics across every listener and protocol ([`archive/V7_ANALYTICS_PLAN.md`](archive/V7_ANALYTICS_PLAN.md)) | E1, E2 | L4, T5 | Done (a5ac01d); plan archived 2026-12-08 |
 | B1 | Networking benchmarks | E1, E2 | L2, T3 | In progress: rounds 1 and 2 recorded; failure evidence harness merged (3dcd8de); repeat runs and TCP measurements next |
-| R4 | Simulated user testing | | R1, R2 | In progress |
+| R4 | Simulated user testing | | R1, R2 | Done (2026-12-08; report 3d9dc9a, fixes merged) |
 | R5 | Version and artifacts | | all | In progress: R5.1 done (209aa95) |
 
 Suggested order: C1 first, so every later push runs the full suite. Then M1 and L1 to L4, which carry the
@@ -1395,11 +1395,11 @@ Log:
 
 ### R4. Simulated user testing
 
-Status: Not started · Depends on: R1, R2
+Status: Done · Depends on: R1, R2
 
 Follows `SIMULATED_USER_TESTING.md`.
 
-- [ ] R4.1 A simulated session covering every new surface:
+- [x] R4.1 A simulated session covering every new surface:
   - listeners;
   - the management port;
   - TCP endpoints;
@@ -1407,9 +1407,9 @@ Follows `SIMULATED_USER_TESTING.md`.
   - learned affinity;
   - shared rate limits;
   - DNS expansion.
-- [ ] R4.2 An operator who follows `V6_TO_V7_MIGRATION.md` exactly as written, from a v6.0.1 installation,
+- [x] R4.2 An operator who follows `V6_TO_V7_MIGRATION.md` exactly as written, from a v6.0.1 installation,
       including the settings change and the restart.
-- [ ] R4.3 A ranked findings report at `user-testing/<date>-v7.md`. Fixes are made only with the
+- [x] R4.3 A ranked findings report at `user-testing/<date>-v7.md`. Fixes are made only with the
       maintainer's approval, and each accepted fix is recorded in the affected item's log.
 
 Log:
@@ -1419,6 +1419,7 @@ Log:
 - 2026-12-08: found by that run and fixed (10be00d): a SQLite `Filename` in a folder that does not exist stopped startup with SQLite error 14; the driver creates the folder.
 - 2026-12-08: R4 API fixes (v7-r4-api ea1c0b6, 6bd2edc; merged): UT-07 a gateway answers 404 naming the management port for unmatched management, OpenAPI, and Swagger paths (400 kept when management is disabled); UT-10 origin and endpoint GET/PUT/DELETE accept the identifier like TCP endpoints (unknown 404; an identifier literally `health` or `enumerate` is shadowed by those routes); UT-09 an expanded origin's health summarizes its instances (`HealthyInstanceCount`, merged history, no parent consecutive counters) and the dashboard health details show healthy instances X of Y; UT-M1, M2, M4, M5 upgrade guide wording.
 - 2026-12-08: R4 settings fixes (v7-r4-settings 18ace12, merged): UT-01 a settings save writes only the settings it owns; the file's own Origins, Endpoints, TcpEndpoints, and BlockedHeaders are written back as they were (`SettingsFileComposer`), and a listener rename updates the file's endpoint and TCP endpoint references in the same write (409 `ListenerRenameSettingsFileReference` only without a settings file). A BlockedHeaders change in `PUT /settings` lasts until restart (store blocked headers through `/headers`; the dashboard already does). A settings file already filled by an earlier save is cleaned by hand (CHANGELOG). UT-02 a renamed listener is reported bound with `RenamedFrom`; `GET /listeners/{old}` answers until restart. UT-06 `LogFilename` kept as configured; a doubled value repaired at startup. UT-11 references take `?to=` and return `RenameConflicts` for the form hint. UT-17 `ListenerInfo.KeepAlive`. Tests on SQLite and PostgreSQL. Follow-up: the new strings in 13 locales are machine-written.
+- 2026-12-08: R4 UI fixes (v7-r4-ui 8036f11, merged; e8f7a41): UT-03 the Instances table counts HTTP only for requests, errors, and latency, with TCP connections and TCP session p99 in their own columns; UT-04 Overview Attention lists a drained instance, draining origins and addresses, and config validation issues, and the header shows Draining; UT-15 the storage forecast is gone from the dashboard and the startup log (API fields kept), with a measured `LowFreeDisk` warning; UT-08 DNS refresh help when expansion is on; UT-12 attach field labels; UT-13 em dashes; UT-14 one empty state for success rate. All approved R4 fixes are merged; R4.1 to R4.3 done.
 
 
 ### R5. Version and artifacts
