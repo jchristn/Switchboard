@@ -108,7 +108,8 @@
     "update": "更新",
     "regenerate": "重新產生",
     "copyTip": "將呢個值複製到剪貼簿。",
-    "duplicate": "複製"
+    "duplicate": "複製",
+    "configPill": "設定"
   },
   "table": {
     "empty": "冇記錄",
@@ -1224,7 +1225,7 @@
     "menuDuplicateTip": "打開一個根據呢個來源伺服器預先填好嘅新表單。儲存之前要俾副本一個自己嘅識別碼。",
     "healthFromPlaceholder": "搜尋來源伺服器",
     "healthFromOptionTip": "由 {{name}} 攞健康、剔除同排清狀態。",
-    "sourceSettingsFile": "設定檔",
+    "configPillTip": "呢個來源伺服器喺節點嘅設定檔入面定義。",
     "sourceSettingsFileTip": "喺伺服器嘅設定檔入面定義，以設定檔為準。唔可以喺呢度編輯或者刪除：請修改個檔案再重新啟動伺服器。",
     "settingsFileNotice": "呢個來源喺伺服器嘅設定檔入面定義，喺呢度係唯讀；排空仍然可以用。如果要更改或者移除，請編輯個檔案再重新啟動伺服器。"
   },
@@ -1428,7 +1429,7 @@
     "menuJsonTip": "以 JSON 顯示端點儲存嘅設定，同管理 API 傳回嘅一樣。",
     "menuEditTip": "編輯端點嘅一般設定同策略。",
     "menuDeleteTip": "刪除端點連同其路由、來源對應同重寫。會要求確認。",
-    "sourceSettingsFile": "設定檔",
+    "configPillTip": "呢個 API 端點喺節點嘅設定檔入面定義。",
     "sourceSettingsFileTip": "喺伺服器嘅設定檔入面定義，以設定檔為準。唔可以喺呢度編輯或者刪除：請修改個檔案再重新啟動伺服器。",
     "settingsFileNotice": "呢個端點喺伺服器嘅設定檔入面定義，喺呢度係唯讀。如果要更改或者移除，請編輯個檔案再重新啟動伺服器。",
     "colMethodTip": "路由符合嘅 HTTP 方法。",
@@ -1705,8 +1706,7 @@
     "addDisabledTip": "請先輸入標頭名稱。",
     "pageTip": "轉發之前被移除嘅請求標頭全域清單，供開啟「使用全域封鎖標頭」嘅端點使用。",
     "searchTip": "按名稱喺所有頁面搜尋封鎖標頭。",
-    "sourceSettingsFile": "設定檔",
-    "sourceSettingsFileTip": "由伺服器嘅設定檔封鎖，以設定檔為準。唔可以喺呢度刪除：請修改個檔案再重新啟動伺服器。"
+    "configPillTip": "呢個封鎖標頭喺節點嘅設定檔入面定義。"
   },
   "rewrites": {
     "title": "URL 重寫",
@@ -1768,7 +1768,7 @@
     "endpointPick": "搜尋端點…",
     "endpointRequired": "請揀選此重寫規則所屬嘅端點。",
     "menuDuplicateTip": "打開一個根據呢條規則預先填好嘅新重寫表單。",
-    "sourceSettingsFile": "設定檔",
+    "configPillTip": "呢個 URL 改寫喺節點嘅設定檔入面定義。",
     "sourceSettingsFileTip": "屬於喺伺服器設定檔入面定義嘅端點，以設定檔為準。唔可以喺呢度編輯或者刪除：請修改個檔案再重新啟動伺服器。",
     "settingsFileNotice": "呢個改寫屬於喺伺服器設定檔入面定義嘅端點，喺呢度係唯讀。如果要更改或者移除，請編輯個檔案再重新啟動伺服器。"
   },
@@ -3439,7 +3439,7 @@
     "viewTitle": "監聽器",
     "source": "來源",
     "sourceTip": "監聽器喺邊度定義。",
-    "sourceSettingsFile": "設定檔",
+    "configPillTip": "呢個監聽器喺節點嘅設定檔入面定義。",
     "historyEnabled": "請求記錄",
     "historyEnabledTip": "呢個監聽器所服務端點嘅 History 預設值:HTTP 監聽器用於請求歷史,TCP 監聽器用於連接日誌行。",
     "historyNone": "未設定",
@@ -3596,7 +3596,7 @@
     "logsOff": "關閉",
     "logsSummary": "抽樣率 {{rate}}",
     "logsSummaryResets": "抽樣率 {{rate}},一定記錄重置",
-    "sourceSettingsFile": "設定檔",
+    "configPillTip": "呢個 TCP 端點喺節點嘅設定檔入面定義。",
     "sourceSettingsFileTip": "喺伺服器嘅設定檔入面定義，以設定檔為準。唔可以喺呢度編輯或者刪除：請修改個檔案再重新啟動伺服器。",
     "settingsFileNotice": "呢個 TCP 端點喺伺服器嘅設定檔入面定義，喺呢度係唯讀。如果要更改或者移除，請編輯個檔案再重新啟動伺服器。"
   },

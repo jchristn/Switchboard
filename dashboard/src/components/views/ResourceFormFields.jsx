@@ -1,4 +1,5 @@
 import PropTypes from 'prop-types';
+import { useTranslation } from 'react-i18next';
 import { Badge } from '../ui';
 import './ResourceViews.css';
 
@@ -21,17 +22,20 @@ export function isSettingsFileResource(row) {
   return row?.source === 'SettingsFile';
 }
 
-// The "Configuration file" badge shown next to such a resource; label and tooltip come from the view's namespace.
-export function SettingsFileBadge({ label, tip }) {
+// The "Config" pill shown next to such a resource, in every list and detail view. The tooltip names the kind of
+// resource ("This origin server is defined in the node's configuration file") and comes from the view's namespace.
+// The pill takes keyboard focus and carries the tooltip in its accessible name, so it is not hover-only.
+export function ConfigFilePill({ tip }) {
+  const { t } = useTranslation();
+  const label = t('common.configPill');
   return (
-    <Badge tone="neutral" title={tip}>
+    <Badge tone="neutral" title={tip} role="note" tabIndex={0} aria-label={`${label}: ${tip}`}>
       {label}
     </Badge>
   );
 }
 
-SettingsFileBadge.propTypes = {
-  label: PropTypes.string.isRequired,
+ConfigFilePill.propTypes = {
   tip: PropTypes.string.isRequired,
 };
 

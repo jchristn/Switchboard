@@ -18,7 +18,7 @@ import {
   Icons,
 } from '../ui';
 import { routePatternError, routePatternTip } from '../../utils/routePattern';
-import { withItemTips, isSettingsFileResource, SettingsFileBadge } from './ResourceFormFields';
+import { withItemTips, isSettingsFileResource, ConfigFilePill } from './ResourceFormFields';
 import './ResourceViews.css';
 import { useServerTable } from '../../hooks/useServerTable';
 import { useResolved } from '../../hooks/useResolved';
@@ -189,7 +189,7 @@ export default function RewritesView() {
       render: (r) => (
         <span className="rv-identifier-cell">
           <span title={routePatternTip(t, r.sourcePattern)}>{r.sourcePattern}</span>
-          {isSettingsFileResource(r) && <SettingsFileBadge label={t('rewrites.sourceSettingsFile')} tip={t('rewrites.sourceSettingsFileTip')} />}
+          {isSettingsFileResource(r) && <ConfigFilePill tip={t('rewrites.configPillTip')} />}
         </span>
       ),
     },

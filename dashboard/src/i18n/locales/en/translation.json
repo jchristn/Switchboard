@@ -108,7 +108,8 @@
     "update": "Update",
     "regenerate": "Regenerate",
     "copyTip": "Copy this value to the clipboard.",
-    "duplicate": "Duplicate"
+    "duplicate": "Duplicate",
+    "configPill": "Config"
   },
   "table": {
     "empty": "No records",
@@ -1224,7 +1225,7 @@
     "menuDuplicateTip": "Open a new origin form filled in from this origin. Give the copy its own identifier before saving.",
     "healthFromPlaceholder": "Search origins",
     "healthFromOptionTip": "Take health, ejection, and drain state from {{name}}.",
-    "sourceSettingsFile": "Configuration file",
+    "configPillTip": "This origin server is defined in the node's configuration file.",
     "sourceSettingsFileTip": "Defined in the server's configuration file, which stays the source of truth. It cannot be edited or deleted here: change the file and restart the server.",
     "settingsFileNotice": "This origin is defined in the server's configuration file and is read-only here; draining still works. To change or remove it, edit the file and restart the server."
   },
@@ -1428,7 +1429,7 @@
     "menuJsonTip": "Show the endpoint's stored configuration as JSON, as returned by the management API.",
     "menuEditTip": "Edit the endpoint's general settings and policies.",
     "menuDeleteTip": "Delete the endpoint along with its routes, origin mappings and rewrites. Asks for confirmation.",
-    "sourceSettingsFile": "Configuration file",
+    "configPillTip": "This API endpoint is defined in the node's configuration file.",
     "sourceSettingsFileTip": "Defined in the server's configuration file, which stays the source of truth. It cannot be edited or deleted here: change the file and restart the server.",
     "settingsFileNotice": "This endpoint is defined in the server's configuration file and is read-only here. To change or remove it, edit the file and restart the server.",
     "colMethodTip": "HTTP method the route matches.",
@@ -1705,8 +1706,7 @@
     "addDisabledTip": "Type a header name first.",
     "pageTip": "Global list of request headers stripped before forwarding, used by endpoints that have \"Use global blocked headers\" on.",
     "searchTip": "Search blocked headers by name across every page.",
-    "sourceSettingsFile": "Configuration file",
-    "sourceSettingsFileTip": "Blocked by the server's configuration file, which stays the source of truth. It cannot be deleted here: change the file and restart the server."
+    "configPillTip": "This blocked header is defined in the node's configuration file."
   },
   "rewrites": {
     "title": "URL Rewrites",
@@ -1768,7 +1768,7 @@
     "endpointPick": "Search endpoints…",
     "endpointRequired": "Choose the endpoint this rewrite belongs to.",
     "menuDuplicateTip": "Open a new rewrite form filled in from this rule.",
-    "sourceSettingsFile": "Configuration file",
+    "configPillTip": "This URL rewrite is defined in the node's configuration file.",
     "sourceSettingsFileTip": "Belongs to an endpoint defined in the server's configuration file, which stays the source of truth. It cannot be edited or deleted here: change the file and restart the server.",
     "settingsFileNotice": "This rewrite belongs to an endpoint defined in the server's configuration file and is read-only here. To change or remove it, edit the file and restart the server."
   },
@@ -3442,7 +3442,7 @@
     "viewTitle": "Listener",
     "source": "Source",
     "sourceTip": "Where the listener is defined.",
-    "sourceSettingsFile": "Settings file",
+    "configPillTip": "This listener is defined in the node's configuration file.",
     "historyEnabled": "Request history",
     "historyEnabledTip": "The history default for endpoints served by this listener: request history on an HTTP listener, connection log lines on a TCP listener.",
     "historyNone": "Not set",
@@ -3599,7 +3599,7 @@
     "logsOff": "Off",
     "logsSummary": "Sample rate {{rate}}",
     "logsSummaryResets": "Sample rate {{rate}}, resets always logged",
-    "sourceSettingsFile": "Configuration file",
+    "configPillTip": "This TCP endpoint is defined in the node's configuration file.",
     "sourceSettingsFileTip": "Defined in the server's configuration file, which stays the source of truth. It cannot be edited or deleted here: change the file and restart the server.",
     "settingsFileNotice": "This TCP endpoint is defined in the server's configuration file and is read-only here. To change or remove it, edit the file and restart the server."
   },

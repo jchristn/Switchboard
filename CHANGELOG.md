@@ -166,7 +166,8 @@ Work on `feature/v7.0`, not yet released. See `V7_PLAN.md`.
   `DELETE` on such an endpoint now return `409` with the new error code `SettingsFileEndpoint` and the message
   "The specified endpoint is hard-coded in the system's configuration file and cannot be edited via the API." Endpoints returned by the API have a read-only `Source`
   (`SettingsFile` or `Database`, not stored), also in the OpenAPI document. The dashboard shows a
-  **Configuration file** badge on such endpoints and opens them read-only, with **View** instead of **Edit** and
+  **Config** pill on such endpoints (its tooltip reads "This API endpoint is defined in the node's configuration
+  file.") and opens them read-only, with **View** instead of **Edit** and
   no **Delete** (**Duplicate** still makes an editable copy).
 - **Other settings-file resources are read-only through the API too.** The same applies to origins (`PUT` and
   `DELETE`, `409 SettingsFileOrigin`; drain and undrain still work), TCP endpoints (`SettingsFileTcpEndpoint`),
@@ -176,7 +177,8 @@ Work on `feature/v7.0`, not yet released. See `V7_PLAN.md`.
   specified origin is hard-coded in the system's configuration file and cannot be edited via the API."
   `OriginServerConfig`, `TcpEndpointConfig`, `EndpointRoute`, `EndpointOriginMapping`, `UrlRewrite`, and
   `BlockedHeader` have the read-only `Source`. The dashboard's Origins, TCP Endpoints, URL Rewrites, and Blocked
-  Headers pages show the **Configuration file** badge and offer no **Edit** or **Delete** for them.
+  Headers pages show the same **Config** pill, with a tooltip naming the kind of resource, and offer no **Edit**
+  or **Delete** for them; the listener details show it as the listener's source.
 - `Listeners.Tcp` (TCP listener settings and validation; the TCP proxy itself is not in this release yet) and
   `Listeners.ShutdownTimeoutMs` (default 10000; since replaced by `Shutdown.DrainTimeoutMs`, see below).
 - Validation at startup, in `PUT /settings`, and in `POST /config/validate`: `ListenerIdRequired`,

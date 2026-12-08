@@ -29,7 +29,7 @@ import {
   deepEqual,
 } from '../../utils/policies';
 import EndpointPolicyEditor from '../policies/EndpointPolicyEditor';
-import { TextField, NumberField, CheckField, withItemTips, checkIntField } from './ResourceFormFields';
+import { TextField, NumberField, CheckField, withItemTips, checkIntField, ConfigFilePill } from './ResourceFormFields';
 import PolicyBadges from '../policies/PolicyBadges';
 import { ValidationList } from '../policies/PolicyControls';
 import './EndpointsView.css';
@@ -62,15 +62,6 @@ export async function loadBoundOrigins(apiClient, endpointIdentifier) {
 // so the management API refuses to update or delete it (409) and the dashboard shows it read-only.
 export function isSettingsFileEndpoint(endpoint) {
   return endpoint?.source === 'SettingsFile';
-}
-
-function SettingsFileBadge() {
-  const { t } = useTranslation();
-  return (
-    <Badge tone="neutral" title={t('endpoints.sourceSettingsFileTip')}>
-      {t('endpoints.sourceSettingsFile')}
-    </Badge>
-  );
 }
 
 // Marks a route whose pattern ends in a catch-all ({*name}), which only serves requests no other route matches.
@@ -683,7 +674,7 @@ function EndpointsView() {
       render: (row) => (
         <span className="ep-identifier-cell">
           <CopyableId value={row.identifier} />
-          {isSettingsFileEndpoint(row) && <SettingsFileBadge />}
+          {isSettingsFileEndpoint(row) && <ConfigFilePill tip={t('endpoints.configPillTip')} />}
         </span>
       ),
     },
@@ -876,7 +867,7 @@ function EndpointsView() {
           subtitle={
             <span className="ep-detail-subtitle">
               <CopyableId value={detail.identifier} />
-              {isSettingsFileEndpoint(detail) && <SettingsFileBadge />}
+              {isSettingsFileEndpoint(detail) && <ConfigFilePill tip={t('endpoints.configPillTip')} />}
               <span className="ep-policies-cell" title={policyBadgesTip(t, detail)}>
                 <PolicyBadges endpoint={detail} />
               </span>

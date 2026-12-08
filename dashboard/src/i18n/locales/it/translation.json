@@ -108,7 +108,8 @@
     "update": "Aggiorna",
     "regenerate": "Rigenera",
     "copyTip": "Copia questo valore negli appunti.",
-    "duplicate": "Duplica"
+    "duplicate": "Duplica",
+    "configPill": "Config"
   },
   "table": {
     "empty": "Nessun record",
@@ -1224,7 +1225,7 @@
     "menuDuplicateTip": "Apre un nuovo modulo di origine compilato a partire da questa origine. Assegna alla copia un identificatore proprio prima di salvare.",
     "healthFromPlaceholder": "Cerca origini",
     "healthFromOptionTip": "Usa lo stato di integrità, espulsione e drenaggio di {{name}}.",
-    "sourceSettingsFile": "File di configurazione",
+    "configPillTip": "Questo server di origine è definito nel file di configurazione del nodo.",
     "sourceSettingsFileTip": "Definito nel file di configurazione del server, che resta il riferimento. Non può essere modificato né eliminato qui: modifica il file e riavvia il server.",
     "settingsFileNotice": "Questa origine è definita nel file di configurazione del server ed è in sola lettura qui; il drenaggio funziona comunque. Per modificarla o rimuoverla, modifica il file e riavvia il server."
   },
@@ -1428,7 +1429,7 @@
     "menuJsonTip": "Mostra come JSON la configurazione memorizzata dell'endpoint, così come restituita dall'API di gestione.",
     "menuEditTip": "Modifica le impostazioni generali e le policy dell'endpoint.",
     "menuDeleteTip": "Elimina l'endpoint insieme a route, associazioni alle origini e riscritture. Richiede conferma.",
-    "sourceSettingsFile": "File di configurazione",
+    "configPillTip": "Questo endpoint API è definito nel file di configurazione del nodo.",
     "sourceSettingsFileTip": "Definito nel file di configurazione del server, che resta il riferimento. Non può essere modificato né eliminato qui: modifica il file e riavvia il server.",
     "settingsFileNotice": "Questo endpoint è definito nel file di configurazione del server ed è in sola lettura qui. Per modificarlo o rimuoverlo, modifica il file e riavvia il server.",
     "colMethodTip": "Metodo HTTP a cui corrisponde la route.",
@@ -1705,8 +1706,7 @@
     "addDisabledTip": "Digita prima un nome di header.",
     "pageTip": "Elenco globale di header di richiesta rimossi prima dell'inoltro, usato dagli endpoint con \"Usa gli header bloccati globali\" attivo.",
     "searchTip": "Cerca gli header bloccati per nome in tutte le pagine.",
-    "sourceSettingsFile": "File di configurazione",
-    "sourceSettingsFileTip": "Bloccato dal file di configurazione del server, che resta il riferimento. Non può essere eliminato qui: modifica il file e riavvia il server."
+    "configPillTip": "Questo header bloccato è definito nel file di configurazione del nodo."
   },
   "rewrites": {
     "title": "Riscritture URL",
@@ -1768,7 +1768,7 @@
     "endpointPick": "Cerca endpoint…",
     "endpointRequired": "Scegli l'endpoint a cui appartiene questa riscrittura.",
     "menuDuplicateTip": "Apre un nuovo modulo di riscrittura compilato a partire da questa regola.",
-    "sourceSettingsFile": "File di configurazione",
+    "configPillTip": "Questa riscrittura URL è definita nel file di configurazione del nodo.",
     "sourceSettingsFileTip": "Appartiene a un endpoint definito nel file di configurazione del server, che resta il riferimento. Non può essere modificata né eliminata qui: modifica il file e riavvia il server.",
     "settingsFileNotice": "Questa riscrittura appartiene a un endpoint definito nel file di configurazione del server ed è in sola lettura qui. Per modificarla o rimuoverla, modifica il file e riavvia il server."
   },
@@ -3445,7 +3445,7 @@
     "viewTitle": "Listener",
     "source": "Fonte",
     "sourceTip": "Dove è definito il listener.",
-    "sourceSettingsFile": "File delle impostazioni",
+    "configPillTip": "Questo listener è definito nel file di configurazione del nodo.",
     "historyEnabled": "Cronologia richieste",
     "historyEnabledTip": "Il History predefinito per gli endpoint serviti da questo listener: cronologia delle richieste su un listener HTTP, righe di log delle connessioni su un listener TCP.",
     "historyNone": "Non impostato",
@@ -3602,7 +3602,7 @@
     "logsOff": "Disattivato",
     "logsSummary": "Tasso di campionamento {{rate}}",
     "logsSummaryResets": "Tasso di campionamento {{rate}}, reset sempre registrati",
-    "sourceSettingsFile": "File di configurazione",
+    "configPillTip": "Questo endpoint TCP è definito nel file di configurazione del nodo.",
     "sourceSettingsFileTip": "Definito nel file di configurazione del server, che resta il riferimento. Non può essere modificato né eliminato qui: modifica il file e riavvia il server.",
     "settingsFileNotice": "Questo endpoint TCP è definito nel file di configurazione del server ed è in sola lettura qui. Per modificarlo o rimuoverlo, modifica il file e riavvia il server."
   },
