@@ -39,9 +39,10 @@ namespace Test.Benchmark.Sut
         public bool History { get; set; } = true;
 
         /// <summary>
-        /// Keep-alive on the gateway listeners (<c>IO.EnableKeepAlive</c>). Default false, the shipped default.
+        /// Keep-alive on the gateway listeners (<c>IO.EnableKeepAlive</c>). Default true, the shipped default since v7
+        /// (<c>--keepalive false</c> measures the v6 behavior, <c>Connection: close</c> on every response).
         /// </summary>
-        public bool KeepAlive { get; set; } = false;
+        public bool KeepAlive { get; set; } = true;
 
         /// <summary>
         /// Origin <c>MaxParallelRequests</c>. Default 1024, so per-origin limits stay out of the proxy measurement (shipped default 10).

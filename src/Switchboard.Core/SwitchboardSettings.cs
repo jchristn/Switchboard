@@ -452,7 +452,8 @@
 
         /// <summary>
         /// Build the Watson settings for the management listener: the legacy <see cref="Webserver"/> section when there is
-        /// one (keeping its protocol, IO, header, and access control settings), otherwise Watson's defaults, with
+        /// one (keeping its protocol, IO, header, and access control settings, keep-alive included, as written), otherwise
+        /// Watson's defaults with keep-alive on (<c>IO.EnableKeepAlive</c> true, as on gateway listeners), with
         /// <c>Hostname</c>, <c>Port</c>, and <c>Ssl</c> taken from <see cref="Management"/>. The returned object shares
         /// <c>Management.Ssl</c>, so a certificate assigned to one is seen by the other. Call
         /// <see cref="ApplyLegacyWebserver"/> first.
@@ -460,7 +461,12 @@
         /// <returns>Web server settings. Never null.</returns>
         public WebserverSettings BuildManagementWebserverSettings()
         {
-            WebserverSettings web = _Webserver ?? new WebserverSettings();
+            WebserverSettings web = _Webserver;
+            if (web == null)
+            {
+                web = new WebserverSettings();
+                web.IO.EnableKeepAlive = true;
+            }
             web.Hostname = String.IsNullOrWhiteSpace(_Management.Hostname) ? "*" : _Management.Hostname;
             web.Port = _Management.Port < 0 ? 0 : _Management.Port;
             web.Ssl = _Management.Ssl;

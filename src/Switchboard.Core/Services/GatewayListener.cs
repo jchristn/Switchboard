@@ -3,6 +3,7 @@
 namespace Switchboard.Core.Services
 {
     using System;
+    using System.Collections.Concurrent;
     using System.Threading;
     using System.Threading.Tasks;
     using Switchboard.Core.Acme;
@@ -16,6 +17,9 @@ namespace Switchboard.Core.Services
     /// the listener's identifier (<c>RequestFacts.ListenerId</c>), so only endpoints that serve the listener match. Each
     /// listener also answers liveness (<c>/_sb/health</c>), readiness (<c>/_sb/ready</c>), and, when ACME is enabled and
     /// the listener has no TLS, HTTP-01 challenges before routing. Management routes are never served here.
+    /// Keep-alive connections (<c>IO.EnableKeepAlive</c>) are closed after their next response once the instance is
+    /// drained or shutting down, or the listener stopped accepting; idle ones are closed when the listener is idle after
+    /// <see cref="StopAccepting"/> (see <see cref="WaitForIdleAsync"/>) and on <see cref="Dispose"/>.
     /// </summary>
     /// <remarks>Thread safe: requests are handled concurrently; <see cref="Start"/>, <see cref="StopAccepting"/>, and
     /// <see cref="Dispose"/> are meant to be called by one owner.</remarks>
@@ -110,6 +114,8 @@ namespace Switchboard.Core.Services
         private readonly InstanceReadiness? _Readiness;
         private readonly LoggingModule? _Logging;
         private Webserver? _Webserver = null;
+        private readonly CancellationTokenSource _Connections = new CancellationTokenSource();
+        private readonly ConcurrentDictionary<HttpContextBase, byte> _Active = new ConcurrentDictionary<HttpContextBase, byte>();
         private int _InFlight = 0;
         private bool _Accepting = false;
         private bool _Disposed = false;
@@ -188,19 +194,26 @@ namespace Switchboard.Core.Services
             server.Routes.PreAuthentication.Static.Add(HttpMethod.HEAD, Constants.ReadinessPath, ReadinessRouteAsync);
             _Gateway.InitializeRoutes(server, _Settings);
 
+            // The web server's connections run on this token, so idle keep-alive connections can be closed once the listener
+            // stopped accepting and is idle (stopping the web server alone leaves them open until their idle timeout).
             _Webserver = server;
-            server.Start();
+            server.Start(_Connections.Token);
             _Accepting = true;
             _Logging?.Info(_Header + "listener '" + Id + "' started on " + Url);
         }
 
         /// <summary>
-        /// Stop accepting new connections. Requests in flight keep running; see <see cref="WaitForIdleAsync"/>.
+        /// Stop accepting new connections. Requests in flight keep running, and keep-alive connections are closed after
+        /// their next response; see <see cref="WaitForIdleAsync"/>.
         /// </summary>
         public void StopAccepting()
         {
             if (!_Accepting || _Webserver == null) return;
             _Accepting = false;
+
+            // Requests in flight answer with Connection: close, since their connections end after this response.
+            foreach (HttpContextBase active in _Active.Keys) active.Request.Keepalive = false;
+
             try
             {
                 _Webserver.Stop();
@@ -211,7 +224,9 @@ namespace Switchboard.Core.Services
         }
 
         /// <summary>
-        /// Wait until no gateway request is in flight, or until the timeout passes.
+        /// Wait until no gateway request is in flight, or until the timeout passes. When the listener has stopped
+        /// accepting (<see cref="StopAccepting"/>) and becomes idle, its remaining connections (idle keep-alive
+        /// connections) are closed, so they cannot hold up shutdown.
         /// </summary>
         /// <param name="timeout">Longest wait.</param>
         /// <param name="token">Cancellation token.</param>
@@ -225,6 +240,7 @@ namespace Switchboard.Core.Services
                 token.ThrowIfCancellationRequested();
                 await Task.Delay(50, token).ConfigureAwait(false);
             }
+            if (!_Accepting) CloseConnections();
             return true;
         }
 
@@ -234,13 +250,37 @@ namespace Switchboard.Core.Services
             if (_Disposed) return;
             _Disposed = true;
             StopAccepting();
+            CloseConnections();
             _Webserver?.Dispose();
             _Webserver = null;
+            _Connections.Dispose();
         }
 
         #endregion
 
         #region Private-Methods
+
+        private void CloseConnections()
+        {
+            if (_Webserver == null) return;
+            try
+            {
+                if (!_Connections.IsCancellationRequested) _Connections.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+        }
+
+        // A drained or stopping instance answers with Connection: close, so clients holding keep-alive connections
+        // reconnect (to another instance) instead of sending more requests here.
+        private void CloseAfterResponseWhenDraining(HttpContextBase ctx)
+        {
+            if (!ctx.Request.Keepalive) return;
+            bool draining = !_Accepting
+                || (_Readiness != null && (_Readiness.State == InstanceStateEnum.Drained || _Readiness.State == InstanceStateEnum.ShuttingDown));
+            if (draining) ctx.Request.Keepalive = false;
+        }
 
         private Task ReadinessRouteAsync(HttpContextBase ctx)
         {
@@ -251,12 +291,15 @@ namespace Switchboard.Core.Services
         private async Task DefaultRouteAsync(HttpContextBase ctx)
         {
             Interlocked.Increment(ref _InFlight);
+            _Active.TryAdd(ctx, 0);
+            CloseAfterResponseWhenDraining(ctx);
             try
             {
                 await _Gateway.DefaultRoute(ctx, _Settings).ConfigureAwait(false);
             }
             finally
             {
+                _Active.TryRemove(ctx, out _);
                 Interlocked.Decrement(ref _InFlight);
             }
         }
@@ -264,18 +307,23 @@ namespace Switchboard.Core.Services
         private async Task OptionsRouteAsync(HttpContextBase ctx)
         {
             Interlocked.Increment(ref _InFlight);
+            _Active.TryAdd(ctx, 0);
+            CloseAfterResponseWhenDraining(ctx);
             try
             {
                 await _Gateway.OptionsRoute(ctx, _Settings).ConfigureAwait(false);
             }
             finally
             {
+                _Active.TryRemove(ctx, out _);
                 Interlocked.Decrement(ref _InFlight);
             }
         }
 
         private async Task PreRoutingAsync(HttpContextBase ctx)
         {
+            CloseAfterResponseWhenDraining(ctx);
+
             // ACME HTTP-01 challenges are answered before routing on every listener without TLS, so a certificate can be
             // validated through whichever port the CA reaches.
             if (_Challenges != null && !_Settings.Ssl.Enable

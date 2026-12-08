@@ -67,6 +67,9 @@
         "Port": 8000,
         "Ssl": {
           "Enable": false
+        },
+        "IO": {
+          "EnableKeepAlive": true
         }
       }
     ],

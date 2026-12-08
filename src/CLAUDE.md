@@ -136,7 +136,11 @@ Switchboard is a lightweight application proxy that combines reverse proxy and A
   (`ManagementService.DescribeListeners`, `/listeners`)
 - **GatewayListener** (`Services/GatewayListener.cs`): one Watson server for one HTTP listener (pre-routing ACME
   challenge answer and body buffering, liveness, readiness, then `GatewayService.InitializeRoutes(server, listener)`),
-  with an in-flight request count for graceful shutdown (`IDrainable`)
+  with an in-flight request count for graceful shutdown (`IDrainable`). Its Watson server runs on a token the
+  listener owns: once stopped and idle (`WaitForIdleAsync`) or disposed it cancels it, closing idle keep-alive
+  connections (`Webserver.Stop` alone leaves them open). While drained or shutting down, or after `StopAccepting`,
+  requests get `ctx.Request.Keepalive = false` (Watson then sends `Connection: close` and closes after the
+  response). The management listener does the same at shutdown (`_ManagementConnections`, closed after the drain wait)
 - **ListenerValidator** (`Settings/ListenerValidator.cs`): listener and management-port rules (one code per rule,
   `ListenerValidationIssue`); `ListenerConfigurationException` stops startup
 - **SwitchboardSettings**: Configuration object containing endpoints, origin servers, and webserver settings
@@ -310,7 +314,10 @@ Settings are configured via JSON files (typically `sb.json`) or programmatically
 - **Endpoints**: API route definitions with authentication groups and URL rewriting
 - **Origins**: Backend server definitions with health check and rate limiting parameters
 - **Listeners** (`Settings/ListenersSettings.cs`): `Http` (`HttpListenerSettings`: Watson `WebserverSettings` plus
-  `Id`; SSL/mTLS, `Protocols`, headers, access control per listener), `Tcp` (`TcpListenerSettings`, served by
+  `Id`; SSL/mTLS, `Protocols`, headers, access control per listener; `IO.EnableKeepAlive` defaults to true, set in
+  the constructors, and `IO` is redeclared with `JsonObjectCreationHandling.Populate` so JSON fills the existing
+  object and an explicit false survives; `BuildManagementWebserverSettings` sets it true unless a legacy `Webserver`
+  section is present), `Tcp` (`TcpListenerSettings`, served by
   `Tcp/TcpListenerHost`), `Http[].History` (listener history default), `Tcp[].History` (listener connection log
   default); restart required. `ShutdownTimeoutMs` is a deprecated nullable alias applied to
   `Shutdown.DrainTimeoutMs` by `SwitchboardSettings.ApplyLegacyShutdownTimeout()`

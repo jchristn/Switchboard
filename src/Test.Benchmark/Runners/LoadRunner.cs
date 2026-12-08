@@ -117,7 +117,7 @@ namespace Test.Benchmark.Runners
 
                     report.Passed = report.Load.All(l => l.Summary.Failed == 0);
                     if (!stackOptions.KeepAlive)
-                        report.Notes.Add("Gateway listeners ran with the shipped default IO.EnableKeepAlive false: Switchboard answers every request with Connection: close, so each request through the proxy opens a new connection (the direct arm keeps connections alive). Long runs at high rates can exhaust the client's ephemeral ports (transport errors 'Can't assign requested address'); see IMPROVEMENTS.md.");
+                        report.Notes.Add("Gateway listeners ran with IO.EnableKeepAlive false (--keepalive false, the v6 behavior; the shipped default is true since v7): Switchboard answers every request with Connection: close, so each request through the proxy opens a new connection (the direct arm keeps connections alive). Long runs at high rates can exhaust the client's ephemeral ports (transport errors 'Can't assign requested address'); see IMPROVEMENTS.md.");
                     report.Notes.Add("Response body " + size + " bytes per request, spread round robin over every listener's /api/ route (direct arm: over every origin of those groups).");
                     report.Notes.Add("Server memory is the Switchboard process's resident set; the direct arm's columns show the idle server for reference.");
                     report.Notes.Add("Harness, stubs, and Switchboard share the machine; the direct arm carries the same harness and stub cost, so the difference between arms is the proxy's.");

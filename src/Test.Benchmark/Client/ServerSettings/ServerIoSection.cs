@@ -6,9 +6,9 @@ namespace Test.Benchmark.Client.ServerSettings
     public class ServerIoSection
     {
         /// <summary>
-        /// Keep client connections open between requests. Watson's default, and so Switchboard's, is false: every
-        /// response carries <c>Connection: close</c>.
+        /// Keep client connections open between requests. Switchboard's default since v7 is true; false (Watson's
+        /// default, and v6's behavior) answers every response with <c>Connection: close</c>.
         /// </summary>
-        public bool EnableKeepAlive { get; set; } = false;
+        public bool EnableKeepAlive { get; set; } = true;
     }
 }

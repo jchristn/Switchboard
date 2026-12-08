@@ -103,7 +103,7 @@ namespace Test.Benchmark.Runners
                     report.Notes.Add("Origins are health checked every 1000 ms with UnhealthyThreshold 2 and HealthyThreshold 2; passive ejection uses Switchboard's defaults.");
                     report.Notes.Add("Errors while stopped are expected without retries; the scenario fails only if the stopped origin keeps serving or never comes back.");
                     if (!stackOptions.KeepAlive)
-                        report.Notes.Add("Listener keep-alive was off (shipped default): every request opened a new connection, and transport errors 'Can't assign requested address' are client port exhaustion in the harness, not failover. Run with --keepalive for failover numbers.");
+                        report.Notes.Add("Listener keep-alive was off (--keepalive false, the v6 behavior): every request opened a new connection, and transport errors 'Can't assign requested address' are client port exhaustion in the harness, not failover. Run without --keepalive false for failover numbers.");
                     await RunnerSupport.WriteAsync(context, report, scrub).ConfigureAwait(false);
                     return report.Incomplete ? ExitCodes.Incomplete : (report.Passed ? ExitCodes.Success : ExitCodes.Failure);
                 }

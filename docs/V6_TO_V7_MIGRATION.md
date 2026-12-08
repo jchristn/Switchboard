@@ -39,6 +39,7 @@ startup, and v6.0.1 can still open the database afterwards (see [Rolling back to
 | Database changes made elsewhere are picked up only with `Management.Enable` true | The 3-second database poll always runs |
 | `PUT`/`DELETE` on a settings-file endpoint is stored and has no effect | Refused with `409 SettingsFileEndpoint`; endpoints report `Source` |
 | `/_sb/health` is the only health path | `/_sb/health` is liveness; `/_sb/ready` is readiness (`503` while starting, drained, or shutting down) |
+| Every response carries `Connection: close` | Listeners keep client connections alive (`IO.EnableKeepAlive` defaults to true on every HTTP listener and on the management listener); `false` restores v6 |
 | SIGTERM stops the listeners at once | SIGTERM drains: readiness turns `503`, listeners keep serving for `Shutdown.ReadinessGraceMs`, stop accepting, then requests in flight get up to `Shutdown.DrainTimeoutMs` |
 | Docker image exposes 8000 and checks health every 10 s | The image exposes 8000 and 9000 and checks the management listener's liveness every 5 s |
 | No Layer 4 proxying | `Listeners.Tcp` listeners relay raw TCP to origins of `Type` `Tcp` through TCP endpoints (`TcpEndpoints`, `/tcp-endpoints`) |
@@ -235,6 +236,44 @@ longer than in v6.
 the warning adds `. Both are set; Shutdown.DrainTimeoutMs (N) is used`. Move the value to
 `Shutdown.DrainTimeoutMs` and delete the old setting.
 
+### Keep-alive is on by default
+
+In v6 every response carried `Connection: close`, because Watson's `IO.EnableKeepAlive` defaults to false and
+Switchboard never set it. In v7 it defaults to true on every `Listeners.Http` entry and on the management
+listener, so a client that pools connections sends request after request on one connection. On the benchmark
+machine that gave about 2.7 times the throughput through the proxy, and it ends the ephemeral port exhaustion
+(`Can't assign requested address`) that clients hit under sustained load.
+
+What you may notice: responses say `Connection: keep-alive`, the number of new connections per second drops,
+and clients, load balancers, and monitoring that counted on the server closing each connection see connections
+stay open between requests (Watson closes an idle one after `Protocols.IdleTimeoutMs`, 120000 by default).
+
+To go back to v6 behavior on a listener, set it explicitly:
+
+```json
+"Listeners": {
+  "Http": [
+    { "Id": "default", "Hostname": "*", "Port": 8000, "IO": { "EnableKeepAlive": false } }
+  ]
+}
+```
+
+A value you set is kept, and an `IO` section that leaves `EnableKeepAlive` out still gets `true`. The setting is
+per listener, so one listener can keep v6 behavior while another keeps connections alive. The management
+listener has no `IO` setting of its own; a deprecated `Webserver` section that is still present supplies it as
+written (Watson's `false` when absent).
+
+Draining and shutdown close keep-alive connections, so an open connection does not keep a drained instance in
+use or hold up a stop:
+
+- While the instance is drained (`POST /instance/drain`) or shutting down, gateway responses, `/_sb/ready`
+  included, carry `Connection: close`, and the connection is closed after the response. A client that holds a
+  connection opened before the drain moves to another instance at its next request. A connection that sends
+  nothing stays open until its idle timeout, or until shutdown.
+- On shutdown (SIGTERM, `StopAsync`, or `Dispose`), requests in flight finish with `Connection: close`, and once
+  a listener has no request in flight its idle connections are closed. Idle connections never count toward
+  `Shutdown.DrainTimeoutMs`. The management listener closes its idle connections after the drain wait.
+
 ### Library API changes for embedders
 
 Code that embeds `Switchboard.Core` needs recompiling, and some of it needs editing:
@@ -262,6 +301,10 @@ Code that embeds `Switchboard.Core` needs recompiling, and some of it needs edit
   (implemented in `DatabaseDriverBase`), and `IEndpointPolicies` has `History`. Your own implementations need them.
 - `SelectionReasonEnum` has a new value, `Learned`, and `ApiErrorEnum` has `SettingsFileEndpoint`. Exhaustive
   `switch` statements over them need a case.
+- `new HttpListenerSettings(...)` starts with `IO.EnableKeepAlive` true. Assigning a new Watson `IOSettings`
+  to `IO` replaces that default with Watson's `false`; set `IO.EnableKeepAlive` on the existing object instead.
+  `HttpListenerSettings.IO` is declared again on the class (same object as the base `WebserverSettings.IO`) so
+  that JSON fills the existing `IO` object instead of replacing it.
 
 New types include `ListenersSettings`, `HttpListenerSettings`, `TcpListenerSettings`, `ShutdownSettings`,
 `SharedStateSettings`, `ListenerValidator`, `InstanceReadiness`, `DrainableRegistry`, `IDrainable`,
@@ -425,6 +468,9 @@ Do these in order. Steps 1 and 2 are what make a rollback quick.
    - With `Acme` on, set `"Ssl": { "Enable": true }` on each listener that should serve the certificate.
    - Search request `HeaderRules` for rules on `Host`; they now apply.
    - If you ran an early v7 build, move `Listeners.ShutdownTimeoutMs` to `Shutdown.DrainTimeoutMs`.
+   - Keep-alive is now on. If a client or load balancer needs v6's `Connection: close`, set
+     `"IO": { "EnableKeepAlive": false }` on that listener (see
+     [Keep-alive is on by default](#keep-alive-is-on-by-default)).
 4. **Docker.** Publish the management port (`-p 9000:9000`) and pull the v7 image. If you raised
    `Shutdown.DrainTimeoutMs` or set `ReadinessGraceMs`, raise `stop_grace_period` to match.
 5. **Firewall.** Open the management port to administrators only. The gateway port no longer carries the
@@ -523,6 +569,7 @@ Every setting v7 has added so far. Settings marked "restart" are read at startup
 |---|---|---|---|
 | `Listeners.Http[]` | array | `[]` | HTTP listeners for gateway traffic. Each entry is Watson's `WebserverSettings` (`Hostname`, `Port`, `Ssl`, `Protocols`, `IO`, `Timeout`, `Headers`, `AccessControl`, `AltSvc`, ...) plus `Id`. Restart |
 | `Listeners.Http[].Id` | string | required | Letters, digits, `-`, `_`, up to 64; unique across HTTP and TCP listeners, ignoring case |
+| `Listeners.Http[].IO.EnableKeepAlive` | bool | `true` | Keep client connections open between requests (Watson's default, and v6's behavior, is `false`: `Connection: close` on every response). Also `true` on the management listener. Restart |
 | `Listeners.Http[].History` | object or null | `null` | Request history default (`Enabled`, `SampleRate`, `AlwaysRecordErrors`) for endpoints on this listener that set none. Order: endpoint, then listener, then record everything. Restart |
 | `Listeners.ShutdownTimeoutMs` | integer | absent | Deprecated (early v7 builds). Read as `Shutdown.DrainTimeoutMs` when that is not set, with a warning |
 | `Management.Hostname` | string | `*` | Address of the management listener. Restart |
