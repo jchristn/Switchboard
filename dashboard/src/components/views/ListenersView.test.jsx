@@ -121,6 +121,23 @@ describe('ListenersView', () => {
     expect(within(dialog).queryByTestId('entity-analytics')).not.toBeInTheDocument();
   });
 
+  it('shows a listener renamed since startup as listening with a restart note, and keep-alive in the details', async () => {
+    mocks.auth.apiClient = client([listener({ id: 'private', renamedFrom: 'internal', keepAlive: false })]);
+    render(<ListenersView />);
+    const row = (await screen.findByText('private')).closest('tr');
+    expect(within(row).getByText(en.listeners.bound)).toBeInTheDocument();
+    expect(within(row).queryByText(en.listeners.notBound)).not.toBeInTheDocument();
+    const note = within(row).getByText('Renamed from internal; restart to apply the new name everywhere.');
+    expect(note.getAttribute('title')).toContain('Listener private was renamed from internal');
+
+    fireEvent.click(within(row).getByText('private'));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Renamed from internal; restart to apply the new name everywhere.')).toBeInTheDocument();
+    const keepAlive = within(dialog).getByText(en.listeners.keepAlive).closest('.rv-detail-item');
+    expect(keepAlive).toHaveTextContent(en.common.no);
+    expect(within(dialog).getByText(en.listeners.keepAlive)).toHaveAttribute('title', en.listeners.keepAliveTip);
+  });
+
   it('notes when only the first 100 endpoints are listed', async () => {
     const endpoints = Array.from({ length: 100 }, (_, i) => `ep-${i}`);
     mocks.auth.apiClient = client([listener({ endpointCount: 150, endpoints })]);

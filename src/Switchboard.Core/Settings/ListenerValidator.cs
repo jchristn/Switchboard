@@ -119,14 +119,15 @@ namespace Switchboard.Core.Settings
         public const string CodeRenameDuplicate = "ListenerRenameDuplicate";
 
         /// <summary>
-        /// Conflict (409): a settings-file endpoint or TCP endpoint names the listener being renamed, and it cannot be
-        /// changed through the API.
+        /// Conflict (409): a settings-file endpoint or TCP endpoint names the listener being renamed, and the instance has
+        /// no settings file to rename the reference in (settings given in code). With a settings file, a rename updates
+        /// those references in the file in the same save.
         /// </summary>
         public const string CodeRenameSettingsFileReference = "ListenerRenameSettingsFileReference";
 
         /// <summary>
-        /// Conflict (409): a stored TCP endpoint already names the rename's <c>To</c>, and a TCP listener has at most one
-        /// TCP endpoint.
+        /// Conflict (409): a TCP endpoint names the listener being renamed and another TCP endpoint already names the
+        /// rename's <c>To</c>, and a TCP listener has at most one TCP endpoint.
         /// </summary>
         public const string CodeRenameTcpEndpointConflict = "ListenerRenameTcpEndpointConflict";
 

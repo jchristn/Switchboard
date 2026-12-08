@@ -25,8 +25,17 @@ namespace Switchboard.Core.Services
                 ["Address"] = Prop("string", "Bind address as configured: host name of an HTTP listener (* for every address), IP address of a TCP listener."),
                 ["Port"] = Prop("integer", "Port, 1 to 65535."),
                 ["Tls"] = Prop("boolean", "True when the listener terminates TLS; always false for TCP listeners."),
-                ["Bound"] = Prop("boolean", "True when the listener is bound and accepting right now. A TCP listener is bound only when a TCP listener host serves it."),
-                ["EndpointCount"] = Prop("integer", "Endpoints this listener serves. For an HTTP listener: endpoints whose Listeners list names it, plus endpoints with an empty list."),
+                ["Bound"] = Prop("boolean", "True when the listener is bound and accepting right now. A TCP listener is bound only when a TCP listener host serves it. A listener renamed since startup reports the running listener it was renamed from."),
+                ["RenamedFrom"] = new Dictionary<string, object>
+                {
+                    ["type"] = "string",
+                    ["nullable"] = true,
+                    ["description"] = "The Id the running listener is bound under when the listener was renamed since startup (PUT /settings with ListenerRenames); null otherwise. "
+                        + "The running listener already answers to Id; a restart binds it under Id everywhere (history, telemetry, and analytics report RenamedFrom until then). "
+                        + "GET /listeners/{id} also finds the listener by this Id until the restart."
+                },
+                ["KeepAlive"] = Prop("boolean", "Keep-alive as configured: for an HTTP listener, whether client connections stay open between requests (IO.EnableKeepAlive); for a TCP listener, whether TCP keepalive probes are sent (KeepAlive)."),
+                ["EndpointCount"] = Prop("integer", "Endpoints this listener serves. For an HTTP listener: endpoints whose Listeners list names it (or names RenamedFrom), plus endpoints with an empty list."),
                 ["Endpoints"] = new Dictionary<string, object>
                 {
                     ["type"] = "array",
@@ -55,8 +64,10 @@ namespace Switchboard.Core.Services
                 ["ListenerId"] = Prop("string", "The listener identifier."),
                 ["Endpoints"] = IdentifierList("Database HTTP endpoints whose Listeners list names the listener, in identifier order. A rename updates them. Endpoints with an empty Listeners list name no listener and are not listed."),
                 ["TcpEndpoints"] = IdentifierList("Database TCP endpoints whose Listener is the listener, in identifier order. A rename updates them."),
-                ["SettingsFileEndpoints"] = IdentifierList("Settings-file HTTP endpoints that name the listener. While any is listed, a rename is refused with 409 ListenerRenameSettingsFileReference."),
-                ["SettingsFileTcpEndpoints"] = IdentifierList("Settings-file TCP endpoints that name the listener. While any is listed, a rename is refused with 409 ListenerRenameSettingsFileReference.")
+                ["SettingsFileEndpoints"] = IdentifierList("Settings-file HTTP endpoints that name the listener. A rename updates them in the settings file (and their stored copies) in the same save."),
+                ["SettingsFileTcpEndpoints"] = IdentifierList("Settings-file TCP endpoints that name the listener. A rename updates them in the settings file (and their stored copies) in the same save."),
+                ["RenameConflicts"] = IdentifierList("Why a rename would be refused with 409, each as the code, a colon, and the message: ListenerRenameTcpEndpointConflict (checked when ?to= names the new Id), "
+                    + "or ListenerRenameSettingsFileReference (settings-file endpoints name the listener and the instance has no settings file to rename them in). Empty when a rename can be saved.")
             });
 
             schemas["InstanceStatus"] = Obj(new Dictionary<string, object>
@@ -128,9 +139,10 @@ namespace Switchboard.Core.Services
             Dictionary<string, object> getReferences = Operation(
                 "Listeners",
                 "Stored references to a listener",
-                "The endpoints and TCP endpoints that name the listener: what renaming it changes, and the settings-file ones that block a rename. "
-                    + "A rename is sent with PUT /settings: the new Listeners plus ListenerRenames, a list of { From, To }. The references change in one "
-                    + "transaction with the settings change, and the response lists them in listenerRenames.",
+                "The endpoints and TCP endpoints that name the listener: what renaming it changes (database and settings-file ones alike), and in RenameConflicts "
+                    + "why a rename would be refused. A rename is sent with PUT /settings: the new Listeners plus ListenerRenames, a list of { From, To }. The stored "
+                    + "references change in one transaction with the settings change, the settings file's own endpoints in the same write, and the response lists "
+                    + "them in listenerRenames.",
                 secured: true,
                 requestSchema: null,
                 successCode: "200",
@@ -141,7 +153,18 @@ namespace Switchboard.Core.Services
                     ["401"] = "Unauthorized",
                     ["404"] = "Listener not found"
                 });
-            getReferences["parameters"] = getListener["parameters"];
+            getReferences["parameters"] = new List<object>
+            {
+                ((List<object>)getListener["parameters"])[0],
+                new Dictionary<string, object>
+                {
+                    ["name"] = "to",
+                    ["in"] = "query",
+                    ["required"] = false,
+                    ["schema"] = new Dictionary<string, object> { ["type"] = "string" },
+                    ["description"] = "The new Id of a planned rename, so RenameConflicts also covers what depends on it (a TCP endpoint already naming it)."
+                }
+            };
             paths[basePath + "/listeners/{id}/references"] = new Dictionary<string, object> { ["get"] = getReferences };
 
             paths[basePath + "/instance"] = new Dictionary<string, object>

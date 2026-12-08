@@ -17,14 +17,16 @@ namespace Test.Shared
     using Switchboard.Core.Database;
     using Switchboard.Core.Models;
     using Switchboard.Core.Policies;
+    using Switchboard.Core.Services;
     using Switchboard.Core.Settings;
     using Test.Shared.Harness;
     using Touchstone.Core;
 
     /// <summary>
     /// v7 L4.4c: renaming a listener through <c>PUT /settings</c> (<c>ListenerRenames</c>) renames every stored
-    /// reference to it (HTTP endpoints' <c>Listeners</c>, TCP endpoints' <c>Listener</c>) in one transaction, refuses
-    /// with 409 when a settings-file endpoint names it, and <c>GET /listeners/{id}/references</c> previews the change.
+    /// reference to it (HTTP endpoints' <c>Listeners</c>, TCP endpoints' <c>Listener</c>) in one transaction and the
+    /// settings file's own endpoints in the same write, refuses with 409 when a settings-file endpoint names it and there
+    /// is no settings file to rename it in, and <c>GET /listeners/{id}/references</c> previews the change.
     /// </summary>
     public static class V7ListenerRenameSuites
     {
@@ -114,6 +116,99 @@ namespace Test.Shared
                     Check.Equal(1, map.Count, "only s3 is still renamed");
                     map.Apply(null);
                     Check.Equal(1, map.Count, "null does nothing");
+                }),
+                PolicyTestKit.Case(s, "AliasRunningId", "The running listener a configured Id refers to: the one renamed to it, itself when not renamed, none when renamed away", () =>
+                {
+                    ListenerAliasMap map = new ListenerAliasMap();
+                    Check.Equal("rest", map.RunningIdFor("rest"), "no rename: itself");
+                    map.Apply(One("rest", "api"));
+                    Check.Equal("rest", map.RunningIdFor("api"), "renamed to api");
+                    Check.Equal("rest", map.RunningIdFor("API"), "without regard to case");
+                    Check.True(map.RunningIdFor("rest") == null, "renamed away");
+                    Check.Equal("other", map.RunningIdFor("other"), "another listener: itself");
+                    Check.True(map.RunningIdFor(null) == null, "null");
+                }),
+                PolicyTestKit.Case(s, "DescribeRenamed", "A renamed listener is described through the running listener it was renamed from, with RenamedFrom, the endpoints that name either Id, and keep-alive", () =>
+                {
+                    SwitchboardSettings st = new SwitchboardSettings();
+                    HttpListenerSettings edge = new HttpListenerSettings("edge", "127.0.0.1", 8000);
+                    edge.IO.EnableKeepAlive = false;
+                    st.Listeners.Http.Add(edge);
+                    st.Listeners.Http.Add(new HttpListenerSettings("admin", "127.0.0.1", 8001));
+                    st.Listeners.Tcp.Add(new TcpListenerSettings { Id = "redis", IpAddress = "127.0.0.1", Port = 6379, KeepAlive = false });
+                    st.Endpoints.Add(new ApiEndpoint { Identifier = "old-name", Listeners = new List<string> { "public" } });
+                    st.Endpoints.Add(new ApiEndpoint { Identifier = "new-name", Listeners = new List<string> { "edge" } });
+                    st.Endpoints.Add(new ApiEndpoint { Identifier = "admin-only", Listeners = new List<string> { "admin" } });
+
+                    ListenerAliasMap aliases = new ListenerAliasMap();
+                    aliases.Apply(new List<ListenerRename> { new ListenerRename("public", "edge"), new ListenerRename("resp", "redis") });
+                    DrainableRegistry registry = new DrainableRegistry();
+                    registry.Register(new FakeListenerHost("resp") { Bound = true, Active = 2, Endpoints = 1 });
+
+                    List<ListenerInfo> list = ManagementService.DescribeListeners(st, null, registry, aliases);
+                    ListenerInfo http = list.Single(l => l.Id == "edge");
+                    Check.Equal("public", http.RenamedFrom, "renamed from");
+                    Check.Equal("old-name,new-name", String.Join(",", http.Endpoints), "endpoints naming either Id");
+                    Check.False(http.KeepAlive, "keep-alive off");
+                    ListenerInfo admin = list.Single(l => l.Id == "admin");
+                    Check.True(admin.RenamedFrom == null, "not renamed");
+                    Check.True(admin.KeepAlive, "keep-alive on by default");
+                    ListenerInfo tcp = list.Single(l => l.Id == "redis");
+                    Check.Equal("resp", tcp.RenamedFrom, "TCP renamed from");
+                    Check.True(tcp.Bound, "bound through the running host");
+                    Check.Equal(2, tcp.InFlight, "connections of the running host");
+                    Check.False(tcp.KeepAlive, "TCP keepalive off");
+
+                    List<ListenerInfo> plain = ManagementService.DescribeListeners(st, null, registry);
+                    Check.False(plain.Single(l => l.Id == "redis").Bound, "without the alias map the new Id has no host");
+                    string json = System.Text.Json.JsonSerializer.Serialize(http);
+                    Check.Contains(json, "\"RenamedFrom\":\"public\"", "RenamedFrom serialized");
+                    Check.Contains(json, "\"KeepAlive\":false", "KeepAlive serialized");
+                }),
+                PolicyTestKit.Case(s, "ComposeSettingsFile", "A settings save takes Origins, Endpoints, TcpEndpoints, and BlockedHeaders from the file as it is, and renames the references inside them", () =>
+                {
+                    string file = "{\n"
+                        + "  \"Logging\": { \"MinimumSeverity\": 1 },\n"
+                        + "  \"origins\": [ { \"Identifier\": \"file-o\", \"Hostname\": \"a.example\", \"Port\": 81 } ],\n"
+                        + "  \"Endpoints\": [\n"
+                        + "    { \"Identifier\": \"file-ep\", \"Listeners\": [ \"Public\", \"admin\", \"EDGE\" ] },\n"
+                        + "    { \"Identifier\": \"admin-ep\", \"Listeners\": [ \"admin\" ] },\n"
+                        + "    { \"Identifier\": \"all-ep\" }\n"
+                        + "  ],\n"
+                        + "  \"TcpEndpoints\": [ { \"Identifier\": \"file-tcp\", \"Listener\": \"RESP\", \"OriginServers\": [ \"t\" ] } ]\n"
+                        + "}";
+
+                    SwitchboardSettings live = new SwitchboardSettings();
+                    live.Logging.MinimumSeverity = 3;
+                    live.Origins.Add(new OriginServer { Identifier = "file-o", Hostname = "a.example", Port = 81 });
+                    live.Origins.Add(new OriginServer { Identifier = "db-o", Hostname = "b.example", Port = 82 });
+                    live.Endpoints.Add(new ApiEndpoint { Identifier = "db-ep", Listeners = new List<string> { "public" } });
+                    live.TcpEndpoints.Add(new TcpEndpoint { Identifier = "db-tcp", Listener = "resp", OriginServers = new List<string> { "t" } });
+                    live.BlockedHeaders.Add("x-db-header");
+                    string settingsJson = new SerializationHelper.Serializer().SerializeJson(live, true);
+
+                    string composed = SettingsFileComposer.Compose(settingsJson, file, new List<ListenerRename> { new ListenerRename("public", "edge"), new ListenerRename("resp", "redis") });
+                    JsonObject root = JsonNode.Parse(composed)!.AsObject();
+                    Check.Equal(3, root["Logging"]!["MinimumSeverity"]!.GetValue<int>(), "owned section from the live settings");
+                    Check.Equal("file-o", String.Join(",", root["Origins"]!.AsArray().Select(o => o!["Identifier"]!.GetValue<string>())), "origins as in the file");
+                    Check.Equal("a.example", root["Origins"]![0]!["Hostname"]!.GetValue<string>(), "origin fields as in the file");
+                    Check.False(root.Any(p => p.Key == "origins"), "one origins section");
+                    JsonArray endpoints = root["Endpoints"]!.AsArray();
+                    Check.Equal(3, endpoints.Count, "the file's endpoints only");
+                    Check.Equal("edge,admin", Join(endpoints[0]!["Listeners"]), "renamed once, in place, without regard to case");
+                    Check.Equal("admin", Join(endpoints[1]!["Listeners"]), "other listener untouched");
+                    Check.True(endpoints[2]!["Listeners"] == null, "no list stays no list");
+                    Check.Equal("redis", root["TcpEndpoints"]![0]!["Listener"]!.GetValue<string>(), "TCP endpoint renamed");
+                    Check.True(root["BlockedHeaders"] == null, "the file has no BlockedHeaders, so none is written");
+                    Check.False(composed.Contains("db-o") || composed.Contains("db-ep") || composed.Contains("db-tcp") || composed.Contains("x-db-header"), "no database resource written");
+
+                    string unchanged = SettingsFileComposer.Compose(settingsJson, file, null);
+                    Check.Equal("public,admin,edge", Join(JsonNode.Parse(unchanged)!["Endpoints"]![0]!["Listeners"]).ToLowerInvariant(), "no renames: the file's lists as they were");
+
+                    bool threw = false;
+                    try { SettingsFileComposer.Compose(settingsJson, "[ 1 ]", null); }
+                    catch (System.Text.Json.JsonException) { threw = true; }
+                    Check.True(threw, "a settings file that is not a JSON object is not overwritten");
                 }),
                 PolicyTestKit.Case(s, "AliasMatchesRoutes", "Route matching serves an endpoint that names the request's listener or the Id it was renamed to", () =>
                 {
@@ -267,7 +362,7 @@ namespace Test.Shared
                     Check.Equal(200, plain.Status, "plain put");
                     Check.True(JsonNode.Parse(plain.Body)!["listenerRenames"] == null, "no renames reported");
                 }),
-                Case(s, "RenameRefusedForSettingsFileEndpoint", "A settings-file endpoint naming the listener makes PUT /settings 409 with the endpoint named, and nothing changes", st =>
+                Case(s, "RenameRefusedForSettingsFileEndpoint", "Without a settings file on disk (settings given in code), a settings-file endpoint naming the listener makes PUT /settings 409 with the endpoint named, the preview says so, and nothing changes", st =>
                 {
                     st.Endpoints[0].Listeners = new List<string> { "default" };
                 }, async h =>
@@ -278,6 +373,7 @@ namespace Test.Shared
                     JsonNode refs = JsonNode.Parse(preview.Body)!;
                     Check.Equal("test-endpoint", Join(refs["SettingsFileEndpoints"]), "settings-file endpoint listed: " + preview.Body);
                     Check.Equal("db-a", Join(refs["Endpoints"]), "database endpoint listed");
+                    Check.Contains(Join(refs["RenameConflicts"]), ListenerValidator.CodeRenameSettingsFileReference, "preview names the refusal");
 
                     JsonObject root = await GetSettingsAsync(h).ConfigureAwait(false);
                     root["Listeners"]!["Http"]![0]!["Id"] = "edge";
@@ -330,6 +426,10 @@ namespace Test.Shared
                     Resp put = await SendRaw(h, "PUT", Base + "/settings", root.ToJsonString()).ConfigureAwait(false);
                     Check.Equal(409, put.Status, "refused: " + put.Body);
                     Check.Contains(put.Body, ListenerValidator.CodeRenameTcpEndpointConflict, "code");
+                    Resp preview = await SendRaw(h, "GET", Base + "/listeners/resp/references?to=redis", null).ConfigureAwait(false);
+                    Check.Contains(Join(JsonNode.Parse(preview.Body)!["RenameConflicts"]), ListenerValidator.CodeRenameTcpEndpointConflict, "preview with ?to= names the conflict");
+                    Resp noTarget = await SendRaw(h, "GET", Base + "/listeners/resp/references", null).ConfigureAwait(false);
+                    Check.Equal(0, JsonNode.Parse(noTarget.Body)!["RenameConflicts"]!.AsArray().Count, "without ?to= the conflict is not checked");
                     Check.Contains(put.Body, "stale", "names the holder");
                     Check.Equal("resp", h.Settings.Listeners.Tcp[0].Id, "listener unchanged");
                 }),
@@ -358,7 +458,8 @@ namespace Test.Shared
                     Check.Equal(200, put.Status, "put: " + put.Body);
                     Check.Equal("listener-pfx-secret", h.Settings.Listeners.Http.Single(l => l.Id == "tls-new").Ssl.PfxCertificatePassword, "password kept");
                 }),
-                new TestCaseDescriptor(s, "RenameKeepsServing", "Right after a rename, and after the endpoints reload with the new Ids, the running listeners still serve the renamed HTTP endpoint and relay the renamed TCP endpoint", RenameKeepsServingAsync)
+                new TestCaseDescriptor(s, "RenameKeepsServing", "Right after a rename, and after the endpoints reload with the new Ids, the running listeners still serve the renamed HTTP endpoint and relay the renamed TCP endpoint", RenameKeepsServingAsync),
+                new TestCaseDescriptor(s, "RenameReachesSettingsFile", "With a settings file, renaming a listener a settings-file endpoint and a database endpoint name updates both (the file's endpoint in the same write); after a restart both serve on the new name", RenameReachesSettingsFileAsync)
             };
             return new TestSuiteDescriptor(suiteId: s, displayName: "v7 Listener rename (integration)", cases: cases);
         }
@@ -429,6 +530,14 @@ namespace Test.Shared
                     V6IntKit.Status(200, first, "HTTP endpoint right after the rename");
                     Check.True(await EchoAsync(tcpPort, ct).ConfigureAwait(false), "TCP round trip right after the rename");
 
+                    // The renamed listeners are described as listening under their new Ids, with the Id they run under.
+                    JsonNode redis = JsonNode.Parse((await SendRaw(h, "GET", Base + "/listeners/redis", null).ConfigureAwait(false)).Body)!;
+                    Check.True(redis["Bound"]!.GetValue<bool>(), "TCP listener listening under the new Id");
+                    Check.Equal("resp", redis["RenamedFrom"]!.GetValue<string>(), "TCP renamed from");
+                    Resp byOld = await SendRaw(h, "GET", Base + "/listeners/RESP", null).ConfigureAwait(false);
+                    Check.Equal(200, byOld.Status, "old TCP Id still answers");
+                    Check.Equal("redis", JsonNode.Parse(byOld.Body)!["Id"]!.GetValue<string>(), "old Id finds the renamed listener");
+
                     // Once the reload has the new Ids in the runtime endpoints, the running listeners still serve them.
                     await WaitForAsync(() => Task.FromResult(
                         h.Settings.Endpoints.Any(e => e != null && e.Identifier == "db-pub" && e.Listeners.Contains("edge"))
@@ -440,6 +549,129 @@ namespace Test.Shared
                 finally
                 {
                     h.Dispose();
+                }
+            }
+        }
+
+        private static async Task RenameReachesSettingsFileAsync(CancellationToken ct)
+        {
+            using (SettingsFileFixture file = new SettingsFileFixture())
+            {
+                TestDatabaseLease db = await TestDatabaseLease.CreateAsync().ConfigureAwait(false);
+                try
+                {
+                    int publicPort = TestPorts.Next();
+                    ProxyHarness a = new ProxyHarness(V6IntKit.Names(1), enableManagement: true, configure: st =>
+                    {
+                        foreach (OriginServer o in st.Origins)
+                        {
+                            o.HealthyThreshold = 1;
+                            o.MaxFailures = 0;
+                        }
+                        st.Listeners.Http.Add(new HttpListenerSettings("public", "127.0.0.1", publicPort));
+                        ApiEndpoint fileEndpoint = V6IntKit.Endpoint("file-ep", "o1", "/api/file");
+                        fileEndpoint.Listeners = new List<string> { "public" };
+                        st.Endpoints.Clear();
+                        st.Endpoints.Add(fileEndpoint);
+                        file.Write(st);
+                    }, database: db);
+                    string fileEndpointsBefore;
+                    try
+                    {
+                        await file.StartAsync(a, ct).ConfigureAwait(false);
+                        fileEndpointsBefore = file.Section("Endpoints");
+
+                        await SeedAsync(a, async client =>
+                        {
+                            OriginServerConfig? origin = await client.OriginServers.GetByIdentifierAsync("o1").ConfigureAwait(false);
+                            ApiEndpointConfig ep = await client.ApiEndpoints.CreateAsync(new ApiEndpointConfig("db-ep") { Name = "db-ep", Listeners = new List<string> { "public" } }).ConfigureAwait(false);
+                            await client.EndpointRoutes.CreateAsync(new EndpointRoute("db-ep", "GET", "/api/db", requiresAuthentication: false) { EndpointGUID = ep.GUID }).ConfigureAwait(false);
+                            await client.EndpointOriginMappings.CreateAsync(new EndpointOriginMapping("db-ep", "o1", 0) { EndpointGUID = ep.GUID, OriginGUID = origin!.GUID }).ConfigureAwait(false);
+                        }).ConfigureAwait(false);
+                        string dbUrl = "http://127.0.0.1:" + publicPort + "/api/db";
+                        await WaitForAsync(async () => (await V6IntKit.SendUrlAsync(dbUrl, HttpMethod.Get, null, null).ConfigureAwait(false)).Status == 200, "database endpoint served before the rename").ConfigureAwait(false);
+
+                        Resp preview = await SendRaw(a, "GET", Base + "/listeners/public/references?to=edge", null).ConfigureAwait(false);
+                        Check.Equal(200, preview.Status, "preview: " + preview.Body);
+                        JsonNode refs = JsonNode.Parse(preview.Body)!;
+                        Check.Equal("file-ep", Join(refs["SettingsFileEndpoints"]), "settings-file endpoint listed");
+                        Check.Equal("db-ep", Join(refs["Endpoints"]), "database endpoint listed");
+                        Check.Equal(0, refs["RenameConflicts"]!.AsArray().Count, "nothing blocks the rename: " + preview.Body);
+
+                        JsonObject root = await GetSettingsAsync(a).ConfigureAwait(false);
+                        root["Listeners"]!["Http"]![1]!["Id"] = "edge";
+                        root["ListenerRenames"] = new JsonArray { new JsonObject { ["From"] = "public", ["To"] = "edge" } };
+                        Resp put = await SendRaw(a, "PUT", Base + "/settings", root.ToJsonString()).ConfigureAwait(false);
+                        Check.Equal(200, put.Status, "put: " + put.Body);
+                        JsonArray results = JsonNode.Parse(put.Body)!["listenerRenames"]!.AsArray();
+                        Check.Equal("db-ep,file-ep", Join(results[0]!["Endpoints"]), "both stored endpoints updated");
+
+                        // The settings file: the listener and the file's own endpoint renamed, the database endpoint not written.
+                        JsonObject saved = file.Read();
+                        Check.True(saved["Listeners"]!["Http"]!.AsArray().Any(l => l!["Id"]!.GetValue<string>() == "edge"), "listener renamed in the file");
+                        JsonArray savedEndpoints = saved["Endpoints"]!.AsArray();
+                        Check.Equal(1, savedEndpoints.Count, "only the file's endpoint");
+                        Check.Equal("edge", Join(savedEndpoints[0]!["Listeners"]), "file endpoint renamed");
+                        Check.Equal(fileEndpointsBefore.Replace("\"public\"", "\"edge\""), file.Section("Endpoints"), "file endpoint otherwise as it was");
+
+                        // Until the restart the running listener is described under its new name.
+                        Resp listener = await SendRaw(a, "GET", Base + "/listeners/edge", null).ConfigureAwait(false);
+                        Check.Equal(200, listener.Status, "new name: " + listener.Body);
+                        JsonNode info = JsonNode.Parse(listener.Body)!;
+                        Check.True(info["Bound"]!.GetValue<bool>(), "listening under the new name");
+                        Check.Equal("public", info["RenamedFrom"]!.GetValue<string>(), "renamed from");
+                        Check.Equal("db-ep,file-ep", String.Join(",", info["Endpoints"]!.AsArray().Select(n => n!.GetValue<string>()).OrderBy(x => x, StringComparer.Ordinal)), "serves the endpoints naming either Id");
+                        Resp old = await SendRaw(a, "GET", Base + "/listeners/public", null).ConfigureAwait(false);
+                        Check.Equal(200, old.Status, "old name still answers until the restart");
+                        Check.Equal("edge", JsonNode.Parse(old.Body)!["Id"]!.GetValue<string>(), "old name finds the renamed listener");
+
+                        V6IntKit.Status(200, await V6IntKit.SendUrlAsync("http://127.0.0.1:" + publicPort + "/api/file", HttpMethod.Get, null, null).ConfigureAwait(false), "file endpoint right after the rename");
+                        V6IntKit.Status(200, await V6IntKit.SendUrlAsync(dbUrl, HttpMethod.Get, null, null).ConfigureAwait(false), "database endpoint right after the rename");
+                    }
+                    finally
+                    {
+                        a.Dispose();
+                    }
+
+                    // Restart from the saved file: listener "edge" is bound under its new name and serves both endpoints.
+                    int edgePort = TestPorts.Next();
+                    ProxyHarness b = new ProxyHarness(V6IntKit.Names(1), enableManagement: true, configure: st =>
+                    {
+                        foreach (OriginServer o in st.Origins)
+                        {
+                            o.HealthyThreshold = 1;
+                            o.MaxFailures = 0;
+                        }
+                        SwitchboardSettings saved = file.Load();
+                        int defaultPort = st.Listeners.Http[0].Port;
+                        st.Listeners = saved.Listeners;
+                        foreach (HttpListenerSettings l in st.Listeners.Http)
+                            l.Port = l.Id == "edge" ? edgePort : defaultPort;
+                        st.Endpoints = saved.Endpoints;
+                    }, database: db);
+                    try
+                    {
+                        await file.StartAsync(b, ct).ConfigureAwait(false);
+                        Check.Equal("edge", b.Settings.Endpoints.Single(e => e.Identifier == "file-ep").Listeners.Single(), "settings-file endpoint names the new Id after the restart");
+                        await WaitForAsync(async () => (await V6IntKit.SendUrlAsync("http://127.0.0.1:" + edgePort + "/api/db", HttpMethod.Get, null, null).ConfigureAwait(false)).Status == 200, "database endpoint served on the new name after the restart").ConfigureAwait(false);
+                        V6IntKit.Status(200, await V6IntKit.SendUrlAsync("http://127.0.0.1:" + edgePort + "/api/file", HttpMethod.Get, null, null).ConfigureAwait(false), "settings-file endpoint served on the new name after the restart");
+
+                        Resp listener = await SendRaw(b, "GET", Base + "/listeners/edge", null).ConfigureAwait(false);
+                        JsonNode info = JsonNode.Parse(listener.Body)!;
+                        Check.True(info["Bound"]!.GetValue<bool>(), "bound after the restart");
+                        Check.True(info["RenamedFrom"] == null, "no rename pending after the restart");
+                        Check.Equal(404, (await SendRaw(b, "GET", Base + "/listeners/public", null).ConfigureAwait(false)).Status, "old name gone after the restart");
+                        await SeedAsync(b, async client => Check.Equal("edge", await ListenersOfAsync(client, "db-ep"), "database endpoint")).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        b.Dispose();
+                    }
+                }
+                finally
+                {
+                    TestDatabaseLease.ClearPools();
+                    db.Dispose();
                 }
             }
         }

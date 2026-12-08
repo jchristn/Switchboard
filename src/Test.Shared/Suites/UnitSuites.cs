@@ -356,6 +356,48 @@ namespace Test.Shared
                         Check.Equal(9000, restored.Management.Port, "management port preserved");
                         Check.True(restored.BlockedHeaders.Count > 0, "blocked headers preserved");
                         return Task.CompletedTask;
+                    }),
+
+                    Case("Settings", "LogFilenameKeptAsConfigured", "The log path joins LogDirectory and LogFilename without changing LogFilename, so a save writes back what was configured", ct =>
+                    {
+                        LoggingSettings logging = new LoggingSettings { LogDirectory = "./logs/", LogFilename = "./switchboard.log" };
+                        Check.Equal("./logs/./switchboard.log", logging.ResolveLogFilename(), "joined path");
+                        Check.Equal("./switchboard.log", logging.LogFilename, "configured name unchanged");
+                        Check.Equal("./logs/./switchboard.log", logging.ResolveLogFilename(), "same path on a second call");
+                        Check.False(logging.RepairLogFilename(), "nothing to repair");
+
+                        logging.LogDirectory = "";
+                        Check.Equal("./switchboard.log", logging.ResolveLogFilename(), "no directory: the name alone");
+                        logging.LogFilename = "";
+                        Check.Equal("", logging.ResolveLogFilename(), "no name: no path");
+                        return Task.CompletedTask;
+                    }),
+
+                    Case("Settings", "LogFilenameRepaired", "A LogFilename that earlier saves prefixed with LogDirectory again and again is collapsed back to the name", ct =>
+                    {
+                        LoggingSettings once = new LoggingSettings { LogDirectory = "./logs/", LogFilename = "./logs/./switchboard.log" };
+                        Check.True(once.RepairLogFilename(), "one copy repaired");
+                        Check.Equal("./switchboard.log", once.LogFilename, "one copy removed");
+
+                        LoggingSettings twice = new LoggingSettings { LogDirectory = "./logs/", LogFilename = "./logs/./logs/./switchboard.log" };
+                        Check.True(twice.RepairLogFilename(), "two copies repaired");
+                        Check.Equal("./switchboard.log", twice.LogFilename, "both copies removed");
+                        Check.Equal("./logs/./switchboard.log", twice.ResolveLogFilename(), "log written to the configured directory again");
+
+                        Check.Equal("sb.log", LoggingSettings.CollapseDirectoryPrefix("/var/log/sb/", "/var/log/sb//var/log/sb/sb.log"), "absolute directory");
+                        Check.Equal("./logs/", LoggingSettings.CollapseDirectoryPrefix("./logs/", "./logs/"), "a name that is only the directory is kept");
+                        Check.Equal("./switchboard.log", LoggingSettings.CollapseDirectoryPrefix("./", "./switchboard.log"), "a directory of only dots and slashes is left alone");
+                        Check.Equal("x.log", LoggingSettings.CollapseDirectoryPrefix(null!, "x.log"), "no directory");
+                        Check.True(LoggingSettings.CollapseDirectoryPrefix("./logs/", null!) == null, "no name");
+
+                        Serializer serializer = new Serializer();
+                        SwitchboardSettings settings = new SwitchboardSettings();
+                        settings.Logging.LogDirectory = "./logs/";
+                        settings.Logging.LogFilename = "./switchboard.log";
+                        settings.Logging.ResolveLogFilename();
+                        SwitchboardSettings restored = serializer.DeserializeJson<SwitchboardSettings>(serializer.SerializeJson(settings, true));
+                        Check.Equal("./switchboard.log", restored.Logging.LogFilename, "a saved file keeps the configured name");
+                        return Task.CompletedTask;
                     })
                 });
         }

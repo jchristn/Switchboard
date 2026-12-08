@@ -3672,7 +3672,7 @@
                                 "references"
                             ]
                         },
-                        "description": "The stored endpoints and TCP endpoints that name the listener: what a rename (PUT /settings with ListenerRenames) updates, and the settings-file ones that make a rename 409. 404 when no listener has that Id."
+                        "description": "The endpoints and TCP endpoints that name the listener: what a rename (PUT /settings with ListenerRenames) updates, database and settings-file ones alike, and in RenameConflicts why the rename would be 409. Add ?to=<new Id> to also check what depends on the new Id. 404 when no listener has that Id."
                     }
                 }
             ],

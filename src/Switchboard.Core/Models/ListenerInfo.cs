@@ -51,13 +51,30 @@ namespace Switchboard.Core.Models
 
         /// <summary>
         /// True when the listener is bound and accepting right now. False before startup finishes, after shutdown
-        /// stops it, and for a TCP listener that no TCP listener host serves.
+        /// stops it, and for a TCP listener that no TCP listener host serves. A listener renamed since startup reports
+        /// the state of the running listener it was renamed from (<see cref="RenamedFrom"/>).
         /// </summary>
         public bool Bound { get; set; } = false;
 
         /// <summary>
-        /// Endpoints this listener serves. For an HTTP listener, the endpoints whose <c>Listeners</c> list names it,
-        /// plus the endpoints with an empty list (which serve every HTTP listener). For a TCP listener, as reported by
+        /// The identifier the running listener is bound under when the listener was renamed since startup (a rename
+        /// saved through <c>PUT /settings</c> with <c>ListenerRenames</c>), or null when it was not. The running listener
+        /// already answers to <see cref="Id"/> and serves the endpoints that name either identifier; a restart binds it
+        /// under <see cref="Id"/> everywhere (request history, telemetry, and analytics report the old identifier until
+        /// then). <c>GET /listeners/{id}</c> also finds the listener by this identifier until the restart.
+        /// </summary>
+        public string? RenamedFrom { get; set; } = null;
+
+        /// <summary>
+        /// Keep-alive as configured: for an HTTP listener, whether client connections stay open between requests
+        /// (<c>IO.EnableKeepAlive</c>); for a TCP listener, whether TCP keepalive probes are sent on client connections
+        /// (<c>KeepAlive</c>). Default is true.
+        /// </summary>
+        public bool KeepAlive { get; set; } = true;
+
+        /// <summary>
+        /// Endpoints this listener serves. For an HTTP listener, the endpoints whose <c>Listeners</c> list names it (or
+        /// names <see cref="RenamedFrom"/>), plus the endpoints with an empty list (which serve every HTTP listener). For a TCP listener, as reported by
         /// its host (0 when none is registered).
         /// </summary>
         public int EndpointCount { get; set; } = 0;

@@ -112,12 +112,13 @@ different ports. An endpoint bound to a listener that an instance lacks is inact
 
 Renaming a listener needs the same care. `PUT /_sb/v1.0/settings` with `ListenerRenames` (see
 [REST_API.md](../REST_API.md#renaming-a-listener)) renames the listener in the settings file of the instance that
-received the request and, in the shared database, in every endpoint and TCP endpoint that names it. That
-instance's running listener answers to the new `Id` as well as the old one until its next restart, so it keeps
-serving those endpoints. The other instances still run a listener with the old `Id`, so from their next reload
+received the request (with the endpoints and TCP endpoints that file defines) and, in the shared database, in every
+endpoint and TCP endpoint that names it. That instance's running listener answers to the new `Id` as well as the old
+one until its next restart, so it keeps serving those endpoints; its Listeners page shows it under the new `Id` with
+"Renamed from" the old one. The other instances still run a listener with the old `Id`, so from their next reload
 the renamed endpoints are inactive on them. Send the same request to each of them (the database has nothing left
-to rename, and their listener starts answering to the new `Id` at once), or rename the listener in their
-settings files and restart them. Request history, telemetry, and analytics report the old `Id` on each instance
+to rename, their listener starts answering to the new `Id` at once, and their own settings files are renamed too),
+or rename the listener (and the endpoints in the file that name it) in their settings files and restart them. Request history, telemetry, and analytics report the old `Id` on each instance
 until it restarts.
 
 ### What stays per instance

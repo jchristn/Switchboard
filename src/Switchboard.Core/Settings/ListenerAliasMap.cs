@@ -59,6 +59,24 @@ namespace Switchboard.Core.Settings
         }
 
         /// <summary>
+        /// The identifier of the running listener that now goes by a configured identifier: the listener renamed to it,
+        /// or the listener bound under it when that one has not been renamed away. Compared without regard to case.
+        /// </summary>
+        /// <param name="id">A configured listener identifier; null returns null.</param>
+        /// <returns>The running identifier, or null when the listener bound under <paramref name="id"/> has been
+        /// renamed to another identifier and no running listener was renamed to <paramref name="id"/>.</returns>
+        public string? RunningIdFor(string? id)
+        {
+            if (String.IsNullOrEmpty(id)) return null;
+            Dictionary<string, string> aliases = _Aliases;
+            foreach (KeyValuePair<string, string> pair in aliases)
+            {
+                if (String.Equals(pair.Value, id, StringComparison.OrdinalIgnoreCase)) return pair.Key;
+            }
+            return aliases.ContainsKey(id) ? null : id;
+        }
+
+        /// <summary>
         /// Check whether a running listener answers to an identifier: its own, or the one it has been renamed to.
         /// Compared without regard to case.
         /// </summary>

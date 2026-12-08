@@ -470,12 +470,13 @@
         /// <summary>
         /// Describe the configured listeners with their runtime state (bound, in flight, endpoints served), in
         /// configuration order: HTTP listeners, then TCP listeners. TCP listeners are reported bound only when an
-        /// <see cref="IListenerHost"/> for them is registered in <see cref="Drainables"/>.
+        /// <see cref="IListenerHost"/> for them is registered in <see cref="Drainables"/>. A listener renamed since
+        /// startup is described through the running listener it was renamed from (<see cref="ListenerInfo.RenamedFrom"/>).
         /// </summary>
         /// <returns>Listeners. Never null.</returns>
         public List<ListenerInfo> DescribeListeners()
         {
-            return ManagementService.DescribeListeners(_Settings, _Listeners.ToList(), _Drainables);
+            return ManagementService.DescribeListeners(_Settings, _Listeners.ToList(), _Drainables, _ListenerAliases);
         }
 
         #endregion
@@ -667,18 +668,27 @@
             _Logging.Settings.EnableConsole = _Settings.Logging.ConsoleLogging;
             _Logging.Settings.EnableColors = _Settings.Logging.EnableColors;
 
+            // LogFilename stays as configured (a settings save writes it back); the logger gets the joined path. A name
+            // that earlier saves prefixed with the directory again and again is repaired first.
+            string configuredLogFilename = _Settings.Logging.LogFilename;
+            bool logFilenameRepaired = _Settings.Logging.RepairLogFilename();
+
             if (!String.IsNullOrEmpty(_Settings.Logging.LogDirectory))
             {
                 if (!Directory.Exists(_Settings.Logging.LogDirectory))
                     Directory.CreateDirectory(_Settings.Logging.LogDirectory);
-
-                _Settings.Logging.LogFilename = _Settings.Logging.LogDirectory + _Settings.Logging.LogFilename;
             }
 
             if (!String.IsNullOrEmpty(_Settings.Logging.LogFilename))
             {
                 _Logging.Settings.FileLogging = FileLoggingMode.FileWithDate;
-                _Logging.Settings.LogFilename = _Settings.Logging.LogFilename;
+                _Logging.Settings.LogFilename = _Settings.Logging.ResolveLogFilename();
+            }
+
+            if (logFilenameRepaired)
+            {
+                _Logging.Warn(_Header + "Logging.LogFilename '" + configuredLogFilename + "' repeated the log directory '"
+                    + _Settings.Logging.LogDirectory + "'; using '" + _Settings.Logging.LogFilename + "' (the next settings save writes it back)");
             }
 
             #endregion

@@ -1532,7 +1532,10 @@ GET /_sb/v1.0/listeners?maxResults=2&continuationToken=<ContinuationToken of the
 GET /_sb/v1.0/listeners/{id}
 ```
 
-Returns one listener by ID (case insensitive). `404` when no listener has that ID.
+Returns one listener by ID (case insensitive). `404` when no listener has that ID. A listener
+[renamed](#renaming-a-listener) since the server started is also found by its old ID until the restart, and is
+described under its new ID as the running listener it is: `Bound` true, with `RenamedFrom` naming the old ID (restart
+to apply the new name everywhere).
 
 **Response:** [ListenerInfo](#listenerinfo)
 
@@ -1544,6 +1547,8 @@ Returns one listener by ID (case insensitive). `404` when no listener has that I
   "Port": 8001,
   "Tls": true,
   "Bound": true,
+  "RenamedFrom": null,
+  "KeepAlive": true,
   "EndpointCount": 2,
   "Endpoints": [ "s3-api", "shared" ],
   "InFlight": 3,
@@ -1556,11 +1561,14 @@ Returns one listener by ID (case insensitive). `404` when no listener has that I
 
 ```
 GET /_sb/v1.0/listeners/{id}/references
+GET /_sb/v1.0/listeners/{id}/references?to={newId}
 ```
 
-The stored configuration that names one listener (ID case insensitive): what [renaming it](#renaming-a-listener)
-changes, and what blocks a rename. Endpoints with an empty `Listeners` list serve every HTTP listener without naming
-one, so they are not listed. `404` when no listener has that ID.
+The configuration that names one listener (ID case insensitive): what [renaming it](#renaming-a-listener) changes
+(database and settings-file endpoints alike), and in `RenameConflicts` why a rename would be refused. With `to`, the
+new ID of a planned rename, the conflicts that depend on it (`ListenerRenameTcpEndpointConflict`) are checked too.
+Endpoints with an empty `Listeners` list serve every HTTP listener without naming one, so they are not listed. `404`
+when no listener has that ID.
 
 **Response:** [ListenerReferences](#listenerreferences)
 
@@ -1569,8 +1577,9 @@ one, so they are not listed. `404` when no listener has that ID.
   "ListenerId": "public",
   "Endpoints": [ "orders", "shop" ],
   "TcpEndpoints": [],
-  "SettingsFileEndpoints": [],
-  "SettingsFileTcpEndpoints": []
+  "SettingsFileEndpoints": [ "legacy" ],
+  "SettingsFileTcpEndpoints": [],
+  "RenameConflicts": []
 }
 ```
 
@@ -1750,9 +1759,16 @@ capture, blocked headers, management options, `Forwarding`, `Cors`, `ErrorRespon
 listener's `Management.Hostname`, `Management.Port`, and `Management.Ssl`, the `ResponseCache` store, and the `SharedState` store) are
 persisted but take effect only after a restart. `Listeners`, `Webserver`, and `Shutdown` are replaced only when
 the body includes them. A masked secret value (`"********"`) is
-treated as "unchanged". The configuration-file `BlockedHeaders` list is replaced only when the body includes
-a `BlockedHeaders` member, so sending back a `GET /settings` response (which omits it) leaves it unchanged.
-`Endpoints`, `Origins`, and `TcpEndpoints` in the body are ignored; they change only through their own routes.
+treated as "unchanged". The running `BlockedHeaders` list is replaced only when the body includes a `BlockedHeaders`
+member, so sending back a `GET /settings` response (which omits it) leaves it unchanged. `Endpoints`, `Origins`, and
+`TcpEndpoints` in the body are ignored; they change only through their own routes.
+
+The settings file is written with the settings this request owns. Its `Origins`, `Endpoints`, `TcpEndpoints`, and
+`BlockedHeaders` sections are written back exactly as the file has them (a section the file does not have stays
+absent), never from the running lists, which also hold the resources created through the API; those stay in the
+database and remain editable. A `BlockedHeaders` change in the body therefore applies until the next restart; store
+blocked headers through [`/headers`](#blocked-headers), or edit the file. `Logging.LogFilename` is written as
+configured (the log path joins `Logging.LogDirectory` and `LogFilename` only when the logger starts).
 
 A masked `Listeners.Http[].Ssl.PfxCertificatePassword` keeps the password stored for the listener with the same `Id`
 (compared without regard to case), or for a renamed listener the password stored under its previous `Id` (see
@@ -1774,8 +1790,10 @@ only with `Listeners`):
 
 Every stored HTTP endpoint whose `Listeners` names `From` (compared without regard to case) gets `To` in its place,
 and every stored TCP endpoint whose `Listener` is `From` gets `To`, in one database transaction (SQLite or
-PostgreSQL) that commits only after the settings file with the renamed listener is written. If either step fails,
-nothing changes (the listeners are restored) and the request fails. The response is the settings view plus
+PostgreSQL) that commits only after the settings file with the renamed listener is written. Endpoints and TCP
+endpoints defined in the settings file are renamed in the file in that same write (their stored copies are in the
+transaction), so they keep naming the listener after the restart. If either step fails, nothing changes (the
+listeners and the file's endpoints are restored) and the request fails. The response is the settings view plus
 `listenerRenames`, one entry per rename:
 
 ```json
@@ -1788,7 +1806,8 @@ nothing changes (the listeners are restored) and the request fails. The response
 change at once and there is no gap in service on this instance: the running listener stays bound under its old `Id`
 until the next restart, and answers to the new one as well from the moment the rename commits, so the renamed
 endpoints and TCP endpoints keep being served. Request history, TCP sessions, telemetry, and analytics keep reporting
-the old `Id` until that restart. Other instances sharing the database see the new references too, so rename the
+the old `Id` until that restart, and [`GET /listeners`](#listeners) describes the listener under the new `Id` as bound,
+with `RenamedFrom` naming the old one. Other instances sharing the database see the new references too, so rename the
 listener in their settings files as well (until then their listener with the old `Id` no longer serves those
 endpoints). Without `ListenerRenames`, a changed `Id` is a removed listener
 plus a new one, and endpoints keep naming the old `Id`.
@@ -1806,17 +1825,19 @@ Rename rules (`400`, each in `Context` at the new listener's `Id` field, or at `
 | `ListenerRenameTypeChanged` | An HTTP listener renamed to a TCP one, or the other way round |
 | `ListenerRenameDuplicate` | A listener is named by two renames |
 
-A rename is refused with `409 Conflict` before anything changes when a settings-file endpoint or TCP endpoint names
-the listener (`ListenerRenameSettingsFileReference`; they cannot be changed through the API, so rename the listener
-in the settings file), or when the listener and `To` both have a stored TCP endpoint
-(`ListenerRenameTcpEndpointConflict`; a TCP listener has at most one). `Description` and `Context` name them:
+A rename is refused with `409 Conflict` before anything changes when the listener and `To` both have a TCP endpoint
+(`ListenerRenameTcpEndpointConflict`; a TCP listener has at most one), or, on an instance with no settings file on
+disk (settings given in code), when configuration endpoints or TCP endpoints name the listener
+(`ListenerRenameSettingsFileReference`; there is no file to rename them in). `Description` and `Context` name them,
+and [`GET /listeners/{id}/references?to=`](#get-listener-references) lists the same reasons in `RenameConflicts`
+beforehand:
 
 ```json
 {
   "Error": "Conflict",
   "StatusCode": 409,
-  "Description": "ListenerRenameSettingsFileReference: Listener 'public' cannot be renamed to 'edge' through the API: settings-file endpoint(s) shop name it ...",
-  "Context": [ { "code": "ListenerRenameSettingsFileReference", "message": "...", "listener": "public", "field": null } ]
+  "Description": "ListenerRenameTcpEndpointConflict: Listener 'resp' cannot be renamed to 'redis': TCP endpoint(s) cache name 'resp' and TCP endpoint(s) stale already name 'redis'; ...",
+  "Context": [ { "code": "ListenerRenameTcpEndpointConflict", "message": "...", "listener": "resp", "field": null } ]
 }
 ```
 
@@ -2726,8 +2747,10 @@ The password hash is never returned and is ignored in request bodies.
 | `Address` | string | `Hostname` of an HTTP listener (`*` for every address), `IpAddress` of a TCP listener |
 | `Port` | integer | Port |
 | `Tls` | boolean | HTTP listener with `Ssl.Enable`; always false for TCP |
-| `Bound` | boolean | Accepting connections now. False when the listener failed to bind, is shutting down, or (TCP) has no running host |
-| `EndpointCount` | integer | Endpoints served: HTTP endpoints whose `Listeners` names it or is empty; for TCP, as reported by its host |
+| `Bound` | boolean | Accepting connections now. False when the listener failed to bind, is shutting down, or (TCP) has no running host. A listener renamed since startup reports the running listener it was renamed from |
+| `RenamedFrom` | string | The ID the running listener is bound under when the listener was renamed since startup, or null. Restart to apply the new name everywhere; `GET /listeners/{id}` also finds the listener by this ID until then |
+| `KeepAlive` | boolean | HTTP: `IO.EnableKeepAlive` (client connections stay open between requests). TCP: `KeepAlive` (TCP keepalive probes on client connections) |
+| `EndpointCount` | integer | Endpoints served: HTTP endpoints whose `Listeners` names it (or its `RenamedFrom`) or is empty; for TCP, as reported by its host |
 | `Endpoints` | string[] | Identifiers of the HTTP endpoints served, in configuration order, at most 100; never null |
 | `InFlight` | integer | HTTP requests being handled, or open TCP connections |
 | `History` | object | The listener's request history default, or null (HTTP only) |
@@ -2740,8 +2763,9 @@ The password hash is never returned and is ignored in request bodies.
 | `ListenerId` | string | The listener's configured ID |
 | `Endpoints` | string[] | Database HTTP endpoints whose `Listeners` names it, in identifier order; a rename updates them |
 | `TcpEndpoints` | string[] | Database TCP endpoints whose `Listener` is it; a rename updates them |
-| `SettingsFileEndpoints` | string[] | Settings-file HTTP endpoints that name it; while any is listed, a rename is `409` |
-| `SettingsFileTcpEndpoints` | string[] | Settings-file TCP endpoints that name it; while any is listed, a rename is `409` |
+| `SettingsFileEndpoints` | string[] | Settings-file HTTP endpoints that name it; a rename updates them in the settings file in the same save |
+| `SettingsFileTcpEndpoints` | string[] | Settings-file TCP endpoints that name it; a rename updates them in the settings file in the same save |
+| `RenameConflicts` | string[] | Why a rename would be `409`, each `Code: message` (`ListenerRenameTcpEndpointConflict` when `?to=` is given; `ListenerRenameSettingsFileReference` without a settings file on disk); empty when the rename can be saved |
 
 ### InstanceStatus
 

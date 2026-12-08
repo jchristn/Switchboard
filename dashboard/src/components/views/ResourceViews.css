@@ -227,6 +227,19 @@
   overflow-y: auto;
 }
 
+/* Status of a listener renamed since startup: the badge, then the rename note under it. */
+.rv-listener-status {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--spacing-1);
+}
+
+.rv-listener-renamed {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary);
+}
+
 /* Identifier cell plus the configuration-file badge (L3.7) */
 .rv-identifier-cell {
   display: inline-flex;

@@ -2150,8 +2150,8 @@ namespace Switchboard.Core.Services
                     return;
                 }
 
-                // A rename that leaves its Id as it was changes nothing. One that a settings-file endpoint or TCP endpoint
-                // depends on is refused before anything changes.
+                // A rename that leaves its Id as it was changes nothing. One that cannot be applied (see
+                // FindListenerRenameConflictsAsync) is refused before anything changes.
                 List<ListenerRename> renames = renameBody.Where(r => !String.Equals(r.From, r.To, StringComparison.Ordinal)).ToList();
                 if (renames.Count > 0)
                 {
@@ -2175,6 +2175,8 @@ namespace Switchboard.Core.Services
                 }
 
                 ListenersSettings previousListeners = _SwitchboardSettings.Listeners;
+                // The settings file as it was, so a failed rename can put the file's own endpoints back as they were.
+                string? fileBefore = renames.Count > 0 && HasSettingsFile() ? File.ReadAllText(_SettingsFilePath!) : null;
                 ApplySettings(incoming, replaceBlockedHeaders, replaceListeners, replaceWebserver);
                 // Shutdown settings are read when a shutdown starts, so they apply at once; replaced only when the body
                 // includes them, so a client that omits them cannot reset them.
@@ -2190,16 +2192,17 @@ namespace Switchboard.Core.Services
                 if (renames.Count > 0)
                 {
                     // The stored references change in one transaction that commits only once the settings file holding
-                    // the renamed listeners is written. If either fails, the references are rolled back and the
-                    // previous listeners restored (and written back).
+                    // the renamed listeners, with the references in its own endpoints and TCP endpoints renamed too, is
+                    // written. If either fails, the references are rolled back and the previous listeners and the file's
+                    // own endpoints restored (and written back).
                     try
                     {
-                        renamed = await _Client.Database.RenameListenerReferencesAsync(renames, () => PersistSettings(true), ctx.Token).ConfigureAwait(false);
+                        renamed = await _Client.Database.RenameListenerReferencesAsync(renames, () => PersistSettings(true, renames), ctx.Token).ConfigureAwait(false);
                     }
                     catch (Exception)
                     {
                         _SwitchboardSettings.Listeners = previousListeners;
-                        PersistSettings();
+                        PersistSettings(false, null, fileBefore);
                         _Logging.Warn(_Header + "listener rename failed; listeners and endpoint references left as they were");
                         throw;
                     }
@@ -2606,18 +2609,24 @@ namespace Switchboard.Core.Services
         }
 
         // A failure is logged; with throwOnFailure (a listener rename, whose database change must not commit without the
-        // file) it is also thrown.
-        private void PersistSettings(bool throwOnFailure = false)
+        // file) it is also thrown. The save writes the settings it owns; the file's own Origins, Endpoints, TcpEndpoints,
+        // and BlockedHeaders are written back as the file has them (the live lists also hold the API's resources, which
+        // would come back as settings-file resources at the next start), with the renames applied to their references.
+        // fileBaseline, when given, is the file content to take those sections from instead of the file on disk (the
+        // content before a failed rename wrote it).
+        private void PersistSettings(bool throwOnFailure = false, IReadOnlyList<ListenerRename>? renames = null, string? fileBaseline = null)
         {
             try
             {
-                if (String.IsNullOrEmpty(_SettingsFilePath) || !File.Exists(_SettingsFilePath))
+                if (!HasSettingsFile())
                 {
                     _Logging.Debug(_Header + "no settings file on disk; settings applied live but not persisted");
                     return;
                 }
 
-                File.WriteAllText(_SettingsFilePath, _Serializer.SerializeJson(_SwitchboardSettings, true));
+                string onDisk = fileBaseline ?? File.ReadAllText(_SettingsFilePath!);
+                string composed = SettingsFileComposer.Compose(_Serializer.SerializeJson(_SwitchboardSettings, true), onDisk, renames);
+                File.WriteAllText(_SettingsFilePath!, composed);
                 _Logging.Info(_Header + "settings persisted to " + _SettingsFilePath);
             }
             catch (Exception ex)
@@ -2625,6 +2634,11 @@ namespace Switchboard.Core.Services
                 _Logging.Warn(_Header + "failed to persist settings: " + ex.Message);
                 if (throwOnFailure) throw;
             }
+        }
+
+        private bool HasSettingsFile()
+        {
+            return !String.IsNullOrEmpty(_SettingsFilePath) && File.Exists(_SettingsFilePath);
         }
 
         // ListenerRenames from a settings update body: empty when absent or null, null when it is not a list of

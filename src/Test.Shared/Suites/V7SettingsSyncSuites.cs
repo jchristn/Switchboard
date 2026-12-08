@@ -148,12 +148,118 @@ namespace Test.Shared
                 })
             };
 
+            cases.Add(new TestCaseDescriptor(s, "SettingsSaveKeepsDatabaseResources", "A settings save (GET and PUT /settings) leaves the settings file's Origins, Endpoints, TcpEndpoints, and BlockedHeaders as they were; after a restart the resources created through the API are still Database resources and editable", SettingsSaveKeepsDatabaseResourcesAsync));
+
             return new TestSuiteDescriptor(suiteId: s, displayName: "v7 Settings file sync (integration)", cases: cases);
         }
 
         #endregion
 
         #region Private-Methods
+
+        private static async Task SettingsSaveKeepsDatabaseResourcesAsync(CancellationToken ct)
+        {
+            await WithDatabaseAsync(async (db, logDir) =>
+            {
+                // The API-created origin points at a backend that outlives both instances, so it is healthy in each.
+                int backendPort = TestPorts.Next();
+                using (SettingsFileFixture file = new SettingsFileFixture())
+                using (OriginHost backend = new OriginHost("db-o", backendPort))
+                {
+                    backend.Start();
+                    Dictionary<string, string> before = new Dictionary<string, string>();
+                    Guid endpointGuid;
+                    Guid originGuid;
+                    using (ProxyHarness a = Instance(db, null, 0, "/x", "o1", 5000, after: settings =>
+                    {
+                        settings.BlockedHeaders.Add("x-file-header");
+                        settings.Listeners.Tcp.Add(new TcpListenerSettings { Id = "spare-tcp-listener", IpAddress = "127.0.0.1", Port = TestPorts.Next() });
+                        file.Write(settings);
+                    }))
+                    {
+                        await file.StartAsync(a, ct).ConfigureAwait(false);
+                        foreach (string section in SettingsFileComposer.FileOwnedSections) before[section] = file.Section(section);
+
+                        // Resources created through the API.
+                        V6Response origin = await Mgmt(a, HttpMethod.Post, "/origins", new { Identifier = "db-o", Name = "db-o", Hostname = "127.0.0.1", Port = backendPort, HealthyThreshold = 1 }).ConfigureAwait(false);
+                        V6IntKit.Status(201, origin, "create origin");
+                        originGuid = Guid.Parse(JsonNode.Parse(origin.Body)!["GUID"]!.GetValue<string>());
+                        V6Response endpoint = await Mgmt(a, HttpMethod.Post, "/endpoints", new { Identifier = "db-ep", Name = "db-ep", LoadBalancingMode = "RoundRobin" }).ConfigureAwait(false);
+                        V6IntKit.Status(201, endpoint, "create endpoint");
+                        endpointGuid = Guid.Parse(JsonNode.Parse(endpoint.Body)!["GUID"]!.GetValue<string>());
+                        V6IntKit.Status(201, await Mgmt(a, HttpMethod.Post, "/tcp-endpoints", new { Identifier = "db-tcp", Listener = "spare-tcp-listener", OriginServers = new[] { "file-tcp-origin" } }).ConfigureAwait(false), "create TCP endpoint");
+                        V6IntKit.Status(201, await Mgmt(a, HttpMethod.Post, "/headers", new { HeaderName = "x-db-header" }).ConfigureAwait(false), "create blocked header");
+
+                        // The reload merges them into the live settings, which a save used to write whole.
+                        DateTime deadline = DateTime.UtcNow.AddSeconds(30);
+                        while (!(a.Settings.Origins.Any(o => o.Identifier == "db-o") && a.Settings.Endpoints.Any(e => e.Identifier == "db-ep")
+                            && a.Settings.TcpEndpoints.Any(t => t.Identifier == "db-tcp") && a.Settings.BlockedHeaders.Contains("x-db-header")))
+                        {
+                            if (DateTime.UtcNow > deadline) throw new TimeoutException("database resources not reloaded within 30 seconds");
+                            await Task.Delay(250, ct).ConfigureAwait(false);
+                        }
+
+                        V6Response get = await Mgmt(a, HttpMethod.Get, "/settings", null).ConfigureAwait(false);
+                        V6IntKit.Status(200, get, "get settings");
+                        V6IntKit.Status(200, await Mgmt(a, HttpMethod.Put, "/settings", get.Body).ConfigureAwait(false), "put settings back");
+
+                        foreach (string section in SettingsFileComposer.FileOwnedSections)
+                            Check.Equal(before[section], file.Section(section), section + " in the settings file unchanged");
+                        string text = File.ReadAllText(file.Path);
+                        Check.False(text.Contains("db-o") || text.Contains("db-ep") || text.Contains("db-tcp") || text.Contains("x-db-header"), "no database resource in the settings file");
+                    }
+
+                    // Restart from the saved file: its resources are the settings-file resources (origin ports follow this run's origins).
+                    using (ProxyHarness b = Instance(db, null, 0, "/x", "o1", 5000, after: settings =>
+                    {
+                        SwitchboardSettings saved = file.Load();
+                        Dictionary<string, int> ports = settings.Origins.Where(o => o.Identifier != null).ToDictionary(o => o.Identifier, o => o.Port);
+                        foreach (OriginServer o in saved.Origins)
+                        {
+                            if (o.Identifier != null && ports.TryGetValue(o.Identifier, out int port)) o.Port = port;
+                        }
+                        settings.Origins = saved.Origins;
+                        settings.Endpoints = saved.Endpoints;
+                        settings.TcpEndpoints = saved.TcpEndpoints;
+                        settings.BlockedHeaders = saved.BlockedHeaders;
+                    }))
+                    {
+                        await file.StartAsync(b, ct).ConfigureAwait(false);
+
+                        JsonObject ep = await GetEndpointAsync(b, "ep").ConfigureAwait(false);
+                        Check.Equal("SettingsFile", ep["Source"]!.GetValue<string>(), "the file's endpoint");
+
+                        V6Response dbEndpoint = await Mgmt(b, HttpMethod.Get, "/endpoints/" + endpointGuid, null).ConfigureAwait(false);
+                        V6IntKit.Status(200, dbEndpoint, "database endpoint");
+                        JsonObject dbEp = JsonNode.Parse(dbEndpoint.Body)!.AsObject();
+                        Check.Equal("Database", dbEp["Source"]!.GetValue<string>(), "endpoint still a database resource");
+                        dbEp["Name"] = "edited after the restart";
+                        V6IntKit.Status(200, await Mgmt(b, HttpMethod.Put, "/endpoints/" + endpointGuid, dbEp.ToJsonString()).ConfigureAwait(false), "endpoint editable");
+
+                        V6Response dbOrigin = await Mgmt(b, HttpMethod.Get, "/origins/" + originGuid, null).ConfigureAwait(false);
+                        V6IntKit.Status(200, dbOrigin, "database origin");
+                        JsonObject dbO = JsonNode.Parse(dbOrigin.Body)!.AsObject();
+                        Check.Equal("Database", dbO["Source"]!.GetValue<string>(), "origin still a database resource");
+                        dbO["Name"] = "edited after the restart";
+                        V6IntKit.Status(200, await Mgmt(b, HttpMethod.Put, "/origins/" + originGuid, dbO.ToJsonString()).ConfigureAwait(false), "origin editable");
+
+                        V6Response tcp = await Mgmt(b, HttpMethod.Get, "/tcp-endpoints/db-tcp", null).ConfigureAwait(false);
+                        V6IntKit.Status(200, tcp, "database TCP endpoint");
+                        Check.Equal("Database", JsonNode.Parse(tcp.Body)!["Source"]!.GetValue<string>(), "TCP endpoint still a database resource");
+                        Check.Equal("SettingsFile", JsonNode.Parse((await Mgmt(b, HttpMethod.Get, "/tcp-endpoints/" + TcpEndpointId, null).ConfigureAwait(false)).Body)!["Source"]!.GetValue<string>(), "the file's TCP endpoint");
+
+                        V6Response headers = await Mgmt(b, HttpMethod.Post, "/headers/enumerate", "{}").ConfigureAwait(false);
+                        V6IntKit.Status(200, headers, "headers");
+                        JsonNode? dbHeader = JsonNode.Parse(headers.Body)!["Objects"]!.AsArray().FirstOrDefault(h => h!["HeaderName"]!.GetValue<string>() == "x-db-header");
+                        Check.True(dbHeader != null, "database header kept");
+                        Check.Equal("Database", dbHeader!["Source"]!.GetValue<string>(), "header still a database resource");
+                    }
+
+                    foreach (string section in SettingsFileComposer.FileOwnedSections)
+                        Check.Equal(before[section], file.Section(section), section + " in the settings file unchanged after the restart");
+                }
+            }).ConfigureAwait(false);
+        }
 
         // A database shared by the case's instances and a directory for the last instance's log; both are removed after.
         private static async Task WithDatabaseAsync(Func<TestDatabaseLease, string, Task> body)
@@ -175,8 +281,8 @@ namespace Test.Shared
 
         // One instance with management, origin o1, endpoint "ep" (GET /api/x, rewrite to rewriteTarget, MaxRetries), and
         // optionally an endpoint "ep-old" and a TCP endpoint (with its listener and a TCP origin on o1's port). With
-        // logDir, warnings are written to a file there.
-        private static ProxyHarness Instance(TestDatabaseLease db, string? logDir, int maxRetries, string rewriteTarget, string originName, int tcpConnectTimeoutMs, bool extraEndpoint = false, bool tcp = true)
+        // logDir, warnings are written to a file there. after runs last, on the finished settings.
+        private static ProxyHarness Instance(TestDatabaseLease db, string? logDir, int maxRetries, string rewriteTarget, string originName, int tcpConnectTimeoutMs, bool extraEndpoint = false, bool tcp = true, Action<SwitchboardSettings>? after = null)
         {
             return new ProxyHarness(V6IntKit.Names(1), enableManagement: true, configure: settings =>
             {
@@ -204,6 +310,8 @@ namespace Test.Shared
                     settings.Listeners.Tcp.Add(new TcpListenerSettings { Id = "file-tcp-listener", IpAddress = "127.0.0.1", Port = TestPorts.Next() });
                     settings.TcpEndpoints.Add(new TcpEndpoint { Identifier = TcpEndpointId, Listener = "file-tcp-listener", OriginServers = new List<string> { "file-tcp-origin" }, ConnectTimeoutMs = tcpConnectTimeoutMs });
                 }
+
+                after?.Invoke(settings);
             }, database: db);
         }
 

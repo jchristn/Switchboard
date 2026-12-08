@@ -319,6 +319,13 @@ describe('ApiClient passwords, sign-in, and token reveal', () => {
     expect(r.endpoints).toEqual(['a']);
   });
 
+  it('previews a rename to a new listener ID with ?to=', async () => {
+    global.fetch.mockResolvedValue({ ok: true, status: 200, text: async () => '{"ListenerId":"public","RenameConflicts":["X: y"]}' });
+    const r = await new ApiClient('http://x:8000', 'tok').getListenerReferences('public', 'edge');
+    expect(call()).toMatchObject({ url: 'http://x:8000/_sb/v1.0/listeners/public/references?to=edge', method: 'GET' });
+    expect(r.renameConflicts).toEqual(['X: y']);
+  });
+
   it('resets a user password with POST /users/{guid}/password/reset', async () => {
     global.fetch.mockResolvedValue({ ok: true, status: 200, text: async () => '{"UserGUID":"u1","TemporaryPassword":"Tmp-1234567890ab","MustChangePassword":true}' });
     const r = await new ApiClient('http://x:8000', 'tok').resetUserPassword('u1');

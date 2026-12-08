@@ -142,7 +142,9 @@ namespace Switchboard.Core.Services
                     + "Management bind settings) take effect at the next restart. A masked secret (********) keeps its stored value. BlockedHeaders, Listeners, Webserver, Shutdown, "
                     + "ManagementHistory, and Analytics are replaced only when the body includes them. Invalid listener settings are 400 with one Context entry per issue "
                     + "({ code, message, listener, field }). A listener rename is sent as ListenerRenames ({ From, To } per renamed listener); the stored endpoint and TCP "
-                    + "endpoint references follow in one transaction, and the response lists them in listenerRenames. The running listener answers to its "
+                    + "endpoint references follow in one transaction, the references in the settings file's own endpoints and TCP endpoints in the same write, "
+                    + "and the response lists them in listenerRenames. The settings file's Origins, Endpoints, TcpEndpoints, and BlockedHeaders are written back as the "
+                    + "file has them (resources created through the API stay in the database). The running listener answers to its "
                     + "new Id at once (and binds under it at the next restart), so the renamed endpoints keep being served. Needs write access.",
                 secured: true,
                 requestSchema: "SettingsResponse",
@@ -154,8 +156,8 @@ namespace Switchboard.Core.Services
                     ["400"] = "Invalid request body or invalid settings",
                     ["401"] = "Unauthorized",
                     ["403"] = "Read-only credential",
-                    ["409"] = "Conflict: a listener rename that a settings-file endpoint or TCP endpoint depends on (ListenerRenameSettingsFileReference), "
-                        + "or onto an Id another stored TCP endpoint already names (ListenerRenameTcpEndpointConflict)"
+                    ["409"] = "Conflict: a listener rename onto an Id another TCP endpoint already names (ListenerRenameTcpEndpointConflict), or one that "
+                        + "settings-file endpoints depend on when the instance has no settings file to rename them in (ListenerRenameSettingsFileReference)"
                 });
 
             paths[basePath + "/settings"] = new Dictionary<string, object>
