@@ -527,6 +527,7 @@ in the OpenAPI document under the **Analytics** tag.
 | `GET /management-history/{id}` | One management API call | Administrator |
 | `GET /management-history/stats` | All-time counts | Administrator |
 | `GET /management-history/timeseries` | Bucketed activity | Administrator |
+| `POST /management-history/cleanup` | Deletes old management API calls | Administrator |
 | `GET /tcp-sessions`, `POST /tcp-sessions/enumerate` | Closed TCP sessions, paged | Any |
 | `GET /tcp-sessions/{id}` | One TCP session | Any |
 | `GET /tcp-sessions/stats` | All-time counts | Any |
@@ -1318,6 +1319,19 @@ values in the window):
 }
 ```
 
+#### Cleanup
+
+```
+POST /_sb/v1.0/management-history/cleanup     (query: days)
+```
+
+Deletes rows whose `TimestampUtc` is older than `days` (integer). `days` missing, 0, negative, or not a number
+deletes nothing, as for `/history/cleanup`. Administrator. camelCase:
+
+```json
+{ "deletedRecords": 42 }
+```
+
 ### TCP sessions
 
 One row per closed TCP connection that the TCP history policy keeps, plus a live table of open connections.
@@ -1729,6 +1743,7 @@ the client, so the dashboard reads `latency.p50`, `latency.p999`, `latency.avg`,
 | `getManagementHistoryDetail(id)` | `GET /management-history/{id}` |
 | `getManagementHistoryStats()` | `GET /management-history/stats` |
 | `getManagementHistoryTimeseries({ start, end, intervalMinutes })` | `GET /management-history/timeseries` |
+| `runManagementHistoryCleanup(days)` | `POST /management-history/cleanup` |
 | `enumerateTcpSessions(query)` | `GET /tcp-sessions` |
 | `getTcpSessionDetail(id)` | `GET /tcp-sessions/{id}` |
 | `runTcpSessionCleanup(days)` | `POST /tcp-sessions/cleanup` |
