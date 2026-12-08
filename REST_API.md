@@ -1766,7 +1766,9 @@ The listener errors also stop startup, with a message naming the setting and
 | `RateLimitRequestsThreshold` | integer | No | 30 | Total requests before rate limiting |
 | `SlowStartMs` | integer | No | 0 | Slow-start ramp window in ms after becoming healthy (0 disables; max 600000) |
 | `MaxFailures` | integer | No | 5 | Consecutive proxied failures before passive ejection (0 disables; max 1000) |
-| `EjectionDurationMs` | integer | No | 30000 | How long an ejected origin stays out of rotation, in ms (min 1000; max 3600000) |
+| `EjectionDurationMs` | integer | No | 30000 | How long an ejected origin stays out of rotation, in ms (min 1000; max 3600000). The ejection ends early once the active health check passes `HealthyThreshold` checks in a row |
+| `MaxEjectionDurationMs` | integer | No | 300000 | Longest ejection that backoff can reach, in ms (min 1000; max 3600000) |
+| `EjectionBackoffWindowMs` | integer | No | 60000 | An origin ejected again within this many ms of returning is ejected for twice its previous ejection time, up to `MaxEjectionDurationMs` (0 disables; max 3600000) |
 | `LogRequest` | boolean | No | false | Log requests to this origin |
 | `LogRequestBody` | boolean | No | false | Log request bodies |
 | `LogResponse` | boolean | No | false | Log responses |

@@ -563,8 +563,15 @@ Every setting v7 has added so far. Settings marked "restart" are read at startup
 | `Connection.ExpandAddresses` | bool | `false` | Resolve the host name every `DnsRefreshSeconds` into one instance per A/AAAA address (`origin@address`). Not with `Http3` |
 | `Connection.MaxAddresses` | integer | `64` | Most addresses expanded (1 to 1024) |
 | `Draining`, `DrainStartedUtc` | bool, date | `false`, `null` | Read-only. Set by `POST /origins/{id}/drain` and `/undrain` |
+| `MaxEjectionDurationMs` | integer | `300000` | Longest passive ejection that backoff can reach (1000 to 3600000) |
+| `EjectionBackoffWindowMs` | integer | `60000` | An origin ejected again within this time of returning is ejected for twice as long as before, up to `MaxEjectionDurationMs`. 0 turns backoff off |
 
-See [LOAD_BALANCING.md](../LOAD_BALANCING.md) for draining, `HealthFrom`, and DNS expansion.
+Passive ejection also behaves differently from v6. An ejected origin returns as soon as its active health check
+passes `HealthyThreshold` checks in a row, instead of always waiting out `EjectionDurationMs`, and an origin
+ejected again soon after returning is ejected for longer each time. To keep the v6 ejection length for repeat
+ejections, set `EjectionBackoffWindowMs` to 0. There is no setting to turn off the early return.
+
+See [LOAD_BALANCING.md](../LOAD_BALANCING.md) for draining, `HealthFrom`, DNS expansion, and passive ejection.
 
 ### TCP proxy
 

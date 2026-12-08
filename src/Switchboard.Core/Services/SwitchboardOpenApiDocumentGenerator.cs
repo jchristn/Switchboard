@@ -718,6 +718,8 @@ namespace Switchboard.Core.Services
                         ["SlowStartMs"] = new Dictionary<string, object> { ["type"] = "integer", ["description"] = "Slow-start ramp window in ms (0 disables)." },
                         ["MaxFailures"] = new Dictionary<string, object> { ["type"] = "integer", ["description"] = "Consecutive proxied failures before passive ejection (0 disables)." },
                         ["EjectionDurationMs"] = new Dictionary<string, object> { ["type"] = "integer", ["description"] = "How long an ejected origin stays out of rotation, in ms." },
+                        ["MaxEjectionDurationMs"] = new Dictionary<string, object> { ["type"] = "integer", ["description"] = "Longest ejection backoff can reach, in ms (default 300000)." },
+                        ["EjectionBackoffWindowMs"] = new Dictionary<string, object> { ["type"] = "integer", ["description"] = "An origin ejected again within this many ms of returning has its ejection time doubled (0 disables; default 60000)." },
                         ["Type"] = new Dictionary<string, object>
                         {
                             ["type"] = "string",

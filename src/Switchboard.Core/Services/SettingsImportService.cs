@@ -436,6 +436,8 @@ namespace Switchboard.Core.Services
                 SlowStartMs = origin.SlowStartMs,
                 MaxFailures = origin.MaxFailures,
                 EjectionDurationMs = origin.EjectionDurationMs,
+                MaxEjectionDurationMs = origin.MaxEjectionDurationMs,
+                EjectionBackoffWindowMs = origin.EjectionBackoffWindowMs,
                 LogRequest = origin.LogRequest,
                 LogRequestBody = origin.LogRequestBody,
                 LogResponse = origin.LogResponse,

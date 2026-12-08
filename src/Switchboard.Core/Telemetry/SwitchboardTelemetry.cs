@@ -153,6 +153,10 @@ namespace Switchboard.Core.Telemetry
             "switchboard_origin_health_checks_total", "checks", "Active health-check probes, by origin, result (success/failure), and failure reason.");
         private static readonly Counter<long> _OriginEjectionsTotal = Meter.CreateCounter<long>(
             "switchboard_origin_ejections_total", "ejections", "Passive-health ejections of an origin from routing, by origin.");
+        private static readonly Counter<long> _OriginEjectionEarlyReturnsTotal = Meter.CreateCounter<long>(
+            "switchboard_origin_ejection_early_returns_total", "returns", "Passive-health ejections ended early because the origin's active health check passed its healthy threshold, by origin.");
+        private static readonly Counter<long> _OriginEjectionBackoffsTotal = Meter.CreateCounter<long>(
+            "switchboard_origin_ejection_backoffs_total", "ejections", "Passive-health ejections lengthened by backoff because the origin was ejected again soon after returning, by origin.");
         private static readonly Counter<long> _LbSelectionsTotal = Meter.CreateCounter<long>(
             "switchboard_lb_selections_total", "selections", "Load-balancer origin selections, by endpoint and origin.");
         private static readonly Counter<long> _RetriesTotal = Meter.CreateCounter<long>(
@@ -488,6 +492,30 @@ namespace Switchboard.Core.Telemetry
             TagList tags = new TagList { { "origin", origin } };
             AddOriginLabels(ref tags, origin);
             _OriginEjectionsTotal.Add(1, in tags);
+        }
+
+        /// <summary>
+        /// Record a passive-health ejection that ended early because the origin's active health check passed its
+        /// healthy threshold.
+        /// </summary>
+        /// <param name="origin">Origin identifier.</param>
+        public static void RecordEjectionEarlyReturn(string origin)
+        {
+            TagList tags = new TagList { { "origin", origin } };
+            AddOriginLabels(ref tags, origin);
+            _OriginEjectionEarlyReturnsTotal.Add(1, in tags);
+        }
+
+        /// <summary>
+        /// Record a passive-health ejection lengthened by backoff (the origin was ejected again within its
+        /// <c>EjectionBackoffWindowMs</c> of returning).
+        /// </summary>
+        /// <param name="origin">Origin identifier.</param>
+        public static void RecordEjectionBackoff(string origin)
+        {
+            TagList tags = new TagList { { "origin", origin } };
+            AddOriginLabels(ref tags, origin);
+            _OriginEjectionBackoffsTotal.Add(1, in tags);
         }
 
         /// <summary>

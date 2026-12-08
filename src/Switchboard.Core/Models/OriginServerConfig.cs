@@ -342,6 +342,39 @@ namespace Switchboard.Core.Models
         }
 
         /// <summary>
+        /// Longest ejection, in milliseconds, that backoff can reach: an origin ejected again within
+        /// <see cref="EjectionBackoffWindowMs"/> of returning has its ejection time doubled each time, up to this
+        /// value (or <see cref="EjectionDurationMs"/> when that is larger). Default is 300000 (5 minutes).
+        /// Minimum is 1000. Maximum is 3600000 (1 hour). Values are clamped into range.
+        /// </summary>
+        public int MaxEjectionDurationMs
+        {
+            get => _MaxEjectionDurationMs;
+            set
+            {
+                if (value < 1000) value = 1000;
+                if (value > 3600000) value = 3600000;
+                _MaxEjectionDurationMs = value;
+            }
+        }
+
+        /// <summary>
+        /// Window, in milliseconds, after an origin returns from passive ejection during which a new ejection
+        /// doubles the previous ejection time. Default is 60000 (1 minute). Minimum is 0 (0 disables backoff).
+        /// Maximum is 3600000 (1 hour). Values are clamped into range.
+        /// </summary>
+        public int EjectionBackoffWindowMs
+        {
+            get => _EjectionBackoffWindowMs;
+            set
+            {
+                if (value < 0) value = 0;
+                if (value > 3600000) value = 3600000;
+                _EjectionBackoffWindowMs = value;
+            }
+        }
+
+        /// <summary>
         /// Timestamp when this record was created.
         /// </summary>
         public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
@@ -405,6 +438,8 @@ namespace Switchboard.Core.Models
         private int _SlowStartMs = 0;
         private int _MaxFailures = 5;
         private int _EjectionDurationMs = 30000;
+        private int _MaxEjectionDurationMs = 300000;
+        private int _EjectionBackoffWindowMs = 60000;
 
         #endregion
 

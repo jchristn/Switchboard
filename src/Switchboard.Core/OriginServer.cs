@@ -399,6 +399,40 @@
         }
 
         /// <summary>
+        /// Longest ejection, in milliseconds, that backoff can reach. An origin ejected again within
+        /// <see cref="EjectionBackoffWindowMs"/> of returning has its ejection time doubled each time, up to this
+        /// value (or <see cref="EjectionDurationMs"/> when that is larger). Default is 300000. Minimum is 1000.
+        /// Maximum is 3600000. Values are clamped into range.
+        /// </summary>
+        public int MaxEjectionDurationMs
+        {
+            get => _MaxEjectionDurationMs;
+            set
+            {
+                if (value < 1000) value = 1000;
+                if (value > 3600000) value = 3600000;
+                _MaxEjectionDurationMs = value;
+            }
+        }
+
+        /// <summary>
+        /// Window, in milliseconds, after an origin returns from passive ejection during which a new ejection
+        /// doubles the previous ejection time (up to <see cref="MaxEjectionDurationMs"/>). An ejection after the
+        /// window uses <see cref="EjectionDurationMs"/> again. Default is 60000. Minimum is 0 (0 disables
+        /// backoff). Maximum is 3600000. Values are clamped into range.
+        /// </summary>
+        public int EjectionBackoffWindowMs
+        {
+            get => _EjectionBackoffWindowMs;
+            set
+            {
+                if (value < 0) value = 0;
+                if (value > 3600000) value = 3600000;
+                _EjectionBackoffWindowMs = value;
+            }
+        }
+
+        /// <summary>
         /// True to log each request proxied to this origin (method, origin URL, endpoint, request ID, client
         /// address, attempt, and body size) at Debug severity, like the other per-request logging flags.
         /// </summary>
@@ -565,6 +599,17 @@
         internal bool HasLatencySample = false;
         internal int ConsecutiveProxyFailures = 0;
         internal DateTime? EjectedUntilUtc = null;
+
+        // Early return and backoff state for passive ejection, maintained by PassiveEjection under Lock on the
+        // state owner. EjectedAtUtc is when the current or last ejection started; EjectionEndedUtc is when it
+        // ended (its planned end until it ends early); EjectionBackoffLevel is the number of doublings applied to
+        // it; EjectionChecksPassed counts consecutive passing active health checks begun after it started; and
+        // EjectionReturnedUtc is the last early return, which starts slow start.
+        internal DateTime? EjectedAtUtc = null;
+        internal DateTime? EjectionEndedUtc = null;
+        internal DateTime? EjectionReturnedUtc = null;
+        internal int EjectionBackoffLevel = 0;
+        internal int EjectionChecksPassed = 0;
         internal SemaphoreSlim Semaphore
         {
             get
@@ -611,6 +656,8 @@
         private int _SlowStartMs = 0;
         private int _MaxFailures = 5;
         private int _EjectionDurationMs = 30000;
+        private int _MaxEjectionDurationMs = 300000;
+        private int _EjectionBackoffWindowMs = 60000;
 
         #endregion
 

@@ -190,6 +190,8 @@ namespace Switchboard.Core.Database.Postgres
                     slow_start_ms INTEGER NOT NULL DEFAULT 0,
                     max_failures INTEGER NOT NULL DEFAULT 5,
                     ejection_duration_ms INTEGER NOT NULL DEFAULT 30000,
+                    max_ejection_duration_ms INTEGER NOT NULL DEFAULT 300000,
+                    ejection_backoff_window_ms INTEGER NOT NULL DEFAULT 60000,
                     type VARCHAR(16) NOT NULL DEFAULT 'Http',
                     health_from VARCHAR(255),
                     draining BOOLEAN NOT NULL DEFAULT FALSE,
@@ -401,6 +403,9 @@ namespace Switchboard.Core.Database.Postgres
             await AddColumnIfNotExistsAsync("origin_servers", "slow_start_ms", "INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
             await AddColumnIfNotExistsAsync("origin_servers", "max_failures", "INTEGER NOT NULL DEFAULT 5", token).ConfigureAwait(false);
             await AddColumnIfNotExistsAsync("origin_servers", "ejection_duration_ms", "INTEGER NOT NULL DEFAULT 30000", token).ConfigureAwait(false);
+            // Schema migrations (v7.0.0, K1): passive ejection backoff cap and window.
+            await AddColumnIfNotExistsAsync("origin_servers", "max_ejection_duration_ms", "INTEGER NOT NULL DEFAULT 300000", token).ConfigureAwait(false);
+            await AddColumnIfNotExistsAsync("origin_servers", "ejection_backoff_window_ms", "INTEGER NOT NULL DEFAULT 60000", token).ConfigureAwait(false);
             await AddColumnIfNotExistsAsync("api_endpoints", "sticky_session_enabled", "BOOLEAN NOT NULL DEFAULT FALSE", token).ConfigureAwait(false);
             await AddColumnIfNotExistsAsync("api_endpoints", "sticky_session_header", "VARCHAR(255)", token).ConfigureAwait(false);
             await AddColumnIfNotExistsAsync("api_endpoints", "max_retries", "INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
@@ -930,6 +935,8 @@ namespace Switchboard.Core.Database.Postgres
                     values["slow_start_ms"] = o.SlowStartMs;
                     values["max_failures"] = o.MaxFailures;
                     values["ejection_duration_ms"] = o.EjectionDurationMs;
+                    values["max_ejection_duration_ms"] = o.MaxEjectionDurationMs;
+                    values["ejection_backoff_window_ms"] = o.EjectionBackoffWindowMs;
                     values["type"] = o.Type.ToString();
                     values["health_from"] = o.HealthFrom;
                     values["draining"] = o.Draining;
@@ -1148,6 +1155,8 @@ namespace Switchboard.Core.Database.Postgres
                     SlowStartMs = reader.GetInt32(reader.GetOrdinal("slow_start_ms")),
                     MaxFailures = reader.GetInt32(reader.GetOrdinal("max_failures")),
                     EjectionDurationMs = reader.GetInt32(reader.GetOrdinal("ejection_duration_ms")),
+                    MaxEjectionDurationMs = reader.GetInt32(reader.GetOrdinal("max_ejection_duration_ms")),
+                    EjectionBackoffWindowMs = reader.GetInt32(reader.GetOrdinal("ejection_backoff_window_ms")),
                     CreatedUtc = ReadUtc(reader, "created_utc")
                 };
                 if (!reader.IsDBNull(reader.GetOrdinal("name")))

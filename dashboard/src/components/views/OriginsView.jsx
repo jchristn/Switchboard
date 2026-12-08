@@ -85,6 +85,8 @@ const EMPTY_FORM = {
   slowStartMs: 0,
   maxFailures: 5,
   ejectionDurationMs: 30000,
+  maxEjectionDurationMs: 300000,
+  ejectionBackoffWindowMs: 60000,
   logRequest: false,
   logResponse: false,
   logRequestBody: false,
@@ -108,6 +110,8 @@ const ORIGIN_NUMBER_FIELDS = [
   ['slowStartMs', 0, 600000, 'origins.slowStart'],
   ['maxFailures', 0, 1000, 'origins.maxFailures'],
   ['ejectionDurationMs', 1000, 3600000, 'origins.ejectionDuration'],
+  ['maxEjectionDurationMs', 1000, 3600000, 'origins.maxEjectionDuration'],
+  ['ejectionBackoffWindowMs', 0, 3600000, 'origins.ejectionBackoffWindow'],
   ['maxCaptureRequestBodySize', 0, INT_MAX, 'origins.maxCaptureRequestBodySize'],
   ['maxCaptureResponseBodySize', 0, INT_MAX, 'origins.maxCaptureResponseBodySize'],
 ];
@@ -139,6 +143,8 @@ export function originToForm(row) {
     slowStartMs: row.slowStartMs ?? d.slowStartMs,
     maxFailures: row.maxFailures ?? d.maxFailures,
     ejectionDurationMs: row.ejectionDurationMs ?? d.ejectionDurationMs,
+    maxEjectionDurationMs: row.maxEjectionDurationMs ?? d.maxEjectionDurationMs,
+    ejectionBackoffWindowMs: row.ejectionBackoffWindowMs ?? d.ejectionBackoffWindowMs,
     logRequest: boolOr(row.logRequest, d.logRequest),
     logResponse: boolOr(row.logResponse, d.logResponse),
     logRequestBody: boolOr(row.logRequestBody, d.logRequestBody),
@@ -889,6 +895,28 @@ export default function OriginsView() {
           </div>
           <div className="rv-form-grid">
             <NumberField
+              id="o-maxeject"
+              label={t('origins.maxEjectionDuration')}
+              tip={t('origins.maxEjectionDurationTip')}
+              value={form.maxEjectionDurationMs}
+              onChange={(v) => setField('maxEjectionDurationMs', v)}
+              min={1000}
+              max={3600000}
+              hint={t('origins.maxEjectionDurationHint')}
+            />
+            <NumberField
+              id="o-ejectwindow"
+              label={t('origins.ejectionBackoffWindow')}
+              tip={t('origins.ejectionBackoffWindowTip')}
+              value={form.ejectionBackoffWindowMs}
+              onChange={(v) => setField('ejectionBackoffWindowMs', v)}
+              min={0}
+              max={3600000}
+              hint={t('origins.ejectionBackoffWindowHint')}
+            />
+          </div>
+          <div className="rv-form-grid">
+            <NumberField
               id="o-slowstart"
               label={t('origins.slowStart')}
               tip={t('origins.slowStartTip')}
@@ -1086,6 +1114,8 @@ export default function OriginsView() {
             <DetailItem label={t('origins.slowStart')} title={t('origins.slowStartTip')}>{viewRow.slowStartMs ?? '—'}</DetailItem>
             <DetailItem label={t('origins.maxFailures')} title={t('origins.maxFailuresTip')}>{viewRow.maxFailures ?? '—'}</DetailItem>
             <DetailItem label={t('origins.ejectionDuration')} title={t('origins.ejectionDurationTip')}>{viewRow.ejectionDurationMs ?? '—'}</DetailItem>
+            <DetailItem label={t('origins.maxEjectionDuration')} title={t('origins.maxEjectionDurationTip')}>{viewRow.maxEjectionDurationMs ?? '—'}</DetailItem>
+            <DetailItem label={t('origins.ejectionBackoffWindow')} title={t('origins.ejectionBackoffWindowTip')}>{viewRow.ejectionBackoffWindowMs ?? '—'}</DetailItem>
             <DetailItem label={t('origins.logRequestBody')} title={t('origins.logRequestBodyTip')}>
               {viewRow.logRequestBody ? t('common.yes') : t('common.no')}
             </DetailItem>

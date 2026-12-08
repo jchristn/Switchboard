@@ -223,6 +223,8 @@ namespace Switchboard.Core.Database.Sqlite
                     slow_start_ms INTEGER NOT NULL DEFAULT 0,
                     max_failures INTEGER NOT NULL DEFAULT 5,
                     ejection_duration_ms INTEGER NOT NULL DEFAULT 30000,
+                    max_ejection_duration_ms INTEGER NOT NULL DEFAULT 300000,
+                    ejection_backoff_window_ms INTEGER NOT NULL DEFAULT 60000,
                     type TEXT NOT NULL DEFAULT 'Http',
                     health_from TEXT,
                     draining INTEGER NOT NULL DEFAULT 0,
@@ -454,6 +456,9 @@ namespace Switchboard.Core.Database.Sqlite
             // Schema migrations (v7.0.0, O3): origin drain state.
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('origin_servers') WHERE name='draining'", "ALTER TABLE origin_servers ADD COLUMN draining INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('origin_servers') WHERE name='drain_started_utc'", "ALTER TABLE origin_servers ADD COLUMN drain_started_utc TEXT", token).ConfigureAwait(false);
+            // Schema migrations (v7.0.0, K1): passive ejection backoff cap and window.
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('origin_servers') WHERE name='max_ejection_duration_ms'", "ALTER TABLE origin_servers ADD COLUMN max_ejection_duration_ms INTEGER NOT NULL DEFAULT 300000", token).ConfigureAwait(false);
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('origin_servers') WHERE name='ejection_backoff_window_ms'", "ALTER TABLE origin_servers ADD COLUMN ejection_backoff_window_ms INTEGER NOT NULL DEFAULT 60000", token).ConfigureAwait(false);
             // Schema migration (v7.0.0, L4.4): the HTTP listener that received a request (NULL for older rows), and the
             // index behind the history listener filter, created after the column exists.
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('request_history') WHERE name='listener_id'", "ALTER TABLE request_history ADD COLUMN listener_id TEXT", token).ConfigureAwait(false);
@@ -1055,6 +1060,8 @@ namespace Switchboard.Core.Database.Sqlite
                     values["slow_start_ms"] = o.SlowStartMs;
                     values["max_failures"] = o.MaxFailures;
                     values["ejection_duration_ms"] = o.EjectionDurationMs;
+                    values["max_ejection_duration_ms"] = o.MaxEjectionDurationMs;
+                    values["ejection_backoff_window_ms"] = o.EjectionBackoffWindowMs;
                     values["type"] = o.Type.ToString();
                     values["health_from"] = o.HealthFrom;
                     values["draining"] = o.Draining ? 1 : 0;
@@ -1274,6 +1281,8 @@ namespace Switchboard.Core.Database.Sqlite
                     SlowStartMs = reader.GetInt32(reader.GetOrdinal("slow_start_ms")),
                     MaxFailures = reader.GetInt32(reader.GetOrdinal("max_failures")),
                     EjectionDurationMs = reader.GetInt32(reader.GetOrdinal("ejection_duration_ms")),
+                    MaxEjectionDurationMs = reader.GetInt32(reader.GetOrdinal("max_ejection_duration_ms")),
+                    EjectionBackoffWindowMs = reader.GetInt32(reader.GetOrdinal("ejection_backoff_window_ms")),
                     CreatedUtc = ReadUtc(reader, "created_utc")
                 };
                 if (!reader.IsDBNull(reader.GetOrdinal("name")))

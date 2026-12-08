@@ -339,6 +339,15 @@ describe('OriginsView', () => {
     expect(bad.filter((e) => e.startsWith('policies.v.range'))).toHaveLength(3);
   });
 
+  it('edits the ejection backoff settings with their defaults and ranges', () => {
+    expect(originToForm(origin)).toMatchObject({ maxEjectionDurationMs: 300000, ejectionBackoffWindowMs: 60000 });
+    const f = originToForm({ ...origin, maxEjectionDurationMs: 120000, ejectionBackoffWindowMs: 0 });
+    expect(f).toMatchObject({ maxEjectionDurationMs: 120000, ejectionBackoffWindowMs: 0 });
+    expect(validateOriginGeneral(f, t)).toEqual([]);
+    const bad = validateOriginGeneral({ ...f, maxEjectionDurationMs: 500, ejectionBackoffWindowMs: 3600001 }, t);
+    expect(bad.filter((e) => e.startsWith('policies.v.range'))).toHaveLength(2);
+  });
+
   it('has tooltips on headers, cells and buttons', async () => {
     mocks.auth.apiClient = client();
     render(<OriginsView />);

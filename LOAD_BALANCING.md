@@ -211,7 +211,7 @@ never lands on the wrong backend. Pinned requests are counted in `switchboard_pi
 
 A backend that just passed its health check is often still cold — JIT not warmed, caches empty, connection
 pools unfilled. Slow start protects it. Set `slowStartMs` on the origin and, for the first part of that
-window after it becomes healthy, its effective weight ramps from a small floor up to full. In weight-aware
+window after it becomes healthy (or returns early from passive ejection), its effective weight ramps from a small floor up to full. In weight-aware
 modes that means it receives a growing trickle instead of its full share the instant it recovers. Once the
 window elapses the origin carries normal weight. Leave `slowStartMs` at 0 and there's no ramp at all.
 
@@ -227,6 +227,32 @@ its own is never ejected.
 Ejection is deliberately per-origin config, because tolerance is a property of the backend. A critical
 payments origin might eject after two failures; a best-effort analytics origin might tolerate fifty. Set
 `maxFailures` to 0 to turn passive ejection off for an origin entirely.
+
+### Early return
+
+An ejected origin does not always sit out the whole `ejectionDurationMs`. Once its active health check passes
+`healthyThreshold` checks in a row, counting only checks that began after the ejection, the ejection ends and
+the origin takes traffic again. With `slowStartMs` set it ramps up through slow start, as it does after it
+becomes healthy. A restarted backend is therefore back within a few health check intervals rather than after
+the full window (with the defaults, about two 10-second intervals instead of 30 seconds). A failed check starts
+the count again.
+
+Only the active health check ends an ejection early. Without passing checks, the origin stays out for the
+whole window. For an origin with a `HealthFrom`, the source's check decides, and an early return brings back
+the source and all its followers (see [Shared health with HealthFrom](#shared-health-with-healthfrom)).
+
+### Backoff
+
+An origin that keeps failing as soon as it returns is ejected for longer each time. When an origin is ejected
+again within `ejectionBackoffWindowMs` (default 60000) of returning, from an early return or at the end of the
+window, its ejection time is twice the previous one, up to `maxEjectionDurationMs` (default 300000). An ejection
+after the window starts again at `ejectionDurationMs`. Set `ejectionBackoffWindowMs` to 0 to turn backoff off.
+With the defaults, an origin that fails each time it returns is ejected for 30, 60, 120, 240, then 300 seconds.
+Failures of requests already in flight while the origin is out renew the ejection without doubling it.
+
+Ejections, early returns, and backoffs are logged and counted: `switchboard_origin_ejections_total`,
+`switchboard_origin_ejection_early_returns_total`, and `switchboard_origin_ejection_backoffs_total`, by origin
+(with the origin's labels). The ejection log line names the ejection time and says when backoff applied.
 
 ## Draining an origin
 
@@ -488,7 +514,8 @@ survive a live configuration reload — no restart. Field names are PascalCase (
 accepts camelCase for endpoints, origins, and mappings). The homes:
 
 **Origin server** (`origin_servers`): `SlowStartMs` (default 0), `MaxFailures` (default 5, 0 disables),
-`EjectionDurationMs` (default 30000), `Connection` (`DnsRefreshSeconds` 300, `IdleConnectionSeconds` 90,
+`EjectionDurationMs` (default 30000), `MaxEjectionDurationMs` (`max_ejection_duration_ms` column, default 300000),
+`EjectionBackoffWindowMs` (`ejection_backoff_window_ms` column, default 60000, 0 disables backoff), `Connection` (`DnsRefreshSeconds` 300, `IdleConnectionSeconds` 90,
 `MaxConnections` 0, `Protocol` `Http11`, `ProtocolFallback` true, `ExpandAddresses` false, `MaxAddresses` 64),
 `HealthCheckRules` for the active probe, `Type` (`type` column, default `Http`), `HealthFrom` (`health_from`
 column, default null), `Labels` (`origin_labels` table, telemetry only), and the drain state (`draining` and

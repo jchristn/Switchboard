@@ -381,7 +381,10 @@ namespace Switchboard.Core.Services
             OriginServer owner = origin.StateOwner;
             lock (owner.Lock)
             {
+                // Slow start runs from the later of becoming healthy and an early return from passive ejection.
                 lastHealthy = owner.LastHealthyUtc;
+                if (owner.EjectionReturnedUtc.HasValue && (!lastHealthy.HasValue || owner.EjectionReturnedUtc.Value > lastHealthy.Value))
+                    lastHealthy = owner.EjectionReturnedUtc;
             }
 
             if (slowStartMs <= 0 || !lastHealthy.HasValue) return 1.0;

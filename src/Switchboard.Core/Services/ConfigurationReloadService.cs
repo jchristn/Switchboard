@@ -401,6 +401,8 @@ namespace Switchboard.Core.Services
             origin.SlowStartMs = cfg.SlowStartMs;
             origin.MaxFailures = cfg.MaxFailures;
             origin.EjectionDurationMs = cfg.EjectionDurationMs;
+            origin.MaxEjectionDurationMs = cfg.MaxEjectionDurationMs;
+            origin.EjectionBackoffWindowMs = cfg.EjectionBackoffWindowMs;
             origin.LogRequest = cfg.LogRequest;
             origin.LogRequestBody = cfg.LogRequestBody;
             origin.LogResponse = cfg.LogResponse;
@@ -544,6 +546,7 @@ namespace Switchboard.Core.Services
                     .Append(o.UnhealthyThreshold).Append('|').Append(o.MaxParallelRequests).Append('|')
                     .Append(o.RateLimitRequestsThreshold).Append('|').Append(o.SlowStartMs).Append('|')
                     .Append(o.MaxFailures).Append('|').Append(o.EjectionDurationMs).Append('|')
+                    .Append(o.MaxEjectionDurationMs).Append('|').Append(o.EjectionBackoffWindowMs).Append('|')
                     .Append(o.LogRequest).Append('|').Append(o.LogRequestBody).Append('|')
                     .Append(o.LogResponse).Append('|').Append(o.LogResponseBody).Append('|')
                     .Append(o.CaptureRequestBody).Append('|').Append(o.CaptureResponseBody).Append('|')
