@@ -122,10 +122,10 @@ From left to right:
 - **Collapse navigation** button, followed by the **server URL** you are connected to, with a copy button
 - **Server health** indicator (Healthy, Unreachable, or Checking), refreshed every 30 seconds
 - **Role** (Admin or Read-only)
-- Links to GitHub and Discord (hidden on phone-sized screens)
+- Links to GitHub and Discord (on phone-sized screens they move into the account menu)
 - **Language** selector
 - **Theme** toggle (light or dark)
-- **Account menu** - Your user name. **Change password** (password sign-ins only) and **Sign out**
+- **Account menu** - Your user name. **Change password** (password sign-ins only) and **Sign out**; on phone-sized screens also **View on GitHub** and **Join us on Discord**, which open in a new tab
 - **Log out**
 
 On narrow screens the collapse button keeps its size and the right-hand controls give way first.
@@ -224,7 +224,7 @@ open the Request History tab, TCP charts the TCP Sessions tab, filtered to that 
 
 | View | What it shows |
 |---|---|
-| **Traffic** | The landing view: requests and connections by listener, then four overview cards, each with a **More on** link to its detail view that keeps the range and filters: status over time (successful, client errors, server errors; More on Errors), latency over time (p50, p95, p99; More on Latency), top endpoints (HTTP by requests and TCP by connections in one ranked list with a protocol tag, top 8; More on Hotspots), and traffic by origin (requests and connections per origin colored by its current state, top 8; More on Origins). The cards have no controls of their own; a protocol filter that rules out HTTP or TCP leaves that part out with a note |
+| **Traffic** | The landing view: requests and connections by listener, then four overview cards, each with a **More on** link to its detail view that keeps the range and filters: status over time (successful, client errors, server errors; More on Errors), latency over time (p50, p95, p99, p99.9, and average, the Latency view's lines; More on Latency), top endpoints (HTTP by requests and TCP by connections in one ranked list with a protocol tag, top 8; More on Hotspots), and traffic by origin (requests and connections per origin colored by its current state, top 8; More on Origins). The cards have no controls of their own; a protocol filter that rules out HTTP or TCP leaves that part out with a note |
 | **Protocols** | Requests by protocol (HTTP/1.1, HTTP/2, HTTP/3, WebSocket, SSE, gRPC, TCP, TCP with PROXY v2), WebSocket tunnels, server-sent event streams, and gRPC status codes |
 | **Throughput** | Bytes in and out by listener and protocol, request and response sizes, body sizes by endpoint, and large bodies |
 | **Connections** | Live connections per listener, connections opened and closed, concurrent connections (peak and average), and capacity against limits |

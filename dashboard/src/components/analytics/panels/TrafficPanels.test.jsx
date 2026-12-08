@@ -20,7 +20,7 @@ import AnalyticsView from '../../views/AnalyticsView';
 import { ANALYTICS_MOCK_KEY, ApiClient } from '../../../utils/api';
 import { parseAnalyticsParams, viewLink } from '../../../utils/analytics';
 import { VIEW_KPIS } from '../kpis';
-import { percentileRequest } from './LatencyPanels';
+import { PERCENTILE_LINES, percentileRequest } from './LatencyPanels';
 import { rankRows, statusRequest } from './TrafficPanels';
 
 const t = (key, opts) => i18n.t(key, opts);
@@ -97,14 +97,14 @@ describe('Traffic overview cards', () => {
     expect(breakdowns.filter((query) => query.groupBy === 'origin' && query.top === 20)).toHaveLength(2);
   });
 
-  it('draw the status classes as stacked counts and p50, p95, and p99 as lines', async () => {
+  it('draw the status classes as stacked counts and p50, p95, p99, p99.9, and average as lines', async () => {
     renderAt('/dashboard/analytics/traffic?range=hour');
     const status = await screen.findByRole('figure', { name: t('analytics.traffic.status.title') });
     await waitFor(() => expect(within(status).getAllByTestId('analytics-bucket').length).toBeGreaterThan(0));
     for (const key of ['Success', 'ClientError', 'ServerError']) expect(within(status).getByText(t(`analytics.statusClasses.${key}`))).toBeInTheDocument();
     const latency = screen.getByRole('figure', { name: t('analytics.traffic.latency.title') });
     await waitFor(() => expect(within(latency).getByText(t('analytics.percentiles.p99'))).toBeInTheDocument());
-    expect(within(latency).queryByText(t('analytics.percentiles.p999'))).toBeNull();
+    for (const pct of PERCENTILE_LINES) expect(within(latency).getByText(t(`analytics.percentiles.${pct}`))).toBeInTheDocument();
   });
 
   it('leave out the traffic the protocol filter rules out, with a note', async () => {

@@ -4975,7 +4975,7 @@
       },
       "latency": {
         "title": "Latence dans le temps",
-        "help": "Durée totale des requêtes à p50, p95 et p99 par intervalle de {{minutes}} minutes, HTTP uniquement. Cliquez sur un intervalle pour ses enregistrements ; faites glisser pour zoomer."
+        "help": "Durée totale des requêtes à p50, p95, p99, p99.9 et en moyenne par intervalle de {{minutes}} minutes, HTTP uniquement. Cliquez sur un intervalle pour ses enregistrements ; faites glisser pour zoomer."
       },
       "top": {
         "title": "Endpoints les plus actifs",

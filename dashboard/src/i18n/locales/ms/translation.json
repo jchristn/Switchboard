@@ -4929,7 +4929,7 @@
       },
       "latency": {
         "title": "Kependaman mengikut masa",
-        "help": "Jumlah masa permintaan pada p50, p95 dan p99 setiap baldi {{minutes}} minit, HTTP sahaja. Klik baldi untuk rekodnya; seret untuk zum."
+        "help": "Jumlah masa permintaan pada p50, p95, p99, p99.9 dan purata setiap baldi {{minutes}} minit, HTTP sahaja. Klik baldi untuk rekodnya; seret untuk zum."
       },
       "top": {
         "title": "Titik akhir teratas",

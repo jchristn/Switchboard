@@ -4952,7 +4952,7 @@
       },
       "latency": {
         "title": "Latenz im Zeitverlauf",
-        "help": "Gesamte Anfragezeit bei p50, p95 und p99 je {{minutes}}-Minuten-Intervall, nur HTTP. Ein Intervall anklicken öffnet seine Einträge; Ziehen zoomt."
+        "help": "Gesamte Anfragezeit bei p50, p95, p99, p99.9 und Durchschnitt je {{minutes}}-Minuten-Intervall, nur HTTP. Ein Intervall anklicken öffnet seine Einträge; Ziehen zoomt."
       },
       "top": {
         "title": "Top-Endpunkte",

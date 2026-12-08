@@ -4952,7 +4952,7 @@
       },
       "latency": {
         "title": "Latency over time",
-        "help": "Total request time at p50, p95, and p99 per {{minutes}}-minute bucket, HTTP only. Click a bucket for its records; drag to zoom."
+        "help": "Total request time at p50, p95, p99, p99.9, and average per {{minutes}}-minute bucket, HTTP only. Click a bucket for its records; drag to zoom."
       },
       "top": {
         "title": "Top endpoints",
