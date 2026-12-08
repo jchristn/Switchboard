@@ -210,7 +210,7 @@ namespace Switchboard.Core.Analytics
                     g.MaxRows = maxRows;
                     g.RowsPerDay = Round(m.RowsPerDay);
                     g.GrowthBytesPerDay = Round(m.RowsPerDay * bpr);
-                    HistoryProjection p = ProjectHistory(m.Rows, m.RowsPerDay, retention, maxRows);
+                    HistoryProjection p = ProjectHistory(settings, m.Group, m.Rows, m.RowsPerDay, retention, maxRows);
                     g.ProjectedRows = Round(p.Rows);
                     g.ProjectedBytes = Round(p.Rows * bpr);
                     g.Unbounded = p.Unbounded;
@@ -267,13 +267,13 @@ namespace Switchboard.Core.Analytics
                 int retention = RetentionDays(settings, m.Group);
                 long? maxRows = MaxRows(settings, m.Group);
                 double bpr = g.BytesPerRow;
-                double now = ProjectHistory(m.Rows, m.RowsPerDay, retention, maxRows).Rows * bpr;
+                double now = ProjectHistory(settings, m.Group, m.Rows, m.RowsPerDay, retention, maxRows).Rows * bpr;
 
                 if (m.Group == StorageGroupEnum.RequestHistory && m.RowsPerDay > 0)
                 {
                     double err = Math.Clamp(m.ErrorShare, 0, 1);
                     double sampledRate = m.RowsPerDay * (err + (1 - err) * SuggestedSampleRate);
-                    double sampled = ProjectHistory(m.Rows, sampledRate, retention, maxRows).Rows * bpr;
+                    double sampled = ProjectHistory(settings, m.Group, m.Rows, sampledRate, retention, maxRows).Rows * bpr;
                     Add(tips, StorageTipEnum.RequestHistorySampleRate, "History.SampleRate", null, SuggestedSampleRate.ToString(CultureInfo.InvariantCulture), now - sampled);
                 }
 
@@ -288,7 +288,7 @@ namespace Switchboard.Core.Analytics
                 }
                 int suggested = Suggest(retention, def, true);
                 if (suggested <= 0 || (retention > 0 && suggested >= retention)) continue;
-                double after = ProjectHistory(m.Rows, m.RowsPerDay, suggested, maxRows).Rows * bpr;
+                double after = ProjectHistory(settings, m.Group, m.Rows, m.RowsPerDay, suggested, maxRows).Rows * bpr;
                 Add(tips, tip, setting, retention.ToString(CultureInfo.InvariantCulture), suggested.ToString(CultureInfo.InvariantCulture), now - after);
             }
 
@@ -359,8 +359,16 @@ namespace Switchboard.Core.Analytics
             return null;
         }
 
-        private static HistoryProjection ProjectHistory(long rows, double rowsPerDay, int retentionDays, long? maxRows)
+        private static HistoryProjection ProjectHistory(SwitchboardSettings settings, StorageGroupEnum group, long rows, double rowsPerDay, int retentionDays, long? maxRows)
         {
+            // The row cap is enforced by the periodic cleanup, so between runs the table grows past it by one
+            // cleanup interval of rows: the peak, which is what the disk has to hold, is the cap plus that.
+            if (maxRows.HasValue && rowsPerDay > 0)
+            {
+                int interval = group == StorageGroupEnum.RequestHistory ? settings.RequestHistory.CleanupIntervalSeconds : 0;
+                if (interval > 0) maxRows = maxRows.Value + (long)Math.Ceiling(rowsPerDay * interval / 86400.0);
+            }
+
             HistoryProjection p = new HistoryProjection();
             if (retentionDays > 0) p.Rows = rowsPerDay * retentionDays;
             else if (rowsPerDay <= 0) p.Rows = rows;

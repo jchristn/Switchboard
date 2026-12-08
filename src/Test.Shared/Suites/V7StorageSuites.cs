@@ -104,7 +104,7 @@ namespace Test.Shared
                     Check.Equal(r.Groups.Sum(g => g.GrowthBytesPerDay), r.GrowthBytesPerDay, "total growth");
                 }),
 
-                PolicyTestKit.Case(s, "HistoryProjection", "History: rate times retention, capped by MaxRecords; 0 days grows without a limit unless capped", () =>
+                PolicyTestKit.Case(s, "HistoryProjection", "History: rate times retention, capped by MaxRecords plus one cleanup interval; 0 days grows without a limit unless capped", () =>
                 {
                     SwitchboardSettings settings = new SwitchboardSettings();
                     settings.RequestHistory.MaxRecords = 0;
@@ -133,7 +133,13 @@ namespace Test.Shared
                     settings.RequestHistory.MaxRecords = 5000;
                     settings.TcpSessionHistory.RetentionDays = 7;
                     r = AnalyticsStorageProjection.Build(m, settings, 0);
-                    Check.Equal(5000L, Group(r, StorageGroupEnum.RequestHistory).ProjectedRows, "capped by MaxRecords");
+                    // The cleanup enforces the cap every CleanupIntervalSeconds (3600), so the peak is the cap plus an hour of rows.
+                    Check.Equal(5000L + 42, Group(r, StorageGroupEnum.RequestHistory).ProjectedRows, "capped by MaxRecords plus one cleanup interval");
+                    settings.RequestHistory.CleanupIntervalSeconds = 86400;
+                    r = AnalyticsStorageProjection.Build(m, settings, 0);
+                    Check.Equal(6000L, Group(r, StorageGroupEnum.RequestHistory).ProjectedRows, "a daily cleanup: the cap plus a day of rows");
+                    settings.RequestHistory.CleanupIntervalSeconds = 3600;
+                    r = AnalyticsStorageProjection.Build(m, settings, 0);
                     Check.Equal(5000L, Group(r, StorageGroupEnum.RequestHistory).MaxRows ?? 0, "MaxRows");
                     Check.False(r.Unbounded, "bounded after the settings change");
                     Check.False(r.Warnings.Contains(StorageWarningEnum.UnboundedGrowth), "no warning");
