@@ -243,3 +243,41 @@ describe('default password prompt', () => {
     expect(screen.getByText('dashboard')).toBeInTheDocument();
   });
 });
+
+describe('pre-v7 server URL migration', () => {
+  it('moves a saved port 8000 URL to 9000 before restoring the session, and the notice can be dismissed', async () => {
+    localStorage.setItem('switchboard_server_url', 'http://myhost:8000');
+    localStorage.setItem('switchboard_token', 'tok');
+    routeFetch({ 'GET /health': { body: { Status: 'Healthy' } }, 'GET /me': { body: ME } });
+    renderAuth();
+    await waitFor(() => expect(auth.isRestoring).toBe(false));
+    expect(auth.serverUrl).toBe('http://myhost:9000');
+    expect(auth.serverUrlNotice).toEqual({ from: 'http://myhost:8000', to: 'http://myhost:9000' });
+    expect(global.fetch).toHaveBeenCalled();
+    expect(global.fetch.mock.calls.every(([url]) => url.startsWith('http://myhost:9000/'))).toBe(true);
+    act(() => auth.dismissServerUrlNotice());
+    expect(auth.serverUrlNotice).toBeNull();
+    expect(localStorage.getItem('switchboard_server_url_notice')).toBeNull();
+  });
+
+  it('clears the notice after a successful sign-in and does not migrate again', async () => {
+    localStorage.setItem('switchboard_server_url', 'http://localhost:8000');
+    routeFetch({
+      'POST /login': { body: { Token: 'sess-m', MustChangePassword: false, User: ME } },
+      'GET /me': { body: ME },
+    });
+    const { unmount } = renderAuth();
+    await waitFor(() => expect(auth.isRestoring).toBe(false));
+    expect(auth.serverUrlNotice).not.toBeNull();
+    await act(async () => {
+      await auth.signIn('http://localhost:8000', 'ada', 'correct horse');
+    });
+    expect(auth.serverUrlNotice).toBeNull();
+    unmount();
+    // The user chose port 8000 deliberately after the migration ran; it is kept.
+    renderAuth();
+    await waitFor(() => expect(auth.isRestoring).toBe(false));
+    expect(auth.serverUrl).toBe('http://localhost:8000');
+    expect(auth.serverUrlNotice).toBeNull();
+  });
+});

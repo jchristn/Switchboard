@@ -12,7 +12,7 @@ vi.mock('../../context/AuthContext', () => ({ useAuth: () => mocks.auth }));
 vi.mock('../../context/AppContext', () => ({ useApp: () => mocks.app }));
 
 import EndpointsView, { endpointToForm, validateEndpointGeneral, buildEndpointSavePayload } from './EndpointsView';
-import OriginsView, { originToForm, validateOriginGeneral } from './OriginsView';
+import OriginsView, { originToForm, validateOriginGeneral, applyOriginType } from './OriginsView';
 import RewritesView from './RewritesView';
 import BlockedHeadersView from './BlockedHeadersView';
 import { page, pagedFrom } from '../../test/enumeration';
@@ -555,6 +555,157 @@ describe('OriginsView', () => {
     expect(body).toMatchObject({ identifier: 'o2', hostname: 'h', port: 8443, logRequest: true, futureOriginField: 3 });
     expect(body.guid).toBeUndefined();
     expect(c.updateOrigin).not.toHaveBeenCalled();
+  });
+
+  describe('type-aware form', () => {
+    const tcpOrigin = {
+      ...origin,
+      guid: 'tg',
+      identifier: 'redis-a',
+      name: 'Redis A',
+      port: 6379,
+      ssl: false,
+      type: 'Tcp',
+      rateLimitRequestsThreshold: 77,
+      slowStartMs: 5000,
+      healthCheckRules: { timeoutMs: 2500, expectedStatusCodes: '200' },
+      connection: { expandAddresses: true, dnsRefreshSeconds: 60, idleConnectionSeconds: 45 },
+    };
+    const HTTP_ONLY_LABELS = [
+      'Use SSL/TLS',
+      'Health Check URL',
+      'Health Check Method',
+      'Rate Limit',
+      'Slow Start (ms)',
+      'Log requests',
+      'Capture request bodies',
+      'Max Captured Request Body (bytes)',
+    ];
+
+    const openTcp = async (c) => {
+      c.enumerateOrigins = vi.fn().mockResolvedValue(page([tcpOrigin]));
+      mocks.auth.apiClient = c;
+      render(<OriginsView />);
+      fireEvent.click(await screen.findByText('Redis A'));
+    };
+
+    it('hides HTTP-only fields for a TCP origin and shows the TCP ones', async () => {
+      await openTcp(client());
+      HTTP_ONLY_LABELS.forEach((label) => expect(screen.queryByLabelText(label)).toBeNull());
+      expect(screen.queryByText(en.policies.origin.healthRules)).toBeNull();
+      expect(screen.queryByText(en.policies.origin.tls)).toBeNull();
+      expect(screen.getByText(en.origins.typeTcpHint)).toBeInTheDocument();
+      expect(screen.getByText(en.origins.healthTcpHint)).toBeInTheDocument();
+      expectFieldTip('Max connections', en.origins.maxConnectionsTcpTip);
+      expectFieldTip('Connect timeout (ms)', en.origins.connectTimeoutTcpTip);
+      expect(screen.getByLabelText('Connect timeout (ms)')).toHaveValue(2500);
+      expectFieldTip('Health Check Interval (ms)', en.origins.healthCheckIntervalTcpTip);
+      expectFieldTip('Ejection Threshold', en.origins.maxFailuresTcpTip);
+      expect(screen.getByLabelText('Unhealthy Threshold')).toBeInTheDocument();
+      expect(screen.getByLabelText('Ejection Duration (ms)')).toBeInTheDocument();
+      expect(screen.getByLabelText('Health from')).toBeInTheDocument();
+      expect(screen.getByText(en.origins.sectionResilienceTcp)).toBeInTheDocument();
+      // Connection settings shrink to DNS: refresh and address expansion, no HTTP pool or protocol settings.
+      fireEvent.click(screen.getByText(en.policies.origin.connectionTcp));
+      expect(screen.getByLabelText(en.policies.origin.dnsRefreshSeconds)).toHaveValue(60);
+      expect(screen.getByLabelText(en.policies.origin.expandAddresses)).toBeChecked();
+      expect(screen.queryByLabelText(en.policies.origin.idleConnectionSeconds)).toBeNull();
+      expect(screen.queryByLabelText(en.policies.origin.protocol)).toBeNull();
+    });
+
+    it('saves a TCP origin with the connect timeout and keeps the hidden HTTP values the server ignores', async () => {
+      const c = client();
+      await openTcp(c);
+      type(screen.getByLabelText('Connect timeout (ms)'), '3000');
+      type(screen.getByLabelText('Max connections'), '500');
+      fireEvent.click(screen.getByRole('button', { name: 'Update' }));
+      await waitFor(() => expect(c.updateOrigin).toHaveBeenCalledTimes(1));
+      const body = c.updateOrigin.mock.calls[0][1];
+      expect(body).toMatchObject({
+        type: 'Tcp',
+        ssl: false,
+        maxParallelRequests: 500,
+        rateLimitRequestsThreshold: 77,
+        slowStartMs: 5000,
+        healthCheckUrl: '/health',
+        healthCheckMethod: 'GET',
+        logRequest: true,
+        futureOriginField: 3,
+      });
+      expect(body.healthCheckRules).toMatchObject({ timeoutMs: 3000, expectedStatusCodes: '200' });
+      expect(body.connection).toMatchObject({ expandAddresses: true, dnsRefreshSeconds: 60, idleConnectionSeconds: 45 });
+    });
+
+    it('switching to TCP resets the values the server would reject, says so, and switching back shows HTTP fields', async () => {
+      const c = client();
+      c.enumerateOrigins = vi.fn().mockResolvedValue(page([{ ...origin, connection: { protocol: 'Http3' } }]));
+      mocks.auth.apiClient = c;
+      render(<OriginsView />);
+      fireEvent.click(await screen.findByText('Origin'));
+      expect(screen.getByLabelText('Use SSL/TLS')).toBeChecked();
+      expect(screen.queryByText(en.origins.typeChangeHint)).toBeNull();
+      type(screen.getByLabelText('Type'), 'Tcp');
+      HTTP_ONLY_LABELS.forEach((label) => expect(screen.queryByLabelText(label)).toBeNull());
+      expect(screen.getByRole('status')).toHaveTextContent(en.origins.typeTcpResetHint);
+      expect(screen.getByText(en.origins.typeChangeHint)).toBeInTheDocument();
+      type(screen.getByLabelText('Type'), 'Http');
+      expect(screen.queryByText(en.origins.typeTcpResetHint)).toBeNull();
+      expect(screen.getByLabelText('Health Check URL')).toHaveValue('/health');
+      expect(screen.getByLabelText('Use SSL/TLS')).not.toBeChecked();
+      type(screen.getByLabelText('Type'), 'Tcp');
+      fireEvent.click(screen.getByRole('button', { name: 'Update' }));
+      await waitFor(() => expect(c.updateOrigin).toHaveBeenCalledTimes(1));
+      const body = c.updateOrigin.mock.calls[0][1];
+      expect(body).toMatchObject({ type: 'Tcp', ssl: false, healthCheckUrl: '/health', captureRequestBody: true });
+      expect(body.connection.protocol).toBe('Http11');
+    });
+
+    it('shows the server error when a type change is refused for an origin in use', async () => {
+      const c = client();
+      c.updateOrigin = vi.fn().mockRejectedValue(
+        new Error("HttpEndpointRequiresHttpOrigin: Endpoint 'api' references origin 'o1' of type Tcp; HTTP endpoints take only Http origins.")
+      );
+      mocks.auth.apiClient = c;
+      render(<OriginsView />);
+      fireEvent.click(await screen.findByText('Origin'));
+      type(screen.getByLabelText('Type'), 'Tcp');
+      fireEvent.click(screen.getByRole('button', { name: 'Update' }));
+      expect(await screen.findByText(/HttpEndpointRequiresHttpOrigin: Endpoint 'api'/)).toBeInTheDocument();
+    });
+
+    it('applyOriginType resets only what the server would reject', () => {
+      const base = originToForm({ ...origin, connection: { protocol: 'Http2' } });
+      const kept = applyOriginType({ ...base, ssl: false }, 'Tcp');
+      expect(kept.reset).toBe(false);
+      expect(kept.form).toMatchObject({ type: 'Tcp', healthCheckUrl: '/health', rateLimitRequestsThreshold: 30 });
+      expect(kept.form.connection.protocol).toBe('Http2');
+      const fixed = applyOriginType({ ...base, rateLimitRequestsThreshold: '', slowStartMs: 999999, healthCheckUrl: 'x' }, 'Tcp');
+      expect(fixed.reset).toBe(true);
+      expect(fixed.form).toMatchObject({ ssl: false, rateLimitRequestsThreshold: 30, slowStartMs: 0, healthCheckUrl: '/' });
+      expect(validateOriginGeneral(fixed.form, t)).toEqual([]);
+      expect(applyOriginType(base, 'Http')).toEqual({ form: { ...base, type: 'Http' }, reset: false });
+    });
+
+    it('does not show HTTP-only values for TCP origins in the list or the view modal', async () => {
+      const c = client();
+      c.enumerateOrigins = vi.fn().mockResolvedValue(page([origin, tcpOrigin]));
+      mocks.auth.apiClient = c;
+      render(<OriginsView />);
+      const tcpRow = (await screen.findByText('Redis A')).closest('tr');
+      expect(within(tcpRow).queryByText('Yes')).toBeNull();
+      expect(within(tcpRow).queryByText('No')).toBeNull();
+      expect(tcpRow.querySelector(`span[title="${en.origins.notApplicableTcpTip}"]`)).toBeTruthy();
+      expect(within(tcpRow).getByText('h')).toHaveAttribute('title', 'TCP connections are relayed to h:6379.');
+      fireEvent.click(within(tcpRow).getByRole('button', { name: /Actions for/ }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'View' }));
+      const dialog = screen.getByRole('dialog');
+      expect(within(dialog).queryByText('Health Check URL')).toBeNull();
+      expect(within(dialog).queryByText('Rate Limit')).toBeNull();
+      expect(within(dialog).queryByText('SSL')).toBeNull();
+      expect(within(dialog).getByText('Max connections')).toBeInTheDocument();
+      expect(within(dialog).getByText('2500')).toBeInTheDocument();
+      expect(within(dialog).getByText(en.origins.notApplicableTcp)).toBeInTheDocument();
+    });
   });
 
   it('limits the label editor to four labels and removes them', async () => {
