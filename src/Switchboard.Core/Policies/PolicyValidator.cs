@@ -282,7 +282,24 @@ namespace Switchboard.Core.Policies
         /// <exception cref="ArgumentNullException">Thrown when policies is null.</exception>
         public static List<string> ValidateOrigin(IOriginPolicies policies, bool? secure)
         {
+            return ValidateOrigin(policies, secure, OriginTypeEnum.Http);
+        }
+
+        /// <summary>
+        /// Validate an origin's policies for its type. A <see cref="OriginTypeEnum.Tcp"/> origin ignores <c>Ssl</c>,
+        /// <c>Connection.Protocol</c>, and <c>Connection.Tls</c> (the TCP proxy relays bytes and never makes TLS to the
+        /// origin), so the scheme and TLS checks are skipped for it.
+        /// </summary>
+        /// <param name="policies">Origin policies.</param>
+        /// <param name="secure">True for an https origin, false for http, null when unknown (scheme checks skipped).</param>
+        /// <param name="type">Origin type.</param>
+        /// <returns>Error messages; empty when valid.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when policies is null.</exception>
+        public static List<string> ValidateOrigin(IOriginPolicies policies, bool? secure, OriginTypeEnum type)
+        {
             ArgumentNullException.ThrowIfNull(policies);
+            if (type == OriginTypeEnum.Tcp) secure = null;
+            bool checkTls = type != OriginTypeEnum.Tcp;
             List<string> errors = new List<string>();
 
             HealthCheckRules h = policies.HealthCheckRules;
@@ -298,8 +315,10 @@ namespace Switchboard.Core.Policies
 
             if (secure == false && policies.Connection.Protocol == OriginProtocolEnum.Http3)
                 errors.Add("Connection Protocol Http3 requires an https origin (Ssl true); HTTP/3 runs over QUIC with TLS.");
-            if (policies.Connection.ExpandAddresses && policies.Connection.Protocol == OriginProtocolEnum.Http3)
+            if (checkTls && policies.Connection.ExpandAddresses && policies.Connection.Protocol == OriginProtocolEnum.Http3)
                 errors.Add("Connection ExpandAddresses cannot be used with Protocol Http3: QUIC connections resolve the hostname themselves, so they cannot be pinned to one instance's address.");
+
+            if (!checkTls) return errors;
 
             OriginTlsSettings tls = policies.Connection.Tls;
             if (tls.ServerName != null && (tls.ServerName.Contains(' ') || tls.ServerName.Contains('/') || tls.ServerName.Contains(':')))

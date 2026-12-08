@@ -2466,7 +2466,7 @@ namespace Switchboard.Core.Services
 
         private async Task<bool> ValidateOriginPoliciesAsync(HttpContextBase ctx, OriginServerConfig config)
         {
-            List<string> problems = PolicyValidator.ValidateOrigin(config, config.Ssl);
+            List<string> problems = PolicyValidator.ValidateOrigin(config, config.Ssl, config.Type);
             if (problems.Count == 0) return true;
             await SendBadRequest(ctx, "Invalid origin policies: " + String.Join("; ", problems)).ConfigureAwait(false);
             return false;
@@ -2706,7 +2706,7 @@ namespace Switchboard.Core.Services
 
                 foreach (OriginServerConfig origin in origins)
                 {
-                    foreach (string problem in PolicyValidator.ValidateOrigin(origin, origin.Ssl))
+                    foreach (string problem in PolicyValidator.ValidateOrigin(origin, origin.Ssl, origin.Type))
                     {
                         errors.Add(new
                         {

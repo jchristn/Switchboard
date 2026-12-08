@@ -72,7 +72,7 @@ jobs:
           if-no-files-found: warn
 
   # Every Prometheus query in the provisioned Grafana dashboards names an instrument Switchboard exports (parsed from
-  # src/Switchboard.Core) or a Watson instrument, switchboard_tcp_connections_total is always filtered on outcome,
+  # src/Switchboard.Core) or a Watson instrument, switchboard_tcp_connections_total is never filtered on a close outcome,
   # and every dashboard has the standard variables and links only to provisioned UIDs (V7_ANALYTICS_PLAN.md F13.3).
   grafana-dashboards:
     name: Grafana dashboards (instrument names)
