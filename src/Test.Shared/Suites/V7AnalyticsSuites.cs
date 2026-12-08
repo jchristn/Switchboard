@@ -618,9 +618,12 @@ namespace Test.Shared
                     h.Daemon!.AnalyticsRecorder.ApplySettings(h.Settings.Analytics);
                     V6IntKit.Status(200, await V6IntKit.GetAsync(h, "/api/users").ConfigureAwait(false), "excluded");
                     V6IntKit.Status(200, await V6IntKit.GetAsync(h, "/api/data").ConfigureAwait(false), "recorded");
+                    // A request is recorded just after its response is sent, so wait for the record before turning analytics off.
+                    Check.True(await V6IntKit.WaitUntilAsync(() => h.Daemon.AnalyticsFlush.SnapshotUnflushed().RecordCount == 1, 10000).ConfigureAwait(false), "the recorded request arrives");
                     h.Settings.Analytics.Enable = false;
                     h.Daemon.AnalyticsRecorder.ApplySettings(h.Settings.Analytics);
                     V6IntKit.Status(200, await V6IntKit.GetAsync(h, "/api/data").ConfigureAwait(false), "off");
+                    await Task.Delay(500).ConfigureAwait(false);
                     Check.Equal(1L, h.Daemon.AnalyticsFlush.SnapshotUnflushed().RecordCount, "one record");
                 }),
 
