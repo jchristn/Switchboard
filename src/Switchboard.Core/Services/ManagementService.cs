@@ -146,6 +146,11 @@ namespace Switchboard.Core.Services
             "RequestHistory.CaptureResponseBody",
             "RequestHistory.CaptureRequestHeaders",
             "RequestHistory.CaptureResponseHeaders",
+            "ManagementHistory.Enable",
+            "ManagementHistory.RetentionDays",
+            "ManagementHistory.ExcludePaths",
+            "ManagementHistory.CaptureWriteRequestBodies",
+            "ManagementHistory.MaxRequestBodySize",
             "BlockedHeaders",
             "Management.AdminToken",
             "Management.RequireAuthentication",
@@ -360,6 +365,7 @@ namespace Switchboard.Core.Services
             InitializeTcpEndpointRoutes(webserver, basePath);
             InitializeAcmeRoutes(webserver, basePath);
             InitializeListenerRoutes(webserver, basePath);
+            InitializeManagementHistoryRoutes(webserver, basePath);
 
             // OpenAPI and Swagger UI for the management API. They are always served under the management base path,
             // which can never clash with gateway routes, and also at the root paths for discoverability unless the
@@ -1765,86 +1771,108 @@ namespace Switchboard.Core.Services
             {
                 if (!AuthenticateRequest(ctx)) { await SendUnauthorized(ctx).ConfigureAwait(false); return; }
 
-                string? startStr = ctx.Request.Query.Elements["start"];
-                string? endStr = ctx.Request.Query.Elements["end"];
-
-                DateTime end;
-                DateTime start;
-
-                if (!String.IsNullOrEmpty(endStr))
+                await SendTimeSeriesAsync(ctx, async (aggregator, token) =>
                 {
-                    if (!TryParseUtc(endStr, out end)) { await SendBadRequest(ctx, "Invalid 'end' timestamp").ConfigureAwait(false); return; }
-                }
-                else
-                {
-                    end = DateTime.UtcNow;
-                }
-
-                if (!String.IsNullOrEmpty(startStr))
-                {
-                    if (!TryParseUtc(startStr, out start)) { await SendBadRequest(ctx, "Invalid 'start' timestamp").ConfigureAwait(false); return; }
-                }
-                else
-                {
-                    start = end.AddHours(-24);
-                }
-
-                if (start >= end) { await SendBadRequest(ctx, "'start' must be earlier than 'end'").ConfigureAwait(false); return; }
-
-                string? intervalStr = ctx.Request.Query.Elements["intervalMinutes"];
-                int intervalMinutes = 60;
-                if (!String.IsNullOrEmpty(intervalStr) && !Int32.TryParse(intervalStr, out intervalMinutes))
-                {
-                    await SendBadRequest(ctx, "Invalid 'intervalMinutes': '" + intervalStr + "' is not an integer.").ConfigureAwait(false);
-                    return;
-                }
-                if (intervalMinutes < 1) intervalMinutes = 1;
-
-                long bucketCount = TimeSeriesAggregator.CountBuckets(start, end, intervalMinutes);
-                if (bucketCount > TimeSeriesAggregator.MaxBuckets)
-                {
-                    await SendBadRequest(ctx, "The range and 'intervalMinutes' would produce " + bucketCount + " buckets; the maximum is "
-                        + TimeSeriesAggregator.MaxBuckets + ". Use a shorter range or a larger interval.").ConfigureAwait(false);
-                    return;
-                }
-
-                // Timestamps are materialized from the store as UTC, so query and bucket entirely in
-                // UTC — no local-time conversion, which is fragile across host/container time zones.
-                // Rows are streamed one page (1000) at a time and aggregated as they arrive, so memory
-                // stays bounded by the bucket count rather than the number of requests in the range.
-                TimeSeriesAggregator aggregator = new TimeSeriesAggregator(start, end, intervalMinutes);
-                RequestHistoryEnumerationQuery rangeQuery = EnumerationPager.CreationOrder<RequestHistoryEnumerationQuery>();
-                rangeQuery.CreatedAfterUtc = start;
-                rangeQuery.CreatedBeforeUtc = end;
-                await foreach (Models.RequestHistory row in EnumerationPager.WalkAsync<RequestHistoryEnumerationQuery, Models.RequestHistory>(
-                    _Client.RequestHistory.EnumerateAsync, rangeQuery, ctx.Token).ConfigureAwait(false))
-                {
-                    aggregator.Add(row);
-                }
-
-                List<TimeSeriesBucket> buckets = aggregator.Build();
-
-                // Project buckets with camelCase field names so the entire timeseries payload is
-                // consistently camelCase (matching the wrapper below and the dashboard chart, which
-                // reads bucket.total / bucket.success / bucket.bucketStartUtc). Serializing the
-                // TimeSeriesBucket model directly would emit PascalCase (Total, Success,
-                // BucketStartUtc), which the chart reads as undefined and renders as an empty graph.
-                await SendOk(ctx, new
-                {
-                    startUtc = start.ToString("o"),
-                    endUtc = end.ToString("o"),
-                    intervalMinutes,
-                    buckets = buckets.Select(b => new
+                    RequestHistoryEnumerationQuery rangeQuery = EnumerationPager.CreationOrder<RequestHistoryEnumerationQuery>();
+                    rangeQuery.CreatedAfterUtc = aggregator.StartUtc;
+                    rangeQuery.CreatedBeforeUtc = aggregator.EndUtc;
+                    await foreach (Models.RequestHistory row in EnumerationPager.WalkAsync<RequestHistoryEnumerationQuery, Models.RequestHistory>(
+                        _Client.RequestHistory.EnumerateAsync, rangeQuery, token).ConfigureAwait(false))
                     {
-                        bucketStartUtc = b.BucketStartUtc.ToString("o"),
-                        total = b.Total,
-                        success = b.Success,
-                        failure = b.Failure,
-                        avgDurationMs = b.AvgDurationMs
-                    }).ToList()
+                        aggregator.Add(row);
+                    }
                 }).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
+        }
+
+        // Reads the window (start, end, intervalMinutes) from the query string, lets fill add the window's rows to the
+        // aggregator, and sends the buckets. Answers 400 for a bad window. The caller authorizes and catches.
+        private Task SendTimeSeriesAsync(HttpContextBase ctx, Func<TimeSeriesAggregator, CancellationToken, Task> fill)
+        {
+            return SendTimeSeriesAsync(ctx, null, async (aggregator, token) =>
+            {
+                await fill(aggregator, token).ConfigureAwait(false);
+                return 0;
+            });
+        }
+
+        // As above; when extraName is set, the count fill returns is sent under that name, after intervalMinutes.
+        private async Task SendTimeSeriesAsync(HttpContextBase ctx, string? extraName, Func<TimeSeriesAggregator, CancellationToken, Task<long>> fill)
+        {
+            string? startStr = ctx.Request.Query.Elements["start"];
+            string? endStr = ctx.Request.Query.Elements["end"];
+
+            DateTime end;
+            DateTime start;
+
+            if (!String.IsNullOrEmpty(endStr))
+            {
+                if (!TryParseUtc(endStr, out end)) { await SendBadRequest(ctx, "Invalid 'end' timestamp").ConfigureAwait(false); return; }
+            }
+            else
+            {
+                end = DateTime.UtcNow;
+            }
+
+            if (!String.IsNullOrEmpty(startStr))
+            {
+                if (!TryParseUtc(startStr, out start)) { await SendBadRequest(ctx, "Invalid 'start' timestamp").ConfigureAwait(false); return; }
+            }
+            else
+            {
+                start = end.AddHours(-24);
+            }
+
+            if (start >= end) { await SendBadRequest(ctx, "'start' must be earlier than 'end'").ConfigureAwait(false); return; }
+
+            string? intervalStr = ctx.Request.Query.Elements["intervalMinutes"];
+            int intervalMinutes = 60;
+            if (!String.IsNullOrEmpty(intervalStr) && !Int32.TryParse(intervalStr, out intervalMinutes))
+            {
+                await SendBadRequest(ctx, "Invalid 'intervalMinutes': '" + intervalStr + "' is not an integer.").ConfigureAwait(false);
+                return;
+            }
+            if (intervalMinutes < 1) intervalMinutes = 1;
+
+            long bucketCount = TimeSeriesAggregator.CountBuckets(start, end, intervalMinutes);
+            if (bucketCount > TimeSeriesAggregator.MaxBuckets)
+            {
+                await SendBadRequest(ctx, "The range and 'intervalMinutes' would produce " + bucketCount + " buckets; the maximum is "
+                    + TimeSeriesAggregator.MaxBuckets + ". Use a shorter range or a larger interval.").ConfigureAwait(false);
+                return;
+            }
+
+            // Timestamps are materialized from the store as UTC, so query and bucket entirely in
+            // UTC: no local-time conversion, which is fragile across host/container time zones.
+            // Rows are streamed one page (1000) at a time and aggregated as they arrive, so memory
+            // stays bounded by the bucket count rather than the number of requests in the range.
+            TimeSeriesAggregator aggregator = new TimeSeriesAggregator(start, end, intervalMinutes);
+            long extra = await fill(aggregator, ctx.Token).ConfigureAwait(false);
+
+            List<TimeSeriesBucket> buckets = aggregator.Build();
+
+            // Project buckets with camelCase field names so the entire timeseries payload is
+            // consistently camelCase (matching the wrapper below and the dashboard chart, which
+            // reads bucket.total / bucket.success / bucket.bucketStartUtc). Serializing the
+            // TimeSeriesBucket model directly would emit PascalCase (Total, Success,
+            // BucketStartUtc), which the chart reads as undefined and renders as an empty graph.
+            Dictionary<string, object> response = new Dictionary<string, object>
+            {
+                ["startUtc"] = start.ToString("o"),
+                ["endUtc"] = end.ToString("o"),
+                ["intervalMinutes"] = intervalMinutes
+            };
+            if (extraName != null) response[extraName] = extra;
+            response["buckets"] = buckets.Select(b => new
+            {
+                bucketStartUtc = b.BucketStartUtc.ToString("o"),
+                total = b.Total,
+                success = b.Success,
+                failure = b.Failure,
+                avgDurationMs = b.AvgDurationMs
+            }).ToList();
+            await SendOk(ctx, response).ConfigureAwait(false);
         }
 
         /// <summary>
@@ -1983,6 +2011,9 @@ namespace Switchboard.Core.Services
                 // Shutdown settings are read when a shutdown starts, so they apply at once; replaced only when the body
                 // includes them, so a client that omits them cannot reset them.
                 if (BodyHasProperty(ctx, "Shutdown")) _SwitchboardSettings.Shutdown = incoming.Shutdown;
+                // Management history settings are read on every management request, so they apply at once. They are
+                // copied onto the live object the recorder holds, and only when the body includes them.
+                if (BodyHasProperty(ctx, "ManagementHistory")) ApplyManagementHistory(incoming.ManagementHistory);
                 PersistSettings();
 
                 _Logging.Info(_Header + "settings updated");
@@ -2081,6 +2112,16 @@ namespace Switchboard.Core.Services
             view.RestartRequiredSettings = _RestartRequiredSettings;
             view.RuntimeEditableSettings = _RuntimeEditableSettings;
             return view;
+        }
+
+        private void ApplyManagementHistory(ManagementHistorySettings incoming)
+        {
+            ManagementHistorySettings live = _SwitchboardSettings!.ManagementHistory;
+            live.Enable = incoming.Enable;
+            live.RetentionDays = incoming.RetentionDays;
+            live.ExcludePaths = new List<string>(incoming.ExcludePaths);
+            live.CaptureWriteRequestBodies = incoming.CaptureWriteRequestBodies;
+            live.MaxRequestBodySize = incoming.MaxRequestBodySize;
         }
 
         /// <summary>

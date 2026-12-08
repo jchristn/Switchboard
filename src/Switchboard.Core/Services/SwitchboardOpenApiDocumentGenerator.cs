@@ -625,6 +625,7 @@ namespace Switchboard.Core.Services
                 new Dictionary<string, object> { ["name"] = "Credentials", ["description"] = "Credential and bearer token management" },
                 new Dictionary<string, object> { ["name"] = "Session", ["description"] = "Password sign-in, sign-out, and changing your own password" },
                 new Dictionary<string, object> { ["name"] = "History", ["description"] = "Request history and statistics" },
+                new Dictionary<string, object> { ["name"] = "Management History", ["description"] = "Requests received on the management listener: caller, route, status, and duration (administrators only)" },
                 new Dictionary<string, object> { ["name"] = "Cache", ["description"] = "Response cache statistics and purging" },
                 new Dictionary<string, object> { ["name"] = "TLS", ["description"] = "Automatic TLS certificates (ACME)" },
                 new Dictionary<string, object> { ["name"] = "Listeners", ["description"] = "Configured HTTP and TCP listeners (read only; defined in the settings file)" },
@@ -678,6 +679,7 @@ namespace Switchboard.Core.Services
             AddCacheSchemas(schemas);
             AddAcmeSchemas(schemas);
             AddDrainSchemas(schemas);
+            AddManagementHistorySchemas(schemas);
             AddListenerSchemas(schemas);
             AddTcpEndpointSchemas(schemas);
             AddConfigValidationSchemas(schemas);
@@ -1069,6 +1071,7 @@ namespace Switchboard.Core.Services
             AddCachePaths(paths, basePath);
             AddAcmePaths(paths, basePath);
             AddDrainPaths(paths, basePath);
+            AddManagementHistoryPaths(paths, basePath);
             AddListenerPaths(paths, basePath);
             AddTcpEndpointPaths(paths, basePath);
             AddConfigValidationPaths(paths, basePath);
@@ -1279,6 +1282,13 @@ namespace Switchboard.Core.Services
                     parameters.Add(QueryParameter("status", StringSchema(), "Status filter: exact codes (200), ranges (403-429), classes (4xx), comparisons (>=200,<300, ANDed into one range), exclusions (!2xx, !404); comma-separated."));
                     parameters.Add(QueryParameter("success", new Dictionary<string, object> { ["type"] = "boolean" }, "false for failed requests, true for successful ones."));
                     break;
+                case "ManagementHistoryEnumerationQuery":
+                    parameters.Add(QueryParameter("user", StringSchema(), "Exact user name or credential name (case-insensitive), or AdminToken."));
+                    parameters.Add(QueryParameter("route", StringSchema(), "Exact route template (/_sb/v1.0/origins/{guid})."));
+                    parameters.Add(QueryParameter("method", StringSchema(), "HTTP method (case-insensitive)."));
+                    parameters.Add(QueryParameter("status", StringSchema(), "Status filter: exact codes (200), ranges (403-429), classes (4xx), comparisons (>=200,<300, ANDed into one range), exclusions (!2xx, !404); comma-separated."));
+                    parameters.Add(QueryParameter("success", new Dictionary<string, object> { ["type"] = "boolean" }, "false for failed requests, true for successful ones."));
+                    break;
             }
 
             return parameters;
@@ -1373,6 +1383,14 @@ namespace Switchboard.Core.Services
                     ["HttpMethod"] = StringSchema(),
                     ["StatusFilter"] = StringSchema(),
                     ["Success"] = new Dictionary<string, object> { ["type"] = "boolean", ["nullable"] = true }
+                },
+                ["ManagementHistoryEnumerationQuery"] = new Dictionary<string, object>
+                {
+                    ["Principal"] = StringSchema(),
+                    ["RouteTemplate"] = StringSchema(),
+                    ["HttpMethod"] = StringSchema(),
+                    ["StatusFilter"] = StringSchema(),
+                    ["Success"] = new Dictionary<string, object> { ["type"] = "boolean", ["nullable"] = true }
                 }
             };
 
@@ -1386,7 +1404,7 @@ namespace Switchboard.Core.Services
             string[] resultTypes = new string[]
             {
                 "OriginServerConfig", "OriginServerHealthStatus", "ApiEndpointConfig", "EndpointRoute", "EndpointOriginMapping",
-                "UrlRewrite", "BlockedHeader", "UserMaster", "Credential", "RequestHistory", "ListenerInfo",
+                "UrlRewrite", "BlockedHeader", "UserMaster", "Credential", "RequestHistory", "ManagementHistoryRecord", "ListenerInfo",
                 "TcpEndpointConfig", "TcpEndpointStatus"
             };
             foreach (string type in resultTypes)

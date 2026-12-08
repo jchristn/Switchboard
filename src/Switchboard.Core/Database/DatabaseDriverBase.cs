@@ -12,6 +12,7 @@ namespace Switchboard.Core.Database
     using System.Threading.Tasks;
     using Switchboard.Core;
     using Switchboard.Core.Models;
+    using Switchboard.Core.Models.Analytics;
 
     /// <summary>
     /// Base class for database drivers.
@@ -213,6 +214,63 @@ namespace Switchboard.Core.Database
 
         /// <inheritdoc />
         public abstract Task<int> InsertRequestHistoryBatchAsync(IReadOnlyList<RequestHistory> records, CancellationToken token = default);
+
+        /// <inheritdoc />
+        public virtual async Task<int> DeleteManagementHistoryOlderThanAsync(DateTime olderThanUtc, CancellationToken token = default)
+        {
+            ThrowIfDisposed();
+            ThrowIfNotConnected();
+
+            List<KeyValuePair<string, object>> parameters = new List<KeyValuePair<string, object>>();
+            string cutoff = AddParameter(parameters, ToDateTimeParameter(NormalizeUtc(olderThanUtc)));
+            using (DbCommand cmd = await CreateEnumerationCommandAsync(token).ConfigureAwait(false))
+            {
+                cmd.CommandText = "DELETE FROM management_history WHERE timestamp_utc < " + cutoff;
+                ApplyParameters(cmd, parameters);
+                return await cmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+            }
+        }
+
+        /// <inheritdoc />
+        public abstract Task<int> InsertManagementHistoryBatchAsync(IReadOnlyList<ManagementHistoryRecord> records, CancellationToken token = default);
+
+        /// <inheritdoc />
+        public virtual async Task<ManagementHistoryStats> GetManagementHistoryStatsAsync(DateTime? startUtc, DateTime? endUtc, CancellationToken token = default)
+        {
+            ThrowIfDisposed();
+            ThrowIfNotConnected();
+
+            List<KeyValuePair<string, object>> parameters = new List<KeyValuePair<string, object>>();
+            List<string> clauses = new List<string>();
+            if (startUtc.HasValue) clauses.Add("timestamp_utc >= " + AddParameter(parameters, ToDateTimeParameter(NormalizeUtc(startUtc.Value))));
+            if (endUtc.HasValue) clauses.Add("timestamp_utc < " + AddParameter(parameters, ToDateTimeParameter(NormalizeUtc(endUtc.Value))));
+            string failed = AddParameter(parameters, ToBooleanParameter(false));
+
+            // COUNT(DISTINCT) skips NULL, so unauthenticated calls (no principal) are not counted.
+            string sql = "SELECT COUNT(*), "
+                + "COALESCE(SUM(CASE WHEN success = " + failed + " THEN 1 ELSE 0 END), 0), "
+                + "COUNT(DISTINCT principal) "
+                + "FROM management_history"
+                + (clauses.Count > 0 ? " WHERE " + String.Join(" AND ", clauses) : "");
+
+            ManagementHistoryStats stats = new ManagementHistoryStats();
+            using (DbCommand cmd = await CreateEnumerationCommandAsync(token).ConfigureAwait(false))
+            {
+                cmd.CommandText = sql;
+                ApplyParameters(cmd, parameters);
+                using (DbDataReader reader = await cmd.ExecuteReaderAsync(token).ConfigureAwait(false))
+                {
+                    if (await reader.ReadAsync(token).ConfigureAwait(false))
+                    {
+                        stats.TotalRequests = Convert.ToInt64(reader.GetValue(0), System.Globalization.CultureInfo.InvariantCulture);
+                        stats.FailedRequests = Convert.ToInt64(reader.GetValue(1), System.Globalization.CultureInfo.InvariantCulture);
+                        stats.DistinctPrincipals = Convert.ToInt64(reader.GetValue(2), System.Globalization.CultureInfo.InvariantCulture);
+                    }
+                }
+            }
+
+            return stats;
+        }
 
         /// <inheritdoc />
         public abstract Task<T?> SelectByIdAsync<T>(string id, CancellationToken token = default) where T : class;
@@ -876,6 +934,21 @@ namespace Switchboard.Core.Database
                         if (!StatusCodeFilter.TryParse(history.StatusFilter, out StatusCodeFilter? filter, out string? invalidTerm) || filter == null)
                             throw new EnumerationQueryException("status", "Invalid 'status' filter: '" + invalidTerm + "' is not an exact code (200), range (403-429), class (4xx), comparison (>=200), or exclusion (!2xx).");
                         AddStatusFilter(clauses, parameters, filter);
+                    }
+                    break;
+
+                case ManagementHistoryEnumerationQuery management:
+                    if (!String.IsNullOrWhiteSpace(management.Principal))
+                        clauses.Add("LOWER(principal) = " + AddParameter(parameters, management.Principal.Trim().ToLowerInvariant()));
+                    AddEquals(clauses, parameters, "route_template", String.IsNullOrWhiteSpace(management.RouteTemplate) ? null : management.RouteTemplate.Trim());
+                    AddMethod(clauses, parameters, management.HttpMethod);
+                    if (management.Success.HasValue)
+                        clauses.Add("success = " + AddParameter(parameters, ToBooleanParameter(management.Success.Value)));
+                    if (!String.IsNullOrWhiteSpace(management.StatusFilter))
+                    {
+                        if (!StatusCodeFilter.TryParse(management.StatusFilter, out StatusCodeFilter? managementFilter, out string? managementInvalid) || managementFilter == null)
+                            throw new EnumerationQueryException("status", "Invalid 'status' filter: '" + managementInvalid + "' is not an exact code (200), range (403-429), class (4xx), comparison (>=200), or exclusion (!2xx).");
+                        AddStatusFilter(clauses, parameters, managementFilter);
                     }
                     break;
             }
