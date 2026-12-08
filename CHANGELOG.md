@@ -539,6 +539,15 @@ limits); the new count fields are additions, and a client that reads only the li
   on screen.
 - A chart bucket opens the matching records in Request History (HTTP) or TCP Sessions (TCP) with the same window
   and filters.
+- Layout: the view selector groups views as History, Traffic (Traffic, Live, Connections, Throughput), HTTP
+  (Latency, Errors, Protocols, Hotspots, Policies), TCP, Origins (Origins, Resilience), and Operations
+  (Instances, Security). The toolbar leaves out filters a view's charts do not read (TCP endpoint on Latency,
+  Errors, and Policies; HTTP endpoint on TCP; the range and every filter but the listener on Live). Each view's
+  KPI row is one row of at most six tiles, the view's own first. Every chart keeps its data table and share
+  icons at the top right, its own controls on a row under the title, and Open in history and Open in Grafana
+  below it; two charts side by side are the same height; an empty chart is a compact one-line state; and
+  "part of this window is older than the stored history" shows once above the KPI row instead of on every
+  chart. The management sign-ins chart moved from Policies to Security.
 - `/dashboard/history`, `/dashboard/tcp-sessions`, and `/dashboard/management-history` redirect to their Analytics
   tabs, keeping the query string, so existing links and bookmarks keep working. Request History also reads
   `listener`, `endpoint`, `origin`, `status`, `from`, `to`, and `range` from the address; TCP Sessions reads

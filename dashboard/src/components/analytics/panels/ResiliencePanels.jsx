@@ -37,29 +37,29 @@ export function RetriesPanel() {
         {t('analytics.resilience.retries.group')}
       </h3>
       <div className="sb-an-grid sb-an-grid--two">
-      <CounterChart
-        id="an-20-time"
-        title={t('analytics.resilience.retries.title')}
-        help={t('analytics.resilience.retries.help')}
-        counters={counters}
-        kind="line"
-        emptyMessage={t('analytics.resilience.retries.none')}
-        exportName="retries"
-        extraSummary={(results, totals) =>
-          totals.Retries + totals.RetryBudgetExhausted
-            ? [t('analytics.resilience.retries.refusedShare', { value: f.share(totals.RetryBudgetExhausted / (totals.Retries + totals.RetryBudgetExhausted)) })]
-            : []
-        }
-      />
-      <CounterBars
-        id="an-20-groups"
-        title={t('analytics.resilience.retries.barsTitle')}
-        help={t('analytics.resilience.retries.barsHelp')}
-        counters={counters}
-        dimensions={['endpoint', 'origin']}
-        emptyMessage={t('analytics.resilience.retries.none')}
-        exportName="retries-by-group"
-      />
+        <CounterChart
+          id="an-20-time"
+          title={t('analytics.resilience.retries.title')}
+          help={t('analytics.resilience.retries.help')}
+          counters={counters}
+          kind="line"
+          emptyMessage={t('analytics.resilience.retries.none')}
+          exportName="retries"
+          extraSummary={(results, totals) =>
+            totals.Retries + totals.RetryBudgetExhausted
+              ? [t('analytics.resilience.retries.refusedShare', { value: f.share(totals.RetryBudgetExhausted / (totals.Retries + totals.RetryBudgetExhausted)) })]
+              : []
+          }
+        />
+        <CounterBars
+          id="an-20-groups"
+          title={t('analytics.resilience.retries.barsTitle')}
+          help={t('analytics.resilience.retries.barsHelp')}
+          counters={counters}
+          dimensions={['endpoint', 'origin']}
+          emptyMessage={t('analytics.resilience.retries.none')}
+          exportName="retries-by-group"
+        />
       </div>
     </section>
   );

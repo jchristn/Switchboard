@@ -103,20 +103,20 @@ export default function AnalyticsToolbar({
                 {t('analytics.toolbar.liveNote')}
               </p>
             ) : (
-            <div className="sb-an-field sb-an-field--range" title={t('analytics.toolbar.rangeTip')}>
-              <span className="sb-an-field__label">{t('analytics.toolbar.range')}</span>
-              <Segmented
-                size="sm"
-                options={RANGE_KEYS.map((key) => ({
-                  value: key,
-                  label: t(`chart.range${key.charAt(0).toUpperCase()}${key.slice(1)}`),
-                  title: t(`analytics.toolbar.range${key.charAt(0).toUpperCase()}${key.slice(1)}Tip`, { minutes: RANGES[key].bucketMinutes }),
-                }))}
-                value={custom ? null : params.range}
-                onChange={onRange}
-                ariaLabel={t('analytics.toolbar.range')}
-              />
-            </div>
+              <div className="sb-an-field sb-an-field--range" title={t('analytics.toolbar.rangeTip')}>
+                <span className="sb-an-field__label">{t('analytics.toolbar.range')}</span>
+                <Segmented
+                  size="sm"
+                  options={RANGE_KEYS.map((key) => ({
+                    value: key,
+                    label: t(`chart.range${key.charAt(0).toUpperCase()}${key.slice(1)}`),
+                    title: t(`analytics.toolbar.range${key.charAt(0).toUpperCase()}${key.slice(1)}Tip`, { minutes: RANGES[key].bucketMinutes }),
+                  }))}
+                  value={custom ? null : params.range}
+                  onChange={onRange}
+                  ariaLabel={t('analytics.toolbar.range')}
+                />
+              </div>
             )}
             {custom ? (
               <span className="sb-an-chip sb-an-chip--window" title={t('analytics.toolbar.windowTip')}>
