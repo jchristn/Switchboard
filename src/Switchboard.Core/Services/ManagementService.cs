@@ -15,6 +15,7 @@ namespace Switchboard.Core.Services
     using WatsonWebserver;
     using WatsonWebserver.Core;
     using WatsonWebserver.Core.OpenApi;
+    using WatsonWebserver.Core.Settings;
     using Switchboard.Core.Client;
     using Switchboard.Core.Client.Interfaces;
     using Switchboard.Core.Database;
@@ -70,6 +71,12 @@ namespace Switchboard.Core.Services
         private string _ServerUrl = "";
 
         private const string MaskValue = "********";
+
+        /// <summary>
+        /// Settings update error: an HTTP listener's certificate password is the mask, but no stored listener with that
+        /// <c>Id</c> has a password to keep.
+        /// </summary>
+        private const string CodeListenerPasswordUnknown = "ListenerPasswordUnknown";
 
         /// <summary>
         /// Configuration paths that only take effect after a full process restart.
@@ -539,9 +546,9 @@ namespace Switchboard.Core.Services
             await ctx.Response.Send(response).ConfigureAwait(false);
         }
 
-        private async Task SendBadRequest(HttpContextBase ctx, string message)
+        private async Task SendBadRequest(HttpContextBase ctx, string message, object? context = null)
         {
-            SwitchboardApiErrorResponse error = new SwitchboardApiErrorResponse(ApiErrorEnum.BadRequest, description: message);
+            SwitchboardApiErrorResponse error = new SwitchboardApiErrorResponse(ApiErrorEnum.BadRequest, context, message);
             ctx.Response.StatusCode = error.StatusCode;
             ctx.Response.ContentType = "application/json";
             string response = JsonSerializer.Serialize(error, _JsonOptions);
@@ -1885,17 +1892,37 @@ namespace Switchboard.Core.Services
 
                 List<string> settingsProblems = PolicyValidator.ValidateGlobal(incoming.Forwarding, incoming.Cors, incoming.ErrorResponses);
 
-                // Listener changes take effect at the next restart, so an invalid set is rejected now rather than at startup.
+                // Listener changes take effect at the next restart, so an invalid set is rejected now rather than at startup,
+                // with the same rules (and, for a replaced list, the same "endpoints but no HTTP listener" check) as startup.
+                // The issues also go back as the error's Context, so a client can show each one at its field.
                 bool replaceListeners = BodyHasProperty(ctx, "Listeners");
                 bool replaceWebserver = BodyHasProperty(ctx, "Webserver");
                 ManagementSettings effectiveManagement = EffectiveManagementBind(incoming.Management);
-                foreach (ListenerValidationIssue issue in ListenerValidator.Validate(
-                    replaceListeners ? incoming.Listeners : _SwitchboardSettings.Listeners,
-                    effectiveManagement))
+                List<ListenerValidationIssue> listenerIssues = new List<ListenerValidationIssue>();
+                if (replaceListeners) listenerIssues.AddRange(RestoreListenerPasswords(incoming.Listeners));
+                ListenersSettings effectiveListeners = replaceListeners ? incoming.Listeners : _SwitchboardSettings.Listeners;
+                listenerIssues.AddRange(ListenerValidator.Validate(effectiveListeners, effectiveManagement));
+                if (replaceListeners)
+                {
+                    ListenerValidationIssue? noListeners = ListenerValidator.CheckHttpListenersPresent(effectiveListeners, _SwitchboardSettings.Endpoints.Count);
+                    if (noListeners != null) listenerIssues.Add(noListeners);
+                }
+                foreach (ListenerValidationIssue issue in listenerIssues)
                     settingsProblems.Add(issue.Code + ": " + issue.Message);
                 if (settingsProblems.Count > 0)
                 {
-                    await SendBadRequest(ctx, "Invalid settings: " + String.Join("; ", settingsProblems)).ConfigureAwait(false);
+                    List<object>? context = null;
+                    if (listenerIssues.Count > 0)
+                    {
+                        context = listenerIssues.Select(issue => (object)new
+                        {
+                            code = issue.Code,
+                            message = issue.Message,
+                            listener = issue.ListenerId,
+                            field = issue.Field
+                        }).ToList();
+                    }
+                    await SendBadRequest(ctx, "Invalid settings: " + String.Join("; ", settingsProblems), context).ConfigureAwait(false);
                     return;
                 }
 
@@ -1989,6 +2016,15 @@ namespace Switchboard.Core.Services
             if (view.SharedState != null && !String.IsNullOrEmpty(view.SharedState.PepperX.Password))
                 view.SharedState.PepperX.Password = MaskValue;
 
+            // Certificate passwords of the management listener, the deprecated Webserver section, and every HTTP listener.
+            if (view.Management != null) MaskPfxPassword(view.Management.Ssl);
+            if (view.Webserver != null) MaskPfxPassword(view.Webserver.Ssl);
+            if (view.Listeners != null)
+            {
+                foreach (HttpListenerSettings listener in view.Listeners.Http.Where(l => l != null))
+                    MaskPfxPassword(listener.Ssl);
+            }
+
             view.RestartRequiredSettings = _RestartRequiredSettings;
             view.RuntimeEditableSettings = _RuntimeEditableSettings;
             return view;
@@ -2048,7 +2084,12 @@ namespace Switchboard.Core.Services
             // Restart required. Only the bind settings the body sets are changed.
             if (incoming.Management.HostnameSpecified) live.Management.Hostname = incoming.Management.Hostname;
             if (incoming.Management.PortSpecified) live.Management.Port = incoming.Management.Port;
-            if (incoming.Management.SslSpecified) live.Management.Ssl = incoming.Management.Ssl;
+            if (incoming.Management.SslSpecified)
+            {
+                if (IsMaskedPfxPassword(incoming.Management.Ssl))
+                    incoming.Management.Ssl.PfxCertificatePassword = live.Management.Ssl.PfxCertificatePassword;
+                live.Management.Ssl = incoming.Management.Ssl;
+            }
             // Restart required. A masked or omitted key keeps the stored key: losing it would make every stored
             // credential token unrecoverable.
             if (!String.IsNullOrWhiteSpace(incoming.Management.SecretEncryptionKey)
@@ -2062,7 +2103,12 @@ namespace Switchboard.Core.Services
 
             // ---- Webserver (deprecated management bind settings) / Listeners / OpenApi (restart required). Listeners and
             // Webserver are replaced only when the body includes them, so a client that omits them cannot clear them ----
-            if (replaceWebserver) live.Webserver = incoming.Webserver;
+            if (replaceWebserver)
+            {
+                if (incoming.Webserver != null && IsMaskedPfxPassword(incoming.Webserver.Ssl))
+                    incoming.Webserver.Ssl.PfxCertificatePassword = live.Webserver?.Ssl?.PfxCertificatePassword;
+                live.Webserver = incoming.Webserver;
+            }
             if (replaceListeners) live.Listeners = incoming.Listeners;
             live.OpenApi = incoming.OpenApi;
 
@@ -2098,6 +2144,46 @@ namespace Switchboard.Core.Services
             live.ErrorResponses = incoming.ErrorResponses;
             if (!String.Equals(incoming.AffinityCookieSecret, MaskValue, StringComparison.Ordinal))
                 live.AffinityCookieSecret = incoming.AffinityCookieSecret;
+        }
+
+        private static void MaskPfxPassword(SslSettings? ssl)
+        {
+            if (ssl != null && !String.IsNullOrEmpty(ssl.PfxCertificatePassword)) ssl.PfxCertificatePassword = MaskValue;
+        }
+
+        private static bool IsMaskedPfxPassword(SslSettings? ssl)
+        {
+            return ssl != null && String.Equals(ssl.PfxCertificatePassword, MaskValue, StringComparison.Ordinal);
+        }
+
+        // GET /settings masks each HTTP listener's certificate password, so a masked value in an update means "keep the
+        // stored one": it is taken from the live listener with the same Id. A masked password with no such listener (a
+        // listener renamed or added with the mask) cannot be resolved and is reported at its field.
+        private List<ListenerValidationIssue> RestoreListenerPasswords(ListenersSettings incoming)
+        {
+            List<ListenerValidationIssue> issues = new List<ListenerValidationIssue>();
+            List<HttpListenerSettings> live = _SwitchboardSettings!.Listeners.Http;
+            for (int i = 0; i < incoming.Http.Count; i++)
+            {
+                HttpListenerSettings? listener = incoming.Http[i];
+                if (listener == null || !IsMaskedPfxPassword(listener.Ssl)) continue;
+                HttpListenerSettings? stored = live.FirstOrDefault(l => l != null
+                    && !String.IsNullOrEmpty(l.Id)
+                    && String.Equals(l.Id, listener.Id, StringComparison.OrdinalIgnoreCase));
+                if (stored != null && !String.IsNullOrEmpty(stored.Ssl?.PfxCertificatePassword))
+                {
+                    listener.Ssl.PfxCertificatePassword = stored.Ssl.PfxCertificatePassword;
+                    continue;
+                }
+                string path = "Listeners.Http[" + i + "]";
+                issues.Add(new ListenerValidationIssue(
+                    CodeListenerPasswordUnknown,
+                    path + ".Ssl.PfxCertificatePassword is masked, but no stored listener with Id '" + listener.Id
+                        + "' has a certificate password to keep; enter the password.",
+                    listener.Id,
+                    path + ".Ssl.PfxCertificatePassword"));
+            }
+            return issues;
         }
 
         // The management bind settings a settings update would leave: the body's values where it sets them, the live ones

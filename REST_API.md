@@ -1399,7 +1399,8 @@ GET /_sb/v1.0/settings
 ```
 
 Returns the full server configuration with secrets (`Database.Password`, `Management.AdminToken`,
-`Management.SecretEncryptionKey`, `Telemetry.Otlp.Headers`, `AffinityCookieSecret`) masked as `"********"`. The top-level configuration objects
+`Management.SecretEncryptionKey`, `Telemetry.Otlp.Headers`, `AffinityCookieSecret`, and the certificate password
+`Ssl.PfxCertificatePassword` of `Management`, `Webserver`, and every `Listeners.Http` entry) masked as `"********"`. The top-level configuration objects
 are **PascalCase** (`Logging`, `Listeners`, `Shutdown`, `OpenApi`, `Database`, `Management`, `RequestHistory`,
 `Telemetry`, `Forwarding`, `Cors`, `ErrorResponses`, `AffinityCookieSecret`, `ResponseCache`, `Acme`,
 `SharedState`, and the deprecated `Webserver`, null unless the settings file has one), plus two **camelCase**
@@ -1517,11 +1518,33 @@ the body includes them. A masked secret value (`"********"`) is
 treated as "unchanged". The configuration-file `BlockedHeaders` list is replaced only when the body includes
 a `BlockedHeaders` member, so sending back a `GET /settings` response (which omits it) leaves it unchanged.
 
+A masked `Listeners.Http[].Ssl.PfxCertificatePassword` keeps the password stored for the listener with the same `Id`
+(compared without regard to case); when no stored listener with that `Id` has one (a listener renamed or added with
+the mask), the update is rejected with `ListenerPasswordUnknown` at that field.
+
 Returns `400` with `Invalid settings: ...` when the listeners or the management listener are invalid (the
-listener codes under [Configuration Validation](#configuration-validation)), when `Forwarding.TrustedProxies`
+listener codes under [Configuration Validation](#configuration-validation); a body that includes `Listeners` with
+an empty `Listeners.Http` while endpoints exist is `HttpListenersRequired`, since the next startup would refuse
+to run), when `Forwarding.TrustedProxies`
 contains an invalid address or has more than 256 entries, a `Cors` list has more than 128 entries,
 the global `Cors` policy is invalid (for example `*` with `AllowCredentials`), or `ErrorResponses` repeats a
-status code or uses an unknown template variable. Nothing is applied in that case.
+status code or uses an unknown template variable. Nothing is applied in that case. Listener problems are also
+listed in the error's `Context`, one object per problem with the field it concerns, so a client can show each at its
+field:
+
+```json
+{
+  "Error": "BadRequest",
+  "StatusCode": 400,
+  "Description": "Invalid settings: ListenerIdDuplicate: Listeners.Http[1].Id 'DEFAULT' is already used by Listeners.Http[0]; ...",
+  "Context": [
+    { "code": "ListenerIdDuplicate", "message": "Listeners.Http[1].Id 'DEFAULT' is already used by ...", "listener": "DEFAULT", "field": "Listeners.Http[1].Id" }
+  ]
+}
+```
+
+`field` is a settings path (`Listeners.Http[1].Port`, `Listeners.Tcp[0].Id`, `Management.Port` for a management port
+conflict, `Listeners.Http` for `HttpListenersRequired`); `listener` is the listener's `Id`, or null.
 
 ---
 

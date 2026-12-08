@@ -24,6 +24,8 @@ import { ValidationList } from '../policies/PolicyControls';
 import ResponseCachePanel from '../policies/ResponseCachePanel';
 import AcmePanel from '../policies/AcmePanel';
 import InstancePanel from './InstancePanel';
+import ListenersEditor from './ListenersEditor';
+import { validateListeners, issuesFromError, issuesByField, issueSummaries } from '../../utils/listeners';
 
 // Metadata arrays the server returns alongside the config tree. They describe the
 // tree but are not part of it, so they must be stripped before PUTting settings back.
@@ -264,12 +266,16 @@ const POLICY_SECTIONS = [
   { key: 'affinity', path: 'affinityCookieSecret', titleKey: 'policies.settings.affinitySecret', tipKey: 'policies.settings.affinitySecretTip' },
 ];
 
+// Gateway listeners are edited as one subtree; they are read at startup, so any change needs a restart (D13).
+const LISTENERS_FIELD = { path: 'listeners', restartAlways: true };
+
 // Every scalar field across all sections plus the v6 policy subtrees, flattened for change detection.
 // Global blocked headers are a collection of their own (GET /headers, the Blocked Headers page); the
 // settings document does not carry them, and any value it does carry round-trips untouched.
 const ALL_FIELDS = [
   ...SECTIONS.flatMap((s) => s.fields),
   ...POLICY_SECTIONS.map((s) => ({ path: s.path })),
+  LISTENERS_FIELD,
 ];
 
 // ---- nested path helpers -------------------------------------------------
@@ -313,6 +319,7 @@ function SettingsView() {
   const [saving, setSaving] = useState(false);
 
   const [validationErrors, setValidationErrors] = useState([]);
+  const [listenerIssues, setListenerIssues] = useState([]);
   const [serverError, setServerError] = useState(null);
   const [jsonOpen, setJsonOpen] = useState(false);
 
@@ -341,6 +348,7 @@ function SettingsView() {
       setDraft(data);
       setOriginal(structuredClone(data));
       setRestartSet(set);
+      setListenerIssues([]);
     } catch (err) {
       setError(err.message || t('settings.loadError'));
     } finally {
@@ -366,6 +374,8 @@ function SettingsView() {
     setDraft((prev) => (prev ? setPath(prev, path, value) : prev));
   }, []);
 
+  const listenerErrorsByField = useMemo(() => issuesByField(listenerIssues), [listenerIssues]);
+
   const dirty = useMemo(() => {
     if (!draft || !original) return false;
     return ALL_FIELDS.some((f) => !valuesEqual(getPath(draft, f.path), getPath(original, f.path)));
@@ -379,7 +389,10 @@ function SettingsView() {
       (f) => !valuesEqual(getPath(draft, f.path), getPath(original, f.path)) && fieldNeedsRestart(f)
     ).length;
 
-    const problems = validateGlobalPolicies(draft, t);
+    // Listener problems are shown at their fields and listed with the rest; the server checks the same rules again.
+    const listenerProblems = validateListeners(draft.listeners, draft.management, original?.listeners);
+    const problems = [...validateGlobalPolicies(draft, t), ...issueSummaries(listenerProblems, t)];
+    setListenerIssues(listenerProblems);
     setValidationErrors(problems);
     setServerError(null);
     if (problems.length > 0) return;
@@ -397,7 +410,14 @@ function SettingsView() {
       }
       await load();
     } catch (err) {
-      if (mounted.current) setServerError(err.message || t('settings.saveError'));
+      // A rejected listener change lists each problem with its field, so it is shown in the form like a local one.
+      const rejected = issuesFromError(err, draft.listeners);
+      if (mounted.current && rejected.length > 0) {
+        setListenerIssues(rejected);
+        setValidationErrors(issueSummaries(rejected, t));
+      } else if (mounted.current) {
+        setServerError(err.message || t('settings.saveError'));
+      }
       showError((t('settings.saveError')) + ': ' + (err.message || ''));
     } finally {
       if (mounted.current) setSaving(false);
@@ -543,7 +563,7 @@ function SettingsView() {
           </SettingsSection>
         ))}
 
-        {/* v7 gateway listeners: read at startup, edited in sb.json (or the JSON view). */}
+        {/* v7 gateway listeners: read at startup, so saved changes take effect after a restart. */}
         <SettingsSection
           id="listeners"
           title={t('settings.sectionListeners')}
@@ -554,7 +574,13 @@ function SettingsView() {
             </Badge>
           }
         >
-          <ListenersSummary listeners={draft.listeners} t={t} />
+          <ListenersEditor
+            value={draft.listeners}
+            original={original?.listeners}
+            readOnly={!isAdmin}
+            errors={listenerErrorsByField}
+            onChange={(v) => updateField('listeners', v)}
+          />
         </SettingsSection>
 
         {/* v6 runtime-editable policy settings */}
@@ -725,60 +751,6 @@ SettingsSection.propTypes = {
   tip: PropTypes.string,
   right: PropTypes.node,
   children: PropTypes.node,
-};
-
-// ---------------------------------------------------------------------------
-// Read-only table of the HTTP and TCP listeners (Listeners.Http, Listeners.Tcp).
-function ListenersSummary({ listeners, t }) {
-  const rows = [
-    ...(Array.isArray(listeners?.http) ? listeners.http : []).map((l) => ({
-      kind: l?.ssl?.enable ? 'HTTPS' : 'HTTP',
-      id: l?.id || '',
-      address: `${l?.hostname ?? ''}:${l?.port ?? ''}`,
-    })),
-    ...(Array.isArray(listeners?.tcp) ? listeners.tcp : []).map((l) => ({
-      kind: 'TCP',
-      id: l?.id || '',
-      address: `${l?.ipAddress ?? ''}:${l?.port ?? ''}`,
-    })),
-  ];
-  if (rows.length === 0) {
-    return (
-      <p className="form-hint" title={t('settings.listenersNoneTip')}>
-        {t('settings.listenersNone')}
-      </p>
-    );
-  }
-  return (
-    <>
-      <table className="settings-listeners">
-        <thead>
-          <tr>
-            <th title={t('settings.listenersColIdTip')}>{t('settings.listenersColId')}</th>
-            <th title={t('settings.listenersColKindTip')}>{t('settings.listenersColKind')}</th>
-            <th title={t('settings.listenersColAddressTip')}>{t('settings.listenersColAddress')}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={`${r.kind}-${r.id}`}>
-              <td className="mono">{r.id}</td>
-              <td>{r.kind}</td>
-              <td className="mono">{r.address}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p className="form-hint" title={t('settings.listenersEditTip')}>
-        {t('settings.listenersEdit')}
-      </p>
-    </>
-  );
-}
-
-ListenersSummary.propTypes = {
-  listeners: PropTypes.object,
-  t: PropTypes.func.isRequired,
 };
 
 // ---------------------------------------------------------------------------

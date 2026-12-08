@@ -291,30 +291,114 @@ describe('SettingsView with v6 settings', () => {
     };
   }
 
+  // The management listener's section; listener cards have controls with the same labels.
+  const managementSection = async () => within(await screen.findByRole('region', { name: 'Management listener' }));
+  const listenerCard = (name) => within(screen.getByRole('group', { name: new RegExp(`^${name}`) }));
+
   it('renders the management listener bind settings as restart-required', async () => {
     mocks.auth.apiClient = client();
     render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    const mgmt = await managementSection();
     for (const label of ['Management hostname', 'Management port', 'Require client certificates (mutual TLS)']) {
-      const field = await screen.findByLabelText(label);
+      const field = mgmt.getByLabelText(label);
       expect(field.closest('.settings-field')).toHaveTextContent('Restart required');
     }
     expect(screen.getByLabelText('Management port')).toHaveValue(9000);
   });
 
-  it('lists the HTTP and TCP listeners read-only', async () => {
-    mocks.auth.apiClient = client();
+  it('edits the HTTP and TCP listeners in a form and saves them as restart-required', async () => {
+    const c = client();
+    mocks.auth.apiClient = c;
     render(<MemoryRouter><SettingsView /></MemoryRouter>);
-    expect(await screen.findByText('*:8001')).toBeInTheDocument();
-    expect(screen.getByText('HTTPS')).toBeInTheDocument();
-    expect(screen.getByText('0.0.0.0:6379')).toBeInTheDocument();
-    expect(screen.getByText('resp')).toBeInTheDocument();
+    const section = within(await screen.findByRole('region', { name: 'Gateway listeners' }));
+    expect(section.getByText('Restart required')).toBeInTheDocument();
+    const s3 = listenerCard('s3');
+    expect(s3.getByText('HTTPS')).toBeInTheDocument();
+    expect(s3.getByLabelText('Port')).toHaveValue(8001);
+    expect(listenerCard('resp').getByLabelText('IP address')).toHaveValue('0.0.0.0');
+
+    type(s3.getByLabelText('Port'), '8443');
+    fireEvent.click(section.getByRole('button', { name: /Add TCP listener/ }));
+    const added = listenerCard('TCP listener 2');
+    type(added.getByLabelText('ID'), 'mcp');
+    type(added.getByLabelText('Port'), '7000');
+    type(added.getByLabelText('Max connections'), '50');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(c.updateSettings).toHaveBeenCalledTimes(1));
+    const body = c.updateSettings.mock.calls[0][0];
+    expect(body.listeners.http[1]).toEqual({ id: 's3', hostname: '*', port: 8443, ssl: { enable: true } });
+    expect(body.listeners.tcp[1]).toEqual({ id: 'mcp', ipAddress: '0.0.0.0', port: 7000, maxConnections: 50 });
+    expect(await screen.findByText('Changes pending restart')).toBeInTheDocument();
+  });
+
+  it('shows listener problems at their fields and in the summary, and does not save', async () => {
+    const c = client();
+    mocks.auth.apiClient = c;
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    const section = within(await screen.findByRole('region', { name: 'Gateway listeners' }));
+    fireEvent.click(section.getByRole('button', { name: /Add HTTP listener/ }));
+    const added = listenerCard('HTTP listener 3');
+    type(added.getByLabelText('Port'), '9000');
+    type(listenerCard('resp').getByLabelText('ID'), 'REST');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(added.getByLabelText('ID')).toHaveAttribute('aria-invalid', 'true');
+    expect(added.getByText('An ID is required.')).toBeInTheDocument();
+    expect(added.getByText('Port 9000 is the management port; use another port.')).toBeInTheDocument();
+    expect(listenerCard('REST').getByText('ID REST is already used by another listener.')).toBeInTheDocument();
+    expect(screen.getByText('HTTP listener 3: An ID is required.')).toBeInTheDocument();
+    expect(c.updateSettings).not.toHaveBeenCalled();
+  });
+
+  it('removes a listener only after the in-app confirmation', async () => {
+    const c = client();
+    mocks.auth.apiClient = c;
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    await screen.findByRole('region', { name: 'Gateway listeners' });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove listener resp' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText('Remove listener resp?')).toBeInTheDocument();
+    fireEvent.click(dialog.getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(screen.queryByRole('group', { name: /^resp/ })).toBeNull());
+    expect(screen.getByText('No TCP listeners.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(c.updateSettings).toHaveBeenCalledTimes(1));
+    expect(c.updateSettings.mock.calls[0][0].listeners.tcp).toEqual([]);
+  });
+
+  it('keeps a stored certificate password masked and shows a server rejection at its field', async () => {
+    const c = client();
+    c.getSettings.mockImplementation(async () => {
+      const base = settings();
+      base.listeners.http[1].ssl = { enable: true, pfxCertificateFile: '/certs/s3.pfx', pfxCertificatePassword: SECRET };
+      return base;
+    });
+    c.updateSettings.mockRejectedValue(
+      new ApiError(400, {
+        error: 'BadRequest',
+        description: 'Invalid settings: HttpListenersRequired: 1 endpoint(s) are configured but Listeners.Http is empty.',
+        context: [{ code: 'HttpListenersRequired', message: 'endpoints need a listener', listener: null, field: 'Listeners.Http' }],
+      })
+    );
+    mocks.auth.apiClient = c;
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    await screen.findByRole('region', { name: 'Gateway listeners' });
+    const password = listenerCard('s3').getByLabelText('Certificate password');
+    expect(password).toHaveValue('');
+    expect(password).toHaveAttribute('placeholder', 'Stored (leave empty to keep)');
+    type(listenerCard('s3').getByLabelText('Port'), '8002');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(c.updateSettings).toHaveBeenCalledTimes(1));
+    expect(c.updateSettings.mock.calls[0][0].listeners.http[1].ssl.pfxCertificatePassword).toBe(SECRET);
+    expect(await screen.findByText('Endpoints are configured, so at least one HTTP listener is needed.')).toBeInTheDocument();
   });
 
   it('saves forwarding, CORS, error templates, and keeps the masked secret', async () => {
     const c = client();
     mocks.auth.apiClient = c;
     render(<MemoryRouter><SettingsView /></MemoryRouter>);
-    fireEvent.click(await screen.findByLabelText('Require client certificates (mutual TLS)'));
+    fireEvent.click((await managementSection()).getByLabelText('Require client certificates (mutual TLS)'));
     type(screen.getByLabelText('Trusted proxies'), '10.0.0.0/8');
     fireEvent.keyDown(screen.getByLabelText('Trusted proxies'), { key: 'Enter' });
     fireEvent.click(screen.getByLabelText('Send X-Forwarded-Port'));
@@ -410,7 +494,7 @@ describe('SettingsView with v6 settings', () => {
       .filter((el) => !(el.getAttribute('title') || '').trim())
       .map((el) => el.outerHTML.slice(0, 100));
     expect(untitled).toEqual([]);
-    expect(screen.getByLabelText('Require client certificates (mutual TLS)').getAttribute('title')).toMatch(/client certificate/i);
+    expect((await managementSection()).getByLabelText('Require client certificates (mutual TLS)').getAttribute('title')).toMatch(/client certificate/i);
   });
 
   it('edits the response cache store as restart-required and saves it', async () => {

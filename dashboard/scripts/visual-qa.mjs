@@ -120,7 +120,13 @@ const settings = {
   logging: { minimumSeverity: 1 },
   database: { type: 'Sqlite', filename: 'switchboard.db' },
   management: { hostname: '*', port: 9000, ssl: { enable: false, mutuallyAuthenticate: false } },
-  listeners: { http: [{ id: 'web', hostname: '*', port: 8000, ssl: { enable: false } }], tcp: [{ id: 'redis', ipAddress: '0.0.0.0', port: 6379 }] },
+  listeners: {
+    http: [
+      { id: 'web', hostname: '*', port: 8000, ssl: { enable: false } },
+      { id: 'web-tls', hostname: '*', port: 8443, ssl: { enable: true, pfxCertificateFile: '/certs/gateway.pfx', pfxCertificatePassword: '********' } },
+    ],
+    tcp: [{ id: 'redis', ipAddress: '0.0.0.0', port: 6379, maxConnections: 0 }],
+  },
   shutdown: { readinessGraceMs: 10000, drainTimeoutMs: 30000 },
   requestHistory: { enable: true, retentionDays: 7 },
   openApi: { enable: true },
@@ -257,6 +263,28 @@ const PAGES = [
       await page.getByRole('radio', { name: /Origin Servers/ }).click();
     },
   },
+  {
+    // The mapped origins table below the attach form, with a long origin name in the Name column.
+    name: 'endpoint-mappings-table',
+    path: '/dashboard/endpoints',
+    act: async (page) => {
+      await openRowMenu(page);
+      await page.getByRole('menuitem', { name: 'View', exact: true }).click();
+      await page.getByRole('radio', { name: /Origin Servers/ }).click();
+      await settle(page);
+      await page.locator('.ep-tabpanel .sb-dt').scrollIntoViewIfNeeded();
+    },
+  },
+  {
+    name: 'endpoint-origin-picker',
+    path: '/dashboard/endpoints',
+    act: async (page) => {
+      await openRowMenu(page);
+      await page.getByRole('menuitem', { name: 'View', exact: true }).click();
+      await page.getByRole('radio', { name: /Origin Servers/ }).click();
+      await page.getByRole('combobox', { name: /Select an origin server/ }).click();
+    },
+  },
   { name: 'listeners', path: '/dashboard/listeners', table: true },
   { name: 'rewrites', path: '/dashboard/rewrites', table: true },
   { name: 'history', path: '/dashboard/history', table: true },
@@ -268,6 +296,29 @@ const PAGES = [
     name: 'settings-drain-confirm',
     path: '/dashboard/settings',
     act: async (page) => page.getByRole('button', { name: 'Drain instance' }).click(),
+  },
+  {
+    name: 'settings-listeners',
+    path: '/dashboard/settings',
+    act: async (page) => page.locator('#settings-section-listeners').scrollIntoViewIfNeeded(),
+  },
+  {
+    // A new HTTP listener saved without an ID and with the TCP listener's port: inline errors and the summary.
+    name: 'settings-listeners-errors',
+    path: '/dashboard/settings',
+    act: async (page) => {
+      await page.getByRole('button', { name: 'Add HTTP listener' }).click();
+      const ports = page.locator('.settings-listener').nth(2).getByRole('spinbutton', { name: 'Port' });
+      await ports.fill('6379');
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      await settle(page);
+      await page.locator('.settings-listener').nth(2).scrollIntoViewIfNeeded();
+    },
+  },
+  {
+    name: 'settings-listeners-remove-confirm',
+    path: '/dashboard/settings',
+    act: async (page) => page.getByRole('button', { name: 'Remove listener redis' }).click(),
   },
   { name: 'api-explorer', path: '/dashboard/api-explorer' },
 ];
@@ -283,6 +334,14 @@ function inPageChecks(expectTable) {
     if (!toolbar || !table) problems.push('table or table toolbar missing');
     else if (!(toolbar.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING)) problems.push('pager is not above the table');
     if (!document.querySelector('.sb-colsel__button')) problems.push('column selector missing');
+  }
+  // Tab strips (segmented controls) must fit their container: a tab past the edge cannot be reached.
+  for (const seg of document.querySelectorAll('.sb-segmented')) {
+    const box = seg.getBoundingClientRect();
+    const parent = seg.parentElement.getBoundingClientRect();
+    if (box.width > 0 && (box.right > parent.right + 1 || box.left < parent.left - 1)) {
+      problems.push(`tabs overflow their container (${Math.round(box.width)} > ${Math.round(parent.width)})`);
+    }
   }
   const clipped = [];
   for (const el of document.querySelectorAll('button, .sb-badge, .sb-pagination__showing, .sb-colsel__button')) {
