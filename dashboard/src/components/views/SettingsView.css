@@ -192,6 +192,12 @@
   font-size: var(--font-size-sm);
 }
 
+/* The renames listed in the save confirmation. */
+.settings-rename-list {
+  margin: 0 0 var(--spacing-2);
+  padding-inline-start: var(--spacing-4);
+}
+
 /* Sticky save footer. */
 .settings-footer {
   position: sticky;

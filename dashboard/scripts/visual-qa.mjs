@@ -212,6 +212,21 @@ function api(path, url, state) {
     if (state === 'error') return { status: 500, body: { error: 'InternalError', message: 'Mocked failure for visual QA' } };
     return { status: 200, body: enumeration(state === 'empty' ? [] : collections[path], url) };
   }
+  // What renaming a listener updates (L4.4c): two endpoints for web, nothing for the others.
+  const references = /^\/listeners\/([^/]+)\/references$/.exec(path);
+  if (references) {
+    const id = decodeURIComponent(references[1]);
+    return {
+      status: 200,
+      body: {
+        listenerId: id,
+        endpoints: id === 'web' ? ['api-1', 'api-2'] : [],
+        tcpEndpoints: id === 'redis' ? ['cache'] : [],
+        settingsFileEndpoints: [],
+        settingsFileTcpEndpoints: [],
+      },
+    };
+  }
   switch (path) {
     case '/health':
       return { status: 200, body: { status: 'Healthy', version: '7.0.0', uptime: '1.02:03:04' } };
@@ -499,6 +514,25 @@ const PAGES = [
       await page.getByRole('button', { name: 'Save', exact: true }).click();
       await settle(page);
       await page.locator('.settings-listener').nth(2).scrollIntoViewIfNeeded();
+    },
+  },
+  {
+    // A renamed listener (L4.4c): the hint under its ID, then the confirmation with the endpoint counts.
+    name: 'settings-listeners-rename-hint',
+    path: '/dashboard/settings',
+    act: async (page) => {
+      const id = page.locator('.settings-listener').first().getByRole('textbox', { name: 'ID' });
+      await id.fill('edge');
+      await page.locator('.settings-listener').first().scrollIntoViewIfNeeded();
+    },
+  },
+  {
+    name: 'settings-listeners-rename-confirm',
+    path: '/dashboard/settings',
+    act: async (page) => {
+      await page.locator('.settings-listener').first().getByRole('textbox', { name: 'ID' }).fill('edge');
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      await page.getByRole('dialog').waitFor();
     },
   },
   {

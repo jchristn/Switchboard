@@ -38,6 +38,8 @@ export function newHttpListener() {
     id: '',
     hostname: '*',
     port: '',
+    // K1: connections are reused by default (the server's default too).
+    io: { enableKeepAlive: true },
     ssl: {
       enable: false,
       mutuallyAuthenticate: false,
@@ -57,6 +59,36 @@ export function listenerLists(listeners) {
     tcp: Array.isArray(listeners?.tcp) ? listeners.tcp : [],
   };
 }
+
+// The server trims IDs and treats blank as none.
+const cleanId = (id) => (typeof id === 'string' ? id.trim() : '');
+
+/**
+ * The listener IDs as loaded, per kind and position: the form keeps this list beside the draft (a new listener
+ * gets '', a removed one is dropped) so a changed ID can be told apart from a new listener.
+ */
+export function listenerIds(listeners) {
+  const { http, tcp } = listenerLists(listeners);
+  return { http: http.map((l) => cleanId(l?.id)), tcp: tcp.map((l) => cleanId(l?.id)) };
+}
+
+/** Renames to send with the settings (ListenerRenames): loaded listeners whose ID changed. */
+export function listenerRenames(listeners, originalIds) {
+  const { http, tcp } = listenerLists(listeners);
+  const renames = [];
+  const visit = (list, ids) =>
+    list.forEach((l, i) => {
+      const from = ids?.[i] || '';
+      const to = cleanId(l?.id);
+      if (from && to && from !== to) renames.push({ from, to });
+    });
+  visit(http, originalIds?.http);
+  visit(tcp, originalIds?.tcp);
+  return renames;
+}
+
+/** True when a listener's keep-alive is on: IO.EnableKeepAlive, true unless set to false. */
+export const keepAliveOn = (listener) => listener?.io?.enableKeepAlive !== false;
 
 export const listenerPath = (kind, index) =>
   `Listeners.${kind === 'tcp' ? 'Tcp' : 'Http'}[${index}]`;
@@ -84,16 +116,14 @@ const isValidPort = (port) => {
   return Number.isInteger(n) && n >= 1 && n <= 65535;
 };
 
-// The server trims IDs and treats blank as none.
-const cleanId = (id) => (typeof id === 'string' ? id.trim() : '');
-
 /**
  * Validate listeners as the server will: IDs (required, valid, unique across both lists), ports, no two listeners
  * on one address and port, and the management port differing from every listener port when management is enabled.
- * A masked certificate password is only valid on a listener whose ID had a stored password (`original`).
+ * A masked certificate password is only valid on a listener whose ID had a stored password (`original`), or whose
+ * ID as loaded (`originalIds`, from listenerIds) had one when it is renamed.
  * @returns {Array<{code: string, field: string, listener: string|null, params: object}>}
  */
-export function validateListeners(listeners, management, original) {
+export function validateListeners(listeners, management, original, originalIds) {
   const issues = [];
   const { http, tcp } = listenerLists(listeners);
   const ids = new Map();
@@ -174,6 +204,7 @@ export function validateListeners(listeners, management, original) {
   http.forEach((l, i) => {
     if (l?.ssl?.pfxCertificatePassword !== SECRET_MASK) return;
     if (stored.has(cleanId(l?.id).toLowerCase())) return;
+    if (stored.has(String(originalIds?.http?.[i] || '').toLowerCase())) return;
     issues.push({
       code: CODES.PASSWORD_UNKNOWN,
       field: `${listenerPath('http', i)}.Ssl.PfxCertificatePassword`,

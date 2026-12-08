@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { ApiClient, ApiError, keysToCamelCase, keysToPascalCase } from './api';
+import { ApiClient, ApiError, keysToCamelCase, keysToPascalCase, settingsKeysToPascalCase } from './api';
 
 describe('ApiClient', () => {
   beforeEach(() => {
@@ -296,6 +296,29 @@ describe('ApiClient passwords, sign-in, and token reveal', () => {
     });
   });
 
+  it('sends settings in the server spelling: listener Id, IO, Analytics.InstanceId, and ListenerRenames', async () => {
+    global.fetch.mockResolvedValue({ ok: true, status: 200, text: async () => '{"Listeners":{"Http":[{"Id":"edge"}]}}' });
+    const r = await new ApiClient('http://x:8000', 'tok').updateSettings({
+      listeners: { http: [{ id: 'edge', port: 8000, io: { enableKeepAlive: false } }], tcp: [{ id: 'resp' }] },
+      analytics: { instanceId: 'node-1' },
+      listenerRenames: [{ from: 'public', to: 'edge' }],
+    });
+    expect(call()).toMatchObject({ url: 'http://x:8000/_sb/v1.0/settings', method: 'PUT' });
+    expect(call().body).toEqual({
+      Listeners: { Http: [{ Id: 'edge', Port: 8000, IO: { EnableKeepAlive: false } }], Tcp: [{ Id: 'resp' }] },
+      Analytics: { InstanceId: 'node-1' },
+      ListenerRenames: [{ From: 'public', To: 'edge' }],
+    });
+    expect(r.listeners.http[0].id).toBe('edge');
+  });
+
+  it('reads the stored references to a listener', async () => {
+    global.fetch.mockResolvedValue({ ok: true, status: 200, text: async () => '{"ListenerId":"public","Endpoints":["a"],"TcpEndpoints":[],"SettingsFileEndpoints":[],"SettingsFileTcpEndpoints":[]}' });
+    const r = await new ApiClient('http://x:8000', 'tok').getListenerReferences('public');
+    expect(call()).toMatchObject({ url: 'http://x:8000/_sb/v1.0/listeners/public/references', method: 'GET' });
+    expect(r.endpoints).toEqual(['a']);
+  });
+
   it('resets a user password with POST /users/{guid}/password/reset', async () => {
     global.fetch.mockResolvedValue({ ok: true, status: 200, text: async () => '{"UserGUID":"u1","TemporaryPassword":"Tmp-1234567890ab","MustChangePassword":true}' });
     const r = await new ApiClient('http://x:8000', 'tok').resetUserPassword('u1');
@@ -383,6 +406,13 @@ describe('key conversion for v6 policy payloads', () => {
   it('round-trips endpoint and origin payloads back to the server spelling exactly', () => {
     expect(keysToPascalCase(keysToCamelCase(serverEndpoint))).toEqual(serverEndpoint);
     expect(keysToPascalCase(keysToCamelCase(serverOrigin))).toEqual(serverOrigin);
+  });
+
+  it('round-trips a listener IO section (EnableKeepAlive) with its capitals', () => {
+    const listener = { Id: 'default', Port: 8000, IO: { EnableKeepAlive: false, StreamBufferSize: 65536 } };
+    const camel = keysToCamelCase(listener);
+    expect(camel.io.enableKeepAlive).toBe(false);
+    expect(settingsKeysToPascalCase(camel)).toEqual(listener);
   });
 
   it('spells Url members with a lowercase suffix (as the server does) and keeps GUID capitals', () => {

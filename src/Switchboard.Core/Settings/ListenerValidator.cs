@@ -73,6 +73,58 @@ namespace Switchboard.Core.Settings
         public const string CodeListenerWithoutEndpoints = "ListenerWithoutEndpoints";
 
         /// <summary>
+        /// Error: a settings update lists <c>ListenerRenames</c> without a <c>Listeners</c> section.
+        /// </summary>
+        public const string CodeRenameWithoutListeners = "ListenerRenameWithoutListeners";
+
+        /// <summary>
+        /// Error: a rename's <c>From</c> or <c>To</c> is not a valid listener identifier.
+        /// </summary>
+        public const string CodeRenameInvalid = "ListenerRenameInvalid";
+
+        /// <summary>
+        /// Error: a rename's <c>From</c> is not a configured listener.
+        /// </summary>
+        public const string CodeRenameUnknown = "ListenerRenameUnknown";
+
+        /// <summary>
+        /// Error: a rename's <c>To</c> is not in the new <c>Listeners</c>.
+        /// </summary>
+        public const string CodeRenameTargetMissing = "ListenerRenameTargetMissing";
+
+        /// <summary>
+        /// Error: the new <c>Listeners</c> still has a listener with the rename's <c>From</c>.
+        /// </summary>
+        public const string CodeRenameSourceKept = "ListenerRenameSourceKept";
+
+        /// <summary>
+        /// Error: a rename's <c>To</c> is already a configured listener (renames cannot swap or merge listeners).
+        /// </summary>
+        public const string CodeRenameTargetExists = "ListenerRenameTargetExists";
+
+        /// <summary>
+        /// Error: a rename turns an HTTP listener into a TCP listener or the other way round.
+        /// </summary>
+        public const string CodeRenameTypeChanged = "ListenerRenameTypeChanged";
+
+        /// <summary>
+        /// Error: a listener is named by more than one rename.
+        /// </summary>
+        public const string CodeRenameDuplicate = "ListenerRenameDuplicate";
+
+        /// <summary>
+        /// Conflict (409): a settings-file endpoint or TCP endpoint names the listener being renamed, and it cannot be
+        /// changed through the API.
+        /// </summary>
+        public const string CodeRenameSettingsFileReference = "ListenerRenameSettingsFileReference";
+
+        /// <summary>
+        /// Conflict (409): a stored TCP endpoint already names the rename's <c>To</c>, and a TCP listener has at most one
+        /// TCP endpoint.
+        /// </summary>
+        public const string CodeRenameTcpEndpointConflict = "ListenerRenameTcpEndpointConflict";
+
+        /// <summary>
         /// The upgrade guide named in errors about the v7 listener changes.
         /// </summary>
         public const string MigrationGuide = "docs/V6_TO_V7_MIGRATION.md";
@@ -282,6 +334,114 @@ namespace Switchboard.Core.Settings
         }
 
         /// <summary>
+        /// Validate listener renames sent with a settings update: each rename names a current listener
+        /// (<paramref name="current"/>) as <c>From</c> and a listener of the same type in the new set
+        /// (<paramref name="incoming"/>) as <c>To</c>; the new set no longer has <c>From</c>; <c>To</c> is not another
+        /// current listener (no swaps or merges); and no listener is named by two renames. A rename whose <c>From</c>
+        /// and <c>To</c> are identical changes nothing and is not reported. Issues about a rename's target point at the
+        /// target's <c>Id</c> field (<c>Listeners.Http[i].Id</c>) when it is in the new set, else at
+        /// <c>ListenerRenames[i]</c>.
+        /// </summary>
+        /// <param name="current">The listeners in effect before the update; null is treated as none.</param>
+        /// <param name="incoming">The listeners the update sets; null when the update has no <c>Listeners</c> section.</param>
+        /// <param name="renames">Renames; null or empty returns no issues.</param>
+        /// <returns>Errors. Never null.</returns>
+        public static List<ListenerValidationIssue> ValidateRenames(ListenersSettings? current, ListenersSettings? incoming, IReadOnlyList<Models.ListenerRename>? renames)
+        {
+            List<ListenerValidationIssue> issues = new List<ListenerValidationIssue>();
+            if (renames == null || renames.Count == 0) return issues;
+            if (incoming == null)
+            {
+                issues.Add(new ListenerValidationIssue(
+                    CodeRenameWithoutListeners,
+                    "ListenerRenames needs the Listeners section that holds the renamed listeners.",
+                    null,
+                    "ListenerRenames"));
+                return issues;
+            }
+
+            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < renames.Count; i++)
+            {
+                Models.ListenerRename? rename = renames[i];
+                string path = "ListenerRenames[" + i + "]";
+                if (rename == null || !IsValidId(rename.From) || !IsValidId(rename.To))
+                {
+                    issues.Add(new ListenerValidationIssue(
+                        CodeRenameInvalid,
+                        path + " needs a From and a To of 1 to 64 letters, digits, '-', or '_'.",
+                        rename?.To,
+                        path));
+                    continue;
+                }
+                if (String.Equals(rename.From, rename.To, StringComparison.Ordinal)) continue;
+
+                string? targetPath = FindListenerPath(incoming, rename.To, out bool targetIsTcp);
+                string field = targetPath != null ? targetPath + ".Id" : path;
+                bool caseOnly = String.Equals(rename.From, rename.To, StringComparison.OrdinalIgnoreCase);
+
+                if (!seen.Add(rename.From) || (!caseOnly && !seen.Add(rename.To)))
+                {
+                    issues.Add(new ListenerValidationIssue(
+                        CodeRenameDuplicate,
+                        path + " renames '" + rename.From + "' to '" + rename.To + "', but another rename already names one of them.",
+                        rename.To,
+                        field));
+                    continue;
+                }
+
+                string? sourcePath = FindListenerPath(current, rename.From, out bool sourceIsTcp);
+                if (sourcePath == null)
+                {
+                    issues.Add(new ListenerValidationIssue(
+                        CodeRenameUnknown,
+                        path + " renames listener '" + rename.From + "', which is not a configured listener.",
+                        rename.To,
+                        field));
+                    continue;
+                }
+                if (targetPath == null)
+                {
+                    issues.Add(new ListenerValidationIssue(
+                        CodeRenameTargetMissing,
+                        path + " renames '" + rename.From + "' to '" + rename.To + "', but Listeners has no listener '" + rename.To + "'.",
+                        rename.To,
+                        field));
+                    continue;
+                }
+                if (!caseOnly && FindListenerPath(incoming, rename.From, out bool _) != null)
+                {
+                    issues.Add(new ListenerValidationIssue(
+                        CodeRenameSourceKept,
+                        path + " renames '" + rename.From + "' to '" + rename.To + "', but Listeners still has a listener '" + rename.From + "'.",
+                        rename.To,
+                        field));
+                    continue;
+                }
+                if (!caseOnly && FindListenerPath(current, rename.To, out bool _) != null)
+                {
+                    issues.Add(new ListenerValidationIssue(
+                        CodeRenameTargetExists,
+                        path + " renames '" + rename.From + "' to '" + rename.To + "', which is already a configured listener; a rename cannot swap or merge listeners.",
+                        rename.To,
+                        field));
+                    continue;
+                }
+                if (sourceIsTcp != targetIsTcp)
+                {
+                    issues.Add(new ListenerValidationIssue(
+                        CodeRenameTypeChanged,
+                        path + " renames " + (sourceIsTcp ? "TCP" : "HTTP") + " listener '" + rename.From + "' to " + (targetIsTcp ? "TCP" : "HTTP")
+                            + " listener '" + rename.To + "'; a rename keeps the listener's type.",
+                        rename.To,
+                        field));
+                }
+            }
+
+            return issues;
+        }
+
+        /// <summary>
         /// Check whether two bind addresses overlap: equal (ignoring case and IPv6 brackets, with <c>localhost</c> as
         /// <c>127.0.0.1</c>), or either is a wildcard (<c>*</c>, <c>+</c>, <c>0.0.0.0</c>, <c>::</c>).
         /// </summary>
@@ -299,6 +459,27 @@ namespace Switchboard.Core.Settings
         #endregion
 
         #region Private-Methods
+
+        // The path of the listener with this identifier (compared without regard to case), or null.
+        private static string? FindListenerPath(ListenersSettings? listeners, string id, out bool isTcp)
+        {
+            isTcp = false;
+            if (listeners == null) return null;
+            for (int i = 0; i < listeners.Http.Count; i++)
+            {
+                if (listeners.Http[i] != null && String.Equals(listeners.Http[i].Id?.Trim(), id, StringComparison.OrdinalIgnoreCase))
+                    return "Listeners.Http[" + i + "]";
+            }
+            for (int i = 0; i < listeners.Tcp.Count; i++)
+            {
+                if (listeners.Tcp[i] != null && String.Equals(listeners.Tcp[i].Id?.Trim(), id, StringComparison.OrdinalIgnoreCase))
+                {
+                    isTcp = true;
+                    return "Listeners.Tcp[" + i + "]";
+                }
+            }
+            return null;
+        }
 
         private static void CheckId(string? id, string path, Dictionary<string, string> ids, List<ListenerValidationIssue> issues)
         {
