@@ -143,3 +143,53 @@
     grid-row: 2;
   }
 }
+
+/* A chart that states a measurement is not available in this version (AN-65 client setup, AD19). */
+.sb-an-notice {
+  margin: 0;
+  padding: var(--spacing-4);
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-md);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+  line-height: 1.5;
+}
+
+/* AN-33 slow request details. */
+.sb-an-slow-detail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--spacing-2);
+  margin: 0;
+}
+
+.sb-an-slow-detail__row {
+  display: grid;
+  grid-template-columns: minmax(8rem, 12rem) minmax(0, 1fr);
+  gap: var(--spacing-3);
+}
+
+.sb-an-slow-detail__row dt {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.sb-an-slow-detail__row dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.sb-an-slow-detail__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-3);
+  align-items: center;
+  margin-top: var(--spacing-4);
+}
+
+@media (max-width: 480px) {
+  .sb-an-slow-detail__row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--spacing-1);
+  }
+}

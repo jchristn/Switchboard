@@ -60,6 +60,17 @@ function expand(body) {
   };
 }
 
+/**
+ * Requests of the wave B panels on the Errors and Latency views (AN-16, AN-23, AN-28, AN-33), which this recording
+ * predates; WaveBPanels.real.test.jsx replays them from their own recording.
+ */
+const WAVE_B = (path, params) =>
+  path === '/analytics/slow-requests' ||
+  params.get('metric') === 'counter' && /^Timeouts|^CorsPreflights$/.test(params.get('counter') ?? '') ||
+  (path === '/analytics/breakdown' && ['overhead', 'origin'].includes(params.get('latency'))) ||
+  (params.get('latency') === 'overhead' && params.get('percentiles') === 'p50,p95,p99,p999,avg') ||
+  (params.get('source') ?? '').startsWith('NoRoute,Blocked');
+
 function installFetch() {
   const unanswered = [];
   global.fetch = vi.fn(async (url) => {
@@ -67,6 +78,7 @@ function installFetch() {
     const path = parsed.pathname.replace('/_sb/v1.0', '');
     const answer = ANSWERS.get(keyOf(path, parsed.searchParams));
     if (!answer) {
+      if (WAVE_B(path, parsed.searchParams)) return new Response('{"Error":"NotFound","StatusCode":404}', { status: 404, headers: { 'Content-Type': 'application/json' } });
       unanswered.push(`${path}?${parsed.searchParams.toString()}`);
       return new Response('{"Error":"NotFound","StatusCode":404}', { status: 404, headers: { 'Content-Type': 'application/json' } });
     }
@@ -153,9 +165,10 @@ describe('HTTP panels against recorded server answers', () => {
     await chart(t('analytics.http.setup.originTitle'));
     const reuse = await chart(t('analytics.http.setup.reuseTitle'));
     expect(within(reuse).getByText(/new and .* reused/)).toBeInTheDocument();
-    // This server build does not time client TLS or the first request yet: the chart says nothing was measured.
+    // Client TLS and accept-to-first-request are not measured in this version (AD19): the chart says so plainly.
     const client = screen.getByRole('figure', { name: t('analytics.http.setup.clientTitle') });
-    expect(within(client).getByText(t('analytics.http.setup.none'))).toBeInTheDocument();
+    expect(within(client).getByText(t('analytics.http.setup.clientNotMeasured'))).toBeInTheDocument();
+    expect(within(client).queryByText(t('analytics.http.setup.none'))).toBeNull();
     expect(unanswered).toEqual([]);
   });
 
