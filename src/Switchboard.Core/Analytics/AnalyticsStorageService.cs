@@ -678,6 +678,17 @@ namespace Switchboard.Core.Analytics
                 if (best == null || !best.IsReady) return;
                 m.FreeDiskBytes = best.AvailableFreeSpace;
                 m.DiskBytes = best.TotalSize;
+
+                // On Linux, .NET scales block counts by f_bsize, which is not the block unit when it differs from
+                // f_frsize (Docker Desktop's file sharing reports a 1 MiB f_bsize with 4 KiB blocks, so free space
+                // came out 256 times too large). statvfs with f_frsize is the correct reading.
+                string? directory = Path.GetDirectoryName(full);
+                if (OperatingSystem.IsLinux() && !String.IsNullOrEmpty(directory)
+                    && LinuxStatvfs.TryRead(directory, out long free, out long total))
+                {
+                    m.FreeDiskBytes = free;
+                    m.DiskBytes = total;
+                }
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException || e is NotSupportedException || e is System.Security.SecurityException)
             {
