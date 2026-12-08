@@ -44,7 +44,7 @@ namespace Switchboard.Core.Database
             + "origin_identifier, counter_value";
 
         private const string DimensionColumns = "bucket_minutes, bucket_start_utc, instance_id, kind, listener_id, endpoint_identifier, tcp_endpoint_identifier, "
-            + "origin_identifier, dimension_value, request_count";
+            + "origin_identifier, dimension_value, request_count, success_count, client_error_count, server_error_count";
 
         private readonly Func<DateTime, object> _Timestamp;
         private readonly Action<DbParameter, object> _Configure;
@@ -123,10 +123,15 @@ namespace Switchboard.Core.Database
                 await InsertAsync(cmd, "analytics_counters", CounterColumns, rows, token).ConfigureAwait(false);
 
                 rows.Clear();
-                foreach (KeyValuePair<AnalyticsCounterKey, long> kvp in bucket.Rollups.Dimensions)
+                foreach (KeyValuePair<AnalyticsCounterKey, AnalyticsDimensionCount> kvp in bucket.Rollups.Dimensions)
                 {
                     AnalyticsCounterKey k = kvp.Key;
-                    rows.Add(new object?[] { bucket.BucketMinutes, start, instanceId, k.Name, k.Listener, k.Endpoint, k.TcpEndpoint, k.Origin, k.Value ?? "", kvp.Value });
+                    AnalyticsDimensionCount c = kvp.Value;
+                    rows.Add(new object?[]
+                    {
+                        bucket.BucketMinutes, start, instanceId, k.Name, k.Listener, k.Endpoint, k.TcpEndpoint, k.Origin, k.Value ?? "", c.Count,
+                        c.SuccessCount, c.ClientErrorCount, c.ServerErrorCount
+                    });
                 }
                 await InsertAsync(cmd, "analytics_dimension_counts", DimensionColumns, rows, token).ConfigureAwait(false);
             }
@@ -249,7 +254,7 @@ namespace Switchboard.Core.Database
                         {
                             AnalyticsStoredBucket bucket = BucketFor(buckets, reader);
                             AnalyticsCounterKey key = new AnalyticsCounterKey(Text(reader, 3) ?? "", Text(reader, 4), Text(reader, 5), Text(reader, 6), Text(reader, 7), Text(reader, 8));
-                            bucket.Rollups.AddDimension(key, Int64(reader, 9));
+                            bucket.Rollups.AddDimension(key, Int64(reader, 9), Int64(reader, 10), Int64(reader, 11), Int64(reader, 12));
                         }
                     }
                 }

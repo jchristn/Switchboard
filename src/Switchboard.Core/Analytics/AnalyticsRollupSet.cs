@@ -30,9 +30,9 @@ namespace Switchboard.Core.Analytics
         public Dictionary<AnalyticsCounterKey, long> Counters { get; } = new Dictionary<AnalyticsCounterKey, long>();
 
         /// <summary>
-        /// Dimension counts by key.
+        /// Dimension counts by key: requests, and requests by status class.
         /// </summary>
-        public Dictionary<AnalyticsCounterKey, long> Dimensions { get; } = new Dictionary<AnalyticsCounterKey, long>();
+        public Dictionary<AnalyticsCounterKey, AnalyticsDimensionCount> Dimensions { get; } = new Dictionary<AnalyticsCounterKey, AnalyticsDimensionCount>();
 
         /// <summary>
         /// True when nothing is held.
@@ -117,11 +117,30 @@ namespace Switchboard.Core.Analytics
         /// Add to a dimension count.
         /// </summary>
         /// <param name="key">Dimension key.</param>
-        /// <param name="value">Amount.</param>
-        public void AddDimension(AnalyticsCounterKey key, long value)
+        /// <param name="count">Requests.</param>
+        /// <param name="success">Successful requests; 0 by default.</param>
+        /// <param name="clientError">Client errors; 0 by default.</param>
+        /// <param name="serverError">Server errors; 0 by default.</param>
+        public void AddDimension(AnalyticsCounterKey key, long count, long success = 0, long clientError = 0, long serverError = 0)
         {
-            Dimensions.TryGetValue(key, out long current);
-            Dimensions[key] = current + value;
+            if (!Dimensions.TryGetValue(key, out AnalyticsDimensionCount? current))
+            {
+                current = new AnalyticsDimensionCount();
+                Dimensions[key] = current;
+            }
+            current.Add(count, success, clientError, serverError);
+        }
+
+        /// <summary>
+        /// Add to a dimension count (the argument is copied, never kept).
+        /// </summary>
+        /// <param name="key">Dimension key.</param>
+        /// <param name="value">Counts to add.</param>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="value"/> is null.</exception>
+        public void AddDimension(AnalyticsCounterKey key, AnalyticsDimensionCount value)
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            AddDimension(key, value.Count, value.SuccessCount, value.ClientErrorCount, value.ServerErrorCount);
         }
 
         /// <summary>
@@ -135,46 +154,47 @@ namespace Switchboard.Core.Analytics
             foreach (AnalyticsSeriesRollup rollup in other.Series.Values) Add(rollup);
             foreach (AnalyticsSetupRollup rollup in other.Setup.Values) Add(rollup);
             foreach (KeyValuePair<AnalyticsCounterKey, long> kvp in other.Counters) AddCounter(kvp.Key, kvp.Value);
-            foreach (KeyValuePair<AnalyticsCounterKey, long> kvp in other.Dimensions) AddDimension(kvp.Key, kvp.Value);
+            foreach (KeyValuePair<AnalyticsCounterKey, AnalyticsDimensionCount> kvp in other.Dimensions) AddDimension(kvp.Key, kvp.Value);
         }
 
         /// <summary>
         /// Keep at most <see cref="AnalyticsDimensionKinds.Cap"/> values per dimension kind, listener, endpoint, TCP
         /// endpoint, and origin: the highest counts stay (ties by value, ordinal), the rest are added to
-        /// <c>(other)</c>, so the counts still add up. A stored bucket is capped before it is written.
+        /// <c>(other)</c> with their status counts, so the counts still add up. A stored bucket is capped before it is
+        /// written.
         /// </summary>
         /// <returns>Number of values folded into <c>(other)</c>.</returns>
         public int CapDimensions()
         {
-            Dictionary<AnalyticsCounterKey, List<KeyValuePair<AnalyticsCounterKey, long>>> groups = new Dictionary<AnalyticsCounterKey, List<KeyValuePair<AnalyticsCounterKey, long>>>();
-            foreach (KeyValuePair<AnalyticsCounterKey, long> kvp in Dimensions)
+            Dictionary<AnalyticsCounterKey, List<KeyValuePair<AnalyticsCounterKey, AnalyticsDimensionCount>>> groups = new Dictionary<AnalyticsCounterKey, List<KeyValuePair<AnalyticsCounterKey, AnalyticsDimensionCount>>>();
+            foreach (KeyValuePair<AnalyticsCounterKey, AnalyticsDimensionCount> kvp in Dimensions)
             {
                 AnalyticsCounterKey k = kvp.Key;
                 AnalyticsCounterKey group = new AnalyticsCounterKey(k.Name, k.Listener, k.Endpoint, k.TcpEndpoint, k.Origin, null);
-                if (!groups.TryGetValue(group, out List<KeyValuePair<AnalyticsCounterKey, long>>? list))
+                if (!groups.TryGetValue(group, out List<KeyValuePair<AnalyticsCounterKey, AnalyticsDimensionCount>>? list))
                 {
-                    list = new List<KeyValuePair<AnalyticsCounterKey, long>>();
+                    list = new List<KeyValuePair<AnalyticsCounterKey, AnalyticsDimensionCount>>();
                     groups[group] = list;
                 }
                 list.Add(kvp);
             }
 
             int folded = 0;
-            foreach (KeyValuePair<AnalyticsCounterKey, List<KeyValuePair<AnalyticsCounterKey, long>>> group in groups)
+            foreach (KeyValuePair<AnalyticsCounterKey, List<KeyValuePair<AnalyticsCounterKey, AnalyticsDimensionCount>>> group in groups)
             {
                 int cap = AnalyticsDimensionKinds.Cap(group.Key.Name);
-                List<KeyValuePair<AnalyticsCounterKey, long>> values = group.Value;
+                List<KeyValuePair<AnalyticsCounterKey, AnalyticsDimensionCount>> values = group.Value;
                 int named = 0;
-                foreach (KeyValuePair<AnalyticsCounterKey, long> v in values)
+                foreach (KeyValuePair<AnalyticsCounterKey, AnalyticsDimensionCount> v in values)
                 {
                     if (!String.Equals(v.Key.Value, AnalyticsSeriesKey.Other, StringComparison.Ordinal)) named++;
                 }
                 if (named <= cap) continue;
 
-                values.Sort((a, b) => a.Value != b.Value ? b.Value.CompareTo(a.Value) : String.CompareOrdinal(a.Key.Value, b.Key.Value));
-                long moved = 0;
+                values.Sort((a, b) => a.Value.Count != b.Value.Count ? b.Value.Count.CompareTo(a.Value.Count) : String.CompareOrdinal(a.Key.Value, b.Key.Value));
+                AnalyticsDimensionCount moved = new AnalyticsDimensionCount();
                 int kept = 0;
-                foreach (KeyValuePair<AnalyticsCounterKey, long> v in values)
+                foreach (KeyValuePair<AnalyticsCounterKey, AnalyticsDimensionCount> v in values)
                 {
                     if (String.Equals(v.Key.Value, AnalyticsSeriesKey.Other, StringComparison.Ordinal)) continue;
                     if (kept < cap)
@@ -183,7 +203,7 @@ namespace Switchboard.Core.Analytics
                         continue;
                     }
                     Dimensions.Remove(v.Key);
-                    moved += v.Value;
+                    moved.Add(v.Value);
                     folded++;
                 }
                 AnalyticsCounterKey g = group.Key;

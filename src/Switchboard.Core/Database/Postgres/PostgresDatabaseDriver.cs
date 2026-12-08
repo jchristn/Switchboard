@@ -570,7 +570,10 @@ namespace Switchboard.Core.Database.Postgres
                     tcp_endpoint_identifier VARCHAR(255),
                     origin_identifier VARCHAR(255),
                     dimension_value VARCHAR(255) NOT NULL,
-                    request_count BIGINT NOT NULL
+                    request_count BIGINT NOT NULL,
+                    success_count BIGINT NOT NULL DEFAULT 0,
+                    client_error_count BIGINT NOT NULL DEFAULT 0,
+                    server_error_count BIGINT NOT NULL DEFAULT 0
                 );
 
                 -- Analytics instances (v7.0.0, F7): last flush of each instance writing to this database
@@ -659,6 +662,11 @@ namespace Switchboard.Core.Database.Postgres
 
             // Analytics rollups made before peak concurrency was stored (v7.0.0 development databases).
             await AddColumnIfNotExistsAsync("analytics_rollups", "peak_concurrent", "BIGINT NOT NULL DEFAULT 0", token).ConfigureAwait(false);
+
+            // Dimension counts made before status was kept per value (v7.0.0 development databases): 0 in every class.
+            await AddColumnIfNotExistsAsync("analytics_dimension_counts", "success_count", "BIGINT NOT NULL DEFAULT 0", token).ConfigureAwait(false);
+            await AddColumnIfNotExistsAsync("analytics_dimension_counts", "client_error_count", "BIGINT NOT NULL DEFAULT 0", token).ConfigureAwait(false);
+            await AddColumnIfNotExistsAsync("analytics_dimension_counts", "server_error_count", "BIGINT NOT NULL DEFAULT 0", token).ConfigureAwait(false);
         }
 
         /// <inheritdoc />

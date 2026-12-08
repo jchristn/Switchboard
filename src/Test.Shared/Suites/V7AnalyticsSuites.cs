@@ -289,7 +289,7 @@ namespace Test.Shared
                     recorder.RecordSetup(new AnalyticsSetupKey(LatencyKindEnum.OriginConnect, null, null, "o1", null, null, null), 750);
                     recorder.RecordSetupUnmeasured(new AnalyticsSetupKey(LatencyKindEnum.OriginConnect, null, null, "o1", null, null, null));
                     recorder.AddCounter(new AnalyticsCounterKey(AnalyticsCounterNames.OriginConnectionsReused, null, null, null, "o1"), 2);
-                    recorder.AddDimension(new AnalyticsCounterKey(AnalyticsDimensionKinds.GrpcStatus, "default", "ep", null, null, "14"));
+                    recorder.AddDimension(new AnalyticsCounterKey(AnalyticsDimensionKinds.GrpcStatus, "default", "ep", null, null, "14"), AnalyticsClassifier.GrpcStatusClass(14));
                     Check.True(await flush.FlushAsync().ConfigureAwait(false), "flushed");
 
                     foreach (int tier in AnalyticsTiers.Minutes)
@@ -311,6 +311,8 @@ namespace Test.Shared
                         Check.Equal(1L, setup.Unmeasured, "setup unmeasured");
                         Check.Equal(2L, b.Rollups.Counters.Values.Single(), "counter");
                         Check.Equal("14", b.Rollups.Dimensions.Keys.Single().Value, "gRPC status");
+                        Check.Equal(1L, b.Rollups.Dimensions.Values.Single().ServerErrorCount, "gRPC status error stored, tier " + tier);
+                        Check.Equal(0L, b.Rollups.Dimensions.Values.Single().SuccessCount, "no success, tier " + tier);
                     }
 
                     List<AnalyticsInstanceInfo> instances = await db.Driver.ReadAnalyticsInstancesAsync().ConfigureAwait(false);
@@ -438,6 +440,75 @@ namespace Test.Shared
                     finally
                     {
                         second.Dispose();
+                    }
+                }),
+
+                DbCase(s, "DimensionStatusCounts", "Dimension counts keep requests by status class in every tier, and merge across instances", async db =>
+                {
+                    Clock clock = new Clock(_Base);
+                    IDatabaseDriver second = await db.OpenDriverAsync().ConfigureAwait(false);
+                    try
+                    {
+                        AnalyticsRecorder ra = new AnalyticsRecorder(new AnalyticsSettings());
+                        AnalyticsRecorder rb = new AnalyticsRecorder(new AnalyticsSettings());
+                        AnalyticsFlushService a = Flusher(db.Driver, ra, "node-a", clock);
+                        AnalyticsFlushService b = Flusher(second, rb, "node-b", clock);
+                        for (int i = 0; i < 3; i++) ra.AddSketch(AnalyticsDimensionKinds.Host, "default", "ep", "api.example", StatusClassEnum.Success);
+                        ra.AddSketch(AnalyticsDimensionKinds.Host, "default", "ep", "api.example", StatusClassEnum.ServerError);
+                        for (int i = 0; i < 2; i++) rb.AddSketch(AnalyticsDimensionKinds.Host, "default", "ep", "api.example", StatusClassEnum.ClientError);
+                        ra.AddDimension(new AnalyticsCounterKey(AnalyticsDimensionKinds.GrpcStatus, "default", "ep", null, null, "5"), StatusClassEnum.ClientError);
+                        await a.FlushAsync().ConfigureAwait(false);
+                        clock.Now = _Base.AddMinutes(1);
+                        ra.AddSketch(AnalyticsDimensionKinds.Host, "default", "ep", "api.example", StatusClassEnum.Success);
+                        await a.FlushAsync().ConfigureAwait(false);
+                        await b.FlushAsync().ConfigureAwait(false);
+
+                        foreach (int tier in AnalyticsTiers.Minutes)
+                        {
+                            AnalyticsRollupSet merged = new AnalyticsRollupSet();
+                            foreach (AnalyticsStoredBucket bucket in await db.Driver.ReadAnalyticsBucketsAsync(Window(tier)).ConfigureAwait(false)) merged.Merge(bucket.Rollups);
+                            AnalyticsDimensionCount host = merged.Dimensions.Single(k => k.Key.Name == AnalyticsDimensionKinds.Host).Value;
+                            Check.Equal(7L, host.Count, "host count, tier " + tier);
+                            Check.Equal(4L, host.SuccessCount, "host successes, tier " + tier);
+                            Check.Equal(2L, host.ClientErrorCount, "host client errors from node-b, tier " + tier);
+                            Check.Equal(1L, host.ServerErrorCount, "host server errors, tier " + tier);
+                            AnalyticsDimensionCount grpc = merged.Dimensions.Single(k => k.Key.Name == AnalyticsDimensionKinds.GrpcStatus).Value;
+                            Check.Equal(1L, grpc.ClientErrorCount, "gRPC NOT_FOUND, tier " + tier);
+                        }
+                    }
+                    finally
+                    {
+                        second.Dispose();
+                    }
+                }),
+
+                DbCase(s, "DimensionStatusMigration", "A dimension table without the status columns gains them once; its rows keep their totals with zero by status", async db =>
+                {
+                    Clock clock = new Clock(_Base);
+                    AnalyticsRecorder recorder = new AnalyticsRecorder(new AnalyticsSettings());
+                    AnalyticsFlushService flush = Flusher(db.Driver, recorder, "node-a", clock);
+                    for (int i = 0; i < 4; i++) recorder.AddSketch(AnalyticsDimensionKinds.Host, "default", "ep", "api.example", StatusClassEnum.ServerError);
+                    await flush.FlushAsync().ConfigureAwait(false);
+                    string[] columns = new string[] { "success_count", "client_error_count", "server_error_count" };
+                    foreach (string column in columns) await db.ExecuteRawAsync("ALTER TABLE analytics_dimension_counts DROP COLUMN " + column).ConfigureAwait(false);
+                    TestDatabaseLease.ClearPools();
+                    Check.Equal(0L, await db.Lease.CountColumnsAsync("analytics_dimension_counts", columns).ConfigureAwait(false), "columns removed");
+
+                    IDatabaseDriver second = db.Lease.CreateDriver();
+                    try
+                    {
+                        await second.OpenAsync().ConfigureAwait(false);
+                        await second.InitializeSchemaAsync().ConfigureAwait(false);
+                        await second.InitializeSchemaAsync().ConfigureAwait(false);
+                        Check.Equal(3L, await db.Lease.CountColumnsAsync("analytics_dimension_counts", columns).ConfigureAwait(false), "columns added once");
+                        AnalyticsDimensionCount old = (await second.ReadAnalyticsBucketsAsync(Window(1)).ConfigureAwait(false)).Single().Rollups.Dimensions.Values.Single();
+                        Check.Equal(4L, old.Count, "total kept");
+                        Check.Equal(0L, old.SuccessCount + old.ClientErrorCount + old.ServerErrorCount, "zero by status");
+                    }
+                    finally
+                    {
+                        second.Dispose();
+                        TestDatabaseLease.ClearPools();
                     }
                 })
             };

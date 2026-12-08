@@ -2799,22 +2799,24 @@
                 recorder.Record(key, totalUs, ttfbUs, originUs, overheadUs, bytesIn, bytesOut, m.Concurrent);
 
                 string endpointId = endpoint?.Identifier ?? Switchboard.Core.Analytics.AnalyticsSeriesKey.None;
+                Switchboard.Core.Models.Analytics.StatusClassEnum statusClass = key.StatusClass;
                 if (m.GrpcStatus >= 0)
                 {
                     recorder.AddDimension(new Switchboard.Core.Analytics.AnalyticsCounterKey(
-                        Switchboard.Core.Analytics.AnalyticsDimensionKinds.GrpcStatus, facts.ListenerId, endpointId, null, null, GrpcStatusName(m.GrpcStatus)));
+                        Switchboard.Core.Analytics.AnalyticsDimensionKinds.GrpcStatus, facts.ListenerId, endpointId, null, null, GrpcStatusName(m.GrpcStatus)),
+                        Switchboard.Core.Analytics.AnalyticsClassifier.GrpcStatusClass(m.GrpcStatus));
                 }
                 if (status >= 100 && status < _StatusCodeValues.Length)
                 {
                     recorder.AddDimension(new Switchboard.Core.Analytics.AnalyticsCounterKey(
-                        Switchboard.Core.Analytics.AnalyticsDimensionKinds.StatusCode, facts.ListenerId, endpointId, null, null, _StatusCodeValues[status]));
+                        Switchboard.Core.Analytics.AnalyticsDimensionKinds.StatusCode, facts.ListenerId, endpointId, null, null, _StatusCodeValues[status]), statusClass);
                 }
-                recorder.AddSketch(Switchboard.Core.Analytics.AnalyticsDimensionKinds.Host, facts.ListenerId, endpointId, facts.Host);
+                recorder.AddSketch(Switchboard.Core.Analytics.AnalyticsDimensionKinds.Host, facts.ListenerId, endpointId, facts.Host, statusClass);
                 if (recorder.CaptureClients)
                 {
-                    recorder.AddSketch(Switchboard.Core.Analytics.AnalyticsDimensionKinds.ClientIp, facts.ListenerId, endpointId, facts.ClientIp);
-                    recorder.AddSketch(Switchboard.Core.Analytics.AnalyticsDimensionKinds.UserAgent, facts.ListenerId, endpointId, Switchboard.Core.Analytics.AnalyticsClassifier.UserAgentProduct(ctx.Request.Useragent));
-                    recorder.AddSketch(Switchboard.Core.Analytics.AnalyticsDimensionKinds.Credential, facts.ListenerId, endpointId, facts.Identity);
+                    recorder.AddSketch(Switchboard.Core.Analytics.AnalyticsDimensionKinds.ClientIp, facts.ListenerId, endpointId, facts.ClientIp, statusClass);
+                    recorder.AddSketch(Switchboard.Core.Analytics.AnalyticsDimensionKinds.UserAgent, facts.ListenerId, endpointId, Switchboard.Core.Analytics.AnalyticsClassifier.UserAgentProduct(ctx.Request.Useragent), statusClass);
+                    recorder.AddSketch(Switchboard.Core.Analytics.AnalyticsDimensionKinds.Credential, facts.ListenerId, endpointId, facts.Identity, statusClass);
                 }
 
                 long largeBody = recorder.LargeBodyThresholdBytes;

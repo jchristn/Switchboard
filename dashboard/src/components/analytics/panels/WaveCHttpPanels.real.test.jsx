@@ -6,7 +6,11 @@
 // responses and a gzip request body, 2 to 5 MiB downloads and 3 MiB uploads over a 1 MiB
 // `LargeBodyThresholdBytes`, server-sent event streams of five events, and gRPC calls (OK, NOT_FOUND,
 // FAILED_PRECONDITION) through the gRPC test origin. All-zero buckets were dropped from the file and are rebuilt
-// here from `PointCount` and `ZeroPoint`.
+// here from `PointCount` and `ZeroPoint`. That server kept no status per host or client value, as rows stored before
+// v7 kept status per value still read. test/fixtures/analytics/http/sketch-status-hour.json holds the four sketch
+// breakdowns (host, clientIp, userAgent, credential) of a later server that keeps it, recorded after traffic with
+// four Host headers and User-Agents: origin 200s and 404s, unrouted 400s, 502s from a dead origin, and the
+// `billing-batch` API key with a wrong key's 401s.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -38,12 +42,20 @@ function keyOf(path, params) {
   return `${path}?${new URLSearchParams(entries).toString()}`;
 }
 
-const ANSWERS = new Map(
-  Object.entries(RECORDED).map(([key, answer]) => {
-    const [path, search] = key.split('?');
-    return [keyOf(path, new URLSearchParams(search || '')), answer];
-  })
-);
+const SKETCH_STATUS = JSON.parse(readFileSync(resolve(process.cwd(), 'src/test/fixtures/analytics/http/sketch-status-hour.json'), 'utf8'));
+
+/** Recorded answers by lookup key. */
+function answerMap(recorded) {
+  return new Map(
+    Object.entries(recorded).map(([key, answer]) => {
+      const [path, search] = key.split('?');
+      return [keyOf(path, new URLSearchParams(search || '')), answer];
+    })
+  );
+}
+
+const ANSWERS = answerMap(RECORDED);
+const WITH_STATUS = new Map([...ANSWERS, ...answerMap(SKETCH_STATUS)]);
 
 /** Put back the all-zero buckets the recording left out. */
 function expand(body) {
@@ -68,12 +80,12 @@ function expand(body) {
 const answerOf = (path, query) => ANSWERS.get(keyOf(path, new URLSearchParams(query)))?.body;
 const HTTP = 'Http11,Http2,Http3,WebSocket,Sse,Grpc';
 
-function installFetch() {
+function installFetch(answers = ANSWERS) {
   const unanswered = [];
   global.fetch = vi.fn(async (url) => {
     const parsed = new URL(url);
     const path = parsed.pathname.replace('/_sb/v1.0', '');
-    const answer = ANSWERS.get(keyOf(path, parsed.searchParams));
+    const answer = answers.get(keyOf(path, parsed.searchParams));
     if (!answer) {
       unanswered.push(`${path}?${parsed.searchParams.toString()}`);
       return new Response('{"Error":"NotFound","StatusCode":404}', { status: 404, headers: { 'Content-Type': 'application/json' } });
@@ -118,7 +130,7 @@ describe('wave C HTTP panels against recorded server answers', () => {
     await within(hosts).findByText('shop.example.test');
     expect(within(hosts).getByText('api.example.test')).toBeInTheDocument();
     expect(within(hosts).queryByText(/api\.example\.test:/)).toBeNull();
-    // The server counts no status per sketch value, so no column of zeros is shown.
+    // This recording has no status per sketch value, so no column of zeros is shown.
     expect(within(hosts).queryByRole('columnheader', { name: t('analyticsSurfaces.columns.errors') })).toBeNull();
 
     const clients = screen.getByRole('figure', { name: t('analyticsBreakdowns.clients.title') });
@@ -127,6 +139,31 @@ describe('wave C HTTP panels against recorded server answers', () => {
     for (const product of ['Mozilla', 'okhttp', 'grpc-go', 'curl']) expect(await within(clients).findByText(product)).toBeInTheDocument();
     fireEvent.click(within(clients).getByRole('radio', { name: t('analyticsBreakdowns.clients.credential') }));
     await within(clients).findByText('billing-batch');
+    expect(unanswered).toEqual([]);
+  });
+
+  it('AN-43 and AN-49 on Hotspots: error columns with the counts a server keeping status per value answers', async () => {
+    unanswered = installFetch(WITH_STATUS);
+    renderAt('/dashboard/analytics/hotspots?range=hour');
+    const hosts = await screen.findByRole('figure', { name: t('analyticsBreakdowns.hosts.title') });
+    const cells = (row) => [...row.querySelectorAll('td')].map((cell) => cell.textContent);
+    const legacy = (await within(hosts).findByText('legacy.example.test')).closest('tr');
+    expect(within(hosts).getByRole('columnheader', { name: t('analyticsSurfaces.columns.errors') })).toBeInTheDocument();
+    expect(within(hosts).getByRole('columnheader', { name: t('analyticsSurfaces.columns.errorRate') })).toBeInTheDocument();
+    // Value, requests, share, errors, error rate. 8 unrouted requests (400) and 8 answered 502 by a dead origin.
+    expect(cells(legacy).slice(3)).toEqual(['16', '100%']);
+    // 6 of 66 answered 404 by the origin.
+    expect(cells(within(hosts).getByText('shop.example.test').closest('tr'))[3]).toBe('6');
+
+    const clients = screen.getByRole('figure', { name: t('analyticsBreakdowns.clients.title') });
+    await within(clients).findByText('127.0.0.1');
+    expect(within(clients).getByRole('columnheader', { name: t('analyticsSurfaces.columns.errors') })).toBeInTheDocument();
+    expect(cells(within(clients).getByText('127.0.0.1').closest('tr'))[3]).toBe('41');
+    fireEvent.click(within(clients).getByRole('radio', { name: t('analyticsBreakdowns.clients.userAgent') }));
+    expect(cells((await within(clients).findByText('curl')).closest('tr')).slice(3)).toEqual(['16', '100%']);
+    fireEvent.click(within(clients).getByRole('radio', { name: t('analyticsBreakdowns.clients.credential') }));
+    // Four 404s through the key; the wrong key's 401s authenticated no credential.
+    expect(cells((await within(clients).findByText('billing-batch')).closest('tr'))[3]).toBe('4');
     expect(unanswered).toEqual([]);
   });
 

@@ -4,7 +4,8 @@
 // sketch of 32 values per listener and bucket, so the counts are estimates (`Estimated: true`) and the chart says
 // so. Client identities are personal data: with `Analytics.CaptureClients` off the breakdown answers
 // `Applicable: false` and the chart says capture is off instead of showing an empty table. Error columns appear
-// only when the server counted status per value (statusCounted). Request History has
+// when the rows carry status per value (statusCounted): rows stored before the server kept it have only the count.
+// Request History has
 // no host or client filter, so a value narrows nothing; the frame opens the window's records. Modeled on PepperX
 // `HotspotsPanel.jsx` (top clients).
 
@@ -40,9 +41,9 @@ export function sketchRows(breakdown) {
 }
 
 /**
- * Whether a sketch breakdown carries status counts. The contract has them filled, but a server that counts only the
- * values answers zero success and zero errors on every row: then the error columns are left out rather than
- * showing zeros that were never counted.
+ * Whether a sketch breakdown carries status counts. The server fills them, but counts stored before it kept status
+ * per value read back with zero success and zero errors on every row: then the error columns are left out rather
+ * than showing zeros that were never counted.
  */
 export function statusCounted(breakdown) {
   return (breakdown?.rows ?? []).some((row) => (row.successCount ?? 0) + errorCount(row) > 0);

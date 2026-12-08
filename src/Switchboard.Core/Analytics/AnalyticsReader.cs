@@ -265,7 +265,7 @@ namespace Switchboard.Core.Analytics
             }
             if (query.IncludeDimensions)
             {
-                foreach (KeyValuePair<AnalyticsCounterKey, long> kvp in set.Dimensions)
+                foreach (KeyValuePair<AnalyticsCounterKey, AnalyticsDimensionCount> kvp in set.Dimensions)
                 {
                     if (CounterMatches(query, kvp.Key)) result.AddDimension(kvp.Key, kvp.Value);
                 }

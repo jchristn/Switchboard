@@ -644,7 +644,10 @@ namespace Switchboard.Core.Database.Sqlite
                     tcp_endpoint_identifier TEXT,
                     origin_identifier TEXT,
                     dimension_value TEXT NOT NULL,
-                    request_count INTEGER NOT NULL
+                    request_count INTEGER NOT NULL,
+                    success_count INTEGER NOT NULL DEFAULT 0,
+                    client_error_count INTEGER NOT NULL DEFAULT 0,
+                    server_error_count INTEGER NOT NULL DEFAULT 0
                 );
 
                 -- Analytics instances (v7.0.0, F7): last flush of each instance writing to this database
@@ -726,6 +729,11 @@ namespace Switchboard.Core.Database.Sqlite
 
             // Analytics rollups made before peak concurrency was stored (v7.0.0 development databases).
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('analytics_rollups') WHERE name='peak_concurrent'", "ALTER TABLE analytics_rollups ADD COLUMN peak_concurrent INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
+
+            // Dimension counts made before status was kept per value (v7.0.0 development databases): 0 in every class.
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('analytics_dimension_counts') WHERE name='success_count'", "ALTER TABLE analytics_dimension_counts ADD COLUMN success_count INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('analytics_dimension_counts') WHERE name='client_error_count'", "ALTER TABLE analytics_dimension_counts ADD COLUMN client_error_count INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('analytics_dimension_counts') WHERE name='server_error_count'", "ALTER TABLE analytics_dimension_counts ADD COLUMN server_error_count INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
         }
 
         /// <inheritdoc />

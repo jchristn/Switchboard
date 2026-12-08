@@ -156,7 +156,7 @@ namespace Switchboard.Core.Analytics
         #region Private-Methods
 
         // groupBy grpcStatus, host, clientIp, userAgent, credential: counts kept per listener and endpoint, outside the
-        // series key. Filters on other dimensions do not apply to them.
+        // series key, with the requests by status class. Filters on other dimensions do not apply to them.
         private async Task BreakdownCountsAsync(AnalyticsQuery q, Window w, DateTime now, AnalyticsBreakdownResponse response, CancellationToken token)
         {
             if (!response.Applicable)
@@ -182,44 +182,70 @@ namespace Switchboard.Core.Analytics
 
             string kind = q.GroupBy.ToString();
             HashSet<string> instances = new HashSet<string>(StringComparer.Ordinal);
-            Dictionary<string, long> groups = new Dictionary<string, long>(StringComparer.Ordinal);
+            Dictionary<string, AnalyticsDimensionCount> groups = new Dictionary<string, AnalyticsDimensionCount>(StringComparer.Ordinal);
             foreach (AnalyticsStoredBucket bucket in buckets)
             {
                 if (!bucket.Rollups.IsEmpty) instances.Add(bucket.InstanceId);
-                foreach (KeyValuePair<AnalyticsCounterKey, long> kvp in bucket.Rollups.Dimensions)
+                foreach (KeyValuePair<AnalyticsCounterKey, AnalyticsDimensionCount> kvp in bucket.Rollups.Dimensions)
                 {
                     if (!String.Equals(kvp.Key.Name, kind, StringComparison.Ordinal)) continue;
                     if (q.Listeners.Count > 0 && !q.Listeners.Any(l => String.Equals(l, kvp.Key.Listener, StringComparison.OrdinalIgnoreCase))) continue;
                     if (!MatchesValue(q.Endpoints, kvp.Key.Endpoint)) continue;
                     string value = q.GroupBy == AnalyticsDimensionEnum.GrpcStatus ? GrpcStatusName(kvp.Key.Value) : (String.IsNullOrEmpty(kvp.Key.Value) ? NoneName : kvp.Key.Value);
-                    groups.TryGetValue(value, out long current);
-                    groups[value] = current + kvp.Value;
+                    if (!groups.TryGetValue(value, out AnalyticsDimensionCount? current))
+                    {
+                        current = new AnalyticsDimensionCount();
+                        groups[value] = current;
+                    }
+                    current.Add(kvp.Value);
                 }
             }
             await FillWindowAsync(response, w, instances, now, token).ConfigureAwait(false);
 
             List<string> ordered = groups.Keys.ToList();
             if (q.OrderBy == AnalyticsOrderByEnum.Value) ordered.Sort(String.CompareOrdinal);
-            else ordered.Sort((a, b) => groups[b] != groups[a] ? groups[b].CompareTo(groups[a]) : String.CompareOrdinal(a, b));
+            else ordered.Sort((a, b) => CompareCounts(a, groups[a], b, groups[b], q.OrderBy));
             response.GroupCount = ordered.Count;
-            response.TotalCount = groups.Values.Sum();
+            response.TotalCount = groups.Values.Sum(g => g.Count);
 
             int shown = Math.Min(ordered.Count, q.Top);
-            for (int i = 0; i < shown; i++)
-            {
-                response.Rows.Add(new AnalyticsBreakdownRow
-                {
-                    Value = ordered[i],
-                    Count = groups[ordered[i]],
-                    SharePercent = Share(groups[ordered[i]], response.TotalCount)
-                });
-            }
+            for (int i = 0; i < shown; i++) response.Rows.Add(BuildCountRow(groups[ordered[i]], ordered[i], response.TotalCount));
             if (ordered.Count > shown)
             {
-                long rest = 0;
-                for (int i = shown; i < ordered.Count; i++) rest += groups[ordered[i]];
-                response.Rows.Add(new AnalyticsBreakdownRow { Value = null, Other = true, Count = rest, SharePercent = Share(rest, response.TotalCount) });
+                AnalyticsDimensionCount rest = new AnalyticsDimensionCount();
+                for (int i = shown; i < ordered.Count; i++) rest.Add(groups[ordered[i]]);
+                response.Rows.Add(BuildCountRow(rest, null, response.TotalCount));
             }
+        }
+
+        // Count breakdowns order by errors and error rate as series breakdowns do; every other ordering is by count.
+        private static int CompareCounts(string aKey, AnalyticsDimensionCount a, string bKey, AnalyticsDimensionCount b, AnalyticsOrderByEnum orderBy)
+        {
+            int cmp = 0;
+            if (orderBy == AnalyticsOrderByEnum.Errors) cmp = b.ErrorCount.CompareTo(a.ErrorCount);
+            else if (orderBy == AnalyticsOrderByEnum.ErrorRate) cmp = Fraction(b.ErrorCount, b.Count).CompareTo(Fraction(a.ErrorCount, a.Count));
+            if (cmp == 0) cmp = b.Count.CompareTo(a.Count);
+            return cmp != 0 ? cmp : String.CompareOrdinal(aKey, bKey);
+        }
+
+        private static double Fraction(long part, long whole)
+        {
+            return whole == 0 ? 0 : (double)part / whole;
+        }
+
+        private static AnalyticsBreakdownRow BuildCountRow(AnalyticsDimensionCount c, string? group, long total)
+        {
+            return new AnalyticsBreakdownRow
+            {
+                Value = group,
+                Other = group == null,
+                Count = c.Count,
+                SharePercent = Share(c.Count, total),
+                SuccessCount = c.SuccessCount,
+                ClientErrorCount = c.ClientErrorCount,
+                ServerErrorCount = c.ServerErrorCount,
+                ErrorRate = Rate(c.ErrorCount, c.Count)
+            };
         }
 
         private static int CompareGroups(string aKey, Agg a, string bKey, Agg b, AnalyticsOrderByEnum orderBy, bool setup)

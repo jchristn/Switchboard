@@ -5,7 +5,7 @@ namespace Switchboard.Core.Analytics
     using System.Threading;
 
     /// <summary>
-    /// The recording handle of one named counter or dimension count: a single interlocked cell.
+    /// The recording handle of one named counter: a single interlocked cell.
     /// </summary>
     public sealed class AnalyticsCounterHandle
     {
