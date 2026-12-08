@@ -61,7 +61,7 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 | R2 | Documentation | | all | Not started |
 | R3 | PepperX validation | E1, E2 | L4, T6 | Not started |
 | G1 | Readiness and graceful shutdown | E6, E13 | L2 | Done (2026-12-07) |
-| H1 | Keep the client's `Host` header | E12 | | Done (2026-12-07); H1.6 open |
+| H1 | Keep the client's `Host` header | E12 | | Done (2026-12-07; H1.6 74b62ff) |
 | H2 | Request history volume controls | | L2 (for H2.2 only) | In progress: H2.4 open |
 | O4 | Origin labels in telemetry | E10 | | Done (2026-12-07, 45163c0) |
 | P1 | PROXY protocol v2 to origins | E5 | T3 | In progress: TCP part done (P1.1, P1.3, P1.4); P1.2 waits on Q10; P1.5 PepperX |
@@ -922,7 +922,7 @@ a PepperX listener bound to a specific host name answers 404.
       still validates its certificate by its own name; WebSocket tunnels honor the setting.
 - [x] H1.5 Send `:scheme https` on the own-TLS HTTP/2 path (today it sends `http`, which Watson accepts but
       Kestrel without `AllowAlternateSchemes` rejects).
-- [ ] H1.6 HTTP/3 together with `PreserveHost` or a `Host` rule (today such an `Http3` origin is reached over
+- [x] H1.6 HTTP/3 together with `PreserveHost` or a `Host` rule (today such an `Http3` origin is reached over
       HTTP/2, with no protocol fallback).
 
 Log:
@@ -940,6 +940,16 @@ Log:
   way to turn that off, so when the `Host` differs on an https origin the request uses a separate pool
   (`OriginHttpClientCache.GetOwnTls`) that opens its own TCP and TLS connection by `ServerName` or `Hostname`.
   Suites `V7Unit_PreserveHost`, `V7Int_PreserveHost`.
+- 2026-12-07: H1.6 merged (74b62ff). A `Host` (rule or `PreserveHost`) whose host name is the origin's TLS name
+  (`Tls.ServerName`, else `Hostname`; port, case, and brackets ignored) uses the origin's default pool, so an `Http3`
+  origin is reached over HTTP/3 with that `Host` as `:authority`. Any other `Host` cannot use HTTP/3: .NET opens
+  QUIC connections with no callback and takes both SNI and `:authority` from `Host` (checked in the .NET 10
+  source). Those requests go as HTTP/2 (HTTP/1.1 too with `ProtocolFallback`), counted in
+  `switchboard_origin_http3_downgrades_total{origin}` and warned at most hourly per origin. With
+  `ProtocolFallback: false` they are still sent as HTTP/2 rather than refused (documented in `POLICIES.md`). The
+  three QUIC cases pass on Linux with libmsquic and skip on macOS. Follow-ups for R2: the metric in the README
+  telemetry paragraph.
+
 
 ### H2. Request history volume controls
 
