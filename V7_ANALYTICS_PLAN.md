@@ -38,14 +38,14 @@ Version numbers are not changed by any item here.
 | ID | Item | Depends on | Status |
 |---|---|---|---|
 | F1 | Recorder: per-minute accumulators and histograms | | Done (a76ffb5); client-side setup timing needs a Watson hook |
-| F2 | Tiers, storage, retention, and cardinality limits | F1 | Done (a76ffb5) except F2.5 sizing |
+| F2 | Tiers, storage, retention, and cardinality limits | F1 | Done (a76ffb5; F2.5 e0ee969) |
 | F3 | Gauge sampler | F2 | Done (604459e) |
 | F4 | Analytics API: series, breakdown, histogram, gauges, catalog, reset | F2, F3 | Done (2646e66; gauges wired 604459e) |
 | F5 | Live route | F1 | Done (2646e66) |
 | F6 | Analytics page shell | F4 | Done (c798051) |
 | F7 | Several instances on one database | F2 | Done (a76ffb5) |
 | F8 | Slow request store | F1 | Done (604459e) |
-| F9 | Settings, self-telemetry, overhead budget, and documentation | F1 to F8 | In progress: `ANALYTICS.md` contract merged (95f9338) |
+| F9 | Settings, self-telemetry, overhead budget, and documentation | F1 to F8 | Done except F9.3 benchmark run (e0ee969) |
 | F10 | Management API history tab | F6 | Done (fcd2603); page moves into Analytics with F6 |
 | F11 | TCP session history | F1 | Done (a76ffb5) |
 | F12 | TCP telemetry additions | F11.2 | Done (a76ffb5) |
@@ -231,7 +231,7 @@ Status: Not started · Depends on: F1
       neither drops nor double counts.
 - [x] F2.4 Cardinality: `Analytics.MaxSeries` (default 2000); series past it fold into `(other)` per dimension, and
       the catalog reports how many did. DNS instances always roll up to their origin.
-- [ ] F2.5 Storage sizing documented for SQLite and PostgreSQL at 50, 200, and 2000 active series, measured.
+- [x] F2.5 Storage sizing documented for SQLite and PostgreSQL at 50, 200, and 2000 active series, measured.
 - [x] F2.6 Tests on both providers: flush, tier alignment, retention pruning, restart mid-bucket, overflow to
       `(other)`.
 
@@ -359,20 +359,22 @@ Log:
 
 Status: Not started · Depends on: F1 to F8
 
-- [ ] F9.1 An `Analytics` settings section (`Enabled`, `FlushIntervalSeconds`, `SampleIntervalSeconds`, tier
+- [x] F9.1 An `Analytics` settings section (`Enabled`, `FlushIntervalSeconds`, `SampleIntervalSeconds`, tier
       retentions, `MaxSeries`, `ExcludePaths`, slow request settings, `CaptureClients`), editable on the Settings
       page with the restart-required pattern where a change needs a restart.
-- [ ] F9.2 Instruments about analytics itself: series, stored bytes, flushes, flush duration, overflow.
+- [x] F9.2 Instruments about analytics itself: series, stored bytes, flushes, flush duration, overflow.
 - [ ] F9.3 Overhead budget, enforced by B1: with analytics on, HTTP throughput at 64 workers drops by at most 3%
       and p99 rises by at most 5% against analytics off; TCP relay throughput by at most 2%. Recording allocates
       nothing per request.
-- [ ] F9.4 A test that analytics counts agree with `switchboard_requests_total` and
+- [x] F9.4 A test that analytics counts agree with `switchboard_requests_total` and
       `switchboard_tcp_connections_total` over the same traffic.
-- [ ] F9.5 `ANALYTICS.md` (what is recorded, timings per protocol, tiers, percentiles, settings, API, overhead,
+- [x] F9.5 `ANALYTICS.md` (what is recorded, timings per protocol, tiers, percentiles, settings, API, overhead,
       troubleshooting), `REST_API.md`, the Postman collection, `README.md`, `CHANGELOG.md`, and the dashboard
       guide.
 
 Log:
+
+- 2026-12-08: (v7-an-f9 f9f7f49..5dc3b3a, merged e0ee969). F9.1 Settings page Analytics and TCP session history sections, client range checks, clamp and InstanceId test. F9.2 eight `switchboard_analytics_*` instruments; Grafana dashboard 36 recorder panels. F9.3 prep: `--analytics true|false` benchmark arms, `benchmarks/run-analytics-overhead.sh`/`.bat`, budget in BENCHMARKING.md; the run is open. F9.4 agreement covers HTTP/1.1, TCP, SSE, WebSocket. F2.5 sizing in ANALYTICS.md: at default retention about 0.45 GB for 50 series, 1.7 GB for 200, 16 GB for 2000; client capture is over half. F9.5 ANALYTICS.md reviewed against the code (16 fixes), README, dashboard guide, Postman (slow-requests routes), CHANGELOG, upgrade guide. Notes: stored bytes not reported on SQLite without `dbstat`; HTTP/2 and gRPC share the HTTP/1.1 agreement path.
 
 ### F10. Management API history tab
 
