@@ -587,6 +587,31 @@ limits); the new count fields are additions, and a client that reads only the li
   charts (activity, percentiles, status codes or close reasons, the origin split, and for an origin its health
   timeline, ejections, failed checks, and the endpoints it serves) with its own range and percentile and a link
   to the Analytics page filtered to it.
+- **Listener detail Analytics tab** (AN-27): the listener view has Details and Analytics tabs. An HTTP listener
+  shows its KPIs, requests by status, latency percentiles, the protocol, status code, and endpoint split, and
+  concurrency and connection churn; a TCP listener shows connections by outcome, duration percentiles, close
+  reasons, origin connect time, load by origin, and concurrency and churn. Every request carries `listener`.
+- **Origin connection pressure** (AN-29) on the Origins view: per HTTP origin, active requests
+  (`OriginActiveRequests`) and requests waiting for a `MaxParallelRequests` slot (`OriginPendingRequests`) at the
+  highest sample in each bucket, or both added against `RateLimitRequestsThreshold`. With one origin on the chart
+  its limits are drawn as lines; a table lists every origin's peaks, its limits, and its peak as a share of the 429
+  threshold. Limits are per instance, so the chart says so when several instances are added up.
+- **Shareable chart settings** (AN-38): chart splits, measures, modes, and toggles (concurrency split and measure,
+  throughput split, error rate mode, split, and 404, status codes by class, latency split and max, overhead mode,
+  TCP outcome and dial modes, origin latency kind, origin pressure measure, rejection split, rate limit and cache
+  modes, counter splits and groupings) live in the query string (`errorRate.split=endpoint`, `an-08.max=1`), so
+  Copy link reopens the charts as shown. Defaults are not written; an unknown value falls back to the default.
+  In a detail view's Analytics tab they stay local.
+- **Open in Grafana** (AN-44): each chart with a matching panel in the provisioned Grafana dashboards links to it
+  with the same window and the listener, endpoint, TCP endpoint, and origin filters. New setting
+  `Telemetry.GrafanaUrl` (applies immediately, editable in Settings); the catalog reports it as `GrafanaUrl` while
+  telemetry and metrics export are on, and the links are hidden when it is not set. The Observability page uses it
+  too, in place of the build-time Grafana address.
+- **Fixes.** Count sentences use plural forms in every locale (`1 origin`, Russian `2 дня`, `5 дней`; the i18n
+  check now requires each locale's own plural categories). Count charts put ticks on whole numbers only. An
+  origin's state gauges have no reading until its first health check completes (a gap, where it used to read
+  unhealthy). A rejected CORS preflight and a simple request from a disallowed `Origin` are recorded with source
+  `Cors` (the preflight was not recorded before, the simple request was recorded as `Origin`).
 - `GET /origins/health` reports `LatencyEwmaMs` (this instance's moving average of the origin's response time,
   averaged over the instances of an expanded origin) and `EjectedUntilUtc` (while passive ejection holds the
   origin out). **Tests.** `V7Unit_Origins` (`HealthStatusEwmaAndEjection`).

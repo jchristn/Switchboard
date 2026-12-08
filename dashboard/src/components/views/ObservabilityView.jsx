@@ -20,7 +20,7 @@ const LOKI_URL = import.meta.env.VITE_LOKI_URL || 'http://loki:3100';
 const TEMPO_URL = import.meta.env.VITE_TEMPO_URL || 'http://tempo:3200';
 
 // Grafana Explore with a provisioned datasource (uids match Docker/telemetry/grafana/provisioning).
-function grafanaExplore(uid, type) {
+function grafanaExplore(uid, type, grafanaUrl = GRAFANA_URL) {
   const panes = {
     a: {
       datasource: uid,
@@ -28,16 +28,17 @@ function grafanaExplore(uid, type) {
       range: { from: 'now-1h', to: 'now' },
     },
   };
-  return `${GRAFANA_URL}/explore?schemaVersion=1&orgId=1&panes=${encodeURIComponent(JSON.stringify(panes))}`;
+  return `${grafanaUrl}/explore?schemaVersion=1&orgId=1&panes=${encodeURIComponent(JSON.stringify(panes))}`;
 }
 
-// The bundled observability stack. Credentials describe the compose defaults.
-const TOOLS = [
+// The bundled observability stack. Credentials describe the compose defaults. Grafana's address is
+// `Telemetry.GrafanaUrl` when the settings set one, else the build-time default.
+const toolsFor = (grafanaUrl) => [
   {
     key: 'grafana',
     name: 'Grafana',
-    url: GRAFANA_URL,
-    href: GRAFANA_URL,
+    url: grafanaUrl,
+    href: grafanaUrl,
     credentialsKey: 'observability.grafanaCredentials',
     openKey: 'observability.open',
   },
@@ -53,7 +54,7 @@ const TOOLS = [
     key: 'loki',
     name: 'Loki',
     url: LOKI_URL,
-    href: grafanaExplore('loki', 'loki'),
+    href: grafanaExplore('loki', 'loki', grafanaUrl),
     credentialsKey: 'observability.noCredentials',
     openKey: 'observability.exploreInGrafana',
     internal: true,
@@ -62,7 +63,7 @@ const TOOLS = [
     key: 'tempo',
     name: 'Tempo',
     url: TEMPO_URL,
-    href: grafanaExplore('tempo', 'tempo'),
+    href: grafanaExplore('tempo', 'tempo', grafanaUrl),
     credentialsKey: 'observability.noCredentials',
     openKey: 'observability.exploreInGrafana',
     internal: true,
@@ -123,6 +124,7 @@ function ObservabilityView() {
   const traces = telemetry?.traces ?? {};
   const logs = telemetry?.logs ?? {};
   const otlp = telemetry?.otlp ?? {};
+  const grafanaUrl = String(telemetry?.grafanaUrl || '').replace(/\/+$/, '') || GRAFANA_URL;
 
   return (
     <div className="obs">
@@ -131,7 +133,7 @@ function ObservabilityView() {
       {error && <ErrorBanner message={error} onRetry={load} />}
 
       <section className="obs-tools" aria-label={t('observability.toolsTitle')}>
-        {TOOLS.map((tool) => (
+        {toolsFor(grafanaUrl).map((tool) => (
           <article className="obs-tool" key={tool.key} title={t(`observability.${tool.key}Tip`)}>
             <div className="obs-tool__head">
               <h2 className="obs-tool__name" title={t(`observability.${tool.key}Tip`)}>
@@ -187,7 +189,7 @@ function ObservabilityView() {
                   <li key={dashboard.uid}>
                     <a
                       className="obs-folder__link"
-                      href={grafanaDashboardUrl(dashboard.uid)}
+                      href={grafanaDashboardUrl(dashboard.uid, { baseUrl: grafanaUrl })}
                       target="_blank"
                       rel="noreferrer noopener"
                       title={t('observability.openDashboardTip', { name: dashboard.title })}

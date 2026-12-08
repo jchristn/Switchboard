@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import PropTypes from 'prop-types';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../context/AuthContext';
@@ -11,7 +11,9 @@ import {
   JsonViewerModal,
   TableSearch,
   Badge,
+  Segmented,
 } from '../ui';
+import EntityAnalytics from '../analytics/panels/EntityAnalytics';
 import './ResourceViews.css';
 import { useServerTable } from '../../hooks/useServerTable';
 import { useFormatters } from '../../hooks/useFormatters';
@@ -58,6 +60,8 @@ export default function ListenersView() {
 
   const [viewRow, setViewRow] = useState(null);
   const [jsonRow, setJsonRow] = useState(null);
+  const [viewTab, setViewTab] = useState('details');
+  useEffect(() => setViewTab('details'), [viewRow?.id]);
 
   const yesNo = (v) => (v ? t('common.yes') : t('common.no'));
 
@@ -192,8 +196,25 @@ export default function ListenersView() {
         emptyHint={t('listeners.emptyHint')}
       />
 
-      <Modal open={!!viewRow} onClose={() => setViewRow(null)} size="medium" title={t('listeners.viewTitle')}>
+      <Modal open={!!viewRow} onClose={() => setViewRow(null)} size={viewTab === 'analytics' ? 'xl' : 'medium'} title={t('listeners.viewTitle')}>
         {viewRow && (
+          <Segmented
+            className="sb-an-entity-tabs"
+            ariaLabel={t('listeners.viewTitle')}
+            value={viewTab}
+            onChange={setViewTab}
+            options={[
+              { value: 'details', label: t('analyticsSurfaces.entity.details'), title: t('analyticsSurfaces.entity.detailsTip') },
+              {
+                value: 'analytics',
+                label: t('analyticsSurfaces.entity.tab'),
+                title: t(viewRow.type === 'Tcp' ? 'analyticsSurfaces.entity.tabTcpListenerTip' : 'analyticsSurfaces.entity.tabListenerTip'),
+              },
+            ]}
+          />
+        )}
+        {viewRow && viewTab === 'analytics' && <EntityAnalytics kind={viewRow.type === 'Tcp' ? 'tcpListener' : 'listener'} identifier={viewRow.id} />}
+        {viewRow && viewTab === 'details' && (
           <div className="rv-detail-grid">
             <DetailItem label={t('listeners.colId')} title={t('listeners.colIdTip')} mono>{viewRow.id}</DetailItem>
             <DetailItem label={t('listeners.colType')} title={t('listeners.colTypeTip')}>

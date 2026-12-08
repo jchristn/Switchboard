@@ -5,11 +5,11 @@
 // scheme (API key, JWT, callback) per endpoint, and management API logins. Counters come from
 // `series?metric=counter`. Modeled on PepperX `views/analytics/ErrorsPanel.jsx`.
 
-import { useState } from 'react';
+
 import { useTranslation } from 'react-i18next';
 import { useAnalyticsFormat } from '../../../hooks/useAnalyticsFormat';
 import { HTTP_PROTOCOLS, analyticsQuery, counterQuery, scopedProtocols, styleForSeries } from '../../../utils/analytics';
-import { frameState, useAnalytics } from '../AnalyticsContext';
+import { frameState, useAnalytics, usePanelSetting } from '../AnalyticsContext';
 import { useCombined } from './LatencyPanels';
 import { ChartToggle, TimeSeriesFrame, sentence, seriesTimes, useIgnoredFilterNote, useWindowText } from './chartPanelKit';
 import { CounterBars, CounterChart, counterFilters, counterTotal, counterValues } from './counterPanelKit';
@@ -40,7 +40,7 @@ export function AllowedVsLimited() {
   const f = useAnalyticsFormat();
   const { params, catalog, window: timeWindow } = useAnalytics();
   const windowText = useWindowText();
-  const [mode, setMode] = useState('count');
+  const [mode, setMode] = usePanelSetting('rateLimit.mode', ['count', 'share'], 'count');
   const requests = rateLimitRequests(params);
   const { results, result } = useCombined(requests);
   const { times, openIndex, stepMs } = seriesTimes(results.limited.data, timeWindow.stepMs);
@@ -137,7 +137,7 @@ export function CacheResults() {
   const f = useAnalyticsFormat();
   const { params, catalog, window: timeWindow } = useAnalytics();
   const windowText = useWindowText();
-  const [mode, setMode] = useState('count');
+  const [mode, setMode] = usePanelSetting('cache.mode', ['count', 'ratio'], 'count');
   const names = [...CACHE_RESULT_COUNTERS, 'CacheBytesServed'];
   const requests = Object.fromEntries(names.map((name) => [name, ['getAnalyticsSeries', counterQuery(params, name)]]));
   const { results, result } = useCombined(requests);

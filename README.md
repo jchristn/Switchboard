@@ -2282,7 +2282,10 @@ Observability**, or the management API), pointing OTLP at your collector:
 }
 ```
 
-Most fields require a restart to rewire the exporters; `Traces.PropagateToOrigin` applies live. The OTLP
+Set `"GrafanaUrl": "http://localhost:3001"` (your Grafana's address) to give every Analytics chart an *Open in
+Grafana* link to the matching dashboard panel, with the chart's time range and filters; without it the links are
+hidden. Most fields require a restart to rewire the exporters; `Traces.PropagateToOrigin` and `GrafanaUrl` apply
+live. The OTLP
 `Headers` value is treated as a secret and masked by the management API. Switchboard exposes no metrics
 port of its own — Prometheus scrapes the Collector.
 

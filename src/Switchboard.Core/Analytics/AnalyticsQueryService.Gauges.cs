@@ -135,6 +135,7 @@ namespace Switchboard.Core.Analytics
                 Enable = a.Enable,
                 CaptureClients = a.CaptureClients,
                 InstanceId = InstanceId,
+                GrafanaUrl = _Settings.Telemetry.Enable && _Settings.Telemetry.Metrics.Enable ? _Settings.Telemetry.GrafanaUrl : null,
                 Protocols = new List<AnalyticsProtocolEnum>(_AllProtocols),
                 SeriesCount = keys.Count,
                 OverflowedSeries = _Flush?.Recorder.OverflowedSeries ?? 0,

@@ -179,6 +179,7 @@ namespace Switchboard.Core.Services
             "Management.RequireAuthentication",
             "Management.SessionLifetimeMinutes",
             "Telemetry.Traces.PropagateToOrigin",
+            "Telemetry.GrafanaUrl",
             "Forwarding",
             "Cors",
             "ErrorResponses",

@@ -4,12 +4,12 @@
 // generated, with the Switchboard responses by reason (response source). Modeled on PepperX
 // `views/analytics/ErrorsPanel.jsx`.
 
-import { useState } from 'react';
+
 import { useTranslation } from 'react-i18next';
 import { useFormatters } from '../../../hooks/useFormatters';
 import { useAnalyticsFormat } from '../../../hooks/useAnalyticsFormat';
 import { HTTP_PROTOCOLS, NONE_GROUP, OTHER_GROUP, RESPONSE_SOURCES, STATUS_STYLE, analyticsQuery, scopedProtocols } from '../../../utils/analytics';
-import { frameState, useAnalytics } from '../AnalyticsContext';
+import { frameState, useAnalytics, usePanelSetting, usePanelToggle } from '../AnalyticsContext';
 import ChartFrame from '../ChartFrame';
 import {
   ChartCheck,
@@ -68,9 +68,9 @@ export function ErrorRateOverTime() {
   const { params, catalog, window: timeWindow } = useAnalytics();
   const labelOf = useGroupLabel();
   const windowText = useWindowText();
-  const [mode, setMode] = useState('count');
-  const [split, setSplit] = useState('none');
-  const [include404, setInclude404] = useState(true);
+  const [mode, setMode] = usePanelSetting('errorRate.mode', ['count', 'rate'], 'count');
+  const [split, setSplit] = usePanelSetting('errorRate.split', ERROR_SPLITS, 'none');
+  const [include404, setInclude404] = usePanelToggle('errorRate.404', true);
   const request = errorRequest(params, split, !include404);
   const result = useAnalyticsRequest(request);
   const data = result.data;
@@ -209,7 +209,7 @@ export function StatusCodes() {
   const f = useAnalyticsFormat();
   const { params, catalog, historyLinkFor } = useAnalytics();
   const windowText = useWindowText();
-  const [byClass, setByClass] = useState(false);
+  const [byClass, setByClass] = usePanelToggle('statusCodes.byClass', false);
   const requests = statusRequests(params);
   const origin = useAnalyticsRequest(requests?.origin ?? null);
   const switchboard = useAnalyticsRequest(requests?.switchboard ?? null);

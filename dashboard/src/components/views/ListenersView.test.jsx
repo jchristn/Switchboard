@@ -9,6 +9,10 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('../../context/AuthContext', () => ({ useAuth: () => mocks.auth }));
 vi.mock('../../context/AppContext', () => ({ useApp: () => mocks.app }));
+// The tab's charts are covered in SurfacesPanels.test.jsx; here only which entity the tab shows.
+vi.mock('../analytics/panels/EntityAnalytics', () => ({
+  default: ({ kind, identifier }) => <div data-testid="entity-analytics" data-kind={kind} data-identifier={identifier} />,
+}));
 
 import ListenersView, { listenerTypeLabel } from './ListenersView';
 import { pagedFrom } from '../../test/enumeration';
@@ -97,6 +101,24 @@ describe('ListenersView', () => {
     expect(within(dialog).getByText('0.5')).toBeInTheDocument();
     expect(within(dialog).getByText(en.listeners.sourceSettingsFile)).toBeInTheDocument();
     expect(within(dialog).queryByText(/Showing the first/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['web', 'listener'],
+    ['resp', 'tcpListener'],
+  ])('opens the Analytics tab of %s as a %s (AN-27) and starts on Details for the next listener', async (id, kind) => {
+    mocks.auth.apiClient = client();
+    render(<ListenersView />);
+    fireEvent.click(await screen.findByText(id));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).queryByTestId('entity-analytics')).not.toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('radio', { name: en.analyticsSurfaces.entity.tab }));
+    const tab = await within(dialog).findByTestId('entity-analytics');
+    expect(tab.dataset.kind).toBe(kind);
+    expect(tab.dataset.identifier).toBe(id);
+    expect(within(dialog).queryByText(en.listeners.sourceSettingsFile)).not.toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('radio', { name: en.analyticsSurfaces.entity.details }));
+    expect(within(dialog).queryByTestId('entity-analytics')).not.toBeInTheDocument();
   });
 
   it('notes when only the first 100 endpoints are listed', async () => {

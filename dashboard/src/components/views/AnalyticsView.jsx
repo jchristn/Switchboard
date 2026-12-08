@@ -115,7 +115,7 @@ function AnalyticsPage({ view }) {
   const navigate = useNavigate();
   const { apiClient, isAdmin } = useAuth();
   const { showSuccess, showError } = useApp();
-  const { params, search, setRange, setWindow, clearWindow, setFilter, clearFilters, setRefresh, setPercentile, query } =
+  const { params, search, setRange, setWindow, clearWindow, setFilter, clearFilters, setRefresh, setPercentile, setPanelSetting, query } =
     useAnalyticsParams();
   const history = Boolean(HISTORY_PANELS[view]);
 
@@ -164,8 +164,8 @@ function AnalyticsPage({ view }) {
   const historyLinkFor = useCallback((selection = {}) => historyLink(params, selection, CLICK_THROUGH_TABS), [params]);
 
   const context = useMemo(
-    () => ({ view, params, query, window: timeWindow, refreshKey, track, catalog, setWindow, setFilter, setRange, historyLinkFor }),
-    [view, params, query, timeWindow, refreshKey, track, catalog, setWindow, setFilter, setRange, historyLinkFor]
+    () => ({ view, params, query, search, setPanelSetting, window: timeWindow, refreshKey, track, catalog, setWindow, setFilter, setRange, historyLinkFor }),
+    [view, params, query, search, setPanelSetting, timeWindow, refreshKey, track, catalog, setWindow, setFilter, setRange, historyLinkFor]
   );
 
   const mock = analyticsMockScenario();

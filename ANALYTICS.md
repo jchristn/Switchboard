@@ -1052,6 +1052,7 @@ curl -H "Authorization: Bearer sbadmin" 'http://localhost:9000/_sb/v1.0/analytic
   "Enable": true,
   "CaptureClients": true,
   "InstanceId": "sb-a:9000",
+  "GrafanaUrl": "http://localhost:3001",
   "Protocols": [ "Http11", "Http2", "Http3", "WebSocket", "Sse", "Grpc", "Tcp", "TcpProxyV2" ],
   "Listeners": [ { "Value": "s3", "Type": "Http", "Count": 90000, "MaxConnections": null }, { "Value": "resp", "Type": "Tcp", "Count": 400, "MaxConnections": 1000 } ],
   "ListenerCount": 2,
@@ -1079,6 +1080,7 @@ curl -H "Authorization: Bearer sbadmin" 'http://localhost:9000/_sb/v1.0/analytic
 | Field | Type | Meaning |
 |---|---|---|
 | `Enable`, `CaptureClients` | boolean | The current settings |
+| `GrafanaUrl` | string or null | `Telemetry.GrafanaUrl` while `Telemetry.Enable` and `Telemetry.Metrics.Enable` are on, else null. The dashboard links each chart to its Grafana panel when set |
 | `InstanceId` | string | The answering instance's id |
 | `Protocols` | string[] | Every protocol value, always all eight, in this order |
 | `Listeners`, `Endpoints`, `TcpEndpoints`, `Origins` | array | Values with records in the window, by `Count` descending, at most 100 each; the configured listeners with no records follow with `Count: 0` while there is room |
@@ -1646,6 +1648,13 @@ same error split, except for paths in
 off; analytics total time ends with the last body byte sent, and analytics splits out first byte and origin time.
 So an analytics p99 total is never shorter than the matching telemetry p99, and the gap points at slow clients or
 large bodies.
+
+**The dashboard links the two.** With `Telemetry.GrafanaUrl` set (and telemetry and metrics export on), every
+Analytics chart that has a matching panel in the provisioned dashboards gets an **Open in Grafana** link: the
+panel (`viewPanel`), the same window (a preset range as `now-1h` to `now-30d`, a custom window as epoch
+milliseconds), and the listener, endpoint, TCP endpoint, and origin filters as the dashboard variables. The
+instance filter is not passed on: Grafana's `instance` variable is the OpenTelemetry service instance id, not the
+analytics instance id. Without a Grafana URL the links are hidden.
 
 Analytics adds instruments about itself: `switchboard_analytics_series`, `switchboard_analytics_stored_bytes`,
 `switchboard_analytics_flushes_total`, `switchboard_analytics_flush_duration_seconds`, and

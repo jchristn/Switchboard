@@ -203,6 +203,27 @@ describe('Entity Analytics tabs (AN-12, AN-13, AN-26)', () => {
     expect(link.getAttribute('href')).toBe(`/dashboard/analytics/${view}?${kind}=${id}&range=day`);
   });
 
+  it.each([
+    ['listener', 'web', 'traffic'],
+    ['tcpListener', 'redis', 'tcp'],
+  ])('scopes every request of the %s tab (AN-27) to the listener and links to its Analytics view', async (kind, id, view) => {
+    renderAt('/dashboard/x', <EntityAnalytics kind={kind} identifier={id} />);
+    await screen.findByTestId(`entity-analytics-${kind}`);
+    await waitFor(() => expect(mocks.auth.apiClient.getAnalyticsSeries).toHaveBeenCalled());
+    await waitFor(() => expect(mocks.auth.apiClient.getAnalyticsBreakdown).toHaveBeenCalled());
+    await waitFor(() => expect(mocks.auth.apiClient.getAnalyticsGauges).toHaveBeenCalled());
+    const all = [
+      ...calls(mocks.auth.apiClient.getAnalyticsSeries),
+      ...calls(mocks.auth.apiClient.getAnalyticsBreakdown),
+      ...calls(mocks.auth.apiClient.getAnalyticsGauges),
+    ];
+    for (const params of all) expect(params.listener).toBe(id);
+    const link = screen.getByRole('link', { name: t('analyticsSurfaces.entity.openPage') });
+    expect(link.getAttribute('href')).toBe(`/dashboard/analytics/${view}?listener=${id}&range=day`);
+    // The concurrency and churn charts are on both tabs.
+    expect(await screen.findAllByRole('figure')).not.toHaveLength(0);
+  });
+
   it('follows its own percentile selector', async () => {
     renderAt('/dashboard/x', <EntityAnalytics kind="endpoint" identifier="storefront-api" />);
     const select = await screen.findByRole('combobox');
@@ -211,6 +232,32 @@ describe('Entity Analytics tabs (AN-12, AN-13, AN-26)', () => {
       expect(calls(mocks.auth.apiClient.getAnalyticsSeries)).toEqual(expect.arrayContaining([expect.objectContaining({ metric: 'latency', percentiles: 'p999' })]))
     );
     expect(screen.getByRole('link', { name: t('analyticsSurfaces.entity.openPage') }).getAttribute('href')).toContain('pct=p999');
+  });
+});
+
+describe('Origin connection pressure (AN-29)', () => {
+  it('charts active requests per HTTP origin with a table of peaks against the limits, and switches measure', async () => {
+    renderAt('/dashboard/analytics/origins?range=day');
+    const figure = await frame('analyticsSurfaces.pressure.title');
+    await waitFor(() =>
+      expect(calls(mocks.auth.apiClient.getAnalyticsGauges)).toEqual(
+        expect.arrayContaining([expect.objectContaining({ metric: 'OriginActiveRequests,OriginPendingRequests', groupBy: 'origin' })])
+      )
+    );
+    await waitFor(() => expect(within(figure).getAllByRole('columnheader', { name: new RegExp(t('analyticsSurfaces.pressure.thresholdColumn')) }).length).toBe(1));
+    const pending = within(figure).getByRole('radio', { name: t('analyticsSurfaces.pressure.pending') });
+    fireEvent.click(pending);
+    await waitFor(() => expect(pending.getAttribute('aria-checked')).toBe('true'));
+  });
+
+  it('asks for the origins that served a listener under a listener filter', async () => {
+    renderAt('/dashboard/analytics/origins?range=day&listener=web');
+    await frame('analyticsSurfaces.pressure.title');
+    await waitFor(() =>
+      expect(calls(mocks.auth.apiClient.getAnalyticsGauges)).toEqual(
+        expect.arrayContaining([expect.objectContaining({ metric: 'OriginActiveRequests,OriginPendingRequests', origin: expect.any(String) })])
+      )
+    );
   });
 });
 

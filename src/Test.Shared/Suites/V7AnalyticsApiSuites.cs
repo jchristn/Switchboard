@@ -373,6 +373,21 @@ namespace Test.Shared
                     Check.Equal(0, off.Rows.Count, "no rows");
                 }),
 
+                RigCase(s, "CatalogGrafanaUrl", "The catalog carries Telemetry.GrafanaUrl only while telemetry and metrics export are on", async r =>
+                {
+                    AnalyticsCatalogResponse none = await r.Query.CatalogAsync(Parse(AnalyticsViewEnum.Catalog, "range=hour")).ConfigureAwait(false);
+                    Check.True(none.GrafanaUrl == null, "not set");
+                    r.Settings.Telemetry.GrafanaUrl = "http://grafana:3001/";
+                    AnalyticsCatalogResponse off = await r.Query.CatalogAsync(Parse(AnalyticsViewEnum.Catalog, "range=hour")).ConfigureAwait(false);
+                    Check.True(off.GrafanaUrl == null, "telemetry off");
+                    r.Settings.Telemetry.Enable = true;
+                    AnalyticsCatalogResponse on = await r.Query.CatalogAsync(Parse(AnalyticsViewEnum.Catalog, "range=hour")).ConfigureAwait(false);
+                    Check.Equal("http://grafana:3001", on.GrafanaUrl, "set, trailing slash removed");
+                    r.Settings.Telemetry.Metrics.Enable = false;
+                    AnalyticsCatalogResponse noMetrics = await r.Query.CatalogAsync(Parse(AnalyticsViewEnum.Catalog, "range=hour")).ConfigureAwait(false);
+                    Check.True(noMetrics.GrafanaUrl == null, "metrics export off");
+                }),
+
                 RigCase(s, "CatalogGaugesReset", "Catalog values, tiers, and definitions; gauges without the sampler are gaps and Partial; the reset clears everything", async r =>
                 {
                     r.Recorder.Record(Key("ep1", "o1", 200), 1000, 500, 400, 100, 1, 1);

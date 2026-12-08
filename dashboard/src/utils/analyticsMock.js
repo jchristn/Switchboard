@@ -1144,6 +1144,7 @@ function catalog(query, now, scenario) {
     Enable: enabled,
     CaptureClients: true,
     InstanceId: MOCK_INSTANCES[0],
+    GrafanaUrl: 'http://localhost:3001',
     Protocols: PROTOCOLS,
     Listeners: listenerCounts,
     ListenerCount: listenerCounts.length,

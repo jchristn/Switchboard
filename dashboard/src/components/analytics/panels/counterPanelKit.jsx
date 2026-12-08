@@ -4,12 +4,12 @@
 // bar list totals them per endpoint, origin, or listener. Each counter keeps only the toolbar filters on its own
 // dimensions (others would be 400), and the chart says which filters it ignored. Modeled on the PepperX panel kit.
 
-import { useState } from 'react';
+
 import { useTranslation } from 'react-i18next';
 import { useFormatters } from '../../../hooks/useFormatters';
 import { useAnalyticsFormat } from '../../../hooks/useAnalyticsFormat';
 import { COUNTER_DIMENSIONS, OTHER_GROUP, counterQuery, styleForSeries } from '../../../utils/analytics';
-import { frameState, useAnalytics } from '../AnalyticsContext';
+import { frameState, useAnalytics, usePanelSetting } from '../AnalyticsContext';
 import ChartFrame from '../ChartFrame';
 import { useCombined } from './LatencyPanels';
 import {
@@ -134,7 +134,7 @@ export function CounterChart({
   const windowText = useWindowText();
   const names = counters.map((counter) => counter.name);
   const available = splits ?? COUNTER_SPLITS.filter((dimension) => names.some((name) => (COUNTER_DIMENSIONS[name] ?? []).includes(dimension)));
-  const [split, setSplit] = useState('none');
+  const [split, setSplit] = usePanelSetting(`${id}.split`, available, 'none');
   const { results, result } = useCombined(counterRequests(params, names, split));
   const answered = names.map((name) => results[name].data).filter(Boolean);
   const { times, openIndex, stepMs } = seriesTimes(answered[0], timeWindow.stepMs);
@@ -211,7 +211,7 @@ export function CounterBars({ id, title, help, counters, dimensions, selection =
   const { params, catalog, historyLinkFor } = useAnalytics();
   const labelOf = useGroupLabel();
   const windowText = useWindowText();
-  const [dimension, setDimension] = useState(dimensions[0]);
+  const [dimension, setDimension] = usePanelSetting(`${id}.by`, dimensions, dimensions[0]);
   const names = counters.map((counter) => counter.name).filter((name) => (COUNTER_DIMENSIONS[name] ?? []).includes(dimension));
   const requests = Object.fromEntries(
     names.map((name) => [name, ['getAnalyticsSeries', counterQuery(params, name, { groupBy: dimension, top: 20 })]])

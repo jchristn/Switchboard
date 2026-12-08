@@ -1,4 +1,4 @@
-// The Analytics tab of the endpoint, origin, and TCP endpoint detail views (AN-12, AN-13, AN-26): the Analytics
+// The Analytics tab of the endpoint, origin, TCP endpoint, and listener detail views (AN-12, AN-13, AN-26, AN-27): the Analytics
 // page's charts for one entity, inside its detail modal. The tab supplies its own AnalyticsContext (range,
 // percentile, refresh, and a custom window kept in component state, the entity as a fixed filter), so the same
 // panels the Analytics page uses run here unchanged; "Open in Analytics" carries the filter and range over to
@@ -39,6 +39,8 @@ import { useBreakdown, useBucketActions, useCounter, useOriginHealth, useSeries 
 import { countValues, currentState, errorCount, latencyValues, noLatency, noRecords, responseTimes } from './originsData';
 import { OriginHealthTimelinePanel, OriginLatencyPanel, OriginLoadPanel, StateBadge, useGroupLabel } from './OriginsPanels';
 import ShareBars from './ShareBars';
+import ConcurrencyPanel from './ConcurrencyPanel';
+import { ChurnPanel } from './ConnectionsPanels';
 import './surfaces.css';
 
 /** The filter, Analytics view, and record kind of each entity kind. */
@@ -46,7 +48,12 @@ export const ENTITY_KINDS = {
   endpoint: { filter: 'endpoint', view: 'traffic', protocols: HTTP_PROTOCOLS },
   tcpEndpoint: { filter: 'tcpEndpoint', view: 'tcp', protocols: TCP_PROTOCOLS },
   origin: { filter: 'origin', view: 'origins', protocols: null },
+  listener: { filter: 'listener', view: 'traffic', protocols: HTTP_PROTOCOLS },
+  tcpListener: { filter: 'listener', view: 'tcp', protocols: TCP_PROTOCOLS },
 };
+
+/** Whether an entity kind counts connections (TCP) rather than requests. */
+const isTcpKind = (kind) => kind === 'tcpEndpoint' || kind === 'tcpListener';
 
 const LATENCY_LINES = ['p50', 'p95', 'p99', 'p999', 'avg'];
 const OUTCOME_STYLE = {
@@ -358,7 +365,7 @@ function EntityKpis({ kind, identifier }) {
   const rate = totals?.errorRate;
   const show = (result, read) => (result.error ? MISSING_VALUE : result.data ? read(result.data) : MISSING_VALUE);
   const own = health.data?.byIdentifier?.[identifier];
-  const unit = kind === 'tcpEndpoint' ? 'connections' : 'requests';
+  const unit = isTcpKind(kind) ? 'connections' : 'requests';
 
   return (
     <div className="sb-an-kpis" data-testid="entity-kpis">
@@ -376,8 +383,8 @@ function EntityKpis({ kind, identifier }) {
         note={totals ? t('analytics.kpiNotes.errors', { value: f.count(errorCount(totals)), count: errorCount(totals) }) : null}
       />
       <Tile
-        label={t(`analyticsSurfaces.entity.kpi.latency.${latencyKind === 'origin' ? 'origin' : kind === 'tcpEndpoint' ? 'duration' : 'total'}`, { pct: pctLabel })}
-        tip={t(`analyticsSurfaces.kinds.${kind === 'tcpEndpoint' ? 'duration' : latencyKind}`)}
+        label={t(`analyticsSurfaces.entity.kpi.latency.${latencyKind === 'origin' ? 'origin' : isTcpKind(kind) ? 'duration' : 'total'}`, { pct: pctLabel })}
+        tip={t(`analyticsSurfaces.kinds.${isTcpKind(kind) ? 'duration' : latencyKind}`)}
         value={latency.notApplicable ? MISSING_VALUE : show(latency, (data) => f.latency(data.totals?.latency?.[params.pct]))}
       />
       <Tile label={t('analyticsSurfaces.columns.bytesIn')} tip={t('analyticsSurfaces.entity.kpi.bytesInTip')} value={show(requests, (data) => f.bytes(data.totals?.bytesIn))} />
@@ -426,6 +433,42 @@ function EntityCharts({ kind, identifier }) {
       </>
     );
   }
+  if (kind === 'listener') {
+    return (
+      <>
+        <EntityKpis kind={kind} identifier={identifier} />
+        <ActivityPanel protocols={HTTP_PROTOCOLS} />
+        <PercentilesPanel kind="total" protocols={HTTP_PROTOCOLS} />
+        <div className="sb-an-grid2">
+          <SharePanel groupBy="protocol" titleKey="analyticsSurfaces.entity.protocolsTitle" protocols={HTTP_PROTOCOLS} />
+          <SharePanel groupBy="statusCode" titleKey="analyticsSurfaces.entity.statusCodesTitle" protocols={HTTP_PROTOCOLS} />
+        </div>
+        <SharePanel groupBy="endpoint" titleKey="analyticsSurfaces.entity.endpointsTitle" protocols={HTTP_PROTOCOLS} />
+        <div className="sb-an-grid2">
+          <ConcurrencyPanel scope="all" />
+          <ChurnPanel />
+        </div>
+      </>
+    );
+  }
+  if (kind === 'tcpListener') {
+    return (
+      <>
+        <EntityKpis kind={kind} identifier={identifier} />
+        <ActivityPanel protocols={TCP_PROTOCOLS} byOutcome />
+        <PercentilesPanel kind="total" helpKind="duration" protocols={TCP_PROTOCOLS} titleKey="analyticsSurfaces.entity.durationTitle" />
+        <div className="sb-an-grid2">
+          <SharePanel groupBy="closeReason" titleKey="analyticsSurfaces.entity.closeReasonsTitle" protocols={TCP_PROTOCOLS} />
+          <PercentilesPanel kind="tcpOriginConnect" titleKey="analyticsSurfaces.entity.dialTitle" />
+        </div>
+        <OriginLoadPanel kind="tcp" />
+        <div className="sb-an-grid2">
+          <ConcurrencyPanel scope="tcp" />
+          <ChurnPanel />
+        </div>
+      </>
+    );
+  }
   if (kind === 'tcpEndpoint') {
     return (
       <>
@@ -456,8 +499,8 @@ function EntityCharts({ kind, identifier }) {
 
 /**
  * The Analytics tab of a detail view.
- * @param {'endpoint'|'tcpEndpoint'|'origin'} kind
- * @param {string} identifier The endpoint, TCP endpoint, or origin identifier.
+ * @param {'endpoint'|'tcpEndpoint'|'origin'|'listener'|'tcpListener'} kind `listener` is an HTTP listener.
+ * @param {string} identifier The endpoint, TCP endpoint, or origin identifier, or the listener Id.
  */
 export default function EntityAnalytics({ kind, identifier }) {
   const { apiClient } = useAuth();

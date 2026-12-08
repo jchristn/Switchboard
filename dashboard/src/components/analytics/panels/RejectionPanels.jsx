@@ -4,12 +4,12 @@
 // AN-28 timeouts by kind (connect, first byte, idle, and the endpoint's overall TimeoutMs) over time and per
 // endpoint or origin. Rejections are the rollups' response source; timeouts are named counters.
 
-import { useState } from 'react';
+
 import { useTranslation } from 'react-i18next';
 import { useAnalyticsFormat } from '../../../hooks/useAnalyticsFormat';
 import { useFormatters } from '../../../hooks/useFormatters';
 import { HTTP_PROTOCOLS, OTHER_GROUP, analyticsQuery, counterQuery, scopedProtocols, styleForSeries } from '../../../utils/analytics';
-import { frameState, useAnalytics } from '../AnalyticsContext';
+import { frameState, useAnalytics, usePanelSetting } from '../AnalyticsContext';
 import ChartFrame from '../ChartFrame';
 import { useCombined } from './LatencyPanels';
 import { ChartToggle, SegmentBars, TimeSeriesFrame, groupSeries, sentence, seriesTimes, useGroupLabel, useWindowText } from './chartPanelKit';
@@ -56,7 +56,7 @@ export function GatewayRejections() {
   const { params, catalog, window: timeWindow, historyLinkFor } = useAnalytics();
   const labelOf = useGroupLabel();
   const windowText = useWindowText();
-  const [split, setSplit] = useState('source');
+  const [split, setSplit] = usePanelSetting('rejections.split', ['source', 'listener'], 'source');
   const requests = rejectionRequests(params, split);
   const { results, result } = useCombined(requests);
   const data = results.series.data;
