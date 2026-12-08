@@ -228,6 +228,16 @@ Work on `feature/v7.0`, not yet released. See `V7_PLAN.md`.
   other collection. Every ordering sorts by `Id`; the created filters do not apply. In OpenAPI and Postman.
 - **Dashboard.** A read-only Listeners page (labeled as coming from the settings file); the endpoint form's
   listener picker uses the listener API; request history has a Listener column and filter.
+- **Editing listeners on the Settings page.** The Gateway listeners section is a form (restart required): add,
+  change, and remove HTTP listeners (ID, address, port, TLS with PFX file and password, mutual TLS) and TCP
+  listeners (ID, IP address, port, maximum connections), with removal behind a confirmation. Other listener options
+  are saved unchanged. The form checks the `ListenerValidator` rules before saving and shows each problem at its
+  field, including the ones the server reports.
+- **`PUT /settings` and listeners.** Listener problems are also returned in the error's `Context` (`code`,
+  `message`, `listener`, `field`). A body with `Listeners` but no HTTP listener while endpoints exist is rejected
+  with `HttpListenersRequired`. `GET /settings` now masks `Ssl.PfxCertificatePassword` on `Management`,
+  `Webserver`, and every HTTP listener (it was returned in plain text); a masked value keeps the stored password, and
+  one that cannot be matched to a stored listener by `Id` is rejected with `ListenerPasswordUnknown`.
 - **Telemetry.** `switchboard_requests_total`, `switchboard_request_duration_seconds`,
   `switchboard_request_body_bytes`, and `switchboard_response_body_bytes` have a `listener` label (`none` when
   there is no listener); server spans have `switchboard.listener.id`. The Grafana traffic dashboard has a

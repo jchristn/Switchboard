@@ -84,10 +84,9 @@
   opacity: 0.55;
 }
 
+/* Long names wrap rather than end in an ellipsis, so two names that differ only at the end stay distinct. */
 .sb-lookup__label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .sb-lookup__detail {

@@ -419,6 +419,100 @@ namespace Test.Shared
                     Check.True(tags.Contains("switchboard_requests_total|traced"), "request counter labeled: " + String.Join(";", tags));
                     Check.True(tags.Contains("switchboard_request_duration_seconds|traced"), "duration labeled");
                     Check.True(spans.Contains("traced"), "span attribute set: " + String.Join(";", spans));
+                }),
+                Case(s, "SettingsEditListeners", "PUT /settings replaces Listeners (restart required): added HTTP and TCP listeners are stored, and a body without Listeners keeps them", null, async h =>
+                {
+                    JsonObject root = await GetSettingsAsync(h).ConfigureAwait(false);
+                    Check.True(root["Listeners"]?["Tcp"] is JsonArray && root["restartRequiredSettings"] is JsonArray, "settings shape: " + root.ToJsonString());
+                    Check.True(root["restartRequiredSettings"]!.AsArray().Any(x => x!.GetValue<string>() == "Listeners"), "Listeners needs a restart");
+                    JsonArray http = root["Listeners"]!["Http"]!.AsArray();
+                    http.Add(new JsonObject { ["Id"] = "added", ["Hostname"] = "127.0.0.1", ["Port"] = TestPorts.Next() });
+                    root["Listeners"]!["Tcp"]!.AsArray().Add(new JsonObject { ["Id"] = "resp", ["IpAddress"] = "127.0.0.1", ["Port"] = TestPorts.Next(), ["MaxConnections"] = 50 });
+                    Resp put = await SendRaw(h, "PUT", Base + "/settings", root.ToJsonString()).ConfigureAwait(false);
+                    Check.Equal(200, put.Status, "put: " + put.Body);
+
+                    Check.True(h.Settings.Listeners.Http.Any(l => l.Id == "added"), "HTTP listener stored");
+                    TcpListenerSettings tcp = h.Settings.Listeners.Tcp.Single(l => l.Id == "resp");
+                    Check.Equal(50, tcp.MaxConnections, "TCP listener fields stored");
+                    JsonObject after = await GetSettingsAsync(h).ConfigureAwait(false);
+                    Check.Equal(2, after["Listeners"]!["Http"]!.AsArray().Count, "both HTTP listeners in GET");
+
+                    // Listeners are read at startup: the new listener is not bound until a restart.
+                    Resp addedResp = await Mgmt(h, "GET", "/listeners/added", null).ConfigureAwait(false);
+                    Check.Equal(200, addedResp.Status, "added listener described: " + addedResp.Body);
+                    JsonNode added = JsonNode.Parse(addedResp.Body)!;
+                    Check.False(added["Bound"]!.GetValue<bool>(), "not bound without a restart");
+
+                    after.Remove("Listeners");
+                    Check.Equal(200, (await SendRaw(h, "PUT", Base + "/settings", after.ToJsonString()).ConfigureAwait(false)).Status, "put without Listeners");
+                    Check.Equal(2, h.Settings.Listeners.Http.Count, "omitted Listeners are kept");
+                }),
+                Case(s, "SettingsListenerErrors", "PUT /settings rejects listener problems with 400, each issue in the error Context with its code and field, and changes nothing", null, async h =>
+                {
+                    int port = h.Settings.Listeners.Http[0].Port;
+
+                    JsonObject dup = await GetSettingsAsync(h).ConfigureAwait(false);
+                    dup["Listeners"]!["Http"]!.AsArray().Add(new JsonObject { ["Id"] = "DEFAULT", ["Hostname"] = "10.9.9.9", ["Port"] = TestPorts.Next() });
+                    dup["Listeners"]!["Tcp"]!.AsArray().Add(new JsonObject { ["Id"] = "bad id", ["IpAddress"] = "127.0.0.1", ["Port"] = 0 });
+                    List<JsonNode> issues = await RejectedAsync(h, dup).ConfigureAwait(false);
+                    CheckIssue(issues, ListenerValidator.CodeIdDuplicate, "Listeners.Http[1].Id");
+                    CheckIssue(issues, ListenerValidator.CodeIdInvalid, "Listeners.Tcp[0].Id");
+                    CheckIssue(issues, ListenerValidator.CodePortInvalid, "Listeners.Tcp[0].Port");
+
+                    JsonObject mgmt = await GetSettingsAsync(h).ConfigureAwait(false);
+                    mgmt["Listeners"]!["Http"]![0]!["Port"] = h.Settings.Management.Port;
+                    issues = await RejectedAsync(h, mgmt).ConfigureAwait(false);
+                    CheckIssue(issues, ListenerValidator.CodeManagementPortConflict, "Management.Port");
+
+                    JsonObject clash = await GetSettingsAsync(h).ConfigureAwait(false);
+                    clash["Listeners"]!["Tcp"]!.AsArray().Add(new JsonObject { ["Id"] = "clash", ["IpAddress"] = "0.0.0.0", ["Port"] = port });
+                    issues = await RejectedAsync(h, clash).ConfigureAwait(false);
+                    CheckIssue(issues, ListenerValidator.CodeAddressConflict, "Listeners.Tcp[0].Port");
+
+                    // Endpoints are configured (the harness has one), so an empty HTTP list would stop the next startup.
+                    JsonObject none = await GetSettingsAsync(h).ConfigureAwait(false);
+                    none["Listeners"]!["Http"] = new JsonArray();
+                    issues = await RejectedAsync(h, none).ConfigureAwait(false);
+                    CheckIssue(issues, ListenerValidator.CodeHttpListenersRequired, "Listeners.Http");
+
+                    Check.Equal(1, h.Settings.Listeners.Http.Count, "nothing applied");
+                    Check.Equal(port, h.Settings.Listeners.Http[0].Port, "port unchanged");
+                    Check.Equal(0, h.Settings.Listeners.Tcp.Count, "no TCP listener added");
+                }),
+                Case(s, "SettingsMaskPfxPasswords", "GET /settings masks listener and management certificate passwords; a masked value keeps the stored one, and a masked value with no stored listener of that Id is 400", st =>
+                {
+                    HttpListenerSettings later = new HttpListenerSettings("tls-later", "127.0.0.1", TestPorts.Next());
+                    later.Ssl.PfxCertificatePassword = "listener-pfx-secret";
+                    st.Listeners.Http.Add(later);
+                    st.Management.Ssl.PfxCertificatePassword = "management-pfx-secret";
+                }, async h =>
+                {
+                    Resp get = await SendRaw(h, "GET", Base + "/settings", null).ConfigureAwait(false);
+                    Check.Equal(200, get.Status, "get");
+                    Check.False(get.Body.Contains("listener-pfx-secret"), "listener password not returned");
+                    Check.False(get.Body.Contains("management-pfx-secret"), "management password not returned");
+                    JsonObject root = JsonNode.Parse(get.Body)!.AsObject();
+                    Check.Equal("********", root["Listeners"]!["Http"]![1]!["Ssl"]!["PfxCertificatePassword"]!.GetValue<string>(), "listener masked");
+                    Check.Equal("********", root["Management"]!["Ssl"]!["PfxCertificatePassword"]!.GetValue<string>(), "management masked");
+
+                    // Round trip with the masks: the stored passwords stay.
+                    root["Listeners"]!["Http"]![1]!["Port"] = TestPorts.Next();
+                    Resp put = await SendRaw(h, "PUT", Base + "/settings", root.ToJsonString()).ConfigureAwait(false);
+                    Check.Equal(200, put.Status, "put: " + put.Body);
+                    Check.Equal("listener-pfx-secret", h.Settings.Listeners.Http.Single(l => l.Id == "tls-later").Ssl.PfxCertificatePassword, "listener password kept");
+                    Check.Equal("management-pfx-secret", h.Settings.Management.Ssl.PfxCertificatePassword, "management password kept");
+
+                    // A renamed listener cannot take a stored password by mask.
+                    JsonObject renamed = await GetSettingsAsync(h).ConfigureAwait(false);
+                    renamed["Listeners"]!["Http"]![1]!["Id"] = "tls-renamed";
+                    List<JsonNode> issues = await RejectedAsync(h, renamed).ConfigureAwait(false);
+                    CheckIssue(issues, "ListenerPasswordUnknown", "Listeners.Http[1].Ssl.PfxCertificatePassword");
+
+                    // A new value replaces the stored one.
+                    JsonObject changed = await GetSettingsAsync(h).ConfigureAwait(false);
+                    changed["Listeners"]!["Http"]![1]!["Ssl"]!["PfxCertificatePassword"] = "rotated";
+                    Check.Equal(200, (await SendRaw(h, "PUT", Base + "/settings", changed.ToJsonString()).ConfigureAwait(false)).Status, "put new password");
+                    Check.Equal("rotated", h.Settings.Listeners.Http.Single(l => l.Id == "tls-later").Ssl.PfxCertificatePassword, "password replaced");
                 })
             };
             return new TestSuiteDescriptor(suiteId: s, displayName: "v7 Listener API, telemetry, history listener (integration)", cases: cases);
@@ -529,6 +623,31 @@ namespace Test.Shared
             JsonObject obj = JsonNode.Parse(body)!.AsObject();
             obj.Remove("TotalMs");
             return obj.ToJsonString();
+        }
+
+        private static async Task<JsonObject> GetSettingsAsync(ProxyHarness h)
+        {
+            Resp get = await SendRaw(h, "GET", Base + "/settings", null).ConfigureAwait(false);
+            Check.Equal(200, get.Status, "get settings: " + get.Body);
+            return JsonNode.Parse(get.Body)!.AsObject();
+        }
+
+        // PUT a settings tree that must be rejected; returns the listener issues from the error Context.
+        private static async Task<List<JsonNode>> RejectedAsync(ProxyHarness h, JsonObject root)
+        {
+            Resp put = await SendRaw(h, "PUT", Base + "/settings", root.ToJsonString()).ConfigureAwait(false);
+            Check.Equal(400, put.Status, "rejected: " + put.Body);
+            JsonNode body = JsonNode.Parse(put.Body)!;
+            Check.Contains(body["Description"]!.GetValue<string>(), "Invalid settings: ", "description");
+            JsonArray? context = body["Context"] as JsonArray;
+            Check.True(context != null, "issues in Context: " + put.Body);
+            return context!.Where(n => n != null).Select(n => n!).ToList();
+        }
+
+        private static void CheckIssue(List<JsonNode> issues, string code, string field)
+        {
+            bool found = issues.Any(i => i["code"]?.GetValue<string>() == code && i["field"]?.GetValue<string>() == field);
+            Check.True(found, code + " at " + field + " in " + String.Join(" | ", issues.Select(i => i.ToJsonString())));
         }
 
         private static Task<Resp> Mgmt(ProxyHarness h, string method, string path, object? body)

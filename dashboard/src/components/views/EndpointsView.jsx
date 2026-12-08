@@ -1591,7 +1591,11 @@ function OriginsTab({
             </span>
           );
         }
-        return o.name || <span className="ep-muted" title={t('endpoints.nameEmptyTip')}>{t('common.none')}</span>;
+        return o.name ? (
+          <span className="ep-origin-name">{o.name}</span>
+        ) : (
+          <span className="ep-muted" title={t('endpoints.nameEmptyTip')}>{t('common.none')}</span>
+        );
       },
     },
     {
