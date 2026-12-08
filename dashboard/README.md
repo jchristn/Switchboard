@@ -3,7 +3,7 @@
 Version 7.0.0. The management console for a Switchboard server. It talks to the management API under
 `/_sb/v1.0` with a bearer token you provide on the connect screen, or with the session token returned by a
 username and password sign-in (`POST /login`), and it never persists anything
-server-side of its own — everything it shows comes from the API. The user guide is
+server-side of its own: everything it shows comes from the API. The user guide is
 [docs/DASHBOARD-GUIDE.md](../docs/DASHBOARD-GUIDE.md).
 
 ## Features
@@ -64,7 +64,7 @@ change the proxy target in `vite.config.js`) and sign in with email `admin@switc
 
 ## Stack
 
-React 19, Vite 6, React Router 7, and the browser `fetch` API — no axios, no UI kit, no charting
+React 19, Vite 6, React Router 7, and the browser `fetch` API, with no axios, no UI kit, no charting
 library. State lives in three React contexts (`AuthContext`, `AppContext`, `OnboardingContext`).
 Internationalization is `i18next` + `react-i18next`, and the request-activity chart is hand-rolled
 SVG rather than a dependency.
@@ -109,7 +109,7 @@ list-view table: `TablePagination` toolbar, `ColumnSelector`, and `DataTable`), 
   Components reference the semantic aliases (`--color-surface`, `--color-text-muted`,
   `--color-accent`, …). Layout uses logical properties (`margin-inline`, `inset-inline-start`) so
   the Arabic and Persian RTL locales lay out correctly.
-- **Every string is a key.** No hardcoded UI text — components call `t('...')` and format numbers,
+- **Every string is a key.** No hardcoded UI text: components call `t('...')` and format numbers,
   dates, durations, and bytes through `useFormatters()` so output follows the active locale. Add
   new strings to `src/i18n/locales/en/translation.json`; the other catalogs mirror its key set.
 - **One client.** All HTTP goes through `ApiClient` in `utils/api.js`. A genuine authentication 401

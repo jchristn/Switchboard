@@ -71,7 +71,7 @@
   --control-height-md: 34px;
   --control-height-lg: 40px;
 
-  /* z-index ramp — portalled menus/tooltips must clear table clipping */
+  /* z-index ramp: portalled menus/tooltips must clear table clipping */
   --z-base: 0;
   --z-dropdown: 1000;
   --z-sticky: 1100;
@@ -124,7 +124,7 @@
   --transition-normal: 250ms ease;
 }
 
-/* Dark theme — near-black, faintly green-tinted surfaces anchored on the logo's dark green,
+/* Dark theme: near-black, faintly green-tinted surfaces anchored on the logo's dark green,
    replacing the previous slate/blue-grey palette. */
 [data-theme='dark'] {
   /* Surfaces: black to near-black greens (cards darkest, then app background, then sunken/hover) */

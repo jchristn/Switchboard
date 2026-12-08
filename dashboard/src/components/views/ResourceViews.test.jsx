@@ -233,6 +233,27 @@ describe('EndpointsView', () => {
     expect(client.deleteMapping).not.toHaveBeenCalled();
   });
 
+  it('labels the Weight, Priority, and canary inputs of the attach form visibly (UT-12)', async () => {
+    const client = endpointClient();
+    client.enumerateMappings = vi.fn().mockResolvedValue(page([]));
+    mocks.auth.apiClient = client;
+    mocks.auth.isAdmin = true;
+    renderEndpoints();
+    fireEvent.click(await screen.findByRole('button', { name: en.endpoints.actionsFor.replace('{{name}}', 'Endpoint One') }));
+    fireEvent.click(screen.getByRole('menuitem', { name: en.endpoints.editRoutes }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(await within(dialog).findByRole('radio', { name: /Origin Servers/ }));
+    const weight = await within(dialog).findByRole('spinbutton', { name: en.endpoints.weight });
+    expect(weight).toHaveValue(100);
+    expect(weight.closest('label')).toHaveTextContent(en.endpoints.weight);
+    expect(weight.closest('label')).toHaveAttribute('title', en.endpoints.weightTip);
+    const priority = within(dialog).getByRole('spinbutton', { name: en.endpoints.priority });
+    expect(priority).toHaveValue(0);
+    expect(within(dialog).getByText(en.endpoints.priority, { selector: '.ep-attach__label' })).toBeVisible();
+    expect(within(dialog).getByRole('textbox', { name: en.endpoints.canaryHeader })).toBeInTheDocument();
+    expect(within(dialog).getByRole('textbox', { name: en.endpoints.canaryValue })).toBeInTheDocument();
+  });
+
   it('falls back to typed listener IDs when the listeners cannot be read', async () => {
     const client = { ...endpointClient(), enumerateListeners: vi.fn().mockRejectedValue(new Error('nope')) };
     mocks.auth.apiClient = client;

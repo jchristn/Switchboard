@@ -366,9 +366,10 @@ always reports it; SQLite reports it only when the SQLite library includes the `
 [`GET /analytics/storage`](#get-analyticsstorage) reports the live figures on every install, bundled SQLite
 included: the database size, rows and bytes per table group (analytics, request history, TCP session history,
 management history, and the rest), growth per day, the steady state at the configured retention and the series
-active now, the free disk, and tips with the saving of each. The dashboard shows them in the Storage panel of the
-Analytics Instances view, a Database tile on the Overview, and next to the retention fields on the Settings page,
-and the server logs the projection once after start:
+active now, the free disk, and tips with the saving of each. The dashboard shows the sizes as they are now (no
+growth or steady-state figures, which extrapolate from a short window on a new or idle install) in the Storage panel
+of the Analytics Instances view, a Database tile on the Overview, and next to the retention fields on the Settings
+page, and the server logs the projection once after start:
 
 ```
 [AnalyticsStorageService] storage: database 414.1 MB on SQLite (2.1 TB free on its volume); analytics and history projected at 1.8 GB at the configured retention (analytics 17.1 MB, request history 1.8 GB, TCP session history 0 B, management history 138.5 KB), growing 66.3 MB a day
@@ -1259,12 +1260,12 @@ curl -H "Authorization: Bearer sbadmin" 'http://localhost:9000/_sb/v1.0/analytic
 | `FreeDiskBytes`, `DiskBytes` | integer or null | Free space available to Switchboard, and the size, of the volume holding the SQLite file. Null on PostgreSQL, for an in-memory database, and when the volume cannot be read |
 | `Estimated` | boolean | True when the bytes per group are estimated (SQLite, see below); the database size is always measured |
 | `Rows` | integer | Rows in every table |
-| `GrowthBytesPerDay` | integer | Bytes added per day at the current rate, every group together, before retention deletes anything |
-| `ProjectedBytes` | integer | Steady-state size of the whole database at the configured retention and the current rate: the groups' `ProjectedBytes` summed |
+| `GrowthBytesPerDay` | integer | Bytes added per day at the current rate, every group together, before retention deletes anything. A forecast: the dashboard does not show it (see below) |
+| `ProjectedBytes` | integer | Steady-state size of the whole database at the configured retention and the current rate: the groups' `ProjectedBytes` summed. A forecast: the dashboard does not show it |
 | `Unbounded` | boolean | True when some group grows without a limit (a history `RetentionDays` of 0 without a row cap); that group's projection is then its size after 365 more days |
 | `ActiveSeries`, `MaxSeries` | integer | Series this instance holds in memory now, and `Analytics.MaxSeries` |
 | `CaptureClients` | boolean | `Analytics.CaptureClients` now |
-| `Warnings` | string[] | At most 4: `ProjectedExceedsFreeDisk` (the projected growth is more than the free disk), `ProjectedNearFreeDisk` (it would take more than 80% of the free disk), `UnboundedGrowth` (see `Unbounded`) |
+| `Warnings` | string[] | At most 4 (three can occur): `ProjectedExceedsFreeDisk` (the projected growth is more than the free disk) or `ProjectedNearFreeDisk` (it would take more than 80% of the free disk), `UnboundedGrowth` (see `Unbounded`), and `LowFreeDisk` (measured, not projected: less than 1 GiB free on the volume, or less than 5% of it when its size is known). The dashboard shows `LowFreeDisk` and `UnboundedGrowth` only; the two projected warnings depend on the forecast |
 | `Tiers[]` | array | Always four, finest first: the bucketed analytics groups (rollups, setup rollups, counters, dimension counts, samples) together per tier. `RowsPerBucket` and `BytesPerBucket` are what one bucket holds at the current rate; `ProjectedRows` and `ProjectedBytes` are that times the buckets the tier keeps (`RetentionHours * 60 / BucketMinutes`) |
 | `Groups[]` | array | At most 10, in the order below. `Bytes` includes indexes |
 | `Groups[].Group` | string | `AnalyticsRollups`, `SetupRollups`, `Counters`, `DimensionCounts`, `Samples`, `SlowRequests`, `RequestHistory`, `TcpSessionHistory`, `ManagementHistory`, `Other` (every other table: configuration, users, credentials, ACME, analytics instances) |
@@ -1308,8 +1309,15 @@ estimated saving at steady state, computed from the tables:
 | `SavingsBytes` | integer | Estimated bytes saved at steady state |
 | `SavingsPercent` | number | `SavingsBytes` as a percentage of `ProjectedBytes`, one decimal |
 
-**Editing a setting.** The figures let a client show the effect of a new value before it is saved, as the
-dashboard's Settings page does:
+**Growth forecast.** `GrowthBytesPerDay`, `ProjectedBytes`, `Unbounded`, the groups' and tiers' `RowsPerDay`,
+`ProjectedRows`, and `ProjectedBytes`, and the two projected warnings stay in the response, but they extrapolate
+the current rate: minutes after a first start, or on an idle test install, a few requests can read as megabytes a
+day. Since v7 the dashboard shows the sizes as they are now, the free disk, and the tips, and leaves the forecast
+out (Overview Database tile, Storage panel, Settings notes).
+
+**Editing a setting.** The figures let a client estimate the effect of a new value before it is saved (the
+dashboard's Settings page shows only what the setting's data takes now, and notes a history retention of 0 with
+no row cap):
 
 - A tier retention: `Tiers[t].BytesPerBucket * (newHours - RetentionHours) * 60 / BucketMinutes` bytes more (fewer
   when negative).

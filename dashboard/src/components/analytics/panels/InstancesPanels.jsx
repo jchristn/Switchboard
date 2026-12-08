@@ -14,7 +14,16 @@ import { frameState, useAnalytics, useAnalyticsData, usePanelSetting } from '../
 import { useAnalyticsRequests } from '../KpiRow';
 import { MISSING_VALUE, useAnalyticsFormat } from '../../../hooks/useAnalyticsFormat';
 import { useFormatters } from '../../../hooks/useFormatters';
-import { analyticsQuery, counterQuery, gaugeQuery, latencyQuery, styleForSeries } from '../../../utils/analytics';
+import {
+  HTTP_PROTOCOLS,
+  TCP_PROTOCOLS,
+  analyticsQuery,
+  counterQuery,
+  gaugeQuery,
+  latencyQuery,
+  scopedProtocols,
+  styleForSeries,
+} from '../../../utils/analytics';
 import { ChartSelect } from './chartPanelKit';
 import { noReadings, timeTable, useGauges } from './connectionKit';
 import { stateTone } from './LivePanels';
@@ -218,9 +227,21 @@ export function InstanceStatusPanel() {
 /** The metrics instance comparison draws, each as [request builder, value of a point, format kind]. */
 export const COMPARE_METRICS = ['requests', 'errorRate', 'latency', 'throughput', 'connections', 'cpu', 'memory'];
 
-/** The request of a comparison metric, grouped by instance. */
+// Metrics of HTTP requests only (UT-03): a TCP connection is not a request and its lifetime is not a request
+// latency, so these agree with the Traffic and Latency views.
+const HTTP_METRICS = ['requests', 'errorRate', 'latency'];
+
+/**
+ * The request of a comparison metric, grouped by instance. Requests, error rate, and latency are scoped to the HTTP
+ * protocols; null when the protocol filter names none of them (the chart does not apply).
+ */
 export function compareRequest(params, metric) {
   const group = { groupBy: 'instance', top: 50 };
+  if (HTTP_METRICS.includes(metric) || !COMPARE_METRICS.includes(metric)) {
+    const protocol = scopedProtocols(params, HTTP_PROTOCOLS);
+    if (!protocol) return null;
+    group.protocol = protocol;
+  }
   switch (metric) {
     case 'errorRate':
       return ['getAnalyticsSeries', analyticsQuery(params, { metric: 'requests', ...group })];
@@ -272,6 +293,34 @@ export function compareLines(data, metric, pct) {
   return [...merged.values()];
 }
 
+/** The breakdown query of the instance table for some protocols, or null when the protocol filter excludes them all. */
+export function instanceBreakdownQuery(params, protocols) {
+  const protocol = scopedProtocols(params, protocols);
+  return protocol ? analyticsQuery(params, { groupBy: 'instance', top: 50, orderBy: 'count', protocol }) : null;
+}
+
+/**
+ * One row per instance from the HTTP and TCP breakdowns (UT-03): HTTP requests, share, error rate, and request
+ * latency from the first; TCP connections and session duration from the second; bytes from both. Ordered by
+ * HTTP requests, then TCP connections.
+ */
+export function comparisonRows(httpRows, tcpRows) {
+  const rows = new Map();
+  const row = (value) => {
+    if (!rows.has(value)) rows.set(value, { value, http: null, tcp: null });
+    return rows.get(value);
+  };
+  for (const item of (httpRows ?? []).filter((item) => !item.other)) row(item.value).http = item;
+  for (const item of (tcpRows ?? []).filter((item) => !item.other)) row(item.value).tcp = item;
+  return [...rows.values()]
+    .map((item) => ({
+      ...item,
+      bytesIn: (item.http?.bytesIn ?? 0) + (item.tcp?.bytesIn ?? 0),
+      bytesOut: (item.http?.bytesOut ?? 0) + (item.tcp?.bytesOut ?? 0),
+    }))
+    .sort((a, b) => (b.http?.count ?? 0) - (a.http?.count ?? 0) || (b.tcp?.count ?? 0) - (a.tcp?.count ?? 0));
+}
+
 /** AN-35: one metric per instance over the window, and every instance's totals side by side. */
 export function InstanceComparisonPanel() {
   const { t } = useTranslation();
@@ -280,11 +329,11 @@ export function InstanceComparisonPanel() {
   const { catalog, params, window, setFilter } = useAnalytics();
   const [metric, setMetric] = usePanelSetting('instances.metric', COMPARE_METRICS, 'requests');
   const request = compareRequest(params, metric);
-  const result = useAnalyticsData((client) => client[request[0]](request[1]), request);
-  const breakdown = useAnalyticsData(
-    (client) => client.getAnalyticsBreakdown(analyticsQuery(params, { groupBy: 'instance', top: 50, orderBy: 'count' })),
-    ['breakdown-instance', analyticsQuery(params, { groupBy: 'instance', top: 50 })]
-  );
+  const result = useAnalyticsData((client) => client[request[0]](request[1]), ['compare', request], { enabled: Boolean(request) });
+  const httpQuery = instanceBreakdownQuery(params, HTTP_PROTOCOLS);
+  const tcpQuery = instanceBreakdownQuery(params, TCP_PROTOCOLS);
+  const httpBreakdown = useAnalyticsData((client) => client.getAnalyticsBreakdown(httpQuery), ['breakdown-instance-http', httpQuery], { enabled: Boolean(httpQuery) });
+  const tcpBreakdown = useAnalyticsData((client) => client.getAnalyticsBreakdown(tcpQuery), ['breakdown-instance-tcp', tcpQuery], { enabled: Boolean(tcpQuery) });
   const data = result.data;
   const { times, openIndex } = bucketTimes(data);
   const stepMs = data?.bucketSeconds ? data.bucketSeconds * 1000 : window.stepMs;
@@ -305,22 +354,53 @@ export function InstanceComparisonPanel() {
   const title = t('analytics.instance.compare.title');
   const isEmpty = (response) =>
     !response?.series?.length || series.every((item) => item.values.every((value) => value === null || value === 0));
-  const rows = (breakdown.data?.rows ?? []).filter((row) => !row.other);
+  const rows = comparisonRows(httpQuery ? httpBreakdown.data?.rows : [], tcpQuery ? tcpBreakdown.data?.rows : []);
+  const missing = (value, format) => (value === null || value === undefined ? MISSING_VALUE : format(value));
   // Instances that stopped flushing still served the window's traffic, so they stay, marked as not reporting.
   const stale = staleInstances(catalog);
 
   const table = {
     columns: [
       { key: 'value', label: t('analytics.instance.colInstance') },
-      { key: 'count', label: t('analytics.instance.compare.colRequests'), align: 'right', render: (row) => f.count(row.count), csv: (row) => row.count },
-      { key: 'share', label: t('analytics.instance.compare.colShare'), align: 'right', render: (row) => f.share(row.sharePercent / 100), csv: (row) => row.sharePercent },
-      { key: 'errorRate', label: t('analytics.instance.compare.colErrors'), align: 'right', render: (row) => f.share(row.errorRate), csv: (row) => row.errorRate },
+      {
+        key: 'count',
+        label: t('analytics.instance.compare.colRequests'),
+        tip: t('analytics.instance.compare.colRequestsTip'),
+        align: 'right',
+        render: (row) => f.count(row.http?.count ?? 0),
+        csv: (row) => row.http?.count ?? 0,
+      },
+      {
+        key: 'share',
+        label: t('analytics.instance.compare.colShare'),
+        align: 'right',
+        render: (row) => missing(row.http?.sharePercent, (value) => f.share(value / 100)),
+        csv: (row) => row.http?.sharePercent ?? '',
+      },
+      { key: 'errorRate', label: t('analytics.instance.compare.colErrors'), align: 'right', render: (row) => missing(row.http?.errorRate, f.share), csv: (row) => row.http?.errorRate ?? '' },
       {
         key: 'latency',
         label: t('analytics.instance.compare.colLatency', { pct: pctLabel }),
+        tip: t('analytics.instance.compare.colLatencyTip'),
         align: 'right',
-        render: (row) => f.latency(row.total?.[params.pct] ?? null),
-        csv: (row) => row.total?.[params.pct] ?? '',
+        render: (row) => missing(row.http?.total?.[params.pct], f.latency),
+        csv: (row) => row.http?.total?.[params.pct] ?? '',
+      },
+      {
+        key: 'tcpConnections',
+        label: t('analytics.instance.compare.colTcpConnections'),
+        tip: t('analytics.instance.compare.colTcpConnectionsTip'),
+        align: 'right',
+        render: (row) => f.count(row.tcp?.count ?? 0),
+        csv: (row) => row.tcp?.count ?? 0,
+      },
+      {
+        key: 'tcpDuration',
+        label: t('analytics.instance.compare.colTcpDuration', { pct: pctLabel }),
+        tip: t('analytics.instance.compare.colTcpDurationTip'),
+        align: 'right',
+        render: (row) => missing(row.tcp?.total?.[params.pct], f.latency),
+        csv: (row) => row.tcp?.total?.[params.pct] ?? '',
       },
       { key: 'bytesIn', label: t('analytics.instance.compare.colBytesIn'), align: 'right', render: (row) => f.bytes(row.bytesIn), csv: (row) => row.bytesIn },
       { key: 'bytesOut', label: t('analytics.instance.compare.colBytesOut'), align: 'right', render: (row) => f.bytes(row.bytesOut), csv: (row) => row.bytesOut },
@@ -336,6 +416,7 @@ export function InstanceComparisonPanel() {
       legend={series.map((item) => ({ key: item.key, label: item.label, color: item.color, dash: item.dash }))}
       summary={rows.length ? t('analytics.instance.compare.summary', { metric: metricLabel(metric), instances: f.exact(rows.length) }) : ''}
       state={frameState(result, catalog, isEmpty)}
+      notApplicable={!request}
       table={timeTable(times, series, format, t, fmt)}
       note={t('analytics.instance.compare.splitNote')}
       exportName={`instances-${metric}`}
@@ -367,7 +448,7 @@ export function InstanceComparisonPanel() {
               <thead>
                 <tr>
                   {table.columns.map((column) => (
-                    <th key={column.key} scope="col" style={{ textAlign: column.align || undefined }}>
+                    <th key={column.key} scope="col" style={{ textAlign: column.align || undefined }} title={column.tip}>
                       {column.label}
                     </th>
                   ))}

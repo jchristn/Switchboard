@@ -256,7 +256,7 @@ function HistoryView({ embedded = false }) {
       setTimeseries(Array.isArray(data?.buckets) ? data.buckets : Array.isArray(data) ? data : []);
       setSeriesNowMs(win.endMs);
     } catch {
-      // New endpoint may not exist yet (404) — render the chart empty rather than error.
+      // New endpoint may not exist yet (404); render the chart empty rather than error.
       setTimeseries([]);
     } finally {
       setChartLoading(false);

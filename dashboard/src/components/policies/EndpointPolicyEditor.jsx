@@ -1218,7 +1218,7 @@ function PinningSection({ p, set, readOnly, t, boundOrigins }) {
         <fieldset className="pol-fieldset pol-pin" key={i} data-testid={`pinning-row-${i}`}>
           <legend className="form-label" title={t('policies.pinning.ruleTip', { n: i + 1 })}>
             {t('policies.pinning.rule', { n: i + 1 })}
-            {r.name ? ` — ${r.name}` : ''}
+            {r.name ? `: ${r.name}` : ''}
             {r.enabled === false && (
               <Badge tone="neutral" className="pol-legend-badge" title={t('policies.pinning.disabledTip')}>
                 {t('common.disabled')}

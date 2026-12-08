@@ -1707,44 +1707,49 @@ function OriginsTab({
               ariaLabel={t('endpoints.selectOrigin')}
               title={t('endpoints.selectOriginTip')}
             />
-            <input
-              type="number"
-              className="form-input ep-attach__num"
-              value={attachWeight}
-              min={0}
-              max={10000}
-              onChange={(e) => setAttachWeight(Math.min(10000, Math.max(0, parseInt(e.target.value, 10) || 0)))}
-              aria-label={t('endpoints.weight')}
-              title={t('endpoints.weightTip')}
-            />
-            <input
-              type="number"
-              className="form-input ep-attach__num"
-              value={attachPriority}
-              min={0}
-              max={1000}
-              onChange={(e) => setAttachPriority(Math.min(1000, Math.max(0, parseInt(e.target.value, 10) || 0)))}
-              aria-label={t('endpoints.priority')}
-              title={t('endpoints.priorityTip')}
-            />
-            <input
-              type="text"
-              className="form-input ep-attach__text"
-              value={attachCanaryHeader}
-              onChange={(e) => setAttachCanaryHeader(e.target.value)}
-              aria-label={t('endpoints.canaryHeader')}
-              placeholder={t('endpoints.canaryHeaderPlaceholder')}
-              title={t('endpoints.canaryHeaderTip')}
-            />
-            <input
-              type="text"
-              className="form-input ep-attach__text"
-              value={attachCanaryValue}
-              onChange={(e) => setAttachCanaryValue(e.target.value)}
-              aria-label={t('endpoints.canaryValue')}
-              placeholder={t('endpoints.canaryValuePlaceholder')}
-              title={t('endpoints.canaryValueTip')}
-            />
+            {/* UT-12: each mapping input has a visible label, which is also its accessible name. */}
+            <label className="ep-attach__field ep-attach__field--num" title={t('endpoints.weightTip')}>
+              <span className="ep-attach__label">{t('endpoints.weight')}</span>
+              <input
+                type="number"
+                className="form-input ep-attach__num"
+                value={attachWeight}
+                min={0}
+                max={10000}
+                onChange={(e) => setAttachWeight(Math.min(10000, Math.max(0, parseInt(e.target.value, 10) || 0)))}
+              />
+            </label>
+            <label className="ep-attach__field ep-attach__field--num" title={t('endpoints.priorityTip')}>
+              <span className="ep-attach__label">{t('endpoints.priority')}</span>
+              <input
+                type="number"
+                className="form-input ep-attach__num"
+                value={attachPriority}
+                min={0}
+                max={1000}
+                onChange={(e) => setAttachPriority(Math.min(1000, Math.max(0, parseInt(e.target.value, 10) || 0)))}
+              />
+            </label>
+            <label className="ep-attach__field ep-attach__field--text" title={t('endpoints.canaryHeaderTip')}>
+              <span className="ep-attach__label">{t('endpoints.canaryHeader')}</span>
+              <input
+                type="text"
+                className="form-input ep-attach__text"
+                value={attachCanaryHeader}
+                onChange={(e) => setAttachCanaryHeader(e.target.value)}
+                placeholder={t('endpoints.canaryHeaderPlaceholder')}
+              />
+            </label>
+            <label className="ep-attach__field ep-attach__field--text" title={t('endpoints.canaryValueTip')}>
+              <span className="ep-attach__label">{t('endpoints.canaryValue')}</span>
+              <input
+                type="text"
+                className="form-input ep-attach__text"
+                value={attachCanaryValue}
+                onChange={(e) => setAttachCanaryValue(e.target.value)}
+                placeholder={t('endpoints.canaryValuePlaceholder')}
+              />
+            </label>
             <button
               type="button"
               className="btn btn-primary"

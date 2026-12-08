@@ -238,6 +238,16 @@ describe('OriginPolicyEditor', () => {
     });
   });
 
+  it('explains DNS refresh as the re-resolve interval when Expand DNS addresses is on (UT-08)', () => {
+    controlled({ identifier: 'o', hostname: 'h', ssl: false }, (v, set) => <OriginPolicyEditor form={v} setForm={set} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Connection settings' }));
+    expect(screen.getByText(/^Maximum pooled connection lifetime\. 0 keeps connections until idle\./)).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('Expand DNS addresses'));
+    expect(screen.queryByText(/^Maximum pooled connection lifetime/)).toBeNull();
+    expect(screen.getByText(/^How often the host name is resolved again; 0 resolves it once\. 5 to 10 suits Docker Compose\./)).toBeInTheDocument();
+    expect(tipOf(screen.getByLabelText('DNS refresh (seconds)'))).toMatch(/^With Expand DNS addresses on, seconds between lookups/);
+  });
+
   it('edits origin TLS settings and notes they apply to https origins only', () => {
     const { state } = controlled({ identifier: 'o', hostname: 'h', ssl: false }, (v, set) => <OriginPolicyEditor form={v} setForm={set} />);
     fireEvent.click(screen.getByRole('button', { name: 'Origin TLS' }));

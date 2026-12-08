@@ -77,7 +77,9 @@
     "userMenuSessionTip": "Sesión iniciada como {{name}} con contraseña. Ábralo para cambiar su contraseña o cerrar sesión.",
     "userMenuTokenTip": "Sesión iniciada como {{name}} con un token bearer. Ábralo para cerrar sesión.",
     "changePassword": "Cambiar contraseña",
-    "changePasswordTip": "Elija una nueva contraseña para su propia cuenta. Necesita su contraseña actual."
+    "changePasswordTip": "Elija una nueva contraseña para su propia cuenta. Necesita su contraseña actual.",
+    "draining": "Drenada",
+    "drainingTip": "Esta instancia está drenada: /_sb/ready responde 503 en cada listener, así que los balanceadores de carga no le envían tráfico nuevo. Reanúdela en Configuración, Disponibilidad de la instancia."
   },
   "common": {
     "create": "Crear",
@@ -288,7 +290,22 @@
     "attnFailuresTip": "Solicitudes del rango de gráfico seleccionado que devolvieron 4xx o 5xx, o no obtuvieron respuesta. Haga clic para abrir el historial de solicitudes filtrado por fallos.",
     "lastUpdatedTip": "Los datos de esta página se actualizan automáticamente cada 30 segundos. Última actualización: {{time}}.",
     "chartTip": "Solicitudes por intervalo de tiempo para el rango seleccionado, divididas en correctas (2xx/3xx) y fallidas. Los indicadores de solicitudes de arriba siguen este rango. Haga clic en una barra para abrir el historial de solicitudes.",
-    "kpiOriginsNoteSampled": "{{healthy}} de los primeros {{checked}} en buen estado ({{total}} en total)"
+    "kpiOriginsNoteSampled": "{{healthy}} de los primeros {{checked}} en buen estado ({{total}} en total)",
+    "attnInstanceDrained": "Esta instancia está drenada: la comprobación de disponibilidad responde 503 en cada listener",
+    "attnInstanceDrainedTip": "Los balanceadores de carga que comprueban /_sb/ready no envían tráfico nuevo a esta instancia hasta que se reanude. Haga clic para abrir la disponibilidad de la instancia en Configuración.",
+    "attnOriginDraining": "El origen {{name}} se está drenando",
+    "attnInstanceDraining": "La dirección {{name}} del origen {{origin}} se está drenando",
+    "attnOriginDrainingTip": "Un origen en drenaje no recibe solicitudes ni conexiones nuevas; el trabajo en curso termina. Haga clic para abrir Orígenes, donde se reanuda.",
+    "attnConfig": {
+      "EndpointListenersNotFound": "El endpoint {{endpoint}} está inactivo aquí: ninguno de sus listeners se ejecuta en esta instancia",
+      "EndpointListenerNotFound": "El endpoint {{endpoint}} nombra el listener {{listener}}, que no se ejecuta en esta instancia",
+      "ListenerWithoutEndpoints": "El listener {{listener}} no sirve ningún endpoint; cada solicitud recibe 400"
+    },
+    "attnConfigWarning": "Advertencia de configuración: {{message}}",
+    "attnConfigError": "Error de configuración: {{message}}",
+    "attnConfigMore": "Problemas de configuración no listados aquí: {{number}}",
+    "attnConfigTip": "De la comprobación de la configuración almacenada (POST /config/validate). Haga clic para abrir la página donde se corrige.",
+    "kpiSuccessRateNone": "Sin solicitudes"
   },
   "chart": {
     "title": "Actividad de solicitudes",
@@ -641,7 +658,7 @@
     "restartTimeout": "El servidor no volvió a conectarse. Comprueba el servidor y reinténtalo.",
     "readOnly": "Tienes acceso de solo lectura. No se puede cambiar la configuración.",
     "unsaved": "Cambios sin guardar",
-    "secretSet": "Establecido — déjalo en blanco para conservarlo",
+    "secretSet": "Establecido; déjalo en blanco para conservarlo",
     "fieldSslEnable": "Habilitar SSL/TLS",
     "fieldMinimumSeverity": "Severidad mínima (0–7)",
     "fieldConsoleLogging": "Registro en consola",
@@ -2826,7 +2843,9 @@
       "dnsRefreshTcpHint": "Con Expandir direcciones DNS, cada cuánto se vuelve a resolver el nombre de host.",
       "dnsRefreshSecondsTcpTip": "Con Expandir direcciones DNS activado, segundos entre resoluciones del nombre de host; 0 lo resuelve una vez y de nuevo cuando cambia el nombre de host. Sin expansión cada conexión retransmitida resuelve el nombre de host por sí misma, así que no tiene efecto. Predeterminado 300. Rango de 0 a 86.400.",
       "expandAddressesTcpTip": "Resolver el nombre de host en cada actualización de DNS y retransmitir a una instancia por dirección A/AAAA (origen@dirección), cada una con su propia comprobación de estado, expulsión, estado de drenaje y recuento de conexiones. Las direcciones que desaparecen se drenan; las nuevas se incorporan.",
-      "expandAddressesHttp3": "Expandir direcciones DNS no se puede usar con HTTP/3."
+      "expandAddressesHttp3": "Expandir direcciones DNS no se puede usar con HTTP/3.",
+      "dnsRefreshExpandHint": "Cada cuánto se vuelve a resolver el nombre de host; 0 lo resuelve una vez. De 5 a 10 conviene con Docker Compose.",
+      "dnsRefreshSecondsExpandTip": "Con Expandir direcciones DNS activado, segundos entre consultas del nombre de host, para detectar direcciones añadidas y eliminadas; 0 lo resuelve una vez, y de nuevo cuando cambia el nombre de host. Las instancias HTTP también renuevan las conexiones agrupadas con este intervalo. Con Docker Compose, de 5 a 10 permite que una réplica nueva se una en segundos. Predeterminado 300. Rango de 0 a 86.400."
     },
     "settings": {
       "forwarding": "Reenvío",
@@ -4441,11 +4460,11 @@
       },
       "compare": {
         "title": "Comparación de instancias",
-        "help": "Una medida por instancia durante la ventana, y los totales de cada instancia. La mayoría de los gráficos de otras vistas también pueden dividirse por instancia desde su menú Dividir por.",
+        "help": "Una medida por instancia a lo largo de la ventana y los totales de cada instancia. Solicitudes, tasa de errores y latencia cuentan solo solicitudes HTTP, como en las vistas de Tráfico y Latencia; las conexiones TCP y su duración tienen sus propias columnas. La mayoría de los gráficos de otras vistas también pueden dividirse por instancia desde su menú Dividir.",
         "metricLabel": "Medida",
         "metricTip": "La medida mostrada por instancia.",
         "metrics": {
-          "requests": "Solicitudes",
+          "requests": "Solicitudes HTTP",
           "errorRate": "Tasa de errores",
           "latency": "Latencia {{pct}}",
           "throughput": "Bytes de salida por segundo",
@@ -4456,13 +4475,19 @@
         "summary": "{{metric}} en {{instances}} instancias.",
         "splitNote": "El Historial de solicitudes no tiene filtro de instancia, así que un intervalo abre el historial solo para su periodo.",
         "tableCaption": "Instancias durante la ventana",
-        "colRequests": "Solicitudes",
+        "colRequests": "Solicitudes HTTP",
         "colShare": "Proporción",
         "colErrors": "Tasa de errores",
         "colLatency": "Latencia {{pct}}",
         "colBytesIn": "Bytes de entrada",
         "colBytesOut": "Bytes de salida",
-        "filterTip": "Filtrar todos los gráficos por la instancia {{id}}"
+        "filterTip": "Filtrar todos los gráficos por la instancia {{id}}",
+        "colRequestsTip": "Solicitudes HTTP (HTTP/1.1, HTTP/2, HTTP/3, WebSocket, SSE, gRPC) que esta instancia atendió en la ventana. Las conexiones TCP se cuentan aparte.",
+        "colLatencyTip": "Tiempo total de las solicitudes HTTP en el percentil elegido, como en la vista de Latencia.",
+        "colTcpConnections": "Conexiones TCP",
+        "colTcpConnectionsTip": "Conexiones TCP que esta instancia aceptó en sus listeners TCP durante la ventana.",
+        "colTcpDuration": "Sesión TCP {{pct}}",
+        "colTcpDurationTip": "Cuánto tiempo permanecieron abiertas las conexiones TCP, en el percentil elegido, como en la vista TCP."
       },
       "process": {
         "title": "Recursos del proceso",
@@ -5305,7 +5330,7 @@
   },
   "storage": {
     "group": "Almacenamiento",
-    "groupTip": "Cuánta base de datos usa Switchboard para analítica e historial, a qué ritmo crece, dónde se estabiliza con la retención configurada y cómo reducirla. Se cuentan todas las instancias que comparten la base de datos.",
+    "groupTip": "Cuánta base de datos usa Switchboard para analíticas e historial, el disco libre y cómo reducirla. Se cuentan todas las instancias que comparten la base de datos.",
     "none": "Todavía no hay nada almacenado.",
     "estimated": "SQLite: el tamaño de la base de datos es medido; su reparto entre los grupos de tablas se estima a partir de tamaños de fila muestreados.",
     "measured": "{{type}}, medido {{time}}",
@@ -5313,9 +5338,6 @@
       "Sqlite": "SQLite",
       "Postgres": "PostgreSQL"
     },
-    "perDay": "{{value}} al día",
-    "projectedNote": "estable {{value}}",
-    "projectedUnbounded": "{{value}} en un año, sin límite",
     "retentionTiers": "Por nivel",
     "retentionForever": "Hasta borrarse",
     "retentionCapped": "Hasta borrarse, como máximo {{rows}} filas",
@@ -5348,8 +5370,8 @@
     },
     "size": {
       "title": "Tamaño de la base de datos por grupo de tablas",
-      "help": "Bytes que ocupa ahora cada grupo de tablas, índices incluidos, y dónde se estabiliza con la retención configurada y el ritmo actual.",
-      "summary": "Base de datos {{size}}: analítica {{analytics}}, historial {{history}}; crece {{growth}} al día, estable {{projected}}",
+      "help": "Bytes que ocupa ahora cada grupo de tablas, índices incluidos, y la retención que lo limita.",
+      "summary": "Base de datos {{size}}: analíticas {{analytics}}, historial {{history}}",
       "barsLabel": "Bytes por grupo de tablas"
     },
     "stats": {
@@ -5360,28 +5382,20 @@
       "unusedTip": "Páginas libres dentro del archivo SQLite, que se reutilizan antes de que el archivo crezca. VACUUM las devuelve al disco.",
       "rows": "Filas",
       "rowsTip": "Filas de todas las tablas.",
-      "growth": "Crecimiento",
-      "growthTip": "Bytes añadidos al día al ritmo actual, antes de que la retención borre nada.",
-      "projected": "Estado estable",
-      "projectedTip": "Tamaño cuando cada grupo alcance su retención configurada al ritmo actual.",
-      "projectedUnboundedTip": "Tamaño cuando cada grupo alcance su retención configurada al ritmo actual; un grupo que se guarda hasta borrarse cuenta su tamaño dentro de un año.",
       "free": "Disco libre",
       "freeOf": "{{free}} de {{disk}}",
       "freeTip": "Espacio libre en el volumen que contiene el archivo SQLite."
     },
     "warnings": {
-      "ProjectedExceedsFreeDisk": "La base de datos crecerá {{growth}} con la retención configurada, más que los {{free}} libres en su volumen. Acorte una retención o libere espacio.",
-      "ProjectedNearFreeDisk": "La base de datos crecerá {{growth}} con la retención configurada, casi todos los {{free}} libres en su volumen.",
-      "UnboundedGrowth": "Un historial se guarda hasta borrarse, así que crece sin límite. Configure su retención."
+      "UnboundedGrowth": "Un historial se guarda hasta borrarse, así que crece sin límite. Configure su retención.",
+      "LowFreeDisk": "Solo quedan {{free}} libres en el volumen de la base de datos. Libere espacio en disco o acorte una retención."
     },
     "colGroup": "Grupo de tablas",
     "colCategory": "Categoría",
     "colRows": "Filas",
     "colBytes": "Tamaño",
     "colBytesPerRow": "Por fila",
-    "colGrowth": "Crecimiento diario",
     "colRetention": "Retención",
-    "colProjected": "Estado estable",
     "colTier": "Nivel",
     "colPerBucket": "Por intervalo",
     "colTip": "Consejo",
@@ -5400,8 +5414,8 @@
       "none": "Aún no hay lecturas del tamaño de la base de datos en esta ventana."
     },
     "tiersTitle": "Niveles de analítica",
-    "tiersHelp": "Los agregados, contadores, recuentos por dimensión y muestras de cada nivel juntos: filas y bytes actuales, un intervalo al ritmo actual y el estado estable con la retención del nivel.",
-    "tiersSummary": "El nivel {{tier}} es el que más ocupa en estado estable: {{value}}",
+    "tiersHelp": "Los acumulados, contadores, recuentos de dimensiones y muestras de cada nivel juntos: filas y bytes actuales, y lo que contiene un intervalo al ritmo actual.",
+    "tiersSummary": "El nivel {{tier}} ocupa más: {{value}}",
     "tips": {
       "title": "Formas de usar menos almacenamiento",
       "help": "Cada consejo indica un ajuste, el valor sugerido y el ahorro estimado en estado estable, calculado a partir de las tablas almacenadas.",
@@ -5445,22 +5459,18 @@
     },
     "kpi": {
       "label": "Base de datos",
-      "tip": "Tamaño de la base de datos que usa Switchboard, cuánto crece al día y su estado estable con la retención configurada. Abre el panel Almacenamiento.",
-      "note": "+{{growth}} al día, estable {{projected}}"
+      "tip": "Tamaño de la base de datos que usa Switchboard y el disco libre de su volumen. Abre el panel de almacenamiento.",
+      "note": "{{free}} de disco libre"
     },
     "attention": {
-      "ProjectedExceedsFreeDisk": "La base de datos crecerá {{growth}}, más que los {{free}} de disco libre",
-      "ProjectedNearFreeDisk": "La base de datos crecerá {{growth}}, casi todos los {{free}} de disco libre",
       "UnboundedGrowth": "Un historial se guarda hasta borrarse y crece sin límite",
-      "tip": "Abra el panel Almacenamiento para ver los tamaños y los consejos para reducirlos."
+      "tip": "Abra el panel Almacenamiento para ver los tamaños y los consejos para reducirlos.",
+      "LowFreeDisk": "Poco disco libre: quedan {{free}} en el volumen de la base de datos"
     },
     "settings": {
-      "now": "Ahora {{current}}, {{projected}} en estado estable.",
-      "more": "Este valor: {{value}} más.",
-      "less": "Este valor: {{value}} menos.",
-      "unbounded": "Este valor: crece sin límite.",
-      "unknown": "Este valor: sin estimación hasta que haya datos almacenados.",
-      "tip": "Del panel Almacenamiento: lo que ocupan ahora los datos de este ajuste, su estado estable y el cambio que haría el valor editado."
+      "now": "Ahora {{current}}.",
+      "unbounded": "Este valor conserva las filas hasta que se eliminen, sin límite.",
+      "tip": "Del panel de almacenamiento: lo que ocupan ahora los datos de este ajuste."
     }
   }
 }

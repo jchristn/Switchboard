@@ -1,9 +1,10 @@
 // AN-70 Storage, on the Instances view (../../../../../archive/V7_ANALYTICS_PLAN.md AD20): how much database Switchboard uses per table
 // group (analytics rollups and the other analytics tables, request history, TCP session history, management
-// history, and the rest), how fast it grows, where it settles at the configured retention, the free disk on the
-// SQLite volume, the size over time from the `DatabaseBytes` gauge, the analytics tiers, and the tips with the
-// saving of each and a link to the setting. `GET /analytics/storage` is not windowed: it covers every instance
-// sharing the database and is measured in the background, so its age is shown.
+// history, and the rest), the free disk on the SQLite volume, the size over time from the `DatabaseBytes` gauge,
+// the analytics tiers, and the tips with the saving of each and a link to the setting. The growth forecast the
+// response also carries (GrowthBytesPerDay, ProjectedBytes, Unbounded) is not shown (UT-15).
+// `GET /analytics/storage` is not windowed: it covers every instance sharing the database and is measured in the
+// background, so its age is shown.
 
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -43,10 +44,7 @@ export function StorageWarnings({ storage }) {
   const f = useAnalyticsFormat();
   const warnings = storageWarnings(storage);
   if (!warnings.length) return null;
-  const values = {
-    growth: f.bytes(Math.max(0, (storage.projectedBytes ?? 0) - (storage.databaseBytes ?? 0))),
-    free: f.bytes(storage.freeDiskBytes),
-  };
+  const values = { free: f.bytes(storage.freeDiskBytes) };
   return (
     <ul className="sb-an-storage__warnings">
       {warnings.map((warning) => (
@@ -67,15 +65,12 @@ export function StorageSizeFrame({ result }) {
   const groups = orderedGroups(storage);
   const label = (group) => t(`storage.groups.${group.group}`, { defaultValue: group.group });
   const segments = STORAGE_CATEGORIES.map((category) => ({ key: category, label: t(`storage.categories.${category}`), color: STORAGE_CATEGORY_COLORS[category] }));
-  const projectedNote = (group) =>
-    group.unbounded ? t('storage.projectedUnbounded', { value: f.bytes(group.projectedBytes) }) : t('storage.projectedNote', { value: f.bytes(group.projectedBytes) });
   const rows = groups.map((group) => ({
     key: group.group,
     label: label(group),
     tip: (group.tables ?? []).join(', '),
     segments: [{ key: STORAGE_CATEGORIES.includes(group.category) ? group.category : 'Other', value: group.bytes ?? 0 }],
     total: group.bytes ?? 0,
-    note: projectedNote(group),
   }));
   const totals = categoryTotals(storage);
   const title = t('storage.size.title');
@@ -84,8 +79,6 @@ export function StorageSizeFrame({ result }) {
         size: f.bytes(storage.databaseBytes),
         analytics: f.bytes(totals.Analytics),
         history: f.bytes(totals.History),
-        growth: f.bytes(storage.growthBytesPerDay),
-        projected: f.bytes(storage.projectedBytes),
       })
     : '';
   const table = {
@@ -95,9 +88,7 @@ export function StorageSizeFrame({ result }) {
       { key: 'rows', label: t('storage.colRows'), render: (group) => f.exact(group.rows), csv: (group) => group.rows },
       { key: 'bytes', label: t('storage.colBytes'), render: (group) => f.bytes(group.bytes), csv: (group) => group.bytes },
       { key: 'bytesPerRow', label: t('storage.colBytesPerRow'), render: (group) => f.bytes(group.bytesPerRow), csv: (group) => group.bytesPerRow },
-      { key: 'growth', label: t('storage.colGrowth'), render: (group) => f.bytes(group.growthBytesPerDay), csv: (group) => group.growthBytesPerDay },
       { key: 'retention', label: t('storage.colRetention'), render: (group) => retentionText(t, f, group), csv: (group) => group.retentionDays ?? '' },
-      { key: 'projected', label: t('storage.colProjected'), render: (group) => f.bytes(group.projectedBytes), csv: (group) => group.projectedBytes },
     ],
     rows: groups,
     rowKey: (group) => group.group,
@@ -109,13 +100,6 @@ export function StorageSizeFrame({ result }) {
           ? { key: 'unused', label: t('storage.stats.unused'), value: f.bytes(storage.unusedBytes), tip: t('storage.stats.unusedTip') }
           : null,
         { key: 'rows', label: t('storage.stats.rows'), value: f.count(storage.rows), tip: t('storage.stats.rowsTip') },
-        { key: 'growth', label: t('storage.stats.growth'), value: t('storage.perDay', { value: f.bytes(storage.growthBytesPerDay) }), tip: t('storage.stats.growthTip') },
-        {
-          key: 'projected',
-          label: t('storage.stats.projected'),
-          value: f.bytes(storage.projectedBytes),
-          tip: storage.unbounded ? t('storage.stats.projectedUnboundedTip') : t('storage.stats.projectedTip'),
-        },
         storage.freeDiskBytes !== null && storage.freeDiskBytes !== undefined
           ? {
               key: 'free',
@@ -213,7 +197,7 @@ export function StorageGrowthPanel() {
   );
 }
 
-/** The analytics tiers: rows, bytes, one bucket at the current rate, and the steady state at the retention. */
+/** The analytics tiers: retention, rows, bytes, and what one bucket holds at the current rate. */
 export function StorageTiersFrame({ result }) {
   const { t } = useTranslation();
   const f = useAnalyticsFormat();
@@ -226,21 +210,20 @@ export function StorageTiersFrame({ result }) {
       { key: 'rows', label: t('storage.colRows'), render: (tier) => f.exact(tier.rows), csv: (tier) => tier.rows },
       { key: 'bytes', label: t('storage.colBytes'), render: (tier) => f.bytes(tier.bytes), csv: (tier) => tier.bytes },
       { key: 'perBucket', label: t('storage.colPerBucket'), render: (tier) => f.bytes(tier.bytesPerBucket), csv: (tier) => tier.bytesPerBucket },
-      { key: 'projected', label: t('storage.colProjected'), render: (tier) => f.bytes(tier.projectedBytes), csv: (tier) => tier.projectedBytes },
     ],
     rows: tiers,
     rowKey: (tier) => tier.bucketMinutes,
   };
-  // Rows stay in the data table and the CSV; five columns fit without scrolling on a phone.
+  // Rows stay in the data table and the CSV, so the table fits a phone without scrolling.
   const shown = table.columns.filter((column) => column.key !== 'rows');
-  const largest = tiers.reduce((best, tier) => (!best || tier.projectedBytes > best.projectedBytes ? tier : best), null);
+  const largest = tiers.reduce((best, tier) => (!best || (tier.bytes ?? 0) > (best.bytes ?? 0) ? tier : best), null);
   const title = t('storage.tiersTitle');
   return (
     <div id="an-70-tiers" className="sb-an-slot" data-surface="storage-tiers">
       <ChartFrame
         title={title}
         help={t('storage.tiersHelp')}
-        summary={largest ? t('storage.tiersSummary', { tier: t(`storage.tiers.${largest.resolution}`, { defaultValue: largest.resolution }), value: f.bytes(largest.projectedBytes) }) : ''}
+        summary={largest ? t('storage.tiersSummary', { tier: t(`storage.tiers.${largest.resolution}`, { defaultValue: largest.resolution }), value: f.bytes(largest.bytes) }) : ''}
         state={frameState(result, null, () => !tiers.length)}
         table={table}
         emptyMessage={t('storage.none')}

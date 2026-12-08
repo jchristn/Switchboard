@@ -155,10 +155,33 @@ namespace Test.Shared
                     Check.True(AnalyticsStorageProjection.Build(m, new SwitchboardSettings(), 0).Warnings.Contains(StorageWarningEnum.ProjectedExceedsFreeDisk), "exceeds");
                     m.FreeDiskBytes = 7000000;
                     Check.True(AnalyticsStorageProjection.Build(m, new SwitchboardSettings(), 0).Warnings.Contains(StorageWarningEnum.ProjectedNearFreeDisk), "near");
-                    m.FreeDiskBytes = 100000000;
+                    m.FreeDiskBytes = 100L * 1024 * 1024 * 1024;
                     Check.Equal(0, AnalyticsStorageProjection.Build(m, new SwitchboardSettings(), 0).Warnings.Count, "fine");
                     m.FreeDiskBytes = null;
                     Check.Equal(0, AnalyticsStorageProjection.Build(m, new SwitchboardSettings(), 0).Warnings.Count, "unknown free disk: no warning");
+                }),
+
+                PolicyTestKit.Case(s, "LowFreeDisk", "LowFreeDisk is measured, not projected: under 1 GiB free, or under 5% of the volume", () =>
+                {
+                    long gib = 1024L * 1024 * 1024;
+                    // No rows and no growth, so no projected warning can fire; only the free disk decides.
+                    AnalyticsStorageMeasurement m = Measurement();
+                    m.DatabaseBytes = 1000000;
+                    m.FreeDiskBytes = gib - 1;
+                    AnalyticsStorageResponse r = AnalyticsStorageProjection.Build(m, new SwitchboardSettings(), 0);
+                    Check.True(r.Warnings.Contains(StorageWarningEnum.LowFreeDisk), "under 1 GiB");
+                    Check.False(r.Warnings.Contains(StorageWarningEnum.ProjectedExceedsFreeDisk), "no projection warning");
+                    Check.True(AnalyticsStorageService.Describe(r).Contains("the free disk is low", StringComparison.Ordinal), "startup line");
+                    m.FreeDiskBytes = 4 * gib;
+                    m.DiskBytes = 100 * gib;
+                    Check.True(AnalyticsStorageProjection.Build(m, new SwitchboardSettings(), 0).Warnings.Contains(StorageWarningEnum.LowFreeDisk), "under 5% of the volume");
+                    m.FreeDiskBytes = 6 * gib;
+                    Check.False(AnalyticsStorageProjection.Build(m, new SwitchboardSettings(), 0).Warnings.Contains(StorageWarningEnum.LowFreeDisk), "6% of the volume");
+                    m.DiskBytes = null;
+                    Check.False(AnalyticsStorageProjection.Build(m, new SwitchboardSettings(), 0).Warnings.Contains(StorageWarningEnum.LowFreeDisk), "volume size unknown, over 1 GiB");
+                    m.FreeDiskBytes = null;
+                    Check.False(AnalyticsStorageProjection.Build(m, new SwitchboardSettings(), 0).Warnings.Contains(StorageWarningEnum.LowFreeDisk), "unknown free disk");
+                    Check.False(AnalyticsStorageProjection.IsLowFreeDisk(2 * gib, 0), "a volume size of 0 is unknown");
                 }),
 
                 PolicyTestKit.Case(s, "Tips", "Each tip's suggestion and saving from the tables; sorted by saving, percent of the projection", () =>

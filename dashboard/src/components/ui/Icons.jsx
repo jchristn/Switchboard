@@ -1,7 +1,7 @@
 import PropTypes from 'prop-types';
 
 // Inline SVG icons. Each accepts { size = 18, ...props } and inherits color via
-// stroke="currentColor" (fill for Github). Keep them presentational — callers add
+// stroke="currentColor" (fill for Github). Keep them presentational; callers add
 // aria-label/title on the surrounding button.
 
 function Svg({ size, children, fill = 'none', stroke = 'currentColor', ...props }) {

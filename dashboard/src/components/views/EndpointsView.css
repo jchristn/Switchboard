@@ -1,4 +1,4 @@
-/* EndpointsView — master-detail on the shared component library.
+/* EndpointsView: master-detail on the shared component library.
    View-specific layout only; buttons/badges/tables come from the UI library
    and global .btn/.form-* classes. Uses CSS variables + logical properties. */
 
@@ -221,11 +221,31 @@
 }
 .ep-attach__num {
   inline-size: 84px;
-  flex: 0 0 auto;
 }
 .ep-attach__text {
+  inline-size: 100%;
+}
+/* UT-12: a visible label above each mapping input (Weight, Priority, canary header and value). */
+.ep-attach__field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-1);
+  margin: 0;
+}
+.ep-attach__field--num {
+  flex: 0 0 auto;
+}
+.ep-attach__field--text {
   inline-size: 160px;
   flex: 1 1 140px;
+}
+.ep-attach__label {
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+.ep-attach .ep-inline-form {
+  align-items: flex-end;
 }
 
 /* Identifier cell: the identifier plus the configuration-file badge (L3.6) */

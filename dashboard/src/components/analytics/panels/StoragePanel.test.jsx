@@ -1,6 +1,7 @@
 // AN-70 Storage on the Instances view: from the analytics mock and from recorded `GET /analytics/storage` answers
 // (SQLite with free disk, PostgreSQL with nulls and an unbounded history), the tips' links to their settings, the
-// growth chart from the DatabaseBytes gauge, and the "Editing a setting" formulas the Settings page uses.
+// growth chart from the DatabaseBytes gauge, and the current sizes the Settings page shows. No growth forecast is
+// shown (UT-15).
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
@@ -21,7 +22,7 @@ import AnalyticsView from '../../views/AnalyticsView';
 import { ANALYTICS_MOCK_KEY, ApiClient, keysToCamelCase } from '../../../utils/api';
 import { analyticsMockResponse } from '../../../utils/analyticsMock';
 import { VIEW_PANELS } from './index';
-import { historyProjection, settingAnchor, storageEffect, storageWarnings, tipHref } from '../../../utils/storage';
+import { settingAnchor, storageEffect, storageWarnings, tipHref } from '../../../utils/storage';
 import { formatBytes } from '../../../i18n/formatters';
 
 const t = (key, opts) => i18n.t(key, opts);
@@ -120,13 +121,17 @@ describe('AN-70 Storage panel', () => {
     expect(within(size).getByRole('alert')).toHaveTextContent(t('storage.warnings.UnboundedGrowth'));
   });
 
-  it('shows a full disk warning', async () => {
+  it('shows the low free disk warning and leaves out the forecast (UT-15)', async () => {
     const body = fixture('storage-full-disk');
     mocks.auth.apiClient = client(body);
     renderInstances();
     const size = await screen.findByRole('figure', { name: t('storage.size.title') });
-    const alert = await within(size).findByRole('alert');
-    expect(alert).toHaveTextContent(t('storage.warnings.ProjectedExceedsFreeDisk', { growth: bytes(body.ProjectedBytes - body.DatabaseBytes), free: bytes(body.FreeDiskBytes) }));
+    const alerts = await within(size).findAllByRole('alert');
+    // The response also carries ProjectedExceedsFreeDisk, a forecast warning the dashboard does not show.
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toHaveTextContent(t('storage.warnings.LowFreeDisk', { free: bytes(body.FreeDiskBytes) }));
+    expect(within(size).queryByText(/steady state/i)).toBeNull();
+    expect(within(size).queryByText(/a day/i)).toBeNull();
   });
 
   it('says the route is unavailable on an older server', async () => {
@@ -147,51 +152,35 @@ describe('storage helpers', () => {
     expect(tipHref({ tip: 'RequestHistorySampleRate' })).toBe('/dashboard/endpoints');
   });
 
-  it('keeps only the warnings it knows', () => {
+  it('keeps only the warnings it shows: none that depend on the growth forecast', () => {
     expect(storageWarnings({ warnings: ['UnboundedGrowth', 'SomethingNew'] })).toEqual(['UnboundedGrowth']);
+    expect(storageWarnings({ warnings: ['ProjectedExceedsFreeDisk', 'ProjectedNearFreeDisk', 'LowFreeDisk'] })).toEqual(['LowFreeDisk']);
     expect(storageWarnings(null)).toEqual([]);
   });
 
-  it('computes a tier retention change from BytesPerBucket', () => {
+  it('gives a tier retention the tier size now, and no forecast', () => {
     const minute = sqlite.tiers.find((tier) => tier.bucketMinutes === 1);
-    const effect = storageEffect(sqlite, 'analytics.minuteRetentionHours', 13);
-    expect(effect.delta).toBe(Math.round(minute.bytesPerBucket * (13 - 26) * 60));
-    expect(effect.current).toBe(minute.bytes);
-    expect(storageEffect(sqlite, 'analytics.minuteRetentionHours', 26).delta).toBe(0);
+    expect(storageEffect(sqlite, 'analytics.minuteRetentionHours', 13)).toEqual({ current: minute.bytes, unbounded: false });
     const hour = sqlite.tiers.find((tier) => tier.bucketMinutes === 60);
-    expect(storageEffect(sqlite, 'analytics.hourRetentionDays', 70).delta).toBe(Math.round((hour.bytesPerBucket * (70 * 24 - 840) * 60) / 60));
+    expect(storageEffect(sqlite, 'analytics.hourRetentionDays', 70).current).toBe(hour.bytes);
   });
 
-  it('matches the server tip for a tier retention', () => {
-    const tip = sqlite.tips.find((entry) => entry.tip === 'MinuteRetentionHours');
-    expect(-storageEffect(sqlite, 'analytics.minuteRetentionHours', Number(tip.suggestedValue)).delta).toBe(tip.savingsBytes);
-  });
-
-  it('computes a history retention change with the row cap and unbounded retention', () => {
+  it('gives a history retention the group size now, and says when 0 keeps rows without a limit', () => {
     const history = sqlite.groups.find((group) => group.group === 'RequestHistory');
-    // 18,000 rows a day for 3 days is under the 100,000 row cap.
-    expect(storageEffect(sqlite, 'requestHistory.retentionDays', 3).delta).toBe(Math.round(history.growthBytesPerDay * 3 - history.projectedBytes));
-    // 30 days would pass the cap, so the cap holds.
-    expect(historyProjection(history, 30).bytes).toBe(history.maxRows * history.bytesPerRow);
+    expect(storageEffect(sqlite, 'requestHistory.retentionDays', 3)).toEqual({ current: history.bytes, unbounded: false });
+    // Request history has a row cap, so 0 days is still bounded.
     expect(storageEffect(sqlite, 'requestHistory.retentionDays', 0).unbounded).toBe(false);
     const tcp = storageEffect(sqlite, 'tcpSessionHistory.retentionDays', 0);
     expect(tcp.unbounded).toBe(true);
-    expect(tcp.delta).toBeNull();
+    expect(storageEffect(sqlite, 'tcpSessionHistory.retentionDays', 7).unbounded).toBe(false);
   });
 
-  it('uses the CaptureClients tip for turning capture off, and gives no estimate for turning it on', () => {
-    const tip = sqlite.tips.find((entry) => entry.tip === 'CaptureClients');
-    expect(storageEffect(sqlite, 'analytics.captureClients', false).delta).toBe(-tip.savingsBytes);
-    expect(storageEffect(sqlite, 'analytics.captureClients', true).delta).toBe(0);
-    expect(storageEffect({ ...sqlite, captureClients: false }, 'analytics.captureClients', true).delta).toBeNull();
-  });
-
-  it('scales the series groups for a MaxSeries below the active series', () => {
-    const storage = { ...sqlite, activeSeries: 400 };
+  it('gives CaptureClients the dimension counts and MaxSeries the series groups now', () => {
+    const dimensions = sqlite.groups.find((group) => group.group === 'DimensionCounts');
+    expect(storageEffect(sqlite, 'analytics.captureClients', false)).toEqual({ current: dimensions.bytes, unbounded: false });
     const series = ['AnalyticsRollups', 'SetupRollups', 'Counters', 'DimensionCounts'];
-    const projected = sqlite.groups.filter((group) => series.includes(group.group)).reduce((sum, group) => sum + group.projectedBytes, 0);
-    expect(storageEffect(storage, 'analytics.maxSeries', 200).delta).toBe(-Math.round(projected / 2));
-    expect(storageEffect(storage, 'analytics.maxSeries', 2000).delta).toBe(0);
+    const current = sqlite.groups.filter((group) => series.includes(group.group)).reduce((sum, group) => sum + group.bytes, 0);
+    expect(storageEffect(sqlite, 'analytics.maxSeries', 200)).toEqual({ current, unbounded: false });
   });
 
   it('has no effect for other settings or without a response', () => {

@@ -14,7 +14,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useApp } from '../../context/AppContext';
 import './SetupWizard.css';
 
-// Step indices — keep the order in sync with the stepper labels below.
+// Step indices; keep the order in sync with the stepper labels below.
 const STEP_VERIFY = 0;
 const STEP_ORIGINS = 1;
 const STEP_ENDPOINT = 2;

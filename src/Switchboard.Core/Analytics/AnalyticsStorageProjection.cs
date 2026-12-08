@@ -39,6 +39,16 @@ namespace Switchboard.Core.Analytics
         public const double NearFreeDiskShare = 0.8;
 
         /// <summary>
+        /// Free disk below which <see cref="StorageWarningEnum.LowFreeDisk"/> is raised: 1 GiB.
+        /// </summary>
+        public const long LowFreeDiskBytes = 1073741824;
+
+        /// <summary>
+        /// Share of the volume below which its free space raises <see cref="StorageWarningEnum.LowFreeDisk"/>: 5%.
+        /// </summary>
+        public const double LowFreeDiskShare = 0.05;
+
+        /// <summary>
         /// Suggested <c>History.SampleRate</c>.
         /// </summary>
         public const double SuggestedSampleRate = 0.1;
@@ -230,9 +240,25 @@ namespace Switchboard.Core.Analytics
                 else if (growth > response.FreeDiskBytes.Value * NearFreeDiskShare) response.Warnings.Add(StorageWarningEnum.ProjectedNearFreeDisk);
             }
             if (response.Unbounded) response.Warnings.Add(StorageWarningEnum.UnboundedGrowth);
+            if (IsLowFreeDisk(response.FreeDiskBytes, response.DiskBytes)) response.Warnings.Add(StorageWarningEnum.LowFreeDisk);
 
             response.Tips = Tips(measurement, settings, response, tiers, clientSavings, seriesProjected);
             return response;
+        }
+
+        /// <summary>
+        /// Whether the free disk is low now, without any projection: less than <see cref="LowFreeDiskBytes"/>, or less
+        /// than <see cref="LowFreeDiskShare"/> of the volume when its size is known.
+        /// </summary>
+        /// <param name="freeDiskBytes">Free bytes on the volume; null when unknown (then false).</param>
+        /// <param name="diskBytes">Size of the volume; null when unknown.</param>
+        /// <returns>True when low.</returns>
+        public static bool IsLowFreeDisk(long? freeDiskBytes, long? diskBytes)
+        {
+            if (!freeDiskBytes.HasValue) return false;
+            long free = freeDiskBytes.Value;
+            if (free < LowFreeDiskBytes) return true;
+            return diskBytes.HasValue && diskBytes.Value > 0 && free < diskBytes.Value * LowFreeDiskShare;
         }
 
         #endregion

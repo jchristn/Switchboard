@@ -2,7 +2,7 @@
 # the Docker Build Cloud builder on every build. Dependencies are restored inside the image and the
 # Vite app is built there, so host node_modules and dist must never be uploaded.
 
-# Dependencies — restored inside the image
+# Dependencies, restored inside the image
 node_modules/
 
 # Build output

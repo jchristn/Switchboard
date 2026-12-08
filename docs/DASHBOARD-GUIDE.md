@@ -120,7 +120,7 @@ The sidebar footer has buttons to launch the **Setup Wizard** and **Take Tour**,
 From left to right:
 
 - **Collapse navigation** button, followed by the **server URL** you are connected to, with a copy button
-- **Server health** indicator (Healthy, Unreachable, or Checking), refreshed every 30 seconds
+- **Server health** indicator (Healthy, Draining, Unreachable, or Checking), refreshed every 30 seconds and at once after a drain or undrain on the Settings page. **Draining** (amber) means this instance is drained: `/_sb/ready` answers 503 on every listener, so load balancers send it no new traffic; undrain it under Settings, Instance readiness
 - **Role** (Admin or Read-only)
 - Links to GitHub and Discord (on phone-sized screens they move into the account menu)
 - **Language** selector
@@ -166,10 +166,10 @@ The **Setup Wizard** (sidebar footer) verifies the connection, creates your firs
 
 The Overview page provides a live summary of your gateway:
 
-- **KPI tiles** - Origin servers (with how many are healthy; with more than 100 origins the healthy count is a sample of the first 100 by name), API endpoints, total and failed requests, success rate, active credentials, blocked headers, and **Database** (the database size, its growth a day, and its steady state at the configured retention; click it to open the [Storage panel](#storage-panel))
+- **KPI tiles** - Origin servers (with how many are healthy; with more than 100 origins the healthy count is a sample of the first 100 by name), API endpoints, total and failed requests, success rate, active credentials, blocked headers, and **Database** (the database size and the free disk on its volume; click it to open the [Storage panel](#storage-panel)). With no requests in the chart's range, Success rate says **No requests**
 - **Listeners, last hour** - One tile per HTTP and TCP listener: requests or connections per second, error rate, p99 request time (or connection duration for TCP), open connections (with the limit for a TCP listener), and a per-minute sparkline. A listener that is not bound shows **Not bound**. Click a tile to open Analytics filtered to that listener. The KPI tiles and listener tiles share one column grid
 - **Request Activity** chart - Successful and failed requests over the last hour, day, week, or month, with optional auto-refresh. The request counts in the tiles describe the same window as the chart
-- **Attention** - Unhealthy origins, failed requests in the selected window, and storage warnings (the projected database growth is larger than, or close to, the free disk, or a history is kept with no limit)
+- **Attention** - A drained instance (readiness 503 on every listener), draining origins and draining addresses of DNS-expanded origins, issues from the configuration check (`POST /config/validate`: for example an endpoint inactive here because none of its listeners runs on this instance, or a listener that serves no endpoint; at most five, the rest counted), unhealthy origins, failed requests in the selected window, and storage warnings (low free disk on the database volume, or a history kept with no limit)
 - **Quick Actions** - Add an origin, create an endpoint, open the API Explorer, view failures
 
 ### Analytics
@@ -236,7 +236,7 @@ open the Request History tab, TCP charts the TCP Sessions tab, filtered to that 
 | **Origins** | Origin health timeline, load and latency by origin, origin protocol mix and HTTP/3 downgrades, and DNS instance changes |
 | **Resilience** | Retries, ejections by origin, learned sessions, and affinity hits and misses |
 | **Policies** | Rate limiting, response cache lookups, stores and purges, authentication failures, and compression |
-| **Instances** | Readiness and uptime of every instance sharing the database, an instance comparison, process resources, the shared state store, history capture (queue, rows written, sampled out, dropped), and the [Storage panel](#storage-panel). Readiness is counted only among instances that are still reporting: an instance that has not flushed for two flush intervals is marked not reporting, sorts last, shows no state or uptime, and is left out of the resource and shared store summaries |
+| **Instances** | Readiness and uptime of every instance sharing the database, an instance comparison (HTTP requests, error rate, and latency count HTTP only, as on the Traffic and Latency views; TCP connections and their session duration at the toolbar percentile have their own columns; bytes are both together), process resources, the shared state store, history capture (queue, rows written, sampled out, dropped), and the [Storage panel](#storage-panel). Readiness is counted only among instances that are still reporting: an instance that has not flushed for two flush intervals is marked not reporting, sorts last, shows no state or uptime, and is left out of the resource and shared store summaries |
 | **Security** | Certificate expiry, ACME renewals, management sign-ins, and client TLS (requests over TLS by listener and their HTTP versions) |
 
 A chart with nothing in its window says so rather than drawing an empty axis. A range older than a tier keeps, or
@@ -251,21 +251,22 @@ filtered to that object, and the Overview page shows a tile per listener.
 The Storage panel on the Instances view shows how much of the database analytics and history take, for every
 instance sharing it (from `GET /analytics/storage`):
 
-- **Database totals** - The database size, free pages inside the SQLite file, rows, growth a day, the steady state
-  at the configured retention, and the free disk of the SQLite volume
-- **Database size by table group** - Rows, size, bytes per row, growth a day, retention, and steady state for the
-  analytics rollups, connection setup rollups, counters, dimension counts, gauge samples, slow requests, request
-  history, TCP session history, management history, and everything else
-- **Analytics tiers** - The minute, 15-minute, hour, and 6-hour tiers, each with its rows and bytes now, one
-  bucket at the current rate, and its steady state
+- **Database totals** - The database size, free pages inside the SQLite file, rows, and the free disk of the
+  SQLite volume
+- **Database size by table group** - Rows, size, bytes per row, and retention for the analytics rollups,
+  connection setup rollups, counters, dimension counts, gauge samples, slow requests, request history, TCP session
+  history, management history, and everything else
+- **Analytics tiers** - The minute, 15-minute, hour, and 6-hour tiers, each with its retention, its bytes now, and
+  one bucket at the current rate
 - **Database size over time** - The measured size, sampled with the gauges
 - **Ways to use less storage** - Tips that name a setting, a suggested value, and the estimated saving, with a
   link to the setting (or to the endpoints, for request history sampling)
 
-Warnings say when the projected growth is larger than, or close to, the free disk, and when a history is kept
-until deleted. On SQLite the split over table groups is estimated from sampled row sizes, and the panel says so.
-The Settings page shows the current size and the projected change next to the retention, client capture, and
-series cap fields. See [ANALYTICS.md](../ANALYTICS.md#get-analyticsstorage) for how the figures are measured.
+The panel shows sizes as they are now, not a growth forecast: a rate measured minutes after a first start, or on
+an idle install, extrapolates badly. Warnings say when the free disk is low (under 1 GiB, or under 5% of the
+volume) and when a history is kept until deleted. On SQLite the split over table groups is estimated from sampled
+row sizes, and the panel says so. The Settings page shows what the data of the retention, client capture, and
+series cap fields takes now, and notes a history retention of 0 with no row cap. See [ANALYTICS.md](../ANALYTICS.md#get-analyticsstorage) for how the figures are measured.
 
 ### Request History
 
@@ -349,7 +350,7 @@ The table pages through the configured origin servers (see [Tables, Search, and 
    - **Ejection Duration (ms)** - How long an ejected origin stays out of rotation
 5. Optionally expand the origin policy sections:
    - **Health check rules** - Expected status codes (for example `200-299,301`; setting a value disables redirect following), body contains, Host header, probe port (0 uses the origin port), probe timeout, and probe headers
-   - **Connection settings** - DNS refresh (maximum pooled connection lifetime, so a moved hostname is re-resolved), idle connection lifetime, and max connections (0 is unlimited)
+   - **Connection settings** - DNS refresh, idle connection lifetime, and max connections (0 is unlimited). DNS refresh is the maximum pooled connection lifetime, so a moved hostname is re-resolved (0 keeps connections). With **Expand DNS addresses** on, the help text switches: it is how often the hostname is resolved again to add and remove instances (0 resolves once at start); 5 to 10 seconds suits Docker Compose service names
 6. Click **Create** or **Update**
 
 With Type **TCP**, the form shows only what a TCP origin uses. A TCP origin relays raw connections and is checked by opening a TCP connection to its hostname and port, so it has no SSL/TLS setting, health check URL, method, or rules, rate limit, slow start, logging, capture, or HTTP connection, protocol, and TLS settings. It shows:
@@ -464,7 +465,7 @@ Attach backend servers to this endpoint.
 
 1. Open the endpoint and select the **Origin Servers** tab
 2. Search for and select an origin server. Origins already attached are listed but cannot be picked again
-3. Optionally set:
+3. Optionally set the fields, each labeled above its input:
    - **Weight** - Traffic share (0 drains the origin)
    - **Priority** - Priority tier; lower tiers are backups
    - **Canary Header** and **Canary Value** - Requests with this header value go to this origin

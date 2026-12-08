@@ -208,8 +208,8 @@ export default function ActivityChart({
   );
 
   // Whole-number, evenly spaced Y-axis ticks. A "nice" integer step is chosen from the data max,
-  // then the axis maximum is rounded up to a whole multiple of that step so every tick — including
-  // the topmost — sits on the same even grid (0, step, 2*step, ... axisMax). Bars are scaled against
+  // then the axis maximum is rounded up to a whole multiple of that step so every tick, including
+  // the topmost, sits on the same even grid (0, step, 2*step, ... axisMax). Bars are scaled against
   // axisMax so their heights match the gridlines.
   const { axisMax, yTicks } = useMemo(() => {
     const raw = maxTotal / Math.max(1, Y_GRID_LINES);

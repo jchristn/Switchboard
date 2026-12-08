@@ -25,6 +25,15 @@ namespace Switchboard.Core.Models.Analytics
         /// A history keeps rows until deleted and has no row cap, so it grows without a limit.
         /// </summary>
         [EnumMember(Value = "UnboundedGrowth")]
-        UnboundedGrowth
+        UnboundedGrowth,
+
+        /// <summary>
+        /// The volume that holds the database is nearly full now: less than
+        /// <see cref="Switchboard.Core.Analytics.AnalyticsStorageProjection.LowFreeDiskBytes"/> free, or less than
+        /// <see cref="Switchboard.Core.Analytics.AnalyticsStorageProjection.LowFreeDiskShare"/> of the volume. Measured, not
+        /// projected.
+        /// </summary>
+        [EnumMember(Value = "LowFreeDisk")]
+        LowFreeDisk
     }
 }

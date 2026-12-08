@@ -936,7 +936,7 @@ describe('SettingsView with v6 settings', () => {
     expect(await screen.findByText('Changes pending restart')).toBeInTheDocument();
   });
 
-  it('shows the storage size and the projected change under a retention field (AN-70), and nothing when storage fails', async () => {
+  it('shows the storage size under a retention field (AN-70) without a forecast (UT-15), and nothing when storage fails', async () => {
     const storage = keysToCamelCase(JSON.parse(readFileSync(resolve(process.cwd(), 'src/test/fixtures/analytics/storage/storage-sqlite.json'), 'utf8')));
     const minute = storage.tiers.find((tier) => tier.bucketMinutes === 1);
     const c = client();
@@ -953,11 +953,11 @@ describe('SettingsView with v6 settings', () => {
     const field = analytics.getByLabelText('One-minute tier retention (hours)').closest('.settings-field');
     expect(field).toHaveAttribute('id', 'setting-analytics-minuteRetentionHours');
     const note = await within(field).findByTestId('storage-effect-analytics.minuteRetentionHours');
-    expect(note).toHaveTextContent(i18n.t('storage.settings.now', { current: formatBytes(minute.bytes, 'en'), projected: formatBytes(minute.projectedBytes, 'en') }));
+    expect(note).toHaveTextContent(i18n.t('storage.settings.now', { current: formatBytes(minute.bytes, 'en') }));
 
+    // Editing the value changes no figure: there is no forecast of the size at the new value.
     type(analytics.getByLabelText('One-minute tier retention (hours)'), '13');
-    const saved = Math.round(minute.bytesPerBucket * 13 * 60);
-    expect(note).toHaveTextContent(i18n.t('storage.settings.less', { value: formatBytes(saved, 'en') }));
+    expect(note.textContent).toBe(i18n.t('storage.settings.now', { current: formatBytes(minute.bytes, 'en') }));
 
     const tcp = within(screen.getByRole('region', { name: 'TCP session history' }));
     expect(tcp.getByTestId('storage-effect-tcpSessionHistory.retentionDays')).toHaveTextContent(i18n.t('storage.settings.unbounded'));

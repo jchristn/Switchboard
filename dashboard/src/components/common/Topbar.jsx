@@ -7,10 +7,18 @@ import LanguageSelector from './LanguageSelector';
 import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
 import { metaForPath } from './navConfig';
+import { INSTANCE_STATE_EVENT } from '../views/InstancePanel';
 import './Topbar.css';
 
 const GITHUB_URL = 'https://github.com/jchristn/switchboard';
 const DISCORD_URL = 'https://discord.gg/tRAN8HgvK5';
+
+// The badge's label and tooltip keys per health state; anything else is still checking.
+const HEALTH_TEXT = {
+  healthy: ['topbar.healthy', 'topbar.healthyTip'],
+  draining: ['topbar.draining', 'topbar.drainingTip'],
+  unreachable: ['topbar.unreachable', 'topbar.unreachableTip'],
+};
 
 // The width at which Topbar.css hides the GitHub and Discord links; below it they are items in the user menu.
 const PHONE_QUERY = '(max-width: 560px)';
@@ -56,32 +64,34 @@ function Topbar() {
     const check = async () => {
       try {
         await apiClient.getHealth();
-        if (active) setHealth('healthy');
       } catch {
         if (active) setHealth('unreachable');
+        return;
       }
+      // UT-04: Draining while this instance is drained (readiness 503 on every listener). A server without
+      // /instance, or a failed read, keeps the plain Healthy.
+      let drained = false;
+      try {
+        const status = typeof apiClient.getInstanceStatus === 'function' ? await apiClient.getInstanceStatus() : null;
+        drained = status?.state === 'Drained';
+      } catch {
+        drained = false;
+      }
+      if (active) setHealth(drained ? 'draining' : 'healthy');
     };
     check();
     const id = setInterval(check, 30000);
+    window.addEventListener(INSTANCE_STATE_EVENT, check);
     return () => {
       active = false;
       clearInterval(id);
+      window.removeEventListener(INSTANCE_STATE_EVENT, check);
     };
   }, [apiClient]);
 
-  const healthLabel =
-    health === 'healthy'
-      ? t('topbar.healthy')
-      : health === 'unreachable'
-        ? t('topbar.unreachable')
-        : t('topbar.checking');
-
-  const healthTip =
-    health === 'healthy'
-      ? t('topbar.healthyTip')
-      : health === 'unreachable'
-        ? t('topbar.unreachableTip')
-        : t('topbar.checkingTip');
+  const [healthLabelKey, healthTipKey] = HEALTH_TEXT[health] ?? ['topbar.checking', 'topbar.checkingTip'];
+  const healthLabel = t(healthLabelKey);
+  const healthTip = t(healthTipKey);
 
   return (
     <header className="sb-topbar">

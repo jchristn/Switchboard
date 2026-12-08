@@ -1,7 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import Topbar from './Topbar';
+import { INSTANCE_STATE_EVENT } from '../views/InstancePanel';
 import Sidebar from './Sidebar';
 import Toast from './Toast';
 import { NAV_GROUPS } from './navConfig';
@@ -44,6 +45,41 @@ describe('Topbar', () => {
     expect(toggle.nextElementSibling).toBe(chip);
     expect(chip.querySelector('.sb-chip-value').title).toContain(LONG_URL);
     expect(container.querySelector('.sb-topbar-right [data-testid="topbar-server"]')).toBeNull();
+  });
+
+  it('shows Draining while this instance is drained, and Healthy again after an undrain (UT-04)', async () => {
+    let state = 'Drained';
+    authState.apiClient = { getHealth: async () => ({ status: 'healthy' }), getInstanceStatus: async () => ({ state }) };
+    try {
+      const { container } = render(
+        <MemoryRouter>
+          <Topbar />
+        </MemoryRouter>
+      );
+      const badge = container.querySelector('.sb-health');
+      await waitFor(() => expect(badge).toHaveTextContent('Draining'));
+      expect(badge).toHaveClass('sb-health--draining');
+      expect(badge.getAttribute('title')).toMatch(/\/_sb\/ready answers 503/);
+      state = 'Ready';
+      window.dispatchEvent(new CustomEvent(INSTANCE_STATE_EVENT));
+      await waitFor(() => expect(badge).toHaveTextContent('Healthy'));
+    } finally {
+      delete authState.apiClient;
+    }
+  });
+
+  it('stays Healthy on a server without the instance route', async () => {
+    authState.apiClient = { getHealth: async () => ({ status: 'healthy' }), getInstanceStatus: async () => { throw new Error('Not found'); } };
+    try {
+      const { container } = render(
+        <MemoryRouter>
+          <Topbar />
+        </MemoryRouter>
+      );
+      await waitFor(() => expect(container.querySelector('.sb-health')).toHaveTextContent('Healthy'));
+    } finally {
+      delete authState.apiClient;
+    }
   });
 
   it('gives every control a tooltip', () => {

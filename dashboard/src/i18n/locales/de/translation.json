@@ -77,7 +77,9 @@
     "userMenuSessionTip": "Angemeldet als {{name}} mit Passwort. Öffnen, um Ihr Passwort zu ändern oder sich abzumelden.",
     "userMenuTokenTip": "Angemeldet als {{name}} mit einem Bearer-Token. Öffnen, um sich abzumelden.",
     "changePassword": "Passwort ändern",
-    "changePasswordTip": "Wählen Sie ein neues Passwort für Ihr eigenes Konto. Sie benötigen dazu Ihr aktuelles Passwort."
+    "changePasswordTip": "Wählen Sie ein neues Passwort für Ihr eigenes Konto. Sie benötigen dazu Ihr aktuelles Passwort.",
+    "draining": "Entleert",
+    "drainingTip": "Diese Instanz ist entleert: /_sb/ready antwortet auf jedem Listener mit 503, daher senden Load Balancer ihr keinen neuen Verkehr. Heben Sie die Entleerung unter Einstellungen, Instanzbereitschaft auf."
   },
   "common": {
     "create": "Erstellen",
@@ -288,7 +290,22 @@
     "attnFailuresTip": "Anfragen im gewählten Diagrammbereich, die 4xx oder 5xx zurückgaben oder keine Antwort erhielten. Klicken, um den auf Fehler gefilterten Anfrageverlauf zu öffnen.",
     "lastUpdatedTip": "Die Daten auf dieser Seite werden automatisch alle 30 Sekunden aktualisiert. Letzte Aktualisierung: {{time}}.",
     "chartTip": "Anfragen pro Zeitabschnitt für den gewählten Bereich, aufgeteilt in Erfolge (2xx/3xx) und Fehler. Die Anfrage-Kennzahlen oben folgen diesem Bereich. Klicken Sie auf einen Balken, um den Anfrageverlauf zu öffnen.",
-    "kpiOriginsNoteSampled": "{{healthy}} der ersten {{checked}} fehlerfrei ({{total}} insgesamt)"
+    "kpiOriginsNoteSampled": "{{healthy}} der ersten {{checked}} fehlerfrei ({{total}} insgesamt)",
+    "attnInstanceDrained": "Diese Instanz ist entleert: Die Bereitschaftsprüfung antwortet auf jedem Listener mit 503",
+    "attnInstanceDrainedTip": "Load Balancer, die /_sb/ready prüfen, senden dieser Instanz keinen neuen Verkehr, bis die Entleerung aufgehoben ist. Klicken, um die Instanzbereitschaft in den Einstellungen zu öffnen.",
+    "attnOriginDraining": "Origin {{name}} wird entleert",
+    "attnInstanceDraining": "Adresse {{name}} von Origin {{origin}} wird entleert",
+    "attnOriginDrainingTip": "Ein Origin im Entleeren erhält keine neuen Anfragen oder Verbindungen; laufende Arbeit wird abgeschlossen. Klicken, um die Origins zu öffnen, wo die Entleerung aufgehoben wird.",
+    "attnConfig": {
+      "EndpointListenersNotFound": "Endpunkt {{endpoint}} ist hier inaktiv: Keiner seiner Listener läuft auf dieser Instanz",
+      "EndpointListenerNotFound": "Endpunkt {{endpoint}} nennt Listener {{listener}}, der auf dieser Instanz nicht läuft",
+      "ListenerWithoutEndpoints": "Listener {{listener}} bedient keinen Endpunkt; jede Anfrage an ihn wird mit 400 beantwortet"
+    },
+    "attnConfigWarning": "Konfigurationswarnung: {{message}}",
+    "attnConfigError": "Konfigurationsfehler: {{message}}",
+    "attnConfigMore": "Hier nicht aufgeführte Konfigurationsprobleme: {{number}}",
+    "attnConfigTip": "Aus der Prüfung der gespeicherten Konfiguration (POST /config/validate). Klicken, um die Seite zu öffnen, auf der es behoben wird.",
+    "kpiSuccessRateNone": "Keine Anfragen"
   },
   "chart": {
     "title": "Anfrageaktivität",
@@ -641,7 +658,7 @@
     "restartTimeout": "Der Server ist nicht wieder online gegangen. Überprüfen Sie den Server und versuchen Sie es erneut.",
     "readOnly": "Sie haben nur Lesezugriff. Einstellungen können nicht geändert werden.",
     "unsaved": "Nicht gespeicherte Änderungen",
-    "secretSet": "Gesetzt — leer lassen, um beizubehalten",
+    "secretSet": "Gesetzt; leer lassen, um beizubehalten",
     "fieldSslEnable": "SSL/TLS aktivieren",
     "fieldMinimumSeverity": "Mindestschweregrad (0–7)",
     "fieldConsoleLogging": "Konsolen-Logging",
@@ -2823,7 +2840,9 @@
       "dnsRefreshTcpHint": "Mit DNS-Adressen erweitern: wie oft der Hostname erneut aufgelöst wird.",
       "dnsRefreshSecondsTcpTip": "Bei aktivem DNS-Adressen erweitern die Sekunden zwischen Auflösungen des Hostnamens; 0 löst ihn einmal auf und erneut, wenn sich der Hostname ändert. Ohne Erweiterung löst jede weitergeleitete Verbindung den Hostnamen selbst auf, daher hat der Wert keine Wirkung. Standard 300. Bereich 0 bis 86.400.",
       "expandAddressesTcpTip": "Den Hostnamen bei jeder DNS-Aktualisierung auflösen und an eine Instanz pro A/AAAA-Adresse (origin@adresse) weiterleiten, jede mit eigener Zustandsprüfung, eigenem Ausschluss, Drain-Zustand und Verbindungszähler. Verschwundene Adressen werden geleert; neue kommen hinzu.",
-      "expandAddressesHttp3": "DNS-Adressen erweitern kann nicht mit HTTP/3 verwendet werden."
+      "expandAddressesHttp3": "DNS-Adressen erweitern kann nicht mit HTTP/3 verwendet werden.",
+      "dnsRefreshExpandHint": "Wie oft der Hostname erneut aufgelöst wird; 0 löst ihn einmal auf. 5 bis 10 passt zu Docker Compose.",
+      "dnsRefreshSecondsExpandTip": "Mit aktivierter DNS-Adresserweiterung die Sekunden zwischen Abfragen des Hostnamens, damit hinzugefügte und entfernte Adressen erkannt werden; 0 löst ihn einmal auf und erneut, wenn sich der Hostname ändert. HTTP-Instanzen erneuern gepoolte Verbindungen ebenfalls in diesem Intervall. Mit Docker Compose lässt 5 bis 10 eine neue Replik binnen Sekunden beitreten. Standard 300. Bereich 0 bis 86.400."
     },
     "settings": {
       "forwarding": "Weiterleitung",
@@ -4429,11 +4448,11 @@
       },
       "compare": {
         "title": "Instanzvergleich",
-        "help": "Eine Messgröße pro Instanz über das Fenster und die Summen jeder Instanz. Die meisten Diagramme in anderen Ansichten lassen sich über ihr Menü „Aufteilen nach“ ebenfalls nach Instanz aufteilen.",
+        "help": "Eine Kennzahl pro Instanz über das Fenster und die Summen jeder Instanz. Anfragen, Fehlerquote und Latenz zählen nur HTTP-Anfragen, wie in den Ansichten Verkehr und Latenz; TCP-Verbindungen und ihre Dauer haben eigene Spalten. Die meisten Diagramme anderer Ansichten lassen sich auch über ihr Aufteilen-Menü nach Instanz aufteilen.",
         "metricLabel": "Messgröße",
         "metricTip": "Die pro Instanz angezeigte Messgröße.",
         "metrics": {
-          "requests": "Anfragen",
+          "requests": "HTTP-Anfragen",
           "errorRate": "Fehlerrate",
           "latency": "Latenz {{pct}}",
           "throughput": "Ausgehende Bytes pro Sekunde",
@@ -4444,13 +4463,19 @@
         "summary": "{{metric}} über {{instances}} Instanzen.",
         "splitNote": "Der Anfrageverlauf hat keinen Instanzfilter, daher öffnet ein Intervall den Verlauf nur für seinen Zeitraum.",
         "tableCaption": "Instanzen im Fenster",
-        "colRequests": "Anfragen",
+        "colRequests": "HTTP-Anfragen",
         "colShare": "Anteil",
         "colErrors": "Fehlerrate",
         "colLatency": "Latenz {{pct}}",
         "colBytesIn": "Bytes eingehend",
         "colBytesOut": "Bytes ausgehend",
-        "filterTip": "Alle Diagramme auf Instanz {{id}} filtern"
+        "filterTip": "Alle Diagramme auf Instanz {{id}} filtern",
+        "colRequestsTip": "HTTP-Anfragen (HTTP/1.1, HTTP/2, HTTP/3, WebSocket, SSE, gRPC), die diese Instanz im Fenster bedient hat. TCP-Verbindungen werden getrennt gezählt.",
+        "colLatencyTip": "Gesamtzeit der HTTP-Anfragen beim gewählten Perzentil, wie in der Latenzansicht.",
+        "colTcpConnections": "TCP-Verbindungen",
+        "colTcpConnectionsTip": "TCP-Verbindungen, die diese Instanz im Fenster auf ihren TCP-Listenern angenommen hat.",
+        "colTcpDuration": "TCP-Sitzung {{pct}}",
+        "colTcpDurationTip": "Wie lange TCP-Verbindungen offen blieben, beim gewählten Perzentil, wie in der TCP-Ansicht."
       },
       "process": {
         "title": "Prozessressourcen",
@@ -5278,7 +5303,7 @@
   },
   "storage": {
     "group": "Speicher",
-    "groupTip": "Wie viel Datenbank Switchboard für Analysen und Verlauf belegt, wie schnell sie wächst, wo sie sich bei der konfigurierten Aufbewahrung einpendelt und wie sie kleiner wird. Alle Instanzen, die die Datenbank teilen, werden gezählt.",
+    "groupTip": "Wie viel Datenbank Switchboard für Analysen und Verlauf nutzt, der freie Speicherplatz und wie sie kleiner wird. Jede Instanz, die die Datenbank teilt, wird mitgezählt.",
     "none": "Noch ist nichts gespeichert.",
     "estimated": "SQLite: Die Datenbankgröße ist gemessen; ihre Aufteilung auf die Tabellengruppen wird aus Stichproben der Zeilengrößen geschätzt.",
     "measured": "{{type}}, gemessen {{time}}",
@@ -5286,9 +5311,6 @@
       "Sqlite": "SQLite",
       "Postgres": "PostgreSQL"
     },
-    "perDay": "{{value}} pro Tag",
-    "projectedNote": "Endstand {{value}}",
-    "projectedUnbounded": "{{value}} nach einem Jahr, ohne Grenze",
     "retentionTiers": "Je Stufe",
     "retentionForever": "Bis zum Löschen",
     "retentionCapped": "Bis zum Löschen, höchstens {{rows}} Zeilen",
@@ -5320,8 +5342,8 @@
     },
     "size": {
       "title": "Datenbankgröße nach Tabellengruppe",
-      "help": "Bytes, die jede Tabellengruppe jetzt belegt, einschließlich Indizes, und wo sie sich bei der konfigurierten Aufbewahrung und der aktuellen Rate einpendelt.",
-      "summary": "Datenbank {{size}}: Analyse {{analytics}}, Verlauf {{history}}; wächst {{growth}} pro Tag, Endstand {{projected}}",
+      "help": "Bytes, die jede Tabellengruppe jetzt belegt, einschließlich Indizes, und die Aufbewahrung, die sie begrenzt.",
+      "summary": "Datenbank {{size}}: Analysen {{analytics}}, Verlauf {{history}}",
       "barsLabel": "Bytes je Tabellengruppe"
     },
     "stats": {
@@ -5332,28 +5354,20 @@
       "unusedTip": "Freie Seiten in der SQLite-Datei, die wiederverwendet werden, bevor die Datei wächst. VACUUM gibt sie an die Festplatte zurück.",
       "rows": "Zeilen",
       "rowsTip": "Zeilen in allen Tabellen.",
-      "growth": "Wachstum",
-      "growthTip": "Pro Tag hinzukommende Bytes bei der aktuellen Rate, bevor die Aufbewahrung etwas löscht.",
-      "projected": "Endstand",
-      "projectedTip": "Größe, sobald jede Gruppe ihre konfigurierte Aufbewahrung bei der aktuellen Rate erreicht hat.",
-      "projectedUnboundedTip": "Größe, sobald jede Gruppe ihre konfigurierte Aufbewahrung bei der aktuellen Rate erreicht hat; eine bis zum Löschen aufbewahrte Gruppe zählt mit ihrer Größe nach einem weiteren Jahr.",
       "free": "Freier Speicher",
       "freeOf": "{{free}} von {{disk}}",
       "freeTip": "Freier Platz auf dem Volume mit der SQLite-Datei."
     },
     "warnings": {
-      "ProjectedExceedsFreeDisk": "Die Datenbank wächst bei der konfigurierten Aufbewahrung um {{growth}}, mehr als die {{free}} frei auf ihrem Volume. Kürzen Sie eine Aufbewahrung oder schaffen Sie Platz.",
-      "ProjectedNearFreeDisk": "Die Datenbank wächst bei der konfigurierten Aufbewahrung um {{growth}}, fast die gesamten {{free}} frei auf ihrem Volume.",
-      "UnboundedGrowth": "Ein Verlauf wird bis zum Löschen aufbewahrt und wächst daher ohne Grenze. Legen Sie seine Aufbewahrung fest."
+      "UnboundedGrowth": "Ein Verlauf wird bis zum Löschen aufbewahrt und wächst daher ohne Grenze. Legen Sie seine Aufbewahrung fest.",
+      "LowFreeDisk": "Auf dem Volume der Datenbank sind nur {{free}} frei. Geben Sie Speicherplatz frei oder verkürzen Sie eine Aufbewahrung."
     },
     "colGroup": "Tabellengruppe",
     "colCategory": "Kategorie",
     "colRows": "Zeilen",
     "colBytes": "Größe",
     "colBytesPerRow": "Je Zeile",
-    "colGrowth": "Wachstum pro Tag",
     "colRetention": "Aufbewahrung",
-    "colProjected": "Endstand",
     "colTier": "Stufe",
     "colPerBucket": "Je Intervall",
     "colTip": "Tipp",
@@ -5372,8 +5386,8 @@
       "none": "In diesem Zeitraum gibt es noch keine Messwerte der Datenbankgröße."
     },
     "tiersTitle": "Analysestufen",
-    "tiersHelp": "Aggregate, Zähler, Dimensionszählungen und Proben jeder Stufe zusammen: Zeilen und Bytes jetzt, ein Intervall bei der aktuellen Rate und der Endstand bei der Aufbewahrung der Stufe.",
-    "tiersSummary": "Die Stufe {{tier}} belegt im Endstand am meisten: {{value}}",
+    "tiersHelp": "Rollups, Zähler, Dimensionszählungen und Stichproben jeder Stufe zusammen: Zeilen und Bytes jetzt und was ein Bucket bei der aktuellen Rate enthält.",
+    "tiersSummary": "Die Stufe {{tier}} belegt am meisten: {{value}}",
     "tips": {
       "title": "Wege zu weniger Speicher",
       "help": "Jeder Tipp nennt eine Einstellung, den vorgeschlagenen Wert und die geschätzte Ersparnis im Endstand, berechnet aus den gespeicherten Tabellen.",
@@ -5416,22 +5430,18 @@
     },
     "kpi": {
       "label": "Datenbank",
-      "tip": "Größe der von Switchboard genutzten Datenbank, ihr tägliches Wachstum und ihr Endstand bei der konfigurierten Aufbewahrung. Öffnet das Speicher-Panel.",
-      "note": "+{{growth}} pro Tag, Endstand {{projected}}"
+      "tip": "Größe der Datenbank, die Switchboard nutzt, und der freie Speicherplatz auf ihrem Volume. Öffnet den Speicherbereich.",
+      "note": "{{free}} frei auf dem Datenträger"
     },
     "attention": {
-      "ProjectedExceedsFreeDisk": "Die Datenbank wächst um {{growth}}, mehr als die {{free}} freier Speicher",
-      "ProjectedNearFreeDisk": "Die Datenbank wächst um {{growth}}, fast die gesamten {{free}} freier Speicher",
       "UnboundedGrowth": "Ein Verlauf wird bis zum Löschen aufbewahrt und wächst ohne Grenze",
-      "tip": "Öffnen Sie das Speicher-Panel für die Größen und die Tipps, sie zu verringern."
+      "tip": "Öffnen Sie das Speicher-Panel für die Größen und die Tipps, sie zu verringern.",
+      "LowFreeDisk": "Wenig freier Speicherplatz: {{free}} auf dem Volume der Datenbank übrig"
     },
     "settings": {
-      "now": "Jetzt {{current}}, {{projected}} im Endstand.",
-      "more": "Dieser Wert: {{value}} mehr.",
-      "less": "Dieser Wert: {{value}} weniger.",
-      "unbounded": "Dieser Wert: wächst ohne Grenze.",
-      "unknown": "Dieser Wert: keine Schätzung, bis Daten gespeichert sind.",
-      "tip": "Aus dem Speicher-Panel: was die Daten dieser Einstellung jetzt belegen, ihr Endstand und die Änderung durch den bearbeiteten Wert."
+      "now": "Jetzt {{current}}.",
+      "unbounded": "Dieser Wert behält Zeilen bis zur Löschung, ohne Grenze.",
+      "tip": "Aus dem Speicherbereich: wie viel die Daten dieser Einstellung jetzt belegen."
     }
   }
 }

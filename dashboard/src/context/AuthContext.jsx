@@ -231,7 +231,7 @@ export function AuthProvider({ children }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // A 401 anywhere means the session is dead — drop it.
+  // A 401 anywhere means the session is dead, so drop it.
   useEffect(() => {
     const handler = () => disconnect();
     window.addEventListener('auth:unauthorized', handler);

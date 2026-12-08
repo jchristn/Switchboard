@@ -228,6 +228,7 @@ namespace Switchboard.Core.Analytics
                 + ", growing " + FormatBytes(response.GrowthBytesPerDay) + " a day";
             if (response.Unbounded) text += "; a history keeps rows until deleted, so it grows without a limit";
             if (response.Warnings.Contains(StorageWarningEnum.ProjectedExceedsFreeDisk)) text += "; the projected growth is more than the free disk";
+            if (response.Warnings.Contains(StorageWarningEnum.LowFreeDisk)) text += "; the free disk is low";
             return text;
         }
 

@@ -1447,7 +1447,7 @@ minutes). Responses are **PascalCase**. Any credential may read; reset needs wri
 | `GET /_sb/v1.0/analytics/gauges` | Sampled gauges over time |
 | `GET /_sb/v1.0/analytics/catalog` | Values seen, tiers, storage, gauge and counter definitions, settings, and `GrafanaUrl` |
 | `GET /_sb/v1.0/analytics/live` | This instance now, and the other instances' latest samples |
-| `GET /_sb/v1.0/analytics/storage` | Database size per table group, growth per day, steady-state projection at the configured retention, free disk (SQLite), warnings, and tips with estimated savings ([ANALYTICS.md](ANALYTICS.md#get-analyticsstorage)) |
+| `GET /_sb/v1.0/analytics/storage` | Database size per table group, growth per day, steady-state projection at the configured retention, free disk (SQLite), warnings (`ProjectedExceedsFreeDisk`, `ProjectedNearFreeDisk`, `UnboundedGrowth`, and the measured `LowFreeDisk`), and tips with estimated savings. The growth and projection are forecasts the dashboard no longer shows ([ANALYTICS.md](ANALYTICS.md#get-analyticsstorage)) |
 | `GET /_sb/v1.0/analytics/slow-requests`, `POST /_sb/v1.0/analytics/slow-requests/enumerate` | [EnumerationResult](#response) of slow requests and connections |
 | `DELETE /_sb/v1.0/analytics?confirm=true` | Clears analytics; `400` without `confirm=true` |
 

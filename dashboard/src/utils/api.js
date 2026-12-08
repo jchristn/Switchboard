@@ -711,7 +711,7 @@ export class ApiClient {
   getHistoryStats() {
     return this.get('/history/stats');
   }
-  // B1 — bucketed activity for the chart. start/end are ISO8601 UTC; intervalMinutes is the bucket size.
+  // B1: bucketed activity for the chart. start/end are ISO8601 UTC; intervalMinutes is the bucket size.
   getHistoryTimeseries({ start, end, intervalMinutes } = {}) {
     return this.get('/history/timeseries', { start, end, intervalMinutes });
   }
@@ -751,7 +751,7 @@ export class ApiClient {
   getAnalyticsLive() {
     return this._analytics('GET', '/analytics/live', {});
   }
-  // Database size by table group, growth, steady-state projection, and tips (AN-70). Not windowed.
+  // Database size by table group, free disk, warnings, and tips (AN-70). Not windowed.
   getAnalyticsStorage() {
     return this._analytics('GET', '/analytics/storage', {});
   }

@@ -233,6 +233,13 @@
   color: var(--color-text-subtle);
 }
 
+/* ---- A KPI tile with nothing in its range (UT-14): one muted phrase in place of the figure ---- */
+.ov-metric--empty .sb-metric__value {
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
 /* ---- Chart footer ---- */
 .ov-updated {
   margin-block-start: var(--spacing-3);

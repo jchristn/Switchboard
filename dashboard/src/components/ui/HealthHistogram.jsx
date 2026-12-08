@@ -15,8 +15,8 @@ export function formatDuration(ms) {
 
 const BAR_GAP = 2;
 
-// A compact bar histogram of recent health checks. One bar per check attempt — green for success,
-// red for failure — rendered as a fixed-size FIFO window of `slots` cells: oldest on the left, newest
+// A compact bar histogram of recent health checks. One bar per check attempt (green for success,
+// red for failure), rendered as a fixed-size FIFO window of `slots` cells: oldest on the left, newest
 // on the right. The window always renders exactly `slots` cells so every origin shows the same number
 // of bars; when there are fewer samples than slots, the oldest cells render empty. Bars flex to fill
 // the container (or the optional `width`).
