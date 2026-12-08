@@ -289,12 +289,15 @@ namespace Switchboard.Core.Acme
         /// <returns>Status.</returns>
         public AcmeStatus Status()
         {
+            List<string> desired = CollectHostNames(out List<string> skipped);
             AcmeStatus status = new AcmeStatus
             {
                 Enabled = true,
                 DirectoryUrl = _Acme.DirectoryUrl,
-                HostNames = DesiredHostNames(),
-                SkippedHostNames = SkippedHostNames(),
+                HostNames = desired.Take(AcmeStatus.MaxListedNames).ToList(),
+                HostNameCount = desired.Count,
+                SkippedHostNames = skipped.Take(AcmeStatus.MaxListedNames).ToList(),
+                SkippedHostNameCount = skipped.Count,
                 RenewBeforeDays = _Acme.RenewBeforeDays
             };
             lock (_StateLock)
@@ -310,11 +313,13 @@ namespace Switchboard.Core.Acme
                 X509Certificate2? cert = _Current;
                 if (cert != null)
                 {
+                    List<string> dnsNames = AcmeCertificates.DnsNames(cert);
                     status.Certificate = new AcmeCertificateInfo
                     {
                         Subject = cert.Subject,
                         Issuer = cert.Issuer,
-                        DnsNames = AcmeCertificates.DnsNames(cert),
+                        DnsNames = dnsNames.Take(AcmeStatus.MaxListedNames).ToList(),
+                        DnsNameCount = dnsNames.Count,
                         NotBeforeUtc = cert.NotBefore.ToUniversalTime(),
                         NotAfterUtc = cert.NotAfter.ToUniversalTime(),
                         Thumbprint = cert.Thumbprint,

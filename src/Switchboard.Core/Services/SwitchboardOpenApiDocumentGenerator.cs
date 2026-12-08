@@ -680,6 +680,7 @@ namespace Switchboard.Core.Services
             AddDrainSchemas(schemas);
             AddListenerSchemas(schemas);
             AddTcpEndpointSchemas(schemas);
+            AddConfigValidationSchemas(schemas);
             return schemas;
         }
 
@@ -1068,6 +1069,7 @@ namespace Switchboard.Core.Services
             AddDrainPaths(paths, basePath);
             AddListenerPaths(paths, basePath);
             AddTcpEndpointPaths(paths, basePath);
+            AddConfigValidationPaths(paths, basePath);
 
             return paths;
         }

@@ -102,6 +102,8 @@ namespace Test.Shared
                 suites.AddRange(V7TcpSuites.Integration);
                 suites.AddRange(V7SettingsFileEndpointSuites.Unit);
                 suites.AddRange(V7SettingsFileEndpointSuites.Integration);
+                suites.AddRange(V7EnumerationCapSuites.Unit);
+                suites.AddRange(V7EnumerationCapSuites.Integration);
                 return suites;
             }
         }
@@ -154,6 +156,7 @@ namespace Test.Shared
                     .Concat(V7ListenerApiSuites.Unit)
                     .Concat(V7ReadinessSuites.Unit)
                     .Concat(V7SettingsFileEndpointSuites.Unit)
+                    .Concat(V7EnumerationCapSuites.Unit)
                     .ToList();
             }
         }

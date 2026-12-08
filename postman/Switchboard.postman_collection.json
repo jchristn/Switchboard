@@ -2915,7 +2915,7 @@
                                 "validate"
                             ]
                         },
-                        "description": "Errors include `InvalidRoutePattern` for a route whose pattern is invalid, for example a catch-all ({*name}) that is not the last segment."
+                        "description": "Errors include `InvalidRoutePattern` for a route whose pattern is invalid, for example a catch-all ({*name}) that is not the last segment. `errors` and `warnings` each hold at most 1000 entries; `errorCount` and `warningCount` are the full counts and `truncated` is true when either list was cut."
                     }
                 },
                 {

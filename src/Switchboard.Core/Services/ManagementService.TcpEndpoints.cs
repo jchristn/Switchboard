@@ -9,7 +9,6 @@ namespace Switchboard.Core.Services
     using System.Threading.Tasks;
     using WatsonWebserver;
     using WatsonWebserver.Core;
-    using Switchboard.Core.Database;
     using Switchboard.Core.Models;
     using Switchboard.Core.Policies;
     using Switchboard.Core.Security;
@@ -219,17 +218,19 @@ namespace Switchboard.Core.Services
 
         // Live state is in memory, so it is filtered, ordered, and paged here with the semantics of the stored
         // collections (as for origin health): the Created orderings sort by identifier.
+        // Paging, search, and ordering run in the database (ITcpEndpointMethods.EnumerateAsync); only the page is joined
+        // with this instance's runtime state.
         private async Task<EnumerationResult<TcpEndpointStatus>> EnumerateTcpEndpointStatusAsync(EnumerationQuery query, CancellationToken token)
         {
             System.Diagnostics.Stopwatch stopwatch = System.Diagnostics.Stopwatch.StartNew();
-            List<TcpEndpointConfig> stored = await LoadAllAsync<EnumerationQuery, TcpEndpointConfig>(_Client.TcpEndpoints.EnumerateAsync, token).ConfigureAwait(false);
+            EnumerationResult<TcpEndpointConfig> stored = await _Client.TcpEndpoints.EnumerateAsync(query, token).ConfigureAwait(false);
             TcpProxyService? proxy = TcpProxy;
             List<TcpListenerSettings> listeners = _SwitchboardSettings?.Listeners?.Tcp ?? new List<TcpListenerSettings>();
 
-            List<TcpEndpointStatus> statuses = new List<TcpEndpointStatus>();
-            foreach (TcpEndpointConfig t in stored)
+            List<TcpEndpointStatus> page = new List<TcpEndpointStatus>();
+            foreach (TcpEndpointConfig t in stored.Objects)
             {
-                statuses.Add(new TcpEndpointStatus
+                page.Add(new TcpEndpointStatus
                 {
                     Identifier = t.Identifier,
                     GUID = t.GUID,
@@ -241,41 +242,17 @@ namespace Switchboard.Core.Services
                 });
             }
 
-            if (!String.IsNullOrEmpty(query.Search))
+            EnumerationResult<TcpEndpointStatus> result = new EnumerationResult<TcpEndpointStatus>
             {
-                string term = query.Search;
-                statuses = statuses
-                    .Where(s => s.Identifier.Contains(term, StringComparison.OrdinalIgnoreCase)
-                        || (s.Name != null && s.Name.Contains(term, StringComparison.OrdinalIgnoreCase))
-                        || (s.Listener != null && s.Listener.Contains(term, StringComparison.OrdinalIgnoreCase)))
-                    .ToList();
-            }
-
-            bool byName = query.Ordering == EnumerationOrderEnum.NameAscending || query.Ordering == EnumerationOrderEnum.NameDescending;
-            bool descending = query.Ordering == EnumerationOrderEnum.CreatedDescending || query.Ordering == EnumerationOrderEnum.NameDescending;
-            statuses.Sort((a, b) =>
-            {
-                int c = byName ? String.CompareOrdinal(a.Name ?? "", b.Name ?? "") : 0;
-                if (c == 0) c = String.CompareOrdinal(a.Identifier, b.Identifier);
-                return descending ? -c : c;
-            });
-
-            int start = query.Skip;
-            int skipReported = query.Skip;
-            if (!String.IsNullOrEmpty(query.ContinuationToken))
-            {
-                string identifier = ContinuationTokenCodec.Decode(query.ContinuationToken);
-                int index = statuses.FindIndex(s => String.Equals(s.Identifier, identifier, StringComparison.Ordinal));
-                if (index < 0)
-                    throw new EnumerationQueryException("continuationToken", "Invalid 'continuationToken': the record it refers to no longer exists; restart the enumeration.");
-                start = index + 1;
-                skipReported = 0;
-            }
-
-            List<TcpEndpointStatus> page = statuses.Skip(start).Take(query.MaxResults).ToList();
-            long remaining = Math.Max(0, statuses.Count - start - page.Count);
-            string? next = page.Count > 0 ? ContinuationTokenCodec.Encode(page[page.Count - 1].Identifier) : null;
-            EnumerationResult<TcpEndpointStatus> result = EnumerationResult<TcpEndpointStatus>.Build(query, skipReported, statuses.Count, remaining, page, next);
+                Success = stored.Success,
+                MaxResults = stored.MaxResults,
+                Skip = stored.Skip,
+                ContinuationToken = stored.ContinuationToken,
+                EndOfResults = stored.EndOfResults,
+                TotalRecords = stored.TotalRecords,
+                RecordsRemaining = stored.RecordsRemaining,
+                Objects = page
+            };
             result.TotalMs = Math.Round(stopwatch.Elapsed.TotalMilliseconds, 2);
             return result;
         }

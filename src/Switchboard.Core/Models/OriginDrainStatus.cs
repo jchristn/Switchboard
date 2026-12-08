@@ -4,6 +4,7 @@ namespace Switchboard.Core.Models
 {
     using System;
     using System.Collections.Generic;
+    using System.Linq;
 
     /// <summary>
     /// Drain state and in-flight work of an origin, returned by <c>GET</c>, <c>POST .../drain</c>, and
@@ -81,16 +82,27 @@ namespace Switchboard.Core.Models
         public bool Idle { get; set; } = true;
 
         /// <summary>
-        /// Identifiers of the origins that drain with this one (<c>HealthFrom</c> followers), in ordinal order. Never
-        /// null; at most one entry per configured origin.
+        /// Identifiers of the origins that drain with this one (<c>HealthFrom</c> followers), in ordinal order, capped at
+        /// <see cref="MaxFollowers"/> (100); <see cref="FollowerCount"/> is the full count. Never null.
         /// </summary>
         public List<string> Followers { get; set; } = new List<string>();
+
+        /// <summary>
+        /// Number of origins that drain with this one (<c>HealthFrom</c> followers), including any left out of
+        /// <see cref="Followers"/>.
+        /// </summary>
+        public int FollowerCount { get; set; } = 0;
 
         /// <summary>
         /// For an origin expanded from DNS, the state of each instance (at most <c>Connection.MaxAddresses</c> plus
         /// instances still draining after their address left DNS); null for any other origin.
         /// </summary>
         public List<OriginDrainStatus>? Instances { get; set; } = null;
+
+        /// <summary>
+        /// The most follower identifiers listed in <see cref="Followers"/>.
+        /// </summary>
+        public const int MaxFollowers = 100;
 
         #endregion
 
@@ -143,7 +155,8 @@ namespace Switchboard.Core.Models
             status.InFlightRequests = inFlight;
             status.TcpConnections = tcp;
             status.Idle = inFlight == 0 && tcp == 0;
-            status.Followers = new List<string>(followers);
+            status.FollowerCount = followers.Count;
+            status.Followers = followers.Take(MaxFollowers).ToList();
 
             IReadOnlyList<OriginServer> instances = origin.Instances;
             if (origin.Parent == null && (instances.Count > 0 || origin.Connection.ExpandAddresses))

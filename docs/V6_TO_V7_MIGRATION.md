@@ -628,5 +628,13 @@ Beyond the port change, the API itself grew:
   need adjusting.
 - An unknown path on the management listener answers `404` with
   `No management route for GET /path; proxied traffic is served on the Listeners.Http ports`.
+- Lists inside single-object responses are capped, each with a full count next to it: `POST /config/validate`
+  returns at most 1000 `errors` and 1000 `warnings` (`errorCount`, `warningCount`, `truncated`); `GET /acme`
+  lists at most 100 `HostNames`, `SkippedHostNames`, and `Certificate.DnsNames` (`HostNameCount`,
+  `SkippedHostNameCount`, `DnsNameCount`); the origin drain routes list at most 100 `Followers`
+  (`FollowerCount`); `GET /cache` lists at most 100 `endpoints` (`endpointCount`). Below the caps the lists are
+  as in v6. A script that counts list entries should read the count field instead.
+- `GET /tcp-endpoints/status` orders by creation time for the Created orderings, as `GET /tcp-endpoints` does.
+- `PUT /settings` rejects an `ErrorResponses` list longer than 200 (one template per status code 400-599).
 
 [REST_API.md](../REST_API.md) documents every route and model.
