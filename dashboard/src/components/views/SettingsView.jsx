@@ -23,6 +23,7 @@ import {
 import { ValidationList } from '../policies/PolicyControls';
 import ResponseCachePanel from '../policies/ResponseCachePanel';
 import AcmePanel from '../policies/AcmePanel';
+import InstancePanel from './InstancePanel';
 
 // Metadata arrays the server returns alongside the config tree. They describe the
 // tree but are not part of it, so they must be stripped before PUTting settings back.
@@ -108,6 +109,16 @@ const SECTIONS = [
       { path: 'requestHistory.retentionDays', labelKey: 'settings.fieldRetentionDays', tipKey: 'settings.fieldRetentionDaysTip', type: 'number', min: 0 },
       { path: 'requestHistory.maxRecords', labelKey: 'settings.fieldMaxRecords', tipKey: 'settings.fieldMaxRecordsTip', type: 'number', min: 0 },
       { path: 'requestHistory.cleanupIntervalSeconds', labelKey: 'settings.fieldCleanupInterval', tipKey: 'settings.fieldCleanupIntervalTip', type: 'number', min: 0 },
+    ],
+  },
+  {
+    // Applies without a restart; the stop period guidance below the fields adds the two values up.
+    key: 'shutdown',
+    titleKey: 'settings.sectionShutdown',
+    tipKey: 'settings.sectionShutdownTip',
+    fields: [
+      { path: 'shutdown.readinessGraceMs', labelKey: 'settings.fieldReadinessGrace', tipKey: 'settings.fieldReadinessGraceTip', type: 'number', min: 0, max: 300000 },
+      { path: 'shutdown.drainTimeoutMs', labelKey: 'settings.fieldDrainTimeout', tipKey: 'settings.fieldDrainTimeoutTip', type: 'number', min: 0, max: 3600000 },
     ],
   },
   {
@@ -508,6 +519,11 @@ function SettingsView() {
       )}
 
       <div className="settings-sections">
+        {/* Readiness of this instance, with drain and undrain; acts on the running server, not the draft. */}
+        <SettingsSection id="instancePanel" title={t('settings.instance.title')} tip={t('settings.instance.titleTip')}>
+          <InstancePanel apiClient={apiClient} canDrain={isAdmin} />
+        </SettingsSection>
+
         {SECTIONS.map((section) => (
           <SettingsSection key={section.key} id={section.key} title={t(section.titleKey)} tip={t(section.tipKey)}>
             <div className="settings-fields">
@@ -523,6 +539,7 @@ function SettingsView() {
                 />
               ))}
             </div>
+            {section.key === 'shutdown' && <StopGraceHint shutdown={draft.shutdown} t={t} />}
           </SettingsSection>
         ))}
 
@@ -660,6 +677,30 @@ function SettingsView() {
     </div>
   );
 }
+
+// ---------------------------------------------------------------------------
+// With a readiness grace period, a process manager must allow grace plus drain time before it kills the
+// process: Docker Compose `stop_grace_period`, Kubernetes `terminationGracePeriodSeconds`.
+export function stopGraceSeconds(shutdown) {
+  const grace = Number(shutdown?.readinessGraceMs) || 0;
+  const drain = shutdown?.drainTimeoutMs == null ? 10000 : Number(shutdown.drainTimeoutMs) || 0;
+  return Math.ceil((Math.max(0, grace) + Math.max(0, drain)) / 1000);
+}
+
+function StopGraceHint({ shutdown, t }) {
+  if (!(Number(shutdown?.readinessGraceMs) > 0)) return null;
+  const seconds = stopGraceSeconds(shutdown);
+  return (
+    <p className="form-hint" role="note" title={t('settings.stopGraceHintTip')}>
+      {t('settings.stopGraceHint', { seconds })}
+    </p>
+  );
+}
+
+StopGraceHint.propTypes = {
+  shutdown: PropTypes.object,
+  t: PropTypes.func.isRequired,
+};
 
 // ---------------------------------------------------------------------------
 // Always-visible settings group: a heading (with an optional right-aligned annotation) above its body.
