@@ -1164,20 +1164,45 @@ v7 relays raw TCP (Redis/RESP, databases, MQTT, any protocol) from a `Listeners.
   `TcpEndpointOriginNotFound`, `TcpEndpointRequiresTcpOrigin`, `TcpEndpointLoadBalancingUnsupported`,
   `TcpEndpointIpFilterInvalid`, and the identifier and range checks. Deleting an origin a TCP endpoint uses
   returns `409 OriginInUseByTcpEndpoint`.
-- **Telemetry**: `switchboard_tcp_connections_total` (`outcome`: relayed, rejected_limit, rejected_filter,
-  no_origin, no_endpoint, drained), `switchboard_tcp_active_connections`,
-  `switchboard_tcp_connection_duration_seconds` (`reason`: completed, reset, idle_timeout, lifetime, drained),
-  `switchboard_tcp_bytes_total` (`direction`), and `switchboard_tcp_connect_failures_total` (`reason`), with
-  endpoint, listener, and origin labels; accept and connect spans; and an open and close log line per
-  connection. The client address appears in logs and spans only when `RequestHistory.Enable` is true. There is
-  no per-connection history table in v7.0. The Grafana traffic dashboard has a TCP proxy row.
+- **Telemetry** (with `listener`, `endpoint`, and `origin` labels plus the ones listed, except where noted):
+  - `switchboard_tcp_connections_total` (`outcome`): `relayed` when an origin is reached, then once more at
+    close as `clean`, `reset_or_timeout`, or `drained`; or `rejected_limit`, `rejected_filter`, `no_origin`,
+    `no_endpoint` for a connection that was never relayed.
+  - `switchboard_tcp_active_connections` (gauge).
+  - `switchboard_tcp_connection_duration_seconds` (`reason`): `client_fin`, `origin_fin`, `client_rst`,
+    `origin_rst`, `idle_timeout`, `lifetime`, `drained`, or `shut_down`, the close reasons of the TCP session
+    history in snake case.
+  - `switchboard_tcp_connect_duration_seconds` (`outcome`): accept to origin ready (PROXY header sent), as
+    `connected`, or the time to give up as `connect_refused`, `connect_timeout`, `dns_error`, or
+    `no_healthy_origin`.
+  - `switchboard_tcp_bytes_total` and `switchboard_tcp_connection_bytes` (`direction`: `client_to_origin`,
+    `origin_to_client`): bytes relayed, and bytes per closed connection (`direction` only; power-of-two buckets,
+    64 B to 64 GiB).
+  - `switchboard_tcp_connect_failures_total` (`reason`: `refused`, `timeout`, `dns_error`, `error`) per failed
+    dial, and `switchboard_tcp_failovers_total` (`listener`, `endpoint`, `from_origin`, `to_origin`) when a dial
+    fails over.
+  - `switchboard_origin_up` has `origin_type` (`http` or `tcp`) for every origin.
+
+  Accept and connect spans, and an open and close log line per connection. The client address appears in logs
+  and spans only when `RequestHistory.Enable` is true. The Grafana traffic dashboard has a TCP proxy row.
+- **TCP session history**: one row per closed connection (`tcp_session_history`; `TcpSessionHistory.Enable`,
+  default true, and `RetentionDays`, default 7): listener, endpoint, origin, addresses, times, connect latency and
+  its phases, duration, bytes each way, close reason (`ClientFin`, `OriginFin`, `ClientRst`, `OriginRst`,
+  `IdleTimeout`, `LifetimeExceeded`, `ConnectRefused`, `ConnectTimeout`, `DnsError`, `NoHealthyOrigin`,
+  `RejectedLimit`, `RejectedFilter`, `NoEndpoint`, `Drained`, `ShutDown`), outcome group (`Clean`,
+  `DialFailure`, `ResetOrTimeout`, `Rejected`, `Drained`), and the TLS server name when `Listeners.Tcp[].CaptureSni`
+  (default true) is on. The server name is read from a copy of the client's first bytes (at most 16389 bytes,
+  within 250 ms of accept); the relayed bytes are never changed or delayed. Routes: `/tcp-sessions` (list,
+  `{id}`, `stats`, `timeseries`, `cleanup`) and `/tcp-sessions/active` for the connections open now; see
+  [ANALYTICS.md](ANALYTICS.md#tcp-sessions). The dashboard's TCP Sessions page shows both.
 - **Connection log volume**: `History` on the TCP endpoint (or `Listeners.Tcp[].History` on its listener) takes
   the request history policy (`Enabled`, `SampleRate`, `AlwaysRecordErrors`) and applies it to the open and
-  close log lines. `Enabled` false writes neither, `SampleRate` keeps that fraction of connections (both lines
-  or neither), and `AlwaysRecordErrors` keeps the close line of a connection that ended with a reset. The
+  close log lines and the TCP session row. `Enabled` false writes none, `SampleRate` keeps that fraction of
+  connections (lines and row together, or none), and `AlwaysRecordErrors` keeps every connection whose outcome is
+  not `Clean`. The
   endpoint's policy wins, then the listener's, then every connection is logged. Metrics and spans are not
   sampled. For example, `"History": { "Enabled": true, "SampleRate": 0.01 }` logs about one connection in a
-  hundred, plus every reset.
+  hundred, plus every connection that did not close cleanly.
 
 ---
 

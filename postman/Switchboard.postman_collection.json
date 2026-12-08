@@ -84,6 +84,10 @@
             "value": "",
             "type": "string",
             "description": "Continuation token saved by the TCP Endpoints paging requests."
+        },
+        {
+            "key": "tcpSessionId",
+            "value": "00000000-0000-0000-0000-000000000000"
         }
     ],
     "item": [
@@ -1919,6 +1923,299 @@
                                 "history",
                                 "cleanup"
                             ]
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "name": "TCP Sessions",
+            "description": "TCP session history (v7): one row per closed TCP connection kept by the TCP history policy, and the live table of connections open on this instance. See ANALYTICS.md, TCP sessions.",
+            "item": [
+                {
+                    "name": "List TCP sessions",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/tcp-sessions?maxResults=100&ordering=CreatedDescending",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "tcp-sessions"
+                            ],
+                            "query": [
+                                {
+                                    "key": "maxResults",
+                                    "value": "100"
+                                },
+                                {
+                                    "key": "ordering",
+                                    "value": "CreatedDescending"
+                                },
+                                {
+                                    "key": "listener",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "tcpEndpoint",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "origin",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "clientIp",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "closeReason",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "outcome",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "minDurationMs",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "minBytes",
+                                    "value": "",
+                                    "disabled": true
+                                }
+                            ]
+                        },
+                        "description": "Returns one page in an EnumerationResult envelope (Success, MaxResults, Skip, ContinuationToken, EndOfResults, TotalRecords, RecordsRemaining, TotalMs, Objects) of TcpSessionRecord. Parameters: maxResults (1-1000, default 100), skip, continuationToken, ordering, createdAfterUtc, createdBeforeUtc, search. Filters: listener (case-insensitive), tcpEndpoint, origin, clientIp, closeReason (comma list of ClientFin, OriginFin, ClientRst, OriginRst, IdleTimeout, LifetimeExceeded, ConnectRefused, ConnectTimeout, DnsError, NoHealthyOrigin, RejectedLimit, RejectedFilter, NoEndpoint, Drained, ShutDown; names or snake_case labels), outcome (comma list of Clean, DialFailure, ResetOrTimeout, Rejected, Drained), minDurationMs, minBytes (BytesFromClient + BytesToClient). createdAfterUtc/createdBeforeUtc and the Created orderings apply to ClosedUtc; Name orderings sort by ClientAddress; search matches ClientAddress and SniHostname. An unknown value is 400 naming the parameter."
+                    }
+                },
+                {
+                    "name": "Enumerate TCP sessions",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/tcp-sessions/enumerate",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "tcp-sessions",
+                                "enumerate"
+                            ]
+                        },
+                        "description": "Same query as the GET list route, sent as a JSON body (PascalCase): ListenerId, TcpEndpointIdentifier, OriginIdentifier, ClientIp, CloseReason, Outcome, MinDurationMs, MinBytes. Filters: listener (case-insensitive), tcpEndpoint, origin, clientIp, closeReason (comma list of ClientFin, OriginFin, ClientRst, OriginRst, IdleTimeout, LifetimeExceeded, ConnectRefused, ConnectTimeout, DnsError, NoHealthyOrigin, RejectedLimit, RejectedFilter, NoEndpoint, Drained, ShutDown; names or snake_case labels), outcome (comma list of Clean, DialFailure, ResetOrTimeout, Rejected, Drained), minDurationMs, minBytes (BytesFromClient + BytesToClient). createdAfterUtc/createdBeforeUtc and the Created orderings apply to ClosedUtc; Name orderings sort by ClientAddress; search matches ClientAddress and SniHostname. An unknown value is 400 naming the parameter.",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"MaxResults\": 100,\n  \"Ordering\": \"CreatedDescending\",\n  \"ListenerId\": \"resp\",\n  \"Outcome\": \"DialFailure,ResetOrTimeout\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "Failed TCP sessions",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/tcp-sessions?outcome=DialFailure,ResetOrTimeout,Rejected&maxResults=100",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "tcp-sessions"
+                            ],
+                            "query": [
+                                {
+                                    "key": "outcome",
+                                    "value": "DialFailure,ResetOrTimeout,Rejected"
+                                },
+                                {
+                                    "key": "maxResults",
+                                    "value": "100"
+                                }
+                            ]
+                        },
+                        "description": "Sessions in the failed outcome groups, most recent first."
+                    }
+                },
+                {
+                    "name": "Get TCP session",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/tcp-sessions/{{tcpSessionId}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "tcp-sessions",
+                                "{{tcpSessionId}}"
+                            ]
+                        },
+                        "description": "One TcpSessionRecord by ConnectionGUID or numeric Id. 404 when none; 400 when the value is neither a GUID nor an integer."
+                    }
+                },
+                {
+                    "name": "TCP session statistics",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/tcp-sessions/stats",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "tcp-sessions",
+                                "stats"
+                            ]
+                        },
+                        "description": "All-time counts (camelCase): totalSessions, failedSessions (DialFailure, ResetOrTimeout, Rejected), successRate (percent), activeSessions (open on this instance)."
+                    }
+                },
+                {
+                    "name": "TCP session time series",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/tcp-sessions/timeseries?intervalMinutes=60",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "tcp-sessions",
+                                "timeseries"
+                            ],
+                            "query": [
+                                {
+                                    "key": "start",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "end",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "intervalMinutes",
+                                    "value": "60"
+                                }
+                            ]
+                        },
+                        "description": "Bucketed activity by close time (camelCase): startUtc, endUtc, intervalMinutes, buckets[] with bucketStartUtc, total, success, failure, avgDurationMs, peakActiveConnections, avgActiveConnections, bytesIn, bytesOut, avgConnectLatencyMs, clean, dialFailure, resetOrTimeout, rejected, drained. start and end are ISO 8601 (default the last 24 hours); at most 1000 buckets."
+                    }
+                },
+                {
+                    "name": "Run TCP session cleanup",
+                    "request": {
+                        "method": "POST",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/tcp-sessions/cleanup?days=7",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "tcp-sessions",
+                                "cleanup"
+                            ],
+                            "query": [
+                                {
+                                    "key": "days",
+                                    "value": "7"
+                                }
+                            ]
+                        },
+                        "description": "Deletes TCP sessions closed more than days ago (missing, 0, negative, or not a number deletes nothing, as for /history/cleanup). Returns { deletedRecords }. Requires write access."
+                    }
+                },
+                {
+                    "name": "List active TCP sessions",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/tcp-sessions/active?maxResults=100",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "tcp-sessions",
+                                "active"
+                            ],
+                            "query": [
+                                {
+                                    "key": "maxResults",
+                                    "value": "100"
+                                },
+                                {
+                                    "key": "listener",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "clientIp",
+                                    "value": "",
+                                    "disabled": true
+                                }
+                            ]
+                        },
+                        "description": "Connections open now on this instance (TcpActiveSession: ConnectionGUID, InstanceId, ListenerId, TcpEndpointIdentifier, OriginIdentifier, ClientAddress, ClientPort, OriginAddress, OriginPort, ConnectedUtc, OriginConnectedUtc, AgeMs, BytesFromClient, BytesToClient, ProxyProtocol, SniHostname, Draining), paged in memory. Filters: listener, tcpEndpoint, origin, clientIp; Created orderings use ConnectedUtc. A continuation token for a connection that has closed is 400."
+                    }
+                },
+                {
+                    "name": "Enumerate active TCP sessions",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/tcp-sessions/active/enumerate",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "tcp-sessions",
+                                "active",
+                                "enumerate"
+                            ]
+                        },
+                        "description": "Same query as the GET active route, as a JSON body (ListenerId, TcpEndpointIdentifier, OriginIdentifier, ClientIp).",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"MaxResults\": 100,\n  \"ListenerId\": \"resp\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
                         }
                     }
                 }
