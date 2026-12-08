@@ -468,6 +468,8 @@ namespace Switchboard.Core.Database.Sqlite
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('tcp_endpoints') WHERE name='history_sample_rate'", "ALTER TABLE tcp_endpoints ADD COLUMN history_sample_rate REAL", token).ConfigureAwait(false);
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('tcp_endpoints') WHERE name='history_always_record_errors'", "ALTER TABLE tcp_endpoints ADD COLUMN history_always_record_errors INTEGER", token).ConfigureAwait(false);
 
+            await InitializeAnalyticsSchemaAsync(token).ConfigureAwait(false);
+
             // Before foreign keys were enabled, deleting an endpoint, origin, or user left its child rows
             // behind. Remove them now; this is idempotent and removes nothing on a consistent database.
             Dictionary<string, int> removed = await RemoveOrphanRowsAsync(token).ConfigureAwait(false);
@@ -523,6 +525,135 @@ namespace Switchboard.Core.Database.Sqlite
             {
                 cmd.CommandText = sql;
                 return await cmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+            }
+        }
+
+        // Analytics tables (v7.0.0, F2 and F7). New tables only, so CREATE ... IF NOT EXISTS is the guard.
+        private async Task InitializeAnalyticsSchemaAsync(CancellationToken token)
+        {
+            string sql = @"
+                -- Analytics (v7.0.0, F2): one row per tier, bucket, instance, and series. Histograms use the layout of AnalyticsHistogramCodec.
+                CREATE TABLE IF NOT EXISTS analytics_rollups (
+                    bucket_minutes INTEGER NOT NULL,
+                    bucket_start_utc TEXT NOT NULL,
+                    instance_id TEXT NOT NULL,
+                    listener_id TEXT NOT NULL,
+                    protocol TEXT NOT NULL,
+                    client_http_version TEXT,
+                    endpoint_identifier TEXT,
+                    tcp_endpoint_identifier TEXT,
+                    origin_identifier TEXT,
+                    origin_protocol TEXT,
+                    status_class TEXT NOT NULL,
+                    status_code INTEGER,
+                    source TEXT,
+                    close_reason TEXT,
+                    request_count INTEGER NOT NULL,
+                    bytes_in INTEGER NOT NULL,
+                    bytes_out INTEGER NOT NULL,
+                    total_histogram BLOB NOT NULL,
+                    ttfb_histogram BLOB NOT NULL,
+                    origin_histogram BLOB NOT NULL,
+                    overhead_histogram BLOB NOT NULL,
+                    request_size_histogram BLOB NOT NULL,
+                    response_size_histogram BLOB NOT NULL
+                );
+
+                -- Analytics connection setup histograms (v7.0.0, F1.6), by setup kind and the kind's dimensions
+                CREATE TABLE IF NOT EXISTS analytics_setup_rollups (
+                    bucket_minutes INTEGER NOT NULL,
+                    bucket_start_utc TEXT NOT NULL,
+                    instance_id TEXT NOT NULL,
+                    kind TEXT NOT NULL,
+                    listener_id TEXT,
+                    tcp_endpoint_identifier TEXT,
+                    origin_identifier TEXT,
+                    protocol TEXT,
+                    tls_version TEXT,
+                    cipher_suite TEXT,
+                    setup_count INTEGER NOT NULL,
+                    unmeasured_count INTEGER NOT NULL,
+                    histogram BLOB NOT NULL
+                );
+
+                -- Analytics named counters (v7.0.0)
+                CREATE TABLE IF NOT EXISTS analytics_counters (
+                    bucket_minutes INTEGER NOT NULL,
+                    bucket_start_utc TEXT NOT NULL,
+                    instance_id TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    listener_id TEXT,
+                    endpoint_identifier TEXT,
+                    tcp_endpoint_identifier TEXT,
+                    origin_identifier TEXT,
+                    counter_value INTEGER NOT NULL
+                );
+
+                -- Analytics dimension counts (v7.0.0): values outside the series key, such as the gRPC status
+                CREATE TABLE IF NOT EXISTS analytics_dimension_counts (
+                    bucket_minutes INTEGER NOT NULL,
+                    bucket_start_utc TEXT NOT NULL,
+                    instance_id TEXT NOT NULL,
+                    kind TEXT NOT NULL,
+                    listener_id TEXT,
+                    endpoint_identifier TEXT,
+                    tcp_endpoint_identifier TEXT,
+                    origin_identifier TEXT,
+                    dimension_value TEXT NOT NULL,
+                    request_count INTEGER NOT NULL
+                );
+
+                -- Analytics instances (v7.0.0, F7): last flush of each instance writing to this database
+                CREATE TABLE IF NOT EXISTS analytics_instances (
+                    instance_id TEXT PRIMARY KEY,
+                    last_flush_utc TEXT NOT NULL,
+                    version TEXT,
+                    flush_interval_seconds INTEGER NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_analytics_rollups_bucket ON analytics_rollups(bucket_minutes, bucket_start_utc, instance_id);
+                CREATE INDEX IF NOT EXISTS idx_analytics_rollups_listener ON analytics_rollups(listener_id);
+                CREATE INDEX IF NOT EXISTS idx_analytics_rollups_endpoint ON analytics_rollups(endpoint_identifier);
+                CREATE INDEX IF NOT EXISTS idx_analytics_rollups_tcp_endpoint ON analytics_rollups(tcp_endpoint_identifier);
+                CREATE INDEX IF NOT EXISTS idx_analytics_rollups_origin ON analytics_rollups(origin_identifier);
+                CREATE INDEX IF NOT EXISTS idx_analytics_rollups_protocol ON analytics_rollups(protocol);
+                CREATE INDEX IF NOT EXISTS idx_analytics_setup_bucket ON analytics_setup_rollups(bucket_minutes, bucket_start_utc, instance_id);
+                CREATE INDEX IF NOT EXISTS idx_analytics_counters_bucket ON analytics_counters(bucket_minutes, bucket_start_utc, instance_id);
+                CREATE INDEX IF NOT EXISTS idx_analytics_dimensions_bucket ON analytics_dimension_counts(bucket_minutes, bucket_start_utc, instance_id);
+            ";
+
+            using (SqliteCommand cmd = await CreateCommandAsync(token).ConfigureAwait(false))
+            {
+                cmd.CommandText = sql;
+                await cmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+            }
+        }
+
+        /// <inheritdoc />
+        protected override async Task RunInTransactionAsync(Func<DbCommand, Task> body, CancellationToken token)
+        {
+            ArgumentNullException.ThrowIfNull(body);
+            using (SqliteCommand cmd = await CreateCommandAsync(token).ConfigureAwait(false))
+            using (SqliteTransaction transaction = _Connection!.BeginTransaction())
+            {
+                cmd.Transaction = transaction;
+                try
+                {
+                    await body(cmd).ConfigureAwait(false);
+                    await transaction.CommitAsync(token).ConfigureAwait(false);
+                }
+                catch (Exception)
+                {
+                    try
+                    {
+                        await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+                    }
+                    catch (Exception)
+                    {
+                        // The transaction is already gone; nothing was committed.
+                    }
+                    throw;
+                }
             }
         }
 

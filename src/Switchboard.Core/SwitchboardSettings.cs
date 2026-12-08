@@ -197,6 +197,22 @@
         }
 
         /// <summary>
+        /// Traffic analytics settings (ANALYTICS.md).
+        /// </summary>
+        public AnalyticsSettings Analytics
+        {
+            get
+            {
+                return _Analytics;
+            }
+            set
+            {
+                if (value == null) value = new AnalyticsSettings();
+                _Analytics = value;
+            }
+        }
+
+        /// <summary>
         /// Telemetry settings.
         /// Enable to export metrics, traces, and logs via OpenTelemetry.
         /// </summary>
@@ -354,6 +370,7 @@
         private DatabaseSettings _Database = new DatabaseSettings();
         private ManagementSettings _Management = new ManagementSettings();
         private RequestHistorySettings _RequestHistory = new RequestHistorySettings();
+        private AnalyticsSettings _Analytics = new AnalyticsSettings();
         private TelemetrySettings _Telemetry = new TelemetrySettings();
         private ForwardingSettings _Forwarding = new ForwardingSettings();
         private CorsPolicy _Cors = new CorsPolicy();

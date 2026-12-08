@@ -445,6 +445,145 @@ namespace Switchboard.Core.Database.Postgres
                 indexCmd.CommandText = "CREATE INDEX IF NOT EXISTS idx_history_listener ON request_history(listener_id)";
                 await indexCmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
             }
+
+            await InitializeAnalyticsSchemaAsync(token).ConfigureAwait(false);
+        }
+
+        // Analytics tables (v7.0.0, F2 and F7). New tables only, so CREATE ... IF NOT EXISTS is the guard.
+        private async Task InitializeAnalyticsSchemaAsync(CancellationToken token)
+        {
+            string sql = @"
+                -- Analytics (v7.0.0, F2): one row per tier, bucket, instance, and series. Histograms use the layout of AnalyticsHistogramCodec.
+                CREATE TABLE IF NOT EXISTS analytics_rollups (
+                    bucket_minutes INTEGER NOT NULL,
+                    bucket_start_utc TIMESTAMP(6) NOT NULL,
+                    instance_id VARCHAR(255) NOT NULL,
+                    listener_id VARCHAR(255) NOT NULL,
+                    protocol VARCHAR(64) NOT NULL,
+                    client_http_version VARCHAR(64),
+                    endpoint_identifier VARCHAR(255),
+                    tcp_endpoint_identifier VARCHAR(255),
+                    origin_identifier VARCHAR(255),
+                    origin_protocol VARCHAR(64),
+                    status_class VARCHAR(64) NOT NULL,
+                    status_code INTEGER,
+                    source VARCHAR(64),
+                    close_reason VARCHAR(64),
+                    request_count BIGINT NOT NULL,
+                    bytes_in BIGINT NOT NULL,
+                    bytes_out BIGINT NOT NULL,
+                    total_histogram BYTEA NOT NULL,
+                    ttfb_histogram BYTEA NOT NULL,
+                    origin_histogram BYTEA NOT NULL,
+                    overhead_histogram BYTEA NOT NULL,
+                    request_size_histogram BYTEA NOT NULL,
+                    response_size_histogram BYTEA NOT NULL
+                );
+
+                -- Analytics connection setup histograms (v7.0.0, F1.6), by setup kind and the kind's dimensions
+                CREATE TABLE IF NOT EXISTS analytics_setup_rollups (
+                    bucket_minutes INTEGER NOT NULL,
+                    bucket_start_utc TIMESTAMP(6) NOT NULL,
+                    instance_id VARCHAR(255) NOT NULL,
+                    kind VARCHAR(64) NOT NULL,
+                    listener_id VARCHAR(255),
+                    tcp_endpoint_identifier VARCHAR(255),
+                    origin_identifier VARCHAR(255),
+                    protocol VARCHAR(64),
+                    tls_version VARCHAR(64),
+                    cipher_suite VARCHAR(255),
+                    setup_count BIGINT NOT NULL,
+                    unmeasured_count BIGINT NOT NULL,
+                    histogram BYTEA NOT NULL
+                );
+
+                -- Analytics named counters (v7.0.0)
+                CREATE TABLE IF NOT EXISTS analytics_counters (
+                    bucket_minutes INTEGER NOT NULL,
+                    bucket_start_utc TIMESTAMP(6) NOT NULL,
+                    instance_id VARCHAR(255) NOT NULL,
+                    name VARCHAR(64) NOT NULL,
+                    listener_id VARCHAR(255),
+                    endpoint_identifier VARCHAR(255),
+                    tcp_endpoint_identifier VARCHAR(255),
+                    origin_identifier VARCHAR(255),
+                    counter_value BIGINT NOT NULL
+                );
+
+                -- Analytics dimension counts (v7.0.0): values outside the series key, such as the gRPC status
+                CREATE TABLE IF NOT EXISTS analytics_dimension_counts (
+                    bucket_minutes INTEGER NOT NULL,
+                    bucket_start_utc TIMESTAMP(6) NOT NULL,
+                    instance_id VARCHAR(255) NOT NULL,
+                    kind VARCHAR(64) NOT NULL,
+                    listener_id VARCHAR(255),
+                    endpoint_identifier VARCHAR(255),
+                    tcp_endpoint_identifier VARCHAR(255),
+                    origin_identifier VARCHAR(255),
+                    dimension_value VARCHAR(255) NOT NULL,
+                    request_count BIGINT NOT NULL
+                );
+
+                -- Analytics instances (v7.0.0, F7): last flush of each instance writing to this database
+                CREATE TABLE IF NOT EXISTS analytics_instances (
+                    instance_id VARCHAR(255) PRIMARY KEY,
+                    last_flush_utc TIMESTAMP(6) NOT NULL,
+                    version VARCHAR(64),
+                    flush_interval_seconds INTEGER NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_analytics_rollups_bucket ON analytics_rollups(bucket_minutes, bucket_start_utc, instance_id);
+                CREATE INDEX IF NOT EXISTS idx_analytics_rollups_listener ON analytics_rollups(listener_id);
+                CREATE INDEX IF NOT EXISTS idx_analytics_rollups_endpoint ON analytics_rollups(endpoint_identifier);
+                CREATE INDEX IF NOT EXISTS idx_analytics_rollups_tcp_endpoint ON analytics_rollups(tcp_endpoint_identifier);
+                CREATE INDEX IF NOT EXISTS idx_analytics_rollups_origin ON analytics_rollups(origin_identifier);
+                CREATE INDEX IF NOT EXISTS idx_analytics_rollups_protocol ON analytics_rollups(protocol);
+                CREATE INDEX IF NOT EXISTS idx_analytics_setup_bucket ON analytics_setup_rollups(bucket_minutes, bucket_start_utc, instance_id);
+                CREATE INDEX IF NOT EXISTS idx_analytics_counters_bucket ON analytics_counters(bucket_minutes, bucket_start_utc, instance_id);
+                CREATE INDEX IF NOT EXISTS idx_analytics_dimensions_bucket ON analytics_dimension_counts(bucket_minutes, bucket_start_utc, instance_id);
+            ";
+
+            string[] statements = sql.Split(new[] { ";\r\n", ";\n" }, StringSplitOptions.RemoveEmptyEntries);
+            foreach (string statement in statements)
+            {
+                string trimmed = statement.Trim();
+                if (String.IsNullOrEmpty(trimmed)) continue;
+
+                using (NpgsqlCommand cmd = _DataSource!.CreateCommand())
+                {
+                    cmd.CommandText = trimmed;
+                    await cmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+                }
+            }
+        }
+
+        /// <inheritdoc />
+        protected override async Task RunInTransactionAsync(Func<DbCommand, Task> body, CancellationToken token)
+        {
+            ArgumentNullException.ThrowIfNull(body);
+            using (NpgsqlConnection connection = await _DataSource!.OpenConnectionAsync(token).ConfigureAwait(false))
+            using (NpgsqlTransaction transaction = await connection.BeginTransactionAsync(token).ConfigureAwait(false))
+            using (NpgsqlCommand cmd = connection.CreateCommand())
+            {
+                cmd.Transaction = transaction;
+                try
+                {
+                    await body(cmd).ConfigureAwait(false);
+                    await transaction.CommitAsync(token).ConfigureAwait(false);
+                }
+                catch (Exception)
+                {
+                    try
+                    {
+                        await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+                    }
+                    catch (Exception)
+                    {
+                        // The transaction is already gone; nothing was committed.
+                    }
+                    throw;
+                }
+            }
         }
 
         private async Task AddColumnIfNotExistsAsync(string tableName, string columnName, string columnDefinition, CancellationToken token)
