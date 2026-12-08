@@ -70,7 +70,7 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 | K1 | Defaults from benchmark round 0 | E1, E6 | B1 | Done (2026-12-07; acceptance in B1 round 1) |
 | C2 | Enumeration compliance audit | | | Done (2026-12-07); C2.10 open |
 | AN | Analytics across every listener and protocol ([`V7_ANALYTICS_PLAN.md`](V7_ANALYTICS_PLAN.md)) | E1, E2 | L4, T5 | Not started |
-| B1 | Networking benchmarks | E1, E2 | L2, T3 | In progress: HTTP round 0 done (1ce33a3); TCP harness done (c832afc); TCP round and K1 rerun open |
+| B1 | Networking benchmarks | E1, E2 | L2, T3 | In progress: round 1 recorded (HTTP and TCP); the 8% HTTP gap against round 0 to check in round 2 |
 | R4 | Simulated user testing | | R1, R2 | Not started |
 | R5 | Version and artifacts | | all | Not started |
 
@@ -1332,6 +1332,12 @@ Log:
   for a regression in round 2. Connect: first request p50 0.236 ms, 16,332 connections per second, 62.8 KiB per held
   connection. Failover recovery 1,352 ms with retries, 0 errors. The TCP round did not run: `run-baseline.sh` had
   its TCP commands above the shebang, before `BENCH` was set (fixed in 9e768dd); TCP round started separately.
+- 2026-12-07: TCP round 1 at 9e768dd, recorded in `benchmarks/RESULTS.md`. Routing and integrity 80/80. Held
+  connections at 64: 57,103 round trips/s through Switchboard (p99 1.29 ms) against 147,912 direct; PROXY v2 costs
+  about 1%. Connect p50 0.038 ms, 8,771 parallel connections/s, 54.2 KiB per held connection. Failover recovery
+  1.1 to 1.9 s with no connection to the stopped origin; drain held 10/10 to the timeout and sent 0 of 242 new
+  connections to the drained origin. Open: fill in T-H2 to T-H7 in `BENCHMARKING.md`; round 2 to check the 8% HTTP
+  gap.
 
 
 ### R6. High availability guide for Switchboard itself

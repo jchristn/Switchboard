@@ -97,12 +97,72 @@ One origin of `rest` stopped after 3 s of steady load (8 workers), restarted 8 s
 Recovery is 30 s (`EjectionDurationMs` default) minus the 8 s the origin was down; a run with 6 s down recovered in
 24 s. Health checks pass about 2 s after the restart, but the passive ejection keeps the origin out.
 
+## Round 1 (`round1-c72ddc4`, `round1-tcp-9e768dd`)
+
+Product commit `c72ddc4` for HTTP and `9e768dd` for TCP (`feature/v7.0`, after K1: keep-alive on by default, early
+return from passive ejection). Same machine as round 0. The stack now has 4 HTTP and 4 TCP listeners, 10 HTTP and 6
+TCP stubs. Reports in `benchmarks/results/` (not committed) with those labels.
+
+### HTTP load, shipped listener settings (keep-alive now on)
+
+| Arm | Mode | Level | Req/s | p50 ms | p95 ms | p99 ms | Errors | Server peak |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| switchboard | closed | 1 | 7,728 | 0.117 | 0.182 | 0.236 | 0 | 139 MiB |
+| switchboard | closed | 16 | 33,665 | 0.334 | 1.453 | 2.645 | 0 | 216 MiB |
+| switchboard | closed | 64 | 36,697 | 1.104 | 3.381 | 5.451 | 0 | 224 MiB |
+| switchboard | open | 10,000/s | 9,994 | 0.212 | 0.664 | 1.222 | 0 | 168 MiB |
+| direct | closed | 64 | 149,841 | 0.405 | 0.458 | 0.546 | 0 | |
+
+The `-keepalive` pass (now the same setting) measured 37,778 req/s and p99 4.365 ms at 64 workers. Round 0 with
+keep-alive on measured 41,108 req/s and p99 3.143 ms with only HTTP listeners in the stack; the difference (about 8%)
+is to be checked in round 2. With shipped settings the stack no longer exhausts client ports (round 0: 13,642 req/s).
+
+Connection setup: first request p50 0.236 ms, 16,332 connections per second in parallel, 62.8 KiB per held
+connection. Failover: 0 errors of 236,474 requests while an origin was stopped (with retries), recovery 1,352 ms
+(round 0: the full 30 s ejection window); without retries 6 errors, recovery 1,842 ms.
+
+### TCP routing and integrity
+
+| Arm | Executions | Passed | Correct-route rate | Integrity rate | Origins seen |
+|---|---:|---:|---:|---:|---:|
+| switchboard | 80 | 80 | 1.0000 | 1.0000 | 6/6 |
+| direct | 78 | 78 | 1.0000 | 1.0000 | 6/6 |
+
+### TCP load (round trips on held connections)
+
+| Arm | Mode | Level | Round trips/s | p50 ms | p95 ms | p99 ms | Errors | Server peak |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| switchboard | closed | 1 | 12,372 | 0.077 | 0.114 | 0.137 | 0 | 119 MiB |
+| switchboard | closed | 16 | 54,383 | 0.292 | 0.351 | 0.379 | 0 | 122 MiB |
+| switchboard | closed | 64 | 57,103 | 1.118 | 1.236 | 1.294 | 0 | 129 MiB |
+| switchboard | open | 10,000/s | 9,994 | 0.108 | 0.149 | 0.170 | 0 | 136 MiB |
+| switchboard-pp2 | closed | 64 | 56,563 | 1.129 | 1.249 | 1.317 | 0 | 136 MiB |
+| switchboard-pp2 | open | 10,000/s | 9,994 | 0.110 | 0.155 | 0.178 | 0 | 139 MiB |
+| direct | closed | 64 | 147,912 | 0.430 | 0.474 | 0.504 | 0 | |
+| direct | open | 10,000/s | 9,994 | 0.032 | 0.042 | 0.062 | 0 | |
+
+PROXY v2 costs about 1% of round-trip throughput at 64 connections and 0.02 ms at p99.
+
+### TCP connection setup, failover, and drain
+
+| Arm | Connect p50 | First round trip p50 | First round trip p99 | Parallel conn/s | Memory per held connection |
+|---|---:|---:|---:|---:|---:|
+| switchboard | 0.038 ms | 0.232 ms | 0.423 ms | 8,771 | 54.2 KiB |
+| switchboard-pp2 | 0.057 ms | 0.333 ms | 0.426 ms | 8,146 | |
+| direct | 0.042 ms | 0.090 ms | 0.147 ms | 18,855 | |
+
+Failover with an origin stopped mid-run: new connections, 2 errors of 64,212, recovery 1,142 ms; persistent
+connections, 4 errors of 381,073, recovery 1,931 ms; no connection reached the stopped origin. Drain: 10 of 10 held
+connections stayed until the drain timeout (closed at 5,077 ms against `DrainTimeoutMs` 5000), 0 of 242 new
+connections reached the drained origin, undrain recovery 29 ms.
+
 ## Defects found by the benchmarks
 
 | Finding | Status |
 |---|---|
-| Gateway listeners send `Connection: close` on every response by default (`IO.EnableKeepAlive` false) | Open, `IMPROVEMENTS.md` 1 |
-| A passive ejection outlasts passing health checks after an origin recovers | Open, `IMPROVEMENTS.md` 2 |
+| Gateway listeners send `Connection: close` on every response by default (`IO.EnableKeepAlive` false) | Fixed in K1 (D24), measured in round 1 |
+| A passive ejection outlasts passing health checks after an origin recovers | Fixed in K1 (D25), measured in round 1 |
+| TCP `RoundRobin` sent every connection to the first origin (selection on a cloned endpoint) | Fixed in bfa02cd, `V7Int_Tcp` `RoundRobinSpread` |
 | A path no endpoint serves gets `400 No matching API endpoint found` rather than `404` | Open, `IMPROVEMENTS.md` 4 |
 
 Harness defects found and fixed during round 0: the stub parsed payload seeds above 2^63 as 0 (half the
