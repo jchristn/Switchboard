@@ -820,10 +820,6 @@ namespace Switchboard.Core.Tcp
             TcpTelemetry.RecordActive(listenerId, endpoint.Identifier, origin.Identifier, -1);
             TcpTelemetry.RecordDuration(listenerId, endpoint.Identifier, origin.Identifier, seconds, label);
             TcpTelemetry.RecordConnectionBytes(connection.BytesClientToOrigin, connection.BytesOriginToClient);
-            string closedOutcome = outcome == TcpOutcomeEnum.Clean ? TcpTelemetry.Outcome.Clean
-                : outcome == TcpOutcomeEnum.Drained ? TcpTelemetry.Outcome.Drained
-                : TcpTelemetry.Outcome.ResetOrTimeout;
-            TcpTelemetry.RecordConnection(listenerId, endpoint.Identifier, origin.Identifier, closedOutcome);
 
             HistoryDecisionEnum closeDecision = openDecision == HistoryDecisionEnum.SampledOut
                 ? HistoryPolicyResolver.Decide(logPolicy, TcpCloseReasons.IsError(reason), logRoll)

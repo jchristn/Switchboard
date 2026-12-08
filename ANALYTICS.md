@@ -1614,7 +1614,8 @@ They do different jobs and are meant to be used together.
   sits next to request history. No Grafana dashboard reads analytics data, and no existing instrument gains a label.
 
 **They agree on counts.** Analytics counts the same requests as `switchboard_requests_total` and the same TCP
-connections as `switchboard_tcp_connections_total`, with the same error split, except for paths in
+connections as `switchboard_tcp_connections_total` (its sum over every `outcome`, one per connection), with the
+same error split, except for paths in
 `Analytics.ExcludePaths` and CORS preflights Switchboard answers.
 
 **They differ on durations, by definition.** The OpenTelemetry request duration ends when the response is handed

@@ -190,6 +190,39 @@ namespace Test.Shared
                     Check.False(problems.Any(p => p.Contains("'h1'")), "valid origin not reported");
                 }),
 
+                Sync("TcpOriginIgnoresSsl", "A Tcp origin with Ssl true skips the scheme and TLS checks; an Http origin with the same settings does not", () =>
+                {
+                    OriginServer tcp = Origin("t1", OriginTypeEnum.Tcp);
+                    tcp.Ssl = true;
+                    tcp.Connection.Tls = new OriginTlsSettings { TrustedCaCertificateFile = "/missing/ca.pem", ServerName = "https://not-a-host", ClientKeyFile = "/missing/c.key" };
+                    tcp.Connection.Protocol = OriginProtocolEnum.Http3;
+                    tcp.Connection.ExpandAddresses = true;
+                    Check.Equal(0, PolicyValidator.ValidateOrigin(tcp, tcp.Ssl, tcp.Type).Count, "tcp: " + String.Join(" | ", PolicyValidator.ValidateOrigin(tcp, tcp.Ssl, tcp.Type)));
+                    Check.Equal(0, PolicyValidator.ValidateOrigin(tcp, false, OriginTypeEnum.Tcp).Count, "tcp with Ssl false");
+
+                    OriginServer http = Origin("h1");
+                    http.Ssl = true;
+                    http.Connection.Tls = tcp.Connection.Tls;
+                    List<string> httpProblems = PolicyValidator.ValidateOrigin(http, http.Ssl, http.Type);
+                    Check.True(httpProblems.Exists(e => e.Contains("TrustedCaCertificateFile")), "http: CA file checked");
+                    Check.True(httpProblems.Exists(e => e.Contains("ServerName")), "http: server name checked");
+                    Check.True(PolicyValidator.ValidateOrigin(http, http.Ssl).Exists(e => e.Contains("TrustedCaCertificateFile")), "two-argument overload is Http");
+
+                    List<string> reload = ConfigurationReloadService.FindPolicyProblems(new List<ApiEndpoint>(), new List<OriginServer> { tcp });
+                    Check.False(reload.Any(p => p.Contains("'t1'")), "reload reports nothing for the tcp origin: " + String.Join(" | ", reload));
+                }),
+
+                Sync("EarlyReturnLogSlowStart", "The early-return log line mentions slow start for Http origins only", () =>
+                {
+                    OriginServer http = Origin("h1");
+                    http.SlowStartMs = 5000;
+                    OriginServer tcp = Origin("t1", OriginTypeEnum.Tcp);
+                    tcp.SlowStartMs = 5000;
+                    Check.Contains(HealthCheckService.EarlyReturnMessage(http), "with slow start over 5000ms", "http");
+                    Check.False(HealthCheckService.EarlyReturnMessage(tcp).Contains("slow start"), "tcp: " + HealthCheckService.EarlyReturnMessage(tcp));
+                    Check.Contains(HealthCheckService.EarlyReturnMessage(tcp), "returned to routing early", "tcp line");
+                }),
+
                 #endregion
 
                 #region State-Owner
@@ -513,6 +546,44 @@ namespace Test.Shared
                         {
                             h.Dispose();
                         }
+                    }
+                }),
+
+                Int("TcpOriginSslNoTlsClient", "A Tcp origin with Ssl true and unreadable TLS files is probed by TCP connect, with no TLS client and no TLS warning", async ct =>
+                {
+                    using (TcpEndpointStub stub = new TcpEndpointStub())
+                    {
+                        System.Collections.Concurrent.ConcurrentQueue<string> lines = new System.Collections.Concurrent.ConcurrentQueue<string>();
+                        LoggingModule logging = new LoggingModule();
+                        logging.Settings.EnableConsole = false;
+                        logging.Settings.MinimumSeverity = Severity.Debug;
+                        logging.MessageLogged += entry =>
+                        {
+                            if (entry?.Message != null) lines.Enqueue(entry.Message);
+                        };
+
+                        SwitchboardSettings settings = new SwitchboardSettings();
+                        settings.Origins.Clear();
+                        OriginServer tcp = new OriginServer
+                        {
+                            Identifier = "tcp-ssl",
+                            Hostname = "127.0.0.1",
+                            Port = stub.Port,
+                            Type = OriginTypeEnum.Tcp,
+                            Ssl = true,
+                            HealthCheckIntervalMs = 1000,
+                            UnhealthyThreshold = 2,
+                            HealthyThreshold = 1
+                        };
+                        tcp.Connection.Tls = new OriginTlsSettings { TrustedCaCertificateFile = "/missing/ca.pem" };
+                        settings.Origins.Add(tcp);
+
+                        using (HealthCheckService health = new HealthCheckService(settings, logging, new SerializationHelper.Serializer()))
+                        {
+                            await WaitFor(() => tcp.Healthy, "tcp origin healthy").ConfigureAwait(false);
+                            Check.True(stub.Accepted > 0, "probed by TCP connect");
+                        }
+                        Check.False(lines.Any(l => l.Contains("origin tcp-ssl: ")), "no TLS warning: " + String.Join(" | ", lines.Where(l => l.Contains("tcp-ssl"))));
                     }
                 }),
 

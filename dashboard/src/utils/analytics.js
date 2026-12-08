@@ -468,8 +468,9 @@ export function statusFilterFor(statusClass) {
 /**
  * Where a click on a bucket or a bar goes: the history tab for the records it counts, with the matching
  * filters and window, or null when that history does not exist (yet). `selection` narrows the toolbar's
- * params: { fromMs, toMs, listener, endpoint, tcpEndpoint, origin, statusClass, protocol, outcome,
- * closeReason }. `available` lists the history tabs that have a panel.
+ * params: { fromMs, toMs, listener, endpoint, tcpEndpoint, origin, statusClass, protocol, status, outcome,
+ * closeReason }. `status` is Request History's status filter text (statusFilter.js grammar: `404`, `4xx,5xx`,
+ * `!404`) and wins over the status class. `available` lists the history tabs that have a panel.
  *
  * HTTP records open Request History (`listener`, `endpoint`, `origin`, `status`, `from`, `to`), TCP records
  * open the TCP Sessions tab (`listener`, `tcpEndpoint`, `origin`, `outcome`, `closeReason`, `from`, `to`) once
@@ -502,7 +503,7 @@ export function historyLink(params, selection = {}, available = ['requests']) {
     if (outcome) query.set('outcome', outcome);
     if (closeReason) query.set('closeReason', closeReason);
   } else {
-    const status = statusFilterFor(merged.statusClass);
+    const status = selection.status || statusFilterFor(merged.statusClass);
     if (status) query.set('status', status);
   }
   return `${ANALYTICS_BASE}/${tab}?${query.toString()}`;

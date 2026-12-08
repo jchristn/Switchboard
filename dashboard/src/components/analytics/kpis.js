@@ -72,7 +72,14 @@ function originsInState(data, gauge) {
 
 /** Tiles shared by several views. `r` is the map of answers by request id, `x` the formatting context. */
 const TILES = {
-  requestsHttp: { request: 'http', read: (r, x) => ({ value: x.f.count(totals(r.http)?.count), note: x.peak(r.http) }) },
+  requestsHttp: {
+    request: 'http',
+    optional: ['allTime'],
+    read: (r, x) => ({
+      value: x.f.count(totals(r.http)?.count),
+      note: r.allTime?.totals ? x.t('analytics.kpiNotes.allTime', { value: x.f.count(r.allTime.totals.count) }) : x.peak(r.http),
+    }),
+  },
   connectionsTcp: { request: 'tcp', read: (r, x) => ({ value: x.f.count(totals(r.tcp)?.count), note: x.peak(r.tcp) }) },
   activeConnections: {
     request: 'live',
@@ -96,6 +103,12 @@ const TILES = {
       };
     },
   },
+  activeHttpConnections: {
+    request: 'live',
+    read: (r, x) => ({ value: x.f.exact(sum(liveListeners(r.live, 'Http').map((entry) => entry.openConnections))), note: x.t('analytics.kpiNotes.live') }),
+  },
+  httpBandwidthIn: { request: 'http', read: (r, x) => x.bandwidth(r.http, 'bytesIn') },
+  httpBandwidthOut: { request: 'http', read: (r, x) => x.bandwidth(r.http, 'bytesOut') },
   bandwidthIn: { request: 'all', read: (r, x) => x.bandwidth(r.all, 'bytesIn') },
   bandwidthOut: { request: 'all', read: (r, x) => x.bandwidth(r.all, 'bytesOut') },
   ttfbPct: { request: 'ttfb', percentile: true, read: (r, x) => ({ value: x.f.latency(pctOf(totals(r.ttfb)?.latency, x.pct)) }) },
@@ -103,25 +116,71 @@ const TILES = {
   originPct: { request: 'origin', percentile: true, read: (r, x) => ({ value: x.f.latency(pctOf(totals(r.origin)?.latency, x.pct)) }) },
   overheadPct: { request: 'overhead', percentile: true, read: (r, x) => ({ value: x.f.latency(pctOf(totals(r.overhead)?.latency, x.pct)) }) },
   originSetup: {
-    request: 'originSetup',
-    read: (r, x) => ({ value: x.f.latency(totals(r.originSetup)?.latency?.avg), note: x.t('analytics.kpiNotes.average') }),
+    requests: ['setupDns', 'setupConnect', 'setupTls'],
+    read: (r, x) => {
+      const value = originSetupAverage(r.setupDns, r.setupConnect, r.setupTls);
+      const unmeasured = [r.setupDns, r.setupConnect, r.setupTls].some((data) => (data?.series ?? []).some((entry) => entry.setupMeasured === false));
+      return { value: x.f.latency(value), note: x.t(unmeasured ? 'analytics.kpiNotes.http3NotMeasured' : 'analytics.kpiNotes.perNewConnection') };
+    },
   },
 };
+
+/** Hours of the all-time note's window: the coarsest tier's retention (ANALYTICS.md "Tiers"), less one. */
+const ALL_TIME_HOURS = 2159;
+
+/**
+ * The all-time note's request: HTTP requests (or TCP connections with `protocols` TCP_PROTOCOLS) over everything
+ * the coarsest tier keeps (90 days), ending at the next whole hour so the request stays the same between refreshes
+ * within an hour.
+ */
+function allTimeSeries(params, nowMs = Date.now(), protocols = HTTP_PROTOCOLS) {
+  const protocol = scopedProtocols(params, protocols);
+  if (!protocol) return null;
+  const toMs = Math.ceil(nowMs / 3600000) * 3600000;
+  const window = { ...params, from: new Date(toMs - ALL_TIME_HOURS * 3600000).toISOString(), to: new Date(toMs).toISOString() };
+  return ['getAnalyticsSeries', analyticsQuery(window, { metric: 'requests', protocol })];
+}
+
+/**
+ * The average time to open a new origin connection: DNS plus TCP connect, plus the TLS handshake weighted by the
+ * share of new connections that had one (plain HTTP origins have none). Null with no new connections measured.
+ */
+export function originSetupAverage(dns, connect, tls) {
+  const summary = (data) => totals(data)?.latency ?? null;
+  const connects = summary(connect);
+  if (!connects?.count) return null;
+  const dnsAvg = summary(dns)?.avg ?? 0;
+  const tlsSummary = summary(tls);
+  const tlsShare = tlsSummary?.count ? Math.min(1, tlsSummary.count / connects.count) : 0;
+  return dnsAvg + (connects.avg ?? 0) + (tlsSummary?.avg ?? 0) * tlsShare;
+}
 
 /** Requests every HTTP view's KPI row (AN-67) needs. */
 function httpRequests(params) {
   const pct = [params.pct];
   return {
     http: scopedSeries(params, HTTP_PROTOCOLS),
-    all: series(params),
+    allTime: allTimeSeries(params),
     live: live(),
     ttfb: latency(params, 'ttfb', pct, HTTP_PROTOCOLS),
     total: latency(params, 'total', pct, HTTP_PROTOCOLS),
-    originSetup: latency(params, 'originConnect', ['avg']),
+    setupDns: latency(params, 'originDns', ['avg']),
+    setupConnect: latency(params, 'originConnect', ['avg']),
+    setupTls: latency(params, 'originTls', ['avg']),
   };
 }
 
-const HTTP_TILES = ['requestsHttp', 'successRate', 'activeConnections', 'ttfbPct', 'totalPct', 'bandwidthIn', 'bandwidthOut', 'originSetup'];
+/** AN-67: the top row of every HTTP view. */
+export const HTTP_TILES = [
+  'requestsHttp',
+  'successRate',
+  'activeHttpConnections',
+  'ttfbPct',
+  'totalPct',
+  'httpBandwidthIn',
+  'httpBandwidthOut',
+  'originSetup',
+];
 
 /**
  * Per view: `requests(params)` gives the requests by id, `tiles` the tiles in order. A tile is a key of TILES or
@@ -130,12 +189,19 @@ const HTTP_TILES = ['requestsHttp', 'successRate', 'activeConnections', 'ttfbPct
  */
 export const VIEW_KPIS = {
   traffic: {
-    requests: (params) => ({ http: scopedSeries(params, HTTP_PROTOCOLS), tcp: scopedSeries(params, TCP_PROTOCOLS), all: series(params), live: live() }),
+    requests: (params) => ({
+      http: scopedSeries(params, HTTP_PROTOCOLS),
+      allTime: allTimeSeries(params),
+      tcp: scopedSeries(params, TCP_PROTOCOLS),
+      all: series(params),
+      live: live(),
+    }),
     tiles: ['requestsHttp', 'connectionsTcp', 'activeConnections', 'errorRate', 'bandwidthIn', 'bandwidthOut'],
   },
   protocols: {
     requests: (params) => ({ ...httpRequests(params), protocols: breakdown(params, { groupBy: 'protocol', top: 8 }) }),
     tiles: [
+      ...HTTP_TILES,
       {
         key: 'busiestProtocol',
         request: 'protocols',
@@ -154,7 +220,6 @@ export const VIEW_KPIS = {
       { key: 'wsOpen', request: 'live', read: (r, x) => ({ value: x.f.exact(r.live?.webSocketTunnelsOpen), note: x.t('analytics.kpiNotes.live') }) },
       { key: 'sseOpen', request: 'live', read: (r, x) => ({ value: x.f.exact(r.live?.sseStreamsOpen), note: x.t('analytics.kpiNotes.live') }) },
       { key: 'grpcRequests', request: 'protocols', read: (r, x) => ({ value: x.f.count(rowValue(r.protocols, 'Grpc')?.count ?? 0) }) },
-      ...HTTP_TILES,
     ],
   },
   latency: {
@@ -163,14 +228,14 @@ export const VIEW_KPIS = {
       origin: latency(params, 'origin', [params.pct], HTTP_PROTOCOLS),
       overhead: latency(params, 'overhead', [params.pct], HTTP_PROTOCOLS),
     }),
-    tiles: ['ttfbPct', 'totalPct', 'originPct', 'overheadPct', 'originSetup', 'requestsHttp'],
+    tiles: [...HTTP_TILES, 'originPct', 'overheadPct'],
   },
   errors: {
-    requests: (params) => ({ ...httpRequests(params), all: series(params), sources: breakdown(params, { groupBy: 'source', top: 20 }) }),
+    requests: (params) => ({ ...httpRequests(params), sources: breakdown(params, { groupBy: 'source', top: 20 }) }),
     tiles: [
-      'errorRate',
-      { key: 'clientErrors', request: 'all', read: (r, x) => ({ value: x.f.count(totals(r.all)?.clientErrorCount), tone: 'warning' }) },
-      { key: 'serverErrors', request: 'all', read: (r, x) => ({ value: x.f.count(totals(r.all)?.serverErrorCount), tone: totals(r.all)?.serverErrorCount ? 'danger' : 'neutral' }) },
+      ...HTTP_TILES,
+      { key: 'clientErrors', request: 'http', read: (r, x) => ({ value: x.f.count(totals(r.http)?.clientErrorCount), tone: 'warning' }) },
+      { key: 'serverErrors', request: 'http', read: (r, x) => ({ value: x.f.count(totals(r.http)?.serverErrorCount), tone: totals(r.http)?.serverErrorCount ? 'danger' : 'neutral' }) },
       {
         key: 'rejections',
         request: 'sources',
@@ -179,15 +244,12 @@ export const VIEW_KPIS = {
         }),
       },
       { key: 'timeouts', request: 'sources', read: (r, x) => ({ value: x.f.count(rowValue(r.sources, 'Timeout')?.count ?? 0) }) },
-      'successRate',
     ],
   },
   throughput: {
-    requests: (params) => ({ all: series(params), http: scopedSeries(params, HTTP_PROTOCOLS), tcp: scopedSeries(params, TCP_PROTOCOLS) }),
+    requests: (params) => ({ ...httpRequests(params), tcp: scopedSeries(params, TCP_PROTOCOLS) }),
     tiles: [
-      'bandwidthIn',
-      'bandwidthOut',
-      { key: 'httpBytes', request: 'http', read: (r, x) => ({ value: x.f.bytes(sum([totals(r.http)?.bytesIn, totals(r.http)?.bytesOut])) }) },
+      ...HTTP_TILES,
       { key: 'tcpBytes', request: 'tcp', read: (r, x) => ({ value: x.f.bytes(sum([totals(r.tcp)?.bytesIn, totals(r.tcp)?.bytesOut])) }) },
       {
         key: 'avgResponseSize',
@@ -231,7 +293,7 @@ export const VIEW_KPIS = {
         live: live(),
         dial: protocol ? latency(params, 'tcpOriginConnect', ['avg'], TCP_PROTOCOLS) : null,
         duration: latency(params, 'total', ['avg'], TCP_PROTOCOLS),
-        sessions: ['getTcpSessionStats', {}],
+        allTime: allTimeSeries(params, Date.now(), TCP_PROTOCOLS),
       };
     },
     tiles: [
@@ -243,11 +305,11 @@ export const VIEW_KPIS = {
       {
         key: 'tcpAccepted',
         request: 'tcp',
-        optional: ['sessions'],
-        // The all-time note follows the Overview's tiles: what the TCP session history holds (AN-66).
+        optional: ['allTime'],
+        // The all-time note, as on the HTTP requests tile (AN-67): connections over everything analytics keeps.
         read: (r, x) => ({
           value: x.f.count(totals(r.tcp)?.count),
-          note: r.sessions ? x.t('kpi.allTimeCount', { count: x.f.exact(r.sessions.totalSessions ?? 0) }) : x.peak(r.tcp),
+          note: r.allTime?.totals ? x.t('analytics.kpiNotes.allTime', { value: x.f.count(r.allTime.totals.count) }) : x.peak(r.tcp),
         }),
       },
       {
@@ -475,7 +537,7 @@ export const VIEW_KPIS = {
   },
 };
 
-/** The resolved tiles of a view: { key, requests: [ids], percentile, read }. */
+/** The resolved tiles of a view: { key, requests: [ids], optional: [ids], percentile, read }. */
 export function viewTiles(view) {
   const spec = VIEW_KPIS[view];
   if (!spec) return [];

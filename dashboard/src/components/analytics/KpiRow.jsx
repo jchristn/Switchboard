@@ -70,9 +70,11 @@ export default function KpiRow({ view }) {
           } else if (needed.some((answer) => answer.error)) {
             shown = { value: MISSING_VALUE, note: t('analytics.kpiNotes.failed'), tone: 'neutral' };
           } else {
-            // Optional answers (a note's source) are passed when they arrived; a failure there only drops the note.
-            const extra = (tile.optional ?? []).filter((id) => answers[id]?.data !== undefined).map((id) => [id, answers[id].data]);
-            const data = Object.fromEntries([...extra, ...tile.requests.map((id) => [id, answers[id].data])]);
+            // `optional` answers (a note's request) are passed when they arrived and never fail the tile.
+            const data = Object.fromEntries([
+              ...(tile.optional ?? []).map((id) => [id, answers[id]?.data ?? null]),
+              ...tile.requests.map((id) => [id, answers[id].data]),
+            ]);
             shown = { note: null, tone: 'neutral', ...tile.read(data, x) };
           }
         }

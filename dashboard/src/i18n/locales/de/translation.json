@@ -3427,12 +3427,15 @@
       "latest": "Letzter Messwert",
       "lastTenSeconds": "Letzte 10 Sekunden",
       "notApplicable": "Für diese Filter nicht anwendbar",
-      "failed": "Konnte nicht geladen werden"
+      "failed": "Konnte nicht geladen werden",
+      "allTime": "{{value}} insgesamt seit Beginn",
+      "perNewConnection": "Durchschnitt pro neuer Verbindung",
+      "http3NotMeasured": "HTTP/3-Ursprungsserver nicht gemessen"
     },
     "kpi": {
       "requestsHttp": {
         "label": "HTTP-Anfragen",
-        "tip": "Im Fenster abgeschlossene HTTP-Anfragen (einschließlich WebSocket, SSE und gRPC). Der Hinweis zeigt die höchste Rate."
+        "tip": "Im Zeitraum abgeschlossene HTTP-Anfragen (einschließlich WebSocket, SSE und gRPC). Die Notiz zeigt die Summe über alles, was Analytics aufbewahrt (90 Tage)."
       },
       "connectionsTcp": {
         "label": "TCP-Verbindungen",
@@ -3475,8 +3478,8 @@
         "tip": "In Switchboard verbrachte Zeit (Routing, Richtlinien, Warten auf eine Verbindung), bei {{pct}}."
       },
       "originSetup": {
-        "label": "Verbindung zum Ursprungsserver",
-        "tip": "Durchschnittliche Zeit zum Öffnen einer neuen TCP-Verbindung zu einem Ursprungsserver."
+        "label": "Verbindungsaufbau zum Ursprungsserver",
+        "tip": "Durchschnittliche Zeit zum Öffnen einer neuen Verbindung zum Ursprungsserver: DNS-Auflösung, TCP-Verbindungsaufbau und TLS-Handshake, sofern der Ursprungsserver TLS verwendet. HTTP/3-Ursprungsserver sind ausgenommen (kein Callback zur Messung von QUIC)."
       },
       "busiestProtocol": {
         "label": "Meistgenutztes Protokoll",
@@ -3514,10 +3517,6 @@
         "label": "Zeitüberschreitungen",
         "tip": "Anfragen, die Switchboard nach einer Zeitüberschreitung beim Verbindungsaufbau oder bei den Antwort-Headern mit 504 beantwortet hat."
       },
-      "httpBytes": {
-        "label": "HTTP-Bytes",
-        "tip": "Bytes von Anfrage- und Antwort-Bodys auf HTTP-Listenern im Fenster."
-      },
       "tcpBytes": {
         "label": "TCP-Bytes",
         "tip": "In beide Richtungen weitergeleitete Bytes auf TCP-Listenern im Fenster."
@@ -3552,7 +3551,7 @@
       },
       "tcpAccepted": {
         "label": "Angenommene Verbindungen",
-        "tip": "Verbindungen auf TCP-Listenern, die im Fenster beendet wurden. Der Hinweis zeigt, wie viele der Verlauf der TCP-Sitzungen insgesamt enthält."
+        "tip": "Verbindungen auf TCP-Listenern, die im Fenster beendet wurden. Die Notiz zeigt die Summe über alles, was Analytics aufbewahrt (90 Tage)."
       },
       "tcpConnectSuccess": {
         "label": "Verbindungserfolg",
@@ -3697,6 +3696,18 @@
       "liveActive": {
         "label": "In Bearbeitung",
         "tip": "Laufende HTTP-Anfragen plus aktuell offene TCP-Verbindungen."
+      },
+      "activeHttpConnections": {
+        "label": "Aktive HTTP-Verbindungen",
+        "tip": "Derzeit offene Client-Verbindungen auf HTTP-Listenern (Keep-Alive, WebSocket-Tunnel und Streams), aus dem Speicher gelesen."
+      },
+      "httpBandwidthIn": {
+        "label": "HTTP eingehende Bytes",
+        "tip": "Auf HTTP-Listenern im Zeitraum empfangene Bytes der Anfrage-Bodies. Die Notiz zeigt die durchschnittliche Rate."
+      },
+      "httpBandwidthOut": {
+        "label": "HTTP ausgehende Bytes",
+        "tip": "Auf HTTP-Listenern im Zeitraum gesendete Bytes der Antwort-Bodies. Die Notiz zeigt die durchschnittliche Rate."
       }
     },
     "chart": {
@@ -3742,6 +3753,142 @@
       "noDataTitle": "In diesem Fenster wurde nichts aufgezeichnet",
       "noData": "Keine Anfragen oder Verbindungen entsprechen Zeitraum und Filtern. Erweitern Sie den Zeitraum oder entfernen Sie einen Filter.",
       "partial": "Ein Teil dieses Fensters ist älter als der gespeicherte Verlauf, daher fehlen möglicherweise einige Intervalle."
+    },
+    "panel": {
+      "bucket": "Intervall",
+      "other": "(Sonstige)",
+      "windowPreset": "{{range}} in Intervallen von {{minutes}} Minuten",
+      "windowCustom": "{{from}} bis {{to}} in Intervallen von {{minutes}} Minuten",
+      "ranges": {
+        "hour": "die letzte Stunde",
+        "day": "der letzte Tag",
+        "week": "die letzte Woche",
+        "month": "der letzte Monat"
+      },
+      "notNarrowed": "Nicht nach {{filters}} eingegrenzt: Dieses Diagramm hat diese Dimensionen nicht."
+    },
+    "http": {
+      "splitBy": "Aufteilen nach",
+      "splitByTip": "Die gesamte Auswahl anzeigen oder eine Reihe pro Listener, Endpunkt oder Ursprungsserver (die 8 aktivsten, der Rest als (Sonstige)).",
+      "splitNone": "Client- und Serverfehler",
+      "httpOnly": "Dieses Diagramm zählt HTTP-Anfragen. Der Protokollfilter enthält nur TCP-Protokolle.",
+      "summary": {
+        "total": "{{value}} insgesamt",
+        "busiest": "aktivstes Intervall um {{time}} mit {{value}}",
+        "groups": "{{groups}} Gruppen",
+        "share": "{{name}} {{value}}",
+        "errors": "{{client}} Clientfehler und {{server}} Serverfehler",
+        "errorRate": "Fehlerrate {{value}}",
+        "samples": "{{value}} Messwerte"
+      },
+      "byListener": {
+        "title": "Anfragen nach Listener",
+        "help": "Anfragen auf jedem HTTP-Listener und Verbindungen auf jedem TCP-Listener, pro Intervall von {{minutes}} Minuten. Klicken Sie auf ein Intervall, um seine Einträge im Verlauf zu öffnen; ziehen Sie zum Zoomen."
+      },
+      "byProtocol": {
+        "title": "Anfragen nach Protokoll",
+        "help": "Was dieses Gateway überträgt: HTTP/1.1, HTTP/2, HTTP/3, WebSocket-Tunnel, Server-Sent-Event-Streams, gRPC-Aufrufe und TCP-Verbindungen, pro Intervall."
+      },
+      "errorRate": {
+        "title": "Fehlerrate im Zeitverlauf",
+        "help": "HTTP-Clientfehler (4xx) und Serverfehler (5xx) pro Intervall, als Anzahl oder als Anteil der Anfragen im Intervall.",
+        "mode": "Fehler anzeigen als",
+        "counts": "Anzahl",
+        "countsTip": "Fehler pro Intervall.",
+        "rate": "Rate",
+        "rateTip": "Fehler als Anteil der Anfragen im Intervall. Ein Intervall ohne Anfragen hat keine Rate und erscheint als Lücke.",
+        "include404": "404 einbeziehen",
+        "include404Tip": "404-Not-Found-Antworten mitzählen. Deaktivieren Sie dies, wenn Scanner und fehlende Ressourcen die relevanten Fehler verdecken.",
+        "without404": "404-Antworten ausgelassen",
+        "none": "Keine Fehler in diesem Zeitraum für diese Filter."
+      },
+      "status": {
+        "title": "Statuscodes",
+        "help": "HTTP-Antworten nach Statuscode, aufgeteilt in Antworten des Ursprungsservers und von Switchboard erzeugte Antworten (keine Route, Ratenbegrenzung, blockiert, Zeitüberschreitung und andere Gründe). Klicken Sie auf einen Code, um seine Anfragen im Verlauf zu öffnen.",
+        "origin": "Vom Ursprungsserver",
+        "switchboard": "Von Switchboard",
+        "code": "{{code}} ({{statusClass}})",
+        "codeColumn": "Statuscode",
+        "class": "Statusklasse",
+        "group": "Statuscodes gruppieren",
+        "byCode": "Nach Code",
+        "byCodeTip": "Ein Balken pro Statuscode.",
+        "byClass": "Nach Klasse",
+        "byClassTip": "Ein Balken pro Statusklasse (2xx, 3xx, 4xx, 5xx).",
+        "linkTip": "Diese Anfragen im Anfrageverlauf öffnen, mit demselben Zeitraum und denselben Filtern.",
+        "sources": "Von Switchboard erzeugt, nach Grund",
+        "sourcesTip": "Warum Switchboard anstelle eines Ursprungsservers geantwortet hat.",
+        "generatedSummary": "{{value}} von Switchboard erzeugt ({{share}})"
+      },
+      "sources": {
+        "Origin": "Antwort des Ursprungsservers",
+        "Cache": "Antwort-Cache",
+        "NoRoute": "Keine Route",
+        "IpFilter": "IP-Filter",
+        "Maintenance": "Wartung",
+        "Blocked": "Blockiert",
+        "Cors": "CORS-Ablehnung",
+        "AuthFailed": "Authentifizierung fehlgeschlagen",
+        "RateLimited": "Ratenbegrenzt",
+        "TooLarge": "Anfrage zu groß",
+        "Timeout": "Zeitüberschreitung des Ursprungsservers",
+        "NoOrigin": "Kein Ursprungsserver verfügbar"
+      },
+      "latency": {
+        "totalTitle": "Perzentile der Gesamtzeit",
+        "totalHelp": "Zeit von den Anfrage-Headern bis zum letzten Antwortbyte, gemessen in Switchboard. P50, P95, P99, P99.9 und Durchschnitt, oder eine Linie pro Gruppe beim Perzentil der Symbolleiste.",
+        "ttfbTitle": "Zeit bis zum ersten Byte",
+        "ttfbHelp": "Zeit von den Anfrage-Headern bis zum Senden der Antwort-Header an den Client.",
+        "splitTitle": "{{pct}} Zeit bis zum ersten Byte: Ursprungsserver und Switchboard",
+        "splitHelp": "Das Perzentil der Symbolleiste für die Zeit bis zum ersten Byte neben der Wartezeit auf den Ursprungsserver und der Zeit in Switchboard (Routing, Richtlinien, Warten auf eine Pool-Verbindung, Wiederholungen). Perzentile lassen sich nicht addieren, daher werden sie als Linien dargestellt.",
+        "partTtfb": "Zeit bis zum ersten Byte",
+        "partOrigin": "Warten auf den Ursprungsserver",
+        "partSwitchboard": "In Switchboard",
+        "allPercentiles": "Alle Perzentile",
+        "splitTip": "Alle Perzentile anzeigen oder eine Linie pro Gruppe bei {{pct}} (dem Perzentil der Symbolleiste).",
+        "splitSummary": "{{pct}} {{value}} über {{groups}} Gruppen",
+        "showMax": "Maximum",
+        "showMaxTip": "Die langsamste Anfrage jedes Intervalls hinzufügen.",
+        "jumpTtfb": "Zeit bis zum ersten Byte",
+        "jumpTtfbTip": "Zu den Diagrammen der Zeit bis zum ersten Byte wechseln.",
+        "jumpSetup": "Verbindungsaufbau",
+        "jumpSetupTip": "Zu den Diagrammen des Verbindungsaufbaus wechseln."
+      },
+      "setup": {
+        "title": "Verbindungsaufbau",
+        "help": "Zeit zum Öffnen von Verbindungen, einmal pro neuer Verbindung gemessen. Verbindungszeiten von TCP-Endpunkten finden Sie in der TCP-Ansicht.",
+        "clientTitle": "Client-Verbindungen",
+        "clientHelp": "Pro Listener, beim Perzentil der Symbolleiste: von der Annahme bis zum abgeschlossenen TLS-Handshake und von der Annahme bis zur ersten Anfrage (nur neue Client-Verbindungen).",
+        "originTitle": "Verbindungen zum Ursprungsserver",
+        "originHelp": "Pro Ursprungsserver, beim Perzentil der Symbolleiste: Warten auf eine Pool-Verbindung, DNS-Auflösung, TCP-Verbindungsaufbau und TLS-Handshake.",
+        "kinds": {
+          "clientTls": "Client-TLS-Handshake",
+          "clientFirstRequest": "Annahme bis erste Anfrage",
+          "originPoolWait": "Pool-Wartezeit",
+          "originDns": "DNS-Auflösung",
+          "originConnect": "TCP-Verbindungsaufbau",
+          "originTls": "TLS-Handshake zum Ursprungsserver"
+        },
+        "kindSummary": "{{name}} {{value}} über {{samples}} Verbindungsaufbauten",
+        "none": "In diesem Zeitraum wurden für diese Filter keine neuen Verbindungen gemessen.",
+        "notMeasured": "HTTP/3-Verbindungen zu Ursprungsservern sind nicht in {{kinds}} enthalten: QUIC öffnet sie ohne einen Callback, den Switchboard messen kann. Die Pool-Wartezeit schließt sie ein.",
+        "reuseTitle": "Neue und wiederverwendete Verbindungen zum Ursprungsserver",
+        "reuseHelp": "Anfragen, die eine neue Verbindung zum Ursprungsserver geöffnet haben, im Vergleich zu Anfragen, die eine Pool-Verbindung wiederverwendet haben. Ein hoher Anteil neuer Verbindungen deutet auf kurzes Keep-Alive oder Pool-Limits hin.",
+        "newConnections": "Neu",
+        "reusedConnections": "Wiederverwendet",
+        "reuseSummary": "{{created}} neu und {{reused}} wiederverwendet, {{share}} neu"
+      },
+      "throughput": {
+        "bytesInTitle": "Eingehende Bytes pro Sekunde",
+        "bytesInHelp": "Empfangene Anfrage-Bodies (TCP: Client zum Ursprungsserver), einschließlich WebSocket-Tunnel-Bytes, gestapelt nach der gewählten Dimension.",
+        "bytesOutTitle": "Ausgehende Bytes pro Sekunde",
+        "bytesOutHelp": "Gesendete Antwort-Bodies (TCP: Ursprungsserver zum Client), einschließlich WebSocket-Tunnel-Bytes, gestapelt nach der gewählten Dimension.",
+        "stackBy": "Stapeln nach",
+        "listenerTip": "Ein Band pro Listener, HTTP und TCP.",
+        "protocolTip": "Ein Band pro Client-Protokoll.",
+        "totalSummary": "{{value}} insgesamt",
+        "peakSummary": "Spitze {{value}}"
+      }
     },
     "conn": {
       "bucket": "Intervall",

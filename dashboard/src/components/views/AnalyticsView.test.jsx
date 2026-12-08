@@ -13,10 +13,11 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../../context/AuthContext', () => ({ useAuth: () => mocks.auth }));
 vi.mock('../../context/AppContext', () => ({ useApp: () => mocks.app }));
 
-import AnalyticsView, { ROUTED_VIEWS, VIEW_PANELS, availableViews } from './AnalyticsView';
+import AnalyticsView, { ROUTED_VIEWS, availableViews } from './AnalyticsView';
 import { HistoryRedirect, ManagementHistoryRedirect, TcpSessionsRedirect } from '../../App';
 import MultiLineChart from '../analytics/MultiLineChart';
 import { VIEW_KPIS, viewTiles } from '../analytics/kpis';
+import { VIEW_PANELS } from '../analytics/panels';
 import { ANALYTICS_MOCK_KEY, ApiClient } from '../../utils/api';
 import { CHART_VIEWS, PERCENTILES } from '../../utils/analytics';
 import { page } from '../../test/enumeration';
@@ -215,7 +216,7 @@ describe('Analytics toolbar and URL', () => {
   });
 
   it('links the placeholder to Request History with the toolbar filters (AN-14)', async () => {
-    renderAt('/dashboard/analytics/errors?range=week&endpoint=api&statusClass=ServerError');
+    renderAt('/dashboard/analytics/hotspots?range=week&endpoint=api&statusClass=ServerError');
     const link = await screen.findByRole('link', { name: t('analytics.placeholder.openHistory') });
     expect(link.getAttribute('href')).toBe('/dashboard/analytics/requests?range=week&endpoint=api&status=5xx');
   });

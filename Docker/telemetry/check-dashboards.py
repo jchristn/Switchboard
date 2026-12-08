@@ -9,8 +9,9 @@ dots turned into underscores and no added suffixes (add_metric_suffixes: false i
 histograms are queried through their _bucket, _count, and _sum series.
 
 Also checked:
-- switchboard_tcp_connections_total is always filtered on outcome, because a relayed connection is counted twice
-  (outcome relayed when the relay starts, and clean, reset_or_timeout, or drained when it closes).
+- switchboard_tcp_connections_total is never filtered on a close outcome (clean, reset_or_timeout, drained): it counts
+  each connection once, at accept, and closes are counted by switchboard_tcp_connection_duration_seconds_count
+  by reason.
 - Each dashboard has the instance, listener, endpoint or tcp_endpoint, and origin variables (F13.1).
 - UIDs are unique, and every /d/<uid> link names a provisioned dashboard.
 
@@ -232,13 +233,9 @@ def main():
                 if problem:
                     errors.append('%s: %s: %s' % (rel, where, problem))
             for name, body in selectors:
-                if name == 'switchboard_tcp_connections_total' and not re.search(r'\boutcome\s*(=~|!~|!=|=)', body):
-                    if where.startswith('variable'):
-                        continue
-                    errors.append('%s: %s: switchboard_tcp_connections_total without an outcome filter counts relayed '
-                                  'connections twice (at relay and at close)' % (rel, where))
-            if re.search(r'\bswitchboard_tcp_connections_total\b(?!\s*\{)', expr) and not where.startswith('variable'):
-                errors.append('%s: %s: switchboard_tcp_connections_total without an outcome filter' % (rel, where))
+                if name == 'switchboard_tcp_connections_total' and re.search(r'\b(clean|reset_or_timeout|drained)\b', body):
+                    errors.append('%s: %s: switchboard_tcp_connections_total has no close outcomes; count closes with '
+                                  'switchboard_tcp_connection_duration_seconds_count by reason' % (rel, where))
     for rel, target in links:
         if target not in uids:
             errors.append('%s: link to /d/%s, which no provisioned dashboard has' % (rel, target))

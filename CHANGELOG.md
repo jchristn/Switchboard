@@ -91,6 +91,9 @@ Work on `feature/v7.0`, not yet released. See `V7_PLAN.md`.
   origins; mapping a `Tcp` origin to an HTTP endpoint is rejected with `HttpEndpointRequiresHttpOrigin` (management
   API, `/config/validate`, and startup/reload warnings). A `Tcp` origin's health check is a TCP connect bounded by
   `HealthCheckRules.TimeoutMs`; the other rules apply to HTTP checks only. Stored in the new `type` column.
+  `Ssl`, `Connection.Protocol`, and `Connection.Tls` are ignored for a `Tcp` origin: they are not validated, the
+  health check builds no TLS client, and the early-return log line does not mention slow start (TCP selection
+  ignores `SlowStartMs`).
 - **Shared health (`HealthFrom`).** An origin can take its health, passive ejection, and drain state from another
   origin and then runs no health check of its own. Passive failures on a follower count toward its source's
   `MaxFailures`, and an ejection removes the source and all its followers. One level only (`InvalidHealthFrom`);
@@ -359,8 +362,11 @@ Work on `feature/v7.0`, not yet released. See `V7_PLAN.md`.
   ANALYTICS.md, and Postman (a TCP Sessions folder).
 - **Telemetry (breaking label values).** `switchboard_tcp_connection_duration_seconds` `reason` is now
   `client_fin`, `origin_fin`, `client_rst`, `origin_rst`, `idle_timeout`, `lifetime`, `drained`, or `shut_down`
-  (`completed` and `reset` are gone). `switchboard_tcp_connections_total` adds the `outcome` values `clean`
-  and `reset_or_timeout`, counted (like `drained`) when a relayed connection closes. New
+  (`completed` and `reset` are gone). `switchboard_tcp_connections_total` counts each accepted connection once,
+  when its fate is decided at accept (`relayed`, `rejected_limit`, `rejected_filter`, `no_origin`, `no_endpoint`),
+  so its sum over `outcome` is the number of connections accepted; it no longer counts a relayed connection again
+  at close (the `drained` outcome is gone), and closes are counted by the `switchboard_tcp_connection_duration_seconds`
+  count by `reason`. New
   `switchboard_tcp_connect_duration_seconds` (`outcome` `connected`, `connect_refused`, `connect_timeout`,
   `dns_error`, `no_healthy_origin`), `switchboard_tcp_connection_bytes` (`direction`, power-of-two buckets from 64
   bytes to 64 GiB), and `switchboard_tcp_failovers_total` (`from_origin`, `to_origin`).
@@ -522,7 +528,7 @@ limits); the new count fields are additions, and a client that reads only the li
   Protocols, Latency, Errors, Throughput, Connections, TCP, Origins, Resilience, Policies, Hotspots, Instances,
   Security, and Live.
   Each chart view opens with a row of KPI tiles read from the analytics routes in
-  [ANALYTICS.md](ANALYTICS.md); its charts follow in later releases.
+  [ANALYTICS.md](ANALYTICS.md), followed by its charts (views without charts yet list the ones to come).
 - One toolbar above every view: a view selector, the range (last hour, day, week, or month, or a custom window
   set by dragging across a chart), filters filled from `/analytics/catalog` (instance, listener, protocol,
   endpoint, TCP endpoint, origin, status), a percentile selector (P50, P95, P99, P99.9, average, maximum) on
@@ -538,8 +544,24 @@ limits); the new count fields are additions, and a client that reads only the li
 - The charts the views will use share an eight-color series palette checked for 3:1 contrast and color-vision
   separation in both themes (`--color-chart-1` to `--color-chart-8`). They draw missing data as gaps and come
   with a data table, keyboard navigation, and accessible names.
-- **TCP view**: KPI tiles (open connections now, connections accepted in the window with the TCP session
-  history's total as a note, connect success, failures and resets, bytes each way, average dial latency, average
+- Charts on the HTTP views. **Traffic**: requests by listener (one band per HTTP listener, connections per TCP
+  listener). **Protocols**: requests by protocol (HTTP/1.1, HTTP/2, HTTP/3, WebSocket, SSE, gRPC, TCP, TCP with
+  PROXY v2). **Errors**: client and server errors over time as counts or a rate, optionally per listener,
+  endpoint, or origin, with an Include 404 toggle; status codes with origin responses split from the ones
+  Switchboard generated, and Switchboard's responses by reason. **Latency**: total time and time to first byte
+  (P50, P95, P99, P99.9, average, and the maximum on request, or one line per listener, protocol, endpoint, or
+  origin at the toolbar's percentile), time to first byte beside origin wait and time in Switchboard, and
+  connection setup (client TLS handshake and accept to first request; origin pool wait, DNS, connect, and TLS;
+  new against reused origin connections), with a note where HTTP/3 origin connections cannot be timed.
+  **Throughput**: bytes in and out per second by listener or protocol.
+- Every chart opens its records in history: a bucket opens its minute (or bucket) with the toolbar's filters,
+  a status code bar opens Request History filtered to that code, and the error chart carries its status filter
+  (`4xx,5xx`, and `!404` when 404 is left out).
+- The HTTP views open with one KPI row: HTTP requests (with the total over everything analytics keeps), success
+  rate, active HTTP connections, time to first byte and total time at the chosen percentile, HTTP bytes in and
+  out, and the average setup time of a new origin connection.
+- **TCP view**: KPI tiles (open connections now, connections accepted in the window with the total over
+  everything analytics keeps as a note, connect success, failures and resets, bytes each way, average dial latency, average
   session duration), connection activity by outcome as stacked bars with a toggle to each close reason's share
   (100% area) and links to the sessions of each outcome or reason, throughput client to origin against origin to
   client, concurrent TCP connections (peak and average), and dial latency (`tcpOriginConnect`) as P50, P95, P99,
@@ -649,11 +671,12 @@ The management routes over the rollups ([ANALYTICS.md](ANALYTICS.md#rest-api)); 
 - Every dashboard has the `instance`, `listener` (limited to the folder's protocol), `endpoint` or `tcp_endpoint`,
   and `origin` variables, an Overview link, and HTTP, TCP, and Shared menus. The TCP dashboards use the F12
   instruments: connect latency p50 to p99.9, close reasons as a 100% stacked area, a session duration heatmap,
-  bytes per connection, and failovers from one origin to another. Panels on `switchboard_tcp_connections_total`
-  always filter on `outcome`, since a relayed connection is counted at relay and again at close.
+  bytes per connection, and failovers from one origin to another. Accepted connections are the sum of
+  `switchboard_tcp_connections_total`; closes come from the `switchboard_tcp_connection_duration_seconds` count by
+  `reason`.
 - `Docker/telemetry/check-dashboards.py` checks that every Prometheus query names an exported instrument (parsed
-  from `src/Switchboard.Core`, plus Watson's), that `switchboard_tcp_connections_total` is filtered on `outcome`,
-  and the variables and links; the new `Grafana dashboards (instrument names)` CI job runs it.
+  from `src/Switchboard.Core`, plus Watson's), that `switchboard_tcp_connections_total` is never filtered on a
+  close outcome, and the variables and links; the new `Grafana dashboards (instrument names)` CI job runs it.
 - **Dashboard.** The Observability page lists the Grafana dashboards by folder, each linking to its UID.
 
 ## Current Version

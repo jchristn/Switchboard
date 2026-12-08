@@ -13,7 +13,8 @@ export const OUTCOME_STYLE = {
   Clean: { color: 'var(--color-success)', dash: '' },
   DialFailure: { color: 'var(--color-danger)', dash: '6,3' },
   ResetOrTimeout: { color: 'var(--color-warning)', dash: '2,3' },
-  Rejected: { color: 'var(--color-accent)', dash: '8,3,2,3' },
+  // Not --color-accent: it is green like the success token, so Rejected would read as Clean.
+  Rejected: { color: 'var(--color-chart-4)', dash: '8,3,2,3' },
   Drained: { color: 'var(--color-info)', dash: '12,4' },
 };
 

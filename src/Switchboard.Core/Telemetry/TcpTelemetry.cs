@@ -24,28 +24,24 @@ namespace Switchboard.Core.Telemetry
         public const string None = "none";
 
         /// <summary>
-        /// Values of the <c>outcome</c> label on <c>switchboard_tcp_connections_total</c>.
+        /// Values of the <c>outcome</c> label on <c>switchboard_tcp_connections_total</c>. Each accepted connection is
+        /// counted exactly once, when its fate is decided at accept, so the sum over outcomes is the number of
+        /// connections accepted.
         /// </summary>
         public static class Outcome
         {
-            /// <summary>The connection reached an origin and is being relayed. Each relayed connection is counted again
-            /// when it closes, as <see cref="Clean"/>, <see cref="ResetOrTimeout"/>, or <see cref="Drained"/>.</summary>
+            /// <summary>The connection reached an origin and is relayed. How it later closes is counted only by
+            /// <c>switchboard_tcp_connection_duration_seconds</c> (its <c>_count</c> by <c>reason</c>), never here.</summary>
             public const string Relayed = "relayed";
-            /// <summary>A relayed connection closed cleanly (client or origin FIN).</summary>
-            public const string Clean = "clean";
-            /// <summary>A relayed connection closed by a reset, an idle timeout, or its lifetime limit.</summary>
-            public const string ResetOrTimeout = "reset_or_timeout";
             /// <summary>The listener was at <c>MaxConnections</c>; the connection was closed at once.</summary>
             public const string RejectedLimit = "rejected_limit";
             /// <summary>The endpoint's IP filter rejected the client.</summary>
             public const string RejectedFilter = "rejected_filter";
-            /// <summary>No origin was available or reachable.</summary>
+            /// <summary>No origin was available or reachable: every origin was unhealthy, ejected, draining, or at its
+            /// connection cap, every dial failed, or the connection was closed by a drain or shutdown while dialing.</summary>
             public const string NoOrigin = "no_origin";
             /// <summary>No TCP endpoint serves the listener (none configured, or it is being deleted).</summary>
             public const string NoEndpoint = "no_endpoint";
-            /// <summary>A relayed connection was closed by a drain or by shutdown: its endpoint was deleted or changed,
-            /// its listener stopped, the daemon stopped, or its origin is draining.</summary>
-            public const string Drained = "drained";
         }
 
         /// <summary>
@@ -120,7 +116,7 @@ namespace Switchboard.Core.Telemetry
         #region Private-Members
 
         private static readonly Counter<long> _ConnectionsTotal = SwitchboardTelemetry.Meter.CreateCounter<long>(
-            "switchboard_tcp_connections_total", "connections", "TCP connections accepted on TCP listeners, by listener, endpoint, origin, and outcome (relayed, rejected_limit, rejected_filter, no_origin, no_endpoint at accept; clean, reset_or_timeout, drained when a relayed connection closes).");
+            "switchboard_tcp_connections_total", "connections", "TCP connections accepted on TCP listeners, by listener, endpoint, origin, and outcome (relayed, rejected_limit, rejected_filter, no_origin, no_endpoint), counted once per connection when its fate is decided at accept. Closes are counted by switchboard_tcp_connection_duration_seconds by reason.");
         private static readonly UpDownCounter<long> _ActiveConnections = SwitchboardTelemetry.Meter.CreateUpDownCounter<long>(
             "switchboard_tcp_active_connections", "connections", "TCP connections being relayed, by listener, endpoint, and origin.");
         private static readonly Histogram<double> _ConnectionDurationSeconds = SwitchboardTelemetry.Meter.CreateHistogram<double>(

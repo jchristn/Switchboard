@@ -728,9 +728,11 @@ The `reason` values are now the close reasons of the TCP session history:
 
 Queries such as `rate(switchboard_tcp_connection_duration_seconds_count{reason="reset"}[5m])` become
 `{reason=~"client_rst|origin_rst"}`, and `reason="completed"` becomes `reason=~"client_fin|origin_fin"`.
-`switchboard_tcp_connections_total` keeps its `outcome` values and adds `clean` and `reset_or_timeout`, which
-with `drained` count each relayed connection again when it closes (so a `sum` over every `outcome` counts a relayed
-connection twice, once as `relayed` and once at close; filter by `outcome`). New instruments:
+`switchboard_tcp_connections_total` counts each accepted connection once, when its fate is decided at accept
+(`relayed`, `rejected_limit`, `rejected_filter`, `no_origin`, `no_endpoint`), so a `sum` over every `outcome` is
+the number of connections accepted. Its `drained` outcome is gone: a relayed connection is no longer counted again
+when it closes. Count closes with `switchboard_tcp_connection_duration_seconds_count` by `reason` (a query on
+`outcome="drained"` becomes `reason=~"drained|shut_down"` on that count). New instruments:
 `switchboard_tcp_connect_duration_seconds`, `switchboard_tcp_connection_bytes`, and
 `switchboard_tcp_failovers_total`. `switchboard_origin_up` has a new `origin_type` label (`http` or `tcp`).
 

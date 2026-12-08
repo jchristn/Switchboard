@@ -30,10 +30,14 @@ const FIXTURE = resolve(process.cwd(), 'src/test/fixtures/analytics/tcp-connecti
 const RECORD = process.env.SB_RECORD || '';
 const RECORDED = existsSync(FIXTURE) ? JSON.parse(readFileSync(FIXTURE, 'utf8')) : {};
 
-/** The fixture key of a request: path without the base, then the query sorted by name. */
+/**
+ * The fixture key of a request: path without the base, then the query sorted by name. A custom window (the
+ * all-time note's 90 days ending at the next hour) moves with the clock, so its bounds are keyed as `*`.
+ */
 const keyOf = (url) => {
   const parsed = new URL(url);
   const path = parsed.pathname.replace('/_sb/v1.0', '');
+  for (const name of ['fromUtc', 'toUtc']) if (parsed.searchParams.has(name)) parsed.searchParams.set(name, '*');
   const query = [...parsed.searchParams.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${k}=${v}`).join('&');
   return query ? `${path}?${query}` : path;
 };
@@ -104,7 +108,7 @@ describe('TCP view against recorded server responses', () => {
     const row = await screen.findByTestId('analytics-kpis');
     const tile = (key) => row.querySelector(`[data-kpi="${key}"]`).textContent;
     await waitFor(() => expect(tile('tcpAccepted')).toContain('141'));
-    expect(tile('tcpAccepted')).toContain(t('kpi.allTimeCount', { count: '141' }));
+    expect(tile('tcpAccepted')).toContain(t('analytics.kpiNotes.allTime', { value: '142' }));
     expect(tile('tcpActive')).toContain('1');
     expect(tile('tcpConnectSuccess')).toContain('56.7%');
     expect(tile('tcpFailureReset')).toContain('50.4%');

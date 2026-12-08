@@ -450,8 +450,8 @@ Layer 4 relay from `Listeners.Tcp` to origins of `Type` `Tcp`, one `TcpEndpoint`
   `OriginFin`, and a close the proxy asks for keeps its reason (`RequestClose(reason)`: idle, lifetime, drain
   `DrainReason`, `ShutDown`). Sockets close with RST unless the outcome is `Clean`. Dial phases (`TcpDialAttempt`:
   DNS, TCP connect; then the PROXY header) and `ConnectAttempts` are kept on the connection.
-- `Telemetry/TcpTelemetry`: `switchboard_tcp_connections_total` (`outcome`; relayed connections are counted again
-  at close as `clean`, `reset_or_timeout`, or `drained`), `switchboard_tcp_active_connections`,
+- `Telemetry/TcpTelemetry`: `switchboard_tcp_connections_total` (`outcome`, once per accepted connection when its
+  fate is decided at accept; closes only on the duration histogram by `reason`), `switchboard_tcp_active_connections`,
   `switchboard_tcp_connection_duration_seconds` (`reason` = `TcpCloseReasons.LabelOf`: `client_fin` ...
   `shut_down`), `switchboard_tcp_connect_duration_seconds` (`outcome` `connected` or a dial failure label),
   `switchboard_tcp_bytes_total` and `switchboard_tcp_connection_bytes` (`direction`; the latter has power-of-two
