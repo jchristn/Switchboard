@@ -60,13 +60,13 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 | R1 | `V6_TO_V7_MIGRATION.md` | | M1, L3 | In progress: R1.1 to R1.4 merged (1b9ed07); R1.5 open |
 | R2 | Documentation | | all | Not started |
 | R3 | PepperX validation | E1, E2 | L4, T6 | Not started |
-| G1 | Readiness and graceful shutdown | E6, E13 | L2 | Done (2026-12-07, 1dc84f4); G1.6 open |
+| G1 | Readiness and graceful shutdown | E6, E13 | L2 | Done (2026-12-07) |
 | H1 | Keep the client's `Host` header | E12 | | Done (2026-12-07); H1.6 open |
 | H2 | Request history volume controls | | L2 (for H2.2 only) | In progress: H2.4 open |
 | O4 | Origin labels in telemetry | E10 | | Done (2026-12-07, 45163c0) |
 | P1 | PROXY protocol v2 to origins | E5 | T3 | In progress: TCP part done (P1.1, P1.3, P1.4); P1.2 waits on Q10; P1.5 PepperX |
 | R6 | High availability guide for Switchboard itself | E13 | | In progress: R6.5 (G1 done; remaining after S1/O3 review) |
-| U1 | Dashboard data table compliance | | | In progress (2026-12-07, with O2.6 and G1.6) |
+| U1 | Dashboard data table compliance | | | Done (2026-12-07, 03ae240); TCP page moves to it in U1.4 |
 | B1 | Networking benchmarks | E1, E2 | L2, T3 | In progress: HTTP scenarios first, TCP after T3 |
 | R4 | Simulated user testing | | R1, R2 | Not started |
 | R5 | Version and artifacts | | all | Not started |
@@ -557,7 +557,7 @@ Status: Done · Depends on: O1
 Acceptance criteria: stopping one PepperX node's REST port takes all six of that node's origins out of
 rotation within one health check interval plus the unhealthy threshold.
 
-- [ ] O2.6 Dashboard: make "Health from" a picker of existing origins instead of free text.
+- [x] O2.6 Dashboard: make "Health from" a picker of existing origins instead of free text.
 
 Log:
 - 2026-12-07: merged (45163c0). Column `origin_servers.health_from`. `OriginServer.StateOwner` (set by
@@ -847,10 +847,13 @@ balancer or Kubernetes in front of Switchboard cannot take an instance out of ro
 - [x] G1.4 Docker healthchecks and the Kubernetes example in `docs/HIGH_AVAILABILITY.md` use readiness.
 - [x] G1.5 Tests: readiness flips during shutdown, in-flight requests complete, new connections are refused after
       the grace period.
-- [ ] G1.6 Dashboard: drain and undrain buttons for the instance. Compose `stop_grace_period` guidance when
+- [x] G1.6 Dashboard: drain and undrain buttons for the instance. Compose `stop_grace_period` guidance when
       `ReadinessGraceMs` is set.
 
 Log:
+- 2026-12-07: G1.6 merged (03ae240). Settings shows instance readiness with Drain and Undrain (in-app confirm;
+  disabled for read-only users and during shutdown) and a Shutdown section that prints the minimum Docker
+  `stop_grace_period` and Kubernetes `terminationGracePeriodSeconds` when a grace period is set.
 - 2026-12-07: merged (1dc84f4). `/_sb/ready` on every listener: 200 `Ready`, or 503 with `Starting`, `Drained`, or
   `ShuttingDown`. Routes `GET /_sb/v1.0/instance`, `POST /instance/drain`, `POST /instance/undrain` (write access;
   409 once shutdown has started). Settings: `Shutdown.ReadinessGraceMs` (default 0) and `Shutdown.DrainTimeoutMs`
@@ -973,18 +976,26 @@ Log:
 
 ### U1. Dashboard data table compliance
 
-Status: Not started · Depends on: none
+Status: Done · Depends on: none
 
 Found while building L4: the dashboard has no column selector on any table, which the data table rules in
 [Conventions](#conventions-for-every-item) require (`DASHBOARD_STYLE_AND_USABILITY.md`, `FRONTEND_ARCHITECTURE.md`).
 
-- [ ] U1.1 Audit every list view against the rules: server-side paging with the pager above the table, column
+- [x] U1.1 Audit every list view against the rules: server-side paging with the pager above the table, column
       selector with pinned columns, row menu (View, Edit, View JSON, Duplicate, Delete), row click opens Edit,
       purpose-built add forms, in-app confirm dialogs.
-- [ ] U1.2 A shared table component that provides these, and move every list view to it.
-- [ ] U1.3 Playwright visual QA at 1280, 768, and 390 px in light and dark themes.
+- [x] U1.2 A shared table component that provides these, and move every list view to it.
+- [x] U1.3 Playwright visual QA at 1280, 768, and 390 px in light and dark themes.
 
 Log:
+- 2026-12-07: merged (03ae240). Audit before the change: every list was server-paged with the pager above, none had
+  a column selector, Duplicate existed nowhere, routes and origin mappings had thin row menus; no view used the
+  browser's confirm. `ServerDataTable` now backs origins, endpoints, routes, origin mappings, rewrites, blocked
+  headers, users, credentials, listeners, and history (Columns selector with pinned columns, choice kept in
+  localStorage). Duplicate on origins, endpoints, rewrites, routes (not users or credentials). `npm run qa:visual`
+  (Playwright, build plus preview with mocked API) saves 114 screenshots to `dashboard/qa/` (gitignored); it found
+  and fixed the 390 px top bar overflow, an unnamed Columns button on phones, and an off-screen row menu.
+  Mappings have no update route, so weight and priority change by detach and re-attach.
 
 ## Phase 6: Release
 
