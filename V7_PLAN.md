@@ -64,7 +64,7 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 | H1 | Keep the client's `Host` header | E12 | | Done (2026-12-07; H1.6 74b62ff) |
 | H2 | Request history volume controls | | L2 (for H2.2 only) | Done (2026-12-07, a136051) |
 | O4 | Origin labels in telemetry | E10 | | Done (2026-12-07, 45163c0) |
-| P1 | PROXY protocol v2 to origins | E5 | T3 | In progress: TCP part done (P1.1, P1.3, P1.4); P1.2 waits on Q10; P1.5 PepperX |
+| P1 | PROXY protocol v2 to origins | E5 | T3 | In progress: TCP part done (P1.1, P1.3, P1.4); P1.2 Deferred (D28); P1.5 PepperX |
 | R6 | High availability guide for Switchboard itself | E13 | | In progress: R6.5 (G1 done; remaining after S1/O3 review) |
 | U1 | Dashboard data table compliance | | | Done (2026-12-07; U1.5 4444911) |
 | K1 | Defaults from benchmark round 0 | E1, E6 | B1 | In progress: acceptance rerun (B1) open |
@@ -109,6 +109,10 @@ Decisions already made. Change one only by recording the new decision, its date,
 | D24 | Q11: `IO.EnableKeepAlive` defaults to true on HTTP listeners in v7 and stays configurable per listener (`Listeners.Http[].IO.EnableKeepAlive`). Setting it to false restores the v6 behavior (`Connection: close` after each response). Draining and shutdown close idle keep-alive connections. Listed as a behavior change in `V6_TO_V7_MIGRATION.md`. | 2026-12-07 |
 | D25 | Q12: an origin under passive ejection returns early once its active health check passes the healthy threshold of consecutive checks. Only origins with an active health check return early. An origin ejected again soon after returning has its ejection window doubled each time, up to a cap. | 2026-12-07 |
 | D26 | L3.6: settings-file endpoints stay the source of truth. The management API refuses to change or delete them with 409 and the message "The specified endpoint is hard-coded in the system's configuration file and cannot be edited via the API." (it never names the file). The dashboard shows them read-only with a badge. | 2026-12-07 |
+| D27 | The D23 drain hold for HTTP is the endpoint policy `Affinity.DrainTimeoutMs` (default 30000, 0 to 3600000), next to the other affinity settings and mirroring the TCP endpoint's `DrainTimeoutMs`. | 2026-12-07 |
+| D28 | Q10: PROXY protocol v2 is for TCP origins only in v7.0; P1.2 is Deferred. HTTP origins get the client address from `X-Forwarded-For` / `Forwarded`. Revisit as an opt-in origin setting with a connection pool per client address if a PROXY-only HTTP origin has to be fronted. | 2026-12-07 |
+| D29 | H1.6: when the `Host` names another server, an `Http3` origin is sent the request as HTTP/2 even with `ProtocolFallback: false`, because the endpoint explicitly asked for that `Host`; counted in `switchboard_origin_http3_downgrades_total` and warned at most hourly per origin. | 2026-12-07 |
+| D30 | C2.7: more than 100 `Acme.HostNames` in the settings file is a startup warning, and the first 100 in name order are used; `PUT /settings` refuses it with 400. | 2026-12-07 |
 | D16 | PepperX additions accepted into v7: keep the client's `Host` (H1), request history volume controls (H2), PROXY protocol v2 (P1), origin labels in telemetry (O4), and a high availability guide for Switchboard itself (R6). | 2026-12-07 |
 
 ## Open questions
@@ -126,7 +130,7 @@ Each question records who answered it, when, and the answer, then moves to [Deci
 | Q7 | Are PepperX's MCP Streamable HTTP sessions held in node memory? (PepperX `HA_PLAN.md` §6.) The answer sets the priority of A1. | A1 || Decided 2026-12-07, see D21. |
 | Q8 | When the shared store is unreachable, do distributed rate limits fail open, or fall back to per-instance limits? | S2 || Decided 2026-12-07, see D20. |
 | Q9 | Should settings-file endpoints be written to the database? (PepperX `HA_PLAN.md` §6.) Matters once several Switchboard instances with different listeners share a database. | L3 | They are already synced (maintainer, 2026-12-07). See D15. |
-| Q10 | PROXY protocol on HTTP origins: a pooled origin connection carries requests from many clients, but a PROXY header names one client per connection. Use one connection pool per client address, disable pooling for such origins, or support TCP origins only? | P1 | |
+| Q10 | PROXY protocol on HTTP origins: a pooled origin connection carries requests from many clients, but a PROXY header names one client per connection. Use one connection pool per client address, disable pooling for such origins, or support TCP origins only? | P1 | Decided 2026-12-07, see D28. |
 | Q11 | Should `IO.EnableKeepAlive` default to true in v7 (a behavior change for clients, 3x throughput and no port exhaustion under load)? | Lead | Decided 2026-12-07, see D24. |
 | Q12 | Should passing health checks end a passive ejection early, so a restarted origin returns in seconds rather than after the 30 s window? | Lead | Decided 2026-12-07, see D25. |
 
@@ -1052,7 +1056,7 @@ Status: Not started · Depends on: T3 · PepperX: E5 (PepperX must accept the he
 
 - [x] P1.1 TCP endpoints: `ProxyProtocol` `None` or `V2`. With `V2`, write the binary v2 header (TCP over IPv4
       or IPv6, source and destination address and port) before the first relayed byte.
-- [ ] P1.2 Resolve Q10 for HTTP origins, then implement the chosen design behind an origin
+- [ ] ~~P1.2~~ Deferred (D28). P1.2 Resolve Q10 for HTTP origins, then implement the chosen design behind an origin
       `Connection.ProxyProtocol` setting.
 - [x] P1.3 Optional TLV for the listener `Id` (a custom type in the 0xE0 to 0xEF range), documented.
 - [x] P1.4 Tests with an origin that parses the header: IPv4, IPv6, header bytes exactly per the specification,
