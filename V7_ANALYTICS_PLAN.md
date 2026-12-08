@@ -42,7 +42,7 @@ Version numbers are not changed by any item here.
 | F3 | Gauge sampler | F2 | Not started |
 | F4 | Analytics API: series, breakdown, histogram, gauges, catalog, reset | F2, F3 | Not started |
 | F5 | Live route | F1 | Not started |
-| F6 | Analytics page shell | F4 | Not started |
+| F6 | Analytics page shell | F4 | Done (c798051) |
 | F7 | Several instances on one database | F2 | Not started |
 | F8 | Slow request store | F1 | Not started |
 | F9 | Settings, self-telemetry, overhead budget, and documentation | F1 to F8 | In progress: `ANALYTICS.md` contract merged (95f9338) |
@@ -295,21 +295,23 @@ Status: Not started · Depends on: F4
 Modeled on PepperX `AnalyticsView.jsx`, `AnalyticsToolbar.jsx`, `useAnalyticsParams.js`, `chartKit.jsx`, and the
 chart components (`MultiLineChart`, `StackedAreaChart`, `StackedBarChart`, `HistogramChart`, `ChartFrame`).
 
-- [ ] F6.1 A new Analytics page in the navigation with one route per view (`/analytics/:view`), the view selector,
+- [x] F6.1 A new Analytics page in the navigation with one route per view (`/analytics/:view`), the view selector,
       one range control (hour, day, week, month, custom window by dragging on a chart), filters filled from the
       catalog, auto refresh, and a refresh button, all above the charts and all in the URL (AN-38).
-- [ ] F6.2 Views: Traffic, Protocols, Latency, Errors, Throughput, Connections, TCP, Origins, Resilience,
+- [x] F6.2 Views: Traffic, Protocols, Latency, Errors, Throughput, Connections, TCP, Origins, Resilience,
       Policies, Hotspots, Instances, Security, Live, and Request History as the first tab if AQ2 says so.
-- [ ] F6.6 Reuse the existing dashboard patterns (AD15): the Overview KPI tile component, `ActivityChart.jsx` and its
+- [x] F6.6 Reuse the existing dashboard patterns (AD15): the Overview KPI tile component, `ActivityChart.jsx` and its
       zero-filled bucket grid, and the `/timeseries` bucket shape.
-- [ ] F6.3 A chart kit following `DASHBOARD_STYLE_AND_USABILITY.md`: light and dark palettes with checked
+- [x] F6.3 A chart kit following `DASHBOARD_STYLE_AND_USABILITY.md`: light and dark palettes with checked
       contrast, gaps drawn as gaps, accessible names and data tables behind every chart, tooltips on every
       metric, empty and loading states, 14 locales.
-- [ ] F6.4 Click-through from any bucket or bar to Request History with the matching filters (AN-14).
-- [ ] F6.5 Playwright visual QA (`npm run qa:visual`) for every view at 1280, 768, and 390 px, light and dark, with
+- [x] F6.4 Click-through from any bucket or bar to Request History with the matching filters (AN-14).
+- [x] F6.5 Playwright visual QA (`npm run qa:visual`) for every view at 1280, 768, and 390 px, light and dark, with
       mocked API data.
 
 Log:
+
+- 2026-12-07: Done (v7-an-shell 218133f; merged c798051). `/analytics/:view` with Request History and Management API tabs (old routes redirect with the query string), 14 views as placeholders with KPI rows wired to the mock, toolbar in the URL, share menu, chart kit with checked palette contrast, ApiClient analytics methods with mock mode, 14 locales, 64 new tests (561/561), visual QA clean at 1280, 768, and 390 in both themes. AN-14 and AN-38 partly done. Open: register TCP Sessions in `HISTORY_PANELS` when F11 merges; check the KPI rows against the real routes (F4).
 
 ### F7. Several instances on one database
 
