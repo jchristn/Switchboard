@@ -52,7 +52,7 @@ Version numbers are not changed by any item here.
 | F13 | Grafana dashboards reorganized by protocol | F12 | Not started |
 | AN-A | Surfaces, wave A (rank 1 to 22) | F1 to F6 | Not started |
 | AN-B | Surfaces, wave B (rank 23 to 50) | AN-A | Not started |
-| AN-C | Surfaces, wave C (rank 51 to 69): candidates, each decided before work starts | AN-B | Not started |
+| AN-C | Surfaces, wave C (rank 51 to 69): the twelve breakdowns in AD16; seven deferred | AN-B | Not started |
 
 ## Decisions
 
@@ -71,6 +71,8 @@ Version numbers are not changed by any item here.
 | AD13 | The provisioned Grafana dashboards are reorganized into folders by protocol (HTTP, TCP, shared), keeping the UIDs of dashboards that moved whole (F13). | 2026-12-07 |
 | AD14 | TCP instruments requested for Prometheus map onto existing `switchboard_tcp_*` instruments where they exist; only connect duration, connection bytes, and failovers are new (F12). | 2026-12-07 |
 | AD15 | The built-in charts reuse the dashboard's existing patterns: KPI tiles as on the Overview, `ActivityChart` and its zero-filled, bucket-aligned grid, and the `/timeseries` bucket shape, extended rather than replaced. | 2026-12-07 |
+| AD16 | Wave C scope for v7.0: the twelve breakdown surfaces are built (AN-43, AN-46, AN-47, AN-48, AN-49, AN-50, AN-51, AN-52, AN-53, AN-54, AN-58, AN-59). Deferred past v7.0: AN-55 attention items, AN-57 period comparison, AN-60 service level objectives, AN-56 analytics in the SDK, AN-61 MCP tool, AN-62 capacity projections, AN-63 client geography. | 2026-12-07 |
+| AD17 | AQ6: SNI capture on TCP listeners (F11.7) is in v7.0, on by default (`CaptureSni` true), and can be turned off per TCP listener. | 2026-12-07 |
 | AD9 | AQ5: retention defaults follow PepperX: 1-minute buckets for 26 hours, 15-minute for 8 days, 60-minute for 35 days, 360-minute for 90 days. | 2026-12-07 |
 | AD4 | The scope is every gateway listener (HTTP and TCP; management traffic per AD7), every client protocol, every endpoint and TCP endpoint, and every origin, on every Switchboard instance sharing the database. | 2026-12-07 |
 
@@ -82,7 +84,7 @@ Version numbers are not changed by any item here.
 | AQ2 | Does Request History move into the Analytics page as its first tab, with the old address redirecting, as PepperX did? Recommendation: yes. | F6 | Decided 2026-12-07, see AD6. |
 | AQ3 | Is the management listener's own traffic recorded? PepperX excludes its analytics routes from analytics. Recommendation: record management traffic as its own listener, and exclude `/_sb/v1.0/analytics*` by default. | F1 | Decided 2026-12-07, see AD7. |
 | AQ4 | Are client identities (IP address, User-Agent product token, credential name) captured for AN-49? Recommendation: an `Analytics.CaptureClients` setting, default on, as in PepperX, documented as personal data. | AN-49 | Decided 2026-12-07, see AD8. |
-| AQ6 | Is optional SNI capture on TCP listeners (F11.7) in v7.0? It peeks the TLS ClientHello without terminating TLS. Recommendation: yes, off by default. | F11.7 | |
+| AQ6 | Is optional SNI capture on TCP listeners (F11.7) in v7.0? It peeks the TLS ClientHello without terminating TLS. Recommendation: yes, off by default. | F11.7 | Decided 2026-12-07, see AD17. |
 | AQ5 | Default retention per tier. Recommendation: PepperX's (1 minute for 26 hours, 15 minutes for 8 days, 60 minutes for 35 days, 360 minutes for 90 days). | F2 | Decided 2026-12-07, see AD9. |
 
 ## What is recorded
@@ -419,10 +421,10 @@ The TCP charts themselves read the rollups (AD2), so sampling here never changes
 - [ ] F11.6 The TCP Sessions tab in Analytics (AN-69), mirroring the Request History tab: KPI strip, activity
       chart (stacked by outcome group), filters, paged table, detail modal, a live sessions table, and
       click-through from every TCP chart.
-- [ ] F11.7 Optional SNI capture: a TCP listener setting `CaptureSni` (default false) peeks the first TLS record
+- [ ] F11.7 SNI capture (AD17): a TCP listener setting `CaptureSni` (default true) peeks the first TLS record
       without terminating TLS, reads the server name within a bounded number of bytes and a short timeout, and
       relays the peeked bytes unchanged. A connection that is not TLS, or a peek that times out, relays as usual
-      with a null `sni_hostname`. Decide before starting (AQ6).
+      with a null `sni_hostname`. Measure the added first-byte latency in B1 and record it.
 - [ ] F11.8 Tests on both providers (every close reason produced by a real socket test, sampling, errors kept,
       retention, filters, live table); docs in `ANALYTICS.md`, `REST_API.md`, the Postman collection,
       `CHANGELOG.md`, and `docs/V6_TO_V7_MIGRATION.md`; `V7_PLAN.md` records that D32 supersedes Q3.
@@ -637,7 +639,7 @@ AN-65 (connection setup time) and AN-69 (TCP Sessions tab) are pulled into wave 
 - [ ] AN-40 Origin protocol mix (total 13).
 - [ ] AN-41 Shared state store (total 13).
 - [ ] AN-44 Grafana links (total 13).
-- [ ] AN-55 Attention items from analytics (total 12).
+- [ ] ~~AN-55~~ Deferred past v7.0 (AD16). AN-55 Attention items from analytics (total 12).
 - [ ] AN-49 Top clients (total 12).
 - [ ] AN-50 gRPC status codes (total 12).
 - [ ] AN-43 Top hosts (total 12).
@@ -646,16 +648,16 @@ AN-65 (connection setup time) and AN-69 (TCP Sessions tab) are pulled into wave 
 - [ ] AN-47 Compression (total 12).
 - [ ] AN-48 History capture (total 12).
 - [ ] AN-52 Management API usage (total 12).
-- [ ] AN-56 Analytics in the SDK (total 12).
+- [ ] ~~AN-56~~ Deferred past v7.0 (AD16). AN-56 Analytics in the SDK (total 12).
 - [ ] AN-53 PROXY v2 usage (total 12).
-- [ ] AN-60 Service level objectives (total 11).
+- [ ] ~~AN-60~~ Deferred past v7.0 (AD16). AN-60 Service level objectives (total 11).
 - [ ] AN-54 Client TLS (total 11).
-- [ ] AN-57 Period comparison (total 11).
+- [ ] ~~AN-57~~ Deferred past v7.0 (AD16). AN-57 Period comparison (total 11).
 - [ ] AN-58 DNS instance changes (total 11).
 - [ ] AN-59 Streamed large bodies (total 11).
-- [ ] AN-61 Analytics in an MCP tool (total 8).
-- [ ] AN-62 Capacity projections (total 8).
-- [ ] AN-63 Client geography (total 7).
+- [ ] ~~AN-61~~ Deferred past v7.0 (AD16). AN-61 Analytics in an MCP tool (total 8).
+- [ ] ~~AN-62~~ Deferred past v7.0 (AD16). AN-62 Capacity projections (total 8).
+- [ ] ~~AN-63~~ Deferred past v7.0 (AD16). AN-63 Client geography (total 7).
 
 ## Analytics page contents by protocol
 
