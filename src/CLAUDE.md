@@ -244,7 +244,9 @@ or `Redis`; PepperX is reached over RESP), created once at startup by `SharedSta
 - `SharedRateLimiter`: `RateLimit.Scope = Shared`; sliding window counter (epoch-aligned windows, rejected
   requests decremented back, `Burst` ignored). On a store failure, `OnStoreFailure` (`LocalFallback` uses the
   per-instance `RateLimiter`; `FailOpen` returns `RateLimitDecision.Enforced = false`, so no headers), and the store
-  is skipped for `RetryAfterFailureMs`.
+  is skipped for `RetryAfterFailureMs`. A timed-out increment already sent can still run later (over-count, strict
+  only, until the window's counter expires); this is documented (S1.5, POLICIES.md "Shared scope") rather than
+  prevented: there are no retries, so an idempotency marker would not help, and PepperX has no scripting.
 - `LearnedAffinityService`: `Affinity.LearnFromResponseHeader`. Lookup before `FindOriginServer` (step 0b in
   `OriginSelector`, after pinning), `OnSelectedAsync` after the first selection (hit refreshes the TTL, an
   unavailable origin deletes the entry), `LearnAsync` in `ProxyRequest` before the response headers are set,

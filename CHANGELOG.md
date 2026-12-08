@@ -90,7 +90,9 @@ Work on `feature/v7.0`, not yet released. See `V7_PLAN.md`.
   sliding window counter in the shared state store, one limit across instances; `Burst` does not apply).
   `RateLimit.OnStoreFailure`: `LocalFallback` (default, count per instance) or `FailOpen` (allow, without
   `RateLimit-*` headers) while the store is unreachable, with a warning and
-  `switchboard_rate_limit_store_failures_total`.
+  `switchboard_rate_limit_store_failures_total`. An increment that times out on a slow store can still run
+  later, which makes the limit slightly stricter (never looser) until that window's counter expires; see
+  [POLICIES.md](POLICIES.md#shared-scope).
 - **Learned affinity.** `Affinity.LearnFromResponseHeader` (for example `Mcp-Session-Id`) records which origin
   issued a value and routes later requests carrying it to that origin while it is available.
   `Affinity.LearnedTtlSeconds` (default 300) restarts on each use; a `DELETE` removes the entry; an unavailable

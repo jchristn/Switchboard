@@ -533,6 +533,25 @@ the request, and for the next second requests skip the store, so a store that ti
 request. `/config/validate` warns (`SharedStateNotShared`) when `Shared` scope is used with the `Memory`
 store, which counts per instance.
 
+A command that times out is not withdrawn. If a Redis or PepperX server is slow rather than down, an increment
+that Switchboard already sent can still run after `TimeoutMs`, once the server catches up. By then the request
+has been decided by `OnStoreFailure`, so the shared counter ends up one higher than the requests it admitted.
+What that means in practice:
+
+- The error is always in the strict direction: a late increment can make the limit reject sooner, never allow
+  more. A late give-back of a rejected request's increment only puts the count right.
+- It is bounded by the requests that were waiting on the store when it stalled. After a failure, requests skip
+  the store for a second, so they send nothing that could run late.
+- It lasts no longer than the counters: the extra count belongs to that window and fades out over the next
+  one, and both expire after two windows.
+- Commands that have not been sent when the connection drops fail at once and are never sent later.
+  Switchboard does not retry a shared state command, so nothing is counted twice.
+
+Making the increment idempotent (a marker keyed by request ID) would not help, because a late increment is
+the request's first and only increment, not a repeat. Refusing late commands would need a server-side check
+of a deadline (a script), which PepperX does not support. If a stricter limit for a short time after a store
+stall matters, set `TimeoutMs` well above the store's normal latency so commands rarely time out.
+
 ```json
 "RateLimit": {
   "Enabled": true,
