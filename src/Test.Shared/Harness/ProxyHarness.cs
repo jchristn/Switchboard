@@ -31,6 +31,8 @@ namespace Test.Shared.Harness
         private readonly bool _EnableManagement;
         private readonly Action<SwitchboardSettings>? _Configure;
         private readonly string _DbPath;
+        private TestDatabaseLease? _Database;
+        private readonly bool _OwnsDatabase;
         private readonly SemaphoreSlim _StartLock = new SemaphoreSlim(1, 1);
         private readonly List<OriginHost> _Origins = new List<OriginHost>();
 
@@ -50,6 +52,9 @@ namespace Test.Shared.Harness
         /// <param name="configure">Optional callback to mutate the built settings before the daemon starts, for example to set the endpoint's load-balancing mode, per-origin routing config, or per-endpoint origin bindings. May be null.</param>
         /// <param name="waitForHealthy">True (the default) to have <see cref="StartAsync"/> wait until every origin is
         /// healthy; false for cases where an origin is meant never to pass its health check.</param>
+        /// <param name="database">Database to use, owned by the caller and not disposed by the harness, for cases where
+        /// two harnesses share a database or a database outlives a harness. Null (the default) to create a database on the
+        /// selected provider (<see cref="TestDatabaseProvider"/>) when the harness starts and remove it on dispose.</param>
         /// <exception cref="ArgumentNullException">Thrown when <paramref name="originNames"/> is null.</exception>
         public ProxyHarness(
             IReadOnlyList<string> originNames,
@@ -57,7 +62,8 @@ namespace Test.Shared.Harness
             int rateLimitThreshold = 1000,
             bool enableManagement = false,
             Action<SwitchboardSettings>? configure = null,
-            bool waitForHealthy = true)
+            bool waitForHealthy = true,
+            TestDatabaseLease? database = null)
         {
             _WaitForHealthy = waitForHealthy;
             _OriginNames = originNames ?? throw new ArgumentNullException(nameof(originNames));
@@ -66,6 +72,8 @@ namespace Test.Shared.Harness
             _EnableManagement = enableManagement;
             _Configure = configure;
             _DbPath = Path.Combine(Path.GetTempPath(), "switchboard_harness_" + Guid.NewGuid().ToString("N") + ".db");
+            _Database = database;
+            _OwnsDatabase = database == null;
         }
 
         /// <summary>
@@ -99,6 +107,15 @@ namespace Test.Shared.Harness
         public SwitchboardSettings Settings
         {
             get { return _Settings; }
+        }
+
+        /// <summary>
+        /// The database the daemon uses. Populated after <see cref="StartAsync"/>. Use it to open a second driver on the
+        /// same database (<see cref="TestDatabaseLease.OpenDriverAsync"/>) or to share it with another harness.
+        /// </summary>
+        public TestDatabaseLease Database
+        {
+            get { return _Database!; }
         }
 
         /// <summary>
@@ -179,6 +196,8 @@ namespace Test.Shared.Harness
                     originPorts.Add(new KeyValuePair<string, int>(name, FreeTcpPort()));
                 _OriginPorts = originPorts;
 
+                if (_Database == null) _Database = await TestDatabaseLease.CreateAsync(_DbPath, token).ConfigureAwait(false);
+
                 _Settings = BuildSettings();
                 _Configure?.Invoke(_Settings);
 
@@ -242,8 +261,7 @@ namespace Test.Shared.Harness
             settings.Logging.EnableColors = false;
             settings.Logging.MinimumSeverity = 7;
 
-            settings.Database.Type = Switchboard.Core.Database.DatabaseTypeEnum.Sqlite;
-            settings.Database.Filename = _DbPath;
+            _Database!.ApplyTo(settings.Database);
 
             settings.Management.Enable = _EnableManagement;
             settings.RequestHistory.Enable = false;
@@ -426,14 +444,7 @@ namespace Test.Shared.Harness
             _Origins.Clear();
             _StartLock.Dispose();
 
-            try
-            {
-                if (File.Exists(_DbPath)) File.Delete(_DbPath);
-            }
-            catch (Exception)
-            {
-                // best-effort cleanup
-            }
+            if (_OwnsDatabase) _Database?.Dispose();
         }
     }
 }
