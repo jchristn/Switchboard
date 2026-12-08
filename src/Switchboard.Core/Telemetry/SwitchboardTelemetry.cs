@@ -237,6 +237,8 @@ namespace Switchboard.Core.Telemetry
             "switchboard_dns_resolution_duration_seconds", "s", "Time taken by DNS resolutions of origins expanded from DNS, in seconds, by origin.");
         private static readonly Counter<long> _OriginInstanceChangesTotal = Meter.CreateCounter<long>(
             "switchboard_origin_instance_changes_total", "{change}", "Instances of origins expanded from DNS added, draining (address left DNS), restored, and removed, by origin and change.");
+        private static readonly Counter<long> _OriginHttp3DowngradesTotal = Meter.CreateCounter<long>(
+            "switchboard_origin_http3_downgrades_total", "requests", "HTTP/3 requests to an https origin sent as HTTP/2 instead (HTTP/1.1 with ProtocolFallback), because their Host (PreserveHost or a Host header rule) names another server than the origin's TLS name, by origin.");
 
         private static readonly Histogram<double> _RequestDurationSeconds = Meter.CreateHistogram<double>(
             "switchboard_request_duration_seconds", "s", "Proxied-request latency in seconds, by endpoint and origin.");
@@ -593,6 +595,25 @@ namespace Switchboard.Core.Telemetry
                 TagList tags = new TagList { { "origin", origin ?? "unknown" }, { "change", change ?? "unknown" } };
                 AddOriginLabels(ref tags, origin);
                 _OriginInstanceChangesTotal.Add(1, tags);
+            }
+            catch (Exception)
+            {
+                // Instrumentation is best-effort.
+            }
+        }
+
+        /// <summary>
+        /// Record an HTTP/3 request to an origin sent as HTTP/2 because its <c>Host</c> names another server than the
+        /// origin's TLS name. Best-effort; never throws.
+        /// </summary>
+        /// <param name="origin">Origin identifier.</param>
+        public static void RecordOriginHttp3Downgrade(string origin)
+        {
+            try
+            {
+                TagList tags = new TagList { { "origin", origin ?? "unknown" } };
+                AddOriginLabels(ref tags, origin);
+                _OriginHttp3DowngradesTotal.Add(1, tags);
             }
             catch (Exception)
             {

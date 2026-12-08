@@ -100,6 +100,38 @@ namespace Switchboard.Core.Policies
         }
 
         /// <summary>
+        /// The name an origin's TLS connections are made with, for SNI and the certificate check:
+        /// <c>Connection.Tls.ServerName</c>, else the origin's <c>Hostname</c>.
+        /// </summary>
+        /// <param name="origin">Origin.</param>
+        /// <returns>The server name; never null.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when origin is null.</exception>
+        public static string ServerName(OriginServer origin)
+        {
+            ArgumentNullException.ThrowIfNull(origin);
+            return origin.Connection?.Tls?.ServerName ?? origin.Hostname ?? "";
+        }
+
+        /// <summary>
+        /// True when the host name in a <c>Host</c> header value (the port and IPv6 brackets ignored, case ignored) is
+        /// the origin's TLS server name (<see cref="ServerName"/>). The HTTP handler takes SNI and the certificate
+        /// check from the <c>Host</c> header, so a request whose <c>Host</c> names the origin's own server can go
+        /// through the origin's default connection pool, HTTP/3 included, and keep the origin's name for TLS.
+        /// </summary>
+        /// <param name="origin">Origin.</param>
+        /// <param name="hostHeader">Host header value, for example <c>origin.test:8443</c> or <c>[::1]:443</c>; null
+        /// or empty never matches.</param>
+        /// <returns>True when the names are the same.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when origin is null.</exception>
+        public static bool HostNamesServer(OriginServer origin, string? hostHeader)
+        {
+            ArgumentNullException.ThrowIfNull(origin);
+            string host = HostName(hostHeader);
+            if (host.Length == 0) return false;
+            return String.Equals(host, HostName(ServerName(origin)), StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
         /// The Host header for requests to an https origin with a server name set: the server name, with the port
         /// when it is not 443. The HTTP handler takes the TLS server name (SNI and the certificate check) from the
         /// Host header, so the two are always the same. Null when the origin is http or has no server name.
@@ -132,6 +164,21 @@ namespace Switchboard.Core.Policies
         #endregion
 
         #region Private-Methods
+
+        private static string HostName(string? value)
+        {
+            string v = (value ?? "").Trim();
+            if (v.StartsWith("[", StringComparison.Ordinal))
+            {
+                int close = v.IndexOf(']');
+                return close > 0 ? v.Substring(1, close - 1) : v.Substring(1);
+            }
+
+            // One colon separates a port; more than one is a bare IPv6 address.
+            int colon = v.IndexOf(':');
+            if (colon >= 0 && colon == v.LastIndexOf(':')) v = v.Substring(0, colon);
+            return v;
+        }
 
         private static string Version(string path)
         {
