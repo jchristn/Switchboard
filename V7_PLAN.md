@@ -42,7 +42,7 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 | M1 | Management API on its own listener | | | Done (2026-12-07, bf4ae74) |
 | L1 | Listener settings model and validation | E1 | M1 | Done (2026-12-07, bf4ae74) |
 | L2 | One web server per HTTP listener | E1 | L1 | Done (2026-12-07, bf4ae74) |
-| L3 | Endpoints bound to listeners | E1 | L2 | Done (2026-12-07, bf4ae74); L3.6 open |
+| L3 | Endpoints bound to listeners | E1 | L2 | Done (2026-12-07, bf4ae74; L3.6 174f090); L3.7 open |
 | L4 | Listeners in the API, dashboard, and telemetry | E1 | L3 | Done (2026-12-07, 1dc84f4); L4.4b open |
 | O1 | Origin `Type` | E2 | | Done (2026-12-07, 45163c0) |
 | O2 | Shared health and drain state (`HealthFrom`) | E2, E6 | O1 | Done (2026-12-07, 45163c0) |
@@ -496,10 +496,14 @@ Status: Done · Depends on: L2
 - [x] L3.5 Integration tests: the same path on two listeners reaches different origins; an endpoint bound to
       `s3` does not answer on `rest`; an empty list follows the Q5 decision; host routing still works within a
       listener.
-- [ ] L3.6 Apply D26: the management API refuses to update or delete a settings-file endpoint with 409 and the
+- [x] L3.6 Apply D26: the management API refuses to update or delete a settings-file endpoint with 409 and the
       message "The specified endpoint is hard-coded in the system's configuration file and cannot be edited via
       the API."; the endpoint read model says where it came from; the dashboard shows such endpoints read-only
       with a badge. Tests for the API refusal and the message text.
+- [ ] L3.7 Extend D26 to the other settings-file entities that have the same stored-and-ignored problem: origins
+      (refuse `PUT` and `DELETE` with their own error and message; drain and undrain keep working), routes,
+      mappings, and URL rewrites attached to a settings-file endpoint, and settings-file TCP endpoints. Dashboard
+      read-only handling for each.
 
 Acceptance criteria: the PepperX endpoints in [Target configuration](#target-configuration) route by port with
 no path rules.
@@ -515,6 +519,13 @@ Log:
   must use them. Suites `V7_EndpointListeners`, `V7Int_ManagementListener`, `V7Int_EndpointListeners`.
 - Follow-up L3.6: decide whether settings-file endpoints should still override the database copy in v7 (an
   instance with a different `sb.json` cannot be changed from the dashboard). Ties to D15.
+- 2026-12-07: L3.6 done (174f090). PUT and DELETE on a settings-file endpoint return 409 `SettingsFileEndpoint`
+  with the D26 message. `ApiEndpointConfig.Source` (`Database` or `SettingsFile`, not stored) comes from the reload
+  service's settings-file baseline, per instance (D15); no new column. Dashboard: Configuration file badge, View
+  instead of Edit, no Delete, read-only detail; Duplicate kept so an editable copy can be made. Suites
+  `V7Unit_SettingsFileEndpoints`, `V7Int_SettingsFileEndpoints`. Same problem found, not fixed: settings-file
+  origins, routes, mappings, and rewrites of settings-file endpoints, and settings-file TCP endpoints (L3.7).
+
 
 ### L4. Listeners in the API, dashboard, and telemetry
 
