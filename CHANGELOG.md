@@ -78,6 +78,12 @@ Work on `feature/v7.0`, not yet released. See `V7_PLAN.md`.
   and the `origin_labels` table, added to existing databases at startup.
 - **Library.** `OriginTypeEnum`, `OriginServer.Type`/`HealthFrom`/`Labels`/`StateOwner`, `OriginValidator`
   (reusable endpoint/origin type, HealthFrom, and label checks), and `OriginStateResolver`.
+- **Type filter.** `GET /_sb/v1.0/origins?type=Tcp` (or `Http`, case-insensitive) and `"Type"` in the
+  `POST /origins/enumerate` body return only origins of that type, filtered and counted in the database on SQLite
+  and PostgreSQL, so `TotalRecords` and paging cover only that type. Any other value is `400` naming `type`. In
+  OpenAPI (`OriginEnumerationQuery`), REST_API.md, and Postman. Library: pass an `OriginEnumerationQuery` to
+  `SwitchboardClient.OriginServers.EnumerateAsync` (the parameter stays `EnumerationQuery`, so existing callers
+  compile unchanged).
 - **Tests.** `V7Unit_Origins` and `V7Int_Origins`.
 
 #### Shared state, shared rate limits, and learned affinity
@@ -231,10 +237,13 @@ Work on `feature/v7.0`, not yet released. See `V7_PLAN.md`.
   `switchboard_tcp_connect_failures_total` (`reason`), with endpoint, listener, and origin labels; accept and
   connect spans; open and close log lines. The client address is logged only when request history is enabled.
   No connection history table in v7.0. The Grafana traffic dashboard has a TCP proxy row.
-- **Dashboard.** A TCP Endpoints page (list, detail, form; the origin picker offers `Tcp` origins only) and open
-  TCP connection counts per endpoint and per origin.
+- **Dashboard.** A TCP Endpoints page (list, detail, form; the origin picker offers `Tcp` origins only, asking
+  the server for them with `type=Tcp`, so its search and totals page correctly) and open TCP connection counts per
+  endpoint and per origin.
 - **Library.** `TcpEndpoint`, `TcpEndpointConfig`, `TcpEndpointStatus`, `TcpProxyProtocolEnum`,
   `SwitchboardClient.TcpEndpoints` (`ITcpEndpointMethods`), `SwitchboardDaemon.TcpProxy` and `TcpListeners`.
+  `TcpProxyService` has no `BeginShutdown`: graceful shutdown drains TCP connections through each listener host
+  (`StopAccepting`, then `TcpProxyService.DrainListener`).
 - **Tests.** `V7Unit_Tcp` (selection, PROXY v2 bytes for IPv4 and IPv6, validation, enumeration, OpenAPI) and
   `V7Int_Tcp` on real sockets (1 GiB each way, half-close both ways, failover, least-connections spread, idle and
   lifetime limits, 1,000 concurrent connections, `MaxConnections`, `IpFilter`, delete drains, reload, a
@@ -243,10 +252,10 @@ Work on `feature/v7.0`, not yet released. See `V7_PLAN.md`.
 #### Dashboard
 
 - **Shared data table.** Every list view (origins, endpoints, routes, origin mappings, rewrites, blocked headers,
-  users, credentials, listeners, request history) uses one server-paged table with the pager above it, a
+  users, credentials, listeners, TCP endpoints, request history) uses one server-paged table with the pager above it, a
   **Columns** selector (pinned columns always show; the choice is remembered per table in the browser), and a row
   menu. A row click opens Edit, or the read-only view where editing does not apply.
-- **Duplicate.** Origins, endpoints, rewrites, and routes have a **Duplicate** row action that opens the create
+- **Duplicate.** Origins, endpoints, TCP endpoints, rewrites, and routes have a **Duplicate** row action that opens the create
   form filled in from the row. Routes gain **View JSON**; origin mappings get a row menu with **View JSON** and
   **Detach**.
 - **Health from picker.** The origin form's **Health from** field picks an existing origin, leaving out the
