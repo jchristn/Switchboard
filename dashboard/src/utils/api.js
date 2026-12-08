@@ -286,11 +286,20 @@ function withCommaLists(query) {
   return { ...query, filters };
 }
 
+// A shared GET answer as each caller's own copy (JSON payloads: objects, arrays, strings, numbers, null).
+function copyPayload(payload) {
+  return payload !== null && typeof payload === 'object' ? structuredClone(payload) : payload;
+}
+
 export class ApiClient {
   constructor(baseUrl, token, basePath = '/_sb/v1.0') {
     this.baseUrl = (baseUrl || '').replace(/\/$/, '');
     this.token = token;
     this.basePath = basePath.replace(/\/$/, '');
+    // GETs in flight by URL. A view mounts many panels and KPI tiles at once, and several of them often ask for
+    // the same thing (the same series for a tile and a chart, the same catalog for every panel): an identical GET
+    // already on its way is joined instead of taking another of the browser's few connections to the server.
+    this._inflight = new Map();
   }
 
   _headers(extra) {
@@ -303,8 +312,27 @@ export class ApiClient {
 
   // `keepSession` requests (sign-in, sign-out, password change) never end the stored session on a 401:
   // there the 401 means "wrong password" or "already signed out", not "this token is dead".
-  async _request(method, path, { query, body, keepSession = false } = {}) {
+  // An identical GET already in flight is shared: every caller gets its own copy of the answer (or the same error),
+  // so one caller changing its data never changes another's. Only requests in flight are shared, never answers that
+  // already arrived, so a refresh always asks the server again.
+  _request(method, path, { query, body, keepSession = false } = {}) {
     const url = `${this.baseUrl}${this.basePath}${path}${buildQuery(query)}`;
+    if (method !== 'GET' || body !== undefined) return this._send(method, url, { body, keepSession });
+    const pending = this._inflight.get(url);
+    if (pending) {
+      pending.joined += 1;
+      return pending.promise.then(copyPayload);
+    }
+    const entry = { joined: 0, promise: null };
+    entry.promise = this._send(method, url, { body, keepSession }).finally(() => {
+      if (this._inflight.get(url) === entry) this._inflight.delete(url);
+    });
+    this._inflight.set(url, entry);
+    // The first caller keeps the original only when nobody joined.
+    return entry.promise.then((payload) => (entry.joined > 0 ? copyPayload(payload) : payload));
+  }
+
+  async _send(method, url, { body, keepSession }) {
     let response;
     try {
       response = await fetch(url, {

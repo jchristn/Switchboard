@@ -1904,17 +1904,7 @@ namespace Switchboard.Core.Services
             {
                 if (!AuthenticateRequest(ctx)) { await SendUnauthorized(ctx).ConfigureAwait(false); return; }
 
-                await SendTimeSeriesAsync(ctx, async (aggregator, token) =>
-                {
-                    RequestHistoryEnumerationQuery rangeQuery = EnumerationPager.CreationOrder<RequestHistoryEnumerationQuery>();
-                    rangeQuery.CreatedAfterUtc = aggregator.StartUtc;
-                    rangeQuery.CreatedBeforeUtc = aggregator.EndUtc;
-                    await foreach (Models.RequestHistory row in EnumerationPager.WalkAsync<RequestHistoryEnumerationQuery, Models.RequestHistory>(
-                        _Client.RequestHistory.EnumerateAsync, rangeQuery, token).ConfigureAwait(false))
-                    {
-                        aggregator.Add(row);
-                    }
-                }).ConfigureAwait(false);
+                await SendTimeSeriesAsync(ctx, (aggregator, token) => _Client.RequestHistory.FillTimeSeriesAsync(aggregator, token)).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
         }
@@ -1976,10 +1966,9 @@ namespace Switchboard.Core.Services
                 return;
             }
 
-            // Timestamps are materialized from the store as UTC, so query and bucket entirely in
-            // UTC: no local-time conversion, which is fragile across host/container time zones.
-            // Rows are streamed one page (1000) at a time and aggregated as they arrive, so memory
-            // stays bounded by the bucket count rather than the number of requests in the range.
+            // Timestamps are stored as UTC, so query and bucket entirely in UTC: no local-time conversion,
+            // which is fragile across host/container time zones. The database counts the rows per bucket
+            // (one grouped query over the timestamp index), so no rows are read into memory.
             TimeSeriesAggregator aggregator = new TimeSeriesAggregator(start, end, intervalMinutes);
             long extra = await fill(aggregator, ctx.Token).ConfigureAwait(false);
 

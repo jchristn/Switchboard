@@ -13,6 +13,7 @@ namespace Switchboard.Core.Database
     using Switchboard.Core;
     using Switchboard.Core.Models;
     using Switchboard.Core.Models.Analytics;
+    using Switchboard.Core.Services;
 
     /// <summary>
     /// Base class for database drivers.
@@ -52,6 +53,8 @@ namespace Switchboard.Core.Database
 
         #region Private-Members
 
+        // Bucket aggregates combined into one statement (SQLite allows at most 500 terms in a compound SELECT).
+        private const int BucketsPerStatement = 100;
         private readonly Dictionary<string, int> _OrphanRowsRemoved = new Dictionary<string, int>(StringComparer.Ordinal);
         private AnalyticsTableAccess? _AnalyticsAccess = null;
         private StorageTableAccess? _StorageAccess = null;
@@ -340,6 +343,147 @@ namespace Switchboard.Core.Database
             }
 
             return counts;
+        }
+
+        /// <inheritdoc />
+        public virtual async Task<long> CountRequestHistoryAsync(bool? success, CancellationToken token = default)
+        {
+            ThrowIfDisposed();
+            ThrowIfNotConnected();
+
+            List<KeyValuePair<string, object>> parameters = new List<KeyValuePair<string, object>>();
+            string sql = "SELECT COUNT(*) FROM request_history";
+            if (success.HasValue) sql += " WHERE success = " + AddParameter(parameters, ToBooleanParameter(success.Value));
+            return await ExecuteCountAsync(sql, parameters, token).ConfigureAwait(false);
+        }
+
+        /// <inheritdoc />
+        public virtual Task FillRequestHistoryTimeSeriesAsync(TimeSeriesAggregator aggregator, CancellationToken token = default)
+        {
+            return FillTimeSeriesAsync("request_history", aggregator, token);
+        }
+
+        /// <inheritdoc />
+        public virtual Task FillManagementHistoryTimeSeriesAsync(TimeSeriesAggregator aggregator, CancellationToken token = default)
+        {
+            return FillTimeSeriesAsync("management_history", aggregator, token);
+        }
+
+        /// <inheritdoc />
+        public virtual async Task FillManagementHistoryBreakdownAsync(ManagementHistoryBreakdownAggregator aggregator, DateTime startUtc, DateTime endUtc, CancellationToken token = default)
+        {
+            ThrowIfDisposed();
+            ThrowIfNotConnected();
+            ArgumentNullException.ThrowIfNull(aggregator);
+
+            // Route groups are derived from the route template, so both route groupings read per route template.
+            string keyColumn = aggregator.GroupBy == ManagementHistoryBreakdownAggregator.GroupByPrincipal ? "principal" : "route_template";
+            List<KeyValuePair<string, object>> parameters = new List<KeyValuePair<string, object>>();
+            string start = AddParameter(parameters, ToDateTimeParameter(NormalizeUtc(startUtc)));
+            string end = AddParameter(parameters, ToDateTimeParameter(NormalizeUtc(endUtc)));
+            string sql = "SELECT " + keyColumn + ", success, COUNT(*), SUM(duration_ms), MAX(timestamp_utc) FROM management_history"
+                + " WHERE timestamp_utc >= " + start + " AND timestamp_utc < " + end
+                + " GROUP BY " + keyColumn + ", success";
+
+            using (DbCommand cmd = await CreateEnumerationCommandAsync(token).ConfigureAwait(false))
+            {
+                cmd.CommandText = sql;
+                ApplyParameters(cmd, parameters);
+                using (DbDataReader reader = await cmd.ExecuteReaderAsync(token).ConfigureAwait(false))
+                {
+                    while (await reader.ReadAsync(token).ConfigureAwait(false))
+                    {
+                        string? key = reader.IsDBNull(0) ? null : reader.GetString(0);
+                        bool success = Convert.ToBoolean(reader.GetValue(1), System.Globalization.CultureInfo.InvariantCulture);
+                        long count = Convert.ToInt64(reader.GetValue(2), System.Globalization.CultureInfo.InvariantCulture);
+                        double durationSum = reader.IsDBNull(3) ? 0 : Convert.ToDouble(reader.GetValue(3), System.Globalization.CultureInfo.InvariantCulture);
+                        DateTime? last = reader.IsDBNull(4) ? null : AnalyticsTableAccess.ReadUtc(reader.GetValue(4));
+                        if (keyColumn == "principal") aggregator.AddGroup(null, key, success, count, durationSum, last);
+                        else aggregator.AddGroup(key, null, success, count, durationSum, last);
+                    }
+                }
+            }
+        }
+
+        /// <inheritdoc />
+        public virtual async Task FillTcpSessionTimeSeriesAsync(TcpSessionTimeSeriesAggregator aggregator, CancellationToken token = default)
+        {
+            ThrowIfDisposed();
+            ThrowIfNotConnected();
+            ArgumentNullException.ThrowIfNull(aggregator);
+
+            // Sessions that closed in each bucket: one range aggregate per bucket on the close time index. Sessions of
+            // every outcome other than Clean are counted by name; the rest (Clean, or a value that does not parse,
+            // which reads as Clean) are the remainder.
+            List<TcpOutcomeEnum> named = new List<TcpOutcomeEnum>();
+            foreach (TcpOutcomeEnum outcome in Enum.GetValues<TcpOutcomeEnum>())
+            {
+                if (outcome != TcpOutcomeEnum.Clean) named.Add(outcome);
+            }
+
+            await ReadBucketAggregatesAsync(
+                "tcp_session_history",
+                "closed_utc",
+                aggregator.StartUtc,
+                aggregator.EndUtc,
+                aggregator.IntervalMinutes,
+                aggregator.BucketCount,
+                false,
+                parameters =>
+                {
+                    List<string> columns = new List<string> { "COUNT(*)" };
+                    foreach (TcpOutcomeEnum outcome in named)
+                        columns.Add("SUM(CASE WHEN outcome = " + AddParameter(parameters, outcome.ToString()) + " THEN 1 ELSE 0 END)");
+                    columns.Add("SUM(CASE WHEN bytes_from_client > 0 THEN bytes_from_client ELSE 0 END)");
+                    columns.Add("SUM(CASE WHEN bytes_to_client > 0 THEN bytes_to_client ELSE 0 END)");
+                    columns.Add("SUM(CASE WHEN duration_ms > 0 THEN duration_ms ELSE 0 END)");
+                    columns.Add("SUM(connect_latency_ms)");
+                    columns.Add("COUNT(connect_latency_ms)");
+                    return String.Join(", ", columns);
+                },
+                (index, reader) =>
+                {
+                    long total = Int64Of(reader, 1);
+                    if (total <= 0) return;
+                    Dictionary<TcpOutcomeEnum, long> outcomes = new Dictionary<TcpOutcomeEnum, long>();
+                    long others = 0;
+                    for (int i = 0; i < named.Count; i++)
+                    {
+                        long count = Int64Of(reader, 2 + i);
+                        outcomes[named[i]] = count;
+                        others += count;
+                    }
+                    outcomes[TcpOutcomeEnum.Clean] = total - others;
+                    int next = 2 + named.Count;
+                    aggregator.AddClosedBucket(
+                        index,
+                        outcomes,
+                        Int64Of(reader, next),
+                        Int64Of(reader, next + 1),
+                        DoubleOf(reader, next + 2),
+                        DoubleOf(reader, next + 3),
+                        Int64Of(reader, next + 4));
+                },
+                token).ConfigureAwait(false);
+
+            // The same sessions' open intervals feed the peak and average open connections. Only the two times are
+            // read, in the dialect's cheapest exact form.
+            List<KeyValuePair<string, object>> intervalParameters = new List<KeyValuePair<string, object>>();
+            string range = RangeClause("closed_utc", aggregator.StartUtc, aggregator.EndUtc, intervalParameters);
+            using (DbCommand cmd = await CreateEnumerationCommandAsync(token).ConfigureAwait(false))
+            {
+                cmd.CommandText = "SELECT " + IntervalTimeExpression("connected_utc") + ", " + IntervalTimeExpression("closed_utc")
+                    + " FROM tcp_session_history WHERE " + range;
+                ApplyParameters(cmd, intervalParameters);
+                using (DbDataReader reader = await cmd.ExecuteReaderAsync(token).ConfigureAwait(false))
+                {
+                    while (await reader.ReadAsync(token).ConfigureAwait(false))
+                    {
+                        if (reader.IsDBNull(0) || reader.IsDBNull(1)) continue;
+                        aggregator.AddOpenInterval(ReadIntervalTime(reader, 0), ReadIntervalTime(reader, 1));
+                    }
+                }
+            }
         }
 
         /// <inheritdoc />
@@ -887,6 +1031,45 @@ namespace Switchboard.Core.Database
         protected abstract T MapEnumerationRecord<T>(DbDataReader reader) where T : class;
 
         /// <summary>
+        /// The dialect's SQL expression for the time series bucket a row falls in: the whole number of
+        /// <paramref name="intervalSeconds"/> between the window start and the column, as an integer. Used to read a
+        /// window in one grouped query when the column's index does not cover the aggregated columns. Default: null,
+        /// which reads one index range per bucket instead (cheaper on SQLite, where computing a value per row costs
+        /// more than looking the row up).
+        /// </summary>
+        /// <param name="column">Timestamp column name (a fixed identifier, never user input).</param>
+        /// <param name="startParameter">Parameter name holding the window start.</param>
+        /// <param name="intervalSeconds">Bucket width in seconds.</param>
+        /// <returns>SQL expression, or null.</returns>
+        protected virtual string? BucketIndexExpression(string column, string startParameter, int intervalSeconds)
+        {
+            return null;
+        }
+
+        /// <summary>
+        /// The dialect's SQL for a stored UTC timestamp column in a read of many rows' times, read back with
+        /// <see cref="ReadIntervalTime"/>. Default: the column itself.
+        /// </summary>
+        /// <param name="column">Timestamp column name (a fixed identifier, never user input).</param>
+        /// <returns>SQL expression.</returns>
+        protected virtual string IntervalTimeExpression(string column)
+        {
+            return column;
+        }
+
+        /// <summary>
+        /// Read a value selected with <see cref="IntervalTimeExpression"/> as a UTC time, exact to the stored
+        /// precision. Default: the provider's <see cref="DateTime"/>, marked UTC.
+        /// </summary>
+        /// <param name="reader">Reader positioned on a row.</param>
+        /// <param name="ordinal">Column ordinal; the value is not NULL.</param>
+        /// <returns>UTC time.</returns>
+        protected virtual DateTime ReadIntervalTime(DbDataReader reader, int ordinal)
+        {
+            return DateTime.SpecifyKind(reader.GetDateTime(ordinal), DateTimeKind.Utc);
+        }
+
+        /// <summary>
         /// The dialect's paging clause, appended after ORDER BY. Default: <c>LIMIT {limit} OFFSET {offset}</c>
         /// (SQLite and PostgreSQL).
         /// </summary>
@@ -1060,6 +1243,122 @@ namespace Switchboard.Core.Database
                 _AnalyticsAccess = access;
             }
             return access;
+        }
+
+        // Requests (or management API calls) in the aggregator's window counted per bucket by the database: one range
+        // aggregate per bucket on the raw timestamp column, so each is an index range scan and no rows are read here.
+        private Task FillTimeSeriesAsync(string table, TimeSeriesAggregator aggregator, CancellationToken token)
+        {
+            ThrowIfDisposed();
+            ThrowIfNotConnected();
+            ArgumentNullException.ThrowIfNull(aggregator);
+
+            return ReadBucketAggregatesAsync(
+                table,
+                "timestamp_utc",
+                aggregator.StartUtc,
+                aggregator.EndUtc,
+                aggregator.IntervalMinutes,
+                aggregator.BucketCount,
+                true,
+                parameters => "COUNT(*), SUM(CASE WHEN success = " + AddParameter(parameters, ToBooleanParameter(true)) + " THEN 1 ELSE 0 END), SUM(duration_ms)",
+                (index, reader) => aggregator.AddBucket(index, Int64Of(reader, 1), Int64Of(reader, 2), DoubleOf(reader, 3)),
+                token);
+        }
+
+        // Runs one aggregate per bucket of [startUtc, endUtc) (bucket i covers start + i * interval up to the next
+        // boundary or the end), combined with UNION ALL in groups of BucketsPerStatement. Bucket boundaries are
+        // parameters compared with the raw column, so every aggregate is an index range scan; this is much cheaper than
+        // computing a bucket number per row and grouping by it. Column 0 of each row is the bucket index; the
+        // aggregates the select list builds (with its own parameters) follow. When the column's index does not cover
+        // the aggregated columns, every row is a table lookup through the index; a dialect with a bucket expression
+        // (PostgreSQL, whose parallel scan is far cheaper than those lookups) then reads the window in one grouped
+        // query instead.
+        private async Task ReadBucketAggregatesAsync(
+            string table,
+            string column,
+            DateTime startUtc,
+            DateTime endUtc,
+            int intervalMinutes,
+            int bucketCount,
+            bool indexCovers,
+            Func<List<KeyValuePair<string, object>>, string> selectList,
+            Action<long, DbDataReader> onBucket,
+            CancellationToken token)
+        {
+            DateTime start = NormalizeUtc(startUtc);
+            DateTime end = NormalizeUtc(endUtc);
+            long intervalTicks = TimeSpan.FromMinutes(Math.Max(1, intervalMinutes)).Ticks;
+            if (!indexCovers && bucketCount > 0)
+            {
+                List<KeyValuePair<string, object>> grouped = new List<KeyValuePair<string, object>>();
+                string startParameter = AddParameter(grouped, ToDateTimeParameter(start));
+                string? bucket = BucketIndexExpression(column, startParameter, Math.Max(1, intervalMinutes) * 60);
+                if (bucket != null)
+                {
+                    string aggregates = selectList(grouped);
+                    using (DbCommand cmd = await CreateEnumerationCommandAsync(token).ConfigureAwait(false))
+                    {
+                        cmd.CommandText = "SELECT " + bucket + ", " + aggregates + " FROM " + table
+                            + " WHERE " + RangeClause(column, start, end, grouped) + " GROUP BY 1";
+                        ApplyParameters(cmd, grouped);
+                        using (DbDataReader reader = await cmd.ExecuteReaderAsync(token).ConfigureAwait(false))
+                        {
+                            while (await reader.ReadAsync(token).ConfigureAwait(false))
+                            {
+                                onBucket(Math.Clamp(Int64Of(reader, 0), 0, bucketCount - 1), reader);
+                            }
+                        }
+                    }
+                    return;
+                }
+            }
+            for (int first = 0; first < bucketCount; first += BucketsPerStatement)
+            {
+                int last = Math.Min(bucketCount, first + BucketsPerStatement);
+                List<KeyValuePair<string, object>> parameters = new List<KeyValuePair<string, object>>();
+                string aggregates = selectList(parameters);
+                List<string> arms = new List<string>();
+                for (int i = first; i < last; i++)
+                {
+                    DateTime bucketStart = start.AddTicks(intervalTicks * i);
+                    if (bucketStart >= end) break;
+                    DateTime bucketEnd = start.AddTicks(intervalTicks * (i + 1));
+                    if (bucketEnd > end) bucketEnd = end;
+                    arms.Add("SELECT " + i.ToString(System.Globalization.CultureInfo.InvariantCulture) + ", " + aggregates
+                        + " FROM " + table + " WHERE " + RangeClause(column, bucketStart, bucketEnd, parameters));
+                }
+                if (arms.Count == 0) break;
+
+                using (DbCommand cmd = await CreateEnumerationCommandAsync(token).ConfigureAwait(false))
+                {
+                    cmd.CommandText = String.Join(" UNION ALL ", arms);
+                    ApplyParameters(cmd, parameters);
+                    using (DbDataReader reader = await cmd.ExecuteReaderAsync(token).ConfigureAwait(false))
+                    {
+                        while (await reader.ReadAsync(token).ConfigureAwait(false))
+                        {
+                            onBucket(Int64Of(reader, 0), reader);
+                        }
+                    }
+                }
+            }
+        }
+
+        private static long Int64Of(DbDataReader reader, int ordinal)
+        {
+            return reader.IsDBNull(ordinal) ? 0 : Convert.ToInt64(reader.GetValue(ordinal), System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        private static double DoubleOf(DbDataReader reader, int ordinal)
+        {
+            return reader.IsDBNull(ordinal) ? 0 : Convert.ToDouble(reader.GetValue(ordinal), System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        private string RangeClause(string column, DateTime startUtc, DateTime endUtc, List<KeyValuePair<string, object>> parameters)
+        {
+            return column + " >= " + AddParameter(parameters, ToDateTimeParameter(NormalizeUtc(startUtc)))
+                + " AND " + column + " < " + AddParameter(parameters, ToDateTimeParameter(NormalizeUtc(endUtc)));
         }
 
         private static string AddParameter(List<KeyValuePair<string, object>> parameters, object value)

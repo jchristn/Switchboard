@@ -189,6 +189,56 @@ namespace Switchboard.Core.Database
         Task<Dictionary<TcpOutcomeEnum, long>> CountTcpSessionsByOutcomeAsync(CancellationToken token = default);
 
         /// <summary>
+        /// Count request history records, all of them or only the successful or failed ones, in one indexed query.
+        /// </summary>
+        /// <param name="success">True for successful records, false for failed ones, null for all.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Record count.</returns>
+        Task<long> CountRequestHistoryAsync(bool? success, CancellationToken token = default);
+
+        /// <summary>
+        /// Add the request history records in the aggregator's window to it, counted per bucket by the database (one
+        /// grouped query over the timestamp index; no rows are read into memory).
+        /// </summary>
+        /// <param name="aggregator">Aggregator whose window and interval define the buckets. Cannot be null.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Task.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when aggregator is null.</exception>
+        Task FillRequestHistoryTimeSeriesAsync(Services.TimeSeriesAggregator aggregator, CancellationToken token = default);
+
+        /// <summary>
+        /// Add the management history records in the aggregator's window to it, counted per bucket by the database.
+        /// </summary>
+        /// <param name="aggregator">Aggregator whose window and interval define the buckets. Cannot be null.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Task.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when aggregator is null.</exception>
+        Task FillManagementHistoryTimeSeriesAsync(Services.TimeSeriesAggregator aggregator, CancellationToken token = default);
+
+        /// <summary>
+        /// Add the management history records in a window to a breakdown, grouped by the database per route template
+        /// (or principal) and result.
+        /// </summary>
+        /// <param name="aggregator">Breakdown aggregator. Cannot be null.</param>
+        /// <param name="startUtc">Window start (UTC, inclusive).</param>
+        /// <param name="endUtc">Window end (UTC, exclusive).</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Task.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when aggregator is null.</exception>
+        Task FillManagementHistoryBreakdownAsync(Services.ManagementHistoryBreakdownAggregator aggregator, DateTime startUtc, DateTime endUtc, CancellationToken token = default);
+
+        /// <summary>
+        /// Add the TCP sessions that closed in the aggregator's window to it: per close bucket and outcome, and their
+        /// open intervals per first and last slot, counted by the database in two grouped queries over the close time
+        /// index.
+        /// </summary>
+        /// <param name="aggregator">Aggregator whose window and interval define the buckets. Cannot be null.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Task.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when aggregator is null.</exception>
+        Task FillTcpSessionTimeSeriesAsync(Services.TcpSessionTimeSeriesAggregator aggregator, CancellationToken token = default);
+
+        /// <summary>
         /// Select a record by its identifier.
         /// </summary>
         /// <typeparam name="T">Record type.</typeparam>

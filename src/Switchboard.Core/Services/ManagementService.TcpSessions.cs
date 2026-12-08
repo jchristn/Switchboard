@@ -166,17 +166,10 @@ namespace Switchboard.Core.Services
                     return;
                 }
 
-                // Rows are streamed one page at a time by close time and aggregated as they arrive, so memory stays
-                // bounded by the bucket count rather than the number of sessions in the range.
+                // The database counts the sessions that closed in the window per bucket and their open intervals per
+                // slot (grouped queries over the close time index), so memory stays bounded by the bucket count.
                 TcpSessionTimeSeriesAggregator aggregator = new TcpSessionTimeSeriesAggregator(start, end, intervalMinutes);
-                TcpSessionEnumerationQuery rangeQuery = EnumerationPager.CreationOrder<TcpSessionEnumerationQuery>();
-                rangeQuery.CreatedAfterUtc = start;
-                rangeQuery.CreatedBeforeUtc = end;
-                await foreach (TcpSessionRecord row in EnumerationPager.WalkAsync<TcpSessionEnumerationQuery, TcpSessionRecord>(
-                    _Client.TcpSessions.EnumerateAsync, rangeQuery, ctx.Token).ConfigureAwait(false))
-                {
-                    aggregator.Add(row);
-                }
+                await _Client.TcpSessions.FillTimeSeriesAsync(aggregator, ctx.Token).ConfigureAwait(false);
 
                 List<TcpSessionTimeSeriesBucket> buckets = aggregator.Build();
 

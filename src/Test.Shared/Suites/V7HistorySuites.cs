@@ -6,10 +6,14 @@ namespace Test.Shared
     using System.Collections.Concurrent;
     using System.Collections.Generic;
     using System.Diagnostics.Metrics;
+    using System.Linq;
+    using System.Text.Json;
     using System.Threading;
     using System.Threading.Tasks;
     using Switchboard.Core;
+    using Switchboard.Core.Database;
     using Switchboard.Core.Models;
+    using Switchboard.Core.Models.Analytics;
     using Switchboard.Core.Policies;
     using Switchboard.Core.Services;
     using Switchboard.Core.Settings;
@@ -43,6 +47,24 @@ namespace Test.Shared
 
         private const string UnitSuiteId = "V7Unit_History";
         private const string IntSuiteId = "V7Int_History";
+
+        // A window that is not aligned to the minute or the 7 minute interval: six buckets, the last one short.
+        private static readonly DateTime _WindowStart = new DateTime(2026, 1, 1, 10, 7, 13, DateTimeKind.Utc).AddTicks(1234560);
+        private static readonly DateTime _WindowEnd = _WindowStart.AddMinutes(40).AddSeconds(-1.5);
+
+        private static readonly string[] _QueryIndexes = new[]
+        {
+            "idx_history_time", "idx_history_success_time", "idx_history_endpoint_time", "idx_history_origin_time",
+            "idx_history_listener_time", "idx_history_path_id", "idx_tcp_sessions_closed_id", "idx_tcp_sessions_listener_time",
+            "idx_tcp_sessions_outcome_time", "idx_mgmt_history_time", "idx_mgmt_history_principal_time", "idx_mgmt_history_route_time",
+            "idx_analytics_slow_requests_created_id", "idx_analytics_slow_requests_total_id"
+        };
+
+        private static readonly string[] _SupersededIndexes = new[]
+        {
+            "idx_history_timestamp", "idx_history_endpoint", "idx_history_listener", "idx_tcp_sessions_closed",
+            "idx_mgmt_history_timestamp", "idx_mgmt_history_principal", "idx_analytics_slow_requests_created"
+        };
 
         #endregion
 
@@ -285,8 +307,162 @@ namespace Test.Shared
                     Check.True(counts.GetValueOrDefault(TelemetryLabels.HistoryOutcome.SampledOut) >= 1, "sampled_out");
                     Check.True(counts.GetValueOrDefault(TelemetryLabels.HistoryOutcome.Disabled) >= 1, "disabled");
                 }),
+                DbCase(s, "TimeSeriesQueryMatchesRows", "Request history timeseries from the database's bucket aggregates equals the per-row result, at bucket edges and in a window that is not aligned", async db =>
+                {
+                    List<DateTime> times = EdgeTimes();
+                    TimeSeriesAggregator expected = new TimeSeriesAggregator(_WindowStart, _WindowEnd, 7);
+                    List<RequestHistory> rows = new List<RequestHistory>();
+                    for (int i = 0; i < times.Count; i++)
+                    {
+                        RequestHistory row = new RequestHistory(Guid.NewGuid()) { HttpMethod = "GET", RequestPath = "/q", TimestampUtc = times[i], StatusCode = i % 3 == 0 ? 500 : 200, Success = i % 3 != 0, DurationMs = 10 + i };
+                        rows.Add(row);
+                        expected.Add(row);
+                    }
+                    // Through the driver: the client stamps the current time on every record it creates.
+                    await db.Driver.InsertRequestHistoryBatchAsync(rows).ConfigureAwait(false);
+                    TimeSeriesAggregator actual = new TimeSeriesAggregator(_WindowStart, _WindowEnd, 7);
+                    await db.Client.RequestHistory.FillTimeSeriesAsync(actual).ConfigureAwait(false);
+                    Check.Equal(Json(expected.Build()), Json(actual.Build()), "buckets");
+                    Check.Equal(times.Count(t => t >= _WindowStart && t < _WindowEnd), actual.Build().Sum(b => b.Total), "rows in the window");
+                    Check.Equal((times.Count + 2) / 3, (int)await db.Client.RequestHistory.CountFailedAsync().ConfigureAwait(false), "failed count");
+                }),
+                DbCase(s, "ManagementQueriesMatchRows", "Management API history timeseries and breakdowns from the database equal the per-row results", async db =>
+                {
+                    List<DateTime> times = EdgeTimes();
+                    string[] routes = new[] { "/_sb/v1.0/origins", "/_sb/v1.0/origins/{guid}", "/_sb/v1.0/history" };
+                    string?[] principals = new[] { "deploy-bot", null, "admin" };
+                    List<ManagementHistoryRecord> rows = new List<ManagementHistoryRecord>();
+                    for (int i = 0; i < times.Count; i++)
+                    {
+                        rows.Add(new ManagementHistoryRecord
+                        {
+                            TimestampUtc = times[i],
+                            HttpMethod = "GET",
+                            RouteTemplate = routes[i % routes.Length],
+                            RequestPath = routes[i % routes.Length],
+                            StatusCode = i % 4 == 0 ? 403 : 200,
+                            Success = i % 4 != 0,
+                            DurationMs = 0.25 * i,
+                            Principal = principals[i % principals.Length]
+                        });
+                    }
+                    await db.Client.ManagementHistory.CreateManyAsync(rows).ConfigureAwait(false);
+
+                    TimeSeriesAggregator expected = new TimeSeriesAggregator(_WindowStart, _WindowEnd, 7);
+                    foreach (ManagementHistoryRecord row in rows) expected.Add(row);
+                    TimeSeriesAggregator actual = new TimeSeriesAggregator(_WindowStart, _WindowEnd, 7);
+                    await db.Client.ManagementHistory.FillTimeSeriesAsync(actual).ConfigureAwait(false);
+                    Check.Equal(Json(expected.Build()), Json(actual.Build()), "buckets");
+                    Check.Equal(times.Count(t => t >= _WindowStart && t < _WindowEnd), actual.Build().Sum(b => b.Total), "rows in the window");
+
+                    foreach (string groupBy in ManagementHistoryBreakdownAggregator.GroupByValues)
+                    {
+                        ManagementHistoryBreakdownAggregator want = new ManagementHistoryBreakdownAggregator(groupBy, "/_sb/v1.0");
+                        foreach (ManagementHistoryRecord row in rows)
+                        {
+                            if (row.TimestampUtc >= _WindowStart && row.TimestampUtc < _WindowEnd) want.Add(row);
+                        }
+                        ManagementHistoryBreakdownAggregator got = new ManagementHistoryBreakdownAggregator(groupBy, "/_sb/v1.0");
+                        await db.Client.ManagementHistory.FillBreakdownAsync(got, _WindowStart, _WindowEnd).ConfigureAwait(false);
+                        Check.Equal(Json(want.Build(10)), Json(got.Build(10)), "breakdown by " + groupBy);
+                    }
+                }),
+                DbCase(s, "TcpTimeSeriesQueryMatchesRows", "TCP session timeseries from the database equals the per-row result, open connections included", async db =>
+                {
+                    List<DateTime> times = EdgeTimes();
+                    TcpOutcomeEnum[] outcomes = Enum.GetValues<TcpOutcomeEnum>();
+                    TcpSessionTimeSeriesAggregator expected = new TcpSessionTimeSeriesAggregator(_WindowStart, _WindowEnd, 7);
+                    for (int i = 0; i < times.Count; i++)
+                    {
+                        TcpSessionRecord row = new TcpSessionRecord
+                        {
+                            TcpEndpointIdentifier = "tcp-1",
+                            ClientAddress = "10.0.0.1",
+                            ClientPort = 40000 + i,
+                            ConnectedUtc = times[i].AddMinutes(-(i % 5) * 4).AddTicks(-(i * 30)),
+                            ClosedUtc = times[i],
+                            ConnectLatencyMs = i % 2 == 0 ? 1.5 * i : null,
+                            DurationMs = (i % 5) * 240000.0,
+                            BytesFromClient = i % 6 == 0 ? -1 : 100 * i,
+                            BytesToClient = 1000 * i,
+                            Outcome = outcomes[i % outcomes.Length]
+                        };
+                        await db.Client.TcpSessions.CreateAsync(row).ConfigureAwait(false);
+                        if (row.ClosedUtc >= _WindowStart && row.ClosedUtc < _WindowEnd) expected.Add(row);
+                    }
+                    TcpSessionTimeSeriesAggregator actual = new TcpSessionTimeSeriesAggregator(_WindowStart, _WindowEnd, 7);
+                    await db.Client.TcpSessions.FillTimeSeriesAsync(actual).ConfigureAwait(false);
+                    Check.Equal(Json(expected.Build()), Json(actual.Build()), "buckets");
+                    Check.Equal(times.Count(t => t >= _WindowStart && t < _WindowEnd), actual.Build().Sum(x => x.Total), "sessions in the window");
+                }),
+                DbCase(s, "QueryIndexesIdempotent", "The query indexes exist after creation, survive reopening the database twice, and replace the older single-column indexes", async db =>
+                {
+                    // A database from before: one of the older single-column indexes is still there.
+                    await db.ExecuteRawAsync("CREATE INDEX IF NOT EXISTS idx_history_timestamp ON request_history(timestamp_utc)").ConfigureAwait(false);
+                    Check.Equal(1L, await CountIndexesAsync(db, _SupersededIndexes).ConfigureAwait(false), "older index present");
+                    for (int i = 0; i < 2; i++)
+                    {
+                        IDatabaseDriver again = await db.OpenDriverAsync().ConfigureAwait(false);
+                        again.Dispose();
+                    }
+                    Check.Equal((long)_QueryIndexes.Length, await CountIndexesAsync(db, _QueryIndexes).ConfigureAwait(false), "query indexes");
+                    Check.Equal(0L, await CountIndexesAsync(db, _SupersededIndexes).ConfigureAwait(false), "superseded indexes");
+                }),
             };
             return new TestSuiteDescriptor(suiteId: s, displayName: "v7 Request history volume (unit)", cases: cases);
+        }
+
+        private static TestCaseDescriptor DbCase(string suiteId, string caseId, string displayName, Func<TempDatabase, Task> body)
+        {
+            return new TestCaseDescriptor(
+                suiteId: suiteId,
+                caseId: caseId,
+                displayName: displayName,
+                executeAsync: async ct =>
+                {
+                    TempDatabase db = await TempDatabase.CreateAsync(ct).ConfigureAwait(false);
+                    try
+                    {
+                        await body(db).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        await db.DisposeAsync().ConfigureAwait(false);
+                    }
+                });
+        }
+
+        // Times on, just before, and just after every bucket edge of the window (microseconds, which both
+        // providers store exactly), outside it on both sides, and inside buckets.
+        private static List<DateTime> EdgeTimes()
+        {
+            TimeSpan micro = TimeSpan.FromTicks(10);
+            List<DateTime> times = new List<DateTime>();
+            for (int b = 0; b <= 6; b++)
+            {
+                DateTime edge = b < 6 ? _WindowStart.AddMinutes(7 * b) : _WindowEnd;
+                times.Add(edge - micro);
+                times.Add(edge);
+                times.Add(edge + micro);
+                if (b < 6) times.Add(edge.AddMinutes(3).AddTicks(4567890));
+            }
+            times.Add(_WindowStart.AddHours(-2));
+            times.Add(_WindowEnd.AddHours(2));
+            return times;
+        }
+
+        private static string Json(object value)
+        {
+            return JsonSerializer.Serialize(value);
+        }
+
+        private static Task<long> CountIndexesAsync(TempDatabase db, string[] names)
+        {
+            string list = String.Join(",", names.Select(n => "'" + n + "'"));
+            string sql = db.IsPostgres
+                ? "SELECT COUNT(*) FROM pg_indexes WHERE schemaname = current_schema() AND indexname IN (" + list + ")"
+                : "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name IN (" + list + ")";
+            return db.ScalarRawAsync(sql);
         }
 
         private static async Task<long> InsertOneMoreAsync(TempDatabase db)

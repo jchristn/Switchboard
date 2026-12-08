@@ -126,5 +126,14 @@ namespace Switchboard.Core.Client.Interfaces
         /// <param name="token">Cancellation token.</param>
         /// <returns>Failed request count.</returns>
         Task<long> CountFailedAsync(CancellationToken token = default);
+
+        /// <summary>
+        /// Add the records in the aggregator's window to it, counted per bucket by the database.
+        /// </summary>
+        /// <param name="aggregator">Aggregator whose window and interval define the buckets. Cannot be null.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Task.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when aggregator is null.</exception>
+        Task FillTimeSeriesAsync(Services.TimeSeriesAggregator aggregator, CancellationToken token = default);
     }
 }

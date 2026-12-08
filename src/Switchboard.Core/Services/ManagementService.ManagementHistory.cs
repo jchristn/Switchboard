@@ -196,14 +196,7 @@ namespace Switchboard.Core.Services
 
                 await SendTimeSeriesAsync(ctx, "distinctPrincipals", async (aggregator, token) =>
                 {
-                    ManagementHistoryEnumerationQuery rangeQuery = EnumerationPager.CreationOrder<ManagementHistoryEnumerationQuery>();
-                    rangeQuery.CreatedAfterUtc = aggregator.StartUtc;
-                    rangeQuery.CreatedBeforeUtc = aggregator.EndUtc;
-                    await foreach (ManagementHistoryRecord row in EnumerationPager.WalkAsync<ManagementHistoryEnumerationQuery, ManagementHistoryRecord>(
-                        _Client.ManagementHistory.EnumerateAsync, rangeQuery, token).ConfigureAwait(false))
-                    {
-                        aggregator.Add(row);
-                    }
+                    await _Client.ManagementHistory.FillTimeSeriesAsync(aggregator, token).ConfigureAwait(false);
 
                     ManagementHistoryStats window = await _Client.ManagementHistory.GetStatsAsync(aggregator.StartUtc, aggregator.EndUtc, token).ConfigureAwait(false);
                     return window.DistinctPrincipals;
@@ -212,8 +205,8 @@ namespace Switchboard.Core.Services
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
         }
 
-        // Management API usage (AN-52): calls in a window grouped by route group, route, or principal, streamed from
-        // the table one page at a time like the time series.
+        // Management API usage (AN-52): calls in a window grouped by route group, route, or principal. The database
+        // groups by route template (or principal) and result; route groups are derived from the templates.
         private async Task GetManagementHistoryBreakdownAsync(HttpContextBase ctx)
         {
             try
@@ -253,14 +246,7 @@ namespace Switchboard.Core.Services
                 if (start >= end) { await SendBadRequest(ctx, "'start' must be earlier than 'end'").ConfigureAwait(false); return; }
 
                 ManagementHistoryBreakdownAggregator aggregator = new ManagementHistoryBreakdownAggregator(groupBy, _AuthBasePath);
-                ManagementHistoryEnumerationQuery rangeQuery = EnumerationPager.CreationOrder<ManagementHistoryEnumerationQuery>();
-                rangeQuery.CreatedAfterUtc = start;
-                rangeQuery.CreatedBeforeUtc = end;
-                await foreach (ManagementHistoryRecord row in EnumerationPager.WalkAsync<ManagementHistoryEnumerationQuery, ManagementHistoryRecord>(
-                    _Client.ManagementHistory.EnumerateAsync, rangeQuery, ctx.Token).ConfigureAwait(false))
-                {
-                    aggregator.Add(row);
-                }
+                await _Client.ManagementHistory.FillBreakdownAsync(aggregator, start, end, ctx.Token).ConfigureAwait(false);
 
                 ManagementHistoryStats window = await _Client.ManagementHistory.GetStatsAsync(start, end, ctx.Token).ConfigureAwait(false);
                 await SendOk(ctx, new

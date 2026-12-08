@@ -94,6 +94,13 @@ namespace Switchboard.Core.Client.Implementations
             return await _Database.CountTcpSessionsByOutcomeAsync(token).ConfigureAwait(false);
         }
 
+        /// <inheritdoc />
+        public async Task FillTimeSeriesAsync(Services.TcpSessionTimeSeriesAggregator aggregator, CancellationToken token = default)
+        {
+            ArgumentNullException.ThrowIfNull(aggregator);
+            await _Database.FillTcpSessionTimeSeriesAsync(aggregator, token).ConfigureAwait(false);
+        }
+
         #endregion
     }
 }

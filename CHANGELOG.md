@@ -904,6 +904,31 @@ The management routes over the rollups ([ANALYTICS.md](ANALYTICS.md#rest-api)); 
   `V7Int_Storage` (exact counts in small chunks, sizes and rates against the tables, unknown tables refused, the
   cache, and the route with a read-only credential), on SQLite and PostgreSQL.
 
+#### History and analytics query performance
+
+- **Time series in the database.** `/history/timeseries`, `/tcp-sessions/timeseries`, and
+  `/management-history/timeseries` read one aggregate per bucket from the database instead of paging every row of
+  the window into memory, which re-ran a count and a sort per page. On a copy of a 1.1 GB review database (1.0
+  million request history rows, 381,000 TCP sessions in a day), a day of request history took 192 s on SQLite and
+  155 s on PostgreSQL, now 46 ms and 33 ms; a day of TCP sessions took 11 to 13 s and 18 s, now 207 ms and 148 ms.
+  The answers are unchanged (compared field by field against the previous build on both databases).
+  `/management-history/breakdown` groups in the database too, and `/history/stats` counts failures with one
+  `COUNT` (454 ms to 14 ms on SQLite).
+- **Indexes.** The history tables get composite indexes that end in the sort's tie-break column, so a filtered,
+  newest-first page reads 25 rows from an index instead of sorting every match: `request_history` by time (covering
+  the time series), success, endpoint, origin, listener, and path; `tcp_session_history` by close time, listener,
+  TCP endpoint, origin, outcome, close reason, and client; `management_history` by time, principal, and route; and
+  `analytics_slow_requests` by created time and total time. The single-column indexes they replace are dropped.
+  Both are guarded, idempotent startup steps on SQLite and PostgreSQL; building them on the copy above took about
+  5 s on SQLite and 4 s on PostgreSQL, once. A failed-requests page went from 610 ms to 12 ms on SQLite.
+- **Dashboard.** Identical GETs in flight are sent once and shared (each caller gets its own copy), so KPI tiles
+  and charts that ask for the same series no longer queue behind each other on the browser's few connections to
+  the server. Request History and the Overview, which waited about 10.5 s for their charts on that copy, load in
+  under 0.3 s; every Analytics view loads in under 0.5 s.
+- **Tests.** `V7Unit_History`: `TimeSeriesQueryMatchesRows`, `ManagementQueriesMatchRows`, and
+  `TcpTimeSeriesQueryMatchesRows` (database results equal the per-row results at bucket edges and in a window
+  that is not aligned), and `QueryIndexesIdempotent` (both providers).
+
 ## Current Version
 
 v6.0.1

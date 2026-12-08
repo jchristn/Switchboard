@@ -150,11 +150,14 @@ namespace Switchboard.Core.Client.Implementations
         /// <inheritdoc />
         public async Task<long> CountFailedAsync(CancellationToken token = default)
         {
-            RequestHistoryEnumerationQuery query = new RequestHistoryEnumerationQuery();
-            query.Success = false;
-            query.MaxResults = 1;
-            EnumerationResult<RequestHistory> page = await _Database.EnumerateAsync<RequestHistory>(query, token).ConfigureAwait(false);
-            return page.TotalRecords;
+            return await _Database.CountRequestHistoryAsync(false, token).ConfigureAwait(false);
+        }
+
+        /// <inheritdoc />
+        public async Task FillTimeSeriesAsync(Services.TimeSeriesAggregator aggregator, CancellationToken token = default)
+        {
+            ArgumentNullException.ThrowIfNull(aggregator);
+            await _Database.FillRequestHistoryTimeSeriesAsync(aggregator, token).ConfigureAwait(false);
         }
 
         #endregion

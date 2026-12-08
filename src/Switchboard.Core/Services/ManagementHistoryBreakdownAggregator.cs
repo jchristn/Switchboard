@@ -159,10 +159,26 @@ namespace Switchboard.Core.Services
         public void Add(ManagementHistoryRecord? record)
         {
             if (record == null) return;
+            AddGroup(record.RouteTemplate, record.Principal, record.Success, 1, record.DurationMs, record.TimestampUtc);
+        }
+
+        /// <summary>
+        /// Add a group of calls counted by the database that share a route template, a principal, and a result.
+        /// Equivalent to calling <see cref="Add"/> for each of them. A count below 1 is ignored.
+        /// </summary>
+        /// <param name="routeTemplate">Route template of the calls; may be null.</param>
+        /// <param name="principal">Principal of the calls; null or empty for unauthenticated calls.</param>
+        /// <param name="success">Whether the calls succeeded.</param>
+        /// <param name="count">Calls in the group.</param>
+        /// <param name="durationSumMs">Summed duration of the calls in milliseconds.</param>
+        /// <param name="lastUtc">Time of the latest call in the group; may be null.</param>
+        public void AddGroup(string? routeTemplate, string? principal, bool success, long count, double durationSumMs, DateTime? lastUtc)
+        {
+            if (count < 1) return;
             string key;
-            if (GroupBy == GroupByRouteGroup) key = RouteGroupOf(record.RouteTemplate, _BasePath);
-            else if (GroupBy == GroupByRoute) key = record.RouteTemplate;
-            else key = String.IsNullOrEmpty(record.Principal) ? NoneKey : record.Principal;
+            if (GroupBy == GroupByRouteGroup) key = RouteGroupOf(routeTemplate, _BasePath);
+            else if (GroupBy == GroupByRoute) key = routeTemplate ?? "";
+            else key = String.IsNullOrEmpty(principal) ? NoneKey : principal;
 
             if (!_Rows.TryGetValue(key, out ManagementHistoryBreakdownRow? row))
             {
@@ -171,14 +187,14 @@ namespace Switchboard.Core.Services
                 _DurationSums[key] = 0;
             }
 
-            row.Total++;
-            if (record.Success) row.Success++;
-            else row.Failure++;
-            _DurationSums[key] += record.DurationMs;
-            if (row.LastUtc == null || record.TimestampUtc > row.LastUtc.Value) row.LastUtc = record.TimestampUtc;
+            row.Total += count;
+            if (success) row.Success += count;
+            else row.Failure += count;
+            _DurationSums[key] += durationSumMs;
+            if (lastUtc.HasValue && (row.LastUtc == null || lastUtc.Value > row.LastUtc.Value)) row.LastUtc = lastUtc.Value;
 
-            _Total++;
-            if (!record.Success) _Failure++;
+            _Total += count;
+            if (!success) _Failure += count;
         }
 
         /// <summary>
