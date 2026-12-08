@@ -620,24 +620,29 @@ locales are merged. Waves follow the rank: wave A is rank 1 to 22, wave B rank 2
 AN-65 (connection setup time) and AN-69 (TCP Sessions tab) are pulled into wave A at the maintainer's request
 (2026-12-07), whatever their rank. Wave C items are candidates: confirm each with the maintainer before starting.
 
-- [ ] AN-01 Requests by listener (total 18).
-- [ ] AN-02 Requests by protocol (total 17).
-- [ ] AN-07 Error rate over time (total 17).
-- [ ] AN-64 Time to first byte (total 17).
+
+Log:
+
+- 2026-12-07: Wave A HTTP surfaces (v7-an-wave-a-http 5d19b6d, merged 1e39fbe): AN-01, AN-02, AN-07, AN-06, AN-08, AN-64, AN-65 (HTTP side), AN-09, AN-67, and AN-14 on every chart; panels in `dashboard/src/components/analytics/panels/`; verified against a real server; dashboard tests 643/643. Server gaps for AN-65: `clientTls` and `clientFirstRequest` not recorded; origin TLS timed only on own-TLS clients.
+
+- [x] AN-01 Requests by listener (total 18).
+- [x] AN-02 Requests by protocol (total 17).
+- [x] AN-07 Error rate over time (total 17).
+- [x] AN-64 Time to first byte (total 17).
 - [ ] AN-03 Listener KPI strip on Overview (total 17).
 - [ ] AN-04 Live connections per listener (total 17).
 - [ ] AN-05 TCP connection activity by outcome (total 17).
 - [ ] AN-66 TCP KPI tiles (total 17).
-- [ ] AN-67 HTTP KPI tiles (total 17).
-- [ ] AN-08 Latency percentiles (total 16).
-- [ ] AN-06 Status code breakdown (total 16).
-- [ ] AN-09 Throughput by listener and protocol (total 16).
+- [x] AN-67 HTTP KPI tiles (total 17).
+- [x] AN-08 Latency percentiles (total 16).
+- [x] AN-06 Status code breakdown (total 16).
+- [x] AN-09 Throughput by listener and protocol (total 16).
 - [ ] AN-10 Top endpoints table (total 16).
 - [ ] AN-11 Origin load distribution (total 16).
 - [ ] AN-12 Endpoint detail Analytics tab (total 16).
 - [ ] AN-13 Origin detail Analytics tab (total 16).
 - [ ] AN-68 Concurrent connections over time (total 16).
-- [ ] AN-14 Chart click-through to request history (total 16).
+- [x] AN-14 Chart click-through to request history (total 16).
 - [ ] AN-15 TCP throughput in both directions (total 16).
 - [ ] AN-18 Origin health timeline (total 15).
 - [ ] AN-17 Connection churn and peak (total 15).
