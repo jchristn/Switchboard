@@ -10,7 +10,6 @@ namespace Test.Shared
     using System.Text.Json.Nodes;
     using System.Threading.Tasks;
 
-    using Microsoft.Data.Sqlite;
     using Switchboard.Core;
     using Switchboard.Core.Database;
     using Switchboard.Core.Models;
@@ -79,7 +78,7 @@ namespace Test.Shared
         #region Public-Methods
 
         /// <summary>
-        /// Network-free enumeration suite over temporary SQLite databases.
+        /// Network-free enumeration suite over temporary databases on the selected provider.
         /// </summary>
         /// <returns>Suite descriptor.</returns>
         public static TestSuiteDescriptor UnitSuite()
@@ -845,7 +844,7 @@ namespace Test.Shared
                     finally
                     {
                         await db.DisposeAsync().ConfigureAwait(false);
-                        SqliteConnection.ClearAllPools();
+                        TestDatabaseLease.ClearPools();
                     }
                 });
         }

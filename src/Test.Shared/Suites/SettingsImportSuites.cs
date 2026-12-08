@@ -2,7 +2,6 @@ namespace Test.Shared
 {
     using System;
     using System.Collections.Generic;
-    using System.IO;
     using System.Linq;
     using System.Threading;
     using System.Threading.Tasks;
@@ -19,7 +18,7 @@ namespace Test.Shared
     using WatsonWebserver.Core;
 
     /// <summary>
-    /// Exercises <see cref="SettingsImportService"/> against fresh temporary SQLite databases.
+    /// Exercises <see cref="SettingsImportService"/> against fresh temporary databases on the selected provider.
     /// Each case is fully self-contained (its own database) so it can run in any order or runner.
     /// </summary>
     public static class SettingsImportSuites
@@ -521,21 +520,21 @@ namespace Test.Shared
 
         private sealed class ImportContext
         {
-            public string DbPath { get; private set; } = string.Empty;
+            public TestDatabaseLease Lease { get; private set; } = null!;
             public IDatabaseDriver Driver { get; private set; } = null!;
             public SwitchboardClient Client { get; private set; } = null!;
             public SwitchboardSettings Settings { get; private set; } = null!;
 
             public static async Task<ImportContext> CreateAsync(CancellationToken token)
             {
-                string dbPath = Path.Combine(Path.GetTempPath(), "switchboard_test_" + Guid.NewGuid().ToString("N") + ".db");
-                IDatabaseDriver driver = DatabaseDriverFactory.Create(DatabaseTypeEnum.Sqlite, "Data Source=" + dbPath);
+                TestDatabaseLease lease = await TestDatabaseLease.CreateAsync(null, token).ConfigureAwait(false);
+                IDatabaseDriver driver = lease.CreateDriver();
                 await driver.OpenAsync(token).ConfigureAwait(false);
                 await driver.InitializeSchemaAsync(token).ConfigureAwait(false);
 
                 return new ImportContext
                 {
-                    DbPath = dbPath,
+                    Lease = lease,
                     Driver = driver,
                     Client = new SwitchboardClient(driver),
                     Settings = new SwitchboardSettings()
@@ -563,14 +562,7 @@ namespace Test.Shared
                     // ignore
                 }
 
-                try
-                {
-                    if (File.Exists(DbPath)) File.Delete(DbPath);
-                }
-                catch (Exception)
-                {
-                    // best-effort
-                }
+                Lease?.Dispose();
             }
         }
     }

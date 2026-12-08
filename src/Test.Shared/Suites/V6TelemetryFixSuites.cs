@@ -58,7 +58,7 @@ namespace Test.Shared
         #region Public-Members
 
         /// <summary>
-        /// Network-free suites (instrument shapes, reason classification, origin log-flag persistence on a temp SQLite file).
+        /// Network-free suites (instrument shapes, reason classification, origin log-flag persistence on a temporary database).
         /// </summary>
         public static IReadOnlyList<TestSuiteDescriptor> Unit
         {
