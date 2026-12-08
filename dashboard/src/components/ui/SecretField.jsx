@@ -5,6 +5,7 @@ import { Eye, EyeOff } from './Icons';
 import CopyButton from './CopyButton';
 import './PasswordInput.css';
 import './SecretField.css';
+import Tooltip from './Tooltip';
 
 // Read-only secret (bearer token, temporary password) with show/hide and copy. Masked by default unless
 // `initiallyShown`; copying always copies the real value.
@@ -26,17 +27,18 @@ export default function SecretField({ id, value, title, copyTip, initiallyShown 
           spellCheck={false}
           onFocus={(e) => e.target.select()}
         />
-        <button
-          type="button"
-          className="sb-password__toggle"
-          onClick={() => setShown((v) => !v)}
-          aria-label={shown ? t('secret.hide') : t('secret.show')}
-          aria-pressed={shown}
-          aria-controls={id}
-          title={shown ? t('secret.hideTip') : t('secret.showTip')}
-        >
-          {shown ? <EyeOff size={18} /> : <Eye size={18} />}
-        </button>
+        <Tooltip tip={shown ? t('secret.hideTip') : t('secret.showTip')}>
+          <button
+            type="button"
+            className="sb-password__toggle"
+            onClick={() => setShown((v) => !v)}
+            aria-label={shown ? t('secret.hide') : t('secret.show')}
+            aria-pressed={shown}
+            aria-controls={id}
+          >
+            {shown ? <EyeOff size={18} /> : <Eye size={18} />}
+          </button>
+        </Tooltip>
       </div>
       <CopyButton value={value || ''} title={copyTip} />
     </div>

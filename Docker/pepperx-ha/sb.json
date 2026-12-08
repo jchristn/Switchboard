@@ -1,0 +1,375 @@
+{
+  "Logging": {
+    "LogDirectory": "./logs/",
+    "LogFilename": "switchboard.log",
+    "ConsoleLogging": true,
+    "MinimumSeverity": 1
+  },
+  "Database": {
+    "Type": "Postgres",
+    "Hostname": "postgres",
+    "Port": 5432,
+    "DatabaseName": "switchboard",
+    "Username": "switchboard",
+    "Password": "switchboard",
+    "Ssl": false,
+    "TrustServerCertificate": false
+  },
+  "Management": {
+    "Enable": true,
+    "Hostname": "*",
+    "Port": 9000,
+    "Ssl": {
+      "Enable": false
+    },
+    "BasePath": "/_sb/v1.0/",
+    "AdminToken": "sbadmin",
+    "RequireAuthentication": true,
+    "SessionLifetimeMinutes": 480,
+    "SecretEncryptionKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+  },
+  "Listeners": {
+    "Http": [
+      {
+        "Id": "rest",
+        "Hostname": "*",
+        "Port": 8000,
+        "Ssl": {
+          "Enable": false
+        }
+      },
+      {
+        "Id": "s3",
+        "Hostname": "*",
+        "Port": 8001,
+        "Ssl": {
+          "Enable": false
+        }
+      },
+      {
+        "Id": "ws",
+        "Hostname": "*",
+        "Port": 8002,
+        "Ssl": {
+          "Enable": false
+        }
+      },
+      {
+        "Id": "mcp",
+        "Hostname": "*",
+        "Port": 8003,
+        "Ssl": {
+          "Enable": false
+        }
+      }
+    ],
+    "Tcp": [
+      {
+        "Id": "mcp-tcp",
+        "IpAddress": "0.0.0.0",
+        "Port": 8004,
+        "MaxConnections": 10000,
+        "KeepAlive": true
+      },
+      {
+        "Id": "resp",
+        "IpAddress": "0.0.0.0",
+        "Port": 6379,
+        "MaxConnections": 10000,
+        "KeepAlive": true
+      }
+    ]
+  },
+  "Origins": [
+    {
+      "Identifier": "pepperx-rest",
+      "Name": "PepperX REST",
+      "Type": "Http",
+      "Hostname": "node",
+      "Port": 8000,
+      "HealthCheckMethod": "GET",
+      "HealthCheckUrl": "/v1.0/api/health",
+      "HealthCheckIntervalMs": 2000,
+      "UnhealthyThreshold": 2,
+      "HealthyThreshold": 2,
+      "Labels": {
+        "surface": "rest"
+      },
+      "MaxParallelRequests": 256,
+      "RateLimitRequestsThreshold": 1024,
+      "Connection": {
+        "DnsRefreshSeconds": 5,
+        "ExpandAddresses": true
+      }
+    },
+    {
+      "Identifier": "pepperx-s3",
+      "Name": "PepperX S3",
+      "Type": "Http",
+      "Hostname": "node",
+      "Port": 8001,
+      "HealthFrom": "pepperx-rest",
+      "Labels": {
+        "surface": "s3"
+      },
+      "MaxParallelRequests": 256,
+      "RateLimitRequestsThreshold": 1024,
+      "Connection": {
+        "DnsRefreshSeconds": 5,
+        "ExpandAddresses": true
+      }
+    },
+    {
+      "Identifier": "pepperx-ws",
+      "Name": "PepperX WebSockets",
+      "Type": "Http",
+      "Hostname": "node",
+      "Port": 8002,
+      "HealthFrom": "pepperx-rest",
+      "Labels": {
+        "surface": "ws"
+      },
+      "MaxParallelRequests": 256,
+      "RateLimitRequestsThreshold": 1024,
+      "Connection": {
+        "DnsRefreshSeconds": 5,
+        "ExpandAddresses": true
+      }
+    },
+    {
+      "Identifier": "pepperx-mcp",
+      "Name": "PepperX MCP over HTTP",
+      "Type": "Http",
+      "Hostname": "node",
+      "Port": 8003,
+      "HealthFrom": "pepperx-rest",
+      "Labels": {
+        "surface": "mcp"
+      },
+      "MaxParallelRequests": 256,
+      "RateLimitRequestsThreshold": 1024,
+      "Connection": {
+        "DnsRefreshSeconds": 5,
+        "ExpandAddresses": true
+      }
+    },
+    {
+      "Identifier": "pepperx-mcp-tcp",
+      "Name": "PepperX MCP over TCP",
+      "Type": "Tcp",
+      "Hostname": "node",
+      "Port": 8004,
+      "HealthFrom": "pepperx-rest",
+      "Labels": {
+        "surface": "mcp_tcp"
+      },
+      "Connection": {
+        "DnsRefreshSeconds": 5,
+        "ExpandAddresses": true
+      }
+    },
+    {
+      "Identifier": "pepperx-resp",
+      "Name": "PepperX RESP",
+      "Type": "Tcp",
+      "Hostname": "node",
+      "Port": 6379,
+      "HealthFrom": "pepperx-rest",
+      "Labels": {
+        "surface": "resp"
+      },
+      "Connection": {
+        "DnsRefreshSeconds": 5,
+        "ExpandAddresses": true
+      }
+    }
+  ],
+  "Endpoints": [
+    {
+      "Identifier": "pepperx-rest",
+      "Name": "PepperX REST",
+      "Listeners": [
+        "rest"
+      ],
+      "Unauthenticated": {
+        "ParameterizedUrls": {
+          "GET": [
+            "/{*path}"
+          ],
+          "HEAD": [
+            "/{*path}"
+          ],
+          "POST": [
+            "/{*path}"
+          ],
+          "PUT": [
+            "/{*path}"
+          ],
+          "DELETE": [
+            "/{*path}"
+          ]
+        }
+      },
+      "OriginServers": [
+        "pepperx-rest"
+      ],
+      "LoadBalancing": "RoundRobin",
+      "MaxRetries": 1,
+      "MaxRequestBodySize": 0,
+      "Timeouts": {
+        "IdleTimeoutMs": 60000
+      }
+    },
+    {
+      "Identifier": "pepperx-s3",
+      "Name": "PepperX S3",
+      "Listeners": [
+        "s3"
+      ],
+      "Unauthenticated": {
+        "ParameterizedUrls": {
+          "GET": [
+            "/{*path}"
+          ],
+          "HEAD": [
+            "/{*path}"
+          ],
+          "PUT": [
+            "/{*path}"
+          ],
+          "POST": [
+            "/{*path}"
+          ],
+          "DELETE": [
+            "/{*path}"
+          ]
+        }
+      },
+      "OriginServers": [
+        "pepperx-s3"
+      ],
+      "LoadBalancing": "RoundRobin",
+      "MaxRetries": 1,
+      "MaxRequestBodySize": 0,
+      "Timeouts": {
+        "IdleTimeoutMs": 60000
+      }
+    },
+    {
+      "Identifier": "pepperx-ws",
+      "Name": "PepperX WebSockets",
+      "Listeners": [
+        "ws"
+      ],
+      "Unauthenticated": {
+        "ParameterizedUrls": {
+          "GET": [
+            "/{*path}"
+          ]
+        }
+      },
+      "OriginServers": [
+        "pepperx-ws"
+      ],
+      "LoadBalancing": "RoundRobin",
+      "MaxRetries": 1
+    },
+    {
+      "Identifier": "pepperx-mcp",
+      "Name": "PepperX MCP over HTTP",
+      "Listeners": [
+        "mcp"
+      ],
+      "Unauthenticated": {
+        "ParameterizedUrls": {
+          "GET": [
+            "/{*path}"
+          ],
+          "POST": [
+            "/{*path}"
+          ],
+          "DELETE": [
+            "/{*path}"
+          ]
+        }
+      },
+      "OriginServers": [
+        "pepperx-mcp"
+      ],
+      "LoadBalancing": "RoundRobin",
+      "MaxRetries": 1,
+      "Affinity": {
+        "KeySource": "Header",
+        "KeyName": "MCP-Session-Id",
+        "LearnFromResponseHeader": "MCP-Session-Id",
+        "LearnedTtlSeconds": 3600
+      }
+    }
+  ],
+  "TcpEndpoints": [
+    {
+      "Identifier": "pepperx-resp",
+      "Name": "PepperX RESP",
+      "Listener": "resp",
+      "OriginServers": [
+        "pepperx-resp"
+      ],
+      "LoadBalancing": "LeastConnections",
+      "ConnectTimeoutMs": 5000,
+      "IdleTimeoutMs": 0,
+      "DrainTimeoutMs": 300000,
+      "ProxyProtocol": "None"
+    },
+    {
+      "Identifier": "pepperx-mcp-tcp",
+      "Name": "PepperX MCP over TCP",
+      "Listener": "mcp-tcp",
+      "OriginServers": [
+        "pepperx-mcp-tcp"
+      ],
+      "LoadBalancing": "LeastConnections",
+      "ConnectTimeoutMs": 5000,
+      "IdleTimeoutMs": 0,
+      "DrainTimeoutMs": 300000,
+      "ProxyProtocol": "None"
+    }
+  ],
+  "RequestHistory": {
+    "Enable": true,
+    "CaptureRequestBody": false,
+    "CaptureResponseBody": false,
+    "CaptureRequestHeaders": false,
+    "CaptureResponseHeaders": false,
+    "RetentionDays": 1,
+    "MaxRecords": 100000,
+    "CleanupIntervalSeconds": 3600
+  },
+  "Shutdown": {
+    "ReadinessGraceMs": 0,
+    "DrainTimeoutMs": 10000
+  },
+  "Telemetry": {
+    "Enable": true,
+    "ServiceName": "switchboard",
+    "GrafanaUrl": "http://localhost:3001",
+    "Metrics": {
+      "Enable": true,
+      "ExportIntervalMs": 15000
+    },
+    "Traces": {
+      "Enable": true,
+      "SamplingRatio": 1.0,
+      "PropagateToOrigin": true
+    },
+    "Logs": {
+      "Enable": true,
+      "MinimumSeverity": 1
+    },
+    "Otlp": {
+      "Endpoint": "http://otel-collector:4317",
+      "Protocol": "grpc",
+      "TimeoutMs": 10000,
+      "Headers": null
+    }
+  }
+}

@@ -44,6 +44,28 @@ namespace Switchboard.Core.Policies
         }
 
         /// <summary>
+        /// When true, the origin's hostname is resolved every <see cref="DnsRefreshSeconds"/> (once, plus on each change
+        /// of the hostname, when that is 0) and each A and AAAA address becomes a virtual instance named
+        /// <c>origin@address</c>, with its own health checks, passive ejection, drain state, and connection counts.
+        /// Endpoints that list the origin balance across its instances; each instance connects to its own address
+        /// while <c>Host</c> and TLS still use the hostname. An address that leaves DNS drains (no new requests,
+        /// requests in flight finish) and is removed once idle; a new address joins and ramps up with
+        /// <c>SlowStartMs</c>. Instances are never stored. Default is false. Not used with <c>Protocol</c>
+        /// <c>Http3</c> (QUIC resolves the hostname itself).
+        /// </summary>
+        public bool ExpandAddresses { get; set; } = false;
+
+        /// <summary>
+        /// The most addresses turned into instances when <see cref="ExpandAddresses"/> is true; the lowest addresses
+        /// in ordinal order are kept. Default is 64. Minimum is 1. Maximum is 1,024.
+        /// </summary>
+        public int MaxAddresses
+        {
+            get => _MaxAddresses;
+            set => _MaxAddresses = Math.Clamp(value, 1, 1024);
+        }
+
+        /// <summary>
         /// HTTP version used for requests to the origin. Default is <see cref="OriginProtocolEnum.Http11"/>.
         /// </summary>
         public OriginProtocolEnum Protocol { get; set; } = OriginProtocolEnum.Http11;
@@ -73,6 +95,7 @@ namespace Switchboard.Core.Policies
         private int _DnsRefreshSeconds = 300;
         private int _IdleConnectionSeconds = 90;
         private int _MaxConnections = 0;
+        private int _MaxAddresses = 64;
 
         #endregion
 

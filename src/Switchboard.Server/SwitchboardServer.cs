@@ -4,12 +4,14 @@
     using System.Collections.Generic;
     using System.IO;
     using System.Reflection;
+    using System.Runtime.InteropServices;
     using System.Runtime.Loader;
     using System.Threading;
     using System.Threading.Tasks;
     using SerializationHelper;
     using Switchboard.Core;
     using Switchboard.Core.Services;
+    using Switchboard.Core.Settings;
     using SyslogLogging;
     using WatsonWebserver;
     using WatsonWebserver.Core;
@@ -47,7 +49,21 @@
             ParseArguments(args);
             InitializeSettings();
 
-            using (_Switchboard = new SwitchboardDaemon(_Settings))
+            // An invalid listener or management configuration stops startup. Report it on one line and exit with a
+            // non-zero code instead of an unhandled exception and stack trace.
+            SwitchboardDaemon daemon;
+            try
+            {
+                daemon = new SwitchboardDaemon(_Settings);
+            }
+            catch (ListenerConfigurationException e)
+            {
+                Console.Error.WriteLine("Switchboard could not start: " + e.Message);
+                Environment.ExitCode = 1;
+                return;
+            }
+
+            using (_Switchboard = daemon)
             {
                 EventWaitHandle waitHandle = new EventWaitHandle(false, EventResetMode.AutoReset);
                 AssemblyLoadContext.Default.Unloading += (ctx) => waitHandle.Set();
@@ -57,12 +73,34 @@
                     eventArgs.Cancel = true;
                 };
 
+                // SIGTERM (docker stop, Kubernetes, systemd) would end the process as soon as the handlers return.
+                // Cancel the default action so Main can drain first: readiness reports not ready, the listeners keep
+                // serving for Shutdown.ReadinessGraceMs, then requests in flight get Shutdown.DrainTimeoutMs.
+                List<PosixSignalRegistration> signals = new List<PosixSignalRegistration>();
+                foreach (PosixSignal signal in new[] { PosixSignal.SIGTERM })
+                {
+                    try
+                    {
+                        signals.Add(PosixSignalRegistration.Create(signal, (context) =>
+                        {
+                            context.Cancel = true;
+                            waitHandle.Set();
+                        }));
+                    }
+                    catch (PlatformNotSupportedException)
+                    {
+                    }
+                }
+
                 bool waitHandleSignal = false;
                 do
                 {
                     waitHandleSignal = waitHandle.WaitOne(1000);
                 }
                 while (!waitHandleSignal);
+
+                await _Switchboard.StopAsync(CancellationToken.None).ConfigureAwait(false);
+                foreach (PosixSignalRegistration registration in signals) registration.Dispose();
             }
         }
 
@@ -112,8 +150,10 @@
                 Console.WriteLine("Settings file " + Constants.SettingsFile + " does not exist, creating");
                 _Settings = new SwitchboardSettings();
 
-                _Settings.Webserver.Port = 8000;
-                _Settings.Webserver.Ssl.Enable = false;
+                // Gateway traffic on port 8000, the management API and dashboard backend on port 9000.
+                _Settings.Listeners.Http.Add(new Switchboard.Core.Settings.HttpListenerSettings("default", "localhost", 8000));
+                _Settings.Management.Hostname = "localhost";
+                _Settings.Management.Port = 9000;
 
                 _Settings.Database.Type = Core.Database.DatabaseTypeEnum.Sqlite;
                 _Settings.Database.Filename = "sb.db";

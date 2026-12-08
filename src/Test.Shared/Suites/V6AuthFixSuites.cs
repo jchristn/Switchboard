@@ -888,7 +888,7 @@ namespace Test.Shared
                     string dir = Path.Combine(Path.GetTempPath(), "sb_reveal_restart_" + Guid.NewGuid().ToString("N"));
                     Directory.CreateDirectory(dir);
                     string settingsPath = Path.Combine(dir, "sb.json");
-                    string dbPath = Path.Combine(dir, "sb.db");
+                    TestDatabaseLease database = await TestDatabaseLease.CreateAsync(Path.Combine(dir, "sb.db")).ConfigureAwait(false);
                     File.WriteAllText(settingsPath, "{\n  \"Management\": {\n    \"Enable\": true\n  }\n}");
                     string originalSettingsFile = Constants.SettingsFile;
                     try
@@ -897,7 +897,7 @@ namespace Test.Shared
                         string guid;
                         string token;
 
-                        ProxyHarness first = new ProxyHarness(new List<string> { "Server 1" }, enableManagement: true, configure: x => x.Database.Filename = dbPath);
+                        ProxyHarness first = new ProxyHarness(new List<string> { "Server 1" }, enableManagement: true, database: database);
                         try
                         {
                             await first.StartAsync().ConfigureAwait(false);
@@ -916,9 +916,8 @@ namespace Test.Shared
 
                         ProxyHarness second = new ProxyHarness(new List<string> { "Server 1" }, enableManagement: true, configure: x =>
                         {
-                            x.Database.Filename = dbPath;
                             x.Management.SecretEncryptionKey = key;
-                        });
+                        }, database: database);
                         try
                         {
                             await second.StartAsync().ConfigureAwait(false);
@@ -935,6 +934,7 @@ namespace Test.Shared
                     finally
                     {
                         Constants.SettingsFile = originalSettingsFile;
+                        database.Dispose();
                         try { Directory.Delete(dir, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
                     }
                 })
@@ -1016,7 +1016,7 @@ namespace Test.Shared
 
         private static async Task<Response> Send(ProxyHarness h, string method, string path, string? body, params string[] headers)
         {
-            using (HttpRequestMessage req = new HttpRequestMessage(new HttpMethod(method), h.Url(path)))
+            using (HttpRequestMessage req = new HttpRequestMessage(new HttpMethod(method), h.UrlForPath(path)))
             {
                 for (int i = 0; i + 1 < headers.Length; i += 2)
                     req.Headers.TryAddWithoutValidation(headers[i], headers[i + 1]);

@@ -6,8 +6,7 @@ import { useApp } from '../../context/AppContext';
 import { useFormatters } from '../../hooks/useFormatters';
 import {
   PageHeader,
-  DataTable,
-  TablePagination,
+  ServerDataTable,
   ActionMenu,
   entityActions,
   JsonViewerModal,
@@ -30,6 +29,8 @@ import { useServerTable } from '../../hooks/useServerTable';
 import { parseStatusFilter } from '../../utils/statusFilter';
 import { summarizeBuckets } from '../../utils/timeseries';
 import { endpointLookup, originLookup } from '../../utils/lookups';
+import { MAX_RESULTS_CEILING } from '../../utils/enumeration';
+import { historyWindow } from '../../utils/analytics';
 
 const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
 
@@ -44,6 +45,7 @@ const EMPTY_FILTERS = {
   failedOnly: false,
   endpoint: '',
   origin: '',
+  listener: '',
 };
 
 // Typed text (status grammar, path) waits for a pause before it becomes a server request.
@@ -71,6 +73,7 @@ export function historyQueryFilters(filters) {
     success: filters.failedOnly ? false : undefined,
     endpoint: filters.endpoint || undefined,
     origin: filters.origin || undefined,
+    listener: String(filters.listener || '').trim() || undefined,
     search: String(filters.path || '').trim() || undefined,
     createdAfterUtc: localInputToIso(filters.from),
     createdBeforeUtc: localInputToIso(filters.to),
@@ -95,15 +98,54 @@ function localInputToIso(value) {
   return new Date(ms).toISOString();
 }
 
-function HistoryView() {
+/**
+ * The filters and chart range a link opens Request History with. Analytics click-through (AN-14) and the old
+ * `/dashboard/history` address both pass them in the query string: `listener`, `endpoint`, `origin`, `status`
+ * (statusFilter grammar), `failed=1`, a custom window as `from` and `to` (ISO 8601), or a preset `range`.
+ */
+export function historyStateFromSearch(searchParams, nowMs = Date.now()) {
+  const single = (name) => {
+    const values = String(searchParams.get(name) || '')
+      .split(',')
+      .map((value) => value.trim())
+      .filter(Boolean);
+    return values.length === 1 ? values[0] : '';
+  };
+  const filters = {
+    ...EMPTY_FILTERS,
+    failedOnly: searchParams.get('failed') === '1',
+    listener: single('listener'),
+    endpoint: single('endpoint'),
+    origin: single('origin'),
+    status: String(searchParams.get('status') || '').trim(),
+  };
+  let rangeId = TIME_RANGES[String(searchParams.get('range') || '').toLowerCase()] ? String(searchParams.get('range')).toLowerCase() : 'hour';
+  if (searchParams.get('from') && searchParams.get('to')) {
+    const win = historyWindow(searchParams, nowMs);
+    if (win) {
+      filters.from = toLocalInputValue(win.fromMs);
+      filters.to = toLocalInputValue(win.toMs);
+      // The chart shows the narrowest range that still reaches back to the window's start.
+      rangeId = Object.keys(TIME_RANGES).find((id) => nowMs - TIME_RANGES[id].windowMs <= win.fromMs) || 'month';
+    }
+  }
+  return { filters, rangeId };
+}
+
+/**
+ * Request History. On its own it has a page header; inside Analytics (`embedded`, AD6) the Analytics page header
+ * and toolbar sit above it instead.
+ */
+function HistoryView({ embedded = false }) {
   const { t } = useTranslation();
   const fmt = useFormatters();
   const { apiClient } = useAuth();
   const { showSuccess, showError } = useApp();
   const [searchParams] = useSearchParams();
+  const [initial] = useState(() => historyStateFromSearch(searchParams));
 
   // Chart state.
-  const [rangeId, setRangeId] = useState('hour');
+  const [rangeId, setRangeId] = useState(initial.rangeId);
   const [timeseries, setTimeseries] = useState([]);
   const [chartLoading, setChartLoading] = useState(true);
   // The "now" the loaded series was fetched for; the chart draws exactly that window.
@@ -112,20 +154,37 @@ function HistoryView() {
   // KPI stats.
   const [stats, setStats] = useState(null);
 
-  // Filters — `?failed=1` presets the failed-only toggle.
-  const [filters, setFilters] = useState(() => ({
-    ...EMPTY_FILTERS,
-    failedOnly: searchParams.get('failed') === '1',
-  }));
+  // Filters, seeded from the address (`?failed=1`, Analytics click-through filters and window).
+  const [filters, setFilters] = useState(initial.filters);
   const endpoints = useMemo(() => endpointLookup(apiClient), [apiClient]);
   const origins = useMemo(() => originLookup(apiClient), [apiClient]);
+
+  // HTTP listener IDs for the listener filter (GET /listeners). Null when they cannot be read; the filter is
+  // then a text box for a typed listener ID.
+  const [listenerIds, setListenerIds] = useState(null);
+  useEffect(() => {
+    let cancelled = false;
+    Promise.resolve(apiClient.enumerateListeners ? apiClient.enumerateListeners({ maxResults: MAX_RESULTS_CEILING }) : null)
+      .then((result) => {
+        if (cancelled) return;
+        const objects = Array.isArray(result?.objects) ? result.objects : null;
+        setListenerIds(objects ? objects.filter((l) => l && l.id && l.type === 'Http').map((l) => l.id) : null);
+      })
+      .catch(() => {
+        if (!cancelled) setListenerIds(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [apiClient]);
 
   // Table state: one server page at a time, every filter applied by the server.
   const debouncedStatus = useDebounced(filters.status);
   const debouncedPath = useDebounced(filters.path);
+  const debouncedListener = useDebounced(filters.listener);
   const queryFilters = useMemo(
-    () => historyQueryFilters({ ...filters, status: debouncedStatus, path: debouncedPath }),
-    [filters, debouncedStatus, debouncedPath]
+    () => historyQueryFilters({ ...filters, status: debouncedStatus, path: debouncedPath, listener: debouncedListener }),
+    [filters, debouncedStatus, debouncedPath, debouncedListener]
   );
   const table = useServerTable({
     tableKey: 'history',
@@ -150,7 +209,8 @@ function HistoryView() {
           filters.to ||
           filters.failedOnly ||
           filters.endpoint ||
-          filters.origin
+          filters.origin ||
+          filters.listener
       ),
     [filters]
   );
@@ -196,7 +256,7 @@ function HistoryView() {
       setTimeseries(Array.isArray(data?.buckets) ? data.buckets : Array.isArray(data) ? data : []);
       setSeriesNowMs(win.endMs);
     } catch {
-      // New endpoint may not exist yet (404) — render the chart empty rather than error.
+      // New endpoint may not exist yet (404); render the chart empty rather than error.
       setTimeseries([]);
     } finally {
       setChartLoading(false);
@@ -340,6 +400,18 @@ function HistoryView() {
           ),
       },
       {
+        key: 'listenerId',
+        label: t('history.colListener'),
+        tooltip: t('history.colListenerTip'),
+        mono: true,
+        render: (r) =>
+          r.listenerId ? (
+            <span title={t('history.listenerCellTip', { listener: r.listenerId })}>{r.listenerId}</span>
+          ) : (
+            <span title={t('history.listenerNoneTip')}>-</span>
+          ),
+      },
+      {
         key: 'clientIp',
         label: t('history.colClient'),
         mono: true,
@@ -375,10 +447,11 @@ function HistoryView() {
 
   return (
     <div className="view history-view">
-      <PageHeader title={t('history.title')} subtitle={t('history.subtitle')} />
+      {embedded ? null : <PageHeader title={t('history.title')} subtitle={t('history.subtitle')} />}
 
       <div className="history-chart" title={t('history.chartTip')}>
         <ActivityChart
+          exportName="request-activity"
           data={timeseries}
           rangeId={rangeId}
           onRangeChange={setRangeId}
@@ -499,6 +572,37 @@ function HistoryView() {
                 title={t('history.filterOriginTip')}
               />
             </Field>
+            <Field label={<span title={t('history.filterListenerTip')}>{t('history.filterListener')}</span>}>
+              {Array.isArray(listenerIds) ? (
+                <select
+                  className="sb-input"
+                  title={t('history.filterListenerTip')}
+                  aria-label={t('history.filterListener')}
+                  value={filters.listener}
+                  onChange={(e) => updateFilter({ listener: e.target.value })}
+                >
+                  <option value="">{t('history.listenerAny')}</option>
+                  {filters.listener && !listenerIds.includes(filters.listener) && (
+                    <option value={filters.listener}>{filters.listener}</option>
+                  )}
+                  {listenerIds.map((id) => (
+                    <option key={id} value={id}>
+                      {id}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  type="text"
+                  className="sb-input"
+                  title={t('history.filterListenerTip')}
+                  aria-label={t('history.filterListener')}
+                  placeholder={t('history.listenerAny')}
+                  value={filters.listener}
+                  onChange={(e) => updateFilter({ listener: e.target.value })}
+                />
+              )}
+            </Field>
             <Field label={<span title={t('history.filterFromTip')}>{t('history.filterFrom')}</span>}>
               <input
                 type="datetime-local"
@@ -543,13 +647,11 @@ function HistoryView() {
           )}
       </FilterBar>
 
-      <TablePagination {...table.paginationProps} onRefresh={refreshAll} />
-
-      <DataTable
+      <ServerDataTable
+        table={table}
+        onRefresh={refreshAll}
         columns={columns}
-        rows={table.rows}
         rowKey={(r) => r.requestId ?? r.guid ?? r.id}
-        {...table.tableProps}
         onRowClick={(r) => openDetail(r, 'view')}
         emptyMessage={emptyMessage}
         emptyHint={filtersActive ? t('common.clear') : t('table.emptyHint')}

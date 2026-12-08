@@ -1,4 +1,6 @@
 import PropTypes from 'prop-types';
+import { useTranslation } from 'react-i18next';
+import { Badge } from '../ui';
 import './ResourceViews.css';
 
 // Small form controls shared by the endpoint and origin editors. Every control puts the same
@@ -12,6 +14,30 @@ export const numberInput = (value) => (value === '' ? '' : Number(value));
 export function withItemTips(items, tips) {
   return items.map((item) => (item && tips[item.key] ? { ...item, title: tips[item.key] } : item));
 }
+
+// A resource from the server's configuration file (Source "SettingsFile"): an origin, TCP endpoint, blocked
+// header, or a route, mapping, or rewrite of a configuration-file endpoint. The file stays the source of truth, so
+// the management API refuses to change or delete it (409) and the dashboard shows it read-only (L3.7).
+export function isSettingsFileResource(row) {
+  return row?.source === 'SettingsFile';
+}
+
+// The "Config" pill shown next to such a resource, in every list and detail view. The tooltip names the kind of
+// resource ("This origin server is defined in the node's configuration file") and comes from the view's namespace.
+// The pill takes keyboard focus and carries the tooltip in its accessible name, so it is not hover-only.
+export function ConfigFilePill({ tip }) {
+  const { t } = useTranslation();
+  const label = t('common.configPill');
+  return (
+    <Badge tone="neutral" title={tip} role="note" tabIndex={0} aria-label={`${label}: ${tip}`}>
+      {label}
+    </Badge>
+  );
+}
+
+ConfigFilePill.propTypes = {
+  tip: PropTypes.string.isRequired,
+};
 
 // Range check for a whole-number form field. Pushes a translated message onto `errors`.
 export function checkIntField(errors, t, value, label, min, max) {

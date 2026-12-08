@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { ApiClient, ApiError, keysToCamelCase, keysToPascalCase } from './api';
+import { ApiClient, ApiError, keysToCamelCase, keysToPascalCase, settingsKeysToPascalCase } from './api';
 
 describe('ApiClient', () => {
   beforeEach(() => {
@@ -31,6 +31,12 @@ describe('ApiClient', () => {
     ['enumerateUsers', '/users'],
     ['enumerateCredentials', '/credentials'],
     ['enumerateHistory', '/history'],
+    ['enumerateManagementHistory', '/management-history'],
+    ['enumerateListeners', '/listeners'],
+    ['enumerateTcpEndpoints', '/tcp-endpoints'],
+    ['enumerateTcpEndpointStatus', '/tcp-endpoints/status'],
+    ['enumerateTcpSessions', '/tcp-sessions'],
+    ['enumerateActiveTcpSessions', '/tcp-sessions/active'],
   ])('%s calls GET %s with maxResults and skip', async (method, path) => {
     global.fetch.mockResolvedValue({ ok: true, status: 200, text: async () => ENVELOPE });
     const c = new ApiClient('http://x:8000', 'tok');
@@ -45,12 +51,13 @@ describe('ApiClient', () => {
   it('sends typed filters with their query-string names and never more than 1000 per page', async () => {
     global.fetch.mockResolvedValue({ ok: true, status: 200, text: async () => ENVELOPE });
     const c = new ApiClient('http://x:8000', 'tok');
-    await c.enumerateHistory({ pageSize: 5000, filters: { success: false, status: '4xx,!404', endpoint: 'ep-1', method: '' } });
+    await c.enumerateHistory({ pageSize: 5000, filters: { success: false, status: '4xx,!404', endpoint: 'ep-1', listener: 'web', method: '' } });
     const q = new URL(global.fetch.mock.calls[0][0]).searchParams;
     expect(q.get('maxResults')).toBe('1000');
     expect(q.get('success')).toBe('false');
     expect(q.get('status')).toBe('4xx,!404');
     expect(q.get('endpoint')).toBe('ep-1');
+    expect(q.get('listener')).toBe('web');
     expect(q.has('method')).toBe(false);
     expect(q.has('take')).toBe(false);
   });
@@ -117,6 +124,159 @@ describe('ApiClient', () => {
   });
 });
 
+describe('ApiClient management API history', () => {
+  beforeEach(() => {
+    global.fetch = vi.fn();
+  });
+
+  it.each([
+    ['getManagementHistoryDetail', ['42'], 'GET', '/management-history/42', {}],
+    ['getManagementHistoryStats', [], 'GET', '/management-history/stats', {}],
+    ['getManagementHistoryTimeseries', [{ start: 'a', end: 'b', intervalMinutes: 60 }], 'GET', '/management-history/timeseries', { start: 'a', end: 'b', intervalMinutes: '60' }],
+    ['runManagementHistoryCleanup', [7], 'POST', '/management-history/cleanup', { days: '7' }],
+  ])('%s calls %s %s', async (method, args, verb, path, query) => {
+    global.fetch.mockResolvedValue({ ok: true, status: 200, text: async () => '{"distinctPrincipals":3}' });
+    const c = new ApiClient('http://x:8000', 'tok');
+    await c[method](...args);
+    const [url, init] = global.fetch.mock.calls[0];
+    const u = new URL(url);
+    expect(u.pathname).toBe('/_sb/v1.0' + path);
+    expect(Object.fromEntries(u.searchParams)).toEqual(query);
+    expect((init?.method || 'GET').toUpperCase()).toBe(verb);
+  });
+});
+
+describe('ApiClient TCP sessions', () => {
+  beforeEach(() => {
+    global.fetch = vi.fn();
+  });
+
+  const reply = (body) => global.fetch.mockResolvedValue({ ok: true, status: 200, text: async () => body });
+  const url = (i = 0) => new URL(global.fetch.mock.calls[i][0]);
+
+  it('sends the TCP session filters, joining lists with commas and leaving out empty values', async () => {
+    reply('{"Success":true,"Objects":[{"Id":7,"ConnectionGUID":"c1","SniHostname":"db.example.com","BytesFromClient":5}],"TotalRecords":1}');
+    const r = await new ApiClient('http://x:8000', 'tok').enumerateTcpSessions({
+      page: 1,
+      pageSize: 50,
+      search: 'db',
+      filters: {
+        listener: 'resp',
+        tcpEndpoint: 'redis',
+        origin: '',
+        clientIp: '192.0.2.10',
+        closeReason: ['ClientRst', 'IdleTimeout'],
+        outcome: [],
+        minDurationMs: 0,
+        minBytes: 1024,
+      },
+    });
+    const q = Object.fromEntries(url().searchParams);
+    expect(url().pathname).toBe('/_sb/v1.0/tcp-sessions');
+    expect(q).toEqual({
+      maxResults: '50',
+      skip: '0',
+      search: 'db',
+      listener: 'resp',
+      tcpEndpoint: 'redis',
+      clientIp: '192.0.2.10',
+      closeReason: 'ClientRst,IdleTimeout',
+      minDurationMs: '0',
+      minBytes: '1024',
+    });
+    expect(r.objects).toEqual([{ id: 7, connectionGuid: 'c1', sniHostname: 'db.example.com', bytesFromClient: 5 }]);
+  });
+
+  it('reads one session by GUID or numeric id', async () => {
+    reply('{"Id":7,"ConnectionGUID":"c1","DnsMs":0.4}');
+    const r = await new ApiClient('http://x:8000', 'tok').getTcpSessionDetail('c1');
+    expect(url().pathname).toBe('/_sb/v1.0/tcp-sessions/c1');
+    expect(r).toEqual({ id: 7, connectionGuid: 'c1', dnsMs: 0.4 });
+    await new ApiClient('http://x:8000', 'tok').getTcpSessionDetail(7);
+    expect(url(1).pathname).toBe('/_sb/v1.0/tcp-sessions/7');
+  });
+
+  it('cleans up with POST /tcp-sessions/cleanup?days=N', async () => {
+    reply('{"deletedRecords":150}');
+    const r = await new ApiClient('http://x:8000', 'tok').runTcpSessionCleanup(30);
+    expect(global.fetch.mock.calls[0][1].method).toBe('POST');
+    expect(url().pathname).toBe('/_sb/v1.0/tcp-sessions/cleanup');
+    expect(url().searchParams.get('days')).toBe('30');
+    expect(r).toEqual({ deletedRecords: 150 });
+  });
+
+  it('reads the stats and the time series', async () => {
+    reply('{"totalSessions":10000,"failedSessions":50,"successRate":99.5,"activeSessions":412}');
+    const c = new ApiClient('http://x:8000', 'tok');
+    expect(await c.getTcpSessionStats()).toEqual({ totalSessions: 10000, failedSessions: 50, successRate: 99.5, activeSessions: 412 });
+    expect(url().pathname).toBe('/_sb/v1.0/tcp-sessions/stats');
+    reply('{"startUtc":"a","endUtc":"b","intervalMinutes":60,"buckets":[{"bucketStartUtc":"a","total":3,"clean":2,"dialFailure":1}]}');
+    const ts = await c.getTcpSessionTimeseries({ start: '2026-12-06T11:00:00Z', end: '2026-12-07T11:00:00Z', intervalMinutes: 60 });
+    expect(url(1).pathname).toBe('/_sb/v1.0/tcp-sessions/timeseries');
+    expect(Object.fromEntries(url(1).searchParams)).toEqual({ start: '2026-12-06T11:00:00Z', end: '2026-12-07T11:00:00Z', intervalMinutes: '60' });
+    expect(ts.buckets[0]).toEqual({ bucketStartUtc: 'a', total: 3, clean: 2, dialFailure: 1 });
+  });
+
+  it('pages the live sessions with the identity filters', async () => {
+    reply('{"Success":true,"Objects":[{"ConnectionGUID":"c2","AgeMs":75012.3,"Draining":true}],"TotalRecords":1}');
+    const r = await new ApiClient('http://x:8000', 'tok').enumerateActiveTcpSessions({ filters: { listener: 'resp', origin: 'redis-1' } });
+    expect(url().pathname).toBe('/_sb/v1.0/tcp-sessions/active');
+    expect(url().searchParams.get('listener')).toBe('resp');
+    expect(url().searchParams.get('origin')).toBe('redis-1');
+    expect(r.objects).toEqual([{ connectionGuid: 'c2', ageMs: 75012.3, draining: true }]);
+  });
+});
+
+describe('ApiClient shares identical GETs in flight', () => {
+  let release;
+  beforeEach(() => {
+    global.fetch = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve({ ok: true, status: 200, text: async () => '{"Buckets":[{"Total":3}]}' });
+        })
+    );
+  });
+
+  it('sends one request for identical GETs and gives each caller its own copy', async () => {
+    const c = new ApiClient('http://x:8000', 'tok');
+    const a = c.get('/analytics/series', { metric: 'requests', range: 'day' });
+    const b = c.get('/analytics/series', { metric: 'requests', range: 'day' });
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    release();
+    const [ra, rb] = await Promise.all([a, b]);
+    expect(ra).toEqual({ buckets: [{ total: 3 }] });
+    expect(rb).toEqual(ra);
+    ra.buckets[0].total = 99;
+    expect(rb.buckets[0].total).toBe(3);
+  });
+
+  it('sends different GETs separately and asks again once the first answer arrived', async () => {
+    global.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, text: async () => '{"Buckets":[]}' });
+    const c = new ApiClient('http://x:8000', 'tok');
+    await Promise.all([c.get('/analytics/series', { metric: 'requests' }), c.get('/analytics/series', { metric: 'bytesOut' })]);
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+    await c.get('/analytics/series', { metric: 'requests' });
+    expect(global.fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it('never shares writes', async () => {
+    const c = new ApiClient('http://x:8000', 'tok');
+    c.post('/cache/purge', { all: true });
+    c.post('/cache/purge', { all: true });
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('gives every caller of a shared GET the same error', async () => {
+    global.fetch = vi.fn().mockResolvedValue({ ok: false, status: 500, headers: { get: () => null }, text: async () => '{"Error":"Boom"}' });
+    const c = new ApiClient('http://x:8000', 'tok');
+    const results = await Promise.allSettled([c.get('/history/stats'), c.get('/history/stats')]);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(results.map((r) => r.status)).toEqual(['rejected', 'rejected']);
+    expect(results[1].reason).toBeInstanceOf(ApiError);
+  });
+});
+
 describe('ApiClient passwords, sign-in, and token reveal', () => {
   beforeEach(() => {
     global.fetch = vi.fn().mockResolvedValue({ ok: true, status: 204, text: async () => '' });
@@ -134,6 +294,36 @@ describe('ApiClient passwords, sign-in, and token reveal', () => {
       method: 'PUT',
       body: { Password: 'longenough', MustChangePassword: true },
     });
+  });
+
+  it('sends settings in the server spelling: listener Id, IO, Analytics.InstanceId, and ListenerRenames', async () => {
+    global.fetch.mockResolvedValue({ ok: true, status: 200, text: async () => '{"Listeners":{"Http":[{"Id":"edge"}]}}' });
+    const r = await new ApiClient('http://x:8000', 'tok').updateSettings({
+      listeners: { http: [{ id: 'edge', port: 8000, io: { enableKeepAlive: false } }], tcp: [{ id: 'resp' }] },
+      analytics: { instanceId: 'node-1' },
+      listenerRenames: [{ from: 'public', to: 'edge' }],
+    });
+    expect(call()).toMatchObject({ url: 'http://x:8000/_sb/v1.0/settings', method: 'PUT' });
+    expect(call().body).toEqual({
+      Listeners: { Http: [{ Id: 'edge', Port: 8000, IO: { EnableKeepAlive: false } }], Tcp: [{ Id: 'resp' }] },
+      Analytics: { InstanceId: 'node-1' },
+      ListenerRenames: [{ From: 'public', To: 'edge' }],
+    });
+    expect(r.listeners.http[0].id).toBe('edge');
+  });
+
+  it('reads the stored references to a listener', async () => {
+    global.fetch.mockResolvedValue({ ok: true, status: 200, text: async () => '{"ListenerId":"public","Endpoints":["a"],"TcpEndpoints":[],"SettingsFileEndpoints":[],"SettingsFileTcpEndpoints":[]}' });
+    const r = await new ApiClient('http://x:8000', 'tok').getListenerReferences('public');
+    expect(call()).toMatchObject({ url: 'http://x:8000/_sb/v1.0/listeners/public/references', method: 'GET' });
+    expect(r.endpoints).toEqual(['a']);
+  });
+
+  it('previews a rename to a new listener ID with ?to=', async () => {
+    global.fetch.mockResolvedValue({ ok: true, status: 200, text: async () => '{"ListenerId":"public","RenameConflicts":["X: y"]}' });
+    const r = await new ApiClient('http://x:8000', 'tok').getListenerReferences('public', 'edge');
+    expect(call()).toMatchObject({ url: 'http://x:8000/_sb/v1.0/listeners/public/references?to=edge', method: 'GET' });
+    expect(r.renameConflicts).toEqual(['X: y']);
   });
 
   it('resets a user password with POST /users/{guid}/password/reset', async () => {
@@ -225,6 +415,13 @@ describe('key conversion for v6 policy payloads', () => {
     expect(keysToPascalCase(keysToCamelCase(serverOrigin))).toEqual(serverOrigin);
   });
 
+  it('round-trips a listener IO section (EnableKeepAlive) with its capitals', () => {
+    const listener = { Id: 'default', Port: 8000, IO: { EnableKeepAlive: false, StreamBufferSize: 65536 } };
+    const camel = keysToCamelCase(listener);
+    expect(camel.io.enableKeepAlive).toBe(false);
+    expect(settingsKeysToPascalCase(camel)).toEqual(listener);
+  });
+
   it('spells Url members with a lowercase suffix (as the server does) and keeps GUID capitals', () => {
     expect(keysToPascalCase({ jwksUrl: 'x', guid: 'g', originGuid: 'o', healthCheckUrl: '/' })).toEqual({
       JwksUrl: 'x',
@@ -232,6 +429,13 @@ describe('key conversion for v6 policy payloads', () => {
       OriginGUID: 'o',
       HealthCheckUrl: '/',
     });
+  });
+
+  it('keeps origin label keys untouched in both directions', () => {
+    const server = { Identifier: 'o1', Type: 'Tcp', HealthFrom: 'src', Labels: { node_id: 'n1', zone: 'a' } };
+    const camel = keysToCamelCase(server);
+    expect(camel).toEqual({ identifier: 'o1', type: 'Tcp', healthFrom: 'src', labels: { node_id: 'n1', zone: 'a' } });
+    expect(keysToPascalCase(camel)).toEqual(server);
   });
 
   it('only treats Headers as opaque under HealthCheckRules', () => {

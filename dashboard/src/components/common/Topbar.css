@@ -27,6 +27,16 @@
   flex: 1 1 auto;
 }
 
+/* The sidebar toggle never shrinks, so the right-hand group cannot slide over it on a narrow screen. */
+.sb-topbar-left > * {
+  flex-shrink: 0;
+}
+
+.sb-topbar-left > .sb-topbar-chip {
+  flex-shrink: 1;
+  min-width: 0;
+}
+
 .sb-topbar-right {
   flex: 0 0 auto;
 }
@@ -92,6 +102,15 @@
 
 .sb-health--healthy .sb-health-dot {
   background-color: var(--color-success);
+}
+
+.sb-health--draining .sb-health-dot {
+  background-color: var(--color-warning);
+}
+
+.sb-health--draining .sb-health-label {
+  color: var(--tone-warning-fg);
+  font-weight: 600;
 }
 
 .sb-health--unreachable .sb-health-dot {
@@ -167,6 +186,28 @@
 
 @media (max-width: 720px) {
   .sb-user-menu__name {
+    display: none;
+  }
+}
+
+/* Phones: tighten the bar so the right-hand controls fit without scrolling the page sideways. */
+@media (max-width: 560px) {
+  .sb-topbar {
+    gap: var(--spacing-2);
+    padding-inline: var(--spacing-2);
+  }
+
+  .sb-topbar-right {
+    gap: var(--spacing-1);
+  }
+
+  .sb-topbar .language-selector select {
+    max-inline-size: 6.5rem;
+  }
+
+  /* The GitHub and Discord links move into the user menu on phones (Topbar.jsx, PHONE_QUERY) to keep the
+     sidebar toggle and the status controls on one line. */
+  .sb-topbar-community {
     display: none;
   }
 }

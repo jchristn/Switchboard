@@ -15,6 +15,7 @@ namespace Switchboard.Core.Services
     using WatsonWebserver;
     using WatsonWebserver.Core;
     using WatsonWebserver.Core.OpenApi;
+    using WatsonWebserver.Core.Settings;
     using Switchboard.Core.Client;
     using Switchboard.Core.Client.Interfaces;
     using Switchboard.Core.Database;
@@ -42,6 +43,11 @@ namespace Switchboard.Core.Services
         }
 
         /// <summary>
+        /// Analytics recorder for the named counters this service counts (ANALYTICS.md, Counters); null counts nothing.
+        /// </summary>
+        public Switchboard.Core.Analytics.AnalyticsRecorder? AnalyticsRecorder { get; set; } = null;
+
+        /// <summary>
         /// Action invoked to trigger a process restart. Overridable so tests can substitute a no-op
         /// in place of the real <see cref="Environment.Exit(int)"/> call.
         /// Never null.
@@ -51,6 +57,19 @@ namespace Switchboard.Core.Services
             get => _RestartAction;
             set => _RestartAction = value ?? throw new ArgumentNullException(nameof(RestartAction));
         }
+
+        /// <summary>
+        /// The most entries returned in each of the <c>errors</c> and <c>warnings</c> lists of <c>POST /config/validate</c>
+        /// (1000, the largest page size, <see cref="EnumerationQuery.MaximumMaxResults"/>). The response's
+        /// <c>errorCount</c> and <c>warningCount</c> are the full counts and <c>truncated</c> is true when either list was cut.
+        /// </summary>
+        public const int MaxValidationIssues = EnumerationQuery.MaximumMaxResults;
+
+        /// <summary>
+        /// The most origin identifiers listed in one <c>DuplicateOriginAddress</c> warning of <c>POST /config/validate</c>;
+        /// its <c>originCount</c> field is the full count.
+        /// </summary>
+        public const int MaxValidationIssueOrigins = 100;
 
         #endregion
 
@@ -72,6 +91,12 @@ namespace Switchboard.Core.Services
         private const string MaskValue = "********";
 
         /// <summary>
+        /// Settings update error: an HTTP listener's certificate password is the mask, but no stored listener with that
+        /// <c>Id</c> has a password to keep.
+        /// </summary>
+        private const string CodeListenerPasswordUnknown = "ListenerPasswordUnknown";
+
+        /// <summary>
         /// Configuration paths that only take effect after a full process restart.
         /// </summary>
         private static readonly string[] _RestartRequiredSettings = new string[]
@@ -79,6 +104,10 @@ namespace Switchboard.Core.Services
             "Webserver.Hostname",
             "Webserver.Port",
             "Webserver.Ssl",
+            "Management.Hostname",
+            "Management.Port",
+            "Management.Ssl",
+            "Listeners",
             "Database.Type",
             "Database.Filename",
             "Database.Hostname",
@@ -105,7 +134,10 @@ namespace Switchboard.Core.Services
             "Telemetry.Otlp.TimeoutMs",
             "Telemetry.Otlp.Headers",
             "ResponseCache",
-            "Acme"
+            "Acme",
+            "SharedState",
+            "Analytics.InstanceId",
+            "Analytics.RecorderStripes"
         };
 
         /// <summary>
@@ -121,15 +153,38 @@ namespace Switchboard.Core.Services
             "RequestHistory.CaptureResponseBody",
             "RequestHistory.CaptureRequestHeaders",
             "RequestHistory.CaptureResponseHeaders",
+            "ManagementHistory.Enable",
+            "ManagementHistory.RetentionDays",
+            "ManagementHistory.ExcludePaths",
+            "ManagementHistory.CaptureWriteRequestBodies",
+            "ManagementHistory.MaxRequestBodySize",
+            "TcpSessionHistory.Enable",
+            "TcpSessionHistory.RetentionDays",
+            "Analytics.Enable",
+            "Analytics.FlushIntervalSeconds",
+            "Analytics.SampleIntervalSeconds",
+            "Analytics.MinuteRetentionHours",
+            "Analytics.QuarterHourRetentionDays",
+            "Analytics.HourRetentionDays",
+            "Analytics.SixHourRetentionDays",
+            "Analytics.MaxSeries",
+            "Analytics.ExcludePaths",
+            "Analytics.SlowRequestThresholdMs",
+            "Analytics.SlowRequestMaxPerMinute",
+            "Analytics.SlowRequestRetentionDays",
+            "Analytics.CaptureClients",
+            "Analytics.LargeBodyThresholdBytes",
             "BlockedHeaders",
             "Management.AdminToken",
             "Management.RequireAuthentication",
             "Management.SessionLifetimeMinutes",
             "Telemetry.Traces.PropagateToOrigin",
+            "Telemetry.GrafanaUrl",
             "Forwarding",
             "Cors",
             "ErrorResponses",
-            "AffinityCookieSecret"
+            "AffinityCookieSecret",
+            "Shutdown"
         };
 
         private Action _RestartAction = () => Environment.Exit(0);
@@ -139,6 +194,42 @@ namespace Switchboard.Core.Services
         /// lookups (for example the gateway's API key cache) can be cleared. May be null.
         /// </summary>
         public Action? CredentialsChanged { get; set; } = null;
+
+        /// <summary>
+        /// Tells whether an endpoint identifier names an endpoint from this instance's settings file. Set by the daemon
+        /// (<see cref="ConfigurationReloadService.IsSettingsFileEndpoint"/>). Such endpoints are reported with
+        /// <see cref="ApiEndpointConfig.Source"/> <see cref="ConfigurationSourceEnum.SettingsFile"/>, and updating or
+        /// deleting them is refused with 409 <see cref="ApiErrorEnum.SettingsFileEndpoint"/>. When null, every endpoint is
+        /// treated as a database endpoint.
+        /// </summary>
+        public Func<string, bool>? IsSettingsFileEndpoint { get; set; } = null;
+
+        /// <summary>
+        /// Tells whether an origin identifier names an origin from this instance's settings file. Set by the daemon
+        /// (<see cref="ConfigurationReloadService.IsSettingsFileOrigin"/>). Such origins are reported with
+        /// <see cref="OriginServerConfig.Source"/> <see cref="ConfigurationSourceEnum.SettingsFile"/>, and updating or
+        /// deleting them is refused with 409 <see cref="ApiErrorEnum.SettingsFileOrigin"/> (drain and undrain still
+        /// work). When null, every origin is treated as a database origin.
+        /// </summary>
+        public Func<string, bool>? IsSettingsFileOrigin { get; set; } = null;
+
+        /// <summary>
+        /// Tells whether a TCP endpoint identifier names a TCP endpoint from this instance's settings file. Set by the
+        /// daemon (<see cref="ConfigurationReloadService.IsSettingsFileTcpEndpoint"/>). Such TCP endpoints are reported
+        /// with <see cref="TcpEndpointConfig.Source"/> <see cref="ConfigurationSourceEnum.SettingsFile"/>, and updating or
+        /// deleting them is refused with 409 <see cref="ApiErrorEnum.SettingsFileTcpEndpoint"/>. When null, every TCP
+        /// endpoint is treated as a database TCP endpoint.
+        /// </summary>
+        public Func<string, bool>? IsSettingsFileTcpEndpoint { get; set; } = null;
+
+        /// <summary>
+        /// Tells whether a header name is a blocked header from this instance's settings file. Set by the daemon
+        /// (<see cref="ConfigurationReloadService.IsSettingsFileBlockedHeader"/>). Such headers are reported with
+        /// <see cref="BlockedHeader.Source"/> <see cref="ConfigurationSourceEnum.SettingsFile"/>, and deleting them is
+        /// refused with 409 <see cref="ApiErrorEnum.SettingsFileBlockedHeader"/>. When null, every blocked header is
+        /// treated as a database blocked header.
+        /// </summary>
+        public Func<string, bool>? IsSettingsFileBlockedHeader { get; set; } = null;
 
         private static readonly JsonSerializerOptions _JsonOptions = new JsonSerializerOptions
         {
@@ -321,7 +412,14 @@ namespace Switchboard.Core.Services
             // Sign-in, sessions, passwords, and credential token reveal (ManagementService.Auth.cs)
             InitializeAuthRoutes(webserver, basePath);
             InitializeCacheRoutes(webserver, basePath);
+            InitializeDrainRoutes(webserver, basePath);
+            InitializeTcpEndpointRoutes(webserver, basePath);
+            InitializeTcpSessionRoutes(webserver, basePath);
+            InitializeSlowRequestRoutes(webserver, basePath);
             InitializeAcmeRoutes(webserver, basePath);
+            InitializeListenerRoutes(webserver, basePath);
+            InitializeManagementHistoryRoutes(webserver, basePath);
+            InitializeAnalyticsRoutes(webserver, basePath);
 
             // OpenAPI and Swagger UI for the management API. They are always served under the management base path,
             // which can never clash with gateway routes, and also at the root paths for discoverability unless the
@@ -530,9 +628,9 @@ namespace Switchboard.Core.Services
             await ctx.Response.Send(response).ConfigureAwait(false);
         }
 
-        private async Task SendBadRequest(HttpContextBase ctx, string message)
+        private async Task SendBadRequest(HttpContextBase ctx, string message, object? context = null)
         {
-            SwitchboardApiErrorResponse error = new SwitchboardApiErrorResponse(ApiErrorEnum.BadRequest, description: message);
+            SwitchboardApiErrorResponse error = new SwitchboardApiErrorResponse(ApiErrorEnum.BadRequest, context, message);
             ctx.Response.StatusCode = error.StatusCode;
             ctx.Response.ContentType = "application/json";
             string response = JsonSerializer.Serialize(error, _JsonOptions);
@@ -666,7 +764,7 @@ namespace Switchboard.Core.Services
 
         private async Task GetOriginsAsync(HttpContextBase ctx)
         {
-            await SendEnumerationAsync<EnumerationQuery, OriginServerConfig>(ctx, _Client.OriginServers.EnumerateAsync).ConfigureAwait(false);
+            await SendEnumerationAsync<OriginEnumerationQuery, OriginServerConfig>(ctx, WithSource<OriginEnumerationQuery, OriginServerConfig>(_Client.OriginServers.EnumerateAsync, c => SetOriginSource(c))).ConfigureAwait(false);
         }
 
         private async Task CreateOriginAsync(HttpContextBase ctx)
@@ -679,11 +777,15 @@ namespace Switchboard.Core.Services
                 OriginServerConfig? config = await ReadBody<OriginServerConfig>(ctx).ConfigureAwait(false);
                 if (config == null) { await SendBadRequest(ctx, "Invalid request body").ConfigureAwait(false); return; }
                 if (!await ValidateOriginPoliciesAsync(ctx, config).ConfigureAwait(false)) return;
+                if (!await ValidateOriginRelationsAsync(ctx, config, false).ConfigureAwait(false)) return;
 
+                // Drain state changes only through /origins/{id}/drain and /undrain.
+                config.Draining = false;
+                config.DrainStartedUtc = null;
                 OriginServerConfig created = await _Client.OriginServers.CreateAsync(config, ctx.Token).ConfigureAwait(false);
 
                 _Logging.Info(_Header + "created origin server " + created.Identifier);
-                await SendCreated(ctx, created).ConfigureAwait(false);
+                await SendCreated(ctx, SetOriginSource(created)).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
         }
@@ -694,13 +796,10 @@ namespace Switchboard.Core.Services
             {
                 if (!AuthenticateRequest(ctx)) { await SendUnauthorized(ctx).ConfigureAwait(false); return; }
 
-                string? guidStr = ctx.Request.Url.Parameters["guid"];
-                if (!Guid.TryParse(guidStr, out Guid guid)) { await SendBadRequest(ctx, "Invalid GUID").ConfigureAwait(false); return; }
-
-                OriginServerConfig? config = await _Client.OriginServers.GetByGuidAsync(guid, ctx.Token).ConfigureAwait(false);
+                OriginServerConfig? config = await FindOriginConfigAsync(ctx).ConfigureAwait(false);
                 if (config == null) { await SendNotFound(ctx, "Origin server not found").ConfigureAwait(false); return; }
 
-                await SendOk(ctx, config).ConfigureAwait(false);
+                await SendOk(ctx, SetOriginSource(config)).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
         }
@@ -712,22 +811,24 @@ namespace Switchboard.Core.Services
                 if (!AuthenticateRequest(ctx)) { await SendUnauthorized(ctx).ConfigureAwait(false); return; }
                 if (!HasWriteAccess(ctx)) { await SendForbidden(ctx, "Read-only credentials cannot update resources").ConfigureAwait(false); return; }
 
-                string? guidStr = ctx.Request.Url.Parameters["guid"];
-                if (!Guid.TryParse(guidStr, out Guid guid)) { await SendBadRequest(ctx, "Invalid GUID").ConfigureAwait(false); return; }
-
                 OriginServerConfig? config = await ReadBody<OriginServerConfig>(ctx).ConfigureAwait(false);
                 if (config == null) { await SendBadRequest(ctx, "Invalid request body").ConfigureAwait(false); return; }
                 if (!await ValidateOriginPoliciesAsync(ctx, config).ConfigureAwait(false)) return;
 
-                OriginServerConfig? existing = await _Client.OriginServers.GetByGuidAsync(guid, ctx.Token).ConfigureAwait(false);
+                OriginServerConfig? existing = await FindOriginConfigAsync(ctx).ConfigureAwait(false);
                 if (existing == null) { await SendNotFound(ctx, "Origin server not found").ConfigureAwait(false); return; }
+                if (await RefuseSettingsFileAsync(ctx, IsSettingsFileOrigin, existing.Identifier, ApiErrorEnum.SettingsFileOrigin).ConfigureAwait(false)) return;
 
-                // The identifier is the primary key; the URL GUID identifies the record to update.
+                // The identifier is the primary key; the URL GUID or identifier names the record to update.
                 config.Identifier = existing.Identifier;
+                // Drain state changes only through /origins/{id}/drain and /undrain; an update keeps it.
+                config.Draining = existing.Draining;
+                config.DrainStartedUtc = existing.DrainStartedUtc;
+                if (!await ValidateOriginRelationsAsync(ctx, config, true).ConfigureAwait(false)) return;
                 OriginServerConfig updated = await _Client.OriginServers.UpdateAsync(config, ctx.Token).ConfigureAwait(false);
 
                 _Logging.Info(_Header + "updated origin server " + updated.Identifier);
-                await SendOk(ctx, updated).ConfigureAwait(false);
+                await SendOk(ctx, SetOriginSource(updated)).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
         }
@@ -739,17 +840,51 @@ namespace Switchboard.Core.Services
                 if (!AuthenticateRequest(ctx)) { await SendUnauthorized(ctx).ConfigureAwait(false); return; }
                 if (!HasWriteAccess(ctx)) { await SendForbidden(ctx, "Read-only credentials cannot delete resources").ConfigureAwait(false); return; }
 
-                string? guidStr = ctx.Request.Url.Parameters["guid"];
-                if (!Guid.TryParse(guidStr, out Guid guid)) { await SendBadRequest(ctx, "Invalid GUID").ConfigureAwait(false); return; }
-
-                OriginServerConfig? existing = await _Client.OriginServers.GetByGuidAsync(guid, ctx.Token).ConfigureAwait(false);
+                OriginServerConfig? existing = await FindOriginConfigAsync(ctx).ConfigureAwait(false);
                 if (existing == null) { await SendNotFound(ctx, "Origin server not found").ConfigureAwait(false); return; }
+                if (await RefuseSettingsFileAsync(ctx, IsSettingsFileOrigin, existing.Identifier, ApiErrorEnum.SettingsFileOrigin).ConfigureAwait(false)) return;
 
-                await _Client.OriginServers.DeleteByGuidAsync(guid, ctx.Token).ConfigureAwait(false);
+                List<string> followers = (await LoadAllAsync<EnumerationQuery, OriginServerConfig>(_Client.OriginServers.EnumerateAsync, ctx.Token).ConfigureAwait(false))
+                    .Where(o => String.Equals(o.HealthFrom, existing.Identifier, StringComparison.Ordinal))
+                    .Select(o => o.Identifier)
+                    .OrderBy(id => id, StringComparer.Ordinal)
+                    .ToList();
+                if (followers.Count > 0)
+                {
+                    await SendError(ctx, 409, ApiErrorEnum.Conflict,
+                        OriginValidator.OriginHasHealthFollowersCode + ": origin '" + existing.Identifier + "' is the HealthFrom source of "
+                        + OriginValidator.NameSome(followers) + "; change or clear their HealthFrom first.").ConfigureAwait(false);
+                    return;
+                }
+
+                List<string> tcpUsers = await TcpEndpointsUsingOriginAsync(existing.Identifier, ctx.Token).ConfigureAwait(false);
+                if (tcpUsers.Count > 0)
+                {
+                    await SendError(ctx, 409, ApiErrorEnum.Conflict,
+                        TcpEndpointValidator.CodeOriginInUse + ": origin '" + existing.Identifier + "' is used by TCP endpoint(s) "
+                        + OriginValidator.NameSome(tcpUsers) + "; remove it from their OriginServers first.").ConfigureAwait(false);
+                    return;
+                }
+
+                await _Client.OriginServers.DeleteByGuidAsync(existing.GUID, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "deleted origin server " + existing.Identifier);
                 await SendNoContent(ctx).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
+        }
+
+        // {guid} is a GUID or an identifier (URL-encoded), as on the health, drain, and TCP endpoint routes.
+        private async Task<OriginServerConfig?> FindOriginConfigAsync(HttpContextBase ctx)
+        {
+            string? raw = ctx.Request.Url.Parameters["guid"];
+            if (String.IsNullOrWhiteSpace(raw)) return null;
+            string value = Uri.UnescapeDataString(raw);
+            if (Guid.TryParse(value, out Guid guid))
+            {
+                OriginServerConfig? byGuid = await _Client.OriginServers.GetByGuidAsync(guid, ctx.Token).ConfigureAwait(false);
+                if (byGuid != null) return byGuid;
+            }
+            return await _Client.OriginServers.GetByIdentifierAsync(value, ctx.Token).ConfigureAwait(false);
         }
 
         private async Task GetOriginsHealthAsync(HttpContextBase ctx)
@@ -816,18 +951,34 @@ namespace Switchboard.Core.Services
             {
                 if (!AuthenticateRequest(ctx)) { await SendUnauthorized(ctx).ConfigureAwait(false); return; }
 
-                string? guidStr = ctx.Request.Url.Parameters["guid"];
-                if (!Guid.TryParse(guidStr, out Guid guid)) { await SendBadRequest(ctx, "Invalid GUID").ConfigureAwait(false); return; }
+                // The GUID or the identifier (URL-encoded), as on the drain routes, so a script can poll health by name.
+                string? raw = ctx.Request.Url.Parameters["guid"];
+                if (String.IsNullOrWhiteSpace(raw)) { await SendBadRequest(ctx, "Invalid GUID").ConfigureAwait(false); return; }
+                string value = Uri.UnescapeDataString(raw);
+                bool isGuid = Guid.TryParse(value, out Guid guid);
 
                 OriginServer? origin = null;
                 if (_SwitchboardSettings?.Origins != null)
                 {
                     foreach (OriginServer candidate in _SwitchboardSettings.Origins)
                     {
-                        if (DeterministicGuid.FromString(candidate.Identifier) == guid)
+                        if (candidate == null) continue;
+                        if (isGuid ? DeterministicGuid.FromString(candidate.Identifier) == guid : String.Equals(candidate.Identifier, value, StringComparison.Ordinal))
                         {
                             origin = candidate;
                             break;
+                        }
+                    }
+
+                    // An instance expanded from DNS has a GUID of its own, derived from origin@address.
+                    if (origin == null)
+                    {
+                        foreach (OriginServer candidate in _SwitchboardSettings.Origins)
+                        {
+                            origin = candidate?.Instances.FirstOrDefault(i => isGuid
+                                ? DeterministicGuid.FromString(i.Identifier) == guid
+                                : String.Equals(i.Identifier, value, StringComparison.Ordinal));
+                            if (origin != null) break;
                         }
                     }
                 }
@@ -845,7 +996,95 @@ namespace Switchboard.Core.Services
 
         private async Task GetEndpointsAsync(HttpContextBase ctx)
         {
-            await SendEnumerationAsync<EnumerationQuery, ApiEndpointConfig>(ctx, _Client.ApiEndpoints.EnumerateAsync).ConfigureAwait(false);
+            await SendEnumerationAsync<EnumerationQuery, ApiEndpointConfig>(ctx, EnumerateEndpointsAsync).ConfigureAwait(false);
+        }
+
+        private async Task<EnumerationResult<ApiEndpointConfig>> EnumerateEndpointsAsync(EnumerationQuery query, CancellationToken token)
+        {
+            EnumerationResult<ApiEndpointConfig> result = await _Client.ApiEndpoints.EnumerateAsync(query, token).ConfigureAwait(false);
+            foreach (ApiEndpointConfig config in result.Objects) SetEndpointSource(config);
+            return result;
+        }
+
+        // Reports where an endpoint is defined on this instance (ApiEndpointConfig.Source is not stored).
+        private ApiEndpointConfig SetEndpointSource(ApiEndpointConfig config)
+        {
+            config.Source = SourceOf(IsSettingsFileEndpoint, config.Identifier);
+            return config;
+        }
+
+        // A settings-file endpoint keeps its file definition at runtime, so a change to its database copy would be
+        // stored and silently have no effect. Refuse it (D26). The response never names the settings file.
+        private Task<bool> RefuseSettingsFileEndpointAsync(HttpContextBase ctx, ApiEndpointConfig existing)
+        {
+            return RefuseSettingsFileAsync(ctx, IsSettingsFileEndpoint, existing.Identifier, ApiErrorEnum.SettingsFileEndpoint);
+        }
+
+        private static bool IsFromSettingsFile(Func<string, bool>? check, string? identifier)
+        {
+            return check != null && !String.IsNullOrEmpty(identifier) && check(identifier);
+        }
+
+        private static ConfigurationSourceEnum SourceOf(Func<string, bool>? check, string? identifier)
+        {
+            return IsFromSettingsFile(check, identifier) ? ConfigurationSourceEnum.SettingsFile : ConfigurationSourceEnum.Database;
+        }
+
+        // D26 for every settings-file resource (L3.7): 409 with the resource's own code and message, which never names
+        // the settings file. Returns true when the request was refused.
+        private async Task<bool> RefuseSettingsFileAsync(HttpContextBase ctx, Func<string, bool>? check, string? identifier, ApiErrorEnum code)
+        {
+            if (!IsFromSettingsFile(check, identifier)) return false;
+            SwitchboardApiErrorResponse error = new SwitchboardApiErrorResponse(code);
+            ctx.Response.StatusCode = error.StatusCode;
+            ctx.Response.ContentType = "application/json";
+            await ctx.Response.Send(JsonSerializer.Serialize(error, _JsonOptions)).ConfigureAwait(false);
+            return true;
+        }
+
+        // Enumerates through fetch and reports each object's Source (not stored) with setSource.
+        private static Func<TQuery, CancellationToken, Task<EnumerationResult<T>>> WithSource<TQuery, T>(
+            Func<TQuery, CancellationToken, Task<EnumerationResult<T>>> fetch,
+            Action<T> setSource) where TQuery : EnumerationQuery
+        {
+            return async (query, token) =>
+            {
+                EnumerationResult<T> result = await fetch(query, token).ConfigureAwait(false);
+                foreach (T item in result.Objects) setSource(item);
+                return result;
+            };
+        }
+
+        private OriginServerConfig SetOriginSource(OriginServerConfig config)
+        {
+            config.Source = SourceOf(IsSettingsFileOrigin, config.Identifier);
+            return config;
+        }
+
+        // Routes, mappings, and rewrites follow their endpoint: those of a settings-file endpoint are part of its file
+        // definition, so a change to them is stored and has no effect on this instance.
+        private EndpointRoute SetRouteSource(EndpointRoute route)
+        {
+            route.Source = SourceOf(IsSettingsFileEndpoint, route.EndpointIdentifier);
+            return route;
+        }
+
+        private EndpointOriginMapping SetMappingSource(EndpointOriginMapping mapping)
+        {
+            mapping.Source = SourceOf(IsSettingsFileEndpoint, mapping.EndpointIdentifier);
+            return mapping;
+        }
+
+        private UrlRewrite SetRewriteSource(UrlRewrite rewrite)
+        {
+            rewrite.Source = SourceOf(IsSettingsFileEndpoint, rewrite.EndpointIdentifier);
+            return rewrite;
+        }
+
+        private BlockedHeader SetBlockedHeaderSource(BlockedHeader header)
+        {
+            header.Source = SourceOf(IsSettingsFileBlockedHeader, header.HeaderName);
+            return header;
         }
 
         private async Task CreateEndpointAsync(HttpContextBase ctx)
@@ -861,7 +1100,7 @@ namespace Switchboard.Core.Services
 
                 ApiEndpointConfig created = await _Client.ApiEndpoints.CreateAsync(config, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "created endpoint " + created.Identifier);
-                await SendCreated(ctx, created).ConfigureAwait(false);
+                await SendCreated(ctx, SetEndpointSource(created)).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
         }
@@ -872,13 +1111,10 @@ namespace Switchboard.Core.Services
             {
                 if (!AuthenticateRequest(ctx)) { await SendUnauthorized(ctx).ConfigureAwait(false); return; }
 
-                string? guidStr = ctx.Request.Url.Parameters["guid"];
-                if (!Guid.TryParse(guidStr, out Guid guid)) { await SendBadRequest(ctx, "Invalid GUID").ConfigureAwait(false); return; }
-
-                ApiEndpointConfig? config = await _Client.ApiEndpoints.GetByGuidAsync(guid, ctx.Token).ConfigureAwait(false);
+                ApiEndpointConfig? config = await FindEndpointConfigAsync(ctx).ConfigureAwait(false);
                 if (config == null) { await SendNotFound(ctx, "Endpoint not found").ConfigureAwait(false); return; }
 
-                await SendOk(ctx, config).ConfigureAwait(false);
+                await SendOk(ctx, SetEndpointSource(config)).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
         }
@@ -890,16 +1126,14 @@ namespace Switchboard.Core.Services
                 if (!AuthenticateRequest(ctx)) { await SendUnauthorized(ctx).ConfigureAwait(false); return; }
                 if (!HasWriteAccess(ctx)) { await SendForbidden(ctx, "Read-only credentials cannot update resources").ConfigureAwait(false); return; }
 
-                string? guidStr = ctx.Request.Url.Parameters["guid"];
-                if (!Guid.TryParse(guidStr, out Guid guid)) { await SendBadRequest(ctx, "Invalid GUID").ConfigureAwait(false); return; }
-
                 ApiEndpointConfig? config = await ReadBody<ApiEndpointConfig>(ctx).ConfigureAwait(false);
                 if (config == null) { await SendBadRequest(ctx, "Invalid request body").ConfigureAwait(false); return; }
 
-                ApiEndpointConfig? existing = await _Client.ApiEndpoints.GetByGuidAsync(guid, ctx.Token).ConfigureAwait(false);
+                ApiEndpointConfig? existing = await FindEndpointConfigAsync(ctx).ConfigureAwait(false);
                 if (existing == null) { await SendNotFound(ctx, "Endpoint not found").ConfigureAwait(false); return; }
+                if (await RefuseSettingsFileEndpointAsync(ctx, existing).ConfigureAwait(false)) return;
 
-                // The identifier is the primary key; the URL GUID identifies the record to update.
+                // The identifier is the primary key; the URL GUID or identifier names the record to update.
                 config.Identifier = existing.Identifier;
 
                 MappingEnumerationQuery boundQuery = EnumerationPager.CreationOrder<MappingEnumerationQuery>();
@@ -914,9 +1148,23 @@ namespace Switchboard.Core.Services
                 if (!await ValidateEndpointPoliciesAsync(ctx, config, bound).ConfigureAwait(false)) return;
                 ApiEndpointConfig updated = await _Client.ApiEndpoints.UpdateAsync(config, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "updated endpoint " + updated.Identifier);
-                await SendOk(ctx, updated).ConfigureAwait(false);
+                await SendOk(ctx, SetEndpointSource(updated)).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
+        }
+
+        // {guid} is a GUID or an identifier (URL-encoded), as on the origin and TCP endpoint routes.
+        private async Task<ApiEndpointConfig?> FindEndpointConfigAsync(HttpContextBase ctx)
+        {
+            string? raw = ctx.Request.Url.Parameters["guid"];
+            if (String.IsNullOrWhiteSpace(raw)) return null;
+            string value = Uri.UnescapeDataString(raw);
+            if (Guid.TryParse(value, out Guid guid))
+            {
+                ApiEndpointConfig? byGuid = await _Client.ApiEndpoints.GetByGuidAsync(guid, ctx.Token).ConfigureAwait(false);
+                if (byGuid != null) return byGuid;
+            }
+            return await _Client.ApiEndpoints.GetByIdentifierAsync(value, ctx.Token).ConfigureAwait(false);
         }
 
         private async Task DeleteEndpointAsync(HttpContextBase ctx)
@@ -926,13 +1174,11 @@ namespace Switchboard.Core.Services
                 if (!AuthenticateRequest(ctx)) { await SendUnauthorized(ctx).ConfigureAwait(false); return; }
                 if (!HasWriteAccess(ctx)) { await SendForbidden(ctx, "Read-only credentials cannot delete resources").ConfigureAwait(false); return; }
 
-                string? guidStr = ctx.Request.Url.Parameters["guid"];
-                if (!Guid.TryParse(guidStr, out Guid guid)) { await SendBadRequest(ctx, "Invalid GUID").ConfigureAwait(false); return; }
-
-                ApiEndpointConfig? existing = await _Client.ApiEndpoints.GetByGuidAsync(guid, ctx.Token).ConfigureAwait(false);
+                ApiEndpointConfig? existing = await FindEndpointConfigAsync(ctx).ConfigureAwait(false);
                 if (existing == null) { await SendNotFound(ctx, "Endpoint not found").ConfigureAwait(false); return; }
+                if (await RefuseSettingsFileEndpointAsync(ctx, existing).ConfigureAwait(false)) return;
 
-                await _Client.ApiEndpoints.DeleteByGuidAsync(guid, ctx.Token).ConfigureAwait(false);
+                await _Client.ApiEndpoints.DeleteByGuidAsync(existing.GUID, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "deleted endpoint " + existing.Identifier);
                 await SendNoContent(ctx).ConfigureAwait(false);
             }
@@ -945,7 +1191,7 @@ namespace Switchboard.Core.Services
 
         private async Task GetRoutesAsync(HttpContextBase ctx)
         {
-            await SendEnumerationAsync<RouteEnumerationQuery, EndpointRoute>(ctx, _Client.EndpointRoutes.EnumerateAsync).ConfigureAwait(false);
+            await SendEnumerationAsync<RouteEnumerationQuery, EndpointRoute>(ctx, WithSource<RouteEnumerationQuery, EndpointRoute>(_Client.EndpointRoutes.EnumerateAsync, r => SetRouteSource(r))).ConfigureAwait(false);
         }
 
         private async Task CreateRouteAsync(HttpContextBase ctx)
@@ -968,10 +1214,11 @@ namespace Switchboard.Core.Services
                     await SendBadRequest(ctx, "Endpoint '" + route.EndpointIdentifier + "' does not exist").ConfigureAwait(false);
                     return;
                 }
+                if (await RefuseSettingsFileAsync(ctx, IsSettingsFileEndpoint, route.EndpointIdentifier, ApiErrorEnum.SettingsFileRoute).ConfigureAwait(false)) return;
 
                 EndpointRoute created = await _Client.EndpointRoutes.CreateAsync(route, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "created route " + created.Id);
-                await SendCreated(ctx, created).ConfigureAwait(false);
+                await SendCreated(ctx, SetRouteSource(created)).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
         }
@@ -988,7 +1235,7 @@ namespace Switchboard.Core.Services
                 EndpointRoute? route = await _Client.EndpointRoutes.GetByIdAsync(id, ctx.Token).ConfigureAwait(false);
                 if (route == null) { await SendNotFound(ctx, "Route not found").ConfigureAwait(false); return; }
 
-                await SendOk(ctx, route).ConfigureAwait(false);
+                await SendOk(ctx, SetRouteSource(route)).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
         }
@@ -1018,9 +1265,14 @@ namespace Switchboard.Core.Services
                     return;
                 }
 
+                // Neither the route's current endpoint nor the one it moves to may be a settings-file endpoint.
+                EndpointRoute? existing = await _Client.EndpointRoutes.GetByIdAsync(id, ctx.Token).ConfigureAwait(false);
+                if (existing != null && await RefuseSettingsFileAsync(ctx, IsSettingsFileEndpoint, existing.EndpointIdentifier, ApiErrorEnum.SettingsFileRoute).ConfigureAwait(false)) return;
+                if (await RefuseSettingsFileAsync(ctx, IsSettingsFileEndpoint, route.EndpointIdentifier, ApiErrorEnum.SettingsFileRoute).ConfigureAwait(false)) return;
+
                 EndpointRoute updated = await _Client.EndpointRoutes.UpdateAsync(route, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "updated route " + updated.Id);
-                await SendOk(ctx, updated).ConfigureAwait(false);
+                await SendOk(ctx, SetRouteSource(updated)).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
         }
@@ -1037,6 +1289,7 @@ namespace Switchboard.Core.Services
 
                 EndpointRoute? existing = await _Client.EndpointRoutes.GetByIdAsync(id, ctx.Token).ConfigureAwait(false);
                 if (existing == null) { await SendNotFound(ctx, "Route not found").ConfigureAwait(false); return; }
+                if (await RefuseSettingsFileAsync(ctx, IsSettingsFileEndpoint, existing.EndpointIdentifier, ApiErrorEnum.SettingsFileRoute).ConfigureAwait(false)) return;
 
                 await _Client.EndpointRoutes.DeleteByIdAsync(id, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "deleted route " + existing.Id);
@@ -1051,7 +1304,7 @@ namespace Switchboard.Core.Services
 
         private async Task GetMappingsAsync(HttpContextBase ctx)
         {
-            await SendEnumerationAsync<MappingEnumerationQuery, EndpointOriginMapping>(ctx, _Client.EndpointOriginMappings.EnumerateAsync).ConfigureAwait(false);
+            await SendEnumerationAsync<MappingEnumerationQuery, EndpointOriginMapping>(ctx, WithSource<MappingEnumerationQuery, EndpointOriginMapping>(_Client.EndpointOriginMappings.EnumerateAsync, m => SetMappingSource(m))).ConfigureAwait(false);
         }
 
         private async Task CreateMappingAsync(HttpContextBase ctx)
@@ -1070,15 +1323,23 @@ namespace Switchboard.Core.Services
                     return;
                 }
 
-                if (!await _Client.OriginServers.ExistsByIdentifierAsync(mapping.OriginIdentifier, ctx.Token).ConfigureAwait(false))
+                OriginServerConfig? mappedOrigin = await _Client.OriginServers.GetByIdentifierAsync(mapping.OriginIdentifier, ctx.Token).ConfigureAwait(false);
+                if (mappedOrigin == null)
                 {
                     await SendBadRequest(ctx, "Origin '" + mapping.OriginIdentifier + "' does not exist").ConfigureAwait(false);
                     return;
                 }
 
+                if (!OriginValidator.CheckEndpointOrigin(OriginTypeEnum.Http, mapping.EndpointIdentifier, mappedOrigin.Identifier, mappedOrigin.Type, out string? typeCode, out string? typeMessage))
+                {
+                    await SendBadRequest(ctx, typeCode + ": " + typeMessage).ConfigureAwait(false);
+                    return;
+                }
+                if (await RefuseSettingsFileAsync(ctx, IsSettingsFileEndpoint, mapping.EndpointIdentifier, ApiErrorEnum.SettingsFileMapping).ConfigureAwait(false)) return;
+
                 EndpointOriginMapping created = await _Client.EndpointOriginMappings.CreateAsync(mapping, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "created mapping " + created.Id);
-                await SendCreated(ctx, created).ConfigureAwait(false);
+                await SendCreated(ctx, SetMappingSource(created)).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
         }
@@ -1095,7 +1356,7 @@ namespace Switchboard.Core.Services
                 EndpointOriginMapping? mapping = await _Client.EndpointOriginMappings.GetByIdAsync(id, ctx.Token).ConfigureAwait(false);
                 if (mapping == null) { await SendNotFound(ctx, "Mapping not found").ConfigureAwait(false); return; }
 
-                await SendOk(ctx, mapping).ConfigureAwait(false);
+                await SendOk(ctx, SetMappingSource(mapping)).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
         }
@@ -1112,6 +1373,7 @@ namespace Switchboard.Core.Services
 
                 EndpointOriginMapping? existing = await _Client.EndpointOriginMappings.GetByIdAsync(id, ctx.Token).ConfigureAwait(false);
                 if (existing == null) { await SendNotFound(ctx, "Mapping not found").ConfigureAwait(false); return; }
+                if (await RefuseSettingsFileAsync(ctx, IsSettingsFileEndpoint, existing.EndpointIdentifier, ApiErrorEnum.SettingsFileMapping).ConfigureAwait(false)) return;
 
                 await _Client.EndpointOriginMappings.DeleteByIdAsync(id, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "deleted mapping " + existing.Id);
@@ -1126,7 +1388,7 @@ namespace Switchboard.Core.Services
 
         private async Task GetRewritesAsync(HttpContextBase ctx)
         {
-            await SendEnumerationAsync<RewriteEnumerationQuery, UrlRewrite>(ctx, _Client.UrlRewrites.EnumerateAsync).ConfigureAwait(false);
+            await SendEnumerationAsync<RewriteEnumerationQuery, UrlRewrite>(ctx, WithSource<RewriteEnumerationQuery, UrlRewrite>(_Client.UrlRewrites.EnumerateAsync, r => SetRewriteSource(r))).ConfigureAwait(false);
         }
 
         private async Task CreateRewriteAsync(HttpContextBase ctx)
@@ -1149,10 +1411,11 @@ namespace Switchboard.Core.Services
                     await SendBadRequest(ctx, "Endpoint '" + rewrite.EndpointIdentifier + "' does not exist").ConfigureAwait(false);
                     return;
                 }
+                if (await RefuseSettingsFileAsync(ctx, IsSettingsFileEndpoint, rewrite.EndpointIdentifier, ApiErrorEnum.SettingsFileRewrite).ConfigureAwait(false)) return;
 
                 UrlRewrite created = await _Client.UrlRewrites.CreateAsync(rewrite, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "created rewrite " + created.Id);
-                await SendCreated(ctx, created).ConfigureAwait(false);
+                await SendCreated(ctx, SetRewriteSource(created)).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
         }
@@ -1169,7 +1432,7 @@ namespace Switchboard.Core.Services
                 UrlRewrite? rewrite = await _Client.UrlRewrites.GetByIdAsync(id, ctx.Token).ConfigureAwait(false);
                 if (rewrite == null) { await SendNotFound(ctx, "Rewrite not found").ConfigureAwait(false); return; }
 
-                await SendOk(ctx, rewrite).ConfigureAwait(false);
+                await SendOk(ctx, SetRewriteSource(rewrite)).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
         }
@@ -1199,9 +1462,14 @@ namespace Switchboard.Core.Services
                     return;
                 }
 
+                // Neither the rewrite's current endpoint nor the one it moves to may be a settings-file endpoint.
+                UrlRewrite? existing = await _Client.UrlRewrites.GetByIdAsync(id, ctx.Token).ConfigureAwait(false);
+                if (existing != null && await RefuseSettingsFileAsync(ctx, IsSettingsFileEndpoint, existing.EndpointIdentifier, ApiErrorEnum.SettingsFileRewrite).ConfigureAwait(false)) return;
+                if (await RefuseSettingsFileAsync(ctx, IsSettingsFileEndpoint, rewrite.EndpointIdentifier, ApiErrorEnum.SettingsFileRewrite).ConfigureAwait(false)) return;
+
                 UrlRewrite updated = await _Client.UrlRewrites.UpdateAsync(rewrite, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "updated rewrite " + updated.Id);
-                await SendOk(ctx, updated).ConfigureAwait(false);
+                await SendOk(ctx, SetRewriteSource(updated)).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
         }
@@ -1218,6 +1486,7 @@ namespace Switchboard.Core.Services
 
                 UrlRewrite? existing = await _Client.UrlRewrites.GetByIdAsync(id, ctx.Token).ConfigureAwait(false);
                 if (existing == null) { await SendNotFound(ctx, "Rewrite not found").ConfigureAwait(false); return; }
+                if (await RefuseSettingsFileAsync(ctx, IsSettingsFileEndpoint, existing.EndpointIdentifier, ApiErrorEnum.SettingsFileRewrite).ConfigureAwait(false)) return;
 
                 await _Client.UrlRewrites.DeleteByIdAsync(id, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "deleted rewrite " + existing.Id);
@@ -1232,7 +1501,7 @@ namespace Switchboard.Core.Services
 
         private async Task GetBlockedHeadersAsync(HttpContextBase ctx)
         {
-            await SendEnumerationAsync<EnumerationQuery, BlockedHeader>(ctx, _Client.BlockedHeaders.EnumerateAsync).ConfigureAwait(false);
+            await SendEnumerationAsync<EnumerationQuery, BlockedHeader>(ctx, WithSource<EnumerationQuery, BlockedHeader>(_Client.BlockedHeaders.EnumerateAsync, h => SetBlockedHeaderSource(h))).ConfigureAwait(false);
         }
 
         private async Task CreateBlockedHeaderAsync(HttpContextBase ctx)
@@ -1247,7 +1516,7 @@ namespace Switchboard.Core.Services
 
                 BlockedHeader created = await _Client.BlockedHeaders.CreateAsync(header, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "created blocked header " + created.Id);
-                await SendCreated(ctx, created).ConfigureAwait(false);
+                await SendCreated(ctx, SetBlockedHeaderSource(created)).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
         }
@@ -1264,7 +1533,7 @@ namespace Switchboard.Core.Services
                 BlockedHeader? header = await _Client.BlockedHeaders.GetByIdAsync(id, ctx.Token).ConfigureAwait(false);
                 if (header == null) { await SendNotFound(ctx, "Blocked header not found").ConfigureAwait(false); return; }
 
-                await SendOk(ctx, header).ConfigureAwait(false);
+                await SendOk(ctx, SetBlockedHeaderSource(header)).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
         }
@@ -1281,6 +1550,7 @@ namespace Switchboard.Core.Services
 
                 BlockedHeader? existing = await _Client.BlockedHeaders.GetByIdAsync(id, ctx.Token).ConfigureAwait(false);
                 if (existing == null) { await SendNotFound(ctx, "Blocked header not found").ConfigureAwait(false); return; }
+                if (await RefuseSettingsFileAsync(ctx, IsSettingsFileBlockedHeader, existing.HeaderName, ApiErrorEnum.SettingsFileBlockedHeader).ConfigureAwait(false)) return;
 
                 await _Client.BlockedHeaders.DeleteByIdAsync(id, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "deleted blocked header " + existing.Id);
@@ -1650,86 +1920,97 @@ namespace Switchboard.Core.Services
             {
                 if (!AuthenticateRequest(ctx)) { await SendUnauthorized(ctx).ConfigureAwait(false); return; }
 
-                string? startStr = ctx.Request.Query.Elements["start"];
-                string? endStr = ctx.Request.Query.Elements["end"];
-
-                DateTime end;
-                DateTime start;
-
-                if (!String.IsNullOrEmpty(endStr))
-                {
-                    if (!TryParseUtc(endStr, out end)) { await SendBadRequest(ctx, "Invalid 'end' timestamp").ConfigureAwait(false); return; }
-                }
-                else
-                {
-                    end = DateTime.UtcNow;
-                }
-
-                if (!String.IsNullOrEmpty(startStr))
-                {
-                    if (!TryParseUtc(startStr, out start)) { await SendBadRequest(ctx, "Invalid 'start' timestamp").ConfigureAwait(false); return; }
-                }
-                else
-                {
-                    start = end.AddHours(-24);
-                }
-
-                if (start >= end) { await SendBadRequest(ctx, "'start' must be earlier than 'end'").ConfigureAwait(false); return; }
-
-                string? intervalStr = ctx.Request.Query.Elements["intervalMinutes"];
-                int intervalMinutes = 60;
-                if (!String.IsNullOrEmpty(intervalStr) && !Int32.TryParse(intervalStr, out intervalMinutes))
-                {
-                    await SendBadRequest(ctx, "Invalid 'intervalMinutes': '" + intervalStr + "' is not an integer.").ConfigureAwait(false);
-                    return;
-                }
-                if (intervalMinutes < 1) intervalMinutes = 1;
-
-                long bucketCount = TimeSeriesAggregator.CountBuckets(start, end, intervalMinutes);
-                if (bucketCount > TimeSeriesAggregator.MaxBuckets)
-                {
-                    await SendBadRequest(ctx, "The range and 'intervalMinutes' would produce " + bucketCount + " buckets; the maximum is "
-                        + TimeSeriesAggregator.MaxBuckets + ". Use a shorter range or a larger interval.").ConfigureAwait(false);
-                    return;
-                }
-
-                // Timestamps are materialized from the store as UTC, so query and bucket entirely in
-                // UTC — no local-time conversion, which is fragile across host/container time zones.
-                // Rows are streamed one page (1000) at a time and aggregated as they arrive, so memory
-                // stays bounded by the bucket count rather than the number of requests in the range.
-                TimeSeriesAggregator aggregator = new TimeSeriesAggregator(start, end, intervalMinutes);
-                RequestHistoryEnumerationQuery rangeQuery = EnumerationPager.CreationOrder<RequestHistoryEnumerationQuery>();
-                rangeQuery.CreatedAfterUtc = start;
-                rangeQuery.CreatedBeforeUtc = end;
-                await foreach (Models.RequestHistory row in EnumerationPager.WalkAsync<RequestHistoryEnumerationQuery, Models.RequestHistory>(
-                    _Client.RequestHistory.EnumerateAsync, rangeQuery, ctx.Token).ConfigureAwait(false))
-                {
-                    aggregator.Add(row);
-                }
-
-                List<TimeSeriesBucket> buckets = aggregator.Build();
-
-                // Project buckets with camelCase field names so the entire timeseries payload is
-                // consistently camelCase (matching the wrapper below and the dashboard chart, which
-                // reads bucket.total / bucket.success / bucket.bucketStartUtc). Serializing the
-                // TimeSeriesBucket model directly would emit PascalCase (Total, Success,
-                // BucketStartUtc), which the chart reads as undefined and renders as an empty graph.
-                await SendOk(ctx, new
-                {
-                    startUtc = start.ToString("o"),
-                    endUtc = end.ToString("o"),
-                    intervalMinutes,
-                    buckets = buckets.Select(b => new
-                    {
-                        bucketStartUtc = b.BucketStartUtc.ToString("o"),
-                        total = b.Total,
-                        success = b.Success,
-                        failure = b.Failure,
-                        avgDurationMs = b.AvgDurationMs
-                    }).ToList()
-                }).ConfigureAwait(false);
+                await SendTimeSeriesAsync(ctx, (aggregator, token) => _Client.RequestHistory.FillTimeSeriesAsync(aggregator, token)).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
+        }
+
+        // Reads the window (start, end, intervalMinutes) from the query string, lets fill add the window's rows to the
+        // aggregator, and sends the buckets. Answers 400 for a bad window. The caller authorizes and catches.
+        private Task SendTimeSeriesAsync(HttpContextBase ctx, Func<TimeSeriesAggregator, CancellationToken, Task> fill)
+        {
+            return SendTimeSeriesAsync(ctx, null, async (aggregator, token) =>
+            {
+                await fill(aggregator, token).ConfigureAwait(false);
+                return 0;
+            });
+        }
+
+        // As above; when extraName is set, the count fill returns is sent under that name, after intervalMinutes.
+        private async Task SendTimeSeriesAsync(HttpContextBase ctx, string? extraName, Func<TimeSeriesAggregator, CancellationToken, Task<long>> fill)
+        {
+            string? startStr = ctx.Request.Query.Elements["start"];
+            string? endStr = ctx.Request.Query.Elements["end"];
+
+            DateTime end;
+            DateTime start;
+
+            if (!String.IsNullOrEmpty(endStr))
+            {
+                if (!TryParseUtc(endStr, out end)) { await SendBadRequest(ctx, "Invalid 'end' timestamp").ConfigureAwait(false); return; }
+            }
+            else
+            {
+                end = DateTime.UtcNow;
+            }
+
+            if (!String.IsNullOrEmpty(startStr))
+            {
+                if (!TryParseUtc(startStr, out start)) { await SendBadRequest(ctx, "Invalid 'start' timestamp").ConfigureAwait(false); return; }
+            }
+            else
+            {
+                start = end.AddHours(-24);
+            }
+
+            if (start >= end) { await SendBadRequest(ctx, "'start' must be earlier than 'end'").ConfigureAwait(false); return; }
+
+            string? intervalStr = ctx.Request.Query.Elements["intervalMinutes"];
+            int intervalMinutes = 60;
+            if (!String.IsNullOrEmpty(intervalStr) && !Int32.TryParse(intervalStr, out intervalMinutes))
+            {
+                await SendBadRequest(ctx, "Invalid 'intervalMinutes': '" + intervalStr + "' is not an integer.").ConfigureAwait(false);
+                return;
+            }
+            if (intervalMinutes < 1) intervalMinutes = 1;
+
+            long bucketCount = TimeSeriesAggregator.CountBuckets(start, end, intervalMinutes);
+            if (bucketCount > TimeSeriesAggregator.MaxBuckets)
+            {
+                await SendBadRequest(ctx, "The range and 'intervalMinutes' would produce " + bucketCount + " buckets; the maximum is "
+                    + TimeSeriesAggregator.MaxBuckets + ". Use a shorter range or a larger interval.").ConfigureAwait(false);
+                return;
+            }
+
+            // Timestamps are stored as UTC, so query and bucket entirely in UTC: no local-time conversion,
+            // which is fragile across host/container time zones. The database counts the rows per bucket
+            // (one grouped query over the timestamp index), so no rows are read into memory.
+            TimeSeriesAggregator aggregator = new TimeSeriesAggregator(start, end, intervalMinutes);
+            long extra = await fill(aggregator, ctx.Token).ConfigureAwait(false);
+
+            List<TimeSeriesBucket> buckets = aggregator.Build();
+
+            // Project buckets with camelCase field names so the entire timeseries payload is
+            // consistently camelCase (matching the wrapper below and the dashboard chart, which
+            // reads bucket.total / bucket.success / bucket.bucketStartUtc). Serializing the
+            // TimeSeriesBucket model directly would emit PascalCase (Total, Success,
+            // BucketStartUtc), which the chart reads as undefined and renders as an empty graph.
+            Dictionary<string, object> response = new Dictionary<string, object>
+            {
+                ["startUtc"] = start.ToString("o"),
+                ["endUtc"] = end.ToString("o"),
+                ["intervalMinutes"] = intervalMinutes
+            };
+            if (extraName != null) response[extraName] = extra;
+            response["buckets"] = buckets.Select(b => new
+            {
+                bucketStartUtc = b.BucketStartUtc.ToString("o"),
+                total = b.Total,
+                success = b.Success,
+                failure = b.Failure,
+                avgDurationMs = b.AvgDurationMs
+            }).ToList();
+            await SendOk(ctx, response).ConfigureAwait(false);
         }
 
         /// <summary>
@@ -1828,18 +2109,122 @@ namespace Switchboard.Core.Services
                 bool replaceBlockedHeaders = BodyHasProperty(ctx, "BlockedHeaders");
 
                 List<string> settingsProblems = PolicyValidator.ValidateGlobal(incoming.Forwarding, incoming.Cors, incoming.ErrorResponses);
+                settingsProblems.AddRange(PolicyValidator.ValidateAcme(incoming.Acme));
+
+                // Listener changes take effect at the next restart, so an invalid set is rejected now rather than at startup,
+                // with the same rules (and, for a replaced list, the same "endpoints but no HTTP listener" check) as startup.
+                // The issues also go back as the error's Context, so a client can show each one at its field.
+                bool replaceListeners = BodyHasProperty(ctx, "Listeners");
+                bool replaceWebserver = BodyHasProperty(ctx, "Webserver");
+                ManagementSettings effectiveManagement = EffectiveManagementBind(incoming.Management);
+                List<ListenerValidationIssue> listenerIssues = new List<ListenerValidationIssue>();
+                // ListenerRenames (not part of the settings tree) says which new listener Ids are renamed listeners, so
+                // the stored references to them follow (L4.4c).
+                List<ListenerRename>? renameBody = ReadListenerRenames(ctx);
+                if (renameBody == null) { await SendBadRequest(ctx, "Invalid settings: ListenerRenames must be a list of { \"From\": ..., \"To\": ... } objects").ConfigureAwait(false); return; }
+                if (replaceListeners) listenerIssues.AddRange(RestoreListenerPasswords(incoming.Listeners, renameBody));
+                ListenersSettings effectiveListeners = replaceListeners ? incoming.Listeners : _SwitchboardSettings.Listeners;
+                listenerIssues.AddRange(ListenerValidator.Validate(effectiveListeners, effectiveManagement));
+                if (replaceListeners)
+                {
+                    ListenerValidationIssue? noListeners = ListenerValidator.CheckHttpListenersPresent(effectiveListeners, _SwitchboardSettings.Endpoints.Count);
+                    if (noListeners != null) listenerIssues.Add(noListeners);
+                }
+                listenerIssues.AddRange(ListenerValidator.ValidateRenames(_SwitchboardSettings.Listeners, replaceListeners ? incoming.Listeners : null, renameBody));
+                foreach (ListenerValidationIssue issue in listenerIssues)
+                    settingsProblems.Add(issue.Code + ": " + issue.Message);
                 if (settingsProblems.Count > 0)
                 {
-                    await SendBadRequest(ctx, "Invalid settings: " + String.Join("; ", settingsProblems)).ConfigureAwait(false);
+                    List<object>? context = null;
+                    if (listenerIssues.Count > 0)
+                    {
+                        context = listenerIssues.Select(issue => (object)new
+                        {
+                            code = issue.Code,
+                            message = issue.Message,
+                            listener = issue.ListenerId,
+                            field = issue.Field
+                        }).ToList();
+                    }
+                    await SendBadRequest(ctx, "Invalid settings: " + String.Join("; ", settingsProblems), context).ConfigureAwait(false);
                     return;
                 }
 
-                ApplySettings(incoming, replaceBlockedHeaders);
-                PersistSettings();
+                // A rename that leaves its Id as it was changes nothing. One that cannot be applied (see
+                // FindListenerRenameConflictsAsync) is refused before anything changes.
+                List<ListenerRename> renames = renameBody.Where(r => !String.Equals(r.From, r.To, StringComparison.Ordinal)).ToList();
+                if (renames.Count > 0)
+                {
+                    List<ListenerValidationIssue> conflicts = await FindListenerRenameConflictsAsync(renames, ctx.Token).ConfigureAwait(false);
+                    if (conflicts.Count > 0)
+                    {
+                        List<object> context = conflicts.Select(issue => (object)new
+                        {
+                            code = issue.Code,
+                            message = issue.Message,
+                            listener = issue.ListenerId,
+                            field = issue.Field
+                        }).ToList();
+                        SwitchboardApiErrorResponse conflict = new SwitchboardApiErrorResponse(
+                            ApiErrorEnum.Conflict, context, String.Join("; ", conflicts.Select(c => c.Code + ": " + c.Message)));
+                        ctx.Response.StatusCode = 409;
+                        ctx.Response.ContentType = "application/json";
+                        await ctx.Response.Send(JsonSerializer.Serialize(conflict, _JsonOptions)).ConfigureAwait(false);
+                        return;
+                    }
+                }
+
+                ListenersSettings previousListeners = _SwitchboardSettings.Listeners;
+                // The settings file as it was, so a failed rename can put the file's own endpoints back as they were.
+                string? fileBefore = renames.Count > 0 && HasSettingsFile() ? File.ReadAllText(_SettingsFilePath!) : null;
+                ApplySettings(incoming, replaceBlockedHeaders, replaceListeners, replaceWebserver);
+                // Shutdown settings are read when a shutdown starts, so they apply at once; replaced only when the body
+                // includes them, so a client that omits them cannot reset them.
+                if (BodyHasProperty(ctx, "Shutdown")) _SwitchboardSettings.Shutdown = incoming.Shutdown;
+                // Management history settings are read on every management request, so they apply at once. They are
+                // copied onto the live object the recorder holds, and only when the body includes them.
+                if (BodyHasProperty(ctx, "ManagementHistory")) ApplyManagementHistory(incoming.ManagementHistory);
+                // Analytics settings are copied onto the live object the recorder, flush loop, and query service hold;
+                // InstanceId and RecorderStripes are stored for the next start.
+                if (BodyHasProperty(ctx, "Analytics")) ApplyAnalytics(incoming.Analytics);
+
+                List<ListenerRenameResult>? renamed = null;
+                if (renames.Count > 0)
+                {
+                    // The stored references change in one transaction that commits only once the settings file holding
+                    // the renamed listeners, with the references in its own endpoints and TCP endpoints renamed too, is
+                    // written. If either fails, the references are rolled back and the previous listeners and the file's
+                    // own endpoints restored (and written back).
+                    try
+                    {
+                        renamed = await _Client.Database.RenameListenerReferencesAsync(renames, () => PersistSettings(true, renames), ctx.Token).ConfigureAwait(false);
+                    }
+                    catch (Exception)
+                    {
+                        _SwitchboardSettings.Listeners = previousListeners;
+                        PersistSettings(false, null, fileBefore);
+                        _Logging.Warn(_Header + "listener rename failed; listeners and endpoint references left as they were");
+                        throw;
+                    }
+
+                    // The running listeners keep their identifiers until a restart: let them answer to the new ones now.
+                    _ListenerAliases.Apply(renames);
+
+                    foreach (ListenerRenameResult result in renamed)
+                    {
+                        _Logging.Info(_Header + "listener '" + result.From + "' renamed to '" + result.To + "': "
+                            + result.EndpointsUpdated + " endpoint(s) and " + result.TcpEndpointsUpdated + " TCP endpoint(s) updated");
+                    }
+                }
+                else
+                {
+                    PersistSettings();
+                }
 
                 _Logging.Info(_Header + "settings updated");
 
                 SettingsResponse view = BuildSettingsView();
+                if (renamed != null) view.ListenerRenames = renamed;
 
                 ctx.Response.StatusCode = 200;
                 ctx.Response.ContentType = "application/json";
@@ -1848,8 +2233,8 @@ namespace Switchboard.Core.Services
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
         }
 
-        // The settings response leaves out the unbounded configuration lists: Endpoints, Origins, and
-        // BlockedHeaders are enumerated through /endpoints, /origins, and /headers instead.
+        // The settings response leaves out the unbounded configuration lists: Endpoints, Origins, BlockedHeaders, and
+        // TcpEndpoints are enumerated through /endpoints, /origins, /headers, and /tcp-endpoints instead.
         private static string SerializeSettingsView(SettingsResponse view)
         {
             System.Text.Json.Nodes.JsonNode? node = JsonSerializer.SerializeToNode(view, _JsonOptions);
@@ -1858,6 +2243,7 @@ namespace Switchboard.Core.Services
                 obj.Remove(nameof(SwitchboardSettings.Endpoints));
                 obj.Remove(nameof(SwitchboardSettings.Origins));
                 obj.Remove(nameof(SwitchboardSettings.BlockedHeaders));
+                obj.Remove(nameof(SwitchboardSettings.TcpEndpoints));
             }
             return node == null ? "{}" : node.ToJsonString(_JsonOptions);
         }
@@ -1914,9 +2300,56 @@ namespace Switchboard.Core.Services
             if (view.Acme != null && !String.IsNullOrEmpty(view.Acme.ExternalAccountHmacKey))
                 view.Acme.ExternalAccountHmacKey = MaskValue;
 
+            if (view.SharedState != null && !String.IsNullOrEmpty(view.SharedState.Redis.Password))
+                view.SharedState.Redis.Password = MaskValue;
+
+            if (view.SharedState != null && !String.IsNullOrEmpty(view.SharedState.PepperX.Password))
+                view.SharedState.PepperX.Password = MaskValue;
+
+            // Certificate passwords of the management listener, the deprecated Webserver section, and every HTTP listener.
+            if (view.Management != null) MaskPfxPassword(view.Management.Ssl);
+            if (view.Webserver != null) MaskPfxPassword(view.Webserver.Ssl);
+            if (view.Listeners != null)
+            {
+                foreach (HttpListenerSettings listener in view.Listeners.Http.Where(l => l != null))
+                    MaskPfxPassword(listener.Ssl);
+            }
+
             view.RestartRequiredSettings = _RestartRequiredSettings;
             view.RuntimeEditableSettings = _RuntimeEditableSettings;
             return view;
+        }
+
+        private void ApplyAnalytics(AnalyticsSettings incoming)
+        {
+            AnalyticsSettings live = _SwitchboardSettings!.Analytics;
+            live.Enable = incoming.Enable;
+            live.InstanceId = incoming.InstanceId;
+            live.FlushIntervalSeconds = incoming.FlushIntervalSeconds;
+            live.SampleIntervalSeconds = incoming.SampleIntervalSeconds;
+            live.MinuteRetentionHours = incoming.MinuteRetentionHours;
+            live.QuarterHourRetentionDays = incoming.QuarterHourRetentionDays;
+            live.HourRetentionDays = incoming.HourRetentionDays;
+            live.SixHourRetentionDays = incoming.SixHourRetentionDays;
+            live.MaxSeries = incoming.MaxSeries;
+            live.RecorderStripes = incoming.RecorderStripes;
+            live.ExcludePaths = new List<string>(incoming.ExcludePaths);
+            live.SlowRequestThresholdMs = incoming.SlowRequestThresholdMs;
+            live.SlowRequestMaxPerMinute = incoming.SlowRequestMaxPerMinute;
+            live.SlowRequestRetentionDays = incoming.SlowRequestRetentionDays;
+            live.CaptureClients = incoming.CaptureClients;
+            live.LargeBodyThresholdBytes = incoming.LargeBodyThresholdBytes;
+            Analytics?.ApplySettings();
+        }
+
+        private void ApplyManagementHistory(ManagementHistorySettings incoming)
+        {
+            ManagementHistorySettings live = _SwitchboardSettings!.ManagementHistory;
+            live.Enable = incoming.Enable;
+            live.RetentionDays = incoming.RetentionDays;
+            live.ExcludePaths = new List<string>(incoming.ExcludePaths);
+            live.CaptureWriteRequestBodies = incoming.CaptureWriteRequestBodies;
+            live.MaxRequestBodySize = incoming.MaxRequestBodySize;
         }
 
         /// <summary>
@@ -1926,7 +2359,7 @@ namespace Switchboard.Core.Services
         /// but the new values are reflected on subsequent reads and persisted). Masked secrets in the
         /// incoming payload are preserved from the existing stored values.
         /// </summary>
-        private void ApplySettings(SwitchboardSettings incoming, bool replaceBlockedHeaders)
+        private void ApplySettings(SwitchboardSettings incoming, bool replaceBlockedHeaders, bool replaceListeners, bool replaceWebserver)
         {
             SwitchboardSettings live = _SwitchboardSettings!;
 
@@ -1956,6 +2389,10 @@ namespace Switchboard.Core.Services
             live.RequestHistory.MaxRecords = incoming.RequestHistory.MaxRecords;
             live.RequestHistory.CleanupIntervalSeconds = incoming.RequestHistory.CleanupIntervalSeconds;
 
+            // ---- TcpSessionHistory (hot-swap; read per connection and per cleanup) ----
+            live.TcpSessionHistory.Enable = incoming.TcpSessionHistory.Enable;
+            live.TcpSessionHistory.RetentionDays = incoming.TcpSessionHistory.RetentionDays;
+
             // ---- BlockedHeaders (hot-swap; mutate list in place) ----
             if (replaceBlockedHeaders)
             {
@@ -1970,6 +2407,15 @@ namespace Switchboard.Core.Services
             if (!String.Equals(incoming.Management.AdminToken, MaskValue, StringComparison.Ordinal))
                 live.Management.AdminToken = incoming.Management.AdminToken;
             live.Management.SessionLifetimeMinutes = incoming.Management.SessionLifetimeMinutes;
+            // Restart required. Only the bind settings the body sets are changed.
+            if (incoming.Management.HostnameSpecified) live.Management.Hostname = incoming.Management.Hostname;
+            if (incoming.Management.PortSpecified) live.Management.Port = incoming.Management.Port;
+            if (incoming.Management.SslSpecified)
+            {
+                if (IsMaskedPfxPassword(incoming.Management.Ssl))
+                    incoming.Management.Ssl.PfxCertificatePassword = live.Management.Ssl.PfxCertificatePassword;
+                live.Management.Ssl = incoming.Management.Ssl;
+            }
             // Restart required. A masked or omitted key keeps the stored key: losing it would make every stored
             // credential token unrecoverable.
             if (!String.IsNullOrWhiteSpace(incoming.Management.SecretEncryptionKey)
@@ -1981,8 +2427,15 @@ namespace Switchboard.Core.Services
                 incoming.Database.Password = live.Database.Password;
             live.Database = incoming.Database;
 
-            // ---- Webserver / OpenApi (restart required) ----
-            live.Webserver = incoming.Webserver;
+            // ---- Webserver (deprecated management bind settings) / Listeners / OpenApi (restart required). Listeners and
+            // Webserver are replaced only when the body includes them, so a client that omits them cannot clear them ----
+            if (replaceWebserver)
+            {
+                if (incoming.Webserver != null && IsMaskedPfxPassword(incoming.Webserver.Ssl))
+                    incoming.Webserver.Ssl.PfxCertificatePassword = live.Webserver?.Ssl?.PfxCertificatePassword;
+                live.Webserver = incoming.Webserver;
+            }
+            if (replaceListeners) live.Listeners = incoming.Listeners;
             live.OpenApi = incoming.OpenApi;
 
             // ---- Response cache store (restart required: the store is created at startup; keep the Redis
@@ -1995,6 +2448,14 @@ namespace Switchboard.Core.Services
             if (String.Equals(incoming.Acme.ExternalAccountHmacKey, MaskValue, StringComparison.Ordinal))
                 incoming.Acme.ExternalAccountHmacKey = live.Acme.ExternalAccountHmacKey;
             live.Acme = incoming.Acme;
+
+            // ---- Shared state store (restart required: the store is created at startup; keep the passwords when
+            // masked) ----
+            if (String.Equals(incoming.SharedState.Redis.Password, MaskValue, StringComparison.Ordinal))
+                incoming.SharedState.Redis.Password = live.SharedState.Redis.Password;
+            if (String.Equals(incoming.SharedState.PepperX.Password, MaskValue, StringComparison.Ordinal))
+                incoming.SharedState.PepperX.Password = live.SharedState.PepperX.Password;
+            live.SharedState = incoming.SharedState;
 
             // ---- Telemetry (provider-affecting fields restart required; PropagateToOrigin hot-swaps as
             // it is read per request. Replacing by reference on the shared root object surfaces the new
@@ -2011,9 +2472,67 @@ namespace Switchboard.Core.Services
                 live.AffinityCookieSecret = incoming.AffinityCookieSecret;
         }
 
+        private static void MaskPfxPassword(SslSettings? ssl)
+        {
+            if (ssl != null && !String.IsNullOrEmpty(ssl.PfxCertificatePassword)) ssl.PfxCertificatePassword = MaskValue;
+        }
+
+        private static bool IsMaskedPfxPassword(SslSettings? ssl)
+        {
+            return ssl != null && String.Equals(ssl.PfxCertificatePassword, MaskValue, StringComparison.Ordinal);
+        }
+
+        // GET /settings masks each HTTP listener's certificate password, so a masked value in an update means "keep the
+        // stored one": it is taken from the live listener with the same Id. A masked password with no such listener (a
+        // listener renamed or added with the mask) cannot be resolved and is reported at its field.
+        // A renamed listener (ListenerRenames) keeps the password stored under its previous Id.
+        private List<ListenerValidationIssue> RestoreListenerPasswords(ListenersSettings incoming, IReadOnlyList<ListenerRename> renames)
+        {
+            List<ListenerValidationIssue> issues = new List<ListenerValidationIssue>();
+            List<HttpListenerSettings> live = _SwitchboardSettings!.Listeners.Http;
+            for (int i = 0; i < incoming.Http.Count; i++)
+            {
+                HttpListenerSettings? listener = incoming.Http[i];
+                if (listener == null || !IsMaskedPfxPassword(listener.Ssl)) continue;
+                string? storedId = renames.FirstOrDefault(r => r != null && String.Equals(r.To, listener.Id?.Trim(), StringComparison.OrdinalIgnoreCase))?.From
+                    ?? listener.Id;
+                HttpListenerSettings? stored = live.FirstOrDefault(l => l != null
+                    && !String.IsNullOrEmpty(l.Id)
+                    && String.Equals(l.Id, storedId, StringComparison.OrdinalIgnoreCase));
+                if (stored != null && !String.IsNullOrEmpty(stored.Ssl?.PfxCertificatePassword))
+                {
+                    listener.Ssl.PfxCertificatePassword = stored.Ssl.PfxCertificatePassword;
+                    continue;
+                }
+                string path = "Listeners.Http[" + i + "]";
+                issues.Add(new ListenerValidationIssue(
+                    CodeListenerPasswordUnknown,
+                    path + ".Ssl.PfxCertificatePassword is masked, but no stored listener with Id '" + listener.Id
+                        + "' has a certificate password to keep; enter the password.",
+                    listener.Id,
+                    path + ".Ssl.PfxCertificatePassword"));
+            }
+            return issues;
+        }
+
+        // The management bind settings a settings update would leave: the body's values where it sets them, the live ones
+        // otherwise.
+        private ManagementSettings EffectiveManagementBind(ManagementSettings incoming)
+        {
+            ManagementSettings live = _SwitchboardSettings!.Management;
+            ManagementSettings effective = new ManagementSettings
+            {
+                Enable = incoming.Enable,
+                Hostname = incoming.HostnameSpecified ? incoming.Hostname : live.Hostname,
+                Port = incoming.PortSpecified ? incoming.Port : live.Port
+            };
+            return effective;
+        }
+
         private async Task<bool> ValidateEndpointPoliciesAsync(HttpContextBase ctx, ApiEndpointConfig config, IEnumerable<string>? boundOrigins)
         {
             List<string> problems = PolicyValidator.ValidateEndpoint(config, boundOrigins);
+            problems.AddRange(PolicyValidator.ValidateEndpointListeners(config.Listeners));
             if (problems.Count == 0) return true;
             await SendBadRequest(ctx, "Invalid endpoint policies: " + String.Join("; ", problems)).ConfigureAwait(false);
             return false;
@@ -2021,10 +2540,64 @@ namespace Switchboard.Core.Services
 
         private async Task<bool> ValidateOriginPoliciesAsync(HttpContextBase ctx, OriginServerConfig config)
         {
-            List<string> problems = PolicyValidator.ValidateOrigin(config, config.Ssl);
+            List<string> problems = PolicyValidator.ValidateOrigin(config, config.Ssl, config.Type);
             if (problems.Count == 0) return true;
             await SendBadRequest(ctx, "Invalid origin policies: " + String.Join("; ", problems)).ConfigureAwait(false);
             return false;
+        }
+
+        // Labels, HealthFrom, and (on update) Type against the HTTP endpoints already mapped to the origin. Each
+        // rejection starts with its error code so clients can tell the cases apart.
+        private async Task<bool> ValidateOriginRelationsAsync(HttpContextBase ctx, OriginServerConfig config, bool isUpdate)
+        {
+            List<string> labelProblems = OriginValidator.ValidateLabels(config.Labels);
+            if (labelProblems.Count > 0)
+            {
+                await SendBadRequest(ctx, OriginValidator.InvalidOriginLabelsCode + ": " + String.Join(" ", labelProblems)).ConfigureAwait(false);
+                return false;
+            }
+
+            List<OriginServerConfig> origins = await LoadAllAsync<EnumerationQuery, OriginServerConfig>(_Client.OriginServers.EnumerateAsync, ctx.Token).ConfigureAwait(false);
+            Dictionary<string, string?> healthFromById = new Dictionary<string, string?>(StringComparer.Ordinal);
+            foreach (OriginServerConfig origin in origins) healthFromById[origin.Identifier] = origin.HealthFrom;
+            healthFromById[config.Identifier] = config.HealthFrom;
+
+            List<string> healthProblems = OriginValidator.ValidateHealthFrom(config.Identifier, config.HealthFrom, healthFromById);
+            if (healthProblems.Count > 0)
+            {
+                await SendBadRequest(ctx, OriginValidator.InvalidHealthFromCode + ": " + String.Join(" ", healthProblems)).ConfigureAwait(false);
+                return false;
+            }
+
+            if (isUpdate && config.Type != OriginTypeEnum.Tcp)
+            {
+                // TCP endpoints relay to Tcp origins only (v7).
+                List<string> tcpUsers = await TcpEndpointsUsingOriginAsync(config.Identifier, ctx.Token).ConfigureAwait(false);
+                if (tcpUsers.Count > 0
+                    && !OriginValidator.CheckEndpointOrigin(OriginTypeEnum.Tcp, tcpUsers[0], config.Identifier, config.Type, out string? tcpCode, out string? tcpMessage))
+                {
+                    await SendBadRequest(ctx, tcpCode + ": " + tcpMessage).ConfigureAwait(false);
+                    return false;
+                }
+            }
+
+            if (isUpdate && config.Type != OriginTypeEnum.Http)
+            {
+                MappingEnumerationQuery query = EnumerationPager.CreationOrder<MappingEnumerationQuery>();
+                query.OriginIdentifier = config.Identifier;
+                await foreach (EndpointOriginMapping mapping in EnumerationPager.WalkAsync<MappingEnumerationQuery, EndpointOriginMapping>(
+                    _Client.EndpointOriginMappings.EnumerateAsync, query, ctx.Token).ConfigureAwait(false))
+                {
+                    if (!String.Equals(mapping.OriginIdentifier, config.Identifier, StringComparison.Ordinal)) continue;
+                    if (!OriginValidator.CheckEndpointOrigin(OriginTypeEnum.Http, mapping.EndpointIdentifier, config.Identifier, config.Type, out string? code, out string? message))
+                    {
+                        await SendBadRequest(ctx, code + ": " + message).ConfigureAwait(false);
+                        return false;
+                    }
+                }
+            }
+
+            return true;
         }
 
         private static Serializer CreateSerializer()
@@ -2035,23 +2608,66 @@ namespace Switchboard.Core.Services
             return serializer;
         }
 
-        private void PersistSettings()
+        // A failure is logged; with throwOnFailure (a listener rename, whose database change must not commit without the
+        // file) it is also thrown. The save writes the settings it owns; the file's own Origins, Endpoints, TcpEndpoints,
+        // and BlockedHeaders are written back as the file has them (the live lists also hold the API's resources, which
+        // would come back as settings-file resources at the next start), with the renames applied to their references.
+        // fileBaseline, when given, is the file content to take those sections from instead of the file on disk (the
+        // content before a failed rename wrote it).
+        private void PersistSettings(bool throwOnFailure = false, IReadOnlyList<ListenerRename>? renames = null, string? fileBaseline = null)
         {
             try
             {
-                if (String.IsNullOrEmpty(_SettingsFilePath) || !File.Exists(_SettingsFilePath))
+                if (!HasSettingsFile())
                 {
                     _Logging.Debug(_Header + "no settings file on disk; settings applied live but not persisted");
                     return;
                 }
 
-                File.WriteAllText(_SettingsFilePath, _Serializer.SerializeJson(_SwitchboardSettings, true));
+                string onDisk = fileBaseline ?? File.ReadAllText(_SettingsFilePath!);
+                string composed = SettingsFileComposer.Compose(_Serializer.SerializeJson(_SwitchboardSettings, true), onDisk, renames);
+                File.WriteAllText(_SettingsFilePath!, composed);
                 _Logging.Info(_Header + "settings persisted to " + _SettingsFilePath);
             }
             catch (Exception ex)
             {
                 _Logging.Warn(_Header + "failed to persist settings: " + ex.Message);
+                if (throwOnFailure) throw;
             }
+        }
+
+        private bool HasSettingsFile()
+        {
+            return !String.IsNullOrEmpty(_SettingsFilePath) && File.Exists(_SettingsFilePath);
+        }
+
+        // ListenerRenames from a settings update body: empty when absent or null, null when it is not a list of
+        // { From, To } objects.
+        private static List<ListenerRename>? ReadListenerRenames(HttpContextBase ctx)
+        {
+            byte[]? data = ctx.Request.DataAsBytes;
+            if (data == null || data.Length < 1) return new List<ListenerRename>();
+            try
+            {
+                using (JsonDocument doc = JsonDocument.Parse(data))
+                {
+                    if (doc.RootElement.ValueKind != JsonValueKind.Object) return new List<ListenerRename>();
+                    foreach (JsonProperty p in doc.RootElement.EnumerateObject())
+                    {
+                        if (!String.Equals(p.Name, "ListenerRenames", StringComparison.OrdinalIgnoreCase)) continue;
+                        if (p.Value.ValueKind == JsonValueKind.Null) return new List<ListenerRename>();
+                        if (p.Value.ValueKind != JsonValueKind.Array) return null;
+                        List<ListenerRename>? renames = p.Value.Deserialize<List<ListenerRename>>(_EnumerationBodyOptions);
+                        if (renames == null || renames.Any(r => r == null)) return null;
+                        return renames;
+                    }
+                }
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
+            return new List<ListenerRename>();
         }
 
         #endregion
@@ -2107,6 +2723,7 @@ namespace Switchboard.Core.Services
                 List<OriginServerConfig> origins;
                 List<EndpointRoute> routes;
                 List<EndpointOriginMapping> mappings;
+                List<TcpEndpointConfig> tcpEndpoints;
 
                 ConfigValidationRequest? posted = null;
                 if (ctx.Request.DataAsBytes != null && ctx.Request.DataAsBytes.Length > 0)
@@ -2118,6 +2735,7 @@ namespace Switchboard.Core.Services
                     origins = posted.Origins ?? new List<OriginServerConfig>();
                     routes = posted.Routes ?? new List<EndpointRoute>();
                     mappings = posted.Mappings ?? new List<EndpointOriginMapping>();
+                    tcpEndpoints = posted.TcpEndpoints ?? new List<TcpEndpointConfig>();
                 }
                 else
                 {
@@ -2126,6 +2744,7 @@ namespace Switchboard.Core.Services
                     origins = await LoadAllAsync<EnumerationQuery, OriginServerConfig>(_Client.OriginServers.EnumerateAsync, ctx.Token).ConfigureAwait(false);
                     routes = await LoadAllAsync<RouteEnumerationQuery, EndpointRoute>(_Client.EndpointRoutes.EnumerateAsync, ctx.Token).ConfigureAwait(false);
                     mappings = await LoadAllAsync<MappingEnumerationQuery, EndpointOriginMapping>(_Client.EndpointOriginMappings.EnumerateAsync, ctx.Token).ConfigureAwait(false);
+                    tcpEndpoints = await LoadAllAsync<EnumerationQuery, TcpEndpointConfig>(_Client.TcpEndpoints.EnumerateAsync, ctx.Token).ConfigureAwait(false);
                 }
 
                 List<object> errors = new List<object>();
@@ -2204,13 +2823,75 @@ namespace Switchboard.Core.Services
 
                 foreach (OriginServerConfig origin in origins)
                 {
-                    foreach (string problem in PolicyValidator.ValidateOrigin(origin, origin.Ssl))
+                    foreach (string problem in PolicyValidator.ValidateOrigin(origin, origin.Ssl, origin.Type))
                     {
                         errors.Add(new
                         {
                             code = "InvalidOriginPolicy",
                             message = "Origin '" + origin.Identifier + "': " + problem,
                             origin = origin.Identifier
+                        });
+                    }
+                }
+
+                // Origin Type against the HTTP endpoints that map it, HealthFrom, and Labels.
+                Dictionary<string, OriginServerConfig> originsById = new Dictionary<string, OriginServerConfig>(StringComparer.Ordinal);
+                Dictionary<string, string?> healthFromById = new Dictionary<string, string?>(StringComparer.Ordinal);
+                foreach (OriginServerConfig origin in origins)
+                {
+                    originsById[origin.Identifier] = origin;
+                    healthFromById[origin.Identifier] = origin.HealthFrom;
+                }
+
+                foreach (EndpointOriginMapping mapping in mappings)
+                {
+                    if (!originsById.TryGetValue(mapping.OriginIdentifier, out OriginServerConfig? mapped)) continue;
+                    if (!OriginValidator.CheckEndpointOrigin(OriginTypeEnum.Http, mapping.EndpointIdentifier, mapped.Identifier, mapped.Type, out string? typeCode, out string? typeMessage))
+                    {
+                        errors.Add(new
+                        {
+                            code = typeCode,
+                            message = typeMessage,
+                            endpoint = mapping.EndpointIdentifier,
+                            origin = mapped.Identifier
+                        });
+                    }
+                }
+
+                foreach (OriginServerConfig origin in origins)
+                {
+                    foreach (string problem in OriginValidator.ValidateHealthFrom(origin.Identifier, origin.HealthFrom, healthFromById))
+                    {
+                        errors.Add(new
+                        {
+                            code = OriginValidator.InvalidHealthFromCode,
+                            message = "Origin '" + origin.Identifier + "': " + problem,
+                            origin = origin.Identifier
+                        });
+                    }
+
+                    foreach (string problem in OriginValidator.ValidateLabels(origin.Labels))
+                    {
+                        errors.Add(new
+                        {
+                            code = OriginValidator.InvalidOriginLabelsCode,
+                            message = "Origin '" + origin.Identifier + "': " + problem,
+                            origin = origin.Identifier
+                        });
+                    }
+                }
+
+                // Learned affinity and shared rate limits share nothing between instances with the Memory store (D22).
+                Switchboard.Core.Settings.SharedStateStoreEnum sharedStore = _SwitchboardSettings?.SharedState.Store ?? Switchboard.Core.Settings.SharedStateStoreEnum.Memory;
+                foreach (ApiEndpointConfig endpoint in endpoints)
+                {
+                    foreach (string warning in Switchboard.Core.SharedState.SharedStateValidator.Warnings(sharedStore, endpoint))
+                    {
+                        warnings.Add(new
+                        {
+                            code = Switchboard.Core.SharedState.SharedStateValidator.WarningCode,
+                            message = "Endpoint '" + endpoint.Identifier + "': " + warning,
+                            endpoint = endpoint.Identifier
                         });
                     }
                 }
@@ -2222,22 +2903,90 @@ namespace Switchboard.Core.Services
                     List<string> distinctIds = group.Select(o => o.Identifier).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                     if (distinctIds.Count > 1)
                     {
+                        List<string> listed = distinctIds.Take(MaxValidationIssueOrigins).ToList();
+                        string more = distinctIds.Count > listed.Count ? " and " + (distinctIds.Count - listed.Count) + " more" : "";
                         warnings.Add(new
                         {
                             code = "DuplicateOriginAddress",
-                            message = "Origins " + String.Join(", ", distinctIds) + " share the same address '"
+                            message = "Origins " + String.Join(", ", listed) + more + " share the same address '"
                                 + group.Key + "'.",
                             address = group.Key,
-                            origins = distinctIds
+                            originCount = distinctIds.Count,
+                            origins = listed
                         });
                     }
                 }
 
+                // Endpoint listener lists must be well formed.
+                foreach (ApiEndpointConfig endpoint in endpoints)
+                {
+                    foreach (string problem in PolicyValidator.ValidateEndpointListeners(endpoint.Listeners))
+                    {
+                        errors.Add(new
+                        {
+                            code = "InvalidEndpointListeners",
+                            message = "Endpoint '" + endpoint.Identifier + "': " + problem,
+                            endpoint = endpoint.Identifier
+                        });
+                    }
+                }
+
+                // TCP endpoints (v7): listener, one endpoint per listener, Tcp origins, modes, IP filter. A listener this
+                // instance does not have is a warning (D15: instances sharing a database can run different listeners).
+                Dictionary<string, OriginTypeEnum> tcpOriginTypes = new Dictionary<string, OriginTypeEnum>(StringComparer.Ordinal);
+                foreach (OriginServerConfig origin in origins) tcpOriginTypes[origin.Identifier] = origin.Type;
+                foreach (TcpEndpointConfig tcpEndpoint in tcpEndpoints.Where(t => t != null))
+                {
+                    foreach (ListenerValidationIssue issue in TcpEndpointValidator.Validate(tcpEndpoint, _SwitchboardSettings?.Listeners, tcpOriginTypes, tcpEndpoints, true))
+                    {
+                        object item = new
+                        {
+                            code = issue.Code,
+                            message = issue.Message,
+                            listener = issue.ListenerId,
+                            field = issue.Field,
+                            endpoint = issue.EndpointId
+                        };
+                        if (issue.IsWarning) warnings.Add(item);
+                        else errors.Add(item);
+                    }
+                }
+
+                // The listeners this instance runs (from its settings file) and the management listener.
+                if (_SwitchboardSettings != null)
+                {
+                    List<ListenerValidationIssue> listenerIssues = ListenerValidator.Validate(_SwitchboardSettings.Listeners, _SwitchboardSettings.Management);
+                    ListenerValidationIssue? noListeners = ListenerValidator.CheckHttpListenersPresent(_SwitchboardSettings.Listeners, endpoints.Count);
+                    if (noListeners != null) listenerIssues.Add(noListeners);
+                    listenerIssues.AddRange(ListenerValidator.EndpointWarnings(
+                        _SwitchboardSettings.Listeners,
+                        endpoints.Select(e => new KeyValuePair<string, List<string>>(e.Identifier, e.Listeners))));
+                    foreach (ListenerValidationIssue issue in listenerIssues)
+                    {
+                        object item = new
+                        {
+                            code = issue.Code,
+                            message = issue.Message,
+                            listener = issue.ListenerId,
+                            field = issue.Field,
+                            endpoint = issue.EndpointId
+                        };
+                        if (issue.IsWarning) warnings.Add(item);
+                        else errors.Add(item);
+                    }
+                }
+
+                // Each list is capped; the counts are the full counts.
+                int errorCount = errors.Count;
+                int warningCount = warnings.Count;
                 await SendOk(ctx, new
                 {
-                    valid = errors.Count == 0,
-                    errors,
-                    warnings
+                    valid = errorCount == 0,
+                    errorCount,
+                    warningCount,
+                    truncated = errorCount > MaxValidationIssues || warningCount > MaxValidationIssues,
+                    errors = errors.Take(MaxValidationIssues).ToList(),
+                    warnings = warnings.Take(MaxValidationIssues).ToList()
                 }).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }

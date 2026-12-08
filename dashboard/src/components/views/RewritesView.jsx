@@ -5,8 +5,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useApp } from '../../context/AppContext';
 import {
   PageHeader,
-  DataTable,
-  TablePagination,
+  ServerDataTable,
   ActionMenu,
   entityActions,
   Modal,
@@ -19,7 +18,7 @@ import {
   Icons,
 } from '../ui';
 import { routePatternError, routePatternTip } from '../../utils/routePattern';
-import { withItemTips } from './ResourceFormFields';
+import { withItemTips, isSettingsFileResource, ConfigFilePill } from './ResourceFormFields';
 import './ResourceViews.css';
 import { useServerTable } from '../../hooks/useServerTable';
 import { useResolved } from '../../hooks/useResolved';
@@ -90,8 +89,9 @@ export default function RewritesView() {
     setFormOpen(true);
   };
 
-  const openEdit = (row) => {
-    setEditing(row);
+  // Edit an existing rewrite, or (asNew) open the create form filled from it: Duplicate.
+  const openEdit = (row, asNew = false) => {
+    setEditing(asNew ? null : row);
     setForm({
       endpointIdentifier: row.endpointIdentifier || '',
       httpMethod: row.httpMethod || '',
@@ -185,7 +185,13 @@ export default function RewritesView() {
       tooltip: t('rewrites.colSourceTip'),
       sortField: 'Name',
       mono: true,
-      render: (r) => <span title={routePatternTip(t, r.sourcePattern)}>{r.sourcePattern}</span>,
+      pinned: true,
+      render: (r) => (
+        <span className="rv-identifier-cell">
+          <span title={routePatternTip(t, r.sourcePattern)}>{r.sourcePattern}</span>
+          {isSettingsFileResource(r) && <ConfigFilePill tip={t('rewrites.configPillTip')} />}
+        </span>
+      ),
     },
     {
       key: 'targetPattern',
@@ -218,13 +224,17 @@ export default function RewritesView() {
             entityActions(t, {
               onView: () => setViewRow(row),
               onViewJson: () => setJsonRow(row),
-              onEdit: () => openEdit(row),
-              onDelete: () => setDeleteRow(row),
+              // A rewrite of a configuration-file endpoint offers View instead of Edit and no Delete; Duplicate
+              // still makes an editable copy (for another endpoint).
+              onEdit: isSettingsFileResource(row) ? null : () => openEdit(row),
+              onDuplicate: () => openEdit(row, true),
+              onDelete: isSettingsFileResource(row) ? null : () => setDeleteRow(row),
             }),
             {
               view: t('rewrites.menuViewTip'),
               viewJson: t('rewrites.menuJsonTip'),
               edit: t('rewrites.menuEditTip'),
+              duplicate: t('rewrites.menuDuplicateTip'),
               delete: t('rewrites.menuDeleteTip'),
             }
           )}
@@ -246,42 +256,42 @@ export default function RewritesView() {
         }
       />
 
-      <TablePagination {...table.paginationProps}>
-        <TableSearch {...table.searchProps} title={t('rewrites.searchTip')} />
-        <EntityLookup
-          className="rv-toolbar-lookup"
-          value={endpointFilter}
-          onChange={(identifier) => setEndpointFilter(identifier)}
-          fetchPage={endpoints.fetchPage}
-          resolve={endpoints.resolve}
-          getValue={endpoints.getValue}
-          getLabel={endpoints.getLabel}
-          placeholder={t('rewrites.filterEndpoint')}
-          ariaLabel={t('rewrites.filterEndpoint')}
-          title={t('rewrites.filterEndpointTip')}
-        />
-        <select
-          className="form-input rv-toolbar-select"
-          value={methodFilter}
-          onChange={(e) => setMethodFilter(e.target.value)}
-          aria-label={t('rewrites.filterMethod')}
-          title={t('rewrites.filterMethodTip')}
-        >
-          <option value="">{t('rewrites.filterMethodAny')}</option>
-          {METHODS.filter(Boolean).map((m) => (
-            <option key={m} value={m}>
-              {m}
-            </option>
-          ))}
-        </select>
-      </TablePagination>
-
-      <DataTable
+      <ServerDataTable
+        table={table}
+        toolbar={
+          <>
+            <TableSearch {...table.searchProps} title={t('rewrites.searchTip')} />
+            <EntityLookup
+              className="rv-toolbar-lookup"
+              value={endpointFilter}
+              onChange={(identifier) => setEndpointFilter(identifier)}
+              fetchPage={endpoints.fetchPage}
+              resolve={endpoints.resolve}
+              getValue={endpoints.getValue}
+              getLabel={endpoints.getLabel}
+              placeholder={t('rewrites.filterEndpoint')}
+              ariaLabel={t('rewrites.filterEndpoint')}
+              title={t('rewrites.filterEndpointTip')}
+            />
+            <select
+              className="form-input rv-toolbar-select"
+              value={methodFilter}
+              onChange={(e) => setMethodFilter(e.target.value)}
+              aria-label={t('rewrites.filterMethod')}
+              title={t('rewrites.filterMethodTip')}
+            >
+              <option value="">{t('rewrites.filterMethodAny')}</option>
+              {METHODS.filter(Boolean).map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
+          </>
+        }
         columns={columns}
-        rows={table.rows}
         rowKey={(r) => r.id}
-        {...table.tableProps}
-        onRowClick={(r) => openEdit(r)}
+        onRowClick={(r) => (isSettingsFileResource(r) ? setViewRow(r) : openEdit(r))}
         emptyMessage={t('rewrites.empty')}
         emptyHint={t('rewrites.emptyHint')}
       />
@@ -391,6 +401,11 @@ export default function RewritesView() {
 
       {/* View detail */}
       <Modal open={!!viewRow} onClose={() => setViewRow(null)} size="medium" title={t('rewrites.viewTitle')}>
+        {viewRow && isSettingsFileResource(viewRow) && (
+          <p className="form-hint" role="note" title={t('rewrites.sourceSettingsFileTip')}>
+            {t('rewrites.settingsFileNotice')}
+          </p>
+        )}
         {viewRow && (
           <div className="rv-detail-grid">
             <DetailItem label={t('rewrites.id')} full mono title={t('rewrites.idTip')}>

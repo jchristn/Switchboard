@@ -36,11 +36,54 @@ namespace Switchboard.Core.Policies
             set => _Cookie = value ?? new AffinityCookieSettings();
         }
 
+        /// <summary>
+        /// Name of an origin response header whose value is learned as an affinity key, for example
+        /// <c>MCP-Session-Id</c>. When an origin's response carries the header, Switchboard records value to origin in
+        /// the shared state store, per endpoint, and later requests carrying that value go to that origin while it is
+        /// available. The request's value is read from <see cref="KeySource"/> and <see cref="KeyName"/>; when
+        /// <see cref="KeySource"/> is null, from the request header with this same name. Takes effect even when
+        /// <c>StickySessionEnabled</c> is false. Null or empty (the default) disables learning. Learned values are never
+        /// logged.
+        /// </summary>
+        public string? LearnFromResponseHeader
+        {
+            get => _LearnFromResponseHeader;
+            set => _LearnFromResponseHeader = String.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        }
+
+        /// <summary>
+        /// How long, in seconds, a learned entry lives after it was recorded or last used; each request that uses it
+        /// starts the time again. Default is 300, matching the idle timeout of MCP sessions in PepperX. Minimum is 1.
+        /// Maximum is 604,800 (7 days). Values are clamped.
+        /// </summary>
+        public int LearnedTtlSeconds
+        {
+            get => _LearnedTtlSeconds;
+            set => _LearnedTtlSeconds = Math.Clamp(value, 1, 604800);
+        }
+
+        /// <summary>
+        /// How long, in milliseconds from the start of an origin's drain, requests already pinned to that origin by a
+        /// learned entry (<see cref="LearnFromResponseHeader"/>) or an affinity cookie still go to it (decision D23).
+        /// No new entry or cookie ever names a draining origin, so new sessions go elsewhere at once. When the time
+        /// passes, the remaining pins move to another origin. Sticky hashing keeps no record of earlier sessions and
+        /// always moves off a draining origin. 0 moves pins at once. Default is 30,000. Minimum is 0. Maximum is
+        /// 3,600,000. Values are clamped.
+        /// </summary>
+        public int DrainTimeoutMs
+        {
+            get => _DrainTimeoutMs;
+            set => _DrainTimeoutMs = Math.Clamp(value, 0, 3600000);
+        }
+
         #endregion
 
         #region Private-Members
 
         private AffinityCookieSettings _Cookie = new AffinityCookieSettings();
+        private string? _LearnFromResponseHeader = null;
+        private int _LearnedTtlSeconds = 300;
+        private int _DrainTimeoutMs = 30000;
 
         #endregion
 

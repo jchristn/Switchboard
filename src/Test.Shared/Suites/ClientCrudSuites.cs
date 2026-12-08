@@ -10,7 +10,7 @@ namespace Test.Shared
 
     /// <summary>
     /// Network-free suites exercising the <see cref="Switchboard.Core.Client.SwitchboardClient"/>
-    /// entity CRUD surface directly against a temporary SQLite database: users, credentials, origin
+    /// entity CRUD surface directly against a temporary database (see TestDatabaseProvider): users, credentials, origin
     /// and endpoint configs, and request history.
     /// </summary>
     public static class ClientCrudSuites
@@ -136,7 +136,7 @@ namespace Test.Shared
 
                     Case("UsersMissing", "User lookups/deletes against absent rows and invalid input", async db =>
                     {
-                        // SELECT/EXISTS returning empty must yield null/false, not throw, on the SQLite driver.
+                        // SELECT/EXISTS returning empty must yield null/false, not throw, on either driver.
                         Check.True(await db.Client.Users.GetByGuidAsync(Guid.NewGuid()) == null, "missing user by GUID is null");
                         Check.True(await db.Client.Users.GetByUsernameAsync("ghost") == null, "missing user by username is null");
                         Check.False(await db.Client.Users.ExistsByUsernameAsync("ghost"), "missing user does not exist by username");

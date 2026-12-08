@@ -4,8 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useApp } from '../../context/AppContext';
 import {
   PageHeader,
-  DataTable,
-  TablePagination,
+  ServerDataTable,
   ActionMenu,
   entityActions,
   ConfirmModal,
@@ -16,7 +15,7 @@ import {
 import './ResourceViews.css';
 import { useServerTable } from '../../hooks/useServerTable';
 import { useFormatters } from '../../hooks/useFormatters';
-import { withItemTips } from './ResourceFormFields';
+import { withItemTips, isSettingsFileResource, ConfigFilePill } from './ResourceFormFields';
 import { createdColumn } from './columns';
 
 export default function BlockedHeadersView() {
@@ -78,7 +77,13 @@ export default function BlockedHeadersView() {
       tooltip: t('blockedHeaders.colHeaderNameTip'),
       sortField: 'Name',
       mono: true,
-      render: (row) => <span title={t('blockedHeaders.headerCellTip', { name: row.headerName })}>{row.headerName}</span>,
+      pinned: true,
+      render: (row) => (
+        <span className="rv-identifier-cell">
+          <span title={t('blockedHeaders.headerCellTip', { name: row.headerName })}>{row.headerName}</span>
+          {isSettingsFileResource(row) && <ConfigFilePill tip={t('blockedHeaders.configPillTip')} />}
+        </span>
+      ),
     },
     createdColumn(t, fmt),
     {
@@ -94,7 +99,8 @@ export default function BlockedHeadersView() {
           items={withItemTips(
             entityActions(t, {
               onViewJson: () => setJsonRow(row),
-              onDelete: () => setDeleteRow(row),
+              // A header blocked by the configuration file cannot be deleted here.
+              onDelete: isSettingsFileResource(row) ? null : () => setDeleteRow(row),
             }),
             { viewJson: t('blockedHeaders.menuJsonTip'), delete: t('blockedHeaders.menuDeleteTip') }
           )}
@@ -130,15 +136,11 @@ export default function BlockedHeadersView() {
         </button>
       </form>
 
-      <TablePagination {...table.paginationProps}>
-        <TableSearch {...table.searchProps} title={t('blockedHeaders.searchTip')} />
-      </TablePagination>
-
-      <DataTable
+      <ServerDataTable
+        table={table}
+        toolbar={<TableSearch {...table.searchProps} title={t('blockedHeaders.searchTip')} />}
         columns={columns}
-        rows={table.rows}
         rowKey={(r) => r.id}
-        {...table.tableProps}
         onRowClick={(r) => setJsonRow(r)}
         emptyMessage={t('blockedHeaders.empty')}
         emptyHint={t('blockedHeaders.emptyHint')}

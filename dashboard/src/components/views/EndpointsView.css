@@ -1,4 +1,4 @@
-/* EndpointsView — master-detail on the shared component library.
+/* EndpointsView: master-detail on the shared component library.
    View-specific layout only; buttons/badges/tables come from the UI library
    and global .btn/.form-* classes. Uses CSS variables + logical properties. */
 
@@ -42,6 +42,33 @@
 /* Detail modal: tabs + panel */
 .ep-tabs {
   margin-block-end: var(--spacing-4);
+}
+
+/* On phones the tab strip is wider than the modal, so the tabs become a two-column grid whose labels may wrap
+   (every tab stays reachable without scrolling sideways). */
+@media (max-width: 640px) {
+  .ep-tabs.sb-segmented {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    inline-size: 100%;
+  }
+
+  .ep-tabs.sb-segmented .sb-segmented__option {
+    height: auto;
+    min-block-size: calc(var(--control-height-md) - 8px);
+    padding-block: var(--spacing-1);
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: center;
+  }
+}
+
+/* Origin names in the mapped origins table wrap at a readable width instead of one word per line. */
+.ep-origin-name {
+  display: inline-block;
+  min-inline-size: 16ch;
+  max-inline-size: 28ch;
+  overflow-wrap: anywhere;
 }
 
 .ep-tabpanel {
@@ -194,11 +221,39 @@
 }
 .ep-attach__num {
   inline-size: 84px;
-  flex: 0 0 auto;
 }
 .ep-attach__text {
+  inline-size: 100%;
+}
+/* UT-12: a visible label above each mapping input (Weight, Priority, canary header and value). */
+.ep-attach__field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-1);
+  margin: 0;
+}
+.ep-attach__field--num {
+  flex: 0 0 auto;
+}
+.ep-attach__field--text {
   inline-size: 160px;
   flex: 1 1 140px;
+}
+.ep-attach__label {
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+.ep-attach .ep-inline-form {
+  align-items: flex-end;
+}
+
+/* Identifier cell: the identifier plus the configuration-file badge (L3.6) */
+.ep-identifier-cell {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-2);
 }
 
 /* v6 policies: detail subtitle badges + modal validation messages */

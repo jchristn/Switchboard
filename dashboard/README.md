@@ -1,16 +1,17 @@
 # Switchboard Dashboard
 
-Version 6.0.1. The management console for a Switchboard server. It talks to the management API under
+Version 7.0.0. The management console for a Switchboard server. It talks to the management API under
 `/_sb/v1.0` with a bearer token you provide on the connect screen, or with the session token returned by a
 username and password sign-in (`POST /login`), and it never persists anything
-server-side of its own — everything it shows comes from the API. The user guide is
+server-side of its own: everything it shows comes from the API. The user guide is
 [docs/DASHBOARD-GUIDE.md](../docs/DASHBOARD-GUIDE.md).
 
 ## Features
 
 - Overview with KPI tiles, a request activity chart, health alerts, and quick actions
 - Server-paged tables everywhere: search, sort by name or creation time, page size, first/previous/jump/
-  next/last, and totals all come from the API's `EnumerationResult`
+  next/last, and totals all come from the API's `EnumerationResult`; a column selector with pinned columns
+  (remembered per table), and a row menu with View, Edit, View JSON, Duplicate, and Delete where they apply
 - Request history with a time-bucket chart, method/status/success/endpoint/origin/path/time filters applied
   by the server, request details, replay in the API Explorer, and cleanup
 - Origin servers with health history, health check rules, and connection settings
@@ -24,6 +25,7 @@ server-side of its own — everything it shows comes from the API. The user guid
 - URL rewrites, blocked headers, users (set password, reset password with a one-time temporary password),
   and credentials (API key endpoint scoping, reveal token)
 - Password sign-in, a forced change-password screen, and a change-password item in the account menu
+- Instance readiness with drain and undrain, and the Shutdown timings, on the Settings page
 - Settings on one page, including the v6 global `Forwarding`, `Cors`, `ErrorResponses`, and
   `AffinityCookieSecret`, listener protocols, and restart handling
 - API Explorer driven by the management OpenAPI document
@@ -34,28 +36,35 @@ server-side of its own — everything it shows comes from the API. The user guid
 
 ```bash
 npm install
-npm run dev        # Vite dev server on :5173, proxying /_sb to http://localhost:8000
+npm run dev        # Vite dev server on :5173, proxying /_sb to http://localhost:9000 (the management listener)
 npm run build      # production build into dist/
 npm run preview    # serve the production build
 npm run lint       # eslint, zero-warning gate
 npm run format     # prettier over src/
 npm run test       # vitest unit/component tests (jsdom)
 npm run test:watch # vitest in watch mode
+npm run qa:visual  # Playwright screenshots of every page at 1280/768/390 px, light and dark, into qa/
 ```
+
+`npm run qa:visual` starts its own Vite dev server on `127.0.0.1:5199` and answers the management API from
+fixtures in `scripts/visual-qa.mjs` (no Switchboard server needed), including empty and error states, open
+menus, the column selector, and confirm dialogs. It writes `qa/<theme>-<width>-<page>.png` and `qa/report.json`,
+which lists horizontal page scrolling, a pager that is not above its table, and clipped button or badge text.
+`--pages origins,settings` limits the run. It needs a Chromium for Playwright (`npx playwright install chromium`).
 
 To build the Docker image (nginx serving `dist/`):
 
 ```bash
-docker build -t jchristn77/switchboard-ui:v6.0.1 .
+docker build -t jchristn77/switchboard-ui:v7.0.0 .
 ```
 
-The dev server proxies the management API, so point a Switchboard server at `localhost:8000` (or
+The dev server proxies the management API, so point a Switchboard server's management listener at `localhost:9000` (the default `Management.Port`; or
 change the proxy target in `vite.config.js`) and sign in with email `admin@switchboard` and password
 `password`, or with the admin token `sbadmin` (the defaults on a fresh install).
 
 ## Stack
 
-React 19, Vite 6, React Router 7, and the browser `fetch` API — no axios, no UI kit, no charting
+React 19, Vite 6, React Router 7, and the browser `fetch` API, with no axios, no UI kit, no charting
 library. State lives in three React contexts (`AuthContext`, `AppContext`, `OnboardingContext`).
 Internationalization is `i18next` + `react-i18next`, and the request-activity chart is hand-rolled
 SVG rather than a dependency.
@@ -85,7 +94,8 @@ src/
 
 ## The component library (`src/components/ui`)
 
-One import surface (`import { ... } from '../ui'`) for every reusable primitive: `DataTable` +
+One import surface (`import { ... } from '../ui'`) for every reusable primitive: `ServerDataTable` (the
+list-view table: `TablePagination` toolbar, `ColumnSelector`, and `DataTable`), `DataTable` +
 `TablePagination`, a portalled `ActionMenu` fed by the `entityActions` factory, `Modal` /
 `ConfirmModal` / `JsonViewerModal`, `ActivityChart`, `Metric` / `PageHeader`, the `Badge` family,
 `CopyButton` / `CopyableId`, `FilterBar`, `Segmented`, `Collapsible`, `EmptyState` / `ErrorBanner`,
@@ -99,7 +109,7 @@ One import surface (`import { ... } from '../ui'`) for every reusable primitive:
   Components reference the semantic aliases (`--color-surface`, `--color-text-muted`,
   `--color-accent`, …). Layout uses logical properties (`margin-inline`, `inset-inline-start`) so
   the Arabic and Persian RTL locales lay out correctly.
-- **Every string is a key.** No hardcoded UI text — components call `t('...')` and format numbers,
+- **Every string is a key.** No hardcoded UI text: components call `t('...')` and format numbers,
   dates, durations, and bytes through `useFormatters()` so output follows the active locale. Add
   new strings to `src/i18n/locales/en/translation.json`; the other catalogs mirror its key set.
 - **One client.** All HTTP goes through `ApiClient` in `utils/api.js`. A genuine authentication 401
@@ -109,8 +119,13 @@ One import surface (`import { ... } from '../ui'`) for every reusable primitive:
 - **Never fetch a whole collection.** Collections are read with the `enumerate*` methods, which take
   `{ page, pageSize, ordering, search, filters, createdAfterUtc, createdBeforeUtc }` and build the query
   string with `buildEnumerationParams` (`skip = (page - 1) * maxResults`, `maxResults` at most 1000).
-  Remote tables use `useServerTable`, which keeps only the current page; `DataTable` switches to server
-  mode when given `onSortChange` (only columns with `sortField: 'Name' | 'Created'` sort). Pickers use
+  Remote tables use `useServerTable`, which keeps only the current page, rendered by `ServerDataTable`
+  (`<ServerDataTable table={table} columns={...} toolbar={<TableSearch .../>} onRowClick={openEdit} />`);
+  `DataTable` switches to server mode when given `onSortChange` (only columns with
+  `sortField: 'Name' | 'Created'` sort). A column with `pinned: true` always shows (without one, the first
+  column is pinned); `defaultHidden: true` starts it hidden. `useColumnVisibility` keeps the choice in
+  `localStorage` under `switchboard_columns_<tableKey>`. Row menus come from `entityActions` (View, View JSON,
+  Edit, Duplicate, Delete); destructive actions confirm in `ConfirmModal`, never the browser's `confirm`. Pickers use
   `EntityLookup` with at most 50 results and resolve the selected value by ID through `utils/lookups.js`.
   Counts read `totalRecords` from a `maxResults=1` request.
 - **Sessions.** `AuthContext` stores the session token from `POST /login` exactly like a pasted token,
@@ -129,3 +144,22 @@ language selector is on the login screen and in the topbar; the choice persists 
 `document.documentElement` `lang`/`dir`. Append `?lang=cimode` to see raw keys, or `?lang=de` to force a
 locale. To add a language, add an entry to `src/i18n/localeRegistry.js` and a catalog under
 `src/i18n/locales/<code>/`.
+
+CI runs three checks on every push, and you can run them locally:
+
+```bash
+npm run i18n:check # every locale has exactly the English key set and placeholders; no unused keys
+npm run lint       # also fails on JSX text with letters and on words in title, aria-label, placeholder, ...
+npm run test       # includes the pseudo-locale render tests in src/i18n/pseudo.test.jsx
+```
+
+`i18n:check` treats a key as used when it appears as a string literal in `src/` or when a template literal
+such as `` t(`policies.sections.${s}`) `` can build it. A key built some other way (string concatenation,
+for example) is reported as unused, so build dynamic keys with template literals. Product names and
+protocol constants that stay in English, such as a header name, are written as an expression
+(`{'Accept-Encoding'}`) so the lint rule lets them through and a reviewer can see the exception.
+
+Two pseudo-locales are available in the dev server and in tests, not in production builds or the
+selector. `?lang=en-XA` shows every catalog string accented, about 40% longer, and wrapped in `⟦ ⟧`, so
+clipped labels and any text that bypasses the catalog stand out. `?lang=ar-XB` keeps the English text but
+switches the page to right-to-left and wraps each string in bidi marks.

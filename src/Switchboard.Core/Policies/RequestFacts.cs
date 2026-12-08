@@ -141,6 +141,30 @@ namespace Switchboard.Core.Policies
         /// </summary>
         public string? OriginId { get; set; } = null;
 
+        /// <summary>
+        /// Identifier of the HTTP listener (<c>Listeners.Http[].Id</c>) that received the request. Route matching considers
+        /// only endpoints that serve this listener. Null when the request did not come through a gateway listener (for
+        /// example in unit tests), in which case every endpoint is considered.
+        /// </summary>
+        public string? ListenerId { get; set; } = null;
+
+        /// <summary>
+        /// The identifier <see cref="ListenerId"/> has been renamed to since startup (<c>PUT /settings</c>
+        /// <c>ListenerRenames</c>), or null. Route matching also considers endpoints that name it, so a renamed listener
+        /// keeps serving its endpoints until a restart binds it under the new identifier. History, telemetry, and analytics
+        /// keep reporting <see cref="ListenerId"/>.
+        /// </summary>
+        public string? ListenerAlias { get; set; } = null;
+
+        #endregion
+
+        #region Internal-Members
+
+        /// <summary>
+        /// What the gateway notes for the request's analytics record. A struct held inline, so noting allocates nothing.
+        /// </summary>
+        internal Switchboard.Core.Analytics.AnalyticsRequestMarks AnalyticsMarks;
+
         #endregion
 
         #region Private-Members

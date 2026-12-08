@@ -121,10 +121,48 @@ namespace Switchboard.Core.Settings
             }
         }
 
+        /// <summary>
+        /// Records waiting to be written. Records are written to the database by a background writer, never on the
+        /// request path; when this many are waiting, further records are dropped (counted as <c>dropped</c> in
+        /// <c>switchboard_history_records_total</c>) rather than slowing requests. Read once at startup.
+        /// Default is 10000. Minimum is 1. Maximum is 1000000. Values are clamped.
+        /// </summary>
+        public int QueueCapacity
+        {
+            get => _QueueCapacity;
+            set => _QueueCapacity = Math.Clamp(value, 1, 1000000);
+        }
+
+        /// <summary>
+        /// Most records the background writer stores in one database transaction. Larger batches write faster;
+        /// a batch that fails is retried one record at a time. Read once at startup.
+        /// Default is 100. Minimum is 1 (one transaction per record). Maximum is 1000. Values are clamped.
+        /// </summary>
+        public int BatchSize
+        {
+            get => _BatchSize;
+            set => _BatchSize = Math.Clamp(value, 1, 1000);
+        }
+
+        /// <summary>
+        /// Longest time in milliseconds the background writer waits for more records to fill a batch once it has
+        /// at least one. Records are therefore stored at most about this long after they are queued (plus the time
+        /// the write takes). Read once at startup.
+        /// Default is 50. Minimum is 0 (write whatever is queued at once). Maximum is 10000. Values are clamped.
+        /// </summary>
+        public int BatchMaxWaitMs
+        {
+            get => _BatchMaxWaitMs;
+            set => _BatchMaxWaitMs = Math.Clamp(value, 0, 10000);
+        }
+
         #endregion
 
         #region Private-Members
 
+        private int _QueueCapacity = 10000;
+        private int _BatchSize = 100;
+        private int _BatchMaxWaitMs = 50;
         private int _MaxRequestBodySize = 65536;
         private int _MaxResponseBodySize = 65536;
         private int _RetentionDays = 7;

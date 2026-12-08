@@ -5,6 +5,8 @@ using Switchboard;
 namespace Switchboard.Core.Settings
 {
     using System;
+    using System.Text.Json.Serialization;
+    using WatsonWebserver.Core.Settings;
 
     /// <summary>
     /// Settings for the Management API.
@@ -18,6 +20,82 @@ namespace Switchboard.Core.Settings
         /// Default is true.
         /// </summary>
         public bool Enable { get; set; } = true;
+
+        /// <summary>
+        /// Address the management listener binds to: a host name, an IP address, or <c>*</c> for every address.
+        /// The management API, the dashboard's backend, the management OpenAPI document, the Swagger UI, and the gateway
+        /// OpenAPI document are served on this listener only; gateway traffic is served by <c>Listeners.Http</c>.
+        /// Default is <c>*</c>. Null or empty sets the default. Restart required.
+        /// </summary>
+        public string Hostname
+        {
+            get => _Hostname;
+            set
+            {
+                _Hostname = String.IsNullOrWhiteSpace(value) ? "*" : value.Trim();
+                _HostnameSpecified = true;
+            }
+        }
+
+        /// <summary>
+        /// Port the management listener binds to. Default is 9000. Minimum is 1, maximum is 65535; a value outside the
+        /// range is reported by settings validation and stops startup. It must differ from every gateway listener's
+        /// port. Restart required.
+        /// </summary>
+        public int Port
+        {
+            get => _Port;
+            set
+            {
+                _Port = value;
+                _PortSpecified = true;
+            }
+        }
+
+        /// <summary>
+        /// TLS for the management listener (Watson SSL settings: <c>Enable</c>, <c>PfxCertificateFile</c>,
+        /// <c>PfxCertificatePassword</c>, <c>MutuallyAuthenticate</c>, <c>AcceptInvalidAcertificates</c>). Default is
+        /// TLS off. Null sets the default. Never null. Restart required.
+        /// </summary>
+        public SslSettings Ssl
+        {
+            get => _Ssl;
+            set
+            {
+                _Ssl = value ?? new SslSettings();
+                _SslSpecified = true;
+            }
+        }
+
+        /// <summary>
+        /// True when <see cref="Hostname"/> was set (for example by the settings file) rather than left at its default.
+        /// Used to decide whether a legacy <c>Webserver</c> section supplies the value. Not serialized.
+        /// </summary>
+        [JsonIgnore]
+        public bool HostnameSpecified
+        {
+            get => _HostnameSpecified;
+        }
+
+        /// <summary>
+        /// True when <see cref="Port"/> was set (for example by the settings file) rather than left at its default.
+        /// Used to decide whether a legacy <c>Webserver</c> section supplies the value. Not serialized.
+        /// </summary>
+        [JsonIgnore]
+        public bool PortSpecified
+        {
+            get => _PortSpecified;
+        }
+
+        /// <summary>
+        /// True when <see cref="Ssl"/> was set (for example by the settings file) rather than left at its default.
+        /// Used to decide whether a legacy <c>Webserver</c> section supplies the value. Not serialized.
+        /// </summary>
+        [JsonIgnore]
+        public bool SslSpecified
+        {
+            get => _SslSpecified;
+        }
 
         /// <summary>
         /// Base path for the Management API.
@@ -79,6 +157,12 @@ namespace Switchboard.Core.Settings
 
         private string _BasePath = "/_sb/v1.0/";
         private int _SessionLifetimeMinutes = 480;
+        private string _Hostname = "*";
+        private int _Port = 9000;
+        private SslSettings _Ssl = new SslSettings();
+        private bool _HostnameSpecified = false;
+        private bool _PortSpecified = false;
+        private bool _SslSpecified = false;
 
         #endregion
 

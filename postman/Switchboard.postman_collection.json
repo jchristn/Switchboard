@@ -1,8 +1,8 @@
 {
     "info": {
         "name": "Switchboard Management API",
-        "description": "Management API for Switchboard (v6.0.1).\n\nCollection variables:\n- `baseUrl`: management API base URL (default `http://localhost:8000/_sb/v1.0`).\n- `accessToken`: bearer token every request sends (default `sbadmin`, the admin token / default administrator credential).\n- `email` and `password`: sign-in for **Session > Login** (defaults `admin@switchboard` / `password`, the administrator created on first startup).\n- `sessionToken`: set by **Session > Login** from the response's `Token`; **Logout** and **Change my password** send it.\n- `newPassword`: the new password for **Change my password**, which copies it into `password` when the change succeeds.\n- `guid`, `id`, `userGuid`: path values you fill in.\n\nTo call everything with your session instead of the admin token, run **Login**, then set `accessToken` to the value of `sessionToken`.\n\nThe defaults are well known. Change the administrator password and `Management.AdminToken` before exposing Switchboard.",
-        "version": "6.0.1",
+        "description": "Management API for Switchboard (v7.0.0).\n\nCollection variables:\n- `baseUrl`: management API base URL (default `http://localhost:9000/_sb/v1.0`; the management listener, `Management.Port`, since v7).\n- `accessToken`: bearer token every request sends (default `sbadmin`, the admin token / default administrator credential).\n- `email` and `password`: sign-in for **Session > Login** (defaults `admin@switchboard` / `password`, the administrator created on first startup).\n- `sessionToken`: set by **Session > Login** from the response's `Token`; **Logout** and **Change my password** send it.\n- `newPassword`: the new password for **Change my password**, which copies it into `password` when the change succeeds.\n- `guid`, `id`, `userGuid`: path values you fill in.\n- `listenerToken`: set by the **Listeners** paging requests from the response's `ContinuationToken`.\n\nTo call everything with your session instead of the admin token, run **Login**, then set `accessToken` to the value of `sessionToken`.\n\nThe defaults are well known. Change the administrator password and `Management.AdminToken` before exposing Switchboard.",
+        "version": "7.0.0",
         "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
     },
     "auth": {
@@ -18,7 +18,7 @@
     "variable": [
         {
             "key": "baseUrl",
-            "value": "http://localhost:8000/_sb/v1.0"
+            "value": "http://localhost:9000/_sb/v1.0"
         },
         {
             "key": "accessToken",
@@ -61,11 +61,39 @@
         {
             "key": "userGuid",
             "value": ""
+        },
+        {
+            "key": "originId",
+            "value": "",
+            "description": "Origin GUID or URL-encoded identifier for the drain requests, for example backend-1 or api%4010.0.0.7."
+        },
+        {
+            "key": "listenerToken",
+            "value": "",
+            "type": "string",
+            "description": "Continuation token saved by the Listeners paging requests."
+        },
+        {
+            "key": "tcpEndpointId",
+            "value": "",
+            "type": "string",
+            "description": "TCP endpoint GUID or URL-encoded identifier, saved by TCP Endpoints > Create TCP endpoint."
+        },
+        {
+            "key": "tcpEndpointToken",
+            "value": "",
+            "type": "string",
+            "description": "Continuation token saved by the TCP Endpoints paging requests."
+        },
+        {
+            "key": "tcpSessionId",
+            "value": "00000000-0000-0000-0000-000000000000"
         }
     ],
     "item": [
         {
             "name": "Origins",
+            "description": "Origin servers: the backends Switchboard proxies to. Create, read, update, and delete them; read their live health; and drain them for maintenance. Drain and undrain are admin only. A drain is stored, so other Switchboard instances sharing the database apply it on their next reload. In the drain requests, {{originId}} is the origin's GUID or identifier (URL-encoded), or an instance name such as api%4010.0.0.7 for an origin with Connection.ExpandAddresses.",
             "item": [
                 {
                     "name": "List origins",
@@ -93,10 +121,16 @@
                                     "key": "search",
                                     "value": "",
                                     "disabled": true
+                                },
+                                {
+                                    "key": "type",
+                                    "value": "Tcp",
+                                    "description": "Only origins of this type: Http or Tcp (case-insensitive). Omit for every type.",
+                                    "disabled": true
                                 }
                             ]
                         },
-                        "description": "Returns one page in an EnumerationResult envelope (Success, MaxResults, Skip, ContinuationToken, EndOfResults, TotalRecords, RecordsRemaining, TotalMs, Objects). Parameters: maxResults (1-1000, default 100), skip, continuationToken, ordering (CreatedAscending, CreatedDescending, NameAscending, NameDescending), createdAfterUtc, createdBeforeUtc, search. Search matches Identifier, Name, and Hostname."
+                        "description": "Returns one page in an EnumerationResult envelope (Success, MaxResults, Skip, ContinuationToken, EndOfResults, TotalRecords, RecordsRemaining, TotalMs, Objects). Parameters: maxResults (1-1000, default 100), skip, continuationToken, ordering (CreatedAscending, CreatedDescending, NameAscending, NameDescending), createdAfterUtc, createdBeforeUtc, search. Filter: type (Http or Tcp), applied in the database so TotalRecords and paging cover only that type; any other value is 400. Search matches Identifier, Name, and Hostname."
                     }
                 },
                 {
@@ -128,7 +162,7 @@
                                 }
                             }
                         },
-                        "description": "Same query as the GET list route, sent as a JSON body (PascalCase). An empty body uses the defaults. Search matches Identifier, Name, and Hostname."
+                        "description": "Same query as the GET list route, sent as a JSON body (PascalCase). An empty body uses the defaults. Add \"Type\": \"Tcp\" (or \"Http\") to return only origins of that type. Search matches Identifier, Name, and Hostname."
                     }
                 },
                 {
@@ -207,7 +241,65 @@
                                 "{{guid}}",
                                 "health"
                             ]
-                        }
+                        },
+                        "description": "Live health of one origin, addressed by GUID or URL-encoded identifier: uptime, rolling check history, and the last error. For an origin expanded from DNS, the summary aggregates its instances (see Instances). 404 when no origin matches."
+                    }
+                },
+                {
+                    "name": "Get origin drain status",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/origins/{{originId}}/drain",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "origins",
+                                "{{originId}}",
+                                "drain"
+                            ]
+                        },
+                        "description": "Drain state of the origin and the work still in flight on this Switchboard instance: Draining, DrainStartedUtc, InFlightRequests, TcpConnections (0 until the TCP proxy reports connections), and Idle. A rolling-restart script polls this until Idle is true. Followers lists the HealthFrom followers that drain with it; Instances lists DNS instances. Any credential. 404 when no origin matches."
+                    }
+                },
+                {
+                    "name": "Drain origin",
+                    "request": {
+                        "method": "POST",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/origins/{{originId}}/drain",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "origins",
+                                "{{originId}}",
+                                "drain"
+                            ]
+                        },
+                        "description": "Stop sending new requests to the origin; requests in flight finish. HealthFrom followers and DNS instances drain with it, affinity moves elsewhere, and a Reject pinning rule naming it answers 503. Draining a draining origin keeps the original start time. Admin only (403 otherwise). Returns the drain status."
+                    }
+                },
+                {
+                    "name": "Undrain origin",
+                    "request": {
+                        "method": "POST",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/origins/{{originId}}/undrain",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "origins",
+                                "{{originId}}",
+                                "undrain"
+                            ]
+                        },
+                        "description": "End the drain so the origin takes new requests again once healthy. Admin only (403 otherwise). Returns the drain status."
                     }
                 },
                 {
@@ -231,13 +323,14 @@
                         },
                         "body": {
                             "mode": "raw",
-                            "raw": "{\n  \"identifier\": \"api-1\",\n  \"name\": \"API Server 1\",\n  \"hostname\": \"api.example.com\",\n  \"port\": 443,\n  \"ssl\": true,\n  \"healthCheckUrl\": \"/health\",\n  \"slowStartMs\": 0,\n  \"maxFailures\": 5,\n  \"ejectionDurationMs\": 30000\n}",
+                            "raw": "{\n  \"identifier\": \"api-1\",\n  \"name\": \"API Server 1\",\n  \"hostname\": \"api.example.com\",\n  \"port\": 443,\n  \"ssl\": true,\n  \"healthCheckUrl\": \"/health\",\n  \"slowStartMs\": 0,\n  \"maxFailures\": 5,\n  \"ejectionDurationMs\": 30000,\n  \"maxEjectionDurationMs\": 300000,\n  \"ejectionBackoffWindowMs\": 60000,\n  \"type\": \"Http\",\n  \"healthFrom\": null,\n  \"labels\": {\n    \"node_id\": \"node-a\"\n  }\n}",
                             "options": {
                                 "raw": {
                                     "language": "json"
                                 }
                             }
-                        }
+                        },
+                        "description": "Create an origin. GUID is derived from Identifier. Type is Http (the default) or Tcp; HealthFrom names another origin whose health and drain state this one follows."
                     }
                 },
                 {
@@ -285,7 +378,8 @@
                                 "origins",
                                 "{{guid}}"
                             ]
-                        }
+                        },
+                        "description": "One origin by GUID or URL-encoded identifier, with Source (SettingsFile or Database). 404 when no origin matches."
                     }
                 },
                 {
@@ -310,13 +404,14 @@
                         },
                         "body": {
                             "mode": "raw",
-                            "raw": "{\n  \"identifier\": \"api-1\",\n  \"name\": \"API Server 1\",\n  \"hostname\": \"api.example.com\",\n  \"port\": 443,\n  \"ssl\": true,\n  \"healthCheckUrl\": \"/health\",\n  \"slowStartMs\": 0,\n  \"maxFailures\": 5,\n  \"ejectionDurationMs\": 30000\n}",
+                            "raw": "{\n  \"identifier\": \"api-1\",\n  \"name\": \"API Server 1\",\n  \"hostname\": \"api.example.com\",\n  \"port\": 443,\n  \"ssl\": true,\n  \"healthCheckUrl\": \"/health\",\n  \"slowStartMs\": 0,\n  \"maxFailures\": 5,\n  \"ejectionDurationMs\": 30000,\n  \"maxEjectionDurationMs\": 300000,\n  \"ejectionBackoffWindowMs\": 60000,\n  \"type\": \"Http\",\n  \"healthFrom\": null,\n  \"labels\": {\n    \"node_id\": \"node-a\"\n  }\n}",
                             "options": {
                                 "raw": {
                                     "language": "json"
                                 }
                             }
-                        }
+                        },
+                        "description": "Origins defined in the settings file (Source SettingsFile) cannot be updated through the API (addressed by GUID or URL-encoded identifier; 404 when no origin matches): 409 with Error SettingsFileOrigin and the message \"The specified origin is hard-coded in the system's configuration file and cannot be edited via the API.\" Drain and undrain still work. Edit the settings file and restart instead."
                     }
                 },
                 {
@@ -333,7 +428,8 @@
                                 "origins",
                                 "{{guid}}"
                             ]
-                        }
+                        },
+                        "description": "Origins defined in the settings file (Source SettingsFile) cannot be deleted through the API (addressed by GUID or URL-encoded identifier; 404 when no origin matches): 409 with Error SettingsFileOrigin and the message \"The specified origin is hard-coded in the system's configuration file and cannot be edited via the API.\" Edit the settings file and restart instead."
                     }
                 }
             ]
@@ -421,13 +517,14 @@
                         },
                         "body": {
                             "mode": "raw",
-                            "raw": "{\n  \"identifier\": \"user-api\",\n  \"name\": \"User API\",\n  \"loadBalancingMode\": \"Weighted\",\n  \"stickySessionEnabled\": false,\n  \"stickySessionHeader\": null,\n  \"maxRetries\": 1,\n  \"retryOn5xx\": true\n}",
+                            "raw": "{\n  \"identifier\": \"user-api\",\n  \"name\": \"User API\",\n  \"loadBalancingMode\": \"Weighted\",\n  \"stickySessionEnabled\": false,\n  \"stickySessionHeader\": null,\n  \"maxRetries\": 1,\n  \"retryOn5xx\": true,\n  \"listeners\": []\n}",
                             "options": {
                                 "raw": {
                                     "language": "json"
                                 }
                             }
-                        }
+                        },
+                        "description": "Create an HTTP endpoint. Listeners lists the HTTP listener IDs it serves; omit it or leave it empty for every HTTP listener."
                     }
                 },
                 {
@@ -451,7 +548,7 @@
                         },
                         "body": {
                             "mode": "raw",
-                            "raw": "{\n  \"Identifier\": \"orders-api\",\n  \"Name\": \"Orders API\",\n  \"LoadBalancingMode\": \"LeastConnections\",\n  \"MaxRetries\": 2,\n  \"TimeoutMs\": 30000,\n  \"StickySessionEnabled\": true,\n  \"Hosts\": [\n    \"api.example.com\",\n    \"*.api.example.com\"\n  ],\n  \"MatchConditions\": [\n    {\n      \"Source\": \"Header\",\n      \"Name\": \"x-api-version\",\n      \"Operator\": \"In\",\n      \"Value\": \"2,2.1\"\n    }\n  ],\n  \"HeaderRules\": [\n    {\n      \"Phase\": \"Request\",\n      \"Action\": \"Set\",\n      \"Name\": \"x-client-ip\",\n      \"Value\": \"{client_ip}\"\n    },\n    {\n      \"Phase\": \"Response\",\n      \"Action\": \"Remove\",\n      \"Name\": \"x-sb-origin-id\"\n    }\n  ],\n  \"RateLimit\": {\n    \"Enabled\": true,\n    \"PermitLimit\": 100,\n    \"WindowSeconds\": 60,\n    \"Burst\": 20,\n    \"KeySource\": \"ClientIp\",\n    \"IncludeHeaders\": true\n  },\n  \"Cors\": {\n    \"Enabled\": true,\n    \"AllowedOrigins\": [\n      \"https://app.example.com\"\n    ],\n    \"AllowedMethods\": [\n      \"GET\",\n      \"POST\"\n    ],\n    \"AllowedHeaders\": [\n      \"*\"\n    ],\n    \"ExposedHeaders\": [\n      \"RateLimit-Remaining\"\n    ],\n    \"AllowCredentials\": true,\n    \"MaxAgeSeconds\": 600\n  },\n  \"Affinity\": {\n    \"KeySource\": \"AuthIdentity\",\n    \"Cookie\": {\n      \"Enabled\": true,\n      \"Name\": \"sb-affinity\",\n      \"TtlSeconds\": 3600,\n      \"Secure\": true,\n      \"HttpOnly\": true,\n      \"SameSite\": \"Lax\"\n    }\n  },\n  \"Authentication\": {\n    \"ApiKey\": {\n      \"Enabled\": true,\n      \"HeaderName\": \"x-api-key\",\n      \"Keys\": [\n        {\n          \"Name\": \"batch-job\",\n          \"Key\": \"replace-with-a-long-random-key\"\n        }\n      ],\n      \"UseCredentialStore\": true,\n      \"StripFromRequest\": true\n    },\n    \"Jwt\": {\n      \"Enabled\": true,\n      \"JwksUrl\": \"https://login.example.com/.well-known/jwks.json\",\n      \"ValidIssuers\": [\n        \"https://login.example.com/\"\n      ],\n      \"ValidAudiences\": [\n        \"orders-api\"\n      ],\n      \"ForwardClaims\": {\n        \"sub\": \"x-user-id\"\n      },\n      \"AllowedAlgorithms\": [\n        \"RS256\"\n      ]\n    },\n    \"InvokeCallback\": false\n  },\n  \"IpFilter\": {\n    \"Enabled\": true,\n    \"Mode\": \"Deny\",\n    \"Cidrs\": [\n      \"203.0.113.0/24\"\n    ]\n  },\n  \"Maintenance\": {\n    \"Enabled\": false,\n    \"StatusCode\": 503,\n    \"RetryAfterSeconds\": 600\n  },\n  \"RetryPolicy\": {\n    \"RetryOnStatusCodes\": [\n      502,\n      503,\n      504\n    ],\n    \"BackoffBaseMs\": 100,\n    \"BackoffMaxMs\": 1000,\n    \"Jitter\": true,\n    \"BudgetPercent\": 20,\n    \"BudgetMinRetries\": 3,\n    \"BudgetWindowSeconds\": 10,\n    \"RespectRetryAfter\": true,\n    \"MaxRetryAfterMs\": 2000\n  },\n  \"Timeouts\": {\n    \"ConnectTimeoutMs\": 2000,\n    \"ResponseHeadersTimeoutMs\": 10000,\n    \"IdleTimeoutMs\": 60000\n  },\n  \"Compression\": {\n    \"Enabled\": true,\n    \"Encodings\": [\n      \"Brotli\",\n      \"Gzip\"\n    ],\n    \"Level\": \"Fastest\",\n    \"MinSizeBytes\": 1024,\n    \"CompressStreaming\": true\n  },\n  \"Cache\": {\n    \"Enabled\": true,\n    \"MaxEntryBytes\": 1048576,\n    \"DefaultTtlSeconds\": 30,\n    \"VaryHeaders\": [\n      \"X-Tenant\"\n    ],\n    \"CacheAuthenticated\": false,\n    \"StaleRetentionSeconds\": 3600,\n    \"CoalesceMisses\": true\n  },\n  \"PinningRules\": []\n}",
+                            "raw": "{\n  \"Identifier\": \"orders-api\",\n  \"Name\": \"Orders API\",\n  \"LoadBalancingMode\": \"LeastConnections\",\n  \"MaxRetries\": 2,\n  \"TimeoutMs\": 30000,\n  \"PreserveHost\": false,\n  \"StickySessionEnabled\": true,\n  \"Hosts\": [\n    \"api.example.com\",\n    \"*.api.example.com\"\n  ],\n  \"MatchConditions\": [\n    {\n      \"Source\": \"Header\",\n      \"Name\": \"x-api-version\",\n      \"Operator\": \"In\",\n      \"Value\": \"2,2.1\"\n    }\n  ],\n  \"HeaderRules\": [\n    {\n      \"Phase\": \"Request\",\n      \"Action\": \"Set\",\n      \"Name\": \"x-client-ip\",\n      \"Value\": \"{client_ip}\"\n    },\n    {\n      \"Phase\": \"Response\",\n      \"Action\": \"Remove\",\n      \"Name\": \"x-sb-origin-id\"\n    }\n  ],\n  \"RateLimit\": {\n    \"Enabled\": true,\n    \"PermitLimit\": 100,\n    \"WindowSeconds\": 60,\n    \"Burst\": 20,\n    \"KeySource\": \"ClientIp\",\n    \"IncludeHeaders\": true\n  },\n  \"Cors\": {\n    \"Enabled\": true,\n    \"AllowedOrigins\": [\n      \"https://app.example.com\"\n    ],\n    \"AllowedMethods\": [\n      \"GET\",\n      \"POST\"\n    ],\n    \"AllowedHeaders\": [\n      \"*\"\n    ],\n    \"ExposedHeaders\": [\n      \"RateLimit-Remaining\"\n    ],\n    \"AllowCredentials\": true,\n    \"MaxAgeSeconds\": 600\n  },\n  \"Affinity\": {\n    \"KeySource\": \"AuthIdentity\",\n    \"Cookie\": {\n      \"Enabled\": true,\n      \"Name\": \"sb-affinity\",\n      \"TtlSeconds\": 3600,\n      \"Secure\": true,\n      \"HttpOnly\": true,\n      \"SameSite\": \"Lax\"\n    }\n  },\n  \"Authentication\": {\n    \"ApiKey\": {\n      \"Enabled\": true,\n      \"HeaderName\": \"x-api-key\",\n      \"Keys\": [\n        {\n          \"Name\": \"batch-job\",\n          \"Key\": \"replace-with-a-long-random-key\"\n        }\n      ],\n      \"UseCredentialStore\": true,\n      \"StripFromRequest\": true\n    },\n    \"Jwt\": {\n      \"Enabled\": true,\n      \"JwksUrl\": \"https://login.example.com/.well-known/jwks.json\",\n      \"ValidIssuers\": [\n        \"https://login.example.com/\"\n      ],\n      \"ValidAudiences\": [\n        \"orders-api\"\n      ],\n      \"ForwardClaims\": {\n        \"sub\": \"x-user-id\"\n      },\n      \"AllowedAlgorithms\": [\n        \"RS256\"\n      ]\n    },\n    \"InvokeCallback\": false\n  },\n  \"IpFilter\": {\n    \"Enabled\": true,\n    \"Mode\": \"Deny\",\n    \"Cidrs\": [\n      \"203.0.113.0/24\"\n    ]\n  },\n  \"Maintenance\": {\n    \"Enabled\": false,\n    \"StatusCode\": 503,\n    \"RetryAfterSeconds\": 600\n  },\n  \"RetryPolicy\": {\n    \"RetryOnStatusCodes\": [\n      502,\n      503,\n      504\n    ],\n    \"BackoffBaseMs\": 100,\n    \"BackoffMaxMs\": 1000,\n    \"Jitter\": true,\n    \"BudgetPercent\": 20,\n    \"BudgetMinRetries\": 3,\n    \"BudgetWindowSeconds\": 10,\n    \"RespectRetryAfter\": true,\n    \"MaxRetryAfterMs\": 2000\n  },\n  \"Timeouts\": {\n    \"ConnectTimeoutMs\": 2000,\n    \"ResponseHeadersTimeoutMs\": 10000,\n    \"IdleTimeoutMs\": 60000\n  },\n  \"Compression\": {\n    \"Enabled\": true,\n    \"Encodings\": [\n      \"Brotli\",\n      \"Gzip\"\n    ],\n    \"Level\": \"Fastest\",\n    \"MinSizeBytes\": 1024,\n    \"CompressStreaming\": true\n  },\n  \"Cache\": {\n    \"Enabled\": true,\n    \"MaxEntryBytes\": 1048576,\n    \"DefaultTtlSeconds\": 30,\n    \"VaryHeaders\": [\n      \"X-Tenant\"\n    ],\n    \"CacheAuthenticated\": false,\n    \"StaleRetentionSeconds\": 3600,\n    \"CoalesceMisses\": true\n  },\n  \"PinningRules\": [],\n  \"History\": {\n    \"Enabled\": true,\n    \"SampleRate\": 0.25,\n    \"AlwaysRecordErrors\": true\n  }\n}",
                             "options": {
                                 "raw": {
                                     "language": "json"
@@ -475,7 +572,8 @@
                                 "endpoints",
                                 "{{guid}}"
                             ]
-                        }
+                        },
+                        "description": "One endpoint by GUID or URL-encoded identifier, with Source (SettingsFile or Database). 404 when no endpoint matches."
                     }
                 },
                 {
@@ -500,13 +598,14 @@
                         },
                         "body": {
                             "mode": "raw",
-                            "raw": "{\n  \"identifier\": \"user-api\",\n  \"name\": \"User API\",\n  \"loadBalancingMode\": \"Weighted\",\n  \"stickySessionEnabled\": false,\n  \"stickySessionHeader\": null,\n  \"maxRetries\": 1,\n  \"retryOn5xx\": true\n}",
+                            "raw": "{\n  \"identifier\": \"user-api\",\n  \"name\": \"User API\",\n  \"loadBalancingMode\": \"Weighted\",\n  \"stickySessionEnabled\": false,\n  \"stickySessionHeader\": null,\n  \"maxRetries\": 1,\n  \"retryOn5xx\": true,\n  \"listeners\": []\n}",
                             "options": {
                                 "raw": {
                                     "language": "json"
                                 }
                             }
-                        }
+                        },
+                        "description": "Endpoints defined in the settings file (Source SettingsFile) cannot be updated through the API (addressed by GUID or URL-encoded identifier; 404 when no endpoint matches): 409 with Error SettingsFileEndpoint and the message \"The specified endpoint is hard-coded in the system's configuration file and cannot be edited via the API.\" Edit the settings file and restart instead."
                     }
                 },
                 {
@@ -523,10 +622,12 @@
                                 "endpoints",
                                 "{{guid}}"
                             ]
-                        }
+                        },
+                        "description": "Endpoints defined in the settings file (Source SettingsFile) cannot be deleted through the API (addressed by GUID or URL-encoded identifier; 404 when no endpoint matches): 409 with Error SettingsFileEndpoint and the message \"The specified endpoint is hard-coded in the system's configuration file and cannot be edited via the API.\" Edit the settings file and restart instead."
                     }
                 }
-            ]
+            ],
+            "description": "HTTP endpoints: routing, load balancing, and every endpoint policy (see POLICIES.md). Endpoints defined in the settings file are read-only through the API (409 SettingsFileEndpoint). Listeners names the HTTP listeners an endpoint serves; empty serves every HTTP listener. List routes return an EnumerationResult."
         },
         {
             "name": "Routes",
@@ -627,7 +728,8 @@
                                     "language": "json"
                                 }
                             }
-                        }
+                        },
+                        "description": "Routes cannot be created on an endpoint defined in the settings file: 409 with Error SettingsFileRoute and the message \"The specified route is hard-coded in the system's configuration file and cannot be edited via the API.\""
                     }
                 },
                 {
@@ -675,7 +777,8 @@
                                 "routes",
                                 "{{id}}"
                             ]
-                        }
+                        },
+                        "description": "One route by its integer ID."
                     }
                 },
                 {
@@ -706,7 +809,8 @@
                                     "language": "json"
                                 }
                             }
-                        }
+                        },
+                        "description": "Routes of an endpoint defined in the settings file (Source SettingsFile), and moves onto such an endpoint, are refused: 409 with Error SettingsFileRoute and the message \"The specified route is hard-coded in the system's configuration file and cannot be edited via the API.\""
                     }
                 },
                 {
@@ -723,7 +827,8 @@
                                 "routes",
                                 "{{id}}"
                             ]
-                        }
+                        },
+                        "description": "Routes of an endpoint defined in the settings file (Source SettingsFile) cannot be deleted through the API: 409 with Error SettingsFileRoute and the message \"The specified route is hard-coded in the system's configuration file and cannot be edited via the API.\""
                     }
                 }
             ],
@@ -828,7 +933,8 @@
                                     "language": "json"
                                 }
                             }
-                        }
+                        },
+                        "description": "Mappings cannot be created on an endpoint defined in the settings file: 409 with Error SettingsFileMapping and the message \"The specified origin mapping is hard-coded in the system's configuration file and cannot be edited via the API.\""
                     }
                 },
                 {
@@ -845,7 +951,8 @@
                                 "mappings",
                                 "{{id}}"
                             ]
-                        }
+                        },
+                        "description": "One endpoint-origin mapping by its integer ID."
                     }
                 },
                 {
@@ -862,10 +969,12 @@
                                 "mappings",
                                 "{{id}}"
                             ]
-                        }
+                        },
+                        "description": "Mappings of an endpoint defined in the settings file (Source SettingsFile) cannot be deleted through the API: 409 with Error SettingsFileMapping and the message \"The specified origin mapping is hard-coded in the system's configuration file and cannot be edited via the API.\""
                     }
                 }
-            ]
+            ],
+            "description": "Endpoint-to-origin mappings, with the per-mapping Weight and Priority used by load balancing. There is no PUT: delete and create again. Mappings of settings-file endpoints are read-only (409 SettingsFileMapping)."
         },
         {
             "name": "URL Rewrites",
@@ -966,7 +1075,8 @@
                                     "language": "json"
                                 }
                             }
-                        }
+                        },
+                        "description": "Rewrites cannot be created on an endpoint defined in the settings file: 409 with Error SettingsFileRewrite and the message \"The specified URL rewrite is hard-coded in the system's configuration file and cannot be edited via the API.\""
                     }
                 },
                 {
@@ -1014,7 +1124,8 @@
                                 "rewrites",
                                 "{{id}}"
                             ]
-                        }
+                        },
+                        "description": "One URL rewrite by its integer ID."
                     }
                 },
                 {
@@ -1045,7 +1156,8 @@
                                     "language": "json"
                                 }
                             }
-                        }
+                        },
+                        "description": "Rewrites of an endpoint defined in the settings file (Source SettingsFile), and moves onto such an endpoint, are refused: 409 with Error SettingsFileRewrite and the message \"The specified URL rewrite is hard-coded in the system's configuration file and cannot be edited via the API.\""
                     }
                 },
                 {
@@ -1062,7 +1174,8 @@
                                 "rewrites",
                                 "{{id}}"
                             ]
-                        }
+                        },
+                        "description": "Rewrites of an endpoint defined in the settings file (Source SettingsFile) cannot be deleted through the API: 409 with Error SettingsFileRewrite and the message \"The specified URL rewrite is hard-coded in the system's configuration file and cannot be edited via the API.\""
                     }
                 }
             ],
@@ -1157,7 +1270,26 @@
                                     "language": "json"
                                 }
                             }
-                        }
+                        },
+                        "description": "Block a request header from being forwarded to origins."
+                    }
+                },
+                {
+                    "name": "Get blocked header",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/headers/{{id}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "headers",
+                                "{{id}}"
+                            ]
+                        },
+                        "description": "One blocked header by its integer ID, with Source (SettingsFile or Database)."
                     }
                 },
                 {
@@ -1174,10 +1306,12 @@
                                 "headers",
                                 "{{id}}"
                             ]
-                        }
+                        },
+                        "description": "Headers blocked by the settings file (Source SettingsFile) cannot be deleted through the API: 409 with Error SettingsFileBlockedHeader and the message \"The specified blocked header is hard-coded in the system's configuration file and cannot be edited via the API.\" Edit the settings file and restart instead."
                     }
                 }
-            ]
+            ],
+            "description": "Request headers that are never forwarded to origins. Headers from the settings file cannot be deleted through the API (409 SettingsFileBlockedHeader). There is no PUT."
         },
         {
             "name": "Users",
@@ -1273,7 +1407,8 @@
                                     "language": "json"
                                 }
                             }
-                        }
+                        },
+                        "description": "Create a management user. The GUID is generated. The password is not set here: use Set user password."
                     }
                 },
                 {
@@ -1290,7 +1425,8 @@
                                 "users",
                                 "{{guid}}"
                             ]
-                        }
+                        },
+                        "description": "One user by GUID. The password hash is never returned."
                     }
                 },
                 {
@@ -1321,7 +1457,8 @@
                                     "language": "json"
                                 }
                             }
-                        }
+                        },
+                        "description": "Update a user's profile and flags. A PasswordHash field is ignored; Active false ends the user's sessions."
                     }
                 },
                 {
@@ -1338,7 +1475,8 @@
                                 "users",
                                 "{{guid}}"
                             ]
-                        }
+                        },
+                        "description": "Delete a user, their credentials, and their sessions. Returns 204."
                     }
                 },
                 {
@@ -1394,7 +1532,8 @@
                         "description": "Administrators only. Returns { UserGUID, TemporaryPassword, MustChangePassword: true } and ends the user's sessions."
                     }
                 }
-            ]
+            ],
+            "description": "Management API user accounts. Create and update never change a password; use Set user password and Reset user password. Deleting or deactivating a user ends their sessions."
         },
         {
             "name": "Credentials",
@@ -1494,7 +1633,8 @@
                                     "language": "json"
                                 }
                             }
-                        }
+                        },
+                        "description": "Create a bearer token credential for a user. The response includes the token."
                     }
                 },
                 {
@@ -1543,7 +1683,8 @@
                                 "credentials",
                                 "{{guid}}"
                             ]
-                        }
+                        },
+                        "description": "One credential by GUID. Use Reveal bearer token to read its token."
                     }
                 },
                 {
@@ -1574,7 +1715,8 @@
                                     "language": "json"
                                 }
                             }
-                        }
+                        },
+                        "description": "Update a credential's name, flags, and ApiKeyEndpoints. The token does not change."
                     }
                 },
                 {
@@ -1592,7 +1734,8 @@
                                 "{{guid}}",
                                 "regenerate"
                             ]
-                        }
+                        },
+                        "description": "Issue a new token for the credential and return it. The old token stops working at once."
                     }
                 },
                 {
@@ -1609,7 +1752,8 @@
                                 "credentials",
                                 "{{guid}}"
                             ]
-                        }
+                        },
+                        "description": "Delete a credential. Returns 204."
                     }
                 },
                 {
@@ -1631,7 +1775,8 @@
                         "description": "Administrators only. Returns { CredentialGUID, BearerToken, RevealedUtc }. 409 for credentials created before tokens were stored encrypted (regenerate them)."
                     }
                 }
-            ]
+            ],
+            "description": "Bearer tokens for the management API, and API keys for gateway endpoints (ApiKeyEndpoints; the management API refuses such credentials). The token is returned on create and regenerate, and through Reveal bearer token."
         },
         {
             "name": "Request History",
@@ -1664,6 +1809,11 @@
                                     "disabled": true
                                 },
                                 {
+                                    "key": "listener",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
                                     "key": "status",
                                     "value": "",
                                     "disabled": true
@@ -1675,7 +1825,7 @@
                                 }
                             ]
                         },
-                        "description": "Returns one page in an EnumerationResult envelope (Success, MaxResults, Skip, ContinuationToken, EndOfResults, TotalRecords, RecordsRemaining, TotalMs, Objects). Parameters: maxResults (1-1000, default 100), skip, continuationToken, ordering (CreatedAscending, CreatedDescending, NameAscending, NameDescending), createdAfterUtc, createdBeforeUtc, search. Filters: endpoint, origin, endpointGuid, originGuid, method, status (200, 403-429, 4xx, >=200,<300, !404), success. createdAfterUtc/createdBeforeUtc apply to TimestampUtc; search matches the request path."
+                        "description": "Returns one page in an EnumerationResult envelope (Success, MaxResults, Skip, ContinuationToken, EndOfResults, TotalRecords, RecordsRemaining, TotalMs, Objects). Parameters: maxResults (1-1000, default 100), skip, continuationToken, ordering (CreatedAscending, CreatedDescending, NameAscending, NameDescending), createdAfterUtc, createdBeforeUtc, search. Filters: endpoint, origin, endpointGuid, originGuid, listener (HTTP listener Id), method, status (200, 403-429, 4xx, >=200,<300, !404), success. createdAfterUtc/createdBeforeUtc apply to TimestampUtc; search matches the request path."
                     }
                 },
                 {
@@ -1751,7 +1901,8 @@
                                 "history",
                                 "stats"
                             ]
-                        }
+                        },
+                        "description": "All-time request counts: { totalRequests, failedRequests, successRate } (camelCase)."
                     }
                 },
                 {
@@ -1774,7 +1925,8 @@
                                     "value": "60"
                                 }
                             ]
-                        }
+                        },
+                        "description": "Requests in fixed-width, zero-filled buckets: { startUtc, endUtc, intervalMinutes, buckets } (camelCase). start and end default to the last 24 hours; at most 1000 buckets."
                     }
                 },
                 {
@@ -1791,7 +1943,8 @@
                                 "history",
                                 "{{id}}"
                             ]
-                        }
+                        },
+                        "description": "One request history record by numeric ID or GUID."
                     }
                 },
                 {
@@ -1808,7 +1961,8 @@
                                 "history",
                                 "{{id}}"
                             ]
-                        }
+                        },
+                        "description": "Delete one request history record. Returns 204."
                     }
                 },
                 {
@@ -1825,10 +1979,1763 @@
                                 "history",
                                 "cleanup"
                             ]
+                        },
+                        "description": "Delete records older than the days query parameter now, instead of waiting for the periodic cleanup. Returns { deletedRecords } (camelCase)."
+                    }
+                }
+            ],
+            "description": "Requests proxied through the HTTP listeners, as kept by the history policy (endpoint History, then the listener default). List routes return an EnumerationResult; stats and timeseries responses are camelCase."
+        },
+        {
+            "name": "Management API History",
+            "item": [
+                {
+                    "name": "List management API history",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/management-history?maxResults=100&ordering=CreatedDescending",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "management-history"
+                            ],
+                            "query": [
+                                {
+                                    "key": "maxResults",
+                                    "value": "100"
+                                },
+                                {
+                                    "key": "ordering",
+                                    "value": "CreatedDescending"
+                                },
+                                {
+                                    "key": "user",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "route",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "method",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "status",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "success",
+                                    "value": "",
+                                    "disabled": true
+                                }
+                            ]
+                        },
+                        "description": "Administrators only. Returns one page of ManagementHistoryRecord in an EnumerationResult envelope. Filters: user (user name, credential name, or AdminToken), route (exact route template), method, status (200, 403-429, 4xx, !404), success. createdAfterUtc/createdBeforeUtc apply to TimestampUtc; search matches the request path."
+                    }
+                },
+                {
+                    "name": "Enumerate management API history",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/management-history/enumerate",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "management-history",
+                                "enumerate"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"MaxResults\": 100,\n  \"Ordering\": \"CreatedDescending\",\n  \"Principal\": \"admin\",\n  \"HttpMethod\": \"PUT\",\n  \"Success\": false\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "description": "Same query as the GET list route, sent as a JSON body (PascalCase): Principal, RouteTemplate, HttpMethod, StatusFilter, Success. Administrators only."
+                    }
+                },
+                {
+                    "name": "Management API history statistics",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/management-history/stats",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "management-history",
+                                "stats"
+                            ]
+                        },
+                        "description": "All-time management API calls: { totalRequests, failedRequests, successRate } (camelCase). Administrators only."
+                    }
+                },
+                {
+                    "name": "Management API history time series",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/management-history/timeseries?intervalMinutes=60",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "management-history",
+                                "timeseries"
+                            ],
+                            "query": [
+                                {
+                                    "key": "intervalMinutes",
+                                    "value": "60"
+                                }
+                            ]
+                        },
+                        "description": "The /history/timeseries shape plus distinctPrincipals."
+                    }
+                },
+                {
+                    "name": "Management API usage breakdown",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/management-history/breakdown?groupBy=routeGroup&top=10",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "management-history",
+                                "breakdown"
+                            ],
+                            "query": [
+                                {
+                                    "key": "groupBy",
+                                    "value": "routeGroup"
+                                },
+                                {
+                                    "key": "top",
+                                    "value": "10"
+                                }
+                            ]
+                        },
+                        "description": "Calls by routeGroup, route, or principal over start..end (default 24 hours), succeeded and failed, rest folded into (other). Administrator."
+                    }
+                },
+                {
+                    "name": "Get management API history entry",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/management-history/{{id}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "management-history",
+                                "{{id}}"
+                            ]
+                        },
+                        "description": "{id} is the record GUID or its numeric Id."
+                    }
+                },
+                {
+                    "name": "Run management API history cleanup",
+                    "request": {
+                        "method": "POST",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/management-history/cleanup?days=30",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "management-history",
+                                "cleanup"
+                            ],
+                            "query": [
+                                {
+                                    "key": "days",
+                                    "value": "30"
+                                }
+                            ]
+                        },
+                        "description": "Delete management history records older than days days. Returns { deletedRecords }; 0 when days is missing. Administrators only."
+                    }
+                }
+            ],
+            "description": "Calls received on the management listener, one row each (administrators only). Authorization headers, cookies, passwords, and tokens are never stored. See ANALYTICS.md, Management history."
+        },
+        {
+            "name": "TCP Sessions",
+            "description": "TCP session history (v7): one row per closed TCP connection kept by the TCP history policy, and the live table of connections open on this instance. See ANALYTICS.md, TCP sessions.",
+            "item": [
+                {
+                    "name": "List TCP sessions",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/tcp-sessions?maxResults=100&ordering=CreatedDescending",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "tcp-sessions"
+                            ],
+                            "query": [
+                                {
+                                    "key": "maxResults",
+                                    "value": "100"
+                                },
+                                {
+                                    "key": "ordering",
+                                    "value": "CreatedDescending"
+                                },
+                                {
+                                    "key": "listener",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "tcpEndpoint",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "origin",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "clientIp",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "closeReason",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "outcome",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "minDurationMs",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "minBytes",
+                                    "value": "",
+                                    "disabled": true
+                                }
+                            ]
+                        },
+                        "description": "Returns one page in an EnumerationResult envelope (Success, MaxResults, Skip, ContinuationToken, EndOfResults, TotalRecords, RecordsRemaining, TotalMs, Objects) of TcpSessionRecord. Parameters: maxResults (1-1000, default 100), skip, continuationToken, ordering, createdAfterUtc, createdBeforeUtc, search. Filters: listener (case-insensitive), tcpEndpoint, origin, clientIp, closeReason (comma list of ClientFin, OriginFin, ClientRst, OriginRst, IdleTimeout, LifetimeExceeded, ConnectRefused, ConnectTimeout, DnsError, NoHealthyOrigin, RejectedLimit, RejectedFilter, NoEndpoint, Drained, ShutDown; names or snake_case labels), outcome (comma list of Clean, DialFailure, ResetOrTimeout, Rejected, Drained), minDurationMs, minBytes (BytesFromClient + BytesToClient). createdAfterUtc/createdBeforeUtc and the Created orderings apply to ClosedUtc; Name orderings sort by ClientAddress; search matches ClientAddress and SniHostname. An unknown value is 400 naming the parameter."
+                    }
+                },
+                {
+                    "name": "Enumerate TCP sessions",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/tcp-sessions/enumerate",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "tcp-sessions",
+                                "enumerate"
+                            ]
+                        },
+                        "description": "Same query as the GET list route, sent as a JSON body (PascalCase): ListenerId, TcpEndpointIdentifier, OriginIdentifier, ClientIp, CloseReason, Outcome, MinDurationMs, MinBytes. Filters: listener (case-insensitive), tcpEndpoint, origin, clientIp, closeReason (comma list of ClientFin, OriginFin, ClientRst, OriginRst, IdleTimeout, LifetimeExceeded, ConnectRefused, ConnectTimeout, DnsError, NoHealthyOrigin, RejectedLimit, RejectedFilter, NoEndpoint, Drained, ShutDown; names or snake_case labels), outcome (comma list of Clean, DialFailure, ResetOrTimeout, Rejected, Drained), minDurationMs, minBytes (BytesFromClient + BytesToClient). createdAfterUtc/createdBeforeUtc and the Created orderings apply to ClosedUtc; Name orderings sort by ClientAddress; search matches ClientAddress and SniHostname. An unknown value is 400 naming the parameter.",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"MaxResults\": 100,\n  \"Ordering\": \"CreatedDescending\",\n  \"ListenerId\": \"resp\",\n  \"Outcome\": \"DialFailure,ResetOrTimeout\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "Failed TCP sessions",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/tcp-sessions?outcome=DialFailure,ResetOrTimeout,Rejected&maxResults=100",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "tcp-sessions"
+                            ],
+                            "query": [
+                                {
+                                    "key": "outcome",
+                                    "value": "DialFailure,ResetOrTimeout,Rejected"
+                                },
+                                {
+                                    "key": "maxResults",
+                                    "value": "100"
+                                }
+                            ]
+                        },
+                        "description": "Sessions in the failed outcome groups, most recent first."
+                    }
+                },
+                {
+                    "name": "Get TCP session",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/tcp-sessions/{{tcpSessionId}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "tcp-sessions",
+                                "{{tcpSessionId}}"
+                            ]
+                        },
+                        "description": "One TcpSessionRecord by ConnectionGUID or numeric Id. 404 when none; 400 when the value is neither a GUID nor an integer."
+                    }
+                },
+                {
+                    "name": "TCP session statistics",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/tcp-sessions/stats",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "tcp-sessions",
+                                "stats"
+                            ]
+                        },
+                        "description": "All-time counts (camelCase): totalSessions, failedSessions (DialFailure, ResetOrTimeout, Rejected), successRate (percent), activeSessions (open on this instance)."
+                    }
+                },
+                {
+                    "name": "TCP session time series",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/tcp-sessions/timeseries?intervalMinutes=60",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "tcp-sessions",
+                                "timeseries"
+                            ],
+                            "query": [
+                                {
+                                    "key": "start",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "end",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "intervalMinutes",
+                                    "value": "60"
+                                }
+                            ]
+                        },
+                        "description": "Bucketed activity by close time (camelCase): startUtc, endUtc, intervalMinutes, buckets[] with bucketStartUtc, total, success, failure, avgDurationMs, peakActiveConnections, avgActiveConnections, bytesIn, bytesOut, avgConnectLatencyMs, clean, dialFailure, resetOrTimeout, rejected, drained. start and end are ISO 8601 (default the last 24 hours); at most 1000 buckets."
+                    }
+                },
+                {
+                    "name": "Run TCP session cleanup",
+                    "request": {
+                        "method": "POST",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/tcp-sessions/cleanup?days=7",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "tcp-sessions",
+                                "cleanup"
+                            ],
+                            "query": [
+                                {
+                                    "key": "days",
+                                    "value": "7"
+                                }
+                            ]
+                        },
+                        "description": "Deletes TCP sessions closed more than days ago (missing, 0, negative, or not a number deletes nothing, as for /history/cleanup). Returns { deletedRecords }. Requires write access."
+                    }
+                },
+                {
+                    "name": "List active TCP sessions",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/tcp-sessions/active?maxResults=100",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "tcp-sessions",
+                                "active"
+                            ],
+                            "query": [
+                                {
+                                    "key": "maxResults",
+                                    "value": "100"
+                                },
+                                {
+                                    "key": "listener",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "clientIp",
+                                    "value": "",
+                                    "disabled": true
+                                }
+                            ]
+                        },
+                        "description": "Connections open now on this instance (TcpActiveSession: ConnectionGUID, InstanceId, ListenerId, TcpEndpointIdentifier, OriginIdentifier, ClientAddress, ClientPort, OriginAddress, OriginPort, ConnectedUtc, OriginConnectedUtc, AgeMs, BytesFromClient, BytesToClient, ProxyProtocol, SniHostname, Draining), paged in memory. Filters: listener, tcpEndpoint, origin, clientIp; Created orderings use ConnectedUtc. A continuation token for a connection that has closed is 400."
+                    }
+                },
+                {
+                    "name": "Enumerate active TCP sessions",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/tcp-sessions/active/enumerate",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "tcp-sessions",
+                                "active",
+                                "enumerate"
+                            ]
+                        },
+                        "description": "Same query as the GET active route, as a JSON body (ListenerId, TcpEndpointIdentifier, OriginIdentifier, ClientIp).",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"MaxResults\": 100,\n  \"ListenerId\": \"resp\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
                         }
                     }
                 }
             ]
+        },
+        {
+            "name": "Analytics",
+            "description": "Traffic analytics (ANALYTICS.md): series, breakdowns, histograms, gauges, the catalog, the live view, and the reset.",
+            "item": [
+                {
+                    "name": "Analytics series",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/analytics/series?range=day&metric=requests&groupBy=none",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "analytics",
+                                "series"
+                            ],
+                            "query": [
+                                {
+                                    "key": "range",
+                                    "value": "day"
+                                },
+                                {
+                                    "key": "metric",
+                                    "value": "requests"
+                                },
+                                {
+                                    "key": "groupBy",
+                                    "value": "none"
+                                },
+                                {
+                                    "key": "top",
+                                    "value": "8",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "latency",
+                                    "value": "total",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "percentiles",
+                                    "value": "p50,p95,p99,p999,avg",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "counter",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "fromUtc",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "toUtc",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "bucketMinutes",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "instance",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "listener",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "protocol",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "clientHttpVersion",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "endpoint",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "tcpEndpoint",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "origin",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "originProtocol",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "statusClass",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "source",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "closeReason",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "outcome",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "excludeStatus",
+                                    "value": "",
+                                    "disabled": true
+                                }
+                            ]
+                        },
+                        "description": "A time series over the window, every bucket present (the open one marked Open), optionally grouped; groups past top (1 to 50, default 8) merge into (other). metric: requests, errors, bytesIn, bytesOut, latency (latency kind and percentiles), concurrency, counter (counter name). Common parameters: range (hour, day, week, month; default day) or fromUtc and toUtc, bucketMinutes (1, 15, 60, 360; at most 1000 points), and the comma-separated filters instance, listener, protocol, clientHttpVersion, endpoint, tcpEndpoint, origin, originProtocol, statusClass, source, closeReason, outcome, excludeStatus. Responses are PascalCase and carry FromUtc, ToUtc, BucketSeconds, BucketMinutes, Resolution, Partial, and Instances. Any credential may read. Full contract: ANALYTICS.md, REST API."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Analytics breakdown",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/analytics/breakdown?range=day&groupBy=endpoint",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "analytics",
+                                "breakdown"
+                            ],
+                            "query": [
+                                {
+                                    "key": "range",
+                                    "value": "day"
+                                },
+                                {
+                                    "key": "groupBy",
+                                    "value": "endpoint"
+                                },
+                                {
+                                    "key": "orderBy",
+                                    "value": "count",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "latency",
+                                    "value": "total",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "top",
+                                    "value": "20",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "fromUtc",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "toUtc",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "bucketMinutes",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "instance",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "listener",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "protocol",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "clientHttpVersion",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "endpoint",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "tcpEndpoint",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "origin",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "originProtocol",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "statusClass",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "source",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "closeReason",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "outcome",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "excludeStatus",
+                                    "value": "",
+                                    "disabled": true
+                                }
+                            ]
+                        },
+                        "description": "Totals and latency summaries per group, ordered (descending; value ascending), with one (other) row past top (1 to 50, default 20). groupBy grpcStatus, host, clientIp, userAgent, credential read the per-listener counts. Common parameters: range (hour, day, week, month; default day) or fromUtc and toUtc, bucketMinutes (1, 15, 60, 360; at most 1000 points), and the comma-separated filters instance, listener, protocol, clientHttpVersion, endpoint, tcpEndpoint, origin, originProtocol, statusClass, source, closeReason, outcome, excludeStatus. Responses are PascalCase and carry FromUtc, ToUtc, BucketSeconds, BucketMinutes, Resolution, Partial, and Instances. Any credential may read. Full contract: ANALYTICS.md, REST API."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Analytics histogram",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/analytics/histogram?range=day&measure=total",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "analytics",
+                                "histogram"
+                            ],
+                            "query": [
+                                {
+                                    "key": "range",
+                                    "value": "day"
+                                },
+                                {
+                                    "key": "measure",
+                                    "value": "total"
+                                },
+                                {
+                                    "key": "fromUtc",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "toUtc",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "bucketMinutes",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "instance",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "listener",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "protocol",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "clientHttpVersion",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "endpoint",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "tcpEndpoint",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "origin",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "originProtocol",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "statusClass",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "source",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "closeReason",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "outcome",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "excludeStatus",
+                                    "value": "",
+                                    "disabled": true
+                                }
+                            ]
+                        },
+                        "description": "The merged latency (ms) or size (bytes) distribution in at most 120 bins. measure: a latency kind, requestBytes, or responseBytes. groupBy and top are 400. Common parameters: range (hour, day, week, month; default day) or fromUtc and toUtc, bucketMinutes (1, 15, 60, 360; at most 1000 points), and the comma-separated filters instance, listener, protocol, clientHttpVersion, endpoint, tcpEndpoint, origin, originProtocol, statusClass, source, closeReason, outcome, excludeStatus. Responses are PascalCase and carry FromUtc, ToUtc, BucketSeconds, BucketMinutes, Resolution, Partial, and Instances. Any credential may read. Full contract: ANALYTICS.md, REST API."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Analytics gauges",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/analytics/gauges?range=hour&metric=ConnectionsOpen",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "analytics",
+                                "gauges"
+                            ],
+                            "query": [
+                                {
+                                    "key": "range",
+                                    "value": "hour"
+                                },
+                                {
+                                    "key": "metric",
+                                    "value": "ConnectionsOpen"
+                                },
+                                {
+                                    "key": "groupBy",
+                                    "value": "none",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "top",
+                                    "value": "10",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "fromUtc",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "toUtc",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "bucketMinutes",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "instance",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "listener",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "protocol",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "endpoint",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "origin",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "certificate",
+                                    "value": "",
+                                    "disabled": true
+                                }
+                            ]
+                        },
+                        "description": "Sampled gauges over time (metric: 1 to 10 gauge names). A point with SampleCount 0 is a gap. Filters other than instance, listener, protocol, endpoint, origin, certificate are 400. Until the gauge sampler is running every point is a gap and Partial is true."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Analytics catalog",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/analytics/catalog?range=day",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "analytics",
+                                "catalog"
+                            ],
+                            "query": [
+                                {
+                                    "key": "range",
+                                    "value": "day"
+                                },
+                                {
+                                    "key": "fromUtc",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "toUtc",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "bucketMinutes",
+                                    "value": "",
+                                    "disabled": true
+                                }
+                            ]
+                        },
+                        "description": "Values seen in the window (listeners, endpoints, TCP endpoints, origins, at most 100 each with full counts), instances, the four tiers, StoredBytes, gauge and counter definitions, and the Analytics settings."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Analytics live",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/analytics/live",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "analytics",
+                                "live"
+                            ]
+                        },
+                        "description": "This instance read from memory now: requests per second over the last 10 seconds, requests in flight, open connections per listener and protocol, WebSocket tunnels and SSE streams, draining origins, readiness, and the other instances from their stored data. No parameters."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Analytics storage",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/analytics/storage",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "analytics",
+                                "storage"
+                            ]
+                        },
+                        "description": "Storage utilization: the database size, rows and bytes per table group (analytics rollups, setup rollups, counters, dimension counts, samples, slow requests, request history, TCP session history, management history, other), growth per day, the steady-state projection at the configured retention, free disk on SQLite, warnings, and tips with estimated savings. Measured in the background at most every five minutes. No parameters; read-only credentials may read."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "List slow requests",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/analytics/slow-requests?maxResults=100&ordering=NameDescending",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "analytics",
+                                "slow-requests"
+                            ],
+                            "query": [
+                                {
+                                    "key": "maxResults",
+                                    "value": "100"
+                                },
+                                {
+                                    "key": "ordering",
+                                    "value": "NameDescending"
+                                }
+                            ]
+                        },
+                        "description": "HTTP requests whose total time reached Analytics.SlowRequestThresholdMs, and TCP connections whose time to origin connected reached it, at most SlowRequestMaxPerMinute per instance per minute, kept for SlowRequestRetentionDays. Enumeration parameters (maxResults, skip, continuationToken, ordering, createdAfterUtc, createdBeforeUtc, search on Path and EndpointIdentifier) plus filters: instance, listener (case-insensitive), protocol (comma list), endpoint, tcpEndpoint, origin, statusClass (comma list), source (comma list), excludeStatus (comma list of 400 to 599). Created orderings sort by CreatedUtc (default CreatedDescending); Name orderings sort by TotalMs (NameDescending is slowest first). ClientIp is null while Analytics.CaptureClients is off."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Enumerate slow requests",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/analytics/slow-requests/enumerate",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "analytics",
+                                "slow-requests",
+                                "enumerate"
+                            ]
+                        },
+                        "description": "Same query as the GET list route, sent as a JSON body (PascalCase): InstanceId, ListenerId, Protocol, EndpointIdentifier, TcpEndpointIdentifier, OriginIdentifier, StatusClass, Source, ExcludeStatus, plus the enumeration fields. An unknown value is 400 naming the parameter.",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"MaxResults\": 100,\n  \"Ordering\": \"NameDescending\",\n  \"Protocol\": \"Http11,Http2\",\n  \"StatusClass\": \"ServerError\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Clear analytics",
+                    "request": {
+                        "method": "DELETE",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/analytics?confirm=true",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "analytics"
+                            ],
+                            "query": [
+                                {
+                                    "key": "confirm",
+                                    "value": "true"
+                                }
+                            ]
+                        },
+                        "description": "Deletes every instance's rollups, counters, and dimension counts and discards this instance's unflushed records. 400 without confirm=true; 403 for a read-only credential. Responds { DeletedRows }."
+                    },
+                    "response": []
+                }
+            ]
+        },
+        {
+            "name": "TCP Endpoints",
+            "description": "TCP endpoints (v7): one per Listeners.Tcp listener, relaying raw TCP to origins of Type Tcp. Every request needs an admin credential. {id} is the GUID or the URL-encoded Identifier; Create saves it in the tcpEndpointId collection variable.",
+            "item": [
+                {
+                    "name": "List TCP endpoints",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/tcp-endpoints?maxResults=100&ordering=CreatedDescending",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "tcp-endpoints"
+                            ],
+                            "query": [
+                                {
+                                    "key": "maxResults",
+                                    "value": "100"
+                                },
+                                {
+                                    "key": "ordering",
+                                    "value": "CreatedDescending"
+                                }
+                            ]
+                        },
+                        "description": "Returns one page in an EnumerationResult envelope (Success, MaxResults, Skip, ContinuationToken, EndOfResults, TotalRecords, RecordsRemaining, TotalMs, Objects). Parameters: maxResults (1-1000, default 100), skip, continuationToken, ordering (CreatedAscending, CreatedDescending, NameAscending, NameDescending), createdAfterUtc, createdBeforeUtc, search. Search matches Identifier, Name, and Listener. Admin only."
+                    }
+                },
+                {
+                    "name": "List TCP endpoints, first page (saves the continuation token)",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/tcp-endpoints?maxResults=2&ordering=NameAscending",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "tcp-endpoints"
+                            ],
+                            "query": [
+                                {
+                                    "key": "maxResults",
+                                    "value": "2"
+                                },
+                                {
+                                    "key": "ordering",
+                                    "value": "NameAscending"
+                                }
+                            ]
+                        },
+                        "description": "First page of two TCP endpoints. The test script saves ContinuationToken in the tcpEndpointToken collection variable for the next request."
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "if (pm.response.code === 200) {",
+                                    "    const body = pm.response.json();",
+                                    "    pm.collectionVariables.set('tcpEndpointToken', body.ContinuationToken || '');",
+                                    "}"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "List TCP endpoints, next page by continuation token",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/tcp-endpoints?maxResults=2&ordering=NameAscending&continuationToken={{tcpEndpointToken}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "tcp-endpoints"
+                            ],
+                            "query": [
+                                {
+                                    "key": "maxResults",
+                                    "value": "2"
+                                },
+                                {
+                                    "key": "ordering",
+                                    "value": "NameAscending"
+                                },
+                                {
+                                    "key": "continuationToken",
+                                    "value": "{{tcpEndpointToken}}"
+                                }
+                            ]
+                        },
+                        "description": "Next page after the token saved by the previous request; the script saves the new token, so send it again to keep paging until EndOfResults is true."
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "if (pm.response.code === 200) {",
+                                    "    const body = pm.response.json();",
+                                    "    pm.collectionVariables.set('tcpEndpointToken', body.ContinuationToken || '');",
+                                    "}"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "List TCP endpoints, second page by skip",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/tcp-endpoints?maxResults=2&skip=2&ordering=NameAscending",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "tcp-endpoints"
+                            ],
+                            "query": [
+                                {
+                                    "key": "maxResults",
+                                    "value": "2"
+                                },
+                                {
+                                    "key": "skip",
+                                    "value": "2"
+                                },
+                                {
+                                    "key": "ordering",
+                                    "value": "NameAscending"
+                                }
+                            ]
+                        },
+                        "description": "The same second page by offset: skip the first two TCP endpoints."
+                    }
+                },
+                {
+                    "name": "Enumerate TCP endpoints",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/tcp-endpoints/enumerate",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "tcp-endpoints",
+                                "enumerate"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"MaxResults\": 100,\n  \"Ordering\": \"NameAscending\",\n  \"Search\": \"resp\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "description": "Same query as the GET list route, sent as a JSON body (PascalCase). An empty body uses the defaults."
+                    }
+                },
+                {
+                    "name": "Create TCP endpoint",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/tcp-endpoints",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "tcp-endpoints"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"Identifier\": \"resp\",\n  \"Name\": \"Redis\",\n  \"Listener\": \"resp\",\n  \"OriginServers\": [\n    \"redis-1\",\n    \"redis-2\"\n  ],\n  \"LoadBalancing\": \"LeastConnections\",\n  \"ConnectTimeoutMs\": 2000,\n  \"IdleTimeoutMs\": 0,\n  \"MaxConnectionLifetimeMs\": 0,\n  \"DrainTimeoutMs\": 30000,\n  \"IpFilter\": {\n    \"Enabled\": true,\n    \"Mode\": \"Allow\",\n    \"Cidrs\": [\n      \"10.0.0.0/8\"\n    ]\n  },\n  \"ProxyProtocol\": \"None\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "description": "Returns 201 with the endpoint. 400 or 409 with a code: TcpEndpointListenerNotFound, TcpEndpointListenerNotTcp, TcpEndpointListenerInUse (one endpoint per listener), TcpEndpointOriginNotFound, TcpEndpointRequiresTcpOrigin, TcpEndpointLoadBalancingUnsupported, TcpEndpointIpFilterInvalid, TcpEndpointExists. The origins must exist with Type Tcp and the listener in Listeners.Tcp."
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "if (pm.response.code === 201) {",
+                                    "    const body = pm.response.json();",
+                                    "    pm.collectionVariables.set('tcpEndpointId', body.GUID || body.Identifier || '');",
+                                    "}"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Get TCP endpoint",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/tcp-endpoints/{{tcpEndpointId}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "tcp-endpoints",
+                                "{{tcpEndpointId}}"
+                            ]
+                        },
+                        "description": "One TCP endpoint by GUID or identifier, with Source (SettingsFile or Database)."
+                    }
+                },
+                {
+                    "name": "Update TCP endpoint",
+                    "request": {
+                        "method": "PUT",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/tcp-endpoints/{{tcpEndpointId}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "tcp-endpoints",
+                                "{{tcpEndpointId}}"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"Identifier\": \"resp\",\n  \"Name\": \"Redis\",\n  \"Listener\": \"resp\",\n  \"OriginServers\": [\n    \"redis-1\",\n    \"redis-2\"\n  ],\n  \"LoadBalancing\": \"LeastConnections\",\n  \"ConnectTimeoutMs\": 2000,\n  \"IdleTimeoutMs\": 600000,\n  \"MaxConnectionLifetimeMs\": 0,\n  \"DrainTimeoutMs\": 30000,\n  \"IpFilter\": {\n    \"Enabled\": true,\n    \"Mode\": \"Allow\",\n    \"Cidrs\": [\n      \"10.0.0.0/8\"\n    ]\n  },\n  \"ProxyProtocol\": \"V2\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "description": "Validates like create. Open connections keep running; with a new listener or origin list, connections that no longer fit drain for DrainTimeoutMs. ProxyProtocol V2 sends the PROXY v2 header with TLV 0xE0 (listener Id) to new connections. TCP endpoints defined in the settings file (Source SettingsFile) cannot be updated: 409 with Error SettingsFileTcpEndpoint and the message \"The specified TCP endpoint is hard-coded in the system's configuration file and cannot be edited via the API.\""
+                    }
+                },
+                {
+                    "name": "TCP endpoint live state",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/tcp-endpoints/status?maxResults=100",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "tcp-endpoints",
+                                "status"
+                            ],
+                            "query": [
+                                {
+                                    "key": "maxResults",
+                                    "value": "100"
+                                }
+                            ]
+                        },
+                        "description": "EnumerationResult of TcpEndpointStatus: ListenerActive, ActiveConnections, and DrainingConnections on this instance."
+                    }
+                },
+                {
+                    "name": "Enumerate TCP endpoint live state",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/tcp-endpoints/status/enumerate",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "tcp-endpoints",
+                                "status",
+                                "enumerate"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"MaxResults\": 100,\n  \"Ordering\": \"NameAscending\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "description": "The live state of TCP endpoints with an EnumerationQuery body; returns the same page as the GET."
+                    }
+                },
+                {
+                    "name": "Delete TCP endpoint",
+                    "request": {
+                        "method": "DELETE",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/tcp-endpoints/{{tcpEndpointId}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "tcp-endpoints",
+                                "{{tcpEndpointId}}"
+                            ]
+                        },
+                        "description": "Returns 204. Open connections drain for the endpoint DrainTimeoutMs and are then closed. TCP endpoints defined in the settings file (Source SettingsFile) cannot be deleted: 409 with Error SettingsFileTcpEndpoint and the message \"The specified TCP endpoint is hard-coded in the system's configuration file and cannot be edited via the API.\""
+                    }
+                }
+            ]
+        },
+        {
+            "name": "Listeners",
+            "item": [
+                {
+                    "name": "List listeners",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/listeners?maxResults=100&ordering=NameAscending",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "listeners"
+                            ],
+                            "query": [
+                                {
+                                    "key": "maxResults",
+                                    "value": "100"
+                                },
+                                {
+                                    "key": "ordering",
+                                    "value": "NameAscending"
+                                },
+                                {
+                                    "key": "search",
+                                    "value": "",
+                                    "disabled": true
+                                }
+                            ]
+                        },
+                        "description": "Returns one page in an EnumerationResult envelope (Success, MaxResults, Skip, ContinuationToken, EndOfResults, TotalRecords, RecordsRemaining, TotalMs, Objects). Parameters: maxResults (1-1000, default 100), skip, continuationToken, ordering (CreatedAscending, CreatedDescending, NameAscending, NameDescending), createdAfterUtc, createdBeforeUtc, search. Search matches Id, Address, and Type. Listeners come from the settings file and have no creation time, so every ordering sorts by Id (Descending orderings reverse it) and the created filters do not apply. Read only: each entry has Id, Type (Http or Tcp), Address, Port, Tls, Bound, EndpointCount, Endpoints (at most 100), InFlight, History, and Source (SettingsFile)."
+                    }
+                },
+                {
+                    "name": "List listeners, first page (saves the continuation token)",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/listeners?maxResults=2&ordering=NameAscending",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "listeners"
+                            ],
+                            "query": [
+                                {
+                                    "key": "maxResults",
+                                    "value": "2"
+                                },
+                                {
+                                    "key": "ordering",
+                                    "value": "NameAscending"
+                                }
+                            ]
+                        },
+                        "description": "First page of two listeners. The test script saves ContinuationToken in the listenerToken collection variable for the next request."
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "if (pm.response.code === 200) {",
+                                    "    const body = pm.response.json();",
+                                    "    pm.collectionVariables.set('listenerToken', body.ContinuationToken || '');",
+                                    "}"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "List listeners, next page by continuation token",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/listeners?maxResults=2&ordering=NameAscending&continuationToken={{listenerToken}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "listeners"
+                            ],
+                            "query": [
+                                {
+                                    "key": "maxResults",
+                                    "value": "2"
+                                },
+                                {
+                                    "key": "ordering",
+                                    "value": "NameAscending"
+                                },
+                                {
+                                    "key": "continuationToken",
+                                    "value": "{{listenerToken}}"
+                                }
+                            ]
+                        },
+                        "description": "Next page after the token saved by the previous request; the script saves the new token, so send it again to keep paging until EndOfResults is true. A token for a listener that no longer exists is 400."
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "if (pm.response.code === 200) {",
+                                    "    const body = pm.response.json();",
+                                    "    pm.collectionVariables.set('listenerToken', body.ContinuationToken || '');",
+                                    "}"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "List listeners, second page by skip",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/listeners?maxResults=2&skip=2&ordering=NameAscending",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "listeners"
+                            ],
+                            "query": [
+                                {
+                                    "key": "maxResults",
+                                    "value": "2"
+                                },
+                                {
+                                    "key": "skip",
+                                    "value": "2"
+                                },
+                                {
+                                    "key": "ordering",
+                                    "value": "NameAscending"
+                                }
+                            ]
+                        },
+                        "description": "The same second page by offset: skip the first two listeners."
+                    }
+                },
+                {
+                    "name": "Enumerate listeners",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/listeners/enumerate",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "listeners",
+                                "enumerate"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"MaxResults\": 100,\n  \"Ordering\": \"NameAscending\",\n  \"Search\": \"tcp\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "description": "Same query as the GET list route, sent as a JSON body (PascalCase). An empty body uses the defaults. Search matches Id, Address, and Type. Listeners come from the settings file and have no creation time, so every ordering sorts by Id (Descending orderings reverse it) and the created filters do not apply."
+                    }
+                },
+                {
+                    "name": "Get listener",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/listeners/{{id}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "listeners",
+                                "{{id}}"
+                            ]
+                        },
+                        "description": "One listener by Id (case insensitive); set the id variable to a listener Id such as default. 404 when no listener has that Id."
+                    }
+                },
+                {
+                    "name": "Get listener references",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/listeners/{{id}}/references",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "listeners",
+                                "{{id}}",
+                                "references"
+                            ]
+                        },
+                        "description": "The endpoints and TCP endpoints that name the listener: what a rename (PUT /settings with ListenerRenames) updates, database and settings-file ones alike, and in RenameConflicts why the rename would be 409. Add ?to=<new Id> to also check what depends on the new Id. 404 when no listener has that Id."
+                    }
+                }
+            ],
+            "description": "The HTTP and TCP listeners this instance runs (v7), read only. Listeners come from the settings file and bind at startup; change them in the file or with PUT /settings, then restart. The paging requests save the continuation token in listenerToken."
+        },
+        {
+            "name": "Instance",
+            "item": [
+                {
+                    "name": "Get instance readiness",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/instance",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "instance"
+                            ]
+                        },
+                        "description": "This instance's readiness: { State (Starting, Ready, Drained, ShuttingDown), Ready, Drained, ChangedUtc }. In memory, per instance."
+                    }
+                },
+                {
+                    "name": "Drain instance",
+                    "request": {
+                        "method": "POST",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/instance/drain",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "instance",
+                                "drain"
+                            ]
+                        },
+                        "description": "Makes /_sb/ready answer 503 on every listener so load balancers take the instance out of rotation, while it still serves every request it receives. Needs write access (403 for a read-only credential); 409 once the instance is shutting down. Idempotent."
+                    }
+                },
+                {
+                    "name": "Undrain instance",
+                    "request": {
+                        "method": "POST",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/instance/undrain",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "instance",
+                                "undrain"
+                            ]
+                        },
+                        "description": "Makes /_sb/ready answer 200 again. Needs write access (403 for a read-only credential); 409 once the instance is shutting down."
+                    }
+                }
+            ],
+            "description": "Readiness of the instance whose management API you call (v7). Drain makes /_sb/ready answer 503 on every listener so load balancers take the instance out of rotation, while it keeps serving the requests it receives; Undrain reverses it. In memory, per instance."
         },
         {
             "name": "Settings",
@@ -1846,7 +3753,8 @@
                             "path": [
                                 "settings"
                             ]
-                        }
+                        },
+                        "description": "Read the configuration with secrets masked as ********, plus restartRequiredSettings and runtimeEditableSettings."
                     }
                 },
                 {
@@ -1876,7 +3784,8 @@
                                     "language": "json"
                                 }
                             }
-                        }
+                        },
+                        "description": "Replace the sections in the body. Runtime-editable fields apply at once; Listeners and the Management bind settings take effect at the next restart. A masked secret keeps its stored value. Needs write access."
                     }
                 },
                 {
@@ -1910,7 +3819,8 @@
                         "description": "v6.0.0: Forwarding, Cors, ErrorResponses, and AffinityCookieSecret apply immediately. Merge these blocks into the full object from GET /settings before sending; omitted sections reset to defaults. Invalid values return 400 (Invalid settings: ...)."
                     }
                 }
-            ]
+            ],
+            "description": "The server configuration with secrets masked, plus restartRequiredSettings and runtimeEditableSettings. Endpoints, Origins, BlockedHeaders, and TcpEndpoints are not included; read them from their own collections."
         },
         {
             "name": "Response Cache",
@@ -1928,7 +3838,8 @@
                             "path": [
                                 "cache"
                             ]
-                        }
+                        },
+                        "description": "Store, entry and byte counts (memory store only), and hit, miss, revalidation, stale, bypass, and store counts since startup, for this instance."
                     }
                 },
                 {
@@ -1954,7 +3865,8 @@
                         "body": {
                             "mode": "raw",
                             "raw": "{\n  \"EndpointIdentifier\": \"my-endpoint\",\n  \"Path\": \"/api/items?page=2\"\n}"
-                        }
+                        },
+                        "description": "Delete the cached entries for one path and query, every host and vary variant included. Returns { deletedKeys }."
                     }
                 },
                 {
@@ -1980,7 +3892,8 @@
                         "body": {
                             "mode": "raw",
                             "raw": "{\n  \"EndpointIdentifier\": \"my-endpoint\",\n  \"Prefix\": \"/api/items/\"\n}"
-                        }
+                        },
+                        "description": "Delete the cached entries whose path starts with Prefix. End the prefix with / to stop at a segment. Returns { deletedKeys }."
                     }
                 },
                 {
@@ -2006,7 +3919,50 @@
                         "body": {
                             "mode": "raw",
                             "raw": "{}"
-                        }
+                        },
+                        "description": "An empty body deletes every cached entry. With the Memory store only this instance is cleared; with PepperX or Redis the shared cache is."
+                    }
+                }
+            ],
+            "description": "Statistics for, and purging of, the gateway's response cache (see CACHING.md). Responses are camelCase. Purging needs write access."
+        },
+        {
+            "name": "Automatic TLS (ACME)",
+            "description": "Status of, and renewing, the listener certificate obtained through ACME (see the README, Automatic TLS). Renewing needs write access. ACME services rate-limit issuance, so do not call Renew certificate now in a loop.",
+            "item": [
+                {
+                    "name": "Get certificate status",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/acme",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "acme"
+                            ]
+                        },
+                        "description": "The names being certified, skipped and excluded names, the current certificate, renewal timing, and this instance's attempt counts. With automatic TLS off, only Enabled (false), DirectoryUrl, and RenewBeforeDays."
+                    }
+                },
+                {
+                    "name": "Renew certificate now",
+                    "request": {
+                        "method": "POST",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/acme/renew",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "acme",
+                                "renew"
+                            ]
+                        },
+                        "description": "Order a new certificate now, wait for it, and return the new status (200). 409 when automatic TLS is not enabled; 502 with the ACME service's reason when the order fails."
                     }
                 }
             ]
@@ -2157,7 +4113,8 @@
                         }
                     ]
                 }
-            ]
+            ],
+            "description": "Password sign-in. Login stores the session token in sessionToken; Logout and Change my password send it."
         },
         {
             "name": "System",
@@ -2175,7 +4132,8 @@
                             "path": [
                                 "health"
                             ]
-                        }
+                        },
+                        "description": "Management API health: { status, timestamp, version }. Switchboard's own liveness and readiness are /_sb/health and /_sb/ready on every listener."
                     }
                 },
                 {
@@ -2191,7 +4149,8 @@
                             "path": [
                                 "me"
                             ]
-                        }
+                        },
+                        "description": "The caller: the user or credential, how it authenticated, and for sessions whether a password change is required."
                     }
                 },
                 {
@@ -2209,7 +4168,41 @@
                                 "validate"
                             ]
                         },
-                        "description": "Errors include `InvalidRoutePattern` for a route whose pattern is invalid, for example a catch-all ({*name}) that is not the last segment."
+                        "description": "Errors include `InvalidRoutePattern` for a route whose pattern is invalid, for example a catch-all ({*name}) that is not the last segment. `errors` and `warnings` each hold at most 1000 entries; `errorCount` and `warningCount` are the full counts and `truncated` is true when either list was cut."
+                    }
+                },
+                {
+                    "name": "Management OpenAPI document",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/openapi.json",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "openapi.json"
+                            ]
+                        },
+                        "description": "The management API's OpenAPI 3.0.3 document. Also served at /openapi.json on the management listener unless the gateway OpenAPI document uses that path."
+                    }
+                },
+                {
+                    "name": "Management Swagger UI",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/swagger",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "swagger"
+                            ]
+                        },
+                        "description": "Swagger UI for the management API (HTML). Also served at /swagger on the management listener unless the gateway Swagger UI uses that path."
                     }
                 },
                 {
@@ -2226,10 +4219,12 @@
                                 "system",
                                 "restart"
                             ]
-                        }
+                        },
+                        "description": "Answer 202, then shut down gracefully and exit so a supervisor (for example Docker's restart: unless-stopped) starts the process again. Needs write access."
                     }
                 }
-            ]
+            ],
+            "description": "Health, the current caller, configuration validation, the management OpenAPI document and Swagger UI, and restart."
         }
     ]
 }

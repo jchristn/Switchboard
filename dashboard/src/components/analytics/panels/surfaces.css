@@ -1,0 +1,265 @@
+/* Origins and Hotspots panels, the detail-view Analytics tabs, and the Overview listener strip (AN-03, AN-10 to
+   AN-13, AN-18, AN-19). Colors come only from theme tokens. */
+
+.sb-an-mono {
+  font-family: var(--font-mono, monospace);
+  overflow-wrap: anywhere;
+}
+
+.sb-an-strong {
+  font-weight: 700;
+}
+
+.sb-an-cell-link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--color-accent);
+  font: inherit;
+  font-family: var(--font-mono, monospace);
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.sb-an-cell-link,
+.sb-an-frame__inline-table .sb-an-mono {
+  white-space: nowrap;
+}
+
+.sb-an-cell-link:hover {
+  text-decoration: underline;
+}
+
+.sb-an-frame__inline-table {
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.sb-an-state {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-1);
+}
+
+.sb-an-state__until {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+/* ---- Share bars ---- */
+
+.sb-an-sharebars {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2);
+  max-width: 64rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sb-an-sharebar {
+  display: grid;
+  grid-template-columns: minmax(6rem, 12rem) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--spacing-3);
+  font-size: var(--font-size-sm);
+}
+
+.sb-an-sharebar__label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-1);
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--font-mono, monospace);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sb-an-sharebar__badge {
+  flex: none;
+  font-family: var(--font-family);
+}
+
+.sb-an-sharebar__track {
+  height: 10px;
+  border-radius: 999px;
+  background: var(--color-surface-sunken);
+  overflow: hidden;
+}
+
+.sb-an-sharebar__fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+}
+
+.sb-an-sharebar__value {
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ---- Health timeline ---- */
+
+.sb-an-timeline__name {
+  font-family: var(--font-mono, monospace);
+  fill: var(--color-text);
+}
+
+.sb-an-timeline__failure {
+  fill: var(--color-danger);
+  pointer-events: none;
+}
+
+/* ---- Detail-view Analytics tab ---- */
+
+.sb-an-entity {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-4);
+  min-width: 0;
+}
+
+.sb-an-entity__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--spacing-3);
+}
+
+.sb-an-entity__pct {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-1);
+}
+
+.sb-an-entity__pct .sb-input {
+  height: var(--control-height-sm);
+  padding-inline: var(--spacing-2);
+  font-size: var(--font-size-sm);
+}
+
+.sb-an-entity .sb-an-kpis {
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: var(--spacing-3);
+}
+
+.sb-an-entity .sb-an-frame {
+  padding: var(--spacing-3) var(--spacing-4);
+}
+
+/* ---- Overview listener strip ---- */
+
+.sb-an-listeners {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3);
+}
+
+.sb-an-listeners__title {
+  font-size: var(--font-size-base);
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.sb-an-listeners__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: var(--spacing-4);
+}
+
+.sb-an-listener {
+  display: flex;
+  min-width: 0;
+}
+
+.sb-an-listener > .sb-metric {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.sb-an-listener .sb-metric__label {
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.sb-an-listener__label {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-1);
+  min-width: 0;
+}
+
+.sb-an-listener .sb-metric__value {
+  font-size: var(--font-size-xl);
+}
+
+.sb-an-listener__body {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--spacing-2);
+}
+
+.sb-an-listener__stats {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--font-size-xs);
+  min-width: 0;
+}
+
+.sb-an-listener__spark {
+  flex: none;
+  width: 96px;
+  height: 28px;
+}
+
+@media (max-width: 640px) {
+  .sb-an-sharebar {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .sb-an-sharebar__track {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .sb-an-listeners__grid {
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+    gap: var(--spacing-3);
+  }
+
+  .sb-an-listener__body {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .sb-an-listener__spark {
+    width: 100%;
+  }
+
+  /* The range takes a row of its own in the entity toolbar, its four options sharing the width (as on the page). */
+  .sb-an-entity__toolbar > .sb-segmented {
+    display: flex;
+    flex-basis: 100%;
+    width: 100%;
+  }
+
+  .sb-an-entity__toolbar > .sb-segmented .sb-segmented__option {
+    flex: 1 1 0;
+    min-width: 0;
+    padding-inline: var(--spacing-1);
+  }
+}
+
+/* The Details and Analytics tabs of the origin and TCP endpoint view modals. */
+.sb-an-entity-tabs {
+  margin-bottom: var(--spacing-4);
+}

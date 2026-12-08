@@ -5,3 +5,5 @@ playwright-report/
 test-results/
 *.local
 .eslintcache
+vitest-results.json
+qa/

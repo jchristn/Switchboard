@@ -1,0 +1,103 @@
+/* The TCP and Connections views' panels (AN-04, AN-05, AN-15, AN-17, AN-65, AN-68). */
+
+/* Links to the sessions of one outcome or close reason, below the outcome chart. */
+.sb-an-conn-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--spacing-1) var(--spacing-3);
+  margin-top: var(--spacing-3);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+/* The "Split by" select in a chart header. */
+.sb-an-conn-split {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.sb-an-conn-split .sb-input {
+  width: auto;
+  min-width: 8rem;
+  padding-block: var(--spacing-1);
+  font-size: var(--font-size-sm);
+}
+
+/* Live connections per listener: one bar per listener, the fill is open now, the dotted tick the hour's peak,
+   the solid tick the listener's MaxConnections. */
+.sb-an-conn-bars {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-4);
+  max-width: 64rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sb-an-conn-bar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-1);
+  min-width: 0;
+}
+
+.sb-an-conn-bar__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-2);
+  min-width: 0;
+  font-size: var(--font-size-sm);
+}
+
+.sb-an-conn-bar__name {
+  font-family: var(--font-mono, monospace);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.sb-an-conn-bar__value {
+  margin-inline-start: auto;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.sb-an-conn-bar__track {
+  position: relative;
+  height: 14px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-alt);
+}
+
+.sb-an-conn-bar__fill {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  min-width: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--color-chart-1);
+}
+
+.sb-an-conn-bar__peak {
+  position: absolute;
+  inset-block: -3px;
+  width: 0;
+  border-inline-start: 2px dotted var(--color-text);
+}
+
+.sb-an-conn-bar__limit {
+  position: absolute;
+  inset-block: -3px;
+  width: 3px;
+  background: var(--color-danger);
+}
+
+.sb-an-conn-bar__protocols {
+  font-size: var(--font-size-xs, 0.75rem);
+  color: var(--color-text-muted);
+}

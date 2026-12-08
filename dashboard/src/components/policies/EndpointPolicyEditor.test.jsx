@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { useState } from 'react';
 import { render, screen, within, fireEvent } from '@testing-library/react';
 import EndpointPolicyEditor, { ENDPOINT_POLICY_SECTIONS } from './EndpointPolicyEditor';
-import { buildEndpointPayload } from '../../utils/policies';
+import { buildEndpointPayload, validateEndpointPolicies } from '../../utils/policies';
+import { tipOf } from '../../test/tooltip';
 
 // Holds the edited endpoint in real React state and exposes it for assertions.
 function Harness({ initial, boundOrigins = null, readOnly = false, initialSection, onState }) {
@@ -38,6 +39,7 @@ const SECTION_LABELS = {
   compression: 'Compression',
   cache: 'Response cache',
   pinning: 'Pinning rules',
+  history: 'History',
 };
 
 describe('EndpointPolicyEditor navigation', () => {
@@ -156,9 +158,22 @@ describe('rate limit', () => {
       keySource: 'Header',
       keyName: 'x-tenant',
       includeHeaders: false,
+      scope: 'Instance',
+      onStoreFailure: 'LocalFallback',
     });
     expect(buildEndpointPayload(state.current).rateLimit.windowSeconds).toBe(60);
     expect(within(p).getByText('Range 1 to 1000000.')).toBeInTheDocument();
+  });
+
+  it('sets a shared scope and enables the store failure choice only for it', () => {
+    const { state } = setup();
+    openSection('Rate limit');
+    const p = panel();
+    expect(within(p).getByLabelText('When the store is unreachable')).toBeDisabled();
+    fireEvent.change(within(p).getByLabelText('Scope'), { target: { value: 'Shared' } });
+    expect(within(p).getByLabelText('When the store is unreachable')).not.toBeDisabled();
+    fireEvent.change(within(p).getByLabelText('When the store is unreachable'), { target: { value: 'FailOpen' } });
+    expect(state.current.rateLimit).toMatchObject({ scope: 'Shared', onStoreFailure: 'FailOpen' });
   });
 
   it('offers every key source', () => {
@@ -223,9 +238,35 @@ describe('affinity', () => {
       keySource: 'Cookie',
       keyName: 'session',
       cookie: { enabled: true, name: 'sb-aff', ttlSeconds: 3600, path: '/api', secure: true, httpOnly: false, sameSite: 'Strict' },
+      learnFromResponseHeader: null,
+      learnedTtlSeconds: 300,
+      drainTimeoutMs: 30000,
     });
     fireEvent.change(within(p).getByLabelText('Key source'), { target: { value: '' } });
     expect(state.current.affinity.keySource).toBeNull();
+  });
+
+  it('edits learned affinity and enables its lifetime only with a header', () => {
+    const { state } = setup();
+    openSection('Affinity');
+    const p = panel();
+    expect(within(p).getByLabelText('Learned entry lifetime (seconds)')).toBeDisabled();
+    type(within(p).getByLabelText('Learn from response header'), 'Mcp-Session-Id');
+    type(within(p).getByLabelText('Learned entry lifetime (seconds)'), '600');
+    expect(state.current.affinity).toMatchObject({ learnFromResponseHeader: 'Mcp-Session-Id', learnedTtlSeconds: 600 });
+    type(within(p).getByLabelText('Learn from response header'), '  ');
+    expect(buildEndpointPayload(state.current).affinity.learnFromResponseHeader).toBeNull();
+  });
+
+  it('enables the drain hold only with learned or cookie affinity', () => {
+    const { state } = setup();
+    openSection('Affinity');
+    const p = panel();
+    expect(within(p).getByLabelText('Drain hold for pinned sessions (ms)')).toBeDisabled();
+    fireEvent.click(within(p).getByLabelText('Issue and honor the affinity cookie'));
+    type(within(p).getByLabelText('Drain hold for pinned sessions (ms)'), '120000');
+    expect(state.current.affinity.drainTimeoutMs).toBe(120000);
+    expect(buildEndpointPayload(state.current).affinity.drainTimeoutMs).toBe(120000);
   });
 });
 
@@ -531,7 +572,7 @@ describe('EndpointPolicyEditor tooltips', () => {
   // Every interactive control and label in every section must carry a non-empty, explanatory title.
   const untitled = (root) =>
     [...root.querySelectorAll('input, select, textarea, button, label.form-label, legend')].filter(
-      (el) => !(el.getAttribute('title') || '').trim()
+      (el) => !tipOf(el)
     );
 
   it('titles every navigation tab with an explanation, not the label', () => {
@@ -553,7 +594,7 @@ describe('EndpointPolicyEditor tooltips', () => {
     };
     for (const key of ENDPOINT_POLICY_SECTIONS) {
       openSection(SECTION_LABELS[key]);
-      if (key === 'cors') fireEvent.click(within(panel()).getByLabelText('Custom for this endpoint'));
+      if (key === 'cors' || key === 'history') fireEvent.click(within(panel()).getByLabelText('Custom for this endpoint'));
       if (addButtons[key]) fireEvent.click(within(panel()).getByRole('button', { name: addButtons[key] }));
       const missing = untitled(panel()).map((el) => `${el.tagName} ${el.textContent || el.getAttribute('aria-label') || ''}`);
       expect([key, missing]).toEqual([key, []]);
@@ -564,6 +605,27 @@ describe('EndpointPolicyEditor tooltips', () => {
     setup({ identifier: 'ep' }, { initialSection: 'rateLimit' });
     expect(within(panel()).getByLabelText('Requests per window').getAttribute('title')).toMatch(/Default 100/);
     expect(within(panel()).getByLabelText('Window (seconds)').getAttribute('title')).toMatch(/seconds/);
+  });
+});
+
+describe('history', () => {
+  it('inherits by default, then sets enabled, sample rate, and errors for this endpoint', () => {
+    const { state } = setup();
+    openSection('History');
+    expect(buildEndpointPayload(state.current).history).toBeNull();
+    fireEvent.click(within(panel()).getByLabelText('Custom for this endpoint'));
+    type(within(panel()).getByLabelText('Sample rate'), '0.25');
+    fireEvent.click(within(panel()).getByLabelText('Always record errors'));
+    expect(buildEndpointPayload(state.current).history).toEqual({ enabled: true, sampleRate: 0.25, alwaysRecordErrors: false });
+    expect(screen.getByRole('tab', { name: /^History/ })).toHaveTextContent('Enabled');
+    fireEvent.click(within(panel()).getByLabelText('Inherit default'));
+    expect(buildEndpointPayload(state.current).history).toBeNull();
+  });
+
+  it('rejects a sample rate outside 0 to 1', () => {
+    const t = (key, opts) => `${key}${opts ? JSON.stringify(opts) : ''}`;
+    expect(validateEndpointPolicies({ history: { enabled: true, sampleRate: 1.5, alwaysRecordErrors: true } }, t).some((e) => e.startsWith('policies.v.sampleRate'))).toBe(true);
+    expect(validateEndpointPolicies({ history: { enabled: true, sampleRate: 0.5, alwaysRecordErrors: true } }, t).some((e) => e.startsWith('policies.v.sampleRate'))).toBe(false);
   });
 });
 

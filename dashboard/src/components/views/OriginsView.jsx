@@ -5,8 +5,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useApp } from '../../context/AppContext';
 import {
   PageHeader,
-  DataTable,
-  TablePagination,
+  ServerDataTable,
   ActionMenu,
   entityActions,
   Modal,
@@ -18,22 +17,65 @@ import {
   Badge,
   CopyableId,
   TableSearch,
+  EntityLookup,
   Icons,
+  Segmented,
 } from '../ui';
+import EntityAnalytics from '../analytics/panels/EntityAnalytics';
 import './ResourceViews.css';
 import { useServerTable } from '../../hooks/useServerTable';
 import { useFormatters } from '../../hooks/useFormatters';
-import { MAX_RESULTS_CEILING } from '../../utils/enumeration';
-import { clearLookupCache } from '../../utils/lookups';
+import { MAX_RESULTS_CEILING, cappedListTotal } from '../../utils/enumeration';
+import { clearLookupCache, originLookup } from '../../utils/lookups';
 import { createdColumn } from './columns';
-import { normalizeOriginPolicies, buildOriginPayload, validateOriginPolicies } from '../../utils/policies';
+import { normalizeOriginPolicies, buildOriginPayload, validateOriginPolicies, setIn, RANGES } from '../../utils/policies';
 import OriginPolicyEditor from '../policies/OriginPolicyEditor';
 import { ValidationList } from '../policies/PolicyControls';
-import { TextField, NumberField, CheckField, withItemTips, checkIntField } from './ResourceFormFields';
+import {
+  TextField,
+  NumberField,
+  CheckField,
+  withItemTips,
+  checkIntField,
+  isSettingsFileResource,
+  ConfigFilePill,
+} from './ResourceFormFields';
 
 const INT_MAX = 2147483647;
 
+// Placeholder shown for a value that is not set.
+const NO_VALUE = '\u2014';
+
 const HEALTH_METHODS = ['HEAD', 'GET', 'OPTIONS', 'POST', 'PUT', 'PATCH', 'DELETE', 'TRACE'];
+
+// Origin types (OriginTypeEnum on the server). HTTP endpoints take only Http origins.
+export const ORIGIN_TYPES = ['Http', 'Tcp'];
+
+// Origin label limits, mirroring OriginValidator on the server: at most 4 labels, keys
+// ^[a-z][a-z0-9_]{0,31}$ that do not shadow a built-in metric attribute, values up to 64 characters.
+export const MAX_ORIGIN_LABELS = 4;
+const LABEL_KEY_PATTERN = /^[a-z][a-z0-9_]{0,31}$/;
+const MAX_LABEL_VALUE_LENGTH = 64;
+const RESERVED_LABEL_KEYS = [
+  'code', 'direction', 'encoding', 'endpoint', 'instance', 'job', 'key_source', 'le', 'listener', 'method',
+  'origin', 'phase', 'policy', 'protocol', 'quantile', 'reason', 'result', 'scheme', 'service_name', 'stage',
+  'status', 'tcp_endpoint', 'version',
+];
+
+// Labels are edited as an ordered list of { key, value } rows and sent as an object.
+function labelsToRows(labels) {
+  if (!labels || typeof labels !== 'object' || Array.isArray(labels)) return [];
+  return Object.keys(labels).map((key) => ({ key, value: labels[key] == null ? '' : String(labels[key]) }));
+}
+
+function rowsToLabels(rows) {
+  const out = {};
+  (rows || []).forEach((r) => {
+    const key = String(r.key || '').trim();
+    if (key) out[key] = String(r.value ?? '');
+  });
+  return out;
+}
 
 // Defaults mirror OriginServerConfig on the server (port 80 instead of the server's 8000, since an
 // origin added here is usually a plain web server).
@@ -43,6 +85,9 @@ const EMPTY_FORM = {
   hostname: '',
   port: 80,
   ssl: false,
+  type: 'Http',
+  healthFrom: '',
+  labels: [],
   healthCheckUrl: '/',
   healthCheckMethod: 'HEAD',
   healthCheckIntervalMs: 10000,
@@ -53,6 +98,8 @@ const EMPTY_FORM = {
   slowStartMs: 0,
   maxFailures: 5,
   ejectionDurationMs: 30000,
+  maxEjectionDurationMs: 300000,
+  ejectionBackoffWindowMs: 60000,
   logRequest: false,
   logResponse: false,
   logRequestBody: false,
@@ -76,9 +123,47 @@ const ORIGIN_NUMBER_FIELDS = [
   ['slowStartMs', 0, 600000, 'origins.slowStart'],
   ['maxFailures', 0, 1000, 'origins.maxFailures'],
   ['ejectionDurationMs', 1000, 3600000, 'origins.ejectionDuration'],
+  ['maxEjectionDurationMs', 1000, 3600000, 'origins.maxEjectionDuration'],
+  ['ejectionBackoffWindowMs', 0, 3600000, 'origins.ejectionBackoffWindow'],
   ['maxCaptureRequestBodySize', 0, INT_MAX, 'origins.maxCaptureRequestBodySize'],
   ['maxCaptureResponseBodySize', 0, INT_MAX, 'origins.maxCaptureResponseBodySize'],
 ];
+
+// General numeric fields only HTTP origins use. A Tcp origin relays raw TCP (TcpProxyService), picks origins without
+// weights or slow start (TcpOriginSelector), and is never rate limited, logged, or captured per request; the server
+// accepts and ignores these on a Tcp origin, so the form hides them and keeps their values unchanged.
+const HTTP_ONLY_NUMBER_FIELDS = ['rateLimitRequestsThreshold', 'slowStartMs', 'maxCaptureRequestBodySize', 'maxCaptureResponseBodySize'];
+
+export const isTcpOrigin = (o) => o?.type === 'Tcp';
+
+const inRange = (value, min, max) => {
+  const n = Number(value);
+  return String(value ?? '').trim() !== '' && Number.isInteger(n) && n >= min && n <= max;
+};
+
+// Change the form's type. Switching to Tcp resets what the server would reject on an origin whose HTTP settings
+// are hidden: Ssl goes off (the relay passes TLS through end to end; with Ssl on, the server still validates the
+// hidden TLS files), an Http3 protocol goes back to Http11 (Http3 requires Ssl), and hidden HTTP values that are
+// out of range return to their defaults. Everything else the server ignores on a Tcp origin is kept. Returns
+// { form, reset }, where reset is true when a value the user had set was changed.
+export function applyOriginType(form, type) {
+  const next = { ...form, type };
+  if (type !== 'Tcp') return { form: next, reset: false };
+  let reset = false;
+  if (next.ssl) {
+    next.ssl = false;
+    reset = true;
+  }
+  if (next.connection?.protocol === 'Http3') {
+    next.connection = { ...next.connection, protocol: 'Http11' };
+    reset = true;
+  }
+  ORIGIN_NUMBER_FIELDS.forEach(([key, min, max]) => {
+    if (HTTP_ONLY_NUMBER_FIELDS.includes(key) && !inRange(next[key], min, max)) next[key] = EMPTY_FORM[key];
+  });
+  if (!String(next.healthCheckUrl || '').startsWith('/')) next.healthCheckUrl = EMPTY_FORM.healthCheckUrl;
+  return { form: next, reset };
+}
 
 const boolOr = (value, fallback) => (typeof value === 'boolean' ? value : fallback);
 
@@ -94,6 +179,9 @@ export function originToForm(row) {
     hostname: row.hostname || '',
     port: row.port ?? d.port,
     ssl: boolOr(row.ssl, d.ssl),
+    type: ORIGIN_TYPES.includes(row.type) ? row.type : d.type,
+    healthFrom: row.healthFrom || '',
+    labels: labelsToRows(row.labels),
     healthCheckUrl: row.healthCheckUrl || d.healthCheckUrl,
     healthCheckMethod: String(row.healthCheckMethod || d.healthCheckMethod).toUpperCase(),
     healthCheckIntervalMs: row.healthCheckIntervalMs ?? d.healthCheckIntervalMs,
@@ -104,6 +192,8 @@ export function originToForm(row) {
     slowStartMs: row.slowStartMs ?? d.slowStartMs,
     maxFailures: row.maxFailures ?? d.maxFailures,
     ejectionDurationMs: row.ejectionDurationMs ?? d.ejectionDurationMs,
+    maxEjectionDurationMs: row.maxEjectionDurationMs ?? d.maxEjectionDurationMs,
+    ejectionBackoffWindowMs: row.ejectionBackoffWindowMs ?? d.ejectionBackoffWindowMs,
     logRequest: boolOr(row.logRequest, d.logRequest),
     logResponse: boolOr(row.logResponse, d.logResponse),
     logRequestBody: boolOr(row.logRequestBody, d.logRequestBody),
@@ -125,6 +215,19 @@ export function validateOriginGeneral(form, t) {
   if (!host) errors.push(t('policies.v.required', { field: t('origins.hostname') }));
   else if (/[\s/]/.test(host) || host.includes('://')) errors.push(t('origins.v.hostname', { value: host }));
   if (!String(form.healthCheckUrl || '').startsWith('/')) errors.push(t('origins.v.healthCheckUrl'));
+  const healthFrom = String(form.healthFrom || '').trim();
+  if (healthFrom && healthFrom === String(form.identifier || '').trim()) errors.push(t('origins.vHealthFromSelf'));
+  const labelRows = (form.labels || []).filter((r) => String(r.key || '').trim() || String(r.value || ''));
+  if (labelRows.length > MAX_ORIGIN_LABELS) errors.push(t('origins.vLabelsMax', { max: MAX_ORIGIN_LABELS }));
+  const seen = new Set();
+  labelRows.forEach((r) => {
+    const key = String(r.key || '').trim();
+    if (!LABEL_KEY_PATTERN.test(key)) errors.push(t('origins.vLabelKey', { key }));
+    else if (RESERVED_LABEL_KEYS.includes(key)) errors.push(t('origins.vLabelKeyReserved', { key }));
+    else if (seen.has(key)) errors.push(t('origins.vLabelKeyDuplicate', { key }));
+    seen.add(key);
+    if (String(r.value ?? '').length > MAX_LABEL_VALUE_LENGTH) errors.push(t('origins.vLabelValue', { key, max: MAX_LABEL_VALUE_LENGTH }));
+  });
   ORIGIN_NUMBER_FIELDS.forEach(([key, min, max, labelKey]) => checkIntField(errors, t, form[key], t(labelKey), min, max));
   return errors;
 }
@@ -137,6 +240,9 @@ export function buildOriginSavePayload(form) {
   });
   p.hostname = String(p.hostname ?? '').trim();
   p.name = String(p.name ?? '').trim() || null;
+  p.type = ORIGIN_TYPES.includes(p.type) ? p.type : 'Http';
+  p.healthFrom = String(p.healthFrom ?? '').trim() || null;
+  p.labels = rowsToLabels(form.labels);
   return p;
 }
 
@@ -162,7 +268,7 @@ DetailItem.propTypes = {
 export default function OriginsView() {
   const { t } = useTranslation();
   const fmt = useFormatters();
-  const { apiClient } = useAuth();
+  const { apiClient, isAdmin } = useAuth();
   const { showSuccess, showError } = useApp();
 
   const table = useServerTable({
@@ -183,11 +289,19 @@ export default function OriginsView() {
   const [saving, setSaving] = useState(false);
   const [formErrors, setFormErrors] = useState([]);
   const [formServerError, setFormServerError] = useState(null);
+  // True after switching the form to Tcp changed a value the server would reject (see applyOriginType).
+  const [typeReset, setTypeReset] = useState(false);
 
   const [viewRow, setViewRow] = useState(null);
+  // The view modal's tab: the details, or the Analytics tab (AN-13, AN-26); every opened row starts on details.
+  const [viewTab, setViewTab] = useState('details');
+  useEffect(() => setViewTab('details'), [viewRow?.guid]);
   const [jsonRow, setJsonRow] = useState(null);
   const [deleteRow, setDeleteRow] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  // Drain or undrain confirmation: { row, drain: boolean }.
+  const [drainAction, setDrainAction] = useState(null);
+  const [drainBusy, setDrainBusy] = useState(false);
 
   // Live per-origin health keyed by GUID, refreshed on an interval separate from the config load.
   const [health, setHealth] = useState({});
@@ -238,6 +352,19 @@ export default function OriginsView() {
     setForm(originToForm(null));
     setFormErrors([]);
     setFormServerError(null);
+    setTypeReset(false);
+    setFormOpen(true);
+  };
+
+  // Duplicate: the create form filled from an existing origin, without its identity (GUID, identifier,
+  // creation time), so the user names the copy and saves a new record.
+  const openDuplicate = (row) => {
+    const { guid: _guid, id: _id, createdUtc: _created, ...rest } = row;
+    setEditing(null);
+    setFormErrors([]);
+    setFormServerError(null);
+    setTypeReset(false);
+    setForm({ ...originToForm(rest), identifier: '' });
     setFormOpen(true);
   };
 
@@ -245,12 +372,43 @@ export default function OriginsView() {
     setEditing(row);
     setFormErrors([]);
     setFormServerError(null);
+    setTypeReset(false);
     // Keep the whole record (policies and any fields not edited here) so a save round-trips it.
     setForm(originToForm(row));
     setFormOpen(true);
   };
 
   const setField = (key, value) => setForm((prev) => ({ ...prev, [key]: value }));
+  const setPolicy = (path, value) => setForm((prev) => setIn(normalizeOriginPolicies(prev), path, value));
+  const changeType = (type) => {
+    const result = applyOriginType(form, type);
+    setForm(result.form);
+    setTypeReset(type === 'Tcp' && (result.reset || typeReset));
+  };
+  const tcp = isTcpOrigin(form);
+
+  // "Health from" picks an existing origin. The origin being edited and origins that follow another
+  // origin themselves (one level only, as the server requires) are left out of the choices.
+  const origins = originLookup(apiClient);
+  const healthFromCandidates = async (query) => {
+    const result = await origins.fetchPage(query);
+    const self = String(form.identifier || '').trim();
+    const objects = (result?.objects || []).filter(
+      (o) => o.identifier !== self && (!editing || o.guid !== editing.guid) && !o.healthFrom
+    );
+    const removed = (result?.objects || []).length - objects.length;
+    return { ...result, objects, totalRecords: Math.max(objects.length, (result?.totalRecords ?? 0) - removed) };
+  };
+
+  const setLabel = (index, part, value) =>
+    setForm((prev) => ({
+      ...prev,
+      labels: (prev.labels || []).map((r, i) => (i === index ? { ...r, [part]: value } : r)),
+    }));
+  const addLabel = () =>
+    setForm((prev) => ({ ...prev, labels: [...(prev.labels || []), { key: '', value: '' }] }));
+  const removeLabel = (index) =>
+    setForm((prev) => ({ ...prev, labels: (prev.labels || []).filter((_, i) => i !== index) }));
 
   const submit = async (e) => {
     e.preventDefault();
@@ -293,12 +451,35 @@ export default function OriginsView() {
     }
   };
 
+  const confirmDrain = async () => {
+    if (!drainAction) return;
+    const { row, drain } = drainAction;
+    setDrainBusy(true);
+    try {
+      if (drain) await apiClient.drainOrigin(row.guid);
+      else await apiClient.undrainOrigin(row.guid);
+      showSuccess(drain ? t('origins.drained') : t('origins.undrained'));
+      setDrainAction(null);
+      loadHealth();
+    } catch (err) {
+      showError(`${t('origins.drainError')}: ${err.message}`);
+    } finally {
+      setDrainBusy(false);
+    }
+  };
+
   // Health cell: live badge + recent probe histogram when telemetry is available, else the record's flag.
   const healthTip = (h, fallbackHealthy) => {
     if (!h) {
       return fallbackHealthy == null ? t('origins.healthUnknownTip') : fallbackHealthy ? t('origins.healthyTip') : t('origins.unhealthyTip');
     }
     return `${h.isHealthy ? t('origins.healthyTip') : t('origins.unhealthyTip')}\n${t('origins.healthHistogramTip')}`;
+  };
+
+  // One line per DNS instance for the instances tooltip.
+  const instanceLine = (i) => {
+    const state = i.draining ? t('origins.draining') : i.isHealthy ? t('status.healthy') : t('status.unhealthy');
+    return `${i.identifier}: ${state}`;
   };
 
   const renderHealth = (r, width) => {
@@ -330,14 +511,39 @@ export default function OriginsView() {
       >
         <HealthBadge healthy={!!h.isHealthy} />
         <HealthHistogram history={h.history || []} slots={10} width={width} height={18} />
+        {h.healthFrom && (
+          <span className="rv-health-from" title={t('origins.healthFromCellTip', { id: h.healthFrom })}>
+            {t('origins.healthFromNote', { id: h.healthFrom })}
+          </span>
+        )}
+        {h.draining && (
+          <Badge tone="warning" title={t('origins.drainingTip')}>
+            {t('origins.draining')}
+          </Badge>
+        )}
+        {Array.isArray(h.instances) && (
+          <span className="rv-health-from" title={h.instances.map((i) => instanceLine(i)).join('\n') || t('origins.instancesNoneTip')}>
+            {t('origins.instancesNote', { count: cappedListTotal(h.instances, h.instanceCount) })}
+          </span>
+        )}
       </span>
     );
+  };
+
+  // Open TCP connections relayed to a Tcp origin on this instance (TcpConnections from /origins/health).
+  const renderTcpConnections = (r) => {
+    if (r.type !== 'Tcp') return <span title={t('origins.tcpConnectionsNaTip')} />;
+    const h = health[r.guid];
+    if (!h) return <span title={t('origins.tcpConnectionsUnknownTip')}>-</span>;
+    const count = fmt.number(h.tcpConnections ?? 0);
+    return <span title={t('origins.tcpConnectionsCellTip', { connections: count })}>{count}</span>;
   };
 
   const menuTips = {
     view: t('origins.menuViewTip'),
     viewJson: t('origins.menuJsonTip'),
     edit: t('origins.menuEditTip'),
+    duplicate: t('origins.menuDuplicateTip'),
     delete: t('origins.menuDeleteTip'),
   };
 
@@ -347,7 +553,13 @@ export default function OriginsView() {
       label: t('origins.identifier'),
       tooltip: t('origins.colIdentifierTip'),
       mono: true,
-      render: (r) => <CopyableId value={r.identifier} />,
+      pinned: true,
+      render: (r) => (
+        <span className="rv-identifier-cell">
+          <CopyableId value={r.identifier} />
+          {isSettingsFileResource(r) && <ConfigFilePill tip={t('origins.configPillTip')} />}
+        </span>
+      ),
     },
     {
       key: 'name',
@@ -367,7 +579,13 @@ export default function OriginsView() {
       tooltip: t('origins.colHostnameTip'),
       mono: true,
       render: (r) => (
-        <span title={t('origins.hostnameCellTip', { url: `${r.ssl ? 'https' : 'http'}://${r.hostname}:${r.port}` })}>
+        <span
+          title={
+            isTcpOrigin(r)
+              ? t('origins.hostnameTcpCellTip', { address: `${r.hostname}:${r.port}` })
+              : t('origins.hostnameCellTip', { url: `${r.ssl ? 'https' : 'http'}://${r.hostname}:${r.port}` })
+          }
+        >
           {r.hostname}
         </span>
       ),
@@ -383,11 +601,42 @@ export default function OriginsView() {
       key: 'ssl',
       label: t('origins.ssl'),
       tooltip: t('origins.colSslTip'),
-      render: (r) => (
-        <Badge tone={r.ssl ? 'success' : 'neutral'} title={r.ssl ? t('origins.sslOnTip') : t('origins.sslOffTip')}>
-          {r.ssl ? t('common.yes') : t('common.no')}
-        </Badge>
-      ),
+      // SSL is an HTTP setting: a TCP origin relays bytes as they are, so TLS passes through end to end.
+      render: (r) =>
+        isTcpOrigin(r) ? (
+          <span title={t('origins.notApplicableTcpTip')} />
+        ) : (
+          <Badge tone={r.ssl ? 'success' : 'neutral'} title={r.ssl ? t('origins.sslOnTip') : t('origins.sslOffTip')}>
+            {r.ssl ? t('common.yes') : t('common.no')}
+          </Badge>
+        ),
+    },
+    {
+      key: 'type',
+      label: t('origins.type'),
+      tooltip: t('origins.colTypeTip'),
+      render: (r) => {
+        const type = ORIGIN_TYPES.includes(r.type) ? r.type : 'Http';
+        return (
+          <Badge tone={type === 'Tcp' ? 'info' : 'neutral'} title={t(`origins.type${type}Tip`)}>
+            {t(`origins.type${type}`)}
+          </Badge>
+        );
+      },
+    },
+    {
+      key: 'healthFrom',
+      label: t('origins.healthFrom'),
+      tooltip: t('origins.colHealthFromTip'),
+      mono: true,
+      // The health cell already says "health from <id>", so this column starts hidden.
+      defaultHidden: true,
+      render: (r) =>
+        r.healthFrom ? (
+          <span title={t('origins.healthFromCellTip', { id: r.healthFrom })}>{r.healthFrom}</span>
+        ) : (
+          <span title={t('origins.healthFromEmptyTip')} />
+        ),
     },
     {
       key: 'health',
@@ -396,12 +645,28 @@ export default function OriginsView() {
       render: (r) => renderHealth(r, 90),
     },
     {
+      key: 'tcpConnections',
+      label: t('origins.tcpConnections'),
+      tooltip: t('origins.colTcpConnectionsTip'),
+      align: 'end',
+      render: (r) => renderTcpConnections(r),
+    },
+    {
       key: 'maxParallelRequests',
       label: t('origins.maxParallel'),
       tooltip: t('origins.colMaxParallelTip'),
       align: 'end',
+      defaultHidden: true,
       render: (r) => (
-        <span title={t('origins.maxParallelCellTip', { count: r.maxParallelRequests })}>{r.maxParallelRequests}</span>
+        <span
+          title={
+            isTcpOrigin(r)
+              ? t('origins.maxConnectionsTcpCellTip', { count: r.maxParallelRequests })
+              : t('origins.maxParallelCellTip', { count: r.maxParallelRequests })
+          }
+        >
+          {r.maxParallelRequests}
+        </span>
       ),
     },
     createdColumn(t, fmt),
@@ -419,8 +684,30 @@ export default function OriginsView() {
             entityActions(t, {
               onView: () => setViewRow(row),
               onViewJson: () => setJsonRow(row),
-              onEdit: () => openEdit(row),
-              onDelete: () => setDeleteRow(row),
+              // A configuration-file origin offers View instead of Edit and no Delete; Duplicate still makes an
+              // editable copy, and drain and undrain still work.
+              onEdit: isSettingsFileResource(row) ? null : () => openEdit(row),
+              onDuplicate: () => openDuplicate(row),
+              onDelete: isSettingsFileResource(row) ? null : () => setDeleteRow(row),
+              extra: isAdmin
+                ? [
+                    health[row.guid]?.draining
+                      ? {
+                          key: 'undrain',
+                          label: t('origins.undrain'),
+                          tooltip: t('origins.undrainTip'),
+                          icon: <Icons.Power size={16} />,
+                          onClick: () => setDrainAction({ row, drain: false }),
+                        }
+                      : {
+                          key: 'drain',
+                          label: t('origins.drain'),
+                          tooltip: t('origins.drainTip'),
+                          icon: <Icons.Power size={16} />,
+                          onClick: () => setDrainAction({ row, drain: true }),
+                        },
+                  ]
+                : [],
             }),
             menuTips
           )}
@@ -442,16 +729,13 @@ export default function OriginsView() {
         }
       />
 
-      <TablePagination {...table.paginationProps} onRefresh={load}>
-        <TableSearch {...table.searchProps} title={t('origins.searchTip')} />
-      </TablePagination>
-
-      <DataTable
+      <ServerDataTable
+        table={table}
+        onRefresh={load}
+        toolbar={<TableSearch {...table.searchProps} title={t('origins.searchTip')} />}
         columns={columns}
-        rows={rows}
         rowKey={(r) => r.guid}
-        {...table.tableProps}
-        onRowClick={(r) => openEdit(r)}
+        onRowClick={(r) => (isSettingsFileResource(r) ? setViewRow(r) : openEdit(r))}
         emptyMessage={t('origins.empty')}
         emptyHint={t('origins.emptyHint')}
       />
@@ -503,11 +787,11 @@ export default function OriginsView() {
               tip={t('origins.nameTip')}
               value={form.name}
               onChange={(v) => setField('name', v)}
-              placeholder="Web server 1"
+              placeholder={t('origins.namePlaceholder')}
             />
           </div>
 
-          <h4 className="rv-form-section-title" title={t('origins.sectionConnectionTip')}>
+          <h4 className="rv-form-section-title" title={tcp ? t('origins.sectionConnectionTcpTip') : t('origins.sectionConnectionTip')}>
             {t('origins.sectionConnection')}
           </h4>
           <div className="rv-form-grid">
@@ -524,89 +808,163 @@ export default function OriginsView() {
             <NumberField
               id="o-port"
               label={t('origins.port')}
-              tip={t('origins.portTip')}
+              tip={tcp ? t('origins.portTcpTip') : t('origins.portTip')}
               value={form.port}
               onChange={(v) => setField('port', v)}
               min={1}
               max={65535}
             />
           </div>
-          <div className="rv-checks">
-            <CheckField
-              className="rv-check"
-              label={t('origins.useSsl')}
-              tip={t('origins.useSslTip')}
-              checked={form.ssl}
-              onChange={(v) => setField('ssl', v)}
-            />
+          {!tcp && (
+            <div className="rv-checks">
+              <CheckField
+                className="rv-check"
+                label={t('origins.useSsl')}
+                tip={t('origins.useSslTip')}
+                checked={form.ssl}
+                onChange={(v) => setField('ssl', v)}
+              />
+            </div>
+          )}
+          <div className="rv-form-grid">
+            <div className="form-group">
+              <label className="form-label" htmlFor="o-type" title={t('origins.typeTip')}>
+                {t('origins.type')}
+              </label>
+              <select
+                id="o-type"
+                className="form-input"
+                title={t('origins.typeTip')}
+                value={form.type}
+                onChange={(e) => changeType(e.target.value)}
+              >
+                {ORIGIN_TYPES.map((type) => (
+                  <option key={type} value={type} title={t(`origins.type${type}Tip`)}>
+                    {t(`origins.type${type}`)}
+                  </option>
+                ))}
+              </select>
+              {tcp && <span className="form-hint">{t('origins.typeTcpHint')}</span>}
+              {tcp && typeReset && (
+                <span className="form-hint" role="status">
+                  {t('origins.typeTcpResetHint')}
+                </span>
+              )}
+              {editing && form.type !== (ORIGIN_TYPES.includes(editing.type) ? editing.type : 'Http') && (
+                <span className="form-hint">{t('origins.typeChangeHint')}</span>
+              )}
+            </div>
+            <div />
           </div>
           <div className="rv-form-grid">
             <NumberField
               id="o-maxpar"
-              label={t('origins.maxParallel')}
-              tip={t('origins.maxParallelTip')}
+              label={tcp ? t('origins.maxConnectionsTcp') : t('origins.maxParallel')}
+              tip={tcp ? t('origins.maxConnectionsTcpTip') : t('origins.maxParallelTip')}
               value={form.maxParallelRequests}
               onChange={(v) => setField('maxParallelRequests', v)}
               min={1}
               max={INT_MAX}
             />
-            <NumberField
-              id="o-rate"
-              label={t('origins.rateLimit')}
-              tip={t('origins.rateLimitTip')}
-              value={form.rateLimitRequestsThreshold}
-              onChange={(v) => setField('rateLimitRequestsThreshold', v)}
-              min={1}
-              max={INT_MAX}
-            />
+            {tcp ? (
+              <div />
+            ) : (
+              <NumberField
+                id="o-rate"
+                label={t('origins.rateLimit')}
+                tip={t('origins.rateLimitTip')}
+                value={form.rateLimitRequestsThreshold}
+                onChange={(v) => setField('rateLimitRequestsThreshold', v)}
+                min={1}
+                max={INT_MAX}
+              />
+            )}
           </div>
 
-          <h4 className="rv-form-section-title" title={t('origins.sectionHealthTip')}>
+          <h4 className="rv-form-section-title" title={tcp ? t('origins.sectionHealthTcpTip') : t('origins.sectionHealthTip')}>
             {t('origins.sectionHealth')}
           </h4>
+          {tcp && <p className="rv-modal-intro">{t('origins.healthTcpHint')}</p>}
           <div className="rv-form-grid">
-            <TextField
-              id="o-hcurl"
-              label={t('origins.healthCheckUrl')}
-              tip={t('origins.healthCheckUrlTip')}
-              value={form.healthCheckUrl}
-              onChange={(v) => setField('healthCheckUrl', v)}
-              mono
-              placeholder="/healthz"
-            />
             <div className="form-group">
-              <label className="form-label" htmlFor="o-hcmethod" title={t('origins.healthCheckMethodTip')}>
-                {t('origins.healthCheckMethod')}
+              <label className="form-label" htmlFor="o-healthfrom" title={t('origins.healthFromTip')}>
+                {t('origins.healthFrom')}
               </label>
-              <select
-                id="o-hcmethod"
-                className="form-input"
-                title={t('origins.healthCheckMethodTip')}
-                value={form.healthCheckMethod}
-                onChange={(e) => setField('healthCheckMethod', e.target.value)}
-              >
-                {(HEALTH_METHODS.includes(form.healthCheckMethod)
-                  ? HEALTH_METHODS
-                  : [...HEALTH_METHODS, form.healthCheckMethod]
-                ).map((m) => (
-                  <option key={m} value={m} title={t(`origins.healthMethodTip.${m}`, { defaultValue: t('origins.healthMethodTip.other') })}>
-                    {m}
-                  </option>
-                ))}
-              </select>
+              <EntityLookup
+                id="o-healthfrom"
+                value={form.healthFrom}
+                onChange={(v) => setField('healthFrom', v || '')}
+                fetchPage={healthFromCandidates}
+                resolve={origins.resolve}
+                getValue={origins.getValue}
+                getLabel={origins.getLabel}
+                getDetail={origins.getDetail}
+                getOptionTip={(o) => t('origins.healthFromOptionTip', { name: o.name || o.identifier })}
+                placeholder={t('origins.healthFromPlaceholder')}
+                ariaLabel={t('origins.healthFrom')}
+                title={t('origins.healthFromTip')}
+              />
+              <span className="form-hint">{t('origins.healthFromHint')}</span>
             </div>
+            <div />
           </div>
+          {!tcp && (
+            <div className="rv-form-grid">
+              <TextField
+                id="o-hcurl"
+                label={t('origins.healthCheckUrl')}
+                tip={t('origins.healthCheckUrlTip')}
+                value={form.healthCheckUrl}
+                onChange={(v) => setField('healthCheckUrl', v)}
+                mono
+                placeholder="/healthz"
+              />
+              <div className="form-group">
+                <label className="form-label" htmlFor="o-hcmethod" title={t('origins.healthCheckMethodTip')}>
+                  {t('origins.healthCheckMethod')}
+                </label>
+                <select
+                  id="o-hcmethod"
+                  className="form-input"
+                  title={t('origins.healthCheckMethodTip')}
+                  value={form.healthCheckMethod}
+                  onChange={(e) => setField('healthCheckMethod', e.target.value)}
+                >
+                  {(HEALTH_METHODS.includes(form.healthCheckMethod)
+                    ? HEALTH_METHODS
+                    : [...HEALTH_METHODS, form.healthCheckMethod]
+                  ).map((m) => (
+                    <option key={m} value={m} title={t(`origins.healthMethodTip.${m}`, { defaultValue: t('origins.healthMethodTip.other') })}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          )}
           <div className="rv-form-grid">
             <NumberField
               id="o-hcint"
               label={t('origins.healthCheckInterval')}
-              tip={t('origins.healthCheckIntervalTip')}
+              tip={tcp ? t('origins.healthCheckIntervalTcpTip') : t('origins.healthCheckIntervalTip')}
               value={form.healthCheckIntervalMs}
               onChange={(v) => setField('healthCheckIntervalMs', v)}
               min={1000}
               max={INT_MAX}
             />
-            <div />
+            {tcp ? (
+              <NumberField
+                id="o-hctimeout"
+                label={t('origins.connectTimeoutTcp')}
+                tip={t('origins.connectTimeoutTcpTip')}
+                value={normalizeOriginPolicies(form).healthCheckRules.timeoutMs}
+                onChange={(v) => setPolicy('healthCheckRules.timeoutMs', v)}
+                min={RANGES['healthCheckRules.timeoutMs'][0]}
+                max={RANGES['healthCheckRules.timeoutMs'][1]}
+              />
+            ) : (
+              <div />
+            )}
           </div>
           <div className="rv-form-grid">
             <NumberField
@@ -629,19 +987,19 @@ export default function OriginsView() {
             />
           </div>
 
-          <h4 className="rv-form-section-title" title={t('origins.sectionResilienceTip')}>
-            {t('origins.sectionResilience')}
+          <h4 className="rv-form-section-title" title={tcp ? t('origins.sectionResilienceTcpTip') : t('origins.sectionResilienceTip')}>
+            {tcp ? t('origins.sectionResilienceTcp') : t('origins.sectionResilience')}
           </h4>
           <div className="rv-form-grid">
             <NumberField
               id="o-maxfail"
               label={t('origins.maxFailures')}
-              tip={t('origins.maxFailuresTip')}
+              tip={tcp ? t('origins.maxFailuresTcpTip') : t('origins.maxFailuresTip')}
               value={form.maxFailures}
               onChange={(v) => setField('maxFailures', v)}
               min={0}
               max={1000}
-              hint={t('origins.maxFailuresHint')}
+              hint={tcp ? t('origins.maxFailuresTcpHint') : t('origins.maxFailuresHint')}
             />
             <NumberField
               id="o-eject"
@@ -656,105 +1014,182 @@ export default function OriginsView() {
           </div>
           <div className="rv-form-grid">
             <NumberField
-              id="o-slowstart"
-              label={t('origins.slowStart')}
-              tip={t('origins.slowStartTip')}
-              value={form.slowStartMs}
-              onChange={(v) => setField('slowStartMs', v)}
-              min={0}
-              max={600000}
-              hint={t('origins.slowStartHint')}
-            />
-            <div />
-          </div>
-
-          <h4 className="rv-form-section-title" title={t('origins.sectionLoggingTip')}>
-            {t('origins.sectionLogging')}
-          </h4>
-          <div className="rv-checks">
-            <CheckField
-              className="rv-check"
-              label={t('origins.logRequestBody')}
-              tip={t('origins.logRequestBodyTip')}
-              checked={form.logRequestBody}
-              onChange={(v) => setField('logRequestBody', v)}
-            />
-            <CheckField
-              className="rv-check"
-              label={t('origins.logResponseBody')}
-              tip={t('origins.logResponseBodyTip')}
-              checked={form.logResponseBody}
-              onChange={(v) => setField('logResponseBody', v)}
-            />
-            <CheckField
-              className="rv-check"
-              label={t('origins.logRequest')}
-              tip={t('origins.logRequestTip')}
-              checked={form.logRequest}
-              onChange={(v) => setField('logRequest', v)}
-            />
-            <CheckField
-              className="rv-check"
-              label={t('origins.logResponse')}
-              tip={t('origins.logResponseTip')}
-              checked={form.logResponse}
-              onChange={(v) => setField('logResponse', v)}
-            />
-          </div>
-
-          <h4 className="rv-form-section-title" title={t('origins.sectionCaptureTip')}>
-            {t('origins.sectionCapture')}
-          </h4>
-          <div className="rv-checks">
-            <CheckField
-              className="rv-check"
-              label={t('origins.captureRequestHeaders')}
-              tip={t('origins.captureRequestHeadersTip')}
-              checked={form.captureRequestHeaders}
-              onChange={(v) => setField('captureRequestHeaders', v)}
-            />
-            <CheckField
-              className="rv-check"
-              label={t('origins.captureResponseHeaders')}
-              tip={t('origins.captureResponseHeadersTip')}
-              checked={form.captureResponseHeaders}
-              onChange={(v) => setField('captureResponseHeaders', v)}
-            />
-            <CheckField
-              className="rv-check"
-              label={t('origins.captureRequestBody')}
-              tip={t('origins.captureRequestBodyTip')}
-              checked={form.captureRequestBody}
-              onChange={(v) => setField('captureRequestBody', v)}
-            />
-            <CheckField
-              className="rv-check"
-              label={t('origins.captureResponseBody')}
-              tip={t('origins.captureResponseBodyTip')}
-              checked={form.captureResponseBody}
-              onChange={(v) => setField('captureResponseBody', v)}
-            />
-          </div>
-          <div className="rv-form-grid">
-            <NumberField
-              id="o-cap-req"
-              label={t('origins.maxCaptureRequestBodySize')}
-              tip={t('origins.maxCaptureRequestBodySizeTip')}
-              value={form.maxCaptureRequestBodySize}
-              onChange={(v) => setField('maxCaptureRequestBodySize', v)}
-              min={0}
-              max={INT_MAX}
+              id="o-maxeject"
+              label={t('origins.maxEjectionDuration')}
+              tip={t('origins.maxEjectionDurationTip')}
+              value={form.maxEjectionDurationMs}
+              onChange={(v) => setField('maxEjectionDurationMs', v)}
+              min={1000}
+              max={3600000}
+              hint={t('origins.maxEjectionDurationHint')}
             />
             <NumberField
-              id="o-cap-res"
-              label={t('origins.maxCaptureResponseBodySize')}
-              tip={t('origins.maxCaptureResponseBodySizeTip')}
-              value={form.maxCaptureResponseBodySize}
-              onChange={(v) => setField('maxCaptureResponseBodySize', v)}
+              id="o-ejectwindow"
+              label={t('origins.ejectionBackoffWindow')}
+              tip={t('origins.ejectionBackoffWindowTip')}
+              value={form.ejectionBackoffWindowMs}
+              onChange={(v) => setField('ejectionBackoffWindowMs', v)}
               min={0}
-              max={INT_MAX}
+              max={3600000}
+              hint={t('origins.ejectionBackoffWindowHint')}
             />
           </div>
+          {!tcp && (
+            <div className="rv-form-grid">
+              <NumberField
+                id="o-slowstart"
+                label={t('origins.slowStart')}
+                tip={t('origins.slowStartTip')}
+                value={form.slowStartMs}
+                onChange={(v) => setField('slowStartMs', v)}
+                min={0}
+                max={600000}
+                hint={t('origins.slowStartHint')}
+              />
+              <div />
+            </div>
+          )}
+
+          <h4 className="rv-form-section-title" title={t('origins.sectionLabelsTip')}>
+            {t('origins.sectionLabels')}
+          </h4>
+          {(form.labels || []).map((r, i) => (
+            <div className="rv-form-grid" key={`label-${i}`}>
+              <TextField
+                id={`o-label-key-${i}`}
+                label={t('origins.labelKey')}
+                tip={t('origins.labelKeyTip')}
+                value={r.key}
+                onChange={(v) => setLabel(i, 'key', v)}
+                mono
+                placeholder="node_id"
+              />
+              <div className="rv-label-value">
+                <TextField
+                  id={`o-label-value-${i}`}
+                  label={t('origins.labelValue')}
+                  tip={t('origins.labelValueTip')}
+                  value={r.value}
+                  onChange={(v) => setLabel(i, 'value', v)}
+                  mono
+                  placeholder="node-a"
+                />
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => removeLabel(i)}
+                  title={t('origins.removeLabelTip')}
+                  aria-label={t('origins.removeLabel')}
+                >
+                  {t('origins.removeLabel')}
+                </button>
+              </div>
+            </div>
+          ))}
+          <div className="rv-checks">
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={addLabel}
+              disabled={(form.labels || []).length >= MAX_ORIGIN_LABELS}
+              title={t('origins.addLabelTip', { max: MAX_ORIGIN_LABELS })}
+            >
+              <Icons.Plus size={14} />
+              <span>{t('origins.addLabel')}</span>
+            </button>
+          </div>
+
+          {!tcp && (
+            <>
+              <h4 className="rv-form-section-title" title={t('origins.sectionLoggingTip')}>
+                {t('origins.sectionLogging')}
+              </h4>
+              <div className="rv-checks">
+                <CheckField
+                  className="rv-check"
+                  label={t('origins.logRequestBody')}
+                  tip={t('origins.logRequestBodyTip')}
+                  checked={form.logRequestBody}
+                  onChange={(v) => setField('logRequestBody', v)}
+                />
+                <CheckField
+                  className="rv-check"
+                  label={t('origins.logResponseBody')}
+                  tip={t('origins.logResponseBodyTip')}
+                  checked={form.logResponseBody}
+                  onChange={(v) => setField('logResponseBody', v)}
+                />
+                <CheckField
+                  className="rv-check"
+                  label={t('origins.logRequest')}
+                  tip={t('origins.logRequestTip')}
+                  checked={form.logRequest}
+                  onChange={(v) => setField('logRequest', v)}
+                />
+                <CheckField
+                  className="rv-check"
+                  label={t('origins.logResponse')}
+                  tip={t('origins.logResponseTip')}
+                  checked={form.logResponse}
+                  onChange={(v) => setField('logResponse', v)}
+                />
+              </div>
+
+              <h4 className="rv-form-section-title" title={t('origins.sectionCaptureTip')}>
+                {t('origins.sectionCapture')}
+              </h4>
+              <div className="rv-checks">
+                <CheckField
+                  className="rv-check"
+                  label={t('origins.captureRequestHeaders')}
+                  tip={t('origins.captureRequestHeadersTip')}
+                  checked={form.captureRequestHeaders}
+                  onChange={(v) => setField('captureRequestHeaders', v)}
+                />
+                <CheckField
+                  className="rv-check"
+                  label={t('origins.captureResponseHeaders')}
+                  tip={t('origins.captureResponseHeadersTip')}
+                  checked={form.captureResponseHeaders}
+                  onChange={(v) => setField('captureResponseHeaders', v)}
+                />
+                <CheckField
+                  className="rv-check"
+                  label={t('origins.captureRequestBody')}
+                  tip={t('origins.captureRequestBodyTip')}
+                  checked={form.captureRequestBody}
+                  onChange={(v) => setField('captureRequestBody', v)}
+                />
+                <CheckField
+                  className="rv-check"
+                  label={t('origins.captureResponseBody')}
+                  tip={t('origins.captureResponseBodyTip')}
+                  checked={form.captureResponseBody}
+                  onChange={(v) => setField('captureResponseBody', v)}
+                />
+              </div>
+              <div className="rv-form-grid">
+                <NumberField
+                  id="o-cap-req"
+                  label={t('origins.maxCaptureRequestBodySize')}
+                  tip={t('origins.maxCaptureRequestBodySizeTip')}
+                  value={form.maxCaptureRequestBodySize}
+                  onChange={(v) => setField('maxCaptureRequestBodySize', v)}
+                  min={0}
+                  max={INT_MAX}
+                />
+                <NumberField
+                  id="o-cap-res"
+                  label={t('origins.maxCaptureResponseBodySize')}
+                  tip={t('origins.maxCaptureResponseBodySizeTip')}
+                  value={form.maxCaptureResponseBodySize}
+                  onChange={(v) => setField('maxCaptureResponseBodySize', v)}
+                  min={0}
+                  max={INT_MAX}
+                />
+              </div>
+            </>
+          )}
 
           <OriginPolicyEditor form={form} setForm={setForm} />
 
@@ -764,8 +1199,26 @@ export default function OriginsView() {
       </Modal>
 
       {/* View detail */}
-      <Modal open={!!viewRow} onClose={() => setViewRow(null)} size="medium" title={t('origins.viewTitle')}>
+      <Modal open={!!viewRow} onClose={() => setViewRow(null)} size={viewTab === 'analytics' ? 'xl' : 'medium'} title={t('origins.viewTitle')}>
         {viewRow && (
+          <Segmented
+            className="sb-an-entity-tabs"
+            ariaLabel={t('origins.viewTitle')}
+            value={viewTab}
+            onChange={setViewTab}
+            options={[
+              { value: 'details', label: t('analyticsSurfaces.entity.details'), title: t('analyticsSurfaces.entity.detailsTip') },
+              { value: 'analytics', label: t('analyticsSurfaces.entity.tab'), title: t('analyticsSurfaces.entity.tabOriginTip') },
+            ]}
+          />
+        )}
+        {viewRow && viewTab === 'analytics' && <EntityAnalytics kind="origin" identifier={viewRow.identifier} />}
+        {viewRow && viewTab === 'details' && isSettingsFileResource(viewRow) && (
+          <p className="form-hint" role="note" title={t('origins.sourceSettingsFileTip')}>
+            {t('origins.settingsFileNotice')}
+          </p>
+        )}
+        {viewRow && viewTab === 'details' && (
           <div className="rv-detail-grid">
             <DetailItem label={t('origins.guid')} title={t('origins.guidTip')} full mono>
               <CopyableId value={viewRow.guid} />
@@ -773,43 +1226,87 @@ export default function OriginsView() {
             <DetailItem label={t('origins.identifier')} title={t('origins.identifierTip')} mono>{viewRow.identifier}</DetailItem>
             <DetailItem label={t('origins.name')} title={t('origins.nameTip')}>{viewRow.name || '—'}</DetailItem>
             <DetailItem label={t('origins.hostname')} title={t('origins.hostnameTip')} mono>{viewRow.hostname}</DetailItem>
-            <DetailItem label={t('origins.port')} title={t('origins.portTip')}>{viewRow.port}</DetailItem>
-            <DetailItem label={t('origins.ssl')} title={t('origins.useSslTip')}>{viewRow.ssl ? t('common.yes') : t('common.no')}</DetailItem>
+            <DetailItem label={t('origins.port')} title={isTcpOrigin(viewRow) ? t('origins.portTcpTip') : t('origins.portTip')}>{viewRow.port}</DetailItem>
+            {!isTcpOrigin(viewRow) && (
+              <DetailItem label={t('origins.ssl')} title={t('origins.useSslTip')}>{viewRow.ssl ? t('common.yes') : t('common.no')}</DetailItem>
+            )}
+            <DetailItem label={t('origins.type')} title={t('origins.typeTip')}>
+              {t(`origins.type${ORIGIN_TYPES.includes(viewRow.type) ? viewRow.type : 'Http'}`)}
+            </DetailItem>
+            <DetailItem label={t('origins.healthFrom')} title={t('origins.healthFromTip')} mono>
+              {viewRow.healthFrom || t('common.none')}
+            </DetailItem>
+            <DetailItem label={t('origins.sectionLabels')} title={t('origins.sectionLabelsTip')} full mono>
+              {labelsToRows(viewRow.labels).length > 0
+                ? labelsToRows(viewRow.labels).map((r) => `${r.key}=${r.value}`).join(', ')
+                : t('common.none')}
+            </DetailItem>
             <DetailItem label={t('origins.health')} title={t('origins.healthTip')} full>
               {renderHealth(viewRow, 140)}
             </DetailItem>
-            <DetailItem label={t('origins.healthCheckMethod')} title={t('origins.healthCheckMethodTip')}>{viewRow.healthCheckMethod || '—'}</DetailItem>
-            <DetailItem label={t('origins.healthCheckUrl')} title={t('origins.healthCheckUrlTip')} mono>{viewRow.healthCheckUrl || '—'}</DetailItem>
-            <DetailItem label={t('origins.healthCheckInterval')} title={t('origins.healthCheckIntervalTip')}>{viewRow.healthCheckIntervalMs ?? '—'}</DetailItem>
-            <DetailItem label={t('origins.maxParallel')} title={t('origins.maxParallelTip')}>{viewRow.maxParallelRequests ?? '—'}</DetailItem>
-            <DetailItem label={t('origins.rateLimit')} title={t('origins.rateLimitTip')}>{viewRow.rateLimitRequestsThreshold ?? '—'}</DetailItem>
-            <DetailItem label={t('origins.unhealthyThreshold')} title={t('origins.unhealthyThresholdTip')}>{viewRow.unhealthyThreshold ?? '—'}</DetailItem>
-            <DetailItem label={t('origins.healthyThreshold')} title={t('origins.healthyThresholdTip')}>{viewRow.healthyThreshold ?? '—'}</DetailItem>
-            <DetailItem label={t('origins.slowStart')} title={t('origins.slowStartTip')}>{viewRow.slowStartMs ?? '—'}</DetailItem>
-            <DetailItem label={t('origins.maxFailures')} title={t('origins.maxFailuresTip')}>{viewRow.maxFailures ?? '—'}</DetailItem>
-            <DetailItem label={t('origins.ejectionDuration')} title={t('origins.ejectionDurationTip')}>{viewRow.ejectionDurationMs ?? '—'}</DetailItem>
-            <DetailItem label={t('origins.logRequestBody')} title={t('origins.logRequestBodyTip')}>
-              {viewRow.logRequestBody ? t('common.yes') : t('common.no')}
-            </DetailItem>
-            <DetailItem label={t('origins.logResponseBody')} title={t('origins.logResponseBodyTip')}>
-              {viewRow.logResponseBody ? t('common.yes') : t('common.no')}
-            </DetailItem>
-            <DetailItem label={t('origins.captureRequestBody')} title={t('origins.captureRequestBodyTip')}>
-              {viewRow.captureRequestBody ? t('common.yes') : t('common.no')}
-            </DetailItem>
-            <DetailItem label={t('origins.captureResponseBody')} title={t('origins.captureResponseBodyTip')}>
-              {viewRow.captureResponseBody ? t('common.yes') : t('common.no')}
-            </DetailItem>
-            <DetailItem
-              label={t('policies.origin.expectedStatusCodes')}
-              title={t('origins.expectedStatusCodesDetailTip')}
-              mono
-            >
-              {viewRow.healthCheckRules?.expectedStatusCodes || '—'}
-            </DetailItem>
-            <DetailItem label={t('policies.origin.maxConnections')} title={t('origins.maxConnectionsDetailTip')}>
-              {viewRow.connection?.maxConnections ?? '—'}
-            </DetailItem>
+            {viewRow.type === 'Tcp' && (
+              <DetailItem label={t('origins.tcpConnections')} title={t('origins.colTcpConnectionsTip')}>
+                {renderTcpConnections(viewRow)}
+              </DetailItem>
+            )}
+            {isTcpOrigin(viewRow) ? (
+              <>
+                <DetailItem label={t('origins.healthCheckInterval')} title={t('origins.healthCheckIntervalTcpTip')}>{viewRow.healthCheckIntervalMs ?? NO_VALUE}</DetailItem>
+                <DetailItem label={t('origins.connectTimeoutTcp')} title={t('origins.connectTimeoutTcpTip')}>
+                  {viewRow.healthCheckRules?.timeoutMs ?? NO_VALUE}
+                </DetailItem>
+                <DetailItem label={t('origins.unhealthyThreshold')} title={t('origins.unhealthyThresholdTip')}>{viewRow.unhealthyThreshold ?? NO_VALUE}</DetailItem>
+                <DetailItem label={t('origins.healthyThreshold')} title={t('origins.healthyThresholdTip')}>{viewRow.healthyThreshold ?? NO_VALUE}</DetailItem>
+                <DetailItem label={t('origins.maxConnectionsTcp')} title={t('origins.maxConnectionsTcpTip')}>{viewRow.maxParallelRequests ?? NO_VALUE}</DetailItem>
+                <DetailItem label={t('origins.maxFailures')} title={t('origins.maxFailuresTcpTip')}>{viewRow.maxFailures ?? NO_VALUE}</DetailItem>
+                <DetailItem label={t('origins.ejectionDuration')} title={t('origins.ejectionDurationTip')}>{viewRow.ejectionDurationMs ?? NO_VALUE}</DetailItem>
+                <DetailItem label={t('origins.maxEjectionDuration')} title={t('origins.maxEjectionDurationTip')}>{viewRow.maxEjectionDurationMs ?? NO_VALUE}</DetailItem>
+                <DetailItem label={t('origins.ejectionBackoffWindow')} title={t('origins.ejectionBackoffWindowTip')}>{viewRow.ejectionBackoffWindowMs ?? NO_VALUE}</DetailItem>
+                <DetailItem label={t('policies.origin.expandAddresses')} title={t('policies.origin.expandAddressesTip')}>
+                  {viewRow.connection?.expandAddresses ? t('common.yes') : t('common.no')}
+                </DetailItem>
+                <DetailItem label={t('origins.httpSettings')} title={t('origins.notApplicableTcpTip')} full>
+                  {t('origins.notApplicableTcp')}
+                </DetailItem>
+              </>
+            ) : (
+              <>
+                <DetailItem label={t('origins.healthCheckMethod')} title={t('origins.healthCheckMethodTip')}>{viewRow.healthCheckMethod || '—'}</DetailItem>
+                <DetailItem label={t('origins.healthCheckUrl')} title={t('origins.healthCheckUrlTip')} mono>{viewRow.healthCheckUrl || '—'}</DetailItem>
+                <DetailItem label={t('origins.healthCheckInterval')} title={t('origins.healthCheckIntervalTip')}>{viewRow.healthCheckIntervalMs ?? '—'}</DetailItem>
+                <DetailItem label={t('origins.maxParallel')} title={t('origins.maxParallelTip')}>{viewRow.maxParallelRequests ?? '—'}</DetailItem>
+                <DetailItem label={t('origins.rateLimit')} title={t('origins.rateLimitTip')}>{viewRow.rateLimitRequestsThreshold ?? '—'}</DetailItem>
+                <DetailItem label={t('origins.unhealthyThreshold')} title={t('origins.unhealthyThresholdTip')}>{viewRow.unhealthyThreshold ?? '—'}</DetailItem>
+                <DetailItem label={t('origins.healthyThreshold')} title={t('origins.healthyThresholdTip')}>{viewRow.healthyThreshold ?? '—'}</DetailItem>
+                <DetailItem label={t('origins.slowStart')} title={t('origins.slowStartTip')}>{viewRow.slowStartMs ?? '—'}</DetailItem>
+                <DetailItem label={t('origins.maxFailures')} title={t('origins.maxFailuresTip')}>{viewRow.maxFailures ?? '—'}</DetailItem>
+                <DetailItem label={t('origins.ejectionDuration')} title={t('origins.ejectionDurationTip')}>{viewRow.ejectionDurationMs ?? '—'}</DetailItem>
+                <DetailItem label={t('origins.maxEjectionDuration')} title={t('origins.maxEjectionDurationTip')}>{viewRow.maxEjectionDurationMs ?? '—'}</DetailItem>
+                <DetailItem label={t('origins.ejectionBackoffWindow')} title={t('origins.ejectionBackoffWindowTip')}>{viewRow.ejectionBackoffWindowMs ?? '—'}</DetailItem>
+                <DetailItem label={t('origins.logRequestBody')} title={t('origins.logRequestBodyTip')}>
+                  {viewRow.logRequestBody ? t('common.yes') : t('common.no')}
+                </DetailItem>
+                <DetailItem label={t('origins.logResponseBody')} title={t('origins.logResponseBodyTip')}>
+                  {viewRow.logResponseBody ? t('common.yes') : t('common.no')}
+                </DetailItem>
+                <DetailItem label={t('origins.captureRequestBody')} title={t('origins.captureRequestBodyTip')}>
+                  {viewRow.captureRequestBody ? t('common.yes') : t('common.no')}
+                </DetailItem>
+                <DetailItem label={t('origins.captureResponseBody')} title={t('origins.captureResponseBodyTip')}>
+                  {viewRow.captureResponseBody ? t('common.yes') : t('common.no')}
+                </DetailItem>
+                <DetailItem
+                  label={t('policies.origin.expectedStatusCodes')}
+                  title={t('origins.expectedStatusCodesDetailTip')}
+                  mono
+                >
+                  {viewRow.healthCheckRules?.expectedStatusCodes || '—'}
+                </DetailItem>
+                <DetailItem label={t('policies.origin.maxConnections')} title={t('origins.maxConnectionsDetailTip')}>
+                  {viewRow.connection?.maxConnections ?? '—'}
+                </DetailItem>
+              </>
+            )}
           </div>
         )}
       </Modal>
@@ -822,6 +1319,19 @@ export default function OriginsView() {
         data={jsonRow}
         id={jsonRow?.guid}
         title={t('origins.viewTitle')}
+      />
+
+      <ConfirmModal
+        open={!!drainAction}
+        onCancel={() => setDrainAction(null)}
+        onConfirm={confirmDrain}
+        variant="warning"
+        title={drainAction?.drain ? t('origins.drainTitle') : t('origins.undrainTitle')}
+        message={t(drainAction?.drain ? 'origins.drainMessage' : 'origins.undrainMessage', {
+          name: drainAction?.row?.name || drainAction?.row?.identifier,
+        })}
+        confirmLabel={drainAction?.drain ? t('origins.drain') : t('origins.undrain')}
+        busy={drainBusy}
       />
 
       <ConfirmModal

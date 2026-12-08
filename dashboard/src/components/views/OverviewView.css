@@ -32,10 +32,21 @@
 }
 
 /* ---- KPI grid ---- */
-.ov-kpis {
+/* The KPI tiles and the listener cards below them share one column track, so both rows hold the same number of
+   cards at every width (the listener cards need 230px for their sparkline). */
+.ov-kpis,
+.ov .sb-an-listeners__grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
   gap: var(--spacing-4);
+}
+
+@media (max-width: 640px) {
+  .ov-kpis,
+  .ov .sb-an-listeners__grid {
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+    gap: var(--spacing-3);
+  }
 }
 
 /* Each tile sits in a wrapper that carries its tooltip; the tile fills the wrapper so every tile in
@@ -220,6 +231,13 @@
   display: inline-flex;
   flex: 0 0 auto;
   color: var(--color-text-subtle);
+}
+
+/* ---- A KPI tile with nothing in its range (UT-14): one muted phrase in place of the figure ---- */
+.ov-metric--empty .sb-metric__value {
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+  color: var(--color-text-muted);
 }
 
 /* ---- Chart footer ---- */

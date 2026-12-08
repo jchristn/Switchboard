@@ -95,6 +95,41 @@
         [EnumMember(Value = "ServiceUnavailable")]
         ServiceUnavailable,
         /// <summary>
+        /// The blocked header is defined in the settings file and cannot be deleted through the management API.
+        /// </summary>
+        [EnumMember(Value = "SettingsFileBlockedHeader")]
+        SettingsFileBlockedHeader,
+        /// <summary>
+        /// The endpoint is defined in the settings file and cannot be updated or deleted through the management API.
+        /// </summary>
+        [EnumMember(Value = "SettingsFileEndpoint")]
+        SettingsFileEndpoint,
+        /// <summary>
+        /// The origin mapping belongs to an endpoint defined in the settings file and cannot be created or deleted through the management API.
+        /// </summary>
+        [EnumMember(Value = "SettingsFileMapping")]
+        SettingsFileMapping,
+        /// <summary>
+        /// The origin is defined in the settings file and cannot be updated or deleted through the management API (drain and undrain still work).
+        /// </summary>
+        [EnumMember(Value = "SettingsFileOrigin")]
+        SettingsFileOrigin,
+        /// <summary>
+        /// The URL rewrite belongs to an endpoint defined in the settings file and cannot be created, updated, or deleted through the management API.
+        /// </summary>
+        [EnumMember(Value = "SettingsFileRewrite")]
+        SettingsFileRewrite,
+        /// <summary>
+        /// The route belongs to an endpoint defined in the settings file and cannot be created, updated, or deleted through the management API.
+        /// </summary>
+        [EnumMember(Value = "SettingsFileRoute")]
+        SettingsFileRoute,
+        /// <summary>
+        /// The TCP endpoint is defined in the settings file and cannot be updated or deleted through the management API.
+        /// </summary>
+        [EnumMember(Value = "SettingsFileTcpEndpoint")]
+        SettingsFileTcpEndpoint,
+        /// <summary>
         /// Token expired.
         /// </summary>
         [EnumMember(Value = "TokenExpired")]

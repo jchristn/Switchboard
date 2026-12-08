@@ -16,6 +16,7 @@ namespace Switchboard.Core.Services
             {
                 ["type"] = "array",
                 ["items"] = new Dictionary<string, object> { ["type"] = "string" },
+                ["maxItems"] = Switchboard.Core.Acme.AcmeStatus.MaxListedNames,
                 ["description"] = description
             };
 
@@ -23,7 +24,8 @@ namespace Switchboard.Core.Services
             {
                 ["Subject"] = Prop("string", "Subject distinguished name."),
                 ["Issuer"] = Prop("string", "Issuer distinguished name."),
-                ["DnsNames"] = stringArray("DNS names (subject alternative names)."),
+                ["DnsNames"] = stringArray("DNS names (subject alternative names), at most 100; DnsNameCount is the full count."),
+                ["DnsNameCount"] = Prop("integer", "Number of DNS names on the certificate."),
                 ["NotBeforeUtc"] = Prop("string", "Start of validity (UTC).", format: "date-time"),
                 ["NotAfterUtc"] = Prop("string", "End of validity (UTC).", format: "date-time"),
                 ["Thumbprint"] = Prop("string", "SHA-1 thumbprint (hex)."),
@@ -35,8 +37,12 @@ namespace Switchboard.Core.Services
             {
                 ["Enabled"] = Prop("boolean", "True when Acme.Enable is set."),
                 ["DirectoryUrl"] = Prop("string", "ACME directory URL.", nullable: true),
-                ["HostNames"] = stringArray("Host names being certified (Acme.HostNames plus endpoints' exact Hosts)."),
-                ["SkippedHostNames"] = stringArray("Configured names that cannot be certified with HTTP-01 (wildcards, IP addresses, malformed names)."),
+                ["HostNames"] = stringArray("Host names being certified (Acme.HostNames plus endpoints' exact Hosts), sorted, at most 100; HostNameCount is the full count."),
+                ["HostNameCount"] = Prop("integer", "Number of host names being certified."),
+                ["SkippedHostNames"] = stringArray("Configured names that cannot be certified with HTTP-01 (wildcards, IP addresses, malformed names), sorted, at most 100; SkippedHostNameCount is the full count."),
+                ["SkippedHostNameCount"] = Prop("integer", "Number of configured names that cannot be certified."),
+                ["ExcludedHostNames"] = stringArray("Certifiable names left out of the certificate because one order takes at most 100 names (Acme.HostNames first, then endpoint host names, each in name order), sorted, at most 100; ExcludedHostNameCount is the full count."),
+                ["ExcludedHostNameCount"] = Prop("integer", "Number of certifiable names left out of the certificate."),
                 ["RenewBeforeDays"] = Prop("integer", "Days before expiry that renewal starts."),
                 ["Certificate"] = new Dictionary<string, object> { ["$ref"] = "#/components/schemas/AcmeCertificateInfo" },
                 ["RenewalDueUtc"] = Prop("string", "When the served certificate is due for renewal (UTC); absent for a placeholder.", nullable: true, format: "date-time"),

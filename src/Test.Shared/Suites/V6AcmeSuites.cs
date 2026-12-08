@@ -357,15 +357,18 @@ namespace Test.Shared
                     try
                     {
                         SwitchboardSettings settings = new SwitchboardSettings();
-                        settings.Webserver.Ssl.Enable = false;
+                        settings.Listeners.Http.Add(new HttpListenerSettings("tls", "127.0.0.1", TestPorts.Next(), true));
+                        settings.Listeners.Http.Add(new HttpListenerSettings("plain", "127.0.0.1", TestPorts.Next(), false));
                         settings.Acme.Enable = true;
                         settings.Acme.HostNames = new List<string> { HostA };
                         settings.Acme.DirectoryUrl = "https://127.0.0.1:" + TestPorts.Next() + "/dir";
                         settings.Acme.RequestTimeoutMs = 2000;
                         using AcmeCertificateService svc = new AcmeCertificateService(settings, new AcmeStore(db.Client.AcmeRecords, Cipher()), null);
                         await svc.InitializeAsync();
-                        Check.True(settings.Webserver.Ssl.Enable, "TLS turned on");
-                        Check.True(settings.Webserver.Ssl.SslCertificate != null && AcmeCertificates.IsPlaceholder(settings.Webserver.Ssl.SslCertificate), "placeholder on the listener");
+                        Check.Equal(1, svc.TargetCount, "served on the one TLS listener");
+                        Check.True(settings.Listeners.Http[0].Ssl.Enable, "TLS on");
+                        Check.True(settings.Listeners.Http[0].Ssl.SslCertificate != null && AcmeCertificates.IsPlaceholder(settings.Listeners.Http[0].Ssl.SslCertificate), "placeholder on the listener");
+                        Check.True(settings.Listeners.Http[1].Ssl.SslCertificate == null, "the listener without TLS is left alone");
                         AcmeStatus before = svc.Status();
                         Check.True(before.Certificate!.Placeholder, "status: placeholder");
                         Check.True(before.RenewalDueUtc == null, "no renewal time for a placeholder");
@@ -611,12 +614,12 @@ namespace Test.Shared
                     {
                         await disabled.StartAsync();
                         using HttpClient http = new HttpClient();
-                        using HttpRequestMessage get = new HttpRequestMessage(HttpMethod.Get, disabled.Url("/_sb/v1.0/acme"));
+                        using HttpRequestMessage get = new HttpRequestMessage(HttpMethod.Get, disabled.ManagementUrl("/_sb/v1.0/acme"));
                         get.Headers.Authorization = new AuthenticationHeaderValue("Bearer", "sbadmin");
                         HttpResponseMessage r = await http.SendAsync(get);
                         Check.Equal(200, (int)r.StatusCode, "status when disabled");
                         Check.False(JsonNode.Parse(await r.Content.ReadAsStringAsync())!["Enabled"]!.GetValue<bool>(), "reported disabled");
-                        using HttpRequestMessage post = new HttpRequestMessage(HttpMethod.Post, disabled.Url("/_sb/v1.0/acme/renew"));
+                        using HttpRequestMessage post = new HttpRequestMessage(HttpMethod.Post, disabled.ManagementUrl("/_sb/v1.0/acme/renew"));
                         post.Headers.Authorization = new AuthenticationHeaderValue("Bearer", "sbadmin");
                         Check.Equal(409, (int)(await http.SendAsync(post)).StatusCode, "renew when disabled");
                     }
@@ -723,6 +726,7 @@ namespace Test.Shared
         {
             public PebbleFixture Pebble { get; }
             public int HttpsPort { get; }
+            public int ManagementPort { get; }
             public SwitchboardDaemon Daemon { get; private set; } = null!;
             public SwitchboardSettings Settings { get; private set; } = null!;
             public Switchboard.Core.Client.SwitchboardClient Client => (Switchboard.Core.Client.SwitchboardClient)typeof(SwitchboardDaemon)
@@ -731,6 +735,7 @@ namespace Test.Shared
             private readonly bool _OwnsPebble;
             private readonly CacheTestOrigin _Origin;
             private readonly string _DbPath;
+            private TestDatabaseLease? _Database;
             private readonly Action<SwitchboardSettings>? _Configure;
 
             private AcmeRig(PebbleFixture pebble, bool ownsPebble, Action<SwitchboardSettings>? configure)
@@ -739,16 +744,18 @@ namespace Test.Shared
                 _OwnsPebble = ownsPebble;
                 _Configure = configure;
                 HttpsPort = TestPorts.Next();
+                ManagementPort = TestPorts.Next();
                 _Origin = new CacheTestOrigin("o1");
                 _DbPath = Path.Combine(Path.GetTempPath(), "switchboard_acme_" + Guid.NewGuid().ToString("N") + ".db");
             }
 
-            public static Task<AcmeRig> StartAsync(Action<SwitchboardSettings>? configure = null, PebbleFixture? pebble = null)
+            public static async Task<AcmeRig> StartAsync(Action<SwitchboardSettings>? configure = null, PebbleFixture? pebble = null)
             {
                 PebbleFixture fixture = pebble ?? new PebbleFixture(TestPorts.Next());
                 AcmeRig rig = new AcmeRig(fixture, pebble == null, configure);
                 try
                 {
+                    rig._Database = await TestDatabaseLease.CreateAsync(rig._DbPath).ConfigureAwait(false);
                     rig.Settings = rig.BuildSettings();
                     rig.Daemon = new SwitchboardDaemon(rig.Settings);
                 }
@@ -757,18 +764,18 @@ namespace Test.Shared
                     rig.Dispose();
                     throw;
                 }
-                return Task.FromResult(rig);
+                return rig;
             }
 
             public SwitchboardSettings BuildSettings()
             {
                 SwitchboardSettings st = new SwitchboardSettings();
-                st.Webserver.Hostname = "127.0.0.1";
-                st.Webserver.Port = HttpsPort;
+                st.Listeners.Http.Add(new HttpListenerSettings("https", "127.0.0.1", HttpsPort, true));
+                st.Management.Hostname = "127.0.0.1";
+                st.Management.Port = ManagementPort;
                 st.Logging.ConsoleLogging = false;
                 st.Logging.MinimumSeverity = 7;
-                st.Database.Type = DatabaseTypeEnum.Sqlite;
-                st.Database.Filename = _DbPath;
+                _Database!.ApplyTo(st.Database);
                 st.Management.Enable = true;
                 st.Management.SecretEncryptionKey = Convert.ToBase64String(Enumerable.Repeat((byte)0x5a, 32).ToArray());
                 st.RequestHistory.Enable = false;
@@ -842,7 +849,7 @@ namespace Test.Shared
                 SocketsHttpHandler handler = new SocketsHttpHandler();
                 handler.SslOptions.RemoteCertificateValidationCallback = (_, _, _, _) => true;
                 using HttpClient http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(120) };
-                using HttpRequestMessage req = new HttpRequestMessage(new HttpMethod(method), "https://127.0.0.1:" + HttpsPort + "/_sb/v1.0" + path);
+                using HttpRequestMessage req = new HttpRequestMessage(new HttpMethod(method), "http://127.0.0.1:" + ManagementPort + "/_sb/v1.0" + path);
                 if (!String.IsNullOrEmpty(bearer)) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
                 if (body != null)
                 {
@@ -866,6 +873,7 @@ namespace Test.Shared
                 Daemon?.Dispose();
                 _Origin.Dispose();
                 if (_OwnsPebble) Pebble.Dispose();
+                _Database?.Dispose();
                 foreach (string suffix in new[] { "", "-shm", "-wal" })
                 {
                     try

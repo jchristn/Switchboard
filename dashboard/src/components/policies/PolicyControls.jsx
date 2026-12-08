@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import PropTypes from 'prop-types';
 import { useTranslation } from 'react-i18next';
-import { Icons } from '../ui';
+import { Icons, Tooltip } from '../ui';
 import './policies.css';
 
 // Small form primitives shared by the endpoint, origin, settings, and credential policy editors.
@@ -52,7 +52,7 @@ TextField.propTypes = {
 };
 
 // Number input that keeps an empty string while the user clears the field (coerced on save).
-export function NumberField({ label, value, onChange, readOnly = false, range, hint, tip }) {
+export function NumberField({ label, value, onChange, readOnly = false, range, hint, tip, step = 1 }) {
   const id = useId();
   const { t } = useTranslation();
   const [min, max] = range || [];
@@ -69,7 +69,7 @@ export function NumberField({ label, value, onChange, readOnly = false, range, h
         value={value ?? ''}
         min={min}
         max={max}
-        step={1}
+        step={step}
         title={tip}
         disabled={readOnly}
         onChange={(e) => {
@@ -96,6 +96,7 @@ NumberField.propTypes = {
   range: PropTypes.arrayOf(PropTypes.number),
   hint: PropTypes.node,
   tip: PropTypes.string,
+  step: PropTypes.number,
 };
 
 export function CheckboxField({ label, checked, onChange, readOnly = false, hint, tip }) {
@@ -238,15 +239,16 @@ export function StringListEditor({ label, values, onChange, readOnly = false, pl
             <li key={`${v}-${i}`} className="pol-chip" title={tip}>
               <code>{String(v)}</code>
               {!readOnly && (
-                <button
-                  type="button"
-                  className="pol-chip__remove"
-                  aria-label={`${t('policies.remove')} ${v}`}
-                  title={t('policies.removeItemTip', { value: String(v) })}
-                  onClick={() => onChange(items.filter((_, j) => j !== i))}
-                >
-                  <Icons.Close size={14} />
-                </button>
+                <Tooltip tip={t('policies.removeItemTip', { value: String(v) })}>
+                  <button
+                    type="button"
+                    className="pol-chip__remove"
+                    aria-label={`${t('policies.remove')} ${v}`}
+                    onClick={() => onChange(items.filter((_, j) => j !== i))}
+                  >
+                    <Icons.Close size={14} />
+                  </button>
+                </Tooltip>
               )}
             </li>
           ))}
@@ -442,15 +444,16 @@ function KeyValueRow({ k, v, readOnly, keyLabel, valueLabel, keyTip, valueTip, o
       {readOnly ? (
         <span />
       ) : (
-        <button
-          type="button"
-          className="btn btn-secondary btn-sm"
-          aria-label={`${t('policies.remove')} ${k}`}
-          title={t('policies.removePairTip', { key: k })}
-          onClick={onRemove}
-        >
-          <Icons.Close size={14} />
-        </button>
+        <Tooltip tip={t('policies.removePairTip', { key: k })}>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            aria-label={`${t('policies.remove')} ${k}`}
+            onClick={onRemove}
+          >
+            <Icons.Close size={14} />
+          </button>
+        </Tooltip>
       )}
     </>
   );
@@ -477,31 +480,35 @@ export function RowActions({ index, count, onMove, onRemove, readOnly = false, r
     <div className="pol-row-actions">
       {onMove && (
         <>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            aria-label={t('policies.moveUp')}
-            title={t('policies.moveUpTip')}
-            disabled={index === 0}
-            onClick={() => onMove(index, index - 1)}
-          >
-            <Icons.ChevronUp size={14} />
-          </button>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            aria-label={t('policies.moveDown')}
-            title={t('policies.moveDownTip')}
-            disabled={index === count - 1}
-            onClick={() => onMove(index, index + 1)}
-          >
-            <Icons.ChevronDown size={14} />
-          </button>
+          <Tooltip tip={t('policies.moveUpTip')}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              aria-label={t('policies.moveUp')}
+              disabled={index === 0}
+              onClick={() => onMove(index, index - 1)}
+            >
+              <Icons.ChevronUp size={14} />
+            </button>
+          </Tooltip>
+          <Tooltip tip={t('policies.moveDownTip')}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              aria-label={t('policies.moveDown')}
+              disabled={index === count - 1}
+              onClick={() => onMove(index, index + 1)}
+            >
+              <Icons.ChevronDown size={14} />
+            </button>
+          </Tooltip>
         </>
       )}
-      <button type="button" className="btn btn-danger btn-sm" aria-label={t('policies.remove')} title={removeTip || t('policies.removeRowTip')} onClick={() => onRemove(index)}>
-        <Icons.Trash size={14} />
-      </button>
+      <Tooltip tip={removeTip || t('policies.removeRowTip')}>
+        <button type="button" className="btn btn-danger btn-sm" aria-label={t('policies.remove')} onClick={() => onRemove(index)}>
+          <Icons.Trash size={14} />
+        </button>
+      </Tooltip>
     </div>
   );
 }

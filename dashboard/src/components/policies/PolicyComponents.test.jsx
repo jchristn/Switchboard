@@ -19,6 +19,7 @@ import ApiKeyEndpointsPicker from './ApiKeyEndpointsPicker';
 import { ForwardingSettingsEditor, GlobalCorsEditor, ErrorResponsesEditor, AffinitySecretEditor } from './GlobalPolicySettings';
 import { SECRET_MASK, buildOriginPayload } from '../../utils/policies';
 import { pagedFrom } from '../../test/enumeration';
+import { tipOf } from '../../test/tooltip';
 
 // Endpoint lookup backed by an in-memory list, with the same shape as utils/lookups endpointLookup().
 function fakeEndpointLookup(endpoints) {
@@ -235,6 +236,16 @@ describe('OriginPolicyEditor', () => {
       protocolFallback: true,
       tls: { validateCertificate: true, trustedCaCertificateFile: null, serverName: null, clientCertificateFile: null, clientKeyFile: null },
     });
+  });
+
+  it('explains DNS refresh as the re-resolve interval when Expand DNS addresses is on (UT-08)', () => {
+    controlled({ identifier: 'o', hostname: 'h', ssl: false }, (v, set) => <OriginPolicyEditor form={v} setForm={set} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Connection settings' }));
+    expect(screen.getByText(/^Maximum pooled connection lifetime\. 0 keeps connections until idle\./)).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('Expand DNS addresses'));
+    expect(screen.queryByText(/^Maximum pooled connection lifetime/)).toBeNull();
+    expect(screen.getByText(/^How often the host name is resolved again; 0 resolves it once\. 5 to 10 suits Docker Compose\./)).toBeInTheDocument();
+    expect(tipOf(screen.getByLabelText('DNS refresh (seconds)'))).toMatch(/^With Expand DNS addresses on, seconds between lookups/);
   });
 
   it('edits origin TLS settings and notes they apply to https origins only', () => {
@@ -464,7 +475,7 @@ describe('AffinitySecretEditor masked secret handling', () => {
 describe('policy tooltips', () => {
   const untitled = (root) =>
     [...root.querySelectorAll('input, select, textarea, button, label.form-label, legend')].filter(
-      (el) => !(el.getAttribute('title') || '').trim()
+      (el) => !tipOf(el)
     );
 
   it('titles every policy badge with what it means', () => {

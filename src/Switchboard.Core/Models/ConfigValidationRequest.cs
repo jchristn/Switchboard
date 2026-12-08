@@ -35,6 +35,11 @@ namespace Switchboard.Core.Models
         public List<EndpointOriginMapping>? Mappings { get; set; } = null;
 
         /// <summary>
+        /// TCP endpoints to validate (v7).
+        /// </summary>
+        public List<TcpEndpointConfig>? TcpEndpoints { get; set; } = null;
+
+        /// <summary>
         /// True when any configuration collection contains at least one element.
         /// </summary>
         public bool HasAny
@@ -44,7 +49,8 @@ namespace Switchboard.Core.Models
                 return (Endpoints != null && Endpoints.Any())
                     || (Origins != null && Origins.Any())
                     || (Routes != null && Routes.Any())
-                    || (Mappings != null && Mappings.Any());
+                    || (Mappings != null && Mappings.Any())
+                    || (TcpEndpoints != null && TcpEndpoints.Any());
             }
         }
 

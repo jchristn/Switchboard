@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import PropTypes from 'prop-types';
 import { useAuth } from '../context/AuthContext';
 import { CONNECTION_ERROR_CODES } from '../utils/api';
+import { defaultServerUrl } from '../utils/serverUrl';
 import LanguageSelector from './common/LanguageSelector';
 import { PasswordInput, Segmented } from './ui';
 import './Login.css';
@@ -31,6 +32,12 @@ function LoginError({ error }) {
     <div className="login-error" role="alert" data-error-code={code} title={t(`login.errors.${code}Tip`)}>
       <div className="login-error-title">{t(`login.errors.${code}Title`)}</div>
       <div className="login-error-message">{t(`login.errors.${code}`, { status, retryAfter: error?.retryAfter || '' })}</div>
+      {/* A browser network error is most often a CORS block from a gateway listener, the v6 server URL. */}
+      {code === CONNECTION_ERROR_CODES.NETWORK && (
+        <div className="login-error-hint" title={t('login.errors.managementPortHintTip')}>
+          {t('login.errors.managementPortHint')}
+        </div>
+      )}
       {(status > 0 || error?.detail) && (
         <div className="login-error-detail" title={t('login.errors.detailTip')}>
           {status > 0 && <span>{t('login.errors.httpStatus', { status })}</span>}
@@ -54,9 +61,19 @@ LoginError.propTypes = {
 function Login() {
   const navigate = useNavigate();
   const { t } = useTranslation();
-  const { connect, signIn, isLoading, error, isAuthenticated, serverUrl: savedUrl, clearError } = useAuth();
+  const {
+    connect,
+    signIn,
+    isLoading,
+    error,
+    isAuthenticated,
+    serverUrl: savedUrl,
+    serverUrlNotice,
+    dismissServerUrlNotice,
+    clearError,
+  } = useAuth();
 
-  const [serverUrl, setServerUrl] = useState(savedUrl || 'http://localhost:8000');
+  const [serverUrl, setServerUrl] = useState(() => savedUrl || defaultServerUrl());
   const [mode, setModeState] = useState(readMode);
   const [token, setToken] = useState('');
   const [username, setUsername] = useState('');
@@ -101,6 +118,22 @@ function Login() {
           <h1 className="login-title" title={t('login.title')}>{t('app.name')}</h1>
         </div>
 
+        {serverUrlNotice && (
+          <div className="login-notice" role="status" title={t('login.serverUrlMovedTip')}>
+            <span className="login-notice-text">
+              {t('login.serverUrlMoved', { from: serverUrlNotice.from, to: serverUrlNotice.to })}
+            </span>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={dismissServerUrlNotice}
+              title={t('login.dismissNoticeTip')}
+            >
+              {t('login.dismissNotice')}
+            </button>
+          </div>
+        )}
+
         <form className="login-form" onSubmit={handleSubmit}>
           <div className="form-group">
             <label className="form-label" htmlFor="serverUrl" title={t('login.serverUrlTip')}>
@@ -110,7 +143,7 @@ function Login() {
               id="serverUrl"
               type="url"
               className="form-input"
-              placeholder="http://localhost:8000"
+              placeholder={defaultServerUrl()}
               value={serverUrl}
               onChange={(e) => {
                 setServerUrl(e.target.value);

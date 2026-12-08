@@ -23,6 +23,22 @@ import {
 import { ValidationList } from '../policies/PolicyControls';
 import ResponseCachePanel from '../policies/ResponseCachePanel';
 import AcmePanel from '../policies/AcmePanel';
+import InstancePanel from './InstancePanel';
+import ListenersEditor from './ListenersEditor';
+import {
+  validateListeners,
+  issuesFromError,
+  issuesByField,
+  issueSummaries,
+  listenerIds,
+  listenerRenames,
+  renameCounts,
+  renameConflicts,
+  renameKey,
+} from '../../utils/listeners';
+import { STORAGE_SETTING_PATHS, settingAnchor, storageEffect } from '../../utils/storage';
+import { useScrollToHash } from '../../hooks/useScrollToHash';
+import { useFormatters } from '../../hooks/useFormatters';
 
 // Metadata arrays the server returns alongside the config tree. They describe the
 // tree but are not part of it, so they must be stripped before PUTting settings back.
@@ -37,18 +53,16 @@ const SECRET_MASK = '********';
 // against the server's restartRequiredSettings metadata.
 const SECTIONS = [
   {
-    key: 'webserver',
-    titleKey: 'settings.sectionWebserver',
-    tipKey: 'settings.sectionWebserverTip',
+    // v7: the management API, OpenAPI, and Swagger UI listen on a port of their own. Gateway traffic uses
+    // Listeners (shown read-only below). Every bind setting is read at startup, so changes need a restart.
+    key: 'managementListener',
+    titleKey: 'settings.sectionManagementListener',
+    tipKey: 'settings.sectionManagementListenerTip',
     fields: [
-      { path: 'webserver.hostname', labelKey: 'settings.fieldWebserverHostname', tipKey: 'settings.fieldWebserverHostnameTip', type: 'text', placeholder: 'localhost' },
-      { path: 'webserver.port', labelKey: 'settings.fieldWebserverPort', tipKey: 'settings.fieldWebserverPortTip', type: 'number' },
-      { path: 'webserver.ssl.enable', restartPath: 'webserver.ssl', labelKey: 'settings.fieldSslEnable', tipKey: 'settings.fieldSslEnableTip', type: 'toggle' },
-      { path: 'webserver.ssl.mutuallyAuthenticate', restartPath: 'webserver.ssl', restartAlways: true, labelKey: 'policies.settings.mutuallyAuthenticate', tipKey: 'policies.settings.mutuallyAuthenticateTip', type: 'toggle' },
-      // Protocol selection is read when the listener starts, so every change needs a restart.
-      { path: 'webserver.protocols.enableHttp2', restartAlways: true, labelKey: 'policies.settings.enableHttp2', tipKey: 'policies.settings.enableHttp2Tip', type: 'toggle' },
-      { path: 'webserver.protocols.enableHttp3', restartAlways: true, labelKey: 'policies.settings.enableHttp3', tipKey: 'policies.settings.enableHttp3Tip', type: 'toggle' },
-      { path: 'webserver.protocols.enableHttp2Cleartext', restartAlways: true, labelKey: 'policies.settings.enableHttp2Cleartext', tipKey: 'policies.settings.enableHttp2CleartextTip', type: 'toggle' },
+      { path: 'management.hostname', restartAlways: true, labelKey: 'settings.fieldMgmtHostname', tipKey: 'settings.fieldMgmtHostnameTip', type: 'text', placeholder: '*' },
+      { path: 'management.port', restartAlways: true, labelKey: 'settings.fieldMgmtPort', tipKey: 'settings.fieldMgmtPortTip', type: 'number', min: 1, max: 65535 },
+      { path: 'management.ssl.enable', restartAlways: true, labelKey: 'settings.fieldSslEnable', tipKey: 'settings.fieldMgmtSslEnableTip', type: 'toggle' },
+      { path: 'management.ssl.mutuallyAuthenticate', restartAlways: true, labelKey: 'policies.settings.mutuallyAuthenticate', tipKey: 'policies.settings.mutuallyAuthenticateTip', type: 'toggle' },
     ],
   },
   {
@@ -110,6 +124,64 @@ const SECTIONS = [
       { path: 'requestHistory.retentionDays', labelKey: 'settings.fieldRetentionDays', tipKey: 'settings.fieldRetentionDaysTip', type: 'number', min: 0 },
       { path: 'requestHistory.maxRecords', labelKey: 'settings.fieldMaxRecords', tipKey: 'settings.fieldMaxRecordsTip', type: 'number', min: 0 },
       { path: 'requestHistory.cleanupIntervalSeconds', labelKey: 'settings.fieldCleanupInterval', tipKey: 'settings.fieldCleanupIntervalTip', type: 'number', min: 0 },
+    ],
+  },
+  {
+    // Management API history: every field applies without a restart.
+    key: 'managementHistory',
+    titleKey: 'settings.sectionManagementHistory',
+    tipKey: 'settings.sectionManagementHistoryTip',
+    fields: [
+      { path: 'managementHistory.enable', labelKey: 'settings.fieldMgmtHistEnable', tipKey: 'settings.fieldMgmtHistEnableTip', type: 'toggle' },
+      { path: 'managementHistory.retentionDays', labelKey: 'settings.fieldMgmtHistRetentionDays', tipKey: 'settings.fieldMgmtHistRetentionDaysTip', type: 'number', min: 0, max: 3650 },
+      { path: 'managementHistory.excludePaths', labelKey: 'settings.fieldMgmtHistExcludePaths', tipKey: 'settings.fieldMgmtHistExcludePathsTip', type: 'list', placeholder: '/_sb/v1.0/analytics*, /_sb/health' },
+      { path: 'managementHistory.captureWriteRequestBodies', labelKey: 'settings.fieldMgmtHistCaptureBodies', tipKey: 'settings.fieldMgmtHistCaptureBodiesTip', type: 'toggle' },
+      { path: 'managementHistory.maxRequestBodySize', labelKey: 'settings.fieldMgmtHistMaxBody', tipKey: 'settings.fieldMgmtHistMaxBodyTip', type: 'number', min: 0, max: 1048576 },
+    ],
+  },
+  {
+    // Traffic analytics (ANALYTICS.md, Settings). InstanceId and RecorderStripes are read at startup; the server
+    // lists them in restartRequiredSettings. Ranges match AnalyticsSettings, which clamps out-of-range numbers.
+    key: 'analytics',
+    titleKey: 'settings.sectionAnalytics',
+    tipKey: 'settings.sectionAnalyticsTip',
+    fields: [
+      { path: 'analytics.enable', labelKey: 'settings.fieldAnalyticsEnable', tipKey: 'settings.fieldAnalyticsEnableTip', type: 'toggle' },
+      { path: 'analytics.instanceId', labelKey: 'settings.fieldAnalyticsInstanceId', tipKey: 'settings.fieldAnalyticsInstanceIdTip', type: 'text', placeholder: 'host-a:9000' },
+      { path: 'analytics.flushIntervalSeconds', labelKey: 'settings.fieldAnalyticsFlushInterval', tipKey: 'settings.fieldAnalyticsFlushIntervalTip', type: 'number', min: 5, max: 60 },
+      { path: 'analytics.sampleIntervalSeconds', labelKey: 'settings.fieldAnalyticsSampleInterval', tipKey: 'settings.fieldAnalyticsSampleIntervalTip', type: 'number', min: 10, max: 3600 },
+      { path: 'analytics.minuteRetentionHours', labelKey: 'settings.fieldAnalyticsMinuteRetention', tipKey: 'settings.fieldAnalyticsMinuteRetentionTip', type: 'number', min: 1, max: 168 },
+      { path: 'analytics.quarterHourRetentionDays', labelKey: 'settings.fieldAnalyticsQuarterHourRetention', tipKey: 'settings.fieldAnalyticsQuarterHourRetentionTip', type: 'number', min: 1, max: 90 },
+      { path: 'analytics.hourRetentionDays', labelKey: 'settings.fieldAnalyticsHourRetention', tipKey: 'settings.fieldAnalyticsHourRetentionTip', type: 'number', min: 1, max: 400 },
+      { path: 'analytics.sixHourRetentionDays', labelKey: 'settings.fieldAnalyticsSixHourRetention', tipKey: 'settings.fieldAnalyticsSixHourRetentionTip', type: 'number', min: 1, max: 3650 },
+      { path: 'analytics.maxSeries', labelKey: 'settings.fieldAnalyticsMaxSeries', tipKey: 'settings.fieldAnalyticsMaxSeriesTip', type: 'number', min: 100, max: 100000 },
+      { path: 'analytics.recorderStripes', labelKey: 'settings.fieldAnalyticsRecorderStripes', tipKey: 'settings.fieldAnalyticsRecorderStripesTip', type: 'number', min: 0, max: 64 },
+      { path: 'analytics.excludePaths', labelKey: 'settings.fieldAnalyticsExcludePaths', tipKey: 'settings.fieldAnalyticsExcludePathsTip', type: 'list', placeholder: '/healthz, /metrics*' },
+      { path: 'analytics.slowRequestThresholdMs', labelKey: 'settings.fieldAnalyticsSlowThreshold', tipKey: 'settings.fieldAnalyticsSlowThresholdTip', type: 'number', min: 1, max: 600000 },
+      { path: 'analytics.slowRequestMaxPerMinute', labelKey: 'settings.fieldAnalyticsSlowMaxPerMinute', tipKey: 'settings.fieldAnalyticsSlowMaxPerMinuteTip', type: 'number', min: 0, max: 10000 },
+      { path: 'analytics.slowRequestRetentionDays', labelKey: 'settings.fieldAnalyticsSlowRetention', tipKey: 'settings.fieldAnalyticsSlowRetentionTip', type: 'number', min: 1, max: 90 },
+      { path: 'analytics.captureClients', labelKey: 'settings.fieldAnalyticsCaptureClients', tipKey: 'settings.fieldAnalyticsCaptureClientsTip', type: 'toggle' },
+      { path: 'analytics.largeBodyThresholdBytes', labelKey: 'settings.fieldAnalyticsLargeBody', tipKey: 'settings.fieldAnalyticsLargeBodyTip', type: 'number', min: 1048576, max: 1099511627776 },
+    ],
+  },
+  {
+    // TCP session history: both fields apply without a restart.
+    key: 'tcpSessionHistory',
+    titleKey: 'settings.sectionTcpSessionHistory',
+    tipKey: 'settings.sectionTcpSessionHistoryTip',
+    fields: [
+      { path: 'tcpSessionHistory.enable', labelKey: 'settings.fieldTcpSessionHistEnable', tipKey: 'settings.fieldTcpSessionHistEnableTip', type: 'toggle' },
+      { path: 'tcpSessionHistory.retentionDays', labelKey: 'settings.fieldTcpSessionHistRetentionDays', tipKey: 'settings.fieldTcpSessionHistRetentionDaysTip', type: 'number', min: 0, max: 3650 },
+    ],
+  },
+  {
+    // Applies without a restart; the stop period guidance below the fields adds the two values up.
+    key: 'shutdown',
+    titleKey: 'settings.sectionShutdown',
+    tipKey: 'settings.sectionShutdownTip',
+    fields: [
+      { path: 'shutdown.readinessGraceMs', labelKey: 'settings.fieldReadinessGrace', tipKey: 'settings.fieldReadinessGraceTip', type: 'number', min: 0, max: 300000 },
+      { path: 'shutdown.drainTimeoutMs', labelKey: 'settings.fieldDrainTimeout', tipKey: 'settings.fieldDrainTimeoutTip', type: 'number', min: 0, max: 3600000 },
     ],
   },
   {
@@ -186,12 +258,44 @@ const SECTIONS = [
     ],
   },
   {
+    // The store is created when the server starts, so every change needs a restart.
+    key: 'sharedState',
+    titleKey: 'policies.settings.sharedState',
+    tipKey: 'policies.settings.sharedStateTip',
+    fields: [
+      {
+        path: 'sharedState.store',
+        restartAlways: true,
+        labelKey: 'policies.settings.sharedStateStore',
+        tipKey: 'policies.settings.sharedStateStoreTip',
+        type: 'select',
+        options: [
+          { value: 'Memory', labelKey: 'policies.settings.sharedStateStoreMemory', tipKey: 'policies.settings.sharedStateStoreMemoryTip' },
+          { value: 'PepperX', labelKey: 'policies.settings.sharedStateStorePepperX', tipKey: 'policies.settings.sharedStateStorePepperXTip' },
+          { value: 'Redis', labelKey: 'policies.settings.sharedStateStoreRedis', tipKey: 'policies.settings.sharedStateStoreRedisTip' },
+        ],
+      },
+      { path: 'sharedState.memoryMaxEntries', restartAlways: true, labelKey: 'policies.settings.sharedStateMemoryMaxEntries', tipKey: 'policies.settings.sharedStateMemoryMaxEntriesTip', type: 'number', min: 1000, max: 100000000 },
+      { path: 'sharedState.pepperX.endpoint', restartAlways: true, labelKey: 'policies.settings.sharedStatePepperXEndpoint', tipKey: 'policies.settings.sharedStatePepperXEndpointTip', type: 'text', placeholder: 'localhost:6379' },
+      { path: 'sharedState.pepperX.password', restartAlways: true, labelKey: 'policies.settings.sharedStatePepperXPassword', tipKey: 'policies.settings.sharedStatePepperXPasswordTip', type: 'password', secret: true },
+      { path: 'sharedState.pepperX.database', restartAlways: true, labelKey: 'policies.settings.sharedStatePepperXDatabase', tipKey: 'policies.settings.sharedStatePepperXDatabaseTip', type: 'number', min: 0, max: 255 },
+      { path: 'sharedState.pepperX.keyPrefix', restartAlways: true, labelKey: 'policies.settings.sharedStatePepperXKeyPrefix', tipKey: 'policies.settings.sharedStatePepperXKeyPrefixTip', type: 'text', placeholder: 'switchboard-state:' },
+      { path: 'sharedState.pepperX.timeoutMs', restartAlways: true, labelKey: 'policies.settings.sharedStatePepperXTimeoutMs', tipKey: 'policies.settings.sharedStatePepperXTimeoutMsTip', type: 'number', min: 50, max: 60000 },
+      { path: 'sharedState.redis.endpoint', restartAlways: true, labelKey: 'policies.settings.sharedStateRedisEndpoint', tipKey: 'policies.settings.sharedStateRedisEndpointTip', type: 'text', placeholder: 'localhost:6379' },
+      { path: 'sharedState.redis.password', restartAlways: true, labelKey: 'policies.settings.sharedStateRedisPassword', tipKey: 'policies.settings.sharedStateRedisPasswordTip', type: 'password', secret: true },
+      { path: 'sharedState.redis.database', restartAlways: true, labelKey: 'policies.settings.sharedStateRedisDatabase', tipKey: 'policies.settings.sharedStateRedisDatabaseTip', type: 'number', min: 0, max: 255 },
+      { path: 'sharedState.redis.keyPrefix', restartAlways: true, labelKey: 'policies.settings.sharedStateRedisKeyPrefix', tipKey: 'policies.settings.sharedStateRedisKeyPrefixTip', type: 'text', placeholder: 'switchboard-state:' },
+      { path: 'sharedState.redis.timeoutMs', restartAlways: true, labelKey: 'policies.settings.sharedStateRedisTimeoutMs', tipKey: 'policies.settings.sharedStateRedisTimeoutMsTip', type: 'number', min: 50, max: 60000 },
+    ],
+  },
+  {
     key: 'telemetry',
     titleKey: 'settings.sectionTelemetry',
     tipKey: 'settings.sectionTelemetryTip',
     fields: [
       { path: 'telemetry.enable', labelKey: 'settings.fieldTelemetryEnable', tipKey: 'settings.fieldTelemetryEnableTip', type: 'toggle' },
       { path: 'telemetry.serviceName', labelKey: 'settings.fieldTelemetryServiceName', tipKey: 'settings.fieldTelemetryServiceNameTip', type: 'text', placeholder: 'switchboard' },
+      { path: 'telemetry.grafanaUrl', labelKey: 'settings.fieldTelemetryGrafanaUrl', tipKey: 'settings.fieldTelemetryGrafanaUrlTip', type: 'text', placeholder: 'http://localhost:3001' },
       { path: 'telemetry.metrics.enable', labelKey: 'settings.fieldTelemetryMetricsEnable', tipKey: 'settings.fieldTelemetryMetricsEnableTip', type: 'toggle' },
       { path: 'telemetry.metrics.exportIntervalMs', labelKey: 'settings.fieldTelemetryExportInterval', tipKey: 'settings.fieldTelemetryExportIntervalTip', type: 'number', min: 1000, max: 300000 },
       { path: 'telemetry.traces.enable', labelKey: 'settings.fieldTelemetryTracesEnable', tipKey: 'settings.fieldTelemetryTracesEnableTip', type: 'toggle' },
@@ -224,12 +328,16 @@ const POLICY_SECTIONS = [
   { key: 'affinity', path: 'affinityCookieSecret', titleKey: 'policies.settings.affinitySecret', tipKey: 'policies.settings.affinitySecretTip' },
 ];
 
+// Gateway listeners are edited as one subtree; they are read at startup, so any change needs a restart (D13).
+const LISTENERS_FIELD = { path: 'listeners', restartAlways: true };
+
 // Every scalar field across all sections plus the v6 policy subtrees, flattened for change detection.
 // Global blocked headers are a collection of their own (GET /headers, the Blocked Headers page); the
 // settings document does not carry them, and any value it does carry round-trips untouched.
 const ALL_FIELDS = [
   ...SECTIONS.flatMap((s) => s.fields),
   ...POLICY_SECTIONS.map((s) => ({ path: s.path })),
+  LISTENERS_FIELD,
 ];
 
 // ---- nested path helpers -------------------------------------------------
@@ -273,8 +381,18 @@ function SettingsView() {
   const [saving, setSaving] = useState(false);
 
   const [validationErrors, setValidationErrors] = useState([]);
+  const [listenerIssues, setListenerIssues] = useState([]);
+  // Each listener's ID as loaded, so a changed ID is sent as a rename (ListenerRenames).
+  const [loadedListenerIds, setLoadedListenerIds] = useState({ http: [], tcp: [] });
+  // A save with renames waits here for confirmation: [{ from, to, endpoints, tcpEndpoints }].
+  const [renamePlan, setRenamePlan] = useState(null);
+  // What each rename in the form would update and what would refuse it, from the server, by renameKey(from, to).
+  const [renamePreviews, setRenamePreviews] = useState({});
   const [serverError, setServerError] = useState(null);
   const [jsonOpen, setJsonOpen] = useState(false);
+
+  // AN-70: the storage figures shown under the retention fields; null when the server has no storage route.
+  const [storage, setStorage] = useState(null);
 
   const [confirmRestart, setConfirmRestart] = useState(false);
   const [restarting, setRestarting] = useState(false);
@@ -288,9 +406,22 @@ function SettingsView() {
     };
   }, []);
 
+  // Storage is read beside the settings and never blocks the page: a failure (or an older server) leaves it out.
+  const loadStorage = useCallback(() => {
+    Promise.resolve()
+      .then(() => apiClient.getAnalyticsStorage())
+      .then(
+        (data) => {
+          if (mounted.current) setStorage(data ?? null);
+        },
+        () => {}
+      );
+  }, [apiClient]);
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
+    loadStorage();
     try {
       const data = await apiClient.getSettings();
       const set = new Set(
@@ -301,16 +432,49 @@ function SettingsView() {
       setDraft(data);
       setOriginal(structuredClone(data));
       setRestartSet(set);
+      setListenerIssues([]);
+      setLoadedListenerIds(listenerIds(data?.listeners));
     } catch (err) {
       setError(err.message || t('settings.loadError'));
     } finally {
       setLoading(false);
     }
-  }, [apiClient, t]);
+  }, [apiClient, t, loadStorage]);
+
+  // Each rename typed in the listener form is previewed (GET /listeners/{id}/references?to=), so its hint can say
+  // what a save updates or why the save would refuse it. Listener IDs never contain ">" or "|".
+  const pendingRenameKeys = draft
+    ? listenerRenames(draft.listeners, loadedListenerIds)
+        .map((r) => renameKey(r.from, r.to))
+        .join('|')
+    : '';
+  useEffect(() => {
+    if (!pendingRenameKeys) return undefined;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      for (const key of pendingRenameKeys.split('|')) {
+        const [from, to] = key.split('>');
+        try {
+          const refs = await apiClient.getListenerReferences(from, to);
+          if (cancelled || !mounted.current) return;
+          setRenamePreviews((previews) => ({ ...previews, [key]: refs }));
+        } catch {
+          // Without a preview the hint stays general; the save checks again.
+        }
+      }
+    }, 400);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [pendingRenameKeys, apiClient]);
 
   useEffect(() => {
     load();
   }, [load]);
+
+  // A tip on the Analytics page links to its field (#setting-analytics-captureClients).
+  useScrollToHash(!loading && Boolean(draft));
 
   // The lowercased camelCase path is compared against the lowercased server metadata.
   const isRestartRequired = useCallback(
@@ -326,6 +490,8 @@ function SettingsView() {
     setDraft((prev) => (prev ? setPath(prev, path, value) : prev));
   }, []);
 
+  const listenerErrorsByField = useMemo(() => issuesByField(listenerIssues), [listenerIssues]);
+
   const dirty = useMemo(() => {
     if (!draft || !original) return false;
     return ALL_FIELDS.some((f) => !valuesEqual(getPath(draft, f.path), getPath(original, f.path)));
@@ -334,30 +500,98 @@ function SettingsView() {
   // ---- save ----
   const handleSave = async () => {
     if (!isAdmin || !draft) return;
+
+    // Listener problems are shown at their fields and listed with the rest; the server checks the same rules again.
+    const listenerProblems = validateListeners(
+      draft.listeners,
+      draft.management,
+      original?.listeners,
+      loadedListenerIds
+    );
+    const problems = [...validateGlobalPolicies(draft, t), ...issueSummaries(listenerProblems, t)];
+    setListenerIssues(listenerProblems);
+    setValidationErrors(problems);
+    setServerError(null);
+    if (problems.length > 0) return;
+
+    // A renamed listener: the endpoints that name it (database and settings-file ones) are renamed with it. Their
+    // counts are shown before saving, and a rename the server would refuse (409) stops the save here.
+    const renames = listenerRenames(draft.listeners, loadedListenerIds);
+    if (renames.length === 0) {
+      await save([]);
+      return;
+    }
+    setSaving(true);
+    try {
+      const plan = [];
+      const blocked = [];
+      for (const rename of renames) {
+        const refs = await apiClient.getListenerReferences(rename.from, rename.to);
+        const reasons = renameConflicts(refs);
+        if (reasons.length > 0) {
+          blocked.push(
+            t('settings.listenerEditor.renameBlocked', { from: rename.from, to: rename.to, reason: reasons.join(' ') })
+          );
+        }
+        plan.push({ ...rename, ...renameCounts(refs) });
+      }
+      if (!mounted.current) return;
+      if (blocked.length > 0) {
+        setValidationErrors(blocked);
+        return;
+      }
+      setRenamePlan(plan);
+    } catch (err) {
+      if (mounted.current) setServerError(err.message || t('settings.saveError'));
+    } finally {
+      if (mounted.current) setSaving(false);
+    }
+  };
+
+  const confirmRenames = async () => {
+    const plan = renamePlan || [];
+    setRenamePlan(null);
+    await save(plan.map(({ from, to }) => ({ from, to })));
+  };
+
+  const save = async (renames) => {
     // Count changed fields that require a restart to take effect.
     const changedRestart = ALL_FIELDS.filter(
       (f) => !valuesEqual(getPath(draft, f.path), getPath(original, f.path)) && fieldNeedsRestart(f)
     ).length;
 
-    const problems = validateGlobalPolicies(draft, t);
-    setValidationErrors(problems);
-    setServerError(null);
-    if (problems.length > 0) return;
-
     const payload = buildSettingsPayload(draft, META_KEYS);
+    if (renames.length > 0) payload.listenerRenames = renames;
 
     setSaving(true);
     try {
-      await apiClient.updateSettings(payload);
+      const result = await apiClient.updateSettings(payload);
       if (changedRestart > 0) {
         showSuccess(t('settings.savedRestart', { count: changedRestart }));
         setRestartPending(true);
       } else {
         showSuccess(t('settings.savedLive'));
       }
+      (Array.isArray(result?.listenerRenames) ? result.listenerRenames : []).forEach((r) =>
+        showSuccess(
+          t('settings.listenerEditor.renamedSaved', {
+            from: r.from,
+            to: r.to,
+            endpoints: r.endpointsUpdated ?? 0,
+            tcpEndpoints: r.tcpEndpointsUpdated ?? 0,
+          })
+        )
+      );
       await load();
     } catch (err) {
-      if (mounted.current) setServerError(err.message || t('settings.saveError'));
+      // A rejected listener change lists each problem with its field, so it is shown in the form like a local one.
+      const rejected = issuesFromError(err, draft.listeners);
+      if (mounted.current && rejected.length > 0) {
+        setListenerIssues(rejected);
+        setValidationErrors(issueSummaries(rejected, t));
+      } else if (mounted.current) {
+        setServerError(err.message || t('settings.saveError'));
+      }
       showError((t('settings.saveError')) + ': ' + (err.message || ''));
     } finally {
       if (mounted.current) setSaving(false);
@@ -479,6 +713,11 @@ function SettingsView() {
       )}
 
       <div className="settings-sections">
+        {/* Readiness of this instance, with drain and undrain; acts on the running server, not the draft. */}
+        <SettingsSection id="instancePanel" title={t('settings.instance.title')} tip={t('settings.instance.titleTip')}>
+          <InstancePanel apiClient={apiClient} canDrain={isAdmin} />
+        </SettingsSection>
+
         {SECTIONS.map((section) => (
           <SettingsSection key={section.key} id={section.key} title={t(section.titleKey)} tip={t(section.tipKey)}>
             <div className="settings-fields">
@@ -490,12 +729,39 @@ function SettingsView() {
                   restartRequired={fieldNeedsRestart(field)}
                   readOnly={!isAdmin}
                   onChange={(v) => updateField(field.path, v)}
+                  storage={STORAGE_SETTING_PATHS.includes(field.path) ? storage : null}
                   t={t}
                 />
               ))}
             </div>
+            {section.key === 'shutdown' && <StopGraceHint shutdown={draft.shutdown} t={t} />}
           </SettingsSection>
         ))}
+
+        {/* v7 gateway listeners: read at startup, so saved changes take effect after a restart. */}
+        <SettingsSection
+          id="listeners"
+          title={t('settings.sectionListeners')}
+          tip={t('settings.sectionListenersTip')}
+          right={
+            <Badge tone="warning" title={t('settings.restartRequiredTip')}>
+              {t('settings.restartRequired')}
+            </Badge>
+          }
+        >
+          <ListenersEditor
+            value={draft.listeners}
+            original={original?.listeners}
+            originalIds={loadedListenerIds}
+            renamePreviews={renamePreviews}
+            readOnly={!isAdmin}
+            errors={listenerErrorsByField}
+            onChange={(v, ids) => {
+              updateField('listeners', v);
+              if (ids) setLoadedListenerIds(ids);
+            }}
+          />
+        </SettingsSection>
 
         {/* v6 runtime-editable policy settings */}
         {POLICY_SECTIONS.map((section) => (
@@ -597,6 +863,33 @@ function SettingsView() {
       )}
 
       <ConfirmModal
+        open={!!renamePlan}
+        onCancel={() => setRenamePlan(null)}
+        onConfirm={confirmRenames}
+        title={t('settings.listenerEditor.renameConfirmTitle')}
+        message={
+          <>
+            <ul className="settings-rename-list">
+              {(renamePlan || []).map((r) => (
+                <li key={`${r.from}-${r.to}`}>
+                  {t('settings.listenerEditor.renameConfirmItem', {
+                    from: r.from,
+                    to: r.to,
+                    endpoints: r.endpoints,
+                    tcpEndpoints: r.tcpEndpoints,
+                  })}
+                </li>
+              ))}
+            </ul>
+            <p>{t('settings.listenerEditor.renameConfirmBody')}</p>
+          </>
+        }
+        variant="warning"
+        confirmLabel={t('settings.listenerEditor.renameConfirm')}
+        confirmTip={t('settings.listenerEditor.renameConfirmTip')}
+      />
+
+      <ConfirmModal
         open={confirmRestart}
         onCancel={() => setConfirmRestart(false)}
         onConfirm={doRestart}
@@ -617,6 +910,30 @@ function SettingsView() {
     </div>
   );
 }
+
+// ---------------------------------------------------------------------------
+// With a readiness grace period, a process manager must allow grace plus drain time before it kills the
+// process: Docker Compose `stop_grace_period`, Kubernetes `terminationGracePeriodSeconds`.
+export function stopGraceSeconds(shutdown) {
+  const grace = Number(shutdown?.readinessGraceMs) || 0;
+  const drain = shutdown?.drainTimeoutMs == null ? 10000 : Number(shutdown.drainTimeoutMs) || 0;
+  return Math.ceil((Math.max(0, grace) + Math.max(0, drain)) / 1000);
+}
+
+function StopGraceHint({ shutdown, t }) {
+  if (!(Number(shutdown?.readinessGraceMs) > 0)) return null;
+  const seconds = stopGraceSeconds(shutdown);
+  return (
+    <p className="form-hint" role="note" title={t('settings.stopGraceHintTip')}>
+      {t('settings.stopGraceHint', { seconds })}
+    </p>
+  );
+}
+
+StopGraceHint.propTypes = {
+  shutdown: PropTypes.object,
+  t: PropTypes.func.isRequired,
+};
 
 // ---------------------------------------------------------------------------
 // Always-visible settings group: a heading (with an optional right-aligned annotation) above its body.
@@ -645,8 +962,9 @@ SettingsSection.propTypes = {
 
 // ---------------------------------------------------------------------------
 // A single labeled setting row with its restart-required / applies-live annotation.
-function SettingField({ field, value, restartRequired, readOnly, onChange, t }) {
+function SettingField({ field, value, restartRequired, readOnly, onChange, storage = null, t }) {
   const id = useId();
+  const storageNote = storage ? <StorageEffectNote storage={storage} path={field.path} value={value} t={t} /> : null;
   const { type } = field;
   const isSecret = !!field.secret;
   const tip = field.tipKey ? t(field.tipKey) : undefined;
@@ -676,7 +994,7 @@ function SettingField({ field, value, restartRequired, readOnly, onChange, t }) 
 
   if (type === 'toggle') {
     return (
-      <div className="settings-field settings-field--toggle">
+      <div className="settings-field settings-field--toggle" id={settingAnchor(field.path)}>
         <div className="settings-field__labelrow">
           <label className="settings-toggle" title={tip}>
             <input
@@ -694,6 +1012,7 @@ function SettingField({ field, value, restartRequired, readOnly, onChange, t }) 
           </label>
           {annotation}
         </div>
+        {storageNote}
       </div>
     );
   }
@@ -767,12 +1086,42 @@ function SettingField({ field, value, restartRequired, readOnly, onChange, t }) 
   }
 
   return (
-    <div className="settings-field">
+    <div className="settings-field" id={settingAnchor(field.path)}>
       {labelRow}
       {control}
+      {storageNote}
     </div>
   );
 }
+
+/**
+ * Under a retention, CaptureClients, or MaxSeries field (AN-70): what the setting's data takes now, from
+ * `GET /analytics/storage` ("Editing a setting" in ANALYTICS.md), and a note when the edited value keeps history
+ * until deleted with no row cap. No growth forecast is shown (UT-15).
+ */
+function StorageEffectNote({ storage, path, value, t }) {
+  const fmt = useFormatters();
+  const effect = storageEffect(storage, path, value);
+  if (!effect) return null;
+  return (
+    <p className="settings-storage" title={t('storage.settings.tip')} data-testid={`storage-effect-${path}`}>
+      {t('storage.settings.now', { current: fmt.bytes(effect.current) })}
+      {effect.unbounded ? (
+        <>
+          {' '}
+          <span className="settings-storage__delta--more">{t('storage.settings.unbounded')}</span>
+        </>
+      ) : null}
+    </p>
+  );
+}
+
+StorageEffectNote.propTypes = {
+  storage: PropTypes.object.isRequired,
+  path: PropTypes.string.isRequired,
+  value: PropTypes.any,
+  t: PropTypes.func.isRequired,
+};
 
 // A list of strings edited as text separated by commas or spaces. The text is kept as typed, so separators
 // do not vanish mid-word; the parsed list is what changes in the draft.
@@ -817,6 +1166,7 @@ ListInput.propTypes = {
 };
 
 SettingField.propTypes = {
+  storage: PropTypes.object,
   field: PropTypes.shape({
     path: PropTypes.string.isRequired,
     labelKey: PropTypes.string,

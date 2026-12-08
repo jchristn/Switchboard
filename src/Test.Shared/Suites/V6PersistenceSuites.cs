@@ -5,7 +5,6 @@ namespace Test.Shared
     using System.Linq;
     using System.Threading.Tasks;
 
-    using Microsoft.Data.Sqlite;
     using Switchboard.Core;
     using Switchboard.Core.Models;
     using Switchboard.Core.Policies;
@@ -16,7 +15,7 @@ namespace Test.Shared
 
     /// <summary>
     /// Network-free persistence tests for v6 policies: every endpoint and origin policy field and
-    /// <see cref="Credential.ApiKeyEndpoints"/> round-trip through a temporary SQLite database, legacy rows
+    /// <see cref="Credential.ApiKeyEndpoints"/> round-trip through a temporary database, legacy rows
     /// load defaults, <see cref="ConfigurationReloadService"/> projects policies onto live objects, and
     /// <see cref="SettingsImportService"/> copies them.
     /// </summary>
@@ -343,7 +342,7 @@ namespace Test.Shared
                 })
             };
 
-            return new TestSuiteDescriptor(suiteId: SuiteId, displayName: "v6 Policy Persistence (SQLite)", cases: cases);
+            return new TestSuiteDescriptor(suiteId: SuiteId, displayName: "v6 Policy Persistence", cases: cases);
         }
 
         #region Private-Methods
@@ -373,16 +372,8 @@ namespace Test.Shared
 
         private static async Task ExecSqlAsync(TempDatabase db, string sql)
         {
-            using (SqliteConnection conn = new SqliteConnection("Data Source=" + db.DbPath + ";Pooling=False"))
-            {
-                await conn.OpenAsync().ConfigureAwait(false);
-                using (SqliteCommand cmd = conn.CreateCommand())
-                {
-                    cmd.CommandText = sql;
-                    int rows = await cmd.ExecuteNonQueryAsync().ConfigureAwait(false);
-                    Check.True(rows > 0, "SQL affected rows: " + sql);
-                }
-            }
+            int rows = await db.ExecuteRawAsync(sql).ConfigureAwait(false);
+            Check.True(rows > 0, "SQL affected rows: " + sql);
         }
 
         private static TestCaseDescriptor Case(string caseId, string displayName, Func<TempDatabase, Task> body)

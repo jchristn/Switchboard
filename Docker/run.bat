@@ -15,6 +15,7 @@ REM Argument order matters!
 
 docker run ^
   -p 8000:8000 ^
+  -p 9000:9000 ^
   -t ^
   -i ^
   -e "TERM=xterm-256color" ^
@@ -26,6 +27,6 @@ GOTO :Done
 
 :Usage
 ECHO Provide one argument indicating the tag. 
-ECHO Example: dockerrun.bat v6.0.1
+ECHO Example: dockerrun.bat v7.0.0
 :Done
 @echo on

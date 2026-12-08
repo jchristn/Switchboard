@@ -48,7 +48,7 @@ namespace Test.Shared
                 {
                     Case("ListOriginsAuthorized", "GET /origins with admin token returns imported origins", async (h, ct) =>
                     {
-                        using (RestRequest req = new RestRequest(h.Url("/_sb/v1.0/origins")))
+                        using (RestRequest req = new RestRequest(h.ManagementUrl("/_sb/v1.0/origins")))
                         {
                             req.Authorization.BearerToken = AdminToken;
                             using (RestResponse resp = await req.SendAsync())
@@ -61,14 +61,14 @@ namespace Test.Shared
 
                     Case("ListOriginsUnauthorized", "GET /origins without a token returns 401", async (h, ct) =>
                     {
-                        using (RestRequest req = new RestRequest(h.Url("/_sb/v1.0/origins")))
+                        using (RestRequest req = new RestRequest(h.ManagementUrl("/_sb/v1.0/origins")))
                         using (RestResponse resp = await req.SendAsync())
                             Check.Equal(401, resp.StatusCode, "unauthorized list status");
                     }),
 
                     Case("ListOriginsBadToken", "GET /origins with a wrong token returns 401", async (h, ct) =>
                     {
-                        using (RestRequest req = new RestRequest(h.Url("/_sb/v1.0/origins")))
+                        using (RestRequest req = new RestRequest(h.ManagementUrl("/_sb/v1.0/origins")))
                         {
                             req.Authorization.BearerToken = "not-the-admin-token";
                             using (RestResponse resp = await req.SendAsync())
@@ -78,7 +78,7 @@ namespace Test.Shared
 
                     Case("ListEndpointsAuthorized", "GET /endpoints with admin token returns imported endpoints", async (h, ct) =>
                     {
-                        using (RestRequest req = new RestRequest(h.Url("/_sb/v1.0/endpoints")))
+                        using (RestRequest req = new RestRequest(h.ManagementUrl("/_sb/v1.0/endpoints")))
                         {
                             req.Authorization.BearerToken = AdminToken;
                             using (RestResponse resp = await req.SendAsync())
@@ -104,7 +104,7 @@ namespace Test.Shared
                         string start = windowStart.ToString("yyyy-MM-ddTHH:mm:ssZ");
                         string end = windowEnd.ToString("yyyy-MM-ddTHH:mm:ssZ");
 
-                        string url = h.Url("/_sb/v1.0/history/timeseries?start=" + start + "&end=" + end + "&intervalMinutes=60");
+                        string url = h.ManagementUrl("/_sb/v1.0/history/timeseries?start=" + start + "&end=" + end + "&intervalMinutes=60");
                         using (RestRequest req = new RestRequest(url))
                         {
                             req.Authorization.BearerToken = AdminToken;
@@ -136,7 +136,7 @@ namespace Test.Shared
 
                     Case("TimeSeriesUnauthorized", "GET /history/timeseries without a token returns 401", async (h, ct) =>
                     {
-                        using (RestRequest req = new RestRequest(h.Url("/_sb/v1.0/history/timeseries")))
+                        using (RestRequest req = new RestRequest(h.ManagementUrl("/_sb/v1.0/history/timeseries")))
                         using (RestResponse resp = await req.SendAsync())
                             Check.Equal(401, resp.StatusCode, "timeseries unauthorized status");
                     }),
@@ -166,7 +166,7 @@ namespace Test.Shared
 
                     Case("SettingsGetMasked", "GET /settings masks secrets and includes restart metadata", async (h, ct) =>
                     {
-                        using (RestRequest req = new RestRequest(h.Url("/_sb/v1.0/settings")))
+                        using (RestRequest req = new RestRequest(h.ManagementUrl("/_sb/v1.0/settings")))
                         {
                             req.Authorization.BearerToken = AdminToken;
                             using (RestResponse resp = await req.SendAsync())
@@ -185,7 +185,7 @@ namespace Test.Shared
                     Case("SettingsPutRoundTrip", "PUT /settings applies a hot-swappable field live and preserves masked secrets", async (h, ct) =>
                     {
                         SettingsResponse settings;
-                        using (RestRequest getReq = new RestRequest(h.Url("/_sb/v1.0/settings")))
+                        using (RestRequest getReq = new RestRequest(h.ManagementUrl("/_sb/v1.0/settings")))
                         {
                             getReq.Authorization.BearerToken = AdminToken;
                             using (RestResponse getResp = await getReq.SendAsync())
@@ -195,7 +195,7 @@ namespace Test.Shared
                         // Mutate a runtime-editable field and round-trip the masked admin token unchanged.
                         settings.Logging.MinimumSeverity = 4;
 
-                        using (RestRequest putReq = new RestRequest(h.Url("/_sb/v1.0/settings"), HttpMethod.Put))
+                        using (RestRequest putReq = new RestRequest(h.ManagementUrl("/_sb/v1.0/settings"), HttpMethod.Put))
                         {
                             putReq.Authorization.BearerToken = AdminToken;
                             putReq.ContentType = "application/json";
@@ -205,7 +205,7 @@ namespace Test.Shared
 
                         // A subsequent authorized GET proves the admin token was preserved (masked value not stored)
                         // and reflects the live-applied severity change.
-                        using (RestRequest verifyReq = new RestRequest(h.Url("/_sb/v1.0/settings")))
+                        using (RestRequest verifyReq = new RestRequest(h.ManagementUrl("/_sb/v1.0/settings")))
                         {
                             verifyReq.Authorization.BearerToken = AdminToken;
                             using (RestResponse verifyResp = await verifyReq.SendAsync())
@@ -222,11 +222,11 @@ namespace Test.Shared
                         // Substitute a no-op restart action so the endpoint does not kill the test process.
                         h.Daemon!.ManagementService.RestartAction = () => { };
 
-                        using (RestRequest noAuth = new RestRequest(h.Url("/_sb/v1.0/system/restart"), HttpMethod.Post))
+                        using (RestRequest noAuth = new RestRequest(h.ManagementUrl("/_sb/v1.0/system/restart"), HttpMethod.Post))
                         using (RestResponse resp = await noAuth.SendAsync())
                             Check.Equal(401, resp.StatusCode, "restart unauthorized status");
 
-                        using (RestRequest req = new RestRequest(h.Url("/_sb/v1.0/system/restart"), HttpMethod.Post))
+                        using (RestRequest req = new RestRequest(h.ManagementUrl("/_sb/v1.0/system/restart"), HttpMethod.Post))
                         {
                             req.Authorization.BearerToken = AdminToken;
                             using (RestResponse resp = await req.SendAsync())
@@ -244,7 +244,7 @@ namespace Test.Shared
                             Mappings = new List<EndpointOriginMapping> { new EndpointOriginMapping("e1", "missing-origin") }
                         };
 
-                        using (RestRequest req = new RestRequest(h.Url("/_sb/v1.0/config/validate"), HttpMethod.Post))
+                        using (RestRequest req = new RestRequest(h.ManagementUrl("/_sb/v1.0/config/validate"), HttpMethod.Post))
                         {
                             req.Authorization.BearerToken = AdminToken;
                             req.ContentType = "application/json";
@@ -268,7 +268,7 @@ namespace Test.Shared
                             Mappings = new List<EndpointOriginMapping> { new EndpointOriginMapping("e1", "o1") }
                         };
 
-                        using (RestRequest req = new RestRequest(h.Url("/_sb/v1.0/config/validate"), HttpMethod.Post))
+                        using (RestRequest req = new RestRequest(h.ManagementUrl("/_sb/v1.0/config/validate"), HttpMethod.Post))
                         {
                             req.Authorization.BearerToken = AdminToken;
                             req.ContentType = "application/json";
@@ -295,7 +295,7 @@ namespace Test.Shared
                             Mappings = new List<EndpointOriginMapping> { new EndpointOriginMapping("e1", "o1") }
                         };
 
-                        using (RestRequest req = new RestRequest(h.Url("/_sb/v1.0/config/validate"), HttpMethod.Post))
+                        using (RestRequest req = new RestRequest(h.ManagementUrl("/_sb/v1.0/config/validate"), HttpMethod.Post))
                         {
                             req.Authorization.BearerToken = AdminToken;
                             req.ContentType = "application/json";
@@ -329,7 +329,7 @@ namespace Test.Shared
 
                     Case("OpenApiDocument", "GET /openapi.json returns the OpenAPI document", async (h, ct) =>
                     {
-                        using (RestRequest req = new RestRequest(h.Url("/openapi.json")))
+                        using (RestRequest req = new RestRequest(h.ManagementUrl("/openapi.json")))
                         using (RestResponse resp = await req.SendAsync())
                         {
                             Check.Equal(200, resp.StatusCode, "openapi status");
@@ -339,7 +339,7 @@ namespace Test.Shared
 
                     Case("SwaggerUi", "GET /swagger returns the Swagger UI", async (h, ct) =>
                     {
-                        using (RestRequest req = new RestRequest(h.Url("/swagger")))
+                        using (RestRequest req = new RestRequest(h.ManagementUrl("/swagger")))
                         using (RestResponse resp = await req.SendAsync())
                             Check.Equal(200, resp.StatusCode, "swagger status");
                     }),
@@ -369,6 +369,41 @@ namespace Test.Shared
                         Check.Equal(204, ds, "delete origin");
                         (int nf, _) = await Send(h, HttpMethod.Get, "/origins/" + guid);
                         Check.Equal(404, nf, "get after delete");
+                    }),
+
+                    Case("OriginCrudByIdentifier", "GET, PUT, and DELETE /origins/{id} accept the identifier, as the health and drain routes do", async (h, ct) =>
+                    {
+                        (int cs, string cb) = await Send(h, HttpMethod.Post, "/origins",
+                            new { Identifier = "crud-origin.byid", Name = "CRUD By Identifier", Hostname = "localhost", Port = 9001, Ssl = false });
+                        Check.Equal(201, cs, "create origin");
+                        string guid = GuidOf(cb);
+                        string path = "/origins/" + Uri.EscapeDataString("crud-origin.byid");
+
+                        (int gs, string gb) = await Send(h, HttpMethod.Get, path);
+                        Check.Equal(200, gs, "get origin by identifier");
+                        Check.Contains(gb, guid, "get by identifier names the same origin as its GUID");
+
+                        (int us, _) = await Send(h, HttpMethod.Put, path,
+                            new { Identifier = "crud-origin.byid", Name = "CRUD By Identifier Edited", Hostname = "localhost", Port = 9002, Ssl = false });
+                        Check.Equal(200, us, "update origin by identifier");
+                        (_, string gb2) = await Send(h, HttpMethod.Get, "/origins/" + guid);
+                        Check.Contains(gb2, "Edited", "update by identifier persisted");
+
+                        (int ds, _) = await Send(h, HttpMethod.Delete, path);
+                        Check.Equal(204, ds, "delete origin by identifier");
+                        (int nf, _) = await Send(h, HttpMethod.Get, "/origins/" + guid);
+                        Check.Equal(404, nf, "get after delete");
+                    }),
+
+                    Case("OriginUnknownIdentifier", "GET, PUT, and DELETE /origins/{id} for an identifier that names no origin return 404", async (h, ct) =>
+                    {
+                        (int gs, _) = await Send(h, HttpMethod.Get, "/origins/no-such-origin");
+                        Check.Equal(404, gs, "get unknown identifier");
+                        (int us, _) = await Send(h, HttpMethod.Put, "/origins/no-such-origin",
+                            new { Identifier = "no-such-origin", Hostname = "localhost", Port = 9001, Ssl = false });
+                        Check.Equal(404, us, "put unknown identifier");
+                        (int ds, _) = await Send(h, HttpMethod.Delete, "/origins/no-such-origin");
+                        Check.Equal(404, ds, "delete unknown identifier");
                     }),
 
                     // ---- Origins health ----
@@ -416,10 +451,26 @@ namespace Test.Shared
                         Check.Equal(404, s, "unknown origin health not found");
                     }),
 
-                    Case("GetOriginHealthBadGuid", "GET /origins/{guid}/health with a malformed GUID returns 400", async (h, ct) =>
+                    Case("GetOriginHealthByIdentifier", "GET /origins/{id}/health accepts the identifier, as the drain routes do", async (h, ct) =>
+                    {
+                        (int ls, string lb) = await Send(h, HttpMethod.Get, "/origins");
+                        Check.Equal(200, ls, "list origins for identifier");
+                        List<ResourceRef> origins = JsonSerializer.Deserialize<EnumerationResult<ResourceRef>>(lb, _Json)?.Objects ?? new List<ResourceRef>();
+                        Check.True(origins.Count > 0, "at least one origin listed");
+                        string identifier = origins[0].Identifier ?? string.Empty;
+                        string guid = origins[0].GUID ?? string.Empty;
+                        Check.True(!string.IsNullOrEmpty(identifier), "origin identifier resolved");
+
+                        (int s, string b) = await Send(h, HttpMethod.Get, "/origins/" + Uri.EscapeDataString(identifier) + "/health");
+                        Check.Equal(200, s, "health by identifier status");
+                        Check.Contains(b, "IsHealthy", "health status field present");
+                        Check.Contains(b, guid, "health by identifier names the same origin as its GUID");
+                    }),
+
+                    Case("GetOriginHealthUnknownIdentifier", "GET /origins/{id}/health for an identifier that names no origin returns 404", async (h, ct) =>
                     {
                         (int s, _) = await Send(h, HttpMethod.Get, "/origins/not-a-guid/health");
-                        Check.Equal(400, s, "malformed guid bad request");
+                        Check.Equal(404, s, "unknown identifier not found");
                     }),
 
                     Case("GetOriginHealthUnauthorized", "GET /origins/{guid}/health without a token returns 401", async (h, ct) =>
@@ -496,6 +547,41 @@ namespace Test.Shared
                         Check.Equal(204, ds, "delete endpoint");
                         (int nf, _) = await Send(h, HttpMethod.Get, "/endpoints/" + guid);
                         Check.Equal(404, nf, "get after delete");
+                    }),
+
+                    Case("EndpointCrudByIdentifier", "GET, PUT, and DELETE /endpoints/{id} accept the identifier, as the origin and TCP endpoint routes do", async (h, ct) =>
+                    {
+                        (int cs, string cb) = await Send(h, HttpMethod.Post, "/endpoints",
+                            new { Identifier = "crud-endpoint.byid", Name = "CRUD Endpoint By Identifier", LoadBalancingMode = "RoundRobin", TimeoutMs = 60000, MaxRequestBodySize = 1048576 });
+                        Check.Equal(201, cs, "create endpoint");
+                        string guid = GuidOf(cb);
+                        string path = "/endpoints/" + Uri.EscapeDataString("crud-endpoint.byid");
+
+                        (int gs, string gb) = await Send(h, HttpMethod.Get, path);
+                        Check.Equal(200, gs, "get endpoint by identifier");
+                        Check.Contains(gb, guid, "get by identifier names the same endpoint as its GUID");
+
+                        (int us, _) = await Send(h, HttpMethod.Put, path,
+                            new { Identifier = "crud-endpoint.byid", Name = "CRUD Endpoint By Identifier Edited", LoadBalancingMode = "Random", TimeoutMs = 30000, MaxRequestBodySize = 1048576 });
+                        Check.Equal(200, us, "update endpoint by identifier");
+                        (_, string gb2) = await Send(h, HttpMethod.Get, "/endpoints/" + guid);
+                        Check.Contains(gb2, "Edited", "update by identifier persisted");
+
+                        (int ds, _) = await Send(h, HttpMethod.Delete, path);
+                        Check.Equal(204, ds, "delete endpoint by identifier");
+                        (int nf, _) = await Send(h, HttpMethod.Get, "/endpoints/" + guid);
+                        Check.Equal(404, nf, "get after delete");
+                    }),
+
+                    Case("EndpointUnknownIdentifier", "GET, PUT, and DELETE /endpoints/{id} for an identifier that names no endpoint return 404", async (h, ct) =>
+                    {
+                        (int gs, _) = await Send(h, HttpMethod.Get, "/endpoints/no-such-endpoint");
+                        Check.Equal(404, gs, "get unknown identifier");
+                        (int us, _) = await Send(h, HttpMethod.Put, "/endpoints/no-such-endpoint",
+                            new { Identifier = "no-such-endpoint", LoadBalancingMode = "RoundRobin" });
+                        Check.Equal(404, us, "put unknown identifier");
+                        (int ds, _) = await Send(h, HttpMethod.Delete, "/endpoints/no-such-endpoint");
+                        Check.Equal(404, ds, "delete unknown identifier");
                     }),
 
                     // ---- Routes CRUD ----
@@ -801,7 +887,7 @@ namespace Test.Shared
         private static async Task<(int Status, string Body)> Send(
             ProxyHarness h, HttpMethod method, string path, object? body = null, string? token = AdminToken)
         {
-            using (RestRequest req = new RestRequest(h.Url("/_sb/v1.0" + path), method))
+            using (RestRequest req = new RestRequest(h.ManagementUrl("/_sb/v1.0" + path), method))
             {
                 if (token != null) req.Authorization.BearerToken = token;
 
@@ -917,10 +1003,11 @@ namespace Test.Shared
             public bool Valid { get; set; }
         }
 
-        // Minimal projection to read a resource's GUID (and Id) from a create/list response.
+        // Minimal projection to read a resource's GUID (and Id, and Identifier) from a create/list response.
         private sealed class ResourceRef
         {
             public string GUID { get; set; } = string.Empty;
+            public string Identifier { get; set; } = string.Empty;
             public int Id { get; set; }
         }
     }

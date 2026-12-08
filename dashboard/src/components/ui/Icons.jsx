@@ -1,7 +1,7 @@
 import PropTypes from 'prop-types';
 
 // Inline SVG icons. Each accepts { size = 18, ...props } and inherits color via
-// stroke="currentColor" (fill for Github). Keep them presentational — callers add
+// stroke="currentColor" (fill for Github). Keep them presentational; callers add
 // aria-label/title on the surrounding button.
 
 function Svg({ size, children, fill = 'none', stroke = 'currentColor', ...props }) {
@@ -283,6 +283,14 @@ export function Power({ size = 18, ...props }) {
   );
 }
 
+export function Activity({ size = 18, ...props }) {
+  return (
+    <Svg size={size} {...props}>
+      <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
+    </Svg>
+  );
+}
+
 export function Gauge({ size = 18, ...props }) {
   return (
     <Svg size={size} {...props}>
@@ -380,7 +388,52 @@ export function Terminal({ size = 18, ...props }) {
   );
 }
 
+export function Columns({ size = 18, ...props }) {
+  return (
+    <Svg size={size} {...props}>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M9 4v16" />
+      <path d="M15 4v16" />
+    </Svg>
+  );
+}
+
+export function Table({ size = 18, ...props }) {
+  return (
+    <Svg size={size} {...props}>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M3 10h18" />
+      <path d="M3 15h18" />
+      <path d="M10 10v10" />
+    </Svg>
+  );
+}
+
+export function Analytics({ size = 18, ...props }) {
+  return (
+    <Svg size={size} {...props}>
+      <path d="M3 3v18h18" />
+      <path d="M7 15l4-4 3 3 5-6" />
+    </Svg>
+  );
+}
+
+export function Share({ size = 18, ...props }) {
+  return (
+    <Svg size={size} {...props}>
+      <circle cx="18" cy="5" r="3" />
+      <circle cx="6" cy="12" r="3" />
+      <circle cx="18" cy="19" r="3" />
+      <path d="M8.6 13.5l6.8 4" />
+      <path d="M15.4 6.5l-6.8 4" />
+    </Svg>
+  );
+}
+
 const iconPropTypes = { size: PropTypes.oneOfType([PropTypes.number, PropTypes.string]) };
+
+Analytics.propTypes = iconPropTypes;
+Share.propTypes = iconPropTypes;
 
 Kebab.propTypes = iconPropTypes;
 Copy.propTypes = iconPropTypes;
@@ -418,3 +471,4 @@ Key.propTypes = iconPropTypes;
 Shield.propTypes = iconPropTypes;
 Settings.propTypes = iconPropTypes;
 Terminal.propTypes = iconPropTypes;
+Columns.propTypes = iconPropTypes;

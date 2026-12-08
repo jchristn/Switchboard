@@ -114,6 +114,7 @@ namespace Switchboard.Core.Services
                     _LoginThrottle.RecordFailure(ipKey);
                     _LoginThrottle.RecordFailure(userKey);
                     SwitchboardTelemetry.RecordManagementLogin(TelemetryLabels.LoginResult.Failure);
+                    AnalyticsRecorder?.AddCounter(new Switchboard.Core.Analytics.AnalyticsCounterKey(Switchboard.Core.Analytics.AnalyticsCounterNames.ManagementLoginFailures, null, null, null, null));
                     _Logging.Warn(_Header + "failed sign-in for '" + username + "' from " + clientIp);
                     await SendError(ctx, 401, ApiErrorEnum.AuthenticationFailed, InvalidSignInMessage).ConfigureAwait(false);
                     return;
@@ -122,6 +123,7 @@ namespace Switchboard.Core.Services
                 if (!user.Active)
                 {
                     SwitchboardTelemetry.RecordManagementLogin(TelemetryLabels.LoginResult.Inactive);
+                    AnalyticsRecorder?.AddCounter(new Switchboard.Core.Analytics.AnalyticsCounterKey(Switchboard.Core.Analytics.AnalyticsCounterNames.ManagementLoginFailures, null, null, null, null));
                     _Logging.Warn(_Header + "sign-in refused for inactive user " + user.Username + " from " + clientIp);
                     await SendError(ctx, 403, ApiErrorEnum.Inactive, "This user is inactive and cannot sign in.").ConfigureAwait(false);
                     return;
@@ -136,6 +138,7 @@ namespace Switchboard.Core.Services
                 user = await _Client.Users.UpdateAsync(user, ctx.Token).ConfigureAwait(false);
 
                 SwitchboardTelemetry.RecordManagementLogin(TelemetryLabels.LoginResult.Success);
+                AnalyticsRecorder?.AddCounter(new Switchboard.Core.Analytics.AnalyticsCounterKey(Switchboard.Core.Analytics.AnalyticsCounterNames.ManagementLogins, null, null, null, null));
                 _Logging.Info(_Header + "user " + user.Username + " signed in from " + clientIp + (user.MustChangePassword ? " (password change required)" : ""));
 
                 LoginResponse response = new LoginResponse
@@ -378,7 +381,12 @@ namespace Switchboard.Core.Services
             return !String.IsNullOrWhiteSpace(adminToken) && PasswordHasher.FixedTimeEquals(token, adminToken);
         }
 
-        private async Task<ManagementPrincipal?> ResolvePrincipalAsync(HttpContextBase ctx)
+        private Task<ManagementPrincipal?> ResolvePrincipalAsync(HttpContextBase ctx)
+        {
+            return ResolvePrincipalAsync(ctx, ctx.Token);
+        }
+
+        private async Task<ManagementPrincipal?> ResolvePrincipalAsync(HttpContextBase ctx, CancellationToken cancel)
         {
             string? token = ReadBearerToken(ctx);
             if (token != null)
@@ -389,7 +397,7 @@ namespace Switchboard.Core.Services
                 ManagementSession? session = token.StartsWith(ManagementSessionStore.TokenPrefix, StringComparison.Ordinal) ? _Sessions.Get(token) : null;
                 if (session != null)
                 {
-                    UserMaster? user = await _Client.Users.GetByGuidAsync(session.UserGUID, ctx.Token).ConfigureAwait(false);
+                    UserMaster? user = await _Client.Users.GetByGuidAsync(session.UserGUID, cancel).ConfigureAwait(false);
                     if (user != null && user.Active)
                     {
                         return new ManagementPrincipal
@@ -406,10 +414,10 @@ namespace Switchboard.Core.Services
                 else
                 {
                     // A credential scoped as a gateway API key (ApiKeyEndpoints) never grants management access.
-                    Credential? credential = await _Client.Credentials.ValidateBearerTokenAsync(token, ctx.Token).ConfigureAwait(false);
+                    Credential? credential = await _Client.Credentials.ValidateBearerTokenAsync(token, cancel).ConfigureAwait(false);
                     if (credential != null && credential.ApiKeyEndpoints.Count == 0)
                     {
-                        UserMaster? owner = await _Client.Users.GetByGuidAsync(credential.UserGUID, ctx.Token).ConfigureAwait(false);
+                        UserMaster? owner = await _Client.Users.GetByGuidAsync(credential.UserGUID, cancel).ConfigureAwait(false);
                         if (owner != null && owner.Active)
                         {
                             return new ManagementPrincipal

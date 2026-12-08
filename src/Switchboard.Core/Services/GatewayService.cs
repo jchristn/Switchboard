@@ -22,6 +22,7 @@
     using Switchboard.Core.Models;
     using Switchboard.Core.Policies;
     using Switchboard.Core.Security;
+    using Switchboard.Core.Settings;
     using Switchboard.Core.Telemetry;
     using SyslogLogging;
     using Timestamps;
@@ -54,6 +55,67 @@
         /// Response cache, used by endpoints whose cache policy is enabled. Null disables caching.
         /// </summary>
         public ResponseCacheService ResponseCache { get; set; } = null;
+
+        /// <summary>
+        /// Analytics recorder (ANALYTICS.md): one record per request, written when the request ends, and the origin
+        /// connection setups. Null records nothing.
+        /// </summary>
+        public Switchboard.Core.Analytics.AnalyticsRecorder Analytics
+        {
+            get => _Analytics;
+            set
+            {
+                _Analytics = value;
+                _HttpClients.Analytics = value;
+            }
+        }
+
+        /// <summary>
+        /// This instance's analytics identifier (<c>Analytics.InstanceId</c>), stamped on slow requests. Null stamps an
+        /// empty identifier.
+        /// </summary>
+        public string AnalyticsInstanceId
+        {
+            get => _AnalyticsInstanceId;
+            set => _AnalyticsInstanceId = value;
+        }
+
+        /// <summary>
+        /// New identifiers of running listeners renamed since startup (shared with the management API and the TCP proxy).
+        /// A request's <see cref="RequestFacts.ListenerAlias"/> comes from it. Default is an empty map; null is ignored.
+        /// </summary>
+        public ListenerAliasMap ListenerAliases
+        {
+            get => _ListenerAliases;
+            set => _ListenerAliases = value ?? _ListenerAliases;
+        }
+
+        /// <summary>
+        /// WebSocket tunnels open now (upgraded by the origin and not yet closed), all listeners. Thread-safe.
+        /// </summary>
+        public long WebSocketTunnelsOpen
+        {
+            get => Interlocked.Read(ref _WebSocketTunnelsOpen);
+        }
+
+        /// <summary>
+        /// Server-sent event streams being relayed now, all listeners. Thread-safe.
+        /// </summary>
+        public long SseStreamsOpen
+        {
+            get => Interlocked.Read(ref _SseStreamsOpen);
+        }
+
+        /// <summary>
+        /// Limiter for rate limits with <c>Scope</c> <c>Shared</c>, counting in the shared state store. Null makes
+        /// such limits count per instance, like <c>Instance</c> scope.
+        /// </summary>
+        public Switchboard.Core.SharedState.SharedRateLimiter SharedRateLimiter { get; set; } = null;
+
+        /// <summary>
+        /// Affinity learned from origin response headers (<c>Affinity.LearnFromResponseHeader</c>). Null disables it.
+        /// </summary>
+        public Switchboard.Core.SharedState.LearnedAffinityService LearnedAffinity { get; set; } = null;
 
         /// <summary>
         /// Logging module.
@@ -95,12 +157,6 @@
         }
 
         /// <summary>
-        /// Predicate identifying non-gateway paths (management API, OpenAPI document, Swagger UI) whose CORS
-        /// preflight requests are answered permissively, independent of gateway CORS policies. May be null.
-        /// </summary>
-        public Func<string, bool> IsInfrastructurePath { get; set; } = null;
-
-        /// <summary>
         /// Per-client rate limiter shared by all endpoints. Exposed for diagnostics and tests.
         /// </summary>
         public RateLimiter RateLimiter
@@ -121,6 +177,8 @@
         #region Private-Members
 
         private readonly string _Header = "[GatewayService] ";
+        private long _WebSocketTunnelsOpen = 0;
+        private long _SseStreamsOpen = 0;
         private SwitchboardSettings _Settings = null;
         private SwitchboardCallbacks _Callbacks = null;
         private LoggingModule _Logging = null;
@@ -133,10 +191,16 @@
         private readonly RateLimiter _RateLimiter = new RateLimiter();
         private readonly RetryBudget _RetryBudget = new RetryBudget();
         private readonly OriginHttpClientCache _HttpClients = new OriginHttpClientCache();
+        private Switchboard.Core.Analytics.AnalyticsRecorder _Analytics = null;
+        private static readonly string[] _GrpcStatusValues = BuildGrpcStatusValues();
+        private static readonly string[] _StatusCodeValues = BuildStatusCodeValues();
+        private string _AnalyticsInstanceId = null;
+        private ListenerAliasMap _ListenerAliases = new ListenerAliasMap();
         private readonly JwtAuthenticator _Jwt = new JwtAuthenticator();
         private Func<string, CancellationToken, Task<Credential>> _CredentialLookup = null;
         private CachedCredentialLookup _CachedCredentials = null;
         private readonly ConcurrentDictionary<string, IpAddressMatcher> _IpMatchers = new ConcurrentDictionary<string, IpAddressMatcher>(StringComparer.Ordinal);
+        private readonly ConcurrentDictionary<string, long> _Http3DowngradeWarningTicks = new ConcurrentDictionary<string, long>(StringComparer.Ordinal);
         private AffinityCookieCodec _CookieCodec = null;
         private string _CookieSecret = null;
         private readonly object _CookieLock = new object();
@@ -210,37 +274,61 @@
         }
 
         /// <summary>
-        /// Initialize routes.
+        /// Initialize the gateway's built-in routes (the homepage and favicon, which a configured endpoint for the same
+        /// path takes over) on a web server with no listener context.
         /// </summary>
         /// <param name="webserver">Webserver.</param>
         public void InitializeRoutes(WebserverBase webserver)
         {
-            webserver.Routes.PreAuthentication.Static.Add(HttpMethod.GET, "/", GetRootRoute);
-            webserver.Routes.PreAuthentication.Static.Add(HttpMethod.HEAD, "/", HeadRootRoute);
+            InitializeRoutes(webserver, null);
+        }
+
+        /// <summary>
+        /// Initialize the gateway's built-in routes (the homepage and favicon, which a configured endpoint for the same
+        /// path takes over) on one HTTP listener's web server.
+        /// </summary>
+        /// <param name="webserver">Webserver.</param>
+        /// <param name="listener">The listener the web server serves; may be null (no listener context).</param>
+        /// <exception cref="ArgumentNullException">Thrown when webserver is null.</exception>
+        public void InitializeRoutes(WebserverBase webserver, HttpListenerSettings listener)
+        {
+            ArgumentNullException.ThrowIfNull(webserver);
+            webserver.Routes.PreAuthentication.Static.Add(HttpMethod.GET, "/", ctx => GetRootRoute(ctx, listener));
+            webserver.Routes.PreAuthentication.Static.Add(HttpMethod.HEAD, "/", ctx => HeadRootRoute(ctx, listener));
             webserver.Routes.PreAuthentication.Static.Add(HttpMethod.GET, "/favicon.ico", GetFaviconRoute);
             webserver.Routes.PreAuthentication.Static.Add(HttpMethod.HEAD, "/favicon.ico", HeadFaviconRoute);
         }
 
         /// <summary>
-        /// Route for handling every OPTIONS request. Infrastructure paths (management API, OpenAPI, Swagger)
-        /// receive a permissive CORS preflight response. For gateway paths, a CORS preflight is answered from
-        /// the matched endpoint's CORS policy (or the global default) when that policy is enabled; otherwise an
-        /// OPTIONS request that matches an endpoint's OPTIONS route is proxied to the origin, and any other
-        /// OPTIONS request receives 204 with an <c>Allow</c> header and no CORS headers.
+        /// Route for handling every OPTIONS request on a web server with no listener context. See
+        /// <see cref="OptionsRoute(HttpContextBase, HttpListenerSettings)"/>.
         /// </summary>
         /// <param name="ctx">HTTP context.</param>
         /// <returns>Task.</returns>
-        public async Task OptionsRoute(HttpContextBase ctx)
+        public Task OptionsRoute(HttpContextBase ctx)
+        {
+            return OptionsRoute(ctx, null);
+        }
+
+        /// <summary>
+        /// Route for handling every OPTIONS request on a gateway listener. A CORS preflight is answered from the matched
+        /// endpoint's CORS policy (or the global default) when that policy is enabled; otherwise an OPTIONS request that
+        /// matches an endpoint's OPTIONS route is proxied to the origin, and any other OPTIONS request receives 204 with
+        /// an <c>Allow</c> header and no CORS headers. Only endpoints that serve the listener are considered.
+        /// </summary>
+        /// <param name="ctx">HTTP context.</param>
+        /// <param name="listener">The listener that received the request; may be null (every endpoint is considered).</param>
+        /// <returns>Task.</returns>
+        public async Task OptionsRoute(HttpContextBase ctx, HttpListenerSettings listener)
         {
             await BufferRequestBodyAsync(ctx).ConfigureAwait(false);
             string path = ctx.Request.Url.RawWithoutQuery;
-            if (IsInfrastructurePath != null && IsInfrastructurePath(path))
-            {
-                await PermissivePreflightRoute(ctx).ConfigureAwait(false);
-                return;
-            }
 
-            RequestFacts facts = BuildFacts(ctx, Guid.NewGuid());
+            RequestFacts facts = BuildFacts(ctx, Guid.NewGuid(), listener);
+            facts.AnalyticsMarks.StartTicks = Stopwatch.GetTimestamp();
+            facts.AnalyticsMarks.BytesOut = -1;
+            facts.AnalyticsMarks.BytesIn = -1;
+            facts.AnalyticsMarks.GrpcStatus = -1;
             NameValueCollection headers = ctx.Request.Headers;
 
             if (CorsEvaluator.IsPreflight("OPTIONS", headers))
@@ -255,6 +343,7 @@
                     string corsEndpoint = target?.Endpoint.Identifier ?? "none";
                     bool allowed = CorsEvaluator.IsOriginAllowed(policy, headers.Get("origin"));
                     SwitchboardTelemetry.RecordCorsPreflight(corsEndpoint, allowed);
+                    CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.CorsPreflights, facts, target?.Endpoint.Identifier);
                     if (!allowed)
                     {
                         _Logging.Debug(_Header + "CORS preflight from disallowed origin for " + path + " on endpoint " + corsEndpoint);
@@ -271,13 +360,16 @@
                     ctx.Response.StatusCode = 204;
                     ctx.Response.Headers = preflight;
                     await ctx.Response.Send().ConfigureAwait(false);
+
+                    // An allowed preflight is counted only in CorsPreflights; a rejected one is recorded with source Cors.
+                    if (!allowed) RecordAnalytics(ctx, facts, target?.Endpoint);
                     return;
                 }
             }
 
             if (RouteMatcher.FindEndpoint(_Settings.Endpoints, "OPTIONS", path, facts) != null)
             {
-                await DefaultRoute(ctx).ConfigureAwait(false);
+                await DefaultRoute(ctx, listener).ConfigureAwait(false);
                 return;
             }
 
@@ -291,8 +383,8 @@
         }
 
         /// <summary>
-        /// Permissive CORS preflight handler used for infrastructure paths (management API, OpenAPI, Swagger),
-        /// which browsers such as the dashboard call cross-origin.
+        /// Permissive CORS preflight handler used on the management listener (management API, OpenAPI, Swagger), which
+        /// browsers such as the dashboard call cross-origin. Never used on gateway listeners.
         /// </summary>
         /// <param name="ctx">HTTP context.</param>
         /// <returns>Task.</returns>
@@ -328,22 +420,39 @@
         }
 
         /// <summary>
-        /// Default request handler.
+        /// Default request handler on a web server with no listener context: every endpoint is considered.
         /// </summary>
         /// <param name="ctx">HTTP context.</param>
         /// <returns>Task.</returns>
-        public async Task DefaultRoute(HttpContextBase ctx)
+        public Task DefaultRoute(HttpContextBase ctx)
+        {
+            return DefaultRoute(ctx, null);
+        }
+
+        /// <summary>
+        /// Default request handler for a gateway listener: matches the request against the endpoints that serve the
+        /// listener, applies their policies, and proxies it.
+        /// </summary>
+        /// <param name="ctx">HTTP context.</param>
+        /// <param name="listener">The listener that received the request; may be null (every endpoint is considered).</param>
+        /// <returns>Task.</returns>
+        public async Task DefaultRoute(HttpContextBase ctx, HttpListenerSettings listener)
         {
             Guid requestGuid = Guid.NewGuid();
             AuthContext authContext = null;
             RequestCaptureContext captureContext = null;
-            RequestFacts facts = BuildFacts(ctx, requestGuid);
+            RequestFacts facts = BuildFacts(ctx, requestGuid, listener);
             ApiEndpoint endpoint = null;
+            facts.AnalyticsMarks.StartTicks = Stopwatch.GetTimestamp();
+            facts.AnalyticsMarks.BytesOut = -1;
+            facts.AnalyticsMarks.BytesIn = -1;
+            facts.AnalyticsMarks.GrpcStatus = -1;
 
             // Bounded labels for the request-level metrics recorded in the finally block. The endpoint
             // identifier stays "none" until a matching endpoint is found.
             string telemetryEndpoint = "none";
             string telemetryMethod = ctx.Request.Method.ToString();
+            string telemetryListener = SwitchboardTelemetry.ListenerLabel(facts.ListenerId);
 
             // Start request capture if enabled
             if (RequestHistoryService != null)
@@ -353,6 +462,7 @@
                 captureContext.RequestPath = ctx.Request.Url.RawWithoutQuery;
                 captureContext.QueryString = ctx.Request.Query?.Querystring;
                 captureContext.ClientIp = facts.ClientIp;
+                captureContext.ListenerId = facts.ListenerId;
                 captureContext.RequestBodySize = ctx.Request.ContentLength;
 
                 // Capture request headers
@@ -380,6 +490,16 @@
                     string noMatchPolicy = noMatch == TelemetryLabels.NoMatchReason.Host
                         ? TelemetryLabels.Policy.HostMismatch
                         : (noMatch == TelemetryLabels.NoMatchReason.Predicate ? TelemetryLabels.Policy.PredicateMismatch : TelemetryLabels.Policy.NoRoute);
+                    string managementPort = ManagementPortFor(ctx.Request.Url.RawWithoutQuery);
+                    if (managementPort != null)
+                    {
+                        // A v6 script calling the management API on a gateway port: say where it moved (UT-07).
+                        await SendErrorAsync(ctx, facts, null, ApiErrorEnum.NotFound,
+                            "The management API is served on port " + managementPort + ", not on this gateway port.",
+                            captureContext, policy: noMatchPolicy).ConfigureAwait(false);
+                        return;
+                    }
+
                     await SendErrorAsync(ctx, facts, null, ApiErrorEnum.BadRequest, "No matching API endpoint found", captureContext, policy: noMatchPolicy).ConfigureAwait(false);
                     return;
                 }
@@ -398,6 +518,13 @@
                 {
                     captureContext.EndpointIdentifier = endpoint.Identifier;
                     captureContext.Endpoint = endpoint;
+                }
+
+                // Peak concurrency (ANALYTICS.md, metric=concurrency): counted from the match to the end of the request.
+                if (_Analytics != null)
+                {
+                    facts.AnalyticsMarks.InFlightCell = _Analytics.InFlight.Cell(facts.ListenerId, endpoint.Identifier);
+                    facts.AnalyticsMarks.Concurrent = facts.AnalyticsMarks.InFlightCell.Open();
                 }
 
                 if (endpoint.LogRequestFull)
@@ -451,13 +578,17 @@
                 if (endpoint.RateLimit.Enabled)
                 {
                     string key = RequestKeyResolver.ResolveOrClientIp(facts, endpoint.RateLimit.KeySource, endpoint.RateLimit.KeyName) ?? "unknown";
-                    RateLimitDecision decision = _RateLimiter.TryAcquire(endpoint.Identifier, key, endpoint.RateLimit);
-                    if (endpoint.RateLimit.IncludeHeaders) state.RateLimit = decision;
+                    RateLimitDecision decision = endpoint.RateLimit.Scope == RateLimitScopeEnum.Shared && SharedRateLimiter != null
+                        ? await SharedRateLimiter.TryAcquireAsync(endpoint.Identifier, key, endpoint.RateLimit).ConfigureAwait(false)
+                        : _RateLimiter.TryAcquire(endpoint.Identifier, key, endpoint.RateLimit);
+                    if (endpoint.RateLimit.IncludeHeaders && decision.Enforced) state.RateLimit = decision;
+                    if (decision.StoreFallback) CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.RateLimitStoreFallbacks, facts, endpoint.Identifier);
 
                     if (!decision.Allowed)
                     {
                         _Logging.Warn(_Header + "rate limit exceeded on endpoint " + endpoint.Identifier + " for key " + RateLimitKeyForLog(endpoint.RateLimit.KeySource, key));
                         SwitchboardTelemetry.RecordRateLimited(endpoint.Identifier, endpoint.RateLimit.KeySource.ToString());
+                        CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.RateLimited, facts, endpoint.Identifier);
                         NameValueCollection extra = new NameValueCollection(StringComparer.InvariantCultureIgnoreCase);
                         extra.Add("Retry-After", decision.RetryAfterSeconds.ToString(CultureInfo.InvariantCulture));
                         if (endpoint.RateLimit.IncludeHeaders) AddRateLimitHeaders(extra, decision);
@@ -509,6 +640,7 @@
                         _Logging.Debug(_Header + "decoded " + requestEncoding + " request body: " + compressedBody.Length + " to " + state.DecodedRequestBody.Length + " bytes");
                     }
                     SwitchboardTelemetry.RecordRequestDecompressed(endpoint.Identifier, requestEncoding);
+                    CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.RequestsDecompressed, facts, endpoint.Identifier);
                 }
 
                 #endregion
@@ -556,6 +688,19 @@
 
                 #endregion
 
+                #region Learned-Affinity
+
+                // The origin recorded for the request's learned key (Affinity.LearnFromResponseHeader). Never logged.
+                string learnedOrigin = null;
+                if (LearnedAffinity != null && Switchboard.Core.SharedState.LearnedAffinityService.IsEnabled(endpoint))
+                {
+                    state.LearnedKey = Switchboard.Core.SharedState.LearnedAffinityService.ResolveRequestKey(endpoint, facts);
+                    if (state.LearnedKey != null)
+                        learnedOrigin = await LearnedAffinity.LookupAsync(endpoint.Identifier, state.LearnedKey).ConfigureAwait(false);
+                }
+
+                #endregion
+
                 // Select an origin and proxy the request, retrying against other origins on failure when the
                 // endpoint permits it and the method is idempotent. Never retry once bytes have been sent.
                 HashSet<string> triedOrigins = new HashSet<string>(StringComparer.Ordinal);
@@ -571,6 +716,7 @@
                 {
                     if (_RetryBudget.TryAcquireRetry(endpoint.Identifier, retryPolicy)) return true;
                     SwitchboardTelemetry.RecordRetryBudgetExhausted(endpoint.Identifier);
+                    CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.RetryBudgetExhausted, facts, endpoint.Identifier);
                     return false;
                 };
 
@@ -586,13 +732,20 @@
 
                         state.RetryReserved = false;
                         int delay = Math.Max(state.RetryAfterMs, retryPolicy.ComputeBackoffMs(attempt, SharedRandom()));
-                        if (state.RetryAfterMs > 0) SwitchboardTelemetry.RecordRetryAfterHonored(endpoint.Identifier);
+                        if (state.RetryAfterMs > 0)
+                        {
+                            SwitchboardTelemetry.RecordRetryAfterHonored(endpoint.Identifier);
+                            CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.RetryAfterHonored, facts, endpoint.Identifier, facts.AnalyticsMarks.Origin);
+                        }
                         SwitchboardTelemetry.RecordRetryDelay(endpoint.Identifier, delay / 1000.0);
                         state.RetryAfterMs = 0;
                         if (delay > 0) await Task.Delay(delay).ConfigureAwait(false);
                     }
 
-                    OriginSelection selection = FindOriginServer(endpoint, facts, cookieOrigin, triedOrigins);
+                    OriginSelection selection = FindOriginServer(endpoint, facts, cookieOrigin, triedOrigins, learnedOrigin);
+                    if (attempt == 0 && state.LearnedKey != null && LearnedAffinity != null
+                        && await LearnedAffinity.OnSelectedAsync(endpoint, state.LearnedKey, learnedOrigin, selection, ctx.Request.Method == HttpMethod.DELETE).ConfigureAwait(false))
+                        state.LearnedHitOrigin = learnedOrigin;
                     if (selection.Rejected)
                     {
                         _Logging.Warn(_Header + "pinning rule '" + (selection.MatchedRule?.Name ?? selection.MatchedRule?.Origin) + "' requires unavailable origin " + selection.MatchedRule?.Origin + " for endpoint " + endpoint.Identifier);
@@ -607,9 +760,12 @@
                     facts.OriginId = origin.Identifier;
 
                     RecordSelectionTelemetry(endpoint, origin, selection, attempt, cookieSettings.Enabled, cookieResult);
+                    if (attempt == 0) CountAffinity(facts, endpoint, origin, learnedOrigin, cookieOrigin);
+                    if (attempt > 0) CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.Retries, facts, endpoint.Identifier, OriginKey(origin));
 
+                    // No new cookie names a draining origin (D23); a draining origin is only chosen for an existing pin.
                     state.AffinityCookie = null;
-                    if (cookieSettings.Enabled && !String.Equals(cookieOrigin, origin.Identifier, StringComparison.Ordinal))
+                    if (cookieSettings.Enabled && !origin.IsDraining && !String.Equals(cookieOrigin, origin.Identifier, StringComparison.Ordinal))
                         state.AffinityCookie = AffinityCookieCodec.BuildSetCookie(cookieSettings, CookieCodec().Encode(endpoint.Identifier, origin.Identifier), facts.Scheme == "https");
 
                     if (captureContext != null)
@@ -761,7 +917,11 @@
                         break;
                     }
 
-                    if (!lastAttempt) SwitchboardTelemetry.RecordFailover(endpoint.Identifier);
+                    if (!lastAttempt)
+                    {
+                        SwitchboardTelemetry.RecordFailover(endpoint.Identifier, origin.Identifier);
+                        CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.Failovers, facts, endpoint.Identifier, OriginKey(origin));
+                    }
                     _Logging.Warn(_Header + "attempt " + (attempt + 1) + " to origin " + origin.Identifier + " failed for endpoint " + endpoint.Identifier + (lastAttempt ? "; no further origins to try" : "; retrying against another origin"));
                 }
 
@@ -787,6 +947,10 @@
                     await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.BadGateway, "No origin servers are available to service your request", captureContext, captureMessage: "No response from origin", policy: TelemetryLabels.Policy.NoOrigin).ConfigureAwait(false);
                     return;
                 }
+
+                // A DELETE carrying a learned key ends the session it names (MCP DELETE): forget it once proxied.
+                if (state.LearnedKey != null && LearnedAffinity != null && ctx.Request.Method == HttpMethod.DELETE)
+                    await LearnedAffinity.ForgetAsync(endpoint.Identifier, state.LearnedKey).ConfigureAwait(false);
 
                 if (captureContext != null)
                 {
@@ -821,15 +985,18 @@
             finally
             {
                 // Record the request-level metrics from the final response, regardless of outcome.
-                SwitchboardTelemetry.RecordRequest(telemetryEndpoint, telemetryMethod, ctx.Response.StatusCode);
-                SwitchboardTelemetry.RecordBodySizes(telemetryEndpoint, ctx.Request.ContentLength, ctx.Response.ContentLength);
+                SwitchboardTelemetry.RecordRequest(telemetryEndpoint, telemetryMethod, ctx.Response.StatusCode, telemetryListener);
+                SwitchboardTelemetry.RecordBodySizes(telemetryEndpoint, ctx.Request.ContentLength, ctx.Response.ContentLength, telemetryListener);
+                RecordAnalytics(ctx, facts, endpoint);
 
                 // End request capture
                 if (captureContext != null && RequestHistoryService != null)
                 {
-                    // Not the request's token: it is cancelled once the response is sent, which would abandon the
-                    // write on an asynchronous database such as PostgreSQL.
-                    _ = RequestHistoryService.EndCaptureAsync(captureContext);
+                    // The endpoint's History policy decides whether the record is kept, else the History default of
+                    // the listener the request arrived on; a kept record is queued for the background writer, so the
+                    // database write never runs on the request path.
+                    if (captureContext.StatusCode == 0) captureContext.StatusCode = ctx.Response.StatusCode;
+                    RequestHistoryService.Submit(captureContext, listener?.History);
                 }
             }
         }
@@ -853,10 +1020,24 @@
         /// <exception cref="ArgumentNullException">Thrown when ctx is null.</exception>
         public RequestFacts BuildFacts(HttpContextBase ctx, Guid requestGuid)
         {
+            return BuildFacts(ctx, requestGuid, null);
+        }
+
+        /// <summary>
+        /// Build the request facts for a request received on a listener, as <see cref="BuildFacts(HttpContextBase, Guid)"/>,
+        /// with <see cref="RequestFacts.ListenerId"/> set to the listener's identifier.
+        /// </summary>
+        /// <param name="ctx">HTTP context.</param>
+        /// <param name="requestGuid">Request identifier.</param>
+        /// <param name="listener">The listener that received the request; may be null.</param>
+        /// <returns>Request facts.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when ctx is null.</exception>
+        public RequestFacts BuildFacts(HttpContextBase ctx, Guid requestGuid, HttpListenerSettings listener)
+        {
             ArgumentNullException.ThrowIfNull(ctx);
 
             string localScheme = ctx.Request.Url?.Scheme;
-            if (String.IsNullOrEmpty(localScheme)) localScheme = _Settings.Webserver.Ssl.Enable ? "https" : "http";
+            if (String.IsNullOrEmpty(localScheme)) localScheme = listener != null && listener.Ssl.Enable ? "https" : "http";
 
             ResolvedClient client = ClientAddressResolver.Resolve(
                 ctx.Request.Source?.IpAddress,
@@ -876,7 +1057,9 @@
                 PeerTrusted = client.PeerTrusted,
                 Scheme = client.Scheme,
                 TrustedForwardedFor = client.TrustedForwardedFor,
-                RequestId = requestGuid.ToString()
+                RequestId = requestGuid.ToString(),
+                ListenerId = listener?.Id,
+                ListenerAlias = _ListenerAliases.AliasFor(listener?.Id)
             };
 
             string host = client.Host;
@@ -935,6 +1118,7 @@
                 int grpcStatus = error == ApiErrorEnum.TooLarge ? GrpcProtocol.StatusResourceExhausted : GrpcProtocol.FromHttpStatus(rendered.StatusCode);
                 headers.Set("grpc-status", grpcStatus.ToString(CultureInfo.InvariantCulture));
                 headers.Set("grpc-message", GrpcProtocol.EncodeMessage(description ?? err.Message));
+                if (facts != null) facts.AnalyticsMarks.GrpcStatus = grpcStatus;
                 ctx.Response.StatusCode = 200;
                 ctx.Response.ContentType = GrpcProtocol.ContentType;
                 ctx.Response.Headers = headers;
@@ -1037,6 +1221,8 @@
                     string reason = String.Join(" ", reasons.Where(r => !String.IsNullOrEmpty(r)));
                     _Logging.Warn(_Header + "built-in authentication failed for " + ctx.Request.Method.ToString() + " " + ctx.Request.Url.RawWithoutQuery + " on endpoint " + endpoint.Identifier + ": " + reason);
                     SwitchboardTelemetry.RecordAuthFailure(endpoint.Identifier, methods, CombineAuthFailureCodes(apiKeyCode, jwtCode));
+                    if (policy.ApiKey.Enabled) CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.AuthFailuresApiKey, facts, endpoint.Identifier);
+                    if (policy.Jwt.Enabled) CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.AuthFailuresJwt, facts, endpoint.Identifier);
 
                     NameValueCollection extra = new NameValueCollection(StringComparer.InvariantCultureIgnoreCase);
                     if (!String.IsNullOrEmpty(challenge)) extra.Add("WWW-Authenticate", challenge);
@@ -1092,6 +1278,7 @@
 
         private async Task SendCallbackFailureAsync(HttpContextBase ctx, RequestFacts facts, ApiEndpoint endpoint, AuthContext authContext, RequestCaptureContext captureContext)
         {
+            CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.AuthFailuresCallback, facts, endpoint?.Identifier);
             _Logging.Warn(
                 _Header +
                 "auth failure reported for " + ctx.Request.Method.ToString() + " " + ctx.Request.Url.RawWithoutQuery + " " +
@@ -1119,6 +1306,7 @@
         {
             string endpointId = endpoint?.Identifier ?? "none";
             SwitchboardTelemetry.RecordRejection(statusCode, endpointId, policy);
+            if (facts != null) facts.AnalyticsMarks.Source = Switchboard.Core.Analytics.AnalyticsClassifier.SourceFromPolicy(policy);
 
             if (policy != TelemetryLabels.Policy.Timeout
                 && policy != TelemetryLabels.Policy.NoOrigin
@@ -1130,7 +1318,7 @@
                 SwitchboardTelemetry.RecordWebSocketConnection(endpointId, "none", TelemetryLabels.WebSocketResult.PolicyDenied);
             }
 
-            using (Activity activity = StartGatewayActivity(ctx, "reject " + endpointId))
+            using (Activity activity = StartGatewayActivity(ctx, "reject " + endpointId, facts?.ListenerId))
             {
                 if (activity != null)
                 {
@@ -1156,13 +1344,18 @@
                 && !String.IsNullOrEmpty(requestOrigin))
             {
                 SwitchboardTelemetry.RecordCorsRejection(endpoint?.Identifier ?? "none");
+                if (facts != null) facts.AnalyticsMarks.CorsRejected = true;
             }
 
             if (state?.RateLimit != null) AddRateLimitHeaders(headers, state.RateLimit);
             if (!String.IsNullOrEmpty(state?.AffinityCookie))
             {
                 headers.Add("Set-Cookie", state.AffinityCookie);
-                if (endpoint != null) SwitchboardTelemetry.RecordAffinityCookie(endpoint.Identifier, TelemetryLabels.AffinityResult.Issued);
+                if (endpoint != null)
+                {
+                    SwitchboardTelemetry.RecordAffinityCookie(endpoint.Identifier, TelemetryLabels.AffinityResult.Issued);
+                    CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.AffinityCookiePins, facts, endpoint.Identifier, facts?.AnalyticsMarks.Origin ?? facts?.OriginId);
+                }
             }
 
             if (endpoint != null)
@@ -1323,8 +1516,73 @@
                 }
             }
 
-            HeaderRuleApplier.Apply(endpoint.HeaderRules, HeaderRulePhaseEnum.Request, outgoing, facts, name => !ShouldForwardRequestHeader(name, endpoint));
+            // The client's Host is never copied above, so a Host in the result comes from a request rule that sets
+            // it; OriginHostOverride takes it out and sends it as the Host header (it wins over PreserveHost).
+            HeaderRuleApplier.Apply(endpoint.HeaderRules, HeaderRulePhaseEnum.Request, outgoing, facts, name => !IsHostHeader(name) && !ShouldForwardRequestHeader(name, endpoint));
             return outgoing;
+        }
+
+        private static bool IsHostHeader(string name)
+        {
+            return name != null && name.Trim().Equals("host", StringComparison.OrdinalIgnoreCase);
+        }
+
+        // The Host header to send to the origin instead of the origin's own name, or null for the default. In order:
+        // a request header rule that sets Host (taken out of the outgoing headers), then the client's Host when the
+        // endpoint has PreserveHost.
+        private static string OriginHostOverride(HttpContextBase ctx, ApiEndpoint endpoint, NameValueCollection outgoing)
+        {
+            string[] ruleValues = outgoing.GetValues("Host");
+            outgoing.Remove("Host");
+            if (ruleValues != null)
+            {
+                for (int i = ruleValues.Length - 1; i >= 0; i--)
+                {
+                    string value = CleanHostValue(ruleValues[i]);
+                    if (value != null) return value;
+                }
+            }
+
+            return endpoint.PreserveHost ? ClientHostHeader(ctx) : null;
+        }
+
+        // The client's Host header as received (HTTP/2 and HTTP/3 carry it as :authority), or null when the request
+        // has none.
+        private static string ClientHostHeader(HttpContextBase ctx)
+        {
+            string host = CleanHostValue(ctx.Request.Headers?.Get("Host"));
+            if (host == null) host = CleanHostValue(ctx.Request.Headers?.Get(":authority"));
+
+            // Watson carries an HTTP/2 or HTTP/3 :authority in the request URL rather than as a header. The URL as
+            // built keeps the authority as sent (with or without a port); Url.Port alone would add a default port.
+            string full = ctx.Request.Url?.Full;
+            if (host == null && !String.IsNullOrEmpty(full))
+            {
+                int start = full.IndexOf("://", StringComparison.Ordinal);
+                if (start >= 0)
+                {
+                    start += 3;
+                    int end = full.IndexOfAny(new char[] { '/', '?', '#' }, start);
+                    host = CleanHostValue(end < 0 ? full.Substring(start) : full.Substring(start, end - start));
+                }
+            }
+
+            if (host == null && !String.IsNullOrEmpty(ctx.Request.Url?.Host))
+            {
+                string name = ctx.Request.Url.Host.Contains(':') && !ctx.Request.Url.Host.StartsWith("[", StringComparison.Ordinal)
+                    ? "[" + ctx.Request.Url.Host + "]"
+                    : ctx.Request.Url.Host;
+                host = ctx.Request.Url.Port is int urlPort && urlPort > 0 ? name + ":" + urlPort.ToString(CultureInfo.InvariantCulture) : name;
+            }
+
+            return host;
+        }
+
+        private static string CleanHostValue(string value)
+        {
+            if (String.IsNullOrWhiteSpace(value)) return null;
+            value = value.Replace("\r", "").Replace("\n", "").Trim();
+            return value.Length > 0 ? value : null;
         }
 
         private static string ForwardedHostValue(RequestFacts facts)
@@ -1495,6 +1753,8 @@
                 facts.OriginId = origin.Identifier;
                 lastOrigin = origin.Identifier;
                 RecordSelectionTelemetry(endpoint, origin, selection, attempt, endpoint.Affinity.Cookie.Enabled, cookieResult);
+                if (attempt == 0) CountAffinity(facts, endpoint, origin, null, cookieOrigin);
+                if (attempt > 0) CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.Retries, facts, endpoint.Identifier, OriginKey(origin));
 
                 if (captureContext != null)
                 {
@@ -1503,12 +1763,14 @@
                 }
 
                 NameValueCollection headers = BuildOutgoingHeaders(ctx, endpoint, facts, authContext, requestGuid);
+                // The tunnel makes its own TLS connection with the origin's server name, so only Host changes here.
+                string hostOverride = OriginHostOverride(ctx, endpoint, headers);
                 headers.Remove("Host");
                 headers.Remove("Upgrade");
                 headers.Remove("Connection");
                 headers.Remove("Content-Length");
                 NameValueCollection head = new NameValueCollection(StringComparer.InvariantCultureIgnoreCase);
-                head.Add("Host", OriginTls.HostHeader(origin) ?? origin.Hostname + ":" + origin.Port.ToString(CultureInfo.InvariantCulture));
+                head.Add("Host", hostOverride ?? OriginTls.HostHeader(origin) ?? origin.Hostname + ":" + origin.Port.ToString(CultureInfo.InvariantCulture));
                 head.Add("Upgrade", "websocket");
                 head.Add("Connection", "Upgrade");
                 head.Add(headers);
@@ -1520,7 +1782,7 @@
                 NameValueCollection extra = new NameValueCollection(StringComparer.InvariantCultureIgnoreCase);
                 extra.Add(Constants.OriginServerHeader, origin.Identifier);
                 extra.Add(Constants.RequestIdHeader, requestGuid.ToString());
-                bool issuesCookie = endpoint.Affinity.Cookie.Enabled && !String.Equals(cookieOrigin, origin.Identifier, StringComparison.Ordinal);
+                bool issuesCookie = endpoint.Affinity.Cookie.Enabled && !origin.IsDraining && !String.Equals(cookieOrigin, origin.Identifier, StringComparison.Ordinal);
                 if (issuesCookie)
                     extra.Add("Set-Cookie", AffinityCookieCodec.BuildSetCookie(endpoint.Affinity.Cookie, CookieCodec().Encode(endpoint.Identifier, origin.Identifier), facts.Scheme == "https"));
                 HeaderRuleApplier.Apply(endpoint.HeaderRules, HeaderRulePhaseEnum.Response, extra, facts);
@@ -1531,6 +1793,7 @@
                 TunnelOptions options = new TunnelOptions
                 {
                     Hostname = origin.Hostname,
+                    ConnectAddress = origin.Address,
                     Port = origin.Port,
                     Ssl = origin.Ssl,
                     Tls = origin.Connection?.Tls,
@@ -1546,13 +1809,20 @@
                 // upgraded tunnel is counted (and shown as active) while it runs, not when it closes.
                 string originId = origin.Identifier;
                 long upgradedAt = 0;
+                Switchboard.Core.Analytics.AnalyticsOpenCell tunnelCell = null;
                 options.OnResponseStarted = status =>
                 {
+                    long headersAt = Stopwatch.GetTimestamp();
+                    facts.AnalyticsMarks.OriginHeadersTicks = headersAt;
+                    facts.AnalyticsMarks.FirstByteTicks = headersAt;
                     if (status == 101)
                     {
                         upgradedAt = Stopwatch.GetTimestamp();
                         SwitchboardTelemetry.RecordWebSocketConnection(endpointId, originId, TelemetryLabels.WebSocketResult.Upgraded);
                         SwitchboardTelemetry.RecordWebSocketActive(endpointId, originId, 1);
+                        tunnelCell = _Analytics?.WebSocketTunnels.Cell(facts.ListenerId, endpointId);
+                        tunnelCell?.Open();
+                        Interlocked.Increment(ref _WebSocketTunnelsOpen);
                     }
                     else
                     {
@@ -1566,6 +1836,8 @@
                 Interlocked.Increment(ref origin.ActiveRequests);
                 TunnelResult result;
                 Stopwatch sw = Stopwatch.StartNew();
+                facts.AnalyticsMarks.OriginSentTicks = Stopwatch.GetTimestamp();
+                facts.AnalyticsMarks.OriginHeadersTicks = 0;
                 try
                 {
                     _Logging.Debug(_Header + "tunneling websocket request " + requestGuid.ToString() + " to origin " + origin.Identifier);
@@ -1577,6 +1849,8 @@
                     if (upgradedAt != 0)
                     {
                         SwitchboardTelemetry.RecordWebSocketActive(endpointId, originId, -1);
+                        tunnelCell?.Close();
+                        Interlocked.Decrement(ref _WebSocketTunnelsOpen);
                         SwitchboardTelemetry.RecordWebSocketTunnelDuration(endpointId, Stopwatch.GetElapsedTime(upgradedAt).TotalSeconds);
                     }
                 }
@@ -1596,11 +1870,21 @@
                     ctx.Response.StatusCode = result.StatusCode;
                     ctx.Response.ResponseSent = true;
                     ctx.RouteType = WatsonWebserver.Core.Routing.RouteTypeEnum.WebSocket;
+                    facts.AnalyticsMarks.Source = Switchboard.Core.Models.Analytics.ResponseSourceEnum.Origin;
+                    facts.AnalyticsMarks.Origin = origin.Parent?.Identifier ?? origin.Identifier;
+                    facts.AnalyticsMarks.OriginProtocol = Switchboard.Core.Models.Analytics.ClientHttpVersionEnum.Http11;
+                    if (result.Upgraded) facts.AnalyticsMarks.Special = Switchboard.Core.Models.Analytics.AnalyticsProtocolEnum.WebSocket;
+                    facts.AnalyticsMarks.BytesOut = result.BytesFromOrigin;
+                    facts.AnalyticsMarks.BytesIn = result.BytesFromClient;
                     // A long-lived tunnel's duration says nothing about origin latency, so only non-upgrade
                     // responses feed passive health and latency tracking.
                     if (result.Upgraded) SwitchboardTelemetry.RecordOriginRequest(origin.Identifier, result.StatusCode);
-                    else RecordProxyOutcome(origin, endpoint.Identifier, result.StatusCode, true, sw.Elapsed.TotalMilliseconds);
-                    if (issuesCookie) SwitchboardTelemetry.RecordAffinityCookie(endpointId, TelemetryLabels.AffinityResult.Issued);
+                    else RecordProxyOutcome(origin, endpoint.Identifier, facts?.ListenerId, result.StatusCode, true, sw.Elapsed.TotalMilliseconds);
+                    if (issuesCookie)
+                    {
+                        SwitchboardTelemetry.RecordAffinityCookie(endpointId, TelemetryLabels.AffinityResult.Issued);
+                        CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.AffinityCookiePins, facts, endpointId, OriginKey(origin));
+                    }
 
                     if (captureContext != null)
                     {
@@ -1612,11 +1896,12 @@
                     return;
                 }
 
-                RecordProxyOutcome(origin, endpoint.Identifier, 0, false, sw.Elapsed.TotalMilliseconds);
+                RecordProxyOutcome(origin, endpoint.Identifier, facts?.ListenerId, 0, false, sw.Elapsed.TotalMilliseconds);
                 if (result.TimedOut)
                 {
                     timeoutPhase = result.FailedPhase == "connect" ? "connect" : "response_headers";
                     SwitchboardTelemetry.RecordTimeout(endpoint.Identifier, timeoutPhase);
+                    CountAnalytics(TimeoutCounter(timeoutPhase), facts, endpoint.Identifier, OriginKey(origin));
                 }
                 else
                 {
@@ -1624,7 +1909,11 @@
                 }
 
                 _Logging.Warn(_Header + "websocket " + result.FailedPhase + " to origin " + origin.Identifier + " failed: " + result.Error);
-                if (attempt < maxAttempts - 1) SwitchboardTelemetry.RecordFailover(endpoint.Identifier);
+                if (attempt < maxAttempts - 1)
+                {
+                    SwitchboardTelemetry.RecordFailover(endpoint.Identifier, origin.Identifier);
+                    CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.Failovers, facts, endpoint.Identifier, OriginKey(origin));
+                }
             }
 
             SwitchboardTelemetry.RecordWebSocketConnection(endpointId, lastOrigin, TelemetryLabels.WebSocketResult.Error);
@@ -1797,13 +2086,13 @@
             return false;
         }
 
-        private async Task GetRootRoute(HttpContextBase ctx)
+        private async Task GetRootRoute(HttpContextBase ctx, HttpListenerSettings listener)
         {
             // A configured API endpoint for GET / takes precedence over the built-in homepage, so the
             // root path can be proxied like any other route; the homepage is only a fallback.
-            if (FindApiEndpoint(ctx) != null)
+            if (FindApiEndpoint(ctx, listener) != null)
             {
-                await DefaultRoute(ctx).ConfigureAwait(false);
+                await DefaultRoute(ctx, listener).ConfigureAwait(false);
                 return;
             }
 
@@ -1812,12 +2101,12 @@
             await ctx.Response.Send(Constants.HtmlHomepage).ConfigureAwait(false);
         }
 
-        private async Task HeadRootRoute(HttpContextBase ctx)
+        private async Task HeadRootRoute(HttpContextBase ctx, HttpListenerSettings listener)
         {
             // A configured API endpoint for HEAD / takes precedence over the built-in homepage.
-            if (FindApiEndpoint(ctx) != null)
+            if (FindApiEndpoint(ctx, listener) != null)
             {
-                await DefaultRoute(ctx).ConfigureAwait(false);
+                await DefaultRoute(ctx, listener).ConfigureAwait(false);
                 return;
             }
 
@@ -1840,21 +2129,21 @@
             await ctx.Response.Send();
         }
 
-        private MatchingApiEndpoint FindApiEndpoint(HttpContextBase ctx)
+        private MatchingApiEndpoint FindApiEndpoint(HttpContextBase ctx, HttpListenerSettings listener)
         {
             // Routes without a catch-all win in configuration order; catch-all routes ({*name}) are a
             // fallback, most specific first. Host and condition tiers apply first. See RouteMatcher.
-            RequestFacts facts = BuildFacts(ctx, Guid.Empty);
+            RequestFacts facts = BuildFacts(ctx, Guid.Empty, listener);
             return RouteMatcher.FindEndpoint(_Settings.Endpoints, ctx.Request.Method.ToString(), ctx.Request.Url.RawWithoutQuery, facts);
         }
 
-        private OriginSelection FindOriginServer(ApiEndpoint endpoint, RequestFacts facts, string cookieOrigin, ISet<string> exclude)
+        private OriginSelection FindOriginServer(ApiEndpoint endpoint, RequestFacts facts, string cookieOrigin, ISet<string> exclude, string learnedOrigin = null)
         {
             if (endpoint == null) return new OriginSelection();
 
             lock (endpoint.Lock)
             {
-                return OriginSelector.SelectOrigin(endpoint, _Settings.Origins, facts, cookieOrigin, exclude, _Random, DateTime.UtcNow);
+                return OriginSelector.SelectOrigin(endpoint, _Settings.Origins, facts, cookieOrigin, learnedOrigin, exclude, _Random, DateTime.UtcNow);
             }
         }
 
@@ -2073,6 +2362,7 @@
                 ResponseCompressor.ApplyEncodingHeaders(headers, compression.Encoding.Value);
                 byte[] compressed = ResponseCompressor.Compress(body, compression.Encoding.Value, endpoint.Compression.Level);
                 SwitchboardTelemetry.RecordCompression(endpoint.Identifier, ResponseCompressor.Token(compression.Encoding.Value), body.Length, compressed.Length);
+                CountCompression(facts, endpoint.Identifier, body.Length, compressed.Length);
                 body = compressed;
             }
             else if (compression.SkipReason != null)
@@ -2105,13 +2395,28 @@
             }
 
             ResponseCache.CountResult(endpoint.Identifier, hit);
-            if (!isHead) SwitchboardTelemetry.RecordCacheBytesServed(endpoint.Identifier, body.Length);
+            CountCacheResult(facts, endpoint.Identifier, hit);
+            if (!isHead)
+            {
+                SwitchboardTelemetry.RecordCacheBytesServed(endpoint.Identifier, body.Length);
+                CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.CacheBytesServed, facts, endpoint.Identifier, null, body.Length);
+            }
 
             ctx.Response.StatusCode = statusCode;
             ctx.Response.ContentType = notModified ? null : entry.ContentType;
             ctx.Response.Headers = headers;
             ctx.Response.ServerSentEvents = false;
             ctx.Response.ChunkedTransfer = false;
+            if (facts != null)
+            {
+                facts.AnalyticsMarks.Source = Switchboard.Core.Models.Analytics.ResponseSourceEnum.Cache;
+                facts.AnalyticsMarks.Origin = null;
+                facts.AnalyticsMarks.OriginProtocol = null;
+                facts.AnalyticsMarks.OriginSentTicks = 0;
+                facts.AnalyticsMarks.OriginHeadersTicks = 0;
+                facts.AnalyticsMarks.BytesOut = body.Length;
+                facts.AnalyticsMarks.FirstByteTicks = Stopwatch.GetTimestamp();
+            }
             await ctx.Response.Send(body).ConfigureAwait(false);
         }
 
@@ -2150,11 +2455,12 @@
         /// <summary>
         /// Store an origin response to a cacheable GET when the HTTP caching rules allow it.
         /// </summary>
-        private async Task StoreResponseAsync(HttpContextBase ctx, ApiEndpoint endpoint, OriginServer origin, CacheRequestState cache, int statusCode, string contentType, NameValueCollection originHeaders, byte[] body, bool streamed, DateTime responseTime)
+        private async Task StoreResponseAsync(HttpContextBase ctx, RequestFacts facts, ApiEndpoint endpoint, OriginServer origin, CacheRequestState cache, int statusCode, string contentType, NameValueCollection originHeaders, byte[] body, bool streamed, DateTime responseTime)
         {
             if (streamed)
             {
                 SwitchboardTelemetry.RecordCacheNotStored(endpoint.Identifier, "streaming");
+                CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.CacheNotStored, facts, endpoint.Identifier);
                 return;
             }
 
@@ -2166,21 +2472,28 @@
             if (!decision.Storable)
             {
                 SwitchboardTelemetry.RecordCacheNotStored(endpoint.Identifier, decision.Reason);
+                CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.CacheNotStored, facts, endpoint.Identifier);
                 return;
             }
 
             CachedResponse entry = HttpCacheRules.BuildEntry(statusCode, contentType, endToEnd, body, origin.Identifier, cache.RequestTimeUtc, responseTime, decision.FreshnessSeconds);
             if (await ResponseCache.StoreAsync(cache.BaseKey, cache.Policy, ctx.Request.Headers, entry, responseTime).ConfigureAwait(false))
+            {
                 SwitchboardTelemetry.RecordCacheStore(endpoint.Identifier);
+                CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.CacheStores, facts, endpoint.Identifier);
+            }
             else
+            {
                 SwitchboardTelemetry.RecordCacheNotStored(endpoint.Identifier, "store_failed");
+                CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.CacheNotStored, facts, endpoint.Identifier);
+            }
         }
 
         /// <summary>
         /// After a successful unsafe request (POST, PUT, PATCH, DELETE, and other methods than GET, HEAD, OPTIONS, and
         /// TRACE), delete the cached responses for its URL on every caching endpoint (RFC 9111 section 4.4).
         /// </summary>
-        private async Task InvalidateAfterUnsafeRequestAsync(HttpContextBase ctx, int statusCode)
+        private async Task InvalidateAfterUnsafeRequestAsync(HttpContextBase ctx, RequestFacts facts, int statusCode)
         {
             if (ResponseCache == null) return;
             HttpMethod method = ctx.Request.Method;
@@ -2192,7 +2505,8 @@
                 if (e == null || !e.Cache.Enabled) continue;
                 try
                 {
-                    await ResponseCache.PurgeAsync(HttpCacheRules.UrlPrefix(e.Identifier, ctx.Request.Url.RawWithQuery), "invalidation").ConfigureAwait(false);
+                    int purged = await ResponseCache.PurgeAsync(HttpCacheRules.UrlPrefix(e.Identifier, ctx.Request.Url.RawWithQuery), "invalidation").ConfigureAwait(false);
+                    if (purged > 0) CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.CacheKeysPurged, facts, e.Identifier, null, purged);
                 }
                 catch (ResponseCacheStoreException ex)
                 {
@@ -2356,6 +2670,328 @@
         }
 
         /// <summary>
+        /// Write the request's analytics record (ANALYTICS.md, What is recorded) from what was noted while it ran. With
+        /// analytics off this is one volatile read; with it on, it allocates nothing once the series exists.
+        /// </summary>
+        // Count a named analytics counter of a request (ANALYTICS.md, Counters) with the request's listener.
+        private void CountAnalytics(string name, RequestFacts facts, string endpoint, string origin = null, long delta = 1)
+        {
+            Switchboard.Core.Analytics.AnalyticsRecorder recorder = _Analytics;
+            if (recorder == null || !recorder.Enabled || delta == 0) return;
+            recorder.AddCounter(new Switchboard.Core.Analytics.AnalyticsCounterKey(name, facts?.ListenerId, endpoint, null, origin), delta);
+        }
+
+        private void CountCompression(RequestFacts facts, string endpoint, long bytesIn, long bytesOut)
+        {
+            CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.ResponsesCompressed, facts, endpoint);
+            if (bytesIn > bytesOut) CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.CompressionBytesSaved, facts, endpoint, null, bytesIn - bytesOut);
+        }
+
+        private void CountCacheResult(RequestFacts facts, string endpoint, string result)
+        {
+            string name = result switch
+            {
+                TelemetryLabels.CacheResult.Hit => Switchboard.Core.Analytics.AnalyticsCounterNames.CacheHits,
+                TelemetryLabels.CacheResult.Miss => Switchboard.Core.Analytics.AnalyticsCounterNames.CacheMisses,
+                TelemetryLabels.CacheResult.Stale => Switchboard.Core.Analytics.AnalyticsCounterNames.CacheStaleHits,
+                TelemetryLabels.CacheResult.Revalidated => Switchboard.Core.Analytics.AnalyticsCounterNames.CacheRevalidations,
+                _ => null
+            };
+            if (name != null) CountAnalytics(name, facts, endpoint);
+        }
+
+        // The analytics counter of a timeout phase: connect, response_headers (first byte), or idle.
+        private static string TimeoutCounter(string phase)
+        {
+            return phase switch
+            {
+                "connect" => Switchboard.Core.Analytics.AnalyticsCounterNames.TimeoutsConnect,
+                "idle" => Switchboard.Core.Analytics.AnalyticsCounterNames.TimeoutsIdle,
+                "total" => Switchboard.Core.Analytics.AnalyticsCounterNames.TimeoutsTotal,
+                _ => Switchboard.Core.Analytics.AnalyticsCounterNames.TimeoutsFirstByte
+            };
+        }
+
+        // Whether a response headers timeout was the endpoint's overall TimeoutMs (TimeoutsTotal) rather than
+        // Timeouts.ResponseHeadersTimeoutMs (TimeoutsFirstByte): TimeoutMs is set and is the smaller of the two.
+        internal static bool IsEndpointTimeout(ApiEndpoint endpoint)
+        {
+            if (endpoint == null || endpoint.TimeoutMs <= 0) return false;
+            int headers = endpoint.Timeouts.ResponseHeadersTimeoutMs;
+            return headers <= 0 || endpoint.TimeoutMs <= headers;
+        }
+
+        // Affinity counters of a request's first selection (ANALYTICS.md, Counters). A request carrying a pin (a learned
+        // entry, else a verified affinity cookie) that went to the pinned origin is a hit; one that went elsewhere is a
+        // miss, counted against the pinned origin, and also a pin moved by a drain when that origin is draining (its
+        // Affinity.DrainTimeoutMs has passed, or it would have been kept). Requests without a pin count nothing.
+        private void CountAffinity(RequestFacts facts, ApiEndpoint endpoint, OriginServer selected, string learnedOrigin, string cookieOrigin)
+        {
+            Switchboard.Core.Analytics.AnalyticsRecorder recorder = _Analytics;
+            if (recorder == null || !recorder.Enabled) return;
+            string pinned = !String.IsNullOrEmpty(learnedOrigin) ? learnedOrigin : cookieOrigin;
+            if (String.IsNullOrEmpty(pinned)) return;
+            if (selected != null
+                && (String.Equals(selected.Identifier, learnedOrigin, StringComparison.Ordinal) || String.Equals(selected.Identifier, cookieOrigin, StringComparison.Ordinal)))
+            {
+                CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.AffinityHits, facts, endpoint.Identifier, OriginKey(selected));
+                return;
+            }
+
+            OriginServer pinnedOrigin = FindRuntimeOrigin(pinned);
+            string key = pinnedOrigin != null ? OriginKey(pinnedOrigin) : pinned;
+            CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.AffinityMisses, facts, endpoint.Identifier, key);
+            if (pinnedOrigin != null && pinnedOrigin.IsDraining)
+                CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.AffinityPinsMovedByDrain, facts, endpoint.Identifier, key);
+        }
+
+        // The runtime origin (or DNS instance) with an identifier, or null. Only on the affinity miss path.
+        private OriginServer FindRuntimeOrigin(string identifier)
+        {
+            List<OriginServer> origins = _Settings.Origins;
+            if (origins == null || String.IsNullOrEmpty(identifier)) return null;
+            try
+            {
+                foreach (OriginServer origin in origins)
+                {
+                    if (origin == null) continue;
+                    if (String.Equals(origin.Identifier, identifier, StringComparison.Ordinal)) return origin;
+                    foreach (OriginServer instance in origin.Instances)
+                        if (instance != null && String.Equals(instance.Identifier, identifier, StringComparison.Ordinal)) return instance;
+                }
+            }
+            catch (InvalidOperationException)
+            {
+                // The list changed under a reload; the miss is still counted against the identifier.
+            }
+            return null;
+        }
+
+        // An origin's analytics identifier: a DNS instance rolls up to its origin.
+        private static string OriginKey(OriginServer origin)
+        {
+            return origin == null ? null : (origin.Parent?.Identifier ?? origin.Identifier);
+        }
+
+        private void RecordAnalytics(HttpContextBase ctx, RequestFacts facts, ApiEndpoint endpoint)
+        {
+            if (facts != null && facts.AnalyticsMarks.SseCell != null)
+            {
+                facts.AnalyticsMarks.SseCell.Close();
+                facts.AnalyticsMarks.SseCell = null;
+            }
+            if (facts != null && facts.AnalyticsMarks.InFlightCell != null)
+            {
+                facts.AnalyticsMarks.InFlightCell.Close();
+                facts.AnalyticsMarks.InFlightCell = null;
+            }
+            Switchboard.Core.Analytics.AnalyticsRecorder recorder = _Analytics;
+            if (recorder == null || !recorder.Enabled || facts == null) return;
+            try
+            {
+                if (recorder.PathFilter.IsExcluded(ctx.Request.Url?.RawWithoutQuery)) return;
+
+                long end = Stopwatch.GetTimestamp();
+                Switchboard.Core.Analytics.AnalyticsRequestMarks m = facts.AnalyticsMarks;
+                long totalUs = Switchboard.Core.Analytics.AnalyticsRecorder.TicksToMicroseconds(end - m.StartTicks);
+                long ttfbUs = Switchboard.Core.Analytics.AnalyticsRecorder.TicksToMicroseconds((m.FirstByteTicks != 0 ? m.FirstByteTicks : end) - m.StartTicks);
+                long originUs = m.OriginSentTicks != 0 && m.OriginHeadersTicks >= m.OriginSentTicks
+                    ? Switchboard.Core.Analytics.AnalyticsRecorder.TicksToMicroseconds(m.OriginHeadersTicks - m.OriginSentTicks)
+                    : -1;
+
+                Switchboard.Core.Models.Analytics.AnalyticsProtocolEnum? special = m.Special;
+                if (special == null && Switchboard.Core.Analytics.AnalyticsClassifier.IsGrpc(ctx.Request.ContentType))
+                    special = Switchboard.Core.Models.Analytics.AnalyticsProtocolEnum.Grpc;
+                bool upgraded = special == Switchboard.Core.Models.Analytics.AnalyticsProtocolEnum.WebSocket;
+                long overheadUs = originUs >= 0 && !upgraded ? Math.Max(0, ttfbUs - originUs) : -1;
+
+                Switchboard.Core.Models.Analytics.ClientHttpVersionEnum client = Switchboard.Core.Analytics.AnalyticsClassifier.ClientVersion(ctx.Request.ProtocolVersion);
+                int status = ctx.Response.StatusCode;
+                Switchboard.Core.Models.Analytics.ResponseSourceEnum source = m.Source
+                    ?? (m.Origin != null ? Switchboard.Core.Models.Analytics.ResponseSourceEnum.Origin : Switchboard.Core.Models.Analytics.ResponseSourceEnum.NoOrigin);
+                bool fromOrigin = source == Switchboard.Core.Models.Analytics.ResponseSourceEnum.Origin;
+                // A response sent without CORS headers to a disallowed Origin is a CORS rejection, unless Switchboard
+                // refused the request for another reason first (that source is kept).
+                if (m.CorsRejected
+                    && (fromOrigin || source == Switchboard.Core.Models.Analytics.ResponseSourceEnum.Cache))
+                    source = Switchboard.Core.Models.Analytics.ResponseSourceEnum.Cors;
+
+                Switchboard.Core.Analytics.AnalyticsSeriesKey key = new Switchboard.Core.Analytics.AnalyticsSeriesKey(
+                    facts.ListenerId,
+                    Switchboard.Core.Analytics.AnalyticsClassifier.Protocol(client, special),
+                    client,
+                    endpoint?.Identifier ?? Switchboard.Core.Analytics.AnalyticsSeriesKey.None,
+                    null,
+                    m.Origin ?? Switchboard.Core.Analytics.AnalyticsSeriesKey.None,
+                    fromOrigin ? m.OriginProtocol : null,
+                    Switchboard.Core.Analytics.AnalyticsClassifier.StatusClass(status),
+                    status,
+                    source,
+                    null);
+
+                long bytesIn = m.BytesIn >= 0 ? m.BytesIn : Math.Max(0, ctx.Request.ContentLength);
+                long bytesOut = m.BytesOut >= 0 ? m.BytesOut : Math.Max(0, ctx.Response.ContentLength);
+                recorder.Record(key, totalUs, ttfbUs, originUs, overheadUs, bytesIn, bytesOut, m.Concurrent);
+
+                string endpointId = endpoint?.Identifier ?? Switchboard.Core.Analytics.AnalyticsSeriesKey.None;
+                Switchboard.Core.Models.Analytics.StatusClassEnum statusClass = key.StatusClass;
+                if (m.GrpcStatus >= 0)
+                {
+                    recorder.AddDimension(new Switchboard.Core.Analytics.AnalyticsCounterKey(
+                        Switchboard.Core.Analytics.AnalyticsDimensionKinds.GrpcStatus, facts.ListenerId, endpointId, null, null, GrpcStatusName(m.GrpcStatus)),
+                        Switchboard.Core.Analytics.AnalyticsClassifier.GrpcStatusClass(m.GrpcStatus));
+                }
+                if (status >= 100 && status < _StatusCodeValues.Length)
+                {
+                    recorder.AddDimension(new Switchboard.Core.Analytics.AnalyticsCounterKey(
+                        Switchboard.Core.Analytics.AnalyticsDimensionKinds.StatusCode, facts.ListenerId, endpointId, null, null, _StatusCodeValues[status]), statusClass);
+                }
+                recorder.AddSketch(Switchboard.Core.Analytics.AnalyticsDimensionKinds.Host, facts.ListenerId, endpointId, facts.Host, statusClass);
+                if (recorder.CaptureClients)
+                {
+                    recorder.AddSketch(Switchboard.Core.Analytics.AnalyticsDimensionKinds.ClientIp, facts.ListenerId, endpointId, facts.ClientIp, statusClass);
+                    recorder.AddSketch(Switchboard.Core.Analytics.AnalyticsDimensionKinds.UserAgent, facts.ListenerId, endpointId, Switchboard.Core.Analytics.AnalyticsClassifier.UserAgentProduct(ctx.Request.Useragent), statusClass);
+                    recorder.AddSketch(Switchboard.Core.Analytics.AnalyticsDimensionKinds.Credential, facts.ListenerId, endpointId, facts.Identity, statusClass);
+                }
+
+                long largeBody = recorder.LargeBodyThresholdBytes;
+                if (bytesIn >= largeBody) CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.LargeRequestBodies, facts, endpointId);
+                if (bytesOut >= largeBody) CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.LargeResponseBodies, facts, endpointId);
+
+                double totalMs = totalUs / 1000.0;
+                if (recorder.IsSlow(totalMs))
+                {
+                    Switchboard.Core.Models.Analytics.SlowRequest slow = new Switchboard.Core.Models.Analytics.SlowRequest
+                    {
+                        InstanceId = _AnalyticsInstanceId ?? "",
+                        CreatedUtc = DateTime.UtcNow.AddTicks(-(long)(totalUs * 10)),
+                        ListenerId = facts.ListenerId ?? "",
+                        Protocol = key.Protocol,
+                        ClientHttpVersion = client,
+                        EndpointIdentifier = endpoint?.Identifier,
+                        OriginIdentifier = m.Origin,
+                        OriginProtocol = fromOrigin ? m.OriginProtocol : null,
+                        HttpMethod = ctx.Request.Method.ToString(),
+                        Path = ctx.Request.Url?.RawWithoutQuery,
+                        StatusCode = status,
+                        StatusClass = key.StatusClass,
+                        Source = source,
+                        GrpcStatus = m.GrpcStatus >= 0 ? GrpcStatusName(m.GrpcStatus) : null,
+                        TtfbMs = ttfbUs / 1000.0,
+                        OriginMs = originUs >= 0 ? originUs / 1000.0 : null,
+                        TotalMs = totalMs,
+                        BytesIn = bytesIn,
+                        BytesOut = bytesOut,
+                        ClientIp = facts.ClientIp,
+                        RequestId = Guid.TryParse(facts.RequestId, out Guid requestId) ? requestId : null
+                    };
+                    recorder.AddSlowRequest(slow, DateTime.UtcNow);
+                }
+            }
+            catch (Exception e)
+            {
+                // Analytics never fails a request.
+                _Logging.Debug(_Header + "analytics record skipped: " + e.GetType().Name + ": " + e.Message);
+            }
+        }
+
+        /// <summary>
+        /// Note an origin's response headers for the analytics record, and record the origin pool wait (the
+        /// <c>MaxParallelRequests</c> wait plus the handler's connection queue time) and whether the request opened a
+        /// new origin connection.
+        /// </summary>
+        private void NoteOriginResponse(RequestFacts facts, OriginServer origin, HttpResponseMessage resp, long sentTicks, long poolWaitTicks)
+        {
+            facts.AnalyticsMarks.OriginSentTicks = sentTicks;
+            facts.AnalyticsMarks.OriginHeadersTicks = Stopwatch.GetTimestamp();
+            string originId = origin.Parent?.Identifier ?? origin.Identifier;
+            Switchboard.Core.Models.Analytics.ClientHttpVersionEnum version = Switchboard.Core.Analytics.AnalyticsClassifier.OriginVersion(resp.Version);
+            facts.AnalyticsMarks.Origin = originId;
+            facts.AnalyticsMarks.OriginProtocol = version;
+            facts.AnalyticsMarks.Source = Switchboard.Core.Models.Analytics.ResponseSourceEnum.Origin;
+            facts.AnalyticsMarks.Special = IsEventStream(resp.Content?.Headers.ContentType?.MediaType)
+                ? Switchboard.Core.Models.Analytics.AnalyticsProtocolEnum.Sse
+                : (Switchboard.Core.Models.Analytics.AnalyticsProtocolEnum?)null;
+            if (facts.AnalyticsMarks.Special == Switchboard.Core.Models.Analytics.AnalyticsProtocolEnum.Sse && facts.AnalyticsMarks.SseCell == null && _Analytics != null)
+            {
+                facts.AnalyticsMarks.SseCell = _Analytics.SseStreams.Cell(facts.ListenerId, facts.EndpointId);
+                facts.AnalyticsMarks.SseCell.Open();
+            }
+
+            Switchboard.Core.Analytics.AnalyticsRecorder recorder = _Analytics;
+            if (recorder == null || !recorder.Enabled) return;
+            string versionName = version == Switchboard.Core.Models.Analytics.ClientHttpVersionEnum.Http3
+                ? nameof(Switchboard.Core.Models.Analytics.ClientHttpVersionEnum.Http3)
+                : version == Switchboard.Core.Models.Analytics.ClientHttpVersionEnum.Http2
+                    ? nameof(Switchboard.Core.Models.Analytics.ClientHttpVersionEnum.Http2)
+                    : nameof(Switchboard.Core.Models.Analytics.ClientHttpVersionEnum.Http11);
+            recorder.RecordSetup(
+                new Switchboard.Core.Analytics.AnalyticsSetupKey(Switchboard.Core.Models.Analytics.LatencyKindEnum.OriginPoolWait, null, null, originId, versionName, null, null),
+                Switchboard.Core.Analytics.AnalyticsRecorder.TicksToMicroseconds(poolWaitTicks) + facts.AnalyticsMarks.OriginQueueMicros);
+            if (version == Switchboard.Core.Models.Analytics.ClientHttpVersionEnum.Http3)
+            {
+                // QUIC connections open without a ConnectCallback, so their setup cannot be measured.
+                recorder.RecordSetupUnmeasured(new Switchboard.Core.Analytics.AnalyticsSetupKey(Switchboard.Core.Models.Analytics.LatencyKindEnum.OriginConnect, null, null, originId, null, null, null));
+                return;
+            }
+            bool opened = _HttpClients.Observer(origin).ClaimNew();
+            recorder.AddCounter(new Switchboard.Core.Analytics.AnalyticsCounterKey(
+                opened ? Switchboard.Core.Analytics.AnalyticsCounterNames.OriginConnectionsNew : Switchboard.Core.Analytics.AnalyticsCounterNames.OriginConnectionsReused,
+                null,
+                null,
+                null,
+                originId));
+        }
+
+        /// <summary>
+        /// The grpc-status of an origin response, from its trailers or, for a Trailers-Only response, its headers.
+        /// </summary>
+        /// <returns>Status, or -1 when there is none.</returns>
+        private static int ReadGrpcStatus(HttpResponseMessage resp)
+        {
+            if (resp == null) return -1;
+            IEnumerable<string> values;
+            if ((resp.TrailingHeaders != null && resp.TrailingHeaders.TryGetValues("grpc-status", out values))
+                || resp.Headers.TryGetValues("grpc-status", out values))
+            {
+                foreach (string value in values)
+                {
+                    if (Int32.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int status)) return status;
+                }
+            }
+            return -1;
+        }
+
+        private static string[] BuildStatusCodeValues()
+        {
+            string[] values = new string[600];
+            for (int i = 100; i < values.Length; i++) values[i] = i.ToString(CultureInfo.InvariantCulture);
+            return values;
+        }
+
+        // The gRPC status names (ANALYTICS.md, groupBy=grpcStatus), indexed by code.
+        private static string[] BuildGrpcStatusValues()
+        {
+            return new string[]
+            {
+                "OK", "CANCELLED", "UNKNOWN", "INVALID_ARGUMENT", "DEADLINE_EXCEEDED", "NOT_FOUND", "ALREADY_EXISTS",
+                "PERMISSION_DENIED", "RESOURCE_EXHAUSTED", "FAILED_PRECONDITION", "ABORTED", "OUT_OF_RANGE", "UNIMPLEMENTED",
+                "INTERNAL", "UNAVAILABLE", "DATA_LOSS", "UNAUTHENTICATED"
+            };
+        }
+
+        /// <summary>
+        /// The name of a gRPC status code (<c>OK</c> ... <c>UNAUTHENTICATED</c>), or the number as text for a code past
+        /// the known ones.
+        /// </summary>
+        /// <param name="code">Status code, 0 or more.</param>
+        /// <returns>Name.</returns>
+        internal static string GrpcStatusName(int code)
+        {
+            return code >= 0 && code < _GrpcStatusValues.Length ? _GrpcStatusValues[code] : code.ToString(CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>
         /// Copy an origin's response trailers (gRPC's grpc-status and grpc-message among them) to the client
         /// response. The web server sends them after the body when the client protocol allows trailers (HTTP/2,
         /// HTTP/3). Only valid once the origin body has been read to the end.
@@ -2396,19 +3032,56 @@
         // Record a proxied-request outcome onto the origin for passive health checking and latency-aware
         // load balancing. A null response or a 5xx status is a failure; enough consecutive failures ejects
         // the origin from routing for its ejection window. Successful latencies feed the EWMA.
-        private void RecordProxyOutcome(OriginServer origin, string endpointId, int statusCode, bool hadResponse, double latencyMs, string protocol = "1.1")
+        private void RecordHttp3Downgrade(OriginServer origin)
+        {
+            SwitchboardTelemetry.RecordOriginHttp3Downgrade(origin.Identifier);
+            _Analytics?.AddCounter(new Switchboard.Core.Analytics.AnalyticsCounterKey(Switchboard.Core.Analytics.AnalyticsCounterNames.Http3Downgrades, null, null, null, OriginKey(origin)));
+            long now = DateTime.UtcNow.Ticks;
+            long last = _Http3DowngradeWarningTicks.GetOrAdd(origin.Identifier, 0);
+            if (now - last < TimeSpan.TicksPerHour) return;
+            if (!_Http3DowngradeWarningTicks.TryUpdate(origin.Identifier, now, last)) return;
+            _Logging.Warn(_Header + "origin " + origin.Identifier + " uses HTTP/3, but requests whose Host names another server than "
+                + OriginTls.ServerName(origin) + " (PreserveHost or a Host header rule) are sent over HTTP/2"
+                + (origin.Connection.ProtocolFallback ? " or HTTP/1.1" : "")
+                + ", so that TLS keeps the origin's own name (.NET takes the QUIC server name from the Host header);"
+                + " counted in switchboard_origin_http3_downgrades_total, warned at most once an hour per origin");
+        }
+
+        /// <summary>
+        /// Count a request the origin answered with a lower HTTP version than was asked for (the version policy let
+        /// ALPN or the handler fall back, for example HTTP/2 to HTTP/1.1 or HTTP/3 to HTTP/2).
+        /// </summary>
+        private void CountProtocolFallback(OriginServer origin, Version requested, Version negotiated)
+        {
+            if (!IsProtocolFallback(requested, negotiated)) return;
+            _Analytics?.AddCounter(new Switchboard.Core.Analytics.AnalyticsCounterKey(Switchboard.Core.Analytics.AnalyticsCounterNames.ProtocolFallbacks, null, null, null, OriginKey(origin)));
+        }
+
+        /// <summary>
+        /// Whether a response's HTTP version is lower than the version requested (a protocol fallback). HTTP/1.0 and
+        /// HTTP/1.1 count as the same version.
+        /// </summary>
+        /// <param name="requested">Version asked for; null is never a fallback.</param>
+        /// <param name="negotiated">Version of the response; null is never a fallback.</param>
+        /// <returns>True when the major version is lower.</returns>
+        internal static bool IsProtocolFallback(Version requested, Version negotiated)
+        {
+            if (requested == null || negotiated == null) return false;
+            return negotiated.Major < requested.Major;
+        }
+
+        private void RecordProxyOutcome(OriginServer origin, string endpointId, string listenerId, int statusCode, bool hadResponse, double latencyMs, string protocol = "1.1")
         {
             bool failure = !hadResponse || statusCode >= 500;
             bool ejectedNow = false;
+            bool backedOff = false;
+            int ejectionMs = 0;
             DateTime now = DateTime.UtcNow;
 
-            lock (origin.Lock)
+            if (!failure)
             {
-                if (!failure)
+                lock (origin.Lock)
                 {
-                    origin.ConsecutiveProxyFailures = 0;
-                    origin.EjectedUntilUtc = null;
-
                     if (!origin.HasLatencySample)
                     {
                         origin.EwmaLatencyMs = latencyMs;
@@ -2419,28 +3092,50 @@
                         origin.EwmaLatencyMs = (_EwmaSmoothingFactor * latencyMs) + ((1.0 - _EwmaSmoothingFactor) * origin.EwmaLatencyMs);
                     }
                 }
-                else
-                {
-                    origin.ConsecutiveProxyFailures++;
-                    if (origin.MaxFailures > 0 && origin.ConsecutiveProxyFailures >= origin.MaxFailures)
-                    {
-                        origin.EjectedUntilUtc = now.AddMilliseconds(origin.EjectionDurationMs);
-                        origin.ConsecutiveProxyFailures = 0;
-                        ejectedNow = true;
-                        _Logging.Warn(_Header + "origin " + origin.Identifier + " ejected from routing for " + origin.EjectionDurationMs + "ms after " + origin.MaxFailures + " consecutive failures");
-                    }
-                }
+            }
+
+            // Passive ejection belongs to the state owner: the HealthFrom source, or the origin itself. A follower's
+            // failures count against its source, and ejecting the source takes every follower out of rotation.
+            OriginServer owner = origin.StateOwner;
+            // An origin ejected again within EjectionBackoffWindowMs of returning is ejected for longer (PassiveEjection).
+            lock (owner.Lock)
+            {
+                ejectedNow = PassiveEjection.RecordOutcome(owner, failure, now, out ejectionMs, out backedOff);
+            }
+
+            if (ejectedNow)
+            {
+                _Logging.Warn(_Header + "origin " + owner.Identifier + " ejected from routing for " + ejectionMs + "ms after " + owner.MaxFailures + " consecutive failures"
+                    + (backedOff ? " (backoff: ejected again within " + owner.EjectionBackoffWindowMs + "ms of returning)" : "")
+                    + (ReferenceEquals(owner, origin) ? "" : " (last failure on follower " + origin.Identifier + ")"));
             }
 
             // Emit telemetry outside the origin lock. When there was no response (null), the origin request
             // still counts, tagged with code 0.
             SwitchboardTelemetry.RecordOriginRequest(origin.Identifier, statusCode, hadResponse ? protocol : "unknown");
-            SwitchboardTelemetry.RecordDuration(endpointId, origin.Identifier, latencyMs / 1000.0);
-            if (ejectedNow) SwitchboardTelemetry.RecordEjection(origin.Identifier);
+            SwitchboardTelemetry.RecordDuration(endpointId, origin.Identifier, latencyMs / 1000.0, SwitchboardTelemetry.ListenerLabel(listenerId));
+            if (ejectedNow)
+            {
+                SwitchboardTelemetry.RecordEjection(owner.Identifier);
+                _Analytics?.AddCounter(new Switchboard.Core.Analytics.AnalyticsCounterKey(Switchboard.Core.Analytics.AnalyticsCounterNames.Ejections, null, null, null, OriginKey(owner)));
+            }
+            if (backedOff)
+            {
+                SwitchboardTelemetry.RecordEjectionBackoff(owner.Identifier);
+                _Analytics?.AddCounter(new Switchboard.Core.Analytics.AnalyticsCounterKey(Switchboard.Core.Analytics.AnalyticsCounterNames.BackoffDoublings, null, null, null, OriginKey(owner)));
+            }
         }
 
         // Start a gateway span, continuing the client's trace when an inbound W3C traceparent is present.
         // Returns null when no tracing provider is listening, in which case the caller records nothing.
+        private static Activity StartGatewayActivity(HttpContextBase ctx, string name, string listenerId)
+        {
+            if (!SwitchboardTelemetry.ActivitySource.HasListeners()) return null;
+            Activity activity = StartGatewayActivity(ctx, name);
+            if (activity != null && !String.IsNullOrEmpty(listenerId)) activity.SetTag(SwitchboardTelemetry.ListenerIdAttribute, listenerId);
+            return activity;
+        }
+
         private static Activity StartGatewayActivity(HttpContextBase ctx, string name)
         {
             if (!SwitchboardTelemetry.ActivitySource.HasListeners()) return null;
@@ -2460,6 +3155,7 @@
         // Start the per-proxy-attempt span with the routing and policy context that explains the attempt.
         private static Activity StartProxyActivity(
             HttpContextBase ctx,
+            string listenerId,
             ApiEndpoint endpoint,
             string originId,
             string method,
@@ -2467,12 +3163,13 @@
             int attempt,
             PinningRule pinningRule)
         {
-            Activity activity = StartGatewayActivity(ctx, "proxy " + endpoint.Identifier);
+            Activity activity = StartGatewayActivity(ctx, "proxy " + endpoint.Identifier, listenerId);
 
             if (activity != null)
             {
                 activity.SetTag("switchboard.endpoint", endpoint.Identifier);
                 activity.SetTag("switchboard.origin", originId);
+                SwitchboardTelemetry.TagOriginLabels(activity, originId);
                 activity.SetTag("http.request.method", method);
                 activity.SetTag("http.route", endpoint.Identifier);
                 activity.SetTag("switchboard.attempt", attempt + 1);
@@ -2502,6 +3199,21 @@
             }
         }
 
+        // The management port as text when an unmatched path is one the management listener serves (its base path, the
+        // OpenAPI document, Swagger UI) and the management API is on; null otherwise.
+        private string ManagementPortFor(string path)
+        {
+            ManagementSettings management = _Settings.Management;
+            if (management == null || !management.Enable || String.IsNullOrEmpty(path)) return null;
+
+            string basePath = management.BasePath;
+            bool managementPath = path.StartsWith(basePath, StringComparison.OrdinalIgnoreCase)
+                || String.Equals(path, basePath.TrimEnd('/'), StringComparison.OrdinalIgnoreCase)
+                || String.Equals(path, "/openapi.json", StringComparison.OrdinalIgnoreCase)
+                || path.StartsWith("/swagger", StringComparison.OrdinalIgnoreCase);
+            return managementPath ? management.Port.ToString(CultureInfo.InvariantCulture) : null;
+        }
+
         // Work out why no endpoint matched, for the bounded no-match reason. Runs only on the miss path.
         // FindEndpoint already tried every host/condition tier, so a path-matching endpoint whose host matches
         // must have been excluded by its match conditions.
@@ -2516,6 +3228,7 @@
                 foreach (ApiEndpoint ep in endpoints)
                 {
                     if (ep == null) continue;
+                    if (!ep.ServesListener(facts?.ListenerId)) continue;
                     single[0] = ep;
                     if (RouteMatcher.FindEndpoint(single, method, path) == null) continue;
                     pathMatched = true;
@@ -2599,7 +3312,7 @@
             CancellationTokenSource headersCts = CancellationTokenSource.CreateLinkedTokenSource(clientToken);
             CancellationTokenSource idleCts = ep.Timeouts.IdleTimeoutMs > 0 ? CancellationTokenSource.CreateLinkedTokenSource(clientToken) : null;
 
-            using (Activity activity = StartProxyActivity(ctx, ep, origin.Identifier, ctx.Request.Method.ToString(), authResult, attempt, pinningRule))
+            using (Activity activity = StartProxyActivity(ctx, facts?.ListenerId, ep, origin.Identifier, ctx.Request.Method.ToString(), authResult, attempt, pinningRule))
             using (Timestamp ts = new Timestamp())
             {
                 try
@@ -2624,7 +3337,9 @@
 
                     #region Enter-Semaphore
 
+                    long poolWaitStart = Stopwatch.GetTimestamp();
                     await origin.Semaphore.WaitAsync(clientToken).ConfigureAwait(false);
+                    long poolWaitTicks = Stopwatch.GetTimestamp() - poolWaitStart;
                     enteredSemaphore = true;
                     Interlocked.Increment(ref origin.ActiveRequests);
                     Interlocked.Decrement(ref origin.PendingRequests);
@@ -2749,6 +3464,7 @@
                         #region Request-Headers
 
                         NameValueCollection outgoing = BuildOutgoingHeaders(ctx, ep, facts, authResult, requestGuid);
+                        string hostOverride = OriginHostOverride(ctx, ep, outgoing);
                         if (state.Cache != null && !state.Cache.Bypass) ApplyCacheConditionals(outgoing, state.Cache);
                         foreach (string key in outgoing.AllKeys)
                         {
@@ -2786,10 +3502,33 @@
                         if (clientTe != null && clientTe.IndexOf("trailers", StringComparison.OrdinalIgnoreCase) >= 0)
                             req.Headers.TryAddWithoutValidation("TE", "trailers");
 
-                        // The handler takes the TLS server name from the Host header, so a configured server name is
-                        // sent as both.
-                        string tlsHost = OriginTls.HostHeader(origin);
-                        if (tlsHost != null) req.Headers.Host = tlsHost;
+                        if (hostOverride == null)
+                        {
+                            // The handler takes the TLS server name from the Host header, so a configured server name is
+                            // sent as both.
+                            string tlsHost = OriginTls.HostHeader(origin);
+                            if (tlsHost != null) req.Headers.Host = tlsHost;
+                        }
+                        else
+                        {
+                            req.Headers.TryAddWithoutValidation("Host", hostOverride);
+                            if (String.Equals(originUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
+                                && !OriginTls.HostNamesServer(origin, hostOverride))
+                            {
+                                // The handler would take SNI and the certificate check from this Host, so the TLS
+                                // connection is made by OriginHttpClientCache.GetOwnTls with the origin's own server
+                                // name and handed to the handler, which keeps the https URI (HTTP/2 sends :scheme
+                                // https). HTTP/2 and the HTTP/1.1 fallback are negotiated with ALPN on that
+                                // connection. HTTP/3 cannot be sent this way: the handler makes QUIC connections
+                                // itself, with no callback, and takes their server name (and :authority) from the
+                                // Host header, so it becomes HTTP/2. A Host that names the origin's own server needs
+                                // none of this and stays on the default pool, HTTP/3 included.
+                                client = _HttpClients.GetOwnTls(origin, ep.Timeouts.ConnectTimeoutMs);
+                                if (OriginProtocolSelector.FitOwnTls(req)) RecordHttp3Downgrade(origin);
+                                requestVersion = req.Version;
+                                versionPolicy = req.VersionPolicy;
+                            }
+                        }
 
                         #endregion
 
@@ -2819,10 +3558,27 @@
 
                         _Logging.Debug(_Header + "request transfer encoding: " + ctx.Request.Headers.Get("Transfer-Encoding") + ", chunked: " + ctx.Request.ChunkedTransfer + ", origin version " + requestVersion + " (" + versionPolicy + ")");
 
+                        long originSentTicks = Stopwatch.GetTimestamp();
+                        // Name the request for the handler's queue time (OriginQueueTimeListener), added to the pool wait.
+                        bool timeQueue = facts != null && !refreshOnly && _Analytics != null && _Analytics.Enabled;
+                        if (timeQueue)
+                        {
+                            facts.AnalyticsMarks.OriginQueueMicros = 0;
+                            Switchboard.Core.Analytics.OriginQueueTimeListener.Request.Value = facts;
+                        }
                         try
                         {
-                            resp = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, sendToken).ConfigureAwait(false);
+                            try
+                            {
+                                resp = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, sendToken).ConfigureAwait(false);
+                            }
+                            finally
+                            {
+                                if (timeQueue) Switchboard.Core.Analytics.OriginQueueTimeListener.Request.Value = null;
+                            }
                             lock (timerLock) headersArrived = true;
+                            if (facts != null && !refreshOnly) NoteOriginResponse(facts, origin, resp, originSentTicks, poolWaitTicks);
+                            CountProtocolFallback(origin, requestVersion, resp.Version);
                         }
                         catch (Exception sendError) when (streamedBody == null || !streamedBody.Started)
                         {
@@ -2951,7 +3707,10 @@
                                     // The stored entry is still current: refresh it and answer with it.
                                     CachedResponse updated = HttpCacheRules.Revalidated(cs.Stale, originHeaders, cs.Policy, cs.RequestTimeUtc, responseTime);
                                     if (await ResponseCache.StoreAsync(cs.BaseKey, cs.Policy, ctx.Request.Headers, updated, responseTime).ConfigureAwait(false))
+                                    {
                                         SwitchboardTelemetry.RecordCacheStore(ep.Identifier);
+                                        CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.CacheStores, facts, ep.Identifier);
+                                    }
                                     statusCode = updated.StatusCode;
                                     originContentType = updated.ContentType;
                                     originHeaders = updated.ToHeaderCollection();
@@ -2966,9 +3725,12 @@
                                 {
                                     cacheResult = TelemetryLabels.CacheResult.Miss;
                                     if (cs.CanStore && largeResponse)
+                                    {
                                         SwitchboardTelemetry.RecordCacheNotStored(ep.Identifier, "too_large");
+                                        CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.CacheNotStored, facts, ep.Identifier);
+                                    }
                                     else if (cs.CanStore)
-                                        await StoreResponseAsync(ctx, ep, origin, cs, statusCode, originContentType, originHeaders, body, isStreamingResponse && hasBody, responseTime).ConfigureAwait(false);
+                                        await StoreResponseAsync(ctx, facts, ep, origin, cs, statusCode, originContentType, originHeaders, body, isStreamingResponse && hasBody, responseTime).ConfigureAwait(false);
                                 }
 
                                 // The client's own conditional headers were not sent to the origin (so a full response
@@ -2986,7 +3748,11 @@
                             }
 
                             // The request was counted (stale) when it was answered; the refresh is not another request.
-                            if (!refreshOnly) ResponseCache.CountResult(ep.Identifier, cacheResult);
+                            if (!refreshOnly)
+                            {
+                                ResponseCache.CountResult(ep.Identifier, cacheResult);
+                                CountCacheResult(facts, ep.Identifier, cacheResult);
+                            }
                         }
 
                         // A background refresh is done once the cache is updated; the client was answered already.
@@ -3035,6 +3801,17 @@
                         }
 
                         #endregion
+
+                        // Learned affinity: this response is the one relayed, so record the value it issues (not on a
+                        // DELETE, whose entry is removed once it has been proxied). No new entry ever names a draining
+                        // origin (D23); an existing one was already refreshed when it routed the request here.
+                        if (LearnedAffinity != null
+                            && Switchboard.Core.SharedState.LearnedAffinityService.IsEnabled(ep)
+                            && ctx.Request.Method != HttpMethod.DELETE
+                            && !origin.IsDraining)
+                        {
+                            await LearnedAffinity.LearnAsync(ep, origin.Identifier, originHeaders.Get(ep.Affinity.LearnFromResponseHeader), state.LearnedKey, state.LearnedHitOrigin).ConfigureAwait(false);
+                        }
 
                         #region Set-Headers
 
@@ -3089,53 +3866,70 @@
                         #region Send-Response
 
                         // Before the response is sent, so a client that reads it and then asks again sees fresh data.
-                        await InvalidateAfterUnsafeRequestAsync(ctx, statusCode).ConfigureAwait(false);
+                        await InvalidateAfterUnsafeRequestAsync(ctx, facts, statusCode).ConfigureAwait(false);
 
                         responseStarted = true;
+                        if (facts != null && !refreshOnly) facts.AnalyticsMarks.FirstByteTicks = Stopwatch.GetTimestamp();
                         streamed = isStreamingResponse || largeResponse;
                         relayedBytes = streamed ? 0 : body.Length;
 
                         if (relayChunked)
                         {
-                            // Relay each read as soon as it arrives: nothing is held back, and the payload is not
-                            // changed (no added newlines, no re-framing of events). The empty final chunk is sent when
-                            // the origin's body ends.
-                            using StreamingCompressor chunkCompressor = compression.Encoding.HasValue
-                                ? new StreamingCompressor(compression.Encoding.Value, ep.Compression.Level)
-                                : null;
-
-                            Stream originStream = await resp.Content.ReadAsStreamAsync(CancellationToken.None).ConfigureAwait(false);
-                            byte[] buffer = new byte[16384];
-                            while (true)
+                            if (sse) Interlocked.Increment(ref _SseStreamsOpen);
+                            // Events relayed on a server-sent event stream, counted on the bytes the client was sent.
+                            Switchboard.Core.Analytics.SseEventCounter sseEvents = default;
+                            try
                             {
-                                idleCts?.CancelAfter(ep.Timeouts.IdleTimeoutMs);
-                                int read = await originStream.ReadAsync(buffer, 0, buffer.Length, idleCts?.Token ?? clientToken).ConfigureAwait(false);
-                                if (read <= 0) break;
-                                relayedBytes += read;
+                                // Relay each read as soon as it arrives: nothing is held back, and the payload is not
+                                // changed (no added newlines, no re-framing of events). The empty final chunk is sent when
+                                // the origin's body ends.
+                                using StreamingCompressor chunkCompressor = compression.Encoding.HasValue
+                                    ? new StreamingCompressor(compression.Encoding.Value, ep.Compression.Level)
+                                    : null;
 
-                                byte[] data = new byte[read];
-                                Buffer.BlockCopy(buffer, 0, data, 0, read);
-                                if (chunkCompressor != null) data = chunkCompressor.Write(data);
-
-                                // An empty non-final chunk would end the chunked body early. A failed write means the
-                                // client is gone: stop reading, and the origin response is disposed (closing its
-                                // connection) on the way out.
-                                if (data.Length > 0 && !await ctx.Response.SendChunk(data, false, clientToken).ConfigureAwait(false))
+                                Stream originStream = await resp.Content.ReadAsStreamAsync(CancellationToken.None).ConfigureAwait(false);
+                                byte[] buffer = new byte[16384];
+                                while (true)
                                 {
-                                    clientDisconnected = true;
-                                    LogClientDisconnected(origin, ep, requestGuid, "relaying the response (" + relayedBytes + " bytes read from the origin)");
-                                    return ProxyOutcome.ClientDisconnected;
+                                    idleCts?.CancelAfter(ep.Timeouts.IdleTimeoutMs);
+                                    int read = await originStream.ReadAsync(buffer, 0, buffer.Length, idleCts?.Token ?? clientToken).ConfigureAwait(false);
+                                    if (read <= 0) break;
+                                    relayedBytes += read;
+
+                                    byte[] data = new byte[read];
+                                    Buffer.BlockCopy(buffer, 0, data, 0, read);
+                                    if (chunkCompressor != null) data = chunkCompressor.Write(data);
+
+                                    // An empty non-final chunk would end the chunked body early. A failed write means the
+                                    // client is gone: stop reading, and the origin response is disposed (closing its
+                                    // connection) on the way out.
+                                    if (data.Length > 0 && !await ctx.Response.SendChunk(data, false, clientToken).ConfigureAwait(false))
+                                    {
+                                        clientDisconnected = true;
+                                        LogClientDisconnected(origin, ep, requestGuid, "relaying the response (" + relayedBytes + " bytes read from the origin)");
+                                        return ProxyOutcome.ClientDisconnected;
+                                    }
+                                    if (sse) sseEvents.Observe(new ReadOnlySpan<byte>(buffer, 0, read));
+                                }
+
+                                byte[] finalChunk = Array.Empty<byte>();
+                                if (chunkCompressor != null)
+                                {
+                                    finalChunk = chunkCompressor.Finish();
+                                    SwitchboardTelemetry.RecordCompression(ep.Identifier, ResponseCompressor.Token(compression.Encoding.Value), chunkCompressor.BytesIn, chunkCompressor.BytesOut);
+                                    CountCompression(facts, ep.Identifier, chunkCompressor.BytesIn, chunkCompressor.BytesOut);
+                                }
+                                RelayTrailers(resp, ctx);
+                                await ctx.Response.SendChunk(finalChunk, true).ConfigureAwait(false);
+                            }
+                            finally
+                            {
+                                if (sse)
+                                {
+                                    Interlocked.Decrement(ref _SseStreamsOpen);
+                                    CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.SseEventsRelayed, facts, ep.Identifier, null, sseEvents.Events);
                                 }
                             }
-
-                            byte[] finalChunk = Array.Empty<byte>();
-                            if (chunkCompressor != null)
-                            {
-                                finalChunk = chunkCompressor.Finish();
-                                SwitchboardTelemetry.RecordCompression(ep.Identifier, ResponseCompressor.Token(compression.Encoding.Value), chunkCompressor.BytesIn, chunkCompressor.BytesOut);
-                            }
-                            RelayTrailers(resp, ctx);
-                            await ctx.Response.SendChunk(finalChunk, true).ConfigureAwait(false);
                         }
                         else if (largeResponse)
                         {
@@ -3166,6 +3960,7 @@
                         {
                             byte[] compressed = ResponseCompressor.Compress(body, compression.Encoding.Value, ep.Compression.Level);
                             SwitchboardTelemetry.RecordCompression(ep.Identifier, ResponseCompressor.Token(compression.Encoding.Value), body.Length, compressed.Length);
+                            CountCompression(facts, ep.Identifier, body.Length, compressed.Length);
                             RelayTrailers(resp, ctx);
                             await ctx.Response.Send(compressed).ConfigureAwait(false);
                         }
@@ -3199,6 +3994,7 @@
                     {
                         state.TimeoutPhase = phase;
                         SwitchboardTelemetry.RecordTimeout(ep.Identifier, phase);
+                        CountAnalytics(TimeoutCounter(phase == "response_headers" && IsEndpointTimeout(ep) ? "total" : phase), facts, ep.Identifier, OriginKey(origin));
                     }
 
                     _Logging.Warn(
@@ -3215,6 +4011,7 @@
                     {
                         state.TimeoutPhase = "connect";
                         SwitchboardTelemetry.RecordTimeout(ep.Identifier, "connect");
+                        CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.TimeoutsConnect, facts, ep.Identifier, OriginKey(origin));
                     }
 
                     _Logging.Warn(
@@ -3300,7 +4097,14 @@
                     // response is disposed. A null response or a 5xx status counts as a failure.
                     // A client that left before the origin answered says nothing about the origin.
                     if (resp != null || !clientDisconnected)
-                        RecordProxyOutcome(origin, ep.Identifier, resp != null ? (int)resp.StatusCode : 0, resp != null, (double)ts.TotalMs, resp != null ? OriginProtocolSelector.Label(resp.Version) : "unknown");
+                        RecordProxyOutcome(origin, ep.Identifier, facts?.ListenerId, resp != null ? (int)resp.StatusCode : 0, resp != null, (double)ts.TotalMs, resp != null ? OriginProtocolSelector.Label(resp.Version) : "unknown");
+
+                    if (facts != null && !refreshOnly && resp != null)
+                    {
+                        if (relayedBytes >= 0) facts.AnalyticsMarks.BytesOut = relayedBytes;
+                        int grpcStatus = ReadGrpcStatus(resp);
+                        if (grpcStatus >= 0) facts.AnalyticsMarks.GrpcStatus = grpcStatus;
+                    }
 
                     if (resp != null) resp.Dispose();
                     headersCts.Dispose();

@@ -1,4 +1,4 @@
-/* Settings — global server configuration editor. */
+/* Settings: global server configuration editor. */
 
 .settings-view {
   /* Leave room for the sticky footer. */
@@ -192,6 +192,12 @@
   font-size: var(--font-size-sm);
 }
 
+/* The renames listed in the save confirmation. */
+.settings-rename-list {
+  margin: 0 0 var(--spacing-2);
+  padding-inline-start: var(--spacing-4);
+}
+
 /* Sticky save footer. */
 .settings-footer {
   position: sticky;
@@ -232,4 +238,88 @@
   background-color: var(--color-bg-primary);
   color: var(--color-text-primary);
   box-shadow: var(--shadow-lg);
+}
+
+/* Gateway listener editor: an HTTP group and a TCP group, one fieldset per listener. */
+.settings-listener-group + .settings-listener-group {
+  margin-block-start: var(--spacing-5, 20px);
+}
+
+.settings-listener-group__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-2);
+  margin-block-end: var(--spacing-3);
+}
+
+.settings-listener-group__title {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  cursor: help;
+}
+
+.settings-listener-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3);
+}
+
+.settings-listener {
+  min-width: 0;
+  padding: var(--spacing-3) var(--spacing-4) var(--spacing-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background-color: var(--color-bg-secondary);
+}
+
+.settings-listener__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-2);
+  margin-block-end: var(--spacing-3);
+}
+
+.settings-listener__heading {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  min-width: 0;
+}
+
+.settings-listener__name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* Inline validation under a control. */
+.settings-field__errors {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--tone-danger-fg);
+  font-size: var(--font-size-xs);
+}
+
+.settings-field .form-input[aria-invalid='true'] {
+  border-color: var(--tone-danger-border);
+}
+
+/* The Settings page: what the field's data takes now, and a note when a value keeps history without a limit. */
+.settings-storage {
+  margin: var(--spacing-1) 0 0;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.settings-storage__delta--more {
+  color: var(--color-warning);
+  font-weight: 600;
 }

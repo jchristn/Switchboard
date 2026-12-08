@@ -1,15 +1,136 @@
 name: Tests
 
+# Every push to every branch, and every pull request, runs the full backend suite, the benchmark gate, and the
+# dashboard checks (BACKEND_TEST_ARCHITECTURE.md, Continuous Integration). Nothing is filtered out: a case that
+# cannot run on the runner reports itself as skipped with a reason.
 on:
   push:
-    branches: [main]
   pull_request:
-    branches: [main]
 
 jobs:
   test:
+    name: Full suite (ubuntu-latest)
     runs-on: ubuntu-latest
     timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore
+        run: dotnet restore src/Switchboard.sln
+
+      # The build compiles every project, including the Test.Xunit and Test.Nunit hosts, so a host that
+      # stops building fails the commit. The hosts are not run: they execute the same Test.Shared
+      # descriptors as Test.Automated.
+      - name: Build
+        run: dotnet build src/Switchboard.sln --configuration Debug --no-restore
+
+      # Unit, database, and integration suites through the Touchstone console runner. The Docker-backed
+      # cases (Redis, PepperX, PostgreSQL, Pebble) use the runner's Docker engine.
+      - name: Run console tests (net10.0)
+        run: dotnet run --project src/Test.Automated --configuration Debug --no-build -- --results results-net10.0.json
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-ubuntu-latest
+          path: results-*.json
+          if-no-files-found: warn
+
+  # The deterministic benchmark subset (BENCHMARKING.md, "CI gate"): correct routes across four HTTP listeners and
+  # payload checksums for buffered and streamed bodies, then the same for the TCP listeners (greeting route, PROXY
+  # v2 header, byte integrity), through Switchboard and straight to the stub origins, compared against
+  # benchmarks/baselines/. Latency is never gated here; it is only compared on one machine.
+  bench-gate:
+    name: Benchmark gate (routing and payload integrity)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Benchmark gate
+        run: bash benchmarks/ci-gate.sh
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-gate-results
+          path: benchmarks/results/
+          if-no-files-found: warn
+
+  # Every Prometheus query in the provisioned Grafana dashboards names an instrument Switchboard exports (parsed from
+  # src/Switchboard.Core) or a Watson instrument, switchboard_tcp_connections_total is never filtered on a close outcome,
+  # and every dashboard has the standard variables and links only to provisioned UIDs (../../archive/V7_ANALYTICS_PLAN.md F13.3).
+  grafana-dashboards:
+    name: Grafana dashboards (instrument names)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check dashboard queries
+        run: python3 Docker/telemetry/check-dashboards.py
+
+  # Every management route registered in src/Switchboard.Core is documented in REST_API.md, has a described request
+  # in the Postman collection, and is an operation in the management OpenAPI document, and every OpenAPI schema is
+  # documented (scripts/check-api-docs.py). The script starts the built server (dotnet run --no-build) with a
+  # throwaway settings file on 127.0.0.1:9150, fetches /openapi.json, and stops it.
+  api-docs:
+    name: API documentation coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build server
+        run: dotnet build src/Switchboard.Server --configuration Debug
+
+      - name: Check API documentation
+        run: python3 scripts/check-api-docs.py
+
+  providers:
+    # The same suites against PostgreSQL. Service containers only run on Linux runners, so the provider job runs
+    # on ubuntu-latest; the test job above covers SQLite. Every TempDatabase and ProxyHarness creates its own
+    # database on this server and drops it afterwards. The credentials are throwaway values for a container that
+    # only listens on the runner's loopback address.
+    name: Provider matrix (${{ matrix.provider }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        provider: [postgresql]
+    services:
+      postgresql:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: Test_Passw0rd
+          POSTGRES_DB: switchboard_test
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 10s --health-timeout 5s --health-retries 10
 
     steps:
       - uses: actions/checkout@v4
@@ -25,50 +146,61 @@ jobs:
       - name: Build
         run: dotnet build src/Switchboard.sln --configuration Debug --no-restore
 
-      # Authoritative full run (unit + database + integration) through the Touchstone console runner.
-      # Integration suites bind real localhost ports, so they are not parallelized.
-      - name: Console runner (full, net10.0)
-        run: dotnet run --project src/Test.Automated --configuration Debug --no-build -- --results results-net10.json
-
-      # Exercise the xUnit and NUnit adapters over the same shared descriptors.
-      - name: xUnit adapter (net10.0)
-        run: dotnet test src/Test.Xunit --configuration Debug --no-build
-
-      - name: NUnit adapter (net10.0)
-        run: dotnet test src/Test.Nunit --configuration Debug --no-build
+      # --provider removes nothing from the run: cases that only apply to SQLite report themselves as skipped
+      # with a reason. The connection string names a database the user can connect to; the user needs CREATEDB.
+      - name: Run shared suites against ${{ matrix.provider }}
+        env:
+          SWITCHBOARD_TEST_POSTGRES: Host=127.0.0.1;Port=5432;Username=postgres;Password=Test_Passw0rd;Database=switchboard_test
+        run: dotnet run --project src/Test.Automated --configuration Debug --no-build -- --provider ${{ matrix.provider }} --results results-provider-${{ matrix.provider }}.json
 
       - name: Upload results
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: test-results
-          path: |
-            results-net10.json
+          name: test-results-provider-${{ matrix.provider }}
+          path: results-provider-${{ matrix.provider }}.json
+          if-no-files-found: warn
 
   dashboard:
+    name: Dashboard (lint, i18n, tests, build)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
       run:
         working-directory: dashboard
+
     steps:
       - uses: actions/checkout@v4
 
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: npm
           cache-dependency-path: dashboard/package-lock.json
 
       - name: Install
         run: npm ci
 
+      # ESLint, including the rule against hard-coded UI text.
       - name: Lint
         run: npm run lint
 
+      # Every locale has the English key set and placeholders, and no key is unused.
+      - name: i18n catalog check
+        run: npm run i18n:check
+
+      # Unit and component tests, including the en-XA and ar-XB pseudo-locale render tests.
       - name: Test
-        run: npm run test
+        run: npm test -- --reporter=default --reporter=json --outputFile=vitest-results.json
 
       - name: Build
         run: npm run build
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-dashboard
+          path: dashboard/vitest-results.json
+          if-no-files-found: warn

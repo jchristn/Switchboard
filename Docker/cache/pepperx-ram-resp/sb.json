@@ -11,6 +11,11 @@
   },
   "Management": {
     "Enable": true,
+    "Hostname": "*",
+    "Port": 9000,
+    "Ssl": {
+      "Enable": false
+    },
     "BasePath": "/_sb/v1.0/",
     "AdminToken": "sbadmin",
     "RequireAuthentication": true,
@@ -35,7 +40,7 @@
     "DocumentPath": "/openapi.json",
     "SwaggerUiPath": "/swagger",
     "Title": "Switchboard API",
-    "Version": "6.0.1"
+    "Version": "7.0.0"
   },
   "Endpoints": [],
   "Origins": [],
@@ -54,12 +59,21 @@
     "x-forwarded-for",
     "x-request-id"
   ],
-  "Webserver": {
-    "Hostname": "*",
-    "Port": 8000,
-    "Ssl": {
-      "Enable": false
-    }
+  "Listeners": {
+    "Http": [
+      {
+        "Id": "default",
+        "Hostname": "*",
+        "Port": 8000,
+        "Ssl": {
+          "Enable": false
+        },
+        "IO": {
+          "EnableKeepAlive": true
+        }
+      }
+    ],
+    "Tcp": []
   },
   "Forwarding": {
     "TrustedProxies": [],
@@ -94,6 +108,7 @@
   "Telemetry": {
     "Enable": true,
     "ServiceName": "switchboard",
+    "GrafanaUrl": "http://localhost:3001",
     "Metrics": {
       "Enable": true,
       "ExportIntervalMs": 15000
@@ -122,6 +137,16 @@
       "Database": 0,
       "KeyPrefix": "switchboard-cache:",
       "TimeoutMs": 2000
+    }
+  },
+  "SharedState": {
+    "Store": "PepperX",
+    "PepperX": {
+      "Endpoint": "pepperx:6379",
+      "Password": null,
+      "Database": 0,
+      "KeyPrefix": "switchboard-state:",
+      "TimeoutMs": 500
     }
   }
 }

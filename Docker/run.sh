@@ -1,5 +1,5 @@
 if [ -z "${IMG_TAG}" ]; then
-  IMG_TAG='v6.0.1'
+  IMG_TAG='v7.0.0'
 fi
 
 echo Using image tag $IMG_TAG
@@ -18,6 +18,7 @@ fi
 
 docker run \
   -p 8000:8000 \
+  -p 9000:9000 \
   -t \
   -i \
   -e "TERM=xterm-256color" \

@@ -5,6 +5,7 @@ namespace Switchboard.Core.Policies
     using System;
     using System.Collections.Generic;
     using System.Linq;
+    using Switchboard.Core.Settings;
 
     /// <summary>
     /// Validates endpoint, origin, and global policies. Used by the management API (invalid input is rejected
@@ -86,6 +87,16 @@ namespace Switchboard.Core.Policies
         /// </summary>
         public const int MaxCacheVaryHeaders = 16;
 
+        /// <summary>
+        /// Maximum entries in an endpoint's <c>Listeners</c>.
+        /// </summary>
+        public const int MaxListeners = 64;
+
+        /// <summary>
+        /// Maximum entries in <c>ErrorResponses</c>: one template per status code from 400 to 599.
+        /// </summary>
+        public const int MaxErrorResponses = 200;
+
         #endregion
 
         #region Public-Methods
@@ -163,6 +174,8 @@ namespace Switchboard.Core.Policies
             }
             if (policies.Affinity.Cookie.Enabled && !IsToken(policies.Affinity.Cookie.Name))
                 errors.Add("Affinity cookie name '" + policies.Affinity.Cookie.Name + "' is not a valid cookie name.");
+            if (policies.Affinity.LearnFromResponseHeader != null && !IsToken(policies.Affinity.LearnFromResponseHeader))
+                errors.Add("Affinity LearnFromResponseHeader '" + policies.Affinity.LearnFromResponseHeader + "' is not a valid header name.");
 
             ApiKeyAuthSettings apiKey = policies.Authentication.ApiKey;
             if (apiKey.Enabled)
@@ -269,7 +282,24 @@ namespace Switchboard.Core.Policies
         /// <exception cref="ArgumentNullException">Thrown when policies is null.</exception>
         public static List<string> ValidateOrigin(IOriginPolicies policies, bool? secure)
         {
+            return ValidateOrigin(policies, secure, OriginTypeEnum.Http);
+        }
+
+        /// <summary>
+        /// Validate an origin's policies for its type. A <see cref="OriginTypeEnum.Tcp"/> origin ignores <c>Ssl</c>,
+        /// <c>Connection.Protocol</c>, and <c>Connection.Tls</c> (the TCP proxy relays bytes and never makes TLS to the
+        /// origin), so the scheme and TLS checks are skipped for it.
+        /// </summary>
+        /// <param name="policies">Origin policies.</param>
+        /// <param name="secure">True for an https origin, false for http, null when unknown (scheme checks skipped).</param>
+        /// <param name="type">Origin type.</param>
+        /// <returns>Error messages; empty when valid.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when policies is null.</exception>
+        public static List<string> ValidateOrigin(IOriginPolicies policies, bool? secure, OriginTypeEnum type)
+        {
             ArgumentNullException.ThrowIfNull(policies);
+            if (type == OriginTypeEnum.Tcp) secure = null;
+            bool checkTls = type != OriginTypeEnum.Tcp;
             List<string> errors = new List<string>();
 
             HealthCheckRules h = policies.HealthCheckRules;
@@ -285,6 +315,10 @@ namespace Switchboard.Core.Policies
 
             if (secure == false && policies.Connection.Protocol == OriginProtocolEnum.Http3)
                 errors.Add("Connection Protocol Http3 requires an https origin (Ssl true); HTTP/3 runs over QUIC with TLS.");
+            if (checkTls && policies.Connection.ExpandAddresses && policies.Connection.Protocol == OriginProtocolEnum.Http3)
+                errors.Add("Connection ExpandAddresses cannot be used with Protocol Http3: QUIC connections resolve the hostname themselves, so they cannot be pinned to one instance's address.");
+
+            if (!checkTls) return errors;
 
             OriginTlsSettings tls = policies.Connection.Tls;
             if (tls.ServerName != null && (tls.ServerName.Contains(' ') || tls.ServerName.Contains('/') || tls.ServerName.Contains(':')))
@@ -325,6 +359,7 @@ namespace Switchboard.Core.Policies
 
             if (errorResponses != null)
             {
+                CheckCount(errors, "ErrorResponses", errorResponses.Count(), MaxErrorResponses);
                 HashSet<int> seen = new HashSet<int>();
                 foreach (ErrorResponseTemplate t in errorResponses)
                 {
@@ -339,6 +374,19 @@ namespace Switchboard.Core.Policies
         }
 
         /// <summary>
+        /// Validate the automatic TLS settings: <c>Acme.HostNames</c> holds at most <see cref="AcmeSettings.MaxHostNames"/>
+        /// (100) entries, the most names one certificate order takes.
+        /// </summary>
+        /// <param name="acme">ACME settings; may be null.</param>
+        /// <returns>Error messages; empty when valid.</returns>
+        public static List<string> ValidateAcme(AcmeSettings? acme)
+        {
+            List<string> errors = new List<string>();
+            if (acme != null) CheckCount(errors, "Acme.HostNames", acme.HostNames.Count, AcmeSettings.MaxHostNames);
+            return errors;
+        }
+
+        /// <summary>
         /// Validate the embedded lists of a credential: <c>ApiKeyEndpoints</c> holds at most
         /// <see cref="MaxApiKeyEndpoints"/> entries.
         /// </summary>
@@ -348,6 +396,29 @@ namespace Switchboard.Core.Policies
         {
             List<string> errors = new List<string>();
             CheckCount(errors, "ApiKeyEndpoints", apiKeyEndpoints?.Count ?? 0, MaxApiKeyEndpoints);
+            return errors;
+        }
+
+        /// <summary>
+        /// Validate an endpoint's <c>Listeners</c> list: at most <see cref="MaxListeners"/> entries, each a valid listener
+        /// identifier (1 to 64 letters, digits, <c>-</c>, or <c>_</c>), without duplicates. A listener that does not exist
+        /// on this instance is not an error (the endpoint is then inactive here; <c>/config/validate</c> warns).
+        /// </summary>
+        /// <param name="listeners">The endpoint's Listeners; null is treated as empty.</param>
+        /// <returns>Error messages; empty when valid.</returns>
+        public static List<string> ValidateEndpointListeners(IReadOnlyCollection<string>? listeners)
+        {
+            List<string> errors = new List<string>();
+            if (listeners == null) return errors;
+            CheckCount(errors, "Listeners", listeners.Count, MaxListeners);
+            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string? id in listeners)
+            {
+                if (!Switchboard.Core.Settings.ListenerValidator.IsValidId(id))
+                    errors.Add("Listeners: '" + (id ?? "null") + "' is not a valid listener identifier (use 1 to 64 letters, digits, '-', or '_')");
+                else if (!seen.Add(id!))
+                    errors.Add("Listeners: '" + id + "' is listed more than once");
+            }
             return errors;
         }
 

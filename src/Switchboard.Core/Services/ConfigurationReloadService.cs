@@ -70,6 +70,8 @@ namespace Switchboard.Core.Services
         private readonly List<string> _BaselineBlockedHeaders;
         private readonly HashSet<string> _BaselineOriginIdentifiers;
         private readonly HashSet<string> _BaselineEndpointIdentifiers;
+        private readonly List<TcpEndpoint> _BaselineTcpEndpoints;
+        private readonly HashSet<string> _BaselineTcpEndpointIdentifiers;
 
         private readonly object _ReloadLock = new object();
         private string _LastSignature = null;
@@ -103,6 +105,10 @@ namespace Switchboard.Core.Services
 
             _BaselineOriginIdentifiers = new HashSet<string>(_BaselineOrigins.Where(o => o.Identifier != null).Select(o => o.Identifier));
             _BaselineEndpointIdentifiers = new HashSet<string>(_BaselineEndpoints.Where(e => e.Identifier != null).Select(e => e.Identifier));
+
+            // TCP endpoints (v7): settings-file entries are the baseline; database rows with other identifiers are added.
+            _BaselineTcpEndpoints = _Settings.TcpEndpoints != null ? _Settings.TcpEndpoints.Where(t => t != null).ToList() : new List<TcpEndpoint>();
+            _BaselineTcpEndpointIdentifiers = new HashSet<string>(_BaselineTcpEndpoints.Select(t => t.Identifier), StringComparer.Ordinal);
         }
 
         #endregion
@@ -116,6 +122,55 @@ namespace Switchboard.Core.Services
         {
             if (_MonitorTask != null) return;
             _MonitorTask = Task.Run(() => MonitorLoop(_TokenSource.Token));
+        }
+
+        /// <summary>
+        /// True when the endpoint is part of the settings-file baseline. Such an endpoint keeps its settings-file
+        /// definition at runtime, so changes to its database copy have no effect on this instance.
+        /// </summary>
+        /// <param name="identifier">Endpoint identifier.</param>
+        /// <returns>True for a settings-file endpoint; false otherwise, including for a null or empty identifier.</returns>
+        public bool IsSettingsFileEndpoint(string identifier)
+        {
+            if (String.IsNullOrEmpty(identifier)) return false;
+            return _BaselineEndpointIdentifiers.Contains(identifier);
+        }
+
+        /// <summary>
+        /// True when the origin is part of the settings-file baseline. Such an origin keeps its settings-file definition
+        /// at runtime (only its drain state is read from the database), so other changes to its database copy have no
+        /// effect on this instance.
+        /// </summary>
+        /// <param name="identifier">Origin identifier.</param>
+        /// <returns>True for a settings-file origin; false otherwise, including for a null or empty identifier.</returns>
+        public bool IsSettingsFileOrigin(string identifier)
+        {
+            if (String.IsNullOrEmpty(identifier)) return false;
+            return _BaselineOriginIdentifiers.Contains(identifier);
+        }
+
+        /// <summary>
+        /// True when the TCP endpoint is part of the settings-file baseline. Such a TCP endpoint keeps its settings-file
+        /// definition at runtime, so changes to its database copy have no effect on this instance.
+        /// </summary>
+        /// <param name="identifier">TCP endpoint identifier.</param>
+        /// <returns>True for a settings-file TCP endpoint; false otherwise, including for a null or empty identifier.</returns>
+        public bool IsSettingsFileTcpEndpoint(string identifier)
+        {
+            if (String.IsNullOrEmpty(identifier)) return false;
+            return _BaselineTcpEndpointIdentifiers.Contains(identifier);
+        }
+
+        /// <summary>
+        /// True when the header is in the settings-file baseline of blocked headers (compared without regard to case).
+        /// Such a header stays blocked on this instance whatever the database holds.
+        /// </summary>
+        /// <param name="headerName">Header name.</param>
+        /// <returns>True for a settings-file blocked header; false otherwise, including for a null or empty name.</returns>
+        public bool IsSettingsFileBlockedHeader(string headerName)
+        {
+            if (String.IsNullOrEmpty(headerName)) return false;
+            return _BaselineBlockedHeaders.Contains(headerName, StringComparer.OrdinalIgnoreCase);
         }
 
         /// <summary>
@@ -136,7 +191,10 @@ namespace Switchboard.Core.Services
             List<UrlRewrite> rewrites = await LoadAllAsync<RewriteEnumerationQuery, UrlRewrite>(_Client.UrlRewrites.EnumerateAsync, token).ConfigureAwait(false);
             List<BlockedHeader> blockedHeaders = await LoadAllAsync<EnumerationQuery, BlockedHeader>(_Client.BlockedHeaders.EnumerateAsync, token).ConfigureAwait(false);
 
-            string signature = ComputeSignature(originConfigs, endpointConfigs, routes, mappings, rewrites, blockedHeaders);
+            List<TcpEndpointConfig> tcpConfigs = await LoadAllAsync<EnumerationQuery, TcpEndpointConfig>(_Client.TcpEndpoints.EnumerateAsync, token).ConfigureAwait(false);
+
+            string signature = ComputeSignature(originConfigs, endpointConfigs, routes, mappings, rewrites, blockedHeaders)
+                + TcpEndpointSignature(tcpConfigs);
 
             lock (_ReloadLock)
             {
@@ -169,6 +227,18 @@ namespace Switchboard.Core.Services
 
                     ApplyOriginConfig(origin, cfg);
                     newOrigins.Add(origin);
+                }
+
+                // Drain state (O3) is read from the database for every origin, settings-file origins included, so
+                // a drain started through any instance sharing the database applies here on this reload.
+                Dictionary<string, OriginServer> newById = new Dictionary<string, OriginServer>(StringComparer.Ordinal);
+                foreach (OriginServer o in newOrigins)
+                    if (o.Identifier != null) newById[o.Identifier] = o;
+                foreach (OriginServerConfig cfg in originConfigs)
+                {
+                    if (cfg.Identifier == null || !newById.TryGetValue(cfg.Identifier, out OriginServer drainTarget)) continue;
+                    if (drainTarget.ApplyDrain(cfg.Draining, cfg.Draining ? cfg.DrainStartedUtc : null))
+                        LogDrainChange(_Logging, _Header, drainTarget, "configuration reload");
                 }
 
                 #endregion
@@ -205,6 +275,8 @@ namespace Switchboard.Core.Services
                 _Settings.Origins = newOrigins;
                 _Settings.Endpoints = newEndpoints;
                 _Settings.BlockedHeaders = newBlockedHeaders;
+                List<TcpEndpoint> newTcpEndpoints = ProjectTcpEndpoints(tcpConfigs);
+                _Settings.TcpEndpoints = newTcpEndpoints;
                 _LastSignature = signature;
 
                 // Invalid route and rewrite patterns never match; surface them once per configuration change.
@@ -219,7 +291,8 @@ namespace Switchboard.Core.Services
                 _Logging?.Debug(_Header + "reloaded configuration: "
                     + newOrigins.Count + " origin(s), "
                     + newEndpoints.Count + " endpoint(s), "
-                    + newBlockedHeaders.Count + " blocked header(s)");
+                    + newBlockedHeaders.Count + " blocked header(s), "
+                    + newTcpEndpoints.Count + " TCP endpoint(s)");
             }
 
             HealthCheckService?.SyncOrigins();
@@ -306,11 +379,44 @@ namespace Switchboard.Core.Services
                 foreach (OriginServer origin in origins)
                 {
                     if (origin == null) continue;
-                    foreach (string error in PolicyValidator.ValidateOrigin(origin, origin.Ssl))
+                    foreach (string error in PolicyValidator.ValidateOrigin(origin, origin.Ssl, origin.Type))
                         problems.Add("origin '" + origin.Identifier + "': " + error);
                 }
             }
+
+            // Origin Type, HealthFrom, and Labels, checked across origins and the HTTP endpoints that use them.
+            Dictionary<string, List<string>> endpointOrigins = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            if (endpoints != null)
+            {
+                foreach (ApiEndpoint ep in endpoints)
+                {
+                    if (ep == null || String.IsNullOrEmpty(ep.Identifier)) continue;
+                    endpointOrigins[ep.Identifier] = (ep.OriginBindings != null && ep.OriginBindings.Count > 0)
+                        ? ep.OriginBindings.Select(b => b.Identifier).ToList()
+                        : (ep.OriginServers ?? new List<string>());
+                }
+            }
+            problems.AddRange(OriginValidator.FindProblems(origins, endpointOrigins));
             return problems;
+        }
+
+        /// <summary>
+        /// Log the start or end of an origin's drain at Info severity, once per change.
+        /// </summary>
+        /// <param name="logging">Logging module; null logs nothing.</param>
+        /// <param name="header">Log line prefix. Cannot be null.</param>
+        /// <param name="origin">The origin whose drain flag just changed. Cannot be null.</param>
+        /// <param name="cause">What changed it (for example "management API"). Cannot be null.</param>
+        /// <exception cref="ArgumentNullException">Thrown when origin is null.</exception>
+        public static void LogDrainChange(LoggingModule logging, string header, OriginServer origin, string cause)
+        {
+            ArgumentNullException.ThrowIfNull(origin);
+            if (logging == null) return;
+            if (origin.Draining)
+                logging.Info(header + "origin " + origin.Identifier + " is draining (started " + origin.DrainStartedUtc?.ToString("o") + ", " + cause + "); "
+                    + origin.InFlightRequests + " request(s) in flight");
+            else
+                logging.Info(header + "origin " + origin.Identifier + " drain ended (" + cause + "); it takes new requests again");
         }
 
         private static void ApplyOriginConfig(OriginServer origin, OriginServerConfig cfg)
@@ -319,6 +425,9 @@ namespace Switchboard.Core.Services
             origin.Hostname = cfg.Hostname;
             origin.Port = cfg.Port;
             origin.Ssl = cfg.Ssl;
+            origin.Type = cfg.Type;
+            origin.HealthFrom = cfg.HealthFrom;
+            origin.Labels = cfg.Labels;
             origin.HealthCheckIntervalMs = cfg.HealthCheckIntervalMs;
             origin.HealthCheckMethod = Enum.TryParse(cfg.HealthCheckMethod, true, out HttpMethod method) ? method : HttpMethod.GET;
             origin.HealthCheckUrl = cfg.HealthCheckUrl;
@@ -329,6 +438,8 @@ namespace Switchboard.Core.Services
             origin.SlowStartMs = cfg.SlowStartMs;
             origin.MaxFailures = cfg.MaxFailures;
             origin.EjectionDurationMs = cfg.EjectionDurationMs;
+            origin.MaxEjectionDurationMs = cfg.MaxEjectionDurationMs;
+            origin.EjectionBackoffWindowMs = cfg.EjectionBackoffWindowMs;
             origin.LogRequest = cfg.LogRequest;
             origin.LogRequestBody = cfg.LogRequestBody;
             origin.LogResponse = cfg.LogResponse;
@@ -374,7 +485,9 @@ namespace Switchboard.Core.Services
             };
 
             if (!String.IsNullOrEmpty(cfg.AuthContextHeader)) ep.AuthContextHeader = cfg.AuthContextHeader;
+            ep.PreserveHost = cfg.PreserveHost;
             PolicyCloner.CopyEndpointPolicies(cfg, ep);
+            ep.Listeners = new List<string>(cfg.Listeners);
 
             // Routes -> Unauthenticated/Authenticated parameterized URLs (method -> list of URL patterns).
             foreach (EndpointRoute route in routes
@@ -428,6 +541,29 @@ namespace Switchboard.Core.Services
             return ep;
         }
 
+        // Every TcpEndpoint field is in TcpEndpoint.Signature(), so a change to any of them (IP filter entries included)
+        // is a configuration change.
+        private static string TcpEndpointSignature(List<TcpEndpointConfig> tcpConfigs)
+        {
+            StringBuilder sb = new StringBuilder();
+            foreach (TcpEndpointConfig t in tcpConfigs.OrderBy(x => x.Identifier, StringComparer.Ordinal))
+                sb.Append("T|").Append(t.Signature()).Append(';');
+            return sb.ToString();
+        }
+
+        // Settings-file TCP endpoints first (they win over a database row with the same identifier), then database rows.
+        // Each is a new copy, so a connection's snapshot never changes under it.
+        private List<TcpEndpoint> ProjectTcpEndpoints(List<TcpEndpointConfig> tcpConfigs)
+        {
+            List<TcpEndpoint> result = new List<TcpEndpoint>(_BaselineTcpEndpoints);
+            foreach (TcpEndpointConfig cfg in tcpConfigs)
+            {
+                if (String.IsNullOrEmpty(cfg.Identifier) || _BaselineTcpEndpointIdentifiers.Contains(cfg.Identifier)) continue;
+                result.Add(cfg.Clone());
+            }
+            return result;
+        }
+
         private static string ComputeSignature(
             List<OriginServerConfig> origins,
             List<ApiEndpointConfig> endpoints,
@@ -447,11 +583,15 @@ namespace Switchboard.Core.Services
                     .Append(o.UnhealthyThreshold).Append('|').Append(o.MaxParallelRequests).Append('|')
                     .Append(o.RateLimitRequestsThreshold).Append('|').Append(o.SlowStartMs).Append('|')
                     .Append(o.MaxFailures).Append('|').Append(o.EjectionDurationMs).Append('|')
+                    .Append(o.MaxEjectionDurationMs).Append('|').Append(o.EjectionBackoffWindowMs).Append('|')
                     .Append(o.LogRequest).Append('|').Append(o.LogRequestBody).Append('|')
                     .Append(o.LogResponse).Append('|').Append(o.LogResponseBody).Append('|')
                     .Append(o.CaptureRequestBody).Append('|').Append(o.CaptureResponseBody).Append('|')
                     .Append(o.CaptureRequestHeaders).Append('|').Append(o.CaptureResponseHeaders).Append('|')
                     .Append(o.MaxCaptureRequestBodySize).Append('|').Append(o.MaxCaptureResponseBodySize).Append('|')
+                    .Append(o.Type).Append('|').Append(o.HealthFrom).Append('|')
+                    .Append(o.Draining).Append('|').Append(o.DrainStartedUtc?.ToUniversalTime().Ticks).Append('|')
+                    .Append(String.Join(",", o.Labels.OrderBy(l => l.Key, StringComparer.Ordinal).Select(l => l.Key + "=" + l.Value))).Append('|')
                     .Append(PolicyCloner.OriginSignature(o)).Append(';');
             }
 
@@ -468,6 +608,8 @@ namespace Switchboard.Core.Services
                     .Append(e.CaptureRequestBody).Append('|').Append(e.CaptureResponseBody).Append('|')
                     .Append(e.CaptureRequestHeaders).Append('|').Append(e.CaptureResponseHeaders).Append('|')
                     .Append(e.MaxCaptureRequestBodySize).Append('|').Append(e.MaxCaptureResponseBodySize).Append('|')
+                    .Append(e.PreserveHost).Append('|')
+                    .Append(String.Join(",", e.Listeners)).Append('|')
                     .Append(PolicyCloner.EndpointSignature(e)).Append(';');
             }
 

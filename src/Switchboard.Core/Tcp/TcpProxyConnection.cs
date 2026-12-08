@@ -1,0 +1,383 @@
+#nullable enable
+
+namespace Switchboard.Core.Tcp
+{
+    using System;
+    using System.Buffers;
+    using System.Diagnostics;
+    using System.Net;
+    using System.Net.Sockets;
+    using System.Threading;
+    using System.Threading.Tasks;
+    using Switchboard.Core.Models.Analytics;
+
+    /// <summary>
+    /// One connection accepted on a TCP listener, from accept to close: its sockets, the endpoint and origin it uses, its
+    /// connect timings, byte counts, server name, and the reason it is closed. Owned by <see cref="TcpProxyService"/>.
+    /// Counters, timings, and the close request are thread-safe; the sockets are used by the relay only.
+    /// </summary>
+    public sealed class TcpProxyConnection : IDisposable
+    {
+        #region Public-Members
+
+        /// <summary>
+        /// Connection number, unique within the process.
+        /// </summary>
+        public long Id { get; }
+
+        /// <summary>
+        /// Connection GUID: the correlation id on the connection's log lines and its TCP session history record.
+        /// </summary>
+        public Guid ConnectionGUID { get; } = Guid.NewGuid();
+
+        /// <summary>
+        /// Listener the connection arrived on.
+        /// </summary>
+        public string ListenerId { get; }
+
+        /// <summary>
+        /// The client's address and port, or null when it could not be read.
+        /// </summary>
+        public IPEndPoint? ClientEndPoint { get; }
+
+        /// <summary>
+        /// The address and port the client connected to, or null when it could not be read.
+        /// </summary>
+        public IPEndPoint? LocalEndPoint { get; }
+
+        /// <summary>
+        /// The endpoint the connection is relayed for (a snapshot taken when it opened), or null before one is found.
+        /// </summary>
+        public TcpEndpoint? Endpoint { get; internal set; }
+
+        /// <summary>
+        /// The origin the connection is relayed to, or null before one is connected.
+        /// </summary>
+        public OriginServer? Origin { get; internal set; }
+
+        /// <summary>
+        /// The origin address and port connected to, or null before one is connected.
+        /// </summary>
+        public IPEndPoint? OriginEndPoint { get; internal set; }
+
+        /// <summary>
+        /// When the connection was accepted (UTC).
+        /// </summary>
+        public DateTime AcceptedUtc { get; }
+
+        /// <summary>
+        /// When the connection was accepted, as a <see cref="Stopwatch.GetTimestamp"/> value.
+        /// </summary>
+        public long AcceptedTimestamp { get; }
+
+        /// <summary>
+        /// When the origin was connected and the PROXY v2 header sent (UTC), or null before then.
+        /// </summary>
+        public DateTime? OriginConnectedUtc { get; internal set; }
+
+        /// <summary>
+        /// Milliseconds from accept until the origin was connected and the PROXY v2 header sent, including failed
+        /// attempts, or null before then.
+        /// </summary>
+        public double? ConnectLatencyMs { get; internal set; }
+
+        /// <summary>
+        /// Milliseconds spent resolving the connected origin's host name, or null when no lookup was made.
+        /// </summary>
+        public double? DnsMs { get; internal set; }
+
+        /// <summary>
+        /// Milliseconds of the successful TCP handshake with the origin, or null before then.
+        /// </summary>
+        public double? TcpConnectMs { get; internal set; }
+
+        /// <summary>
+        /// Milliseconds spent writing the PROXY v2 header, or null when none was sent.
+        /// </summary>
+        public double? ProxyHeaderMs { get; internal set; }
+
+        /// <summary>
+        /// Origins dialed (successful and failed attempts).
+        /// </summary>
+        public int ConnectAttempts { get; internal set; }
+
+        /// <summary>
+        /// True when a PROXY v2 header was sent to the origin.
+        /// </summary>
+        public bool ProxyProtocolSent { get; internal set; }
+
+        /// <summary>
+        /// Server name capture, or null when <c>CaptureSni</c> is off for the listener.
+        /// </summary>
+        public TlsSniCapture? Sni { get; internal set; }
+
+        /// <summary>
+        /// When the dial to the serving origin started (<see cref="Stopwatch"/> timestamp, host name lookup included), or 0.
+        /// Each dial attempt overwrites it, so after a connect it belongs to the connected origin.
+        /// </summary>
+        public long OriginConnectStartTimestamp { get; internal set; } = 0;
+
+        /// <summary>
+        /// When the serving origin was connected and the PROXY v2 header sent (<see cref="Stopwatch"/> timestamp), or 0.
+        /// </summary>
+        public long OriginConnectedTimestamp { get; internal set; } = 0;
+
+        /// <summary>
+        /// Connections open on the listener's TCP endpoint when this one was accepted, itself included (analytics peak
+        /// concurrency); 0 when not counted.
+        /// </summary>
+        public long Concurrent { get; internal set; } = 0;
+
+        /// <summary>
+        /// Bytes read from the client and written to the origin.
+        /// </summary>
+        public long BytesClientToOrigin => Interlocked.Read(ref _BytesClientToOrigin);
+
+        /// <summary>
+        /// Bytes read from the origin and written to the client.
+        /// </summary>
+        public long BytesOriginToClient => Interlocked.Read(ref _BytesOriginToClient);
+
+        /// <summary>
+        /// The reason the service asked the connection to close, or null while it is open or when it ended by itself.
+        /// </summary>
+        public TcpCloseReasonEnum? CloseRequestedReason
+        {
+            get
+            {
+                int value = Volatile.Read(ref _CloseReason);
+                return value < 0 ? null : (TcpCloseReasonEnum)value;
+            }
+        }
+
+        /// <summary>
+        /// When a drain will close the connection (UTC), or null when it is not draining.
+        /// </summary>
+        public DateTime? DrainDeadlineUtc
+        {
+            get
+            {
+                long ticks = Interlocked.Read(ref _DrainDeadlineTicks);
+                return ticks == 0 ? null : new DateTime(ticks, DateTimeKind.Utc);
+            }
+        }
+
+        /// <summary>
+        /// The close reason a drain deadline applies: <see cref="TcpCloseReasonEnum.ShutDown"/> when the listener stopped
+        /// or the instance is shutting down, otherwise <see cref="TcpCloseReasonEnum.Drained"/>.
+        /// </summary>
+        public TcpCloseReasonEnum DrainReason => (TcpCloseReasonEnum)Volatile.Read(ref _DrainReason);
+
+        /// <summary>
+        /// Cancelled when the connection must close. Never null until disposed.
+        /// </summary>
+        public CancellationToken Token => _Cts.Token;
+
+        #endregion
+
+        #region Internal-Members
+
+        internal Socket Client { get; }
+
+        internal Socket? OriginSocket { get; set; }
+
+        internal Activity? RelaySpan { get; set; }
+
+        // Why no origin was connected (the last dial failure, or NoHealthyOrigin), and the last origin tried.
+        internal TcpCloseReasonEnum? DialFailure { get; set; }
+
+        internal string? LastTriedOrigin { get; set; }
+
+        #endregion
+
+        #region Private-Members
+
+        private readonly CancellationTokenSource _Cts;
+        private long _BytesClientToOrigin = 0;
+        private long _BytesOriginToClient = 0;
+        private long _LastActivityTicks;
+        private long _DrainDeadlineTicks = 0;
+        private int _DrainReason = (int)TcpCloseReasonEnum.Drained;
+        private int _CloseReason = -1;
+        private int _FirstFin = 0;
+        private int _Disposed = 0;
+
+        #endregion
+
+        #region Constructors-and-Factories
+
+        /// <summary>
+        /// Instantiate for an accepted socket.
+        /// </summary>
+        /// <param name="id">Connection number.</param>
+        /// <param name="listenerId">Listener identifier. Cannot be null.</param>
+        /// <param name="client">Accepted socket. Cannot be null.</param>
+        /// <param name="parentToken">Token that closes the connection when cancelled (the service's).</param>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="listenerId"/> or <paramref name="client"/> is null.</exception>
+        public TcpProxyConnection(long id, string listenerId, Socket client, CancellationToken parentToken)
+        {
+            Id = id;
+            ListenerId = listenerId ?? throw new ArgumentNullException(nameof(listenerId));
+            Client = client ?? throw new ArgumentNullException(nameof(client));
+            AcceptedUtc = DateTime.UtcNow;
+            AcceptedTimestamp = Stopwatch.GetTimestamp();
+            _LastActivityTicks = AcceptedUtc.Ticks;
+            _Cts = CancellationTokenSource.CreateLinkedTokenSource(parentToken);
+            try { ClientEndPoint = client.RemoteEndPoint as IPEndPoint; } catch (SocketException) { } catch (ObjectDisposedException) { }
+            try { LocalEndPoint = client.LocalEndPoint as IPEndPoint; } catch (SocketException) { } catch (ObjectDisposedException) { }
+        }
+
+        #endregion
+
+        #region Public-Methods
+
+        /// <summary>
+        /// Ask the connection to close. The first reason given is kept. Thread-safe; does nothing after disposal.
+        /// </summary>
+        /// <param name="reason">Close reason.</param>
+        public void RequestClose(TcpCloseReasonEnum reason)
+        {
+            Interlocked.CompareExchange(ref _CloseReason, (int)reason, -1);
+            try
+            {
+                _Cts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+        }
+
+        /// <summary>
+        /// Close the sockets and release the token source. Thread-safe and idempotent.
+        /// </summary>
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _Disposed, 1) == 1) return;
+            CloseSocket(Client, false);
+            if (OriginSocket != null) CloseSocket(OriginSocket, false);
+            _Cts.Dispose();
+        }
+
+        #endregion
+
+        #region Internal-Methods
+
+        internal void AddClientToOrigin(long bytes)
+        {
+            Interlocked.Add(ref _BytesClientToOrigin, bytes);
+            Interlocked.Exchange(ref _LastActivityTicks, DateTime.UtcNow.Ticks);
+        }
+
+        internal void AddOriginToClient(long bytes)
+        {
+            Interlocked.Add(ref _BytesOriginToClient, bytes);
+            Interlocked.Exchange(ref _LastActivityTicks, DateTime.UtcNow.Ticks);
+        }
+
+        // Records the first side to end its stream (1 client, 2 origin), when its FIN is read and before it is passed on.
+        internal void NoteFin(bool client)
+        {
+            Interlocked.CompareExchange(ref _FirstFin, client ? 1 : 2, 0);
+        }
+
+        // True when the client ended its stream first.
+        internal bool ClientFinFirst => Volatile.Read(ref _FirstFin) == 1;
+
+        internal DateTime LastActivityUtc => new DateTime(Interlocked.Read(ref _LastActivityTicks), DateTimeKind.Utc);
+
+        // Milliseconds since accept, at full timer resolution.
+        internal double ElapsedMs(long nowTimestamp)
+        {
+            return Stopwatch.GetElapsedTime(AcceptedTimestamp, nowTimestamp).TotalMilliseconds;
+        }
+
+        // Start draining: the connection closes at the deadline unless it ends first, with the given reason. A drain
+        // already started keeps its earlier deadline and reason.
+        internal void BeginDrain(DateTime deadlineUtc, TcpCloseReasonEnum reason)
+        {
+            if (Interlocked.CompareExchange(ref _DrainDeadlineTicks, deadlineUtc.Ticks, 0) == 0)
+                Volatile.Write(ref _DrainReason, (int)reason);
+        }
+
+        // Close gracefully: end the stream to the peer (FIN), then read and discard what the peer still sends until it
+        // ends its stream too, and close. Reading to the peer's end matters: closing a socket with unread data sends a
+        // reset on Linux. A peer that has not ended its stream within the timeout (it never reads, or keeps the
+        // connection open after the FIN) or that fails is reset, so the wait is bounded. Returns true for a FIN close.
+        internal static async Task<bool> CloseGracefullyAsync(Socket socket, int timeoutMs)
+        {
+            bool ended = false;
+            try
+            {
+                // Already shut down when the stream to this peer was ended by a half-close.
+                socket.Shutdown(SocketShutdown.Send);
+            }
+            catch (SocketException)
+            {
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+
+            byte[] buffer = ArrayPool<byte>.Shared.Rent(4096);
+            try
+            {
+                using (CancellationTokenSource cts = new CancellationTokenSource(Math.Max(1, timeoutMs)))
+                {
+                    while (true)
+                    {
+                        int read = await socket.ReceiveAsync(new Memory<byte>(buffer), SocketFlags.None, cts.Token).ConfigureAwait(false);
+                        if (read == 0)
+                        {
+                            ended = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            catch (SocketException)
+            {
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(buffer);
+            }
+
+            CloseSocket(socket, !ended);
+            return ended;
+        }
+
+        // Close with a reset (RST) instead of a normal close, so the peer learns that the other side failed.
+        internal static void CloseSocket(Socket socket, bool reset)
+        {
+            try
+            {
+                if (reset) socket.LingerState = new LingerOption(true, 0);
+            }
+            catch (SocketException)
+            {
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+
+            try
+            {
+                socket.Close();
+            }
+            catch (SocketException)
+            {
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+        }
+
+        #endregion
+    }
+}

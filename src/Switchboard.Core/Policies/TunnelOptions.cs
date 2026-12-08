@@ -18,6 +18,12 @@ namespace Switchboard.Core.Policies
         public string Hostname { get; set; } = "localhost";
 
         /// <summary>
+        /// Address to connect to instead of resolving <see cref="Hostname"/> (an instance expanded from DNS); the
+        /// hostname is still used for TLS. Null (the default) resolves the hostname.
+        /// </summary>
+        public System.Net.IPAddress? ConnectAddress { get; set; } = null;
+
+        /// <summary>
         /// Origin port.
         /// </summary>
         public int Port { get; set; } = 80;

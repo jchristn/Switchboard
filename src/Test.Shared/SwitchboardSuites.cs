@@ -79,6 +79,56 @@ namespace Test.Shared
                 suites.AddRange(V6AcmeSuites.Integration);
                 suites.AddRange(V6OriginTlsSuites.Unit);
                 suites.AddRange(V6OriginTlsSuites.Integration);
+                suites.AddRange(V7HostSuites.Unit);
+                suites.AddRange(V7HostSuites.Integration);
+                suites.AddRange(V7HistorySuites.Unit);
+                suites.AddRange(V7HistorySuites.Integration);
+                suites.AddRange(V7ManagementHistorySuites.Unit);
+                suites.AddRange(V7ManagementHistorySuites.Integration);
+                suites.AddRange(V7OriginSuites.Unit);
+                suites.AddRange(V7OriginSuites.Integration);
+                suites.AddRange(V7SharedStateSuites.Unit);
+                suites.AddRange(V7SharedStateSuites.Integration);
+                suites.AddRange(V7SharedStateSuites.Stores);
+                suites.AddRange(V7ListenerUnitSuites.All);
+                suites.AddRange(V7ListenerIntegrationSuites.All);
+                suites.AddRange(V7DrainSuites.Unit);
+                suites.AddRange(V7DrainSuites.Integration);
+                suites.AddRange(V7DnsExpansionSuites.Unit);
+                suites.AddRange(V7DnsExpansionSuites.Integration);
+                suites.AddRange(V7ListenerApiSuites.Unit);
+                suites.AddRange(V7ListenerApiSuites.Integration);
+                suites.AddRange(V7ListenerRenameSuites.Unit);
+                suites.AddRange(V7ListenerRenameSuites.Integration);
+                suites.AddRange(V7ReadinessSuites.Unit);
+                suites.AddRange(V7ReadinessSuites.Integration);
+                suites.AddRange(V7KeepAliveSuites.Unit);
+                suites.AddRange(V7KeepAliveSuites.Integration);
+                suites.AddRange(V7TcpSuites.Unit);
+                suites.AddRange(V7TcpSuites.Integration);
+                suites.AddRange(V7SettingsFileEndpointSuites.Unit);
+                suites.AddRange(V7SettingsFileEndpointSuites.Integration);
+                suites.AddRange(V7SettingsFileResourceSuites.Unit);
+                suites.AddRange(V7SettingsFileResourceSuites.Integration);
+                suites.AddRange(V7SettingsSyncSuites.Integration);
+                suites.AddRange(V7TcpHistorySuites.Unit);
+                suites.AddRange(V7TcpHistorySuites.Integration);
+                suites.AddRange(V7TcpSessionSuites.Unit);
+                suites.AddRange(V7TcpSessionSuites.Integration);
+                suites.AddRange(V7EjectionSuites.Unit);
+                suites.AddRange(V7EjectionSuites.Integration);
+                suites.AddRange(V7EnumerationCapSuites.Unit);
+                suites.AddRange(V7EnumerationCapSuites.Integration);
+                suites.AddRange(V7AnalyticsSuites.Unit);
+                suites.AddRange(V7AnalyticsSuites.Integration);
+                suites.AddRange(V7AnalyticsGaugeSuites.Unit);
+                suites.AddRange(V7AnalyticsGaugeSuites.Integration);
+                suites.AddRange(V7AnalyticsApiSuites.Unit);
+                suites.AddRange(V7AnalyticsApiSuites.Integration);
+                suites.AddRange(V7AnalyticsCounterSuites.Unit);
+                suites.AddRange(V7AnalyticsCounterSuites.Integration);
+                suites.AddRange(V7StorageSuites.Unit);
+                suites.AddRange(V7StorageSuites.Integration);
                 return suites;
             }
         }
@@ -120,6 +170,30 @@ namespace Test.Shared
                     .Concat(V6CacheSuites.Unit)
                     .Concat(V6AcmeSuites.Unit)
                     .Concat(V6OriginTlsSuites.Unit)
+                    .Concat(V7HostSuites.Unit)
+                    .Concat(V7HistorySuites.Unit)
+                    .Concat(V7ManagementHistorySuites.Unit)
+                    .Concat(V7OriginSuites.Unit)
+                    .Concat(V7SharedStateSuites.Unit)
+                    .Concat(V7ListenerUnitSuites.All)
+                    .Concat(V7DrainSuites.Unit)
+                    .Concat(V7TcpSuites.Unit)
+                    .Concat(V7TcpHistorySuites.Unit)
+                    .Concat(V7TcpSessionSuites.Unit)
+                    .Concat(V7EjectionSuites.Unit)
+                    .Concat(V7DnsExpansionSuites.Unit)
+                    .Concat(V7ListenerApiSuites.Unit)
+                    .Concat(V7ListenerRenameSuites.Unit)
+                    .Concat(V7ReadinessSuites.Unit)
+                    .Concat(V7SettingsFileEndpointSuites.Unit)
+                    .Concat(V7SettingsFileResourceSuites.Unit)
+                    .Concat(V7KeepAliveSuites.Unit)
+                    .Concat(V7EnumerationCapSuites.Unit)
+                    .Concat(V7AnalyticsSuites.Unit)
+                    .Concat(V7AnalyticsGaugeSuites.Unit)
+                    .Concat(V7AnalyticsApiSuites.Unit)
+                    .Concat(V7AnalyticsCounterSuites.Unit)
+                    .Concat(V7StorageSuites.Unit)
                     .ToList();
             }
         }

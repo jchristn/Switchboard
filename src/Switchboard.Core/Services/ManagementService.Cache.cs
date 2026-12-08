@@ -23,6 +23,12 @@ namespace Switchboard.Core.Services
         /// </summary>
         public ResponseCacheService? ResponseCache { get; set; } = null;
 
+        /// <summary>
+        /// The most endpoint identifiers listed in the <c>endpoints</c> field of <c>GET /cache</c>; its
+        /// <c>endpointCount</c> field is the full count.
+        /// </summary>
+        public const int MaxCacheEndpointsListed = 100;
+
         #endregion
 
         #region Private-Methods-CacheRoutes
@@ -41,10 +47,14 @@ namespace Switchboard.Core.Services
                 ResponseCacheService? cache = ResponseCache;
                 if (cache == null) { await SendNotFound(ctx, "The response cache is not available").ConfigureAwait(false); return; }
 
+                // The endpoint list is capped (MaxCacheEndpointsListed); endpointCount is the full count.
                 List<string> enabledEndpoints = new List<string>();
+                int enabledCount = 0;
                 foreach (ApiEndpoint e in GatewayEndpoints())
                 {
-                    if (e != null && e.Cache.Enabled) enabledEndpoints.Add(e.Identifier);
+                    if (e == null || !e.Cache.Enabled) continue;
+                    enabledCount++;
+                    if (enabledEndpoints.Count < MaxCacheEndpointsListed) enabledEndpoints.Add(e.Identifier);
                 }
 
                 await SendOk(ctx, new
@@ -58,6 +68,7 @@ namespace Switchboard.Core.Services
                     stale = cache.StaleServed,
                     bypasses = cache.Bypasses,
                     stores = cache.Stores,
+                    endpointCount = enabledCount,
                     endpoints = enabledEndpoints
                 }).ConfigureAwait(false);
             }
@@ -109,6 +120,7 @@ namespace Switchboard.Core.Services
                 if (String.IsNullOrEmpty(request.EndpointIdentifier) && String.IsNullOrEmpty(request.Path) && String.IsNullOrEmpty(request.Prefix))
                 {
                     deleted = await cache.PurgeAsync("", "purge", ctx.Token).ConfigureAwait(false);
+                    CountPurged(null, deleted);
                 }
                 else
                 {
@@ -117,7 +129,9 @@ namespace Switchboard.Core.Services
                         string prefix;
                         if (!String.IsNullOrEmpty(request.Path)) prefix = HttpCacheRules.UrlPrefix(endpoint, request.Path);
                         else prefix = HttpCacheRules.PathPrefix(endpoint, request.Prefix);
-                        deleted += await cache.PurgeAsync(prefix, "purge", ctx.Token).ConfigureAwait(false);
+                        int purged = await cache.PurgeAsync(prefix, "purge", ctx.Token).ConfigureAwait(false);
+                        CountPurged(endpoint, purged);
+                        deleted += purged;
                     }
                 }
 
@@ -138,6 +152,13 @@ namespace Switchboard.Core.Services
                 await ctx.Response.Send(JsonSerializer.Serialize(error, _JsonOptions)).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
+        }
+
+        // The CacheKeysPurged analytics counter of a purge: no listener; the endpoint, or none for a purge of everything.
+        private void CountPurged(string? endpoint, int deleted)
+        {
+            if (deleted <= 0) return;
+            AnalyticsRecorder?.AddCounter(new Switchboard.Core.Analytics.AnalyticsCounterKey(Switchboard.Core.Analytics.AnalyticsCounterNames.CacheKeysPurged, null, endpoint, null, null), deleted);
         }
 
         private List<ApiEndpoint> GatewayEndpoints()

@@ -8,10 +8,10 @@ import {
   ConnectionError,
   CONNECTION_ERROR_CODES,
 } from '../utils/api';
+import { SERVER_KEY, migrateStoredServerUrl, readServerUrlNotice, clearServerUrlNotice } from '../utils/serverUrl';
 
 const AuthContext = createContext(null);
 
-const SERVER_KEY = 'switchboard_server_url';
 const TOKEN_KEY = 'switchboard_token';
 // 'token' (a bearer token pasted on the login page) or 'session' (a password sign-in). A session token is
 // stored under TOKEN_KEY exactly like a pasted token; the method decides whether sign-out also revokes it.
@@ -28,7 +28,13 @@ function readStorage(key) {
 }
 
 export function AuthProvider({ children }) {
-  const [serverUrl, setServerUrl] = useState(() => readStorage(SERVER_KEY));
+  // The one-time pre-v7 migration runs before the saved URL is read (see migrateStoredServerUrl).
+  const [serverUrl, setServerUrl] = useState(() => {
+    migrateStoredServerUrl();
+    return readStorage(SERVER_KEY);
+  });
+  // { from, to } after the migration moved the saved URL to the management port, until dismissed or signed in.
+  const [serverUrlNotice, setServerUrlNotice] = useState(() => readServerUrlNotice());
   const [token, setToken] = useState(() => readStorage(TOKEN_KEY));
   const [authMethod, setAuthMethod] = useState(() => readStorage(METHOD_KEY) || AUTH_METHODS.TOKEN);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
@@ -65,6 +71,11 @@ export function AuthProvider({ children }) {
 
   const clearError = useCallback(() => setError(null), []);
 
+  const dismissServerUrlNotice = useCallback(() => {
+    clearServerUrlNotice();
+    setServerUrlNotice(null);
+  }, []);
+
   const disconnect = useCallback(() => {
     try {
       localStorage.removeItem(TOKEN_KEY);
@@ -92,6 +103,8 @@ export function AuthProvider({ children }) {
     }
     setServerUrl(url);
     setToken(authToken);
+    clearServerUrlNotice();
+    setServerUrlNotice(null);
   }, []);
 
   // Token sign-in: probe the management API with the pasted bearer token.
@@ -218,7 +231,7 @@ export function AuthProvider({ children }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // A 401 anywhere means the session is dead — drop it.
+  // A 401 anywhere means the session is dead, so drop it.
   useEffect(() => {
     const handler = () => disconnect();
     window.addEventListener('auth:unauthorized', handler);
@@ -234,6 +247,8 @@ export function AuthProvider({ children }) {
 
   const value = {
     serverUrl,
+    serverUrlNotice,
+    dismissServerUrlNotice,
     token,
     authMethod,
     isSession: authMethod === AUTH_METHODS.SESSION,

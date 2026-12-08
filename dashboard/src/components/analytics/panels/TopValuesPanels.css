@@ -1,0 +1,6 @@
+/* Top hosts and top clients (AN-43, AN-49): a value stays on one line; on a narrow screen the table scrolls
+   instead of breaking a host name or an address between characters. */
+.sb-an-sketch-value {
+  font-family: var(--font-mono, monospace);
+  white-space: nowrap;
+}

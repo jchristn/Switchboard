@@ -76,6 +76,14 @@ namespace Switchboard.Core.Models
         public bool BlockHttp10 { get; set; } = false;
 
         /// <summary>
+        /// True to send the client's <c>Host</c> header (the <c>:authority</c> pseudo-header on HTTP/2 and HTTP/3) to
+        /// the origin unchanged, instead of the origin's <c>hostname:port</c>. Default is false. A request
+        /// <c>HeaderRules</c> rule that sets <c>Host</c> takes precedence. For https origins the TLS server name (SNI)
+        /// and the certificate check still use the origin's <c>Connection.Tls.ServerName</c>, or its hostname.
+        /// </summary>
+        public bool PreserveHost { get; set; } = false;
+
+        /// <summary>
         /// Maximum request body size in bytes; 0 for no limit.
         /// Default is 512MB.
         /// </summary>
@@ -350,6 +358,34 @@ namespace Switchboard.Core.Models
             set => _PinningRules = value ?? new List<PinningRule>();
         }
 
+        /// <summary>
+        /// Request history volume controls (enabled, sample rate, errors always kept). Null (the default) inherits
+        /// the listener's default, else records every request (see <see cref="HistoryPolicyResolver"/>).
+        /// </summary>
+        public HistoryPolicy? History { get; set; } = null;
+
+        /// <summary>
+        /// Identifiers of the HTTP listeners (<c>Listeners.Http[].Id</c>) this endpoint serves. Empty (the default) serves
+        /// every HTTP listener. A listener this instance does not have is not an error: the endpoint is inactive on such an
+        /// instance. Stored in the <c>listeners</c> column. At most 64 entries
+        /// (<see cref="Switchboard.Core.Policies.PolicyValidator.MaxListeners"/>); the management API rejects more with 400.
+        /// Null sets an empty list. Never null.
+        /// </summary>
+        public List<string> Listeners
+        {
+            get => _Listeners;
+            set => _Listeners = value ?? new List<string>();
+        }
+
+        /// <summary>
+        /// Where this endpoint is defined on the instance that answered. Set by the management API on every endpoint it
+        /// returns; not stored, and ignored on create and update. <see cref="ConfigurationSourceEnum.SettingsFile"/> means
+        /// the endpoint comes from this instance's settings file, which stays the source of truth, so the management API
+        /// refuses to update or delete it (409 <c>SettingsFileEndpoint</c>). Default is
+        /// <see cref="ConfigurationSourceEnum.Database"/>.
+        /// </summary>
+        public ConfigurationSourceEnum Source { get; set; } = ConfigurationSourceEnum.Database;
+
 #nullable restore
 
         #endregion
@@ -369,6 +405,7 @@ namespace Switchboard.Core.Models
         private CompressionPolicy _Compression = new CompressionPolicy();
         private CachePolicy _Cache = new CachePolicy();
         private List<PinningRule> _PinningRules = new List<PinningRule>();
+        private List<string> _Listeners = new List<string>();
 #nullable restore
 
         private string _Identifier = Guid.NewGuid().ToString();

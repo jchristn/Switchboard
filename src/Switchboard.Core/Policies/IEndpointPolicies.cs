@@ -84,5 +84,10 @@ namespace Switchboard.Core.Policies
         /// At most 64 entries (<see cref="Switchboard.Core.Policies.PolicyValidator.MaxPinningRules"/>); the management API rejects more with 400.
         /// </summary>
         List<PinningRule> PinningRules { get; set; }
+
+        /// <summary>
+        /// Request history volume controls. Null inherits the default (see <see cref="HistoryPolicyResolver"/>).
+        /// </summary>
+        HistoryPolicy? History { get; set; }
     }
 }

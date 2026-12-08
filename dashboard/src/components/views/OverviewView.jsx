@@ -13,6 +13,8 @@ import {
 } from '../ui';
 import './OverviewView.css';
 import { summarizeBuckets } from '../../utils/timeseries';
+import ListenerKpiStrip from '../analytics/panels/ListenerKpiStrip';
+import { storageWarnings } from '../../utils/storage';
 
 const POLL_MS = 30000;
 
@@ -25,6 +27,54 @@ const COUNT_QUERY = { maxResults: 1 };
 // Pull the value out of a Promise.allSettled result, or null when it rejected.
 function settled(result) {
   return result && result.status === 'fulfilled' ? result.value : null;
+}
+
+// Configuration check issues listed one by one; the rest are counted in one item.
+const CONFIG_ISSUES_SHOWN = 5;
+
+/**
+ * Draining origins from one page of /origins/health: each draining origin, and each draining instance of an
+ * expanded origin that is not itself draining (an instance drained by its own name). An expanded origin's drain
+ * covers its instances, so they are not listed again.
+ */
+export function drainingOrigins(originHealth) {
+  const list = [];
+  for (const h of Array.isArray(originHealth?.objects) ? originHealth.objects : []) {
+    if (h.draining) {
+      list.push({ identifier: h.identifier, name: h.name || h.identifier });
+      continue;
+    }
+    for (const instance of Array.isArray(h.instances) ? h.instances : []) {
+      if (instance.draining) list.push({ identifier: instance.identifier, address: instance.address, parent: h.name || h.identifier });
+    }
+  }
+  return list;
+}
+
+/** Errors, then warnings, of a /config/validate response, at most CONFIG_ISSUES_SHOWN. */
+export function configIssues(validation) {
+  const errors = (Array.isArray(validation?.errors) ? validation.errors : []).map((issue) => ({ ...issue, severity: 'error' }));
+  const warnings = (Array.isArray(validation?.warnings) ? validation.warnings : []).map((issue) => ({ ...issue, severity: 'warning' }));
+  return [...errors, ...warnings].slice(0, CONFIG_ISSUES_SHOWN);
+}
+
+/** Issues of a /config/validate response beyond the ones listed (the counts are the full counts). */
+export function configHidden(validation) {
+  if (!validation) return 0;
+  const total = (validation.errorCount ?? validation.errors?.length ?? 0) + (validation.warningCount ?? validation.warnings?.length ?? 0);
+  return Math.max(0, total - configIssues(validation).length);
+}
+
+// Codes worded by the dashboard; any other issue shows the server's message.
+const CONFIG_CODES = ['EndpointListenersNotFound', 'EndpointListenerNotFound', 'ListenerWithoutEndpoints'];
+
+/** The attention item of one configuration issue: its words and the page where it is fixed. */
+function configAlert(issue, t) {
+  const to = issue.endpoint ? '/dashboard/endpoints' : issue.listener ? '/dashboard/listeners' : issue.origin ? '/dashboard/origins' : '/dashboard/settings';
+  const message = CONFIG_CODES.includes(issue.code)
+    ? t(`overview.attnConfig.${issue.code}`, { endpoint: issue.endpoint ?? '', listener: issue.listener ?? '' })
+    : t(issue.severity === 'error' ? 'overview.attnConfigError' : 'overview.attnConfigWarning', { message: issue.message ?? issue.code ?? '' });
+  return { message, tip: t('overview.attnConfigTip'), to };
 }
 
 // Success-rate → tone. successRate is a 0-100 percentage.
@@ -54,6 +104,9 @@ function OverviewView() {
     credentials: null,
     blockedHeaders: null,
     originHealth: null,
+    storage: null,
+    instance: null,
+    validation: null,
   });
 
   // Keep a mounted flag so async completions after unmount don't set state.
@@ -83,11 +136,17 @@ function OverviewView() {
         apiClient.enumerateBlockedHeaders(COUNT_QUERY),
         apiClient.getHistoryTimeseries(timeseriesArgs),
         apiClient.enumerateOriginsHealth({ maxResults: HEALTH_SAMPLE, ordering: 'NameAscending' }),
+        // AN-70: database size and free disk; a server without the route leaves the Database tile out.
+        Promise.resolve().then(() => apiClient.getAnalyticsStorage()),
+        // UT-04: this instance's readiness (a drained instance answers 503 on /_sb/ready) and the configuration
+        // check of the stored configuration (an empty body validates what is stored).
+        Promise.resolve().then(() => apiClient.getInstanceStatus()),
+        Promise.resolve().then(() => apiClient.validateConfig()),
       ]);
 
       if (!mountedRef.current) return;
 
-      const [origins, endpoints, stats, credentials, blockedHeaders, series, originHealth] = results;
+      const [origins, endpoints, stats, credentials, blockedHeaders, series, originHealth, storage, instance, validation] = results;
 
       setData((prev) => ({
         origins: settled(origins) ?? prev.origins,
@@ -96,6 +155,9 @@ function OverviewView() {
         credentials: settled(credentials) ?? prev.credentials,
         blockedHeaders: settled(blockedHeaders) ?? prev.blockedHeaders,
         originHealth: settled(originHealth) ?? prev.originHealth,
+        storage: settled(storage) ?? prev.storage,
+        instance: settled(instance) ?? prev.instance,
+        validation: settled(validation) ?? prev.validation,
       }));
 
       // Timeseries endpoint is new; if it 404s (rejected) show the chart empty
@@ -133,6 +195,9 @@ function OverviewView() {
     credentials,
     blockedHeaders,
     originHealth,
+    storage,
+    instance,
+    validation,
   } = data;
 
   const countOf = (result) => (result && Number.isFinite(result.totalRecords) ? result.totalRecords : null);
@@ -157,9 +222,40 @@ function OverviewView() {
 
   const num = (v) => (v == null ? '—' : fmt.number(v));
 
-  // Attention alerts: known-unhealthy origins and non-zero failures.
+  // Attention alerts: a drained instance, draining origins and instances, configuration check issues (UT-04),
+  // known-unhealthy origins, non-zero failures, and storage warnings (AN-70).
   const alerts = useMemo(() => {
     const list = [];
+    if (instance?.state === 'Drained') {
+      list.push({
+        id: 'instance-drained',
+        message: t('overview.attnInstanceDrained'),
+        tip: t('overview.attnInstanceDrainedTip'),
+        to: '/dashboard/settings#settings-section-instancePanel',
+      });
+    }
+    drainingOrigins(originHealth).forEach((d) => {
+      list.push({
+        id: `draining-${d.identifier}`,
+        message: d.parent
+          ? t('overview.attnInstanceDraining', { name: d.address || d.identifier, origin: d.parent })
+          : t('overview.attnOriginDraining', { name: d.name }),
+        tip: t('overview.attnOriginDrainingTip'),
+        to: '/dashboard/origins',
+      });
+    });
+    configIssues(validation).forEach((issue, index) => {
+      list.push({ id: `config-${index}`, ...configAlert(issue, t) });
+    });
+    const hidden = configHidden(validation);
+    if (hidden > 0) {
+      list.push({
+        id: 'config-more',
+        message: t('overview.attnConfigMore', { number: fmt.number(hidden) }),
+        tip: t('overview.attnConfigTip'),
+        to: '/dashboard/endpoints',
+      });
+    }
     unhealthyOrigins.forEach((o) => {
       list.push({
         id: `origin-${o.identifier}`,
@@ -173,11 +269,19 @@ function OverviewView() {
         id: 'failures',
         message: t('overview.attnFailures', { count: failedRequests }),
         tip: t('overview.attnFailuresTip'),
-        to: '/dashboard/history?failed=1',
+        to: '/dashboard/analytics/requests?failed=1',
       });
     }
+    storageWarnings(storage).forEach((warning) => {
+      list.push({
+        id: `storage-${warning}`,
+        message: t(`storage.attention.${warning}`, { free: fmt.bytes(storage.freeDiskBytes ?? 0) }),
+        tip: t('storage.attention.tip'),
+        to: '/dashboard/analytics/instances#an-70',
+      });
+    });
     return list;
-  }, [unhealthyOrigins, failedRequests, t]);
+  }, [instance, originHealth, validation, unhealthyOrigins, failedRequests, storage, fmt, t]);
 
   const quickActions = [
     {
@@ -210,7 +314,7 @@ function OverviewView() {
       title: t('overview.qaViewFailures'),
       hint: t('overview.qaViewFailuresHint'),
       tip: t('overview.qaViewFailuresTip'),
-      to: '/dashboard/history?failed=1',
+      to: '/dashboard/analytics/requests?failed=1',
     },
   ];
 
@@ -262,7 +366,7 @@ function OverviewView() {
             value={num(totalRequests)}
             note={stats ? t('kpi.allTimeCount', { count: num(stats.totalRequests ?? 0) }) : null}
             icon={<Icons.History size={18} />}
-            onClick={() => navigate('/dashboard/history')}
+            onClick={() => navigate('/dashboard/analytics/requests')}
           />
         </div>
         <div className="ov-kpi" title={t('overview.kpiFailuresTip')}>
@@ -272,14 +376,17 @@ function OverviewView() {
             note={stats ? t('kpi.allTimeCount', { count: num(stats.failedRequests ?? 0) }) : null}
             tone={failedRequests > 0 ? 'danger' : 'neutral'}
             icon={<Icons.Warning size={18} />}
-            onClick={() => navigate('/dashboard/history?failed=1')}
+            onClick={() => navigate('/dashboard/analytics/requests?failed=1')}
           />
         </div>
         <div className="ov-kpi" title={t('overview.kpiSuccessRateTip')}>
           <Metric
             label={t('overview.kpiSuccessRate')}
-            value={successRate != null ? fmt.percent(successRate) : '—'}
-            note={stats?.successRate != null ? t('kpi.allTimeRate', { rate: fmt.percent(stats.successRate) }) : null}
+            // UT-14: no requests in the range is one empty state, not a dash over a 0% of nothing; the all-time
+            // rate is a note only when something was ever recorded.
+            value={successRate != null ? fmt.percent(successRate) : t('overview.kpiSuccessRateNone')}
+            className={successRate != null ? '' : 'ov-metric--empty'}
+            note={stats?.successRate != null && (stats.totalRequests ?? 0) > 0 ? t('kpi.allTimeRate', { rate: fmt.percent(stats.successRate) }) : null}
             tone={rateTone(successRate)}
             icon={<Icons.Gauge size={18} />}
           />
@@ -300,7 +407,22 @@ function OverviewView() {
             onClick={() => navigate('/dashboard/blocked-headers')}
           />
         </div>
+        {storage ? (
+          <div className="ov-kpi" title={t('storage.kpi.tip')}>
+            <Metric
+              label={t('storage.kpi.label')}
+              value={fmt.bytes(storage.databaseBytes)}
+              note={storage.freeDiskBytes != null ? t('storage.kpi.note', { free: fmt.bytes(storage.freeDiskBytes) }) : null}
+              tone={storageWarnings(storage).includes('LowFreeDisk') ? 'danger' : storageWarnings(storage).length ? 'warning' : 'neutral'}
+              icon={<Icons.Analytics size={18} />}
+              onClick={() => navigate('/dashboard/analytics/instances#an-70')}
+            />
+          </div>
+        ) : null}
       </div>
+
+      {/* One tile per HTTP and TCP listener (AN-03); absent on a server without the analytics routes. */}
+      <ListenerKpiStrip />
 
       <div className="ov-columns">
         {/* Quick actions */}
@@ -373,10 +495,11 @@ function OverviewView() {
       {/* Request activity chart */}
       <section className="ov-panel" aria-label={t('chart.title')} title={t('overview.chartTip')}>
         <ActivityChart
+          exportName="overview-activity"
           data={timeseries}
           rangeId={rangeId}
           onRangeChange={setRangeId}
-          onBucketClick={() => navigate('/dashboard/history')}
+          onBucketClick={() => navigate('/dashboard/analytics/requests')}
           onRefresh={() => loadData(rangeId)}
           loading={chartLoading}
           nowMs={seriesNowMs || undefined}

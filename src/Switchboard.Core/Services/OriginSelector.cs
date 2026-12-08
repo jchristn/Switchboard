@@ -11,9 +11,10 @@ namespace Switchboard.Core.Services
 
     /// <summary>
     /// Selects an origin server for a request according to an endpoint's load-balancing configuration.
-    /// The selection is a layered pipeline, applied in order: (0) explicit pinning rules, (1) canary header
-    /// match, (2) availability filtering (healthy, not passively ejected, not drained, not already tried this
-    /// request), (3) priority tiering (lowest priority number wins; higher tiers are backups), (4) cookie
+    /// The selection is a layered pipeline, applied in order: (0) explicit pinning rules, (0b) the origin recorded by learned affinity, (1) canary header
+    /// match, (2) availability filtering (healthy, not passively ejected, not draining, not already tried this
+    /// request; an origin expanded from DNS contributes one candidate per instance), (2b) a cookie naming a draining
+    /// origin within <c>Affinity.DrainTimeoutMs</c> of its drain's start, (3) priority tiering (lowest priority number wins; higher tiers are backups), (4) cookie
     /// affinity (a signed cookie naming an origin in the active tier), (5) sticky-session affinity via
     /// weighted rendezvous hashing when enabled, and finally (6) the base load-balancing mode.
     /// The class is pure and side-effect free apart from advancing the endpoint's round-robin cursor;
@@ -95,6 +96,35 @@ namespace Switchboard.Core.Services
             Random rng,
             DateTime nowUtc)
         {
+            return SelectOrigin(endpoint, allOrigins, facts, cookieOriginId, null, exclude, rng, nowUtc);
+        }
+
+        /// <summary>
+        /// Select an origin server for a request using the full pipeline, including an origin recorded by learned
+        /// affinity (<c>Affinity.LearnFromResponseHeader</c>). The learned origin is selected right after pinning
+        /// rules, ahead of canary, priority, cookie, and rendezvous selection, while it is available; otherwise
+        /// <see cref="OriginSelection.LearnedOriginUnavailable"/> is set and selection continues as usual.
+        /// </summary>
+        /// <param name="endpoint">Endpoint whose origins and load-balancing configuration are used. Cannot be null.</param>
+        /// <param name="allOrigins">All configured runtime origins. Cannot be null.</param>
+        /// <param name="facts">Request facts used for pinning, canary, and affinity keys. May be null.</param>
+        /// <param name="cookieOriginId">Origin named by a verified affinity cookie. May be null.</param>
+        /// <param name="learnedOriginId">Origin recorded for the request's learned affinity key. May be null.</param>
+        /// <param name="exclude">Origin identifiers to exclude. May be null.</param>
+        /// <param name="rng">Random source. Cannot be null.</param>
+        /// <param name="nowUtc">Current UTC time.</param>
+        /// <returns>Selection result; never null.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="endpoint"/>, <paramref name="allOrigins"/>, or <paramref name="rng"/> is null.</exception>
+        public static OriginSelection SelectOrigin(
+            ApiEndpoint endpoint,
+            List<OriginServer> allOrigins,
+            RequestFacts? facts,
+            string? cookieOriginId,
+            string? learnedOriginId,
+            ISet<string>? exclude,
+            Random rng,
+            DateTime nowUtc)
+        {
             if (endpoint == null) throw new ArgumentNullException(nameof(endpoint));
             if (allOrigins == null) throw new ArgumentNullException(nameof(allOrigins));
             if (rng == null) throw new ArgumentNullException(nameof(rng));
@@ -108,24 +138,54 @@ namespace Switchboard.Core.Services
 
             List<OriginBinding> bindings = ResolveBindings(endpoint);
 
-            // Restrict to bindings that resolve to a known origin and are not explicitly excluded.
+            // Restrict to bindings that resolve to a known origin and are not explicitly excluded. An origin
+            // expanded from DNS (D1) stands for its instances: each one gets a copy of the binding (weight,
+            // priority, canary), so instances are peers in every step below, including rendezvous hashing.
             List<OriginBinding> candidates = new List<OriginBinding>();
             foreach (OriginBinding binding in bindings)
             {
                 if (String.IsNullOrEmpty(binding.Identifier)) continue;
-                if (exclude != null && exclude.Contains(binding.Identifier)) continue;
-                if (!originsById.ContainsKey(binding.Identifier)) continue;
-                candidates.Add(binding);
+                if (!originsById.TryGetValue(binding.Identifier, out OriginServer? bound)) continue;
+                // HTTP endpoints take only Http origins; validation reports the mismatch, routing skips it.
+                if (bound.Type != OriginTypeEnum.Http) continue;
+
+                IReadOnlyList<OriginServer> instances = bound.Instances;
+                if (instances.Count == 0)
+                {
+                    if (exclude != null && exclude.Contains(binding.Identifier)) continue;
+                    candidates.Add(binding);
+                    continue;
+                }
+
+                foreach (OriginServer instance in instances)
+                {
+                    if (instance == null || String.IsNullOrEmpty(instance.Identifier)) continue;
+                    if (exclude != null && exclude.Contains(instance.Identifier)) continue;
+                    originsById[instance.Identifier] = instance;
+                    candidates.Add(new OriginBinding(instance.Identifier)
+                    {
+                        Weight = binding.Weight,
+                        Priority = binding.Priority,
+                        CanaryHeader = binding.CanaryHeader,
+                        CanaryValue = binding.CanaryValue
+                    });
+                }
             }
 
-            // (0) Explicit pinning rules: the first rule whose key value is listed decides.
+            // (0) Explicit pinning rules: the first rule whose key value is listed decides. A rule naming an expanded
+            // origin matches any of its instances; a draining origin is unavailable, so a Reject rule answers 503.
             PinningRule? rule = FindPinningRule(endpoint, facts);
             if (rule != null)
             {
                 result.MatchedRule = rule;
-                OriginBinding? target = candidates.FirstOrDefault(b => String.Equals(b.Identifier, rule.Origin, StringComparison.Ordinal));
-                if (target != null && IsAvailable(originsById[target.Identifier], target, nowUtc))
+                List<OriginBinding> targets = candidates
+                    .Where(b => String.Equals(b.Identifier, rule.Origin, StringComparison.Ordinal)
+                        || String.Equals(originsById[b.Identifier].Parent?.Identifier, rule.Origin, StringComparison.Ordinal))
+                    .Where(b => IsAvailable(originsById[b.Identifier], b, nowUtc))
+                    .ToList();
+                if (targets.Count > 0)
                 {
+                    OriginBinding target = targets.Count == 1 ? targets[0] : SelectByMode(endpoint, targets, originsById, rng, nowUtc);
                     result.Origin = originsById[target.Identifier];
                     result.Reason = SelectionReasonEnum.Pinned;
                     return result;
@@ -136,6 +196,21 @@ namespace Switchboard.Core.Services
                     result.Rejected = true;
                     return result;
                 }
+            }
+
+            // (0b) Learned affinity: the origin recorded for the request's learned key, while it is available. It runs
+            // ahead of priority tiers, because the state behind the key (an MCP session, for example) lives only there.
+            // A draining origin keeps its recorded sessions until Affinity.DrainTimeoutMs from the drain's start (D23).
+            if (!String.IsNullOrEmpty(learnedOriginId))
+            {
+                OriginBinding? learned = candidates.FirstOrDefault(b => String.Equals(b.Identifier, learnedOriginId, StringComparison.Ordinal));
+                if (learned != null && IsAvailableForPin(originsById[learned.Identifier], learned, endpoint.Affinity.DrainTimeoutMs, nowUtc))
+                {
+                    result.Origin = originsById[learned.Identifier];
+                    result.Reason = SelectionReasonEnum.Learned;
+                    return result;
+                }
+                result.LearnedOriginUnavailable = true;
             }
 
             // (1) Canary header match: if any candidate declares a header match that the request satisfies,
@@ -154,6 +229,24 @@ namespace Switchboard.Core.Services
             List<OriginBinding> available = candidates
                 .Where(b => IsAvailable(originsById[b.Identifier], b, nowUtc))
                 .ToList();
+
+            // (2b) A cookie naming a draining origin keeps the client there until Affinity.DrainTimeoutMs from the
+            // drain's start (D23), when that origin would otherwise be in the active priority tier. Draining origins
+            // are not in the tier, so no other request is sent to them and no new cookie names them.
+            if (!String.IsNullOrEmpty(cookieOriginId))
+            {
+                OriginBinding? drainingPin = candidates.FirstOrDefault(b =>
+                    String.Equals(b.Identifier, cookieOriginId, StringComparison.Ordinal) && originsById[b.Identifier].IsDraining);
+                if (drainingPin != null
+                    && IsAvailableForPin(originsById[drainingPin.Identifier], drainingPin, endpoint.Affinity.DrainTimeoutMs, nowUtc)
+                    && (available.Count == 0 || drainingPin.Priority <= available.Min(b => b.Priority)))
+                {
+                    result.Origin = originsById[drainingPin.Identifier];
+                    result.Reason = SelectionReasonEnum.Cookie;
+                    return result;
+                }
+            }
+
             if (available.Count == 0) return result;
 
             // (3) Priority tier: keep only the lowest priority number present.
@@ -276,10 +369,39 @@ namespace Switchboard.Core.Services
         private static bool IsAvailable(OriginServer origin, OriginBinding binding, DateTime nowUtc)
         {
             if (binding.Weight <= 0) return false;
-            lock (origin.Lock)
+
+            // A draining origin (its own drain, its HealthFrom source's, or its expanded parent's) takes no new
+            // requests; requests in flight are not affected. Affinity pins use IsAvailableForPin instead (D23).
+            if (origin.IsDraining) return false;
+
+            return IsUpAndNotEjected(origin, nowUtc);
+        }
+
+        // Availability for a request pinned to the origin by learned affinity or an affinity cookie (D23): as
+        // IsAvailable, except that a draining origin stays available until drainTimeoutMs after its drain started.
+        private static bool IsAvailableForPin(OriginServer origin, OriginBinding binding, int drainTimeoutMs, DateTime nowUtc)
+        {
+            if (binding.Weight <= 0) return false;
+
+            OriginServer? source = origin.DrainSource;
+            if (source != null)
             {
-                if (!origin.Healthy) return false;
-                if (origin.EjectedUntilUtc.HasValue && nowUtc < origin.EjectedUntilUtc.Value) return false;
+                DateTime? started = source.DrainStartedUtc;
+                if (!started.HasValue || drainTimeoutMs <= 0) return false;
+                if (nowUtc >= started.Value.AddMilliseconds(drainTimeoutMs)) return false;
+            }
+
+            return IsUpAndNotEjected(origin, nowUtc);
+        }
+
+        private static bool IsUpAndNotEjected(OriginServer origin, DateTime nowUtc)
+        {
+            // Health and passive ejection belong to the state owner: the HealthFrom source, or the origin itself.
+            OriginServer owner = origin.StateOwner;
+            lock (owner.Lock)
+            {
+                if (!owner.Healthy) return false;
+                if (owner.EjectedUntilUtc.HasValue && nowUtc < owner.EjectedUntilUtc.Value) return false;
             }
             return true;
         }
@@ -296,12 +418,15 @@ namespace Switchboard.Core.Services
 
         private static double SlowStartFactor(OriginServer origin, DateTime nowUtc)
         {
-            int slowStartMs;
+            int slowStartMs = origin.SlowStartMs;
             DateTime? lastHealthy;
-            lock (origin.Lock)
+            OriginServer owner = origin.StateOwner;
+            lock (owner.Lock)
             {
-                slowStartMs = origin.SlowStartMs;
-                lastHealthy = origin.LastHealthyUtc;
+                // Slow start runs from the later of becoming healthy and an early return from passive ejection.
+                lastHealthy = owner.LastHealthyUtc;
+                if (owner.EjectionReturnedUtc.HasValue && (!lastHealthy.HasValue || owner.EjectionReturnedUtc.Value > lastHealthy.Value))
+                    lastHealthy = owner.EjectionReturnedUtc;
             }
 
             if (slowStartMs <= 0 || !lastHealthy.HasValue) return 1.0;

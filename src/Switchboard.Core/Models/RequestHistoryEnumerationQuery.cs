@@ -37,6 +37,13 @@ namespace Switchboard.Core.Models
         public Guid? OriginGUID { get; set; } = null;
 
         /// <summary>
+        /// Only records received on this HTTP listener (exact match on the listener identifier). Null for every
+        /// listener. Records written before v7 have no listener and match only when this is null. Query-string name:
+        /// <c>listener</c>.
+        /// </summary>
+        public string? ListenerId { get; set; } = null;
+
+        /// <summary>
         /// Only records with this HTTP method (case-insensitive exact match). Null for every method.
         /// Query-string name: <c>method</c>.
         /// </summary>

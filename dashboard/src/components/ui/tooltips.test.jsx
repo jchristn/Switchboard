@@ -3,13 +3,14 @@ import { render, fireEvent, screen } from '@testing-library/react';
 import DataTable from './DataTable';
 import TablePagination from './TablePagination';
 import ActivityChart, { describeBucket, generateBuckets, TIME_RANGES } from './ActivityChart';
-import { HealthHistogram } from './HealthHistogram';
+import { HealthHistogram, HealthDetailModal } from './HealthHistogram';
 import Modal from './Modal';
 import ConfirmModal from './ConfirmModal';
 import CopyButton from './CopyButton';
 import ActionMenu from './ActionMenu';
 import EmptyState from './EmptyState';
 import { StatusBadge, HealthBadge } from './Badge';
+import { tipOf } from '../../test/tooltip';
 
 const NOW = Date.UTC(2026, 8, 29, 14, 52, 37, 123);
 
@@ -47,16 +48,16 @@ describe('TablePagination tooltips', () => {
   it('every control has a descriptive title', () => {
     const { container } = render(<TablePagination total={120} pageNumber={2} pageSize={25} onRefresh={() => {}} />);
     container.querySelectorAll('button, select, input').forEach((el) => {
-      expect(el.getAttribute('title')).toBeTruthy();
+      expect(tipOf(el)).toBeTruthy();
     });
-    expect(screen.getByLabelText('Next page').title).toMatch(/page 2 of 5/);
+    expect(tipOf(screen.getByLabelText('Next page'))).toMatch(/page 2 of 5/);
   });
 });
 
 describe('ActivityChart', () => {
   it('plots at twice the original height (360 of a 400-unit viewBox)', () => {
     const { container } = render(<ActivityChart data={[]} rangeId="hour" nowMs={NOW} />);
-    expect(container.querySelector('svg').getAttribute('viewBox')).toBe('0 0 1000 400');
+    expect(container.querySelector('svg.sb-chart__svg').getAttribute('viewBox')).toBe('0 0 1000 400');
   });
 
   it('has tooltips on the title, range options, legend, and axes', () => {
@@ -66,7 +67,7 @@ describe('ActivityChart', () => {
     expect(container.querySelector('.sb-chart__title').title).toBeTruthy();
     container.querySelectorAll('.sb-segmented__option').forEach((el) => expect(el.title).toBeTruthy());
     container.querySelectorAll('.sb-chart__legend-item').forEach((el) => expect(el.title).toBeTruthy());
-    expect(container.querySelector('.sb-chart__refresh').title).toBeTruthy();
+    expect(tipOf(container.querySelector('.sb-chart__refresh'))).toBeTruthy();
     expect(container.querySelector('.sb-chart__toggle').title).toBeTruthy();
     expect(container.querySelector('[data-testid="chart-y-axis"] title').textContent).toBeTruthy();
     expect(container.querySelector('.sb-chart__axis-text title')).toBeTruthy();
@@ -113,12 +114,78 @@ describe('HealthHistogram', () => {
   });
 });
 
+describe('HealthDetailModal instances', () => {
+  it('lists the DNS instances of an expanded origin with health, HealthFrom partner, and drain state', () => {
+    const health = {
+      identifier: 'resp',
+      isHealthy: true,
+      history: [],
+      instances: [
+        { identifier: 'resp@10.0.0.1', isHealthy: true, healthFrom: 'web@10.0.0.1', draining: false },
+        { identifier: 'resp@10.0.0.2', isHealthy: false, healthFrom: null, draining: true },
+      ],
+    };
+    render(<HealthDetailModal open onClose={() => {}} health={health} />);
+    const rows = screen.getAllByTestId('health-instance');
+    expect(rows).toHaveLength(2);
+    expect(screen.getByText('Instances (2)').title).toMatch(/ExpandAddresses/);
+    expect(rows[0].textContent).toContain('resp@10.0.0.1');
+    expect(rows[0].textContent).toContain('health from web@10.0.0.1');
+    expect(rows[0].textContent).toContain('Healthy');
+    expect(rows[1].textContent).toContain('Unhealthy');
+    expect(rows[1].textContent).toContain('Draining');
+  });
+
+  it('counts every instance from instanceCount when the server lists only the first 100', () => {
+    const instances = Array.from({ length: 100 }, (_, n) => ({ identifier: `big@10.0.0.${n}`, isHealthy: true, draining: false }));
+    render(<HealthDetailModal open onClose={() => {}} health={{ identifier: 'big', history: [], instances, instanceCount: 130 }} />);
+    expect(screen.getByText('Instances (130)')).toBeTruthy();
+    expect(screen.getAllByTestId('health-instance')).toHaveLength(100);
+    expect(screen.getByTestId('health-instances-more').textContent).toContain('30 more not shown');
+  });
+
+  it('shows an expanded origin as a summary of its instances, with healthy instances in place of the check counters', () => {
+    const health = {
+      identifier: 'pool',
+      isHealthy: true,
+      history: [],
+      healthyInstanceCount: 1,
+      instanceCount: 2,
+      instances: [
+        { identifier: 'pool@10.0.0.1', isHealthy: true, draining: false },
+        { identifier: 'pool@10.0.0.2', isHealthy: false, draining: false },
+      ],
+    };
+    const { unmount } = render(<HealthDetailModal open onClose={() => {}} health={health} />);
+    expect(screen.getByTestId('health-healthy-instances').textContent).toContain('1 of 2');
+    expect(screen.getByTestId('health-healthy-instances').title).toMatch(/still in DNS/);
+    expect(screen.getByTestId('health-expanded-summary').textContent).toMatch(/summarize its instances/);
+    expect(screen.queryByText('Consecutive OK')).toBeNull();
+    expect(screen.queryByText('Consecutive Fail')).toBeNull();
+    unmount();
+
+    render(<HealthDetailModal open onClose={() => {}} health={{ identifier: 'plain', history: [], consecutiveSuccesses: 4, consecutiveFailures: 0 }} />);
+    expect(screen.getByText('Consecutive OK')).toBeTruthy();
+    expect(screen.queryByTestId('health-healthy-instances')).toBeNull();
+    expect(screen.queryByTestId('health-expanded-summary')).toBeNull();
+  });
+
+  it('says so when no address has resolved yet, and shows nothing for an origin that is not expanded', () => {
+    const { unmount } = render(<HealthDetailModal open onClose={() => {}} health={{ identifier: 'x', history: [], instances: [] }} />);
+    expect(screen.getByText('No addresses resolved yet.')).toBeTruthy();
+    unmount();
+    render(<HealthDetailModal open onClose={() => {}} health={{ identifier: 'y', history: [] }} />);
+    expect(screen.queryByTestId('health-instance')).toBeNull();
+    expect(screen.queryByText(/^Instances/)).toBeNull();
+  });
+});
+
 describe('misc control tooltips', () => {
   it('modal close, confirm buttons, copy, action menu, badges', () => {
     render(
       <ConfirmModal open title="Delete?" message="m" onCancel={() => {}} onConfirm={() => {}} />
     );
-    expect(screen.getByLabelText('Close').title).toMatch(/Escape/);
+    expect(tipOf(screen.getByLabelText('Close'))).toMatch(/Escape/);
     expect(screen.getByText('Confirm').closest('button').title).toMatch(/cannot be undone/);
     expect(screen.getByText('Cancel').closest('button').title).toBeTruthy();
 
@@ -132,8 +199,8 @@ describe('misc control tooltips', () => {
         <Modal open={false} />
       </div>
     );
-    expect(container.querySelector('.sb-copy-btn').title).toMatch(/clipboard/);
-    expect(container.querySelector('.sb-action-menu__trigger').title).toMatch(/actions/i);
+    expect(tipOf(container.querySelector('.sb-copy-btn'))).toMatch(/clipboard/);
+    expect(tipOf(container.querySelector('.sb-action-menu__trigger'))).toMatch(/actions/i);
     expect(container.querySelector('.sb-empty').title).toBeTruthy();
     expect(container.querySelector('.sb-badge--danger').title).toMatch(/server error/);
     expect(container.querySelector('.sb-badge--success').title).toMatch(/health checks/);

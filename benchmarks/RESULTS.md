@@ -1,0 +1,244 @@
+# Switchboard benchmark results
+
+Where Switchboard stands after round 0 (2026-12-08): routing across four HTTP listeners and payload integrity are
+exact (1.0000 on every probe, including 4 MiB streamed and chunked bodies in both directions). With listener
+keep-alive on, the proxy adds about 0.1 ms at p50 for a single client and sustains about 41,000 requests per
+second on this machine. With the shipped listener settings, Switchboard closes every client connection, which
+caps throughput near 14,000 requests per second and exhausts a single client's ephemeral ports under sustained
+load. A restarted origin takes about 22 s to come back, set by passive ejection rather than health checks.
+
+## Hardware and environment
+
+| | |
+|---|---|
+| Machine | Apple M5 Max, 18 logical processors, 128 GiB, macOS 26.6 (arm64) |
+| Runtime | .NET 10.0.14, Release builds |
+| Ephemeral ports | 49152 to 65535; `net.inet.tcp.msl` 15000 (30 s TIME_WAIT) |
+| Shared with | Nothing else ran during the measurements. The harness, the stub origins, and Switchboard share the machine |
+| Database | SQLite in a fresh `benchmarks/.run/server/` per run |
+
+## Round 0 (`round0`)
+
+Product commit `11486b9` (`feature/v7.0`), harness commit `ecac356`. Reports in `benchmarks/results/` (not
+committed): `20261208-002258-routing-multilistener-round0`, `20261208-002301-load-multilistener-round0`,
+`20261208-002608-load-multilistener-round0-keepalive`, `20261208-002911-connect-multilistener-round0`,
+`20261208-002923-failover-multilistener-round0-keepalive`, `20261208-003040-load-multilistener-round0-history-off`,
+`20261208-003112-load-multilistener-round0-origin-defaults`.
+
+### Routing and payload integrity
+
+| Arm | Executions | Passed | Correct-route rate | Integrity rate | Origins seen |
+|---|---:|---:|---:|---:|---:|
+| switchboard | 208 | 208 | 1.0000 | 1.0000 | 10/10 |
+| direct | 176 | 176 | 1.0000 | 1.0000 | 10/10 |
+
+Negative probes (a path another listener serves, or nothing serves) got `400` from Switchboard and never reached
+a stub.
+
+### Load, listener keep-alive on (`round0-keepalive`)
+
+1 KiB responses, round robin over the four listeners' `/api/` routes; 5 s warmup and 10 s measured per level.
+
+| Arm | Mode | Level | Req/s | p50 ms | p95 ms | p99 ms | Errors | Server peak |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| switchboard | closed | 1 | 6,627 | 0.131 | 0.230 | 0.619 | 0 | 188 MiB |
+| switchboard | closed | 16 | 37,053 | 0.333 | 1.240 | 1.405 | 0 | 211 MiB |
+| switchboard | closed | 64 | 41,108 | 1.200 | 2.613 | 3.143 | 0 | 214 MiB |
+| switchboard | open | 1,000/s | 999 | 0.186 | 0.276 | 0.371 | 0 | 216 MiB |
+| switchboard | open | 5,000/s | 4,997 | 0.174 | 0.319 | 0.852 | 0 | 158 MiB |
+| switchboard | open | 10,000/s | 9,994 | 0.216 | 0.793 | 1.643 | 0 | 219 MiB |
+| direct | closed | 1 | 29,908 | 0.030 | 0.057 | 0.088 | 0 | |
+| direct | closed | 16 | 138,707 | 0.107 | 0.137 | 0.163 | 0 | |
+| direct | closed | 64 | 146,559 | 0.411 | 0.475 | 0.595 | 0 | |
+| direct | open | 10,000/s | 9,994 | 0.040 | 0.118 | 2.955 | 0 | |
+
+### Load, shipped listener settings (`round0`, keep-alive off)
+
+| Arm | Mode | Level | Req/s | p50 ms | p95 ms | p99 ms | Errors |
+|---|---|---:|---:|---:|---:|---:|---:|
+| switchboard | closed | 1 | 4,487 | 0.199 | 0.334 | 0.618 | 0 |
+| switchboard | closed | 16 | 13,642 | 1.010 | 1.860 | 2.764 | 0 |
+| switchboard | closed | 64 | 0 | | | | 35,828 |
+| switchboard | open | 1,000/s | 1,000 | 0.273 | 0.454 | 14.441 | 0 |
+| switchboard | open | 5,000/s | 4,997 | 0.300 | 1.108 | 11.857 | 0 |
+| switchboard | open | 10,000/s | 1,867 | 0.372 | 8,644.8 | 8,772.2 | 72,381 |
+| direct | closed | 64 | 147,703 | 0.403 | 0.460 | 1.726 | 0 |
+
+The 64-worker and 10,000/s levels failed with `Can't assign requested address`: by then the client had used its
+16,384 ephemeral ports on connections Switchboard closed after one response. A 3 s smoke run at 64 workers
+(before the ports ran out) reached 16,851 req/s.
+
+### Variants (keep-alive on, closed loop)
+
+| Variant | 16 workers | 64 workers | Server peak |
+|---|---:|---:|---:|
+| `round0-keepalive` (history on, bench origin limits) | 37,053 req/s | 41,108 req/s | 214 MiB |
+| `round0-history-off` | 45,914 req/s | 50,805 req/s | 143 MiB |
+| `round0-origin-defaults` (`MaxParallelRequests` 10, `RateLimitRequestsThreshold` 30; 5 s windows) | 36,073 req/s | 37,926 req/s | 206 MiB |
+
+### Connection setup (`round0`, shipped listener settings)
+
+| Arm | Connect p50 | First request p50 | First request p99 | Sequential conn/s | Parallel conn/s (16 workers) |
+|---|---:|---:|---:|---:|---:|
+| switchboard | 0.045 ms | 0.271 ms | 0.846 ms | 3,034 | 16,043 |
+| direct | 0.048 ms | 0.106 ms | 0.190 ms | 8,013 | 23,628 |
+
+1,000 idle keep-alive connections held through Switchboard: all stayed open; about 1.7 KiB of server memory each.
+
+### Failover (`round0-keepalive`)
+
+One origin of `rest` stopped after 3 s of steady load (8 workers), restarted 8 s later.
+
+| Scenario | Requests while stopped | Errors while stopped | Failover time | Served by stopped origin | p99 steady / stopped | Recovery |
+|---|---:|---:|---:|---:|---:|---:|
+| retry (`MaxRetries` 1) | 248,171 | 0 | 0 ms | 0 | 1.26 / 1.02 ms | 22.0 s |
+| noretry | 247,880 | 6 (502, in flight at the stop) | 2 ms | 0 | 1.00 / 1.01 ms | 22.0 s |
+
+Recovery is 30 s (`EjectionDurationMs` default) minus the 8 s the origin was down; a run with 6 s down recovered in
+24 s. Health checks pass about 2 s after the restart, but the passive ejection keeps the origin out.
+
+## Round 1 (`round1-c72ddc4`, `round1-tcp-9e768dd`)
+
+Product commit `c72ddc4` for HTTP and `9e768dd` for TCP (`feature/v7.0`, after K1: keep-alive on by default, early
+return from passive ejection). Same machine as round 0. The stack now has 4 HTTP and 4 TCP listeners, 10 HTTP and 6
+TCP stubs. Reports in `benchmarks/results/` (not committed) with those labels.
+
+### HTTP load, shipped listener settings (keep-alive now on)
+
+| Arm | Mode | Level | Req/s | p50 ms | p95 ms | p99 ms | Errors | Server peak |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| switchboard | closed | 1 | 7,728 | 0.117 | 0.182 | 0.236 | 0 | 139 MiB |
+| switchboard | closed | 16 | 33,665 | 0.334 | 1.453 | 2.645 | 0 | 216 MiB |
+| switchboard | closed | 64 | 36,697 | 1.104 | 3.381 | 5.451 | 0 | 224 MiB |
+| switchboard | open | 10,000/s | 9,994 | 0.212 | 0.664 | 1.222 | 0 | 168 MiB |
+| direct | closed | 64 | 149,841 | 0.405 | 0.458 | 0.546 | 0 | |
+
+The `-keepalive` pass (now the same setting) measured 37,778 req/s and p99 4.365 ms at 64 workers. Round 0 with
+keep-alive on measured 41,108 req/s and p99 3.143 ms with only HTTP listeners in the stack; the difference (about 8%)
+is to be checked in round 2. With shipped settings the stack no longer exhausts client ports (round 0: 13,642 req/s).
+
+Connection setup: first request p50 0.236 ms, 16,332 connections per second in parallel, 62.8 KiB per held
+connection. Failover: 0 errors of 236,474 requests while an origin was stopped (with retries), recovery 1,352 ms
+(round 0: the full 30 s ejection window); without retries 6 errors, recovery 1,842 ms.
+
+### TCP routing and integrity
+
+| Arm | Executions | Passed | Correct-route rate | Integrity rate | Origins seen |
+|---|---:|---:|---:|---:|---:|
+| switchboard | 80 | 80 | 1.0000 | 1.0000 | 6/6 |
+| direct | 78 | 78 | 1.0000 | 1.0000 | 6/6 |
+
+### TCP load (round trips on held connections)
+
+| Arm | Mode | Level | Round trips/s | p50 ms | p95 ms | p99 ms | Errors | Server peak |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| switchboard | closed | 1 | 12,372 | 0.077 | 0.114 | 0.137 | 0 | 119 MiB |
+| switchboard | closed | 16 | 54,383 | 0.292 | 0.351 | 0.379 | 0 | 122 MiB |
+| switchboard | closed | 64 | 57,103 | 1.118 | 1.236 | 1.294 | 0 | 129 MiB |
+| switchboard | open | 10,000/s | 9,994 | 0.108 | 0.149 | 0.170 | 0 | 136 MiB |
+| switchboard-pp2 | closed | 64 | 56,563 | 1.129 | 1.249 | 1.317 | 0 | 136 MiB |
+| switchboard-pp2 | open | 10,000/s | 9,994 | 0.110 | 0.155 | 0.178 | 0 | 139 MiB |
+| direct | closed | 64 | 147,912 | 0.430 | 0.474 | 0.504 | 0 | |
+| direct | open | 10,000/s | 9,994 | 0.032 | 0.042 | 0.062 | 0 | |
+
+PROXY v2 costs about 1% of round-trip throughput at 64 connections and 0.02 ms at p99.
+
+### TCP connection setup, failover, and drain
+
+| Arm | Connect p50 | First round trip p50 | First round trip p99 | Parallel conn/s | Memory per held connection |
+|---|---:|---:|---:|---:|---:|
+| switchboard | 0.038 ms | 0.232 ms | 0.423 ms | 8,771 | 54.2 KiB |
+| switchboard-pp2 | 0.057 ms | 0.333 ms | 0.426 ms | 8,146 | |
+| direct | 0.042 ms | 0.090 ms | 0.147 ms | 18,855 | |
+
+Failover with an origin stopped mid-run: new connections, 2 errors of 64,212, recovery 1,142 ms; persistent
+connections, 4 errors of 381,073, recovery 1,931 ms; no connection reached the stopped origin. Drain: 10 of 10 held
+connections stayed until the drain timeout (closed at 5,077 ms against `DrainTimeoutMs` 5000), 0 of 242 new
+connections reached the drained origin, undrain recovery 29 ms.
+
+## Round 2 open-loop failure at 5,000/s (`round2-d7050f2`): the machine slept
+
+In round 2 (`d7050f2`, analytics merged) the HTTP open loop at 5,000/s failed in both passes while 1,000/s and
+10,000/s were clean: 3,238 req/s, p99 3,724 ms, 13,768 errors (9,341 `502`, 4,427 over the in-flight cap) with
+shipped settings; 1,983 req/s, p99 13,309 ms, 7,928 errors in the `-keepalive` pass. Nothing in Switchboard caused
+it. The laptop was on battery with a 1 minute idle sleep timer, and `pmset -g log` shows `Entering Sleep state due
+to 'Idle Sleep'` at 14:50:13 and 14:53:57 UTC, inside the 5,000/s window of each pass (both started about 60 s into
+their run, which is why the offset matched). While the machine sleeps nothing runs; at wake every in-flight health
+check has timed out, so every origin goes unhealthy at once and requests get `502` ("after 0 origin attempts")
+until the checks pass again, while the open loop's backlog hits `--max-outstanding`.
+
+Evidence from a reproduction on 2026-12-08 (`stall-r1`, before the fix): request history recorded no request
+between 15:09:21 and 15:12:32 and between 15:13:18 and 15:14:17 UTC, yet the requests on either side of each gap
+took at most 6 ms (`Stopwatch` does not advance during sleep on macOS); an independent shell sampler stopped for the
+same 59 s; `pmset -g log` has `Sleep` at 15:09:20 and 15:13:17 (`Maintenance Sleep`) and wake at 15:12:32 and
+15:14:17. At 15:14:19 to 15:14:21 the server logged every origin unhealthy (`Timeout`) and the `502`s followed. With
+the machine awake the same build ran open 5,000/s with p99 0.766 ms and 0 errors (`stall-repro`).
+
+Fix (harness): every command now holds an idle-sleep assertion while it runs (`caffeinate -i -s -w` on macOS,
+`SetThreadExecutionState` on Windows) and watches for sleeps and freezes; a report that spans one is marked
+incomplete (exit 3) with the window in UTC, instead of reading as a latency regression. A 5 s `SIGSTOP` of the harness
+was reported as `freeze of 4.9 s` and exit 3.
+
+Reruns after the fix (`b1stall-a`, `b1stall-b`, each with its `-keepalive` pass, product `af9c5da`):
+
+| Report | Open 1,000/s p99 | Open 5,000/s p99 | Open 10,000/s p99 | Errors |
+|---|---:|---:|---:|---:|
+| `b1stall-a` | 0.374 ms | 0.796 ms | 1.240 ms | 0 |
+| `b1stall-a-keepalive` | 0.341 ms | 0.814 ms | 1.248 ms | 0 |
+| `b1stall-b` | 0.297 ms | 0.841 ms | 3,554.541 ms (3,968 req/s) | 50,946 at 10,000/s |
+| `b1stall-b-keepalive` | 0.412 ms | 0.818 ms | 1.359 ms | 0 |
+
+Open 5,000/s is clean in all four (p99 0.80 to 0.84 ms, 0 errors; round 1 had 0.825 ms). One level of `b1stall-b`
+failed with no sleep or freeze detected and no sleep in `pmset -g log`: open 10,000/s at about 15:27:45 UTC, 32,411
+`502` and 18,535 over the in-flight cap, max 3.9 s, the same shape as the sleeps (every origin unhealthy at once).
+It did not come back in eight more runs of the switchboard arm (three full sequences, four of closed 64 then open
+10,000/s, one of open 10,000/s for 120 s, all 0 errors, a liveness probe every 100 ms never slower than 200 ms), so
+its cause is open. The bench origins check health every 1,000 ms with a 1,000 ms timeout and `UnhealthyThreshold`
+2, so any stall of about 2 s on the gateway or in the harness process (which hosts the stub origins) marks every
+origin unhealthy and turns into seconds of `502`.
+
+## TCP SNI capture cost (`Listeners.Tcp[].CaptureSni`)
+
+Product `af9c5da`, 2026-12-08, `--protocol tcp --direct false --proxy-v2 false`, run once each in the order on,
+off, off, on (`--capture-sni`). The clients send plain bytes, so every connection pays the capture's look at its
+first read and finds no ClientHello, the common case for RESP and MCP over TCP.
+
+| `CaptureSni` | Closed 64 round trips/s | Closed 64 p99 | First round trip p50 | First round trip p99 | New conn/s |
+|---|---:|---:|---:|---:|---:|
+| true | 55,794 / 56,803 | 1.323 / 1.302 ms | 0.242 / 0.250 ms | 0.385 / 0.419 ms | 8,568 / 8,280 |
+| false | 56,284 / 55,584 | 1.313 / 1.327 ms | 0.259 / 0.288 ms | 0.444 / 0.378 ms | 8,336 / 8,210 |
+
+No measurable cost: the means differ by under 1% (56,299 against 55,934 round trips/s, capture on faster) and the
+first round trip by less than run-to-run noise. Keep the default on.
+
+## Defects found by the benchmarks
+
+| Finding | Status |
+|---|---|
+| Gateway listeners send `Connection: close` on every response by default (`IO.EnableKeepAlive` false) | Fixed in K1 (D24), measured in round 1 |
+| A passive ejection outlasts passing health checks after an origin recovers | Fixed in K1 (D25), measured in round 1 |
+| TCP `RoundRobin` sent every connection to the first origin (selection on a cloned endpoint) | Fixed in bfa02cd, `V7Int_Tcp` `RoundRobinSpread` |
+| A path no endpoint serves gets `400 No matching API endpoint found` rather than `404` | Open, `IMPROVEMENTS.md` 4 |
+| Round 2 open loop at 5,000/s failed (`502`s, p99 3.7 s) | Not a product defect: the machine slept mid-level. The harness now keeps the machine awake and marks a run spanning a sleep incomplete |
+
+Harness defects found and fixed during round 0: the stub parsed payload seeds above 2^63 as 0 (half the
+download checksums failed in both arms; the direct arm caught it); the open-loop scheduler first used
+`Task.Delay(1)` and sent in timer-tick bursts, which inflated direct-arm p50 to 0.7 ms.
+
+## Environment notes
+
+- Without keep-alive, sustained load from one client exhausts macOS's 16,384 ephemeral ports in seconds (TIME_WAIT
+  is 30 s). This is a property of the client host, triggered by the product default above.
+- Direct-arm throughput (about 147,000 req/s) is the ceiling of the harness and the Kestrel stubs on this machine,
+  not a property of Switchboard.
+- The machine is a laptop whose idle sleep timer is 1 minute on battery. A run started from a session nobody is
+  typing into sleeps unless something holds an assertion; the harness now holds one (`caffeinate`) for its own
+  lifetime. Closing the lid on battery still sleeps it.
+
+## Known weaknesses of the suite
+
+- Harness, stubs, and Switchboard share one machine, so absolute numbers include contention between them.
+- No confidence intervals on latency yet; one run per level.
+- No server-side stage breakdown (Switchboard exports OTLP only).
+- The load mix is uniform 1 KiB, all 200, with no origin latency.
+- HTTP/1.1 only, no TLS. No TCP scenarios until the TCP proxy lands.

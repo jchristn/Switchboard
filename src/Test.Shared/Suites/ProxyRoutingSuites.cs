@@ -152,6 +152,7 @@ namespace Test.Shared
             private readonly int _ProxyPort;
             private readonly List<OriginHost> _Origins = new List<OriginHost>();
             private readonly string _DbPath;
+            private TestDatabaseLease? _Database;
             private SwitchboardDaemon? _Daemon;
             private bool _Disposed;
 
@@ -174,7 +175,8 @@ namespace Test.Shared
                 ctx._Origins.Add(new OriginHost("Server 3", p3));
                 foreach (OriginHost origin in ctx._Origins) origin.Start();
 
-                SwitchboardSettings settings = BuildSettings(proxyPort, ctx._DbPath, p1, p2, p3);
+                ctx._Database = await TestDatabaseLease.CreateAsync(ctx._DbPath, token).ConfigureAwait(false);
+                SwitchboardSettings settings = BuildSettings(proxyPort, ctx._Database, p1, p2, p3);
                 ctx._Daemon = new SwitchboardDaemon(settings);
 
                 await ctx.WaitForHealthyAsync(settings, TimeSpan.FromSeconds(25), token).ConfigureAwait(false);
@@ -215,7 +217,7 @@ namespace Test.Shared
                 {
                     try { origin.Dispose(); } catch (Exception) { }
                 }
-                try { if (File.Exists(_DbPath)) File.Delete(_DbPath); } catch (Exception) { }
+                _Database?.Dispose();
             }
 
             private async Task WaitForHealthyAsync(SwitchboardSettings settings, TimeSpan timeout, CancellationToken token)
@@ -228,16 +230,14 @@ namespace Test.Shared
                 }
             }
 
-            private static SwitchboardSettings BuildSettings(int proxyPort, string dbPath, int p1, int p2, int p3)
+            private static SwitchboardSettings BuildSettings(int proxyPort, TestDatabaseLease database, int p1, int p2, int p3)
             {
                 SwitchboardSettings settings = new SwitchboardSettings();
 
-                settings.Webserver.Hostname = "127.0.0.1";
-                settings.Webserver.Port = proxyPort;
+                settings.Listeners.Http.Add(new Switchboard.Core.Settings.HttpListenerSettings("default", "127.0.0.1", proxyPort));
                 settings.Logging.ConsoleLogging = false;
                 settings.Logging.MinimumSeverity = 7;
-                settings.Database.Type = DatabaseTypeEnum.Sqlite;
-                settings.Database.Filename = dbPath;
+                database.ApplyTo(settings.Database);
                 settings.Management.Enable = false;
                 settings.RequestHistory.Enable = false;
                 settings.BlockedHeaders.Add("x-blocked-secret");

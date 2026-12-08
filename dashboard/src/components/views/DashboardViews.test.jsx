@@ -2,7 +2,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import i18n from '../../i18n';
-import { ApiError } from '../../utils/api';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { ApiError, keysToCamelCase } from '../../utils/api';
+import { formatBytes } from '../../i18n/formatters';
 
 const mocks = vi.hoisted(() => ({
   auth: { apiClient: null, serverUrl: 'http://gw.test:8000', isAdmin: true },
@@ -41,6 +44,7 @@ const historyRecord = {
   wasAuthenticated: true,
   endpointIdentifier: 'ep-1',
   originIdentifier: null,
+  listenerId: 'web',
 };
 
 beforeEach(() => {
@@ -102,6 +106,111 @@ describe('OverviewView', () => {
     expect(failures.closest('button')).toHaveAttribute('title', t('overview.attnFailuresTip'));
     expect(failures.closest('section')).not.toHaveClass('ov-panel--attention-empty');
   });
+
+  it('shows the Database tile and a storage attention item from GET /analytics/storage (AN-70), without the forecast (UT-15)', async () => {
+    const storage = keysToCamelCase(JSON.parse(readFileSync(resolve(process.cwd(), 'src/test/fixtures/analytics/storage/storage-full-disk.json'), 'utf8')));
+    const c = overviewClient();
+    c.getAnalyticsStorage = vi.fn().mockResolvedValue(storage);
+    mocks.auth.apiClient = c;
+    const { container } = inRouter(<OverviewView />);
+    const free = formatBytes(storage.freeDiskBytes, 'en');
+    const item = await screen.findByText(t('storage.attention.LowFreeDisk', { free }));
+    expect(item.closest('button')).toHaveAttribute('title', t('storage.attention.tip'));
+    // ProjectedExceedsFreeDisk is in the response but depends on the forecast, so it is not an attention item.
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
+    const tile = [...container.querySelectorAll('.ov-kpi')].find((el) => el.getAttribute('title') === t('storage.kpi.tip'));
+    expect(tile).toBeTruthy();
+    expect(tile).toHaveTextContent(formatBytes(storage.databaseBytes, 'en'));
+    expect(tile).toHaveTextContent(t('storage.kpi.note', { free }));
+    expect(tile).not.toHaveTextContent(/a day|steady state/);
+  });
+
+  it('lists a drained instance, draining origins and addresses, and configuration check issues (UT-04)', async () => {
+    const c = overviewClient();
+    c.enumerateOriginsHealth.mockResolvedValue(
+      page([
+        { identifier: 'o1', name: 'Origin 1', isHealthy: true, draining: true },
+        {
+          identifier: 'api',
+          name: 'API',
+          isHealthy: true,
+          draining: false,
+          instances: [
+            { identifier: 'api@10.0.0.7', address: '10.0.0.7', isHealthy: true, draining: true },
+            { identifier: 'api@10.0.0.8', address: '10.0.0.8', isHealthy: true, draining: false },
+          ],
+        },
+        {
+          identifier: 'web',
+          name: 'Web',
+          isHealthy: true,
+          draining: true,
+          instances: [{ identifier: 'web@10.0.0.9', address: '10.0.0.9', isHealthy: true, draining: true }],
+        },
+      ])
+    );
+    c.getInstanceStatus = vi.fn().mockResolvedValue({ state: 'Drained', ready: false, drained: true });
+    c.validateConfig = vi.fn().mockResolvedValue({
+      valid: true,
+      errorCount: 0,
+      warningCount: 3,
+      errors: [],
+      warnings: [
+        { code: 'EndpointListenersNotFound', message: 'Endpoint pool ...', listener: 'internal', endpoint: 'pool' },
+        { code: 'ListenerWithoutEndpoints', message: 'HTTP listener internal ...', listener: 'internal', endpoint: null },
+        { code: 'SharedStateNotShared', message: 'Endpoint api uses a shared rate limit on the Memory store.' },
+      ],
+    });
+    mocks.auth.apiClient = c;
+    inRouter(<OverviewView />);
+    const drained = await screen.findByText(t('overview.attnInstanceDrained'));
+    expect(drained.closest('button')).toHaveAttribute('title', t('overview.attnInstanceDrainedTip'));
+    expect(c.validateConfig).toHaveBeenCalledWith();
+    const origin = screen.getByText(t('overview.attnOriginDraining', { name: 'Origin 1' }));
+    expect(origin.closest('button')).toHaveAttribute('title', t('overview.attnOriginDrainingTip'));
+    expect(screen.getByText(t('overview.attnInstanceDraining', { name: '10.0.0.7', origin: 'API' }))).toBeInTheDocument();
+    // A draining origin covers its addresses: Web is listed once, not once per address.
+    expect(screen.getByText(t('overview.attnOriginDraining', { name: 'Web' }))).toBeInTheDocument();
+    expect(screen.queryByText(t('overview.attnInstanceDraining', { name: '10.0.0.9', origin: 'Web' }))).toBeNull();
+    expect(screen.queryByText(t('overview.attnInstanceDraining', { name: '10.0.0.8', origin: 'API' }))).toBeNull();
+    const inactive = screen.getByText(t('overview.attnConfig.EndpointListenersNotFound', { endpoint: 'pool' }));
+    expect(inactive.closest('button')).toHaveAttribute('title', t('overview.attnConfigTip'));
+    expect(screen.getByText(t('overview.attnConfig.ListenerWithoutEndpoints', { listener: 'internal' }))).toBeInTheDocument();
+    expect(screen.getByText(t('overview.attnConfigWarning', { message: 'Endpoint api uses a shared rate limit on the Memory store.' }))).toBeInTheDocument();
+  });
+
+  it('lists at most five configuration issues and counts the rest', async () => {
+    const c = overviewClient();
+    const warnings = Array.from({ length: 6 }, (_, i) => ({ code: 'ListenerWithoutEndpoints', message: 'x', listener: `l${i}` }));
+    c.validateConfig = vi.fn().mockResolvedValue({ valid: false, errorCount: 2, warningCount: 9, errors: [{ code: 'NoRoutes', message: 'Endpoint e has no routes defined.', endpoint: 'e' }, { code: 'NoRoutes', message: 'Endpoint f has no routes defined.', endpoint: 'f' }], warnings });
+    mocks.auth.apiClient = c;
+    inRouter(<OverviewView />);
+    expect(await screen.findByText(t('overview.attnConfigError', { message: 'Endpoint e has no routes defined.' }))).toBeInTheDocument();
+    expect(screen.getByText(t('overview.attnConfigMore', { number: 6 }))).toBeInTheDocument();
+    expect(screen.queryByText(t('overview.attnConfig.ListenerWithoutEndpoints', { listener: 'l3' }))).toBeNull();
+  });
+
+  it('shows one empty state for the success rate with no traffic (UT-14)', async () => {
+    const c = overviewClient();
+    c.getHistoryStats.mockResolvedValue({ totalRequests: 0, failedRequests: 0, successRate: 0 });
+    c.getHistoryTimeseries.mockResolvedValue({ buckets: [] });
+    mocks.auth.apiClient = c;
+    const { container } = inRouter(<OverviewView />);
+    await screen.findByText(t('overview.attentionNone'));
+    const tile = [...container.querySelectorAll('.ov-kpi')].find((el) => el.getAttribute('title') === t('overview.kpiSuccessRateTip'));
+    expect(tile).toHaveTextContent(t('overview.kpiSuccessRateNone'));
+    expect(tile.querySelector('.sb-metric__note')).toBeNull();
+    expect(tile).not.toHaveTextContent('0%');
+  });
+
+  it('leaves the Database tile out when the storage route is unavailable', async () => {
+    const c = overviewClient();
+    c.getAnalyticsStorage = vi.fn().mockRejectedValue(new ApiError(404, { description: 'Not found' }));
+    mocks.auth.apiClient = c;
+    const { container } = inRouter(<OverviewView />);
+    await screen.findByText(t('overview.attentionNone'));
+    expect(container.querySelectorAll('.ov-kpi')).toHaveLength(7);
+  });
 });
 
 describe('HistoryView', () => {
@@ -122,7 +231,9 @@ describe('HistoryView', () => {
     await screen.findByText('/api/things');
 
     const headers = [...container.querySelectorAll('thead th[scope="col"]')];
-    expect(headers.length).toBe(8);
+    expect(headers.length).toBe(9);
+    expect(headers.map((th) => th.title)).toContain(t('history.colListenerTip'));
+    expect(screen.getByText('web')).toHaveAttribute('title', t('history.listenerCellTip', { listener: 'web' }));
     headers.forEach((th) => expect(th.getAttribute('title')).toBeTruthy());
     expect(headers.map((th) => th.title)).toContain(t('history.colStatusTip'));
 
@@ -132,7 +243,7 @@ describe('HistoryView', () => {
     expect(when.title).toContain('2026-12-01 10:15:30');
 
     const titles = new Set([...container.querySelectorAll('[title]')].map((el) => el.getAttribute('title')));
-    ['filterMethodTip', 'filterStatusTip', 'filterPathTip', 'filterFromTip', 'filterToTip', 'filterEndpointTip', 'filterOriginTip'].forEach((key) => {
+    ['filterMethodTip', 'filterStatusTip', 'filterPathTip', 'filterFromTip', 'filterToTip', 'filterEndpointTip', 'filterOriginTip', 'filterListenerTip'].forEach((key) => {
       expect(titles.has(t(`history.${key}`))).toBe(true);
     });
     expect(container.querySelectorAll('.history-kpi[title]').length).toBe(4);
@@ -172,6 +283,38 @@ describe('HistoryView', () => {
     expect(c.getFailedHistory).toBeUndefined();
   });
 
+  it('filters by listener with a select of the HTTP listeners', async () => {
+    const c = {
+      ...historyClient(),
+      enumerateListeners: vi.fn().mockResolvedValue(
+        page([
+          { id: 'web', type: 'Http' },
+          { id: 'admin', type: 'Http' },
+          { id: 'resp', type: 'Tcp' },
+        ])
+      ),
+    };
+    mocks.auth.apiClient = c;
+    inRouter(<HistoryView />);
+    await screen.findByText('/api/things');
+    const select = await screen.findByRole('combobox', { name: t('history.filterListener') });
+    await waitFor(() => expect(select.querySelectorAll('option')).toHaveLength(3));
+    expect([...select.querySelectorAll('option')].map((o) => o.value)).toEqual(['', 'web', 'admin']);
+    fireEvent.change(select, { target: { value: 'admin' } });
+    await waitFor(() => expect(lastQuery(c).filters.listener).toBe('admin'));
+    expect(lastQuery(c).page).toBe(1);
+  });
+
+  it('falls back to a text box for the listener filter when listeners cannot be read', async () => {
+    const c = historyClient();
+    mocks.auth.apiClient = c;
+    inRouter(<HistoryView />);
+    await screen.findByText('/api/things');
+    const box = screen.getByRole('textbox', { name: t('history.filterListener') });
+    fireEvent.change(box, { target: { value: ' web ' } });
+    await waitFor(() => expect(lastQuery(c).filters.listener).toBe('web'));
+  });
+
   it('the Failures KPI asks the server for success=false', async () => {
     const c = historyClient();
     mocks.auth.apiClient = c;
@@ -188,12 +331,13 @@ describe('HistoryView', () => {
       success: undefined,
       endpoint: undefined,
       origin: undefined,
+      listener: undefined,
       search: undefined,
       createdAfterUtc: undefined,
       createdBeforeUtc: undefined,
     });
-    const q = historyQueryFilters({ method: 'GET', status: '4xx,!404', path: ' /x ', from: '2026-01-01T00:00', to: '', failedOnly: true, endpoint: 'ep', origin: 'o' });
-    expect(q).toMatchObject({ method: 'GET', status: '4xx,!404', success: false, endpoint: 'ep', origin: 'o', search: '/x' });
+    const q = historyQueryFilters({ method: 'GET', status: '4xx,!404', path: ' /x ', from: '2026-01-01T00:00', to: '', failedOnly: true, endpoint: 'ep', origin: 'o', listener: 'web' });
+    expect(q).toMatchObject({ method: 'GET', status: '4xx,!404', success: false, endpoint: 'ep', origin: 'o', listener: 'web', search: '/x' });
     expect(q.createdAfterUtc).toBe(new Date('2026-01-01T00:00').toISOString());
   });
 });
@@ -208,6 +352,8 @@ describe('RequestDetailsModal', () => {
     expect(screen.getByText(t('common.none'))).toHaveAttribute('title', t('history.noneValueTip'));
     expect(screen.getByText(t('common.yes'))).toHaveAttribute('title', t('history.authenticatedValueTip'));
     expect(screen.getByRole('button', { name: t('history.copyUrlTip') })).toBeInTheDocument();
+    expect(screen.getByText(t('history.listener'))).toHaveAttribute('title', t('history.listenerTip'));
+    expect(screen.getByText('web')).toBeInTheDocument();
   });
 });
 
@@ -224,6 +370,12 @@ describe('ObservabilityView', () => {
     expect(screen.getByText('Prometheus')).toHaveAttribute('title', t('observability.prometheusTip'));
     expect(container.querySelectorAll('.obs-kpi[title]').length).toBe(4);
     expect(screen.getByText(t('observability.traces'))).toHaveAttribute('title', t('observability.tracesSignalTip'));
+    expect(screen.getByText(t('observability.dashboardsTitle'))).toHaveAttribute('title', t('observability.dashboardsTip'));
+    const tcp = screen.getByText('21 TCP connections');
+    expect(tcp).toHaveAttribute('href', expect.stringContaining('/d/sb-tcp-connections?'));
+    expect(tcp).toHaveAttribute('title', t('observability.openDashboardTip', { name: '21 TCP connections' }));
+    expect(screen.getByText('10 HTTP traffic and endpoints')).toHaveAttribute('href', expect.stringContaining('/d/sb-traffic?'));
+    expect(screen.getByText('Switchboard / TCP')).toBeInTheDocument();
   });
 });
 

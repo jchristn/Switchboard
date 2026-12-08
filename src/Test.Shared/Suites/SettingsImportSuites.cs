@@ -2,7 +2,6 @@ namespace Test.Shared
 {
     using System;
     using System.Collections.Generic;
-    using System.IO;
     using System.Linq;
     using System.Threading;
     using System.Threading.Tasks;
@@ -19,7 +18,7 @@ namespace Test.Shared
     using WatsonWebserver.Core;
 
     /// <summary>
-    /// Exercises <see cref="SettingsImportService"/> against fresh temporary SQLite databases.
+    /// Exercises <see cref="SettingsImportService"/> against fresh temporary databases on the selected provider.
     /// Each case is fully self-contained (its own database) so it can run in any order or runner.
     /// </summary>
     public static class SettingsImportSuites
@@ -31,6 +30,19 @@ namespace Test.Shared
             LoggingModule logging = new LoggingModule();
             logging.Settings.EnableConsole = false;
             logging.Settings.MinimumSeverity = Severity.Alert;
+            return logging;
+        }
+
+        private static LoggingModule CaptureWarnings(List<string> lines)
+        {
+            LoggingModule logging = new LoggingModule();
+            logging.Settings.EnableConsole = false;
+            logging.Settings.MinimumSeverity = Severity.Warn;
+            logging.MessageLogged += entry =>
+            {
+                if (entry?.Message == null) return;
+                lock (lines) lines.Add(entry.Message);
+            };
             return logging;
         }
 
@@ -116,7 +128,7 @@ namespace Test.Shared
                         Check.Equal(1048576, cfg.MaxRequestBodySize, "endpoint max body");
                     }),
 
-                    Case("SkipExistingOrigins", "Existing origins are not overwritten", async ctx =>
+                    Case("RefreshExistingOrigins", "A stored origin the settings file defines is updated from the file", async ctx =>
                     {
                         await ctx.Client.OriginServers.CreateAsync(new OriginServerConfig { Identifier = "existing-origin", Name = "Existing Origin (DB)", Hostname = "db-host", Port = 1234 });
                         ctx.Settings.Origins.Add(new OriginServer { Identifier = "existing-origin", Name = "Settings Origin", Hostname = "settings-host", Port = 9999 });
@@ -125,15 +137,17 @@ namespace Test.Shared
                         SettingsImportService svc = new SettingsImportService(ctx.Settings, ctx.Client, _Logging);
                         ImportResult result = await svc.ImportAsync();
                         Check.Equal(1, result.OriginsImported, "OriginsImported");
-                        Check.Equal(1, result.OriginsSkipped, "OriginsSkipped");
+                        Check.Equal(1, result.OriginsUpdated, "OriginsUpdated");
+                        Check.Equal(0, result.OriginsSkipped, "OriginsSkipped");
 
                         OriginServerConfig? existing = await ctx.Client.OriginServers.GetByIdentifierAsync("existing-origin");
-                        Check.Equal("Existing Origin (DB)", existing!.Name, "existing name preserved");
-                        Check.Equal("db-host", existing.Hostname, "existing host preserved");
+                        Check.Equal("Settings Origin", existing!.Name, "name from the file");
+                        Check.Equal("settings-host", existing.Hostname, "host from the file");
+                        Check.Equal(9999, existing.Port, "port from the file");
                         Check.True(await ctx.Client.OriginServers.GetByIdentifierAsync("new-origin") != null, "new origin present");
                     }),
 
-                    Case("SkipExistingEndpoints", "Existing endpoints are not overwritten", async ctx =>
+                    Case("RefreshExistingEndpoints", "A stored endpoint the settings file defines is updated from the file", async ctx =>
                     {
                         await ctx.Client.ApiEndpoints.CreateAsync(new ApiEndpointConfig { Identifier = "existing-endpoint", TimeoutMs = 1000 });
                         ctx.Settings.Endpoints.Add(new ApiEndpoint { Identifier = "existing-endpoint", TimeoutMs = 9999 });
@@ -142,10 +156,10 @@ namespace Test.Shared
                         SettingsImportService svc = new SettingsImportService(ctx.Settings, ctx.Client, _Logging);
                         ImportResult result = await svc.ImportAsync();
                         Check.Equal(1, result.EndpointsImported, "EndpointsImported");
-                        Check.Equal(1, result.EndpointsSkipped, "EndpointsSkipped");
+                        Check.Equal(1, result.EndpointsUpdated, "EndpointsUpdated");
 
                         ApiEndpointConfig? existing = await ctx.Client.ApiEndpoints.GetByIdentifierAsync("existing-endpoint");
-                        Check.Equal(1000, existing!.TimeoutMs, "existing timeout preserved");
+                        Check.Equal(9999, existing!.TimeoutMs, "timeout from the file");
                     }),
 
                     Case("CatchAllRoutesImported", "Catch-all routes and rewrites import unchanged", async ctx =>
@@ -495,6 +509,228 @@ namespace Test.Shared
                         Check.Equal(0, second.EndpointsImported, "second endpoints imported");
                         Check.Equal(1, second.OriginsSkipped, "second origins skipped");
                         Check.Equal(1, second.EndpointsSkipped, "second endpoints skipped");
+                    }),
+
+                    new TestCaseDescriptor("SettingsImport", "MigrationAddsSettingsFileColumns", "Tables without the settings_file column gain it once; existing rows are unmarked until the next import", async ct =>
+                    {
+                        string[] tables = new string[] { "origin_servers", "api_endpoints", "tcp_endpoints", "blocked_headers" };
+                        TestDatabaseLease lease = await TestDatabaseLease.CreateAsync(null, ct).ConfigureAwait(false);
+                        try
+                        {
+                            IDatabaseDriver first = lease.CreateDriver();
+                            await first.OpenAsync(ct).ConfigureAwait(false);
+                            await first.InitializeSchemaAsync(ct).ConfigureAwait(false);
+                            SwitchboardSettings settings = new SwitchboardSettings();
+                            settings.Endpoints.Add(new ApiEndpoint { Identifier = "old" });
+                            await new SettingsImportService(settings, new SwitchboardClient(first), _Logging).ImportAsync(ct).ConfigureAwait(false);
+                            foreach (string table in tables)
+                                await lease.ExecuteRawAsync("ALTER TABLE " + table + " DROP COLUMN settings_file", ct).ConfigureAwait(false);
+                            first.Dispose();
+                            TestDatabaseLease.ClearPools();
+                            foreach (string table in tables)
+                                Check.Equal(0L, await lease.CountColumnsAsync(table, "settings_file").ConfigureAwait(false), table + " column removed");
+
+                            IDatabaseDriver second = lease.CreateDriver();
+                            await second.OpenAsync(ct).ConfigureAwait(false);
+                            await second.InitializeSchemaAsync(ct).ConfigureAwait(false);
+                            await second.InitializeSchemaAsync(ct).ConfigureAwait(false);
+                            SwitchboardClient client = new SwitchboardClient(second);
+                            Check.Equal(0, (await client.ApiEndpoints.MarkSettingsFileAsync(new List<string>(), ct).ConfigureAwait(false)).Count, "migrated rows are unmarked");
+                            Check.Equal(0, (await client.ApiEndpoints.MarkSettingsFileAsync(new List<string> { "old" }, ct).ConfigureAwait(false)).Count, "marked");
+                            Check.Equal("old", String.Join(",", await client.ApiEndpoints.MarkSettingsFileAsync(new List<string>(), ct).ConfigureAwait(false)), "released");
+                            second.Dispose();
+                            foreach (string table in tables)
+                                Check.Equal(1L, await lease.CountColumnsAsync(table, "settings_file").ConfigureAwait(false), table + " column added once");
+                        }
+                        finally
+                        {
+                            TestDatabaseLease.ClearPools();
+                            lease.Dispose();
+                        }
+                    }),
+
+                    Case("RefreshEndpointAndChildren", "A changed settings-file endpoint updates its stored copy: fields, routes, rewrites, and mappings, keeping its GUID and created time", async ctx =>
+                    {
+                        ctx.Settings.Origins.Add(new OriginServer { Identifier = "o1", Hostname = "localhost", Port = 8001 });
+                        ctx.Settings.Origins.Add(new OriginServer { Identifier = "o2", Hostname = "localhost", Port = 8002 });
+                        ApiEndpoint ep = new ApiEndpoint { Identifier = "ep", MaxRetries = 0 };
+                        ep.Unauthenticated.ParameterizedUrls["GET"] = new List<string> { "/a" };
+                        ep.RewriteUrls["GET"] = new Dictionary<string, string> { { "/a", "/x" } };
+                        ep.OriginServers = new List<string> { "o1", "o2" };
+                        ctx.Settings.Endpoints.Add(ep);
+                        await new SettingsImportService(ctx.Settings, ctx.Client, _Logging).ImportAsync();
+                        ApiEndpointConfig before = (await ctx.Client.ApiEndpoints.GetByIdentifierAsync("ep"))!;
+
+                        SwitchboardSettings changed = new SwitchboardSettings();
+                        changed.Origins.AddRange(ctx.Settings.Origins);
+                        ApiEndpoint ep2 = new ApiEndpoint { Identifier = "ep", MaxRetries = 1 };
+                        ep2.Unauthenticated.ParameterizedUrls["GET"] = new List<string> { "/a", "/b" };
+                        ep2.RewriteUrls["GET"] = new Dictionary<string, string> { { "/a", "/y" } };
+                        ep2.OriginServerEntries = new List<OriginBinding> { new OriginBinding("o2") { Weight = 7 } };
+                        changed.Endpoints.Add(ep2);
+                        ImportResult result = await new SettingsImportService(changed, ctx.Client, _Logging).ImportAsync();
+                        Check.Equal(1, result.EndpointsUpdated, "EndpointsUpdated");
+                        Check.Equal(0, result.EndpointsImported, "EndpointsImported");
+
+                        ApiEndpointConfig after = (await ctx.Client.ApiEndpoints.GetByIdentifierAsync("ep"))!;
+                        Check.Equal(1, after.MaxRetries, "MaxRetries from the file");
+                        Check.Equal(before.GUID, after.GUID, "same GUID");
+                        Check.Equal(before.CreatedUtc, after.CreatedUtc, "created time kept");
+
+                        List<EndpointRoute> routes = (await ctx.Client.EndpointRoutes.EnumerateAsync(new RouteEnumerationQuery { EndpointIdentifier = "ep" })).Objects;
+                        Check.Equal("/a,/b", String.Join(",", routes.Select(r => r.UrlPattern).OrderBy(u => u, StringComparer.Ordinal)), "routes replaced");
+                        List<UrlRewrite> rewrites = (await ctx.Client.UrlRewrites.EnumerateAsync(new RewriteEnumerationQuery { EndpointIdentifier = "ep" })).Objects;
+                        Check.Equal(1, rewrites.Count, "one rewrite");
+                        Check.Equal("/y", rewrites[0].TargetPattern, "rewrite target from the file");
+                        List<EndpointOriginMapping> mappings = (await ctx.Client.EndpointOriginMappings.EnumerateAsync(new MappingEnumerationQuery { EndpointIdentifier = "ep" })).Objects;
+                        Check.Equal(1, mappings.Count, "one mapping");
+                        Check.Equal("o2", mappings[0].OriginIdentifier, "mapping origin");
+                        Check.Equal(7, mappings[0].Weight, "mapping weight");
+
+                        ImportResult again = await new SettingsImportService(changed, ctx.Client, _Logging).ImportAsync();
+                        Check.Equal(1, again.EndpointsSkipped, "unchanged on the next start");
+                        Check.Equal(0, again.RoutesImported + again.RewritesImported + again.MappingsImported, "no child rows rewritten");
+                    }),
+
+                    Case("UnchangedResourcesNotRewritten", "Resources with policies, labels, mappings, and lists are recognized as unchanged on the next start", async ctx =>
+                    {
+                        OriginServer origin = new OriginServer { Identifier = "o1", Hostname = "localhost", Port = 8001 };
+                        origin.Labels["zone"] = "b";
+                        origin.Labels["az"] = "a";
+                        origin.HealthCheckRules.TimeoutMs = 750;
+                        OriginServer tcpOrigin = new OriginServer { Identifier = "t1", Hostname = "localhost", Port = 6379, Type = OriginTypeEnum.Tcp };
+                        ctx.Settings.Origins.Add(origin);
+                        ctx.Settings.Origins.Add(tcpOrigin);
+
+                        ApiEndpoint ep = new ApiEndpoint { Identifier = "ep", MaxRetries = 2, Listeners = new List<string> { "default" } };
+                        ep.Hosts.Add("api.example.com");
+                        ep.RateLimit.Enabled = true;
+                        ep.RateLimit.PermitLimit = 5;
+                        ep.IpFilter.Enabled = true;
+                        ep.IpFilter.Cidrs.Add("10.0.0.0/8");
+                        ep.Authentication.Jwt.Enabled = true;
+                        ep.Authentication.Jwt.SigningKey = "secret-signing-key-0123456789abcdef";
+                        ep.Unauthenticated.ParameterizedUrls["GET"] = new List<string> { "/a", "/{*rest}" };
+                        ep.RewriteUrls["GET"] = new Dictionary<string, string> { { "/a", "/x" }, { "/b", "/y" } };
+                        ep.OriginServerEntries = new List<OriginBinding> { new OriginBinding("o1") { Weight = 3, Priority = 1, CanaryHeader = "x-canary", CanaryValue = "1" } };
+                        ctx.Settings.Endpoints.Add(ep);
+
+                        TcpEndpoint tcp = new TcpEndpoint { Identifier = "tcp", Listener = "resp", OriginServers = new List<string> { "t1" }, ProxyProtocol = TcpProxyProtocolEnum.V2 };
+                        tcp.IpFilter.Cidrs.Add("127.0.0.1");
+                        ctx.Settings.TcpEndpoints.Add(tcp);
+                        ctx.Settings.BlockedHeaders.Add("x-secret");
+
+                        ImportResult first = await new SettingsImportService(ctx.Settings, ctx.Client, _Logging).ImportAsync();
+                        Check.Equal(2, first.OriginsImported, "origins imported");
+                        Check.Equal(1, first.EndpointsImported, "endpoint imported");
+                        Check.Equal(1, first.TcpEndpointsImported, "TCP endpoint imported");
+
+                        ImportResult second = await new SettingsImportService(ctx.Settings, ctx.Client, _Logging).ImportAsync();
+                        Check.Equal(2, second.OriginsSkipped, "origins unchanged");
+                        Check.Equal(1, second.EndpointsSkipped, "endpoint unchanged");
+                        Check.Equal(1, second.TcpEndpointsSkipped, "TCP endpoint unchanged");
+                        Check.Equal(0, second.OriginsUpdated + second.EndpointsUpdated + second.TcpEndpointsUpdated, "nothing updated");
+                        Check.Equal(0, second.NoLongerInSettingsFile.Count, "nothing released");
+                    }),
+
+                    Case("DrainStateKept", "Refreshing a settings-file origin keeps its stored drain state", async ctx =>
+                    {
+                        ctx.Settings.Origins.Add(new OriginServer { Identifier = "o1", Hostname = "localhost", Port = 8001, HealthCheckUrl = "/" });
+                        await new SettingsImportService(ctx.Settings, ctx.Client, _Logging).ImportAsync();
+                        OriginServerConfig stored = (await ctx.Client.OriginServers.GetByIdentifierAsync("o1"))!;
+                        stored.Draining = true;
+                        stored.DrainStartedUtc = DateTime.UtcNow.AddMinutes(-3);
+                        await ctx.Client.OriginServers.UpdateAsync(stored);
+                        OriginServerConfig drained = (await ctx.Client.OriginServers.GetByIdentifierAsync("o1"))!;
+
+                        SwitchboardSettings changed = new SwitchboardSettings();
+                        changed.Origins.Add(new OriginServer { Identifier = "o1", Hostname = "localhost", Port = 8001, HealthCheckUrl = "/healthz" });
+                        ImportResult result = await new SettingsImportService(changed, ctx.Client, _Logging).ImportAsync();
+                        Check.Equal(1, result.OriginsUpdated, "OriginsUpdated");
+
+                        OriginServerConfig after = (await ctx.Client.OriginServers.GetByIdentifierAsync("o1"))!;
+                        Check.Equal("/healthz", after.HealthCheckUrl, "health check URL from the file");
+                        Check.True(after.Draining, "still draining");
+                        Check.Equal(drained.DrainStartedUtc, after.DrainStartedUtc, "drain start kept");
+                        Check.Equal(drained.CreatedUtc, after.CreatedUtc, "created time kept");
+                    }),
+
+                    Case("RefreshTcpEndpoint", "A changed settings-file TCP endpoint updates its stored copy, lists included", async ctx =>
+                    {
+                        TcpEndpoint tcp = new TcpEndpoint { Identifier = "tcp", Listener = "resp", OriginServers = new List<string> { "t1" }, ConnectTimeoutMs = 5000 };
+                        ctx.Settings.TcpEndpoints.Add(tcp);
+                        await new SettingsImportService(ctx.Settings, ctx.Client, _Logging).ImportAsync();
+
+                        SwitchboardSettings changed = new SwitchboardSettings();
+                        TcpEndpoint tcp2 = new TcpEndpoint { Identifier = "tcp", Listener = "resp", OriginServers = new List<string> { "t2", "t1" }, ConnectTimeoutMs = 1500 };
+                        tcp2.IpFilter.Cidrs.Add("10.0.0.0/8");
+                        changed.TcpEndpoints.Add(tcp2);
+                        ImportResult result = await new SettingsImportService(changed, ctx.Client, _Logging).ImportAsync();
+                        Check.Equal(1, result.TcpEndpointsUpdated, "TcpEndpointsUpdated");
+
+                        TcpEndpointConfig stored = (await ctx.Client.TcpEndpoints.GetByIdentifierAsync("tcp"))!;
+                        Check.Equal(tcp2.Signature(), stored.Signature(), "stored as the file defines it");
+                        Check.Equal(1500, stored.ConnectTimeoutMs, "connect timeout");
+                    }),
+
+                    Case("RemovedResourcesReleased", "Resources no longer in the settings file are kept, released once with a warning, and marked again when they return", async ctx =>
+                    {
+                        List<string> warnings = new List<string>();
+                        LoggingModule logging = CaptureWarnings(warnings);
+                        ctx.Settings.Origins.Add(new OriginServer { Identifier = "o1", Hostname = "localhost", Port = 8001 });
+                        ctx.Settings.Origins.Add(new OriginServer { Identifier = "o2", Hostname = "localhost", Port = 8002 });
+                        ctx.Settings.Endpoints.Add(new ApiEndpoint { Identifier = "e1" });
+                        ctx.Settings.Endpoints.Add(new ApiEndpoint { Identifier = "e2" });
+                        ctx.Settings.TcpEndpoints.Add(new TcpEndpoint { Identifier = "t1", Listener = "resp" });
+                        ctx.Settings.BlockedHeaders.Add("x-a");
+                        ctx.Settings.BlockedHeaders.Add("x-b");
+                        ImportResult first = await new SettingsImportService(ctx.Settings, ctx.Client, logging).ImportAsync();
+                        Check.Equal(0, first.NoLongerInSettingsFile.Count, "nothing released on the first import");
+
+                        SwitchboardSettings smaller = new SwitchboardSettings();
+                        smaller.Origins.Add(new OriginServer { Identifier = "o1", Hostname = "localhost", Port = 8001 });
+                        smaller.Endpoints.Add(new ApiEndpoint { Identifier = "e1" });
+                        smaller.BlockedHeaders.Add("X-A");
+                        ImportResult second = await new SettingsImportService(smaller, ctx.Client, logging).ImportAsync();
+                        Check.Equal("TCP endpoint 't1',blocked header 'x-b',endpoint 'e2',origin 'o2'",
+                            String.Join(",", second.NoLongerInSettingsFile.OrderBy(x => x, StringComparer.Ordinal)), "released");
+                        Check.True(warnings.Any(w => w.Contains("endpoint 'e2' is no longer in this instance's settings file")), "warning names the endpoint: " + String.Join(" | ", warnings));
+                        Check.True(await ctx.Client.ApiEndpoints.GetByIdentifierAsync("e2") != null, "e2 kept");
+                        Check.True(await ctx.Client.OriginServers.GetByIdentifierAsync("o2") != null, "o2 kept");
+                        Check.True(await ctx.Client.TcpEndpoints.GetByIdentifierAsync("t1") != null, "t1 kept");
+                        Check.True(await ctx.Client.BlockedHeaders.IsBlockedAsync("x-b"), "x-b kept");
+
+                        ImportResult third = await new SettingsImportService(smaller, ctx.Client, logging).ImportAsync();
+                        Check.Equal(0, third.NoLongerInSettingsFile.Count, "released only once");
+
+                        smaller.Endpoints.Add(new ApiEndpoint { Identifier = "e2" });
+                        await new SettingsImportService(smaller, ctx.Client, logging).ImportAsync();
+                        smaller.Endpoints.RemoveAt(1);
+                        ImportResult fifth = await new SettingsImportService(smaller, ctx.Client, logging).ImportAsync();
+                        Check.Equal("endpoint 'e2'", String.Join(",", fifth.NoLongerInSettingsFile), "marked again when it returned");
+                    }),
+
+                    Case("DivergenceWarnsWithFieldNames", "Two settings files on one database: the last import sets the stored copy and warns with field names, never values", async ctx =>
+                    {
+                        ApiEndpoint a = new ApiEndpoint { Identifier = "ep", MaxRetries = 0 };
+                        a.Authentication.Jwt.SigningKey = "first-signing-key-0123456789abcdef";
+                        ctx.Settings.Endpoints.Add(a);
+                        await new SettingsImportService(ctx.Settings, ctx.Client, _Logging).ImportAsync();
+
+                        List<string> warnings = new List<string>();
+                        SwitchboardSettings other = new SwitchboardSettings();
+                        ApiEndpoint b = new ApiEndpoint { Identifier = "ep", MaxRetries = 2 };
+                        b.Authentication.Jwt.SigningKey = "second-signing-key-0123456789abcdef";
+                        other.Endpoints.Add(b);
+                        ImportResult result = await new SettingsImportService(other, ctx.Client, CaptureWarnings(warnings)).ImportAsync();
+                        Check.Equal(1, result.EndpointsUpdated, "updated");
+                        Check.Equal(2, (await ctx.Client.ApiEndpoints.GetByIdentifierAsync("ep"))!.MaxRetries, "last import wins");
+
+                        string? line = warnings.FirstOrDefault(w => w.Contains("endpoint 'ep' differed"));
+                        Check.True(line != null, "divergence warning: " + String.Join(" | ", warnings));
+                        Check.Contains(line!, "Authentication", "names the policy");
+                        Check.Contains(line!, "MaxRetries", "names the field");
+                        Check.False(line!.Contains("signing-key"), "no secret values");
                     })
                 });
         }
@@ -521,21 +757,21 @@ namespace Test.Shared
 
         private sealed class ImportContext
         {
-            public string DbPath { get; private set; } = string.Empty;
+            public TestDatabaseLease Lease { get; private set; } = null!;
             public IDatabaseDriver Driver { get; private set; } = null!;
             public SwitchboardClient Client { get; private set; } = null!;
             public SwitchboardSettings Settings { get; private set; } = null!;
 
             public static async Task<ImportContext> CreateAsync(CancellationToken token)
             {
-                string dbPath = Path.Combine(Path.GetTempPath(), "switchboard_test_" + Guid.NewGuid().ToString("N") + ".db");
-                IDatabaseDriver driver = DatabaseDriverFactory.Create(DatabaseTypeEnum.Sqlite, "Data Source=" + dbPath);
+                TestDatabaseLease lease = await TestDatabaseLease.CreateAsync(null, token).ConfigureAwait(false);
+                IDatabaseDriver driver = lease.CreateDriver();
                 await driver.OpenAsync(token).ConfigureAwait(false);
                 await driver.InitializeSchemaAsync(token).ConfigureAwait(false);
 
                 return new ImportContext
                 {
-                    DbPath = dbPath,
+                    Lease = lease,
                     Driver = driver,
                     Client = new SwitchboardClient(driver),
                     Settings = new SwitchboardSettings()
@@ -563,14 +799,7 @@ namespace Test.Shared
                     // ignore
                 }
 
-                try
-                {
-                    if (File.Exists(DbPath)) File.Delete(DbPath);
-                }
-                catch (Exception)
-                {
-                    // best-effort
-                }
+                Lease?.Dispose();
             }
         }
     }

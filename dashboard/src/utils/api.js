@@ -11,6 +11,7 @@ const OPAQUE_DICTIONARIES = [
   [null, 'RequiredClaims'],
   [null, 'ForwardClaims'],
   ['HealthCheckRules', 'Headers'],
+  [null, 'Labels'],
 ];
 
 function isOpaque(parentKey, key) {
@@ -31,10 +32,14 @@ function toCamelCase(str) {
 // The server spells GUID members in capitals (GUID, EndpointGUID, OriginGUID, UserGUID) but every Url
 // member with a lowercase suffix (HealthCheckUrl, JwksUrl, Url), so only the GUID/ID rewrites apply.
 // Deserialization on the server is case-sensitive: a wrong spelling silently drops the value.
-function toPascalCase(str) {
+// IO (a listener's Watson IOSettings, which holds EnableKeepAlive) comes back as io; it is the only all-capitals
+// member other than GUID and ID. The settings tree spells its identifiers Id (Listeners.Http[].Id,
+// Analytics.InstanceId), so a settings body is converted with keepId.
+function toPascalCase(str, keepId = false) {
+  if (str === 'io') return 'IO';
   let result = str.charAt(0).toUpperCase() + str.slice(1);
   result = result.replace(/Guid$/, 'GUID');
-  result = result.replace(/Id$/, 'ID');
+  if (!keepId) result = result.replace(/Id$/, 'ID');
   return result;
 }
 
@@ -54,15 +59,22 @@ export function keysToCamelCase(obj, parentKey = null) {
   return obj;
 }
 
-export function keysToPascalCase(obj, parentKey = null) {
-  if (Array.isArray(obj)) return obj.map((item) => keysToPascalCase(item, parentKey));
+export function keysToPascalCase(obj, parentKey = null, keepId = false) {
+  if (Array.isArray(obj)) return obj.map((item) => keysToPascalCase(item, parentKey, keepId));
   if (obj !== null && typeof obj === 'object') {
     return Object.keys(obj).reduce((result, key) => {
-      result[toPascalCase(key)] = isOpaque(parentKey, key) ? copyOpaque(obj[key]) : keysToPascalCase(obj[key], key);
+      result[toPascalCase(key, keepId)] = isOpaque(parentKey, key)
+        ? copyOpaque(obj[key])
+        : keysToPascalCase(obj[key], key, keepId);
       return result;
     }, {});
   }
   return obj;
+}
+
+/** A settings tree in the server's spelling: as keysToPascalCase, but identifiers stay Id (Listeners.Http[].Id). */
+export function settingsKeysToPascalCase(obj) {
+  return keysToPascalCase(obj, null, true);
 }
 
 /**
@@ -236,11 +248,69 @@ function buildQuery(params) {
   return qs ? `?${qs}` : '';
 }
 
+/** Analytics query parameters: arrays joined with commas, undefined, null, and empty values left out. */
+export function analyticsParams(params) {
+  const out = {};
+  Object.entries(params || {}).forEach(([key, value]) => {
+    const text = Array.isArray(value) ? value.filter((entry) => entry !== undefined && entry !== null && entry !== '').join(',') : value;
+    if (text !== undefined && text !== null && text !== '') out[key] = text;
+  });
+  return out;
+}
+
+/** localStorage key that turns the analytics mock on (a scenario name, or `1` for `populated`). */
+export const ANALYTICS_MOCK_KEY = 'switchboard_analytics_mock';
+
+/**
+ * The analytics mock scenario in effect, or null for the real server. The mock answers the `/analytics/*`
+ * routes from utils/analyticsMock.js so the Analytics page can be built and exercised before the server has
+ * them. Development and test builds only: `?analyticsMock=<scenario>` in the address (remembered in
+ * localStorage, `?analyticsMock=0` turns it off) or `VITE_SB_ANALYTICS_MOCK`. A production build mocks only
+ * when it was built with `VITE_SB_ANALYTICS_MOCK` set.
+ */
+export function analyticsMockScenario() {
+  const env = (typeof import.meta !== 'undefined' && import.meta.env) || {};
+  if (!env.DEV && !env.VITE_SB_ANALYTICS_MOCK) return null;
+  const normalize = (value) => {
+    if (!value || value === '0' || value === 'false') return null;
+    return value === '1' || value === 'true' ? 'populated' : String(value);
+  };
+  try {
+    const fromUrl = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('analyticsMock') : null;
+    if (fromUrl !== null) {
+      if (normalize(fromUrl)) localStorage.setItem(ANALYTICS_MOCK_KEY, fromUrl);
+      else localStorage.removeItem(ANALYTICS_MOCK_KEY);
+    }
+    return normalize(localStorage.getItem(ANALYTICS_MOCK_KEY)) ?? normalize(env.VITE_SB_ANALYTICS_MOCK);
+  } catch {
+    return normalize(env.VITE_SB_ANALYTICS_MOCK);
+  }
+}
+
+// Array filters become comma-separated lists; an empty array is left out.
+function withCommaLists(query) {
+  if (!query || !query.filters) return query;
+  const filters = {};
+  Object.entries(query.filters).forEach(([key, value]) => {
+    filters[key] = Array.isArray(value) ? value.filter((v) => v !== undefined && v !== null && v !== '').join(',') : value;
+  });
+  return { ...query, filters };
+}
+
+// A shared GET answer as each caller's own copy (JSON payloads: objects, arrays, strings, numbers, null).
+function copyPayload(payload) {
+  return payload !== null && typeof payload === 'object' ? structuredClone(payload) : payload;
+}
+
 export class ApiClient {
   constructor(baseUrl, token, basePath = '/_sb/v1.0') {
     this.baseUrl = (baseUrl || '').replace(/\/$/, '');
     this.token = token;
     this.basePath = basePath.replace(/\/$/, '');
+    // GETs in flight by URL. A view mounts many panels and KPI tiles at once, and several of them often ask for
+    // the same thing (the same series for a tile and a chart, the same catalog for every panel): an identical GET
+    // already on its way is joined instead of taking another of the browser's few connections to the server.
+    this._inflight = new Map();
   }
 
   _headers(extra) {
@@ -253,14 +323,33 @@ export class ApiClient {
 
   // `keepSession` requests (sign-in, sign-out, password change) never end the stored session on a 401:
   // there the 401 means "wrong password" or "already signed out", not "this token is dead".
-  async _request(method, path, { query, body, keepSession = false } = {}) {
+  // An identical GET already in flight is shared: every caller gets its own copy of the answer (or the same error),
+  // so one caller changing its data never changes another's. Only requests in flight are shared, never answers that
+  // already arrived, so a refresh always asks the server again.
+  _request(method, path, { query, body, keepSession = false, toServer = keysToPascalCase } = {}) {
     const url = `${this.baseUrl}${this.basePath}${path}${buildQuery(query)}`;
+    if (method !== 'GET' || body !== undefined) return this._send(method, url, { body, keepSession, toServer });
+    const pending = this._inflight.get(url);
+    if (pending) {
+      pending.joined += 1;
+      return pending.promise.then(copyPayload);
+    }
+    const entry = { joined: 0, promise: null };
+    entry.promise = this._send(method, url, { body, keepSession }).finally(() => {
+      if (this._inflight.get(url) === entry) this._inflight.delete(url);
+    });
+    this._inflight.set(url, entry);
+    // The first caller keeps the original only when nobody joined.
+    return entry.promise.then((payload) => (entry.joined > 0 ? copyPayload(payload) : payload));
+  }
+
+  async _send(method, url, { body, keepSession, toServer = keysToPascalCase }) {
     let response;
     try {
       response = await fetch(url, {
         method,
         headers: this._headers(),
-        body: body !== undefined ? JSON.stringify(keysToPascalCase(body)) : undefined,
+        body: body !== undefined ? JSON.stringify(toServer(body)) : undefined,
       });
     } catch (err) {
       throw new ApiError(0, null, err.message || 'No response from server');
@@ -403,6 +492,7 @@ export class ApiClient {
   }
 
   // ---- Origins ----
+  // filters: { type } ('Http' or 'Tcp'); search matches identifier, name, and hostname.
   enumerateOrigins(query = {}) {
     return this._enumerate('/origins', query);
   }
@@ -425,6 +515,16 @@ export class ApiClient {
   deleteOrigin(guid) {
     return this.del(`/origins/${guid}`);
   }
+  // Drain state and work in flight. Drain and undrain are admin-only.
+  getOriginDrain(guid) {
+    return this.get(`/origins/${guid}/drain`);
+  }
+  drainOrigin(guid) {
+    return this.post(`/origins/${guid}/drain`);
+  }
+  undrainOrigin(guid) {
+    return this.post(`/origins/${guid}/undrain`);
+  }
 
   // ---- Endpoints ----
   enumerateEndpoints(query = {}) {
@@ -441,6 +541,28 @@ export class ApiClient {
   }
   deleteEndpoint(guid) {
     return this.del(`/endpoints/${guid}`);
+  }
+
+  // ---- TCP endpoints (admin-only, reads included) ----
+  // Ordering by name or creation; search matches the identifier and name. {id} is the GUID or the identifier.
+  enumerateTcpEndpoints(query = {}) {
+    return this._enumerate('/tcp-endpoints', query);
+  }
+  getTcpEndpoint(id) {
+    return this.get(`/tcp-endpoints/${encodeURIComponent(id)}`);
+  }
+  createTcpEndpoint(data) {
+    return this.post('/tcp-endpoints', data);
+  }
+  updateTcpEndpoint(id, data) {
+    return this.put(`/tcp-endpoints/${encodeURIComponent(id)}`, data);
+  }
+  deleteTcpEndpoint(id) {
+    return this.del(`/tcp-endpoints/${encodeURIComponent(id)}`);
+  }
+  // Live state per TCP endpoint (listener bound, active and draining connections), paged like the list.
+  enumerateTcpEndpointStatus(query = {}) {
+    return this._enumerate('/tcp-endpoints/status', query);
   }
 
   // ---- Routes ----
@@ -553,9 +675,27 @@ export class ApiClient {
     return this.post(`/credentials/${guid}/reveal`);
   }
 
+  // ---- Listeners (read-only, from the settings file) ----
+  // Ordering by name or creation both sort by listener Id; search matches Id, Address, or Type.
+  enumerateListeners(query = {}) {
+    return this._enumerate('/listeners', query);
+  }
+  getListener(id) {
+    return this.get(`/listeners/${encodeURIComponent(id)}`);
+  }
+  /**
+   * The endpoints and TCP endpoints that name a listener: what renaming it updates, and in renameConflicts what would
+   * refuse the rename. With `to` (the new ID), the conflicts that depend on it are checked too.
+   */
+  getListenerReferences(id, to) {
+    const query = to ? `?to=${encodeURIComponent(to)}` : '';
+    return this.get(`/listeners/${encodeURIComponent(id)}/references${query}`);
+  }
+
   // ---- Request History ----
-  // filters: { endpoint, origin, endpointGuid, originGuid, method, status, success }; search matches the
-  // request path; createdAfterUtc/createdBeforeUtc bound the request timestamp.
+  // filters: { endpoint, origin, listener, endpointGuid, originGuid, method, status, success }; search matches
+  // the request path; createdAfterUtc/createdBeforeUtc bound the request timestamp. `listener` is the HTTP
+  // listener ID (ListenerId on the record), matched exactly.
   enumerateHistory(query = {}) {
     return this._enumerate('/history', query);
   }
@@ -571,17 +711,122 @@ export class ApiClient {
   getHistoryStats() {
     return this.get('/history/stats');
   }
-  // B1 — bucketed activity for the chart. start/end are ISO8601 UTC; intervalMinutes is the bucket size.
+  // B1: bucketed activity for the chart. start/end are ISO8601 UTC; intervalMinutes is the bucket size.
   getHistoryTimeseries({ start, end, intervalMinutes } = {}) {
     return this.get('/history/timeseries', { start, end, intervalMinutes });
+  }
+
+  // ---- Analytics (ANALYTICS.md; ../../../archive/V7_ANALYTICS_PLAN.md F4, F5, F8) ----
+  // Each method takes one object whose keys are the query parameter names of the contract (`range`, `fromUtc`,
+  // `toUtc`, `bucketMinutes`, `metric`, `groupBy`, the filters, ...). Arrays are joined with commas; undefined
+  // and empty values are left out. Responses are camelCased like every other response. In mock mode
+  // (`analyticsMockScenario()`) the answers come from utils/analyticsMock.js instead of the server.
+  async _analytics(method, path, params) {
+    const query = analyticsParams(params);
+    const scenario = analyticsMockScenario();
+    if (scenario) {
+      const { analyticsMockResponse } = await import('./analyticsMock.js');
+      const { status, body } = analyticsMockResponse({ method, path, query: new URLSearchParams(buildQuery(query).slice(1)), scenario });
+      const payload = keysToCamelCase(body);
+      if (status >= 400) throw new ApiError(status, payload);
+      return payload;
+    }
+    return this._request(method, path, { query });
+  }
+  getAnalyticsSeries(params = {}) {
+    return this._analytics('GET', '/analytics/series', params);
+  }
+  getAnalyticsBreakdown(params = {}) {
+    return this._analytics('GET', '/analytics/breakdown', params);
+  }
+  getAnalyticsHistogram(params = {}) {
+    return this._analytics('GET', '/analytics/histogram', params);
+  }
+  getAnalyticsGauges(params = {}) {
+    return this._analytics('GET', '/analytics/gauges', params);
+  }
+  getAnalyticsCatalog(params = {}) {
+    return this._analytics('GET', '/analytics/catalog', params);
+  }
+  getAnalyticsLive() {
+    return this._analytics('GET', '/analytics/live', {});
+  }
+  // Database size by table group, free disk, warnings, and tips (AN-70). Not windowed.
+  getAnalyticsStorage() {
+    return this._analytics('GET', '/analytics/storage', {});
+  }
+  resetAnalytics() {
+    return this._analytics('DELETE', '/analytics', { confirm: true });
+  }
+  // Slow requests are an enumeration (EnumerationQuery and EnumerationResult<SlowRequest>), paged like every list.
+  async enumerateSlowRequests(query = {}) {
+    if (analyticsMockScenario()) {
+      return normalizeEnumerationResult(await this._analytics('GET', '/analytics/slow-requests', buildEnumerationParams(query)));
+    }
+    return this._enumerate('/analytics/slow-requests', query);
+  }
+
+  // ---- Management API history (administrators only) ----
+  // filters: { user, route, method, status, success }; `user` is a user name, credential name, or AdminToken;
+  // search matches the request path; createdAfterUtc/createdBeforeUtc bound the request timestamp.
+  enumerateManagementHistory(query = {}) {
+    return this._enumerate('/management-history', query);
+  }
+  // id: the record GUID or its numeric Id.
+  getManagementHistoryDetail(id) {
+    return this.get(`/management-history/${encodeURIComponent(id)}`);
+  }
+  getManagementHistoryStats() {
+    return this.get('/management-history/stats');
+  }
+  // Same shape as getHistoryTimeseries, plus distinctPrincipals for the window.
+  getManagementHistoryTimeseries({ start, end, intervalMinutes } = {}) {
+    return this.get('/management-history/timeseries', { start, end, intervalMinutes });
+  }
+  // Management API usage (AN-52): calls in the window grouped by routeGroup, route, or principal, top rows plus
+  // (other). camelCase: { groupBy, totalRequests, failedRequests, distinctPrincipals, rows: [{ key, total, ... }] }.
+  getManagementHistoryBreakdown({ groupBy, top, start, end } = {}) {
+    return this.get('/management-history/breakdown', { groupBy, top, start, end });
+  }
+  runManagementHistoryCleanup(days = 0) {
+    return this.post('/management-history/cleanup', undefined, { days });
+  }
+
+  // ---- TCP session history (F11) ----
+  // filters: { listener, tcpEndpoint, origin, clientIp, closeReason, outcome, minDurationMs, minBytes };
+  // closeReason and outcome take an array (joined with commas) or a comma list. search matches the client
+  // address and SNI host name; createdAfterUtc/createdBeforeUtc bound ClosedUtc.
+  enumerateTcpSessions(query = {}) {
+    return this._enumerate('/tcp-sessions', withCommaLists(query));
+  }
+  // {id} is the ConnectionGUID or the numeric Id.
+  getTcpSessionDetail(id) {
+    return this.get(`/tcp-sessions/${encodeURIComponent(id)}`);
+  }
+  // Resolves to { deletedRecords }.
+  runTcpSessionCleanup(days = 0) {
+    return this.post('/tcp-sessions/cleanup', undefined, { days });
+  }
+  // Resolves to { totalSessions, failedSessions, successRate, activeSessions }.
+  getTcpSessionStats() {
+    return this.get('/tcp-sessions/stats');
+  }
+  // Bucketed activity for the chart, with a count per outcome in every bucket.
+  getTcpSessionTimeseries({ start, end, intervalMinutes } = {}) {
+    return this.get('/tcp-sessions/timeseries', { start, end, intervalMinutes });
+  }
+  // Connections open on this instance now. filters: { listener, tcpEndpoint, origin, clientIp }.
+  enumerateActiveTcpSessions(query = {}) {
+    return this._enumerate('/tcp-sessions/active', withCommaLists(query));
   }
 
   // ---- Settings (B2/B3) ----
   getSettings() {
     return this.get('/settings');
   }
+  // The settings tree spells identifiers Id, not ID (settingsKeysToPascalCase).
   updateSettings(data) {
-    return this.put('/settings', data);
+    return this._request('PUT', '/settings', { body: data, toServer: settingsKeysToPascalCase });
   }
 
   // ---- Response cache ----
@@ -608,6 +853,19 @@ export class ApiClient {
   }
   validateConfig(config) {
     return this.post('/config/validate', config);
+  }
+
+  // ---- Instance readiness (G1) ----
+  // Resolves to { state: 'Starting' | 'Ready' | 'Drained' | 'ShuttingDown', ready, drained, changedUtc }.
+  getInstanceStatus() {
+    return this.get('/instance');
+  }
+  // Drain and undrain need write access and answer 409 once shutdown has started.
+  drainInstance() {
+    return this.post('/instance/drain');
+  }
+  undrainInstance() {
+    return this.post('/instance/undrain');
   }
 
   // ---- API Explorer ----

@@ -53,8 +53,15 @@ namespace Switchboard.Core.Settings
         public bool AcceptTermsOfService { get; set; } = false;
 
         /// <summary>
+        /// The most names one certificate order takes (Let's Encrypt's limit): <see cref="HostNames"/> holds at most this
+        /// many entries, and when endpoint host names bring the total over it, the names past it are left out.
+        /// </summary>
+        public const int MaxHostNames = 100;
+
+        /// <summary>
         /// Host names to put on the certificate. Exact names only; wildcards need the DNS-01 challenge, which is not
-        /// supported, and are ignored with a warning. Never null.
+        /// supported, and are ignored with a warning. At most <see cref="MaxHostNames"/> (100) entries, validated by
+        /// <c>PUT /settings</c> and at startup; these names come first in the order, before endpoint host names. Never null.
         /// </summary>
         public List<string> HostNames
         {
@@ -126,7 +133,7 @@ namespace Switchboard.Core.Settings
         /// <summary>
         /// HTTPS port clients use, for the redirect from the HTTP-01 listener. Set it when the listener is reached
         /// through a port forward or a container port mapping (for example 443 when the listener is on 8443 behind
-        /// a router). Default is 0, which uses <c>Webserver.Port</c>. Minimum is 0. Maximum is 65535. Values are clamped.
+        /// a router). Default is 0, which uses the port of the first gateway listener with TLS enabled, else the management listener's port. Minimum is 0. Maximum is 65535. Values are clamped.
         /// </summary>
         public int HttpsRedirectPort
         {

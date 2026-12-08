@@ -479,7 +479,7 @@ namespace Test.Shared
         private static async Task<OriginServerHealthStatus> MgmtHealth(ProxyHarness h, string identifier)
         {
             Guid guid = new OriginServerConfig { Identifier = identifier }.GUID;
-            using (HttpRequestMessage req = new HttpRequestMessage(HttpMethod.Get, h.Url("/_sb/v1.0/origins/" + guid + "/health")))
+            using (HttpRequestMessage req = new HttpRequestMessage(HttpMethod.Get, h.ManagementUrl("/_sb/v1.0/origins/" + guid + "/health")))
             {
                 req.Headers.TryAddWithoutValidation("Authorization", "Bearer " + AdminToken);
                 using (HttpResponseMessage resp = await _Http.SendAsync(req).ConfigureAwait(false))

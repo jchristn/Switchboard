@@ -1,7 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, within, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { ApiError } from '../../utils/api';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import i18n from '../../i18n';
+import { ApiError, keysToCamelCase } from '../../utils/api';
+import { formatBytes } from '../../i18n/formatters';
 
 const mocks = vi.hoisted(() => ({
   auth: { apiClient: null, isAdmin: true },
@@ -16,6 +20,7 @@ import OriginsView from './OriginsView';
 import SettingsView from './SettingsView';
 import CredentialsView from './CredentialsView';
 import { page, pagedFrom } from '../../test/enumeration';
+import { tipOf } from '../../test/tooltip';
 
 const type = (el, value) => fireEvent.change(el, { target: { value } });
 
@@ -265,10 +270,11 @@ describe('OriginsView with policies', () => {
 describe('SettingsView with v6 settings', () => {
   function settings() {
     return {
-      webserver: { hostname: 'localhost', port: 8000, ssl: { enable: false, mutuallyAuthenticate: false }, protocols: { enableHttp2: false, enableHttp3: false, enableHttp2Cleartext: false } },
+      webserver: null,
+      listeners: { http: [{ id: 'rest', hostname: '*', port: 8000, ssl: { enable: false } }, { id: 's3', hostname: '*', port: 8001, ssl: { enable: true } }], tcp: [{ id: 'resp', ipAddress: '0.0.0.0', port: 6379 }] },
       logging: { minimumSeverity: 0 },
       database: { type: 'Sqlite', password: SECRET },
-      management: { adminToken: SECRET },
+      management: { adminToken: SECRET, hostname: '*', port: 9000, ssl: { enable: false, mutuallyAuthenticate: false } },
       requestHistory: {},
       openApi: {},
       telemetry: { otlp: {} },
@@ -277,7 +283,7 @@ describe('SettingsView with v6 settings', () => {
       errorResponses: [],
       affinityCookieSecret: SECRET,
       futureSetting: { a: 1 },
-      restartRequiredSettings: ['Webserver.Hostname', 'Webserver.Port', 'Webserver.Ssl'],
+      restartRequiredSettings: ['Management.Hostname', 'Management.Port', 'Management.Ssl', 'Listeners'],
       runtimeEditableSettings: ['Forwarding', 'Cors', 'ErrorResponses', 'AffinityCookieSecret'],
     };
   }
@@ -290,20 +296,197 @@ describe('SettingsView with v6 settings', () => {
     };
   }
 
-  it('renders webserver protocol/TLS toggles as restart-required', async () => {
+  // The management listener's section; listener cards have controls with the same labels.
+  const managementSection = async () => within(await screen.findByRole('region', { name: 'Management listener' }));
+  const listenerCard = (name) => within(screen.getByRole('group', { name: new RegExp(`^${name}`) }));
+
+  it('renders the management listener bind settings as restart-required', async () => {
     mocks.auth.apiClient = client();
     render(<MemoryRouter><SettingsView /></MemoryRouter>);
-    for (const label of ['Enable HTTP/2', 'Enable HTTP/3', 'Enable HTTP/2 cleartext (h2c)', 'Require client certificates (mutual TLS)']) {
-      const toggle = await screen.findByLabelText(label);
-      expect(toggle.closest('.settings-field')).toHaveTextContent('Restart required');
+    const mgmt = await managementSection();
+    for (const label of ['Management hostname', 'Management port', 'Require client certificates (mutual TLS)']) {
+      const field = mgmt.getByLabelText(label);
+      expect(field.closest('.settings-field')).toHaveTextContent('Restart required');
     }
+    expect(screen.getByLabelText('Management port')).toHaveValue(9000);
+  });
+
+  it('edits the HTTP and TCP listeners in a form and saves them as restart-required', async () => {
+    const c = client();
+    mocks.auth.apiClient = c;
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    const section = within(await screen.findByRole('region', { name: 'Gateway listeners' }));
+    expect(section.getByText('Restart required')).toBeInTheDocument();
+    const s3 = listenerCard('s3');
+    expect(s3.getByText('HTTPS')).toBeInTheDocument();
+    expect(s3.getByLabelText('Port')).toHaveValue(8001);
+    expect(listenerCard('resp').getByLabelText('IP address')).toHaveValue('0.0.0.0');
+
+    type(s3.getByLabelText('Port'), '8443');
+    fireEvent.click(section.getByRole('button', { name: /Add TCP listener/ }));
+    const added = listenerCard('TCP listener 2');
+    type(added.getByLabelText('ID'), 'mcp');
+    type(added.getByLabelText('Port'), '7000');
+    type(added.getByLabelText('Max connections'), '50');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(c.updateSettings).toHaveBeenCalledTimes(1));
+    const body = c.updateSettings.mock.calls[0][0];
+    expect(body.listeners.http[1]).toEqual({ id: 's3', hostname: '*', port: 8443, ssl: { enable: true } });
+    expect(body.listeners.tcp[1]).toEqual({ id: 'mcp', ipAddress: '0.0.0.0', port: 7000, maxConnections: 50 });
+    expect(await screen.findByText('Changes pending restart')).toBeInTheDocument();
+  });
+
+  it('shows listener problems at their fields and in the summary, and does not save', async () => {
+    const c = client();
+    mocks.auth.apiClient = c;
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    const section = within(await screen.findByRole('region', { name: 'Gateway listeners' }));
+    fireEvent.click(section.getByRole('button', { name: /Add HTTP listener/ }));
+    const added = listenerCard('HTTP listener 3');
+    type(added.getByLabelText('Port'), '9000');
+    type(listenerCard('resp').getByLabelText('ID'), 'REST');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(added.getByLabelText('ID')).toHaveAttribute('aria-invalid', 'true');
+    expect(added.getByText('An ID is required.')).toBeInTheDocument();
+    expect(added.getByText('Port 9000 is the management port; use another port.')).toBeInTheDocument();
+    expect(listenerCard('REST').getByText('ID REST is already used by another listener.')).toBeInTheDocument();
+    expect(screen.getByText('HTTP listener 3: An ID is required.')).toBeInTheDocument();
+    expect(c.updateSettings).not.toHaveBeenCalled();
+  });
+
+  it('turns keep-alive off for one listener and adds new listeners with it on', async () => {
+    const c = client();
+    mocks.auth.apiClient = c;
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    const section = within(await screen.findByRole('region', { name: 'Gateway listeners' }));
+    const rest = listenerCard('rest');
+    expect(rest.getByLabelText('Keep-alive')).toBeChecked();
+    fireEvent.click(rest.getByLabelText('Keep-alive'));
+    fireEvent.click(section.getByRole('button', { name: /Add HTTP listener/ }));
+    const added = listenerCard('HTTP listener 3');
+    expect(added.getByLabelText('Keep-alive')).toBeChecked();
+    type(added.getByLabelText('ID'), 'admin');
+    type(added.getByLabelText('Port'), '8100');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(c.updateSettings).toHaveBeenCalledTimes(1));
+    const body = c.updateSettings.mock.calls[0][0];
+    expect(body.listeners.http[0].io).toEqual({ enableKeepAlive: false });
+    expect(body.listeners.http[2].io).toEqual({ enableKeepAlive: true });
+    expect(body.listenerRenames).toBeUndefined();
+  });
+
+  it('renames a listener after showing how many endpoints follow (settings-file ones too), and sends the rename', async () => {
+    const c = client();
+    c.getListenerReferences = vi.fn().mockResolvedValue({
+      listenerId: 'rest',
+      endpoints: ['orders', 'shop'],
+      tcpEndpoints: [],
+      settingsFileEndpoints: ['legacy'],
+      settingsFileTcpEndpoints: [],
+      renameConflicts: [],
+    });
+    c.updateSettings.mockResolvedValue({ listenerRenames: [{ from: 'rest', to: 'api', endpointsUpdated: 3, tcpEndpointsUpdated: 0 }] });
+    mocks.auth.apiClient = c;
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    await screen.findByRole('region', { name: 'Gateway listeners' });
+    type(listenerCard('rest').getByLabelText('ID'), 'api');
+    expect(listenerCard('api').getByText('Renamed from rest. Endpoints that name rest are updated when you save.')).toBeInTheDocument();
+    // The hint then says what the save updates, from the server's preview of this rename.
+    expect(
+      await listenerCard('api').findByText(
+        'Renamed from rest. 3 endpoint(s) and 0 TCP endpoint(s) that name rest are updated when you save.'
+      )
+    ).toBeInTheDocument();
+    expect(c.getListenerReferences).toHaveBeenCalledWith('rest', 'api');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText('Rename listeners?')).toBeInTheDocument();
+    expect(dialog.getByText('rest to api: 3 endpoint(s) and 0 TCP endpoint(s) will be updated.')).toBeInTheDocument();
+    expect(c.updateSettings).not.toHaveBeenCalled();
+    fireEvent.click(dialog.getByRole('button', { name: 'Save and rename' }));
+
+    await waitFor(() => expect(c.updateSettings).toHaveBeenCalledTimes(1));
+    const body = c.updateSettings.mock.calls[0][0];
+    expect(body.listeners.http[0].id).toBe('api');
+    expect(body.listenerRenames).toEqual([{ from: 'rest', to: 'api' }]);
+  });
+
+  it('says in the hint why the server would refuse a rename, and does not save it', async () => {
+    const reason =
+      "Listener 'resp' cannot be renamed to 'redis': TCP endpoint(s) cache name 'resp' and TCP endpoint(s) stale already name 'redis'; a TCP listener has at most one TCP endpoint.";
+    const c = client();
+    c.getListenerReferences = vi.fn().mockResolvedValue({
+      listenerId: 'resp',
+      endpoints: [],
+      tcpEndpoints: ['cache'],
+      settingsFileEndpoints: [],
+      settingsFileTcpEndpoints: [],
+      renameConflicts: [`ListenerRenameTcpEndpointConflict: ${reason}`],
+    });
+    mocks.auth.apiClient = c;
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    await screen.findByRole('region', { name: 'Gateway listeners' });
+    type(listenerCard('resp').getByLabelText('ID'), 'redis');
+    expect(
+      await listenerCard('redis').findByText(`Renamed from resp, but the save would refuse this rename: ${reason}`)
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText(`Listener resp cannot be renamed to redis: ${reason}`)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(c.updateSettings).not.toHaveBeenCalled();
+  });
+
+  it('removes a listener only after the in-app confirmation', async () => {
+    const c = client();
+    mocks.auth.apiClient = c;
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    await screen.findByRole('region', { name: 'Gateway listeners' });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove listener resp' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText('Remove listener resp?')).toBeInTheDocument();
+    fireEvent.click(dialog.getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(screen.queryByRole('group', { name: /^resp/ })).toBeNull());
+    expect(screen.getByText('No TCP listeners.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(c.updateSettings).toHaveBeenCalledTimes(1));
+    expect(c.updateSettings.mock.calls[0][0].listeners.tcp).toEqual([]);
+  });
+
+  it('keeps a stored certificate password masked and shows a server rejection at its field', async () => {
+    const c = client();
+    c.getSettings.mockImplementation(async () => {
+      const base = settings();
+      base.listeners.http[1].ssl = { enable: true, pfxCertificateFile: '/certs/s3.pfx', pfxCertificatePassword: SECRET };
+      return base;
+    });
+    c.updateSettings.mockRejectedValue(
+      new ApiError(400, {
+        error: 'BadRequest',
+        description: 'Invalid settings: HttpListenersRequired: 1 endpoint(s) are configured but Listeners.Http is empty.',
+        context: [{ code: 'HttpListenersRequired', message: 'endpoints need a listener', listener: null, field: 'Listeners.Http' }],
+      })
+    );
+    mocks.auth.apiClient = c;
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    await screen.findByRole('region', { name: 'Gateway listeners' });
+    const password = listenerCard('s3').getByLabelText('Certificate password');
+    expect(password).toHaveValue('');
+    expect(password).toHaveAttribute('placeholder', 'Stored (leave empty to keep)');
+    type(listenerCard('s3').getByLabelText('Port'), '8002');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(c.updateSettings).toHaveBeenCalledTimes(1));
+    expect(c.updateSettings.mock.calls[0][0].listeners.http[1].ssl.pfxCertificatePassword).toBe(SECRET);
+    expect(await screen.findByText('Endpoints are configured, so at least one HTTP listener is needed.')).toBeInTheDocument();
   });
 
   it('saves forwarding, CORS, error templates, and keeps the masked secret', async () => {
     const c = client();
     mocks.auth.apiClient = c;
     render(<MemoryRouter><SettingsView /></MemoryRouter>);
-    fireEvent.click(await screen.findByLabelText('Enable HTTP/2'));
+    fireEvent.click((await managementSection()).getByLabelText('Require client certificates (mutual TLS)'));
     type(screen.getByLabelText('Trusted proxies'), '10.0.0.0/8');
     fireEvent.keyDown(screen.getByLabelText('Trusted proxies'), { key: 'Enter' });
     fireEvent.click(screen.getByLabelText('Send X-Forwarded-Port'));
@@ -318,12 +501,38 @@ describe('SettingsView with v6 settings', () => {
     expect(body.futureSetting).toEqual({ a: 1 });
     expect(body.affinityCookieSecret).toBe(SECRET);
     expect(body.database.password).toBe(SECRET);
-    expect(body.webserver.protocols.enableHttp2).toBe(true);
+    expect(body.management.ssl.mutuallyAuthenticate).toBe(true);
+    expect(body.listeners.http).toHaveLength(2);
     expect(body.forwarding).toMatchObject({ trustedProxies: ['10.0.0.0/8'], sendXForwardedPort: false });
     expect(body.cors.enabled).toBe(true);
     expect(body.errorResponses).toEqual([{ statusCode: 500, contentType: 'application/json', body: '' }]);
     // A restart-required field changed.
     expect(mocks.app.showSuccess).toHaveBeenCalledWith(expect.stringMatching(/restart/i));
+  });
+
+  it('edits the shutdown timings live and shows the stop period guidance once a grace period is set', async () => {
+    const c = client();
+    mocks.auth.apiClient = c;
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    const grace = await screen.findByLabelText('Readiness grace (ms)');
+    expect(grace.closest('.settings-field')).not.toHaveTextContent('Restart required');
+    expect(screen.queryByText(/stop_grace_period/)).toBeNull();
+    type(grace, '5000');
+    type(screen.getByLabelText('Drain timeout (ms)'), '20000');
+    expect(screen.getByText(/stop_grace_period to at least 25s/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(c.updateSettings).toHaveBeenCalledTimes(1));
+    expect(c.updateSettings.mock.calls[0][0].shutdown).toEqual({ readinessGraceMs: 5000, drainTimeoutMs: 20000 });
+  });
+
+  it('shows the instance readiness panel', async () => {
+    const c = client();
+    c.getInstanceStatus = vi.fn().mockResolvedValue({ state: 'Drained', ready: false, drained: true, changedUtc: '2026-12-07T10:00:00Z' });
+    mocks.auth.apiClient = c;
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    expect(await screen.findByRole('heading', { name: 'Instance readiness' })).toBeInTheDocument();
+    expect(await screen.findByText('Drained')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Undrain instance' })).toBeEnabled();
   });
 
   it('sends a changed affinity secret', async () => {
@@ -339,10 +548,10 @@ describe('SettingsView with v6 settings', () => {
   it('shows every section expanded with a titled heading and no collapse toggles', async () => {
     mocks.auth.apiClient = client();
     const { container } = render(<MemoryRouter><SettingsView /></MemoryRouter>);
-    await screen.findByLabelText('Enable HTTP/2');
+    await screen.findByLabelText('Management port');
     const headings = screen.getAllByRole('heading', { level: 2 });
     const names = headings.map((h) => h.textContent);
-    for (const name of ['Webserver', 'Logging', 'Database', 'Forwarding', 'CORS (global default)', 'Error responses', 'Session affinity', 'Blocked Headers']) {
+    for (const name of ['Management listener', 'Gateway listeners', 'Logging', 'Database', 'Forwarding', 'CORS (global default)', 'Error responses', 'Session affinity', 'Blocked Headers']) {
       expect(names).toContain(name);
     }
     headings.forEach((h) => expect(h.getAttribute('title')).toBeTruthy());
@@ -368,12 +577,12 @@ describe('SettingsView with v6 settings', () => {
   it('gives every settings control and label a tooltip', async () => {
     mocks.auth.apiClient = client();
     const { container } = render(<MemoryRouter><SettingsView /></MemoryRouter>);
-    await screen.findByLabelText('Enable HTTP/2');
+    await screen.findByLabelText('Management port');
     const untitled = [...container.querySelectorAll('.settings-sections input, .settings-sections select, .settings-sections textarea, .settings-sections button, .settings-sections label, .settings-view .sb-page-header button, .settings-footer button')]
-      .filter((el) => !(el.getAttribute('title') || '').trim())
+      .filter((el) => !tipOf(el))
       .map((el) => el.outerHTML.slice(0, 100));
     expect(untitled).toEqual([]);
-    expect(screen.getByLabelText('Require client certificates (mutual TLS)').getAttribute('title')).toMatch(/client certificate/i);
+    expect((await managementSection()).getByLabelText('Require client certificates (mutual TLS)').getAttribute('title')).toMatch(/client certificate/i);
   });
 
   it('edits the response cache store as restart-required and saves it', async () => {
@@ -547,6 +756,47 @@ describe('SettingsView with v6 settings', () => {
     expect(c.updateSettings).not.toHaveBeenCalled();
   });
 
+  it('blocks saving more host names than one certificate order takes, with a clear message', async () => {
+    const c = client();
+    c.getSettings.mockImplementation(async () => ({ ...settings(), acme: acmeSettings() }));
+    mocks.auth.apiClient = c;
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    const names = Array.from({ length: 101 }, (_, i) => `h${i}.example.com`).join(' ');
+    type(await screen.findByLabelText('Host names'), names);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('one certificate order takes at most 100 host names, and 101 are listed. Remove 1 of them.');
+    expect(c.updateSettings).not.toHaveBeenCalled();
+
+    type(screen.getByLabelText('Host names'), Array.from({ length: 100 }, (_, i) => `h${i}.example.com`).join(' '));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(c.updateSettings).toHaveBeenCalledTimes(1));
+    expect(c.updateSettings.mock.calls[0][0].acme.hostNames).toHaveLength(100);
+  });
+
+  it('shows the host names left out of the certificate past the order limit, with the full count', async () => {
+    const c = client();
+    c.getAcmeStatus = vi.fn().mockResolvedValue(
+      acmeStatus({ skippedHostNames: [], excludedHostNames: ['z1.example.com', 'z2.example.com'], excludedHostNameCount: 5 })
+    );
+    c.renewAcmeCertificate = vi.fn();
+    mocks.auth.apiClient = c;
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    const note = await screen.findByText(/Left out of the certificate/);
+    expect(note).toHaveTextContent('one order takes at most 100 names (5 left out): z1.example.com, z2.example.com, and 3 more');
+    expect(note.getAttribute('title')).toMatch(/at most 100 names/);
+  });
+
+  it('shows no left-out note when every name fits', async () => {
+    const c = client();
+    c.getAcmeStatus = vi.fn().mockResolvedValue(acmeStatus({ excludedHostNames: [], excludedHostNameCount: 0 }));
+    c.renewAcmeCertificate = vi.fn();
+    mocks.auth.apiClient = c;
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    expect(await screen.findByText('Certificate issued')).toBeInTheDocument();
+    expect(screen.queryByText(/Left out of the certificate/)).toBeNull();
+  });
+
   const acmeStatus = (over = {}) => ({
     enabled: true,
     directoryUrl: 'https://acme-staging-v02.api.letsencrypt.org/directory',
@@ -649,6 +899,75 @@ describe('SettingsView with v6 settings', () => {
     fireEvent.click(screen.getByLabelText('Send X-Forwarded-Host'));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText(/CORS origin must include a scheme/)).toBeInTheDocument();
+  });
+
+  it('edits the analytics and TCP session history settings, marking InstanceId and RecorderStripes restart-required', async () => {
+    const c = client();
+    const base = settings();
+    c.getSettings.mockImplementation(async () => ({
+      ...base,
+      analytics: { enable: true, instanceId: null, flushIntervalSeconds: 15, sampleIntervalSeconds: 60, minuteRetentionHours: 26, quarterHourRetentionDays: 8, hourRetentionDays: 35, sixHourRetentionDays: 90, maxSeries: 2000, recorderStripes: 0, excludePaths: [], slowRequestThresholdMs: 1000, slowRequestMaxPerMinute: 60, slowRequestRetentionDays: 7, captureClients: true, largeBodyThresholdBytes: 104857600 },
+      tcpSessionHistory: { enable: true, retentionDays: 7 },
+      restartRequiredSettings: [...base.restartRequiredSettings, 'Analytics.InstanceId', 'Analytics.RecorderStripes'],
+    }));
+    mocks.auth.apiClient = c;
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    const analytics = within(await screen.findByRole('region', { name: 'Analytics' }));
+    expect(analytics.getByLabelText('Instance ID').closest('.settings-field')).toHaveTextContent('Restart required');
+    expect(analytics.getByLabelText('Recorder stripes').closest('.settings-field')).toHaveTextContent('Restart required');
+    expect(analytics.getByLabelText('Flush interval (seconds)').closest('.settings-field')).toHaveTextContent('Applies live');
+    expect(analytics.getByLabelText('Most series')).toHaveValue(2000);
+
+    type(analytics.getByLabelText('Flush interval (seconds)'), '90');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Flush interval (seconds) must be between 5 and 60.');
+    expect(c.updateSettings).not.toHaveBeenCalled();
+
+    type(analytics.getByLabelText('Flush interval (seconds)'), '30');
+    type(analytics.getByLabelText('Instance ID'), 'sb-a:9000');
+    const tcp = within(screen.getByRole('region', { name: 'TCP session history' }));
+    type(tcp.getByLabelText('Retention (days)'), '14');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(c.updateSettings).toHaveBeenCalledTimes(1));
+    const body = c.updateSettings.mock.calls[0][0];
+    expect(body.analytics.flushIntervalSeconds).toBe(30);
+    expect(body.analytics.instanceId).toBe('sb-a:9000');
+    expect(body.tcpSessionHistory.retentionDays).toBe(14);
+    expect(await screen.findByText('Changes pending restart')).toBeInTheDocument();
+  });
+
+  it('shows the storage size under a retention field (AN-70) without a forecast (UT-15), and nothing when storage fails', async () => {
+    const storage = keysToCamelCase(JSON.parse(readFileSync(resolve(process.cwd(), 'src/test/fixtures/analytics/storage/storage-sqlite.json'), 'utf8')));
+    const minute = storage.tiers.find((tier) => tier.bucketMinutes === 1);
+    const c = client();
+    const base = settings();
+    c.getSettings.mockImplementation(async () => ({
+      ...base,
+      analytics: { enable: true, minuteRetentionHours: 26, quarterHourRetentionDays: 8, hourRetentionDays: 35, sixHourRetentionDays: 90, maxSeries: 2000, captureClients: true },
+      tcpSessionHistory: { enable: true, retentionDays: 0 },
+    }));
+    c.getAnalyticsStorage = vi.fn().mockResolvedValue(storage);
+    mocks.auth.apiClient = c;
+    const { unmount } = render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    const analytics = within(await screen.findByRole('region', { name: 'Analytics' }));
+    const field = analytics.getByLabelText('One-minute tier retention (hours)').closest('.settings-field');
+    expect(field).toHaveAttribute('id', 'setting-analytics-minuteRetentionHours');
+    const note = await within(field).findByTestId('storage-effect-analytics.minuteRetentionHours');
+    expect(note).toHaveTextContent(i18n.t('storage.settings.now', { current: formatBytes(minute.bytes, 'en') }));
+
+    // Editing the value changes no figure: there is no forecast of the size at the new value.
+    type(analytics.getByLabelText('One-minute tier retention (hours)'), '13');
+    expect(note.textContent).toBe(i18n.t('storage.settings.now', { current: formatBytes(minute.bytes, 'en') }));
+
+    const tcp = within(screen.getByRole('region', { name: 'TCP session history' }));
+    expect(tcp.getByTestId('storage-effect-tcpSessionHistory.retentionDays')).toHaveTextContent(i18n.t('storage.settings.unbounded'));
+    unmount();
+
+    c.getAnalyticsStorage = vi.fn().mockRejectedValue(new ApiError(404, { description: 'Not found' }));
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    await screen.findByRole('region', { name: 'Analytics' });
+    await waitFor(() => expect(c.getAnalyticsStorage).toHaveBeenCalled());
+    expect(screen.queryByTestId('storage-effect-analytics.minuteRetentionHours')).toBeNull();
   });
 });
 

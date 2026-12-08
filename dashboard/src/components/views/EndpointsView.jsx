@@ -6,8 +6,7 @@ import { useApp } from '../../context/AppContext';
 import { useTranslation } from 'react-i18next';
 import {
   PageHeader,
-  DataTable,
-  TablePagination,
+  ServerDataTable,
   ActionMenu,
   entityActions,
   Modal,
@@ -17,7 +16,6 @@ import {
   MethodBadge,
   Segmented,
   CopyableId,
-  EmptyState,
   TableSearch,
   EntityLookup,
   Icons,
@@ -31,7 +29,7 @@ import {
   deepEqual,
 } from '../../utils/policies';
 import EndpointPolicyEditor from '../policies/EndpointPolicyEditor';
-import { TextField, NumberField, CheckField, withItemTips, checkIntField } from './ResourceFormFields';
+import { TextField, NumberField, CheckField, withItemTips, checkIntField, ConfigFilePill } from './ResourceFormFields';
 import PolicyBadges from '../policies/PolicyBadges';
 import { ValidationList } from '../policies/PolicyControls';
 import './EndpointsView.css';
@@ -41,6 +39,12 @@ import { useFormatters } from '../../hooks/useFormatters';
 import { MAX_RESULTS_CEILING } from '../../utils/enumeration';
 import { endpointLookup, originLookup, clearLookupCache } from '../../utils/lookups';
 import { createdColumn } from './columns';
+import EndpointListenersPicker, {
+  httpListenersFromEnumeration,
+  LISTENER_ID_PATTERN,
+  MAX_ENDPOINT_LISTENERS,
+} from '../policies/EndpointListenersPicker';
+import EntityAnalytics from '../analytics/panels/EntityAnalytics';
 
 // Routes shown inline per endpoint in the master table; the cell asks for this many and shows "+N" for the
 // rest using the server's TotalRecords.
@@ -52,6 +56,12 @@ export async function loadBoundOrigins(apiClient, endpointIdentifier) {
   const result = await apiClient.enumerateMappings({ filters: { endpoint: endpointIdentifier }, maxResults: MAX_RESULTS_CEILING });
   if (result.totalRecords > result.objects.length) return null;
   return result.objects.map((m) => m.originIdentifier);
+}
+
+// An endpoint from the server's configuration file (Source "SettingsFile"). The file stays the source of truth,
+// so the management API refuses to update or delete it (409) and the dashboard shows it read-only.
+export function isSettingsFileEndpoint(endpoint) {
+  return endpoint?.source === 'SettingsFile';
 }
 
 // Marks a route whose pattern ends in a catch-all ({*name}), which only serves requests no other route matches.
@@ -95,6 +105,7 @@ const EMPTY_ENDPOINT = {
   loadBalancingMode: 'RoundRobin',
   timeoutMs: 60000,
   blockHttp10: false,
+  preserveHost: false,
   maxRequestBodySize: 536870912,
   includeAuthContextHeader: true,
   authContextHeader: 'x-sb-auth-context',
@@ -112,6 +123,7 @@ const EMPTY_ENDPOINT = {
   captureResponseBody: false,
   maxCaptureRequestBodySize: 65536,
   maxCaptureResponseBodySize: 65536,
+  listeners: [],
 };
 
 // General numeric fields with the ranges the server accepts: [field, min, max, label key].
@@ -138,6 +150,7 @@ export function endpointToForm(e) {
     loadBalancingMode: e.loadBalancingMode || 'RoundRobin',
     timeoutMs: e.timeoutMs ?? d.timeoutMs,
     blockHttp10: boolOr(e.blockHttp10, d.blockHttp10),
+    preserveHost: boolOr(e.preserveHost, d.preserveHost),
     maxRequestBodySize: e.maxRequestBodySize ?? d.maxRequestBodySize,
     includeAuthContextHeader: boolOr(e.includeAuthContextHeader, d.includeAuthContextHeader),
     authContextHeader: e.authContextHeader ?? d.authContextHeader,
@@ -155,6 +168,7 @@ export function endpointToForm(e) {
     captureResponseBody: boolOr(e.captureResponseBody, d.captureResponseBody),
     maxCaptureRequestBodySize: e.maxCaptureRequestBodySize ?? d.maxCaptureRequestBodySize,
     maxCaptureResponseBodySize: e.maxCaptureResponseBodySize ?? d.maxCaptureResponseBodySize,
+    listeners: Array.isArray(e.listeners) ? e.listeners : [],
   };
 }
 
@@ -169,6 +183,11 @@ export function validateEndpointGeneral(form, t) {
   if (form.stickySessionEnabled && /[\s:]/.test(String(form.stickySessionHeader || '').trim())) {
     errors.push(t('endpoints.v.stickySessionHeader'));
   }
+  const listeners = Array.isArray(form.listeners) ? form.listeners : [];
+  if (listeners.length > MAX_ENDPOINT_LISTENERS) errors.push(t('endpoints.v.listenersMax', { max: MAX_ENDPOINT_LISTENERS }));
+  listeners
+    .filter((id) => !LISTENER_ID_PATTERN.test(String(id)))
+    .forEach((id) => errors.push(t('endpoints.v.listenerId', { id })));
   return errors;
 }
 
@@ -266,6 +285,23 @@ function EndpointsView() {
   const location = useLocation();
   const endpointsLookup = useMemo(() => endpointLookup(apiClient), [apiClient]);
   const originsLookup = useMemo(() => originLookup(apiClient), [apiClient]);
+
+  // HTTP listeners this server runs (GET /listeners, Type Http), for the endpoint listener picker. Null
+  // when the listeners cannot be read; the picker then takes typed IDs only.
+  const [httpListeners, setHttpListeners] = useState(null);
+  useEffect(() => {
+    let cancelled = false;
+    Promise.resolve(apiClient.enumerateListeners ? apiClient.enumerateListeners({ maxResults: MAX_RESULTS_CEILING }) : null)
+      .then((result) => {
+        if (!cancelled) setHttpListeners(httpListenersFromEnumeration(result));
+      })
+      .catch(() => {
+        if (!cancelled) setHttpListeners(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [apiClient]);
 
   // ---- Master list (server-paged) ----
   const table = useServerTable({
@@ -412,6 +448,17 @@ function EndpointsView() {
     loadBoundOrigins(apiClient, endpoint.identifier)
       .then(setFormBoundOrigins)
       .catch(() => setFormBoundOrigins(null));
+  };
+
+  // Duplicate: the create form filled from an existing endpoint, without its GUID, identifier, or creation
+  // time. Routes and origin mappings belong to the endpoint and are not copied.
+  const openDuplicate = (endpoint) => {
+    const { guid: _guid, id: _id, createdUtc: _created, ...rest } = endpoint;
+    setEditingGuid(null);
+    setForm({ ...endpointToForm(rest), identifier: '' });
+    setFormBoundOrigins(null);
+    resetFormState();
+    setFormOpen(true);
   };
 
   const submitForm = async (e) => {
@@ -613,6 +660,7 @@ function EndpointsView() {
     routes: isAdmin ? t('endpoints.menuEditRoutesTip') : t('endpoints.menuViewRoutesTip'),
     viewJson: t('endpoints.menuJsonTip'),
     edit: t('endpoints.menuEditTip'),
+    duplicate: t('endpoints.menuDuplicateTip'),
     delete: t('endpoints.menuDeleteTip'),
   };
 
@@ -622,7 +670,13 @@ function EndpointsView() {
       label: t('endpoints.identifier'),
       tooltip: t('endpoints.colIdentifierTip'),
       mono: true,
-      render: (row) => <CopyableId value={row.identifier} />,
+      pinned: true,
+      render: (row) => (
+        <span className="ep-identifier-cell">
+          <CopyableId value={row.identifier} />
+          {isSettingsFileEndpoint(row) && <ConfigFilePill tip={t('endpoints.configPillTip')} />}
+        </span>
+      ),
     },
     {
       key: 'name',
@@ -674,32 +728,41 @@ function EndpointsView() {
       tooltip: t('endpoints.colActionsTip'),
       isAction: true,
       align: 'end',
-      render: (row) => (
-        <ActionMenu
-          label={t('endpoints.actionsFor', { name: row.name || row.identifier })}
-          items={withItemTips(
-            entityActions(t, {
-              onView: () => openDetail(row),
-              onViewJson: () => setJsonRow(row),
-              onEdit: () => openEdit(row),
-              onDelete: () => setDeleteTarget(row),
-              canEdit: isAdmin,
-              canDelete: isAdmin,
-              extra: [
-                {
-                  key: 'routes',
-                  label: isAdmin ? t('endpoints.editRoutes') : t('endpoints.viewRoutes'),
-                  icon: <Icons.Route size={16} />,
-                  onClick: () => openDetail(row),
-                },
-              ],
-            }),
-            endpointMenuTips
-          )}
-        />
-      ),
+      render: (row) => {
+        // A configuration-file endpoint offers View instead of Edit and no Delete; Duplicate still makes an
+        // editable copy.
+        const editable = isAdmin && !isSettingsFileEndpoint(row);
+        return (
+          <ActionMenu
+            label={t('endpoints.actionsFor', { name: row.name || row.identifier })}
+            items={withItemTips(
+              entityActions(t, {
+                onView: () => openDetail(row),
+                onViewJson: () => setJsonRow(row),
+                onEdit: editable ? () => openEdit(row) : null,
+                onDuplicate: () => openDuplicate(row),
+                onDelete: () => setDeleteTarget(row),
+                canEdit: isAdmin,
+                canDelete: editable,
+                extra: [
+                  {
+                    key: 'routes',
+                    label: editable ? t('endpoints.editRoutes') : t('endpoints.viewRoutes'),
+                    icon: <Icons.Route size={16} />,
+                    onClick: () => openDetail(row),
+                  },
+                ],
+              }),
+              editable || !isAdmin ? endpointMenuTips : { ...endpointMenuTips, routes: t('endpoints.sourceSettingsFileTip') }
+            )}
+          />
+        );
+      },
     },
   ];
+
+  // The detail modal is read-only for a configuration-file endpoint, as for a read-only account.
+  const detailEditable = isAdmin && !isSettingsFileEndpoint(detail);
 
   return (
     <div className="view">
@@ -716,16 +779,13 @@ function EndpointsView() {
         }
       />
 
-      <TablePagination {...table.paginationProps} onRefresh={loadEndpoints}>
-        <TableSearch {...table.searchProps} title={t('endpoints.searchTip')} />
-      </TablePagination>
-
-      <DataTable
+      <ServerDataTable
+        table={table}
+        onRefresh={loadEndpoints}
+        toolbar={<TableSearch {...table.searchProps} title={t('endpoints.searchTip')} />}
         columns={columns}
-        rows={table.rows}
         rowKey={(row) => row.guid}
-        {...table.tableProps}
-        onRowClick={(r) => (isAdmin ? openEdit(r) : openDetail(r))}
+        onRowClick={(r) => (isAdmin && !isSettingsFileEndpoint(r) ? openEdit(r) : openDetail(r))}
         emptyMessage={t('endpoints.empty')}
         emptyHint={t('endpoints.emptyHint')}
       />
@@ -773,7 +833,7 @@ function EndpointsView() {
             />
             {formTab === 'general' ? (
               <>
-                <EndpointFormFields form={form} setForm={setForm} disableIdentifier={!!editingGuid} t={t} />
+                <EndpointFormFields form={form} setForm={setForm} disableIdentifier={!!editingGuid} t={t} listeners={httpListeners} />
                 {!editingGuid && (
                   <p className="form-hint" title={t('endpoints.createHintTip')}>
                     {t('endpoints.createHint')}
@@ -807,6 +867,7 @@ function EndpointsView() {
           subtitle={
             <span className="ep-detail-subtitle">
               <CopyableId value={detail.identifier} />
+              {isSettingsFileEndpoint(detail) && <ConfigFilePill tip={t('endpoints.configPillTip')} />}
               <span className="ep-policies-cell" title={policyBadgesTip(t, detail)}>
                 <PolicyBadges endpoint={detail} />
               </span>
@@ -816,7 +877,7 @@ function EndpointsView() {
             <>
               {/* Settings and policy edits are saved from the footer so Save is always visible; the
                   unsaved-changes notice stays on every tab, because the edits survive tab switches. */}
-              {isAdmin && settingsDirty && (
+              {detailEditable && settingsDirty && (
                 <span className="sb-modal__footer-status" role="status" title={t('endpoints.unsavedChangesTip')}>
                   {t('endpoints.unsavedChanges')}
                 </span>
@@ -830,7 +891,7 @@ function EndpointsView() {
               >
                 {t('common.close')}
               </button>
-              {isAdmin && (settingsDirty || activeTab === 'settings' || activeTab === 'policies') && (
+              {detailEditable && (settingsDirty || activeTab === 'settings' || activeTab === 'policies') && (
                 <>
                   <button
                     type="button"
@@ -855,6 +916,11 @@ function EndpointsView() {
             </>
           }
         >
+          {isSettingsFileEndpoint(detail) && (
+            <p className="form-hint" role="note" title={t('endpoints.sourceSettingsFileTip')}>
+              {t('endpoints.settingsFileNotice')}
+            </p>
+          )}
           <Segmented
             className="ep-tabs"
             ariaLabel={t('endpoints.title')}
@@ -865,14 +931,17 @@ function EndpointsView() {
               { value: 'origins', label: `${t('endpoints.tabOrigins')} (${fmt.number(mappingsTable.total)})`, title: t('endpoints.tabOriginsTip') },
               { value: 'settings', label: t('endpoints.tabSettings'), title: t('endpoints.tabSettingsTip') },
               { value: 'policies', label: t('policies.tab'), title: t('endpoints.tabPoliciesTip') },
+              { value: 'analytics', label: t('analyticsSurfaces.entity.tab'), title: t('analyticsSurfaces.entity.tabEndpointTip') },
             ]}
           />
 
           <div className="ep-tabpanel">
+            {activeTab === 'analytics' && <EntityAnalytics kind="endpoint" identifier={detail.identifier} />}
+
             {activeTab === 'routes' && (
               <RoutesTab
                 t={t}
-                isAdmin={isAdmin}
+                isAdmin={detailEditable}
                 routesTable={routesTable}
                 newRoute={newRoute}
                 setNewRoute={setNewRoute}
@@ -887,7 +956,7 @@ function EndpointsView() {
             {activeTab === 'origins' && (
               <OriginsTab
                 t={t}
-                isAdmin={isAdmin}
+                isAdmin={detailEditable}
                 mappingsTable={mappingsTable}
                 originByIdentifier={originByIdentifier}
                 originsLookup={originsLookup}
@@ -909,15 +978,16 @@ function EndpointsView() {
                     form={settingsForm}
                     setForm={setSettingsForm}
                     disableIdentifier
-                    readOnly={!isAdmin}
+                    readOnly={!detailEditable}
                     t={t}
                     idPrefix="ep-settings"
+                    listeners={httpListeners}
                   />
                 ) : (
                   <EndpointPolicyEditor
                     form={settingsForm}
                     setForm={setSettingsForm}
-                    readOnly={!isAdmin}
+                    readOnly={!detailEditable}
                     boundOrigins={boundOrigins}
                   />
                 )}
@@ -998,7 +1068,7 @@ function EndpointsView() {
 
 // ---------------------------------------------------------------------------
 // Shared endpoint field set (create modal + settings tab).
-function EndpointFormFields({ form, setForm, disableIdentifier = false, readOnly = false, t, idPrefix = 'ep' }) {
+function EndpointFormFields({ form, setForm, disableIdentifier = false, readOnly = false, t, idPrefix = 'ep', listeners = null }) {
   const set = (patch) => setForm((prev) => ({ ...prev, ...patch }));
   const id = (name) => `${idPrefix}-${name}`;
   const bind = (key) => ({ value: form[key], onChange: (v) => set({ [key]: v }), disabled: readOnly });
@@ -1021,7 +1091,7 @@ function EndpointFormFields({ form, setForm, disableIdentifier = false, readOnly
           id={id('name')}
           label={t('endpoints.name')}
           tip={t('endpoints.nameTip')}
-          placeholder="My API"
+          placeholder={t('endpoints.namePlaceholder')}
           {...bind('name')}
         />
       </div>
@@ -1089,6 +1159,12 @@ function EndpointFormFields({ form, setForm, disableIdentifier = false, readOnly
           disabled={readOnly || !form.stickySessionEnabled}
         />
       </div>
+      <EndpointListenersPicker
+        value={form.listeners}
+        onChange={(v) => set({ listeners: v })}
+        available={listeners}
+        readOnly={readOnly}
+      />
       <div className="form-checks">
         <CheckField label={t('endpoints.retryOn5xx')} tip={t('endpoints.retryOn5xxTip')} {...check('retryOn5xx')} />
         <CheckField
@@ -1132,6 +1208,7 @@ function EndpointFormFields({ form, setForm, disableIdentifier = false, readOnly
           {...check('useGlobalBlockedHeaders')}
         />
         <CheckField label={t('endpoints.blockHttp10')} tip={t('endpoints.blockHttp10Tip')} {...check('blockHttp10')} />
+        <CheckField label={t('endpoints.preserveHost')} tip={t('endpoints.preserveHostTip')} {...check('preserveHost')} />
       </div>
 
       <h4 className="ep-form-section" title={t('endpoints.sectionLoggingTip')}>
@@ -1197,6 +1274,7 @@ EndpointFormFields.propTypes = {
   readOnly: PropTypes.bool,
   t: PropTypes.func.isRequired,
   idPrefix: PropTypes.string,
+  listeners: PropTypes.array,
 };
 
 // ---------------------------------------------------------------------------
@@ -1246,6 +1324,7 @@ function RoutesTab({
   onSaveRouteEdit,
   onDeleteRoute,
 }) {
+  const [jsonRoute, setJsonRoute] = useState(null);
   const columns = [
     {
       key: 'httpMethod',
@@ -1276,6 +1355,7 @@ function RoutesTab({
       label: t('endpoints.urlPattern'),
       tooltip: t('endpoints.colUrlPatternTip'),
       mono: true,
+      pinned: true,
       render: (row) =>
         editingRoute && editingRoute.id === row.id ? (
           <input
@@ -1326,7 +1406,6 @@ function RoutesTab({
       align: 'end',
       width: 96,
       render: (row) => {
-        if (!isAdmin) return null;
         if (editingRoute && editingRoute.id === row.id) {
           return (
             <div className="ep-row-actions">
@@ -1349,12 +1428,24 @@ function RoutesTab({
             label={t('endpoints.routeActionsFor', { route: `${row.httpMethod} ${row.urlPattern}` })}
             items={withItemTips(
               entityActions(t, {
+                onViewJson: () => setJsonRoute(row),
                 onEdit: () => setEditingRoute({ ...row }),
+                onDuplicate: () =>
+                  setNewRoute({
+                    httpMethod: row.httpMethod || 'GET',
+                    urlPattern: row.urlPattern || '/',
+                    requiresAuthentication: Boolean(row.requiresAuthentication),
+                  }),
                 onDelete: () => onDeleteRoute(row),
                 canEdit: isAdmin,
                 canDelete: isAdmin,
               }),
-              { edit: t('endpoints.menuEditRouteTip'), delete: t('endpoints.menuDeleteRouteTip') }
+              {
+                viewJson: t('endpoints.menuJsonRouteTip'),
+                edit: t('endpoints.menuEditRouteTip'),
+                duplicate: t('endpoints.menuDuplicateRouteTip'),
+                delete: t('endpoints.menuDeleteRouteTip'),
+              }
             )}
           />
         );
@@ -1406,25 +1497,29 @@ function RoutesTab({
           </div>
         )}
 
-        <TablePagination {...routesTable.paginationProps}>
-          <TableSearch {...routesTable.searchProps} title={t('endpoints.routesSearchTip')} />
-        </TablePagination>
-        <DataTable
+        <ServerDataTable
+          table={routesTable}
+          toolbar={<TableSearch {...routesTable.searchProps} title={t('endpoints.routesSearchTip')} />}
           columns={columns}
-          rows={routesTable.rows}
           rowKey={(row) => row.id}
-          {...routesTable.tableProps}
-          onRowClick={
-            isAdmin
-              ? (row) => {
-                  if (!editingRoute || editingRoute.id !== row.id) setEditingRoute({ ...row });
-                }
-              : undefined
-          }
+          onRowClick={(row) => {
+            // Admins edit the route in place; everyone else sees its JSON.
+            if (!isAdmin) setJsonRoute(row);
+            else if (!editingRoute || editingRoute.id !== row.id) setEditingRoute({ ...row });
+          }}
           emptyMessage={t('endpoints.routesEmpty')}
         />
       </div>
       <PatternLegend t={t} />
+      {jsonRoute && (
+        <JsonViewerModal
+          open
+          onClose={() => setJsonRoute(null)}
+          data={jsonRoute}
+          id={jsonRoute.id != null ? String(jsonRoute.id) : undefined}
+          title={t('endpoints.routeJsonTitle')}
+        />
+      )}
     </div>
   );
 }
@@ -1456,6 +1551,7 @@ function OriginsTab({
   onAttach,
   onDetach,
 }) {
+  const [jsonMapping, setJsonMapping] = useState(null);
   // Per-mapping routing parameters for the origin being attached.
   const [attachWeight, setAttachWeight] = useState(100);
   const [attachPriority, setAttachPriority] = useState(0);
@@ -1490,7 +1586,11 @@ function OriginsTab({
             </span>
           );
         }
-        return o.name || <span className="ep-muted" title={t('endpoints.nameEmptyTip')}>{t('common.none')}</span>;
+        return o.name ? (
+          <span className="ep-origin-name">{o.name}</span>
+        ) : (
+          <span className="ep-muted" title={t('endpoints.nameEmptyTip')}>{t('common.none')}</span>
+        );
       },
     },
     {
@@ -1555,13 +1655,20 @@ function OriginsTab({
       tooltip: t('endpoints.colMappingActionsTip'),
       isAction: true,
       align: 'end',
-      width: 96,
-      render: (row) =>
-        isAdmin ? (
-          <button type="button" className="btn btn-danger btn-sm" onClick={() => onDetach(row)} title={t('endpoints.detachTip')}>
-            {t('endpoints.detach')}
-          </button>
-        ) : null,
+      width: '56px',
+      render: (row) => (
+        <ActionMenu
+          label={t('endpoints.mappingActionsFor', { name: row.originIdentifier })}
+          items={withItemTips(
+            entityActions(t, {
+              onViewJson: () => setJsonMapping(row),
+              onDelete: () => onDetach(row),
+              canDelete: isAdmin,
+            }).map((item) => (item.key === 'delete' ? { ...item, label: t('endpoints.detach') } : item)),
+            { viewJson: t('endpoints.menuJsonMappingTip'), delete: t('endpoints.detachTip') }
+          )}
+        />
+      ),
     },
   ];
 
@@ -1600,44 +1707,49 @@ function OriginsTab({
               ariaLabel={t('endpoints.selectOrigin')}
               title={t('endpoints.selectOriginTip')}
             />
-            <input
-              type="number"
-              className="form-input ep-attach__num"
-              value={attachWeight}
-              min={0}
-              max={10000}
-              onChange={(e) => setAttachWeight(Math.min(10000, Math.max(0, parseInt(e.target.value, 10) || 0)))}
-              aria-label={t('endpoints.weight')}
-              title={t('endpoints.weightTip')}
-            />
-            <input
-              type="number"
-              className="form-input ep-attach__num"
-              value={attachPriority}
-              min={0}
-              max={1000}
-              onChange={(e) => setAttachPriority(Math.min(1000, Math.max(0, parseInt(e.target.value, 10) || 0)))}
-              aria-label={t('endpoints.priority')}
-              title={t('endpoints.priorityTip')}
-            />
-            <input
-              type="text"
-              className="form-input ep-attach__text"
-              value={attachCanaryHeader}
-              onChange={(e) => setAttachCanaryHeader(e.target.value)}
-              aria-label={t('endpoints.canaryHeader')}
-              placeholder={t('endpoints.canaryHeaderPlaceholder')}
-              title={t('endpoints.canaryHeaderTip')}
-            />
-            <input
-              type="text"
-              className="form-input ep-attach__text"
-              value={attachCanaryValue}
-              onChange={(e) => setAttachCanaryValue(e.target.value)}
-              aria-label={t('endpoints.canaryValue')}
-              placeholder={t('endpoints.canaryValuePlaceholder')}
-              title={t('endpoints.canaryValueTip')}
-            />
+            {/* UT-12: each mapping input has a visible label, which is also its accessible name. */}
+            <label className="ep-attach__field ep-attach__field--num" title={t('endpoints.weightTip')}>
+              <span className="ep-attach__label">{t('endpoints.weight')}</span>
+              <input
+                type="number"
+                className="form-input ep-attach__num"
+                value={attachWeight}
+                min={0}
+                max={10000}
+                onChange={(e) => setAttachWeight(Math.min(10000, Math.max(0, parseInt(e.target.value, 10) || 0)))}
+              />
+            </label>
+            <label className="ep-attach__field ep-attach__field--num" title={t('endpoints.priorityTip')}>
+              <span className="ep-attach__label">{t('endpoints.priority')}</span>
+              <input
+                type="number"
+                className="form-input ep-attach__num"
+                value={attachPriority}
+                min={0}
+                max={1000}
+                onChange={(e) => setAttachPriority(Math.min(1000, Math.max(0, parseInt(e.target.value, 10) || 0)))}
+              />
+            </label>
+            <label className="ep-attach__field ep-attach__field--text" title={t('endpoints.canaryHeaderTip')}>
+              <span className="ep-attach__label">{t('endpoints.canaryHeader')}</span>
+              <input
+                type="text"
+                className="form-input ep-attach__text"
+                value={attachCanaryHeader}
+                onChange={(e) => setAttachCanaryHeader(e.target.value)}
+                placeholder={t('endpoints.canaryHeaderPlaceholder')}
+              />
+            </label>
+            <label className="ep-attach__field ep-attach__field--text" title={t('endpoints.canaryValueTip')}>
+              <span className="ep-attach__label">{t('endpoints.canaryValue')}</span>
+              <input
+                type="text"
+                className="form-input ep-attach__text"
+                value={attachCanaryValue}
+                onChange={(e) => setAttachCanaryValue(e.target.value)}
+                placeholder={t('endpoints.canaryValuePlaceholder')}
+              />
+            </label>
             <button
               type="button"
               className="btn btn-primary"
@@ -1655,18 +1767,23 @@ function OriginsTab({
         </div>
       )}
 
-      <TablePagination {...mappingsTable.paginationProps} />
-      {mappingsTable.total === 0 && !mappingsTable.loading && !mappingsTable.error ? (
-        <div title={t('endpoints.originsEmptyTip')}>
-          <EmptyState message={t('endpoints.originsEmpty')} hint={t('endpoints.originsEmptyHint')} />
-        </div>
-      ) : (
-        <DataTable
+      <div title={mappingsTable.total === 0 ? t('endpoints.originsEmptyTip') : undefined}>
+        <ServerDataTable
+          table={mappingsTable}
           columns={columns}
-          rows={mappingsTable.rows}
           rowKey={(row) => row.id}
-          {...mappingsTable.tableProps}
+          onRowClick={(row) => setJsonMapping(row)}
           emptyMessage={t('endpoints.originsEmpty')}
+          emptyHint={t('endpoints.originsEmptyHint')}
+        />
+      </div>
+      {jsonMapping && (
+        <JsonViewerModal
+          open
+          onClose={() => setJsonMapping(null)}
+          data={jsonMapping}
+          id={jsonMapping.id != null ? String(jsonMapping.id) : undefined}
+          title={t('endpoints.mappingJsonTitle')}
         />
       )}
     </div>

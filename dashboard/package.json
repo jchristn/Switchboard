@@ -1,6 +1,6 @@
 {
   "name": "switchboard-dashboard",
-  "version": "6.0.1",
+  "version": "7.0.0",
   "description": "Switchboard Management Dashboard",
   "type": "module",
   "scripts": {
@@ -10,8 +10,10 @@
     "lint": "eslint . --ext js,jsx --report-unused-disable-directives --max-warnings 0",
     "format": "prettier --write \"src/**/*.{js,jsx,css}\"",
     "test": "vitest run",
+    "i18n:check": "node scripts/i18n-check.mjs",
     "test:watch": "vitest",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "qa:visual": "node scripts/visual-qa.mjs"
   },
   "dependencies": {
     "i18next": "^24.2.1",
@@ -23,6 +25,7 @@
     "react-router-dom": "^7.1.1"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "@testing-library/jest-dom": "^6.6.3",
     "@testing-library/react": "^16.1.0",
     "@testing-library/user-event": "^14.5.2",
@@ -33,6 +36,7 @@
     "eslint-plugin-react": "^7.37.3",
     "eslint-plugin-react-hooks": "^5.1.0",
     "eslint-plugin-react-refresh": "^0.4.16",
+    "espree": "^9.6.1",
     "jsdom": "^25.0.1",
     "prettier": "^3.4.2",
     "vite": "^6.0.7",

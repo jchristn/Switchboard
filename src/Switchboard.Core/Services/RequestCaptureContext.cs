@@ -65,6 +65,12 @@ namespace Switchboard.Core.Services
         public string? ClientIp { get; set; }
 
         /// <summary>
+        /// Identifier of the HTTP listener that received the request. Null when the request did not arrive through a
+        /// configured listener.
+        /// </summary>
+        public string? ListenerId { get; set; }
+
+        /// <summary>
         /// Request headers.
         /// </summary>
         public Dictionary<string, string>? RequestHeaders { get; set; }

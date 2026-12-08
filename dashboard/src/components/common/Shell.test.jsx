@@ -1,10 +1,14 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import Topbar from './Topbar';
+import { INSTANCE_STATE_EVENT } from '../views/InstancePanel';
 import Sidebar from './Sidebar';
 import Toast from './Toast';
 import { NAV_GROUPS } from './navConfig';
+import { tipOf } from '../../test/tooltip';
+import { APP_VERSION } from '../../version';
+import pkg from '../../../package.json';
 
 const LONG_URL = 'https://a-very-long-switchboard-host-name.internal.example.com:8443';
 
@@ -43,6 +47,41 @@ describe('Topbar', () => {
     expect(container.querySelector('.sb-topbar-right [data-testid="topbar-server"]')).toBeNull();
   });
 
+  it('shows Draining while this instance is drained, and Healthy again after an undrain (UT-04)', async () => {
+    let state = 'Drained';
+    authState.apiClient = { getHealth: async () => ({ status: 'healthy' }), getInstanceStatus: async () => ({ state }) };
+    try {
+      const { container } = render(
+        <MemoryRouter>
+          <Topbar />
+        </MemoryRouter>
+      );
+      const badge = container.querySelector('.sb-health');
+      await waitFor(() => expect(badge).toHaveTextContent('Draining'));
+      expect(badge).toHaveClass('sb-health--draining');
+      expect(badge.getAttribute('title')).toMatch(/\/_sb\/ready answers 503/);
+      state = 'Ready';
+      window.dispatchEvent(new CustomEvent(INSTANCE_STATE_EVENT));
+      await waitFor(() => expect(badge).toHaveTextContent('Healthy'));
+    } finally {
+      delete authState.apiClient;
+    }
+  });
+
+  it('stays Healthy on a server without the instance route', async () => {
+    authState.apiClient = { getHealth: async () => ({ status: 'healthy' }), getInstanceStatus: async () => { throw new Error('Not found'); } };
+    try {
+      const { container } = render(
+        <MemoryRouter>
+          <Topbar />
+        </MemoryRouter>
+      );
+      await waitFor(() => expect(container.querySelector('.sb-health')).toHaveTextContent('Healthy'));
+    } finally {
+      delete authState.apiClient;
+    }
+  });
+
   it('gives every control a tooltip', () => {
     const { container } = render(
       <MemoryRouter>
@@ -50,10 +89,12 @@ describe('Topbar', () => {
       </MemoryRouter>
     );
     container.querySelectorAll('button, a, select').forEach((el) => {
-      expect(el.getAttribute('title')).toBeTruthy();
+      expect(tipOf(el)).toBeTruthy();
     });
-    expect(screen.getByLabelText('Toggle theme').title).toMatch(/light/);
-    expect(screen.getByLabelText('Log Out').title).toMatch(/token/);
+    // Icon-only controls use the styled tooltip in place of the native title, so only one ever shows.
+    expect(screen.getByLabelText('Toggle theme').getAttribute('title')).toBeNull();
+    expect(tipOf(screen.getByLabelText('Toggle theme'))).toMatch(/light/);
+    expect(tipOf(screen.getByLabelText('Log Out'))).toMatch(/token/);
   });
 
   it('offers Change password in the user menu only for password sessions', () => {
@@ -66,7 +107,7 @@ describe('Topbar', () => {
     authState.isSession = false;
     const first = renderBar();
     const tokenTrigger = screen.getByRole('button', { name: 'Account menu' });
-    expect(tokenTrigger.title).toMatch(/bearer token/);
+    expect(tipOf(tokenTrigger)).toMatch(/bearer token/);
     fireEvent.click(tokenTrigger);
     expect(screen.queryByRole('menuitem', { name: 'Change Password' })).toBeNull();
     first.unmount();
@@ -75,7 +116,7 @@ describe('Topbar', () => {
     authState.signOut = vi.fn();
     renderBar();
     const trigger = screen.getByRole('button', { name: 'Account menu' });
-    expect(trigger.title).toMatch(/with a password/);
+    expect(tipOf(trigger)).toMatch(/with a password/);
     fireEvent.click(trigger);
     fireEvent.click(screen.getByRole('menuitem', { name: 'Change Password' }));
     const dialog = screen.getByRole('dialog');
@@ -85,6 +126,41 @@ describe('Topbar', () => {
     expect(authState.signOut).toHaveBeenCalledTimes(1);
     authState.isSession = false;
     authState.signOut = null;
+  });
+
+  it('moves the GitHub and Discord links into the user menu on phones only', () => {
+    const original = window.matchMedia;
+    const openMenu = (phone) => {
+      window.matchMedia = (query) => ({ matches: phone && query === '(max-width: 560px)', addEventListener: () => {}, removeEventListener: () => {} });
+      const view = render(
+        <MemoryRouter>
+          <Topbar />
+        </MemoryRouter>
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Account menu' }));
+      return view;
+    };
+    try {
+      const wide = openMenu(false);
+      expect(screen.queryByRole('menuitem', { name: 'View on GitHub' })).toBeNull();
+      expect(screen.queryByRole('menuitem', { name: 'Join us on Discord' })).toBeNull();
+      wide.unmount();
+
+      openMenu(true);
+      for (const [name, href] of [
+        ['View on GitHub', 'https://github.com/jchristn/switchboard'],
+        ['Join us on Discord', 'https://discord.gg/tRAN8HgvK5'],
+      ]) {
+        const link = screen.getByRole('menuitem', { name });
+        expect(link.tagName).toBe('A');
+        expect(link.getAttribute('href')).toBe(href);
+        expect(link.getAttribute('target')).toBe('_blank');
+        expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+        expect(link.querySelector('svg')).toBeTruthy();
+      }
+    } finally {
+      window.matchMedia = original;
+    }
   });
 });
 
@@ -105,11 +181,21 @@ describe('Sidebar', () => {
     expect(screen.getByText('Setup Wizard').title).toBeTruthy();
     expect(screen.getByText('Take Tour').title).toBeTruthy();
   });
+
+  it('shows the package version in the footer', () => {
+    render(
+      <MemoryRouter>
+        <Sidebar />
+      </MemoryRouter>
+    );
+    expect(APP_VERSION).toBe(pkg.version);
+    expect(document.querySelector('.sb-footer-version').textContent).toContain(pkg.version);
+  });
 });
 
 describe('Toast', () => {
   it('has a labelled, titled dismiss button', () => {
     render(<Toast message="hi" type="error" onClose={() => {}} />);
-    expect(screen.getByLabelText('Dismiss notification').title).toBeTruthy();
+    expect(tipOf(screen.getByLabelText('Dismiss notification'))).toBeTruthy();
   });
 });

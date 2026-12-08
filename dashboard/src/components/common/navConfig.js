@@ -9,7 +9,7 @@ export const NAV_GROUPS = [
     sectionTipKey: 'nav.groupOperateTip',
     items: [
       { to: '/dashboard', end: true, labelKey: 'nav.overview', tipKey: 'nav.overviewTip', icon: 'Gauge', titleKey: 'overview.title', subtitleKey: 'overview.subtitle' },
-      { to: '/dashboard/history', labelKey: 'nav.history', tipKey: 'nav.historyTip', icon: 'History', titleKey: 'history.title', subtitleKey: 'history.subtitle' },
+      { to: '/dashboard/analytics', labelKey: 'nav.analytics', tipKey: 'nav.analyticsTip', icon: 'Analytics', titleKey: 'analytics.title', subtitleKey: 'analytics.subtitle' },
       { to: '/dashboard/observability', labelKey: 'nav.observability', tipKey: 'nav.observabilityTip', icon: 'Eye', titleKey: 'observability.title', subtitleKey: 'observability.subtitle' },
     ],
   },
@@ -19,6 +19,8 @@ export const NAV_GROUPS = [
     items: [
       { to: '/dashboard/origins', labelKey: 'nav.origins', tipKey: 'nav.originsTip', icon: 'Server', titleKey: 'origins.title', subtitleKey: 'origins.subtitle' },
       { to: '/dashboard/endpoints', labelKey: 'nav.endpoints', tipKey: 'nav.endpointsTip', icon: 'Route', titleKey: 'endpoints.title', subtitleKey: 'endpoints.subtitle' },
+      { to: '/dashboard/tcp-endpoints', labelKey: 'nav.tcpEndpoints', tipKey: 'nav.tcpEndpointsTip', icon: 'Power', adminOnly: true, titleKey: 'tcpEndpoints.title', subtitleKey: 'tcpEndpoints.subtitle' },
+      { to: '/dashboard/listeners', labelKey: 'nav.listeners', tipKey: 'nav.listenersTip', icon: 'Globe', titleKey: 'listeners.title', subtitleKey: 'listeners.subtitle' },
       { to: '/dashboard/rewrites', labelKey: 'nav.rewrites', tipKey: 'nav.rewritesTip', icon: 'Shuffle', titleKey: 'nav.rewrites' },
     ],
   },

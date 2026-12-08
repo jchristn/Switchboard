@@ -10,7 +10,7 @@ const TOUR_STEPS = [
   { selector: '[data-tour="nav-Gauge"]', titleKey: 'tour.overviewTitle', bodyKey: 'tour.overviewBody' },
   { selector: '[data-tour="nav-Server"]', titleKey: 'tour.originsTitle', bodyKey: 'tour.originsBody' },
   { selector: '[data-tour="nav-Route"]', titleKey: 'tour.endpointsTitle', bodyKey: 'tour.endpointsBody' },
-  { selector: '[data-tour="nav-History"]', titleKey: 'tour.historyTitle', bodyKey: 'tour.historyBody' },
+  { selector: '[data-tour="nav-Analytics"]', titleKey: 'tour.analyticsTitle', bodyKey: 'tour.analyticsBody' },
   { selector: '[data-tour="nav-Settings"]', titleKey: 'tour.settingsTitle', bodyKey: 'tour.settingsBody' },
   { selector: '[data-tour="nav-Terminal"]', titleKey: 'tour.apiExplorerTitle', bodyKey: 'tour.apiExplorerBody' },
 ];
@@ -59,7 +59,7 @@ export default function Tour() {
     try {
       el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     } catch {
-      /* scrollIntoView options unsupported — ignore */
+      /* scrollIntoView options unsupported; ignore */
     }
     window.addEventListener('resize', update);
     window.addEventListener('scroll', update, true);
@@ -107,7 +107,7 @@ export default function Tour() {
   } else if ((rtl ? spaceEnd : spaceStart) >= tooltipSize.width + GAP + MARGIN) {
     left = rtl ? rect.right + GAP : rect.left - tooltipSize.width - GAP;
   } else {
-    // Not enough room on either side — sit below the target.
+    // Not enough room on either side; sit below the target.
     left = Math.min(Math.max(MARGIN, rect.left), window.innerWidth - tooltipSize.width - MARGIN);
   }
   left = Math.min(Math.max(MARGIN, left), window.innerWidth - tooltipSize.width - MARGIN);

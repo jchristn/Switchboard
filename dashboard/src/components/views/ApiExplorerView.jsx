@@ -13,7 +13,9 @@ import {
   Collapsible,
   ConfirmModal,
   Icons,
+  Tooltip,
 } from '../ui';
+import { useFormatters } from '../../hooks/useFormatters';
 import { redactHeaderRows, redactJsonBody } from '../../utils/redact';
 import './ApiExplorerView.css';
 
@@ -48,7 +50,7 @@ const operationKey = (method, path) => `${method.toUpperCase()} ${path}`;
 const stripTrailingSlash = (url) => (url || '').replace(/\/+$/, '');
 
 // Resolve a possible { $ref } into the object it points at within the spec.
-// Only the shallow local-reference form (#/components/...) is handled — enough
+// Only the shallow local-reference form (#/components/...) is handled, enough
 // for the management document's parameters and request bodies.
 function resolveRef(node, spec) {
   if (!node || typeof node !== 'object') return node;
@@ -181,6 +183,7 @@ const newHeaderRow = () => ({ id: `h${(rowSeq += 1)}`, key: '', value: '' });
 
 function ApiExplorerView() {
   const { t } = useTranslation();
+  const fmt = useFormatters();
   const { apiClient, serverUrl } = useAuth();
   const base = stripTrailingSlash(serverUrl);
 
@@ -291,7 +294,7 @@ function ApiExplorerView() {
         try {
           localStorage.setItem(historyKey(serverUrl), JSON.stringify(next));
         } catch {
-          /* storage may be unavailable — keep the in-memory list */
+          /* storage may be unavailable; keep the in-memory list */
         }
         return next;
       });
@@ -639,7 +642,7 @@ function ApiExplorerView() {
                 {group.operations.map((op) => (
                   <option key={op.key} value={op.key}>
                     {op.method} {op.path}
-                    {op.summary ? ` — ${op.summary}` : ''}
+                    {op.summary ? `: ${op.summary}` : ''}
                   </option>
                 ))}
               </optgroup>
@@ -799,15 +802,16 @@ function ApiExplorerView() {
                         value={row.value}
                         onChange={(e) => updateHeader(row.id, { value: e.target.value })}
                       />
-                      <button
-                        type="button"
-                        className="sb-btn sb-btn--ghost api-explorer__icon-btn"
-                        onClick={() => removeHeader(row.id)}
-                        aria-label={t('apiExplorer.removeHeaderTip')}
-                        title={t('apiExplorer.removeHeaderTip')}
-                      >
-                        <Icons.Close size={16} />
-                      </button>
+                      <Tooltip tip={t('apiExplorer.removeHeaderTip')}>
+                        <button
+                          type="button"
+                          className="sb-btn sb-btn--ghost api-explorer__icon-btn"
+                          onClick={() => removeHeader(row.id)}
+                          aria-label={t('apiExplorer.removeHeaderTip')}
+                        >
+                          <Icons.Close size={16} />
+                        </button>
+                      </Tooltip>
                     </div>
                   ))}
                   <button
@@ -916,10 +920,10 @@ function ApiExplorerView() {
                       title={t('apiExplorer.responseStatusTip')}
                     />
                     <span className="api-explorer__meta" title={t('apiExplorer.durationTip')}>
-                      {t('apiExplorer.duration')}: {response.durationMs} ms
+                      {t('apiExplorer.duration')}: {fmt.duration(response.durationMs)}
                     </span>
                     <span className="api-explorer__meta" title={t('apiExplorer.sizeTip')}>
-                      {t('apiExplorer.size')}: {response.bytes} B
+                      {t('apiExplorer.size')}: {fmt.bytes(response.bytes)}
                     </span>
                   </div>
 
@@ -978,11 +982,11 @@ function ApiExplorerView() {
                       </div>
                       <div>
                         <dt title={t('apiExplorer.durationTip')}>{t('apiExplorer.duration')}</dt>
-                        <dd>{response.durationMs} ms</dd>
+                        <dd>{fmt.duration(response.durationMs)}</dd>
                       </div>
                       <div>
                         <dt title={t('apiExplorer.sizeTip')}>{t('apiExplorer.size')}</dt>
-                        <dd>{response.bytes} B</dd>
+                        <dd>{fmt.bytes(response.bytes)}</dd>
                       </div>
                     </dl>
                   )}

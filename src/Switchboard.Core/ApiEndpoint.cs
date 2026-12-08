@@ -92,6 +92,15 @@
         public bool BlockHttp10 { get; set; } = false;
 
         /// <summary>
+        /// True to send the client's <c>Host</c> header (the <c>:authority</c> pseudo-header on HTTP/2 and HTTP/3) to
+        /// the origin unchanged, instead of the origin's <c>hostname:port</c>. Default is false. A request
+        /// <see cref="HeaderRules"/> rule that sets <c>Host</c> takes precedence. For https origins the TLS server
+        /// name (SNI) and the certificate check still use the origin's <c>Connection.Tls.ServerName</c>, or its
+        /// hostname when none is set.
+        /// </summary>
+        public bool PreserveHost { get; set; } = false;
+
+        /// <summary>
         /// True to enable logging of the full request.
         /// </summary>
         public bool LogRequestFull { get; set; } = false;
@@ -496,6 +505,25 @@
             set => _PinningRules = value ?? new List<PinningRule>();
         }
 
+        /// <summary>
+        /// Request history volume controls (enabled, sample rate, errors always kept). Null (the default) inherits
+        /// the listener's default, else records every request (see <see cref="HistoryPolicyResolver"/>).
+        /// </summary>
+        public HistoryPolicy? History { get; set; } = null;
+
+        /// <summary>
+        /// Identifiers of the HTTP listeners (<c>Listeners.Http[].Id</c>) this endpoint serves. Empty (the default) serves
+        /// every HTTP listener. Requests on any other listener never match this endpoint. A listener this instance does
+        /// not have is not an error: the endpoint is inactive on such an instance, so instances with different listener
+        /// sets can share one database. At most 64 entries (<see cref="Switchboard.Core.Policies.PolicyValidator.MaxListeners"/>);
+        /// the management API rejects more with 400. Null sets an empty list. Never null.
+        /// </summary>
+        public List<string> Listeners
+        {
+            get => _Listeners;
+            set => _Listeners = value ?? new List<string>();
+        }
+
 #nullable restore
 
         #endregion
@@ -525,6 +553,7 @@
         private CompressionPolicy _Compression = new CompressionPolicy();
         private CachePolicy _Cache = new CachePolicy();
         private List<PinningRule> _PinningRules = new List<PinningRule>();
+        private List<string> _Listeners = new List<string>();
 #nullable restore
 
         private int _TimeoutMs = 60000;
@@ -555,6 +584,35 @@
         public ApiEndpoint()
         {
 
+        }
+
+        /// <summary>
+        /// Check whether this endpoint serves requests received on a listener: true when <see cref="Listeners"/> is empty,
+        /// when <paramref name="listenerId"/> is null (no listener context), or when the list names it (compared without
+        /// regard to case).
+        /// </summary>
+        /// <param name="listenerId">Listener identifier; may be null.</param>
+        /// <returns>True when the endpoint serves the listener.</returns>
+        public bool ServesListener(string listenerId)
+        {
+            return ServesListener(_Listeners, listenerId);
+        }
+
+        /// <summary>
+        /// Check whether a <c>Listeners</c> list serves a listener: true when the list is null or empty, when
+        /// <paramref name="listenerId"/> is null, or when the list names it (compared without regard to case).
+        /// </summary>
+        /// <param name="listeners">Listener identifiers; may be null.</param>
+        /// <param name="listenerId">Listener identifier; may be null.</param>
+        /// <returns>True when the list serves the listener.</returns>
+        public static bool ServesListener(List<string> listeners, string listenerId)
+        {
+            if (listenerId == null || listeners == null || listeners.Count == 0) return true;
+            foreach (string id in listeners)
+            {
+                if (String.Equals(id, listenerId, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            return false;
         }
 
         #endregion

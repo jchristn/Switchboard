@@ -12,7 +12,7 @@ namespace Switchboard.Core
         /// <summary>
         /// Current software version.
         /// </summary>
-        public const string SoftwareVersion = "6.0.1";
+        public const string SoftwareVersion = "7.0.0";
 
         /// <summary>
         /// Liveness route on the gateway listener: <c>GET</c> or <c>HEAD</c> answers <c>200</c> from Switchboard itself
@@ -20,6 +20,14 @@ namespace Switchboard.Core
         /// health checks.
         /// </summary>
         public const string LivenessPath = "/_sb/health";
+
+        /// <summary>
+        /// Readiness route on every HTTP listener and on the management listener: <c>GET</c> or <c>HEAD</c> answers
+        /// <c>200</c> when the instance should receive traffic, and <c>503</c> while it is starting, drained
+        /// (<c>POST /instance/drain</c>), or shutting down. Answered by Switchboard itself, never an origin. For load
+        /// balancers and Kubernetes readiness probes; container health checks keep using <see cref="LivenessPath"/>.
+        /// </summary>
+        public const string ReadinessPath = "/_sb/ready";
 
         /// <summary>
         /// Environment variable naming a file to write the liveness URL (scheme, local address, port, and

@@ -21,14 +21,39 @@ namespace Switchboard.Core.Acme
         public string? DirectoryUrl { get; set; } = null;
 
         /// <summary>
-        /// Host names being certified.
+        /// Host names being certified, sorted, capped at <see cref="MaxListedNames"/> (100); <see cref="HostNameCount"/>
+        /// is the full count. An order takes at most <c>AcmeSettings.MaxHostNames</c> (100) names, so the list is never
+        /// cut; names past that are in <see cref="ExcludedHostNames"/>. Never null.
         /// </summary>
         public List<string> HostNames { get; set; } = new List<string>();
 
         /// <summary>
-        /// Configured names that cannot be certified with HTTP-01 (wildcards, IP addresses, malformed names).
+        /// Number of host names being certified, including any left out of <see cref="HostNames"/>.
+        /// </summary>
+        public int HostNameCount { get; set; } = 0;
+
+        /// <summary>
+        /// Configured names that cannot be certified with HTTP-01 (wildcards, IP addresses, malformed names), sorted,
+        /// capped at <see cref="MaxListedNames"/> (100); <see cref="SkippedHostNameCount"/> is the full count. Never null.
         /// </summary>
         public List<string> SkippedHostNames { get; set; } = new List<string>();
+
+        /// <summary>
+        /// Number of configured names that cannot be certified, including any left out of <see cref="SkippedHostNames"/>.
+        /// </summary>
+        public int SkippedHostNameCount { get; set; } = 0;
+
+        /// <summary>
+        /// Certifiable names left out of the certificate because the order already holds <c>AcmeSettings.MaxHostNames</c>
+        /// (100) names (<c>Acme.HostNames</c> first, then endpoint host names, each in name order). Sorted, capped at
+        /// <see cref="MaxListedNames"/> (100); <see cref="ExcludedHostNameCount"/> is the full count. Never null.
+        /// </summary>
+        public List<string> ExcludedHostNames { get; set; } = new List<string>();
+
+        /// <summary>
+        /// Number of certifiable names left out of the certificate, including any left out of <see cref="ExcludedHostNames"/>.
+        /// </summary>
+        public int ExcludedHostNameCount { get; set; } = 0;
 
         /// <summary>
         /// Days before expiry that renewal starts.
@@ -84,6 +109,12 @@ namespace Switchboard.Core.Acme
         /// Failed attempts by this instance since startup.
         /// </summary>
         public long Failures { get; set; } = 0;
+
+        /// <summary>
+        /// The most names listed in <see cref="HostNames"/>, <see cref="SkippedHostNames"/>, <see cref="ExcludedHostNames"/>,
+        /// and <see cref="AcmeCertificateInfo.DnsNames"/>.
+        /// </summary>
+        public const int MaxListedNames = 100;
     }
 
     /// <summary>
@@ -102,9 +133,15 @@ namespace Switchboard.Core.Acme
         public string Issuer { get; set; } = "";
 
         /// <summary>
-        /// DNS names (subject alternative names).
+        /// DNS names (subject alternative names), capped at <see cref="AcmeStatus.MaxListedNames"/> (100);
+        /// <see cref="DnsNameCount"/> is the full count. Never null.
         /// </summary>
         public List<string> DnsNames { get; set; } = new List<string>();
+
+        /// <summary>
+        /// Number of DNS names on the certificate, including any left out of <see cref="DnsNames"/>.
+        /// </summary>
+        public int DnsNameCount { get; set; } = 0;
 
         /// <summary>
         /// Start of validity (UTC).

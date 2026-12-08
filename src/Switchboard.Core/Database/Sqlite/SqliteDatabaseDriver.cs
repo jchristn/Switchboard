@@ -6,12 +6,14 @@ namespace Switchboard.Core.Database.Sqlite
     using System.Collections.Generic;
     using System.Data;
     using System.Data.Common;
+    using System.IO;
     using System.Linq;
     using System.Linq.Expressions;
     using System.Threading;
     using System.Threading.Tasks;
     using Microsoft.Data.Sqlite;
     using Switchboard.Core.Models;
+    using Switchboard.Core.Models.Analytics;
     using Switchboard.Core.Policies;
 
     /// <summary>
@@ -93,6 +95,20 @@ namespace Switchboard.Core.Database.Sqlite
             throw new ArgumentException("Connection string does not contain a Data Source value.", nameof(connectionString));
         }
 
+        /// <summary>
+        /// Create the directory that holds the database file, so a configured path in a folder that does not exist
+        /// yet opens instead of failing with SQLite error 14. In-memory and URI data sources are left alone.
+        /// </summary>
+        /// <param name="databasePath">Data Source value.</param>
+        private static void CreateDatabaseDirectory(string? databasePath)
+        {
+            if (String.IsNullOrWhiteSpace(databasePath)) return;
+            if (databasePath.Equals(":memory:", StringComparison.OrdinalIgnoreCase)) return;
+            if (databasePath.StartsWith("file:", StringComparison.OrdinalIgnoreCase)) return;
+            string? directory = Path.GetDirectoryName(Path.GetFullPath(databasePath));
+            if (!String.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+        }
+
         #endregion
 
         #region Public-Methods
@@ -104,6 +120,7 @@ namespace Switchboard.Core.Database.Sqlite
 
             if (IsOpen) return;
 
+            CreateDatabaseDirectory(_DatabasePath);
             _Connection = new SqliteConnection(ConnectionString);
             await _Connection.OpenAsync(token).ConfigureAwait(false);
 
@@ -223,8 +240,24 @@ namespace Switchboard.Core.Database.Sqlite
                     slow_start_ms INTEGER NOT NULL DEFAULT 0,
                     max_failures INTEGER NOT NULL DEFAULT 5,
                     ejection_duration_ms INTEGER NOT NULL DEFAULT 30000,
+                    max_ejection_duration_ms INTEGER NOT NULL DEFAULT 300000,
+                    ejection_backoff_window_ms INTEGER NOT NULL DEFAULT 60000,
+                    type TEXT NOT NULL DEFAULT 'Http',
+                    health_from TEXT,
+                    draining INTEGER NOT NULL DEFAULT 0,
+                    drain_started_utc TEXT,
+                    settings_file INTEGER NOT NULL DEFAULT 0,
                     created_utc TEXT NOT NULL,
                     modified_utc TEXT
+                );
+
+                -- Origin telemetry labels (v7.0.0), at most 4 per origin
+                CREATE TABLE IF NOT EXISTS origin_labels (
+                    origin_identifier TEXT NOT NULL,
+                    label_key TEXT NOT NULL,
+                    label_value TEXT NOT NULL,
+                    PRIMARY KEY (origin_identifier, label_key),
+                    FOREIGN KEY (origin_identifier) REFERENCES origin_servers(identifier) ON DELETE CASCADE
                 );
 
                 -- API endpoints
@@ -234,6 +267,7 @@ namespace Switchboard.Core.Database.Sqlite
                     timeout_ms INTEGER NOT NULL DEFAULT 60000,
                     load_balancing_mode TEXT NOT NULL DEFAULT 'RoundRobin',
                     block_http10 INTEGER NOT NULL DEFAULT 0,
+                    preserve_host INTEGER NOT NULL DEFAULT 0,
                     max_request_body_size INTEGER NOT NULL DEFAULT 536870912,
                     log_request_full INTEGER NOT NULL DEFAULT 0,
                     log_request_body INTEGER NOT NULL DEFAULT 0,
@@ -251,6 +285,8 @@ namespace Switchboard.Core.Database.Sqlite
                     sticky_session_header TEXT,
                     max_retries INTEGER NOT NULL DEFAULT 0,
                     retry_on_5xx INTEGER NOT NULL DEFAULT 1,
+                    listeners TEXT,
+                    settings_file INTEGER NOT NULL DEFAULT 0,
                     created_utc TEXT NOT NULL,
                     modified_utc TEXT
                 );
@@ -295,7 +331,8 @@ namespace Switchboard.Core.Database.Sqlite
                 -- Blocked headers
                 CREATE TABLE IF NOT EXISTS blocked_headers (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    header_name TEXT NOT NULL UNIQUE
+                    header_name TEXT NOT NULL UNIQUE,
+                    settings_file INTEGER NOT NULL DEFAULT 0
                 );
 
                 -- ACME account, certificate, and pending challenges (values are JSON; secrets inside are encrypted)
@@ -303,6 +340,45 @@ namespace Switchboard.Core.Database.Sqlite
                     id TEXT PRIMARY KEY,
                     value TEXT NOT NULL,
                     updated_utc TEXT NOT NULL
+                );
+
+                -- TCP endpoints (v7.0.0): one per TCP listener
+                CREATE TABLE IF NOT EXISTS tcp_endpoints (
+                    identifier TEXT PRIMARY KEY,
+                    name TEXT,
+                    listener_id TEXT NOT NULL,
+                    load_balancing_mode TEXT NOT NULL DEFAULT 'RoundRobin',
+                    connect_timeout_ms INTEGER NOT NULL DEFAULT 5000,
+                    idle_timeout_ms INTEGER NOT NULL DEFAULT 0,
+                    max_connection_lifetime_ms INTEGER NOT NULL DEFAULT 0,
+                    drain_timeout_ms INTEGER NOT NULL DEFAULT 30000,
+                    ip_filter_enabled INTEGER NOT NULL DEFAULT 0,
+                    ip_filter_mode TEXT NOT NULL DEFAULT 'Allow',
+                    proxy_protocol TEXT NOT NULL DEFAULT 'None',
+                    history_enabled INTEGER,
+                    history_sample_rate REAL,
+                    history_always_record_errors INTEGER,
+                    settings_file INTEGER NOT NULL DEFAULT 0,
+                    created_utc TEXT NOT NULL,
+                    modified_utc TEXT
+                );
+
+                -- TCP endpoint origins (v7.0.0), in order, at most 64 per endpoint
+                CREATE TABLE IF NOT EXISTS tcp_endpoint_origins (
+                    endpoint_identifier TEXT NOT NULL,
+                    origin_identifier TEXT NOT NULL,
+                    sort_order INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY (endpoint_identifier, origin_identifier),
+                    FOREIGN KEY (endpoint_identifier) REFERENCES tcp_endpoints(identifier) ON DELETE CASCADE
+                );
+
+                -- TCP endpoint IP filter entries (v7.0.0), in order, at most 256 per endpoint
+                CREATE TABLE IF NOT EXISTS tcp_endpoint_cidrs (
+                    endpoint_identifier TEXT NOT NULL,
+                    sort_order INTEGER NOT NULL,
+                    cidr TEXT NOT NULL,
+                    PRIMARY KEY (endpoint_identifier, sort_order),
+                    FOREIGN KEY (endpoint_identifier) REFERENCES tcp_endpoints(identifier) ON DELETE CASCADE
                 );
 
                 -- Request history
@@ -325,7 +401,37 @@ namespace Switchboard.Core.Database.Sqlite
                     duration_ms INTEGER NOT NULL,
                     was_authenticated INTEGER NOT NULL DEFAULT 0,
                     error_message TEXT,
-                    success INTEGER NOT NULL DEFAULT 0
+                    success INTEGER NOT NULL DEFAULT 0,
+                    listener_id TEXT
+                );
+
+                -- TCP session history (v7, F11): one row per connection accepted on a TCP listener, written at close
+                CREATE TABLE IF NOT EXISTS tcp_session_history (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    connection_guid TEXT NOT NULL,
+                    instance_id TEXT,
+                    listener_id TEXT NOT NULL,
+                    tcp_endpoint_identifier TEXT,
+                    origin_identifier TEXT,
+                    client_address TEXT,
+                    client_port INTEGER NOT NULL DEFAULT 0,
+                    origin_address TEXT,
+                    origin_port INTEGER,
+                    connected_utc TEXT NOT NULL,
+                    origin_connected_utc TEXT,
+                    closed_utc TEXT NOT NULL,
+                    connect_latency_ms REAL,
+                    dns_ms REAL,
+                    tcp_connect_ms REAL,
+                    proxy_header_ms REAL,
+                    connect_attempts INTEGER NOT NULL DEFAULT 0,
+                    duration_ms REAL NOT NULL DEFAULT 0,
+                    bytes_from_client INTEGER NOT NULL DEFAULT 0,
+                    bytes_to_client INTEGER NOT NULL DEFAULT 0,
+                    close_reason TEXT NOT NULL,
+                    outcome TEXT NOT NULL,
+                    proxy_protocol INTEGER NOT NULL DEFAULT 0,
+                    sni_hostname TEXT
                 );
 
                 -- Indexes
@@ -334,8 +440,6 @@ namespace Switchboard.Core.Database.Sqlite
                 CREATE INDEX IF NOT EXISTS idx_endpoint_origin_endpoint ON endpoint_origin_mappings(endpoint_identifier);
                 CREATE INDEX IF NOT EXISTS idx_endpoint_routes_endpoint ON endpoint_routes(endpoint_identifier);
                 CREATE INDEX IF NOT EXISTS idx_url_rewrites_endpoint ON url_rewrites(endpoint_identifier);
-                CREATE INDEX IF NOT EXISTS idx_history_timestamp ON request_history(timestamp_utc);
-                CREATE INDEX IF NOT EXISTS idx_history_endpoint ON request_history(endpoint_identifier);
                 CREATE INDEX IF NOT EXISTS idx_history_status ON request_history(status_code);
 
                 -- Indexes backing the enumeration orderings and filters
@@ -345,8 +449,10 @@ namespace Switchboard.Core.Database.Sqlite
                 CREATE INDEX IF NOT EXISTS idx_api_endpoints_created ON api_endpoints(created_utc);
                 CREATE INDEX IF NOT EXISTS idx_endpoint_routes_pattern ON endpoint_routes(url_pattern);
                 CREATE INDEX IF NOT EXISTS idx_url_rewrites_source ON url_rewrites(source_pattern);
-                CREATE INDEX IF NOT EXISTS idx_history_path ON request_history(request_path);
-                CREATE INDEX IF NOT EXISTS idx_history_origin ON request_history(origin_identifier);
+                CREATE INDEX IF NOT EXISTS idx_tcp_endpoints_created ON tcp_endpoints(created_utc);
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_tcp_endpoints_listener ON tcp_endpoints(listener_id);
+                CREATE INDEX IF NOT EXISTS idx_tcp_endpoint_origins_origin ON tcp_endpoint_origins(origin_identifier);
+                CREATE INDEX IF NOT EXISTS idx_tcp_sessions_guid ON tcp_session_history(connection_guid);
 
                 -- Insert initial schema version if not exists
                 INSERT OR IGNORE INTO schema_version (version, applied_utc, description)
@@ -377,6 +483,8 @@ namespace Switchboard.Core.Database.Sqlite
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('api_endpoints') WHERE name='policies_json'", "ALTER TABLE api_endpoints ADD COLUMN policies_json TEXT", token).ConfigureAwait(false);
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('origin_servers') WHERE name='policies_json'", "ALTER TABLE origin_servers ADD COLUMN policies_json TEXT", token).ConfigureAwait(false);
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('credentials') WHERE name='api_key_endpoints'", "ALTER TABLE credentials ADD COLUMN api_key_endpoints TEXT", token).ConfigureAwait(false);
+            // v7.0.0: the HTTP listeners an endpoint serves (JSON list; NULL or empty serves every listener).
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('api_endpoints') WHERE name='listeners'", "ALTER TABLE api_endpoints ADD COLUMN listeners TEXT", token).ConfigureAwait(false);
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('endpoint_origin_mappings') WHERE name='weight'", "ALTER TABLE endpoint_origin_mappings ADD COLUMN weight INTEGER NOT NULL DEFAULT 100", token).ConfigureAwait(false);
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('endpoint_origin_mappings') WHERE name='priority'", "ALTER TABLE endpoint_origin_mappings ADD COLUMN priority INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('endpoint_origin_mappings') WHERE name='canary_header'", "ALTER TABLE endpoint_origin_mappings ADD COLUMN canary_header TEXT", token).ConfigureAwait(false);
@@ -386,6 +494,41 @@ namespace Switchboard.Core.Database.Sqlite
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('user_master') WHERE name='password_hash'", "ALTER TABLE user_master ADD COLUMN password_hash TEXT", token).ConfigureAwait(false);
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('user_master') WHERE name='must_change_password'", "ALTER TABLE user_master ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('user_master') WHERE name='password_changed_utc'", "ALTER TABLE user_master ADD COLUMN password_changed_utc TEXT", token).ConfigureAwait(false);
+
+            // Schema migration (v7.0.0, H1): endpoint PreserveHost.
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('api_endpoints') WHERE name='preserve_host'", "ALTER TABLE api_endpoints ADD COLUMN preserve_host INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
+            // Schema migrations (v7.0.0): origin Type and HealthFrom. The origin_labels table is created above.
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('origin_servers') WHERE name='type'", "ALTER TABLE origin_servers ADD COLUMN type TEXT NOT NULL DEFAULT 'Http'", token).ConfigureAwait(false);
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('origin_servers') WHERE name='health_from'", "ALTER TABLE origin_servers ADD COLUMN health_from TEXT", token).ConfigureAwait(false);
+            // Schema migrations (v7.0.0, O3): origin drain state.
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('origin_servers') WHERE name='draining'", "ALTER TABLE origin_servers ADD COLUMN draining INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('origin_servers') WHERE name='drain_started_utc'", "ALTER TABLE origin_servers ADD COLUMN drain_started_utc TEXT", token).ConfigureAwait(false);
+            // Schema migrations (v7.0.0, K1): passive ejection backoff cap and window.
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('origin_servers') WHERE name='max_ejection_duration_ms'", "ALTER TABLE origin_servers ADD COLUMN max_ejection_duration_ms INTEGER NOT NULL DEFAULT 300000", token).ConfigureAwait(false);
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('origin_servers') WHERE name='ejection_backoff_window_ms'", "ALTER TABLE origin_servers ADD COLUMN ejection_backoff_window_ms INTEGER NOT NULL DEFAULT 60000", token).ConfigureAwait(false);
+            // Schema migration (v7.0.0, L4.4): the HTTP listener that received a request (NULL for older rows). The index
+            // behind the history listener filter is created with the other history indexes below, after the column exists.
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('request_history') WHERE name='listener_id'", "ALTER TABLE request_history ADD COLUMN listener_id TEXT", token).ConfigureAwait(false);
+            // Schema migrations (v7.0.0, H2.4): the TCP endpoint's connection log policy (all NULL when it inherits).
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('tcp_endpoints') WHERE name='history_enabled'", "ALTER TABLE tcp_endpoints ADD COLUMN history_enabled INTEGER", token).ConfigureAwait(false);
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('tcp_endpoints') WHERE name='history_sample_rate'", "ALTER TABLE tcp_endpoints ADD COLUMN history_sample_rate REAL", token).ConfigureAwait(false);
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('tcp_endpoints') WHERE name='history_always_record_errors'", "ALTER TABLE tcp_endpoints ADD COLUMN history_always_record_errors INTEGER", token).ConfigureAwait(false);
+            // Schema migrations (v7.0.0): which rows the settings file defines (SettingsImportService, MarkSettingsFileRowsAsync).
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('origin_servers') WHERE name='settings_file'", "ALTER TABLE origin_servers ADD COLUMN settings_file INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('api_endpoints') WHERE name='settings_file'", "ALTER TABLE api_endpoints ADD COLUMN settings_file INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('tcp_endpoints') WHERE name='settings_file'", "ALTER TABLE tcp_endpoints ADD COLUMN settings_file INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('blocked_headers') WHERE name='settings_file'", "ALTER TABLE blocked_headers ADD COLUMN settings_file INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
+            // Schema migrations (v7.0.0, F10): management API history. The indexes behind its time window, user, and route
+            // filters are created with the other history indexes below.
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='management_history'", ManagementHistoryTableSql, token).ConfigureAwait(false);
+
+            await InitializeAnalyticsSchemaAsync(token).ConfigureAwait(false);
+
+            // Schema migrations (v7.0.0, query performance): composite indexes matching the history, TCP session,
+            // management history, and slow request filters and orderings (QueryIndexes), replacing the single-column
+            // indexes on the same filters. Every statement is idempotent; on a large database the first start builds them
+            // (docs/V6_TO_V7_MIGRATION.md has measured times).
+            await ApplyQueryIndexesAsync(token).ConfigureAwait(false);
 
             // Before foreign keys were enabled, deleting an endpoint, origin, or user left its child rows
             // behind. Remove them now; this is idempotent and removes nothing on a consistent database.
@@ -421,10 +564,34 @@ namespace Switchboard.Core.Database.Sqlite
                 + "NOT EXISTS (SELECT 1 FROM api_endpoints p WHERE p.identifier = endpoint_origin_mappings.endpoint_identifier) "
                 + "OR NOT EXISTS (SELECT 1 FROM origin_servers o WHERE o.identifier = endpoint_origin_mappings.origin_identifier)",
                 token).ConfigureAwait(false);
+            removed["origin_labels"] = await ExecuteDeleteAsync(
+                "DELETE FROM origin_labels WHERE NOT EXISTS (SELECT 1 FROM origin_servers o WHERE o.identifier = origin_labels.origin_identifier)",
+                token).ConfigureAwait(false);
+            removed["tcp_endpoint_origins"] = await ExecuteDeleteAsync(
+                "DELETE FROM tcp_endpoint_origins WHERE NOT EXISTS (SELECT 1 FROM tcp_endpoints t WHERE t.identifier = tcp_endpoint_origins.endpoint_identifier)",
+                token).ConfigureAwait(false);
+            removed["tcp_endpoint_cidrs"] = await ExecuteDeleteAsync(
+                "DELETE FROM tcp_endpoint_cidrs WHERE NOT EXISTS (SELECT 1 FROM tcp_endpoints t WHERE t.identifier = tcp_endpoint_cidrs.endpoint_identifier)",
+                token).ConfigureAwait(false);
             removed["credentials"] = await ExecuteDeleteAsync(
                 "DELETE FROM credentials WHERE NOT EXISTS (SELECT 1 FROM user_master u WHERE u.guid = credentials.user_guid)",
                 token).ConfigureAwait(false);
             return removed;
+        }
+
+        private async Task ApplyQueryIndexesAsync(CancellationToken token)
+        {
+            List<string> statements = new List<string>(QueryIndexes.History);
+            statements.AddRange(QueryIndexes.SlowRequests);
+            foreach (string name in QueryIndexes.Superseded) statements.Add("DROP INDEX IF EXISTS " + name);
+            foreach (string statement in statements)
+            {
+                using (SqliteCommand cmd = await CreateCommandAsync(token).ConfigureAwait(false))
+                {
+                    cmd.CommandText = statement;
+                    await cmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+                }
+            }
         }
 
         private async Task<int> ExecuteDeleteAsync(string sql, CancellationToken token)
@@ -433,6 +600,197 @@ namespace Switchboard.Core.Database.Sqlite
             {
                 cmd.CommandText = sql;
                 return await cmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+            }
+        }
+
+        // Analytics tables (v7.0.0, F2 and F7). New tables only, so CREATE ... IF NOT EXISTS is the guard.
+        private async Task InitializeAnalyticsSchemaAsync(CancellationToken token)
+        {
+            string sql = @"
+                -- Analytics (v7.0.0, F2): one row per tier, bucket, instance, and series. Histograms use the layout of AnalyticsHistogramCodec.
+                CREATE TABLE IF NOT EXISTS analytics_rollups (
+                    bucket_minutes INTEGER NOT NULL,
+                    bucket_start_utc TEXT NOT NULL,
+                    instance_id TEXT NOT NULL,
+                    listener_id TEXT NOT NULL,
+                    protocol TEXT NOT NULL,
+                    client_http_version TEXT,
+                    endpoint_identifier TEXT,
+                    tcp_endpoint_identifier TEXT,
+                    origin_identifier TEXT,
+                    origin_protocol TEXT,
+                    status_class TEXT NOT NULL,
+                    status_code INTEGER,
+                    source TEXT,
+                    close_reason TEXT,
+                    request_count INTEGER NOT NULL,
+                    bytes_in INTEGER NOT NULL,
+                    bytes_out INTEGER NOT NULL,
+                    total_histogram BLOB NOT NULL,
+                    ttfb_histogram BLOB NOT NULL,
+                    origin_histogram BLOB NOT NULL,
+                    overhead_histogram BLOB NOT NULL,
+                    request_size_histogram BLOB NOT NULL,
+                    response_size_histogram BLOB NOT NULL,
+                    peak_concurrent INTEGER NOT NULL DEFAULT 0
+                );
+
+                -- Analytics connection setup histograms (v7.0.0, F1.6), by setup kind and the kind's dimensions
+                CREATE TABLE IF NOT EXISTS analytics_setup_rollups (
+                    bucket_minutes INTEGER NOT NULL,
+                    bucket_start_utc TEXT NOT NULL,
+                    instance_id TEXT NOT NULL,
+                    kind TEXT NOT NULL,
+                    listener_id TEXT,
+                    tcp_endpoint_identifier TEXT,
+                    origin_identifier TEXT,
+                    protocol TEXT,
+                    tls_version TEXT,
+                    cipher_suite TEXT,
+                    setup_count INTEGER NOT NULL,
+                    unmeasured_count INTEGER NOT NULL,
+                    histogram BLOB NOT NULL
+                );
+
+                -- Analytics named counters (v7.0.0)
+                CREATE TABLE IF NOT EXISTS analytics_counters (
+                    bucket_minutes INTEGER NOT NULL,
+                    bucket_start_utc TEXT NOT NULL,
+                    instance_id TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    listener_id TEXT,
+                    endpoint_identifier TEXT,
+                    tcp_endpoint_identifier TEXT,
+                    origin_identifier TEXT,
+                    counter_value INTEGER NOT NULL
+                );
+
+                -- Analytics dimension counts (v7.0.0): values outside the series key, such as the gRPC status
+                CREATE TABLE IF NOT EXISTS analytics_dimension_counts (
+                    bucket_minutes INTEGER NOT NULL,
+                    bucket_start_utc TEXT NOT NULL,
+                    instance_id TEXT NOT NULL,
+                    kind TEXT NOT NULL,
+                    listener_id TEXT,
+                    endpoint_identifier TEXT,
+                    tcp_endpoint_identifier TEXT,
+                    origin_identifier TEXT,
+                    dimension_value TEXT NOT NULL,
+                    request_count INTEGER NOT NULL,
+                    success_count INTEGER NOT NULL DEFAULT 0,
+                    client_error_count INTEGER NOT NULL DEFAULT 0,
+                    server_error_count INTEGER NOT NULL DEFAULT 0
+                );
+
+                -- Analytics instances (v7.0.0, F7): last flush of each instance writing to this database
+                CREATE TABLE IF NOT EXISTS analytics_instances (
+                    instance_id TEXT PRIMARY KEY,
+                    last_flush_utc TEXT NOT NULL,
+                    version TEXT,
+                    flush_interval_seconds INTEGER NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_analytics_rollups_bucket ON analytics_rollups(bucket_minutes, bucket_start_utc, instance_id);
+                CREATE INDEX IF NOT EXISTS idx_analytics_rollups_listener ON analytics_rollups(listener_id);
+                CREATE INDEX IF NOT EXISTS idx_analytics_rollups_endpoint ON analytics_rollups(endpoint_identifier);
+                CREATE INDEX IF NOT EXISTS idx_analytics_rollups_tcp_endpoint ON analytics_rollups(tcp_endpoint_identifier);
+                CREATE INDEX IF NOT EXISTS idx_analytics_rollups_origin ON analytics_rollups(origin_identifier);
+                CREATE INDEX IF NOT EXISTS idx_analytics_rollups_protocol ON analytics_rollups(protocol);
+                CREATE INDEX IF NOT EXISTS idx_analytics_setup_bucket ON analytics_setup_rollups(bucket_minutes, bucket_start_utc, instance_id);
+                CREATE INDEX IF NOT EXISTS idx_analytics_counters_bucket ON analytics_counters(bucket_minutes, bucket_start_utc, instance_id);
+                CREATE INDEX IF NOT EXISTS idx_analytics_dimensions_bucket ON analytics_dimension_counts(bucket_minutes, bucket_start_utc, instance_id);
+
+                -- Analytics gauge samples (v7.0.0, F3): readings folded per bucket, gauge, and dimension values
+                CREATE TABLE IF NOT EXISTS analytics_samples (
+                    bucket_minutes INTEGER NOT NULL,
+                    bucket_start_utc TEXT NOT NULL,
+                    instance_id TEXT NOT NULL,
+                    gauge TEXT NOT NULL,
+                    listener_id TEXT,
+                    protocol TEXT,
+                    endpoint_identifier TEXT,
+                    origin_identifier TEXT,
+                    certificate TEXT,
+                    last_value REAL NOT NULL,
+                    min_value REAL NOT NULL,
+                    max_value REAL NOT NULL,
+                    sum_value REAL NOT NULL,
+                    sample_count INTEGER NOT NULL
+                );
+
+                -- Analytics slow requests (v7.0.0, F8)
+                CREATE TABLE IF NOT EXISTS analytics_slow_requests (
+                    id TEXT PRIMARY KEY,
+                    instance_id TEXT NOT NULL,
+                    created_utc TEXT NOT NULL,
+                    listener_id TEXT NOT NULL,
+                    protocol TEXT NOT NULL,
+                    client_http_version TEXT,
+                    endpoint_identifier TEXT,
+                    tcp_endpoint_identifier TEXT,
+                    origin_identifier TEXT,
+                    origin_protocol TEXT,
+                    http_method TEXT,
+                    path TEXT,
+                    status_code INTEGER,
+                    status_class TEXT NOT NULL,
+                    source TEXT,
+                    grpc_status TEXT,
+                    close_reason TEXT,
+                    outcome TEXT,
+                    ttfb_ms REAL,
+                    origin_ms REAL,
+                    total_ms REAL,
+                    bytes_in INTEGER NOT NULL,
+                    bytes_out INTEGER NOT NULL,
+                    client_ip TEXT,
+                    request_id TEXT,
+                    connection_guid TEXT
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_analytics_samples_bucket ON analytics_samples(bucket_minutes, bucket_start_utc, gauge);
+            ";
+
+            using (SqliteCommand cmd = await CreateCommandAsync(token).ConfigureAwait(false))
+            {
+                cmd.CommandText = sql;
+                await cmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+            }
+
+            // Analytics rollups made before peak concurrency was stored (v7.0.0 development databases).
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('analytics_rollups') WHERE name='peak_concurrent'", "ALTER TABLE analytics_rollups ADD COLUMN peak_concurrent INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
+
+            // Dimension counts made before status was kept per value (v7.0.0 development databases): 0 in every class.
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('analytics_dimension_counts') WHERE name='success_count'", "ALTER TABLE analytics_dimension_counts ADD COLUMN success_count INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('analytics_dimension_counts') WHERE name='client_error_count'", "ALTER TABLE analytics_dimension_counts ADD COLUMN client_error_count INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('analytics_dimension_counts') WHERE name='server_error_count'", "ALTER TABLE analytics_dimension_counts ADD COLUMN server_error_count INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
+        }
+
+        /// <inheritdoc />
+        protected override async Task RunInTransactionAsync(Func<DbCommand, Task> body, CancellationToken token)
+        {
+            ArgumentNullException.ThrowIfNull(body);
+            using (SqliteCommand cmd = await CreateCommandAsync(token).ConfigureAwait(false))
+            using (SqliteTransaction transaction = _Connection!.BeginTransaction())
+            {
+                cmd.Transaction = transaction;
+                try
+                {
+                    await body(cmd).ConfigureAwait(false);
+                    await transaction.CommitAsync(token).ConfigureAwait(false);
+                }
+                catch (Exception)
+                {
+                    try
+                    {
+                        await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+                    }
+                    catch (Exception)
+                    {
+                        // The transaction is already gone; nothing was committed.
+                    }
+                    throw;
+                }
             }
         }
 
@@ -451,6 +809,25 @@ namespace Switchboard.Core.Database.Sqlite
                 throw;
             }
         }
+
+        private const string ManagementHistoryTableSql = @"
+            CREATE TABLE IF NOT EXISTS management_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                guid TEXT NOT NULL UNIQUE,
+                timestamp_utc TEXT NOT NULL,
+                instance_id TEXT,
+                http_method TEXT NOT NULL,
+                route_template TEXT NOT NULL,
+                request_path TEXT NOT NULL,
+                status_code INTEGER NOT NULL,
+                success INTEGER NOT NULL DEFAULT 0,
+                duration_ms REAL NOT NULL DEFAULT 0,
+                principal TEXT,
+                auth_method TEXT NOT NULL DEFAULT 'None',
+                client_ip TEXT,
+                request_body_size INTEGER NOT NULL DEFAULT 0,
+                request_body TEXT
+            )";
 
         private async Task ExecuteMigrationIfNeededAsync(string checkSql, string migrateSql, CancellationToken token)
         {
@@ -485,7 +862,7 @@ namespace Switchboard.Core.Database.Sqlite
             List<string> parameters = columns.Select(c => "@" + c).ToList();
 
             // Auto-increment tables report the new row id back to the record, as the other drivers do.
-            bool hasAutoIncrement = record is EndpointOriginMapping or EndpointRoute or UrlRewrite or BlockedHeader;
+            bool hasAutoIncrement = record is EndpointOriginMapping or EndpointRoute or UrlRewrite or BlockedHeader or TcpSessionRecord;
             string sql = $"INSERT INTO {tableName} ({String.Join(", ", columns)}) VALUES ({String.Join(", ", parameters)})";
             if (hasAutoIncrement) sql += "; SELECT last_insert_rowid();";
 
@@ -500,6 +877,12 @@ namespace Switchboard.Core.Database.Sqlite
                 if (hasAutoIncrement)
                 {
                     object? result = await cmd.ExecuteScalarAsync(token).ConfigureAwait(false);
+                    if (record is TcpSessionRecord session)
+                    {
+                        session.Id = Convert.ToInt64(result, System.Globalization.CultureInfo.InvariantCulture);
+                        return record;
+                    }
+
                     int newId = Convert.ToInt32(result);
 
                     if (record is EndpointOriginMapping mapping)
@@ -518,6 +901,75 @@ namespace Switchboard.Core.Database.Sqlite
             }
 
             return record;
+        }
+
+        /// <inheritdoc />
+        public override async Task<int> InsertRequestHistoryBatchAsync(IReadOnlyList<RequestHistory> records, CancellationToken token = default)
+        {
+            return await InsertBatchAsync(records, token).ConfigureAwait(false);
+        }
+
+        /// <inheritdoc />
+        public override async Task<int> InsertManagementHistoryBatchAsync(IReadOnlyList<ManagementHistoryRecord> records, CancellationToken token = default)
+        {
+            return await InsertBatchAsync(records, token).ConfigureAwait(false);
+        }
+
+        /// <inheritdoc />
+        public override async Task<int> InsertTcpSessionBatchAsync(IReadOnlyList<TcpSessionRecord> records, CancellationToken token = default)
+        {
+            return await InsertBatchAsync(records, token).ConfigureAwait(false);
+        }
+
+        // One statement, prepared once and run per record, inside one transaction: a single commit (and journal sync)
+        // for the whole batch instead of one per record.
+        private async Task<int> InsertBatchAsync<T>(IReadOnlyList<T> records, CancellationToken token) where T : class
+        {
+            ThrowIfDisposed();
+            ThrowIfNotConnected();
+            ArgumentNullException.ThrowIfNull(records);
+            if (records.Any(r => r == null)) throw new ArgumentNullException(nameof(records), "The batch contains a null record.");
+            if (records.Count == 0) return 0;
+
+            List<string> columns = GetColumnValues(records[0]).Keys.ToList();
+            string sql = "INSERT INTO " + GetTableName<T>() + " (" + String.Join(", ", columns) + ") VALUES (" + String.Join(", ", columns.Select(c => "@" + c)) + ")";
+
+            using (SqliteCommand cmd = await CreateCommandAsync(token).ConfigureAwait(false))
+            using (SqliteTransaction transaction = _Connection!.BeginTransaction())
+            {
+                cmd.Transaction = transaction;
+                cmd.CommandText = sql;
+                foreach (string column in columns) cmd.Parameters.Add(new SqliteParameter("@" + column, DBNull.Value));
+
+                try
+                {
+                    foreach (T record in records)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        foreach (KeyValuePair<string, object?> kvp in GetColumnValues(record))
+                        {
+                            cmd.Parameters["@" + kvp.Key].Value = kvp.Value ?? DBNull.Value;
+                        }
+                        await cmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+                    }
+
+                    await transaction.CommitAsync(token).ConfigureAwait(false);
+                }
+                catch (Exception)
+                {
+                    try
+                    {
+                        await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+                    }
+                    catch (Exception)
+                    {
+                        // The transaction is already gone; nothing was committed.
+                    }
+                    throw;
+                }
+            }
+
+            return records.Count;
         }
 
         /// <inheritdoc />
@@ -766,9 +1218,33 @@ namespace Switchboard.Core.Database.Sqlite
             return value ? 1 : 0;
         }
 
+        /// <summary>
+        /// Ticks since the Unix epoch from the stored round-trip text (<c>yyyy-MM-ddTHH:mm:ss.fffffffZ</c>): whole
+        /// seconds from the date and time part (<c>unixepoch</c>, SQLite 3.38 or later, which the bundled library is)
+        /// plus the seven fractional digits, in integer arithmetic. Cheaper than parsing the text per row in .NET.
+        /// </summary>
+        /// <param name="column">Timestamp column name.</param>
+        /// <returns>SQL expression.</returns>
+        protected override string IntervalTimeExpression(string column)
+        {
+            return "(unixepoch(substr(" + column + ", 1, 19)) * 10000000 + CAST(substr(" + column + ", 21, 7) AS INTEGER))";
+        }
+
+        /// <summary>
+        /// Read the ticks since the Unix epoch that <see cref="IntervalTimeExpression"/> computes.
+        /// </summary>
+        /// <param name="reader">Reader positioned on a row.</param>
+        /// <param name="ordinal">Column ordinal.</param>
+        /// <returns>UTC time.</returns>
+        protected override DateTime ReadIntervalTime(DbDataReader reader, int ordinal)
+        {
+            return new DateTime(DateTime.UnixEpoch.Ticks + reader.GetInt64(ordinal), DateTimeKind.Utc);
+        }
+
         /// <inheritdoc />
         protected override T MapEnumerationRecord<T>(DbDataReader reader)
         {
+            if (typeof(T) == typeof(SlowRequest)) return (AnalyticsTableAccess.ReadSlowRequest(reader) as T)!;
             return MapReaderToObject<T>((SqliteDataReader)reader);
         }
 
@@ -815,8 +1291,11 @@ namespace Switchboard.Core.Database.Sqlite
                 nameof(UrlRewrite) => "url_rewrites",
                 nameof(BlockedHeader) => "blocked_headers",
                 nameof(RequestHistory) => "request_history",
+                nameof(ManagementHistoryRecord) => "management_history",
                 nameof(SchemaVersion) => "schema_version",
                 nameof(AcmeRecord) => "acme_records",
+                nameof(TcpEndpointConfig) => "tcp_endpoints",
+                nameof(TcpSessionRecord) => "tcp_session_history",
                 _ => throw new NotSupportedException($"Type {type.Name} is not supported.")
             };
         }
@@ -835,8 +1314,11 @@ namespace Switchboard.Core.Database.Sqlite
                 nameof(UrlRewrite) => "id",
                 nameof(BlockedHeader) => "id",
                 nameof(RequestHistory) => "request_id",
+                nameof(ManagementHistoryRecord) => "id",
                 nameof(SchemaVersion) => "version",
                 nameof(AcmeRecord) => "id",
+                nameof(TcpEndpointConfig) => "identifier",
+                nameof(TcpSessionRecord) => "id",
                 _ => throw new NotSupportedException($"Type {type.Name} is not supported.")
             };
         }
@@ -849,6 +1331,7 @@ namespace Switchboard.Core.Database.Sqlite
                 nameof(UserMaster) => "guid",
                 nameof(Credential) => "guid",
                 nameof(RequestHistory) => "request_id",
+                nameof(TcpSessionRecord) => "connection_guid",
                 _ => "guid"
             };
         }
@@ -867,12 +1350,12 @@ namespace Switchboard.Core.Database.Sqlite
                     values["last_name"] = u.LastName;
                     values["active"] = u.Active ? 1 : 0;
                     values["is_admin"] = u.IsAdmin ? 1 : 0;
-                    values["created_utc"] = u.CreatedUtc.ToString("o");
-                    values["modified_utc"] = u.ModifiedUtc?.ToString("o");
-                    values["last_login_utc"] = u.LastLoginUtc?.ToString("o");
+                    values["created_utc"] = NormalizeUtc(u.CreatedUtc).ToString("o");
+                    values["modified_utc"] = NormalizeUtc(u.ModifiedUtc)?.ToString("o");
+                    values["last_login_utc"] = NormalizeUtc(u.LastLoginUtc)?.ToString("o");
                     values["password_hash"] = u.PasswordHash;
                     values["must_change_password"] = u.MustChangePassword ? 1 : 0;
-                    values["password_changed_utc"] = u.PasswordChangedUtc?.ToString("o");
+                    values["password_changed_utc"] = NormalizeUtc(u.PasswordChangedUtc)?.ToString("o");
                     break;
 
                 case Credential c:
@@ -884,9 +1367,9 @@ namespace Switchboard.Core.Database.Sqlite
                     values["active"] = c.Active ? 1 : 0;
                     values["is_read_only"] = c.IsReadOnly ? 1 : 0;
                     values["api_key_endpoints"] = PolicyCloner.Serialize(c.ApiKeyEndpoints);
-                    values["created_utc"] = c.CreatedUtc.ToString("o");
-                    values["expires_utc"] = c.ExpiresUtc?.ToString("o");
-                    values["last_used_utc"] = c.LastUsedUtc?.ToString("o");
+                    values["created_utc"] = NormalizeUtc(c.CreatedUtc).ToString("o");
+                    values["expires_utc"] = NormalizeUtc(c.ExpiresUtc)?.ToString("o");
+                    values["last_used_utc"] = NormalizeUtc(c.LastUsedUtc)?.ToString("o");
                     values["bearer_token_encrypted"] = c.BearerTokenEncrypted;
                     break;
 
@@ -916,9 +1399,15 @@ namespace Switchboard.Core.Database.Sqlite
                     values["slow_start_ms"] = o.SlowStartMs;
                     values["max_failures"] = o.MaxFailures;
                     values["ejection_duration_ms"] = o.EjectionDurationMs;
+                    values["max_ejection_duration_ms"] = o.MaxEjectionDurationMs;
+                    values["ejection_backoff_window_ms"] = o.EjectionBackoffWindowMs;
+                    values["type"] = o.Type.ToString();
+                    values["health_from"] = o.HealthFrom;
+                    values["draining"] = o.Draining ? 1 : 0;
+                    values["drain_started_utc"] = NormalizeUtc(o.DrainStartedUtc)?.ToString("o");
                     values["policies_json"] = OriginPolicySet.ToJson(o);
-                    values["created_utc"] = o.CreatedUtc.ToString("o");
-                    values["modified_utc"] = o.ModifiedUtc?.ToString("o");
+                    values["created_utc"] = NormalizeUtc(o.CreatedUtc).ToString("o");
+                    values["modified_utc"] = NormalizeUtc(o.ModifiedUtc)?.ToString("o");
                     break;
 
                 case ApiEndpointConfig e:
@@ -927,6 +1416,7 @@ namespace Switchboard.Core.Database.Sqlite
                     values["timeout_ms"] = e.TimeoutMs;
                     values["load_balancing_mode"] = e.LoadBalancingMode;
                     values["block_http10"] = e.BlockHttp10 ? 1 : 0;
+                    values["preserve_host"] = e.PreserveHost ? 1 : 0;
                     values["max_request_body_size"] = e.MaxRequestBodySize;
                     values["log_request_full"] = e.LogRequestFull ? 1 : 0;
                     values["log_request_body"] = e.LogRequestBody ? 1 : 0;
@@ -944,9 +1434,10 @@ namespace Switchboard.Core.Database.Sqlite
                     values["sticky_session_header"] = e.StickySessionHeader;
                     values["max_retries"] = e.MaxRetries;
                     values["retry_on_5xx"] = e.RetryOn5xx ? 1 : 0;
+                    values["listeners"] = PolicyCloner.Serialize(e.Listeners);
                     values["policies_json"] = EndpointPolicySet.ToJson(e);
-                    values["created_utc"] = e.CreatedUtc.ToString("o");
-                    values["modified_utc"] = e.ModifiedUtc?.ToString("o");
+                    values["created_utc"] = NormalizeUtc(e.CreatedUtc).ToString("o");
+                    values["modified_utc"] = NormalizeUtc(e.ModifiedUtc)?.ToString("o");
                     break;
 
                 case EndpointOriginMapping m:
@@ -986,18 +1477,39 @@ namespace Switchboard.Core.Database.Sqlite
                 case AcmeRecord ar:
                     values["id"] = ar.Id;
                     values["value"] = ar.Value;
-                    values["updated_utc"] = ar.UpdatedUtc.ToString("o");
+                    values["updated_utc"] = NormalizeUtc(ar.UpdatedUtc).ToString("o");
+                    break;
+
+                case TcpEndpointConfig t:
+                    // The origin list and the IP filter entries live in child tables (ReplaceTcpEndpointListsAsync).
+                    values["identifier"] = t.Identifier;
+                    values["name"] = t.Name;
+                    values["listener_id"] = t.Listener ?? "";
+                    values["load_balancing_mode"] = t.LoadBalancing.ToString();
+                    values["connect_timeout_ms"] = t.ConnectTimeoutMs;
+                    values["idle_timeout_ms"] = t.IdleTimeoutMs;
+                    values["max_connection_lifetime_ms"] = t.MaxConnectionLifetimeMs;
+                    values["drain_timeout_ms"] = t.DrainTimeoutMs;
+                    values["ip_filter_enabled"] = t.IpFilter.Enabled ? 1 : 0;
+                    values["ip_filter_mode"] = t.IpFilter.Mode.ToString();
+                    values["proxy_protocol"] = t.ProxyProtocol.ToString();
+                    values["history_enabled"] = t.History == null ? null : (t.History.Enabled ? 1 : 0);
+                    values["history_sample_rate"] = t.History?.SampleRate;
+                    values["history_always_record_errors"] = t.History == null ? null : (t.History.AlwaysRecordErrors ? 1 : 0);
+                    values["created_utc"] = NormalizeUtc(t.CreatedUtc).ToString("o");
+                    values["modified_utc"] = NormalizeUtc(t.ModifiedUtc)?.ToString("o");
                     break;
 
                 case RequestHistory rh:
                     values["request_id"] = rh.RequestId.ToString();
-                    values["timestamp_utc"] = rh.TimestampUtc.ToString("o");
+                    values["timestamp_utc"] = NormalizeUtc(rh.TimestampUtc).ToString("o");
                     values["http_method"] = rh.HttpMethod;
                     values["request_path"] = rh.RequestPath;
                     values["query_string"] = rh.QueryString;
                     values["endpoint_identifier"] = rh.EndpointIdentifier;
                     values["origin_identifier"] = rh.OriginIdentifier;
                     values["client_ip"] = rh.ClientIp;
+                    values["listener_id"] = rh.ListenerId;
                     values["request_body_size"] = rh.RequestBodySize;
                     values["request_body"] = rh.RequestBody;
                     values["request_headers"] = rh.RequestHeaders;
@@ -1011,9 +1523,55 @@ namespace Switchboard.Core.Database.Sqlite
                     values["success"] = rh.Success ? 1 : 0;
                     break;
 
+                case ManagementHistoryRecord mh:
+                    // id is assigned by the database.
+                    values["guid"] = mh.GUID.ToString();
+                    values["timestamp_utc"] = NormalizeUtc(mh.TimestampUtc).ToString("o");
+                    values["instance_id"] = mh.InstanceId;
+                    values["http_method"] = mh.HttpMethod;
+                    values["route_template"] = mh.RouteTemplate;
+                    values["request_path"] = mh.RequestPath;
+                    values["status_code"] = mh.StatusCode;
+                    values["success"] = mh.Success ? 1 : 0;
+                    values["duration_ms"] = mh.DurationMs;
+                    values["principal"] = mh.Principal;
+                    values["auth_method"] = mh.AuthMethod;
+                    values["client_ip"] = mh.ClientIp;
+                    values["request_body_size"] = mh.RequestBodySize;
+                    values["request_body"] = mh.RequestBody;
+                    break;
+
+                case TcpSessionRecord ts:
+                    // id is assigned by the database.
+                    values["connection_guid"] = ts.ConnectionGUID.ToString();
+                    values["instance_id"] = ts.InstanceId;
+                    values["listener_id"] = ts.ListenerId;
+                    values["tcp_endpoint_identifier"] = ts.TcpEndpointIdentifier;
+                    values["origin_identifier"] = ts.OriginIdentifier;
+                    values["client_address"] = ts.ClientAddress;
+                    values["client_port"] = ts.ClientPort;
+                    values["origin_address"] = ts.OriginAddress;
+                    values["origin_port"] = ts.OriginPort;
+                    values["connected_utc"] = NormalizeUtc(ts.ConnectedUtc).ToString("o");
+                    values["origin_connected_utc"] = NormalizeUtc(ts.OriginConnectedUtc)?.ToString("o");
+                    values["closed_utc"] = NormalizeUtc(ts.ClosedUtc).ToString("o");
+                    values["connect_latency_ms"] = ts.ConnectLatencyMs;
+                    values["dns_ms"] = ts.DnsMs;
+                    values["tcp_connect_ms"] = ts.TcpConnectMs;
+                    values["proxy_header_ms"] = ts.ProxyHeaderMs;
+                    values["connect_attempts"] = ts.ConnectAttempts;
+                    values["duration_ms"] = ts.DurationMs;
+                    values["bytes_from_client"] = ts.BytesFromClient;
+                    values["bytes_to_client"] = ts.BytesToClient;
+                    values["close_reason"] = ts.CloseReason.ToString();
+                    values["outcome"] = ts.Outcome.ToString();
+                    values["proxy_protocol"] = ts.ProxyProtocol ? 1 : 0;
+                    values["sni_hostname"] = ts.SniHostname;
+                    break;
+
                 case SchemaVersion sv:
                     values["version"] = sv.Version;
-                    values["applied_utc"] = sv.AppliedUtc.ToString("o");
+                    values["applied_utc"] = NormalizeUtc(sv.AppliedUtc).ToString("o");
                     values["description"] = sv.Description;
                     break;
 
@@ -1036,7 +1594,7 @@ namespace Switchboard.Core.Database.Sqlite
                     Username = reader.GetString(reader.GetOrdinal("username")),
                     Active = reader.GetInt32(reader.GetOrdinal("active")) == 1,
                     IsAdmin = reader.GetInt32(reader.GetOrdinal("is_admin")) == 1,
-                    CreatedUtc = DateTime.Parse(reader.GetString(reader.GetOrdinal("created_utc")))
+                    CreatedUtc = ReadUtc(reader, "created_utc")
                 };
                 if (!reader.IsDBNull(reader.GetOrdinal("email")))
                     u.Email = reader.GetString(reader.GetOrdinal("email"));
@@ -1045,14 +1603,14 @@ namespace Switchboard.Core.Database.Sqlite
                 if (!reader.IsDBNull(reader.GetOrdinal("last_name")))
                     u.LastName = reader.GetString(reader.GetOrdinal("last_name"));
                 if (!reader.IsDBNull(reader.GetOrdinal("modified_utc")))
-                    u.ModifiedUtc = DateTime.Parse(reader.GetString(reader.GetOrdinal("modified_utc")));
+                    u.ModifiedUtc = ReadUtc(reader, "modified_utc");
                 if (!reader.IsDBNull(reader.GetOrdinal("last_login_utc")))
-                    u.LastLoginUtc = DateTime.Parse(reader.GetString(reader.GetOrdinal("last_login_utc")));
+                    u.LastLoginUtc = ReadUtc(reader, "last_login_utc");
                 u.PasswordHash = ReadNullableString(reader, "password_hash");
                 u.MustChangePassword = reader.GetInt32(reader.GetOrdinal("must_change_password")) == 1;
                 string? passwordChanged = ReadNullableString(reader, "password_changed_utc");
                 if (!String.IsNullOrEmpty(passwordChanged))
-                    u.PasswordChangedUtc = DateTime.Parse(passwordChanged, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind);
+                    u.PasswordChangedUtc = ParseUtc(passwordChanged);
                 return (u as T)!;
             }
 
@@ -1064,7 +1622,7 @@ namespace Switchboard.Core.Database.Sqlite
                     UserGUID = Guid.Parse(reader.GetString(reader.GetOrdinal("user_guid"))),
                     Active = reader.GetInt32(reader.GetOrdinal("active")) == 1,
                     IsReadOnly = reader.GetInt32(reader.GetOrdinal("is_read_only")) == 1,
-                    CreatedUtc = DateTime.Parse(reader.GetString(reader.GetOrdinal("created_utc")))
+                    CreatedUtc = ReadUtc(reader, "created_utc")
                 };
                 c.BearerTokenHash = reader.GetString(reader.GetOrdinal("bearer_token_hash"));
                 if (!reader.IsDBNull(reader.GetOrdinal("name")))
@@ -1072,9 +1630,9 @@ namespace Switchboard.Core.Database.Sqlite
                 if (!reader.IsDBNull(reader.GetOrdinal("description")))
                     c.Description = reader.GetString(reader.GetOrdinal("description"));
                 if (!reader.IsDBNull(reader.GetOrdinal("expires_utc")))
-                    c.ExpiresUtc = DateTime.Parse(reader.GetString(reader.GetOrdinal("expires_utc")));
+                    c.ExpiresUtc = ReadUtc(reader, "expires_utc");
                 if (!reader.IsDBNull(reader.GetOrdinal("last_used_utc")))
-                    c.LastUsedUtc = DateTime.Parse(reader.GetString(reader.GetOrdinal("last_used_utc")));
+                    c.LastUsedUtc = ReadUtc(reader, "last_used_utc");
                 c.ApiKeyEndpoints = PolicyCloner.Deserialize<List<string>>(ReadNullableString(reader, "api_key_endpoints")) ?? new List<string>();
                 c.BearerTokenEncrypted = ReadNullableString(reader, "bearer_token_encrypted");
                 return (c as T)!;
@@ -1108,12 +1666,20 @@ namespace Switchboard.Core.Database.Sqlite
                     SlowStartMs = reader.GetInt32(reader.GetOrdinal("slow_start_ms")),
                     MaxFailures = reader.GetInt32(reader.GetOrdinal("max_failures")),
                     EjectionDurationMs = reader.GetInt32(reader.GetOrdinal("ejection_duration_ms")),
-                    CreatedUtc = DateTime.Parse(reader.GetString(reader.GetOrdinal("created_utc")))
+                    MaxEjectionDurationMs = reader.GetInt32(reader.GetOrdinal("max_ejection_duration_ms")),
+                    EjectionBackoffWindowMs = reader.GetInt32(reader.GetOrdinal("ejection_backoff_window_ms")),
+                    CreatedUtc = ReadUtc(reader, "created_utc")
                 };
                 if (!reader.IsDBNull(reader.GetOrdinal("name")))
                     o.Name = reader.GetString(reader.GetOrdinal("name"));
                 if (!reader.IsDBNull(reader.GetOrdinal("modified_utc")))
-                    o.ModifiedUtc = DateTime.Parse(reader.GetString(reader.GetOrdinal("modified_utc")));
+                    o.ModifiedUtc = ReadUtc(reader, "modified_utc");
+                o.Type = ParseOriginType(ReadNullableString(reader, "type"));
+                o.HealthFrom = ReadNullableString(reader, "health_from");
+                o.Draining = reader.GetInt32(reader.GetOrdinal("draining")) == 1;
+                string? drainStarted = ReadNullableString(reader, "drain_started_utc");
+                if (!String.IsNullOrEmpty(drainStarted))
+                    o.DrainStartedUtc = ParseUtc(drainStarted);
                 OriginPolicySet.ApplyJson(ReadNullableString(reader, "policies_json"), o);
                 return (o as T)!;
             }
@@ -1126,6 +1692,7 @@ namespace Switchboard.Core.Database.Sqlite
                     TimeoutMs = reader.GetInt32(reader.GetOrdinal("timeout_ms")),
                     LoadBalancingMode = reader.GetString(reader.GetOrdinal("load_balancing_mode")),
                     BlockHttp10 = reader.GetInt32(reader.GetOrdinal("block_http10")) == 1,
+                    PreserveHost = reader.GetInt32(reader.GetOrdinal("preserve_host")) == 1,
                     MaxRequestBodySize = reader.GetInt64(reader.GetOrdinal("max_request_body_size")),
                     LogRequestFull = reader.GetInt32(reader.GetOrdinal("log_request_full")) == 1,
                     LogRequestBody = reader.GetInt32(reader.GetOrdinal("log_request_body")) == 1,
@@ -1141,7 +1708,7 @@ namespace Switchboard.Core.Database.Sqlite
                     MaxRetries = reader.GetInt32(reader.GetOrdinal("max_retries")),
                     RetryOn5xx = reader.GetInt32(reader.GetOrdinal("retry_on_5xx")) == 1,
                     StickySessionEnabled = reader.GetInt32(reader.GetOrdinal("sticky_session_enabled")) == 1,
-                    CreatedUtc = DateTime.Parse(reader.GetString(reader.GetOrdinal("created_utc")))
+                    CreatedUtc = ReadUtc(reader, "created_utc")
                 };
                 if (!reader.IsDBNull(reader.GetOrdinal("name")))
                     e.Name = reader.GetString(reader.GetOrdinal("name"));
@@ -1150,8 +1717,9 @@ namespace Switchboard.Core.Database.Sqlite
                 if (!reader.IsDBNull(reader.GetOrdinal("sticky_session_header")))
                     e.StickySessionHeader = reader.GetString(reader.GetOrdinal("sticky_session_header"));
                 if (!reader.IsDBNull(reader.GetOrdinal("modified_utc")))
-                    e.ModifiedUtc = DateTime.Parse(reader.GetString(reader.GetOrdinal("modified_utc")));
+                    e.ModifiedUtc = ReadUtc(reader, "modified_utc");
                 EndpointPolicySet.ApplyJson(ReadNullableString(reader, "policies_json"), e);
+                e.Listeners = PolicyCloner.Deserialize<List<string>>(ReadNullableString(reader, "listeners")) ?? new List<string>();
                 return (e as T)!;
             }
 
@@ -1220,10 +1788,7 @@ namespace Switchboard.Core.Database.Sqlite
                     // mirror it into GUID rather than leaving the model's random default. This keeps a
                     // record's identity stable across reads and lets it be looked up by either value.
                     GUID = Guid.Parse(reader.GetString(reader.GetOrdinal("request_id"))),
-                    TimestampUtc = DateTime.Parse(
-                        reader.GetString(reader.GetOrdinal("timestamp_utc")),
-                        System.Globalization.CultureInfo.InvariantCulture,
-                        System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal),
+                    TimestampUtc = ReadUtc(reader, "timestamp_utc"),
                     HttpMethod = reader.GetString(reader.GetOrdinal("http_method")),
                     RequestPath = reader.GetString(reader.GetOrdinal("request_path")),
                     StatusCode = reader.GetInt32(reader.GetOrdinal("status_code")),
@@ -1241,6 +1806,7 @@ namespace Switchboard.Core.Database.Sqlite
                     rh.OriginIdentifier = reader.GetString(reader.GetOrdinal("origin_identifier"));
                 if (!reader.IsDBNull(reader.GetOrdinal("client_ip")))
                     rh.ClientIp = reader.GetString(reader.GetOrdinal("client_ip"));
+                rh.ListenerId = ReadNullableString(reader, "listener_id");
                 if (!reader.IsDBNull(reader.GetOrdinal("request_body")))
                     rh.RequestBody = reader.GetString(reader.GetOrdinal("request_body"));
                 if (!reader.IsDBNull(reader.GetOrdinal("request_headers")))
@@ -1254,18 +1820,108 @@ namespace Switchboard.Core.Database.Sqlite
                 return (rh as T)!;
             }
 
+            if (type == typeof(ManagementHistoryRecord))
+            {
+                ManagementHistoryRecord mh = new ManagementHistoryRecord
+                {
+                    Id = reader.GetInt64(reader.GetOrdinal("id")),
+                    GUID = Guid.Parse(reader.GetString(reader.GetOrdinal("guid"))),
+                    TimestampUtc = ReadUtc(reader, "timestamp_utc"),
+                    InstanceId = ReadNullableString(reader, "instance_id"),
+                    HttpMethod = reader.GetString(reader.GetOrdinal("http_method")),
+                    RouteTemplate = reader.GetString(reader.GetOrdinal("route_template")),
+                    RequestPath = reader.GetString(reader.GetOrdinal("request_path")),
+                    StatusCode = reader.GetInt32(reader.GetOrdinal("status_code")),
+                    Success = reader.GetInt32(reader.GetOrdinal("success")) == 1,
+                    DurationMs = reader.GetDouble(reader.GetOrdinal("duration_ms")),
+                    Principal = ReadNullableString(reader, "principal"),
+                    AuthMethod = reader.GetString(reader.GetOrdinal("auth_method")),
+                    ClientIp = ReadNullableString(reader, "client_ip"),
+                    RequestBodySize = reader.GetInt64(reader.GetOrdinal("request_body_size")),
+                    RequestBody = ReadNullableString(reader, "request_body")
+                };
+                return (mh as T)!;
+            }
+
             if (type == typeof(AcmeRecord))
             {
                 AcmeRecord ar = new AcmeRecord
                 {
                     Id = reader.GetString(reader.GetOrdinal("id")),
                     Value = reader.GetString(reader.GetOrdinal("value")),
-                    UpdatedUtc = DateTime.Parse(
-                        reader.GetString(reader.GetOrdinal("updated_utc")),
-                        System.Globalization.CultureInfo.InvariantCulture,
-                        System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal)
+                    UpdatedUtc = ReadUtc(reader, "updated_utc")
                 };
                 return (ar as T)!;
+            }
+
+            if (type == typeof(TcpEndpointConfig))
+            {
+                TcpEndpointConfig t = new TcpEndpointConfig
+                {
+                    Identifier = reader.GetString(reader.GetOrdinal("identifier")),
+                    Name = ReadNullableString(reader, "name"),
+                    Listener = reader.GetString(reader.GetOrdinal("listener_id")),
+                    LoadBalancing = ParseLoadBalancing(reader.GetString(reader.GetOrdinal("load_balancing_mode"))),
+                    ConnectTimeoutMs = reader.GetInt32(reader.GetOrdinal("connect_timeout_ms")),
+                    IdleTimeoutMs = reader.GetInt32(reader.GetOrdinal("idle_timeout_ms")),
+                    MaxConnectionLifetimeMs = reader.GetInt64(reader.GetOrdinal("max_connection_lifetime_ms")),
+                    DrainTimeoutMs = reader.GetInt32(reader.GetOrdinal("drain_timeout_ms")),
+                    ProxyProtocol = ParseProxyProtocol(reader.GetString(reader.GetOrdinal("proxy_protocol"))),
+                    CreatedUtc = ReadUtc(reader, "created_utc")
+                };
+                t.IpFilter.Enabled = reader.GetInt32(reader.GetOrdinal("ip_filter_enabled")) == 1;
+                t.IpFilter.Mode = ParseIpFilterMode(reader.GetString(reader.GetOrdinal("ip_filter_mode")));
+                int historyEnabled = reader.GetOrdinal("history_enabled");
+                if (!reader.IsDBNull(historyEnabled))
+                {
+                    int sampleRate = reader.GetOrdinal("history_sample_rate");
+                    int alwaysErrors = reader.GetOrdinal("history_always_record_errors");
+                    t.History = new HistoryPolicy
+                    {
+                        Enabled = reader.GetInt32(historyEnabled) == 1,
+                        SampleRate = reader.IsDBNull(sampleRate) ? 1.0 : reader.GetDouble(sampleRate),
+                        AlwaysRecordErrors = reader.IsDBNull(alwaysErrors) || reader.GetInt32(alwaysErrors) == 1
+                    };
+                }
+                string? modified = ReadNullableString(reader, "modified_utc");
+                if (!String.IsNullOrEmpty(modified))
+                    t.ModifiedUtc = ParseUtc(modified);
+                return (t as T)!;
+            }
+
+            if (type == typeof(TcpSessionRecord))
+            {
+                TcpSessionRecord ts = new TcpSessionRecord
+                {
+                    Id = reader.GetInt64(reader.GetOrdinal("id")),
+                    ConnectionGUID = Guid.Parse(reader.GetString(reader.GetOrdinal("connection_guid"))),
+                    InstanceId = ReadNullableString(reader, "instance_id"),
+                    ListenerId = reader.GetString(reader.GetOrdinal("listener_id")),
+                    TcpEndpointIdentifier = ReadNullableString(reader, "tcp_endpoint_identifier"),
+                    OriginIdentifier = ReadNullableString(reader, "origin_identifier"),
+                    ClientAddress = ReadNullableString(reader, "client_address"),
+                    ClientPort = reader.GetInt32(reader.GetOrdinal("client_port")),
+                    OriginAddress = ReadNullableString(reader, "origin_address"),
+                    OriginPort = ReadNullableInt(reader, "origin_port"),
+                    ConnectedUtc = ReadUtc(reader, "connected_utc"),
+                    ClosedUtc = ReadUtc(reader, "closed_utc"),
+                    ConnectLatencyMs = ReadNullableDouble(reader, "connect_latency_ms"),
+                    DnsMs = ReadNullableDouble(reader, "dns_ms"),
+                    TcpConnectMs = ReadNullableDouble(reader, "tcp_connect_ms"),
+                    ProxyHeaderMs = ReadNullableDouble(reader, "proxy_header_ms"),
+                    ConnectAttempts = reader.GetInt32(reader.GetOrdinal("connect_attempts")),
+                    DurationMs = reader.GetDouble(reader.GetOrdinal("duration_ms")),
+                    BytesFromClient = reader.GetInt64(reader.GetOrdinal("bytes_from_client")),
+                    BytesToClient = reader.GetInt64(reader.GetOrdinal("bytes_to_client")),
+                    CloseReason = ParseCloseReason(reader.GetString(reader.GetOrdinal("close_reason"))),
+                    Outcome = ParseOutcome(reader.GetString(reader.GetOrdinal("outcome"))),
+                    ProxyProtocol = reader.GetInt32(reader.GetOrdinal("proxy_protocol")) == 1,
+                    SniHostname = ReadNullableString(reader, "sni_hostname")
+                };
+                string? originConnected = ReadNullableString(reader, "origin_connected_utc");
+                if (!String.IsNullOrEmpty(originConnected))
+                    ts.OriginConnectedUtc = ParseUtc(originConnected);
+                return (ts as T)!;
             }
 
             if (type == typeof(SchemaVersion))
@@ -1273,7 +1929,7 @@ namespace Switchboard.Core.Database.Sqlite
                 SchemaVersion sv = new SchemaVersion
                 {
                     Version = reader.GetInt32(reader.GetOrdinal("version")),
-                    AppliedUtc = DateTime.Parse(reader.GetString(reader.GetOrdinal("applied_utc")))
+                    AppliedUtc = ReadUtc(reader, "applied_utc")
                 };
                 if (!reader.IsDBNull(reader.GetOrdinal("description")))
                     sv.Description = reader.GetString(reader.GetOrdinal("description"));
@@ -1296,6 +1952,35 @@ namespace Switchboard.Core.Database.Sqlite
             }
             if (reader.IsDBNull(ordinal)) return null;
             return reader.GetString(ordinal);
+        }
+
+        private static int? ReadNullableInt(SqliteDataReader reader, string column)
+        {
+            int ordinal = reader.GetOrdinal(column);
+            if (reader.IsDBNull(ordinal)) return null;
+            return reader.GetInt32(ordinal);
+        }
+
+        private static double? ReadNullableDouble(SqliteDataReader reader, string column)
+        {
+            int ordinal = reader.GetOrdinal(column);
+            if (reader.IsDBNull(ordinal)) return null;
+            return reader.GetDouble(ordinal);
+        }
+
+        private static DateTime ReadUtc(SqliteDataReader reader, string column)
+        {
+            return ParseUtc(reader.GetString(reader.GetOrdinal(column)));
+        }
+
+        private static DateTime ParseUtc(string value)
+        {
+            // Timestamps are stored as round-trip ("o") UTC text; older rows and datetime('now') may carry no
+            // zone, which is UTC as well. Always return DateTimeKind.Utc so every provider returns the same kind.
+            return DateTime.Parse(
+                value,
+                System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal);
         }
 
         #endregion

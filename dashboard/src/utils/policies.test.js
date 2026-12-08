@@ -36,6 +36,9 @@ import {
   DEFAULT_COMPRESSION_CONTENT_TYPES,
   validateResponseCacheSettings,
   validateAcmeSettings,
+  validateAnalyticsSettings,
+  isValidAnalyticsInstanceId,
+  ACME_MAX_HOST_NAMES,
   isCertifiableHostName,
   negotiateEncoding,
   isContentTypePattern,
@@ -104,6 +107,9 @@ describe('normalizeEndpointPolicies', () => {
       keySource: null,
       keyName: null,
       cookie: { enabled: false, name: 'sb-affinity', ttlSeconds: 0, path: '/', secure: false, httpOnly: true, sameSite: 'Lax' },
+      learnFromResponseHeader: null,
+      learnedTtlSeconds: 300,
+      drainTimeoutMs: 30000,
     });
     expect(p.authentication.apiKey).toEqual({
       enabled: false,
@@ -446,6 +452,11 @@ describe('validateEndpointPolicies', () => {
     expect(keysOf(validateEndpointPolicies({ affinity: { cookie: { enabled: true, name: 'bad name' } } }, t))).toEqual(['policies.v.cookieName']);
     expect(validateEndpointPolicies({ affinity: { cookie: { enabled: false, name: 'bad name' } } }, t)).toEqual([]);
     expect(keysOf(validateEndpointPolicies({ affinity: { cookie: { ttlSeconds: 31536001 } } }, t))).toEqual(['policies.v.range']);
+    expect(keysOf(validateEndpointPolicies({ affinity: { learnFromResponseHeader: 'bad header' } }, t))).toEqual(['policies.v.learnHeader']);
+    expect(keysOf(validateEndpointPolicies({ affinity: { learnFromResponseHeader: 'Mcp-Session-Id', learnedTtlSeconds: 0 } }, t))).toEqual(['policies.v.range']);
+    expect(validateEndpointPolicies({ affinity: { learnFromResponseHeader: 'Mcp-Session-Id' } }, t)).toEqual([]);
+    expect(keysOf(validateEndpointPolicies({ affinity: { drainTimeoutMs: 3600001 } }, t))).toEqual(['policies.v.range']);
+    expect(validateEndpointPolicies({ affinity: { drainTimeoutMs: 0 } }, t)).toEqual([]);
   });
 
   it('API key authentication rules', () => {
@@ -859,6 +870,34 @@ describe('cache', () => {
     expect(keysOf(validateAcmeSettings({ renewBeforeDays: 90, httpChallengePort: 0 }, t))).toEqual(['policies.v.range', 'policies.v.range']);
     expect(validateAcmeSettings({ httpsRedirectPort: 0 }, t)).toEqual([]);
     expect(keysOf(validateAcmeSettings({ httpsRedirectPort: 70000 }, t))).toEqual(['policies.v.range']);
+  });
+
+  it('validates analytics and TCP session history settings against the server ranges', () => {
+    expect(validateAnalyticsSettings(undefined, t)).toEqual([]);
+    expect(validateAnalyticsSettings({ analytics: { flushIntervalSeconds: 15, maxSeries: 2000, recorderStripes: 0, instanceId: null } }, t)).toEqual([]);
+    expect(validateAnalyticsSettings({ analytics: { instanceId: '' } }, t)).toEqual([]);
+    expect(keysOf(validateAnalyticsSettings({ analytics: { instanceId: 'bad id' } }, t))).toEqual(['policies.v.analyticsInstanceId']);
+    expect(keysOf(validateAnalyticsSettings({ analytics: { flushIntervalSeconds: 4, maxSeries: 99, recorderStripes: 65, largeBodyThresholdBytes: 1048575 } }, t))).toEqual([
+      'policies.v.range', 'policies.v.range', 'policies.v.range', 'policies.v.range',
+    ]);
+    expect(validateAnalyticsSettings({ analytics: { slowRequestMaxPerMinute: 0, largeBodyThresholdBytes: 1099511627776 } }, t)).toEqual([]);
+    const paths = Array.from({ length: 65 }, (_, i) => `/p${i}`);
+    expect(validateAnalyticsSettings({ analytics: { excludePaths: paths } }, t)).toEqual([
+      `policies.v.analyticsExcludePathsMax|${JSON.stringify({ count: 65, max: 64 })}`,
+    ]);
+    expect(keysOf(validateAnalyticsSettings({ tcpSessionHistory: { retentionDays: 3651 } }, t))).toEqual(['policies.v.range']);
+    expect(validateAnalyticsSettings({ tcpSessionHistory: { retentionDays: 0 } }, t)).toEqual([]);
+    for (const ok of ['host-a:9000', 'a', 'sb_1.prod', 'x'.repeat(64)]) expect(isValidAnalyticsInstanceId(ok)).toBe(true);
+    for (const bad of ['', 'a b', 'x'.repeat(65), 'h/1', null]) expect(isValidAnalyticsInstanceId(bad)).toBe(false);
+  });
+
+  it('checks the 100-name limit of one ACME order before saving', () => {
+    const names = (n) => Array.from({ length: n }, (_, i) => `h${i}.example.com`);
+    expect(ACME_MAX_HOST_NAMES).toBe(100);
+    expect(validateAcmeSettings({ hostNames: names(100) }, t)).toEqual([]);
+    expect(validateAcmeSettings({ hostNames: names(103) }, t)).toEqual([
+      `policies.v.acmeHostNamesMax|${JSON.stringify({ count: 103, max: 100, over: 3 })}`,
+    ]);
   });
 
   it('validates the global store settings', () => {

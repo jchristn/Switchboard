@@ -171,6 +171,7 @@ namespace Test.Shared.Harness
                     ctx.Response.Trailers = Trailers("0", null);
                     ctx.Response.Trailers.Add("x-echo-trailer", "yes");
                     ctx.Response.Trailers.Add("x-saw-te", ctx.Request.Headers.Get("te") ?? "(none)");
+                    ctx.Response.Trailers.Add("x-saw-host", ctx.Request.Headers.Get("host") ?? (ctx.Request.Url.Host + ":" + ctx.Request.Url.Port));
                     await ctx.Response.SendChunk(Frame(request), true).ConfigureAwait(false);
                     return;
 

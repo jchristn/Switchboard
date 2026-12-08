@@ -44,6 +44,7 @@
   color: var(--color-text);
   font-size: var(--font-size-sm);
   text-align: start;
+  text-decoration: none;
   transition: background var(--transition-fast), color var(--transition-fast);
 }
 

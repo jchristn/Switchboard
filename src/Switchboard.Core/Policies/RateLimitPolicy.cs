@@ -9,7 +9,8 @@ namespace Switchboard.Core.Policies
     /// client IP) holds up to <see cref="Burst"/> tokens and is refilled at <see cref="PermitLimit"/> tokens
     /// per <see cref="WindowSeconds"/>. A request consumes one token; a request that finds the bucket empty
     /// is rejected with 429 Too Many Requests and a <c>Retry-After</c> header. Limits are enforced per
-    /// Switchboard instance. This limit is independent of the per-origin concurrency limit
+    /// Switchboard instance unless <see cref="Scope"/> is <see cref="RateLimitScopeEnum.Shared"/>, which counts
+    /// in the shared state store with a sliding window instead. This limit is independent of the per-origin concurrency limit
     /// (<c>OriginServer.RateLimitRequestsThreshold</c>), which protects origins rather than the service.
     /// </summary>
     public class RateLimitPolicy
@@ -69,6 +70,22 @@ namespace Switchboard.Core.Policies
         /// to responses. <c>Retry-After</c> is always sent on a 429. Default is true.
         /// </summary>
         public bool IncludeHeaders { get; set; } = true;
+
+        /// <summary>
+        /// Where requests are counted. Default is <see cref="RateLimitScopeEnum.Instance"/>: a token bucket in each
+        /// Switchboard instance's memory. <see cref="RateLimitScopeEnum.Shared"/> counts in the shared state store with
+        /// a sliding window counter of <see cref="PermitLimit"/> requests per <see cref="WindowSeconds"/>, so the limit
+        /// holds across instances; <see cref="Burst"/> does not apply to it. With the <c>Memory</c> shared state store,
+        /// Shared scope counts per instance too.
+        /// </summary>
+        public RateLimitScopeEnum Scope { get; set; } = RateLimitScopeEnum.Instance;
+
+        /// <summary>
+        /// What <see cref="RateLimitScopeEnum.Shared"/> scope does when the shared state store cannot be reached.
+        /// Default is <see cref="RateLimitStoreFailureEnum.LocalFallback"/> (enforce the limit per instance meanwhile).
+        /// Ignored in <see cref="RateLimitScopeEnum.Instance"/> scope.
+        /// </summary>
+        public RateLimitStoreFailureEnum OnStoreFailure { get; set; } = RateLimitStoreFailureEnum.LocalFallback;
 
         /// <summary>
         /// Effective bucket capacity: <see cref="Burst"/> when greater than zero, otherwise <see cref="PermitLimit"/>.

@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { ChevronLeft, ChevronRight, Refresh } from './Icons';
 import { formatNumber } from '../../i18n/formatters';
 import './TablePagination.css';
+import Tooltip from './Tooltip';
 
 const PAGE_SIZES = [10, 25, 50, 100, 250, 500, 1000];
 
@@ -72,27 +73,29 @@ export default function TablePagination({
         </label>
 
         <div className="sb-pagination__pager">
-          <button
-            type="button"
-            className="sb-pagination__btn"
-            onClick={() => goTo(1)}
-            disabled={current <= 1}
-            aria-label={t('table.first')}
-            title={t('table.firstTip', { page: current, pages: totalPages })}
-          >
-            <ChevronLeft size={14} />
-            <ChevronLeft size={14} className="sb-pagination__btn-stack" />
-          </button>
-          <button
-            type="button"
-            className="sb-pagination__btn"
-            onClick={() => goTo(current - 1)}
-            disabled={current <= 1}
-            aria-label={t('table.prev')}
-            title={t('table.prevTip', { page: current, pages: totalPages })}
-          >
-            <ChevronLeft size={16} />
-          </button>
+          <Tooltip tip={t('table.firstTip', { page: current, pages: totalPages })}>
+            <button
+              type="button"
+              className="sb-pagination__btn"
+              onClick={() => goTo(1)}
+              disabled={current <= 1}
+              aria-label={t('table.first')}
+            >
+              <ChevronLeft size={14} />
+              <ChevronLeft size={14} className="sb-pagination__btn-stack" />
+            </button>
+          </Tooltip>
+          <Tooltip tip={t('table.prevTip', { page: current, pages: totalPages })}>
+            <button
+              type="button"
+              className="sb-pagination__btn"
+              onClick={() => goTo(current - 1)}
+              disabled={current <= 1}
+              aria-label={t('table.prev')}
+            >
+              <ChevronLeft size={16} />
+            </button>
+          </Tooltip>
 
           <form className="sb-pagination__jump" onSubmit={submitJump}>
             <input
@@ -110,39 +113,42 @@ export default function TablePagination({
             </span>
           </form>
 
-          <button
-            type="button"
-            className="sb-pagination__btn"
-            onClick={() => goTo(current + 1)}
-            disabled={current >= totalPages}
-            aria-label={t('table.nextPage')}
-            title={t('table.nextPageTip', { page: current, pages: totalPages })}
-          >
-            <ChevronRight size={16} />
-          </button>
-          <button
-            type="button"
-            className="sb-pagination__btn"
-            onClick={() => goTo(totalPages)}
-            disabled={current >= totalPages}
-            aria-label={t('table.last')}
-            title={t('table.lastTip', { page: current, pages: totalPages })}
-          >
-            <ChevronRight size={14} />
-            <ChevronRight size={14} className="sb-pagination__btn-stack" />
-          </button>
+          <Tooltip tip={t('table.nextPageTip', { page: current, pages: totalPages })}>
+            <button
+              type="button"
+              className="sb-pagination__btn"
+              onClick={() => goTo(current + 1)}
+              disabled={current >= totalPages}
+              aria-label={t('table.nextPage')}
+            >
+              <ChevronRight size={16} />
+            </button>
+          </Tooltip>
+          <Tooltip tip={t('table.lastTip', { page: current, pages: totalPages })}>
+            <button
+              type="button"
+              className="sb-pagination__btn"
+              onClick={() => goTo(totalPages)}
+              disabled={current >= totalPages}
+              aria-label={t('table.last')}
+            >
+              <ChevronRight size={14} />
+              <ChevronRight size={14} className="sb-pagination__btn-stack" />
+            </button>
+          </Tooltip>
         </div>
 
         {onRefresh && (
-          <button
-            type="button"
-            className={`sb-pagination__btn sb-pagination__refresh${loading ? ' is-loading' : ''}`}
-            onClick={onRefresh}
-            aria-label={t('common.refresh')}
-            title={t('table.refreshTip')}
-          >
-            <Refresh size={16} />
-          </button>
+          <Tooltip tip={t('table.refreshTip')}>
+            <button
+              type="button"
+              className={`sb-pagination__btn sb-pagination__refresh${loading ? ' is-loading' : ''}`}
+              onClick={onRefresh}
+              aria-label={t('common.refresh')}
+            >
+              <Refresh size={16} />
+            </button>
+          </Tooltip>
         )}
       </div>
     </div>

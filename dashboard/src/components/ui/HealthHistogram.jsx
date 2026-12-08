@@ -1,7 +1,8 @@
 import PropTypes from 'prop-types';
 import { useTranslation } from 'react-i18next';
 import Modal from './Modal';
-import { HealthBadge } from './Badge';
+import Badge, { HealthBadge } from './Badge';
+import { cappedListTotal } from '../../utils/enumeration';
 import './HealthHistogram.css';
 
 // Format a duration in milliseconds as a compact "Nh Nm" / "Nm" string.
@@ -14,8 +15,8 @@ export function formatDuration(ms) {
 
 const BAR_GAP = 2;
 
-// A compact bar histogram of recent health checks. One bar per check attempt — green for success,
-// red for failure — rendered as a fixed-size FIFO window of `slots` cells: oldest on the left, newest
+// A compact bar histogram of recent health checks. One bar per check attempt (green for success,
+// red for failure), rendered as a fixed-size FIFO window of `slots` cells: oldest on the left, newest
 // on the right. The window always renders exactly `slots` cells so every origin shows the same number
 // of bars; when there are fewer samples than slots, the oldest cells render empty. Bars flex to fill
 // the container (or the optional `width`).
@@ -76,13 +77,20 @@ function fmtTime(value) {
   return Number.isNaN(d.getTime()) ? null : d.toLocaleString();
 }
 
-// Detail modal: stat-card row, optional last-error box, wide histogram, and a timestamp grid.
+// Detail modal: stat-card row, optional last-error box, wide histogram, the DNS instances of an expanded origin
+// (each with its health, HealthFrom partner, and drain state), and a timestamp grid.
 export function HealthDetailModal({ open, onClose, health }) {
   const { t } = useTranslation();
   if (!open || !health) return null;
 
   const uptimePct = health.uptimePercentage != null ? `${health.uptimePercentage.toFixed(2)}%` : t('health.notAvailable');
   const history = health.history || [];
+  // The server lists at most 100 instances; instanceCount is the full count.
+  const instanceTotal = cappedListTotal(health.instances, health.instanceCount);
+  // An origin expanded from DNS runs no check itself: the server summarizes its instances and sends no
+  // consecutive counters, so show the healthy instance count instead.
+  const expanded = Array.isArray(health.instances);
+  const healthyInstances = health.healthyInstanceCount ?? (health.instances || []).filter((i) => i.isHealthy && !i.draining).length;
   let spanStr = t('health.noData');
   if (history.length > 0) {
     const oldest = [...history].sort((a, b) => new Date(a.timestampUtc) - new Date(b.timestampUtc))[0];
@@ -100,6 +108,11 @@ export function HealthDetailModal({ open, onClose, health }) {
   return (
     <Modal open={open} onClose={onClose} size="large" title={t('health.titleFor', { name: health.name || health.identifier })}>
       <div className="sb-health-modal">
+        {health.healthFrom && (
+          <div className="sb-health-section__label" title={t('origins.healthFromCellTip', { id: health.healthFrom })}>
+            {t('origins.healthFromNote', { id: health.healthFrom })}
+          </div>
+        )}
         <div className="sb-health-stats">
           <div className="sb-health-stat" title={t('health.statusTip')}>
             <div className="sb-health-stat__label">{t('health.status')}</div>
@@ -115,15 +128,32 @@ export function HealthDetailModal({ open, onClose, health }) {
             <div className="sb-health-stat__label">{t('health.historySpan')}</div>
             <div className="sb-health-stat__value">{spanStr}</div>
           </div>
-          <div className="sb-health-stat" title={t('health.consecutiveOkTip')}>
-            <div className="sb-health-stat__label">{t('health.consecutiveOk')}</div>
-            <div className="sb-health-stat__value sb-health-stat__value--ok">{health.consecutiveSuccesses ?? 0}</div>
-          </div>
-          <div className="sb-health-stat" title={t('health.consecutiveFailTip')}>
-            <div className="sb-health-stat__label">{t('health.consecutiveFail')}</div>
-            <div className="sb-health-stat__value sb-health-stat__value--fail">{health.consecutiveFailures ?? 0}</div>
-          </div>
+          {expanded ? (
+            <div className="sb-health-stat" title={t('health.healthyInstancesTip')} data-testid="health-healthy-instances">
+              <div className="sb-health-stat__label">{t('health.healthyInstances')}</div>
+              <div className="sb-health-stat__value sb-health-stat__value--ok">
+                {t('health.healthyInstancesValue', { healthy: healthyInstances, total: instanceTotal })}
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="sb-health-stat" title={t('health.consecutiveOkTip')}>
+                <div className="sb-health-stat__label">{t('health.consecutiveOk')}</div>
+                <div className="sb-health-stat__value sb-health-stat__value--ok">{health.consecutiveSuccesses ?? 0}</div>
+              </div>
+              <div className="sb-health-stat" title={t('health.consecutiveFailTip')}>
+                <div className="sb-health-stat__label">{t('health.consecutiveFail')}</div>
+                <div className="sb-health-stat__value sb-health-stat__value--fail">{health.consecutiveFailures ?? 0}</div>
+              </div>
+            </>
+          )}
         </div>
+
+        {expanded && (
+          <div className="sb-health-section__label" data-testid="health-expanded-summary" title={t('health.instancesTip')}>
+            {t('health.expandedSummary')}
+          </div>
+        )}
 
         {health.lastError && (
           <div className="sb-health-error" title={t('health.lastErrorTip')}>
@@ -140,6 +170,45 @@ export function HealthDetailModal({ open, onClose, health }) {
             <HealthHistogram history={history} slots={40} height={36} />
           </div>
         </div>
+
+        {expanded && (
+          <div className="sb-health-section">
+            <div className="sb-health-section__label" title={t('health.instancesTip')}>
+              {t('health.instances', { count: instanceTotal })}
+            </div>
+            {health.instances.length === 0 ? (
+              <div className="sb-health-instances__empty" title={t('health.instancesTip')}>
+                {t('health.instancesEmpty')}
+              </div>
+            ) : (
+              <ul className="sb-health-instances">
+                {health.instances.map((i) => (
+                  <li key={i.identifier} className="sb-health-instance" data-testid="health-instance">
+                    <HealthBadge healthy={!!i.isHealthy} />
+                    <span className="sb-health-instance__id" title={i.identifier}>
+                      {i.identifier}
+                    </span>
+                    {i.healthFrom && (
+                      <span className="sb-health-instance__note" title={t('origins.healthFromCellTip', { id: i.healthFrom })}>
+                        {t('origins.healthFromNote', { id: i.healthFrom })}
+                      </span>
+                    )}
+                    {i.draining && (
+                      <Badge tone="warning" title={t('origins.drainingTip')}>
+                        {t('origins.draining')}
+                      </Badge>
+                    )}
+                  </li>
+                ))}
+                {instanceTotal > health.instances.length && (
+                  <li className="sb-health-instances__empty" data-testid="health-instances-more" title={t('health.instancesTip')}>
+                    {t('health.instancesMore', { extra: instanceTotal - health.instances.length })}
+                  </li>
+                )}
+              </ul>
+            )}
+          </div>
+        )}
 
         <div className="sb-health-timestamps">
           {timestamps.map((ts) => (

@@ -33,6 +33,28 @@ proxy and its origins), and runner parallelization is disabled. The `--unit` fla
 network-free suites (models, settings, routing and route matching, telemetry units, settings import,
 configuration reload, client CRUD, and request-history capture).
 
+Database provider: the suites run against SQLite by default. `--provider postgresql` runs the same suites
+against PostgreSQL; the `SWITCHBOARD_TEST_POSTGRES` environment variable holds a connection string whose user
+may create databases (the xUnit and NUnit hosts read the provider from `SWITCHBOARD_TEST_PROVIDER` instead).
+Every `TempDatabase` and `ProxyHarness` creates its own `sbtest_<guid>` database and drops it afterwards
+(leftovers are dropped when the process exits). A missing variable, an unknown provider, or a server that
+cannot create a database exits with code 3 instead of falling back to SQLite. Locally:
+
+```bash
+docker run -d --rm --name sb-pg -e POSTGRES_PASSWORD=sbtest -p 127.0.0.1:55432:5432 postgres:17
+export SWITCHBOARD_TEST_POSTGRES="Host=127.0.0.1;Port=55432;Username=postgres;Password=sbtest;Database=postgres"
+dotnet run --project Test.Automated -- --provider postgresql
+docker rm -f sb-pg
+```
+
+Tests that need a database go through the provider: `TempDatabase` (or `TestDatabaseLease` for a database
+with no driver open yet), and `ProxyHarness.Database` for the daemon's database (`CreateDriver`,
+`OpenDriverAsync`, and the `database:` constructor argument to share one database between two harnesses).
+Raw SQL that bypasses the driver uses `ExecuteRawAsync`, `ScalarRawAsync`, `CountColumnsAsync`, and
+`CountTablesAsync`, which pick the provider's catalog. A case that can only run on SQLite (pragmas, the SQLite
+orphan-row repair) sets `skipReason: TestDatabaseProvider.SqliteOnly("why")`. CI runs the suites once per
+provider: the `test` job on SQLite and the `Provider matrix (postgresql)` job with a PostgreSQL service container.
+
 Test conventions:
 
 - Suites live in `Test.Shared/Suites/` as `public static class XxxSuites` exposing
@@ -42,7 +64,9 @@ Test conventions:
   integration suites kept separate). Shared helpers for policy tests are in `Suites/PolicyTestKit.cs`
   (`Case`, `AsyncCase`, `Nvc`, `Facts`, `ManualClock`); assertions are in `Check.cs`.
 - Integration tests boot a real daemon through `Test.Shared/Harness/ProxyHarness` with `OriginHost` origins
-  on ports from `TestPorts.Next()`. Use generous timing margins; no tight timing assertions.
+  on ports from `TestPorts.Next()`. The harness has one HTTP listener (`default`, `Url`) and the management API on
+  its own port (`ManagementUrl`; `UrlForPath` picks the listener a path is served on). Use generous timing
+  margins; no tight timing assertions.
 
 ### Run Switchboard Server (Standalone)
 ```bash
@@ -85,7 +109,7 @@ docker compose -f compose.pepperx-disk-resp.yaml up -d
 
 ## Architecture
 
-Switchboard is a lightweight application proxy that combines reverse proxy and API gateway functionality. The solution is structured as follows:
+Switchboard is a lightweight application proxy that combines reverse proxy and API gateway functionality with a Layer 4 TCP proxy. The solution is structured as follows:
 
 ### Core Components
 
@@ -98,8 +122,28 @@ Switchboard is a lightweight application proxy that combines reverse proxy and A
 
 ### Key Classes
 
-- **SwitchboardDaemon**: Main entry point that manages the web server and proxy functionality
-- **SwitchboardSettings**: Configuration object containing endpoints, origin servers, and webserver settings
+- **SwitchboardDaemon**: Main entry point: validates listeners, starts one `GatewayListener` per `Listeners.Http` entry
+  and the management listener (`ManagementWebserver`), and stops them on dispose. `StopAsync` is the graceful
+  shutdown: `InstanceReadiness.BeginShutdown`, wait `Shutdown.ReadinessGraceMs`, `StopAccepting` on every
+  gateway listener and every `Drainables` entry, then wait up to `Shutdown.DrainTimeoutMs` for them to be idle.
+  `Dispose` does the same without the grace period. `Switchboard.Server` calls `StopAsync` on SIGTERM and Ctrl+C
+- **InstanceReadiness** (`Services/InstanceReadiness.cs`): `Starting`, `Ready`, `Drained`, `ShuttingDown`
+  (`InstanceStateEnum`); answers `/_sb/ready` (`Constants.ReadinessPath`) on every listener. Drain and undrain via
+  `ManagementService.Listeners.cs` (`/instance`, `/instance/drain`, `/instance/undrain`)
+- **DrainableRegistry** (`SwitchboardDaemon.Drainables`): `IDrainable` (`StopAccepting`, `ActiveCount`,
+  `WaitForIdleAsync`) entries stopped and awaited at shutdown. `IListenerHost` (an `IDrainable` with
+  `ListenerId`, `IsBound`, `EndpointCount`) is how a TCP listener host reports to the listener API
+  (`ManagementService.DescribeListeners`, `/listeners`)
+- **GatewayListener** (`Services/GatewayListener.cs`): one Watson server for one HTTP listener (pre-routing ACME
+  challenge answer and body buffering, liveness, readiness, then `GatewayService.InitializeRoutes(server, listener)`),
+  with an in-flight request count for graceful shutdown (`IDrainable`). Its Watson server runs on a token the
+  listener owns: once stopped and idle (`WaitForIdleAsync`) or disposed it cancels it, closing idle keep-alive
+  connections (`Webserver.Stop` alone leaves them open). While drained or shutting down, or after `StopAccepting`,
+  requests get `ctx.Request.Keepalive = false` (Watson then sends `Connection: close` and closes after the
+  response). The management listener does the same at shutdown (`_ManagementConnections`, closed after the drain wait)
+- **ListenerValidator** (`Settings/ListenerValidator.cs`): listener and management-port rules (one code per rule,
+  `ListenerValidationIssue`); `ListenerConfigurationException` stops startup
+- **SwitchboardSettings**: Configuration object containing endpoints, TCP endpoints, origin servers, listeners, and the management listener settings
 - **SwitchboardCallbacks**: Hooks for custom authentication, authorization, and request processing
 - **ApiEndpoint**: Defines API routes with authentication requirements and URL rewriting rules
 - **OriginServer**: Backend server configuration with health checking and rate limiting
@@ -109,6 +153,46 @@ Switchboard is a lightweight application proxy that combines reverse proxy and A
 - **HealthCheckService**: Monitors origin server availability (with `HealthProbeEvaluator` for `HealthCheckRules`)
 - **ManagementService**: The management REST API, including policy validation (`400`) and settings hot-apply
 
+### Listeners and the management listener (v7)
+
+Gateway traffic and the management API are served by separate sockets. `README.md` (Listeners) and
+`docs/V6_TO_V7_MIGRATION.md` describe the user-facing rules; the code is the spec.
+
+- `Listeners.Http`: one `GatewayListener` (one Watson server) per entry. Endpoints name the listeners they serve in
+  `ApiEndpoint.Listeners`; an empty list serves every HTTP listener. An endpoint whose listeners are all absent on
+  this instance is inactive here, not invalid (`EndpointListenerNotFound` is a `/config/validate` warning), so
+  instances with different listener sets can share one database.
+- `Listeners.Tcp`: one `Tcp/TcpListenerHost` per entry, each served by exactly one `TcpEndpoint`.
+- The management listener (`Management.Hostname`, `Port` 9000, `Ssl`; `SwitchboardDaemon.ManagementWebserver`)
+  carries the management API under `Management.BasePath`, the management OpenAPI document, the gateway OpenAPI
+  document, and Swagger UI. None of these paths are reserved on gateway listeners. A legacy `Webserver` section is
+  read as the management bind settings with a deprecation warning (`ApplyLegacyWebserver`).
+- `/_sb/health` and `/_sb/ready` answer on every HTTP listener and on the management listener. ACME HTTP-01
+  challenges are answered on every plain-HTTP listener before routing.
+- `ListenerValidator` rules, each with its own code: `ListenerIdRequired`, `ListenerIdInvalid`,
+  `ListenerIdDuplicate`, `ListenerPortInvalid`, `ListenerAddressConflict`, `ManagementPortInvalid`,
+  `ManagementPortConflict` (the management port cannot be a gateway port), `HttpListenersRequired` (endpoints exist
+  but `Listeners.Http` is empty: startup stops with a message pointing at `V6_TO_V7_MIGRATION.md`), and the
+  warnings `ListenerWithoutEndpoints`, `EndpointListenerNotFound`, and `EndpointListenersNotFound`.
+- `ListenerPortInUse` (startup only, `SwitchboardDaemon.CheckPortsNotInUse` after validation and before any bind):
+  `Settings/ListenerPortProbe` connects to each HTTP, TCP, and management listener's address on its port (127.0.0.1
+  and ::1 for a wildcard or `localhost`); an answer is another process, reported as a bind-style
+  `ListenerConfigurationException` naming the listener. macOS and Windows would let a specific address bind beside
+  a wildcard one.
+- Listeners are read at startup; a change needs a restart. `PUT /settings` accepts listener changes (saved for the
+  next start; `Ssl.PfxCertificatePassword` is masked in `GET /settings` and kept by listener `Id`). The listener
+  API (`ManagementService.Listeners.cs`, `/listeners`) describes what is bound now.
+- Renames (L4.4c): `PUT /settings` `ListenerRenames` changes stored endpoint and TCP endpoint references in one
+  transaction (`IDatabaseDriver.RenameListenerReferencesAsync`), then records the rename in the daemon's
+  `ListenerAliasMap` (`SwitchboardDaemon.ListenerAliases`, shared with `GatewayService` and `TcpProxyService`): the
+  running listener answers to its new Id too (`RequestFacts.ListenerAlias` in `RouteMatcher`, alias lookup in
+  `TcpProxyService.FindEndpoint` and its drain sweep) until a restart binds it under the new Id. `ListenerId` in
+  facts, history, telemetry, and analytics stays the running Id. Settings-file endpoints and TCP endpoints that name
+  the listener are renamed in the file in the same write (`SettingsFileComposer`); the `409`
+  `ListenerRenameSettingsFileReference` remains only without a settings file on disk. `DescribeListeners` resolves a
+  configured Id to its running listener through `ListenerAliasMap.RunningIdFor` (`ListenerInfo.RenamedFrom`, `Bound`
+  from the running listener), and `GET /listeners/{id}/references?to=` reports `RenameConflicts` for the dashboard hint.
+
 ### Policies (`Switchboard.Core/Policies`, namespace `Switchboard.Core.Policies`)
 
 v6 request policies. The source files are the spec; `POLICIES.md` at the repo root documents every field.
@@ -116,7 +200,8 @@ v6 request policies. The source files are the spec; `POLICIES.md` at the repo ro
 - Endpoint policy surface: `IEndpointPolicies` (implemented by `ApiEndpoint` and `ApiEndpointConfig`):
   `Hosts`, `MatchConditions`, `HeaderRules`, `RateLimit`, `Cors` (null inherits `SwitchboardSettings.Cors`),
   `Affinity`, `Authentication` (`ApiKey`, `Jwt`, `InvokeCallback`), `IpFilter`, `Maintenance`, `RetryPolicy`,
-  `Timeouts`, `Compression`, `Cache`, `PinningRules`. Origin surface: `IOriginPolicies` (`HealthCheckRules`, `Connection`).
+  `Timeouts`, `Compression`, `Cache`, `PinningRules`, `History` (null inherits; resolved by
+  `HistoryPolicyResolver.Resolve(endpoint, listenerDefault)`). Origin surface: `IOriginPolicies` (`HealthCheckRules`, `Connection`).
 - Copying between runtime and config objects goes through `PolicyCloner`; persistence serializes the whole
   set through `EndpointPolicySet` / `OriginPolicySet` into one `policies_json` column. `Credential.ApiKeyEndpoints`
   is stored in `api_key_endpoints`. A new policy field therefore needs no new DB column, only the model,
@@ -128,7 +213,20 @@ v6 request policies. The source files are the spec; `POLICIES.md` at the repo ro
   `OriginHttpClientCache` (pooled `SocketsHttpHandler` per origin, no redirects, no cookies), `AffinityCookieCodec`.
   `OriginTls` applies origin `Connection.Tls` (validation, private CA, server name, client certificate) to the
   proxy handler, the health check handler, and WebSocket tunnels; `ServerName` is also sent as `Host`, because
-  the handler takes SNI from the Host header. `ClientBodyContent` enforces endpoint `MaxRequestBodySize` (a `long`;
+  the handler takes SNI from the Host header. When the origin `Host` differs (a request `HeaderRules` Host rule,
+  else endpoint `PreserveHost`; `GatewayService.OriginHostOverride`, also used by WebSocket tunnels) and does not
+  name the origin's own server (`OriginTls.HostNamesServer`; when it does, the default pool is used, HTTP/3
+  included), an https origin goes through `OriginHttpClientCache.GetOwnTls`: a separate pool whose
+  `ConnectCallback` does the TLS handshake with the origin's own name (`OriginTls.ServerName`) and returns the
+  `SslStream`, which the handler uses as is for the `https` URI (so HTTP/2 sends `:scheme https`; ALPN decides h2
+  or http/1.1; the handler pools per `Host`). HTTP/3 becomes HTTP/2 there (`OriginProtocolSelector.FitOwnTls`;
+  .NET makes QUIC connections with no callback and takes their SNI and `:authority` from `Host`), counted in
+  `switchboard_origin_http3_downgrades_total` with a warning at most hourly per origin. Test origin: `SchemeEchoHttp2Origin`.
+  The default pool's `ConnectCallback` also makes the TLS connection for https requests (same options, server name
+  from `SslOptions.TargetHost`, else the `Host` header, else the URI; ALPN as the handler would), so analytics times
+  `originTls` (`OriginConnectObserver`); `Analytics/OriginQueueTimeListener` reads .NET's
+  `http.client.request.time_in_queue` for the request named in its `AsyncLocal` around `SendAsync` and adds it to
+  `originPoolWait`. `ClientBodyContent` enforces endpoint `MaxRequestBodySize` (a `long`;
   0 is no limit) on streamed bodies (`RequestBodyTooLargeException`; the gateway answers 413, `RESOURCE_EXHAUSTED`
   on gRPC); with a known length it sends `Content-Length`, and `OnStarted`/`OnCompleted` pause and restart the
   response headers timer around a streamed upload (not gRPC).
@@ -140,11 +238,21 @@ v6 request policies. The source files are the spec; `POLICIES.md` at the repo ro
   trust, so the mutual TLS origin is a small `SslStream` server. HTTP/3 cases skip without QUIC (macOS); run them
   on Linux with libmsquic (the SDK image plus `apt-get install libmsquic` from packages.microsoft.com).
 - `RequestFacts` is the per-request view (resolved client IP, peer IP, scheme, host, port, headers, query,
-  cookies, route parameters, endpoint, origin, identity) used by templates, key sources, and conditions.
+  cookies, route parameters, endpoint, origin, identity, listener ID) used by templates (`{listener}`), key sources,
+  and conditions.
 - `PolicyValidator` validates endpoint, origin, and global policies (management API `400`, `/config/validate`
   codes `InvalidEndpointPolicy` / `InvalidOriginPolicy`, warnings at startup and reload). Numeric fields are
   clamped in their setters, not validated.
 - `UpgradeTunnel` implements the WebSocket tunnel (raw HTTP/1.1 upgrade relay).
+- Request history: the gateway calls `RequestHistoryCaptureService.Submit(context, listenerDefault)` in
+  `DefaultRoute`'s finally block, with the request's `HttpListenerSettings.History` as the listener default, and
+  records `ListenerId` (`request_history.listener_id`, filter `listener`). It decides with `HistoryPolicyResolver.Decide` (sampling, errors kept) and
+  queues the record on a bounded channel (`RequestHistory.QueueCapacity`) read by one background writer; a
+  full queue drops the record. The writer takes up to `BatchSize` records (waiting up to `BatchMaxWaitMs`),
+  reads endpoint and origin configs once per batch (`ConfigLookup`), and stores them with
+  `IRequestHistoryMethods.CreateManyAsync` (`IDatabaseDriver.InsertRequestHistoryBatchAsync`: one transaction;
+  SQLite reuses one prepared statement, PostgreSQL sends an `NpgsqlBatch`); a failed batch is retried per record. `FlushAsync` waits for the queue to drain (tests). `EndCaptureAsync` still
+  writes directly. Outcomes go to `switchboard_history_records_total`.
 - Large bodies (v6.0.1): `Constants.BufferedBodyLimit` (1 MiB). `GatewayService.IsStreamedRequestBody` is true for
   gRPC, chunked uploads, and a declared `Content-Length` over the limit, unless the body was already read
   (`IsRequestBodyBuffered` inspects Watson's private `_DataAsBytes`, since reading `DataAsBytes` would read the
@@ -194,6 +302,36 @@ the repo root documents it end to end.
   is set. `InvalidateAfterUnsafeRequestAsync` runs before the response is sent.
 - Management: `ManagementService.Cache.cs` (`GET /cache`, `POST /cache/purge`).
 
+### Shared state (`Switchboard.Core/SharedState`, namespace `Switchboard.Core.SharedState`)
+
+v7 state shared between instances; the store is global `SwitchboardSettings.SharedState` (`Memory`, `PepperX`,
+or `Redis`; PepperX is reached over RESP), created once at startup by `SharedStateBootstrap.Start` (wired in
+`SwitchboardDaemon`), which sets `GatewayService.SharedRateLimiter` and `GatewayService.LearnedAffinity`.
+
+- `ISharedStateStore`: get, set with TTL, set-if-absent with TTL, increment with TTL, delete; failures throw
+  `SharedStateStoreException` (never carries keys). `MemorySharedStateStore` (injectable clock, entry cap),
+  `RedisSharedStateStore` (Redis and PepperX; increment is one `MULTI` of `SET NX PX` plus `INCRBY`, since PepperX
+  has no scripting), `InstrumentedSharedStateStore` (spans `{store} sharedstate.{op}`, counter, histogram).
+  `Caching/RedisConnection` is the multiplexer code shared with `RedisResponseCacheStore`.
+- `SharedStateKeys`: `rl|{endpoint}|{windowSeconds}|{digest}|{windowIndex}` and `aff|{endpoint}|{digest}`; client values only as
+  truncated SHA-256 digests. Never log keys or learned values.
+- `SharedRateLimiter`: `RateLimit.Scope = Shared`; sliding window counter (epoch-aligned windows, rejected
+  requests decremented back, `Burst` ignored). On a store failure, `OnStoreFailure` (`LocalFallback` uses the
+  per-instance `RateLimiter`; `FailOpen` returns `RateLimitDecision.Enforced = false`, so no headers), and the store
+  is skipped for `RetryAfterFailureMs`. A timed-out increment already sent can still run later (over-count, strict
+  only, until the window's counter expires); this is documented (S1.5, POLICIES.md "Shared scope") rather than
+  prevented: there are no retries, so an idempotency marker would not help, and PepperX has no scripting.
+- `LearnedAffinityService`: `Affinity.LearnFromResponseHeader`. Lookup before `FindOriginServer` (step 0b in
+  `OriginSelector`, after pinning), `OnSelectedAsync` after the first selection (hit refreshes the TTL, an
+  unavailable origin deletes the entry), `LearnAsync` in `ProxyRequest` before the response headers are set,
+  `ForgetAsync` after a proxied `DELETE`. Store failures are misses.
+- `SharedStateValidator`: `/config/validate` warning `SharedStateNotShared` (and a startup warning) for shared
+  limits or learned affinity on the `Memory` store; `StoreWarnings` (startup only) for a PepperX `Password`, which
+  PepperX does not check (it has no authentication and no TLS on RESP).
+- Tests: `V7SharedStateSuites` (`.cs` unit, `.Integration.cs`, `.Stores.cs` live against Docker through
+  `CacheStoreFixture`, and `V7Int_SharedStatePepperX` against a running PepperX named by
+  `SWITCHBOARD_TEST_PEPPERX=host:port`, skipped when unset), `Harness/FaultySharedStateStore`.
+
 ### Automatic TLS (`Switchboard.Core/Acme`, namespace `Switchboard.Core.Acme`)
 
 In-house RFC 8555 client for `SwitchboardSettings.Acme` (`AcmeSettings`), created once at startup.
@@ -203,41 +341,89 @@ In-house RFC 8555 client for `SwitchboardSettings.Acme` (`AcmeSettings`), create
 - `IAcmeChallengeProvider` (only `HttpChallengeProvider` today; DNS-01 would be another one). Pending
   challenges live in memory and in `AcmeStore`, so any instance sharing the database can answer them.
 - `AcmeChallengeListener`: a second Watson server on `HttpChallengePort` that answers
-  `/.well-known/acme-challenge/{token}` and redirects the rest to HTTPS (or 404).
+  `/.well-known/acme-challenge/{token}` and redirects the rest to HTTPS (or 404). Not started when a plain-HTTP
+  listener (gateway or management) already uses that port: every plain-HTTP listener answers challenges in
+  pre-routing (`AcmeChallengeListener.TryAnswerChallengeAsync`).
 - `AcmeStore`: the `acme_records` table (`AcmeRecord`), values encrypted with the `TokenCipher`.
 - `AcmeCertificateService`: desired names (`HostNames` + endpoint hosts, wildcards/IPs/single labels skipped), placeholder
   certificate until issuance, the renewal loop (`RenewalDue`), and `Apply`, which assigns
-  `Webserver.Ssl.SslCertificate` and `SslCertificateChain` (the PEM chain's intermediates, a new collection each
-  time) back to back. Watson reads both per handshake, so they hot-swap.
+  `SslCertificate` and `SslCertificateChain` (the PEM chain's intermediates, a new collection each time) back to
+  back on every target (`SelectTargets`: each HTTP listener with `Ssl.Enable` and no `PfxCertificateFile`, and
+  `Management.Ssl` on the same terms). Watson reads both per handshake, so they hot-swap.
 - Management: `ManagementService.Acme.cs` (`GET /acme`, `POST /acme/renew`). Tests: `V6AcmeSuites` (unit, plus
   integration against Pebble in Docker via `Harness/PebbleFixture`; skipped without Docker or with
   `SWITCHBOARD_SKIP_DOCKER_TESTS=1`).
 
 ### Configuration
 
-Settings are configured via JSON files (typically `sb.json`) or programmatically via `SwitchboardSettings`. Key configuration areas:
+Settings are configured via JSON files (typically `sb.json`) or programmatically via `SwitchboardSettings`.
+
+Settings-file resources: the file is the source of truth for the origins, endpoints (with routes, mappings, and
+rewrites), TCP endpoints, and blocked headers it defines. `SettingsImportService.ImportAsync` runs at every start
+(not on the database-polling reload, which never re-reads the file): it creates missing rows, updates rows whose
+stored copy differs (compared field by field through `PolicyCloner.JsonOptions`; child rows replaced; GUID, created
+time, and origin drain state kept) with a warning naming the fields, then records the file's rows in the
+`settings_file` column (`MarkSettingsFileAsync` on the four clients, `IDatabaseDriver.MarkSettingsFileRowsAsync`)
+and warns about rows that lost the mark (kept as API-managed). The runtime baseline and the `409` refusals come
+from `ConfigurationReloadService.IsSettingsFile*` (this instance's file), not from the column. A settings save
+(`PUT /settings`, `ManagementService.PersistSettings`) never writes the live merged lists: `SettingsFileComposer`
+writes the settings the save owns and copies `Origins`, `Endpoints`, `TcpEndpoints`, and `BlockedHeaders` from the
+file on disk as they are (absent stays absent), applying `ListenerRenames` to the references inside them in the same
+write. Every new path that writes the settings file must go through it. `Logging.LogFilename` stays as configured
+(`LoggingSettings.ResolveLogFilename` joins the directory for the logger; `RepairLogFilename` collapses copies of the
+directory that pre-fix saves prepended). Tests: `SettingsImport` (unit), `V7Int_SettingsSync` (restart, drain,
+removal, two instances on one database, a settings save leaving the file's resources alone; `SettingsFileFixture`
+gives a harness a settings file on disk), and `V7Unit_ListenerRename` (`ComposeSettingsFile`).
+
+Key configuration areas:
 
 - **Endpoints**: API route definitions with authentication groups and URL rewriting
 - **Origins**: Backend server definitions with health check and rate limiting parameters
-- **Webserver**: Watson `WebserverSettings`: SSL/mTLS, `Protocols` (HTTP/2, HTTP/3), headers, and access control
+- **Listeners** (`Settings/ListenersSettings.cs`): `Http` (`HttpListenerSettings`: Watson `WebserverSettings` plus
+  `Id`; SSL/mTLS, `Protocols`, headers, access control per listener; `IO.EnableKeepAlive` defaults to true, set in
+  the constructors, and `IO` is redeclared with `JsonObjectCreationHandling.Populate` so JSON fills the existing
+  object and an explicit false survives; `BuildManagementWebserverSettings` sets it true unless a legacy `Webserver`
+  section is present), `Tcp` (`TcpListenerSettings`, served by
+  `Tcp/TcpListenerHost`), `Http[].History` (listener history default), `Tcp[].History` (listener connection log
+  default); restart required. `ShutdownTimeoutMs` is a deprecated nullable alias applied to
+  `Shutdown.DrainTimeoutMs` by `SwitchboardSettings.ApplyLegacyShutdownTimeout()`
+- **Shutdown** (`Settings/ShutdownSettings.cs`): `ReadinessGraceMs` (0), `DrainTimeoutMs` (10000); applies
+  immediately
+- **TcpEndpoints**: TCP endpoints (`TcpEndpoint`); see TCP proxy below
+- **TcpSessionHistory** (`Settings/TcpSessionHistorySettings.cs`): `Enable` (true), `RetentionDays` (7, 0-3650);
+  applies immediately (runtime-editable in `PUT /settings`)
+- **Management**: the management API and its listener (`Hostname` `*`, `Port` 9000, `Ssl`); the deprecated
+  `Webserver` section is applied to it by `SwitchboardSettings.ApplyLegacyWebserver()` (fields `Management` sets win)
 - **Logging**: Syslog and file logging configuration
 - **Forwarding**: Trusted proxies and `X-Forwarded-*` handling
 - **Cors**: Global default CORS policy (disabled by default)
 - **ErrorResponses**: Body templates for responses Switchboard generates
 - **AffinityCookieSecret**: HMAC secret for affinity cookies (masked by the management API)
+- **SharedState**: shared state store (`Memory` with `MemoryMaxEntries`, or `PepperX`/`Redis` with `Endpoint`,
+  `Password`, `Database`, `KeyPrefix`, `TimeoutMs`); restart required
 - **ResponseCache**: response cache store (`Memory` with `MemoryMaxBytes`, `PepperX` with `Url`, `Container`,
   `TimeoutMs`, or `Redis` with `Endpoint`, `Password`, `Database`, `KeyPrefix`, `TimeoutMs`); restart required
 - **Acme**: automatic TLS (`Enable`, `DirectoryUrl`, `AcceptTermsOfService`, `HostNames`, ...); restart required
+- **RequestHistory**: capture switches and body limits, `RetentionDays`, `MaxRecords`, `CleanupIntervalSeconds`,
+  `QueueCapacity`, `BatchSize`, `BatchMaxWaitMs`
+- **ManagementHistory** (`Settings/ManagementHistorySettings.cs`): management API call history; applies immediately
+- **Analytics** (`Settings/AnalyticsSettings.cs`): `Enable` (true), `InstanceId`, `FlushIntervalSeconds`,
+  `SampleIntervalSeconds`, the four tier retentions, `MaxSeries`, `RecorderStripes`, `ExcludePaths`, slow request
+  settings, `CaptureClients`, `LargeBodyThresholdBytes`. `InstanceId` and `RecorderStripes` need a restart; the
+  rest apply immediately
 
 ### Load Balancing
 
-Origin selection is a layered pipeline in `OriginSelector.SelectOrigin` (pinning rules → canary header →
+Origin selection is a layered pipeline in `OriginSelector.SelectOrigin` (pinning rules → learned affinity → canary header →
 availability/ejection → priority tier → affinity cookie → sticky affinity via weighted rendezvous hashing
 (`RendezvousHasher`) → mode), invoked by `GatewayService.FindOriginServer`. It returns an `OriginSelection`
 (origin, `SelectionReasonEnum`, matched pinning rule, `Rejected` for a `Reject` pinning fallback). The `LoadBalancingMode` enum has
 `RoundRobin`, `Random`, `LeastConnections`, `PowerOfTwoChoices`, `Weighted`, and `LatencyBased`. Weight and
 priority are per endpoint-origin mapping; sticky/affinity/pinning/retry/timeouts are per endpoint; slow-start/ejection/connection settings are per origin.
-Passive ejection and EWMA latency are recorded in `GatewayService.RecordProxyOutcome`; retries/failover
+Passive ejection and EWMA latency are recorded in `GatewayService.RecordProxyOutcome` (TCP:
+`TcpOriginSelector.RecordConnectResult`); the ejection state changes live in `PassiveEjection` (called under the
+state owner's `Lock`): ejection with backoff (`MaxEjectionDurationMs`, `EjectionBackoffWindowMs`), and early return,
+which `HealthCheckService` triggers after `HealthyThreshold` passing checks begun after the ejection (K1); retries/failover
 (with `RetryPolicy` backoff, `Retry-After`, and the `RetryBudget`) live in `DefaultRoute`. New DB columns require the three-location change in each of the two drivers (SQLite and PostgreSQL) plus a guarded
 `ALTER TABLE` startup migration. See `LOAD_BALANCING.md` for the full design.
 
@@ -248,9 +434,202 @@ Automatic health monitoring of origin servers with configurable:
 - Healthy/unhealthy thresholds
 - `HealthCheckRules`: expected status codes (disables redirect following), body match, headers, `Host`, port, timeout
 
-Switchboard's own liveness: `GET`/`HEAD /_sb/health` (`Constants.LivenessPath`), registered by `SwitchboardDaemon`
-before the management routes, answered whatever `Management.Enable` is, never proxied. At startup the daemon writes
-`LivenessUrl` to the file in `SWITCHBOARD_HEALTHCHECK_FILE` (the Docker image sets it; its HEALTHCHECK reads it).
+### Origin Type, HealthFrom, and Labels (v7)
+
+- `OriginServer.Type` (`OriginTypeEnum`: `Http` default, `Tcp`). HTTP endpoints select only `Http` origins
+  (`OriginSelector` skips the rest). A `Tcp` origin's check is a TCP connect (`HealthCheckService.ProbeTcpAsync`,
+  `HealthCheckRules.TimeoutMs` only). Endpoint/origin type rules live in `Policies/OriginValidator`
+  (`CheckEndpointOrigin`, with `HttpEndpointRequiresHttpOrigin` and `TcpEndpointRequiresTcpOrigin` codes), used by
+  the management API, `/config/validate`, and `ConfigurationReloadService.FindPolicyProblems`.
+- `OriginServer.HealthFrom`: a follower runs no check. `OriginStateResolver.Resolve` (called by
+  `HealthCheckService.Reconcile` on start and every reload) sets the internal `HealthSource`; read health,
+  ejection, and drain state through `origin.StateOwner` (the source, or the origin itself). Passive ejection in
+  `GatewayService.RecordProxyOutcome` uses the owner; EWMA stays per origin. One level only.
+- `OriginServer.Labels`: at most 4, validated by `OriginValidator.ValidateLabels`, stored in the `origin_labels`
+  child table (`IDatabaseDriver.ReadOriginLabelsAsync`/`ReplaceOriginLabelsAsync`, loaded by
+  `OriginServerMethods`). `SwitchboardTelemetry` adds them to origin, lb, and failover metrics and spans via
+  `OriginLabelIndex` (looked up by origin identifier from the settings).
+- Tests: `Test.Shared/Suites/V7OriginSuites.cs` (`V7Unit_Origins`, `V7Int_Origins`).
+
+Switchboard's own liveness: `GET`/`HEAD /_sb/health` (`Constants.LivenessPath`, `SwitchboardDaemon.LivenessRouteAsync`),
+registered on every listener (gateway and management) before other routes, never proxied. Readiness:
+`GET`/`HEAD /_sb/ready` (`Constants.ReadinessPath`, `InstanceReadiness.RouteAsync`), registered the same way, `503`
+while starting, drained, or shutting down. At startup the daemon
+writes `LivenessUrl` of the management listener (or the first gateway listener when management is off) to the file in
+`SWITCHBOARD_HEALTHCHECK_FILE` (the Docker image sets it; its HEALTHCHECK reads it).
+
+### Origin draining and DNS expansion (v7)
+
+- Drain: `OriginServer.ApplyDrain` (internal) sets `Draining`/`DrainStartedUtc`; `IsDraining`/`DrainSource` look at
+  the origin, its `Parent`, its `StateOwner`, and their parents. `OriginSelector.IsAvailable` skips draining
+  origins, so sticky hashing and pinning rules never reach them (a `Reject` pinning rule answers 503). Learned
+  affinity and the affinity cookie use `IsAvailableForPin` instead (D23): a draining origin stays available to an
+  existing pin until the endpoint's `Affinity.DrainTimeoutMs` from `DrainSource.DrainStartedUtc`. The gateway never
+  issues a cookie or learns a value for a draining origin. `OriginDrainStatus.AffinityPinsUntilUtc` (from the
+  endpoints) holds `Idle` false until then.
+  Stored in `origin_servers.draining`/`drain_started_utc`; `ConfigurationReloadService` applies the stored
+  state to every runtime origin (settings-file ones too) and logs changes (`LogDrainChange`). Routes live in
+  `ManagementService.Drain.cs` (`{guid}` accepts a GUID or identifier; drain and undrain use
+  `RequireAdminAsync`); the response is `OriginDrainStatus`. The TCP proxy reports connections through
+  `OriginServer.TcpConnectionOpened`/`TcpConnectionClosed`, which feed `OriginDrainStatus.TcpConnections`.
+- DNS expansion: `OriginAddressExpansionService` (`SwitchboardDaemon.OriginExpansion`, resolver
+  `IOriginAddressResolver`) keeps `OriginServer.Instances` for origins with `Connection.ExpandAddresses`. An
+  instance (`CreateInstance`) copies the parent's settings, has `Parent` and `Address`, and its own state and
+  identifier (`origin@address`). `OriginSelector` expands an origin's binding into one binding per instance;
+  `HealthCheckService.Reconcile` checks instances instead of the parent (HTTP pinned with
+  `OriginHttpClientCache.PinAddress`, TCP to the address); `OriginStateResolver.ResolveInstances` pairs
+  `HealthFrom` instances by address; `OriginHttpClientCache` pins each instance's pool to its address
+  (`ConnectCallback`), and `UpgradeTunnel` uses `TunnelOptions.ConnectAddress`. Telemetry gauges iterate
+  instances in place of expanded parents. Instances are never stored.
+- Tests: `V7DrainSuites.cs` (`V7Unit_Drain`, `V7Int_Drain`) and `V7DnsExpansionSuites.cs`
+  (`V7Unit_DnsExpansion`, `V7Int_DnsExpansion`, which serves one host name on 127.0.0.1 and ::1).
+
+### TCP proxy (`Switchboard.Core/Tcp`, v7)
+
+Layer 4 relay from `Listeners.Tcp` to origins of `Type` `Tcp`, one `TcpEndpoint` per TCP listener.
+
+- `TcpEndpoint` (runtime, `SwitchboardSettings.TcpEndpoints`) and `Models/TcpEndpointConfig` (API and storage):
+  `Listener`, `OriginServers` (identifiers), `LoadBalancing` (`RoundRobin`, `Random`, `LeastConnections` only),
+  `ConnectTimeoutMs`, `IdleTimeoutMs`, `MaxConnectionLifetimeMs`, `DrainTimeoutMs`, `IpFilter`, `ProxyProtocol`
+  (`TcpProxyProtocolEnum`: `None`, `V2`). Stored in `tcp_endpoints` with typed child tables
+  `tcp_endpoint_origins` and `tcp_endpoint_cidrs` (no JSON, no FK to `origin_servers`;
+  `IDatabaseDriver.ReadTcpEndpointListsAsync`/`ReplaceTcpEndpointListsAsync`), unique index on `listener_id`.
+  Client: `SwitchboardClient.TcpEndpoints` (`ITcpEndpointMethods`, paging in SQL through `EnumerationTable`).
+  `ConfigurationReloadService` reloads them (settings-file endpoints are the baseline, like HTTP endpoints);
+  `SettingsImportService.ImportTcpEndpointAsync` syncs the settings file to the database (see Configuration).
+- `Policies/TcpEndpointValidator`: one code per rule (`TcpEndpointListenerNotFound`, `TcpEndpointListenerNotTcp`,
+  `TcpEndpointListenerInUse`, `TcpEndpointOriginNotFound`, `TcpEndpointLoadBalancingUnsupported`,
+  `TcpEndpointIpFilterInvalid`, ...); origin types through `OriginValidator.CheckEndpointOrigin`. Used by the
+  API, `/config/validate`, and startup warnings. Deleting an origin in use is `409 OriginInUseByTcpEndpoint`.
+- `TcpListenerHost`: one `Socket` listener per `Listeners.Tcp` entry (backlog, `MaxConnections` excess closed and
+  counted, keepalive, `NoDelay`). An `IListenerHost` registered in `SwitchboardDaemon.Drainables`: `StopAccepting`
+  closes the socket and calls `TcpProxyService.DrainListener`, so graceful shutdown and the listener API cover it.
+  A bind failure is a `ListenerConfigurationException` naming the listener.
+- `TcpProxyService` (`SwitchboardDaemon.TcpProxy`): finds the endpoint for a listener, applies `IpFilter`
+  (`IpAddressMatcher`) before origin choice, selects with `TcpOriginSelector` (skips unhealthy, ejected, and
+  draining origins through `StateOwner`; expands DNS instances; `LeastConnections` by
+  `OriginServer.TcpConnections`), connects with `ConnectTimeoutMs` and fails over, records passive ejection on
+  the owner. `OriginServer.TcpConnectionOpened` is called before connect, so `MaxParallelRequests` is a hard cap
+  on open connections (given back on failure). A 200 ms sweep applies idle and lifetime limits and drains
+  (endpoint deleted or moved, origin removed or draining from `DrainStartedUtc`, listener stopped, capped by
+  `Shutdown.DrainTimeoutMs`). `TcpEndpointStatus` reports per-endpoint counts.
+- Relay (`TcpProxyService.RelayAsync`, state in `TcpProxyConnection`): one pump per direction with `ArrayPool`
+  buffers. A FIN on one side shuts down sending on the other socket and the opposite direction continues; a
+  reset or error resets both (linger 0). Connect results go to `TcpOriginSelector.RecordConnectResult`.
+- `ProxyProtocolV2`: binary PROXY v2 header (`PROXY`, `TCP4`/`TCP6`) plus TLV `0xE0` with the listener Id.
+- Close reasons (`Models/Analytics/TcpCloseReasonEnum`, 15 values, and `TcpOutcomeEnum` groups through
+  `TcpCloseReasons.ToOutcome`): the relay classifies each pump (`TcpPumpResultEnum`; `ClassifyPump`), the side whose
+  FIN was read first (`TcpProxyConnection.NoteFin`, recorded before the FIN is passed on) decides `ClientFin` or
+  `OriginFin`, and a close the proxy asks for keeps its reason (`RequestClose(reason)`: idle, lifetime, drain
+  `DrainReason`, `ShutDown`). Sockets close with RST unless the outcome is `Clean` or `Drained`: a drain or shutdown
+  closes gracefully (`TcpProxyConnection.CloseGracefullyAsync`: send FIN, read and discard until the peer's FIN, reset
+  a side still open after `TcpProxyService.GracefulCloseTimeoutMs`, 1000 ms). Dial phases (`TcpDialAttempt`:
+  DNS, TCP connect; then the PROXY header) and `ConnectAttempts` are kept on the connection.
+- `Telemetry/TcpTelemetry`: `switchboard_tcp_connections_total` (`outcome`, once per accepted connection when its
+  fate is decided at accept; closes only on the duration histogram by `reason`), `switchboard_tcp_active_connections`,
+  `switchboard_tcp_connection_duration_seconds` (`reason` = `TcpCloseReasons.LabelOf`: `client_fin` ...
+  `shut_down`), `switchboard_tcp_connect_duration_seconds` (`outcome` `connected` or a dial failure label),
+  `switchboard_tcp_bytes_total` and `switchboard_tcp_connection_bytes` (`direction`; the latter has power-of-two
+  buckets, `SwitchboardTelemetry.ConnectionBytesHistogramNames`), `switchboard_tcp_connect_failures_total`
+  (`reason`), `switchboard_tcp_failovers_total` (`from_origin`, `to_origin`), with origin labels; accept and
+  connect spans. The client address goes into logs and spans only when `RequestHistory.Enable` is true.
+- TCP session history (F11; contract in `ANALYTICS.md`): `TcpProxyService.HandleAsync` submits one
+  `TcpSessionRecord` per connection (rejections and dial failures too) to `TcpSessionCaptureService`
+  (`TcpProxyService.Sessions`; bounded queue and batched writer using the `RequestHistory` batch settings,
+  retention cleanup from `TcpSessionHistory.RetentionDays`, `Enabled` is the live `TcpSessionHistory.Enable`).
+  Stored in `tcp_session_history` (`IDatabaseDriver.InsertTcpSessionBatchAsync`, enumeration through
+  `EnumerationTable` with the filters in `DatabaseDriverBase`), read through `SwitchboardClient.TcpSessions`.
+  Routes in `ManagementService.TcpSessions.cs` (`/tcp-sessions`, `{id}` GUID or numeric Id, `stats`,
+  `timeseries` via `TcpSessionTimeSeriesAggregator`, `cleanup`, and `active`, paged in memory from
+  `TcpProxyService.ActiveSessions()`). Nullable record fields are always serialized (`JsonIgnoreCondition.Never`).
+- SNI (`Listeners.Tcp[].CaptureSni`, default true): the client-to-origin pump shows its first reads to
+  `TlsSniCapture` (a read-only copy; at most `MaxBytes` 16389 within `TimeoutMs` 250 of accept), which runs
+  `TlsClientHelloParser.TryReadServerName`. Nothing is held back or changed, so server-first protocols are not
+  delayed.
+- Connection log volume (H2.4): `TcpEndpoint.History` (stored in `tcp_endpoints.history_enabled`,
+  `history_sample_rate`, `history_always_record_errors`, all NULL to inherit), then `TcpListenerSettings.History`,
+  resolved by `HistoryPolicyResolver.Resolve` in `TcpProxyService`. One roll per connection decides the
+  open and close Info lines and the TCP session row (`Decide(policy, error, roll)`); every outcome other than
+  `Clean` counts as an error (`TcpCloseReasons.IsError`), so `AlwaysRecordErrors` keeps it. Counters `ConnectionLogsWritten`, `ConnectionLogsSampledOut`, `ConnectionLogsDisabled`.
+  Tests: `V7TcpHistorySuites.cs` (`V7Unit_TcpHistory`, `V7Int_TcpHistory`).
+- Management: `ManagementService.TcpEndpoints.cs` (`/tcp-endpoints` CRUD and enumerate, `/tcp-endpoints/status`;
+  admin only, `{id}` accepts a GUID or identifier). `OriginServerHealthStatus.TcpConnections`.
+- Tests: `V7TcpSuites.cs` (`V7Unit_Tcp`) and `V7TcpSuites.Integration.cs` (`V7Int_Tcp`, real sockets through
+  `Harness/TcpProxyHarness` and `Harness/TcpTestOrigin`); `V7TcpSessionSuites.cs` (`V7Unit_TcpSessions`: the
+  ClientHello parser on real captures, `Harness/HelloCaptureStream`, mappings, storage) and
+  `V7TcpSessionSuites.Integration.cs` (`V7Int_TcpSessions`: every close reason over real sockets, the routes).
+
+### Analytics (`Switchboard.Core/Analytics`, v7)
+
+Built-in analytics for every listener, protocol, endpoint, TCP endpoint, and origin, stored in the configuration
+database. `ANALYTICS.md` at the repo root is the contract (what is recorded, tiers, the REST API, storage sizing);
+`archive/V7_ANALYTICS_PLAN.md` is the finished plan with the F and AN item IDs used in comments.
+
+- Recording: `AnalyticsRecorder` (`SwitchboardDaemon.AnalyticsRecorder`, set on `GatewayService.Analytics` and the
+  TCP proxy) is created even when `Analytics.Enable` is off, so it can be switched on live; off, a record is one
+  volatile read. The gateway notes times and outcomes in `RequestFacts.AnalyticsMarks` (`AnalyticsRequestMarks`, an
+  inline struct) and calls `GatewayService.RecordAnalytics` once per request when it ends; `TcpProxyService`
+  records once per connection. A record lands in a per-series handle keyed by `AnalyticsSeriesKey` (listener,
+  protocol, client HTTP version, endpoint, TCP endpoint, origin, origin protocol, status class and code, response
+  source, close reason) and is added with `Interlocked` to an `AnalyticsStripe` (log-linear `AnalyticsHistogram`
+  buckets plus totals). Past `Analytics.MaxSeries` a new series folds into `(other)`. Connection setup phases
+  (`AnalyticsSetupKey`: DNS, connect, TLS, pool wait; `OriginConnectObserver`, `OriginQueueTimeListener`), named
+  counters (`AnalyticsCounterNames`), dimension counts kept in bounded `AnalyticsSketch`es (hosts, and clients with
+  `Analytics.CaptureClients`), open counts (`AnalyticsOpenTracker`: connections, tunnels, SSE streams, requests in
+  flight), and slow requests (`AnalyticsSlowRequestRing`, capped per minute) are kept beside the series. Nothing on
+  the request path touches the database. `Analytics.ExcludePaths` (`AnalyticsPathFilter`) skips paths.
+- Storage: `AnalyticsFlushService` drains the recorder every `Analytics.FlushIntervalSeconds` (5 to 60, default 15)
+  and at each minute boundary into four tiers (`AnalyticsTiers`: 1, 15, 60, and 360-minute buckets, each with its
+  own retention setting) and writes this instance's open buckets whole, in one transaction, to
+  `analytics_rollups`, `analytics_setup_rollups`, `analytics_counters`, and `analytics_dimension_counts`, with its
+  last flush in `analytics_instances`. The first write to a bucket after a start reads its own stored rows back, so
+  a restart neither drops nor double counts; a failed write retries with the next flush. A janitor deletes buckets
+  past their tier's retention every ten minutes. `AnalyticsGaugeSampler` samples gauges (`AnalyticsGaugeCollector`,
+  `AnalyticsGaugeNames`) every `Analytics.SampleIntervalSeconds` into `analytics_samples`; `Shared` gauges (such as
+  `DatabaseBytes`) are sampled only by the live instance with the lowest identifier. Slow requests go to
+  `analytics_slow_requests`. Table access for both drivers is in `Database/AnalyticsTableAccess.cs`.
+- Instances: each instance writes under `Analytics.InstanceId` (when unset, the machine name and the management
+  port; `ResolveInstanceId`). An instance is alive when it flushed within two of its flush intervals.
+- Reading: `AnalyticsReader` merges every instance's stored buckets with this instance's unwritten records
+  (histograms add bucket by bucket, so a p99 covers every instance); `AnalyticsQueryService` answers the API.
+  Routes in `ManagementService.Analytics.cs`: `GET /analytics/series`, `breakdown`, `histogram`, `gauges`,
+  `catalog`, `live` (this instance's memory only, `AnalyticsLiveRate`), `storage`, and `DELETE /analytics` (reset);
+  `ManagementService.SlowRequests.cs`: `GET /analytics/slow-requests` and `POST /analytics/slow-requests/enumerate`.
+- Storage sizing: `AnalyticsStorageService` measures table groups in short statements (row counts over ranges of
+  about 50,000 rows, sampled row sizes; `Database/StorageTableAccess.cs`), in the background at most every five
+  minutes, and `AnalyticsStorageProjection` builds `GET /analytics/storage` (steady state at the configured
+  retention, warnings, tips) from the last measurement and the live settings. On SQLite without `dbstat` the split
+  over tables is estimated (`Estimated: true`).
+- Self-telemetry: `Telemetry/AnalyticsTelemetry` (recorder series, stored and recorder bytes, flush outcomes).
+- Tests: `V7Unit_Analytics`, `V7Unit_AnalyticsApi`, `V7Unit_AnalyticsCounters`, `V7Unit_AnalyticsGauges`,
+  `V7Unit_Storage`, and the matching `V7Int_*` suites (`V7Int_AnalyticsStorage`, `V7Int_AnalyticsRecordPoints`,
+  `V7Int_Storage`, ...).
+
+### History tables and cleanup
+
+Three history tables, each written by a bounded queue and one batched background writer, so the request path never
+waits on the database:
+
+- `request_history` (`RequestHistoryCaptureService`; `RequestHistory` settings, and the endpoint and listener
+  `HistoryPolicy` for sampling, see Policies above).
+- `tcp_session_history` (`TcpSessionCaptureService`, see TCP proxy above; `TcpSessionHistory` settings).
+- `management_history` (`ManagementHistoryCaptureService`; `ManagementHistory` settings: `Enable`,
+  `RetentionDays`, `ExcludePaths`, `CaptureWriteRequestBodies`, `MaxRequestBodySize`). The management listener
+  submits each finished call; request bodies are masked (`ManagementBodyMasker`). Routes in
+  `ManagementService.ManagementHistory.cs` (`/management-history`, `enumerate`, `stats`, `timeseries`, `breakdown`,
+  `cleanup`, `{id}`).
+
+Cleanup: every history cleanup first runs 60 to 90 seconds after startup (`HistoryCleanupSchedule.FirstDelay`,
+jittered and capped by the interval), then every `RequestHistory.CleanupIntervalSeconds` (management history:
+hourly). Retention deletes and the `cleanup` routes delete in short statements paced by one shared
+`HistoryCleanupPacer` (`Database/`): each statement is sized to take about 75 ms (50 to 5,000 rows, adapting to the
+measured rate), the pacer waits at least twice the statement's time before the next, and starts none while any
+history writer queue (`QueueFill`) is over 25% full (after 10 s it runs one 50-row chunk anyway). The three
+cleanups share the daemon's pacer, so they take turns and the writers sharing the SQLite connection keep writing
+(the driver delete methods take the pacer). `RequestHistory.MaxRecords` is enforced by
+`IRequestHistoryMethods.DeleteOldestBeyondAsync(keep, pacer)`: one indexed read finds the oldest record to
+keep (time, then request ID, on `idx_history_time`) and everything before it is deleted in chunks. On PostgreSQL
+each chunk deletes by `= ANY(ARRAY(...))`. Tests: `V7Unit_History`, `V7Int_History`.
 
 ### Client Disconnects
 
@@ -265,7 +644,8 @@ no retry or failover, no passive-health failure, the origin response disposed. `
 Two independent limits:
 - Per-client token bucket per endpoint (`RateLimit`, `Policies/RateLimiter.cs`), keyed by client IP, header,
   cookie, query, route parameter, identity, or a global key; `429` with `Retry-After` and `RateLimit-*` headers.
-  In-memory, per instance.
+  In-memory, per instance, unless `RateLimit.Scope` is `Shared` (`SharedRateLimiter`, sliding window in the
+  shared state store).
 - Per-origin concurrency (`MaxParallelRequests`, `RateLimitRequestsThreshold`); `429` when exceeded.
 
 ### Authentication/Authorization
@@ -280,16 +660,19 @@ gateway-only (the management API rejects them); credential/user changes through 
 
 ### Request Flow
 
-1. **Request Reception**: Watson webserver receives the request. `GatewayService.BuildFacts()` resolves the
-   client IP, scheme, host, and port with `ClientAddressResolver` (forwarding headers trusted only from
-   `Forwarding.TrustedProxies`)
-2. **OPTIONS**: `GatewayService.OptionsRoute()` handles every OPTIONS request. Management API, `/openapi.json`,
-   and `/swagger` get a permissive preflight. A gateway CORS preflight is answered (204) from the effective
-   `CorsPolicy` (endpoint `Cors` or global `Cors`) when enabled; otherwise an OPTIONS that matches an endpoint
-   OPTIONS route is proxied, else 204 with `Allow` and no CORS headers
-3. **Endpoint Matching**: `RouteMatcher.FindEndpoint(endpoints, method, url, facts)`: host tiers (exact,
+1. **Request Reception**: the `GatewayListener` for one `Listeners.Http` entry receives the request (the
+   management API, `/openapi.json`, and `/swagger` are on the separate management listener and never reach the
+   gateway). Pre-routing answers ACME HTTP-01 challenges on plain-HTTP listeners and buffers non-gRPC HTTP/2 and
+   HTTP/3 bodies. `GatewayService.BuildFacts()` sets `RequestFacts.ListenerId` and resolves the client IP, scheme,
+   host, and port with `ClientAddressResolver` (forwarding headers trusted only from `Forwarding.TrustedProxies`)
+2. **OPTIONS**: `GatewayService.OptionsRoute()` handles every OPTIONS request. A gateway CORS preflight is
+   answered (204) from the effective `CorsPolicy` (endpoint `Cors` or global `Cors`) when enabled; otherwise an
+   OPTIONS that matches an endpoint OPTIONS route is proxied, else 204 with `Allow` and no CORS headers
+3. **Endpoint Matching**: `RouteMatcher.FindEndpoint(endpoints, method, url, facts)`: only endpoints that serve
+   `facts.ListenerId` (`ApiEndpoint.ServesListener`: empty `Listeners` serves every listener), then host tiers (exact,
    wildcard, any; endpoints with `MatchConditions` first within a tier), then path precedence (non-catch-all
-   in configuration order, then the most specific catch-all). No match → 400
+   in configuration order, then the most specific catch-all). No match → 400, or 404 naming `Management.Port` for a
+   path under `Management.BasePath`, `/openapi.json`, or `/swagger...` while management is on (`ManagementPortFor`)
 4. **IP Filter** → 403 `Forbidden`
 5. **Maintenance** → `Maintenance.StatusCode` (default 503) with optional templated body and `Retry-After`
 6. **BlockHttp10** → 505
@@ -318,6 +701,14 @@ gateway-only (the management API rejects them); credential/user changes through 
     `Set-Cookie`, then response `HeaderRules`, then `Compression` (`ResponseCompressor.Decide`; chunked bodies
     through `StreamingCompressor`, never SSE). Streamed responses (chunked, SSE, or unknown length) are relayed as raw bytes, chunk by chunk as each read completes, nothing held back and nothing re-framed. Responses with a `Content-Length` over the buffered limit are relayed as they arrive with that `Content-Length`. Every error Switchboard
     generates goes through `ErrorResponseRenderer` with `SwitchboardSettings.ErrorResponses`
+16. **Recording**: `DefaultRoute`'s finally block records the request metrics (`SwitchboardTelemetry.RecordRequest`,
+    with the listener label), the analytics record (`RecordAnalytics`; `OptionsRoute` also records a rejected CORS
+    preflight), and queues the history record (`RequestHistoryCaptureService.Submit`)
+
+A TCP connection takes a shorter path: `TcpListenerHost` accepts it (closing the excess over `MaxConnections`),
+`TcpProxyService` finds the listener's TCP endpoint, applies its `IpFilter`, selects and dials an origin (with
+failover and the optional PROXY v2 header), relays both directions until a close, then records telemetry,
+analytics, the TCP session row, and the connection log lines.
 
 ### Special Request Types
 
@@ -339,8 +730,9 @@ gateway-only (the management API rejects them); credential/user changes through 
 
 Breaking in v6: gateway routes get no CORS headers unless a `CorsPolicy` is enabled (endpoint `Cors`, else
 global `SwitchboardSettings.Cors`, disabled by default). `SwitchboardDaemon.RemoveDefaultCorsHeaders` strips
-Watson's stock `Access-Control-*` default headers; management API and OpenAPI responses still receive
-`Access-Control-Allow-Origin: *` through a PreRouting hook (`PreRoutingAsync`, which also buffers non-gRPC HTTP/2 and HTTP/3 request bodies).
+Watson's stock `Access-Control-*` default headers; management API and OpenAPI responses (on the management listener)
+still receive `Access-Control-Allow-Origin: *` through its pre-routing hook (`ManagementPreRoutingAsync`, which also
+answers ACME challenges when its TLS is off and buffers request bodies). Unknown paths there are `404`.
 
 ## Coding Standards
 
@@ -453,6 +845,7 @@ Configuration files follow this structure:
         }
       },
       "OriginServers": ["server1", { "Identifier": "server2", "Priority": 1 }],  // strings or mapping objects
+      "Listeners": [],                 // HTTP listener IDs; empty serves every HTTP listener
       // v6 policies (all optional; see POLICIES.md)
       "Hosts": [],
       "MatchConditions": [],
@@ -489,16 +882,23 @@ Configuration files follow this structure:
     }
   ],
   "BlockedHeaders": ["connection", "host"],  // Global blocked headers
-  "Webserver": {
-    "Hostname": "localhost",
-    "Port": 8000,
-    "Ssl": { "Enable": false }
+  "Listeners": {
+    "Http": [ { "Id": "default", "Hostname": "localhost", "Port": 8000, "Ssl": { "Enable": false } } ],
+    "Tcp": []
   },
+  "Shutdown": { "ReadinessGraceMs": 0, "DrainTimeoutMs": 10000 },
+  "Management": { "Enable": true, "Hostname": "localhost", "Port": 9000, "Ssl": { "Enable": false } },
+  // "Webserver" (v6) is deprecated: applied to the Management bind settings with a warning
   "Forwarding": { "TrustedProxies": [] },
   "Cors": { "Enabled": false },
   "ErrorResponses": [],
   "AffinityCookieSecret": null,
-  "ResponseCache": { "Store": "Memory", "MemoryMaxBytes": 67108864 }
+  "ResponseCache": { "Store": "Memory", "MemoryMaxBytes": 67108864 },
+  "SharedState": { "Store": "Memory" },
+  "TcpEndpoints": [],                // { "Identifier", "Listener", "OriginServers", "LoadBalancing", ... }
+  "Analytics": { "Enable": true },
+  "TcpSessionHistory": { "Enable": true, "RetentionDays": 7 },
+  "ManagementHistory": { "Enable": true }
 }
 ```
 

@@ -5,6 +5,7 @@ namespace Switchboard.Core.Database
     using System;
     using System.Collections.Generic;
     using Switchboard.Core.Models;
+    using Switchboard.Core.Models.Analytics;
 
     /// <summary>
     /// Describes how a persisted record type is enumerated in SQL: its table, primary key, creation and name sort
@@ -26,7 +27,7 @@ namespace Switchboard.Core.Database
         internal string PrimaryKey { get; }
 
         /// <summary>
-        /// Whether the primary key is an integer (otherwise a string).
+        /// Whether the primary key is an integer (otherwise a string). TCP session history keys are 64-bit.
         /// </summary>
         internal bool IntegerKey { get; }
 
@@ -68,7 +69,7 @@ namespace Switchboard.Core.Database
             new[] { "name", "description" }, typeof(CredentialEnumerationQuery), r => ((Credential)r).GUID.ToString());
 
         private static readonly EnumerationTable _Origins = new EnumerationTable("origin_servers", "identifier", false, "created_utc", "COALESCE(name, '')",
-            new[] { "identifier", "name", "hostname" }, typeof(EnumerationQuery), r => ((OriginServerConfig)r).Identifier);
+            new[] { "identifier", "name", "hostname" }, typeof(OriginEnumerationQuery), r => ((OriginServerConfig)r).Identifier);
 
         private static readonly EnumerationTable _Endpoints = new EnumerationTable("api_endpoints", "identifier", false, "created_utc", "COALESCE(name, '')",
             new[] { "identifier", "name" }, typeof(EnumerationQuery), r => ((ApiEndpointConfig)r).Identifier);
@@ -87,6 +88,19 @@ namespace Switchboard.Core.Database
 
         private static readonly EnumerationTable _History = new EnumerationTable("request_history", "request_id", false, "timestamp_utc", "request_path",
             new[] { "request_path" }, typeof(RequestHistoryEnumerationQuery), r => ((RequestHistory)r).RequestId.ToString());
+
+        private static readonly EnumerationTable _ManagementHistory = new EnumerationTable("management_history", "id", true, "timestamp_utc", "request_path",
+            new[] { "request_path" }, typeof(ManagementHistoryEnumerationQuery), r => ((ManagementHistoryRecord)r).Id.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+        private static readonly EnumerationTable _TcpEndpoints = new EnumerationTable("tcp_endpoints", "identifier", false, "created_utc", "COALESCE(name, '')",
+            new[] { "identifier", "name", "listener_id" }, typeof(EnumerationQuery), r => ((TcpEndpointConfig)r).Identifier);
+
+        private static readonly EnumerationTable _TcpSessions = new EnumerationTable("tcp_session_history", "id", true, "closed_utc", "COALESCE(client_address, '')",
+            new[] { "client_address", "sni_hostname" }, typeof(TcpSessionEnumerationQuery),
+            r => ((TcpSessionRecord)r).Id.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+        private static readonly EnumerationTable _SlowRequests = new EnumerationTable("analytics_slow_requests", "id", false, "created_utc", "COALESCE(total_ms, 0)",
+            new[] { "path", "endpoint_identifier" }, typeof(SlowRequestEnumerationQuery), r => ((SlowRequest)r).Id.ToString("D"));
 
         #endregion
 
@@ -134,6 +148,10 @@ namespace Switchboard.Core.Database
             if (type == typeof(UrlRewrite)) return _Rewrites;
             if (type == typeof(BlockedHeader)) return _Headers;
             if (type == typeof(RequestHistory)) return _History;
+            if (type == typeof(TcpEndpointConfig)) return _TcpEndpoints;
+            if (type == typeof(ManagementHistoryRecord)) return _ManagementHistory;
+            if (type == typeof(TcpSessionRecord)) return _TcpSessions;
+            if (type == typeof(SlowRequest)) return _SlowRequests;
             throw new NotSupportedException("Type " + type.Name + " cannot be enumerated.");
         }
 
@@ -141,11 +159,12 @@ namespace Switchboard.Core.Database
         /// Convert a decoded continuation token key to the primary key's parameter value.
         /// </summary>
         /// <param name="key">Decoded key.</param>
-        /// <returns>Parameter value, or null when the key is not valid for this table.</returns>
+        /// <returns>Parameter value (an Int32, or an Int64 beyond its range), or null when the key is not valid for this table.</returns>
         internal object? ParseKey(string key)
         {
             if (!IntegerKey) return key;
             if (Int32.TryParse(key, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int id)) return id;
+            if (Int64.TryParse(key, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out long longId)) return longId;
             return null;
         }
 

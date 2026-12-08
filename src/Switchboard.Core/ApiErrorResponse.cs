@@ -55,6 +55,20 @@
                         return "The requested resource was not found.";
                     case ApiErrorEnum.PasswordChangeRequired:
                         return "You must change your password before making this request.";
+                    case ApiErrorEnum.SettingsFileBlockedHeader:
+                        return "The specified blocked header is hard-coded in the system's configuration file and cannot be edited via the API.";
+                    case ApiErrorEnum.SettingsFileEndpoint:
+                        return "The specified endpoint is hard-coded in the system's configuration file and cannot be edited via the API.";
+                    case ApiErrorEnum.SettingsFileMapping:
+                        return "The specified origin mapping is hard-coded in the system's configuration file and cannot be edited via the API.";
+                    case ApiErrorEnum.SettingsFileOrigin:
+                        return "The specified origin is hard-coded in the system's configuration file and cannot be edited via the API.";
+                    case ApiErrorEnum.SettingsFileRewrite:
+                        return "The specified URL rewrite is hard-coded in the system's configuration file and cannot be edited via the API.";
+                    case ApiErrorEnum.SettingsFileRoute:
+                        return "The specified route is hard-coded in the system's configuration file and cannot be edited via the API.";
+                    case ApiErrorEnum.SettingsFileTcpEndpoint:
+                        return "The specified TCP endpoint is hard-coded in the system's configuration file and cannot be edited via the API.";
                     case ApiErrorEnum.SlowDown:
                         return "You have exceeded the allowed request rate. Please slow down and retry.";
                     case ApiErrorEnum.TokenExpired:
@@ -111,6 +125,14 @@
                         return 404;
                     case ApiErrorEnum.PasswordChangeRequired:
                         return 403;
+                    case ApiErrorEnum.SettingsFileBlockedHeader:
+                    case ApiErrorEnum.SettingsFileEndpoint:
+                    case ApiErrorEnum.SettingsFileMapping:
+                    case ApiErrorEnum.SettingsFileOrigin:
+                    case ApiErrorEnum.SettingsFileRewrite:
+                    case ApiErrorEnum.SettingsFileRoute:
+                    case ApiErrorEnum.SettingsFileTcpEndpoint:
+                        return 409;
                     case ApiErrorEnum.SlowDown:
                         return 429;
                     case ApiErrorEnum.TokenExpired:

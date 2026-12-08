@@ -6,6 +6,7 @@ namespace Switchboard.Core.Client.Interfaces
     using System.Collections.Generic;
     using System.Threading;
     using System.Threading.Tasks;
+    using Switchboard.Core.Database;
     using Switchboard.Core.Models;
 
     /// <summary>
@@ -20,6 +21,17 @@ namespace Switchboard.Core.Client.Interfaces
         /// <param name="token">Cancellation token.</param>
         /// <returns>Created request history.</returns>
         Task<RequestHistory> CreateAsync(RequestHistory history, CancellationToken token = default);
+
+        /// <summary>
+        /// Create request history records in one database transaction: either all are stored or none is. Like
+        /// <see cref="CreateAsync"/>, each record without a GUID gets one and its timestamp is set to now.
+        /// </summary>
+        /// <param name="records">Records to create. Cannot be null; must not contain null. An empty list does nothing.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Number of records created.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when records is null or contains null.</exception>
+        /// <exception cref="System.Data.Common.DbException">Thrown when the database rejects the batch; nothing is stored.</exception>
+        Task<int> CreateManyAsync(IReadOnlyList<RequestHistory> records, CancellationToken token = default);
 
         /// <summary>
         /// Get a request history record by ID.
@@ -63,12 +75,37 @@ namespace Switchboard.Core.Client.Interfaces
         Task DeleteByGuidAsync(Guid guid, CancellationToken token = default);
 
         /// <summary>
-        /// Delete request history older than a specified date.
+        /// Delete request history older than a specified date, in short set-based statements paced by a default
+        /// <see cref="HistoryCleanupPacer"/>.
         /// </summary>
         /// <param name="olderThanUtc">Delete records older than this date (UTC).</param>
         /// <param name="token">Cancellation token.</param>
         /// <returns>Number of records deleted.</returns>
         Task<int> DeleteOlderThanAsync(DateTime olderThanUtc, CancellationToken token = default);
+
+        /// <summary>
+        /// Delete request history older than a specified date, in short set-based statements paced by
+        /// <paramref name="pacer"/>.
+        /// </summary>
+        /// <param name="olderThanUtc">Delete records older than this date (UTC).</param>
+        /// <param name="pacer">Chooses each statement's size and the waits between statements, so the history writers
+        /// keep the database; null uses a new default <see cref="HistoryCleanupPacer"/>.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Number of records deleted.</returns>
+        Task<int> DeleteOlderThanAsync(DateTime olderThanUtc, HistoryCleanupPacer? pacer, CancellationToken token = default);
+
+        /// <summary>
+        /// Delete the oldest request history records beyond the newest <paramref name="keep"/> (timestamp order, then
+        /// request ID), in short set-based statements paced by <paramref name="pacer"/>. Nothing is deleted when there
+        /// are at most <paramref name="keep"/> records.
+        /// </summary>
+        /// <param name="keep">Records to keep. Minimum 1.</param>
+        /// <param name="pacer">Chooses each statement's size and the waits between statements, so the history writers
+        /// keep the database; null uses a new default <see cref="HistoryCleanupPacer"/>.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Number of records deleted.</returns>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when keep is below 1.</exception>
+        Task<int> DeleteOldestBeyondAsync(long keep, HistoryCleanupPacer? pacer = null, CancellationToken token = default);
 
         /// <summary>
         /// Delete all request history for an API endpoint.
@@ -115,5 +152,14 @@ namespace Switchboard.Core.Client.Interfaces
         /// <param name="token">Cancellation token.</param>
         /// <returns>Failed request count.</returns>
         Task<long> CountFailedAsync(CancellationToken token = default);
+
+        /// <summary>
+        /// Add the records in the aggregator's window to it, counted per bucket by the database.
+        /// </summary>
+        /// <param name="aggregator">Aggregator whose window and interval define the buckets. Cannot be null.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Task.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when aggregator is null.</exception>
+        Task FillTimeSeriesAsync(Services.TimeSeriesAggregator aggregator, CancellationToken token = default);
     }
 }

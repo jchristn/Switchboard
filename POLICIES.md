@@ -1,6 +1,7 @@
-# Switchboard Policy Reference (v6.0.0)
+# Switchboard Policy Reference
 
-This is the complete reference for the request policies added in Switchboard v6.0.0: what each one does,
+This is the complete reference for the request policies added in Switchboard v6.0.0 and extended in v7.0.0
+(shared rate limits, learned affinity, affinity during a drain, and request history controls): what each one does,
 every field with its default and range, the order in which they run, and the status codes they produce.
 For load-balancing behavior (modes, weights, tiers, sticky sessions, pinning, retries) see
 [LOAD_BALANCING.md](LOAD_BALANCING.md). For the management API shapes see [REST_API.md](REST_API.md).
@@ -18,6 +19,7 @@ For load-balancing behavior (modes, weights, tiers, sticky sessions, pinning, re
   - [ErrorResponses](#errorresponses)
   - [AffinityCookieSecret](#affinitycookiesecret)
   - [ResponseCache (store)](#responsecache-store)
+  - [SharedState (store)](#sharedstate-store)
 - [Endpoint policies](#endpoint-policies)
   - [Hosts](#hosts)
   - [MatchConditions](#matchconditions)
@@ -33,10 +35,12 @@ For load-balancing behavior (modes, weights, tiers, sticky sessions, pinning, re
   - [Compression](#compression)
   - [Cache](#cache)
   - [PinningRules](#pinningrules)
+  - [History](#history)
 - [Origin policies](#origin-policies)
   - [HealthCheckRules](#healthcheckrules)
   - [Connection](#connection)
 - [Credential API key scoping](#credential-api-key-scoping)
+- [Origin Host header and PreserveHost](#origin-host-header-and-preservehost)
 - [WebSocket proxying](#websocket-proxying)
 - [gRPC proxying](#grpc-proxying)
 - [Listener protocols: HTTP/2, HTTP/3, and mTLS](#listener-protocols-http2-http3-and-mtls)
@@ -51,15 +55,15 @@ For load-balancing behavior (modes, weights, tiers, sticky sessions, pinning, re
 
 | Scope | Object | Fields |
 |---|---|---|
-| Global | `SwitchboardSettings` (top level of `sb.json`, `PUT /settings`) | `Forwarding`, `Cors`, `ErrorResponses`, `AffinityCookieSecret`, `ResponseCache` |
-| Endpoint | `ApiEndpoint` in `sb.json`, `ApiEndpointConfig` in the management API | `Hosts`, `MatchConditions`, `HeaderRules`, `RateLimit`, `Cors`, `Affinity`, `Authentication`, `IpFilter`, `Maintenance`, `RetryPolicy`, `Timeouts`, `Compression`, `Cache`, `PinningRules` |
+| Global | `SwitchboardSettings` (top level of `sb.json`, `PUT /settings`) | `Forwarding`, `Cors`, `ErrorResponses`, `AffinityCookieSecret`, `ResponseCache`, `SharedState` |
+| Endpoint | `ApiEndpoint` in `sb.json`, `ApiEndpointConfig` in the management API | `Hosts`, `MatchConditions`, `HeaderRules`, `RateLimit`, `Cors`, `Affinity`, `Authentication`, `IpFilter`, `Maintenance`, `RetryPolicy`, `Timeouts`, `Compression`, `Cache`, `PinningRules`, `History` |
 | Origin | `OriginServer` in `sb.json`, `OriginServerConfig` in the management API | `HealthCheckRules`, `Connection` |
 | Credential | `Credential` in the management API | `ApiKeyEndpoints` |
 
 Field names are identical in `sb.json` and in the management API, and all are PascalCase. Enum values
 are strings (`"Header"`, `"Allow"`, `"Request"`). Every policy object is optional: an omitted object takes the
 defaults listed below, which reproduce v5 behavior except where the [breaking changes](CHANGELOG.md) say
-otherwise. Endpoint `Cors` is the one nullable policy: `null` (or omitted) means "use the global default".
+otherwise. Endpoint `Cors` and `History` are nullable: `null` (or omitted) means "use the default".
 
 In the database, endpoint and origin policies are stored as one JSON document in a `policies_json` column on
 `api_endpoints` and `origin_servers`, and credential scopes in `api_key_endpoints` on `credentials`. The
@@ -78,13 +82,14 @@ needed. Global `Forwarding`, `Cors`, `ErrorResponses`, and `AffinityCookieSecret
 ## Request evaluation order
 
 Every gateway request goes through these steps in order. The first step that produces a response ends the
-request.
+request. Before step 1, each HTTP listener answers liveness (`/_sb/health`), readiness (`/_sb/ready`), and,
+when ACME is enabled, HTTP-01 challenges on listeners without TLS; those requests never reach an endpoint.
 
 | # | Step | Result when it stops the request |
 |---|---|---|
 | 1 | Resolve the client IP, scheme, host, and port ([Forwarding](#forwarding-trusted-proxies)) | |
 | 2 | `OPTIONS` handling: CORS preflight from the effective [Cors](#cors) policy | `204` |
-| 3 | Endpoint match: [Hosts](#hosts) tier, then [MatchConditions](#matchconditions), then path and method | `400` `BadRequest` when nothing matches |
+| 3 | Endpoint match, among endpoints bound to the listener that received the request (an endpoint with no `Listeners` serves every HTTP listener): [Hosts](#hosts) tier, then [MatchConditions](#matchconditions), then path and method | `400` `BadRequest` when nothing matches |
 | 4 | [IpFilter](#ipfilter) | `403` `Forbidden` |
 | 5 | [Maintenance](#maintenance) | `503` (or the configured status) |
 | 6 | `BlockHttp10` | `505` `UnsupportedHttpVersion` |
@@ -94,12 +99,13 @@ request.
 | 10 | Read and verify the [affinity cookie](#affinity) | |
 | 11 | WebSocket upgrade: tunnel to an origin ([WebSocket proxying](#websocket-proxying)) | |
 | 11a | [Cache](#cache) lookup (`GET` and `HEAD`): a fresh entry is sent from the cache, decorated as in step 16 and compressed as in step 17 | `504` `GatewayTimeout` for `only-if-cached` when nothing is cached |
-| 12 | Origin selection: [PinningRules](#pinningrules), canary, availability, priority tier, affinity cookie, sticky (rendezvous) hash, load-balancing mode | `503` `ServiceUnavailable` when a `Reject` pinning rule's origin is unavailable |
+| 12 | Origin selection: [PinningRules](#pinningrules), [learned affinity](#learned-affinity), canary, availability (draining origins keep their pins until `Affinity.DrainTimeoutMs`), priority tier, affinity cookie, sticky (rendezvous) hash, load-balancing mode | `503` `ServiceUnavailable` when a `Reject` pinning rule's origin is unavailable |
 | 13 | Per-origin concurrency limit (`RateLimitRequestsThreshold`) | `429` `SlowDown` |
-| 14 | Build the forwarded request: forwarding headers, API key stripping, JWT claim headers, request-phase [HeaderRules](#headerrules) | |
-| 15 | Proxy, with [Timeouts](#timeouts) and the [RetryPolicy](#retrypolicy) retry loop | `504` `GatewayTimeout` (timeout) or `502` `BadGateway` (no origin answered) |
+| 14 | Build the forwarded request: forwarding headers, API key stripping, JWT claim headers, request-phase [HeaderRules](#headerrules), and the `Host` header (the origin's, the client's with `PreserveHost`, or a `Host` header rule; see [Origin Host header and PreserveHost](#origin-host-header-and-preservehost)) | |
+| 15 | Proxy, with [Timeouts](#timeouts) and the [RetryPolicy](#retrypolicy) retry loop; when the origin's response headers arrive, the value of `Affinity.LearnFromResponseHeader` is recorded for that origin | `504` `GatewayTimeout` (timeout) or `502` `BadGateway` (no origin answered) |
 | 16 | Decorate the response: strip hop-by-hop headers, add `x-sb-origin-id` and `x-sb-request-id`, CORS headers, `RateLimit-*` headers, affinity `Set-Cookie`, then response-phase [HeaderRules](#headerrules) | |
 | 17 | [Compression](#compression) of the response body, when the client accepts it | |
+| 18 | Write request history as the endpoint's [History](#history) policy allows (`SampleRate`, with errors kept by default) | |
 
 Consequences worth knowing:
 
@@ -253,8 +259,9 @@ IPv4-mapped IPv6 addresses (`::ffff:10.0.0.1`) are compared as IPv4. Entries acc
 
 A [CorsPolicy](#cors) applied to every endpoint whose own `Cors` is null. **Disabled by default**, so
 Switchboard adds no CORS headers unless you opt in. The management API (`/_sb/v1.0/...`), `/openapi.json`,
-and `/swagger` are not affected: they always answer preflights permissively and send
-`Access-Control-Allow-Origin: *`, so the dashboard keeps working from another origin.
+and `/swagger` are not affected: they are served on the management listener (`Management.Port`, default 9000),
+which always answers preflights permissively and sends `Access-Control-Allow-Origin: *`, so the dashboard keeps
+working from another origin.
 
 ```json
 "Cors": {
@@ -340,6 +347,40 @@ store, its settings, and how to run it.
 }
 ```
 
+### SharedState (store)
+
+Where state shared between Switchboard instances is kept: counters for [RateLimit](#ratelimit) with
+`Scope: Shared`, and [learned affinity](#learned-affinity) entries. Read at startup: a change through
+`PUT /settings` is saved and takes effect after a restart.
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `Store` | string | `Memory` | `Memory`, `PepperX`, `Redis` | `Memory`: in-process, per instance, lost on restart; correct for a single instance only. `PepperX`: the RESP port of a [PepperX](https://github.com/jchristn/PepperX) node. `Redis`: a Redis server. Both are shared by every instance that points at them |
+| `MemoryMaxEntries` | int | `1000000` | 1,000-100,000,000 | Most keys the memory store holds. Past it, expired keys are dropped first, then the 10% closest to expiry |
+| `PepperX.Endpoint`, `Redis.Endpoint` | string | `localhost:6379` | | `host:port`, optionally followed by StackExchange.Redis options (`ssl=true`, `user=name`). PepperX's RESP port has no TLS, so `ssl=true` works with Redis only |
+| `PepperX.Password`, `Redis.Password` | string | `null` | | Password; masked by `GET /settings`. PepperX has no authentication and does not check it (a startup warning says so) |
+| `PepperX.Database`, `Redis.Database` | int | `0` | 0-255 | Database number |
+| `PepperX.KeyPrefix`, `Redis.KeyPrefix` | string | `switchboard-state:` | | Prefix of every key written. Instances that share limits and affinity must use the same prefix |
+| `PepperX.TimeoutMs`, `Redis.TimeoutMs` | int | `500` | 50-60,000 | Timeout for connecting and for each command. A command that times out is a store failure |
+
+The store needs only plain string commands (`GET`, `SET` with `NX` and an expiry, `SETEX`, `INCR`/`INCRBY`/`DECR`,
+`UNLINK`) and `MULTI`/`EXEC`; no scripting. PepperX supports all of them in Memory and Durable mode;
+[CACHING.md](CACHING.md#choosing-redis-or-pepperx-for-shared-state) lists every command and says when to choose
+Redis or PepperX.
+Keys never contain client values: the rate limit key, affinity key, and learned value are stored as a SHA-256
+digest. A store that cannot be reached never fails a request: rate limits follow
+[`OnStoreFailure`](#ratelimit), and learned affinity falls back to normal selection. A warning is logged at
+most once a minute, and `switchboard_shared_state_up` is 1 while the store is connected (it reconnects on its own).
+It may be the same server as the [response cache](#responsecache-store), with a different `KeyPrefix`.
+[CACHING.md](CACHING.md#shared-state-store) covers running it.
+
+```json
+"SharedState": {
+  "Store": "Redis",
+  "Redis": { "Endpoint": "redis:6379", "Password": null, "KeyPrefix": "switchboard-state:", "TimeoutMs": 500 }
+}
+```
+
 ---
 
 ## Endpoint policies
@@ -419,7 +460,10 @@ response returned to the client. Rules run in list order.
 Rules:
 
 - Request rules run after blocked-header filtering, and a rule cannot set a header the endpoint's blocked
-  list removes (blocked headers win).
+  list removes (blocked headers win). `Host` is the exception: a request rule that sets or adds `Host`
+  replaces the `Host` sent to the origin, even though `host` is in the default `BlockedHeaders`, and it wins
+  over `PreserveHost` (see [Origin Host header and PreserveHost](#origin-host-header-and-preservehost)). In
+  v6 such a rule was ignored.
 - Neither phase can touch hop-by-hop or framing headers (`connection`, `content-length`, `keep-alive`,
   `proxy-connection`, `te`, `trailer`, `transfer-encoding`, `upgrade`); validation rejects such rules.
 - Response rules run last, after CORS, rate-limit, and affinity headers, and also on responses Switchboard
@@ -440,7 +484,7 @@ Rules:
 
 ### RateLimit
 
-Per-client token bucket. Each partition (one per key) holds up to `Burst` tokens and refills at
+Per-client token bucket (with `Scope: Instance`, the default). Each partition (one per key) holds up to `Burst` tokens and refills at
 `PermitLimit` tokens per `WindowSeconds`, continuously. A request takes one token; a request that finds the
 bucket empty is rejected with `429 SlowDown` and `Retry-After`.
 
@@ -453,6 +497,8 @@ bucket empty is rejected with `429 SlowDown` and `Retry-After`.
 | `KeySource` | [key source](#request-key-sources) | `ClientIp` | | Partition key |
 | `KeyName` | string | `null` | | Name for `Header`, `Cookie`, `Query`, `RouteParameter` |
 | `IncludeHeaders` | bool | `true` | | Add `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset` to responses |
+| `Scope` | `Instance` \| `Shared` | `Instance` | | `Instance`: a token bucket in each instance's memory. `Shared`: a sliding window counter in the [shared state store](#sharedstate-store), so the limit holds across instances |
+| `OnStoreFailure` | `LocalFallback` \| `FailOpen` | `LocalFallback` | | `Shared` only: what to do when the shared state store cannot be reached. `LocalFallback` enforces the limit per instance (the token bucket); `FailOpen` lets every request through |
 
 Headers:
 
@@ -462,9 +508,56 @@ Headers:
 - `Retry-After` (on a `429` only, always sent): seconds until a token is available.
 
 Limits are kept in memory per Switchboard instance; N instances behind a load balancer allow up to N times
-the configured rate. Idle full buckets are evicted, and changing `PermitLimit`, `WindowSeconds`, or `Burst`
+the configured rate. Set `Scope` to `Shared` to enforce one limit across instances (below). Idle full buckets are evicted, and changing `PermitLimit`, `WindowSeconds`, or `Burst`
 resets the endpoint's buckets. This limit is independent of the per-origin concurrency limit
 (`RateLimitRequestsThreshold`), which protects origins rather than the service.
+
+#### Shared scope
+
+With `"Scope": "Shared"`, requests are counted in the [shared state store](#sharedstate-store) with a sliding
+window counter instead of a token bucket:
+
+- Time is cut into windows of `WindowSeconds`, aligned to the Unix epoch, with one counter per window and
+  key. A request increments the current window's counter and reads the previous one.
+- The estimate is `previous * (1 - elapsed fraction of the current window) + current`. The request is allowed
+  while the estimate is at most `PermitLimit`. A rejected request takes its increment back, so a client that
+  keeps retrying does not lock itself out.
+- `Burst` does not apply: the most a client can send in any window is about `PermitLimit`. Counters expire
+  after two windows.
+- Headers: `RateLimit-Limit` is `PermitLimit`; `RateLimit-Remaining` is `PermitLimit` minus the estimate,
+  rounded down; `RateLimit-Reset` is the seconds until the current window ends; `Retry-After` on a `429` is the
+  seconds until the estimate drops below the limit.
+- Each request makes one store round trip. Instances' clocks should agree to within a second or so.
+
+When the store cannot be reached (an error or `TimeoutMs`), `OnStoreFailure` decides:
+
+- `LocalFallback` (default): the request is counted by this instance's token bucket, as with `Instance`
+  scope, so N instances allow up to N times the limit until the store is back.
+- `FailOpen`: the request is allowed, and no `RateLimit-*` headers are sent.
+
+Either way a warning is logged (at most once a minute), `switchboard_rate_limit_store_failures_total` counts
+the request, and for the next second requests skip the store, so a store that times out does not slow every
+request. `/config/validate` warns (`SharedStateNotShared`) when `Shared` scope is used with the `Memory`
+store, which counts per instance.
+
+A command that times out is not withdrawn. If a Redis or PepperX server is slow rather than down, an increment
+that Switchboard already sent can still run after `TimeoutMs`, once the server catches up. By then the request
+has been decided by `OnStoreFailure`, so the shared counter ends up one higher than the requests it admitted.
+What that means in practice:
+
+- The error is always in the strict direction: a late increment can make the limit reject sooner, never allow
+  more. A late give-back of a rejected request's increment only puts the count right.
+- It is bounded by the requests that were waiting on the store when it stalled. After a failure, requests skip
+  the store for a second, so they send nothing that could run late.
+- It lasts no longer than the counters: the extra count belongs to that window and fades out over the next
+  one, and both expire after two windows.
+- Commands that have not been sent when the connection drops fail at once and are never sent later.
+  Switchboard does not retry a shared state command, so nothing is counted twice.
+
+Making the increment idempotent (a marker keyed by request ID) would not help, because a late increment is
+the request's first and only increment, not a repeat. Refusing late commands would need a server-side check
+of a deadline (a script), which PepperX does not support. If a stricter limit for a short time after a store
+stall matters, set `TimeoutMs` well above the store's normal latency so commands rarely time out.
 
 ```json
 "RateLimit": {
@@ -475,6 +568,21 @@ resets the endpoint's buckets. This limit is independent of the per-origin concu
   "KeySource": "Header",
   "KeyName": "x-api-key",
   "IncludeHeaders": true
+}
+```
+
+The same limit enforced across every Switchboard instance that shares the store, falling back to per-instance
+counting while the store is down:
+
+```json
+"RateLimit": {
+  "Enabled": true,
+  "PermitLimit": 600,
+  "WindowSeconds": 60,
+  "KeySource": "Header",
+  "KeyName": "x-api-key",
+  "Scope": "Shared",
+  "OnStoreFailure": "LocalFallback"
 }
 ```
 
@@ -517,13 +625,17 @@ Simplest opt-in, equivalent to the v5 behavior for gateway routes:
 
 ### Affinity
 
-Session affinity for an endpoint. Works with `StickySessionEnabled` (hash-based) and adds signed cookies.
+Session affinity for an endpoint. Works with `StickySessionEnabled` (hash-based) and adds signed cookies and
+[learned affinity](#learned-affinity).
 
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `KeySource` | [key source](#request-key-sources) or `null` | `null` | Where the sticky key comes from. Used only when `StickySessionEnabled` is true. `null` keeps the v5 behavior: the `StickySessionHeader` value when configured and present, else the client IP. `Global` is not allowed |
 | `KeyName` | string | `null` | Name for `Header`, `Cookie`, `Query`, `RouteParameter` |
 | `Cookie` | object | see below | Cookie-based affinity |
+| `LearnFromResponseHeader` | string | `null` | Origin response header whose value is learned as an affinity key, for example `Mcp-Session-Id`. See [Learned affinity](#learned-affinity). `null` or blank disables learning |
+| `LearnedTtlSeconds` | int | `300` | How long a learned entry lives after it was recorded or last used. 1-604,800 |
+| `DrainTimeoutMs` | int | `30000` | How long, from the start of an origin's drain, requests already pinned to it by a learned entry or the affinity cookie still go to it. See [Affinity while an origin drains](#affinity-while-an-origin-drains). 0-3,600,000 |
 
 `Affinity.Cookie`:
 
@@ -559,6 +671,53 @@ How it works:
   "Cookie": { "Enabled": true, "TtlSeconds": 3600, "Secure": true, "SameSite": "Lax" }
 }
 ```
+
+#### Learned affinity
+
+Some origins hand out a session in a response header and expect every later request of that session to come
+back to them, for example an MCP server's `Mcp-Session-Id`. With `LearnFromResponseHeader` set:
+
+- When an origin's response carries the header, Switchboard records value to origin for the endpoint in the
+  [shared state store](#sharedstate-store), for `LearnedTtlSeconds`.
+- A later request carrying the value goes to that origin while it is available. The request's value is read
+  from `KeySource`/`KeyName` when set, else from the request header with the same name as
+  `LearnFromResponseHeader`. There is no client IP fallback. Each request that uses the entry starts its
+  lifetime again.
+- When the recorded origin is not available (unhealthy, ejected, draining for longer than `DrainTimeoutMs`, or no
+  longer mapped), the entry is removed and normal selection applies; the origin that serves the request and
+  returns the header is learned.
+- A `DELETE` carrying the value removes the entry once it has been proxied (MCP ends a session with
+  `DELETE`).
+- Learned affinity is consulted after pinning rules and before the canary header, priority tiers, the affinity
+  cookie, and sticky hashing. It works without `StickySessionEnabled`.
+
+Values are stored only as SHA-256 digests and never logged. A store failure never fails a request: a lookup
+that fails is a miss, and a write that fails is skipped. With the `Memory` store each instance learns on its
+own, so `/config/validate` warns (`SharedStateNotShared`); behind more than one instance use Redis or PepperX.
+
+```json
+"Affinity": { "LearnFromResponseHeader": "Mcp-Session-Id", "LearnedTtlSeconds": 300 }
+```
+
+#### Affinity while an origin drains
+
+When an origin [drains](LOAD_BALANCING.md#draining-an-origin), sessions already pinned to it may finish there
+(decision D23), so a session held in the origin's memory (an MCP session, for example) is not cut by a rolling
+restart:
+
+- A request pinned by a learned entry or a valid affinity cookie still goes to the draining origin until
+  `DrainTimeoutMs` has passed since the drain started (the drain of its `HealthFrom` source or expanded parent,
+  when that is what drains it), while the origin is healthy and not ejected. A learned entry's lifetime is
+  restarted as usual.
+- No new pin ever names a draining origin: requests without a pin go elsewhere, no `Set-Cookie` names it, and
+  a value it returns in `LearnFromResponseHeader` is not recorded.
+- After `DrainTimeoutMs`, the remaining pins move: a learned entry is removed and a new cookie names the new
+  origin. `0` moves pins as soon as the drain starts.
+- Sticky hashing keeps no record of earlier sessions, so it cannot tell a pinned client from a new one; its
+  keys move off a draining origin at once. Pinning rules are configuration, not affinity: a draining origin is
+  unavailable to them (`Pool` falls back, `Reject` answers `503`).
+
+`GET /origins/{id}/drain` reports the end of the hold as `AffinityPinsUntilUtc`, and is not `Idle` before it.
 
 ### Authentication
 
@@ -658,7 +817,7 @@ through another Switchboard instance. Generate a hash with `printf '%s' 'the-key
 Evaluated against the resolved client IP, right after the endpoint is matched. A rejected client gets
 `403 Forbidden`. An enabled `Allow` filter with no entries rejects everyone; an enabled `Deny` filter with no
 entries permits everyone. IPv4-mapped IPv6 addresses compare as IPv4. For a listener-wide list, use Watson's
-`Webserver.AccessControl` in `sb.json`.
+`AccessControl` on the listener (`Listeners.Http[].AccessControl`) in `sb.json`.
 
 ```json
 "IpFilter": { "Enabled": true, "Mode": "Allow", "Cidrs": [ "10.0.0.0/8", "192.0.2.10" ] }
@@ -976,6 +1135,38 @@ Pinned requests increment `switchboard_pinned_requests_total`.
 ]
 ```
 
+### History
+
+`HistoryPolicy`, default `null` (inherit). How many of the endpoint's requests are written to request history.
+`null` inherits the default, which records every request. The global `RequestHistory.Enable` setting still
+turns all recording off, whatever this policy says.
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `Enabled` | bool | `true` | Record the endpoint's requests. `false` records nothing, errors included |
+| `SampleRate` | number | `1.0` | Fraction of requests recorded, chosen at random per request. Clamped to 0.0 to 1.0 |
+| `AlwaysRecordErrors` | bool | `true` | Record every response with a status from 400 to 599 whatever `SampleRate` says |
+
+Records are written off the request path: the gateway puts each record on a bounded queue
+(`RequestHistory.QueueCapacity`, default 10000) and one background writer saves them, up to
+`RequestHistory.BatchSize` records (default 100) per database transaction. The writer waits at most
+`RequestHistory.BatchMaxWaitMs` (default 50) for a batch to fill, so a record is stored about that long after
+the request ends. If the database rejects a batch, its records are stored one at a time and only the ones that
+still fail are dropped. When the queue is full the record is dropped, never the request. `switchboard_history_records_total` counts each decision by
+`outcome`: `written`, `sampled_out`, `disabled`, `dropped`.
+
+```json
+"History": { "Enabled": true, "SampleRate": 0.1, "AlwaysRecordErrors": true }
+```
+
+TCP endpoints (`TcpEndpoints[].History`) and TCP listeners (`Listeners.Tcp[].History`) take the same policy for
+their connection log lines, since TCP connections are recorded only in metrics and logs. `Enabled` false writes
+no open or close line, `SampleRate` keeps that fraction of connections (decided once when the connection opens,
+so a connection logs both lines or neither), and `AlwaysRecordErrors` keeps the close line of a connection that
+ended with a reset even when it was sampled out. Resolution is the same: endpoint, then listener, then log every
+connection. Metrics, spans, and the lines for rejected connections and failed origin connects are not affected,
+and `RequestHistory.Enable` does not turn connection logs off. See [README.md](README.md#tcp-proxy).
+
 ---
 
 ## Origin policies
@@ -1020,6 +1211,8 @@ Each origin gets a pooled, keep-alive connection set (`SocketsHttpHandler`).
 | `DnsRefreshSeconds` | int | `300` | 0-86,400 | Maximum lifetime of a pooled connection; afterwards the hostname is re-resolved on the next connection. `0` keeps connections until they go idle |
 | `IdleConnectionSeconds` | int | `90` | 1-3,600 | Idle time before a pooled connection is closed |
 | `MaxConnections` | int | `0` | 0-100,000 | Maximum concurrent connections; `0` is unlimited (bounded in practice by `MaxParallelRequests`) |
+| `ExpandAddresses` | bool | `false` | | Resolve the hostname every `DnsRefreshSeconds` and balance over one instance per A/AAAA address (`origin@address`), each with its own health, ejection, drain, and pool connected to its address (`Host` and TLS keep the hostname). Not with `Http3`. See [Origins expanded from DNS](LOAD_BALANCING.md#origins-expanded-from-dns) |
+| `MaxAddresses` | int | `64` | 1-1,024 | Most instances kept when `ExpandAddresses` is on; the lowest addresses in ordinal order win |
 
 The proxy's HTTP client does not follow redirects (a 3xx from the origin is returned to the client) and does
 not store cookies (`Set-Cookie` from the origin goes to the client; nothing is replayed on later requests).
@@ -1050,7 +1243,7 @@ TLS to an `Ssl: true` origin: proxied requests, WebSocket tunnels, and health ch
 |---|---|---|---|
 | `ValidateCertificate` | bool | `true` | The origin's certificate must chain to a trusted root and name the server. `false` accepts any certificate: the connection is still encrypted, but the origin is not authenticated. For development only |
 | `TrustedCaCertificateFile` | string | `null` | A PEM file of CA certificates trusted for this origin in addition to the system's roots, for origins with certificates from a private CA. A certificate from another CA, or one that names another host, is still refused |
-| `ServerName` | string | `null` | The name sent in SNI and checked against the certificate, when it differs from `Hostname` (an origin reached by IP address, or a front end that routes on SNI). It is also the `Host` header of requests and health checks to the origin, with the port when it is not 443 (a health check's `HostHeader` still wins): .NET's HTTP client takes the TLS server name from the `Host` header, so the two are always the same |
+| `ServerName` | string | `null` | The name sent in SNI and checked against the certificate, when it differs from `Hostname` (an origin reached by IP address, or a front end that routes on SNI). It is also the `Host` header of requests and health checks to the origin, with the port when it is not 443 (a health check's `HostHeader` still wins). A request header rule that sets `Host`, or the endpoint's `PreserveHost`, changes the `Host` but not the SNI name: see [Origin Host header and PreserveHost](#origin-host-header-and-preservehost) |
 | `ClientCertificateFile` | string | `null` | A client certificate presented to the origin (mutual TLS): a PEM certificate, with its key in `ClientKeyFile`, or a PKCS#12 (`.pfx`, `.p12`) file holding both. The key must not be password-protected; protect the file with permissions |
 | `ClientKeyFile` | string | `null` | The PEM private key of a PEM `ClientCertificateFile`. Empty when the key is in the certificate file or the certificate is PKCS#12 |
 
@@ -1099,6 +1292,43 @@ find, rotate, and revoke together.
 
 ---
 
+## Origin Host header and PreserveHost
+
+Endpoint `PreserveHost` (bool, default `false`) sends the client's `Host` header (or the HTTP/2 and HTTP/3
+`:authority`) to the origin unchanged. The `Host` sent to the origin is the first of:
+
+1. The value of the last request-phase [HeaderRules](#headerrules) rule that sets or adds `Host`.
+2. The client's `Host`, when `PreserveHost` is on.
+3. The origin's `Connection.Tls.ServerName`, with the port when it is not 443.
+4. The origin's `Hostname:Port`.
+
+The same order applies to proxied requests, gRPC calls, and WebSocket upgrades. `X-Forwarded-Host` still
+carries the client's host in every case.
+
+A TLS origin keeps its own name for SNI and certificate validation when the `Host` comes from steps 1 or 2:
+`Connection.Tls.ServerName`, else `Hostname`. HTTP/1.1 sends the `Host` header; HTTP/2 and HTTP/3 send it as
+`:authority`.
+
+- **The `Host` names the origin's own server** (its host name, ignoring the port and case, is the TLS name):
+  the request uses the origin's usual connection pool, since SNI and the certificate check come out the same.
+  Every `Connection.Protocol` works as usual, `Http3` included.
+- **The `Host` names another server**: .NET's HTTP client takes the TLS server name from the `Host` header, so
+  Switchboard opens these connections itself (TCP connect and TLS handshake with the origin's TLS settings, in
+  a separate connection pool per origin) and sends the request over them. The request keeps its `https`
+  scheme, so HTTP/2 requests carry `:scheme https`. HTTP/2 is negotiated with ALPN on that connection, and with
+  `ProtocolFallback` an `Http2` origin that offers only `http/1.1` is reached over HTTP/1.1. Limits of this
+  path:
+  - `Connection.Protocol` `Http3` is sent as HTTP/2 (with `ProtocolFallback`, HTTP/2 or HTTP/1.1; without it,
+    HTTP/2 is required). .NET opens QUIC connections itself, with no hook to make them, and takes their TLS
+    server name (and `:authority`) from the `Host` header, so HTTP/3 cannot carry one name in `:authority` and
+    another in SNI. Each such request is counted in `switchboard_origin_http3_downgrades_total{origin}`, and a
+    warning is logged at most once an hour per origin. To keep HTTP/3, send a `Host` that names the origin's
+    TLS server (set `Connection.Tls.ServerName` to the name clients use, if the origin's certificate covers it).
+  - Connections are pooled per `Host` value, so with `PreserveHost` each distinct client host opens its own
+    connections to the origin.
+
+---
+
 ## WebSocket proxying
 
 No configuration is needed. A `GET` request with `Upgrade: websocket` that matches an endpoint route runs
@@ -1121,13 +1351,14 @@ selection including pinning and affinity) and is then tunneled to the chosen ori
 - Request history records the handshake, not the frames. Metrics:
   `switchboard_websocket_connections_total`, `switchboard_websocket_connections_active`, and
   `switchboard_websocket_bytes_total` (direction `client_to_origin` / `origin_to_client`).
-- Watson's own `Webserver.WebSockets` setting is unrelated and stays disabled.
+- Watson's own `WebSockets` setting on a listener is unrelated and stays disabled.
 
 ---
 
 ## gRPC proxying
 
-gRPC needs HTTP/2 on both sides. Turn on HTTP/2 for the listener (`Webserver.Protocols.EnableHttp2`, plus
+gRPC needs HTTP/2 on both sides. Turn on HTTP/2 for the listener (`Protocols.EnableHttp2` on its
+`Listeners.Http` entry, plus
 `EnableHttp2Cleartext` for plaintext h2c, or TLS) and set the origin's [`Connection.Protocol`](#connection) to
 `Http2`. Routes are the gRPC method paths, for example `POST /my.package.Service/{method}` or `POST /{*rest}`.
 A request is treated as gRPC when it arrives over HTTP/2 or HTTP/3 with `Content-Type: application/grpc` (or
@@ -1171,12 +1402,14 @@ A request is treated as gRPC when it arrives over HTTP/2 or HTTP/3 with `Content
 
 ## Listener protocols: HTTP/2, HTTP/3, and mTLS
 
-The `Webserver` block of `sb.json` is Watson's `WebserverSettings`. Its protocol and TLS options apply to the
-client-facing listener. The version used to reach each origin is the origin's
-[`Connection.Protocol`](#connection) (HTTP/1.1 by default).
+Each entry in `Listeners.Http` is Watson's `WebserverSettings` plus an `Id`. Its protocol and TLS options apply
+to that client-facing listener only, so one listener can offer HTTP/3 while another stays on HTTP/1.1. The
+version used to reach each origin is the origin's [`Connection.Protocol`](#connection) (HTTP/1.1 by default).
+The management listener takes its TLS from `Management.Ssl`.
 
 ```json
-"Webserver": {
+"Listeners": { "Http": [ {
+  "Id": "default",
   "Hostname": "*",
   "Port": 8443,
   "Ssl": {
@@ -1200,7 +1433,7 @@ client-facing listener. The version used to reach each origin is the origin's
     "Http3Alpn": "h3",
     "MaxAgeSeconds": 86400
   }
-}
+} ] }
 ```
 
 | Setting | Default | Description |
@@ -1264,7 +1497,7 @@ client may use HTTP/1.1 or HTTP/2, in any combination.
 |---|---|
 | `POST`/`PUT /endpoints`, `POST`/`PUT /origins` | `400 BadRequest`, description `Invalid endpoint policies: ...` / `Invalid origin policies: ...` (problems joined with `; `) |
 | `PUT /settings` | `400 BadRequest`, description `Invalid settings: ...` (forwarding, global CORS, error templates) |
-| `POST /config/validate` | Errors with codes `InvalidEndpointPolicy` and `InvalidOriginPolicy` |
+| `POST /config/validate` | Errors with codes `InvalidEndpointPolicy` and `InvalidOriginPolicy`; warning `SharedStateNotShared` for a `Shared` rate limit or learned affinity with the `Memory` shared state store |
 | Startup and configuration reload | Logged as warnings |
 
 Checks performed:
@@ -1278,7 +1511,7 @@ Checks performed:
   `RouteParameter`; `Global` rejected for affinity and pinning.
 - CORS: origins include a scheme; at most one leading-label wildcard; no empty entries; `*` not combined with
   `AllowCredentials`.
-- Affinity cookie: a valid cookie name.
+- Affinity cookie: a valid cookie name. `LearnFromResponseHeader`: a valid header name.
 - API keys: valid header name; each key has `Key` (16+ characters) or a 64-hex `KeySha256`; at least one
   key or the credential store.
 - JWT: `JwksUrl` or `SigningKey`; `JwksUrl` absolute http(s); `SigningKey` valid and at least 32 bytes;
@@ -1328,6 +1561,21 @@ New OpenTelemetry instruments in v6.0.0 (all counters unless noted):
 | `switchboard_cache_stores_total` | endpoint | Responses stored |
 | `switchboard_cache_not_stored_total` | endpoint, reason | Cacheable-method responses not stored (see [Cache](#cache) for reasons) |
 | `switchboard_cache_purged_total` | reason (`purge`, `invalidation`) | Keys deleted by the purge API or by unsafe requests |
+| `switchboard_history_records_total` | outcome (`written`, `sampled_out`, `disabled`, `dropped`) | Request history decisions ([History](#history)), v7.0.0 |
+
+Added in v7.0.0:
+
+| Metric | Labels | Meaning |
+|---|---|---|
+| `switchboard_shared_state_operations_total` | store, operation (`get`, `set`, `setnx`, `incr`, `del`, `ping`), outcome (`success`, `failure`, `cancelled`) | [Shared state store](#sharedstate-store) operations |
+| `switchboard_shared_state_operation_duration_seconds` (histogram) | store, operation | Shared state store operation latency |
+| `switchboard_shared_state_up` (gauge) | store | 1 while the shared state store is connected (Memory: always), else 0 |
+| `switchboard_rate_limit_store_failures_total` | endpoint, action (`local_fallback`, `fail_open`) | `Shared` rate limit requests decided by [`OnStoreFailure`](#shared-scope) |
+| `switchboard_affinity_learned_total` | endpoint | Values recorded by [learned affinity](#learned-affinity) |
+| `switchboard_affinity_learned_hits_total` | endpoint, outcome (`hit`, `miss`, `origin_unavailable`) | Requests carrying a learned affinity value, by result |
+
+Shared state operations are traced as spans named `{store} sharedstate.{operation}`, for example
+`redis sharedstate.incr`.
 
 Rejections also continue to count in `switchboard_gateway_rejections_total` by status code.
 

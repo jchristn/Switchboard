@@ -70,9 +70,58 @@ namespace Switchboard.Core.Models
         }
 
         /// <summary>
-        /// Enable or disable SSL.
+        /// Enable or disable SSL (https to the origin). Ignored for a <see cref="OriginTypeEnum.Tcp"/> origin: the TCP
+        /// proxy relays bytes as they are, its health check is a TCP connect, and <c>Connection.Tls</c> is not validated.
         /// </summary>
         public bool Ssl { get; set; } = false;
+
+        /// <summary>
+        /// What kind of traffic this origin receives. Default is <see cref="OriginTypeEnum.Http"/>. HTTP endpoints
+        /// may reference only <c>Http</c> origins. The default health check follows the type: an HTTP request
+        /// for <c>Http</c>, a TCP connect for <c>Tcp</c> (<see cref="HealthCheckRules"/> apply to HTTP checks only).
+        /// Stored in the <c>type</c> column.
+        /// </summary>
+        public OriginTypeEnum Type { get; set; } = OriginTypeEnum.Http;
+
+        /// <summary>
+        /// Identifier of another origin whose health, passive ejection, and drain state this origin uses, or
+        /// null (the default) for an origin with its own. An origin with a source runs no health check of its
+        /// own. The source must exist, must not be this origin, and must not have a <c>HealthFrom</c> of its
+        /// own (one level only). Empty is stored as null. Stored in the <c>health_from</c> column.
+        /// </summary>
+        public string? HealthFrom
+        {
+            get => _HealthFrom;
+            set => _HealthFrom = String.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        }
+
+        /// <summary>
+        /// Telemetry labels: at most 4 key and value pairs added as attributes to this origin's metrics and
+        /// spans. Keys match <c>^[a-z][a-z0-9_]{0,31}$</c> and may not shadow an existing metric attribute;
+        /// values are at most 64 characters. Never null; null is stored as empty. Stored as rows in the
+        /// <c>origin_labels</c> table.
+        /// </summary>
+        public Dictionary<string, string> Labels
+        {
+            get => _Labels;
+            set => _Labels = value == null
+                ? new Dictionary<string, string>(StringComparer.Ordinal)
+                : new Dictionary<string, string>(value, StringComparer.Ordinal);
+        }
+
+        /// <summary>
+        /// True while the origin is draining: it gets no new requests, and requests in flight finish. Default is
+        /// false. Changed only through <c>POST /origins/{id}/drain</c> and <c>/undrain</c>; the value in a create or
+        /// update body is ignored (create stores false, update keeps the stored value). Instances sharing the
+        /// database apply it on their next configuration reload. Stored in the <c>draining</c> column.
+        /// </summary>
+        public bool Draining { get; set; } = false;
+
+        /// <summary>
+        /// When the current drain started (UTC), or null when the origin is not draining. Set by the drain route;
+        /// ignored in create and update bodies like <see cref="Draining"/>. Stored in the <c>drain_started_utc</c> column.
+        /// </summary>
+        public DateTime? DrainStartedUtc { get; set; } = null;
 
         /// <summary>
         /// Interval at which health is checked against this origin.
@@ -294,6 +343,39 @@ namespace Switchboard.Core.Models
         }
 
         /// <summary>
+        /// Longest ejection, in milliseconds, that backoff can reach: an origin ejected again within
+        /// <see cref="EjectionBackoffWindowMs"/> of returning has its ejection time doubled each time, up to this
+        /// value (or <see cref="EjectionDurationMs"/> when that is larger). Default is 300000 (5 minutes).
+        /// Minimum is 1000. Maximum is 3600000 (1 hour). Values are clamped into range.
+        /// </summary>
+        public int MaxEjectionDurationMs
+        {
+            get => _MaxEjectionDurationMs;
+            set
+            {
+                if (value < 1000) value = 1000;
+                if (value > 3600000) value = 3600000;
+                _MaxEjectionDurationMs = value;
+            }
+        }
+
+        /// <summary>
+        /// Window, in milliseconds, after an origin returns from passive ejection during which a new ejection
+        /// doubles the previous ejection time. Default is 60000 (1 minute). Minimum is 0 (0 disables backoff).
+        /// Maximum is 3600000 (1 hour). Values are clamped into range.
+        /// </summary>
+        public int EjectionBackoffWindowMs
+        {
+            get => _EjectionBackoffWindowMs;
+            set
+            {
+                if (value < 0) value = 0;
+                if (value > 3600000) value = 3600000;
+                _EjectionBackoffWindowMs = value;
+            }
+        }
+
+        /// <summary>
         /// Timestamp when this record was created.
         /// </summary>
         public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
@@ -302,6 +384,14 @@ namespace Switchboard.Core.Models
         /// Timestamp when this record was last modified.
         /// </summary>
         public DateTime? ModifiedUtc { get; set; } = null;
+
+        /// <summary>
+        /// Where this origin is defined on the instance that answered. Set by the management API on every origin it
+        /// returns; not stored, and ignored on create and update. <see cref="ConfigurationSourceEnum.SettingsFile"/> means
+        /// the origin comes from this instance's settings file, which stays the source of truth, so the management API
+        /// refuses to update or delete it (409 <c>SettingsFileOrigin</c>); drain and undrain still work. Default is <see cref="ConfigurationSourceEnum.Database"/>.
+        /// </summary>
+        public ConfigurationSourceEnum Source { get; set; } = ConfigurationSourceEnum.Database;
 
         /// <summary>
         /// URL prefix for this origin server.
@@ -338,6 +428,8 @@ namespace Switchboard.Core.Models
 #nullable enable
         private HealthCheckRules _HealthCheckRules = new HealthCheckRules();
         private OriginConnectionSettings _Connection = new OriginConnectionSettings();
+        private string? _HealthFrom = null;
+        private Dictionary<string, string> _Labels = new Dictionary<string, string>(StringComparer.Ordinal);
 #nullable restore
 
         private string _Identifier = Guid.NewGuid().ToString();
@@ -355,6 +447,8 @@ namespace Switchboard.Core.Models
         private int _SlowStartMs = 0;
         private int _MaxFailures = 5;
         private int _EjectionDurationMs = 30000;
+        private int _MaxEjectionDurationMs = 300000;
+        private int _EjectionBackoffWindowMs = 60000;
 
         #endregion
 

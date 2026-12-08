@@ -267,12 +267,12 @@ namespace Test.Shared
             return new TestSuiteDescriptor(
                 suiteId: "OpenApi",
                 displayName: "OpenAPI and Swagger",
-                beforeSuiteAsync: IntegrationSupport.EnsureSharedStarted,
+                beforeSuiteAsync: IntegrationSupport.EnsureManagementStarted,
                 cases: new List<TestCaseDescriptor>
                 {
-                    IntegrationSupport.SharedCase("OpenApi", "Document", "OpenAPI JSON document is served", async (h, ct) =>
+                    IntegrationSupport.ManagementCase("OpenApi", "Document", "OpenAPI JSON document is served", async (h, ct) =>
                     {
-                        using (RestRequest req = new RestRequest(h.Url("/openapi.json")))
+                        using (RestRequest req = new RestRequest(h.ManagementUrl("/openapi.json")))
                         using (RestResponse resp = await req.SendAsync())
                         {
                             Check.Equal(200, resp.StatusCode, "openapi status");
@@ -286,9 +286,9 @@ namespace Test.Shared
                         }
                     }),
 
-                    IntegrationSupport.SharedCase("OpenApi", "Paths", "OpenAPI document contains expected paths and methods", async (h, ct) =>
+                    IntegrationSupport.ManagementCase("OpenApi", "Paths", "OpenAPI document contains expected paths and methods", async (h, ct) =>
                     {
-                        using (RestRequest req = new RestRequest(h.Url("/openapi.json")))
+                        using (RestRequest req = new RestRequest(h.ManagementUrl("/openapi.json")))
                         using (RestResponse resp = await req.SendAsync())
                         {
                             string json = resp.DataAsString;
@@ -299,9 +299,9 @@ namespace Test.Shared
                         }
                     }),
 
-                    IntegrationSupport.SharedCase("OpenApi", "SecuritySchemes", "OpenAPI document contains security schemes", async (h, ct) =>
+                    IntegrationSupport.ManagementCase("OpenApi", "SecuritySchemes", "OpenAPI document contains security schemes", async (h, ct) =>
                     {
-                        using (RestRequest req = new RestRequest(h.Url("/openapi.json")))
+                        using (RestRequest req = new RestRequest(h.ManagementUrl("/openapi.json")))
                         using (RestResponse resp = await req.SendAsync())
                         {
                             string json = resp.DataAsString;
@@ -311,9 +311,9 @@ namespace Test.Shared
                         }
                     }),
 
-                    IntegrationSupport.SharedCase("OpenApi", "CustomDocs", "OpenAPI document contains custom route documentation", async (h, ct) =>
+                    IntegrationSupport.ManagementCase("OpenApi", "CustomDocs", "OpenAPI document contains custom route documentation", async (h, ct) =>
                     {
-                        using (RestRequest req = new RestRequest(h.Url("/openapi.json")))
+                        using (RestRequest req = new RestRequest(h.ManagementUrl("/openapi.json")))
                         using (RestResponse resp = await req.SendAsync())
                         {
                             string json = resp.DataAsString;
@@ -326,9 +326,9 @@ namespace Test.Shared
                         }
                     }),
 
-                    IntegrationSupport.SharedCase("OpenApi", "PathParameters", "OpenAPI document extracts path parameters", async (h, ct) =>
+                    IntegrationSupport.ManagementCase("OpenApi", "PathParameters", "OpenAPI document extracts path parameters", async (h, ct) =>
                     {
-                        using (RestRequest req = new RestRequest(h.Url("/openapi.json")))
+                        using (RestRequest req = new RestRequest(h.ManagementUrl("/openapi.json")))
                         using (RestResponse resp = await req.SendAsync())
                         {
                             string json = resp.DataAsString;
@@ -337,9 +337,9 @@ namespace Test.Shared
                         }
                     }),
 
-                    IntegrationSupport.SharedCase("OpenApi", "SwaggerUi", "Swagger UI HTML page is served", async (h, ct) =>
+                    IntegrationSupport.ManagementCase("OpenApi", "SwaggerUi", "Swagger UI HTML page is served", async (h, ct) =>
                     {
-                        using (RestRequest req = new RestRequest(h.Url("/swagger")))
+                        using (RestRequest req = new RestRequest(h.ManagementUrl("/swagger")))
                         using (RestResponse resp = await req.SendAsync())
                         {
                             Check.Equal(200, resp.StatusCode, "swagger status");
@@ -351,11 +351,11 @@ namespace Test.Shared
                         }
                     }),
 
-                    IntegrationSupport.SharedCase("OpenApi", "DocumentationPreflight", "OPTIONS preflight works for documentation routes", async (h, ct) =>
+                    IntegrationSupport.ManagementCase("OpenApi", "DocumentationPreflight", "OPTIONS preflight works for documentation routes", async (h, ct) =>
                     {
                         foreach (string path in new[] { "/openapi.json", "/swagger" })
                         {
-                            using (RestRequest req = new RestRequest(h.Url(path), HttpMethod.Options))
+                            using (RestRequest req = new RestRequest(h.ManagementUrl(path), HttpMethod.Options))
                             {
                                 req.Headers.Add("Access-Control-Request-Method", "GET");
                                 req.Headers.Add("Access-Control-Request-Headers", "Content-Type");

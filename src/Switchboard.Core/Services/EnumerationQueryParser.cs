@@ -7,11 +7,12 @@ namespace Switchboard.Core.Services
     using System.Globalization;
     using Switchboard.Core;
     using Switchboard.Core.Models;
+    using Switchboard.Core.Models.Analytics;
 
     /// <summary>
     /// Parses enumeration query-string parameters into an <see cref="EnumerationQuery"/> (or a typed subclass). Every
     /// list route uses this one parser, so every route accepts the same names and clamps them the same way. A
-    /// malformed value (a non-number, an unknown ordering, a bad date, GUID, or boolean, or an invalid status filter)
+    /// malformed value (a non-number, an unknown ordering or origin type, a bad date, GUID, or boolean, or an invalid status filter)
     /// fails with a message naming the parameter. Thread-safe (stateless).
     /// </summary>
     public static class EnumerationQueryParser
@@ -91,6 +92,16 @@ namespace Switchboard.Core.Services
 
             switch (query)
             {
+                case OriginEnumerationQuery origin:
+                    string? originType = Value(get, "type");
+                    if (originType != null)
+                    {
+                        if (!TryParseOriginType(originType, out OriginTypeEnum parsedType))
+                            return Fail(out error, "type", originType, "one of Http, Tcp");
+                        origin.Type = parsedType;
+                    }
+                    break;
+
                 case RouteEnumerationQuery route:
                     route.EndpointIdentifier = Value(get, "endpoint");
                     route.HttpMethod = Value(get, "method");
@@ -121,6 +132,7 @@ namespace Switchboard.Core.Services
                 case RequestHistoryEnumerationQuery history:
                     history.EndpointIdentifier = Value(get, "endpoint");
                     history.OriginIdentifier = Value(get, "origin");
+                    history.ListenerId = Value(get, "listener");
                     history.HttpMethod = Value(get, "method");
                     if (!TryGuid(get, "endpointGuid", out Guid? endpointGuid, out error)) return false;
                     if (!TryGuid(get, "originGuid", out Guid? originGuid, out error)) return false;
@@ -138,6 +150,83 @@ namespace Switchboard.Core.Services
                         }
                         history.StatusFilter = status;
                     }
+                    break;
+
+                case ManagementHistoryEnumerationQuery management:
+                    management.Principal = Value(get, "user");
+                    management.RouteTemplate = Value(get, "route");
+                    management.HttpMethod = Value(get, "method");
+                    if (!TryBool(get, "success", out bool? managementSuccess, out error)) return false;
+                    management.Success = managementSuccess;
+                    string? managementStatus = Value(get, "status");
+                    if (managementStatus != null)
+                    {
+                        if (!StatusCodeFilter.TryParse(managementStatus, out _, out string? managementInvalid))
+                        {
+                            error = "Invalid 'status' filter: '" + managementInvalid + "' is not an exact code (200), range (403-429), class (4xx), comparison (>=200), or exclusion (!2xx).";
+                            return false;
+                        }
+                        management.StatusFilter = managementStatus;
+                    }
+                    break;
+
+                case SlowRequestEnumerationQuery slow:
+                    slow.InstanceId = Value(get, "instance");
+                    slow.ListenerId = Value(get, "listener");
+                    slow.Protocol = Value(get, "protocol");
+                    slow.EndpointIdentifier = Value(get, "endpoint");
+                    slow.TcpEndpointIdentifier = Value(get, "tcpEndpoint");
+                    slow.OriginIdentifier = Value(get, "origin");
+                    slow.StatusClass = Value(get, "statusClass");
+                    slow.Source = Value(get, "source");
+                    slow.ExcludeStatus = Value(get, "excludeStatus");
+                    break;
+
+                case TcpSessionEnumerationQuery session:
+                    session.ListenerId = Value(get, "listener");
+                    session.TcpEndpointIdentifier = Value(get, "tcpEndpoint");
+                    session.OriginIdentifier = Value(get, "origin");
+                    session.ClientIp = Value(get, "clientIp");
+                    session.CloseReason = Value(get, "closeReason");
+                    if (session.CloseReason != null)
+                    {
+                        foreach (string part in session.CloseReason.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                        {
+                            if (!TcpCloseReasons.TryParse(part, out _))
+                                return Fail(out error, "closeReason", part, "one of " + String.Join(", ", Enum.GetNames<TcpCloseReasonEnum>()));
+                        }
+                    }
+                    session.Outcome = Value(get, "outcome");
+                    if (session.Outcome != null)
+                    {
+                        foreach (string part in session.Outcome.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                        {
+                            if (!TcpCloseReasons.TryParseOutcome(part, out _))
+                                return Fail(out error, "outcome", part, "one of " + String.Join(", ", Enum.GetNames<TcpOutcomeEnum>()));
+                        }
+                    }
+                    string? minDuration = Value(get, "minDurationMs");
+                    if (minDuration != null)
+                    {
+                        if (!Double.TryParse(minDuration, NumberStyles.Float, CultureInfo.InvariantCulture, out double minDurationMs)
+                            || Double.IsNaN(minDurationMs) || Double.IsInfinity(minDurationMs) || minDurationMs < 0)
+                            return Fail(out error, "minDurationMs", minDuration, "a number of 0 or more");
+                        session.MinDurationMs = minDurationMs;
+                    }
+                    string? minBytesValue = Value(get, "minBytes");
+                    if (minBytesValue != null)
+                    {
+                        if (!Int64.TryParse(minBytesValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out long minBytes) || minBytes < 0)
+                            return Fail(out error, "minBytes", minBytesValue, "a non-negative integer");
+                        session.MinBytes = minBytes;
+                    }
+                    break;
+
+                case TcpActiveSessionEnumerationQuery active:
+                    active.ListenerId = Value(get, "listener");
+                    active.TcpEndpointIdentifier = Value(get, "tcpEndpoint");
+                    active.OriginIdentifier = Value(get, "origin");
+                    active.ClientIp = Value(get, "clientIp");
                     break;
             }
 
@@ -176,6 +265,21 @@ namespace Switchboard.Core.Services
                 CultureInfo.InvariantCulture,
                 DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal,
                 out result);
+        }
+
+        /// <summary>
+        /// Parse an origin type name (<c>Http</c> or <c>Tcp</c>), case-insensitively. Numeric values are rejected.
+        /// </summary>
+        /// <param name="value">Origin type name.</param>
+        /// <param name="type">Parsed origin type.</param>
+        /// <returns>True when the name is a defined origin type.</returns>
+        public static bool TryParseOriginType(string? value, out OriginTypeEnum type)
+        {
+            type = OriginTypeEnum.Http;
+            if (String.IsNullOrWhiteSpace(value)) return false;
+            string trimmed = value.Trim();
+            if (Char.IsDigit(trimmed[0]) || trimmed[0] == '-' || trimmed[0] == '+') return false;
+            return Enum.TryParse(trimmed, true, out type) && Enum.IsDefined(typeof(OriginTypeEnum), type);
         }
 
         #endregion

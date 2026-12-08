@@ -2,6 +2,7 @@ namespace Test.Shared
 {
     using System;
     using System.Collections.Generic;
+    using System.Data.Common;
     using System.IO;
     using System.Linq;
     using System.Net.Http;
@@ -24,7 +25,8 @@ namespace Test.Shared
     /// Persistence fixes: URL rewrite <see cref="UrlRewrite.SortOrder"/> is stored, migrated, imported,
     /// and applied at request time (SortOrder, then creation order); SQLite enforces foreign keys so
     /// deleting an endpoint, origin, or user cascades to its child rows; and orphan rows left by earlier
-    /// versions are removed when the database is opened.
+    /// versions are removed when the database is opened. Timestamps read back as UTC on every provider and match
+    /// the SQLite driver's.
     /// </summary>
     public static class V6PersistenceFixSuites
     {
@@ -34,6 +36,12 @@ namespace Test.Shared
         private const string IntSuiteId = "V6Int_PersistenceFix";
         private const string AdminToken = "sbadmin";
         private const string Base = "/_sb/v1.0";
+        private const int TimestampFieldCount = 16;
+
+        private static readonly DateTime TimestampBase = new DateTime(2026, 3, 4, 5, 6, 7, DateTimeKind.Utc);
+        private static readonly Guid TimestampUserGuid = new Guid("7d0c2a51-0000-4000-8000-000000000001");
+        private static readonly Guid TimestampCredentialGuid = new Guid("7d0c2a51-0000-4000-8000-000000000002");
+        private static readonly Guid TimestampRequestId = new Guid("7d0c2a51-0000-4000-8000-000000000003");
 
         private static readonly LoggingModule _Logging = CreateQuietLogging();
 
@@ -227,14 +235,14 @@ namespace Test.Shared
                     await CreateEndpointAsync(db, "ep-a");
                     UrlRewrite existing = await db.Client.UrlRewrites.CreateAsync(Rewrite("ep-a", "GET", "/old", "/new", 4));
                     await db.Driver.CloseAsync();
-                    SqliteConnection.ClearAllPools();
+                    TestDatabaseLease.ClearPools();
 
-                    await ExecRawAsync(db.DbPath, "ALTER TABLE url_rewrites DROP COLUMN sort_order");
-                    Check.False(await HasColumnAsync(db.DbPath, "url_rewrites", "sort_order"), "column removed (pre-fix schema)");
+                    await ExecRawAsync(db, "ALTER TABLE url_rewrites DROP COLUMN sort_order");
+                    Check.False(await HasColumnAsync(db, "url_rewrites", "sort_order"), "column removed (pre-fix schema)");
 
-                    await WithDriverAsync(db.DbPath, async (driver, client) =>
+                    await WithDriverAsync(db, async (driver, client) =>
                     {
-                        Check.True(await HasColumnAsync(db.DbPath, "url_rewrites", "sort_order"), "column added by migration");
+                        Check.True(await HasColumnAsync(db, "url_rewrites", "sort_order"), "column added by migration");
                         UrlRewrite read = (await client.UrlRewrites.GetByIdAsync(existing.Id))!;
                         Check.True(read.SourcePattern == "/old" && read.TargetPattern == "/new", "existing row intact");
                         Check.Equal(0, read.SortOrder, "existing row defaults to 0");
@@ -254,9 +262,9 @@ namespace Test.Shared
                     await db.Driver.InitializeSchemaAsync();
                     Check.Equal(8, (await db.Client.UrlRewrites.GetByIdAsync(w.Id))!.SortOrder, "value kept");
                     await db.Driver.CloseAsync();
-                    SqliteConnection.ClearAllPools();
-                    Check.Equal(1L, await ScalarAsync(db.DbPath, "SELECT COUNT(*) FROM pragma_table_info('url_rewrites') WHERE name='sort_order'"), "single column");
-                    await WithDriverAsync(db.DbPath, async (driver, client) =>
+                    TestDatabaseLease.ClearPools();
+                    Check.Equal(1L, await db.CountColumnsAsync("url_rewrites", "sort_order"), "single column");
+                    await WithDriverAsync(db, async (driver, client) =>
                     {
                         Check.Equal(8, (await client.UrlRewrites.GetByIdAsync(w.Id))!.SortOrder, "value kept after reopen");
                     });
@@ -265,7 +273,12 @@ namespace Test.Shared
                 Case("FreshSchemaHasSortOrder", "A freshly created database has url_rewrites.sort_order INTEGER NOT NULL DEFAULT 0", async db =>
                 {
                     await db.Driver.CloseAsync();
-                    SqliteConnection.ClearAllPools();
+                    TestDatabaseLease.ClearPools();
+                    if (db.IsPostgres)
+                    {
+                        Check.Equal(1L, await db.ScalarRawAsync("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'url_rewrites' AND column_name = 'sort_order' AND data_type = 'integer' AND is_nullable = 'NO' AND column_default = '0'"), "INTEGER NOT NULL DEFAULT 0");
+                        return;
+                    }
                     using (SqliteConnection conn = OpenRaw(db.DbPath))
                     using (SqliteCommand cmd = conn.CreateCommand())
                     {
@@ -481,26 +494,26 @@ namespace Test.Shared
 
                 #region Foreign-Keys
 
-                Case("ForeignKeysPragmaOn", "The SQLite driver's connection has PRAGMA foreign_keys enabled after open", async db =>
+                Case("ForeignKeysPragmaOn", "The SQLite driver's connection has PRAGMA foreign_keys enabled after open", SqliteOnly("checks the SQLite foreign_keys pragma on the driver's connection"), async db =>
                 {
                     Check.Equal(1L, await DriverPragmaAsync(db.Driver, "foreign_keys"), "foreign_keys on");
                     await db.Driver.InitializeSchemaAsync();
                     Check.Equal(1L, await DriverPragmaAsync(db.Driver, "foreign_keys"), "still on after re-initialize");
                 }),
 
-                Case("ForeignKeysOnAfterReopen", "Closing and reopening the driver re-enables foreign keys on the new connection", async db =>
+                Case("ForeignKeysOnAfterReopen", "Closing and reopening the driver re-enables foreign keys on the new connection", SqliteOnly("checks the SQLite foreign_keys pragma on the driver's connection"), async db =>
                 {
                     await db.Driver.CloseAsync();
-                    SqliteConnection.ClearAllPools();
+                    TestDatabaseLease.ClearPools();
                     await db.Driver.OpenAsync();
                     Check.Equal(1L, await DriverPragmaAsync(db.Driver, "foreign_keys"), "on after reopen");
-                    await Check.ThrowsAsync<SqliteException>(() => db.Client.EndpointRoutes.CreateAsync(Route("ep-none", "/x")), "enforced after reopen");
+                    await Check.ThrowsAsync<DbException>(() => db.Client.EndpointRoutes.CreateAsync(Route("ep-none", "/x")), "enforced after reopen");
                 }),
 
-                Case("ForeignKeysOnWithConnectionString", "A driver built from a full connection string also enables foreign keys", async db =>
+                Case("ForeignKeysOnWithConnectionString", "A driver built from a full connection string also enables foreign keys", SqliteOnly("checks the SQLite foreign_keys pragma on the driver's connection"), async db =>
                 {
                     await db.Driver.CloseAsync();
-                    SqliteConnection.ClearAllPools();
+                    TestDatabaseLease.ClearPools();
                     using (SqliteDatabaseDriver driver = new SqliteDatabaseDriver("Data Source=" + db.DbPath + ";Pooling=False"))
                     {
                         await driver.OpenAsync();
@@ -509,10 +522,31 @@ namespace Test.Shared
                     }
                 }),
 
-                Case("ForeignKeysOnOverridesConnectionString", "Foreign keys are enabled even when the connection string turns them off (as SQLite builds without the default do)", async db =>
+                Case("CreatesMissingDirectory", "A database file path in a folder that does not exist yet opens: the driver creates the folder", SqliteOnly("builds a SqliteDatabaseDriver on a new path"), async db =>
+                {
+                    string root = Path.Combine(Path.GetTempPath(), "sb-missing-" + Guid.NewGuid().ToString("N"));
+                    string path = Path.Combine(root, "nested", "sb.db");
+                    try
+                    {
+                        using (SqliteDatabaseDriver driver = new SqliteDatabaseDriver("Data Source=" + path + ";Pooling=False"))
+                        {
+                            await driver.OpenAsync();
+                            await driver.InitializeSchemaAsync();
+                            Check.True(File.Exists(path), "database file created");
+                            await driver.CloseAsync();
+                        }
+                    }
+                    finally
+                    {
+                        TestDatabaseLease.ClearPools();
+                        if (Directory.Exists(root)) Directory.Delete(root, true);
+                    }
+                }),
+
+                Case("ForeignKeysOnOverridesConnectionString", "Foreign keys are enabled even when the connection string turns them off (as SQLite builds without the default do)", SqliteOnly("builds a SqliteDatabaseDriver with the SQLite Foreign Keys connection option"), async db =>
                 {
                     await db.Driver.CloseAsync();
-                    SqliteConnection.ClearAllPools();
+                    TestDatabaseLease.ClearPools();
                     using (SqliteDatabaseDriver driver = new SqliteDatabaseDriver("Data Source=" + db.DbPath + ";Pooling=False;Foreign Keys=False"))
                     {
                         await driver.OpenAsync();
@@ -545,13 +579,13 @@ namespace Test.Shared
 
                 Case("RouteWithoutEndpointRejected", "Inserting a route for an endpoint that does not exist fails", async db =>
                 {
-                    await Check.ThrowsAsync<SqliteException>(() => db.Client.EndpointRoutes.CreateAsync(Route("ep-none", "/x")), "route");
+                    await Check.ThrowsAsync<DbException>(() => db.Client.EndpointRoutes.CreateAsync(Route("ep-none", "/x")), "route");
                     Check.Equal(0, (await db.Client.EndpointRoutes.AllAsync()).Count, "nothing stored");
                 }),
 
                 Case("RewriteWithoutEndpointRejected", "Inserting a rewrite for an endpoint that does not exist fails", async db =>
                 {
-                    await Check.ThrowsAsync<SqliteException>(() => db.Client.UrlRewrites.CreateAsync(Rewrite("ep-none", "GET", "/x", "/y", 0)), "rewrite");
+                    await Check.ThrowsAsync<DbException>(() => db.Client.UrlRewrites.CreateAsync(Rewrite("ep-none", "GET", "/x", "/y", 0)), "rewrite");
                     Check.Equal(0, (await db.Client.UrlRewrites.AllAsync()).Count, "nothing stored");
                 }),
 
@@ -559,15 +593,15 @@ namespace Test.Shared
                 {
                     await CreateEndpointAsync(db, "ep-a");
                     await CreateOriginAsync(db, "o1");
-                    await Check.ThrowsAsync<SqliteException>(() => db.Client.EndpointOriginMappings.CreateAsync(Mapping("ep-a", "o-none", 0)), "missing origin");
-                    await Check.ThrowsAsync<SqliteException>(() => db.Client.EndpointOriginMappings.CreateAsync(Mapping("ep-none", "o1", 0)), "missing endpoint");
+                    await Check.ThrowsAsync<DbException>(() => db.Client.EndpointOriginMappings.CreateAsync(Mapping("ep-a", "o-none", 0)), "missing origin");
+                    await Check.ThrowsAsync<DbException>(() => db.Client.EndpointOriginMappings.CreateAsync(Mapping("ep-none", "o1", 0)), "missing endpoint");
                     await db.Client.EndpointOriginMappings.CreateAsync(Mapping("ep-a", "o1", 0));
                     Check.Equal(1, (await db.Client.EndpointOriginMappings.AllAsync()).Count, "valid mapping stored");
                 }),
 
                 Case("CredentialWithoutUserRejected", "Inserting a credential for a user that does not exist fails", async db =>
                 {
-                    await Check.ThrowsAsync<SqliteException>(() => db.Client.Credentials.CreateAsync(new Credential(Guid.NewGuid())), "credential");
+                    await Check.ThrowsAsync<DbException>(() => db.Client.Credentials.CreateAsync(new Credential(Guid.NewGuid())), "credential");
                     Check.Equal(0, await db.Client.Credentials.CountAsync(), "nothing stored");
                 }),
 
@@ -658,19 +692,19 @@ namespace Test.Shared
 
                 #region Orphan-Cleanup
 
-                Case("OrphanCleanupOnOpen", "Opening a database removes orphan routes, rewrites, mappings, and credentials, and reports the counts", async db =>
+                Case("OrphanCleanupOnOpen", "Opening a database removes orphan routes, rewrites, mappings, and credentials, and reports the counts", SqliteOnly("foreign keys cannot be turned off on PostgreSQL, so the orphan rows the SQLite repair removes cannot exist"), async db =>
                 {
                     await SeedGraphAsync(db);
                     await db.Driver.CloseAsync();
-                    SqliteConnection.ClearAllPools();
+                    TestDatabaseLease.ClearPools();
 
                     // Simulate a pre-fix database: delete parents on a connection without foreign keys.
-                    await ExecRawAsync(db.DbPath, "DELETE FROM api_endpoints WHERE identifier = 'ep-a'");
-                    await ExecRawAsync(db.DbPath, "DELETE FROM origin_servers WHERE identifier = 'o2'");
-                    await ExecRawAsync(db.DbPath, "DELETE FROM user_master WHERE username = 'alice'");
-                    Check.Equal(2L, await ScalarAsync(db.DbPath, "SELECT COUNT(*) FROM endpoint_routes WHERE endpoint_identifier = 'ep-a'"), "orphan routes exist");
+                    await ExecRawAsync(db, "DELETE FROM api_endpoints WHERE identifier = 'ep-a'");
+                    await ExecRawAsync(db, "DELETE FROM origin_servers WHERE identifier = 'o2'");
+                    await ExecRawAsync(db, "DELETE FROM user_master WHERE username = 'alice'");
+                    Check.Equal(2L, await ScalarAsync(db, "SELECT COUNT(*) FROM endpoint_routes WHERE endpoint_identifier = 'ep-a'"), "orphan routes exist");
 
-                    await WithDriverAsync(db.DbPath, async (driver, client) =>
+                    await WithDriverAsync(db, async (driver, client) =>
                     {
                         IReadOnlyDictionary<string, int> removed = driver.OrphanRowsRemoved;
                         Check.Equal(2, Get(removed, "endpoint_routes"), "routes removed");
@@ -686,24 +720,24 @@ namespace Test.Shared
                         Check.Equal(1, await client.Credentials.CountAsync(), "remaining credential");
                     });
 
-                    Check.Equal(0L, await ScalarAsync(db.DbPath, "SELECT COUNT(*) FROM pragma_foreign_key_check"), "no foreign key violations left");
+                    Check.Equal(0L, await ScalarAsync(db, "SELECT COUNT(*) FROM pragma_foreign_key_check"), "no foreign key violations left");
                 }),
 
-                Case("OrphanCleanupIdempotent", "A second open removes nothing and reports nothing", async db =>
+                Case("OrphanCleanupIdempotent", "A second open removes nothing and reports nothing", SqliteOnly("foreign keys cannot be turned off on PostgreSQL, so the orphan rows the SQLite repair removes cannot exist"), async db =>
                 {
                     await SeedGraphAsync(db);
                     await db.Driver.CloseAsync();
-                    SqliteConnection.ClearAllPools();
-                    await ExecRawAsync(db.DbPath, "DELETE FROM api_endpoints WHERE identifier = 'ep-b'");
-                    await WithDriverAsync(db.DbPath, async (driver, client) =>
+                    TestDatabaseLease.ClearPools();
+                    await ExecRawAsync(db, "DELETE FROM api_endpoints WHERE identifier = 'ep-b'");
+                    await WithDriverAsync(db, async (driver, client) =>
                     {
                         Check.True(driver.OrphanRowsRemoved.Count > 0, "first open removed rows");
                         await driver.InitializeSchemaAsync();
                         Dictionary<string, int> again = await ((SqliteDatabaseDriver)driver).RemoveOrphanRowsAsync();
                         Check.True(again.Values.All(v => v == 0), "explicit cleanup finds nothing");
-                        Check.Equal(4, again.Count, "every table reported");
+                        Check.Equal(7, again.Count, "every table reported (routes, rewrites, mappings, origin labels, credentials, TCP endpoint origins and CIDRs)");
                     });
-                    await WithDriverAsync(db.DbPath, async (driver, client) =>
+                    await WithDriverAsync(db, async (driver, client) =>
                     {
                         Check.Equal(0, driver.OrphanRowsRemoved.Count, "second open removed nothing");
                         await Task.CompletedTask;
@@ -715,8 +749,8 @@ namespace Test.Shared
                     await SeedGraphAsync(db);
                     Check.Equal(0, db.Driver.OrphanRowsRemoved.Count, "nothing on create");
                     await db.Driver.CloseAsync();
-                    SqliteConnection.ClearAllPools();
-                    await WithDriverAsync(db.DbPath, async (driver, client) =>
+                    TestDatabaseLease.ClearPools();
+                    await WithDriverAsync(db, async (driver, client) =>
                     {
                         Check.Equal(0, driver.OrphanRowsRemoved.Count, "nothing on reopen");
                         Check.Equal(3, (await client.EndpointRoutes.AllAsync()).Count, "routes");
@@ -726,7 +760,7 @@ namespace Test.Shared
                     });
                 }),
 
-                Case("OrphanCleanupAccumulates", "OrphanRowsRemoved accumulates across schema initializations of one driver", async db =>
+                Case("OrphanCleanupAccumulates", "OrphanRowsRemoved accumulates across schema initializations of one driver", SqliteOnly("foreign keys cannot be turned off on PostgreSQL, so the orphan rows the SQLite repair removes cannot exist"), async db =>
                 {
                     await SeedGraphAsync(db);
                     Check.Equal(0, db.Driver.OrphanRowsRemoved.Count, "start");
@@ -744,19 +778,72 @@ namespace Test.Shared
                     Check.Equal(0, (await db.Client.EndpointRoutes.AllAsync()).Count, "all routes gone");
                 }),
 
-                Case("OrphanCleanupThenMigrationTogether", "A pre-fix database with orphans and no sort_order column is repaired in one open", async db =>
+                Case("OrphanCleanupThenMigrationTogether", "A pre-fix database with orphans and no sort_order column is repaired in one open", SqliteOnly("foreign keys cannot be turned off on PostgreSQL, so the orphan rows the SQLite repair removes cannot exist"), async db =>
                 {
                     await SeedGraphAsync(db);
                     await db.Driver.CloseAsync();
-                    SqliteConnection.ClearAllPools();
-                    await ExecRawAsync(db.DbPath, "ALTER TABLE url_rewrites DROP COLUMN sort_order");
-                    await ExecRawAsync(db.DbPath, "DELETE FROM api_endpoints WHERE identifier = 'ep-a'");
-                    await WithDriverAsync(db.DbPath, async (driver, client) =>
+                    TestDatabaseLease.ClearPools();
+                    await ExecRawAsync(db, "ALTER TABLE url_rewrites DROP COLUMN sort_order");
+                    await ExecRawAsync(db, "DELETE FROM api_endpoints WHERE identifier = 'ep-a'");
+                    await WithDriverAsync(db, async (driver, client) =>
                     {
                         Check.Equal(2, Get(driver.OrphanRowsRemoved, "url_rewrites"), "orphan rewrites removed");
                         List<UrlRewrite> left = await client.UrlRewrites.AllAsync();
                         Check.True(left.Count == 1 && left[0].EndpointIdentifier == "ep-b" && left[0].SortOrder == 0, "remaining rewrite migrated");
                     });
+                }),
+
+                #endregion
+
+                #region Timestamp-Kinds
+
+                Case("TimestampsReadAsUtc", "Every stored timestamp reads back as the same instant with DateTimeKind.Utc, whether it was written as UTC, local, or unspecified", async db =>
+                {
+                    await WriteTimestampRowsAsync(db.Driver);
+                    List<KeyValuePair<string, DateTime>> read = await ReadTimestampRowsAsync(db.Driver);
+                    Check.Equal(TimestampFieldCount, read.Count, "timestamp fields read");
+                    for (int i = 0; i < read.Count; i++)
+                    {
+                        Check.Equal(DateTimeKind.Utc, read[i].Value.Kind, read[i].Key + " kind");
+                        Check.Equal(TimestampBase.AddMinutes(i), read[i].Value, read[i].Key + " instant");
+                    }
+
+                    SchemaVersion? version = await db.Driver.SelectByIdAsync<SchemaVersion>(1);
+                    Check.True(version != null, "schema version row");
+                    Check.Equal(DateTimeKind.Utc, version!.AppliedUtc.Kind, "schema version kind");
+                    Check.True(Math.Abs((DateTime.UtcNow - version.AppliedUtc).TotalMinutes) < 10, "schema version applied now in UTC, got " + version.AppliedUtc.ToString("o"));
+                }),
+
+                Case("TimestampsMatchSqlite", "The provider's driver returns the same timestamps, with the same kind, as the SQLite driver for the same rows", async db =>
+                {
+                    await WriteTimestampRowsAsync(db.Driver);
+                    List<KeyValuePair<string, DateTime>> provider = await ReadTimestampRowsAsync(db.Driver);
+
+                    string path = Path.Combine(Path.GetTempPath(), "switchboard_test_" + Guid.NewGuid().ToString("N") + ".db");
+                    List<KeyValuePair<string, DateTime>> sqlite;
+                    try
+                    {
+                        using (SqliteDatabaseDriver driver = new SqliteDatabaseDriver("Data Source=" + path + ";Pooling=False"))
+                        {
+                            await driver.OpenAsync();
+                            await driver.InitializeSchemaAsync();
+                            await WriteTimestampRowsAsync(driver);
+                            sqlite = await ReadTimestampRowsAsync(driver);
+                            await driver.CloseAsync();
+                        }
+                    }
+                    finally
+                    {
+                        if (File.Exists(path)) File.Delete(path);
+                    }
+
+                    Check.Equal(sqlite.Count, provider.Count, "same fields");
+                    for (int i = 0; i < sqlite.Count; i++)
+                    {
+                        Check.Equal(sqlite[i].Key, provider[i].Key, "field " + i);
+                        Check.Equal(sqlite[i].Value.Kind, provider[i].Value.Kind, provider[i].Key + " kind matches SQLite");
+                        Check.Equal(sqlite[i].Value, provider[i].Value, provider[i].Key + " instant matches SQLite");
+                    }
                 })
 
                 #endregion
@@ -879,10 +966,13 @@ namespace Test.Shared
                 {
                     Resp o = await Mgmt(h, "POST", "/origins", new { Identifier = "pf-guidless-origin", Hostname = "localhost", Port = 1 });
                     Check.True(o.Status == 200 || o.Status == 201, "origin created: " + o.Status + " " + o.Body);
-                    Resp r = await Mgmt(h, "POST", "/routes", new { EndpointIdentifier = "test-endpoint", HttpMethod = "GET", UrlPattern = "/pf-guidless" });
+                    // A database endpoint: children of the settings-file endpoint cannot be created through the API (L3.7).
+                    Resp e = await Mgmt(h, "POST", "/endpoints", new ApiEndpointConfig { Identifier = "pf-guidless-ep", Name = "pf-guidless-ep", LoadBalancingMode = "RoundRobin" });
+                    Check.Equal(201, e.Status, "endpoint created: " + e.Body);
+                    Resp r = await Mgmt(h, "POST", "/routes", new { EndpointIdentifier = "pf-guidless-ep", HttpMethod = "GET", UrlPattern = "/pf-guidless" });
                     Check.True(r.Status == 200 || r.Status == 201, "route created: " + r.Status + " " + r.Body);
-                    Check.True(r.Body.Contains(DeterministicGuid.FromString("test-endpoint").ToString(), StringComparison.OrdinalIgnoreCase), "route GUID derived: " + r.Body);
-                    Resp m = await Mgmt(h, "POST", "/mappings", new { EndpointIdentifier = "test-endpoint", OriginIdentifier = "pf-guidless-origin" });
+                    Check.True(r.Body.Contains(DeterministicGuid.FromString("pf-guidless-ep").ToString(), StringComparison.OrdinalIgnoreCase), "route GUID derived: " + r.Body);
+                    Resp m = await Mgmt(h, "POST", "/mappings", new { EndpointIdentifier = "pf-guidless-ep", OriginIdentifier = "pf-guidless-origin" });
                     Check.True(m.Status == 200 || m.Status == 201, "mapping created: " + m.Status + " " + m.Body);
                     Check.True(m.Body.Contains(DeterministicGuid.FromString("pf-guidless-origin").ToString(), StringComparison.OrdinalIgnoreCase), "origin GUID derived: " + m.Body);
                 }),
@@ -987,10 +1077,9 @@ namespace Test.Shared
             }
         }
 
-        private static async Task WithDriverAsync(string dbPath, Func<IDatabaseDriver, Switchboard.Core.Client.SwitchboardClient, Task> body)
+        private static async Task WithDriverAsync(TempDatabase db, Func<IDatabaseDriver, Switchboard.Core.Client.SwitchboardClient, Task> body)
         {
-            IDatabaseDriver driver = DatabaseDriverFactory.Create(DatabaseTypeEnum.Sqlite, "Data Source=" + dbPath);
-            await driver.OpenAsync().ConfigureAwait(false);
+            IDatabaseDriver driver = await db.OpenDriverAsync().ConfigureAwait(false);
             Switchboard.Core.Client.SwitchboardClient client = new Switchboard.Core.Client.SwitchboardClient(driver);
             try
             {
@@ -1000,7 +1089,7 @@ namespace Test.Shared
             {
                 await driver.CloseAsync().ConfigureAwait(false);
                 driver.Dispose();
-                SqliteConnection.ClearAllPools();
+                TestDatabaseLease.ClearPools();
             }
         }
 
@@ -1013,9 +1102,15 @@ namespace Test.Shared
             return conn;
         }
 
-        private static async Task ExecRawAsync(string dbPath, string sql)
+        private static async Task ExecRawAsync(TempDatabase db, string sql)
         {
-            using (SqliteConnection conn = OpenRaw(dbPath))
+            if (db.IsPostgres)
+            {
+                await db.ExecuteRawAsync(sql).ConfigureAwait(false);
+                return;
+            }
+
+            using (SqliteConnection conn = OpenRaw(db.DbPath))
             using (SqliteCommand cmd = conn.CreateCommand())
             {
                 cmd.CommandText = sql;
@@ -1023,9 +1118,11 @@ namespace Test.Shared
             }
         }
 
-        private static async Task<long> ScalarAsync(string dbPath, string sql)
+        private static async Task<long> ScalarAsync(TempDatabase db, string sql)
         {
-            using (SqliteConnection conn = OpenRaw(dbPath))
+            if (db.IsPostgres) return await db.ScalarRawAsync(sql).ConfigureAwait(false);
+
+            using (SqliteConnection conn = OpenRaw(db.DbPath))
             using (SqliteCommand cmd = conn.CreateCommand())
             {
                 cmd.CommandText = sql;
@@ -1033,9 +1130,9 @@ namespace Test.Shared
             }
         }
 
-        private static async Task<bool> HasColumnAsync(string dbPath, string table, string column)
+        private static async Task<bool> HasColumnAsync(TempDatabase db, string table, string column)
         {
-            return await ScalarAsync(dbPath, "SELECT COUNT(*) FROM pragma_table_info('" + table + "') WHERE name='" + column + "'").ConfigureAwait(false) > 0;
+            return await db.CountColumnsAsync(table, column).ConfigureAwait(false) > 0;
         }
 
         private static SqliteConnection DriverConnection(IDatabaseDriver driver)
@@ -1068,10 +1165,132 @@ namespace Test.Shared
 
         private static TestCaseDescriptor Case(string caseId, string displayName, Func<TempDatabase, Task> body)
         {
+            return Case(caseId, displayName, null, body);
+        }
+
+        private static DateTime TimestampValue(int index)
+        {
+            // Field i holds TimestampBase plus i minutes, written as UTC, local, or unspecified in turn. An
+            // unspecified value is taken to be UTC, so every field reads back as TimestampBase plus i minutes.
+            DateTime utc = TimestampBase.AddMinutes(index);
+            if (index % 3 == 1) return utc.ToLocalTime();
+            if (index % 3 == 2) return DateTime.SpecifyKind(utc, DateTimeKind.Unspecified);
+            return utc;
+        }
+
+        private static async Task WriteTimestampRowsAsync(IDatabaseDriver driver)
+        {
+            UserMaster user = new UserMaster("ts-user")
+            {
+                GUID = TimestampUserGuid,
+                CreatedUtc = TimestampValue(0),
+                ModifiedUtc = TimestampValue(1),
+                LastLoginUtc = TimestampValue(2),
+                PasswordChangedUtc = TimestampValue(3)
+            };
+            await driver.InsertAsync(user).ConfigureAwait(false);
+
+            Credential credential = new Credential(TimestampUserGuid, "ts-token")
+            {
+                GUID = TimestampCredentialGuid,
+                CreatedUtc = TimestampValue(4),
+                ExpiresUtc = TimestampValue(5),
+                LastUsedUtc = TimestampValue(6)
+            };
+            await driver.InsertAsync(credential).ConfigureAwait(false);
+
+            OriginServerConfig origin = new OriginServerConfig("ts-origin")
+            {
+                Hostname = "localhost",
+                Port = 8000,
+                CreatedUtc = TimestampValue(7),
+                ModifiedUtc = TimestampValue(8),
+                Draining = true,
+                DrainStartedUtc = TimestampValue(9)
+            };
+            await driver.InsertAsync(origin).ConfigureAwait(false);
+
+            ApiEndpointConfig endpoint = new ApiEndpointConfig("ts-endpoint")
+            {
+                CreatedUtc = TimestampValue(10),
+                ModifiedUtc = TimestampValue(11)
+            };
+            await driver.InsertAsync(endpoint).ConfigureAwait(false);
+
+            TcpEndpointConfig tcp = new TcpEndpointConfig
+            {
+                Identifier = "ts-tcp",
+                Listener = "tcp",
+                CreatedUtc = TimestampValue(12),
+                ModifiedUtc = TimestampValue(13)
+            };
+            await driver.InsertAsync(tcp).ConfigureAwait(false);
+
+            RequestHistory history = new RequestHistory
+            {
+                RequestId = TimestampRequestId,
+                TimestampUtc = TimestampValue(14),
+                HttpMethod = "GET",
+                RequestPath = "/ts"
+            };
+            await driver.InsertAsync(history).ConfigureAwait(false);
+
+            AcmeRecord acme = new AcmeRecord("ts-acme", "value")
+            {
+                UpdatedUtc = TimestampValue(15)
+            };
+            await driver.InsertAsync(acme).ConfigureAwait(false);
+        }
+
+        private static async Task<List<KeyValuePair<string, DateTime>>> ReadTimestampRowsAsync(IDatabaseDriver driver)
+        {
+            UserMaster? user = await driver.SelectByIdAsync<UserMaster>(TimestampUserGuid.ToString()).ConfigureAwait(false);
+            Credential? credential = await driver.SelectByIdAsync<Credential>(TimestampCredentialGuid.ToString()).ConfigureAwait(false);
+            OriginServerConfig? origin = await driver.SelectByIdAsync<OriginServerConfig>("ts-origin").ConfigureAwait(false);
+            ApiEndpointConfig? endpoint = await driver.SelectByIdAsync<ApiEndpointConfig>("ts-endpoint").ConfigureAwait(false);
+            TcpEndpointConfig? tcp = await driver.SelectByIdAsync<TcpEndpointConfig>("ts-tcp").ConfigureAwait(false);
+            RequestHistory? history = await driver.SelectByIdAsync<RequestHistory>(TimestampRequestId.ToString()).ConfigureAwait(false);
+            AcmeRecord? acme = await driver.SelectByIdAsync<AcmeRecord>("ts-acme").ConfigureAwait(false);
+            Check.True(user != null && credential != null && origin != null && endpoint != null && tcp != null && history != null && acme != null, "timestamp rows read back");
+
+            List<KeyValuePair<string, DateTime>> read = new List<KeyValuePair<string, DateTime>>();
+            AddTimestamp(read, "user.CreatedUtc", user!.CreatedUtc);
+            AddTimestamp(read, "user.ModifiedUtc", user.ModifiedUtc);
+            AddTimestamp(read, "user.LastLoginUtc", user.LastLoginUtc);
+            AddTimestamp(read, "user.PasswordChangedUtc", user.PasswordChangedUtc);
+            AddTimestamp(read, "credential.CreatedUtc", credential!.CreatedUtc);
+            AddTimestamp(read, "credential.ExpiresUtc", credential.ExpiresUtc);
+            AddTimestamp(read, "credential.LastUsedUtc", credential.LastUsedUtc);
+            AddTimestamp(read, "origin.CreatedUtc", origin!.CreatedUtc);
+            AddTimestamp(read, "origin.ModifiedUtc", origin.ModifiedUtc);
+            AddTimestamp(read, "origin.DrainStartedUtc", origin.DrainStartedUtc);
+            AddTimestamp(read, "endpoint.CreatedUtc", endpoint!.CreatedUtc);
+            AddTimestamp(read, "endpoint.ModifiedUtc", endpoint.ModifiedUtc);
+            AddTimestamp(read, "tcp.CreatedUtc", tcp!.CreatedUtc);
+            AddTimestamp(read, "tcp.ModifiedUtc", tcp.ModifiedUtc);
+            AddTimestamp(read, "history.TimestampUtc", history!.TimestampUtc);
+            AddTimestamp(read, "acme.UpdatedUtc", acme!.UpdatedUtc);
+            return read;
+        }
+
+        private static void AddTimestamp(List<KeyValuePair<string, DateTime>> read, string field, DateTime? value)
+        {
+            Check.True(value != null, field + " stored");
+            read.Add(new KeyValuePair<string, DateTime>(field, value!.Value));
+        }
+
+        private static string? SqliteOnly(string why)
+        {
+            return TestDatabaseProvider.SqliteOnly(why);
+        }
+
+        private static TestCaseDescriptor Case(string caseId, string displayName, string? skipReason, Func<TempDatabase, Task> body)
+        {
             return new TestCaseDescriptor(
                 suiteId: UnitSuiteId,
                 caseId: caseId,
                 displayName: displayName,
+                skipReason: skipReason,
                 executeAsync: async ct =>
                 {
                     TempDatabase db = await TempDatabase.CreateAsync(ct).ConfigureAwait(false);
@@ -1082,7 +1301,7 @@ namespace Test.Shared
                     finally
                     {
                         await db.DisposeAsync().ConfigureAwait(false);
-                        SqliteConnection.ClearAllPools();
+                        TestDatabaseLease.ClearPools();
                     }
                 });
         }
@@ -1163,7 +1382,7 @@ namespace Test.Shared
 
         private static async Task<Resp> Send(ProxyHarness h, string method, string path, string? body, params string[] headers)
         {
-            using (HttpRequestMessage req = new HttpRequestMessage(new HttpMethod(method), h.Url(path)))
+            using (HttpRequestMessage req = new HttpRequestMessage(new HttpMethod(method), h.UrlForPath(path)))
             {
                 for (int i = 0; i + 1 < headers.Length; i += 2)
                     req.Headers.TryAddWithoutValidation(headers[i], headers[i + 1]);

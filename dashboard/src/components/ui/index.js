@@ -8,6 +8,8 @@ export { default as Badge, StatusBadge, MethodBadge, HealthBadge } from './Badge
 
 export { HealthHistogram, HealthDetailModal, formatDuration } from './HealthHistogram';
 
+export { default as Tooltip, useTooltip } from './Tooltip';
+
 export { default as CopyButton } from './CopyButton';
 export { default as CopyableId } from './CopyableId';
 
@@ -20,6 +22,8 @@ export { entityActions } from './entityActions';
 
 export { default as DataTable, shouldIgnoreRowClick } from './DataTable';
 export { default as TablePagination } from './TablePagination';
+export { default as ServerDataTable } from './ServerDataTable';
+export { default as ColumnSelector } from './ColumnSelector';
 export { default as TableSearch } from './TableSearch';
 export { default as EntityLookup } from './EntityLookup';
 export { default as PasswordInput } from './PasswordInput';

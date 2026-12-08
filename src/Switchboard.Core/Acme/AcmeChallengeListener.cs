@@ -83,6 +83,42 @@ namespace Switchboard.Core.Acme
             _Server.Dispose();
         }
 
+        /// <summary>
+        /// Answer an HTTP-01 challenge request (<c>GET</c> or <c>HEAD</c> on <c>/.well-known/acme-challenge/{token}</c>)
+        /// with the key authorization for the token, or 404 when the token is unknown. Used by this listener and, when
+        /// ACME is enabled, by every gateway listener without TLS before routing.
+        /// </summary>
+        /// <param name="ctx">HTTP context.</param>
+        /// <param name="provider">Challenge provider holding the pending challenges.</param>
+        /// <param name="logging">Logging module; may be null.</param>
+        /// <returns>True when the request was a challenge request and a response was sent; false when the path is not a
+        /// challenge path (nothing is sent).</returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="ctx"/> or <paramref name="provider"/> is null.</exception>
+        public static async Task<bool> TryAnswerChallengeAsync(HttpContextBase ctx, HttpChallengeProvider provider, LoggingModule? logging)
+        {
+            ArgumentNullException.ThrowIfNull(ctx);
+            ArgumentNullException.ThrowIfNull(provider);
+            string path = ctx.Request.Url.RawWithoutQuery ?? "/";
+            if (!path.StartsWith(HttpChallengeProvider.PathPrefix, StringComparison.Ordinal)) return false;
+
+            bool readMethod = ctx.Request.Method == HttpMethod.GET || ctx.Request.Method == HttpMethod.HEAD;
+            string challengeToken = path.Substring(HttpChallengeProvider.PathPrefix.Length);
+            string? keyAuthorization = readMethod && _TokenPattern.IsMatch(challengeToken)
+                ? await provider.FindAsync(challengeToken, ctx.Token).ConfigureAwait(false)
+                : null;
+            if (keyAuthorization == null)
+            {
+                logging?.Debug(_Header + "challenge request for an unknown token from " + ctx.Request.Source.IpAddress);
+                await Send(ctx, 404, "Not found").ConfigureAwait(false);
+                return true;
+            }
+            logging?.Debug(_Header + "answered a challenge request from " + ctx.Request.Source.IpAddress);
+            ctx.Response.StatusCode = 200;
+            ctx.Response.ContentType = "application/octet-stream";
+            await ctx.Response.Send(keyAuthorization).ConfigureAwait(false);
+            return true;
+        }
+
         #endregion
 
         #region Private-Methods
@@ -91,27 +127,7 @@ namespace Switchboard.Core.Acme
         {
             try
             {
-                string path = ctx.Request.Url.RawWithoutQuery ?? "/";
-                bool readMethod = ctx.Request.Method == HttpMethod.GET || ctx.Request.Method == HttpMethod.HEAD;
-
-                if (path.StartsWith(HttpChallengeProvider.PathPrefix, StringComparison.Ordinal))
-                {
-                    string challengeToken = path.Substring(HttpChallengeProvider.PathPrefix.Length);
-                    string? keyAuthorization = readMethod && _TokenPattern.IsMatch(challengeToken)
-                        ? await _Provider.FindAsync(challengeToken, ctx.Token).ConfigureAwait(false)
-                        : null;
-                    if (keyAuthorization == null)
-                    {
-                        _Logging?.Debug(_Header + "challenge request for an unknown token from " + ctx.Request.Source.IpAddress);
-                        await Send(ctx, 404, "Not found").ConfigureAwait(false);
-                        return;
-                    }
-                    _Logging?.Debug(_Header + "answered a challenge request from " + ctx.Request.Source.IpAddress);
-                    ctx.Response.StatusCode = 200;
-                    ctx.Response.ContentType = "application/octet-stream";
-                    await ctx.Response.Send(keyAuthorization).ConfigureAwait(false);
-                    return;
-                }
+                if (await TryAnswerChallengeAsync(ctx, _Provider, _Logging).ConfigureAwait(false)) return;
 
                 string? host = HostWithoutPort(ctx.Request.Headers.Get("Host"));
                 if (_Redirect && host != null)

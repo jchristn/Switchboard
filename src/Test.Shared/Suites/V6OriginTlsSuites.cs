@@ -15,6 +15,8 @@ namespace Test.Shared
     using System.Threading;
     using System.Threading.Tasks;
     using Switchboard.Core;
+    using Switchboard.Core.Analytics;
+    using Switchboard.Core.Models.Analytics;
     using Switchboard.Core.Policies;
     using Switchboard.Core.Settings;
     using Test.Shared.Harness;
@@ -247,6 +249,44 @@ namespace Test.Shared
                     string body = await http.GetStringAsync(h.Url("/chunks")).ConfigureAwait(false);
                     Check.Equal("alpha|beta|gamma", body, "chunks concatenated, nothing added");
                 }, http2: true),
+                Rig(s, "AnalyticsSetupTimed", "Analytics times the TLS handshake of a new https origin connection once, and the pool wait includes the connection queue", null,
+                    t => t.TrustedCaCertificateFile = _Pki.Value.CaFile, async (h, origin) =>
+                {
+                    for (int i = 0; i < 3; i++)
+                    {
+                        V6Response r = await V6IntKit.GetAsync(h, "/proto").ConfigureAwait(false);
+                        Check.Equal(200, r.Status, "status");
+                    }
+                    AnalyticsRollupSet set = h.Daemon!.AnalyticsFlush.SnapshotUnflushed();
+                    AnalyticsHistogram tls = Setup(set, LatencyKindEnum.OriginTls, "Http11");
+                    AnalyticsHistogram connect = Setup(set, LatencyKindEnum.OriginConnect, null);
+                    AnalyticsHistogram poolWait = Setup(set, LatencyKindEnum.OriginPoolWait, "Http11");
+                    long opened = set.Counters.Where(kvp => kvp.Key.Name == AnalyticsCounterNames.OriginConnectionsNew && kvp.Key.Origin == "tlsorigin").Sum(kvp => kvp.Value);
+                    Check.True(tls.Count >= 1, "a TLS handshake was timed");
+                    Check.Equal(connect.Count, tls.Count, "one handshake per new connection");
+                    Check.Equal(opened, tls.Count, "one handshake per connection a request opened");
+                    Check.True(tls.Max > 0 && tls.Max < 10000000, "plausible handshake time: " + tls.Max + " us");
+                    Check.Equal(3L, poolWait.Count, "pool wait per request");
+                    // The request that opened the connection waited in the handler's queue while it was made.
+                    Check.True(poolWait.Max >= tls.Max, "pool wait " + poolWait.Max + " us covers the handshake " + tls.Max + " us");
+
+                    h.Settings.Analytics.Enable = false;
+                    h.Daemon.AnalyticsRecorder.ApplySettings(h.Settings.Analytics);
+                    long before = Setup(h.Daemon.AnalyticsFlush.SnapshotUnflushed(), LatencyKindEnum.OriginPoolWait, "Http11").Count;
+                    V6Response off = await V6IntKit.GetAsync(h, "/proto").ConfigureAwait(false);
+                    Check.Equal(200, off.Status, "status with analytics off");
+                    Check.Equal(before, Setup(h.Daemon.AnalyticsFlush.SnapshotUnflushed(), LatencyKindEnum.OriginPoolWait, "Http11").Count, "nothing recorded with analytics off");
+                }),
+                Rig(s, "AnalyticsSetupHttp2", "Analytics times the TLS handshake of an HTTP/2 origin connection under the negotiated protocol", c => { c.Protocol = OriginProtocolEnum.Http2; c.ProtocolFallback = false; },
+                    t => t.TrustedCaCertificateFile = _Pki.Value.CaFile, async (h, origin) =>
+                {
+                    V6Response r = await V6IntKit.GetAsync(h, "/proto").ConfigureAwait(false);
+                    Check.Equal(200, r.Status, "status");
+                    Check.Contains(r.Body, "HTTP/2", "origin saw HTTP/2");
+                    AnalyticsRollupSet set = h.Daemon!.AnalyticsFlush.SnapshotUnflushed();
+                    Check.Equal(1L, Setup(set, LatencyKindEnum.OriginTls, "Http2").Count, "one HTTP/2 handshake");
+                    Check.Equal(0L, Setup(set, LatencyKindEnum.OriginTls, "Http11").Count, "no HTTP/1.1 handshake");
+                }, http2: true),
                 Rig(s, "MutualTlsRequired", "An origin that requires a client certificate refuses the gateway without one", null,
                     t => t.TrustedCaCertificateFile = _Pki.Value.CaFile, async (h, origin) =>
                 {
@@ -303,6 +343,17 @@ namespace Test.Shared
             return new TestSuiteDescriptor(suiteId: s, displayName: "v6 Origin TLS (integration)", cases: cases);
         }
 
+        private static AnalyticsHistogram Setup(AnalyticsRollupSet set, LatencyKindEnum kind, string? protocol)
+        {
+            AnalyticsHistogram merged = new AnalyticsHistogram();
+            foreach (KeyValuePair<AnalyticsSetupKey, AnalyticsSetupRollup> kvp in set.Setup)
+            {
+                if (kvp.Key.Kind != kind || kvp.Key.Origin != "tlsorigin" || kvp.Key.Protocol != protocol) continue;
+                merged.Merge(kvp.Value.Histogram);
+            }
+            return merged;
+        }
+
         private static TestCaseDescriptor Listener(string suiteId, string caseId, string name, string? skipReason, Func<ProxyHarness, CancellationToken, Task> body)
         {
             return new TestCaseDescriptor(
@@ -314,10 +365,10 @@ namespace Test.Shared
                 {
                     ProxyHarness harness = new ProxyHarness(new List<string> { "Server 1" }, configure: settings =>
                     {
-                        settings.Webserver.Ssl.Enable = true;
-                        settings.Webserver.Ssl.SslCertificate = _Pki.Value.ServerCert;
-                        settings.Webserver.Protocols.EnableHttp2 = true;
-                        settings.Webserver.Protocols.EnableHttp3 = true;
+                        settings.Listeners.Http[0].Ssl.Enable = true;
+                        settings.Listeners.Http[0].Ssl.SslCertificate = _Pki.Value.ServerCert;
+                        settings.Listeners.Http[0].Protocols.EnableHttp2 = true;
+                        settings.Listeners.Http[0].Protocols.EnableHttp3 = true;
                     });
                     try
                     {

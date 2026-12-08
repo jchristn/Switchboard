@@ -30,11 +30,13 @@ namespace Switchboard.Core.Services
                 ["stale"] = Prop("integer", "Requests answered from an expired entry (stale-while-revalidate or stale-if-error) since startup."),
                 ["bypasses"] = Prop("integer", "Requests on caching endpoints that did not use the cache (no-store, authenticated, gRPC) since startup."),
                 ["stores"] = Prop("integer", "Entries written since startup."),
+                ["endpointCount"] = Prop("integer", "Number of endpoints with caching enabled."),
                 ["endpoints"] = new Dictionary<string, object>
                 {
                     ["type"] = "array",
                     ["items"] = new Dictionary<string, object> { ["type"] = "string" },
-                    ["description"] = "Identifiers of the endpoints with caching enabled."
+                    ["maxItems"] = ManagementService.MaxCacheEndpointsListed,
+                    ["description"] = "Identifiers of the endpoints with caching enabled, in configuration order, at most 100; endpointCount is the full count."
                 }
             });
         }

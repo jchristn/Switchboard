@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
 import { useTranslation } from 'react-i18next';
 import { Kebab } from './Icons';
+import Tooltip from './Tooltip';
 import './ActionMenu.css';
 
 const MENU_WIDTH = 200;
@@ -13,6 +14,7 @@ const MENU_MARGIN = 6;
 // bottom. Closes on outside click, scroll (capture), resize and Escape.
 // `triggerTip` is the kebab button's hover text; each item may carry its own `tooltip`.
 // `trigger` replaces the kebab icon with custom content (for example the top bar user menu).
+// An item with `href` is a link that opens in a new tab (rel="noopener noreferrer") rather than a button.
 export default function ActionMenu({ items = [], label, triggerTip, buttonClassName = '', align = 'end', trigger }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -124,22 +126,23 @@ export default function ActionMenu({ items = [], label, triggerTip, buttonClassN
 
   return (
     <>
-      <button
-        ref={triggerRef}
-        type="button"
-        className={`sb-action-menu__trigger ${buttonClassName}`.trim()}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label={triggerLabel}
-        title={triggerTip || t('actions.menuTip')}
-        data-row-click-ignore=""
-        onClick={(e) => {
-          e.stopPropagation();
-          setOpen((v) => !v);
-        }}
-      >
-        {trigger || <Kebab size={18} />}
-      </button>
+      <Tooltip tip={triggerTip || t('actions.menuTip')}>
+        <button
+          ref={triggerRef}
+          type="button"
+          className={`sb-action-menu__trigger ${buttonClassName}`.trim()}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          aria-label={triggerLabel}
+          data-row-click-ignore=""
+          onClick={(e) => {
+            e.stopPropagation();
+            setOpen((v) => !v);
+          }}
+        >
+          {trigger || <Kebab size={18} />}
+        </button>
+      </Tooltip>
       {open &&
         createPortal(
           <div
@@ -155,6 +158,20 @@ export default function ActionMenu({ items = [], label, triggerTip, buttonClassN
             {visibleItems.map((item, i) =>
               item.divider ? (
                 <div key={item.key || `divider-${i}`} className="sb-action-menu__divider" role="separator" />
+              ) : item.href ? (
+                <a
+                  key={item.key}
+                  role="menuitem"
+                  className="sb-action-menu__item"
+                  href={item.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title={item.tooltip || item.title || (typeof item.label === 'string' ? item.label : undefined)}
+                  onClick={() => setOpen(false)}
+                >
+                  {item.icon && <span className="sb-action-menu__icon">{item.icon}</span>}
+                  <span className="sb-action-menu__label">{item.label}</span>
+                </a>
               ) : (
                 <button
                   key={item.key}
@@ -184,6 +201,7 @@ ActionMenu.propTypes = {
       label: PropTypes.node,
       icon: PropTypes.node,
       onClick: PropTypes.func,
+      href: PropTypes.string,
       danger: PropTypes.bool,
       disabled: PropTypes.bool,
       divider: PropTypes.bool,

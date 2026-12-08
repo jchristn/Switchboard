@@ -1,9 +1,11 @@
 #
-# Switchboard with Redis as the shared response cache store (Store: Redis).
+# Switchboard with Redis as the shared response cache store (Store: Redis) and
+# as the shared state store for shared rate limits and learned affinity
+# (SharedState Store: Redis).
 #
 # The same stack as compose.yaml (SQLite, dashboard, observability) plus the
 # store. Switchboard reads cache/redis/sb.json, which differs from sb.json only
-# in ResponseCache; endpoints and origins are kept in ./data/ as with compose.yaml.
+# in ResponseCache and SharedState; endpoints and origins are kept in ./data/ as with compose.yaml.
 #   docker compose -f compose.redis.yaml up -d
 # See CACHING.md.
 #
@@ -18,9 +20,10 @@ services:
 
   switchboard:
     container_name: 'switchboard'
-    image: 'jchristn77/switchboard:v6.0.1'
+    image: 'jchristn77/switchboard:v7.0.0'
     ports:
       - "8000:8000"
+      - "9000:9000"
     volumes:
       - ./cache/redis/sb.json:/app/sb.json
       - ./logs/:/app/logs/
@@ -31,9 +34,9 @@ services:
       redis:
         condition: service_healthy
     healthcheck:
-      # Same as the image's own check: the liveness URL Switchboard writes at startup (configured port, http or https).
-      test: ["CMD-SHELL", "curl -fsk \"$$(cat /tmp/switchboard-health-url 2>/dev/null || echo http://127.0.0.1:8000/_sb/health)\" || exit 1"]
-      interval: 10s
+      # Same as the image's own check: the liveness URL Switchboard writes at startup (the management listener, or the first gateway listener when management is off).
+      test: ["CMD-SHELL", "curl -fsk \"$$(cat /tmp/switchboard-health-url 2>/dev/null || echo http://127.0.0.1:9000/_sb/health)\" || exit 1"]
+      interval: 5s
       timeout: 5s
       retries: 2
     restart: unless-stopped
@@ -45,7 +48,7 @@ services:
 
   switchboard-ui:
     container_name: 'switchboard-ui'
-    image: 'jchristn77/switchboard-ui:v6.0.1'
+    image: 'jchristn77/switchboard-ui:v7.0.0'
     ports:
       - "3000:80"
     depends_on:
@@ -145,7 +148,7 @@ services:
     restart: unless-stopped
 
   #
-  # Redis: the response cache store. A cache, so no persistence, and the least
+  # Redis: the response cache and shared state store. No persistence, and the least
   # recently used keys are evicted at 512 MB instead of refusing writes.
   # Published on 127.0.0.1 only: it has no password.
   #

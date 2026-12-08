@@ -59,9 +59,186 @@
         }
 
         /// <summary>
-        /// Enable or disable SSL.
+        /// Enable or disable SSL (https to the origin). Ignored for a <see cref="OriginTypeEnum.Tcp"/> origin: the TCP
+        /// proxy relays bytes as they are, its health check is a TCP connect, and <c>Connection.Tls</c> is not validated.
         /// </summary>
         public bool Ssl { get; set; } = false;
+
+        /// <summary>
+        /// What kind of traffic this origin receives. Default is <see cref="OriginTypeEnum.Http"/>. HTTP endpoints
+        /// may reference only <c>Http</c> origins. The default health check follows the type: an HTTP request
+        /// for <c>Http</c>, a TCP connect for <c>Tcp</c> (<see cref="HealthCheckRules"/> apply to HTTP checks only).
+        /// </summary>
+        public OriginTypeEnum Type { get; set; } = OriginTypeEnum.Http;
+
+#nullable enable
+
+        /// <summary>
+        /// Identifier of another origin whose health, passive ejection, and drain state this origin uses, or
+        /// null (the default) for an origin with its own. An origin with a source runs no health check of its
+        /// own; its state is read live from the source, not copied. The source must exist, must not be this
+        /// origin, and must not have a <c>HealthFrom</c> of its own (one level only). Empty is stored as null.
+        /// </summary>
+        public string? HealthFrom
+        {
+            get => _HealthFrom;
+            set => _HealthFrom = String.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        }
+
+        /// <summary>
+        /// Telemetry labels: up to 4 key and value pairs added as attributes to this origin's metrics and spans.
+        /// Keys match <c>^[a-z][a-z0-9_]{0,31}$</c> and may not shadow an existing metric attribute; values are
+        /// at most 64 characters (see <see cref="Switchboard.Core.Policies.OriginValidator"/>). Never null; null
+        /// is stored as empty. The setter copies the dictionary. To change labels at runtime, assign a new
+        /// dictionary rather than editing this one in place.
+        /// </summary>
+        public Dictionary<string, string> Labels
+        {
+            get => _Labels;
+            set => _Labels = value == null
+                ? new Dictionary<string, string>(StringComparer.Ordinal)
+                : new Dictionary<string, string>(value, StringComparer.Ordinal);
+        }
+
+        /// <summary>
+        /// The origin whose health, passive ejection, and drain state this origin uses: the resolved
+        /// <see cref="HealthFrom"/> source, or this origin when it has none or the source could not be resolved.
+        /// Every decision about whether an origin can take traffic reads its state from this object. The source
+        /// is resolved by the health check service whenever the origin list changes. Never null. Thread-safe.
+        /// </summary>
+        [JsonIgnore]
+        public OriginServer StateOwner
+        {
+            get
+            {
+                OriginServer? source = Volatile.Read(ref _HealthSource);
+                return source ?? this;
+            }
+        }
+
+        /// <summary>
+        /// True when this origin itself has been drained, through the management API (persisted for configured
+        /// origins, runtime-only for expanded instances) or, for an expanded instance, because its address left
+        /// DNS. A draining origin gets no new requests; requests in flight finish. Whether the origin can take new
+        /// requests also depends on its parent and state owner: see <see cref="IsDraining"/>. Default is false.
+        /// Not read from or written to the settings file. Thread-safe.
+        /// </summary>
+        [JsonIgnore]
+        public bool Draining
+        {
+            get => Volatile.Read(ref _Draining) || Volatile.Read(ref _AddressRemoved);
+        }
+
+        /// <summary>
+        /// When the current drain of this origin started (UTC), or null when <see cref="Draining"/> is false.
+        /// Thread-safe.
+        /// </summary>
+        [JsonIgnore]
+        public DateTime? DrainStartedUtc
+        {
+            get
+            {
+                long ticks = Interlocked.Read(ref _DrainStartedTicks);
+                return ticks == 0 ? null : new DateTime(ticks, DateTimeKind.Utc);
+            }
+        }
+
+        /// <summary>
+        /// True when this origin takes no new requests because a drain applies to it: its own
+        /// (<see cref="Draining"/>), its <see cref="StateOwner"/>'s (a <c>HealthFrom</c> follower drains with its
+        /// source), or, for an expanded instance, its <see cref="Parent"/>'s or the parent's state owner's. Origin
+        /// selection skips such an origin. Thread-safe.
+        /// </summary>
+        [JsonIgnore]
+        public bool IsDraining
+        {
+            get => DrainSource != null;
+        }
+
+        /// <summary>
+        /// The origin whose drain makes this origin draining (this origin, its parent, its state owner, or its
+        /// parent's state owner), or null when no drain applies. Thread-safe.
+        /// </summary>
+        [JsonIgnore]
+        public OriginServer? DrainSource
+        {
+            get
+            {
+                if (Draining) return this;
+                OriginServer? parent = Parent;
+                if (parent != null && parent.Draining) return parent;
+                OriginServer owner = StateOwner;
+                if (!ReferenceEquals(owner, this))
+                {
+                    if (owner.Draining) return owner;
+                    if (owner.Parent != null && owner.Parent.Draining) return owner.Parent;
+                }
+                if (parent != null)
+                {
+                    OriginServer parentOwner = parent.StateOwner;
+                    if (!ReferenceEquals(parentOwner, parent) && parentOwner.Draining) return parentOwner;
+                }
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Requests in flight to this origin: requests being proxied plus requests waiting for a slot
+        /// (<see cref="MaxParallelRequests"/>), including open WebSocket tunnels. Thread-safe.
+        /// </summary>
+        [JsonIgnore]
+        public long InFlightRequests
+        {
+            get => (long)Volatile.Read(ref ActiveRequests) + Volatile.Read(ref PendingRequests);
+        }
+
+        /// <summary>
+        /// Open TCP connections relayed to this origin. Zero until the TCP proxy reports connections through
+        /// <see cref="TcpConnectionOpened"/> and <see cref="TcpConnectionClosed"/>. Thread-safe.
+        /// </summary>
+        [JsonIgnore]
+        public long TcpConnections
+        {
+            get => Interlocked.Read(ref _TcpConnections);
+        }
+
+        /// <summary>
+        /// For a virtual instance created from DNS (<see cref="OriginConnectionSettings.ExpandAddresses"/>), the
+        /// configured origin it was expanded from; null for a configured origin. Thread-safe.
+        /// </summary>
+        [JsonIgnore]
+        public OriginServer? Parent
+        {
+            get => Volatile.Read(ref _Parent);
+            internal set => Volatile.Write(ref _Parent, value);
+        }
+
+        /// <summary>
+        /// For a virtual instance, the address it connects to (the hostname is still sent as <c>Host</c> and used for
+        /// TLS); null for a configured origin, which connects to whatever its hostname resolves to. Thread-safe.
+        /// </summary>
+        [JsonIgnore]
+        public System.Net.IPAddress? Address
+        {
+            get => Volatile.Read(ref _Address);
+            internal set => Volatile.Write(ref _Address, value);
+        }
+
+        /// <summary>
+        /// For an origin with <see cref="OriginConnectionSettings.ExpandAddresses"/>, its virtual instances, one per
+        /// address from the last DNS refresh (including instances still draining after their address left DNS),
+        /// ordered by address. Empty for any other origin, and until the first successful refresh; while empty the
+        /// origin is used as an ordinary origin. Instances are runtime-only: they are never stored. Never null; the
+        /// list is a snapshot replaced as a whole on each refresh. Thread-safe.
+        /// </summary>
+        [JsonIgnore]
+        public IReadOnlyList<OriginServer> Instances
+        {
+            get => Volatile.Read(ref _Instances);
+            internal set => Volatile.Write(ref _Instances, value ?? Array.Empty<OriginServer>());
+        }
+
+#nullable restore
 
         /// <summary>
         /// Interval at which health is checked against this origin.
@@ -223,6 +400,40 @@
         }
 
         /// <summary>
+        /// Longest ejection, in milliseconds, that backoff can reach. An origin ejected again within
+        /// <see cref="EjectionBackoffWindowMs"/> of returning has its ejection time doubled each time, up to this
+        /// value (or <see cref="EjectionDurationMs"/> when that is larger). Default is 300000. Minimum is 1000.
+        /// Maximum is 3600000. Values are clamped into range.
+        /// </summary>
+        public int MaxEjectionDurationMs
+        {
+            get => _MaxEjectionDurationMs;
+            set
+            {
+                if (value < 1000) value = 1000;
+                if (value > 3600000) value = 3600000;
+                _MaxEjectionDurationMs = value;
+            }
+        }
+
+        /// <summary>
+        /// Window, in milliseconds, after an origin returns from passive ejection during which a new ejection
+        /// doubles the previous ejection time (up to <see cref="MaxEjectionDurationMs"/>). An ejection after the
+        /// window uses <see cref="EjectionDurationMs"/> again. Default is 60000. Minimum is 0 (0 disables
+        /// backoff). Maximum is 3600000. Values are clamped into range.
+        /// </summary>
+        public int EjectionBackoffWindowMs
+        {
+            get => _EjectionBackoffWindowMs;
+            set
+            {
+                if (value < 0) value = 0;
+                if (value > 3600000) value = 3600000;
+                _EjectionBackoffWindowMs = value;
+            }
+        }
+
+        /// <summary>
         /// True to log each request proxied to this origin (method, origin URL, endpoint, request ID, client
         /// address, attempt, and body size) at Debug severity, like the other per-request logging flags.
         /// </summary>
@@ -342,6 +553,16 @@
         internal int ActiveRequests = 0;
         internal int PendingRequests = 0;
 
+#nullable enable
+        // The resolved HealthFrom source, or null when this origin owns its state. Set by
+        // OriginStateResolver.Resolve; read through StateOwner.
+        internal OriginServer? HealthSource
+        {
+            get => Volatile.Read(ref _HealthSource);
+            set => Volatile.Write(ref _HealthSource, value);
+        }
+#nullable restore
+
         // Runtime health telemetry, maintained by HealthCheckService under Lock and surfaced through
         // OriginServerHealthStatus.FromOrigin. In-memory only; never persisted.
         internal DateTime? FirstCheckUtc = null;
@@ -379,6 +600,17 @@
         internal bool HasLatencySample = false;
         internal int ConsecutiveProxyFailures = 0;
         internal DateTime? EjectedUntilUtc = null;
+
+        // Early return and backoff state for passive ejection, maintained by PassiveEjection under Lock on the
+        // state owner. EjectedAtUtc is when the current or last ejection started; EjectionEndedUtc is when it
+        // ended (its planned end until it ends early); EjectionBackoffLevel is the number of doublings applied to
+        // it; EjectionChecksPassed counts consecutive passing active health checks begun after it started; and
+        // EjectionReturnedUtc is the last early return, which starts slow start.
+        internal DateTime? EjectedAtUtc = null;
+        internal DateTime? EjectionEndedUtc = null;
+        internal DateTime? EjectionReturnedUtc = null;
+        internal int EjectionBackoffLevel = 0;
+        internal int EjectionChecksPassed = 0;
         internal SemaphoreSlim Semaphore
         {
             get
@@ -398,6 +630,17 @@
 #nullable enable
         private HealthCheckRules _HealthCheckRules = new HealthCheckRules();
         private OriginConnectionSettings _Connection = new OriginConnectionSettings();
+        private string? _HealthFrom = null;
+        private Dictionary<string, string> _Labels = new Dictionary<string, string>(StringComparer.Ordinal);
+        private OriginServer? _HealthSource = null;
+        private OriginServer? _Parent = null;
+        private System.Net.IPAddress? _Address = null;
+        private IReadOnlyList<OriginServer> _Instances = Array.Empty<OriginServer>();
+        private bool _Draining = false;
+        private bool _AddressRemoved = false;
+        private long _DrainStartedTicks = 0;
+        private long _TcpConnections = 0;
+        private readonly object _DrainLock = new object();
 #nullable restore
 
         private string _Hostname = "localhost";
@@ -414,6 +657,8 @@
         private int _SlowStartMs = 0;
         private int _MaxFailures = 5;
         private int _EjectionDurationMs = 30000;
+        private int _MaxEjectionDurationMs = 300000;
+        private int _EjectionBackoffWindowMs = 60000;
 
         #endregion
 
@@ -422,6 +667,70 @@
         #endregion
 
         #region Public-Methods
+
+        /// <summary>
+        /// Record that the TCP proxy opened a connection to this origin. Call <see cref="TcpConnectionClosed"/>
+        /// exactly once when it closes. The count is reported by the drain status API and counts toward an idle
+        /// drain. Thread-safe.
+        /// </summary>
+        public void TcpConnectionOpened()
+        {
+            Interlocked.Increment(ref _TcpConnections);
+        }
+
+        /// <summary>
+        /// Record that a TCP connection reported by <see cref="TcpConnectionOpened"/> closed. The count never goes
+        /// below zero. Thread-safe.
+        /// </summary>
+        public void TcpConnectionClosed()
+        {
+            long after = Interlocked.Decrement(ref _TcpConnections);
+            if (after < 0) Interlocked.CompareExchange(ref _TcpConnections, 0, after);
+        }
+
+        #endregion
+
+        #region Internal-Methods
+
+        // Set this origin's own drain flag. Draining again keeps the original start time; startedUtc (when given)
+        // is the persisted start time so instances sharing a database agree. Returns true when the flag changed.
+        internal bool ApplyDrain(bool draining, DateTime? startedUtc)
+        {
+            lock (_DrainLock)
+            {
+                bool was = _Draining;
+                _Draining = draining;
+                if (draining)
+                {
+                    long ticks = (startedUtc ?? (was ? DrainStartedUtc : null) ?? DateTime.UtcNow).ToUniversalTime().Ticks;
+                    Interlocked.Exchange(ref _DrainStartedTicks, ticks);
+                }
+                else if (!_AddressRemoved)
+                {
+                    Interlocked.Exchange(ref _DrainStartedTicks, 0);
+                }
+                return was != draining;
+            }
+        }
+
+        // For an expanded instance: mark that its address left (or came back to) DNS. Returns true when it changed.
+        internal bool ApplyAddressRemoved(bool removed)
+        {
+            lock (_DrainLock)
+            {
+                bool was = _AddressRemoved;
+                _AddressRemoved = removed;
+                if (removed && !was && !_Draining) Interlocked.Exchange(ref _DrainStartedTicks, DateTime.UtcNow.Ticks);
+                if (!removed && !_Draining) Interlocked.Exchange(ref _DrainStartedTicks, 0);
+                return was != removed;
+            }
+        }
+
+        // True while the instance's address is absent from DNS.
+        internal bool AddressRemoved
+        {
+            get => Volatile.Read(ref _AddressRemoved);
+        }
 
         #endregion
 

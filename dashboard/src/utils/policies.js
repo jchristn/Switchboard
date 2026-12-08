@@ -36,6 +36,10 @@ export const MAX_COMPRESSION_CONTENT_TYPES = 64;
 // Response caching (CachePolicy) and the global store (ResponseCacheSettings).
 export const MAX_CACHE_VARY_HEADERS = 16;
 export const CACHE_STORES = ['Memory', 'PepperX', 'Redis'];
+// Shared rate limits (RateLimitPolicy.Scope, OnStoreFailure) and the shared state store (SharedStateSettings).
+export const RATE_LIMIT_SCOPES = ['Instance', 'Shared'];
+export const RATE_LIMIT_STORE_FAILURE = ['LocalFallback', 'FailOpen'];
+export const SHARED_STATE_STORES = ['Memory', 'PepperX', 'Redis'];
 export const SAME_SITE_VALUES = ['Lax', 'Strict', 'None'];
 export const HTTP_METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'];
 
@@ -83,6 +87,8 @@ export const defaultRateLimit = () => ({
   keySource: 'ClientIp',
   keyName: null,
   includeHeaders: true,
+  scope: 'Instance',
+  onStoreFailure: 'LocalFallback',
 });
 
 export const defaultCors = () => ({
@@ -109,6 +115,9 @@ export const defaultAffinity = () => ({
   keySource: null,
   keyName: null,
   cookie: defaultAffinityCookie(),
+  learnFromResponseHeader: null,
+  learnedTtlSeconds: 300,
+  drainTimeoutMs: 30000,
 });
 
 export const defaultStaticKey = () => ({ name: 'api-key', key: null, keySha256: null, active: true });
@@ -150,6 +159,13 @@ export const defaultMaintenance = () => ({
   contentType: 'application/json',
   body: null,
   retryAfterSeconds: 0,
+});
+
+// Request history volume controls (HistoryPolicy). An endpoint whose history is null inherits the default.
+export const defaultHistory = () => ({
+  enabled: true,
+  sampleRate: 1,
+  alwaysRecordErrors: true,
 });
 
 export const defaultRetryPolicy = () => ({
@@ -252,6 +268,8 @@ export const RANGES = {
   'rateLimit.burst': [0, 1000000],
   'cors.maxAgeSeconds': [0, 86400],
   'affinity.cookie.ttlSeconds': [0, 31536000],
+  'affinity.learnedTtlSeconds': [1, 604800],
+  'affinity.drainTimeoutMs': [0, 3600000],
   'authentication.jwt.clockSkewSeconds': [0, 3600],
   'authentication.jwt.jwksRefreshSeconds': [30, 86400],
   'maintenance.statusCode': [200, 599],
@@ -287,6 +305,8 @@ const NUMBER_DEFAULTS = {
   'rateLimit.burst': 0,
   'cors.maxAgeSeconds': 600,
   'affinity.cookie.ttlSeconds': 0,
+  'affinity.learnedTtlSeconds': 300,
+  'affinity.drainTimeoutMs': 30000,
   'authentication.jwt.clockSkewSeconds': 60,
   'authentication.jwt.jwksRefreshSeconds': 3600,
   'maintenance.statusCode': 503,
@@ -414,7 +434,15 @@ export function normalizeEndpointPolicies(endpoint) {
     compression: normalizeCompression(e.compression),
     cache: normalizeCache(e.cache),
     pinningRules: arr(e.pinningRules).map((r) => withDefaults(defaultPinningRule(), r)),
+    history: isPlainObject(e.history) ? withDefaults(defaultHistory(), e.history) : null,
   };
+}
+
+// A history sample rate from the form: a number from 0 to 1, or null when it is not one.
+export function parseSampleRate(value) {
+  if (value === '' || value == null) return null;
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 && n <= 1 ? n : null;
 }
 
 function normalizeCache(value) {
@@ -503,6 +531,7 @@ export function buildEndpointPayload(form) {
   p.rateLimit.keyName = blankToNull(p.rateLimit.keyName);
   p.affinity.keySource = p.affinity.keySource || null;
   p.affinity.keyName = blankToNull(p.affinity.keyName);
+  p.affinity.learnFromResponseHeader = blankToNull(p.affinity.learnFromResponseHeader);
 
   delete p.authentication.anyBuiltInEnabled;
   const ak = p.authentication.apiKey;
@@ -530,6 +559,11 @@ export function buildEndpointPayload(form) {
     keyName: blankToNull(r.keyName),
     values: arr(r.values).map((v) => String(v)),
   }));
+
+  if (p.history) {
+    const rate = parseSampleRate(p.history.sampleRate);
+    p.history.sampleRate = rate == null ? 1 : rate;
+  }
 
   let out = p;
   for (const [path, fallback] of Object.entries(NUMBER_DEFAULTS)) {
@@ -866,6 +900,9 @@ export function validateEndpointPolicies(form, t, boundOrigins = null) {
   if (af.keySource) checkKeySource(errors, t, t('policies.sections.affinity'), af.keySource, af.keyName);
   if (af.cookie.enabled && !isToken(af.cookie.name)) errors.push(t('policies.v.cookieName', { value: af.cookie.name ?? '' }));
   checkRange(errors, t, t('policies.affinity.ttlSeconds'), af.cookie.ttlSeconds, 'affinity.cookie.ttlSeconds');
+  if (af.learnFromResponseHeader && !isToken(af.learnFromResponseHeader)) errors.push(t('policies.v.learnHeader', { value: af.learnFromResponseHeader }));
+  checkRange(errors, t, t('policies.affinity.learnedTtlSeconds'), af.learnedTtlSeconds, 'affinity.learnedTtlSeconds');
+  checkRange(errors, t, t('policies.affinity.drainTimeoutMs'), af.drainTimeoutMs, 'affinity.drainTimeoutMs');
 
   const ak = p.authentication.apiKey;
   if (ak.enabled) {
@@ -975,6 +1012,9 @@ export function validateEndpointPolicies(form, t, boundOrigins = null) {
     else if (bound && !bound.has(origin)) errors.push(t('policies.v.pinningNotBound', { n, origin }));
   });
 
+  if (p.history && p.history.sampleRate !== '' && parseSampleRate(p.history.sampleRate) == null)
+    errors.push(t('policies.v.sampleRate', { field: t('policies.history.sampleRate') }));
+
   return errors;
 }
 
@@ -1029,10 +1069,13 @@ export function validateGlobalPolicies(settings, t) {
   });
   errors.push(...validateResponseCacheSettings(s.responseCache, t));
   errors.push(...validateAcmeSettings(s.acme, t));
+  errors.push(...validateAnalyticsSettings(s, t));
   return errors;
 }
 
 export const ACME_KEY_TYPES = ['EcdsaP256', 'Rsa2048'];
+// The most names one ACME order (one certificate) takes (AcmeSettings.MaxHostNames); PUT /settings answers 400 above it.
+export const ACME_MAX_HOST_NAMES = 100;
 export const LETS_ENCRYPT_PRODUCTION = 'https://acme-v02.api.letsencrypt.org/directory';
 export const LETS_ENCRYPT_STAGING = 'https://acme-staging-v02.api.letsencrypt.org/directory';
 
@@ -1060,7 +1103,13 @@ export function validateAcmeSettings(value, t) {
     if (!https) errors.push(t('policies.v.acmeDirectoryUrl'));
     if (!value.acceptTermsOfService) errors.push(t('policies.v.acmeTerms'));
   }
-  arr(value.hostNames).forEach((h) => {
+  const hostNames = arr(value.hostNames);
+  if (hostNames.length > ACME_MAX_HOST_NAMES) {
+    errors.push(
+      t('policies.v.acmeHostNamesMax', { count: hostNames.length, max: ACME_MAX_HOST_NAMES, over: hostNames.length - ACME_MAX_HOST_NAMES })
+    );
+  }
+  hostNames.forEach((h) => {
     if (!isCertifiableHostName(h)) errors.push(t('policies.v.acmeHostName', { value: h }));
   });
   const hasKeyId = String(value.externalAccountKeyId ?? '').trim() !== '';
@@ -1110,6 +1159,53 @@ export function validateResponseCacheSettings(value, t) {
   return errors;
 }
 
+// The most ExcludePaths globs analytics keeps (AnalyticsSettings.ExcludePaths); the server drops the rest.
+export const ANALYTICS_MAX_EXCLUDE_PATHS = 64;
+
+// An analytics instance id: 1 to 64 letters, digits, '.', '-', '_', or ':' (AnalyticsSettings.IsValidInstanceId).
+export function isValidAnalyticsInstanceId(value) {
+  return /^[A-Za-z0-9._:-]{1,64}$/.test(String(value ?? ''));
+}
+
+// Analytics and TCP session history settings (ANALYTICS.md, Settings). The server clamps the numbers and drops an
+// invalid instance id (falling back to the machine name and management port); this catches what it would change.
+export function validateAnalyticsSettings(settings, t) {
+  const errors = [];
+  const s = isPlainObject(settings) ? settings : {};
+  const a = isPlainObject(s.analytics) ? s.analytics : null;
+  const checkRanges = (value, ranges) =>
+    ranges.forEach(([key, label, min, max]) => {
+      const raw = value[key];
+      if (raw == null || raw === '') return;
+      const n = Number(raw);
+      if (!Number.isInteger(n) || n < min || n > max) errors.push(t('policies.v.range', { field: t(label), min, max }));
+    });
+  if (a) {
+    const id = a.instanceId == null ? '' : String(a.instanceId).trim();
+    if (id !== '' && !isValidAnalyticsInstanceId(id)) errors.push(t('policies.v.analyticsInstanceId', { value: id }));
+    checkRanges(a, [
+      ['flushIntervalSeconds', 'settings.fieldAnalyticsFlushInterval', 5, 60],
+      ['sampleIntervalSeconds', 'settings.fieldAnalyticsSampleInterval', 10, 3600],
+      ['minuteRetentionHours', 'settings.fieldAnalyticsMinuteRetention', 1, 168],
+      ['quarterHourRetentionDays', 'settings.fieldAnalyticsQuarterHourRetention', 1, 90],
+      ['hourRetentionDays', 'settings.fieldAnalyticsHourRetention', 1, 400],
+      ['sixHourRetentionDays', 'settings.fieldAnalyticsSixHourRetention', 1, 3650],
+      ['maxSeries', 'settings.fieldAnalyticsMaxSeries', 100, 100000],
+      ['recorderStripes', 'settings.fieldAnalyticsRecorderStripes', 0, 64],
+      ['slowRequestThresholdMs', 'settings.fieldAnalyticsSlowThreshold', 1, 600000],
+      ['slowRequestMaxPerMinute', 'settings.fieldAnalyticsSlowMaxPerMinute', 0, 10000],
+      ['slowRequestRetentionDays', 'settings.fieldAnalyticsSlowRetention', 1, 90],
+      ['largeBodyThresholdBytes', 'settings.fieldAnalyticsLargeBody', 1048576, 1099511627776],
+    ]);
+    const paths = arr(a.excludePaths);
+    if (paths.length > ANALYTICS_MAX_EXCLUDE_PATHS)
+      errors.push(t('policies.v.analyticsExcludePathsMax', { count: paths.length, max: ANALYTICS_MAX_EXCLUDE_PATHS }));
+  }
+  if (isPlainObject(s.tcpSessionHistory))
+    checkRanges(s.tcpSessionHistory, [['retentionDays', 'settings.fieldTcpSessionHistRetentionDays', 0, 3650]]);
+  return errors;
+}
+
 // ---- Summary badges --------------------------------------------------------------------------------
 
 // Active policies of an endpoint as [{ key, tone }] for list/detail badges. Label key: policies.badges.<key>.
@@ -1129,9 +1225,10 @@ export function activePolicyBadges(endpoint) {
   if (p.cors && p.cors.enabled) out.push({ key: 'cors', tone: 'accent' });
   if (p.pinningRules.some((r) => r.enabled !== false)) out.push({ key: 'pinning', tone: 'accent' });
   if (p.ipFilter.enabled) out.push({ key: 'ipFilter', tone: 'info' });
-  if (p.affinity.cookie.enabled) out.push({ key: 'affinity', tone: 'neutral' });
+  if (p.affinity.cookie.enabled || p.affinity.learnFromResponseHeader) out.push({ key: 'affinity', tone: 'neutral' });
   if (p.hosts.length > 0) out.push({ key: 'hosts', tone: 'neutral' });
   if (p.headerRules.length > 0) out.push({ key: 'headerRules', tone: 'neutral' });
+  if (p.history && (!p.history.enabled || Number(p.history.sampleRate) < 1)) out.push({ key: 'history', tone: 'neutral' });
   return out;
 }
 
@@ -1144,7 +1241,7 @@ export function sectionSummary(form) {
     headers: p.headerRules.length,
     rateLimit: p.rateLimit.enabled,
     cors: p.cors == null ? null : p.cors.enabled,
-    affinity: !!p.affinity.keySource || p.affinity.cookie.enabled,
+    affinity: !!p.affinity.keySource || p.affinity.cookie.enabled || !!p.affinity.learnFromResponseHeader,
     auth: p.authentication.apiKey.enabled || p.authentication.jwt.enabled,
     ipFilter: p.ipFilter.enabled,
     maintenance: p.maintenance.enabled,
@@ -1153,5 +1250,6 @@ export function sectionSummary(form) {
     compression: p.compression.enabled || p.compression.decompressRequests,
     cache: p.cache.enabled,
     pinning: p.pinningRules.length,
+    history: p.history == null ? null : !p.history.enabled || Number(p.history.sampleRate) < 1,
   };
 }

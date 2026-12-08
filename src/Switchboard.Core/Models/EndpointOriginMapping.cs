@@ -111,6 +111,15 @@ namespace Switchboard.Core.Models
         /// </summary>
         public Guid OriginGUID { get; set; } = Guid.Empty;
 
+        /// <summary>
+        /// Where this origin mapping is defined on the instance that answered. Set by the management API on every origin mapping it
+        /// returns; not stored, and ignored on create and update. <see cref="ConfigurationSourceEnum.SettingsFile"/> means
+        /// the origin mapping belongs to an endpoint from this instance's settings file, which stays the source of truth, so the
+        /// management API refuses to create or delete it (409 <c>SettingsFileMapping</c>). Default is
+        /// <see cref="ConfigurationSourceEnum.Database"/>.
+        /// </summary>
+        public ConfigurationSourceEnum Source { get; set; } = ConfigurationSourceEnum.Database;
+
         #endregion
 
         #region Private-Members

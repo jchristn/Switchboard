@@ -2,10 +2,17 @@ apiVersion: 1
 
 providers:
 
-  # All Switchboard dashboards live in one "Switchboard" folder, split by domain (Overview, Traffic &
-  # Endpoints, Origins, Origin Detail, Load Balancing & Resilience, Gateway & HTTP, Traces & Logs,
-  # Policies & Security, Response Cache).
-  # Start with Overview; every dashboard links to the others from its "Switchboard" menu.
+  # Switchboard dashboards, in four folders by protocol (../../../../../archive/V7_ANALYTICS_PLAN.md F13):
+  #   Switchboard           00 Overview (every listener and protocol; start here)
+  #   Switchboard / HTTP    10 HTTP traffic and endpoints, 11 HTTP latency, 12 HTTP gateway,
+  #                         13 WebSockets, SSE, and gRPC
+  #   Switchboard / TCP     20 TCP overview, 21 TCP connections, 22 TCP origin saturation and failover
+  #   Switchboard / Shared  30 Origins, 31 Origin detail, 32 Load balancing and resilience,
+  #                         33 Policies and security, 34 Response cache, 35 Traces and logs,
+  #                         36 Instances and analytics recorder
+  # Each folder is its own subdirectory (Grafana reads a provider's path recursively, so the folders cannot
+  # nest on disk). Every dashboard links to Overview and has HTTP, TCP, and Shared menus (top right).
+  # Dashboards that moved whole from the v6 layout keep their UIDs, so /d/<uid> links still open them.
   - name: Switchboard
     orgId: 1
     folder: 'Switchboard'
@@ -15,7 +22,43 @@ providers:
     updateIntervalSeconds: 30
     allowUiUpdates: true
     options:
-      path: /var/lib/grafana/dashboards/switchboard
+      path: /var/lib/grafana/dashboards/switchboard/overview
+      foldersFromFilesStructure: false
+
+  - name: Switchboard HTTP
+    orgId: 1
+    folder: 'Switchboard / HTTP'
+    folderUid: 'switchboard-http'
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 30
+    allowUiUpdates: true
+    options:
+      path: /var/lib/grafana/dashboards/switchboard/http
+      foldersFromFilesStructure: false
+
+  - name: Switchboard TCP
+    orgId: 1
+    folder: 'Switchboard / TCP'
+    folderUid: 'switchboard-tcp'
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 30
+    allowUiUpdates: true
+    options:
+      path: /var/lib/grafana/dashboards/switchboard/tcp
+      foldersFromFilesStructure: false
+
+  - name: Switchboard Shared
+    orgId: 1
+    folder: 'Switchboard / Shared'
+    folderUid: 'switchboard-shared'
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 30
+    allowUiUpdates: true
+    options:
+      path: /var/lib/grafana/dashboards/switchboard/shared
       foldersFromFilesStructure: false
 
   # PepperX dashboards, for compose.pepperx-*.yaml (PepperX as the response cache store).

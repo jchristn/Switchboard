@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import PropTypes from 'prop-types';
 import { useTranslation } from 'react-i18next';
-import { Badge, Icons } from '../ui';
+import { Badge, Icons, Tooltip } from '../ui';
 import {
   KEY_SOURCES,
   KEY_SOURCES_NEEDING_NAME,
@@ -20,8 +20,11 @@ import {
   COMPRESSION_TOKENS,
   DEFAULT_COMPRESSION_CONTENT_TYPES,
   MAX_CACHE_VARY_HEADERS,
+  RATE_LIMIT_SCOPES,
+  RATE_LIMIT_STORE_FAILURE,
   negotiateEncoding,
   defaultCors,
+  defaultHistory,
   defaultMatchCondition,
   defaultHeaderRule,
   defaultStaticKey,
@@ -59,6 +62,7 @@ export const ENDPOINT_POLICY_SECTIONS = [
   'compression',
   'cache',
   'pinning',
+  'history',
 ];
 
 const JWT_ALGORITHMS = ['HS256', 'HS384', 'HS512', 'RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512', 'ES256', 'ES384', 'ES512'];
@@ -126,6 +130,7 @@ export default function EndpointPolicyEditor({ form, setForm, readOnly = false, 
         {section === 'compression' && <CompressionSection {...shared} />}
         {section === 'cache' && <CacheSection {...shared} />}
         {section === 'pinning' && <PinningSection {...shared} boundOrigins={boundOrigins} />}
+        {section === 'history' && <HistorySection {...shared} />}
       </section>
     </div>
   );
@@ -360,6 +365,24 @@ function RateLimitSection({ p, set, readOnly, t }) {
         />
       </div>
       <CheckboxField label={t('policies.rateLimit.includeHeaders')} tip={t('policies.rateLimit.includeHeadersTip')} checked={rl.includeHeaders} readOnly={readOnly} onChange={(v) => set('rateLimit.includeHeaders', v)} />
+      <div className="pol-grid">
+        <SelectField
+          label={t('policies.rateLimit.scope')}
+          tip={t('policies.rateLimit.scopeTip')}
+          value={rl.scope}
+          options={RATE_LIMIT_SCOPES.map((v) => ({ value: v, label: t(`policies.rateLimit.scopes.${v}`), tip: t(`policies.rateLimit.scopeTips.${v}`) }))}
+          readOnly={readOnly}
+          onChange={(v) => set('rateLimit.scope', v)}
+        />
+        <SelectField
+          label={t('policies.rateLimit.onStoreFailure')}
+          tip={t('policies.rateLimit.onStoreFailureTip')}
+          value={rl.onStoreFailure}
+          options={RATE_LIMIT_STORE_FAILURE.map((v) => ({ value: v, label: t(`policies.rateLimit.storeFailure.${v}`), tip: t(`policies.rateLimit.storeFailureTips.${v}`) }))}
+          readOnly={readOnly || rl.scope !== 'Shared'}
+          onChange={(v) => set('rateLimit.onStoreFailure', v)}
+        />
+      </div>
     </>
   );
 }
@@ -462,6 +485,32 @@ function AffinitySection({ p, set, readOnly, t }) {
           tip={t('policies.keyNameTip')}
           readOnly={readOnly || !KEY_SOURCES_NEEDING_NAME.includes(a.keySource)}
           onChange={(v) => set('affinity.keyName', v)}
+        />
+        <TextField
+          label={t('policies.affinity.learnFromResponseHeader')}
+          value={a.learnFromResponseHeader}
+          mono
+          placeholder="Mcp-Session-Id"
+          hint={t('policies.affinity.learnFromResponseHeaderHint')}
+          tip={t('policies.affinity.learnFromResponseHeaderTip')}
+          readOnly={readOnly}
+          onChange={(v) => set('affinity.learnFromResponseHeader', v)}
+        />
+        <NumberField
+          label={t('policies.affinity.learnedTtlSeconds')}
+          value={a.learnedTtlSeconds}
+          range={RANGES['affinity.learnedTtlSeconds']}
+          tip={t('policies.affinity.learnedTtlSecondsTip')}
+          readOnly={readOnly || !a.learnFromResponseHeader}
+          onChange={(v) => set('affinity.learnedTtlSeconds', v)}
+        />
+        <NumberField
+          label={t('policies.affinity.drainTimeoutMs')}
+          value={a.drainTimeoutMs}
+          range={RANGES['affinity.drainTimeoutMs']}
+          tip={t('policies.affinity.drainTimeoutMsTip')}
+          readOnly={readOnly || (!a.learnFromResponseHeader && !a.cookie.enabled)}
+          onChange={(v) => set('affinity.drainTimeoutMs', v)}
         />
       </div>
       <fieldset className="pol-fieldset">
@@ -949,26 +998,28 @@ function CompressionSection({ p, set, readOnly, t }) {
         <span className="pol-compress__moves">
           {on && !readOnly && offered.length > 1 && (
             <>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                aria-label={t('policies.moveUp')}
-                title={t('policies.compression.moveUpTip')}
-                disabled={index === 0}
-                onClick={() => setEncodings(moveItem(offered, index, index - 1))}
-              >
-                <Icons.ChevronUp size={14} />
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                aria-label={t('policies.moveDown')}
-                title={t('policies.compression.moveDownTip')}
-                disabled={index === offered.length - 1}
-                onClick={() => setEncodings(moveItem(offered, index, index + 1))}
-              >
-                <Icons.ChevronDown size={14} />
-              </button>
+              <Tooltip tip={t('policies.compression.moveUpTip')}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  aria-label={t('policies.moveUp')}
+                  disabled={index === 0}
+                  onClick={() => setEncodings(moveItem(offered, index, index - 1))}
+                >
+                  <Icons.ChevronUp size={14} />
+                </button>
+              </Tooltip>
+              <Tooltip tip={t('policies.compression.moveDownTip')}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  aria-label={t('policies.moveDown')}
+                  disabled={index === offered.length - 1}
+                  onClick={() => setEncodings(moveItem(offered, index, index + 1))}
+                >
+                  <Icons.ChevronDown size={14} />
+                </button>
+              </Tooltip>
             </>
           )}
         </span>
@@ -1066,7 +1117,7 @@ function CompressionSection({ p, set, readOnly, t }) {
           <thead>
             <tr>
               <th scope="col" title={t('policies.compression.previewClientTip')}>{t('policies.compression.previewClient')}</th>
-              <th scope="col" title={t('policies.compression.previewHeaderTip')}>Accept-Encoding</th>
+              <th scope="col" title={t('policies.compression.previewHeaderTip')}>{'Accept-Encoding'}</th>
               <th scope="col" title={t('policies.compression.previewResultTip')}>{t('policies.compression.previewResult')}</th>
             </tr>
           </thead>
@@ -1167,7 +1218,7 @@ function PinningSection({ p, set, readOnly, t, boundOrigins }) {
         <fieldset className="pol-fieldset pol-pin" key={i} data-testid={`pinning-row-${i}`}>
           <legend className="form-label" title={t('policies.pinning.ruleTip', { n: i + 1 })}>
             {t('policies.pinning.rule', { n: i + 1 })}
-            {r.name ? ` — ${r.name}` : ''}
+            {r.name ? `: ${r.name}` : ''}
             {r.enabled === false && (
               <Badge tone="neutral" className="pol-legend-badge" title={t('policies.pinning.disabledTip')}>
                 {t('common.disabled')}
@@ -1230,3 +1281,56 @@ function PinningSection({ p, set, readOnly, t, boundOrigins }) {
   );
 }
 PinningSection.propTypes = { ...sectionPropTypes, boundOrigins: PropTypes.arrayOf(PropTypes.string) };
+
+// ---- History ----
+function HistorySection({ p, set, readOnly, t }) {
+  const custom = p.history != null;
+  const h = p.history || defaultHistory();
+  return (
+    <>
+      <Help>{t('policies.history.help')}</Help>
+      <fieldset className="pol-radios" disabled={readOnly}>
+        <legend className="form-label" title={t('policies.history.modeTip')}>
+          {t('policies.history.mode')}
+        </legend>
+        <label className="form-checkbox" title={t('policies.history.inheritTip')}>
+          <input type="radio" name="history-mode" title={t('policies.history.inheritTip')} checked={!custom} onChange={() => set('history', null)} />
+          <span>{t('policies.history.inherit')}</span>
+        </label>
+        <label className="form-checkbox" title={t('policies.history.customTip')}>
+          <input type="radio" name="history-mode" title={t('policies.history.customTip')} checked={custom} onChange={() => set('history', defaultHistory())} />
+          <span>{t('policies.history.custom')}</span>
+        </label>
+      </fieldset>
+      {custom ? (
+        <>
+          <CheckboxField label={t('policies.history.enabled')} tip={t('policies.history.enabledTip')} checked={h.enabled} readOnly={readOnly} onChange={(v) => set('history.enabled', v)} />
+          <div className="pol-grid">
+            <NumberField
+              label={t('policies.history.sampleRate')}
+              tip={t('policies.history.sampleRateTip')}
+              hint={t('policies.history.sampleRateHint')}
+              value={h.sampleRate}
+              range={[0, 1]}
+              step={0.01}
+              readOnly={readOnly}
+              onChange={(v) => set('history.sampleRate', v)}
+            />
+          </div>
+          <CheckboxField
+            label={t('policies.history.alwaysRecordErrors')}
+            tip={t('policies.history.alwaysRecordErrorsTip')}
+            checked={h.alwaysRecordErrors}
+            readOnly={readOnly}
+            onChange={(v) => set('history.alwaysRecordErrors', v)}
+          />
+        </>
+      ) : (
+        <p className="pol-muted" title={t('policies.history.inheritTip')}>
+          {t('policies.history.inheritHint')}
+        </p>
+      )}
+    </>
+  );
+}
+HistorySection.propTypes = sectionPropTypes;

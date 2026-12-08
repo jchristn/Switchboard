@@ -52,6 +52,20 @@ namespace Switchboard.Core.Client.Implementations
         }
 
         /// <inheritdoc />
+        public async Task<int> CreateManyAsync(IReadOnlyList<RequestHistory> records, CancellationToken token = default)
+        {
+            ArgumentNullException.ThrowIfNull(records);
+            foreach (RequestHistory history in records)
+            {
+                if (history == null) throw new ArgumentNullException(nameof(records), "The batch contains a null record.");
+                if (history.GUID == Guid.Empty) history.GUID = Guid.NewGuid();
+                history.TimestampUtc = DateTime.UtcNow;
+            }
+
+            return await _Database.InsertRequestHistoryBatchAsync(records, token).ConfigureAwait(false);
+        }
+
+        /// <inheritdoc />
         public async Task<RequestHistory?> GetByIdAsync(long id, CancellationToken token = default)
         {
             return await _Database.SelectByIdAsync<RequestHistory>((int)id, token).ConfigureAwait(false);
@@ -92,7 +106,19 @@ namespace Switchboard.Core.Client.Implementations
         /// <inheritdoc />
         public async Task<int> DeleteOlderThanAsync(DateTime olderThanUtc, CancellationToken token = default)
         {
-            return await _Database.DeleteRequestHistoryOlderThanAsync(olderThanUtc, token).ConfigureAwait(false);
+            return await DeleteOlderThanAsync(olderThanUtc, null, token).ConfigureAwait(false);
+        }
+
+        /// <inheritdoc />
+        public async Task<int> DeleteOlderThanAsync(DateTime olderThanUtc, HistoryCleanupPacer? pacer, CancellationToken token = default)
+        {
+            return await _Database.DeleteRequestHistoryOlderThanAsync(olderThanUtc, pacer, token).ConfigureAwait(false);
+        }
+
+        /// <inheritdoc />
+        public async Task<int> DeleteOldestBeyondAsync(long keep, HistoryCleanupPacer? pacer = null, CancellationToken token = default)
+        {
+            return await _Database.DeleteRequestHistoryBeyondAsync(keep, pacer, token).ConfigureAwait(false);
         }
 
         /// <inheritdoc />
@@ -136,11 +162,14 @@ namespace Switchboard.Core.Client.Implementations
         /// <inheritdoc />
         public async Task<long> CountFailedAsync(CancellationToken token = default)
         {
-            RequestHistoryEnumerationQuery query = new RequestHistoryEnumerationQuery();
-            query.Success = false;
-            query.MaxResults = 1;
-            EnumerationResult<RequestHistory> page = await _Database.EnumerateAsync<RequestHistory>(query, token).ConfigureAwait(false);
-            return page.TotalRecords;
+            return await _Database.CountRequestHistoryAsync(false, token).ConfigureAwait(false);
+        }
+
+        /// <inheritdoc />
+        public async Task FillTimeSeriesAsync(Services.TimeSeriesAggregator aggregator, CancellationToken token = default)
+        {
+            ArgumentNullException.ThrowIfNull(aggregator);
+            await _Database.FillRequestHistoryTimeSeriesAsync(aggregator, token).ConfigureAwait(false);
         }
 
         #endregion
