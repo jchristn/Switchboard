@@ -26,6 +26,7 @@ import { clearLookupCache, tcpOriginLookup } from '../../utils/lookups';
 import { createdColumn } from './columns';
 import { ValidationList, FieldHint } from '../policies/PolicyControls';
 import { TextField, NumberField, CheckField, withItemTips, checkIntField } from './ResourceFormFields';
+import { parseSampleRate } from '../../utils/policies';
 
 // MaxConnectionLifetimeMs is a 64-bit value on the server; this is the largest integer a JavaScript number holds exactly.
 const LONG_MAX = Number.MAX_SAFE_INTEGER;
@@ -38,6 +39,10 @@ const LB_MODE_KEY = { RoundRobin: 'roundRobin', Random: 'random', LeastConnectio
 // TcpEndpointConfig.ProxyProtocol and IpFilter.Mode values.
 export const PROXY_PROTOCOLS = ['None', 'V2'];
 export const IP_FILTER_MODES = ['Allow', 'Deny'];
+
+// TcpEndpointConfig.History (connection log volume) when set: the HistoryPolicy defaults. Null inherits the listener
+// default, else every connection is logged.
+export const defaultTcpHistory = () => ({ enabled: true, sampleRate: 1, alwaysRecordErrors: true });
 
 // TcpEndpointConfig.OriginServers holds 1 to 64 origin identifiers.
 export const MAX_TCP_ORIGINS = 64;
@@ -103,6 +108,7 @@ export function tcpEndpointToForm(row) {
       cidrs: Array.isArray(ipFilter.cidrs) ? [...ipFilter.cidrs] : [],
     },
     proxyProtocol: row.proxyProtocol || d.proxyProtocol,
+    history: row.history ? { ...defaultTcpHistory(), ...row.history } : null,
   };
 }
 
@@ -123,6 +129,8 @@ export function validateTcpEndpoint(form, t) {
   const origins = form.originServers || [];
   if (origins.length < 1 || origins.length > MAX_TCP_ORIGINS) errors.push(t('tcpEndpoints.vOrigins', { max: MAX_TCP_ORIGINS }));
   TCP_NUMBER_FIELDS.forEach(([key, min, max, labelKey]) => checkIntField(errors, t, form[key], t(labelKey), min, max));
+  if (form.history && parseSampleRate(form.history.sampleRate) == null)
+    errors.push(t('policies.v.sampleRate', { field: t('tcpEndpoints.logSampleRate') }));
   return errors;
 }
 
@@ -137,6 +145,12 @@ export function buildTcpEndpointPayload(form) {
   p.listener = String(p.listener ?? '').trim();
   p.originServers = (form.originServers || []).map((o) => String(o).trim()).filter(Boolean);
   p.ipFilter.cidrs = (form.ipFilter?.cidrs || []).map((c) => String(c).trim()).filter(Boolean);
+  if (form.history) {
+    const rate = parseSampleRate(form.history.sampleRate);
+    p.history = { ...form.history, sampleRate: rate == null ? 1 : rate };
+  } else {
+    p.history = null;
+  }
   return p;
 }
 
@@ -576,6 +590,9 @@ export default function TcpEndpointsView() {
                   }`
                 : t('common.disabled')}
             </DetailItem>
+            <DetailItem label={t('tcpEndpoints.sectionLogs')} title={t('tcpEndpoints.sectionLogsTip')} full>
+              {logsSummary(viewRow.history, t)}
+            </DetailItem>
             <DetailItem label={t('table.created')} title={t('table.createdTip')}>
               {viewRow.createdUtc ? fmt.dateTime(viewRow.createdUtc) : '-'}
             </DetailItem>
@@ -613,6 +630,8 @@ export default function TcpEndpointsView() {
 function TcpEndpointFormFields({ form, setForm, disableIdentifier, listeners, originsLookup, t }) {
   const set = (patch) => setForm((prev) => ({ ...prev, ...patch }));
   const setIpFilter = (patch) => setForm((prev) => ({ ...prev, ipFilter: { ...prev.ipFilter, ...patch } }));
+  const setHistory = (patch) => setForm((prev) => ({ ...prev, history: { ...(prev.history || defaultTcpHistory()), ...patch } }));
+  const history = form.history || null;
   const bind = (key) => ({ value: form[key], onChange: (v) => set({ [key]: v }) });
 
   // Origin picker: the lookup is remounted after each pick so it clears for the next one.
@@ -906,8 +925,91 @@ function TcpEndpointFormFields({ form, setForm, disableIdentifier, listeners, or
           </button>
         </div>
       </fieldset>
+
+      <h4 className="rv-form-section-title" title={t('tcpEndpoints.sectionLogsTip')}>
+        {t('tcpEndpoints.sectionLogs')}
+      </h4>
+      <FieldHint>{t('tcpEndpoints.logsHelp')}</FieldHint>
+      <fieldset className="pol-fieldset">
+        <legend className="form-label" title={t('tcpEndpoints.logsModeTip')}>
+          {t('tcpEndpoints.logsMode')}
+        </legend>
+        <label className="form-checkbox" title={t('tcpEndpoints.logsInheritTip')}>
+          <input
+            type="radio"
+            name="tcp-history-mode"
+            title={t('tcpEndpoints.logsInheritTip')}
+            checked={!history}
+            onChange={() => set({ history: null })}
+          />
+          <span>{t('tcpEndpoints.logsInherit')}</span>
+        </label>
+        <label className="form-checkbox" title={t('tcpEndpoints.logsCustomTip')}>
+          <input
+            type="radio"
+            name="tcp-history-mode"
+            title={t('tcpEndpoints.logsCustomTip')}
+            checked={!!history}
+            onChange={() => set({ history: defaultTcpHistory() })}
+          />
+          <span>{t('tcpEndpoints.logsCustom')}</span>
+        </label>
+      </fieldset>
+      {history ? (
+        <>
+          <div className="rv-checks">
+            <CheckField
+              className="rv-check"
+              label={t('tcpEndpoints.logsEnabled')}
+              tip={t('tcpEndpoints.logsEnabledTip')}
+              checked={history.enabled}
+              onChange={(v) => setHistory({ enabled: v })}
+            />
+            <CheckField
+              className="rv-check"
+              label={t('tcpEndpoints.logsKeepResets')}
+              tip={t('tcpEndpoints.logsKeepResetsTip')}
+              checked={history.alwaysRecordErrors}
+              onChange={(v) => setHistory({ alwaysRecordErrors: v })}
+            />
+          </div>
+          <div className="rv-form-grid">
+            <div className="form-group">
+              <label className="form-label" htmlFor="tcp-log-sample-rate" title={t('tcpEndpoints.logSampleRateTip')}>
+                {t('tcpEndpoints.logSampleRate')}
+              </label>
+              <input
+                id="tcp-log-sample-rate"
+                type="number"
+                className="form-input"
+                min={0}
+                max={1}
+                step={0.01}
+                value={history.sampleRate ?? ''}
+                title={t('tcpEndpoints.logSampleRateTip')}
+                onChange={(e) => setHistory({ sampleRate: e.target.value })}
+              />
+              <span className="form-hint">{t('tcpEndpoints.logSampleRateHint')}</span>
+            </div>
+            <div />
+          </div>
+        </>
+      ) : (
+        <p className="pol-muted" title={t('tcpEndpoints.logsInheritTip')}>
+          {t('tcpEndpoints.logsInheritHint')}
+        </p>
+      )}
     </>
   );
+}
+
+// One line for the detail view: inherit, off, or the sample rate and whether resets are kept.
+export function logsSummary(history, t) {
+  if (!history) return t('tcpEndpoints.logsInherit');
+  if (!history.enabled) return t('tcpEndpoints.logsOff');
+  return t(history.alwaysRecordErrors ? 'tcpEndpoints.logsSummaryResets' : 'tcpEndpoints.logsSummary', {
+    rate: history.sampleRate ?? 1,
+  });
 }
 
 TcpEndpointFormFields.propTypes = {

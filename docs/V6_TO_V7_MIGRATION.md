@@ -583,6 +583,7 @@ to an origin of `Type` `Tcp`. See [LOAD_BALANCING.md](../LOAD_BALANCING.md) and 
 | `Listeners.Tcp[].KeepAliveIntervalSeconds` | integer | `10` | Time between probes (1 to 600) |
 | `Listeners.Tcp[].KeepAliveRetryCount` | integer | `5` | Unanswered probes before the connection is dead (1 to 100) |
 | `Listeners.Tcp[].NoDelay` | bool | `true` | Disable Nagle's algorithm |
+| `Listeners.Tcp[].History` | object or null | `null` | Connection log default (`Enabled`, `SampleRate`, `AlwaysRecordErrors`) for a TCP endpoint on this listener that sets none. Order: endpoint, then listener, then log every connection. Restart |
 
 | Setting | Type | Default | Meaning |
 |---|---|---|---|
@@ -596,6 +597,7 @@ to an origin of `Type` `Tcp`. See [LOAD_BALANCING.md](../LOAD_BALANCING.md) and 
 | `TcpEndpoints[].DrainTimeoutMs` | integer | 30000 | Time open connections get after the endpoint changes or is deleted, an origin drains, or the listener stops, ms (0 to 3600000; at shutdown at most `Shutdown.DrainTimeoutMs`) |
 | `TcpEndpoints[].IpFilter` | object | disabled | `Enabled`, `Mode` (`Allow`/`Deny`), `Cidrs`; checked before an origin is chosen |
 | `TcpEndpoints[].ProxyProtocol` | string | `None` | `V2` sends the PROXY protocol v2 binary header with TLV `0xE0` (listener `Id`) before the first byte |
+| `TcpEndpoints[].History` | object or null | `null` | Connection log volume (`Enabled`, `SampleRate`, `AlwaysRecordErrors`, as for HTTP request history): governs the open and close log lines; a reset keeps its close line when `AlwaysRecordErrors` is true. `null` inherits `Listeners.Tcp[].History`, else every connection is logged. No connection history table |
 
 ## Management API clients
 

@@ -333,6 +333,9 @@ namespace Switchboard.Core.Database.Sqlite
                     ip_filter_enabled INTEGER NOT NULL DEFAULT 0,
                     ip_filter_mode TEXT NOT NULL DEFAULT 'Allow',
                     proxy_protocol TEXT NOT NULL DEFAULT 'None',
+                    history_enabled INTEGER,
+                    history_sample_rate REAL,
+                    history_always_record_errors INTEGER,
                     created_utc TEXT NOT NULL,
                     modified_utc TEXT
                 );
@@ -455,6 +458,10 @@ namespace Switchboard.Core.Database.Sqlite
             // index behind the history listener filter, created after the column exists.
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('request_history') WHERE name='listener_id'", "ALTER TABLE request_history ADD COLUMN listener_id TEXT", token).ConfigureAwait(false);
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='idx_history_listener'", "CREATE INDEX IF NOT EXISTS idx_history_listener ON request_history(listener_id)", token).ConfigureAwait(false);
+            // Schema migrations (v7.0.0, H2.4): the TCP endpoint's connection log policy (all NULL when it inherits).
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('tcp_endpoints') WHERE name='history_enabled'", "ALTER TABLE tcp_endpoints ADD COLUMN history_enabled INTEGER", token).ConfigureAwait(false);
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('tcp_endpoints') WHERE name='history_sample_rate'", "ALTER TABLE tcp_endpoints ADD COLUMN history_sample_rate REAL", token).ConfigureAwait(false);
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('tcp_endpoints') WHERE name='history_always_record_errors'", "ALTER TABLE tcp_endpoints ADD COLUMN history_always_record_errors INTEGER", token).ConfigureAwait(false);
 
             // Before foreign keys were enabled, deleting an endpoint, origin, or user left its child rows
             // behind. Remove them now; this is idempotent and removes nothing on a consistent database.
@@ -1140,6 +1147,9 @@ namespace Switchboard.Core.Database.Sqlite
                     values["ip_filter_enabled"] = t.IpFilter.Enabled ? 1 : 0;
                     values["ip_filter_mode"] = t.IpFilter.Mode.ToString();
                     values["proxy_protocol"] = t.ProxyProtocol.ToString();
+                    values["history_enabled"] = t.History == null ? null : (t.History.Enabled ? 1 : 0);
+                    values["history_sample_rate"] = t.History?.SampleRate;
+                    values["history_always_record_errors"] = t.History == null ? null : (t.History.AlwaysRecordErrors ? 1 : 0);
                     values["created_utc"] = NormalizeUtc(t.CreatedUtc).ToString("o");
                     values["modified_utc"] = NormalizeUtc(t.ModifiedUtc)?.ToString("o");
                     break;
@@ -1444,6 +1454,18 @@ namespace Switchboard.Core.Database.Sqlite
                 };
                 t.IpFilter.Enabled = reader.GetInt32(reader.GetOrdinal("ip_filter_enabled")) == 1;
                 t.IpFilter.Mode = ParseIpFilterMode(reader.GetString(reader.GetOrdinal("ip_filter_mode")));
+                int historyEnabled = reader.GetOrdinal("history_enabled");
+                if (!reader.IsDBNull(historyEnabled))
+                {
+                    int sampleRate = reader.GetOrdinal("history_sample_rate");
+                    int alwaysErrors = reader.GetOrdinal("history_always_record_errors");
+                    t.History = new HistoryPolicy
+                    {
+                        Enabled = reader.GetInt32(historyEnabled) == 1,
+                        SampleRate = reader.IsDBNull(sampleRate) ? 1.0 : reader.GetDouble(sampleRate),
+                        AlwaysRecordErrors = reader.IsDBNull(alwaysErrors) || reader.GetInt32(alwaysErrors) == 1
+                    };
+                }
                 string? modified = ReadNullableString(reader, "modified_utc");
                 if (!String.IsNullOrEmpty(modified))
                     t.ModifiedUtc = ParseUtc(modified);

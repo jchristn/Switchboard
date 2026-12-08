@@ -16,6 +16,7 @@ import TcpEndpointsView, {
   buildTcpEndpointPayload,
   duplicateTcpEndpoint,
   tcpListenersFromEnumeration,
+  logsSummary,
 } from './TcpEndpointsView';
 import { page, pagedFrom } from '../../test/enumeration';
 
@@ -189,6 +190,23 @@ describe('TcpEndpointsView', () => {
     });
   });
 
+  it('sets connection log controls on the endpoint and clears them back to inherit', async () => {
+    const c = client();
+    mocks.auth.apiClient = c;
+    render(<TcpEndpointsView />);
+    fireEvent.click(await screen.findByText('Redis cache'));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(en.tcpEndpoints.logsInheritHint)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByLabelText(en.tcpEndpoints.logsCustom));
+    type(within(dialog).getByLabelText(en.tcpEndpoints.logSampleRate), '0.05');
+    fireEvent.click(within(dialog).getByLabelText(en.tcpEndpoints.logsKeepResets));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Update' }));
+    await waitFor(() => expect(c.updateTcpEndpoint).toHaveBeenCalledTimes(1));
+    expect(c.updateTcpEndpoint.mock.calls[0][1]).toMatchObject({
+      history: { enabled: true, sampleRate: 0.05, alwaysRecordErrors: false },
+    });
+  });
+
   it('shows the server error message, code included, in the form', async () => {
     const c = client();
     c.updateTcpEndpoint = vi.fn().mockRejectedValue(new Error('TcpEndpointListenerInUse: listener resp already serves endpoint other'));
@@ -249,6 +267,19 @@ describe('TCP endpoint form model', () => {
     expect(copy.guid).toBeUndefined();
     expect(copy.createdUtc).toBeUndefined();
     expect(copy.originServers).toEqual(['redis-a', 'redis-b']);
+  });
+
+  it('round-trips the connection log policy and validates its sample rate', () => {
+    expect(tcpEndpointToForm(record()).history).toBeNull();
+    const form = tcpEndpointToForm(record({ history: { enabled: false, sampleRate: 0.5, alwaysRecordErrors: true } }));
+    expect(form.history).toEqual({ enabled: false, sampleRate: 0.5, alwaysRecordErrors: true });
+    expect(buildTcpEndpointPayload(tcpEndpointToForm(record())).history).toBeNull();
+    expect(buildTcpEndpointPayload({ ...form, history: { ...form.history, sampleRate: '0.25' } }).history.sampleRate).toBe(0.25);
+    const bad = validateTcpEndpoint({ ...form, history: { ...form.history, sampleRate: '2' } }, t);
+    expect(bad.some((e) => e.startsWith('policies.v.sampleRate'))).toBe(true);
+    expect(logsSummary(null, t)).toBe('tcpEndpoints.logsInherit');
+    expect(logsSummary({ enabled: false }, t)).toBe('tcpEndpoints.logsOff');
+    expect(logsSummary({ enabled: true, sampleRate: 0.1, alwaysRecordErrors: true }, t)).toBe('tcpEndpoints.logsSummaryResets{"rate":0.1}');
   });
 
   it('keeps only TCP listeners', () => {

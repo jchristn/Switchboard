@@ -4,6 +4,7 @@ namespace Switchboard.Core
 {
     using System;
     using System.Collections.Generic;
+    using System.Globalization;
     using System.Linq;
     using System.Text.Json.Serialization;
     using System.Threading;
@@ -124,6 +125,18 @@ namespace Switchboard.Core
         /// </summary>
         public TcpProxyProtocolEnum ProxyProtocol { get; set; } = TcpProxyProtocolEnum.None;
 
+        /// <summary>
+        /// Volume controls for this endpoint's connection log lines (the open and close lines written at Info), the
+        /// same policy that governs request history on HTTP endpoints: <c>Enabled</c> false writes neither line,
+        /// <c>SampleRate</c> keeps that fraction of connections (decided once per connection, so a connection logs
+        /// both lines or neither), and <c>AlwaysRecordErrors</c> keeps the close line of a connection that ends with a
+        /// reset even when the connection was sampled out. TCP connections have no history table (Q3); this does not
+        /// change metrics, spans, or the rejection and failure lines. Default is null: inherit the listener's
+        /// <c>History</c> (<c>Listeners.Tcp[].History</c>), else log every connection (see
+        /// <see cref="HistoryPolicyResolver"/>).
+        /// </summary>
+        public HistoryPolicy? History { get; set; } = null;
+
         #endregion
 
         #region Private-Members
@@ -172,7 +185,8 @@ namespace Switchboard.Core
                 MaxConnectionLifetimeMs = MaxConnectionLifetimeMs,
                 DrainTimeoutMs = DrainTimeoutMs,
                 IpFilter = CloneFilter(IpFilter),
-                ProxyProtocol = ProxyProtocol
+                ProxyProtocol = ProxyProtocol,
+                History = CloneHistory(History)
             };
         }
 
@@ -184,7 +198,8 @@ namespace Switchboard.Core
         {
             return Identifier + "|" + Name + "|" + Listener + "|" + String.Join(",", OriginServers) + "|" + LoadBalancing + "|"
                 + ConnectTimeoutMs + "|" + IdleTimeoutMs + "|" + MaxConnectionLifetimeMs + "|" + DrainTimeoutMs + "|"
-                + IpFilter.Enabled + "|" + IpFilter.Mode + "|" + String.Join(",", IpFilter.Cidrs) + "|" + ProxyProtocol;
+                + IpFilter.Enabled + "|" + IpFilter.Mode + "|" + String.Join(",", IpFilter.Cidrs) + "|" + ProxyProtocol + "|"
+                + (History == null ? "inherit" : History.Enabled + "," + History.SampleRate.ToString("R", CultureInfo.InvariantCulture) + "," + History.AlwaysRecordErrors);
         }
 
         /// <summary>
@@ -200,6 +215,22 @@ namespace Switchboard.Core
                 Enabled = filter.Enabled,
                 Mode = filter.Mode,
                 Cidrs = filter.Cidrs.Where(c => c != null).ToList()
+            };
+        }
+
+        /// <summary>
+        /// A copy of a connection log policy.
+        /// </summary>
+        /// <param name="policy">Policy; null gives null (inherit).</param>
+        /// <returns>Copy, or null.</returns>
+        public static HistoryPolicy? CloneHistory(HistoryPolicy? policy)
+        {
+            if (policy == null) return null;
+            return new HistoryPolicy
+            {
+                Enabled = policy.Enabled,
+                SampleRate = policy.SampleRate,
+                AlwaysRecordErrors = policy.AlwaysRecordErrors
             };
         }
 

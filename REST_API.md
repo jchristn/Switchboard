@@ -1480,6 +1480,7 @@ The `Listeners` block (restart required; see the README, [Listeners](README.md#l
 | `Listeners.Http` | array | `[]` | HTTP listeners: Watson `WebserverSettings` (`Hostname`, `Port`, `Ssl`, `Protocols`, `IO`, ...) plus `Id` (letters, digits, `-`, `_`, up to 64; unique across HTTP and TCP) |
 | `Listeners.Tcp` | array | `[]` | TCP listeners: `Id`, `IpAddress` (`"0.0.0.0"`), `Port`, `Backlog` (512, 1-65535), `MaxConnections` (0 for no limit), `KeepAlive` (true), `KeepAliveTimeSeconds` (60), `KeepAliveIntervalSeconds` (10), `KeepAliveRetryCount` (5), `NoDelay` (true). Each is served by at most one [TCP endpoint](#tcp-endpoints) |
 | `Listeners.Http[].History` | object | null | Request history default (`Enabled`, `SampleRate`, `AlwaysRecordErrors`; see [POLICIES.md](POLICIES.md#history)) for endpoints served on this listener that set no `History`. Endpoint, then listener, then the built-in default |
+| `Listeners.Tcp[].History` | object | null | Connection log default (same fields) for the TCP endpoint on this listener when it sets no `History`. Endpoint, then listener, then log every connection |
 | `Listeners.ShutdownTimeoutMs` | integer | absent | Deprecated: read as `Shutdown.DrainTimeoutMs` when that is not set, with a warning. Not written when absent |
 
 The `Shutdown` block (applies immediately; replaced by `PUT /settings` only when the body includes it):
@@ -2307,6 +2308,7 @@ The password hash is never returned and is ignored in request bodies.
 | `DrainTimeoutMs` | integer | No | 30000 | How long open connections continue after the endpoint is changed or deleted, an origin drains, or the listener stops (0 to 3600000; at shutdown at most `Shutdown.DrainTimeoutMs`) |
 | `IpFilter` | object | No | disabled | `Enabled`, `Mode` (`Allow` or `Deny`), `Cidrs`; checked before an origin is chosen, and a denied client is closed |
 | `ProxyProtocol` | string | No | `"None"` | `V2` sends the PROXY protocol v2 binary header, with TLV `0xE0` carrying the listener `Id` in UTF-8, before the first byte; `None` sends nothing |
+| `History` | object | No | null | Connection log volume (`Enabled`, `SampleRate`, `AlwaysRecordErrors`; see [POLICIES.md](POLICIES.md#history)) for the open and close log lines; `AlwaysRecordErrors` keeps the close line of a connection that ended with a reset. Null inherits `Listeners.Tcp[].History`, else every connection is logged. TCP connections have no history table |
 | `CreatedUtc` | datetime | No | now | Creation time; read only |
 | `ModifiedUtc` | datetime | No | null | Last update; read only |
 

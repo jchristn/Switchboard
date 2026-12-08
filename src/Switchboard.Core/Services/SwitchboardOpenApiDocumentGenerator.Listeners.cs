@@ -39,12 +39,12 @@ namespace Switchboard.Core.Services
                 {
                     ["type"] = "object",
                     ["nullable"] = true,
-                    ["description"] = "The listener's request history default (Listeners.Http[].History), used by endpoints that set no History policy. Null when not set, and for TCP listeners.",
+                    ["description"] = "The listener's history default, used by endpoints that set no History policy: request history on an HTTP listener (Listeners.Http[].History), connection log lines on a TCP listener (Listeners.Tcp[].History). Null when not set.",
                     ["properties"] = new Dictionary<string, object>
                     {
-                        ["Enabled"] = Prop("boolean", "Record requests."),
-                        ["SampleRate"] = Prop("number", "Fraction of requests recorded, 0.0 to 1.0.", format: "double"),
-                        ["AlwaysRecordErrors"] = Prop("boolean", "Record 4xx and 5xx responses whatever the sample rate.")
+                        ["Enabled"] = Prop("boolean", "Record requests (HTTP) or write connection log lines (TCP)."),
+                        ["SampleRate"] = Prop("number", "Fraction of requests recorded, or of connections logged, 0.0 to 1.0.", format: "double"),
+                        ["AlwaysRecordErrors"] = Prop("boolean", "Record 4xx and 5xx responses (HTTP), or log the close line of a connection that ended with a reset (TCP), whatever the sample rate.")
                     }
                 },
                 ["Source"] = Prop("string", "Where the listener is defined; always SettingsFile in v7.0 (restart required to change).")

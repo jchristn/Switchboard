@@ -295,6 +295,9 @@ namespace Switchboard.Core.Database.Postgres
                     ip_filter_enabled BOOLEAN NOT NULL DEFAULT FALSE,
                     ip_filter_mode VARCHAR(16) NOT NULL DEFAULT 'Allow',
                     proxy_protocol VARCHAR(16) NOT NULL DEFAULT 'None',
+                    history_enabled BOOLEAN,
+                    history_sample_rate DOUBLE PRECISION,
+                    history_always_record_errors BOOLEAN,
                     created_utc TIMESTAMP NOT NULL,
                     modified_utc TIMESTAMP
                 );
@@ -428,6 +431,10 @@ namespace Switchboard.Core.Database.Postgres
             // v7.0.0 (L4.4): the HTTP listener that received a request (NULL for older rows), and the index behind the
             // history listener filter, created after the column exists.
             await AddColumnIfNotExistsAsync("request_history", "listener_id", "VARCHAR(64)", token).ConfigureAwait(false);
+            // v7.0.0 (H2.4): the TCP endpoint's connection log policy (all NULL when it inherits).
+            await AddColumnIfNotExistsAsync("tcp_endpoints", "history_enabled", "BOOLEAN", token).ConfigureAwait(false);
+            await AddColumnIfNotExistsAsync("tcp_endpoints", "history_sample_rate", "DOUBLE PRECISION", token).ConfigureAwait(false);
+            await AddColumnIfNotExistsAsync("tcp_endpoints", "history_always_record_errors", "BOOLEAN", token).ConfigureAwait(false);
             using (NpgsqlCommand indexCmd = _DataSource!.CreateCommand())
             {
                 indexCmd.CommandText = "CREATE INDEX IF NOT EXISTS idx_history_listener ON request_history(listener_id)";
@@ -1015,6 +1022,9 @@ namespace Switchboard.Core.Database.Postgres
                     values["ip_filter_enabled"] = t.IpFilter.Enabled;
                     values["ip_filter_mode"] = t.IpFilter.Mode.ToString();
                     values["proxy_protocol"] = t.ProxyProtocol.ToString();
+                    values["history_enabled"] = t.History?.Enabled;
+                    values["history_sample_rate"] = t.History?.SampleRate;
+                    values["history_always_record_errors"] = t.History?.AlwaysRecordErrors;
                     values["created_utc"] = NormalizeUtc(t.CreatedUtc);
                     values["modified_utc"] = NormalizeUtc(t.ModifiedUtc);
                     break;
@@ -1305,6 +1315,18 @@ namespace Switchboard.Core.Database.Postgres
                 };
                 t.IpFilter.Enabled = reader.GetBoolean(reader.GetOrdinal("ip_filter_enabled"));
                 t.IpFilter.Mode = ParseIpFilterMode(reader.GetString(reader.GetOrdinal("ip_filter_mode")));
+                int historyEnabled = reader.GetOrdinal("history_enabled");
+                if (!reader.IsDBNull(historyEnabled))
+                {
+                    int sampleRate = reader.GetOrdinal("history_sample_rate");
+                    int alwaysErrors = reader.GetOrdinal("history_always_record_errors");
+                    t.History = new HistoryPolicy
+                    {
+                        Enabled = reader.GetBoolean(historyEnabled),
+                        SampleRate = reader.IsDBNull(sampleRate) ? 1.0 : reader.GetDouble(sampleRate),
+                        AlwaysRecordErrors = reader.IsDBNull(alwaysErrors) || reader.GetBoolean(alwaysErrors)
+                    };
+                }
                 if (!reader.IsDBNull(reader.GetOrdinal("modified_utc")))
                     t.ModifiedUtc = ReadUtc(reader, "modified_utc");
                 return (t as T)!;

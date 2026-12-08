@@ -79,8 +79,9 @@ namespace Switchboard.Core.Models
         public int InFlight { get; set; } = 0;
 
         /// <summary>
-        /// The listener's request history default (<c>Listeners.Http[].History</c>), used by endpoints that set no
-        /// <c>History</c> policy. Null when not set, and always null for TCP listeners.
+        /// The listener's history default, used by endpoints that set no <c>History</c> policy: the request history
+        /// default on an HTTP listener (<c>Listeners.Http[].History</c>), the connection log default on a TCP listener
+        /// (<c>Listeners.Tcp[].History</c>). Null when not set.
         /// </summary>
         public HistoryPolicy? History { get; set; } = null;
 

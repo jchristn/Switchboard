@@ -64,7 +64,8 @@ namespace Switchboard.Core.Models
                 MaxConnectionLifetimeMs = endpoint.MaxConnectionLifetimeMs,
                 DrainTimeoutMs = endpoint.DrainTimeoutMs,
                 IpFilter = CloneFilter(endpoint.IpFilter),
-                ProxyProtocol = endpoint.ProxyProtocol
+                ProxyProtocol = endpoint.ProxyProtocol,
+                History = CloneHistory(endpoint.History)
             };
         }
 

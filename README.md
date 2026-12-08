@@ -1051,6 +1051,8 @@ Upgrading from v6? See [docs/V6_TO_V7_MIGRATION.md](docs/V6_TO_V7_MIGRATION.md).
 - **`Listeners.Http[].History`**: request history default (`Enabled`, `SampleRate`, `AlwaysRecordErrors`) for
   endpoints served on this listener that have no `History` policy of their own. The endpoint's policy wins, then
   the listener's, then the built-in default (record everything).
+- **`Listeners.Tcp[].History`**: the same default for the connection log lines of the TCP endpoint on this
+  listener; see [TCP Proxy](#tcp-proxy).
 - **`Shutdown`**: see [Graceful shutdown](#graceful-shutdown). `Listeners.ShutdownTimeoutMs` from early v7
   builds is deprecated and read as `Shutdown.DrainTimeoutMs`, with a warning.
 - **`Management.Hostname`, `Management.Port`, `Management.Ssl`**: the management listener (defaults `*`, 9000,
@@ -1163,6 +1165,13 @@ v7 relays raw TCP (Redis/RESP, databases, MQTT, any protocol) from a `Listeners.
   endpoint, listener, and origin labels; accept and connect spans; and an open and close log line per
   connection. The client address appears in logs and spans only when `RequestHistory.Enable` is true. There is
   no per-connection history table in v7.0. The Grafana traffic dashboard has a TCP proxy row.
+- **Connection log volume**: `History` on the TCP endpoint (or `Listeners.Tcp[].History` on its listener) takes
+  the request history policy (`Enabled`, `SampleRate`, `AlwaysRecordErrors`) and applies it to the open and
+  close log lines. `Enabled` false writes neither, `SampleRate` keeps that fraction of connections (both lines
+  or neither), and `AlwaysRecordErrors` keeps the close line of a connection that ended with a reset. The
+  endpoint's policy wins, then the listener's, then every connection is logged. Metrics and spans are not
+  sampled. For example, `"History": { "Enabled": true, "SampleRate": 0.01 }` logs about one connection in a
+  hundred, plus every reset.
 
 ---
 

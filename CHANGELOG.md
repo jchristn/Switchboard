@@ -74,6 +74,16 @@ Work on `feature/v7.0`, not yet released. See `V7_PLAN.md`.
   went from about 8,800 to 57,000 records per second on SQLite and from about 880 to 18,000 on PostgreSQL.
 - New metric `switchboard_history_records_total` with `outcome` `written`, `sampled_out`, `disabled`, or
   `dropped`.
+- **TCP connection logs use the same controls.** TCP connections have no history table (only metrics and
+  logs), so `TcpEndpoints[].History` and the listener default `Listeners.Tcp[].History` govern the open and
+  close log lines instead: `Enabled` false writes neither, `SampleRate` keeps that fraction of connections
+  (one decision per connection, so both lines or neither), and `AlwaysRecordErrors` keeps the close line of a
+  connection that ended with a reset. Endpoint, then listener, then log everything (the v7 default so far).
+  Metrics, spans, and the rejection and connect failure lines are not affected, and `RequestHistory.Enable`
+  does not turn these lines off (it still decides whether the client address is in them). Stored in three new
+  `tcp_endpoints` columns (`history_enabled`, `history_sample_rate`, `history_always_record_errors`, all null
+  to inherit; added at startup on SQLite and PostgreSQL). The listener API reports a TCP listener's `History`,
+  and the dashboard's TCP endpoint form has a Connection logs section.
 
 #### Origins
 
