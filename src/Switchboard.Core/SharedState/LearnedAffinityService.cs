@@ -3,6 +3,8 @@
 namespace Switchboard.Core.SharedState
 {
     using System;
+    using System.Collections.Concurrent;
+    using System.Collections.Generic;
     using System.Threading;
     using System.Threading.Tasks;
     using SyslogLogging;
@@ -28,6 +30,17 @@ namespace Switchboard.Core.SharedState
         /// </summary>
         public ISharedStateStore Store => _Store;
 
+        /// <summary>
+        /// The most learned sessions this instance keeps track of for the <c>AffinitySessions</c> gauge
+        /// (<see cref="CountSessionsByOrigin"/>); sessions past it are not counted until others expire. Default 100000,
+        /// minimum 0 (tracking off), maximum 10000000. Routing never depends on it.
+        /// </summary>
+        public int MaxTrackedSessions
+        {
+            get { return _MaxTrackedSessions; }
+            set { _MaxTrackedSessions = Math.Clamp(value, 0, 10000000); }
+        }
+
         #endregion
 
         #region Private-Members
@@ -36,6 +49,9 @@ namespace Switchboard.Core.SharedState
         private readonly ISharedStateStore _Store;
         private readonly LoggingModule? _Logging;
         private long _LastWarningTicks = 0;
+        private readonly Func<DateTime> _Clock;
+        private readonly ConcurrentDictionary<string, LearnedSessionEntry> _Sessions = new ConcurrentDictionary<string, LearnedSessionEntry>(StringComparer.Ordinal);
+        private int _MaxTrackedSessions = 100000;
 
         #endregion
 
@@ -46,11 +62,13 @@ namespace Switchboard.Core.SharedState
         /// </summary>
         /// <param name="store">Store for the entries. Cannot be null.</param>
         /// <param name="logging">Logging module for store failure warnings; may be null.</param>
+        /// <param name="clock">UTC clock for session expiry, for tests; null uses <see cref="DateTime.UtcNow"/>.</param>
         /// <exception cref="ArgumentNullException">Thrown when store is null.</exception>
-        public LearnedAffinityService(ISharedStateStore store, LoggingModule? logging = null)
+        public LearnedAffinityService(ISharedStateStore store, LoggingModule? logging = null, Func<DateTime>? clock = null)
         {
             _Store = store ?? throw new ArgumentNullException(nameof(store));
             _Logging = logging;
+            _Clock = clock ?? (() => DateTime.UtcNow);
         }
 
         #endregion
@@ -134,7 +152,11 @@ namespace Switchboard.Core.SharedState
             if (selection.Reason == SelectionReasonEnum.Learned)
             {
                 SharedStateTelemetry.RecordAffinityLearnedHit(endpoint.Identifier, SharedStateTelemetry.LearnedOutcome.Hit);
-                if (!isDelete) _ = RefreshAsync(endpoint.Identifier, key, recordedOrigin, endpoint.Affinity.LearnedTtlSeconds);
+                if (!isDelete)
+                {
+                    Track(SharedStateKeys.Affinity(endpoint.Identifier, key), recordedOrigin, endpoint.Affinity.LearnedTtlSeconds);
+                    _ = RefreshAsync(endpoint.Identifier, key, recordedOrigin, endpoint.Affinity.LearnedTtlSeconds);
+                }
                 return true;
             }
 
@@ -173,13 +195,15 @@ namespace Switchboard.Core.SharedState
                 && String.Equals(hitOrigin, originId, StringComparison.Ordinal))
                 return false;
 
+            string storeKey = SharedStateKeys.Affinity(endpoint.Identifier, responseValue);
             try
             {
                 await _Store.SetAsync(
-                    SharedStateKeys.Affinity(endpoint.Identifier, responseValue),
+                    storeKey,
                     originId,
                     TimeSpan.FromSeconds(endpoint.Affinity.LearnedTtlSeconds),
                     token).ConfigureAwait(false);
+                Track(storeKey, originId, endpoint.Affinity.LearnedTtlSeconds);
                 SharedStateTelemetry.RecordAffinityLearned(endpoint.Identifier);
                 return true;
             }
@@ -200,9 +224,11 @@ namespace Switchboard.Core.SharedState
         public async Task<bool> ForgetAsync(string? endpointId, string? key, CancellationToken token = default)
         {
             if (String.IsNullOrEmpty(key)) return false;
+            string storeKey = SharedStateKeys.Affinity(endpointId, key);
+            _Sessions.TryRemove(storeKey, out LearnedSessionEntry? _);
             try
             {
-                return await _Store.DeleteAsync(SharedStateKeys.Affinity(endpointId, key), token).ConfigureAwait(false);
+                return await _Store.DeleteAsync(storeKey, token).ConfigureAwait(false);
             }
             catch (SharedStateStoreException e) when (!token.IsCancellationRequested)
             {
@@ -211,9 +237,39 @@ namespace Switchboard.Core.SharedState
             }
         }
 
+        /// <summary>
+        /// Learned sessions this instance recorded or refreshed whose time-to-live has not ended, by the origin
+        /// identifier they name (a DNS instance's own identifier), for the <c>AffinitySessions</c> gauge. The shared
+        /// store cannot count its entries, so this is the instance's own view: a session served by two instances is
+        /// counted by each, and one only another instance saw is not counted here. Expired entries are removed.
+        /// </summary>
+        /// <returns>Session counts by origin identifier; never null.</returns>
+        public IReadOnlyDictionary<string, long> CountSessionsByOrigin()
+        {
+            long now = _Clock().Ticks;
+            Dictionary<string, long> counts = new Dictionary<string, long>(StringComparer.Ordinal);
+            foreach (KeyValuePair<string, LearnedSessionEntry> entry in _Sessions)
+            {
+                if (entry.Value.ExpiresTicks <= now)
+                {
+                    _Sessions.TryRemove(entry);
+                    continue;
+                }
+                counts.TryGetValue(entry.Value.OriginId, out long count);
+                counts[entry.Value.OriginId] = count + 1;
+            }
+            return counts;
+        }
+
         #endregion
 
         #region Private-Methods
+
+        private void Track(string storeKey, string originId, int ttlSeconds)
+        {
+            LearnedSessionEntry entry = new LearnedSessionEntry(originId, _Clock().Ticks + TimeSpan.TicksPerSecond * Math.Max(1, ttlSeconds));
+            if (_Sessions.ContainsKey(storeKey) || _Sessions.Count < _MaxTrackedSessions) _Sessions[storeKey] = entry;
+        }
 
         private async Task RefreshAsync(string endpointId, string key, string originId, int ttlSeconds)
         {

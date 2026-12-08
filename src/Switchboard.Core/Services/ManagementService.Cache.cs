@@ -120,6 +120,7 @@ namespace Switchboard.Core.Services
                 if (String.IsNullOrEmpty(request.EndpointIdentifier) && String.IsNullOrEmpty(request.Path) && String.IsNullOrEmpty(request.Prefix))
                 {
                     deleted = await cache.PurgeAsync("", "purge", ctx.Token).ConfigureAwait(false);
+                    CountPurged(null, deleted);
                 }
                 else
                 {
@@ -128,7 +129,9 @@ namespace Switchboard.Core.Services
                         string prefix;
                         if (!String.IsNullOrEmpty(request.Path)) prefix = HttpCacheRules.UrlPrefix(endpoint, request.Path);
                         else prefix = HttpCacheRules.PathPrefix(endpoint, request.Prefix);
-                        deleted += await cache.PurgeAsync(prefix, "purge", ctx.Token).ConfigureAwait(false);
+                        int purged = await cache.PurgeAsync(prefix, "purge", ctx.Token).ConfigureAwait(false);
+                        CountPurged(endpoint, purged);
+                        deleted += purged;
                     }
                 }
 
@@ -149,6 +152,13 @@ namespace Switchboard.Core.Services
                 await ctx.Response.Send(JsonSerializer.Serialize(error, _JsonOptions)).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
+        }
+
+        // The CacheKeysPurged analytics counter of a purge: no listener; the endpoint, or none for a purge of everything.
+        private void CountPurged(string? endpoint, int deleted)
+        {
+            if (deleted <= 0) return;
+            AnalyticsRecorder?.AddCounter(new Switchboard.Core.Analytics.AnalyticsCounterKey(Switchboard.Core.Analytics.AnalyticsCounterNames.CacheKeysPurged, null, endpoint, null, null), deleted);
         }
 
         private List<ApiEndpoint> GatewayEndpoints()
