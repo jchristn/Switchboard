@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../../context/AuthContext', () => ({ useAuth: () => mocks.auth }));
 vi.mock('../../context/AppContext', () => ({ useApp: () => mocks.app }));
 
-import TcpSessionsView, { tcpSessionQueryFilters, activeSessionQueryFilters } from './TcpSessionsView';
+import TcpSessionsView, { tcpSessionQueryFilters, activeSessionQueryFilters, tcpSessionStateFromSearch } from './TcpSessionsView';
 import TcpSessionDetailsModal from './TcpSessionDetailsModal';
 import { page, pagedFrom } from '../../test/enumeration';
 
@@ -214,6 +214,25 @@ describe('TcpSessionsView', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: t('common.delete') }));
     await waitFor(() => expect(c.runTcpSessionCleanup).toHaveBeenCalledWith(7));
     await waitFor(() => expect(mocks.app.showSuccess).toHaveBeenCalledWith(t('tcpSessions.cleanupDone', { count: '150' })));
+  });
+
+  it('opens with the outcome and close reason filters a chart click-through passes', async () => {
+    const state = tcpSessionStateFromSearch(
+      new URLSearchParams('listener=resp&outcome=dialfailure,Nope&closeReason=OriginRst,IdleTimeout,OriginRst&range=hour')
+    );
+    expect(state.filters).toMatchObject({ listener: 'resp', outcomes: ['DialFailure'], closeReasons: ['OriginRst', 'IdleTimeout'] });
+    expect(state.rangeId).toBe('hour');
+
+    const c = sessionsClient();
+    mocks.auth.apiClient = c;
+    render(
+      <MemoryRouter initialEntries={['/dashboard/analytics/tcp-sessions?outcome=ResetOrTimeout&closeReason=ClientRst']}>
+        <TcpSessionsView embedded />
+      </MemoryRouter>
+    );
+    await waitFor(() =>
+      expect(lastQuery(c.enumerateTcpSessions).filters).toMatchObject({ outcome: ['ResetOrTimeout'], closeReason: ['ClientRst'] })
+    );
   });
 
   it('builds the server queries from the filter bar', () => {

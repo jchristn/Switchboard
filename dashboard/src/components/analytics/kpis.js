@@ -125,7 +125,8 @@ const HTTP_TILES = ['requestsHttp', 'successRate', 'activeConnections', 'ttfbPct
 
 /**
  * Per view: `requests(params)` gives the requests by id, `tiles` the tiles in order. A tile is a key of TILES or
- * an inline { key, request(s), read }.
+ * an inline { key, request(s), optional, read }; `optional` names requests whose answers `read` gets when they
+ * arrived but that never blank the tile.
  */
 export const VIEW_KPIS = {
   traffic: {
@@ -215,7 +216,7 @@ export const VIEW_KPIS = {
       {
         key: 'avgConcurrent',
         request: 'concurrency',
-        read: (r, x) => ({ value: x.f.count(totals(r.concurrency)?.averageConcurrent) }),
+        read: (r, x) => ({ value: x.f.decimal(totals(r.concurrency)?.averageConcurrent) }),
       },
       { key: 'opened', request: 'churn', read: (r, x) => ({ value: x.f.count(gaugeTotal((r.churn?.series ?? []).find((s) => s.gauge === 'ConnectionsOpened'))) }) },
       { key: 'closed', request: 'churn', read: (r, x) => ({ value: x.f.count(gaugeTotal((r.churn?.series ?? []).find((s) => s.gauge === 'ConnectionsClosed'))) }) },
@@ -228,8 +229,9 @@ export const VIEW_KPIS = {
         tcp: scopedSeries(params, TCP_PROTOCOLS),
         outcomes: protocol ? breakdown(params, { groupBy: 'outcome', protocol, top: 10 }) : null,
         live: live(),
-        dial: latency(params, 'tcpOriginConnect', ['avg']),
+        dial: protocol ? latency(params, 'tcpOriginConnect', ['avg'], TCP_PROTOCOLS) : null,
         duration: latency(params, 'total', ['avg'], TCP_PROTOCOLS),
+        sessions: ['getTcpSessionStats', {}],
       };
     },
     tiles: [
@@ -238,7 +240,16 @@ export const VIEW_KPIS = {
         request: 'live',
         read: (r, x) => ({ value: x.f.exact(sum(liveListeners(r.live, 'Tcp').map((entry) => entry.openConnections))), note: x.t('analytics.kpiNotes.live') }),
       },
-      { key: 'tcpAccepted', request: 'tcp', read: (r, x) => ({ value: x.f.count(totals(r.tcp)?.count), note: x.peak(r.tcp) }) },
+      {
+        key: 'tcpAccepted',
+        request: 'tcp',
+        optional: ['sessions'],
+        // The all-time note follows the Overview's tiles: what the TCP session history holds (AN-66).
+        read: (r, x) => ({
+          value: x.f.count(totals(r.tcp)?.count),
+          note: r.sessions ? x.t('kpi.allTimeCount', { count: x.f.exact(r.sessions.totalSessions ?? 0) }) : x.peak(r.tcp),
+        }),
+      },
       {
         key: 'tcpConnectSuccess',
         request: 'outcomes',

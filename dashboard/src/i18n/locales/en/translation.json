@@ -3552,7 +3552,7 @@
       },
       "tcpAccepted": {
         "label": "Connections accepted",
-        "tip": "Connections on TCP listeners that ended in the window. The note is the busiest rate."
+        "tip": "Connections on TCP listeners that ended in the window. The note is how many the TCP session history holds in total."
       },
       "tcpConnectSuccess": {
         "label": "Connect success",
@@ -3742,6 +3742,99 @@
       "noDataTitle": "Nothing recorded in this window",
       "noData": "No requests or connections match the range and filters. Widen the range or remove a filter.",
       "partial": "Part of this window is older than the stored history, so some buckets may be missing."
+    },
+    "conn": {
+      "bucket": "Bucket",
+      "other": "(other)",
+      "shareOf": "{{name}} share",
+      "notTcp": "The protocol filter names only HTTP protocols, so the TCP charts do not apply. Add TCP or TCP with PROXY v2, or clear the protocol filter.",
+      "split": "Split by",
+      "splitTip": "Draw one line per listener, protocol, endpoint, TCP endpoint, or origin instead of one for all.",
+      "splits": {
+        "none": "All together",
+        "listener": "Listener",
+        "protocol": "Protocol",
+        "endpoint": "Endpoint",
+        "tcpEndpoint": "TCP endpoint",
+        "origin": "Origin"
+      },
+      "notNarrowed": "Not narrowed by {{filters}}: these gauges are recorded per listener and protocol only.",
+      "outcomes": {
+        "title": "Connection activity by outcome",
+        "help": "TCP connections that ended in each bucket, by how they ended: clean close, dial failure, reset or timeout, rejected, or drained.",
+        "helpReason": "Each close reason's share of the TCP connections that ended in each bucket, so a rise in resets or idle timeouts stands out against clean closes.",
+        "modeLabel": "Show connections by",
+        "modeOutcome": "Outcomes",
+        "modeOutcomeTip": "Stacked bars: connections ended per bucket, by outcome group.",
+        "modeReason": "Close reasons (100%)",
+        "modeReasonTip": "Stacked area: each close reason as a share of the connections that ended in the bucket.",
+        "summary": "{{total}} connections ended: {{parts}}.",
+        "linksLabel": "Open in TCP Sessions:",
+        "linkLabel": "{{name}} ({{count}})",
+        "linkTip": "Open the TCP sessions that ended this way in the window, with the same filters."
+      },
+      "throughput": {
+        "title": "Throughput in both directions",
+        "help": "Bytes per second relayed from clients to origins and from origins back to clients, so lopsided workloads stand out.",
+        "clientToOrigin": "Client to origin",
+        "originToClient": "Origin to client",
+        "summary": "Client to origin {{in}}, origin to client {{out}} in the window."
+      },
+      "dial": {
+        "title": "Dial latency",
+        "help": "Time from accepting a TCP connection to the origin being connected, including the PROXY v2 header when one is sent.",
+        "phases": "The DNS, connect, and PROXY header phases of each connection are in TCP Sessions.",
+        "modeLabel": "Show dial latency as",
+        "modePercentiles": "Percentiles",
+        "modePercentilesTip": "P50, P95, P99, P99.9, and the average over time; the toolbar's percentile is drawn heavier.",
+        "modeOrigin": "{{pct}} by origin",
+        "modeOriginTip": "The toolbar's percentile ({{pct}}) per origin over time.",
+        "summary": "{{pct}} {{value}} over {{count}} connections."
+      },
+      "concurrency": {
+        "title": "Concurrent connections",
+        "titleTcp": "Concurrent TCP connections",
+        "help": "The most connections open at one instant in each bucket, counted on connect and disconnect, and the average open (connection-seconds divided by the bucket length).",
+        "peak": "Peak",
+        "peakTip": "The most open at one instant in each bucket.",
+        "average": "Average",
+        "averageTip": "Connection-seconds divided by the bucket length.",
+        "measureLabel": "Measure",
+        "summary": "Peak {{peak}}, average {{average}} open over the window.",
+        "lowerBound": "The peak is counted per endpoint, so across several endpoints it is the busiest endpoint's peak, a lower bound for the total. Filter or split by endpoint for exact peaks."
+      },
+      "live": {
+        "title": "Live connections per listener",
+        "help": "Client connections open right now on each listener (HTTP keep-alive, WebSocket tunnels, TCP relays), with the highest count in the last hour and the listener's limit.",
+        "colListener": "Listener",
+        "colType": "Type",
+        "colProtocols": "Open by protocol",
+        "colOpen": "Open now",
+        "colPeak": "Peak in the last hour",
+        "colLimit": "Limit",
+        "colUse": "Use of limit",
+        "unlimited": "No limit",
+        "legendOpen": "Open now",
+        "legendPeak": "Peak in the last hour",
+        "legendLimit": "MaxConnections",
+        "summary": "Listeners: {{listeners}}. Open now: {{open}} ({{time}}). Sum of each listener's peak in the last hour: {{peak}}.",
+        "empty": "No listener matches the filters.",
+        "otherInstanceFilter": "Live counts come from the instance answering ({{id}}), which the instance filter leaves out.",
+        "otherInstances": "This instance only. Other instances reporting: {{instances}}, with {{open}} open connections at their last sample.",
+        "barTip": "{{id}}: {{open}} open now, peak {{peak}} in the last hour, limit {{limit}}.",
+        "openTip": "Open the history of listener {{id}} for the window.",
+        "unbound": "Not bound",
+        "values": "{{open}} open, peak {{peak}}",
+        "ofLimit": "of {{limit}}"
+      },
+      "churn": {
+        "title": "Connections opened and closed",
+        "help": "Client connections opened and closed per bucket, and the most open at once. Closes are counted on TCP listeners only; for HTTP listeners the peak is the highest sampled level.",
+        "opened": "Opened",
+        "closed": "Closed",
+        "peak": "Peak open",
+        "summary": "{{opened}} opened and {{closed}} closed; at most {{peak}} open at once."
+      }
     }
   },
   "tcpSessions": {

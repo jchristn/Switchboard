@@ -3552,7 +3552,7 @@
       },
       "tcpAccepted": {
         "label": "Angenommene Verbindungen",
-        "tip": "Verbindungen auf TCP-Listenern, die im Fenster beendet wurden. Der Hinweis zeigt die höchste Rate."
+        "tip": "Verbindungen auf TCP-Listenern, die im Fenster beendet wurden. Der Hinweis zeigt, wie viele der Verlauf der TCP-Sitzungen insgesamt enthält."
       },
       "tcpConnectSuccess": {
         "label": "Verbindungserfolg",
@@ -3742,6 +3742,99 @@
       "noDataTitle": "In diesem Fenster wurde nichts aufgezeichnet",
       "noData": "Keine Anfragen oder Verbindungen entsprechen Zeitraum und Filtern. Erweitern Sie den Zeitraum oder entfernen Sie einen Filter.",
       "partial": "Ein Teil dieses Fensters ist älter als der gespeicherte Verlauf, daher fehlen möglicherweise einige Intervalle."
+    },
+    "conn": {
+      "bucket": "Intervall",
+      "other": "(Sonstige)",
+      "shareOf": "Anteil {{name}}",
+      "notTcp": "Der Protokollfilter enthält nur HTTP-Protokolle, daher gelten die TCP-Diagramme nicht. Fügen Sie TCP oder TCP mit PROXY v2 hinzu oder entfernen Sie den Protokollfilter.",
+      "split": "Aufteilen nach",
+      "splitTip": "Zeichnet eine Linie pro Listener, Protokoll, Endpunkt, TCP-Endpunkt oder Ursprungsserver statt einer für alle.",
+      "splits": {
+        "none": "Alle zusammen",
+        "listener": "Listener",
+        "protocol": "Protokoll",
+        "endpoint": "Endpunkt",
+        "tcpEndpoint": "TCP-Endpunkt",
+        "origin": "Ursprungsserver"
+      },
+      "notNarrowed": "Nicht eingegrenzt durch {{filters}}: Diese Messwerte werden nur pro Listener und Protokoll erfasst.",
+      "outcomes": {
+        "title": "Verbindungsaktivität nach Ergebnis",
+        "help": "TCP-Verbindungen, die in jedem Intervall beendet wurden, nach Art der Beendigung: sauberes Schließen, Verbindungsfehler, Reset oder Timeout, abgelehnt oder entleert.",
+        "helpReason": "Der Anteil jedes Schließgrunds an den TCP-Verbindungen, die in jedem Intervall beendet wurden, damit ein Anstieg bei Resets oder Leerlauf-Timeouts gegenüber sauberen Schließungen auffällt.",
+        "modeLabel": "Verbindungen anzeigen nach",
+        "modeOutcome": "Ergebnisse",
+        "modeOutcomeTip": "Gestapelte Balken: beendete Verbindungen pro Intervall, nach Ergebnisgruppe.",
+        "modeReason": "Schließgründe (100 %)",
+        "modeReasonTip": "Gestapelte Fläche: jeder Schließgrund als Anteil der im Intervall beendeten Verbindungen.",
+        "summary": "{{total}} Verbindungen beendet: {{parts}}.",
+        "linksLabel": "In TCP-Sitzungen öffnen:",
+        "linkLabel": "{{name}} ({{count}})",
+        "linkTip": "Öffnet die TCP-Sitzungen, die im Fenster auf diese Weise endeten, mit denselben Filtern."
+      },
+      "throughput": {
+        "title": "Durchsatz in beide Richtungen",
+        "help": "Bytes pro Sekunde, die von Clients zu Ursprungsservern und von Ursprungsservern zurück zu Clients weitergeleitet werden, damit unausgewogene Lasten auffallen.",
+        "clientToOrigin": "Client zu Ursprungsserver",
+        "originToClient": "Ursprungsserver zu Client",
+        "summary": "Client zu Ursprungsserver {{in}}, Ursprungsserver zu Client {{out}} im Fenster."
+      },
+      "dial": {
+        "title": "Verbindungsaufbau-Latenz",
+        "help": "Zeit vom Annehmen einer TCP-Verbindung bis zur Verbindung mit dem Ursprungsserver, einschließlich des PROXY-v2-Headers, falls einer gesendet wird.",
+        "phases": "Die Phasen DNS, Verbindung und PROXY-Header jeder Verbindung finden Sie in TCP-Sitzungen.",
+        "modeLabel": "Verbindungsaufbau-Latenz anzeigen als",
+        "modePercentiles": "Perzentile",
+        "modePercentilesTip": "P50, P95, P99, P99.9 und der Durchschnitt im Zeitverlauf; das Perzentil der Symbolleiste wird dicker gezeichnet.",
+        "modeOrigin": "{{pct}} nach Ursprungsserver",
+        "modeOriginTip": "Das Perzentil der Symbolleiste ({{pct}}) pro Ursprungsserver im Zeitverlauf.",
+        "summary": "{{pct}} {{value}} über {{count}} Verbindungen."
+      },
+      "concurrency": {
+        "title": "Gleichzeitige Verbindungen",
+        "titleTcp": "Gleichzeitige TCP-Verbindungen",
+        "help": "Die meisten gleichzeitig offenen Verbindungen in jedem Intervall, gezählt beim Verbinden und Trennen, und der Durchschnitt offener Verbindungen (Verbindungssekunden geteilt durch die Intervalllänge).",
+        "peak": "Spitze",
+        "peakTip": "Die meisten gleichzeitig offenen Verbindungen in jedem Intervall.",
+        "average": "Durchschnitt",
+        "averageTip": "Verbindungssekunden geteilt durch die Intervalllänge.",
+        "measureLabel": "Messgröße",
+        "summary": "Spitze {{peak}}, durchschnittlich {{average}} offen im Fenster.",
+        "lowerBound": "Die Spitze wird pro Endpunkt gezählt. Über mehrere Endpunkte ist sie die Spitze des meistgenutzten Endpunkts, eine Untergrenze für die Summe. Filtern oder teilen Sie nach Endpunkt für genaue Spitzen."
+      },
+      "live": {
+        "title": "Aktive Verbindungen pro Listener",
+        "help": "Client-Verbindungen, die jetzt auf jedem Listener offen sind (HTTP Keep-Alive, WebSocket-Tunnel, TCP-Weiterleitungen), mit dem höchsten Wert der letzten Stunde und dem Limit des Listeners.",
+        "colListener": "Listener",
+        "colType": "Typ",
+        "colProtocols": "Offen nach Protokoll",
+        "colOpen": "Jetzt offen",
+        "colPeak": "Spitze der letzten Stunde",
+        "colLimit": "Limit",
+        "colUse": "Limitauslastung",
+        "unlimited": "Kein Limit",
+        "legendOpen": "Jetzt offen",
+        "legendPeak": "Spitze der letzten Stunde",
+        "legendLimit": "MaxConnections",
+        "summary": "Listener: {{listeners}}. Jetzt offen: {{open}} ({{time}}). Summe der Spitzen jedes Listeners in der letzten Stunde: {{peak}}.",
+        "empty": "Kein Listener entspricht den Filtern.",
+        "otherInstanceFilter": "Die Live-Zahlen stammen von der antwortenden Instanz ({{id}}), die der Instanzfilter ausschließt.",
+        "otherInstances": "Nur diese Instanz. Weitere meldende Instanzen: {{instances}}, mit {{open}} offenen Verbindungen bei der letzten Messung.",
+        "barTip": "{{id}}: {{open}} jetzt offen, Spitze {{peak}} in der letzten Stunde, Limit {{limit}}.",
+        "openTip": "Verlauf des Listeners {{id}} für das Fenster öffnen.",
+        "unbound": "Nicht gebunden",
+        "values": "{{open}} offen, Spitze {{peak}}",
+        "ofLimit": "von {{limit}}"
+      },
+      "churn": {
+        "title": "Geöffnete und geschlossene Verbindungen",
+        "help": "Pro Intervall geöffnete und geschlossene Client-Verbindungen sowie die höchste gleichzeitige Anzahl. Schließungen werden nur auf TCP-Listenern gezählt; bei HTTP-Listenern ist die Spitze der höchste gemessene Wert.",
+        "opened": "Geöffnet",
+        "closed": "Geschlossen",
+        "peak": "Spitze offen",
+        "summary": "{{opened}} geöffnet und {{closed}} geschlossen; höchstens {{peak}} gleichzeitig offen."
+      }
     }
   },
   "tcpSessions": {

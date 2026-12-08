@@ -3552,7 +3552,7 @@
       },
       "tcpAccepted": {
         "label": "已接受的连接",
-        "tip": "窗口内结束的 TCP 监听器连接。备注为最繁忙时的速率。"
+        "tip": "窗口内结束的 TCP 监听器连接。备注为 TCP 会话历史中的总数。"
       },
       "tcpConnectSuccess": {
         "label": "连接成功率",
@@ -3742,6 +3742,99 @@
       "noDataTitle": "此窗口内没有任何记录",
       "noData": "没有请求或连接符合该范围和筛选条件。请扩大范围或移除筛选条件。",
       "partial": "此窗口的一部分早于已存储的历史记录，因此可能缺少一些时间桶。"
+    },
+    "conn": {
+      "bucket": "时间段",
+      "other": "(其他)",
+      "shareOf": "{{name}} 占比",
+      "notTcp": "协议筛选器只包含 HTTP 协议,因此 TCP 图表不适用。请添加 TCP 或带 PROXY v2 的 TCP,或清除协议筛选器。",
+      "split": "拆分方式",
+      "splitTip": "按监听器、协议、端点、TCP 端点或源服务器分别绘制一条线,而不是所有数据合为一条。",
+      "splits": {
+        "none": "全部合并",
+        "listener": "监听器",
+        "protocol": "协议",
+        "endpoint": "端点",
+        "tcpEndpoint": "TCP 端点",
+        "origin": "源服务器"
+      },
+      "notNarrowed": "未按 {{filters}} 缩小范围:这些指标只按监听器和协议记录。",
+      "outcomes": {
+        "title": "按结果划分的连接活动",
+        "help": "每个时间段内结束的 TCP 连接,按结束方式划分:正常关闭、建连失败、重置或超时、已拒绝、已排空。",
+        "helpReason": "每种关闭原因在各时间段内结束的 TCP 连接中所占的比例,便于在正常关闭中发现重置或空闲超时的上升。",
+        "modeLabel": "连接显示方式",
+        "modeOutcome": "结果",
+        "modeOutcomeTip": "堆叠柱状图:每个时间段内结束的连接,按结果分组。",
+        "modeReason": "关闭原因(100%)",
+        "modeReasonTip": "堆叠面积图:每种关闭原因占该时间段内结束连接的比例。",
+        "summary": "共 {{total}} 个连接结束:{{parts}}。",
+        "linksLabel": "在 TCP 会话中打开:",
+        "linkLabel": "{{name}}({{count}})",
+        "linkTip": "使用相同的筛选器,打开窗口内以这种方式结束的 TCP 会话。"
+      },
+      "throughput": {
+        "title": "双向吞吐量",
+        "help": "每秒从客户端转发到源服务器以及从源服务器回传到客户端的字节数,便于发现流量失衡的工作负载。",
+        "clientToOrigin": "客户端到源服务器",
+        "originToClient": "源服务器到客户端",
+        "summary": "窗口内客户端到源服务器 {{in}},源服务器到客户端 {{out}}。"
+      },
+      "dial": {
+        "title": "拨号延迟",
+        "help": "从接受 TCP 连接到连上源服务器的时间,发送 PROXY v2 头时包含该头。",
+        "phases": "每个连接的 DNS、连接和 PROXY 头阶段见 TCP 会话。",
+        "modeLabel": "拨号延迟显示为",
+        "modePercentiles": "百分位数",
+        "modePercentilesTip": "P50、P95、P99、P99.9 以及随时间变化的平均值;工具栏所选的百分位数用较粗的线绘制。",
+        "modeOrigin": "按源服务器的 {{pct}}",
+        "modeOriginTip": "工具栏所选的百分位数({{pct}})按源服务器随时间的变化。",
+        "summary": "{{count}} 个连接的 {{pct}} 为 {{value}}。"
+      },
+      "concurrency": {
+        "title": "并发连接",
+        "titleTcp": "并发 TCP 连接",
+        "help": "每个时间段内同一时刻打开的最大连接数(按连接和断开计数),以及平均打开数(连接秒数除以时间段长度)。",
+        "peak": "峰值",
+        "peakTip": "每个时间段内同一时刻打开的最大连接数。",
+        "average": "平均值",
+        "averageTip": "连接秒数除以时间段长度。",
+        "measureLabel": "指标",
+        "summary": "窗口内峰值 {{peak}},平均打开 {{average}}。",
+        "lowerBound": "峰值按端点计数,因此跨多个端点时显示的是最繁忙端点的峰值,是总数的下限。按端点筛选或拆分可得到精确峰值。"
+      },
+      "live": {
+        "title": "各监听器的实时连接",
+        "help": "每个监听器上当前打开的客户端连接(HTTP keep-alive、WebSocket 隧道、TCP 转发),以及最近一小时的最高数量和监听器的上限。",
+        "colListener": "监听器",
+        "colType": "类型",
+        "colProtocols": "按协议打开",
+        "colOpen": "当前打开",
+        "colPeak": "最近一小时峰值",
+        "colLimit": "上限",
+        "colUse": "上限使用率",
+        "unlimited": "无上限",
+        "legendOpen": "当前打开",
+        "legendPeak": "最近一小时峰值",
+        "legendLimit": "MaxConnections",
+        "summary": "监听器:{{listeners}}。当前打开:{{open}}({{time}})。各监听器最近一小时峰值之和:{{peak}}。",
+        "empty": "没有符合筛选条件的监听器。",
+        "otherInstanceFilter": "实时计数来自响应请求的实例({{id}}),而实例筛选器将其排除在外。",
+        "otherInstances": "仅此实例。其他上报的实例:{{instances}},最近一次采样时共有 {{open}} 个连接打开。",
+        "barTip": "{{id}}:当前打开 {{open}} 个,最近一小时峰值 {{peak}},上限 {{limit}}。",
+        "openTip": "打开监听器 {{id}} 在该窗口内的历史记录。",
+        "unbound": "未绑定",
+        "values": "打开 {{open}},峰值 {{peak}}",
+        "ofLimit": "/ {{limit}}"
+      },
+      "churn": {
+        "title": "已打开和已关闭的连接",
+        "help": "每个时间段内打开和关闭的客户端连接,以及同时打开的最大数量。仅统计 TCP 监听器上的关闭;HTTP 监听器的峰值为采样到的最高水平。",
+        "opened": "已打开",
+        "closed": "已关闭",
+        "peak": "打开峰值",
+        "summary": "打开 {{opened}} 个,关闭 {{closed}} 个;同时打开最多 {{peak}} 个。"
+      }
     }
   },
   "tcpSessions": {

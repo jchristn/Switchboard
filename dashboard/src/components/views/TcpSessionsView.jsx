@@ -134,22 +134,31 @@ const selectedValues = (e) => [...e.target.selectedOptions].map((o) => o.value);
 
 /**
  * The filters and chart range a link opens TCP Sessions with. Analytics click-through from TCP charts and the old
- * `/dashboard/tcp-sessions` address both pass them in the query string: `listener`, `tcpEndpoint`, `origin`, a
- * custom window as `from` and `to` (ISO 8601), or a preset `range`.
+ * `/dashboard/tcp-sessions` address both pass them in the query string: `listener`, `tcpEndpoint`, `origin`,
+ * comma-separated `outcome` and `closeReason` lists (unknown values are dropped, case is ignored), a custom window
+ * as `from` and `to` (ISO 8601), or a preset `range`.
  */
 export function tcpSessionStateFromSearch(searchParams, nowMs = Date.now()) {
-  const single = (name) => {
-    const values = String(searchParams.get(name) || '')
+  const values = (name) =>
+    String(searchParams.get(name) || '')
       .split(',')
       .map((value) => value.trim())
       .filter(Boolean);
-    return values.length === 1 ? values[0] : '';
+  const single = (name) => {
+    const list = values(name);
+    return list.length === 1 ? list[0] : '';
+  };
+  const known = (name, allowed) => {
+    const lower = allowed.map((value) => value.toLowerCase());
+    return [...new Set(values(name).map((value) => allowed[lower.indexOf(value.toLowerCase())]).filter(Boolean))];
   };
   const filters = {
     ...EMPTY_FILTERS,
     listener: single('listener'),
     tcpEndpoint: single('tcpEndpoint'),
     origin: single('origin'),
+    outcomes: known('outcome', OUTCOMES),
+    closeReasons: known('closeReason', CLOSE_REASONS),
   };
   let rangeId = TIME_RANGES[String(searchParams.get('range') || '').toLowerCase()] ? String(searchParams.get('range')).toLowerCase() : 'hour';
   if (searchParams.get('from') && searchParams.get('to')) {

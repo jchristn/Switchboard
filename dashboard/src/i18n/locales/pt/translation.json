@@ -3552,7 +3552,7 @@
       },
       "tcpAccepted": {
         "label": "Ligações aceites",
-        "tip": "Ligações em listeners TCP que terminaram na janela. A nota indica a taxa mais elevada."
+        "tip": "Ligações em listeners TCP que terminaram na janela. A nota indica quantas o histórico de sessões TCP contém no total."
       },
       "tcpConnectSuccess": {
         "label": "Sucesso de ligação",
@@ -3742,6 +3742,99 @@
       "noDataTitle": "Nada registado nesta janela",
       "noData": "Nenhum pedido ou ligação corresponde ao intervalo e aos filtros. Alargue o intervalo ou remova um filtro.",
       "partial": "Parte desta janela é anterior ao histórico guardado, por isso podem faltar alguns intervalos."
+    },
+    "conn": {
+      "bucket": "Intervalo",
+      "other": "(outros)",
+      "shareOf": "Parcela de {{name}}",
+      "notTcp": "O filtro de protocolo só inclui protocolos HTTP, por isso os gráficos TCP não se aplicam. Adicione TCP ou TCP com PROXY v2, ou limpe o filtro de protocolo.",
+      "split": "Dividir por",
+      "splitTip": "Desenha uma linha por listener, protocolo, endpoint, endpoint TCP ou origem em vez de uma para todos.",
+      "splits": {
+        "none": "Todos juntos",
+        "listener": "Listener",
+        "protocol": "Protocolo",
+        "endpoint": "Endpoint",
+        "tcpEndpoint": "Endpoint TCP",
+        "origin": "Origem"
+      },
+      "notNarrowed": "Não restringido por {{filters}}: estes indicadores são registados apenas por listener e protocolo.",
+      "outcomes": {
+        "title": "Atividade de ligações por resultado",
+        "help": "Ligações TCP que terminaram em cada intervalo, conforme a forma como terminaram: fecho limpo, falha de marcação, reposição ou tempo limite, rejeição ou drenagem.",
+        "helpReason": "A parcela de cada motivo de fecho nas ligações TCP que terminaram em cada intervalo, para que um aumento de reposições ou de tempos limite de inatividade se destaque face aos fechos limpos.",
+        "modeLabel": "Mostrar ligações por",
+        "modeOutcome": "Resultados",
+        "modeOutcomeTip": "Barras empilhadas: ligações terminadas por intervalo, por grupo de resultado.",
+        "modeReason": "Motivos de fecho (100%)",
+        "modeReasonTip": "Área empilhada: cada motivo de fecho como parcela das ligações terminadas no intervalo.",
+        "summary": "{{total}} ligações terminadas: {{parts}}.",
+        "linksLabel": "Abrir em Sessões TCP:",
+        "linkLabel": "{{name}} ({{count}})",
+        "linkTip": "Abre as sessões TCP que terminaram desta forma na janela, com os mesmos filtros."
+      },
+      "throughput": {
+        "title": "Débito nos dois sentidos",
+        "help": "Bytes por segundo retransmitidos dos clientes para as origens e das origens de volta para os clientes, para que as cargas desequilibradas se destaquem.",
+        "clientToOrigin": "Cliente para origem",
+        "originToClient": "Origem para cliente",
+        "summary": "Cliente para origem {{in}}, origem para cliente {{out}} na janela."
+      },
+      "dial": {
+        "title": "Latência de ligação",
+        "help": "Tempo desde a aceitação de uma ligação TCP até a origem estar ligada, incluindo o cabeçalho PROXY v2 quando é enviado.",
+        "phases": "As fases de DNS, ligação e cabeçalho PROXY de cada ligação estão em Sessões TCP.",
+        "modeLabel": "Mostrar a latência de ligação como",
+        "modePercentiles": "Percentis",
+        "modePercentilesTip": "P50, P95, P99, P99.9 e a média ao longo do tempo; o percentil da barra de ferramentas é desenhado mais grosso.",
+        "modeOrigin": "{{pct}} por origem",
+        "modeOriginTip": "O percentil da barra de ferramentas ({{pct}}) por origem ao longo do tempo.",
+        "summary": "{{pct}} {{value}} em {{count}} ligações."
+      },
+      "concurrency": {
+        "title": "Ligações simultâneas",
+        "titleTcp": "Ligações TCP simultâneas",
+        "help": "O máximo de ligações abertas num instante em cada intervalo, contado ao ligar e desligar, e a média de abertas (segundos de ligação divididos pela duração do intervalo).",
+        "peak": "Pico",
+        "peakTip": "O máximo de ligações abertas num instante em cada intervalo.",
+        "average": "Média",
+        "averageTip": "Segundos de ligação divididos pela duração do intervalo.",
+        "measureLabel": "Medida",
+        "summary": "Pico {{peak}}, média {{average}} abertas na janela.",
+        "lowerBound": "O pico é contado por endpoint, por isso, com vários endpoints, é o pico do endpoint mais ocupado, um limite inferior do total. Filtre ou divida por endpoint para obter picos exatos."
+      },
+      "live": {
+        "title": "Ligações ativas por listener",
+        "help": "Ligações de clientes abertas neste momento em cada listener (HTTP keep-alive, túneis WebSocket, retransmissões TCP), com o valor mais alto da última hora e o limite do listener.",
+        "colListener": "Listener",
+        "colType": "Tipo",
+        "colProtocols": "Abertas por protocolo",
+        "colOpen": "Abertas agora",
+        "colPeak": "Pico na última hora",
+        "colLimit": "Limite",
+        "colUse": "Utilização do limite",
+        "unlimited": "Sem limite",
+        "legendOpen": "Abertas agora",
+        "legendPeak": "Pico na última hora",
+        "legendLimit": "MaxConnections",
+        "summary": "Listeners: {{listeners}}. Abertas agora: {{open}} ({{time}}). Soma do pico de cada listener na última hora: {{peak}}.",
+        "empty": "Nenhum listener corresponde aos filtros.",
+        "otherInstanceFilter": "As contagens em direto vêm da instância que responde ({{id}}), que o filtro de instância exclui.",
+        "otherInstances": "Apenas esta instância. Outras instâncias que reportam: {{instances}}, com {{open}} ligações abertas na sua última amostra.",
+        "barTip": "{{id}}: {{open}} abertas agora, pico de {{peak}} na última hora, limite {{limit}}.",
+        "openTip": "Abrir o histórico do listener {{id}} para a janela.",
+        "unbound": "Não associado",
+        "values": "{{open}} abertas, pico {{peak}}",
+        "ofLimit": "de {{limit}}"
+      },
+      "churn": {
+        "title": "Ligações abertas e fechadas",
+        "help": "Ligações de clientes abertas e fechadas por intervalo, e o máximo aberto em simultâneo. Os fechos são contados apenas em listeners TCP; nos listeners HTTP o pico é o nível amostrado mais alto.",
+        "opened": "Abertas",
+        "closed": "Fechadas",
+        "peak": "Pico de abertas",
+        "summary": "{{opened}} abertas e {{closed}} fechadas; no máximo {{peak}} abertas em simultâneo."
+      }
     }
   },
   "tcpSessions": {

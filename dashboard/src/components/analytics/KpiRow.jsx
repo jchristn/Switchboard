@@ -15,7 +15,7 @@ export function useAnalyticsRequests(requests) {
   return useAnalyticsData(async (client) => {
     const entries = Object.entries(requests);
     const settled = await Promise.allSettled(
-      entries.map(([, request]) => (request ? client[request[0]](request[1]) : Promise.resolve(null)))
+      entries.map(([, request]) => (request ? Promise.resolve().then(() => client[request[0]](request[1])) : Promise.resolve(null)))
     );
     const out = {};
     entries.forEach(([id, request], index) => {
@@ -70,7 +70,9 @@ export default function KpiRow({ view }) {
           } else if (needed.some((answer) => answer.error)) {
             shown = { value: MISSING_VALUE, note: t('analytics.kpiNotes.failed'), tone: 'neutral' };
           } else {
-            const data = Object.fromEntries(tile.requests.map((id) => [id, answers[id].data]));
+            // Optional answers (a note's source) are passed when they arrived; a failure there only drops the note.
+            const extra = (tile.optional ?? []).filter((id) => answers[id]?.data !== undefined).map((id) => [id, answers[id].data]);
+            const data = Object.fromEntries([...extra, ...tile.requests.map((id) => [id, answers[id].data])]);
             shown = { note: null, tone: 'neutral', ...tile.read(data, x) };
           }
         }

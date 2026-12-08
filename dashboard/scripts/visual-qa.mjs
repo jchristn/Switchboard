@@ -340,6 +340,13 @@ const PAGES = [
     path: '/dashboard/analytics/traffic',
     act: async (page) => page.getByRole('button', { name: 'Share this view' }).click(),
   },
+  {
+    // The TCP outcome chart switched to close reasons as a 100% area (AN-05).
+    name: 'analytics-tcp-reasons',
+    path: '/dashboard/analytics/tcp',
+    act: async (page) => page.getByRole('radio', { name: 'Close reasons (100%)' }).click(),
+  },
+  { name: 'analytics-tcp-http-only', path: '/dashboard/analytics/tcp?protocol=Http2' },
   { name: 'analytics-empty', path: '/dashboard/analytics/traffic', analytics: 'empty' },
   { name: 'analytics-disabled', path: '/dashboard/analytics/traffic', analytics: 'disabled' },
   { name: 'analytics-unavailable', path: '/dashboard/analytics/traffic', analytics: 'unavailable' },

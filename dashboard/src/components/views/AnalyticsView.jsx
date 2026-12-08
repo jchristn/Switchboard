@@ -23,6 +23,8 @@ import AnalyticsViewSelect from '../analytics/AnalyticsViewSelect';
 import ShareMenu from '../analytics/ShareMenu';
 import KpiRow from '../analytics/KpiRow';
 import { AnalyticsEmpty } from '../analytics/ChartFrame';
+import TcpPanels from '../analytics/panels/TcpPanels';
+import ConnectionsPanels from '../analytics/panels/ConnectionsPanels';
 import { AnalyticsContext, useAsyncData } from '../analytics/AnalyticsContext';
 import { viewUsesPercentile } from '../analytics/kpis';
 import { useAnalyticsParams } from '../../hooks/useAnalyticsParams';
@@ -75,6 +77,12 @@ export const ROUTED_VIEWS = [...HISTORY_TAB_KEYS, ...CHART_VIEWS];
 export function availableViews(isAdmin) {
   return ROUTED_VIEWS.filter((key) => isAdmin || !HISTORY_PANELS[key]?.adminOnly);
 }
+
+/** Chart views whose panels have landed; the others show their placeholder until their surfaces do. */
+export const VIEW_PANELS = {
+  tcp: TcpPanels,
+  connections: ConnectionsPanels,
+};
 
 /** History tabs a chart's click-through may open (HTTP buckets open `requests`, TCP buckets `tcp-sessions`). */
 const CLICK_THROUGH_TABS = HISTORY_TAB_KEYS.filter((key) => !HISTORY_PANELS[key].adminOnly);
@@ -190,6 +198,7 @@ function AnalyticsPage({ view }) {
   ];
 
   const HistoryPanel = HISTORY_PANELS[view]?.Panel;
+  const ViewPanels = VIEW_PANELS[view];
   const viewTitle = t(`analytics.views.${view}.title`);
 
   return (
@@ -253,7 +262,7 @@ function AnalyticsPage({ view }) {
             ) : (
               <div key={view} className="sb-an-view">
                 <KpiRow view={view} />
-                <ViewPlaceholder view={view} historyHref={historyLinkFor()} />
+                {ViewPanels ? <ViewPanels /> : <ViewPlaceholder view={view} historyHref={historyLinkFor()} />}
               </div>
             )}
           </section>
