@@ -349,7 +349,7 @@ namespace Switchboard.Core.Database
                 return DateTime.SpecifyKind(dt, DateTimeKind.Utc);
             }
             string text = Convert.ToString(value, CultureInfo.InvariantCulture) ?? "";
-            return DateTime.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind | DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal);
+            return DateTime.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal);
         }
 
         #endregion

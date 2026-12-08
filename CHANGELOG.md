@@ -444,6 +444,33 @@ limits); the new count fields are additions, and a client that reads only the li
   Management API history section on the Settings page.
 - **Tests.** `V7Unit_ManagementHistory` and `V7Int_ManagementHistory`.
 
+#### Analytics recorder and storage
+
+The foundations of traffic analytics ([ANALYTICS.md](ANALYTICS.md)); the API and the dashboard pages build on
+them.
+
+- Every gateway request and every TCP connection is recorded once, when it ends, into per-minute accumulators keyed
+  by listener, protocol (`Http11`, `Http2`, `Http3`, `WebSocket`, `Sse`, `Grpc`, `Tcp`, `TcpProxyV2`), client HTTP
+  version, endpoint, TCP endpoint, origin (a DNS instance counts as its origin), origin protocol, status class,
+  status code, response source (`Origin`, `Cache`, or why Switchboard answered itself), and TCP close reason.
+  Each holds the count, bytes in and out, and histograms of total time, time to first byte, origin time, gateway
+  overhead, request size, and response size. The gRPC status (from the trailers) is counted per listener and
+  endpoint.
+- Connection setup is measured once per new connection: origin DNS, connect, and pool wait for every HTTP origin;
+  the origin TLS handshake where Switchboard makes the TLS connection itself; the TCP proxy's origin connect.
+  `OriginConnectionsNew` and `OriginConnectionsReused` count whether a request opened an origin connection.
+- Recording costs one volatile read with `Analytics.Enable` off and allocates nothing in steady state with it on.
+  Past `Analytics.MaxSeries` (2000) new series fold into `(other)`.
+- A flusher writes the open bucket of the 1, 15, 60, and 360-minute tiers every `Analytics.FlushIntervalSeconds`
+  (15) in one transaction per flush, and a restarted instance reads its open buckets back. A janitor applies the
+  per-tier retention. New tables, created at startup on SQLite and PostgreSQL: `analytics_rollups`,
+  `analytics_setup_rollups`, `analytics_counters`, `analytics_dimension_counts`, and `analytics_instances`.
+- Several instances may share one database: each writes only its own rows (`Analytics.InstanceId`, by default the
+  machine name and management port) and reads merge them. Management API history now records the same instance
+  identifier.
+- New `Analytics` settings block (see [ANALYTICS.md](ANALYTICS.md#analytics)).
+- **Tests.** `V7Unit_Analytics`, `V7Int_AnalyticsStorage` (both providers), and `V7Int_AnalyticsRecordPoints`.
+
 ## Current Version
 
 v6.0.1
