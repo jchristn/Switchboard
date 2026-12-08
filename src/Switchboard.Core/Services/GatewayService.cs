@@ -490,6 +490,16 @@
                     string noMatchPolicy = noMatch == TelemetryLabels.NoMatchReason.Host
                         ? TelemetryLabels.Policy.HostMismatch
                         : (noMatch == TelemetryLabels.NoMatchReason.Predicate ? TelemetryLabels.Policy.PredicateMismatch : TelemetryLabels.Policy.NoRoute);
+                    string managementPort = ManagementPortFor(ctx.Request.Url.RawWithoutQuery);
+                    if (managementPort != null)
+                    {
+                        // A v6 script calling the management API on a gateway port: say where it moved (UT-07).
+                        await SendErrorAsync(ctx, facts, null, ApiErrorEnum.NotFound,
+                            "The management API is served on port " + managementPort + ", not on this gateway port.",
+                            captureContext, policy: noMatchPolicy).ConfigureAwait(false);
+                        return;
+                    }
+
                     await SendErrorAsync(ctx, facts, null, ApiErrorEnum.BadRequest, "No matching API endpoint found", captureContext, policy: noMatchPolicy).ConfigureAwait(false);
                     return;
                 }
@@ -3187,6 +3197,21 @@
                     ?? (selection.Reason == SelectionReasonEnum.Cookie ? TelemetryLabels.AffinityResult.Hit : TelemetryLabels.AffinityResult.Stale);
                 SwitchboardTelemetry.RecordAffinityCookie(endpoint.Identifier, result);
             }
+        }
+
+        // The management port as text when an unmatched path is one the management listener serves (its base path, the
+        // OpenAPI document, Swagger UI) and the management API is on; null otherwise.
+        private string ManagementPortFor(string path)
+        {
+            ManagementSettings management = _Settings.Management;
+            if (management == null || !management.Enable || String.IsNullOrEmpty(path)) return null;
+
+            string basePath = management.BasePath;
+            bool managementPath = path.StartsWith(basePath, StringComparison.OrdinalIgnoreCase)
+                || String.Equals(path, basePath.TrimEnd('/'), StringComparison.OrdinalIgnoreCase)
+                || String.Equals(path, "/openapi.json", StringComparison.OrdinalIgnoreCase)
+                || path.StartsWith("/swagger", StringComparison.OrdinalIgnoreCase);
+            return managementPath ? management.Port.ToString(CultureInfo.InvariantCulture) : null;
         }
 
         // Work out why no endpoint matched, for the bounded no-match reason. Runs only on the miss path.

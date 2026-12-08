@@ -6,6 +6,7 @@ namespace Switchboard.Core.Models
     using System.Collections.Generic;
     using System.Linq;
     using Switchboard.Core;
+    using Switchboard.Core.Services;
 
     /// <summary>
     /// Point-in-time health status for an origin server, exposed via the management API.
@@ -80,8 +81,8 @@ namespace Switchboard.Core.Models
         /// <summary>
         /// For an origin expanded from DNS (<c>Connection.ExpandAddresses</c>), the health of each instance, ordered by
         /// identifier, capped at <see cref="MaxInstances"/> (100); <see cref="InstanceCount"/> is the full count (up to
-        /// <c>Connection.MaxAddresses</c> plus instances still draining). The origin's own <see cref="IsHealthy"/> is then
-        /// true while any instance in DNS is healthy. Null for any other origin.
+        /// <c>Connection.MaxAddresses</c> plus instances still draining). The origin itself runs no health check, so its
+        /// health fields then summarize its instances (see <see cref="HealthyInstanceCount"/>). Null for any other origin.
         /// </summary>
         public List<OriginServerHealthStatus>? Instances { get; set; } = null;
 
@@ -90,6 +91,12 @@ namespace Switchboard.Core.Models
         /// 0 for any other origin.
         /// </summary>
         public int InstanceCount { get; set; } = 0;
+
+        /// <summary>
+        /// For an origin expanded from DNS, the number of its instances that are healthy and still in DNS (an instance
+        /// whose address left DNS counts in <see cref="InstanceCount"/> while it drains, never here); 0 for any other origin.
+        /// </summary>
+        public int HealthyInstanceCount { get; set; } = 0;
 
         /// <summary>
         /// Open TCP connections the TCP proxy relays to this origin on this Switchboard instance (v7). For an origin
@@ -111,23 +118,26 @@ namespace Switchboard.Core.Models
         public DateTime? EjectedUntilUtc { get; set; } = null;
 
         /// <summary>
-        /// True if the origin server is currently considered healthy.
+        /// True if the origin server is currently considered healthy. For an origin expanded from DNS, true while any
+        /// instance still in DNS is healthy.
         /// </summary>
         public bool IsHealthy { get; set; } = false;
 
         /// <summary>
         /// Timestamp, in UTC, of the first health check performed against this origin since startup.
-        /// Null if no check has been performed yet.
+        /// Null if no check has been performed yet. For an origin expanded from DNS, the earliest over its instances.
         /// </summary>
         public DateTime? FirstCheckUtc { get; set; } = null;
 
         /// <summary>
-        /// Timestamp, in UTC, of the most recent health check. Null if no check has been performed yet.
+        /// Timestamp, in UTC, of the most recent health check. Null if no check has been performed yet. For an origin
+        /// expanded from DNS, the latest over its instances.
         /// </summary>
         public DateTime? LastCheckUtc { get; set; } = null;
 
         /// <summary>
-        /// Timestamp, in UTC, of the most recent transition to the healthy state. Null if never healthy.
+        /// Timestamp, in UTC, of the most recent transition to the healthy state. Null if never healthy. For an origin
+        /// expanded from DNS, the latest over its instances (likewise the other transition times).
         /// </summary>
         public DateTime? LastHealthyUtc { get; set; } = null;
 
@@ -143,7 +153,9 @@ namespace Switchboard.Core.Models
         public DateTime? LastStateChangeUtc { get; set; } = null;
 
         /// <summary>
-        /// Cumulative time, in milliseconds, the origin has spent healthy, including the current period.
+        /// Cumulative time, in milliseconds, the origin has spent healthy, including the current period. For an origin
+        /// expanded from DNS, the sum over its instances (likewise <see cref="TotalDowntimeMs"/>, from which
+        /// <see cref="UptimePercentage"/> is computed).
         /// </summary>
         public long TotalUptimeMs { get; set; } = 0;
 
@@ -158,22 +170,26 @@ namespace Switchboard.Core.Models
         public double UptimePercentage { get; set; } = 0.0;
 
         /// <summary>
-        /// Number of consecutive successful health checks.
+        /// Number of consecutive successful health checks. Null for an origin expanded from DNS, which runs no check of
+        /// its own: read each instance's in <see cref="Instances"/>.
         /// </summary>
-        public int ConsecutiveSuccesses { get; set; } = 0;
+        public int? ConsecutiveSuccesses { get; set; } = 0;
 
         /// <summary>
-        /// Number of consecutive failed health checks.
+        /// Number of consecutive failed health checks. Null for an origin expanded from DNS (see
+        /// <see cref="ConsecutiveSuccesses"/>).
         /// </summary>
-        public int ConsecutiveFailures { get; set; } = 0;
+        public int? ConsecutiveFailures { get; set; } = 0;
 
         /// <summary>
-        /// Error message from the most recent failed health check. Null when the last check succeeded.
+        /// Error message from the most recent failed health check. Null when the last check succeeded, and for an origin
+        /// expanded from DNS (each instance reports its own).
         /// </summary>
         public string? LastError { get; set; } = null;
 
         /// <summary>
-        /// Rolling window of individual check results, retained for up to 24 hours.
+        /// Rolling window of individual check results, retained for up to 24 hours and at most 200 entries. For an origin
+        /// expanded from DNS, its instances' checks merged in time order, the most recent 200.
         /// </summary>
         public List<HealthCheckRecord> History { get; set; } = new List<HealthCheckRecord>();
 
@@ -223,11 +239,13 @@ namespace Switchboard.Core.Models
             status.TcpConnections = origin.TcpConnections;
 
             IReadOnlyList<OriginServer> instances = origin.Instances;
+            List<OriginServerHealthStatus>? snapshots = null;
             if (origin.Parent == null && (instances.Count > 0 || origin.Connection.ExpandAddresses))
             {
-                status.Instances = new List<OriginServerHealthStatus>();
+                snapshots = new List<OriginServerHealthStatus>(instances.Count);
+                foreach (OriginServer instance in instances) snapshots.Add(FromOrigin(instance));
+                status.Instances = snapshots.Take(MaxInstances).ToList();
                 status.InstanceCount = instances.Count;
-                foreach (OriginServer instance in instances.Take(MaxInstances)) status.Instances.Add(FromOrigin(instance));
                 status.TcpConnections += instances.Sum(i => i.TcpConnections);
             }
 
@@ -277,11 +295,44 @@ namespace Switchboard.Core.Models
                 status.History = new List<HealthCheckRecord>(owner.CheckHistory);
             }
 
-            // An expanded origin is not checked itself: it is healthy while any instance still in DNS is.
-            if (instances.Count > 0 && origin.Parent == null)
-                status.IsHealthy = instances.Any(i => !i.AddressRemoved && i.StateOwner.Healthy);
+            // An expanded origin is not checked itself: its own state is the one it had before expansion, so it reports
+            // a summary of its instances instead.
+            if (snapshots != null) SummarizeInstances(status, instances, snapshots);
 
             return status;
+        }
+
+        #endregion
+
+        #region Private-Methods
+
+        private static void SummarizeInstances(OriginServerHealthStatus status, IReadOnlyList<OriginServer> instances, List<OriginServerHealthStatus> snapshots)
+        {
+            int healthy = 0;
+            for (int i = 0; i < snapshots.Count; i++)
+            {
+                if (snapshots[i].IsHealthy && !instances[i].AddressRemoved) healthy++;
+            }
+
+            status.HealthyInstanceCount = healthy;
+            status.IsHealthy = healthy > 0;
+            status.FirstCheckUtc = snapshots.Min(s => s.FirstCheckUtc);
+            status.LastCheckUtc = snapshots.Max(s => s.LastCheckUtc);
+            status.LastHealthyUtc = snapshots.Max(s => s.LastHealthyUtc);
+            status.LastUnhealthyUtc = snapshots.Max(s => s.LastUnhealthyUtc);
+            status.LastStateChangeUtc = snapshots.Max(s => s.LastStateChangeUtc);
+            status.TotalUptimeMs = snapshots.Sum(s => s.TotalUptimeMs);
+            status.TotalDowntimeMs = snapshots.Sum(s => s.TotalDowntimeMs);
+            long totalMs = status.TotalUptimeMs + status.TotalDowntimeMs;
+            status.UptimePercentage = totalMs > 0 ? (double)status.TotalUptimeMs / totalMs * 100.0 : 0.0;
+            status.ConsecutiveSuccesses = null;
+            status.ConsecutiveFailures = null;
+            status.LastError = null;
+            status.History = snapshots
+                .SelectMany(s => s.History)
+                .OrderBy(r => r.TimestampUtc)
+                .TakeLast(HealthCheckService.MaxHistorySamples)
+                .ToList();
         }
 
         #endregion

@@ -1816,7 +1816,11 @@
     "instances": "Instances ({{count}})",
     "instancesTip": "Une instance par adresse vers laquelle se résout le nom d'hôte de l'origine (Connection.ExpandAddresses). Chacune a ses propres vérifications de santé, éjection, état de drainage et connexions ; une adresse qui quitte le DNS est drainée, puis disparaît.",
     "instancesEmpty": "Aucune adresse résolue pour l'instant.",
-    "instancesMore": "{{extra}} de plus non affichées (le serveur en liste au plus 100)."
+    "instancesMore": "{{extra}} de plus non affichées (le serveur en liste au plus 100).",
+    "healthyInstances": "Instances saines",
+    "healthyInstancesValue": "{{healthy}} sur {{total}}",
+    "healthyInstancesTip": "Instances dont les contrôles de santé réussissent et dont l'adresse figure toujours dans le DNS, sur l'ensemble des instances. Une adresse sortie du DNS compte dans le total pendant sa vidange.",
+    "expandedSummary": "Cette origine n'exécute aucun contrôle de santé propre. L'état, la disponibilité, l'historique et les heures de contrôle résument ses instances ; consultez chaque instance sous Instances ci-dessous."
   },
   "status": {
     "healthy": "Sain",

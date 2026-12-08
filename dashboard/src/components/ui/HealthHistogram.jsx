@@ -87,6 +87,10 @@ export function HealthDetailModal({ open, onClose, health }) {
   const history = health.history || [];
   // The server lists at most 100 instances; instanceCount is the full count.
   const instanceTotal = cappedListTotal(health.instances, health.instanceCount);
+  // An origin expanded from DNS runs no check itself: the server summarizes its instances and sends no
+  // consecutive counters, so show the healthy instance count instead.
+  const expanded = Array.isArray(health.instances);
+  const healthyInstances = health.healthyInstanceCount ?? (health.instances || []).filter((i) => i.isHealthy && !i.draining).length;
   let spanStr = t('health.noData');
   if (history.length > 0) {
     const oldest = [...history].sort((a, b) => new Date(a.timestampUtc) - new Date(b.timestampUtc))[0];
@@ -124,15 +128,32 @@ export function HealthDetailModal({ open, onClose, health }) {
             <div className="sb-health-stat__label">{t('health.historySpan')}</div>
             <div className="sb-health-stat__value">{spanStr}</div>
           </div>
-          <div className="sb-health-stat" title={t('health.consecutiveOkTip')}>
-            <div className="sb-health-stat__label">{t('health.consecutiveOk')}</div>
-            <div className="sb-health-stat__value sb-health-stat__value--ok">{health.consecutiveSuccesses ?? 0}</div>
-          </div>
-          <div className="sb-health-stat" title={t('health.consecutiveFailTip')}>
-            <div className="sb-health-stat__label">{t('health.consecutiveFail')}</div>
-            <div className="sb-health-stat__value sb-health-stat__value--fail">{health.consecutiveFailures ?? 0}</div>
-          </div>
+          {expanded ? (
+            <div className="sb-health-stat" title={t('health.healthyInstancesTip')} data-testid="health-healthy-instances">
+              <div className="sb-health-stat__label">{t('health.healthyInstances')}</div>
+              <div className="sb-health-stat__value sb-health-stat__value--ok">
+                {t('health.healthyInstancesValue', { healthy: healthyInstances, total: instanceTotal })}
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="sb-health-stat" title={t('health.consecutiveOkTip')}>
+                <div className="sb-health-stat__label">{t('health.consecutiveOk')}</div>
+                <div className="sb-health-stat__value sb-health-stat__value--ok">{health.consecutiveSuccesses ?? 0}</div>
+              </div>
+              <div className="sb-health-stat" title={t('health.consecutiveFailTip')}>
+                <div className="sb-health-stat__label">{t('health.consecutiveFail')}</div>
+                <div className="sb-health-stat__value sb-health-stat__value--fail">{health.consecutiveFailures ?? 0}</div>
+              </div>
+            </>
+          )}
         </div>
+
+        {expanded && (
+          <div className="sb-health-section__label" data-testid="health-expanded-summary" title={t('health.instancesTip')}>
+            {t('health.expandedSummary')}
+          </div>
+        )}
 
         {health.lastError && (
           <div className="sb-health-error" title={t('health.lastErrorTip')}>
@@ -150,7 +171,7 @@ export function HealthDetailModal({ open, onClose, health }) {
           </div>
         </div>
 
-        {Array.isArray(health.instances) && (
+        {expanded && (
           <div className="sb-health-section">
             <div className="sb-health-section__label" title={t('health.instancesTip')}>
               {t('health.instances', { count: instanceTotal })}

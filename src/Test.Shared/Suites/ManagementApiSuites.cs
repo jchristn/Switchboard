@@ -371,6 +371,41 @@ namespace Test.Shared
                         Check.Equal(404, nf, "get after delete");
                     }),
 
+                    Case("OriginCrudByIdentifier", "GET, PUT, and DELETE /origins/{id} accept the identifier, as the health and drain routes do", async (h, ct) =>
+                    {
+                        (int cs, string cb) = await Send(h, HttpMethod.Post, "/origins",
+                            new { Identifier = "crud-origin.byid", Name = "CRUD By Identifier", Hostname = "localhost", Port = 9001, Ssl = false });
+                        Check.Equal(201, cs, "create origin");
+                        string guid = GuidOf(cb);
+                        string path = "/origins/" + Uri.EscapeDataString("crud-origin.byid");
+
+                        (int gs, string gb) = await Send(h, HttpMethod.Get, path);
+                        Check.Equal(200, gs, "get origin by identifier");
+                        Check.Contains(gb, guid, "get by identifier names the same origin as its GUID");
+
+                        (int us, _) = await Send(h, HttpMethod.Put, path,
+                            new { Identifier = "crud-origin.byid", Name = "CRUD By Identifier Edited", Hostname = "localhost", Port = 9002, Ssl = false });
+                        Check.Equal(200, us, "update origin by identifier");
+                        (_, string gb2) = await Send(h, HttpMethod.Get, "/origins/" + guid);
+                        Check.Contains(gb2, "Edited", "update by identifier persisted");
+
+                        (int ds, _) = await Send(h, HttpMethod.Delete, path);
+                        Check.Equal(204, ds, "delete origin by identifier");
+                        (int nf, _) = await Send(h, HttpMethod.Get, "/origins/" + guid);
+                        Check.Equal(404, nf, "get after delete");
+                    }),
+
+                    Case("OriginUnknownIdentifier", "GET, PUT, and DELETE /origins/{id} for an identifier that names no origin return 404", async (h, ct) =>
+                    {
+                        (int gs, _) = await Send(h, HttpMethod.Get, "/origins/no-such-origin");
+                        Check.Equal(404, gs, "get unknown identifier");
+                        (int us, _) = await Send(h, HttpMethod.Put, "/origins/no-such-origin",
+                            new { Identifier = "no-such-origin", Hostname = "localhost", Port = 9001, Ssl = false });
+                        Check.Equal(404, us, "put unknown identifier");
+                        (int ds, _) = await Send(h, HttpMethod.Delete, "/origins/no-such-origin");
+                        Check.Equal(404, ds, "delete unknown identifier");
+                    }),
+
                     // ---- Origins health ----
                     Case("ListOriginsHealthAuthorized", "GET /origins/health returns health for each origin", async (h, ct) =>
                     {

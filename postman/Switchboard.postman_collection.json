@@ -242,7 +242,7 @@
                                 "health"
                             ]
                         },
-                        "description": "Live health of one origin: uptime, rolling check history, and the last error. 400 for a malformed GUID, 404 when no origin matches."
+                        "description": "Live health of one origin, addressed by GUID or URL-encoded identifier: uptime, rolling check history, and the last error. For an origin expanded from DNS, the summary aggregates its instances (see Instances). 404 when no origin matches."
                     }
                 },
                 {
@@ -379,7 +379,7 @@
                                 "{{guid}}"
                             ]
                         },
-                        "description": "One origin by GUID, with Source (SettingsFile or Database)."
+                        "description": "One origin by GUID or URL-encoded identifier, with Source (SettingsFile or Database). 404 when no origin matches."
                     }
                 },
                 {
@@ -411,7 +411,7 @@
                                 }
                             }
                         },
-                        "description": "Origins defined in the settings file (Source SettingsFile) cannot be updated through the API: 409 with Error SettingsFileOrigin and the message \"The specified origin is hard-coded in the system's configuration file and cannot be edited via the API.\" Drain and undrain still work. Edit the settings file and restart instead."
+                        "description": "Origins defined in the settings file (Source SettingsFile) cannot be updated through the API (addressed by GUID or URL-encoded identifier; 404 when no origin matches): 409 with Error SettingsFileOrigin and the message \"The specified origin is hard-coded in the system's configuration file and cannot be edited via the API.\" Drain and undrain still work. Edit the settings file and restart instead."
                     }
                 },
                 {
@@ -429,7 +429,7 @@
                                 "{{guid}}"
                             ]
                         },
-                        "description": "Origins defined in the settings file (Source SettingsFile) cannot be deleted through the API: 409 with Error SettingsFileOrigin and the message \"The specified origin is hard-coded in the system's configuration file and cannot be edited via the API.\" Edit the settings file and restart instead."
+                        "description": "Origins defined in the settings file (Source SettingsFile) cannot be deleted through the API (addressed by GUID or URL-encoded identifier; 404 when no origin matches): 409 with Error SettingsFileOrigin and the message \"The specified origin is hard-coded in the system's configuration file and cannot be edited via the API.\" Edit the settings file and restart instead."
                     }
                 }
             ]

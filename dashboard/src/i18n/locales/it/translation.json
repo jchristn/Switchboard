@@ -1816,7 +1816,11 @@
     "instances": "Istanze ({{count}})",
     "instancesTip": "Un'istanza per ogni indirizzo a cui si risolve il nome host dell'origine (Connection.ExpandAddresses). Ognuna ha i propri controlli di stato, espulsione, stato di drenaggio e connessioni; un indirizzo che esce dal DNS viene drenato e poi rimosso.",
     "instancesEmpty": "Nessun indirizzo ancora risolto.",
-    "instancesMore": "Altre {{extra}} non mostrate (il server ne elenca al massimo 100)."
+    "instancesMore": "Altre {{extra}} non mostrate (il server ne elenca al massimo 100).",
+    "healthyInstances": "Istanze integre",
+    "healthyInstancesValue": "{{healthy}} di {{total}}",
+    "healthyInstancesTip": "Istanze i cui controlli di integrità riescono e il cui indirizzo è ancora nel DNS, sul totale delle istanze. Un indirizzo uscito dal DNS conta nel totale mentre viene drenato.",
+    "expandedSummary": "Questa origine non esegue controlli di integrità propri. Stato, disponibilità, cronologia e orari dei controlli riassumono le sue istanze; vedi ogni istanza in Istanze qui sotto."
   },
   "status": {
     "healthy": "Operativa",

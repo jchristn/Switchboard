@@ -92,8 +92,10 @@ off). Anything that called them on the gateway port stops working: the dashboard
 environments, monitoring, and CI jobs.
 
 **How you notice.** A call to `http://host:8000/_sb/v1.0/...` no longer reaches the management API. With no
-endpoint that matches the path, the gateway answers `400` with `No matching API endpoint found`. If you have a
-catch-all endpoint, the request goes to your origin instead, and the origin's answer comes back.
+endpoint that matches the path, the gateway answers `404 NotFound` with the description `The management API is
+served on port 9000, not on this gateway port.` (naming your `Management.Port`); `/openapi.json` and `/swagger`
+get the same answer. If you have a catch-all endpoint, the request goes to your origin instead, and the origin's
+answer comes back.
 
 **Fix.** Point those clients at the management port, for example `http://host:9000/_sb/v1.0/`. Open the port in
 firewalls and security groups for administrators only; the gateway port no longer needs to be reachable by
@@ -113,8 +115,9 @@ listener only, and Management.Enable is false` when `OpenApi.Enable` is on.
 `/openapi.json`, or `/swagger`. In v6 those paths were reserved and never reached an origin. In v7 a gateway
 listener routes them like any other path, so a catch-all endpoint now proxies them to your origin.
 
-**How you notice.** Requests to those paths on port 8000 return your origin's response, or `400` when no
-endpoint matches.
+**How you notice.** Requests to those paths on port 8000 return your origin's response, or, when no endpoint
+matches, `404` with a description naming the management port (when `Management.Enable` is false, the usual `400`
+for an unmatched path).
 
 **Fix.** Usually none. If an origin should not see those paths, give them an endpoint of their own: an exact
 route such as `GET /swagger` takes precedence over a catch-all, and with `Maintenance` enabled it answers without
@@ -247,8 +250,12 @@ gateway listener.
 
 On the Settings page, the v6
 Webserver section (with the HTTP/2, HTTP/3, and h2c switches) is gone. A Management listener section replaces it,
-and gateway listeners are listed read-only. Listener settings, including protocols, are edited in `sb.json` and
-need a restart.
+and the Gateway listeners section is a form: add, change, and remove HTTP and TCP listeners. Changing a listener's
+ID renames it in the endpoints and TCP endpoints that name it. `PUT /settings` makes the same changes (`Listeners`,
+and `ListenerRenames` for a rename; see [REST_API.md](../REST_API.md#renaming-a-listener)). Listener changes are
+saved to the settings file and take effect after a restart; a renamed listener also answers to its new ID as soon
+as you save. Listener options the form does not show, such as protocols, keep their values; change them in
+`sb.json` or through `PUT /settings`.
 
 ### Docker: ports and health checks
 
@@ -526,9 +533,10 @@ Do these in order. Steps 1 and 2 are what make a rollback quick.
 1. **Back up the database.** v7 changes the schema the first time it starts, even when it then refuses to start
    because of the settings file.
    - SQLite: stop Switchboard and copy the database file together with its `-wal` and `-shm` files when they
-     exist (`sb.db*`, or the whole `./data/` directory in the Docker demo). v6.0.1 leaves recent writes in
-     `switchboard.db-wal` when it stops, so a copy of `switchboard.db` alone can be missing the latest request
-     history and settings changes. In the Docker demo:
+     exist (`sb.db*` for a source build, `data/switchboard.db*` in the Docker demo; copying the whole `./data/`
+     directory there is simplest). v6.0.1 leaves recent writes in the `-wal` file (`sb.db-wal`, or
+     `data/switchboard.db-wal`) when it stops, so a copy of the database file alone can be missing the latest
+     request history and settings changes. In the Docker demo:
 
      ```bash
      docker compose -f compose.sqlite.yaml stop switchboard
@@ -548,7 +556,9 @@ Do these in order. Steps 1 and 2 are what make a rollback quick.
    Docker volume. Switchboard answers health checks only after it finishes; later starts skip it.
 2. **Keep a copy of your v6 `sb.json`** and of your compose file or `docker run` command. v6.0.1 cannot use the
    v7 file (see [Rolling back](#rolling-back-to-v601)).
-3. **Edit `sb.json`.**
+3. **Edit `sb.json`.** In the Docker demo, edit the file your compose file mounts at `/app/sb.json`:
+   `sb.sqlite.json` for `compose.sqlite.yaml`, `sb.postgres.json` for `compose.postgres.yaml`, and `sb.json` for
+   `compose.yaml`.
    - Move the `Webserver` object into `Listeners.Http` as one entry and give it an `Id`.
    - Add `Management.Hostname`, `Management.Port`, and, for HTTPS, `Management.Ssl`. The port must differ from
      every listener port.
@@ -561,9 +571,12 @@ Do these in order. Steps 1 and 2 are what make a rollback quick.
    - Keep-alive is now on. If a client or load balancer needs v6's `Connection: close`, set
      `"IO": { "EnableKeepAlive": false }` on that listener (see
      [Keep-alive is on by default](#keep-alive-is-on-by-default)).
-4. **Docker.** Publish the management port (`-p 9000:9000`, or `- "9000:9000"` under `ports`) and pull the v7
-   images of both the server (`jchristn77/switchboard`) and the dashboard (`jchristn77/switchboard-ui`). A v6
-   health check in your compose file keeps working. If you raised `Shutdown.DrainTimeoutMs` or set
+4. **Docker.** Change both `image:` tags in your compose file (or the image in your `docker run` commands) to
+   `v7.0.0`: `jchristn77/switchboard:v7.0.0` for the server and `jchristn77/switchboard-ui:v7.0.0` for the
+   dashboard. The v6 compose files pin `v6.0.1`, so without this change `docker compose up -d` starts v6 again.
+   Add `- "9000:9000"` under the server's `ports` (or `-p 9000:9000`), then run `docker compose pull`. An
+   untagged pull (`docker pull jchristn77/switchboard`) gets `latest`, which is `v7.0.0` only once v7.0.0 is
+   released; until then it is v6. A v6 health check in your compose file keeps working. If you raised `Shutdown.DrainTimeoutMs` or set
    `ReadinessGraceMs`, raise `stop_grace_period` to match.
 5. **Firewall.** Open the management port to administrators only. The gateway port no longer carries the
    management API, so rules that let administrators reach it for management can go.
@@ -576,7 +589,9 @@ Do these in order. Steps 1 and 2 are what make a rollback quick.
    remembered on port 8000 is changed to 9000 with a notice; otherwise enter the management URL, for example
    `http://localhost:9000`. Sign in as before: users, passwords, and access tokens are unchanged.
 8. **Scripts and tools.** Change the base URL of everything that calls `/_sb/v1.0/...`, `/openapi.json`, or
-   `/swagger`: Postman (`baseUrl`), CI jobs, monitoring, and backup scripts.
+   `/swagger`: Postman (`baseUrl`), CI jobs, monitoring, and backup scripts. A call still made to a gateway port
+   gets `404` with `The management API is served on port 9000, not on this gateway port.` (your
+   `Management.Port`) when no endpoint matches its path: point it at that port.
 9. **Verify.**
 
    ```bash
@@ -834,8 +849,10 @@ Beyond the port change, the API itself grew:
   (`SettingsFileEndpoint`), and so do changes to the other settings-file resources (`SettingsFileOrigin`,
   `SettingsFileTcpEndpoint`, `SettingsFileRoute`, `SettingsFileMapping`, `SettingsFileRewrite`,
   `SettingsFileBlockedHeader`); see [Settings-file endpoints cannot be changed through the API](#settings-file-endpoints-cannot-be-changed-through-the-api).
-- New read-only listener routes: `GET /listeners`, `POST /listeners/enumerate`, `GET /listeners/{id}`. Listeners
-  still come only from the settings file.
+- New read-only listener routes: `GET /listeners`, `POST /listeners/enumerate`, `GET /listeners/{id}`. They
+  describe what is bound now. Listeners are changed with `PUT /settings` (`Listeners`, and `ListenerRenames` to
+  rename one and keep the endpoints that name it) or on the dashboard's Settings page; changes take effect after
+  a restart.
 - New instance routes: `GET /instance`, `POST /instance/drain`, `POST /instance/undrain`.
 - New TCP endpoint routes (admin only): `GET`/`POST /tcp-endpoints`, `POST /tcp-endpoints/enumerate`,
   `GET`/`PUT`/`DELETE /tcp-endpoints/{id}`, `GET /tcp-endpoints/status`, `POST /tcp-endpoints/status/enumerate`.

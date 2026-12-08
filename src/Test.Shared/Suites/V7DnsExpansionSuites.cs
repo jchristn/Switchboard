@@ -12,6 +12,7 @@ namespace Test.Shared
     using System.Net.Sockets;
     using System.Text;
     using System.Text.Json;
+    using System.Text.Json.Nodes;
     using System.Threading;
     using System.Threading.Tasks;
 
@@ -305,6 +306,79 @@ namespace Test.Shared
                     }
                 }),
 
+                Case("HealthSummarizesInstances", "The health of an expanded origin summarizes its instances, not the parent's own stale state", async () =>
+                {
+                    SwitchboardSettings s = Settings(out OriginServer web);
+                    // The parent's own state from before expansion: one passing check at creation.
+                    DateTime created = DateTime.UtcNow.AddHours(-1);
+                    lock (web.Lock)
+                    {
+                        web.Healthy = true;
+                        web.HealthCheckSuccess = 1;
+                        web.FirstCheckUtc = created;
+                        web.LastCheckUtc = created;
+                        web.LastError = "stale";
+                        web.CheckHistory.Add(new HealthCheckRecord(created, true));
+                    }
+
+                    TestResolver dns = new TestResolver("10.0.0.1", "10.0.0.2", "10.0.0.3");
+                    using (OriginAddressExpansionService svc = Service(s, dns))
+                    {
+                        await svc.RefreshAsync();
+                        OriginServerHealthStatus none = OriginServerHealthStatus.FromOrigin(web);
+                        Check.False(none.IsHealthy, "no instance checked yet: not healthy, whatever the parent's own state");
+                        Check.Equal(0, none.HealthyInstanceCount, "no healthy instance");
+                        Check.Equal(3, none.InstanceCount, "three instances");
+                        Check.True(none.ConsecutiveSuccesses == null && none.ConsecutiveFailures == null, "no counters for the parent");
+                        Check.True(none.LastError == null, "the parent's stale error is not reported");
+                        Check.Equal(0, none.History.Count, "no instance history yet");
+                        Check.True(none.FirstCheckUtc == null && none.LastCheckUtc == null, "no check times yet");
+
+                        DateTime now = DateTime.UtcNow;
+                        OriginServer a = web.Instances[0];
+                        OriginServer b = web.Instances[1];
+                        lock (a.Lock)
+                        {
+                            a.Healthy = true;
+                            a.FirstCheckUtc = now.AddSeconds(-30);
+                            a.LastCheckUtc = now.AddSeconds(-2);
+                            a.CheckHistory.Add(new HealthCheckRecord(now.AddSeconds(-30), true));
+                            a.CheckHistory.Add(new HealthCheckRecord(now.AddSeconds(-2), true));
+                        }
+                        lock (b.Lock)
+                        {
+                            b.Healthy = false;
+                            b.FirstCheckUtc = now.AddSeconds(-20);
+                            b.LastCheckUtc = now.AddSeconds(-1);
+                            b.LastError = "connection refused";
+                            b.CheckHistory.Add(new HealthCheckRecord(now.AddSeconds(-1), false));
+                        }
+
+                        OriginServerHealthStatus st = OriginServerHealthStatus.FromOrigin(web);
+                        Check.True(st.IsHealthy, "healthy while any instance is");
+                        Check.Equal(1, st.HealthyInstanceCount, "one healthy instance");
+                        Check.Equal(3, st.InstanceCount, "of three");
+                        Check.True(st.FirstCheckUtc == now.AddSeconds(-30), "first check is the earliest over the instances");
+                        Check.True(st.LastCheckUtc == now.AddSeconds(-1), "last check is the latest over the instances");
+                        Check.Equal(3, st.History.Count, "instance histories merged");
+                        Check.True(st.History[0].TimestampUtc <= st.History[1].TimestampUtc && st.History[1].TimestampUtc <= st.History[2].TimestampUtc, "merged in time order");
+                        Check.False(st.History.Any(r => r.TimestampUtc == created), "the parent's own check is not in the history");
+                        Check.True(st.ConsecutiveSuccesses == null && st.ConsecutiveFailures == null && st.LastError == null, "parent counters and error omitted");
+                        Check.True(st.Instances!.All(i => i.ConsecutiveSuccesses.HasValue && i.ConsecutiveFailures.HasValue), "instances keep their counters");
+                        Check.Equal("connection refused", st.Instances!.Single(i => i.Identifier == b.Identifier).LastError, "instances keep their errors");
+
+                        // An instance whose address left DNS drains, counted in the total but never as healthy.
+                        dns.Set("10.0.0.2", "10.0.0.3");
+                        Interlocked.Increment(ref a.ActiveRequests);
+                        await svc.RefreshAsync();
+                        OriginServerHealthStatus gone = OriginServerHealthStatus.FromOrigin(web);
+                        Check.Equal(3, gone.InstanceCount, "the draining instance is still listed");
+                        Check.Equal(0, gone.HealthyInstanceCount, "a removed address is not counted healthy");
+                        Check.False(gone.IsHealthy, "no healthy instance in DNS");
+                        Interlocked.Decrement(ref a.ActiveRequests);
+                    }
+                }),
+
                 Case("FailuresKeepInstances", "A failed or empty resolution keeps the current instances", async () =>
                 {
                     SwitchboardSettings s = Settings(out OriginServer web);
@@ -567,6 +641,15 @@ namespace Test.Shared
                     OriginServerHealthStatus st = JsonSerializer.Deserialize<OriginServerHealthStatus>(health.Body, _Json)!;
                     Check.Equal(2, st.Instances?.Count ?? 0, "health API lists the instances");
                     Check.True(st.IsHealthy && st.Instances!.All(i => i.IsHealthy && i.Parent == "nodes"), "instances healthy under their origin: " + health.Body);
+                    Check.Equal(2, st.HealthyInstanceCount, "both instances counted healthy");
+                    Check.True(st.LastCheckUtc.HasValue && st.LastCheckUtc == st.Instances!.Max(i => i.LastCheckUtc), "last check is the latest instance check");
+                    JsonObject root = JsonNode.Parse(health.Body)!.AsObject();
+                    Check.False(root.ContainsKey("ConsecutiveSuccesses") || root.ContainsKey("ConsecutiveFailures"), "parent counters omitted: " + health.Body);
+                    Check.True(st.History.Count > 0, "parent history merges the instance checks");
+
+                    Resp byName = await Mgmt(h, "GET", "/origins/nodes/health").ConfigureAwait(false);
+                    Check.Equal(200, byName.Status, "expanded origin health by identifier");
+                    Check.Contains(byName.Body, "HealthyInstanceCount", "summary by identifier");
 
                     Resp instanceHealth = await Mgmt(h, "GET", "/origins/" + new OriginServerConfig("nodes@::1").GUID + "/health").ConfigureAwait(false);
                     Check.Equal(200, instanceHealth.Status, "instance by GUID");

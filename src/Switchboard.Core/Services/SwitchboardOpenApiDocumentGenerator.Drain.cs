@@ -74,6 +74,9 @@ namespace Switchboard.Core.Services
                     ["description"] = "For an origin expanded from DNS (Connection.ExpandAddresses), the health of each instance (origin@address), ordered by identifier, at most 100; InstanceCount is the full count. Null for other origins."
                 };
                 hprops["InstanceCount"] = Prop("integer", "For an origin expanded from DNS, the number of instances, including any left out of Instances; 0 for other origins.");
+                hprops["HealthyInstanceCount"] = Prop("integer", "For an origin expanded from DNS, the number of instances that are healthy and still in DNS; 0 for other origins. "
+                    + "The origin's other health fields then summarize its instances: IsHealthy while any is healthy, the earliest FirstCheckUtc, the latest LastCheckUtc and transition times, "
+                    + "uptime and downtime summed, History merged (most recent 200), and no ConsecutiveSuccesses, ConsecutiveFailures, or LastError.");
             }
         }
 

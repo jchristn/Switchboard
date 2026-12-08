@@ -651,7 +651,8 @@ gateway-only (the management API rejects them); credential/user changes through 
 3. **Endpoint Matching**: `RouteMatcher.FindEndpoint(endpoints, method, url, facts)`: only endpoints that serve
    `facts.ListenerId` (`ApiEndpoint.ServesListener`: empty `Listeners` serves every listener), then host tiers (exact,
    wildcard, any; endpoints with `MatchConditions` first within a tier), then path precedence (non-catch-all
-   in configuration order, then the most specific catch-all). No match → 400
+   in configuration order, then the most specific catch-all). No match → 400, or 404 naming `Management.Port` for a
+   path under `Management.BasePath`, `/openapi.json`, or `/swagger...` while management is on (`ManagementPortFor`)
 4. **IP Filter** → 403 `Forbidden`
 5. **Maintenance** → `Maintenance.StatusCode` (default 503) with optional templated body and `Retry-After`
 6. **BlockHttp10** → 505

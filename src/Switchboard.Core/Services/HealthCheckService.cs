@@ -51,7 +51,7 @@
 
         private readonly string _Header = "[HealthCheckService] ";
         private static readonly TimeSpan _HistoryRetention = TimeSpan.FromHours(24);
-        private const int _MaxHistorySamples = 200;
+        internal const int MaxHistorySamples = 200;
         private SwitchboardSettings _Settings = null;
         private LoggingModule _Logging = null;
         private Serializer _Serializer = null;
@@ -640,7 +640,7 @@
         }
 
         // Append a check result to the rolling FIFO history. Prunes records older than the 24-hour
-        // retention window, then bounds the window to the most recent _MaxHistorySamples entries so the
+        // retention window, then bounds the window to the most recent MaxHistorySamples entries so the
         // oldest samples fall off once the queue is full. Caller must hold origin.Lock.
         private void AppendHistory(OriginServer origin, DateTime now, bool success)
         {
@@ -649,7 +649,7 @@
             DateTime cutoff = now - _HistoryRetention;
             origin.CheckHistory.RemoveAll(r => r.TimestampUtc < cutoff);
 
-            int overflow = origin.CheckHistory.Count - _MaxHistorySamples;
+            int overflow = origin.CheckHistory.Count - MaxHistorySamples;
             if (overflow > 0) origin.CheckHistory.RemoveRange(0, overflow);
         }
 

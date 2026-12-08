@@ -823,8 +823,8 @@ namespace Switchboard.Core.Services
                         ["TotalUptimeMs"] = new Dictionary<string, object> { ["type"] = "integer", ["format"] = "int64" },
                         ["TotalDowntimeMs"] = new Dictionary<string, object> { ["type"] = "integer", ["format"] = "int64" },
                         ["UptimePercentage"] = new Dictionary<string, object> { ["type"] = "number", ["format"] = "double" },
-                        ["ConsecutiveSuccesses"] = new Dictionary<string, object> { ["type"] = "integer" },
-                        ["ConsecutiveFailures"] = new Dictionary<string, object> { ["type"] = "integer" },
+                        ["ConsecutiveSuccesses"] = new Dictionary<string, object> { ["type"] = "integer", ["nullable"] = true, ["description"] = "Consecutive passing checks. Omitted for an origin expanded from DNS, which runs no check of its own; read each instance's." },
+                        ["ConsecutiveFailures"] = new Dictionary<string, object> { ["type"] = "integer", ["nullable"] = true, ["description"] = "Consecutive failed checks. Omitted for an origin expanded from DNS, which runs no check of its own; read each instance's." },
                         ["LastError"] = new Dictionary<string, object> { ["type"] = "string", ["nullable"] = true },
                         ["History"] = new Dictionary<string, object>
                         {
@@ -1025,6 +1025,7 @@ namespace Switchboard.Core.Services
 
             // Origins from the configuration file (L3.7)
             Dictionary<string, object> originItem = (Dictionary<string, object>)paths[basePath + "/origins/{guid}"];
+            AcceptIdentifier(originItem, "Origin server", "The origin's GUID or identifier (URL-encoded).");
             AddErrorResponse(originItem["put"], "409", "SettingsFileOrigin: the origin is defined in the configuration file and cannot be updated through the API");
             AddErrorResponse(originItem["delete"], "409", "SettingsFileOrigin: the origin is defined in the configuration file and cannot be deleted through the API");
 
@@ -1709,6 +1710,27 @@ namespace Switchboard.Core.Services
             Dictionary<string, object> item = (Dictionary<string, object>)paths[collectionPath + "/{id}"];
             if (hasUpdate) AddErrorResponse(item["put"], "409", description);
             AddErrorResponse(item["delete"], "409", description);
+        }
+
+        // The {guid} of a resource whose routes also take the identifier: a string parameter, named in the summaries.
+        private static void AcceptIdentifier(Dictionary<string, object> item, string displayName, string description)
+        {
+            foreach (KeyValuePair<string, object> entry in item)
+            {
+                Dictionary<string, object> operation = (Dictionary<string, object>)entry.Value;
+                operation["parameters"] = new List<object>
+                {
+                    new Dictionary<string, object>
+                    {
+                        ["name"] = "guid",
+                        ["in"] = "path",
+                        ["required"] = true,
+                        ["description"] = description,
+                        ["schema"] = new Dictionary<string, object> { ["type"] = "string" }
+                    }
+                };
+                if (entry.Key == "get") operation["summary"] = "Get " + displayName.ToLower() + " by GUID or identifier";
+            }
         }
 
         private static void AddErrorResponse(object operation, string status, string description)

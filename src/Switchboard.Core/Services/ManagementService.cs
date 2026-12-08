@@ -796,10 +796,7 @@ namespace Switchboard.Core.Services
             {
                 if (!AuthenticateRequest(ctx)) { await SendUnauthorized(ctx).ConfigureAwait(false); return; }
 
-                string? guidStr = ctx.Request.Url.Parameters["guid"];
-                if (!Guid.TryParse(guidStr, out Guid guid)) { await SendBadRequest(ctx, "Invalid GUID").ConfigureAwait(false); return; }
-
-                OriginServerConfig? config = await _Client.OriginServers.GetByGuidAsync(guid, ctx.Token).ConfigureAwait(false);
+                OriginServerConfig? config = await FindOriginConfigAsync(ctx).ConfigureAwait(false);
                 if (config == null) { await SendNotFound(ctx, "Origin server not found").ConfigureAwait(false); return; }
 
                 await SendOk(ctx, SetOriginSource(config)).ConfigureAwait(false);
@@ -814,18 +811,15 @@ namespace Switchboard.Core.Services
                 if (!AuthenticateRequest(ctx)) { await SendUnauthorized(ctx).ConfigureAwait(false); return; }
                 if (!HasWriteAccess(ctx)) { await SendForbidden(ctx, "Read-only credentials cannot update resources").ConfigureAwait(false); return; }
 
-                string? guidStr = ctx.Request.Url.Parameters["guid"];
-                if (!Guid.TryParse(guidStr, out Guid guid)) { await SendBadRequest(ctx, "Invalid GUID").ConfigureAwait(false); return; }
-
                 OriginServerConfig? config = await ReadBody<OriginServerConfig>(ctx).ConfigureAwait(false);
                 if (config == null) { await SendBadRequest(ctx, "Invalid request body").ConfigureAwait(false); return; }
                 if (!await ValidateOriginPoliciesAsync(ctx, config).ConfigureAwait(false)) return;
 
-                OriginServerConfig? existing = await _Client.OriginServers.GetByGuidAsync(guid, ctx.Token).ConfigureAwait(false);
+                OriginServerConfig? existing = await FindOriginConfigAsync(ctx).ConfigureAwait(false);
                 if (existing == null) { await SendNotFound(ctx, "Origin server not found").ConfigureAwait(false); return; }
                 if (await RefuseSettingsFileAsync(ctx, IsSettingsFileOrigin, existing.Identifier, ApiErrorEnum.SettingsFileOrigin).ConfigureAwait(false)) return;
 
-                // The identifier is the primary key; the URL GUID identifies the record to update.
+                // The identifier is the primary key; the URL GUID or identifier names the record to update.
                 config.Identifier = existing.Identifier;
                 // Drain state changes only through /origins/{id}/drain and /undrain; an update keeps it.
                 config.Draining = existing.Draining;
@@ -846,10 +840,7 @@ namespace Switchboard.Core.Services
                 if (!AuthenticateRequest(ctx)) { await SendUnauthorized(ctx).ConfigureAwait(false); return; }
                 if (!HasWriteAccess(ctx)) { await SendForbidden(ctx, "Read-only credentials cannot delete resources").ConfigureAwait(false); return; }
 
-                string? guidStr = ctx.Request.Url.Parameters["guid"];
-                if (!Guid.TryParse(guidStr, out Guid guid)) { await SendBadRequest(ctx, "Invalid GUID").ConfigureAwait(false); return; }
-
-                OriginServerConfig? existing = await _Client.OriginServers.GetByGuidAsync(guid, ctx.Token).ConfigureAwait(false);
+                OriginServerConfig? existing = await FindOriginConfigAsync(ctx).ConfigureAwait(false);
                 if (existing == null) { await SendNotFound(ctx, "Origin server not found").ConfigureAwait(false); return; }
                 if (await RefuseSettingsFileAsync(ctx, IsSettingsFileOrigin, existing.Identifier, ApiErrorEnum.SettingsFileOrigin).ConfigureAwait(false)) return;
 
@@ -875,11 +866,25 @@ namespace Switchboard.Core.Services
                     return;
                 }
 
-                await _Client.OriginServers.DeleteByGuidAsync(guid, ctx.Token).ConfigureAwait(false);
+                await _Client.OriginServers.DeleteByGuidAsync(existing.GUID, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "deleted origin server " + existing.Identifier);
                 await SendNoContent(ctx).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
+        }
+
+        // {guid} is a GUID or an identifier (URL-encoded), as on the health, drain, and TCP endpoint routes.
+        private async Task<OriginServerConfig?> FindOriginConfigAsync(HttpContextBase ctx)
+        {
+            string? raw = ctx.Request.Url.Parameters["guid"];
+            if (String.IsNullOrWhiteSpace(raw)) return null;
+            string value = Uri.UnescapeDataString(raw);
+            if (Guid.TryParse(value, out Guid guid))
+            {
+                OriginServerConfig? byGuid = await _Client.OriginServers.GetByGuidAsync(guid, ctx.Token).ConfigureAwait(false);
+                if (byGuid != null) return byGuid;
+            }
+            return await _Client.OriginServers.GetByIdentifierAsync(value, ctx.Token).ConfigureAwait(false);
         }
 
         private async Task GetOriginsHealthAsync(HttpContextBase ctx)

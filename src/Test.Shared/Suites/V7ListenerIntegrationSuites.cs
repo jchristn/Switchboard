@@ -64,6 +64,32 @@ namespace Test.Shared
                         V6IntKit.Status(200, await Mgmt(h, "/swagger", null).ConfigureAwait(false), "swagger on management");
                         Check.Equal(before, h.Origins[0].RequestCount, "management listener requests never reach the origin");
                     }, management: true),
+                Case(s, "ManagementPathHintOnGateway", "A management, OpenAPI, or Swagger path that matches no gateway route is a 404 naming the management port; other unmatched paths are unchanged", 1,
+                    null, async h =>
+                    {
+                        string token = h.Settings.Management.AdminToken ?? "";
+                        string hint = "The management API is served on port " + h.ManagementPort + ", not on this gateway port.";
+                        foreach (string path in new[] { "/_sb/v1.0/endpoints", "/_sb/v1.0", "/openapi.json", "/swagger", "/swagger/index.html" })
+                        {
+                            V6Response r = await V6IntKit.GetAsync(h, path, "Authorization", "Bearer " + token).ConfigureAwait(false);
+                            Check.Equal(404, r.Status, path + " status");
+                            Check.Contains(r.Body, hint, path + " names the management port");
+                            Check.True(r.OriginId == null, path + " answered by Switchboard");
+                        }
+
+                        V6Response other = await V6IntKit.GetAsync(h, "/not-a-gateway-route").ConfigureAwait(false);
+                        Check.Equal(400, other.Status, "other unmatched path keeps its status");
+                        Check.Contains(other.Body, "No matching API endpoint found", "other unmatched path keeps its description");
+                        Check.False(other.Body.Contains("management API", StringComparison.Ordinal), "no management hint for other paths");
+                        Check.Equal(0, h.Origins[0].RequestCount, "origin not called");
+                    }, management: true),
+                Case(s, "ManagementPathNoHintWhenDisabled", "With Management.Enable false a management path on a gateway listener keeps the no-route response", 1,
+                    null, async h =>
+                    {
+                        V6Response r = await V6IntKit.GetAsync(h, "/_sb/v1.0/endpoints").ConfigureAwait(false);
+                        Check.Equal(400, r.Status, "no route");
+                        Check.False(r.Body.Contains("management API", StringComparison.Ordinal), "no hint for a disabled management API");
+                    }),
                 Case(s, "LivenessOnEveryListener", "/_sb/health answers on the gateway listener and the management listener", 1, null, async h =>
                 {
                     V6Response gw = await V6IntKit.GetAsync(h, "/_sb/health").ConfigureAwait(false);

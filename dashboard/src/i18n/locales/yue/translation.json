@@ -1816,7 +1816,11 @@
     "instances": "實例 ({{count}})",
     "instancesTip": "來源主機名解析出嘅每個地址對應一個實例 (Connection.ExpandAddresses)。每個實例都有自己嘅健康檢查、剔除、排空狀態同連線；喺 DNS 消失嘅地址會先排空，之後移除。",
     "instancesEmpty": "仲未解析到任何地址。",
-    "instancesMore": "仲有 {{extra}} 個冇顯示（伺服器最多列出 100 個）。"
+    "instancesMore": "仲有 {{extra}} 個冇顯示（伺服器最多列出 100 個）。",
+    "healthyInstances": "健康實例",
+    "healthyInstancesValue": "{{healthy}} / {{total}}",
+    "healthyInstancesTip": "健康檢查通過而且地址仲喺 DNS 入面嘅實例數（佔全部實例）。已經離開 DNS 嘅地址喺排空期間仍然計入總數。",
+    "expandedSummary": "呢個源站本身唔會做健康檢查。狀態、正常運行率、歷史同檢查時間都係佢啲實例嘅匯總；請喺下面「實例」睇每個實例。"
   },
   "status": {
     "healthy": "正常",

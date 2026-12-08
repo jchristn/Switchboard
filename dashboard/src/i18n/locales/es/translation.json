@@ -1816,7 +1816,11 @@
     "instances": "Instancias ({{count}})",
     "instancesTip": "Una instancia por cada dirección a la que resuelve el nombre de host del origen (Connection.ExpandAddresses). Cada una tiene sus propias comprobaciones de estado, expulsión, estado de drenaje y conexiones; una dirección que sale del DNS se drena y luego desaparece.",
     "instancesEmpty": "Aún no se ha resuelto ninguna dirección.",
-    "instancesMore": "{{extra}} más sin mostrar (el servidor lista como máximo 100)."
+    "instancesMore": "{{extra}} más sin mostrar (el servidor lista como máximo 100).",
+    "healthyInstances": "Instancias en buen estado",
+    "healthyInstancesValue": "{{healthy}} de {{total}}",
+    "healthyInstancesTip": "Instancias cuyas comprobaciones de estado pasan y cuya dirección sigue en el DNS, sobre el total de instancias. Una dirección que salió del DNS cuenta en el total mientras se drena.",
+    "expandedSummary": "Este origen no ejecuta comprobaciones de estado propias. El estado, la disponibilidad, el historial y las horas de comprobación resumen sus instancias; consulte cada instancia en Instancias, más abajo."
   },
   "status": {
     "healthy": "Correcto",
