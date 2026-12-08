@@ -150,6 +150,15 @@ namespace Switchboard.Core.Policies
 
         #endregion
 
+        #region Internal-Members
+
+        /// <summary>
+        /// What the gateway notes for the request's analytics record. A struct held inline, so noting allocates nothing.
+        /// </summary>
+        internal Switchboard.Core.Analytics.AnalyticsRequestMarks AnalyticsMarks;
+
+        #endregion
+
         #region Private-Members
 
         private string _Method = "GET";

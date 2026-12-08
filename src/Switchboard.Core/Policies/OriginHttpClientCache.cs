@@ -5,12 +5,14 @@ namespace Switchboard.Core.Policies
     using System;
     using System.Collections.Concurrent;
     using System.Collections.Generic;
+    using System.Diagnostics;
     using System.Net;
     using System.Net.Http;
     using System.Net.Security;
     using System.Net.Sockets;
     using System.Security.Authentication;
     using System.Threading;
+    using System.Threading.Tasks;
 
     /// <summary>
     /// Pooled <see cref="HttpClient"/> instances for proxied requests, one per origin and connection
@@ -31,11 +33,18 @@ namespace Switchboard.Core.Policies
             get => _Clients.Count;
         }
 
+        /// <summary>
+        /// The analytics recorder that origin connection setups are recorded in; null records nothing. Read when a
+        /// connection opens, so it may be set after clients were created.
+        /// </summary>
+        public Switchboard.Core.Analytics.AnalyticsRecorder? Analytics { get; set; } = null;
+
         #endregion
 
         #region Private-Members
 
         private readonly ConcurrentDictionary<string, Lazy<HttpClient>> _Clients = new ConcurrentDictionary<string, Lazy<HttpClient>>(StringComparer.Ordinal);
+        private readonly ConcurrentDictionary<string, Switchboard.Core.Analytics.OriginConnectObserver> _Observers = new ConcurrentDictionary<string, Switchboard.Core.Analytics.OriginConnectObserver>(StringComparer.Ordinal);
         private bool _Disposed = false;
 
         #endregion
@@ -70,7 +79,8 @@ namespace Switchboard.Core.Policies
             string key = BuildKey(origin.Identifier, c, connectTimeoutMs);
             string hostname = origin.Hostname;
             IPAddress? address = origin.Address;
-            Lazy<HttpClient> lazy = _Clients.GetOrAdd(key, _ => new Lazy<HttpClient>(() => Create(c, connectTimeoutMs, hostname, address), LazyThreadSafetyMode.ExecutionAndPublication));
+            Switchboard.Core.Analytics.OriginConnectObserver observer = Observer(origin);
+            Lazy<HttpClient> lazy = _Clients.GetOrAdd(key, _ => new Lazy<HttpClient>(() => Create(c, connectTimeoutMs, hostname, address, observer), LazyThreadSafetyMode.ExecutionAndPublication));
             try
             {
                 return lazy.Value;
@@ -108,7 +118,8 @@ namespace Switchboard.Core.Policies
             string key = BuildKey(origin.Identifier, c, connectTimeoutMs) + "|own-tls";
             string hostname = origin.Hostname;
             IPAddress? address = origin.Address;
-            Lazy<HttpClient> lazy = _Clients.GetOrAdd(key, _ => new Lazy<HttpClient>(() => new HttpClient(CreateOwnTlsHandler(c, connectTimeoutMs, hostname, address), true)
+            Switchboard.Core.Analytics.OriginConnectObserver observer = Observer(origin);
+            Lazy<HttpClient> lazy = _Clients.GetOrAdd(key, _ => new Lazy<HttpClient>(() => new HttpClient(CreateOwnTlsHandler(c, connectTimeoutMs, hostname, address, observer), true)
             {
                 Timeout = Timeout.InfiniteTimeSpan
             }, LazyThreadSafetyMode.ExecutionAndPublication));
@@ -140,10 +151,11 @@ namespace Switchboard.Core.Policies
         /// <param name="hostname">The origin's hostname, the TLS server name unless Tls.ServerName is set.</param>
         /// <param name="address">For an instance expanded from DNS, the address to connect to instead of resolving the
         /// hostname; null (the default) resolves the hostname.</param>
+        /// <param name="observer">Connection setup observer that times the resolution, connect, and TLS handshake; null records nothing.</param>
         /// <returns>A configured handler. The caller owns it.</returns>
         /// <exception cref="ArgumentNullException">Thrown when settings or hostname is null.</exception>
         /// <exception cref="OriginTlsException">Thrown when a certificate file in Tls cannot be read.</exception>
-        public static SocketsHttpHandler CreateOwnTlsHandler(OriginConnectionSettings settings, int connectTimeoutMs, string hostname, IPAddress? address = null)
+        public static SocketsHttpHandler CreateOwnTlsHandler(OriginConnectionSettings settings, int connectTimeoutMs, string hostname, IPAddress? address = null, Switchboard.Core.Analytics.OriginConnectObserver? observer = null)
         {
             ArgumentNullException.ThrowIfNull(settings);
             ArgumentNullException.ThrowIfNull(hostname);
@@ -156,17 +168,7 @@ namespace Switchboard.Core.Policies
 
             handler.ConnectCallback = async (context, token) =>
             {
-                Socket socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
-                try
-                {
-                    if (address != null) await socket.ConnectAsync(new IPEndPoint(address, context.DnsEndPoint.Port), token).ConfigureAwait(false);
-                    else await socket.ConnectAsync(context.DnsEndPoint, token).ConfigureAwait(false);
-                }
-                catch (Exception)
-                {
-                    socket.Dispose();
-                    throw;
-                }
+                Socket socket = await ConnectSocketAsync(context.DnsEndPoint, address, observer, token).ConfigureAwait(false);
 
                 // Offer the protocols the handler itself would offer for this request: h2 only when HTTP/2 is
                 // required, h2 then http/1.1 when either will do, else http/1.1. The handler reads the negotiated
@@ -189,7 +191,9 @@ namespace Switchboard.Core.Policies
                         LocalCertificateSelectionCallback = template.LocalCertificateSelectionCallback,
                         ApplicationProtocols = protocols
                     };
+                    long tlsStart = Stopwatch.GetTimestamp();
                     await ssl.AuthenticateAsClientAsync(options, token).ConfigureAwait(false);
+                    observer?.Tls(tlsStart, Stopwatch.GetTimestamp(), ssl.NegotiatedApplicationProtocol == SslApplicationProtocol.Http2);
                     if (http2Only && ssl.NegotiatedApplicationProtocol != SslApplicationProtocol.Http2)
                         throw new AuthenticationException("The origin did not negotiate HTTP/2 (ALPN h2) with " + template.TargetHost + ".");
                     return ssl;
@@ -244,22 +248,40 @@ namespace Switchboard.Core.Policies
         /// <exception cref="ArgumentNullException">Thrown when an argument is null.</exception>
         public static void PinAddress(SocketsHttpHandler handler, IPAddress address)
         {
+            PinAddress(handler, address, null);
+        }
+
+        /// <summary>
+        /// Make a handler connect to one address, as <see cref="PinAddress(SocketsHttpHandler, IPAddress)"/>, recording
+        /// the connect in an observer.
+        /// </summary>
+        /// <param name="handler">Handler. Cannot be null.</param>
+        /// <param name="address">Address to connect to. Cannot be null.</param>
+        /// <param name="observer">Connection setup observer; may be null.</param>
+        /// <exception cref="ArgumentNullException">Thrown when handler or address is null.</exception>
+        public static void PinAddress(SocketsHttpHandler handler, IPAddress address, Switchboard.Core.Analytics.OriginConnectObserver? observer)
+        {
             ArgumentNullException.ThrowIfNull(handler);
             ArgumentNullException.ThrowIfNull(address);
             handler.ConnectCallback = async (context, token) =>
             {
-                Socket socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
-                try
-                {
-                    await socket.ConnectAsync(new IPEndPoint(address, context.DnsEndPoint.Port), token).ConfigureAwait(false);
-                    return new NetworkStream(socket, true);
-                }
-                catch (Exception)
-                {
-                    socket.Dispose();
-                    throw;
-                }
+                Socket socket = await ConnectSocketAsync(context.DnsEndPoint, address, observer, token).ConfigureAwait(false);
+                return new NetworkStream(socket, true);
             };
+        }
+
+        /// <summary>
+        /// The connection setup observer of an origin; a DNS instance shares its origin's.
+        /// </summary>
+        /// <param name="origin">Origin. Cannot be null.</param>
+        /// <returns>Observer.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when origin is null.</exception>
+        public Switchboard.Core.Analytics.OriginConnectObserver Observer(OriginServer origin)
+        {
+            ArgumentNullException.ThrowIfNull(origin);
+            string id = origin.Parent?.Identifier ?? origin.Identifier;
+            if (_Observers.TryGetValue(id, out Switchboard.Core.Analytics.OriginConnectObserver? existing)) return existing;
+            return _Observers.GetOrAdd(id, key => new Switchboard.Core.Analytics.OriginConnectObserver(key, () => Analytics));
         }
 
         /// <summary>
@@ -357,10 +379,47 @@ namespace Switchboard.Core.Policies
             return originId + "\u0001" + c.DnsRefreshSeconds + "|" + c.IdleConnectionSeconds + "|" + c.MaxConnections + "|" + Math.Max(0, connectTimeoutMs) + "|" + OriginTls.Key(c.Tls);
         }
 
-        private static HttpClient Create(OriginConnectionSettings settings, int connectTimeoutMs, string hostname, IPAddress? address)
+        // Resolve and connect as the handler would, timing each phase for analytics: the name resolution (0 for a
+        // literal or pinned address) and the TCP connect.
+        private static async ValueTask<Socket> ConnectSocketAsync(DnsEndPoint endPoint, IPAddress? pinned, Switchboard.Core.Analytics.OriginConnectObserver? observer, CancellationToken token)
+        {
+            long dnsStart = Stopwatch.GetTimestamp();
+            IPAddress[] addresses;
+            if (pinned != null) addresses = new IPAddress[] { pinned };
+            else if (IPAddress.TryParse(IpAddressMatcher.StripZoneAndBrackets(endPoint.Host), out IPAddress? literal)) addresses = new IPAddress[] { literal };
+            else addresses = await System.Net.Dns.GetHostAddressesAsync(endPoint.Host, token).ConfigureAwait(false);
+            long dnsEnd = Stopwatch.GetTimestamp();
+            observer?.Dns(dnsStart, pinned != null ? dnsStart : dnsEnd);
+
+            Socket socket = addresses.Length == 1
+                ? new Socket(addresses[0].AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true }
+                : new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+            try
+            {
+                if (addresses.Length == 1) await socket.ConnectAsync(new IPEndPoint(addresses[0], endPoint.Port), token).ConfigureAwait(false);
+                else await socket.ConnectAsync(addresses, endPoint.Port, token).ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                socket.Dispose();
+                throw;
+            }
+            observer?.Connect(dnsEnd, Stopwatch.GetTimestamp());
+            return socket;
+        }
+
+        private static HttpClient Create(OriginConnectionSettings settings, int connectTimeoutMs, string hostname, IPAddress? address, Switchboard.Core.Analytics.OriginConnectObserver observer)
         {
             SocketsHttpHandler handler = CreateHandler(settings, connectTimeoutMs, hostname);
-            if (address != null) PinAddress(handler, address);
+            if (address != null) PinAddress(handler, address, observer);
+            else
+            {
+                handler.ConnectCallback = async (context, token) =>
+                {
+                    Socket socket = await ConnectSocketAsync(context.DnsEndPoint, null, observer, token).ConfigureAwait(false);
+                    return new NetworkStream(socket, true);
+                };
+            }
             return new HttpClient(handler, true)
             {
                 Timeout = Timeout.InfiniteTimeSpan

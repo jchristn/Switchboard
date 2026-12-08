@@ -1,0 +1,391 @@
+#nullable enable
+
+namespace Switchboard.Core.Analytics
+{
+    using System;
+    using System.Collections.Generic;
+    using System.Threading;
+    using System.Threading.Tasks;
+    using Switchboard.Core.Database;
+    using Switchboard.Core.Settings;
+    using SyslogLogging;
+
+    /// <summary>
+    /// Drains the recorder into the four tiers and writes them (ANALYTICS.md, Tiers, retention, and resolution).
+    /// <list type="bullet">
+    /// <item>A flush runs every <c>Analytics.FlushIntervalSeconds</c> and at every minute boundary, so a drain never
+    /// spans two minutes; what it drained is attributed to the minute containing the middle of the drained interval.</item>
+    /// <item>Each flush adds the drained minute to this instance's open bucket of all four tiers and writes those
+    /// buckets whole, with the instance's last flush, in one transaction. A minute and the hour containing it never
+    /// disagree.</item>
+    /// <item>The first write to a bucket this instance has not written since start reads its own stored rows of that
+    /// bucket back first, so a restart in the middle of a bucket neither drops nor double counts.</item>
+    /// <item>A failed write keeps what was drained and retries it with the next flush.</item>
+    /// <item>A janitor deletes each tier's buckets past its retention, every ten minutes.</item>
+    /// </list>
+    /// </summary>
+    public sealed class AnalyticsFlushService : IDisposable
+    {
+        #region Public-Members
+
+        /// <summary>
+        /// This instance's identifier in the analytics tables.
+        /// </summary>
+        public string InstanceId { get; }
+
+        /// <summary>
+        /// The recorder drained by this service.
+        /// </summary>
+        public AnalyticsRecorder Recorder { get; }
+
+        /// <summary>
+        /// Time of the last successful flush, UTC, or null.
+        /// </summary>
+        public DateTime? LastFlushUtc
+        {
+            get
+            {
+                lock (_PendingLock)
+                {
+                    return _LastFlushUtc;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Successful flushes since start.
+        /// </summary>
+        public long Flushes
+        {
+            get { return Interlocked.Read(ref _Flushes); }
+        }
+
+        /// <summary>
+        /// Failed flushes since start.
+        /// </summary>
+        public long FlushFailures
+        {
+            get { return Interlocked.Read(ref _FlushFailures); }
+        }
+
+        /// <summary>
+        /// Interval between janitor runs.
+        /// </summary>
+        public static readonly TimeSpan PruneInterval = TimeSpan.FromMinutes(10);
+
+        #endregion
+
+        #region Private-Members
+
+        private const string _Header = "[AnalyticsFlushService] ";
+
+        private readonly SwitchboardSettings _Settings;
+        private readonly IDatabaseDriver _Driver;
+        private readonly string? _Version;
+        private readonly LoggingModule? _Logging;
+        private readonly Func<DateTime> _Clock;
+        private readonly SemaphoreSlim _FlushLock = new SemaphoreSlim(1, 1);
+        private readonly object _PendingLock = new object();
+        private readonly SortedDictionary<DateTime, AnalyticsRollupSet> _Pending = new SortedDictionary<DateTime, AnalyticsRollupSet>();
+        private readonly Dictionary<int, AnalyticsStoredBucket> _Open = new Dictionary<int, AnalyticsStoredBucket>();
+        private readonly CancellationTokenSource _Cts = new CancellationTokenSource();
+
+        private DateTime? _LastDrainUtc = null;
+        private DateTime? _LastFlushUtc = null;
+        private long _Flushes = 0;
+        private long _FlushFailures = 0;
+        private Task? _Loop = null;
+        private int _Stopped = 0;
+
+        #endregion
+
+        #region Constructors-and-Factories
+
+        /// <summary>
+        /// Instantiate. Nothing runs until <see cref="Start"/>; <see cref="FlushAsync"/> and <see cref="PruneAsync"/>
+        /// can also be called directly.
+        /// </summary>
+        /// <param name="settings">Settings, read live (the <c>Analytics</c> block).</param>
+        /// <param name="recorder">Recorder to drain.</param>
+        /// <param name="driver">Open database driver.</param>
+        /// <param name="instanceId">This instance's identifier.</param>
+        /// <param name="version">Switchboard version recorded with each flush; may be null.</param>
+        /// <param name="logging">Logging module; may be null.</param>
+        /// <param name="clock">UTC clock; null for <see cref="DateTime.UtcNow"/>. Tests pass a manual clock.</param>
+        /// <exception cref="ArgumentNullException">Thrown when settings, recorder, driver, or instanceId is null.</exception>
+        public AnalyticsFlushService(
+            SwitchboardSettings settings,
+            AnalyticsRecorder recorder,
+            IDatabaseDriver driver,
+            string instanceId,
+            string? version,
+            LoggingModule? logging,
+            Func<DateTime>? clock = null)
+        {
+            _Settings = settings ?? throw new ArgumentNullException(nameof(settings));
+            Recorder = recorder ?? throw new ArgumentNullException(nameof(recorder));
+            _Driver = driver ?? throw new ArgumentNullException(nameof(driver));
+            if (String.IsNullOrEmpty(instanceId)) throw new ArgumentNullException(nameof(instanceId));
+            InstanceId = instanceId;
+            _Version = version;
+            _Logging = logging;
+            _Clock = clock ?? (() => DateTime.UtcNow);
+        }
+
+        #endregion
+
+        #region Public-Methods
+
+        /// <summary>
+        /// Start the flush and janitor loop. Idempotent.
+        /// </summary>
+        public void Start()
+        {
+            if (_Loop != null) return;
+            _Loop = Task.Run(() => LoopAsync(_Cts.Token));
+        }
+
+        /// <summary>
+        /// Drain the recorder and write this instance's open buckets of every tier.
+        /// </summary>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>True when the write succeeded.</returns>
+        public async Task<bool> FlushAsync(CancellationToken token = default)
+        {
+            await _FlushLock.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                DateTime now = _Clock();
+                AnalyticsRollupSet drained = Recorder.Drain();
+                DateTime from = _LastDrainUtc ?? now;
+                _LastDrainUtc = now;
+                DateTime middle = new DateTime(from.Ticks + (now.Ticks - from.Ticks) / 2, DateTimeKind.Utc);
+                DateTime minute = AnalyticsTiers.Floor(middle, 1);
+
+                List<KeyValuePair<DateTime, AnalyticsRollupSet>> pending = new List<KeyValuePair<DateTime, AnalyticsRollupSet>>();
+                lock (_PendingLock)
+                {
+                    if (!drained.IsEmpty)
+                    {
+                        if (_Pending.TryGetValue(minute, out AnalyticsRollupSet? existing)) existing.Merge(drained);
+                        else _Pending[minute] = drained;
+                    }
+                    foreach (KeyValuePair<DateTime, AnalyticsRollupSet> kvp in _Pending) pending.Add(kvp);
+                }
+
+                try
+                {
+                    // The candidate content of every bucket touched: what this instance already wrote plus the minutes.
+                    Dictionary<string, AnalyticsStoredBucket> candidates = new Dictionary<string, AnalyticsStoredBucket>(StringComparer.Ordinal);
+                    List<AnalyticsStoredBucket> ordered = new List<AnalyticsStoredBucket>();
+                    foreach (KeyValuePair<DateTime, AnalyticsRollupSet> kvp in pending)
+                    {
+                        foreach (int tier in AnalyticsTiers.Minutes)
+                        {
+                            DateTime start = AnalyticsTiers.Floor(kvp.Key, tier);
+                            string key = tier + "|" + start.Ticks;
+                            if (!candidates.TryGetValue(key, out AnalyticsStoredBucket? candidate))
+                            {
+                                AnalyticsRollupSet basis = await ReadBasisAsync(tier, start, token).ConfigureAwait(false);
+                                candidate = new AnalyticsStoredBucket(tier, start, InstanceId, basis);
+                                candidates[key] = candidate;
+                                ordered.Add(candidate);
+                            }
+                            candidate.Rollups.Merge(kvp.Value);
+                        }
+                    }
+
+                    await _Driver.WriteAnalyticsAsync(InstanceId, _Version, _Settings.Analytics.FlushIntervalSeconds, now, ordered, token).ConfigureAwait(false);
+
+                    foreach (AnalyticsStoredBucket bucket in ordered)
+                    {
+                        if (!_Open.TryGetValue(bucket.BucketMinutes, out AnalyticsStoredBucket? open) || open.BucketStartUtc <= bucket.BucketStartUtc)
+                            _Open[bucket.BucketMinutes] = bucket;
+                    }
+
+                    lock (_PendingLock)
+                    {
+                        foreach (KeyValuePair<DateTime, AnalyticsRollupSet> kvp in pending) _Pending.Remove(kvp.Key);
+                        _LastFlushUtc = now;
+                    }
+                    Interlocked.Increment(ref _Flushes);
+                    return true;
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception e)
+                {
+                    Interlocked.Increment(ref _FlushFailures);
+                    _Logging?.Warn(_Header + "flush failed, kept for the next flush: " + e.GetType().Name + ": " + e.Message);
+                    return false;
+                }
+            }
+            finally
+            {
+                _FlushLock.Release();
+            }
+        }
+
+        /// <summary>
+        /// Delete each tier's buckets past its retention, for every instance.
+        /// </summary>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Rows deleted.</returns>
+        public async Task<int> PruneAsync(CancellationToken token = default)
+        {
+            DateTime now = _Clock();
+            AnalyticsSettings settings = _Settings.Analytics;
+            int deleted = 0;
+            foreach (int tier in AnalyticsTiers.Minutes)
+            {
+                DateTime cutoff = AnalyticsTiers.Floor(now - AnalyticsTiers.Retention(settings, tier), tier);
+                deleted += await _Driver.DeleteAnalyticsOlderThanAsync(tier, cutoff, token).ConfigureAwait(false);
+            }
+            if (deleted > 0) _Logging?.Debug(_Header + "pruned " + deleted + " analytics rows past retention");
+            return deleted;
+        }
+
+        /// <summary>
+        /// What this instance recorded and has not written yet: minutes kept from a failed flush and the recorder's
+        /// undrained records. A query adds it to the open bucket, so a request shows up at once on the instance that
+        /// served it.
+        /// </summary>
+        /// <returns>The unwritten rollups.</returns>
+        public AnalyticsRollupSet SnapshotUnflushed()
+        {
+            AnalyticsRollupSet set = Recorder.Snapshot();
+            lock (_PendingLock)
+            {
+                foreach (AnalyticsRollupSet pending in _Pending.Values) set.Merge(pending);
+            }
+            return set;
+        }
+
+        /// <summary>
+        /// Forget the open buckets this instance wrote (after the analytics tables were cleared), so the next flush
+        /// reads them back from storage.
+        /// </summary>
+        public void ResetOpenBuckets()
+        {
+            _FlushLock.Wait();
+            try
+            {
+                _Open.Clear();
+            }
+            finally
+            {
+                _FlushLock.Release();
+            }
+        }
+
+        /// <summary>
+        /// Stop the loop and flush once more, so the open minute is written. Idempotent.
+        /// </summary>
+        /// <returns>Task.</returns>
+        public async Task StopAsync()
+        {
+            if (Interlocked.Exchange(ref _Stopped, 1) == 1) return;
+            try { _Cts.Cancel(); } catch (ObjectDisposedException) { }
+            if (_Loop != null)
+            {
+                try { await _Loop.ConfigureAwait(false); } catch (OperationCanceledException) { }
+            }
+            try
+            {
+                await FlushAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception e)
+            {
+                _Logging?.Warn(_Header + "final flush failed: " + e.GetType().Name + ": " + e.Message);
+            }
+        }
+
+        /// <summary>
+        /// Stop (with a final flush) and release resources.
+        /// </summary>
+        public void Dispose()
+        {
+            try
+            {
+                StopAsync().Wait(TimeSpan.FromSeconds(10));
+            }
+            catch (AggregateException)
+            {
+            }
+            _Cts.Dispose();
+        }
+
+        #endregion
+
+        #region Private-Methods
+
+        private async Task<AnalyticsRollupSet> ReadBasisAsync(int tier, DateTime start, CancellationToken token)
+        {
+            if (_Open.TryGetValue(tier, out AnalyticsStoredBucket? open) && open.BucketStartUtc == start) return open.Rollups.Clone();
+
+            AnalyticsBucketQuery query = new AnalyticsBucketQuery
+            {
+                BucketMinutes = tier,
+                FromUtc = start,
+                ToUtc = start.AddMinutes(tier),
+                Instances = new List<string> { InstanceId }
+            };
+            AnalyticsRollupSet basis = new AnalyticsRollupSet();
+            foreach (AnalyticsStoredBucket stored in await _Driver.ReadAnalyticsBucketsAsync(query, token).ConfigureAwait(false))
+                basis.Merge(stored.Rollups);
+            return basis;
+        }
+
+        private async Task LoopAsync(CancellationToken token)
+        {
+            DateTime nextPrune = DateTime.UtcNow.AddMinutes(1);
+            DateTime nextFlush = NextFlush(DateTime.UtcNow);
+            while (!token.IsCancellationRequested)
+            {
+                try
+                {
+                    await Task.Delay(1000, token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+
+                try
+                {
+                    Recorder.ApplySettings(_Settings.Analytics);
+                    DateTime now = DateTime.UtcNow;
+                    if (now >= nextFlush)
+                    {
+                        await FlushAsync(token).ConfigureAwait(false);
+                        nextFlush = NextFlush(DateTime.UtcNow);
+                    }
+                    if (now >= nextPrune)
+                    {
+                        nextPrune = now + PruneInterval;
+                        await PruneAsync(token).ConfigureAwait(false);
+                    }
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                {
+                    return;
+                }
+                catch (Exception e)
+                {
+                    _Logging?.Warn(_Header + "analytics loop error: " + e.GetType().Name + ": " + e.Message);
+                }
+            }
+        }
+
+        private DateTime NextFlush(DateTime now)
+        {
+            DateTime byInterval = now.AddSeconds(_Settings.Analytics.FlushIntervalSeconds);
+            DateTime boundary = AnalyticsTiers.Floor(now, 1).AddMinutes(1);
+            return byInterval < boundary ? byInterval : boundary;
+        }
+
+        #endregion
+    }
+}

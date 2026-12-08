@@ -73,6 +73,12 @@ namespace Switchboard.Core.Tcp
         /// </summary>
         public long ConnectionLogsDisabled => Interlocked.Read(ref _LogsDisabled);
 
+        /// <summary>
+        /// Analytics recorder: one record per connection at close (ANALYTICS.md), the TCP origin connect setup, and the
+        /// <c>TcpFailovers</c> counter. Null records nothing.
+        /// </summary>
+        public Switchboard.Core.Analytics.AnalyticsRecorder? Analytics { get; set; } = null;
+
         #endregion
 
         #region Private-Members
@@ -208,6 +214,20 @@ namespace Switchboard.Core.Tcp
         }
 
         /// <summary>
+        /// Write the analytics record of a connection closed at accept, before it reached the service (the listener's
+        /// <c>MaxConnections</c>). Thread-safe.
+        /// </summary>
+        /// <param name="listenerId">Listener identifier.</param>
+        /// <param name="closeReason">Close reason (<see cref="Switchboard.Core.Analytics.AnalyticsTcpCloseReasons"/>).</param>
+        public void RecordRejectedAtAccept(string listenerId, string closeReason)
+        {
+            Switchboard.Core.Analytics.AnalyticsRecorder? recorder = Analytics;
+            if (recorder == null || !recorder.Enabled) return;
+            TcpEndpoint? endpoint = FindEndpoint(listenerId);
+            RecordAnalytics(recorder, listenerId, endpoint, null, closeReason, Stopwatch.GetTimestamp(), 0, 0, 0, 0);
+        }
+
+        /// <summary>
         /// Start draining the open connections of one listener (its host stopped accepting): each closes when it ends by
         /// itself, or at its endpoint's <c>DrainTimeoutMs</c> capped at <c>Shutdown.DrainTimeoutMs</c>. Thread-safe.
         /// </summary>
@@ -274,6 +294,7 @@ namespace Switchboard.Core.Tcp
                 if (live == null)
                 {
                     TcpTelemetry.RecordConnection(listenerId, null, null, TcpTelemetry.Outcome.NoEndpoint);
+                    RecordClosed(connection, null, null, Switchboard.Core.Analytics.AnalyticsTcpCloseReasons.NoEndpoint);
                     acceptSpan?.SetTag("switchboard.tcp.outcome", TcpTelemetry.Outcome.NoEndpoint);
                     _Logging?.Debug(_Header + "connection " + connection.Id + " on listener " + listenerId + " closed: no TCP endpoint serves the listener");
                     return;
@@ -288,6 +309,7 @@ namespace Switchboard.Core.Tcp
                 if (!IsClientAllowed(endpoint, connection.ClientEndPoint))
                 {
                     TcpTelemetry.RecordConnection(listenerId, endpoint.Identifier, null, TcpTelemetry.Outcome.RejectedFilter);
+                    RecordClosed(connection, endpoint, null, Switchboard.Core.Analytics.AnalyticsTcpCloseReasons.RejectedFilter);
                     acceptSpan?.SetTag("switchboard.tcp.outcome", TcpTelemetry.Outcome.RejectedFilter);
                     _Logging?.Debug(_Header + "connection " + connection.Id + " to endpoint " + endpoint.Identifier + " rejected by the IP filter");
                     TcpProxyConnection.CloseSocket(connection.Client, true);
@@ -298,6 +320,7 @@ namespace Switchboard.Core.Tcp
                 if (origin == null)
                 {
                     TcpTelemetry.RecordConnection(listenerId, endpoint.Identifier, null, TcpTelemetry.Outcome.NoOrigin);
+                    RecordClosed(connection, endpoint, null, connection.LastDialFailure ?? Switchboard.Core.Analytics.AnalyticsTcpCloseReasons.NoHealthyOrigin);
                     acceptSpan?.SetTag("switchboard.tcp.outcome", TcpTelemetry.Outcome.NoOrigin);
                     _Logging?.Warn(_Header + "connection " + connection.Id + " to endpoint " + endpoint.Identifier + " closed: no origin available or reachable");
                     TcpProxyConnection.CloseSocket(connection.Client, true);
@@ -367,9 +390,22 @@ namespace Switchboard.Core.Tcp
         private async Task<OriginServer?> ConnectAsync(TcpProxyConnection connection, TcpEndpoint endpoint, TcpEndpoint live)
         {
             List<OriginServer> candidates = TcpOriginSelector.Candidates(live, _Settings.Origins, DateTime.UtcNow);
+            OriginServer? failed = null;
             foreach (OriginServer origin in candidates)
             {
                 if (connection.Token.IsCancellationRequested) return null;
+                if (failed != null)
+                {
+                    // Moving on after a dial failure; the counter names the origin that failed.
+                    Switchboard.Core.Analytics.AnalyticsRecorder? recorder = Analytics;
+                    recorder?.AddCounter(new Switchboard.Core.Analytics.AnalyticsCounterKey(
+                        Switchboard.Core.Analytics.AnalyticsCounterNames.TcpFailovers,
+                        connection.ListenerId,
+                        null,
+                        endpoint.Identifier,
+                        failed.Parent?.Identifier ?? failed.Identifier));
+                    failed = null;
+                }
 
                 origin.TcpConnectionOpened();
                 if (origin.TcpConnections > origin.MaxParallelRequests)
@@ -382,6 +418,7 @@ namespace Switchboard.Core.Tcp
                 if (socket == null)
                 {
                     origin.TcpConnectionClosed();
+                    if (connection.LastDialFailure != null) failed = origin;
                     continue;
                 }
 
@@ -410,6 +447,7 @@ namespace Switchboard.Core.Tcp
                 else if (IPAddress.TryParse(IpAddressMatcher.StripZoneAndBrackets(origin.Hostname), out IPAddress? literal)) target = new IPEndPoint(literal, origin.Port);
                 else target = new DnsEndPoint(origin.Hostname, origin.Port);
 
+                connection.OriginConnectStartTimestamp = Stopwatch.GetTimestamp();
                 using (CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(connection.Token))
                 {
                     timeout.CancelAfter(endpoint.ConnectTimeoutMs);
@@ -447,6 +485,11 @@ namespace Switchboard.Core.Tcp
 
             if (failure != null)
             {
+                connection.LastDialFailure = failure == TcpTelemetry.ConnectFailure.Timeout
+                    ? Switchboard.Core.Analytics.AnalyticsTcpCloseReasons.ConnectTimeout
+                    : failure == TcpTelemetry.ConnectFailure.DnsError
+                        ? Switchboard.Core.Analytics.AnalyticsTcpCloseReasons.DnsError
+                        : Switchboard.Core.Analytics.AnalyticsTcpCloseReasons.ConnectRefused;
                 socket.Dispose();
                 TcpTelemetry.RecordConnectFailure(connection.ListenerId, endpoint.Identifier, origin.Identifier, failure);
                 TcpOriginSelector.RecordConnectResult(origin, false, _Logging);
@@ -485,6 +528,7 @@ namespace Switchboard.Core.Tcp
 
             bool clientEnded = false;
             bool originEnded = false;
+            bool clientFirst = false;
             try
             {
                 if (endpoint.ProxyProtocol == TcpProxyProtocolEnum.V2 && connection.ClientEndPoint != null && connection.LocalEndPoint != null)
@@ -493,6 +537,9 @@ namespace Switchboard.Core.Tcp
                     await SendAllAsync(server, header, header.Length, connection.Token).ConfigureAwait(false);
                 }
 
+                connection.OriginConnectedTimestamp = Stopwatch.GetTimestamp();
+                RecordOriginConnectSetup(connection, endpoint, origin);
+
                 TagList upTags = TcpTelemetry.BytesTags(listenerId, endpoint.Identifier, origin.Identifier, TcpTelemetry.Direction.ClientToOrigin);
                 TagList downTags = TcpTelemetry.BytesTags(listenerId, endpoint.Identifier, origin.Identifier, TcpTelemetry.Direction.OriginToClient);
                 Task<bool> up = PumpAsync(client, server, connection, true, upTags);
@@ -500,6 +547,7 @@ namespace Switchboard.Core.Tcp
 
                 // When one direction fails, the other is stopped at once (a reset closes the whole connection).
                 Task<bool> first = await Task.WhenAny(up, down).ConfigureAwait(false);
+                clientFirst = first == up;
                 if (!first.Result) connection.RequestClose(TcpTelemetry.CloseReason.Reset);
                 bool[] results = await Task.WhenAll(up, down).ConfigureAwait(false);
                 clientEnded = results[0];
@@ -529,6 +577,7 @@ namespace Switchboard.Core.Tcp
                 TcpTelemetry.RecordDuration(listenerId, endpoint.Identifier, origin.Identifier, seconds, reason);
                 if (reason == TcpTelemetry.CloseReason.Drained)
                     TcpTelemetry.RecordConnection(listenerId, endpoint.Identifier, origin.Identifier, TcpTelemetry.Outcome.Drained);
+                RecordClosed(connection, endpoint, origin, AnalyticsCloseReason(reason, clientFirst));
 
                 HistoryDecisionEnum closeDecision = openDecision == HistoryDecisionEnum.SampledOut
                     ? HistoryPolicyResolver.Decide(logPolicy, reason == TcpTelemetry.CloseReason.Reset, logRoll)
@@ -549,6 +598,97 @@ namespace Switchboard.Core.Tcp
                     Interlocked.Increment(ref _LogsSampledOut);
                 }
             }
+        }
+
+        // The analytics close reason of a relayed connection, from the telemetry close reason and which side ended first.
+        private string AnalyticsCloseReason(string reason, bool clientFirst)
+        {
+            switch (reason)
+            {
+                case TcpTelemetry.CloseReason.Completed:
+                    return clientFirst ? Switchboard.Core.Analytics.AnalyticsTcpCloseReasons.ClientFin : Switchboard.Core.Analytics.AnalyticsTcpCloseReasons.OriginFin;
+                case TcpTelemetry.CloseReason.IdleTimeout:
+                    return Switchboard.Core.Analytics.AnalyticsTcpCloseReasons.IdleTimeout;
+                case TcpTelemetry.CloseReason.Lifetime:
+                    return Switchboard.Core.Analytics.AnalyticsTcpCloseReasons.LifetimeExceeded;
+                case TcpTelemetry.CloseReason.Drained:
+                    return Volatile.Read(ref _Disposed) == 1 ? Switchboard.Core.Analytics.AnalyticsTcpCloseReasons.ShutDown : Switchboard.Core.Analytics.AnalyticsTcpCloseReasons.Drained;
+                default:
+                    return clientFirst ? Switchboard.Core.Analytics.AnalyticsTcpCloseReasons.ClientRst : Switchboard.Core.Analytics.AnalyticsTcpCloseReasons.OriginRst;
+            }
+        }
+
+        // One analytics record per connection, written when it closes.
+        private void RecordClosed(TcpProxyConnection connection, TcpEndpoint? endpoint, OriginServer? origin, string closeReason)
+        {
+            Switchboard.Core.Analytics.AnalyticsRecorder? recorder = Analytics;
+            if (recorder == null || !recorder.Enabled) return;
+            RecordAnalytics(
+                recorder,
+                connection.ListenerId,
+                endpoint,
+                origin,
+                closeReason,
+                connection.AcceptedTimestamp,
+                origin != null ? connection.OriginConnectStartTimestamp : 0,
+                origin != null ? connection.OriginConnectedTimestamp : 0,
+                connection.BytesClientToOrigin,
+                connection.BytesOriginToClient);
+        }
+
+        private static void RecordAnalytics(
+            Switchboard.Core.Analytics.AnalyticsRecorder recorder,
+            string listenerId,
+            TcpEndpoint? endpoint,
+            OriginServer? origin,
+            string closeReason,
+            long acceptedTicks,
+            long connectStartTicks,
+            long connectedTicks,
+            long bytesIn,
+            long bytesOut)
+        {
+            long end = Stopwatch.GetTimestamp();
+            long totalUs = Switchboard.Core.Analytics.AnalyticsRecorder.TicksToMicroseconds(end - acceptedTicks);
+            long ttfbUs = Switchboard.Core.Analytics.AnalyticsRecorder.TicksToMicroseconds((connectedTicks != 0 ? connectedTicks : end) - acceptedTicks);
+            long originUs = connectStartTicks != 0 && connectedTicks >= connectStartTicks
+                ? Switchboard.Core.Analytics.AnalyticsRecorder.TicksToMicroseconds(connectedTicks - connectStartTicks)
+                : -1;
+            Switchboard.Core.Analytics.AnalyticsSeriesKey key = new Switchboard.Core.Analytics.AnalyticsSeriesKey(
+                listenerId,
+                endpoint != null && endpoint.ProxyProtocol == TcpProxyProtocolEnum.V2
+                    ? Switchboard.Core.Models.Analytics.AnalyticsProtocolEnum.TcpProxyV2
+                    : Switchboard.Core.Models.Analytics.AnalyticsProtocolEnum.Tcp,
+                null,
+                null,
+                endpoint?.Identifier ?? Switchboard.Core.Analytics.AnalyticsSeriesKey.None,
+                origin != null ? (origin.Parent?.Identifier ?? origin.Identifier) : Switchboard.Core.Analytics.AnalyticsSeriesKey.None,
+                null,
+                Switchboard.Core.Analytics.AnalyticsTcpCloseReasons.ToStatusClass(closeReason),
+                0,
+                null,
+                closeReason);
+            recorder.Record(key, totalUs, ttfbUs, originUs, -1, bytesIn, bytesOut);
+        }
+
+        // The TCP origin connect setup: accept to origin connected with the PROXY v2 header sent.
+        private void RecordOriginConnectSetup(TcpProxyConnection connection, TcpEndpoint endpoint, OriginServer origin)
+        {
+            Switchboard.Core.Analytics.AnalyticsRecorder? recorder = Analytics;
+            if (recorder == null || !recorder.Enabled) return;
+            string protocol = endpoint.ProxyProtocol == TcpProxyProtocolEnum.V2
+                ? nameof(Switchboard.Core.Models.Analytics.AnalyticsProtocolEnum.TcpProxyV2)
+                : nameof(Switchboard.Core.Models.Analytics.AnalyticsProtocolEnum.Tcp);
+            recorder.RecordSetup(
+                new Switchboard.Core.Analytics.AnalyticsSetupKey(
+                    Switchboard.Core.Models.Analytics.LatencyKindEnum.TcpOriginConnect,
+                    connection.ListenerId,
+                    endpoint.Identifier,
+                    origin.Parent?.Identifier ?? origin.Identifier,
+                    protocol,
+                    null,
+                    null),
+                Switchboard.Core.Analytics.AnalyticsRecorder.TicksToMicroseconds(connection.OriginConnectedTimestamp - connection.AcceptedTimestamp));
         }
 
         // Relay one direction. Returns true when the source ended its stream normally (the end is passed on with a

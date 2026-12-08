@@ -53,6 +53,27 @@ namespace Switchboard.Core.Tcp
         public DateTime AcceptedUtc { get; }
 
         /// <summary>
+        /// When the connection was accepted (<see cref="Stopwatch"/> timestamp), for analytics timings.
+        /// </summary>
+        public long AcceptedTimestamp { get; } = Stopwatch.GetTimestamp();
+
+        /// <summary>
+        /// Analytics close reason of the last failed origin dial (<c>ConnectRefused</c>, <c>ConnectTimeout</c>, or
+        /// <c>DnsError</c>), or null when no dial failed.
+        /// </summary>
+        public string? LastDialFailure { get; internal set; } = null;
+
+        /// <summary>
+        /// When the connect to the serving origin started (<see cref="Stopwatch"/> timestamp), or 0.
+        /// </summary>
+        public long OriginConnectStartTimestamp { get; internal set; } = 0;
+
+        /// <summary>
+        /// When the serving origin was connected (<see cref="Stopwatch"/> timestamp), or 0.
+        /// </summary>
+        public long OriginConnectedTimestamp { get; internal set; } = 0;
+
+        /// <summary>
         /// Bytes read from the client and written to the origin.
         /// </summary>
         public long BytesClientToOrigin => Interlocked.Read(ref _BytesClientToOrigin);
