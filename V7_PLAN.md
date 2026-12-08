@@ -57,22 +57,22 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 | S2 | Distributed rate limits | E9 | S1 | Done (2026-12-07, 744ab34) |
 | A1 | Affinity learned from a response header | E3 | S1 | Done (2026-12-07, 744ab34) |
 | D1 | Origins expanded from DNS | E4 | O2 | Done (2026-12-07, 5d0ec4e) |
-| R1 | `V6_TO_V7_MIGRATION.md` | | M1, L3 | In progress: R1.1 to R1.4 merged (1b9ed07); R1.5 open |
-| R2 | Documentation | | all | Not started |
-| R3 | PepperX validation | E1, E2 | L4, T6 | Not started |
+| R1 | `V6_TO_V7_MIGRATION.md` | | M1, L3 | Done (2026-12-08; R1.5 cf8d97f) |
+| R2 | Documentation | | all | In progress: R2.1 to R2.6 done (294def5); R2.7 at release |
+| R3 | PepperX validation | E1, E2 | L4, T6 | Done (2026-12-08; 96a868b; D1 scale-out ec57895) |
 | G1 | Readiness and graceful shutdown | E6, E13 | L2 | Done (2026-12-07) |
 | H1 | Keep the client's `Host` header | E12 | | Done (2026-12-07; H1.6 74b62ff) |
 | H2 | Request history volume controls | | L2 (for H2.2 only) | Done (2026-12-07, a136051) |
 | O4 | Origin labels in telemetry | E10 | | Done (2026-12-07, 45163c0) |
-| P1 | PROXY protocol v2 to origins | E5 | T3 | In progress: TCP part done (P1.1, P1.3, P1.4); P1.2 Deferred (D28); P1.5 PepperX |
-| R6 | High availability guide for Switchboard itself | E13 | | In progress: R6.5 (G1 done; remaining after S1/O3 review) |
+| P1 | PROXY protocol v2 to origins | E5 | T3 | In progress: TCP part done (P1.1, P1.3, P1.4); P1.2 Deferred (D28); P1.5 blocked on PepperX accepting PROXY v2 |
+| R6 | High availability guide for Switchboard itself | E13 | | Done |
 | U1 | Dashboard data table compliance | | | Done (2026-12-07; U1.5 4444911) |
 | K1 | Defaults from benchmark round 0 | E1, E6 | B1 | Done (2026-12-07; acceptance in B1 round 1) |
 | C2 | Enumeration compliance audit | | | Done (2026-12-07; C2.10 2aea2c9) |
 | AN | Analytics across every listener and protocol ([`archive/V7_ANALYTICS_PLAN.md`](archive/V7_ANALYTICS_PLAN.md)) | E1, E2 | L4, T5 | Done (a5ac01d); plan archived 2026-12-08 |
-| B1 | Networking benchmarks | E1, E2 | L2, T3 | In progress: round 1 recorded (HTTP and TCP); the 8% HTTP gap against round 0 to check in round 2 |
-| R4 | Simulated user testing | | R1, R2 | Not started |
-| R5 | Version and artifacts | | all | Not started |
+| B1 | Networking benchmarks | E1, E2 | L2, T3 | In progress: rounds 1 and 2 recorded; failure evidence harness merged (3dcd8de); repeat runs and TCP measurements next |
+| R4 | Simulated user testing | | R1, R2 | In progress |
+| R5 | Version and artifacts | | all | In progress: R5.1 done (209aa95) |
 
 Suggested order: C1 first, so every later push runs the full suite. Then M1 and L1 to L4, which carry the
 breaking change and which every later item builds on. O1 to O3 next, then T1 to T6. S1, S2, A1, and D1 do
@@ -114,8 +114,8 @@ Decisions already made. Change one only by recording the new decision, its date,
 | D28 | Q10: PROXY protocol v2 is for TCP origins only in v7.0; P1.2 is Deferred. HTTP origins get the client address from `X-Forwarded-For` / `Forwarded`. Revisit as an opt-in origin setting with a connection pool per client address if a PROXY-only HTTP origin has to be fronted. | 2026-12-07 |
 | D29 | H1.6: when the `Host` names another server, an `Http3` origin is sent the request as HTTP/2 even with `ProtocolFallback: false`, because the endpoint explicitly asked for that `Host`; counted in `switchboard_origin_http3_downgrades_total` and warned at most hourly per origin. | 2026-12-07 |
 | D30 | C2.7: more than 100 `Acme.HostNames` in the settings file is a startup warning, and the first 100 in name order are used; `PUT /settings` refuses it with 400. | 2026-12-07 |
-| D31 | v7.0 includes built-in analytics across every listener, protocol, endpoint, and origin, modeled on PepperX's Analytics page, planned in `V7_ANALYTICS_PLAN.md` (item AN). | 2026-12-07 |
-| D32 | TCP gets a per-connection session history table with a live table of open connections (`V7_ANALYTICS_PLAN.md` F11, AD11). This supersedes Q3; the H2.4 TCP history policy now governs session rows as well as log lines. The Grafana dashboards are reorganized by protocol (F13). | 2026-12-07 |
+| D31 | v7.0 includes built-in analytics across every listener, protocol, endpoint, and origin, modeled on PepperX's Analytics page, planned in `archive/V7_ANALYTICS_PLAN.md` (item AN). | 2026-12-07 |
+| D32 | TCP gets a per-connection session history table with a live table of open connections (`archive/V7_ANALYTICS_PLAN.md` F11, AD11). This supersedes Q3; the H2.4 TCP history policy now governs session rows as well as log lines. The Grafana dashboards are reorganized by protocol (F13). | 2026-12-07 |
 | D16 | PepperX additions accepted into v7: keep the client's `Host` (H1), request history volume controls (H2), PROXY protocol v2 (P1), origin labels in telemetry (O4), and a high availability guide for Switchboard itself (R6). | 2026-12-07 |
 
 ## Open questions
@@ -1277,6 +1277,7 @@ Status: Not started · Depends on: all
 
 Log:
 - 2026-12-08: R2.1 to R2.6 (v7-r2-docs 13a48c6, merged 294def5). README v7 overview, TCP row in the comparison table, no em-dashes; LOAD_BALANCING and POLICIES gain learned affinity in the selection order, TCP draining, shared rate limits, CACHING shared state; `scripts/check-api-docs.py` compares registered routes and OpenAPI schemas with REST_API.md, Postman, and `/openapi.json` (117 routes, 0 gaps after adding 4 OpenAPI routes, 5 Postman routes, 45 schema entries); DOCKERHUB_README rewritten; DASHBOARD-GUIDE and src/CLAUDE.md current; CHANGELOG v7.0.0 restructured with breaking changes first. Open: the script is not in CI; the migration guide's `#tcp-proxy-in-progress` link (R1.5 agent); Postman info and README banner version at R5.
+- 2026-12-08: `scripts/check-api-docs.py` runs in CI (api-docs job in tests.yaml, v7-r5-prep 0b96610); V7_ANALYTICS_PLAN.md references point to archive/ (52 files).
 
 
 ### R3. PepperX validation
@@ -1363,7 +1364,7 @@ Log:
 
 ### R6. High availability guide for Switchboard itself
 
-Status: In progress · Depends on: none (revise once S1 and O3 land) · PepperX: E13
+Status: Done · Depends on: none (revise once S1 and O3 land) · PepperX: E13
 
 Documentation only. Several Switchboard instances on one database already stay in sync. What a deployment adds
 is a shared address in front of them.
@@ -1379,7 +1380,7 @@ is a shared address in front of them.
       an address, and what to use instead (two entry ports, or DNS with health checks).
 - [x] R6.3 Kubernetes: a Service in front of several replicas, readiness on liveness, and a `preStop` drain.
 - [x] R6.4 Link from `README.md`, `DOCKERHUB_README.md`, and `LOAD_BALANCING.md`.
-- [ ] R6.5 Revise the guide once S1, O3, and G1 merge, and remove the "(v7.0)" markers for shipped features.
+- [x] R6.5 Revise the guide once S1, O3, and G1 merge, and remove the "(v7.0)" markers for shipped features.
 
 Log:
 - 2026-12-07: R6.1 to R6.4 merged (bdd63dd). Checking v6 behavior against the code found these, now warned about
@@ -1389,6 +1390,8 @@ Log:
   - `PUT /settings` writes only the local settings file;
   - dashboard sessions are held in memory per instance;
   - liveness always answers 200, and SIGTERM drains nothing (now item G1).
+- 2026-12-08: R6.5 done (v7-r5-prep 68874a9). (v7.0) markers removed; settings-file sync at every start (last starter wins for the stored copy, each instance runs its own file, 409 on API edits), reload without Management.Enable (M1.11), listener renames across instances (alias until restart; the same `PUT /settings` `ListenerRenames` or file rename on the others), per-instance drain of DNS-expanded instances, `ExpandAddresses` and drain-first scale-down, R3 and D1 results from Docker/pepperx-ha; checklist updated.
+
 
 ### R4. Simulated user testing
 
@@ -1417,7 +1420,7 @@ Status: Not started · Depends on: all
 
 Only on the maintainer's instruction (`VERSIONING.md`).
 
-- [ ] R5.1 Change 6.0.1 to 7.0.0 in every place v6.0.1 used:
+- [x] R5.1 Change 6.0.1 to 7.0.0 in every place v6.0.1 used:
   - `Constants.SoftwareVersion` and the `.csproj`;
   - the dashboard `package.json`, `package-lock.json`, and `version.js`;
   - the Dockerfiles, compose tags, and `sb*.json` OpenAPI versions;
@@ -1432,6 +1435,8 @@ Log:
   test images `jchristn77/switchboard:v7.0.0` and `switchboard-ui:v7.0.0` are rebuilt from `feature/v7.0`
   periodically. They are pushed **without** `latest`, so `latest` stays v6.0.1 until release. The software
   version inside the images stays 6.0.1 until R5.1.
+- 2026-12-08: R5.1 done at the maintainer's instruction (v7-r5-prep eeeb1c3, merged 209aa95). 6.0.1 to 7.0.0 in Constants, Switchboard.Core.csproj, dashboard package.json, package-lock.json (root), version.js, Docker sb*.json OpenAPI versions, Dockerfile comments, run.sh/run.bat, build scripts, Postman, LoadGenerator user agent, README banner, REST_API.md health example, dashboard/README; compose tags already v7.0.0. CHANGELOG v7.0.0 is the Current Version, v6.0.1 under Previous Versions. Verified: banner, /_sb/v1.0/health "7.0.0", /openapi.json info.version, sidebar test, built bundle. Remaining 6.0.1 mentions are history, upgrade and rollback docs, third-party lockfile entries, and recorded fixtures. Open: PackageReleaseNotes needs v7.0.0 notes before NuGet.
+
 
 ## Candidate additions
 
