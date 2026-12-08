@@ -108,6 +108,8 @@ namespace Test.Shared
                 suites.AddRange(V7TcpHistorySuites.Integration);
                 suites.AddRange(V7EjectionSuites.Unit);
                 suites.AddRange(V7EjectionSuites.Integration);
+                suites.AddRange(V7EnumerationCapSuites.Unit);
+                suites.AddRange(V7EnumerationCapSuites.Integration);
                 return suites;
             }
         }
@@ -163,6 +165,7 @@ namespace Test.Shared
                     .Concat(V7ReadinessSuites.Unit)
                     .Concat(V7SettingsFileEndpointSuites.Unit)
                     .Concat(V7KeepAliveSuites.Unit)
+                    .Concat(V7EnumerationCapSuites.Unit)
                     .ToList();
             }
         }

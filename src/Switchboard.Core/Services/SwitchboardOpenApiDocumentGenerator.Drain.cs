@@ -31,8 +31,10 @@ namespace Switchboard.Core.Services
                 {
                     ["type"] = "array",
                     ["items"] = new Dictionary<string, object> { ["type"] = "string" },
-                    ["description"] = "Origins that drain with this one (HealthFrom followers), in ordinal order. At most one entry per configured origin."
+                    ["maxItems"] = Switchboard.Core.Models.OriginDrainStatus.MaxFollowers,
+                    ["description"] = "Origins that drain with this one (HealthFrom followers), in ordinal order, at most 100; FollowerCount is the full count."
                 },
+                ["FollowerCount"] = Prop("integer", "Number of origins that drain with this one, including any left out of Followers."),
                 ["Instances"] = new Dictionary<string, object>
                 {
                     ["type"] = "array",

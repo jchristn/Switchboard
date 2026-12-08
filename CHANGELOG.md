@@ -307,6 +307,28 @@ Work on `feature/v7.0`, not yet released. See `V7_PLAN.md`.
   lifetime limits, 1,000 concurrent connections, `MaxConnections`, `IpFilter`, delete drains, reload, a
   long-idle subscriber).
 
+#### Enumeration compliance
+
+No response carries an unbounded list. Every capped list comes with its full count (REST_API.md, Embedded list
+limits); the new count fields are additions, and a client that reads only the lists sees at most the cap.
+
+- **`POST /config/validate`.** `errors` and `warnings` hold at most 1000 entries each. New fields `errorCount`,
+  `warningCount`, and `truncated`; `valid` follows `errorCount`. A `DuplicateOriginAddress` warning lists at most
+  100 `origins`, with `originCount`.
+- **`GET /acme` and `POST /acme/renew`.** `HostNames`, `SkippedHostNames`, and `Certificate.DnsNames` hold at most
+  100 names each, with `HostNameCount`, `SkippedHostNameCount`, and `Certificate.DnsNameCount`.
+- **Origin drain routes.** `OriginDrainStatus.Followers` holds at most 100 identifiers, with `FollowerCount`.
+- **`GET /cache`.** `endpoints` holds at most 100 identifiers, with `endpointCount`.
+- **`/tcp-endpoints/status`.** Pages, searches, and orders in the database (as `GET /tcp-endpoints` does) and joins
+  only the page with this instance's connection counts; it no longer loads every TCP endpoint. The Created
+  orderings now sort by creation time, as on `GET /tcp-endpoints`, instead of by identifier.
+- **Settings.** `GET /settings` and the `PUT /settings` response already left out `Endpoints`, `Origins`,
+  `BlockedHeaders`, and `TcpEndpoints`, and posting the view back keeps them; this is now covered by tests.
+  `ErrorResponses` is limited to 200 templates (one per status code), validated by `PUT /settings`.
+- **OpenAPI.** `POST /config/validate` is described (`ConfigValidationResult`), and the capped lists carry
+  `maxItems` and their count fields. Postman notes the validation caps.
+- **Tests.** `V7Unit_EnumerationCaps` and `V7Int_EnumerationCaps`.
+
 #### Dashboard
 
 - **Shared data table.** Every list view (origins, endpoints, routes, origin mappings, rewrites, blocked headers,

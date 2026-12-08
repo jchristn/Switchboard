@@ -52,6 +52,19 @@ namespace Switchboard.Core.Services
             set => _RestartAction = value ?? throw new ArgumentNullException(nameof(RestartAction));
         }
 
+        /// <summary>
+        /// The most entries returned in each of the <c>errors</c> and <c>warnings</c> lists of <c>POST /config/validate</c>
+        /// (1000, the largest page size, <see cref="EnumerationQuery.MaximumMaxResults"/>). The response's
+        /// <c>errorCount</c> and <c>warningCount</c> are the full counts and <c>truncated</c> is true when either list was cut.
+        /// </summary>
+        public const int MaxValidationIssues = EnumerationQuery.MaximumMaxResults;
+
+        /// <summary>
+        /// The most origin identifiers listed in one <c>DuplicateOriginAddress</c> warning of <c>POST /config/validate</c>;
+        /// its <c>originCount</c> field is the full count.
+        /// </summary>
+        public const int MaxValidationIssueOrigins = 100;
+
         #endregion
 
         #region Private-Members
@@ -2484,13 +2497,16 @@ namespace Switchboard.Core.Services
                     List<string> distinctIds = group.Select(o => o.Identifier).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                     if (distinctIds.Count > 1)
                     {
+                        List<string> listed = distinctIds.Take(MaxValidationIssueOrigins).ToList();
+                        string more = distinctIds.Count > listed.Count ? " and " + (distinctIds.Count - listed.Count) + " more" : "";
                         warnings.Add(new
                         {
                             code = "DuplicateOriginAddress",
-                            message = "Origins " + String.Join(", ", distinctIds) + " share the same address '"
+                            message = "Origins " + String.Join(", ", listed) + more + " share the same address '"
                                 + group.Key + "'.",
                             address = group.Key,
-                            origins = distinctIds
+                            originCount = distinctIds.Count,
+                            origins = listed
                         });
                     }
                 }
@@ -2554,11 +2570,17 @@ namespace Switchboard.Core.Services
                     }
                 }
 
+                // Each list is capped; the counts are the full counts.
+                int errorCount = errors.Count;
+                int warningCount = warnings.Count;
                 await SendOk(ctx, new
                 {
-                    valid = errors.Count == 0,
-                    errors,
-                    warnings
+                    valid = errorCount == 0,
+                    errorCount,
+                    warningCount,
+                    truncated = errorCount > MaxValidationIssues || warningCount > MaxValidationIssues,
+                    errors = errors.Take(MaxValidationIssues).ToList(),
+                    warnings = warnings.Take(MaxValidationIssues).ToList()
                 }).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }

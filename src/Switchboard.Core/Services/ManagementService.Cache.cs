@@ -23,6 +23,12 @@ namespace Switchboard.Core.Services
         /// </summary>
         public ResponseCacheService? ResponseCache { get; set; } = null;
 
+        /// <summary>
+        /// The most endpoint identifiers listed in the <c>endpoints</c> field of <c>GET /cache</c>; its
+        /// <c>endpointCount</c> field is the full count.
+        /// </summary>
+        public const int MaxCacheEndpointsListed = 100;
+
         #endregion
 
         #region Private-Methods-CacheRoutes
@@ -41,10 +47,14 @@ namespace Switchboard.Core.Services
                 ResponseCacheService? cache = ResponseCache;
                 if (cache == null) { await SendNotFound(ctx, "The response cache is not available").ConfigureAwait(false); return; }
 
+                // The endpoint list is capped (MaxCacheEndpointsListed); endpointCount is the full count.
                 List<string> enabledEndpoints = new List<string>();
+                int enabledCount = 0;
                 foreach (ApiEndpoint e in GatewayEndpoints())
                 {
-                    if (e != null && e.Cache.Enabled) enabledEndpoints.Add(e.Identifier);
+                    if (e == null || !e.Cache.Enabled) continue;
+                    enabledCount++;
+                    if (enabledEndpoints.Count < MaxCacheEndpointsListed) enabledEndpoints.Add(e.Identifier);
                 }
 
                 await SendOk(ctx, new
@@ -58,6 +68,7 @@ namespace Switchboard.Core.Services
                     stale = cache.StaleServed,
                     bypasses = cache.Bypasses,
                     stores = cache.Stores,
+                    endpointCount = enabledCount,
                     endpoints = enabledEndpoints
                 }).ConfigureAwait(false);
             }

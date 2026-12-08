@@ -370,7 +370,24 @@ naming the field (see [Policy Validation Errors](#policy-validation-errors)).
 | Origin | `HealthCheckRules.Headers` | 64 |
 | Credential | `ApiKeyEndpoints` | 256 |
 | Global settings | `Forwarding.TrustedProxies` | 256 |
+| Global settings | `ErrorResponses` | 200 (one per status code 400-599) |
 | Origin health | `History` (check samples) | 200, oldest dropped first |
+
+Lists in computed, single-object responses are capped too, and each capped list comes with its full count. A
+list that hits its cap holds the first entries in the stated order.
+
+| Response | List | Maximum | Full count |
+|---|---|---|---|
+| `GET /listeners`, `GET /listeners/{id}` ([ListenerInfo](#listenerinfo)) | `Endpoints` | 100 | `EndpointCount` |
+| Origin drain routes ([OriginDrainStatus](#origindrainstatus)) | `Followers` | 100 | `FollowerCount` |
+| `GET /acme`, `POST /acme/renew` | `HostNames`, `SkippedHostNames`, `Certificate.DnsNames` | 100 each | `HostNameCount`, `SkippedHostNameCount`, `Certificate.DnsNameCount` |
+| `GET /cache` | `endpoints` | 100 | `endpointCount` |
+| `POST /config/validate` | `errors`, `warnings` | 1000 each | `errorCount`, `warningCount` (and `truncated`) |
+| `POST /config/validate`, `DuplicateOriginAddress` warning | `origins` | 100 | `originCount` |
+| `GET /history/timeseries` | `buckets` | 1000 (a wider range is rejected with `400`) | - |
+
+`GET /settings` and the `PUT /settings` response leave out the entity lists (`Endpoints`, `Origins`,
+`TcpEndpoints`, `BlockedHeaders`); read them from their collection routes (see [Settings](#get-settings)).
 
 ---
 
@@ -770,6 +787,7 @@ credential or a user who is not an administrator (POST only), `404` when no orig
   "AffinityPinsUntilUtc": "2026-12-07T10:15:30.0000000Z",
   "Idle": false,
   "Followers": [ "backend-api-1-grpc" ],
+  "FollowerCount": 1,
   "Instances": null
 }
 ```
@@ -1305,7 +1323,9 @@ POST /_sb/v1.0/tcp-endpoints/status/enumerate
 ```
 
 The connections each TCP endpoint has open on this instance. Accepts the [enumeration parameters](#enumeration);
-`search` matches Identifier, Name, and Listener, and the Created orderings sort by Identifier.
+`search` matches Identifier, Name, and Listener, and the orderings are those of `GET /tcp-endpoints`. Paging,
+search, and ordering run in the database, as for `GET /tcp-endpoints`; only the page is joined with this
+instance's connection counts.
 
 **Response:** [EnumerationResult](#response) of [TcpEndpointStatus](#tcpendpointstatus)
 
@@ -1429,6 +1449,9 @@ metadata arrays.
 The unbounded configuration lists `Endpoints`, `Origins`, and `BlockedHeaders` are not included (since
 v6.0.0); read them page by page from `GET /endpoints`, `GET /origins`, and `GET /headers` (see
 [Enumeration](#enumeration)). `TcpEndpoints` (v7) is not included either; read it from `GET /tcp-endpoints`.
+Each of those routes reports `TotalRecords`, and endpoints report `Source` (`SettingsFile` or `Database`). The
+lists that stay are bounded: `ErrorResponses` holds at most 200 templates (one per status code), and the CORS and
+forwarding lists have the maximums in [Embedded list limits](#embedded-list-limits).
 The metadata arrays are:
 
 - `restartRequiredSettings` — dotted paths that only take effect after a restart
@@ -1538,12 +1561,13 @@ persisted but take effect only after a restart. `Listeners`, `Webserver`, and `S
 the body includes them. A masked secret value (`"********"`) is
 treated as "unchanged". The configuration-file `BlockedHeaders` list is replaced only when the body includes
 a `BlockedHeaders` member, so sending back a `GET /settings` response (which omits it) leaves it unchanged.
+`Endpoints`, `Origins`, and `TcpEndpoints` in the body are ignored; they change only through their own routes.
 
 Returns `400` with `Invalid settings: ...` when the listeners or the management listener are invalid (the
 listener codes under [Configuration Validation](#configuration-validation)), when `Forwarding.TrustedProxies`
 contains an invalid address or has more than 256 entries, a `Cors` list has more than 128 entries,
 the global `Cors` policy is invalid (for example `*` with `AllowCredentials`), or `ErrorResponses` repeats a
-status code or uses an unknown template variable. Nothing is applied in that case.
+status code, has more than 200 entries, or uses an unknown template variable. Nothing is applied in that case.
 
 ---
 
@@ -1569,6 +1593,7 @@ GET /_sb/v1.0/cache
   "stale": 4,
   "bypasses": 30,
   "stores": 90,
+  "endpointCount": 1,
   "endpoints": [ "catalog" ]
 }
 ```
@@ -1578,7 +1603,8 @@ GET /_sb/v1.0/cache
 `store` is `memory`, `pepperx`, or `redis`. `entries` counts keys (each URL has one small vary record besides
 its entries) and `bytes` their size; both are omitted for the PepperX store, whose counts would include
 expired objects, and for the Redis store, whose database can hold other keys. The request counts are since
-startup, for this instance. `endpoints` lists the endpoints with caching enabled.
+startup, for this instance. `endpoints` lists the endpoints with caching enabled, in configuration order, at
+most 100; `endpointCount` is the full count.
 
 #### Purge Cached Responses
 
@@ -1630,12 +1656,15 @@ GET /_sb/v1.0/acme
   "Enabled": true,
   "DirectoryUrl": "https://acme-v02.api.letsencrypt.org/directory",
   "HostNames": [ "api.example.com", "www.example.com" ],
+  "HostNameCount": 2,
   "SkippedHostNames": [ "*.example.com" ],
+  "SkippedHostNameCount": 1,
   "RenewBeforeDays": 30,
   "Certificate": {
     "Subject": "CN=api.example.com",
     "Issuer": "CN=E6, O=Let's Encrypt, C=US",
     "DnsNames": [ "api.example.com", "www.example.com" ],
+    "DnsNameCount": 2,
     "NotBeforeUtc": "2026-12-01T08:12:40Z",
     "NotAfterUtc": "2027-03-01T08:12:39Z",
     "Thumbprint": "4F1C...",
@@ -1655,7 +1684,8 @@ GET /_sb/v1.0/acme
 
 `HostNames` are the names being certified (the configured `HostNames` plus endpoint host names when
 `IncludeEndpointHosts` is on); `SkippedHostNames` are configured names HTTP-01 cannot validate (wildcards, IP
-addresses, single-label names such as `localhost`, malformed names). `Placeholder` is `true` for the temporary self-signed certificate served before
+addresses, single-label names such as `localhost`, malformed names). Each list is sorted and holds at most 100
+names; `HostNameCount`, `SkippedHostNameCount`, and `Certificate.DnsNameCount` are the full counts. `Placeholder` is `true` for the temporary self-signed certificate served before
 the first issuance. `LastError` is present when the last attempt failed; the previous certificate keeps
 being served. `Renewals` and `Failures` count this instance's attempts since startup. With automatic TLS off
 the response is only `Enabled: false`, `DirectoryUrl`, and `RenewBeforeDays`.
@@ -1700,14 +1730,22 @@ Validates the current configuration, or a proposed one supplied in the request b
 ```json
 {
   "valid": false,
+  "errorCount": 3,
+  "warningCount": 1,
+  "truncated": false,
   "errors": [
     { "code": "OriginNotFound", "message": "...", "endpoint": "e1", "origin": "missing" },
     { "code": "InvalidEndpointPolicy", "message": "Endpoint 'e1': IP filter entry '10.0.0.0/33' is not a valid address or CIDR range.", "endpoint": "e1" },
     { "code": "InvalidOriginPolicy", "message": "Origin 'o1': Health check ExpectedStatusCodes is not valid: ...", "origin": "o1" }
   ],
-  "warnings": [ { "code": "DuplicateOriginAddress", "message": "...", "address": "localhost:8001", "origins": ["a", "b"] } ]
+  "warnings": [ { "code": "DuplicateOriginAddress", "message": "...", "address": "localhost:8001", "originCount": 2, "origins": ["a", "b"] } ]
 }
 ```
+
+`errors` and `warnings` each hold at most 1000 entries (the largest page size). `errorCount` and `warningCount`
+are the full counts, and `truncated` is true when either list holds fewer entries than were found; `valid`
+depends on `errorCount`. A `DuplicateOriginAddress` warning lists at most 100 `origins` (its message names the
+rest by count); `originCount` is the full count.
 
 | Code | Kind | Meaning |
 |------|------|---------|
@@ -1913,7 +1951,8 @@ Switchboard instance's own.
 | `TcpConnections` | integer (int64) | Open TCP connections relayed by the TCP proxy over the same origins |
 | `AffinityPinsUntilUtc` | datetime | Until when requests already pinned by a learned entry or the affinity cookie may still reach the draining origin: `DrainStartedUtc` plus the largest `Affinity.DrainTimeoutMs` of the endpoints using it (or an origin that drains with it) with learned or cookie affinity. Null when not draining or no such endpoint |
 | `Idle` | boolean | True when `InFlightRequests` and `TcpConnections` are both 0 and `AffinityPinsUntilUtc` is null or has passed |
-| `Followers` | array of string | Origins that drain with this one (`HealthFrom` followers), in ordinal order |
+| `Followers` | array of string | Origins that drain with this one (`HealthFrom` followers), in ordinal order, at most 100 |
+| `FollowerCount` | integer | Number of origins that drain with this one, including any left out of `Followers` |
 | `Instances` | array | For an origin expanded from DNS, an `OriginDrainStatus` per instance; null otherwise |
 
 ---

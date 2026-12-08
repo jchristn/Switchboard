@@ -91,6 +91,11 @@ namespace Switchboard.Core.Policies
         /// </summary>
         public const int MaxListeners = 64;
 
+        /// <summary>
+        /// Maximum entries in <c>ErrorResponses</c>: one template per status code from 400 to 599.
+        /// </summary>
+        public const int MaxErrorResponses = 200;
+
         #endregion
 
         #region Public-Methods
@@ -334,6 +339,7 @@ namespace Switchboard.Core.Policies
 
             if (errorResponses != null)
             {
+                CheckCount(errors, "ErrorResponses", errorResponses.Count(), MaxErrorResponses);
                 HashSet<int> seen = new HashSet<int>();
                 foreach (ErrorResponseTemplate t in errorResponses)
                 {
