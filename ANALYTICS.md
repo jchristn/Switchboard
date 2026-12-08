@@ -123,7 +123,7 @@ is 0). A gRPC call's status class follows its HTTP status; its `grpc-status` is 
 | `IpFilter` | Refused by the endpoint IP filter (403) |
 | `Maintenance` | The endpoint is in maintenance |
 | `Blocked` | `BlockHttp10` (505) or a WebSocket upgrade over HTTP/2 (400) |
-| `Cors` | A CORS rejection |
+| `Cors` | A CORS rejection: a preflight from an `Origin` the enabled policy does not allow (answered 204 without CORS headers), or a request from such an `Origin` whose response went out without CORS headers (unless Switchboard refused it for another reason, which keeps that source) |
 | `AuthFailed` | Built-in or callback authentication failed (401) |
 | `RateLimited` | The endpoint rate limit or the origin concurrency threshold (429) |
 | `TooLarge` | The request body exceeded `MaxRequestBodySize` (413) |
@@ -163,8 +163,9 @@ to a second origin and then connected is recorded once, with the origin that ser
 - Management listener traffic. It has its own [management history](#management-history) and is never mixed into
   the gateway charts.
 - Gateway paths matching `Analytics.ExcludePaths` (default empty).
-- CORS preflight `OPTIONS` requests answered by Switchboard. They are counted only in the `CorsPreflights`
-  counter. An `OPTIONS` request proxied to an origin is recorded.
+- CORS preflight `OPTIONS` requests answered by Switchboard from an allowed `Origin`. They are counted only in the
+  `CorsPreflights` counter. A rejected preflight is counted there and also recorded with `Source: Cors`. An
+  `OPTIONS` request proxied to an origin is recorded.
 - Health checks Switchboard sends to origins. They are counted in `HealthChecks` and `HealthCheckFailures`, not as
   traffic.
 - Cache refreshes Switchboard sends on its own (stale-while-revalidate). The client's request, served from the
@@ -411,7 +412,8 @@ the open bucket of every tier as last, minimum, maximum, sum, and count. Nothing
   `Level`: a reading of the current value.
 - A 0 or 1 gauge's `Average` is the share of samples in that state, which draws an origin health timeline.
 - An `Origin*` state gauge reads `OriginHealthy` 1 when the origin is healthy and none of ejected or draining;
-  exactly one of the four is 1 at each sample.
+  exactly one of the four is 1 at each sample. Before an origin's first completed health check its state is
+  unknown, so none of the four is read (a gap) unless it is draining or ejected.
 - `certificate` is the first DNS name of a certificate Switchboard holds (ACME or a listener's PFX).
 - A point with `SampleCount: 0` had no reading in that bucket. That is a gap, not a zero, and its value fields
   are null.

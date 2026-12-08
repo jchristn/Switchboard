@@ -15,6 +15,7 @@ namespace Test.Shared
     using Switchboard.Core.Analytics;
     using Switchboard.Core.Models;
     using Switchboard.Core.Models.Analytics;
+    using Switchboard.Core.Policies;
     using Switchboard.Core.Settings;
     using Test.Shared.Harness;
     using Touchstone.Core;
@@ -426,6 +427,25 @@ namespace Test.Shared
                     AnalyticsSeriesResponse empty = await r.Query.SeriesAsync(Parse(AnalyticsViewEnum.Series, "range=hour")).ConfigureAwait(false);
                     Check.Equal(0L, empty.Totals.Count, "nothing stored or unflushed");
                     Check.Equal(0, empty.Instances.Count, "no instances");
+                }),
+
+                HttpCase(s, "CorsRejectionSource", "A rejected CORS preflight and a simple request from a disallowed Origin are recorded with source Cors; an allowed preflight is not recorded", async h =>
+                {
+                    h.Settings.Endpoints[0].Cors = new CorsPolicy { Enabled = true, AllowedOrigins = new List<string> { "https://app.example.com" } };
+                    V6IntKit.Status(204, await V6IntKit.SendAsync(h, HttpMethod.Options, "/api/users", null, null, "Origin", "https://app.example.com", "Access-Control-Request-Method", "GET").ConfigureAwait(false), "allowed preflight");
+                    V6IntKit.Status(204, await V6IntKit.SendAsync(h, HttpMethod.Options, "/api/users", null, null, "Origin", "https://evil.example", "Access-Control-Request-Method", "GET").ConfigureAwait(false), "rejected preflight");
+                    V6IntKit.Status(200, await V6IntKit.GetAsync(h, "/api/users", "Origin", "https://evil.example").ConfigureAwait(false), "simple request from a disallowed Origin");
+                    V6IntKit.Status(200, await V6IntKit.GetAsync(h, "/api/users", "Origin", "https://app.example.com").ConfigureAwait(false), "allowed simple request");
+                    V6IntKit.Status(200, await V6IntKit.GetAsync(h, "/api/users").ConfigureAwait(false), "no Origin");
+                    Check.True(await h.Daemon!.AnalyticsFlush.FlushAsync().ConfigureAwait(false), "flushed");
+
+                    JsonNode breakdown = await OkJson(h, "/analytics/breakdown?range=hour&groupBy=source").ConfigureAwait(false);
+                    JsonArray rows = breakdown["Rows"]!.AsArray();
+                    Check.Equal(4L, rows.Sum(row => (long)row!["Count"]!), "the allowed preflight is not recorded");
+                    Check.Equal(2L, (long)rows.Single(row => (string?)row!["Value"] == "Cors")!["Count"]!, "rejected preflight and disallowed simple request");
+                    Check.Equal(2L, (long)rows.Single(row => (string?)row!["Value"] == "Origin")!["Count"]!, "allowed and no-Origin requests");
+                    JsonNode cors = await OkJson(h, "/analytics/breakdown?range=hour&groupBy=endpoint&source=Cors").ConfigureAwait(false);
+                    Check.Equal("test-endpoint", (string?)cors["Rows"]![0]!["Value"], "recorded against the endpoint");
                 }),
 
                 HttpCase(s, "RoutesOverHttp", "Every route answers 200 with the contract's field names and enum strings", async h =>

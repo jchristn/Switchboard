@@ -314,6 +314,10 @@
             string path = ctx.Request.Url.RawWithoutQuery;
 
             RequestFacts facts = BuildFacts(ctx, Guid.NewGuid(), listener);
+            facts.AnalyticsMarks.StartTicks = Stopwatch.GetTimestamp();
+            facts.AnalyticsMarks.BytesOut = -1;
+            facts.AnalyticsMarks.BytesIn = -1;
+            facts.AnalyticsMarks.GrpcStatus = -1;
             NameValueCollection headers = ctx.Request.Headers;
 
             if (CorsEvaluator.IsPreflight("OPTIONS", headers))
@@ -345,6 +349,9 @@
                     ctx.Response.StatusCode = 204;
                     ctx.Response.Headers = preflight;
                     await ctx.Response.Send().ConfigureAwait(false);
+
+                    // An allowed preflight is counted only in CorsPreflights; a rejected one is recorded with source Cors.
+                    if (!allowed) RecordAnalytics(ctx, facts, target?.Endpoint);
                     return;
                 }
             }
@@ -1315,6 +1322,7 @@
                 && !String.IsNullOrEmpty(requestOrigin))
             {
                 SwitchboardTelemetry.RecordCorsRejection(endpoint?.Identifier ?? "none");
+                if (facts != null) facts.AnalyticsMarks.CorsRejected = true;
             }
 
             if (state?.RateLimit != null) AddRateLimitHeaders(headers, state.RateLimit);
@@ -2780,6 +2788,11 @@
                 Switchboard.Core.Models.Analytics.ResponseSourceEnum source = m.Source
                     ?? (m.Origin != null ? Switchboard.Core.Models.Analytics.ResponseSourceEnum.Origin : Switchboard.Core.Models.Analytics.ResponseSourceEnum.NoOrigin);
                 bool fromOrigin = source == Switchboard.Core.Models.Analytics.ResponseSourceEnum.Origin;
+                // A response sent without CORS headers to a disallowed Origin is a CORS rejection, unless Switchboard
+                // refused the request for another reason first (that source is kept).
+                if (m.CorsRejected
+                    && (fromOrigin || source == Switchboard.Core.Models.Analytics.ResponseSourceEnum.Cache))
+                    source = Switchboard.Core.Models.Analytics.ResponseSourceEnum.Cors;
 
                 Switchboard.Core.Analytics.AnalyticsSeriesKey key = new Switchboard.Core.Analytics.AnalyticsSeriesKey(
                     facts.ListenerId,

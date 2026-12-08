@@ -210,6 +210,7 @@ namespace Switchboard.Core.Analytics
                 bool draining = origin.IsDraining;
                 bool anyHealthy = false;
                 bool allEjected = members.Count > 0;
+                bool anyChecked = false;
                 long active = 0;
                 long pending = 0;
                 long tcp = 0;
@@ -222,6 +223,7 @@ namespace Switchboard.Core.Analytics
                     {
                         ejected = owner.EjectedUntilUtc.HasValue && owner.EjectedUntilUtc.Value > now;
                         healthy = owner.Healthy;
+                        if (owner.FirstCheckUtc.HasValue) anyChecked = true;
                     }
                     if (!ejected && healthy) anyHealthy = true;
                     if (!ejected) allEjected = false;
@@ -240,10 +242,15 @@ namespace Switchboard.Core.Analytics
                 else if (anyHealthy) stateHealthy = 1;
                 else stateUnhealthy = 1;
 
-                readings.Add(new AnalyticsGaugeReading(AnalyticsGaugeNames.OriginHealthy, stateHealthy, origin: id));
-                readings.Add(new AnalyticsGaugeReading(AnalyticsGaugeNames.OriginUnhealthy, stateUnhealthy, origin: id));
-                readings.Add(new AnalyticsGaugeReading(AnalyticsGaugeNames.OriginEjected, stateEjected, origin: id));
-                readings.Add(new AnalyticsGaugeReading(AnalyticsGaugeNames.OriginDraining, stateDraining, origin: id));
+                // Before its first completed health check an origin's state is unknown, not unhealthy: no state
+                // reading, so the bucket is a gap. Draining and ejection are known without a check.
+                if (anyChecked || stateDraining == 1 || stateEjected == 1)
+                {
+                    readings.Add(new AnalyticsGaugeReading(AnalyticsGaugeNames.OriginHealthy, stateHealthy, origin: id));
+                    readings.Add(new AnalyticsGaugeReading(AnalyticsGaugeNames.OriginUnhealthy, stateUnhealthy, origin: id));
+                    readings.Add(new AnalyticsGaugeReading(AnalyticsGaugeNames.OriginEjected, stateEjected, origin: id));
+                    readings.Add(new AnalyticsGaugeReading(AnalyticsGaugeNames.OriginDraining, stateDraining, origin: id));
+                }
                 readings.Add(new AnalyticsGaugeReading(AnalyticsGaugeNames.OriginActiveRequests, active, origin: id));
                 readings.Add(new AnalyticsGaugeReading(AnalyticsGaugeNames.OriginPendingRequests, pending, origin: id));
                 readings.Add(new AnalyticsGaugeReading(AnalyticsGaugeNames.OriginTcpConnections, tcp, origin: id));

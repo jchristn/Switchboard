@@ -61,6 +61,13 @@ namespace Switchboard.Core.Analytics
         /// </summary>
         internal long OriginQueueMicros;
 
+        /// <summary>
+        /// The request carried an <c>Origin</c> the enabled CORS policy does not allow, so the response went out without
+        /// CORS headers and a browser will not hand it to the page; recorded with source <c>Cors</c> unless Switchboard
+        /// refused the request for another reason.
+        /// </summary>
+        internal bool CorsRejected;
+
         #endregion
     }
 }
