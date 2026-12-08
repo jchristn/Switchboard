@@ -1,12 +1,14 @@
 #
 # PepperX high availability behind Switchboard v7 (V7_PLAN.md R3; PepperX HA_PLAN.md H-07).
 #
-# Two PepperX nodes in Durable mode (shared PostgreSQL and a shared extent volume), one Switchboard in
-# front of every PepperX surface on PepperX's own port layout, and the telemetry stack. Clients keep their
-# ports and only change the host name: REST 8000, S3 8001, WebSockets 8002, MCP over HTTP 8003, MCP over TCP
-# 8004, RESP 6379. The management API is on 9000. The nodes publish no ports; reach them through Switchboard.
+# PepperX nodes in Durable mode (one scalable service, two replicas by default, shared PostgreSQL and a shared
+# extent volume), one Switchboard in front of every PepperX surface on PepperX's own port layout, and the
+# telemetry stack. Clients keep their ports and only change the host name: REST 8000, S3 8001, WebSockets 8002,
+# MCP over HTTP 8003, MCP over TCP 8004, RESP 6379. The management API is on 9000. The nodes publish no ports;
+# reach them through Switchboard.
 #
 #   cd Docker/pepperx-ha && docker compose up -d
+#   docker compose up -d --scale node=3            # a third node; sb.json does not change
 #
 # Every published port, the images, and the container name prefix come from variables with the defaults below.
 # See README.md for the variables, the smoke tests, and a rolling restart.
@@ -41,39 +43,20 @@ services:
     restart: unless-stopped
 
   #
-  # PepperX nodes (Durable mode). Both read the same settings file and mount the same extent volume, so any
-  # node can serve any object. Service names are the host names Switchboard's origins use.
+  # PepperX nodes (Durable mode): one scalable service. Every replica reads the same settings file and mounts the
+  # same extent volume, so any node can serve any object; each generates its own cluster node ID at startup and
+  # registers it in the database, so no per-node settings are needed. The compose DNS name "node" resolves to
+  # every replica's address, and Switchboard's origins expand it (Connection.ExpandAddresses) into one instance
+  # per node. Add a node with "docker compose up -d --scale node=3"; Switchboard picks it up within
+  # DnsRefreshSeconds (5) and its health checks, with no configuration change.
   #
 
-  pepperx-node1:
-    container_name: '${PEPPERX_HA_PREFIX:-pepperx-ha}-node1'
+  node:
     image: '${PEPPERX_SERVER_IMAGE:-jchristn77/pepperx-server}:${PEPPERX_VERSION:-v0.2.0}'
+    deploy:
+      replicas: ${PEPPERX_HA_NODES:-2}
     depends_on:
       postgres:
-        condition: service_healthy
-    environment:
-      PEPPERX_TELEMETRY_ENABLED: "true"
-      PEPPERX_TELEMETRY_OTLP_ENDPOINT: "http://otel-collector:4317"
-      PEPPERX_TELEMETRY_OTLP_PROTOCOL: "grpc"
-    volumes:
-      - ./pepperx/pepperx.json:/app/pepperx.json:ro
-      - extent-data:/app/data/extents
-    healthcheck:
-      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8000/v1.0/api/health"]
-      interval: 5s
-      timeout: 5s
-      start_period: 20s
-      retries: 2
-    restart: unless-stopped
-
-  pepperx-node2:
-    container_name: '${PEPPERX_HA_PREFIX:-pepperx-ha}-node2'
-    image: '${PEPPERX_SERVER_IMAGE:-jchristn77/pepperx-server}:${PEPPERX_VERSION:-v0.2.0}'
-    depends_on:
-      postgres:
-        condition: service_healthy
-      pepperx-node1:
-        # Only so one node creates the schema before the other starts.
         condition: service_healthy
     environment:
       PEPPERX_TELEMETRY_ENABLED: "true"
@@ -137,7 +120,7 @@ services:
     restart: unless-stopped
 
   #
-  # Telemetry (Docker/telemetry): Switchboard and both PepperX nodes push OTLP to the collector, which feeds
+  # Telemetry (Docker/telemetry): Switchboard and every PepperX node push OTLP to the collector, which feeds
   # Prometheus, Tempo, and Loki. Grafana has the Switchboard and PepperX dashboard folders.
   #
 

@@ -2286,7 +2286,7 @@ Switchboard instance's own.
 | `TcpConnections` | integer (int64) | Open TCP connections relayed by the TCP proxy over the same origins |
 | `AffinityPinsUntilUtc` | datetime | Until when requests already pinned by a learned entry or the affinity cookie may still reach the draining origin: `DrainStartedUtc` plus the largest `Affinity.DrainTimeoutMs` of the endpoints using it (or an origin that drains with it) with learned or cookie affinity. Null when not draining or no such endpoint |
 | `Idle` | boolean | True when `InFlightRequests` and `TcpConnections` are both 0 and `AffinityPinsUntilUtc` is null or has passed |
-| `Followers` | array of string | Origins that drain with this one (`HealthFrom` followers), in ordinal order, at most 100 |
+| `Followers` | array of string | Origins that drain with this one (`HealthFrom` followers), in ordinal order, at most 100. For an instance expanded from DNS, the follower instances paired with it by address |
 | `FollowerCount` | integer | Number of origins that drain with this one, including any left out of `Followers` |
 | `Instances` | array | For an origin expanded from DNS, an `OriginDrainStatus` per instance, ordered by identifier, at most 100; null otherwise |
 | `InstanceCount` | integer | For an origin expanded from DNS, the number of instances, including any left out of `Instances` (`InFlightRequests` and `TcpConnections` cover them all); 0 otherwise |

@@ -354,10 +354,14 @@ Each change is described in full, with the startup error or symptom and the fix,
   injectable `IOriginAddressResolver`; `OriginHttpClientCache.PinAddress` and `Remove`.
 - **Tests.** `V7Unit_Drain`, `V7Int_Drain`, `V7Unit_DnsExpansion`, and `V7Int_DnsExpansion` (skipped where `::1`
   cannot be bound).
-- **PepperX high availability stack.** `Docker/pepperx-ha/`: two PepperX nodes in Durable mode behind one
+- **PepperX high availability stack.** `Docker/pepperx-ha/`: PepperX nodes in Durable mode behind one
   Switchboard on PepperX's own ports (REST 8000, S3 8001, WebSockets 8002, MCP over HTTP 8003, MCP over TCP 8004,
   RESP 6379), shared PostgreSQL, and the telemetry stack, with `sb.json`, the PepperX smoke tests
-  (`smoke/smoke.py`), and `rolling-restart.sh` (R3).
+  (`smoke/smoke.py`), and `rolling-restart.sh` (R3). The nodes are one scalable compose service (`node`, two
+  replicas by default); every origin names the host `node` with `Connection.ExpandAddresses` and
+  `DnsRefreshSeconds` 5, and the five non-REST origins follow `pepperx-rest` by address (`HealthFrom`), so
+  `docker compose up -d --scale node=3` adds the third node to every surface with no Switchboard change (D1).
+  `rolling-restart.sh` drains each node's instance (`pepperx-rest@<address>`).
 
 #### Passive ejection: early return and backoff
 
@@ -1024,6 +1028,10 @@ limits); the new count fields are additions, and a client that reads only the li
   identifier that names no origin is `404` (it was `400`). The same script could also put an origin back in
   rotation before it was up: after a fast restart, `IsHealthy` still described the old process until the next
   check. It now waits for a passing check made after the restart (`LastCheckUtc`).
+- The drain status of an instance expanded from DNS (`GET`/`POST /origins/{origin@address}/drain`) counted the
+  connections of the follower instances paired with it by address in `TcpConnections` and `Idle`, but listed none
+  of them in `Followers` (found by the D1 scale run, PepperX behind v7). `Followers` and `FollowerCount` now list
+  the paired instances; an origin's status still lists origin-level followers only.
 - PostgreSQL, found by the provider matrix runs: request history records read back with a random `GUID` on every read
   (it now mirrors `RequestId`, as on SQLite, so the GET and POST enumerate routes return the same page), and
   history timestamps read back without a UTC kind. The driver also pins its session time zone to UTC (unless

@@ -82,10 +82,10 @@
   },
   "Origins": [
     {
-      "Identifier": "pepperx1-rest",
-      "Name": "PepperX node 1 REST",
+      "Identifier": "pepperx-rest",
+      "Name": "PepperX REST",
       "Type": "Http",
-      "Hostname": "pepperx-node1",
+      "Hostname": "node",
       "Port": 8000,
       "HealthCheckMethod": "GET",
       "HealthCheckUrl": "/v1.0/api/health",
@@ -93,160 +93,94 @@
       "UnhealthyThreshold": 2,
       "HealthyThreshold": 2,
       "Labels": {
-        "node": "node1",
         "surface": "rest"
       },
       "MaxParallelRequests": 256,
-      "RateLimitRequestsThreshold": 1024
+      "RateLimitRequestsThreshold": 1024,
+      "Connection": {
+        "DnsRefreshSeconds": 5,
+        "ExpandAddresses": true
+      }
     },
     {
-      "Identifier": "pepperx1-s3",
-      "Name": "PepperX node 1 S3",
+      "Identifier": "pepperx-s3",
+      "Name": "PepperX S3",
       "Type": "Http",
-      "Hostname": "pepperx-node1",
+      "Hostname": "node",
       "Port": 8001,
-      "HealthFrom": "pepperx1-rest",
+      "HealthFrom": "pepperx-rest",
       "Labels": {
-        "node": "node1",
         "surface": "s3"
       },
       "MaxParallelRequests": 256,
-      "RateLimitRequestsThreshold": 1024
+      "RateLimitRequestsThreshold": 1024,
+      "Connection": {
+        "DnsRefreshSeconds": 5,
+        "ExpandAddresses": true
+      }
     },
     {
-      "Identifier": "pepperx1-ws",
-      "Name": "PepperX node 1 WebSockets",
+      "Identifier": "pepperx-ws",
+      "Name": "PepperX WebSockets",
       "Type": "Http",
-      "Hostname": "pepperx-node1",
+      "Hostname": "node",
       "Port": 8002,
-      "HealthFrom": "pepperx1-rest",
+      "HealthFrom": "pepperx-rest",
       "Labels": {
-        "node": "node1",
         "surface": "ws"
       },
       "MaxParallelRequests": 256,
-      "RateLimitRequestsThreshold": 1024
+      "RateLimitRequestsThreshold": 1024,
+      "Connection": {
+        "DnsRefreshSeconds": 5,
+        "ExpandAddresses": true
+      }
     },
     {
-      "Identifier": "pepperx1-mcp",
-      "Name": "PepperX node 1 MCP over HTTP",
+      "Identifier": "pepperx-mcp",
+      "Name": "PepperX MCP over HTTP",
       "Type": "Http",
-      "Hostname": "pepperx-node1",
+      "Hostname": "node",
       "Port": 8003,
-      "HealthFrom": "pepperx1-rest",
+      "HealthFrom": "pepperx-rest",
       "Labels": {
-        "node": "node1",
         "surface": "mcp"
       },
       "MaxParallelRequests": 256,
-      "RateLimitRequestsThreshold": 1024
+      "RateLimitRequestsThreshold": 1024,
+      "Connection": {
+        "DnsRefreshSeconds": 5,
+        "ExpandAddresses": true
+      }
     },
     {
-      "Identifier": "pepperx1-mcp-tcp",
-      "Name": "PepperX node 1 MCP over TCP",
+      "Identifier": "pepperx-mcp-tcp",
+      "Name": "PepperX MCP over TCP",
       "Type": "Tcp",
-      "Hostname": "pepperx-node1",
+      "Hostname": "node",
       "Port": 8004,
-      "HealthFrom": "pepperx1-rest",
+      "HealthFrom": "pepperx-rest",
       "Labels": {
-        "node": "node1",
         "surface": "mcp_tcp"
+      },
+      "Connection": {
+        "DnsRefreshSeconds": 5,
+        "ExpandAddresses": true
       }
     },
     {
-      "Identifier": "pepperx1-resp",
-      "Name": "PepperX node 1 RESP",
+      "Identifier": "pepperx-resp",
+      "Name": "PepperX RESP",
       "Type": "Tcp",
-      "Hostname": "pepperx-node1",
+      "Hostname": "node",
       "Port": 6379,
-      "HealthFrom": "pepperx1-rest",
+      "HealthFrom": "pepperx-rest",
       "Labels": {
-        "node": "node1",
         "surface": "resp"
-      }
-    },
-    {
-      "Identifier": "pepperx2-rest",
-      "Name": "PepperX node 2 REST",
-      "Type": "Http",
-      "Hostname": "pepperx-node2",
-      "Port": 8000,
-      "HealthCheckMethod": "GET",
-      "HealthCheckUrl": "/v1.0/api/health",
-      "HealthCheckIntervalMs": 2000,
-      "UnhealthyThreshold": 2,
-      "HealthyThreshold": 2,
-      "Labels": {
-        "node": "node2",
-        "surface": "rest"
       },
-      "MaxParallelRequests": 256,
-      "RateLimitRequestsThreshold": 1024
-    },
-    {
-      "Identifier": "pepperx2-s3",
-      "Name": "PepperX node 2 S3",
-      "Type": "Http",
-      "Hostname": "pepperx-node2",
-      "Port": 8001,
-      "HealthFrom": "pepperx2-rest",
-      "Labels": {
-        "node": "node2",
-        "surface": "s3"
-      },
-      "MaxParallelRequests": 256,
-      "RateLimitRequestsThreshold": 1024
-    },
-    {
-      "Identifier": "pepperx2-ws",
-      "Name": "PepperX node 2 WebSockets",
-      "Type": "Http",
-      "Hostname": "pepperx-node2",
-      "Port": 8002,
-      "HealthFrom": "pepperx2-rest",
-      "Labels": {
-        "node": "node2",
-        "surface": "ws"
-      },
-      "MaxParallelRequests": 256,
-      "RateLimitRequestsThreshold": 1024
-    },
-    {
-      "Identifier": "pepperx2-mcp",
-      "Name": "PepperX node 2 MCP over HTTP",
-      "Type": "Http",
-      "Hostname": "pepperx-node2",
-      "Port": 8003,
-      "HealthFrom": "pepperx2-rest",
-      "Labels": {
-        "node": "node2",
-        "surface": "mcp"
-      },
-      "MaxParallelRequests": 256,
-      "RateLimitRequestsThreshold": 1024
-    },
-    {
-      "Identifier": "pepperx2-mcp-tcp",
-      "Name": "PepperX node 2 MCP over TCP",
-      "Type": "Tcp",
-      "Hostname": "pepperx-node2",
-      "Port": 8004,
-      "HealthFrom": "pepperx2-rest",
-      "Labels": {
-        "node": "node2",
-        "surface": "mcp_tcp"
-      }
-    },
-    {
-      "Identifier": "pepperx2-resp",
-      "Name": "PepperX node 2 RESP",
-      "Type": "Tcp",
-      "Hostname": "pepperx-node2",
-      "Port": 6379,
-      "HealthFrom": "pepperx2-rest",
-      "Labels": {
-        "node": "node2",
-        "surface": "resp"
+      "Connection": {
+        "DnsRefreshSeconds": 5,
+        "ExpandAddresses": true
       }
     }
   ],
@@ -277,8 +211,7 @@
         }
       },
       "OriginServers": [
-        "pepperx1-rest",
-        "pepperx2-rest"
+        "pepperx-rest"
       ],
       "LoadBalancing": "RoundRobin",
       "MaxRetries": 1,
@@ -313,8 +246,7 @@
         }
       },
       "OriginServers": [
-        "pepperx1-s3",
-        "pepperx2-s3"
+        "pepperx-s3"
       ],
       "LoadBalancing": "RoundRobin",
       "MaxRetries": 1,
@@ -337,8 +269,7 @@
         }
       },
       "OriginServers": [
-        "pepperx1-ws",
-        "pepperx2-ws"
+        "pepperx-ws"
       ],
       "LoadBalancing": "RoundRobin",
       "MaxRetries": 1
@@ -363,8 +294,7 @@
         }
       },
       "OriginServers": [
-        "pepperx1-mcp",
-        "pepperx2-mcp"
+        "pepperx-mcp"
       ],
       "LoadBalancing": "RoundRobin",
       "MaxRetries": 1,
@@ -382,8 +312,7 @@
       "Name": "PepperX RESP",
       "Listener": "resp",
       "OriginServers": [
-        "pepperx1-resp",
-        "pepperx2-resp"
+        "pepperx-resp"
       ],
       "LoadBalancing": "LeastConnections",
       "ConnectTimeoutMs": 5000,
@@ -396,8 +325,7 @@
       "Name": "PepperX MCP over TCP",
       "Listener": "mcp-tcp",
       "OriginServers": [
-        "pepperx1-mcp-tcp",
-        "pepperx2-mcp-tcp"
+        "pepperx-mcp-tcp"
       ],
       "LoadBalancing": "LeastConnections",
       "ConnectTimeoutMs": 5000,
