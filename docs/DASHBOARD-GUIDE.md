@@ -132,14 +132,17 @@ Every control has a hover tooltip that describes what it does, the values it acc
 
 ### Tables, Search, and Pickers
 
-Every list that comes from the server (origins, endpoints, routes, origin mappings, rewrites, users, credentials, blocked headers, and request history) is paged by the server. Only the current page is loaded. Above each table:
+Every list that comes from the server (origins, endpoints, routes, origin mappings, rewrites, users, credentials, blocked headers, listeners, and request history) is paged by the server. Only the current page is loaded. Above each table:
 
 - **Search** - Sent to the server, which searches the whole collection. Typing waits for a short pause before searching, and a new search starts at page 1
+- **Columns** - Choose which columns the table shows. Pinned columns (the identifier or name, and the row menu) always show. Some columns start hidden, such as **Max parallel** on Origin Servers. The choice is remembered per table in the browser; **Reset** goes back to the defaults
 - **Showing X-Y of Z** - Z is the server's total for the current search and filters
 - **Rows** - Page size, remembered per table in the browser (up to 1000)
 - **First**, **Previous**, page number box, **Next**, **Last**, and **Refresh**
 
 Columns that the server can sort by (name or identifier, and **Created**) have a sort button: click once for ascending, again for descending, and a third time to return to the server's default order. Other columns are not sortable.
+
+Each row has an action menu (the three dots at the end of the row) with the actions that apply to it: **View**, **Edit**, **View JSON**, **Duplicate**, and **Delete**, plus page-specific actions such as **Drain**. **Duplicate** opens the create form filled in from the row, without its identifier, so you can adjust it and save a new record. Clicking anywhere else on a row opens it for editing, or read-only where you cannot edit it or the record cannot be changed (listeners, request history, blocked headers, origin mappings). Deleting, detaching, and draining always ask for confirmation in a dialog first.
 
 Fields that pick an endpoint, origin, or user are searchable lookups. Type to search; at most 50 matches are listed, and if there are more the list says so and asks you to refine the search. A selected value shows its name, looked up by its identifier.
 
@@ -206,19 +209,21 @@ Manage your backend servers from this section.
 The table pages through the configured origin servers (see [Tables, Search, and Pickers](#tables-search-and-pickers)) and shows:
 - Identifier, name, hostname, and port
 - SSL status
+- Type, and the origin it takes its health from, if any
 - Health status with a short health-check history, refreshed every 15 seconds; click it for details
-- Max parallel requests
+- Max parallel requests (hidden by default; turn it on with **Columns**)
 - When the origin was created
 
 #### Adding or Editing an Origin
 
-1. Click **Add Origin**, or choose **Edit** from the row's action menu
+1. Click **Add Origin**, click the row (or choose **Edit** from its action menu), or choose **Duplicate** to start from a copy
 2. Fill in the connection fields:
    - **Identifier** - Unique name for this server (cannot be changed later)
    - **Name** - Display name
    - **Hostname** and **Port**
    - **Use SSL/TLS** - Enable for HTTPS connections
 3. Configure health checks:
+   - **Health from** - Optionally pick another origin whose health, ejection, and drain state this origin uses; it then runs no health check of its own. The picker searches the existing origins and leaves out this origin and origins that take their health from another one
    - **Health Check URL** - Endpoint to check (e.g., `/health`)
    - **Health Check Method** - HTTP method (HEAD, GET)
    - **Health Check Interval (ms)** - Milliseconds between checks
@@ -332,6 +337,8 @@ Attach backend servers to this endpoint.
    - **Priority** - Priority tier; lower tiers are backups
    - **Canary Header** and **Canary Value** - Requests with this header value go to this origin
 4. Click **Attach Origin**
+
+Each mapping's action menu has **View JSON** and, for administrators, **Detach**, which asks for confirmation. Clicking a mapping row shows its JSON. To change a mapping's weight or priority, detach it and attach it again.
 
 Requests are distributed across attached origins based on the load balancing mode.
 
@@ -474,6 +481,8 @@ Settings is one scrolling page. Each field is marked **Restart required** or **A
 
 Sections:
 
+- **Instance readiness** - The state of the instance serving this management API (**Ready**, **Drained**, **Starting**, or **Shutting down**), what its readiness probe `/_sb/ready` answers, and when that last changed. **Drain instance** makes `/_sb/ready` answer `503` on every listener so load balancers take the instance out of rotation, while it keeps serving the requests it receives; **Undrain instance** makes it ready again. Both ask for confirmation and need write access. The drain state is held in memory, so a restart makes the instance ready again
+- **Shutdown** - **Readiness grace (ms)** and **Drain timeout (ms)** (`Shutdown.ReadinessGraceMs` and `Shutdown.DrainTimeoutMs`). Applies live. With a grace period set, the section shows the minimum Docker Compose `stop_grace_period` and Kubernetes `terminationGracePeriodSeconds` (grace plus drain timeout)
 - **Management listener** - Hostname, port, SSL/TLS, and **Require client certificates (mutual TLS)** of the management API's own listener. All need a restart
 - **Gateway listeners** - Read-only list of the HTTP and TCP listeners (`Listeners` in `sb.json`: ID, type, address). Edit them in `sb.json` and restart
 - **Logging** - Minimum severity, console logging, colored output, log directory and filename
@@ -488,7 +497,7 @@ Sections:
 - **Session affinity** - **Affinity cookie secret**, used to sign affinity cookies. Set the same value on every instance. Empty generates a random secret at startup. **Generate** fills in a random value; **Clear stored secret** removes a stored value
 - **Blocked Headers** - A link to the [Blocked Headers](#blocked-headers) page, where the global list is managed
 
-Forwarding, CORS, Error responses, and the affinity cookie secret apply live.
+Shutdown, Forwarding, CORS, Error responses, and the affinity cookie secret apply live.
 
 ### API Explorer
 

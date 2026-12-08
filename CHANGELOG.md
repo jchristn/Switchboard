@@ -190,6 +190,24 @@ Work on `feature/v7.0`, not yet released. See `V7_PLAN.md`.
   (default 10000) to finish. `Listeners.ShutdownTimeoutMs` is deprecated: it is read as
   `Shutdown.DrainTimeoutMs` when that is not set, with a warning.
 
+#### Dashboard
+
+- **Shared data table.** Every list view (origins, endpoints, routes, origin mappings, rewrites, blocked headers,
+  users, credentials, listeners, request history) uses one server-paged table with the pager above it, a
+  **Columns** selector (pinned columns always show; the choice is remembered per table in the browser), and a row
+  menu. A row click opens Edit, or the read-only view where editing does not apply.
+- **Duplicate.** Origins, endpoints, rewrites, and routes have a **Duplicate** row action that opens the create
+  form filled in from the row. Routes gain **View JSON**; origin mappings get a row menu with **View JSON** and
+  **Detach**.
+- **Health from picker.** The origin form's **Health from** field picks an existing origin, leaving out the
+  origin itself and origins that take their health from another one.
+- **Instance readiness.** Settings shows the instance's readiness state with **Drain instance** and
+  **Undrain instance**, confirmed in the app's dialog, and a **Shutdown** section for `Shutdown.ReadinessGraceMs`
+  and `Shutdown.DrainTimeoutMs` with the matching `stop_grace_period` guidance.
+- **Visual QA.** `npm run qa:visual` captures every page at 1280, 768, and 390 px in light and dark themes
+  against mocked API responses, with automatic overflow checks (screenshots in `dashboard/qa/`, gitignored).
+- **Narrow screens.** The top bar no longer scrolls the page sideways at 390 px.
+
 ## Current Version
 
 v6.0.1
