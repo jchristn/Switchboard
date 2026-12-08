@@ -37,18 +37,18 @@ Version numbers are not changed by any item here.
 
 | ID | Item | Depends on | Status |
 |---|---|---|---|
-| F1 | Recorder: per-minute accumulators and histograms | | Not started |
-| F2 | Tiers, storage, retention, and cardinality limits | F1 | Not started |
+| F1 | Recorder: per-minute accumulators and histograms | | Done (a76ffb5); client-side setup timing needs a Watson hook |
+| F2 | Tiers, storage, retention, and cardinality limits | F1 | Done (a76ffb5) except F2.5 sizing |
 | F3 | Gauge sampler | F2 | Not started |
 | F4 | Analytics API: series, breakdown, histogram, gauges, catalog, reset | F2, F3 | Not started |
 | F5 | Live route | F1 | Not started |
 | F6 | Analytics page shell | F4 | Done (c798051) |
-| F7 | Several instances on one database | F2 | Not started |
+| F7 | Several instances on one database | F2 | Done (a76ffb5) |
 | F8 | Slow request store | F1 | Not started |
 | F9 | Settings, self-telemetry, overhead budget, and documentation | F1 to F8 | In progress: `ANALYTICS.md` contract merged (95f9338) |
 | F10 | Management API history tab | F6 | Done (fcd2603); page moves into Analytics with F6 |
-| F11 | TCP session history | F1 | In progress |
-| F12 | TCP telemetry additions | F11.2 | In progress |
+| F11 | TCP session history | F1 | Done (a76ffb5) |
+| F12 | TCP telemetry additions | F11.2 | Done (a76ffb5) |
 | F13 | Grafana dashboards reorganized by protocol | F12 | Not started |
 | AN-A | Surfaces, wave A (rank 1 to 22) | F1 to F6 | Not started |
 | AN-B | Surfaces, wave B (rank 23 to 50) | AN-A | Not started |
@@ -194,43 +194,47 @@ Status: Not started · Depends on: none
 
 Modeled on PepperX `AnalyticsRecorder`, `AnalyticsStripe`, `AnalyticsSeriesHandle`, and its log-linear histogram.
 
-- [ ] F1.1 A series key (instance, listener, protocol, client HTTP version, endpoint, origin, origin protocol,
+- [x] F1.1 A series key (instance, listener, protocol, client HTTP version, endpoint, origin, origin protocol,
       status class, response source) and a series handle resolved once per request or connection, so recording
       is interlocked adds on striped counters with no allocation in steady state.
-- [ ] F1.2 The latency histogram: log-linear over microseconds, 16 sub-buckets per power of two, capped near 38
+- [x] F1.2 The latency histogram: log-linear over microseconds, 16 sub-buckets per power of two, capped near 38
       hours, exact sum and maximum, mergeable by adding buckets (percentiles within 3.2%). Size histograms in
       power-of-two buckets from 0 to 2^40 bytes.
 - [ ] F1.6 Connection setup record points: the listener's accept and TLS handshake, the first request on a new
       connection, and the origin `ConnectCallback` (DNS, TCP connect, TLS) and pool wait, as in
       [Timings per protocol](#timings-per-protocol). A setup histogram is updated only when a connection opens.
-- [ ] F1.3 Record points in the gateway (HTTP, including Switchboard-generated responses with their reason), the
+- [x] F1.3 Record points in the gateway (HTTP, including Switchboard-generated responses with their reason), the
       WebSocket tunnel, the SSE relay, gRPC (status from trailers), and the TCP proxy (one record per connection at
       close). Classify the protocol as in [Protocols](#protocols).
-- [ ] F1.4 With `Analytics.Enable` off, recording is one volatile read and a return.
-- [ ] F1.5 Unit tests: series keys, histogram accuracy against exact percentiles, merge exactness, concurrent
+- [x] F1.4 With `Analytics.Enable` off, recording is one volatile read and a return.
+- [x] F1.5 Unit tests: series keys, histogram accuracy against exact percentiles, merge exactness, concurrent
       recording from many threads, zero allocation per record (BenchmarkDotNet or allocation counter).
 
 Log:
+
+- 2026-12-07: Done (v7-an-core, merged a76ffb5). Recorder, histograms and codec, record points for HTTP, cache, WebSocket, SSE, gRPC, TCP, origin and TCP setup timing; zero allocation and the Enable-off read tested. Gaps: `clientTls` and `clientFirstRequest` need an accept/handshake hook in Watson; origin TLS timed only on own-TLS clients; pool wait is the `MaxParallelRequests` wait; `PeakConcurrent` not yet; most catalog counters not yet wired; status code, host, and client sketches not yet stored.
 
 ### F2. Tiers, storage, retention, and cardinality limits
 
 Status: Not started · Depends on: F1
 
-- [ ] F2.1 Four tiers aligned to UTC: 1, 15, 60, and 360 minutes, each fed at flush time so a minute and its hour
+- [x] F2.1 Four tiers aligned to UTC: 1, 15, 60, and 360 minutes, each fed at flush time so a minute and its hour
       never disagree. A flusher drains the recorder every `Analytics.FlushIntervalSeconds` (default 15).
-- [ ] F2.2 Tables in both drivers, typed columns, guarded idempotent migrations: `analytics_rollups` (one row per
+- [x] F2.2 Tables in both drivers, typed columns, guarded idempotent migrations: `analytics_rollups` (one row per
       tier, bucket, instance, and series, with counts, byte sums, and histograms as compact binary or arrays),
       `analytics_samples` (gauges), `analytics_slow_requests` (F8). Indexes on tier, bucket start, and each filter
       dimension. One write transaction per flush.
-- [ ] F2.3 Retention per tier (AQ5) enforced by a janitor; the open bucket is read back on start so a restart
+- [x] F2.3 Retention per tier (AQ5) enforced by a janitor; the open bucket is read back on start so a restart
       neither drops nor double counts.
-- [ ] F2.4 Cardinality: `Analytics.MaxSeries` (default 2000); series past it fold into `(other)` per dimension, and
+- [x] F2.4 Cardinality: `Analytics.MaxSeries` (default 2000); series past it fold into `(other)` per dimension, and
       the catalog reports how many did. DNS instances always roll up to their origin.
 - [ ] F2.5 Storage sizing documented for SQLite and PostgreSQL at 50, 200, and 2000 active series, measured.
-- [ ] F2.6 Tests on both providers: flush, tier alignment, retention pruning, restart mid-bucket, overflow to
+- [x] F2.6 Tests on both providers: flush, tier alignment, retention pruning, restart mid-bucket, overflow to
       `(other)`.
 
 Log:
+
+- 2026-12-07: Done (v7-an-core, merged a76ffb5). Four tiers, one transaction per flush, restart read-back, janitor, MaxSeries overflow; tables `analytics_rollups`, `analytics_setup_rollups`, `analytics_counters`, `analytics_dimension_counts`, `analytics_instances`; tested on both providers. F2.5 sizing open.
 
 ### F3. Gauge sampler
 
@@ -317,15 +321,17 @@ Log:
 
 Status: Not started · Depends on: F2
 
-- [ ] F7.1 Every instance writes only its own rows; queries merge them, so a p99 is the p99 of every request on
+- [x] F7.1 Every instance writes only its own rows; queries merge them, so a p99 is the p99 of every request on
       every instance.
-- [ ] F7.2 `instance` filter and `groupBy=instance`; each response lists the instances that contributed, with last
+- [x] F7.2 `instance` filter and `groupBy=instance`; each response lists the instances that contributed, with last
       flush and whether they are alive (from the shared state store when configured, otherwise from the last flush).
-- [ ] F7.3 Instance-wide gauges that would double count (origin state, certificate expiry) are sampled by one
+- [x] F7.3 Instance-wide gauges that would double count (origin state, certificate expiry) are sampled by one
       instance at a time, chosen as the live instance with the lowest identifier.
-- [ ] F7.4 Tests with two instances on one SQLite file and one PostgreSQL database.
+- [x] F7.4 Tests with two instances on one SQLite file and one PostgreSQL database.
 
 Log:
+
+- 2026-12-07: Done (v7-an-core, merged a76ffb5). InstanceId, own-row writes, merged reads, `analytics_instances` liveness, shared-gauge sampler choice; two instances on one SQLite file and one PostgreSQL database tested. Management history and TCP sessions use `Analytics.ResolveInstanceId`.
 
 ### F8. Slow request store
 
@@ -393,7 +399,7 @@ A per-connection record for TCP, parallel to request history for HTTP, written w
 live table of connections open now. It feeds the TCP Sessions tab (AN-69) and the click-through from TCP charts.
 The TCP charts themselves read the rollups (AD2), so sampling here never changes a chart.
 
-- [ ] F11.1 A `tcp_session_history` table in both drivers, typed columns, guarded migration:
+- [x] F11.1 A `tcp_session_history` table in both drivers, typed columns, guarded migration:
 
       | Column | Purpose |
       |---|---|
@@ -409,7 +415,7 @@ The TCP charts themselves read the rollups (AD2), so sampling here never changes
       | `sni_hostname` | Server name from the client's TLS ClientHello, when F11.7 is on; null otherwise |
 
       Indexes on `closed_utc`, `listener_id`, `tcp_endpoint_identifier`, `origin_identifier`, `close_reason`.
-- [ ] F11.2 `TcpCloseReasonEnum`: `ClientFin`, `OriginFin`, `ClientRst`, `OriginRst`, `IdleTimeout`,
+- [x] F11.2 `TcpCloseReasonEnum`: `ClientFin`, `OriginFin`, `ClientRst`, `OriginRst`, `IdleTimeout`,
       `LifetimeExceeded`, `ConnectRefused`, `ConnectTimeout`, `DnsError`, `NoHealthyOrigin` (every origin
       unhealthy, ejected, or draining), `RejectedLimit`, `RejectedFilter`, `NoEndpoint`, `Drained`, `ShutDown`. Each
       maps to one outcome group (`TcpOutcomeEnum`): `Clean` (`ClientFin`, `OriginFin`), `DialFailure` (`ConnectRefused`,
@@ -417,32 +423,34 @@ The TCP charts themselves read the rollups (AD2), so sampling here never changes
       `LifetimeExceeded`), `Rejected` (`RejectedLimit`, `RejectedFilter`, `NoEndpoint`), and `Drained` (`Drained`,
       `ShutDown`). The relay records which side closed first and whether it was a reset. The same reasons are used by
       the rollups (F1) and telemetry (F12).
-- [ ] F11.3 Rows follow the H2.4 TCP history policy (TCP endpoint, then TCP listener, then default): `Enabled`,
+- [x] F11.3 Rows follow the H2.4 TCP history policy (TCP endpoint, then TCP listener, then default): `Enabled`,
       `SampleRate` (one roll per connection, shared with the open and close log lines), and `AlwaysRecordErrors`
       (any outcome other than `Clean` is kept). Rows are written in batches as H2 does for request history, and
       pruned after `TcpSessionHistory.RetentionDays` (default 7).
-- [ ] F11.4 Live sessions: an in-memory table of open connections with listener, TCP endpoint, origin, client,
+- [x] F11.4 Live sessions: an in-memory table of open connections with listener, TCP endpoint, origin, client,
       age, and bytes so far. `GET /tcp-sessions/active` and `POST /tcp-sessions/active/enumerate`
       (`EnumerationQuery`, `EnumerationResult<T>`).
-- [ ] F11.5 Routes on the management listener: `GET /tcp-sessions`, `POST /tcp-sessions/enumerate` (filters:
+- [x] F11.5 Routes on the management listener: `GET /tcp-sessions`, `POST /tcp-sessions/enumerate` (filters:
       listener, TCP endpoint, origin, client IP, close reason, outcome, minimum duration, minimum bytes, time
       window), `GET /tcp-sessions/{id}`, `POST /tcp-sessions/cleanup`, `GET /tcp-sessions/stats`, and
       `GET /tcp-sessions/timeseries`. The time series uses the request history bucket shape (zero-filled,
       `total`, `success`, `failure`, `avgDurationMs`, at most 1000 buckets) extended with `peakActiveConnections`,
       `avgActiveConnections`, `bytesIn`, `bytesOut`, `avgConnectLatencyMs`, and a count per outcome group. It
       serves the TCP Sessions tab's activity chart; it reflects sampling, which the tab says.
-- [ ] F11.6 The TCP Sessions tab in Analytics (AN-69), mirroring the Request History tab: KPI strip, activity
+- [x] F11.6 The TCP Sessions tab in Analytics (AN-69), mirroring the Request History tab: KPI strip, activity
       chart (stacked by outcome group), filters, paged table, detail modal, a live sessions table, and
       click-through from every TCP chart.
-- [ ] F11.7 SNI capture (AD17): a TCP listener setting `CaptureSni` (default true) peeks the first TLS record
+- [x] F11.7 SNI capture (AD17): a TCP listener setting `CaptureSni` (default true) peeks the first TLS record
       without terminating TLS, reads the server name within a bounded number of bytes and a short timeout, and
       relays the peeked bytes unchanged. A connection that is not TLS, or a peek that times out, relays as usual
       with a null `sni_hostname`. Measure the added first-byte latency in B1 and record it.
-- [ ] F11.8 Tests on both providers (every close reason produced by a real socket test, sampling, errors kept,
+- [x] F11.8 Tests on both providers (every close reason produced by a real socket test, sampling, errors kept,
       retention, filters, live table); docs in `ANALYTICS.md`, `REST_API.md`, the Postman collection,
       `CHANGELOG.md`, and `docs/V6_TO_V7_MIGRATION.md`; `V7_PLAN.md` records that D32 supersedes Q3.
 
 Log:
+
+- 2026-12-07: Done (v7-an-tcp-sessions b955505, 12fdaee, 030adad; reconciled in v7-an-merge d677de9; merged a76ffb5). `tcp_session_history`, 15 close reasons in one enum shared with analytics, SNI captured inline while relaying (no added wait), `/tcp-sessions` routes, TCP Sessions tab in Analytics. V7Unit_TcpSessions and V7Int_TcpSessions pass on SQLite and PostgreSQL. Extra fields `DnsMs`, `TcpConnectMs`, `ProxyHeaderMs`, `ConnectAttempts`.
 
 ### F12. TCP telemetry additions
 
@@ -464,12 +472,14 @@ reused rather than duplicated.
 | `switchboard.tcp.failovers.total` | `switchboard_tcp_failovers_total` (listener, endpoint, from origin, to origin): a connection that moved to another origin after a dial failure | New |
 | `switchboard.tcp.origin.healthy` | `switchboard_origin_up` with an `origin_type` label (`http`, `tcp`) | Exists; add the label |
 
-- [ ] F12.1 The three new instruments and the `origin_type` label, with tests.
-- [ ] F12.2 The close-reason values on `switchboard_tcp_connection_duration_seconds`; the change of label values is
+- [x] F12.1 The three new instruments and the `origin_type` label, with tests.
+- [x] F12.2 The close-reason values on `switchboard_tcp_connection_duration_seconds`; the change of label values is
       listed in `docs/V6_TO_V7_MIGRATION.md` for anyone alerting on `reason="completed"`.
-- [ ] F12.3 `TELEMETRY.md` (or the README telemetry section) lists every TCP instrument and label value.
+- [x] F12.3 `TELEMETRY.md` (or the README telemetry section) lists every TCP instrument and label value.
 
 Log:
+
+- 2026-12-07: Done (merged a76ffb5). New TCP instruments and close-reason labels; migration note for the label change. Note: a relayed connection is counted in `switchboard_tcp_connections_total` at relay and at close.
 
 ### F13. Grafana dashboards reorganized by protocol
 
