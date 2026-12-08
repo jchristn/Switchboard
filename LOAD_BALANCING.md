@@ -1,20 +1,22 @@
 # Load Balancing and Routing in Switchboard
 
-Switchboard decides where each request goes through a small, predictable pipeline rather than a single
-algorithm. A request arrives, matches an endpoint, and then the gateway works down a fixed sequence of
-decisions — is this request explicitly pinned to an origin, is it an explicit canary, which origins are
-even usable right now, which priority tier is in play, does the client carry an affinity cookie or a
-sticky key, and finally which of the remaining origins the endpoint's load-balancing mode prefers. Every feature in this document is one layer in that sequence, so you can
-combine them freely: weighted routing with sticky sessions and passive ejection is just three layers
-turned on at once, not a special mode you have to pick.
+Switchboard picks an origin for each request with a short, fixed pipeline. A request arrives and matches an
+endpoint, and the gateway then asks, in order: is the request pinned to an origin, does it belong to a learned
+session, is it an explicit canary, which origins are usable right now, which priority tier is in play, does
+the client carry an affinity cookie or a sticky key, and which of the remaining origins the endpoint's
+load-balancing mode prefers. Every feature in this document is one step in that sequence, so they combine
+freely. Weighted routing with sticky sessions and passive ejection is three steps turned on at once.
 
-The configuration lives in three places, and knowing which is which makes everything else easier. An
-**origin server** owns properties of the backend itself — how aggressively to eject it when it misbehaves,
-how long to ramp it after it recovers. An **endpoint** owns the routing policy for a group of routes — the
-load-balancing mode, whether sessions are sticky, pinning rules, how and how often to retry, and timeouts. An **endpoint-origin mapping**
-owns the relationship between the two — this origin's weight and priority *for this endpoint*, and any
-canary header that should pin traffic to it. Weight and priority sit on the mapping deliberately: the same
-backend can be a full-weight member of one endpoint and a 5%-weight canary of another.
+The configuration lives in three places. An **origin server** owns properties of the backend itself: how
+quickly to eject it when it misbehaves and how long to ramp it after it recovers. An **endpoint** owns the
+routing policy for a group of routes: the load-balancing mode, sticky sessions, pinning rules, retries, and
+timeouts. An **endpoint-origin mapping** owns the relationship between the two: this origin's weight and
+priority *for this endpoint*, and any canary header that should send traffic to it. Weight and priority sit on
+the mapping so that the same backend can be a full-weight member of one endpoint and a 5%-weight canary of
+another.
+
+TCP endpoints (v7) choose an origin once per connection with a much shorter pipeline; see
+[TCP selection](#tcp-selection).
 
 ## The selection pipeline
 
@@ -27,12 +29,17 @@ in this order. The first step that picks an origin wins.
    unavailable (unhealthy, ejected, drained, not mapped to the endpoint, or already tried during this
    request), the rule's `Fallback` applies: `Pool` continues with the steps below, `Reject` answers
    `503 Service Unavailable`. See [Pinning rules](#pinning-rules).
-1. **Canary header match.** If any origin bound to the endpoint declares a `CanaryHeader`/`CanaryValue`
+1. **Learned affinity.** If the endpoint sets `Affinity.LearnFromResponseHeader` and the request carries a
+   value that an origin returned earlier (for example an `MCP-Session-Id`), the origin recorded for that value
+   is chosen while it is available. When it is not, the entry is removed and selection continues below. The
+   entries live in the shared state store. See
+   [POLICIES.md](POLICIES.md#learned-affinity).
+2. **Canary header match.** If any origin bound to the endpoint declares a `CanaryHeader`/`CanaryValue`
    and the incoming request carries that header with that value, routing is restricted to the matching
-   origins. This is how you send a specific request — a QA client, an internal tester, a header injected by
-   an upstream — to a specific build. If the matched origin happens to be unavailable, the request falls
+   origins. This is how you send a specific request (from a QA client, an internal tester, or a header
+   injected upstream) to a specific build. If the matched origin happens to be unavailable, the request falls
    through to the normal pool rather than failing, so a canary target going down never takes traffic with it.
-2. **Availability filter.** Origins are dropped if they are not `Http` origins (see
+3. **Availability filter.** Origins are dropped if they are not `Http` origins (see
    [Origin type](#origin-type)), failing active health checks, currently ejected by passive health checking,
    drained (`Weight` of 0), draining (see [Draining an origin](#draining-an-origin)), or already tried earlier
    in this same request during a retry. For an origin with a `HealthFrom`, the health, ejection, and drain
@@ -41,23 +48,23 @@ in this order. The first step that picks an origin wins.
    among these, so it never sends a request to a draining origin. The one exception is a session already pinned
    to a draining origin by a learned entry or an affinity cookie, which keeps reaching it until the endpoint's
    `Affinity.DrainTimeoutMs` (see [Draining an origin](#draining-an-origin)).
-3. **Priority tier.** Among the available origins, only the lowest `Priority` number present is kept.
+4. **Priority tier.** Among the available origins, only the lowest `Priority` number present is kept.
    Priority 0 is the primary tier; higher numbers are backups that see no traffic until the entire tier
    below them is gone. This gives you cold-standby and active/passive topologies without a separate feature.
    If one origin is left, it is chosen.
-4. **Affinity cookie.** If the endpoint enables `Affinity.Cookie` and the request carries a valid, signed
+5. **Affinity cookie.** If the endpoint enables `Affinity.Cookie` and the request carries a valid, signed
    affinity cookie naming an origin in the active tier, that origin is chosen.
-5. **Sticky-session affinity.** If the endpoint enables sticky sessions, the gateway derives an affinity key
+6. **Sticky-session affinity.** If the endpoint enables sticky sessions, the gateway derives an affinity key
    (see [Affinity keys](#affinity-keys)) and maps it onto the tier with weighted rendezvous hashing, using
    each origin's effective weight. The same key lands on the same origin as long as that origin stays
    available, and the choice overrides the base mode.
-6. **Load-balancing mode.** Finally, the endpoint's mode chooses among what's left, using each origin's
-   *effective weight* — its configured weight scaled by its slow-start ramp.
+7. **Load-balancing mode.** Finally, the endpoint's mode chooses among what's left, using each origin's
+   *effective weight*: its configured weight scaled by its slow-start ramp.
 
 Reading the pipeline top to bottom also tells you how features interact. Slow start doesn't fight with
 weighted routing; it feeds it a smaller effective weight. Ejection doesn't fight with priority tiers; it
 removes an origin before the tier is even computed. Nothing later in the list can resurrect an origin that
-an earlier layer removed. Pinning is the one layer that can reach past priority tiers, because a pinned
+an earlier layer removed. Pinning rules and learned affinity are the two layers that can reach past priority tiers, because a pinned
 origin only needs to be available, not in the lowest tier.
 
 Before the pipeline runs, the endpoint has already been matched (by host, match conditions, and path) and
@@ -84,9 +91,9 @@ smoothing factor you can tune (`EwmaSmoothingFactor`, default 0.3).
 ## Weight, priority, and drain
 
 Weight is a relative number, not a percentage. Two origins at weights 1 and 3 split roughly 25/75; the same
-split comes from 10 and 30. A weight of **0 drains** the origin — it keeps getting health-checked but never
-receives traffic, which is exactly what you want when taking a backend out of rotation for maintenance
-without deleting its configuration.
+split comes from 10 and 30. A weight of **0 drains** the origin for that endpoint: it is still health-checked but receives no
+traffic, which takes a backend out of rotation without deleting its configuration. To take an origin out of
+every endpoint at once, and let work in flight finish, use [the drain API](#draining-an-origin).
 
 Priority builds tiers. Give your main pool priority 0 and a standby priority 1, and the standby stays idle
 until every priority-0 origin is unhealthy or ejected. Because both weight and priority live on the mapping,
@@ -211,8 +218,8 @@ never lands on the wrong backend. Pinned requests are counted in `switchboard_pi
 
 ## Slow start
 
-A backend that just passed its health check is often still cold — JIT not warmed, caches empty, connection
-pools unfilled. Slow start protects it. Set `slowStartMs` on the origin and, for the first part of that
+A backend that just passed its health check is often still cold: the JIT has not warmed up, caches are empty,
+and connection pools are unfilled. Slow start protects it. Set `slowStartMs` on the origin and, for the first part of that
 window after it becomes healthy (or returns early from passive ejection), its effective weight ramps from a small floor up to full. In weight-aware
 modes that means it receives a growing trickle instead of its full share the instant it recovers. Once the
 window elapses the origin carries normal weight. Leave `slowStartMs` at 0 and there's no ramp at all.
@@ -220,9 +227,9 @@ window elapses the origin carries normal weight. Leave `slowStartMs` at 0 and th
 ## Passive health checks and outlier ejection
 
 Active health checks catch a backend that fails its probe. They miss the more common failure: a backend that
-answers `GET /` with a cheerful 200 while returning 500s on real traffic. Passive health checking closes that
+answers `GET /` with a 200 while returning 500s on real traffic. Passive health checking closes that
 gap. The gateway watches the outcome of every proxied request, and after `maxFailures` consecutive failures
-(a transport error or a 5xx) it **ejects** the origin — removes it from routing for `ejectionDurationMs` —
+(a transport error or a 5xx) it **ejects** the origin, removing it from routing for `ejectionDurationMs`,
 then lets it back in to try again. A single success resets the counter, so a flaky origin that recovers on
 its own is never ejected.
 
@@ -369,15 +376,16 @@ origin keeps its own health check until it is fixed. In code, read health, eject
 
 `Type` is `Http` (the default) or `Tcp`. HTTP endpoints only ever select `Http` origins: mapping a `Tcp` origin
 to an HTTP endpoint is rejected by the management API with `HttpEndpointRequiresHttpOrigin`, and a settings
-file that does it is reported at startup and the origin is skipped by selection. The default health check
+file that does it is reported at startup and the origin is skipped by selection. TCP endpoints take only `Tcp`
+origins (`TcpEndpointRequiresTcpOrigin`). The default health check
 follows the type: an HTTP request for `Http`, a TCP connect to `Hostname:Port` for `Tcp`. A TCP connect check
 uses `HealthCheckRules.TimeoutMs` as its connect timeout; the other `HealthCheckRules` apply to HTTP checks
 only, and a `Tcp` origin's `HealthCheckUrl` and `HealthCheckMethod` are ignored.
 
 ## TCP selection
 
-TCP endpoints (v7, `TcpEndpoints`; see the README's TCP Proxy section) pick an origin once per connection, from
-their `OriginServers` list of `Tcp` origins. The pipeline is much shorter than HTTP's: no pinning, canary,
+TCP endpoints (v7, `TcpEndpoints`; see [TCP Proxy](README.md#tcp-proxy) in the README) pick an origin once per
+connection, from their `OriginServers` list of `Tcp` origins (1 to 64). The pipeline is much shorter than HTTP's: no pinning, canary,
 affinity, priority tiers, weights, or slow start.
 
 1. **Candidates**: each listed origin of `Type` `Tcp` (an origin expanded from DNS contributes its instances), in
@@ -391,8 +399,8 @@ affinity, priority tiers, weights, or slow start.
 | `Random` | Shuffles the candidates. |
 | `LeastConnections` | Sorts by open TCP connections (this instance's count), rotating among ties. |
 
-   `PowerOfTwoChoices`, `Weighted`, and `LatencyBased` are rejected for TCP endpoints
-   (`TcpEndpointLoadBalancingUnsupported`).
+`PowerOfTwoChoices`, `Weighted`, and `LatencyBased` are rejected for TCP endpoints
+(`TcpEndpointLoadBalancingUnsupported`).
 3. **Connect** to each candidate in order with `ConnectTimeoutMs` (default 5000). A refused, timed-out, or
    failed connect is a passive health failure on the origin (counting toward `MaxFailures` and ejection) and
    fails over to the next candidate. A success resets the failure count. When none connects, the client is
@@ -402,6 +410,18 @@ The connection slot on the origin is taken before connecting, so `MaxParallelReq
 TCP connections per origin (and per instance of an expanded origin); a failed connect gives it back. Once
 relayed, a connection stays on its origin until it closes, hits `IdleTimeoutMs` or `MaxConnectionLifetimeMs`,
 or is drained.
+
+Draining a `Tcp` origin (or its `HealthFrom` source) stops new connections to it at once. Connections already
+open keep relaying until the TCP endpoint's `DrainTimeoutMs` (default 30000, 0 to 3600000) has passed since
+the drain started, and are then closed. A client that reconnects lands on another origin. The same hold applies when the
+TCP endpoint is deleted or moved to another listener, or when the origin is removed from its list. At shutdown,
+the hold is capped at `Shutdown.DrainTimeoutMs`. Set `DrainTimeoutMs` to the longest a client session may need
+to finish, for example 300000 for long-lived RESP connections.
+
+TCP endpoint fields that affect selection: `LoadBalancing` (default `RoundRobin`), `ConnectTimeoutMs` (default
+5000, 100 to 300000), `IdleTimeoutMs` (default 0, off), `MaxConnectionLifetimeMs` (default 0, off), and
+`DrainTimeoutMs`. The origin's `MaxParallelRequests` (default 10) caps its open connections, so raise it for
+TCP origins that hold many long-lived connections.
 
 ## Retries and failover
 
@@ -445,8 +465,8 @@ Two rules keep this safe. Idempotent methods (GET, HEAD, OPTIONS, PUT, DELETE, T
 failure; POST and PATCH are retried only when the failed attempt provably never reached the origin (connection
 refused, DNS failure, TLS handshake failure, or the connect timeout, before any request body was sent), so a
 dead primary fails over to the standby but a request the origin may have processed is never re-sent. A
-response to a POST is always relayed, never held back for a retry. And a response that has already begun streaming to the client —
-server-sent events or chunked transfer — can't be retried, because the client has already seen bytes. In
+response to a POST is always relayed, never held back for a retry. A response that has already begun streaming to the client (server-sent events or chunked transfer) can't be
+retried, because the client has already seen bytes. In
 that case the request fails rather than double-delivering. Likewise, a request whose body is streamed (a chunked
 upload, or a `Content-Length` over 1 MiB) is not retried once any of its body was sent to an origin, since
 the gateway no longer has those bytes. WebSocket upgrades retry only the connection to
@@ -519,7 +539,7 @@ In tests and embedding applications, `SwitchboardDaemon.OriginExpansion.Resolver
 ## Configuration reference
 
 Every field is exposed through the management API, `sb.json`, and the OpenAPI document, and all of them
-survive a live configuration reload — no restart. Field names are PascalCase (the management API also
+survive a live configuration reload without a restart. Field names are PascalCase (the management API also
 accepts camelCase for endpoints, origins, and mappings). The homes:
 
 **Origin server** (`origin_servers`): `SlowStartMs` (default 0), `MaxFailures` (default 5, 0 disables),
@@ -531,16 +551,22 @@ column, default null), `Labels` (`origin_labels` table, telemetry only), and the
 `drain_started_utc` columns, changed only through the drain routes).
 
 **Endpoint** (`api_endpoints`): `LoadBalancingMode` (`LoadBalancing` in `sb.json`, default `RoundRobin`),
-`StickySessionEnabled` (default false), `StickySessionHeader` (default null → client IP), `Affinity`
-(key source and cookie), `PinningRules`, `MaxRetries` (default 0), `RetryOn5xx` (default true),
+`StickySessionEnabled` (default false), `StickySessionHeader` (default null, which means the client IP),
+`Affinity` (key source, cookie, `LearnFromResponseHeader`, `LearnedTtlSeconds` default 300, and
+`DrainTimeoutMs` default 30000), `PinningRules`, `MaxRetries` (default 0), `RetryOn5xx` (default true),
 `RetryPolicy`, `TimeoutMs` (default 60000), and `Timeouts`.
 
 **Endpoint-origin mapping** (`endpoint_origin_mappings`): `Weight` (default 100, 0 drains),
 `Priority` (default 0), `CanaryHeader` and `CanaryValue` (default null). In `sb.json`, set them with object
 entries in the endpoint's `OriginServers` list.
 
-**Global**: `AffinityCookieSecret` (default null → random per process) and `Forwarding.TrustedProxies`
-(which decides the client IP used by `ClientIp` keys).
+**TCP endpoint** (`tcp_endpoints`): `LoadBalancing` (`RoundRobin`, `Random`, or `LeastConnections`),
+`ConnectTimeoutMs`, `IdleTimeoutMs`, `MaxConnectionLifetimeMs`, and `DrainTimeoutMs`; see
+[TCP selection](#tcp-selection).
+
+**Global**: `AffinityCookieSecret` (default null, which means a random secret per process),
+`Forwarding.TrustedProxies` (which decides the client IP used by `ClientIp` keys), and `SharedState` (where
+learned affinity entries are kept; see [POLICIES.md](POLICIES.md#sharedstate-store)).
 
 All numeric fields clamp to sane ranges rather than rejecting out-of-band values. The v6 endpoint and origin
 policies are stored in a `policies_json` column added to existing databases by idempotent startup
@@ -553,8 +579,7 @@ A realistic checkout endpoint might run latency-based routing across three same-
 weight, keep a fourth in a distant region at priority 1 as a cold standby, eject any origin that throws five
 consecutive 5xx for thirty seconds, retry failed reads once with backoff and a retry budget, keep
 logged-in users on their origin with a signed affinity cookie, and pin one regulated tenant to a dedicated
-origin. That's not six features fighting for control — it's six layers of the same pipeline, each handling
-the decision it's good at, in an order that always resolves the same way.
+origin. Each of those is one step of the same pipeline, and the steps always run in the same order.
 
 Start simple. Round-robin with health checks is enough for interchangeable backends. Add weights when
 capacity differs, priority when you want standbys, ejection and retries when reliability matters more than

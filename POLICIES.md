@@ -1,6 +1,7 @@
-# Switchboard Policy Reference (v6.0.0)
+# Switchboard Policy Reference
 
-This is the complete reference for the request policies added in Switchboard v6.0.0: what each one does,
+This is the complete reference for the request policies added in Switchboard v6.0.0 and extended in v7.0.0
+(shared rate limits, learned affinity, affinity during a drain, and request history controls): what each one does,
 every field with its default and range, the order in which they run, and the status codes they produce.
 For load-balancing behavior (modes, weights, tiers, sticky sessions, pinning, retries) see
 [LOAD_BALANCING.md](LOAD_BALANCING.md). For the management API shapes see [REST_API.md](REST_API.md).
@@ -54,7 +55,7 @@ For load-balancing behavior (modes, weights, tiers, sticky sessions, pinning, re
 
 | Scope | Object | Fields |
 |---|---|---|
-| Global | `SwitchboardSettings` (top level of `sb.json`, `PUT /settings`) | `Forwarding`, `Cors`, `ErrorResponses`, `AffinityCookieSecret`, `ResponseCache` |
+| Global | `SwitchboardSettings` (top level of `sb.json`, `PUT /settings`) | `Forwarding`, `Cors`, `ErrorResponses`, `AffinityCookieSecret`, `ResponseCache`, `SharedState` |
 | Endpoint | `ApiEndpoint` in `sb.json`, `ApiEndpointConfig` in the management API | `Hosts`, `MatchConditions`, `HeaderRules`, `RateLimit`, `Cors`, `Affinity`, `Authentication`, `IpFilter`, `Maintenance`, `RetryPolicy`, `Timeouts`, `Compression`, `Cache`, `PinningRules`, `History` |
 | Origin | `OriginServer` in `sb.json`, `OriginServerConfig` in the management API | `HealthCheckRules`, `Connection` |
 | Credential | `Credential` in the management API | `ApiKeyEndpoints` |
@@ -81,13 +82,14 @@ needed. Global `Forwarding`, `Cors`, `ErrorResponses`, and `AffinityCookieSecret
 ## Request evaluation order
 
 Every gateway request goes through these steps in order. The first step that produces a response ends the
-request.
+request. Before step 1, each HTTP listener answers liveness (`/_sb/health`), readiness (`/_sb/ready`), and,
+when ACME is enabled, HTTP-01 challenges on listeners without TLS; those requests never reach an endpoint.
 
 | # | Step | Result when it stops the request |
 |---|---|---|
 | 1 | Resolve the client IP, scheme, host, and port ([Forwarding](#forwarding-trusted-proxies)) | |
 | 2 | `OPTIONS` handling: CORS preflight from the effective [Cors](#cors) policy | `204` |
-| 3 | Endpoint match: [Hosts](#hosts) tier, then [MatchConditions](#matchconditions), then path and method | `400` `BadRequest` when nothing matches |
+| 3 | Endpoint match, among endpoints bound to the listener that received the request (an endpoint with no `Listeners` serves every HTTP listener): [Hosts](#hosts) tier, then [MatchConditions](#matchconditions), then path and method | `400` `BadRequest` when nothing matches |
 | 4 | [IpFilter](#ipfilter) | `403` `Forbidden` |
 | 5 | [Maintenance](#maintenance) | `503` (or the configured status) |
 | 6 | `BlockHttp10` | `505` `UnsupportedHttpVersion` |
@@ -97,12 +99,13 @@ request.
 | 10 | Read and verify the [affinity cookie](#affinity) | |
 | 11 | WebSocket upgrade: tunnel to an origin ([WebSocket proxying](#websocket-proxying)) | |
 | 11a | [Cache](#cache) lookup (`GET` and `HEAD`): a fresh entry is sent from the cache, decorated as in step 16 and compressed as in step 17 | `504` `GatewayTimeout` for `only-if-cached` when nothing is cached |
-| 12 | Origin selection: [PinningRules](#pinningrules), canary, availability, priority tier, affinity cookie, sticky (rendezvous) hash, load-balancing mode | `503` `ServiceUnavailable` when a `Reject` pinning rule's origin is unavailable |
+| 12 | Origin selection: [PinningRules](#pinningrules), [learned affinity](#learned-affinity), canary, availability (draining origins keep their pins until `Affinity.DrainTimeoutMs`), priority tier, affinity cookie, sticky (rendezvous) hash, load-balancing mode | `503` `ServiceUnavailable` when a `Reject` pinning rule's origin is unavailable |
 | 13 | Per-origin concurrency limit (`RateLimitRequestsThreshold`) | `429` `SlowDown` |
-| 14 | Build the forwarded request: forwarding headers, API key stripping, JWT claim headers, request-phase [HeaderRules](#headerrules) | |
-| 15 | Proxy, with [Timeouts](#timeouts) and the [RetryPolicy](#retrypolicy) retry loop | `504` `GatewayTimeout` (timeout) or `502` `BadGateway` (no origin answered) |
+| 14 | Build the forwarded request: forwarding headers, API key stripping, JWT claim headers, request-phase [HeaderRules](#headerrules), and the `Host` header (the origin's, the client's with `PreserveHost`, or a `Host` header rule; see [Origin Host header and PreserveHost](#origin-host-header-and-preservehost)) | |
+| 15 | Proxy, with [Timeouts](#timeouts) and the [RetryPolicy](#retrypolicy) retry loop; when the origin's response headers arrive, the value of `Affinity.LearnFromResponseHeader` is recorded for that origin | `504` `GatewayTimeout` (timeout) or `502` `BadGateway` (no origin answered) |
 | 16 | Decorate the response: strip hop-by-hop headers, add `x-sb-origin-id` and `x-sb-request-id`, CORS headers, `RateLimit-*` headers, affinity `Set-Cookie`, then response-phase [HeaderRules](#headerrules) | |
 | 17 | [Compression](#compression) of the response body, when the client accepts it | |
+| 18 | Write request history as the endpoint's [History](#history) policy allows (`SampleRate`, with errors kept by default) | |
 
 Consequences worth knowing:
 
@@ -562,6 +565,21 @@ stall matters, set `TimeoutMs` well above the store's normal latency so commands
   "KeySource": "Header",
   "KeyName": "x-api-key",
   "IncludeHeaders": true
+}
+```
+
+The same limit enforced across every Switchboard instance that shares the store, falling back to per-instance
+counting while the store is down:
+
+```json
+"RateLimit": {
+  "Enabled": true,
+  "PermitLimit": 600,
+  "WindowSeconds": 60,
+  "KeySource": "Header",
+  "KeyName": "x-api-key",
+  "Scope": "Shared",
+  "OnStoreFailure": "LocalFallback"
 }
 ```
 

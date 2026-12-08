@@ -2,33 +2,47 @@
 
 # Switchboard
 
-Switchboard is a lightweight application proxy that combines a reverse proxy and an API gateway. It
-sits in front of your backend services and handles routing, load balancing, health checking, rate
-limiting, authentication (API keys, JWT, or callbacks), CORS, header rewriting, and WebSockets —
-configured from a JSON file or a database, and driven at runtime through a management API and a web
-dashboard. It is free and open source under the MIT license, with no paid tier.
+Switchboard is a lightweight application proxy that combines a reverse proxy, an API gateway, and a TCP
+proxy. It sits in front of your backend services and handles routing, load balancing, health checking, rate
+limiting, authentication (API keys, JWT, or callbacks), CORS, header rewriting, WebSockets, and raw TCP
+relaying. It is configured from a JSON file or a database and managed at runtime through a management API
+and a web dashboard. It is free and open source under the MIT license, with no paid tier.
 
 Two images make up a deployment:
 
-- **`jchristn77/switchboard`** — the proxy server.
-- **`jchristn77/switchboard-ui`** — the web dashboard.
+- **`jchristn77/switchboard`**: the proxy server.
+- **`jchristn77/switchboard-ui`**: the web dashboard.
 
 ## When to use it
 
-Reach for Switchboard when you want one front door for several backends without standing up a heavy
-gateway. It fits a cluster of services that need load balancing across healthy origins, public and
-authenticated route groups on the same endpoint, API keys or JWT validation at the edge, per-client
-rate limits, and request history you can actually inspect. It runs embedded in a .NET app, as a standalone
-binary, or as these containers.
+Use Switchboard when you want one front door for several backends without standing up a heavy gateway. It
+fits a cluster of services that need load balancing across healthy origins, public and authenticated route
+groups on the same endpoint, API keys or JWT validation at the edge, per-client rate limits, and request
+history you can inspect. It can also front a service that exposes several HTTP ports and raw TCP ports, such
+as a database or a Redis-protocol server, and keep that port layout. It runs embedded in a .NET app, as a
+standalone binary, or as these containers.
 
 ## What's inside
 
-New in v6.0.0: host and header/query/cookie routing, WebSocket proxying, built-in API key and JWT
-authentication, per-client rate limiting, configurable CORS, header rules, IP allow/deny lists, trusted
-proxies, maintenance mode, custom error bodies, signed affinity cookies, pinning rules, retry budgets,
-granular timeouts, response compression, and response caching. v6.0.1 streams large uploads and downloads
-(object storage, file transfers) instead of holding them in memory, and allows `MaxRequestBodySize` past 2 GiB
-or `0` for no limit. See [POLICIES.md](https://github.com/jchristn/switchboard/blob/main/POLICIES.md).
+New in v7.0.0:
+
+- Several HTTP listeners (`Listeners.Http`), each with its own port, TLS, and protocol options. Endpoints name
+  the listeners they serve.
+- A TCP proxy: TCP listeners (`Listeners.Tcp`) and TCP endpoints that relay raw connections to a pool of TCP
+  origins, with round-robin, random, or least-connections selection, health checks, draining, idle and lifetime
+  timeouts, IP filtering, and PROXY protocol v2.
+- The management API, dashboard connection, OpenAPI document, and Swagger UI on a port of their own
+  (`Management.Port`, 9000 by default).
+- Origin draining through the API and the dashboard, health and drain state shared between related origins
+  (`HealthFrom`), and origins expanded from every address their DNS name resolves to.
+- Rate limits shared across Switchboard instances and affinity learned from a response header (for example
+  `MCP-Session-Id`), kept in a shared state store (PepperX or Redis).
+- Built-in analytics for every listener, protocol, endpoint, TCP endpoint, and origin, read from the
+  dashboard's Analytics page or the management API with no Prometheus or Grafana needed, plus TCP session
+  history and management API history.
+- A readiness probe (`/_sb/ready`) and graceful shutdown, and keep-alive on by default for HTTP listeners.
+
+Carried over from v6:
 
 - Reverse proxy with parameterized URL matching (`/users/{id}`), catch-all routes (`/api/{*rest}`), host
   names (`*.example.com`), and header, query, or cookie match conditions
@@ -49,16 +63,22 @@ or `0` for no limit. See [POLICIES.md](https://github.com/jchristn/switchboard/b
 - Header rules with template variables, configurable CORS, per-endpoint IP allow and deny lists, and
   trusted-proxy handling of `X-Forwarded-*` and `Forwarded`
 - Maintenance mode and templated error responses
-- WebSockets, chunked transfer, and Server-Sent Events; HTTP/2, HTTP/3 (libmsquic is in the image), and mTLS on the listener; HTTP/2 and HTTP/3 to origins, with per-origin TLS (private CA, server name, client certificates)
+- WebSockets, chunked transfer, and Server-Sent Events; HTTP/2, HTTP/3 (libmsquic is in the image), and mTLS
+  on each listener; HTTP/2 and HTTP/3 to origins, with per-origin TLS (private CA, server name, client
+  certificates)
+- Large request and response bodies streamed instead of held in memory, with `MaxRequestBodySize` past 2 GiB
+  or `0` for no limit
 - Automatic TLS certificates from Let's Encrypt or any ACME service (publish port 80 for the HTTP-01 challenge)
-- URL rewriting before forwarding (handy for API versioning)
-- OpenTelemetry metrics and traces (OTLP); Compose bundles a turnkey Prometheus + Tempo + Loki + Grafana
-  observability stack (Grafana on `:3001`)
-- Request history with retention, plus an OpenAPI document and Swagger UI
-- A management API under `/_sb/v1.0` and a full web dashboard (overview with an activity chart,
-  settings editing with restart-required flags, a setup wizard, an API explorer, and
-  internationalization in fourteen languages including right-to-left Arabic and Persian)
+- URL rewriting before forwarding (useful for API versioning)
+- OpenTelemetry metrics and traces (OTLP). Compose bundles a Prometheus, Tempo, Loki, and Grafana stack
+  (Grafana on `:3001`) with dashboards grouped by protocol: Switchboard, HTTP, TCP, and Shared
+- Request history with retention and sampling, plus an OpenAPI document and Swagger UI
+- A management API under `/_sb/v1.0` and a web dashboard (overview, analytics, settings editing with
+  restart-required flags, a setup wizard, an API explorer, and fourteen languages including right-to-left
+  Arabic and Persian)
 - SQLite (the default) or PostgreSQL for configuration storage
+
+Every policy is documented in [POLICIES.md](https://github.com/jchristn/switchboard/blob/main/POLICIES.md).
 
 > **Upgrading from v6:** the gateway now listens on the ports in `Listeners.Http`, and the management API and
 > dashboard connection move to port 9000. A v6 `sb.json` with endpoints does not start until it has a listener.
@@ -75,14 +95,17 @@ Run the server on its own:
 ```bash
 docker run -d --name switchboard -p 8000:8000 -p 9000:9000 \
   -v "$(pwd)/sb.json:/app/sb.json" \
-  jchristn77/switchboard:v6.0.1
+  jchristn77/switchboard:v7.0.0
 ```
 
-Port 8000 is the gateway (`Listeners.Http`); port 9000 is the management API, OpenAPI, and Swagger UI
-(`Management.Port`), which the dashboard connects to. The image's health check probes `/_sb/health`, which
-Switchboard answers itself on every listener, with or without the management API, and never forwards to an
-origin. Point a load balancer or orchestrator at `/_sb/ready` instead: it answers `503` while the instance is
-starting, drained, or shutting down, so traffic moves away before the process stops.
+Port 8000 is the gateway (the HTTP listener in `Listeners.Http`). Port 9000 is the management API, OpenAPI,
+and Swagger UI (`Management.Port`), which the dashboard connects to. Publish one more port for each listener
+you add, including each TCP listener in `Listeners.Tcp`.
+
+The image's health check probes `/_sb/health`, which Switchboard answers itself on every listener and on the
+management port, and never forwards to an origin. Point a load balancer or orchestrator at `/_sb/ready`
+instead: it answers `503` while the instance is starting, drained, or shutting down, so traffic moves away
+before the process stops.
 
 Or run the server and dashboard together with Compose (from the repository's `Docker/` directory):
 
@@ -90,14 +113,16 @@ Or run the server and dashboard together with Compose (from the repository's `Do
 docker compose up -d
 ```
 
-That starts the proxy on `http://localhost:8000` (management API on `http://localhost:9000`) and the dashboard on `http://localhost:3000`, along
-with the observability stack: Grafana on `http://localhost:3001` and Prometheus on
-`http://localhost:9090`. Grafana needs no login (anonymous Admin access); open it and find the
-pre-provisioned board under **Dashboards → Switchboard Overview** (panels fill once traffic flows through
-the proxy). Open the dashboard, connect with your server
-URL (`http://localhost:9000`) and email `admin@switchboard` with password `password` (or the admin bearer token `sbadmin`; these are
-the defaults on a fresh install, so change them before exposing the server), and the setup wizard will walk you through
-your first origin server and API endpoint.
+That starts the proxy on `http://localhost:8000` (management API on `http://localhost:9000`), the dashboard on
+`http://localhost:3000`, and the observability stack: Grafana on `http://localhost:3001` and Prometheus on
+`http://localhost:9090`. Grafana needs no login (anonymous Admin access); the Switchboard dashboards are in the
+**Switchboard**, **Switchboard / HTTP**, **Switchboard / TCP**, and **Switchboard / Shared** folders, and their
+panels fill once traffic flows through the proxy.
+
+Open the dashboard and sign in with the server URL `http://localhost:9000` and the email `admin@switchboard`
+with password `password`, or the admin bearer token `sbadmin`. These are the defaults on a fresh install, so
+change them before exposing the server. The setup wizard then walks you through your first origin server and
+API endpoint.
 
 The sample settings in the repository's `Docker/` folder are a local demo. Before exposing Switchboard,
 change `Management.AdminToken` (`sbadmin`) and `Management.SecretEncryptionKey`, which the demo sets to the
@@ -107,12 +132,12 @@ all-zero placeholder `AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=` (generate on
 ## Configuration
 
 The server reads `sb.json` (or a database) at startup. A minimal configuration defines an HTTP listener,
-one or more origin servers, and endpoints that map routes to those origins:
+the management listener, one or more origin servers, and endpoints that map routes to those origins:
 
 ```json
 {
-  "Listeners": { "Http": [ { "Id": "default", "Hostname": "localhost", "Port": 8000 } ] },
-  "Management": { "Hostname": "localhost", "Port": 9000 },
+  "Listeners": { "Http": [ { "Id": "default", "Hostname": "*", "Port": 8000 } ] },
+  "Management": { "Hostname": "*", "Port": 9000 },
   "Origins": [
     { "Identifier": "backend-1", "Hostname": "api.example.com", "Port": 443, "Ssl": true }
   ],
@@ -131,17 +156,43 @@ one or more origin servers, and endpoints that map routes to those origins:
 }
 ```
 
+In a container, bind listeners to `*` (or `0.0.0.0` for a TCP listener) so they accept connections from
+outside the container. To relay raw TCP, add a TCP listener, origins with `"Type": "Tcp"`, and a TCP endpoint
+that names the listener:
+
+```json
+{
+  "Listeners": {
+    "Http": [ { "Id": "default", "Hostname": "*", "Port": 8000 } ],
+    "Tcp": [ { "Id": "resp", "IpAddress": "0.0.0.0", "Port": 6379, "MaxConnections": 10000 } ]
+  },
+  "Origins": [
+    { "Identifier": "cache-1", "Type": "Tcp", "Hostname": "cache-1.internal", "Port": 6379 },
+    { "Identifier": "cache-2", "Type": "Tcp", "Hostname": "cache-2.internal", "Port": 6379 }
+  ],
+  "TcpEndpoints": [
+    { "Identifier": "resp", "Listener": "resp", "OriginServers": ["cache-1", "cache-2"], "LoadBalancing": "LeastConnections" }
+  ]
+}
+```
+
+TCP endpoints can also be created through the management API or the dashboard. Listeners are read at startup,
+so adding or changing one needs a restart.
+
 ## Tags
 
-- `v6.0.1`: current release (fix: large request and response bodies are streamed instead of held in memory)
-- `v6.0.0`: previous release
+- `v7.0.0`: listeners, the TCP proxy, the management port, shared state, and analytics (see the upgrade guide)
+- `v6.0.1`: previous release (fix: large request and response bodies are streamed instead of held in memory)
 - `latest`: most recent build
 
 ## Links
 
 - Source, full documentation, and issues: https://github.com/jchristn/switchboard
+- v6 to v7 upgrade guide: https://github.com/jchristn/switchboard/blob/main/docs/V6_TO_V7_MIGRATION.md
 - REST API reference: https://github.com/jchristn/switchboard/blob/main/REST_API.md
 - Policy reference: https://github.com/jchristn/switchboard/blob/main/POLICIES.md
+- Load balancing: https://github.com/jchristn/switchboard/blob/main/LOAD_BALANCING.md
+- Analytics: https://github.com/jchristn/switchboard/blob/main/ANALYTICS.md
 - High availability (several instances, keepalived, Kubernetes): https://github.com/jchristn/switchboard/blob/main/docs/HIGH_AVAILABILITY.md
 - Changelog: https://github.com/jchristn/switchboard/blob/main/CHANGELOG.md
 

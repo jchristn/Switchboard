@@ -33,9 +33,13 @@ below match exactly what the server sends and accepts.
   - [Instance](#instance)
   - [Settings](#settings)
   - [Response Cache](#response-cache)
+  - [Automatic TLS (ACME)](#automatic-tls-acme)
   - [System](#system)
   - [Configuration Validation](#configuration-validation)
 - [Data Models](#data-models)
+  - [Schema Index](#schema-index)
+- [Examples](#examples)
+- [SDK Access](#sdk-access)
 
 ---
 
@@ -171,7 +175,7 @@ Capitalization is **not uniform** across the API, so match these conventions exa
 
 Send request-body fields in **PascalCase** (matching the resource models). Origins and endpoints
 accept either case, but routes, mappings, rewrites, and blocked headers are **case-sensitive and
-require PascalCase** — a camelCase body for those resources fails. When in doubt, use PascalCase
+require PascalCase**: a camelCase body for those resources fails. When in doubt, use PascalCase
 everywhere; it is accepted by every endpoint.
 
 The official dashboard converts automatically (PascalCase on the wire, camelCase internally), so it is
@@ -849,7 +853,7 @@ field is the source's, read live. For an origin with `Connection.ExpandAddresses
 instance (`origin@address`), at most 100 by identifier, and `InstanceCount` is the full count; the GUID of an
 instance's name returns that instance.
 
-**Response:** [OriginServerHealthStatus](#originserverhealthstatus) — `400` for a malformed GUID,
+**Response:** [OriginServerHealthStatus](#originserverhealthstatus); `400` for a malformed GUID,
 `404` when no origin matches the GUID.
 
 **Example:**
@@ -1593,8 +1597,8 @@ lists that stay are bounded: `ErrorResponses` holds at most 200 templates (one p
 forwarding lists have the maximums in [Embedded list limits](#embedded-list-limits).
 The metadata arrays are:
 
-- `restartRequiredSettings` — dotted paths that only take effect after a restart
-- `runtimeEditableSettings` — dotted paths that apply immediately
+- `restartRequiredSettings`: dotted paths that only take effect after a restart
+- `runtimeEditableSettings`: dotted paths that apply immediately
 
 The `Telemetry` block configures OpenTelemetry export (see the [Observability](README.md#observability)
 section of the README). All of its
@@ -1617,7 +1621,7 @@ fields require a restart except `Telemetry.Traces.PropagateToOrigin` and `Teleme
 | `Telemetry.Otlp.TimeoutMs` | integer | 10000 | OTLP export timeout, ms (1000–120000) |
 | `Telemetry.Otlp.Headers` | string | null | Comma-separated `key=value` export headers (secret; masked) |
 
-Switchboard exposes no metrics port of its own — metrics reach Prometheus through the OpenTelemetry
+Switchboard exposes no metrics port of its own; metrics reach Prometheus through the OpenTelemetry
 Collector's scrape surface.
 
 The `Management` block:
@@ -1965,6 +1969,62 @@ The listener errors also stop startup, with a message naming the setting and
 ## Data Models
 
 > Field names below are the exact PascalCase keys returned and accepted by the API.
+
+### Schema Index
+
+Every schema in the management OpenAPI document (`components.schemas`), and where its fields are described.
+Collection routes return `EnumerationResult<T>`, registered as `TEnumerationResult` (for example
+`OriginServerConfigEnumerationResult`) and described once in [Response](#response).
+`scripts/check-api-docs.py` checks that every route the management API registers is in this document, in the
+Postman collection, and in the OpenAPI document, and that every schema is named here or in a topic document.
+
+| Schema | Described in |
+|---|---|
+| `OriginServerConfig`, `OriginServerHealthStatus`, `OriginDrainStatus`, `HealthCheckRecord`, `ApiEndpointConfig`, `EndpointRoute`, `EndpointOriginMapping`, `UrlRewrite`, `BlockedHeader`, `UserMaster`, `Credential`, `RequestHistory`, `TcpEndpointConfig`, `TcpEndpointStatus`, `ListenerInfo`, `InstanceStatus` | The sections below |
+| `EnumerationQuery`, `OriginEnumerationQuery`, `RouteEnumerationQuery`, `MappingEnumerationQuery`, `RewriteEnumerationQuery`, `UserEnumerationQuery`, `CredentialEnumerationQuery`, `RequestHistoryEnumerationQuery`, `ManagementHistoryEnumerationQuery`, `TcpSessionEnumerationQuery`, `TcpActiveSessionEnumerationQuery`, `SlowRequestEnumerationQuery` | [Query parameters](#query-parameters) and [Typed filters](#typed-filters) |
+| `ApiErrorResponse` | [Error Response Structure](#error-response-structure) |
+| `HealthResponse` | [Get System Health](#get-system-health) |
+| `LoginRequest`, `LoginResponse` | [Sign In](#sign-in) |
+| `ChangePasswordRequest` | [Change Your Password](#change-your-password) |
+| `SetPasswordRequest`, `PasswordResetResponse` | [User Passwords](#user-passwords) |
+| `CredentialRevealResponse` | [Reveal a Credential Token](#reveal-a-credential-token) |
+| `HistoryStats` | [Statistics](#statistics) |
+| `HistoryTimeSeries` | [Activity Time Series](#activity-time-series) |
+| `SettingsResponse` | [Get Settings](#get-settings) and [Update Settings](#update-settings) |
+| `CacheStats` | [Get Cache Statistics](#get-cache-statistics) |
+| `CachePurgeRequest` | [Purge Cached Responses](#purge-cached-responses) |
+| `AcmeStatus`, `AcmeCertificateInfo` | [Get Certificate Status](#get-certificate-status) |
+| `ConfigValidationResult`, `ConfigValidationIssue` | [Configuration Validation](#configuration-validation) |
+| `RestartResponse` | [Restart Server](#restart-server) |
+| `TcpSessionRecord`, `TcpActiveSession`, `TcpSessionStats`, `TcpSessionTimeSeries` | [ANALYTICS.md, TCP sessions](ANALYTICS.md#tcp-sessions) |
+| `ManagementHistoryRecord`, `ManagementHistoryStats` | [ANALYTICS.md, Management history](ANALYTICS.md#management-history) |
+| `SlowRequest` | [ANALYTICS.md, Slow requests](ANALYTICS.md#slow-requests) |
+| `AnalyticsSeriesResponse`, `AnalyticsSeries`, `AnalyticsSeriesPoint`, `AnalyticsSeriesTotals`, `AnalyticsInstanceStatus`, `LatencySummary` | [ANALYTICS.md, `GET /analytics/series`](ANALYTICS.md#get-analyticsseries) |
+| `AnalyticsBreakdownResponse`, `AnalyticsBreakdownRow` | [ANALYTICS.md, `GET /analytics/breakdown`](ANALYTICS.md#get-analyticsbreakdown) |
+| `AnalyticsHistogramResponse`, `AnalyticsHistogramBin` | [ANALYTICS.md, `GET /analytics/histogram`](ANALYTICS.md#get-analyticshistogram) |
+| `AnalyticsGaugesResponse`, `AnalyticsGaugeSeries`, `AnalyticsGaugePoint` | [ANALYTICS.md, `GET /analytics/gauges`](ANALYTICS.md#get-analyticsgauges) |
+| `AnalyticsCatalogResponse`, `AnalyticsCatalogValue`, `AnalyticsCatalogListener`, `AnalyticsTierInfo`, `AnalyticsGaugeDefinition`, `AnalyticsCounterDefinition`, `AnalyticsSettings` | [ANALYTICS.md, `GET /analytics/catalog`](ANALYTICS.md#get-analyticscatalog) |
+| `AnalyticsStorageResponse`, `AnalyticsStorageGroup`, `AnalyticsStorageTier`, `AnalyticsStorageTip` | [ANALYTICS.md, `GET /analytics/storage`](ANALYTICS.md#get-analyticsstorage) |
+| `AnalyticsLiveResponse`, `AnalyticsLiveInstance`, `AnalyticsLiveListener`, `AnalyticsLiveConnection`, `AnalyticsLiveDrainingOrigin`, `AnalyticsLiveInstanceDrain` | [ANALYTICS.md, `GET /analytics/live`](ANALYTICS.md#get-analyticslive) |
+| `AnalyticsResetResponse` | [ANALYTICS.md, `DELETE /analytics?confirm=true`](ANALYTICS.md#delete-analyticsconfirmtrue) |
+| `MatchCondition` | [POLICIES.md, MatchConditions](POLICIES.md#matchconditions) |
+| `HeaderRule` | [POLICIES.md, HeaderRules](POLICIES.md#headerrules) |
+| `RateLimitPolicy` | [POLICIES.md, RateLimit](POLICIES.md#ratelimit) |
+| `CorsPolicy` | [POLICIES.md, Cors](POLICIES.md#cors) |
+| `AffinityPolicy`, `AffinityCookieSettings` | [POLICIES.md, Affinity](POLICIES.md#affinity) |
+| `EndpointAuthenticationPolicy`, `ApiKeyAuthSettings`, `StaticApiKey`, `JwtAuthSettings` | [POLICIES.md, Authentication](POLICIES.md#authentication) |
+| `IpFilterPolicy` | [POLICIES.md, IpFilter](POLICIES.md#ipfilter) |
+| `MaintenancePolicy` | [POLICIES.md, Maintenance](POLICIES.md#maintenance) |
+| `RetryPolicy` | [POLICIES.md, RetryPolicy](POLICIES.md#retrypolicy) |
+| `TimeoutPolicy` | [POLICIES.md, Timeouts](POLICIES.md#timeouts) |
+| `CompressionPolicy` | [POLICIES.md, Compression](POLICIES.md#compression) |
+| `CachePolicy` | [POLICIES.md, Cache](POLICIES.md#cache) and [CACHING.md](CACHING.md) |
+| `PinningRule` | [POLICIES.md, PinningRules](POLICIES.md#pinningrules) |
+| `HistoryPolicy` | [POLICIES.md, History](POLICIES.md#history) |
+| `HealthCheckRules` | [POLICIES.md, HealthCheckRules](POLICIES.md#healthcheckrules) |
+| `OriginConnectionSettings`, `OriginTlsSettings` | [POLICIES.md, Connection](POLICIES.md#connection) |
+| `ForwardingSettings` | [POLICIES.md, Forwarding](POLICIES.md#forwarding-trusted-proxies) |
+| `ErrorResponseTemplate` | [POLICIES.md, ErrorResponses](POLICIES.md#errorresponses) |
 
 ### OriginServerConfig
 
