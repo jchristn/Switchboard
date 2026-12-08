@@ -6,7 +6,7 @@ import './CopyButton.css';
 
 // Copies text to the clipboard. Prefers the async clipboard API and falls back to
 // a hidden textarea + execCommand('copy') for non-secure contexts (http, file://).
-async function copyText(value) {
+export async function copyText(value) {
   const text = String(value ?? '');
   if (navigator.clipboard && window.isSecureContext) {
     try {

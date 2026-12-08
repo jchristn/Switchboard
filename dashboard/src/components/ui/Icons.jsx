@@ -390,7 +390,31 @@ export function Columns({ size = 18, ...props }) {
   );
 }
 
+export function Analytics({ size = 18, ...props }) {
+  return (
+    <Svg size={size} {...props}>
+      <path d="M3 3v18h18" />
+      <path d="M7 15l4-4 3 3 5-6" />
+    </Svg>
+  );
+}
+
+export function Share({ size = 18, ...props }) {
+  return (
+    <Svg size={size} {...props}>
+      <circle cx="18" cy="5" r="3" />
+      <circle cx="6" cy="12" r="3" />
+      <circle cx="18" cy="19" r="3" />
+      <path d="M8.6 13.5l6.8 4" />
+      <path d="M15.4 6.5l-6.8 4" />
+    </Svg>
+  );
+}
+
 const iconPropTypes = { size: PropTypes.oneOfType([PropTypes.number, PropTypes.string]) };
+
+Analytics.propTypes = iconPropTypes;
+Share.propTypes = iconPropTypes;
 
 Kebab.propTypes = iconPropTypes;
 Copy.propTypes = iconPropTypes;

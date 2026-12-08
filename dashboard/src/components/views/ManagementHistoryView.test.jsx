@@ -132,9 +132,16 @@ describe('ManagementHistoryView', () => {
     expect(screen.getByText(t('managementHistory.noBody'))).toBeInTheDocument();
   });
 
-  it('is an admin-only navigation entry right after Request History', () => {
+  it('is an Analytics tab, not a navigation entry of its own', () => {
     const items = NAV_GROUPS.flatMap((g) => g.items);
-    const i = items.findIndex((x) => x.to === '/dashboard/history');
-    expect(items[i + 1]).toMatchObject({ to: '/dashboard/management-history', adminOnly: true, labelKey: 'nav.managementHistory' });
+    expect(items.find((x) => x.to === '/dashboard/management-history')).toBeUndefined();
+    expect(items.find((x) => x.to === '/dashboard/analytics')).toBeTruthy();
+  });
+
+  it('hides its page header when embedded in Analytics', () => {
+    const c = client();
+    mocks.auth.apiClient = c;
+    inRouter(<ManagementHistoryView embedded />);
+    expect(screen.queryByRole('heading', { level: 1, name: t('managementHistory.title') })).toBeNull();
   });
 });

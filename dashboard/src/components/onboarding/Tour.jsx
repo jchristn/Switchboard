@@ -10,7 +10,7 @@ const TOUR_STEPS = [
   { selector: '[data-tour="nav-Gauge"]', titleKey: 'tour.overviewTitle', bodyKey: 'tour.overviewBody' },
   { selector: '[data-tour="nav-Server"]', titleKey: 'tour.originsTitle', bodyKey: 'tour.originsBody' },
   { selector: '[data-tour="nav-Route"]', titleKey: 'tour.endpointsTitle', bodyKey: 'tour.endpointsBody' },
-  { selector: '[data-tour="nav-History"]', titleKey: 'tour.historyTitle', bodyKey: 'tour.historyBody' },
+  { selector: '[data-tour="nav-Analytics"]', titleKey: 'tour.analyticsTitle', bodyKey: 'tour.analyticsBody' },
   { selector: '[data-tour="nav-Settings"]', titleKey: 'tour.settingsTitle', bodyKey: 'tour.settingsBody' },
   { selector: '[data-tour="nav-Terminal"]', titleKey: 'tour.apiExplorerTitle', bodyKey: 'tour.apiExplorerBody' },
 ];

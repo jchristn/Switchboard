@@ -8,7 +8,6 @@
     "groupGovern": "Tadbir Urus",
     "groupSystem": "Sistem",
     "overview": "Gambaran Keseluruhan",
-    "history": "Sejarah Permintaan",
     "origins": "Pelayan Asal",
     "endpoints": "Endpoint API",
     "rewrites": "Tulis Semula URL",
@@ -31,9 +30,6 @@
     "groupGovernTip": "Halaman untuk kawalan akses: siapa yang boleh log masuk, bukti kelayakan dan kunci API yang wujud, serta pengepala yang dibuang.",
     "groupSystemTip": "Konfigurasi peringkat pelayan dan konsol untuk memanggil API pengurusan secara terus.",
     "overviewTip": "Halaman utama: kesihatan pelayan asal, aktiviti permintaan dari semasa ke semasa, kadar kejayaan dan pintasan ke tugas biasa.",
-    "historyTip": "Log yang boleh dicari bagi setiap permintaan yang diproksikan, lengkap dengan kaedah, laluan, status, pelayan asal dan masa. Klik satu baris untuk melihat butiran penuh permintaan dan respons.",
-    "managementHistory": "API pengurusan",
-    "managementHistoryTip": "Siapa yang memanggil API pengurusan, laluan mana dan apakah hasilnya. Pentadbir sahaja.",
     "observabilityTip": "Metrik langsung untuk get laluan: kependaman, daya pemprosesan, kadar ralat dan keadaan pengimbangan beban bagi setiap pelayan asal.",
     "originsTip": "Pelayan bahagian belakang yang menerima permintaan daripada Switchboard. Tambah, edit atau buang pelayan asal dan lihat status semakan kesihatannya.",
     "endpointsTip": "Laluan yang diterima oleh get laluan dan cara setiap satunya dikendalikan: pelayan asal yang dipautkan, pengimbangan beban, pengesahan dan dasar permintaan.",
@@ -49,7 +45,9 @@
     "listeners": "Pendengar",
     "listenersTip": "Senarai baca sahaja pendengar HTTP dan TCP yang dijalankan oleh pelayan ini, daripada fail tetapan: alamat, port, TLS, sama ada setiap satu sedang mendengar, dan titik akhir yang dilayannya.",
     "tcpEndpoints": "Endpoint TCP",
-    "tcpEndpointsTip": "Pentadbir sahaja. Proksi lapisan 4: setiap endpoint TCP menyampaikan sambungan yang diterima oleh pendengar TCP kepada pelayan asal TCP miliknya."
+    "tcpEndpointsTip": "Pentadbir sahaja. Proksi lapisan 4: setiap endpoint TCP menyampaikan sambungan yang diterima oleh pendengar TCP kepada pelayan asal TCP miliknya.",
+    "analytics": "Analitik",
+    "analyticsTip": "Trafik, kependaman, ralat dan sambungan untuk setiap pendengar, protokol, endpoint dan pelayan asal, dengan Sejarah Permintaan sebagai tab pertama."
   },
   "topbar": {
     "roleAdmin": "Pentadbir",
@@ -943,8 +941,6 @@
     "originsBody": "Daftarkan pelayan bahagian belakang yang diproksi oleh Switchboard dan pantau kesihatannya.",
     "endpointsTitle": "Endpoint API",
     "endpointsBody": "Tentukan kumpulan laluan, pautkan pelayan asal dan tetapkan pengimbangan beban untuk permintaan masuk.",
-    "historyTitle": "Sejarah Permintaan",
-    "historyBody": "Periksa permintaan dan respons yang diproksikan, dan selidiki kegagalan.",
     "settingsTitle": "Tetapan",
     "settingsBody": "Laraskan pelayan web, pengelogan, pangkalan data dan konfigurasi pelayan yang lain.",
     "apiExplorerTitle": "Penjelajah API",
@@ -953,7 +949,9 @@
     "skipTip": "Tamatkan lawatan sekarang. Anda boleh memulakannya semula daripada Ikuti Lawatan dalam bar sisi.",
     "backTip": "Kembali ke langkah lawatan sebelumnya.",
     "nextTip": "Pergi ke langkah lawatan seterusnya.",
-    "doneTip": "Selesaikan lawatan."
+    "doneTip": "Selesaikan lawatan.",
+    "analyticsTitle": "Analitik",
+    "analyticsBody": "Carta untuk setiap pendengar dan protokol, serta Sejarah Permintaan untuk memeriksa permintaan yang diproksi dan menyelidik kegagalan."
   },
   "origins": {
     "title": "Pelayan Asal",
@@ -3171,5 +3169,519 @@
     "logsOff": "Mati",
     "logsSummary": "Kadar sampel {{rate}}",
     "logsSummaryResets": "Kadar sampel {{rate}}, tetapan semula sentiasa dilog"
+  },
+  "analytics": {
+    "title": "Analitik",
+    "subtitle": "Trafik, kependaman, ralat dan sambungan merentas setiap pendengar, protokol, endpoint dan pelayan asal.",
+    "pageTitle": "Analitik: {{view}}",
+    "mock": "Data olok-olok ({{scenario}})",
+    "mockTip": "Binaan pembangunan ini menjawab laluan analitik dengan data olok-olok terbina dalam, bukan daripada pelayan.",
+    "viewSelect": {
+      "label": "Paparan",
+      "tip": "Pilih apa yang hendak dilihat. Julat dan penapis kekal seperti sedia ada."
+    },
+    "viewGroups": {
+      "history": "Sejarah",
+      "traffic": "Trafik",
+      "performance": "Prestasi",
+      "tcpOrigins": "TCP dan pelayan asal",
+      "operations": "Operasi"
+    },
+    "views": {
+      "requests": {
+        "title": "Sejarah Permintaan",
+        "subtitle": "Permintaan HTTP yang diproksi beserta hasilnya, dengan butiran penuh permintaan dan respons."
+      },
+      "tcp-sessions": {
+        "title": "Sesi TCP",
+        "subtitle": "Sambungan TCP, satu baris bagi setiap sambungan, terbuka dan tertutup."
+      },
+      "management": {
+        "title": "API pengurusan",
+        "subtitle": "Panggilan ke API pengurusan, siapa yang membuatnya, dan bagaimana ia berakhir. Pentadbir sahaja."
+      },
+      "traffic": {
+        "title": "Trafik",
+        "subtitle": "Permintaan dan sambungan pada setiap pendengar.",
+        "about": "Permintaan dan sambungan mengikut pendengar dari semasa ke semasa, dan perbandingan antara instans."
+      },
+      "protocols": {
+        "title": "Protokol",
+        "subtitle": "Apa yang dibawa oleh gerbang: HTTP/1.1, HTTP/2, HTTP/3, WebSocket, SSE, gRPC dan TCP.",
+        "about": "Trafik mengikut protokol klien, terowong WebSocket, strim peristiwa yang dihantar pelayan, dan protokol yang dirundingkan dengan pelayan asal."
+      },
+      "latency": {
+        "title": "Kependaman",
+        "subtitle": "Masa ke bait pertama, jumlah masa, masa pelayan asal dan persediaan sambungan.",
+        "about": "Persentil masa ke bait pertama dan jumlah masa, persediaan sambungan pada kedua-dua belah, masa dalam Switchboard berbanding masa menunggu pelayan asal, dan permintaan paling perlahan."
+      },
+      "errors": {
+        "title": "Ralat",
+        "subtitle": "Ralat klien dan pelayan, serta permintaan yang ditolak oleh Switchboard.",
+        "about": "Kadar ralat dari semasa ke semasa, kod status pelayan asal berbanding respons yang dijana Switchboard, penolakan gerbang, tamat masa mengikut jenis, dan kod status gRPC."
+      },
+      "throughput": {
+        "title": "Daya Pemprosesan",
+        "subtitle": "Bait masuk dan keluar pada setiap pendengar dan protokol.",
+        "about": "Bait sesaat mengikut pendengar dan protokol, saiz permintaan dan respons, serta badan besar yang distrim."
+      },
+      "connections": {
+        "title": "Sambungan",
+        "subtitle": "Sambungan terbuka, puncak dan serentak, serta pusingan sambungan.",
+        "about": "Sambungan langsung bagi setiap pendengar, sambungan serentak dari semasa ke semasa, sambungan yang dibuka dan ditutup, serta penggunaan berbanding had."
+      },
+      "tcp": {
+        "title": "TCP",
+        "subtitle": "Sambungan pada pendengar TCP, bagaimana ia berakhir, dan baitnya.",
+        "about": "Sambungan mengikut hasil, daya pemprosesan dalam kedua-dua arah, tempoh sesi, dan penggunaan protokol PROXY v2."
+      },
+      "origins": {
+        "title": "Pelayan Asal",
+        "subtitle": "Kesihatan, beban dan kependaman setiap pelayan asal.",
+        "about": "Kesihatan pelayan asal dari semasa ke semasa, beban merentas pelayan asal, kependaman mengikut pelayan asal, pengeluaran dan tekanan sambungan."
+      },
+      "resilience": {
+        "title": "Daya Tahan",
+        "subtitle": "Cuba semula, failover, pengeluaran dan afiniti sesi.",
+        "about": "Cuba semula, failover dan bajet cuba semula, pengeluaran pasif dan backoff, serta afiniti sesi."
+      },
+      "policies": {
+        "title": "Dasar",
+        "subtitle": "Pengehadan kadar, cache, pengesahan dan pemampatan.",
+        "about": "Permintaan yang dihadkan kadar, hit dan miss cache respons, kegagalan pengesahan mengikut skim, dan penjimatan pemampatan."
+      },
+      "hotspots": {
+        "title": "Titik Panas",
+        "subtitle": "Endpoint, hos dan klien yang paling sibuk, paling perlahan dan paling banyak gagal.",
+        "about": "Endpoint teratas mengikut permintaan, ralat, kependaman dan bait, hos teratas, dan klien teratas."
+      },
+      "instances": {
+        "title": "Instans",
+        "subtitle": "Setiap instans Switchboard yang berkongsi pangkalan data.",
+        "about": "Kesediaan dan masa aktif instans, sumber proses, stor keadaan bersama, dan penangkapan sejarah."
+      },
+      "security": {
+        "title": "Keselamatan",
+        "subtitle": "Sijil, TLS klien dan log masuk pengurusan.",
+        "about": "Tamat tempoh dan pembaharuan sijil, jabat tangan TLS klien serta kegagalannya, dan penggunaan API pengurusan."
+      },
+      "live": {
+        "title": "Langsung",
+        "subtitle": "Instans ini sekarang, dibaca daripada memori.",
+        "about": "Permintaan sesaat dalam 10 saat lepas, permintaan sedang diproses, sambungan terbuka, dan pelayan asal yang sedang dikeringkan sekarang."
+      }
+    },
+    "placeholder": {
+      "title": "Lebih banyak carta akan datang ke paparan ini",
+      "surfaces": "Carta yang dirancang: {{surfaces}}",
+      "surfacesTip": "Pengecam carta yang diletakkan oleh pelan analitik pada paparan ini.",
+      "openHistory": "Buka permintaan yang sepadan dalam Sejarah Permintaan"
+    },
+    "toolbar": {
+      "label": "Julat dan penapis analitik",
+      "range": "Julat",
+      "rangeTip": "Sejauh mana setiap carta dan jubin pada paparan ini melihat ke belakang.",
+      "rangeHourTip": "60 minit lepas dalam baldi {{minutes}} minit.",
+      "rangeDayTip": "24 jam lepas dalam baldi {{minutes}} minit.",
+      "rangeWeekTip": "7 hari lepas dalam baldi {{minutes}} minit.",
+      "rangeMonthTip": "30 hari lepas dalam baldi {{minutes}} minit.",
+      "window": "{{from}} hingga {{to}}",
+      "windowTip": "Tetingkap tersuai, ditetapkan dengan menyeret merentasi carta. Alihkan untuk kembali ke julat.",
+      "clearWindow": "Alih keluar tetingkap tersuai",
+      "percentile": "Persentil",
+      "percentileTip": "Persentil yang dipaparkan oleh jubin dan carta kependaman.",
+      "autoRefresh": "Muat semula automatik",
+      "autoRefreshTip": "Muat semula paparan ini secara berkala. Muat semula dilangkau selagi yang sebelumnya masih berjalan.",
+      "refreshOff": "Mati",
+      "refreshSeconds": "Setiap {{value}} s",
+      "refreshMinutes": "Setiap {{value}} min",
+      "refreshTip": "Muat semula setiap carta dan jubin pada paparan ini sekarang.",
+      "activeFilters": "Penapis aktif",
+      "filterChip": "{{name}}: {{value}}",
+      "removeFilter": "Alih keluar penapis {{name}}: {{value}}",
+      "clearFilters": "Kosongkan penapis",
+      "clearFiltersTip": "Alih keluar setiap penapis dan kekalkan julat."
+    },
+    "filters": {
+      "any": "Mana-mana",
+      "instance": "Instans",
+      "instanceTip": "Hanya trafik yang dikendalikan oleh satu instans Switchboard.",
+      "instanceNotAlive": "{{id}} (tidak melapor)",
+      "listener": "Pendengar",
+      "listenerTip": "Hanya trafik pada satu pendengar HTTP atau TCP.",
+      "listenerOption": "{{id}} ({{type}})",
+      "protocol": "Protokol",
+      "protocolTip": "Hanya satu protokol klien.",
+      "endpoint": "Endpoint",
+      "endpointTip": "Hanya permintaan yang dipadankan oleh satu endpoint HTTP.",
+      "tcpEndpoint": "Endpoint TCP",
+      "tcpEndpointTip": "Hanya sambungan yang disampaikan oleh satu endpoint TCP.",
+      "origin": "Pelayan asal",
+      "originTip": "Hanya trafik yang dilayan oleh satu pelayan asal.",
+      "statusClass": "Status",
+      "statusClassTip": "Hanya kejayaan, ralat klien atau ralat pelayan."
+    },
+    "listenerTypes": {
+      "Http": "HTTP",
+      "Tcp": "TCP"
+    },
+    "protocols": {
+      "Http11": "HTTP/1.1",
+      "Http2": "HTTP/2",
+      "Http3": "HTTP/3",
+      "WebSocket": "WebSocket",
+      "Sse": "Peristiwa dihantar pelayan",
+      "Grpc": "gRPC",
+      "Tcp": "TCP",
+      "TcpProxyV2": "TCP dengan PROXY v2"
+    },
+    "statusClasses": {
+      "Success": "Berjaya",
+      "ClientError": "Ralat klien",
+      "ServerError": "Ralat pelayan"
+    },
+    "percentiles": {
+      "p50": "P50",
+      "p95": "P95",
+      "p99": "P99",
+      "p999": "P99.9",
+      "avg": "Purata",
+      "max": "Maksimum"
+    },
+    "units": {
+      "perSecond": "{{value}}/s",
+      "ms": "{{value}} ms",
+      "seconds": "{{value}} s",
+      "days": "{{value}} hari"
+    },
+    "kpiNotes": {
+      "live": "Langsung sekarang",
+      "peak": "Puncak {{value}}",
+      "errors": "{{value}} ralat",
+      "average": "Purata",
+      "averageRate": "Purata {{value}}",
+      "share": "{{value}} daripada jumlah",
+      "hits": "{{value}} hit",
+      "errorRate": "Kadar ralat {{value}}",
+      "overflow": "{{value}} digabungkan ke dalam (other)",
+      "latest": "Bacaan terkini",
+      "lastTenSeconds": "10 saat lepas",
+      "notApplicable": "Tidak berkenaan dengan penapis ini",
+      "failed": "Tidak dapat dimuatkan"
+    },
+    "kpi": {
+      "requestsHttp": {
+        "label": "Permintaan HTTP",
+        "tip": "Permintaan HTTP (termasuk WebSocket, SSE dan gRPC) yang selesai dalam tetingkap. Nota ialah kadar tersibuk."
+      },
+      "connectionsTcp": {
+        "label": "Sambungan TCP",
+        "tip": "Sambungan pada pendengar TCP yang berakhir dalam tetingkap. Nota ialah kadar tersibuk."
+      },
+      "activeConnections": {
+        "label": "Sambungan terbuka",
+        "tip": "Sambungan klien yang terbuka sekarang pada setiap pendengar: keep-alive HTTP, terowong WebSocket dan geganti TCP."
+      },
+      "errorRate": {
+        "label": "Kadar ralat",
+        "tip": "Ralat klien dan pelayan sebagai bahagian daripada setiap permintaan dan sambungan dalam tetingkap."
+      },
+      "successRate": {
+        "label": "Kadar kejayaan",
+        "tip": "Permintaan HTTP yang dijawab dengan status di bawah 400, sebagai bahagian daripada semua permintaan HTTP dalam tetingkap."
+      },
+      "bandwidthIn": {
+        "label": "Bait masuk",
+        "tip": "Bait badan permintaan dan bait TCP daripada klien dalam tetingkap. Nota ialah purata sesaat."
+      },
+      "bandwidthOut": {
+        "label": "Bait keluar",
+        "tip": "Bait badan respons dan bait TCP kepada klien dalam tetingkap. Nota ialah purata sesaat."
+      },
+      "ttfbPct": {
+        "label": "{{pct}} masa ke bait pertama",
+        "tip": "Masa dari permintaan dihuraikan hingga pengepala respons dihantar kepada klien, pada {{pct}}."
+      },
+      "totalPct": {
+        "label": "{{pct}} jumlah masa",
+        "tip": "Masa dari permintaan dihuraikan hingga bait terakhir dihantar, pada {{pct}}."
+      },
+      "originPct": {
+        "label": "{{pct}} masa pelayan asal",
+        "tip": "Masa menunggu pengepala respons daripada pelayan asal, pada {{pct}}."
+      },
+      "overheadPct": {
+        "label": "{{pct}} overhed gerbang",
+        "tip": "Masa yang dihabiskan dalam Switchboard (penghalaan, dasar, menunggu sambungan), pada {{pct}}."
+      },
+      "originSetup": {
+        "label": "Sambungan ke pelayan asal",
+        "tip": "Purata masa untuk membuka sambungan TCP baharu ke pelayan asal."
+      },
+      "busiestProtocol": {
+        "label": "Protokol tersibuk",
+        "tip": "Protokol klien dengan permintaan dan sambungan paling banyak dalam tetingkap."
+      },
+      "protocolsSeen": {
+        "label": "Protokol digunakan",
+        "tip": "Protokol klien yang mempunyai trafik dalam tetingkap."
+      },
+      "wsOpen": {
+        "label": "Terowong WebSocket",
+        "tip": "Terowong WebSocket yang terbuka sekarang."
+      },
+      "sseOpen": {
+        "label": "Strim peristiwa",
+        "tip": "Strim peristiwa dihantar pelayan yang terbuka sekarang."
+      },
+      "grpcRequests": {
+        "label": "Panggilan gRPC",
+        "tip": "Panggilan gRPC yang selesai dalam tetingkap."
+      },
+      "clientErrors": {
+        "label": "Ralat klien",
+        "tip": "Respons dengan status 400 hingga 499, dan sambungan TCP yang ditutup oleh set semula klien, tamat masa atau penolakan."
+      },
+      "serverErrors": {
+        "label": "Ralat pelayan",
+        "tip": "Respons dengan status 500 ke atas, dan sambungan TCP yang pelayan asalnya gagal atau ditetapkan semula."
+      },
+      "rejections": {
+        "label": "Ditolak oleh Switchboard",
+        "tip": "Permintaan yang dijawab sendiri oleh Switchboard dan bukan pelayan asal: tiada laluan, pengesahan, had kadar, penapis IP, CORS, terlalu besar, tiada pelayan asal, tamat masa atau penyelenggaraan."
+      },
+      "timeouts": {
+        "label": "Tamat masa",
+        "tip": "Permintaan yang dijawab Switchboard dengan 504 selepas tamat masa sambungan atau pengepala respons."
+      },
+      "httpBytes": {
+        "label": "Bait HTTP",
+        "tip": "Bait badan permintaan dan respons pada pendengar HTTP dalam tetingkap."
+      },
+      "tcpBytes": {
+        "label": "Bait TCP",
+        "tip": "Bait yang disampaikan dua hala pada pendengar TCP dalam tetingkap."
+      },
+      "avgResponseSize": {
+        "label": "Respons purata",
+        "tip": "Purata saiz badan respons bagi permintaan HTTP dalam tetingkap."
+      },
+      "peakLastHour": {
+        "label": "Puncak dalam sejam lepas",
+        "tip": "Bilangan sambungan terbuka serentak yang paling banyak pada semua pendengar dalam 60 minit lepas."
+      },
+      "peakConcurrent": {
+        "label": "Puncak serentak",
+        "tip": "Bilangan permintaan dan sambungan yang paling banyak sedang diproses serentak dalam mana-mana baldi tetingkap."
+      },
+      "avgConcurrent": {
+        "label": "Purata serentak",
+        "tip": "Purata permintaan dan sambungan yang sedang diproses sepanjang tetingkap."
+      },
+      "opened": {
+        "label": "Sambungan dibuka",
+        "tip": "Sambungan klien yang dibuka dalam tetingkap."
+      },
+      "closed": {
+        "label": "Sambungan ditutup",
+        "tip": "Sambungan klien yang ditutup dalam tetingkap."
+      },
+      "tcpActive": {
+        "label": "Sambungan TCP terbuka",
+        "tip": "Sambungan yang terbuka sekarang pada pendengar TCP."
+      },
+      "tcpAccepted": {
+        "label": "Sambungan diterima",
+        "tip": "Sambungan pada pendengar TCP yang berakhir dalam tetingkap. Nota ialah kadar tersibuk."
+      },
+      "tcpConnectSuccess": {
+        "label": "Kejayaan sambungan",
+        "tip": "Sambungan TCP yang sampai ke pelayan asal, sebagai bahagian daripada semua sambungan dalam tetingkap. Kegagalan dail dan penolakan dikira sebagai kegagalan."
+      },
+      "tcpFailureReset": {
+        "label": "Kegagalan dan set semula",
+        "tip": "Sambungan TCP yang gagal sampai ke pelayan asal atau berakhir dengan set semula atau tamat masa, sebagai bahagian daripada semua sambungan."
+      },
+      "tcpBandwidthIn": {
+        "label": "Klien ke pelayan asal",
+        "tip": "Bait yang dihantar klien melalui pendengar TCP dalam tetingkap. Nota ialah purata sesaat."
+      },
+      "tcpBandwidthOut": {
+        "label": "Pelayan asal ke klien",
+        "tip": "Bait yang dihantar balik oleh pelayan asal melalui pendengar TCP dalam tetingkap. Nota ialah purata sesaat."
+      },
+      "tcpDialLatency": {
+        "label": "Kependaman dail",
+        "tip": "Purata masa dari penerimaan sambungan TCP hingga pelayan asal disambungkan."
+      },
+      "tcpSessionDuration": {
+        "label": "Tempoh sesi",
+        "tip": "Purata hayat sambungan TCP."
+      },
+      "originsSeen": {
+        "label": "Pelayan Asal",
+        "tip": "Pelayan asal yang mempunyai trafik dalam tetingkap, ditambah pelayan asal yang dikonfigurasikan."
+      },
+      "originRequests": {
+        "label": "Permintaan ke pelayan asal",
+        "tip": "Permintaan dan sambungan yang sampai ke pelayan asal dalam tetingkap."
+      },
+      "unhealthyOrigins": {
+        "label": "Tidak sihat sekarang",
+        "tip": "Pelayan asal yang tidak sihat atau dikeluarkan dalam sampel terkini."
+      },
+      "drainingOrigins": {
+        "label": "Sedang dikeringkan sekarang",
+        "tip": "Pelayan asal yang sedang dikeringkan pada instans ini sekarang."
+      },
+      "retries": {
+        "label": "Cuba semula",
+        "tip": "Percubaan cuba semula terhadap pelayan asal dalam tetingkap."
+      },
+      "failovers": {
+        "label": "Failover",
+        "tip": "Permintaan yang berpindah ke peringkat pelayan asal berkeutamaan lebih rendah."
+      },
+      "retryBudget": {
+        "label": "Bajet cuba semula habis",
+        "tip": "Cuba semula yang ditolak kerana bajet cuba semula telah habis."
+      },
+      "ejections": {
+        "label": "Pengeluaran",
+        "tip": "Pelayan asal yang dikeluarkan daripada giliran oleh pemeriksaan kesihatan pasif."
+      },
+      "affinityHitRate": {
+        "label": "Hit afiniti",
+        "tip": "Permintaan yang dihantar ke pelayan asal tempat sesinya disematkan, sebagai bahagian daripada permintaan dengan afiniti."
+      },
+      "rateLimited": {
+        "label": "Dihadkan kadar",
+        "tip": "Permintaan yang ditolak oleh had kadar endpoint."
+      },
+      "cacheHitRatio": {
+        "label": "Nisbah hit cache",
+        "tip": "Respons yang dihidangkan daripada cache respons, sebagai bahagian daripada hit dan miss cache."
+      },
+      "authFailures": {
+        "label": "Kegagalan pengesahan",
+        "tip": "Permintaan yang ditolak oleh pengesahan kunci API, JWT atau panggil balik."
+      },
+      "compressed": {
+        "label": "Respons dimampatkan",
+        "tip": "Respons yang dimampatkan oleh Switchboard untuk klien."
+      },
+      "endpointsSeen": {
+        "label": "Endpoint",
+        "tip": "Endpoint yang mempunyai trafik dalam tetingkap, ditambah endpoint yang dikonfigurasikan."
+      },
+      "busiestEndpoint": {
+        "label": "Endpoint tersibuk",
+        "tip": "Endpoint dengan permintaan paling banyak dalam tetingkap."
+      },
+      "slowestEndpoint": {
+        "label": "Endpoint paling perlahan",
+        "tip": "Endpoint dengan jumlah masa {{pct}} tertinggi dalam tetingkap."
+      },
+      "errorEndpoint": {
+        "label": "Ralat terbanyak",
+        "tip": "Endpoint dengan kadar ralat tertinggi dalam tetingkap."
+      },
+      "seriesCount": {
+        "label": "Siri",
+        "tip": "Kombinasi berbeza bagi pendengar, protokol, endpoint, pelayan asal dan status yang direkodkan dalam tetingkap."
+      },
+      "instances": {
+        "label": "Instans",
+        "tip": "Instans Switchboard yang merekodkan trafik dalam tetingkap."
+      },
+      "instancesAlive": {
+        "label": "Melapor",
+        "tip": "Instans yang menghantar analitik dalam dua selang penghantaran terakhir."
+      },
+      "cpu": {
+        "label": "CPU",
+        "tip": "Purata penggunaan CPU proses merentas instans sepanjang tetingkap."
+      },
+      "workingSet": {
+        "label": "Memori",
+        "tip": "Set kerja proses bagi semua instans dalam sampel terkini."
+      },
+      "storedBytes": {
+        "label": "Storan analitik",
+        "tip": "Anggaran saiz jadual analitik dalam pangkalan data."
+      },
+      "certificates": {
+        "label": "Sijil",
+        "tip": "Sijil yang dipegang Switchboard: sijil ACME dan sijil pendengar."
+      },
+      "soonestExpiry": {
+        "label": "Tamat tempoh terdekat",
+        "tip": "Bilangan hari sehingga sijil seterusnya tamat tempoh, dan sijil yang mana."
+      },
+      "tlsHandshakes": {
+        "label": "Jabat tangan TLS",
+        "tip": "Jabat tangan TLS klien yang selesai pada pendengar HTTP dalam tetingkap."
+      },
+      "tlsFailures": {
+        "label": "Kegagalan TLS",
+        "tip": "Jabat tangan TLS klien yang gagal dalam tetingkap."
+      },
+      "loginFailures": {
+        "label": "Log masuk gagal",
+        "tip": "Log masuk API pengurusan yang gagal dalam tetingkap."
+      },
+      "liveRps": {
+        "label": "Permintaan sesaat",
+        "tip": "Permintaan HTTP dan sambungan TCP yang berakhir sesaat sepanjang 10 saat lepas."
+      },
+      "liveActive": {
+        "label": "Sedang diproses",
+        "tip": "Permintaan HTTP yang sedang berjalan ditambah sambungan TCP yang terbuka sekarang."
+      }
+    },
+    "chart": {
+      "open": "masih mengisi",
+      "gap": "tiada data",
+      "total": "Jumlah",
+      "count": "Bilangan",
+      "share": "Bahagian",
+      "binRange": "{{from}} hingga {{to}}",
+      "legend": "Legenda",
+      "showTable": "Tunjukkan jadual data",
+      "hideTable": "Sembunyikan jadual data",
+      "tableTip": "Tunjukkan atau sembunyikan nilai di sebalik carta ini sebagai jadual.",
+      "openHistory": "Buka dalam sejarah",
+      "openHistoryTip": "Buka rekod yang sepadan dalam tab sejarah, dengan tetingkap dan penapis yang sama.",
+      "loadingTip": "Memuatkan data carta.",
+      "helpSelect": "Tekan Enter atau klik baldi untuk membuka rekodnya dalam sejarah.",
+      "helpWindow": "Seret merentasi baldi, atau tekan Space pada baldi pertama dan terakhir, untuk zum ke tetingkap tersuai.",
+      "helpMove": "Gunakan kekunci anak panah untuk bergerak antara baldi."
+    },
+    "share": {
+      "label": "Kongsi",
+      "pageLabel": "Kongsi paparan ini",
+      "copyLink": "Salin pautan ke paparan ini",
+      "copyLinkTip": "Salin pautan yang membuka paparan ini dengan julat dan penapis yang sama.",
+      "copyPinned": "Salin pautan ke tetingkap tepat ini",
+      "copyPinnedTip": "Salin pautan yang sentiasa menunjukkan tetingkap di skrin sekarang, bukan julat yang bergerak mengikut masa.",
+      "copied": "Pautan disalin",
+      "copyFailed": "Tidak dapat menyalin pautan",
+      "csv": "Muat turun CSV",
+      "csvTip": "Muat turun nilai di sebalik carta ini sebagai fail CSV."
+    },
+    "empty": {
+      "disabledTitle": "Rakaman analitik dimatikan",
+      "disabled": "Hidupkan Analytics.Enable dalam tetapan untuk merekod trafik bagi carta ini.",
+      "disabledBanner": "Rakaman analitik dimatikan, jadi trafik baharu tidak direkod.",
+      "openSettings": "Buka Tetapan",
+      "openSettingsTip": "Buka halaman Tetapan.",
+      "unavailableTitle": "Analitik tidak tersedia",
+      "unavailable": "Pelayan ini tidak mempunyai laluan analitik. Naik taraf kepada Switchboard 7 atau lebih baharu.",
+      "notApplicableTitle": "Tidak berkenaan",
+      "notApplicable": "Carta ini tidak terpakai pada penapis semasa.",
+      "noDataTitle": "Tiada apa yang direkodkan dalam tetingkap ini",
+      "noData": "Tiada permintaan atau sambungan yang sepadan dengan julat dan penapis. Luaskan julat atau alih keluar penapis.",
+      "partial": "Sebahagian tetingkap ini lebih lama daripada sejarah yang disimpan, jadi sesetengah baldi mungkin tiada."
+    }
   }
 }

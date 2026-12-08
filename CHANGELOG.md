@@ -439,10 +439,31 @@ limits); the new count fields are additions, and a client that reads only the li
   `GET /management-history/stats`, `GET /management-history/timeseries` (the `/history/timeseries` shape plus
   `distinctPrincipals`), and `POST /management-history/cleanup?days=N`. See
   [ANALYTICS.md](ANALYTICS.md#management-history).
-- Dashboard: a **Management API** page next to Request History (administrators only) with calls, failures, and
-  distinct callers for the selected range, an activity chart, filters, a paged table, and a detail view; and a
-  Management API history section on the Settings page.
+- Dashboard: a **Management API** tab in Analytics (administrators only) with calls, failures, and distinct
+  callers for the selected range, an activity chart, filters, a paged table, and a detail view; and a Management
+  API history section on the Settings page.
 - **Tests.** `V7Unit_ManagementHistory` and `V7Int_ManagementHistory`.
+
+#### Analytics page (dashboard)
+
+- New **Analytics** page (`/dashboard/analytics/<view>`) in place of the Request History navigation entry. Its
+  views are Request History (the first tab), Management API (administrators only), Traffic, Protocols, Latency,
+  Errors, Throughput, Connections, TCP, Origins, Resilience, Policies, Hotspots, Instances, Security, and Live.
+  Each chart view opens with a row of KPI tiles read from the analytics routes in
+  [ANALYTICS.md](ANALYTICS.md); its charts follow in later releases.
+- One toolbar above every view: a view selector, the range (last hour, day, week, or month, or a custom window
+  set by dragging across a chart), filters filled from `/analytics/catalog` (instance, listener, protocol,
+  endpoint, TCP endpoint, origin, status), a percentile selector (P50, P95, P99, P99.9, average, maximum) on
+  views that show latency, auto refresh, and a refresh button. Everything is kept in the address, so the back
+  button works and a link reproduces the view. The share menu copies a link to the view or to the exact window
+  on screen.
+- A chart bucket opens the matching records in Request History with the same window and filters.
+- `/dashboard/history` and `/dashboard/management-history` redirect to their Analytics tabs, keeping the query
+  string, so existing links and bookmarks keep working. Request History also reads `listener`, `endpoint`,
+  `origin`, `status`, `from`, `to`, and `range` from the address.
+- The charts the views will use share an eight-color series palette checked for 3:1 contrast and color-vision
+  separation in both themes (`--color-chart-1` to `--color-chart-8`). They draw missing data as gaps and come
+  with a data table, keyboard navigation, and accessible names.
 
 ## Current Version
 

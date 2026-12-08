@@ -55,10 +55,16 @@
 
   /* Chart series (theme-aware) */
   --color-chart-grid: #e2e8f0;
+  /* Categorical chart series, used in this order. Checked against the light surface (#ffffff): every step
+     at least 3:1, inside the lightness band, and adjacent pairs apart for color-vision deficiency. */
   --color-chart-1: #1e7a2e;
-  --color-chart-2: #3b82f6;
-  --color-chart-3: #f59e0b;
-  --color-chart-4: #8b5cf6;
+  --color-chart-2: #2563eb;
+  --color-chart-3: #c2410c;
+  --color-chart-4: #7c3aed;
+  --color-chart-5: #0891b2;
+  --color-chart-6: #be185d;
+  --color-chart-7: #a16207;
+  --color-chart-8: #4f46e5;
 
   /* Control heights */
   --control-height-sm: 28px;
@@ -169,10 +175,15 @@
   --method-options-fg: #b4beb8; --method-options-bg: #1a221e; --method-options-border: #2b3530;
 
   --color-chart-grid: #1e2823;
+  /* The same eight hues stepped for the dark surface (#0a0f0c), checked the same way. */
   --color-chart-1: #2f9e43;
-  --color-chart-2: #7d9cc4;
-  --color-chart-3: #d4a64a;
-  --color-chart-4: #a08fcf;
+  --color-chart-2: #3b82f6;
+  --color-chart-3: #ea580c;
+  --color-chart-4: #8b5cf6;
+  --color-chart-5: #0891b2;
+  --color-chart-6: #db2777;
+  --color-chart-7: #ca8a04;
+  --color-chart-8: #6366f1;
   --color-focus-ring: rgba(92, 176, 113, 0.4);
 
   --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.4);

@@ -237,6 +237,45 @@ function buildQuery(params) {
   return qs ? `?${qs}` : '';
 }
 
+/** Analytics query parameters: arrays joined with commas, undefined, null, and empty values left out. */
+export function analyticsParams(params) {
+  const out = {};
+  Object.entries(params || {}).forEach(([key, value]) => {
+    const text = Array.isArray(value) ? value.filter((entry) => entry !== undefined && entry !== null && entry !== '').join(',') : value;
+    if (text !== undefined && text !== null && text !== '') out[key] = text;
+  });
+  return out;
+}
+
+/** localStorage key that turns the analytics mock on (a scenario name, or `1` for `populated`). */
+export const ANALYTICS_MOCK_KEY = 'switchboard_analytics_mock';
+
+/**
+ * The analytics mock scenario in effect, or null for the real server. The mock answers the `/analytics/*`
+ * routes from utils/analyticsMock.js so the Analytics page can be built and exercised before the server has
+ * them. Development and test builds only: `?analyticsMock=<scenario>` in the address (remembered in
+ * localStorage, `?analyticsMock=0` turns it off) or `VITE_SB_ANALYTICS_MOCK`. A production build mocks only
+ * when it was built with `VITE_SB_ANALYTICS_MOCK` set.
+ */
+export function analyticsMockScenario() {
+  const env = (typeof import.meta !== 'undefined' && import.meta.env) || {};
+  if (!env.DEV && !env.VITE_SB_ANALYTICS_MOCK) return null;
+  const normalize = (value) => {
+    if (!value || value === '0' || value === 'false') return null;
+    return value === '1' || value === 'true' ? 'populated' : String(value);
+  };
+  try {
+    const fromUrl = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('analyticsMock') : null;
+    if (fromUrl !== null) {
+      if (normalize(fromUrl)) localStorage.setItem(ANALYTICS_MOCK_KEY, fromUrl);
+      else localStorage.removeItem(ANALYTICS_MOCK_KEY);
+    }
+    return normalize(localStorage.getItem(ANALYTICS_MOCK_KEY)) ?? normalize(env.VITE_SB_ANALYTICS_MOCK);
+  } catch {
+    return normalize(env.VITE_SB_ANALYTICS_MOCK);
+  }
+}
+
 export class ApiClient {
   constructor(baseUrl, token, basePath = '/_sb/v1.0') {
     this.baseUrl = (baseUrl || '').replace(/\/$/, '');
@@ -618,6 +657,52 @@ export class ApiClient {
   // B1 — bucketed activity for the chart. start/end are ISO8601 UTC; intervalMinutes is the bucket size.
   getHistoryTimeseries({ start, end, intervalMinutes } = {}) {
     return this.get('/history/timeseries', { start, end, intervalMinutes });
+  }
+
+  // ---- Analytics (ANALYTICS.md; V7_ANALYTICS_PLAN.md F4, F5, F8) ----
+  // Each method takes one object whose keys are the query parameter names of the contract (`range`, `fromUtc`,
+  // `toUtc`, `bucketMinutes`, `metric`, `groupBy`, the filters, ...). Arrays are joined with commas; undefined
+  // and empty values are left out. Responses are camelCased like every other response. In mock mode
+  // (`analyticsMockScenario()`) the answers come from utils/analyticsMock.js instead of the server.
+  async _analytics(method, path, params) {
+    const query = analyticsParams(params);
+    const scenario = analyticsMockScenario();
+    if (scenario) {
+      const { analyticsMockResponse } = await import('./analyticsMock.js');
+      const { status, body } = analyticsMockResponse({ method, path, query: new URLSearchParams(buildQuery(query).slice(1)), scenario });
+      const payload = keysToCamelCase(body);
+      if (status >= 400) throw new ApiError(status, payload);
+      return payload;
+    }
+    return this._request(method, path, { query });
+  }
+  getAnalyticsSeries(params = {}) {
+    return this._analytics('GET', '/analytics/series', params);
+  }
+  getAnalyticsBreakdown(params = {}) {
+    return this._analytics('GET', '/analytics/breakdown', params);
+  }
+  getAnalyticsHistogram(params = {}) {
+    return this._analytics('GET', '/analytics/histogram', params);
+  }
+  getAnalyticsGauges(params = {}) {
+    return this._analytics('GET', '/analytics/gauges', params);
+  }
+  getAnalyticsCatalog(params = {}) {
+    return this._analytics('GET', '/analytics/catalog', params);
+  }
+  getAnalyticsLive() {
+    return this._analytics('GET', '/analytics/live', {});
+  }
+  resetAnalytics() {
+    return this._analytics('DELETE', '/analytics', { confirm: true });
+  }
+  // Slow requests are an enumeration (EnumerationQuery and EnumerationResult<SlowRequest>), paged like every list.
+  async enumerateSlowRequests(query = {}) {
+    if (analyticsMockScenario()) {
+      return normalizeEnumerationResult(await this._analytics('GET', '/analytics/slow-requests', buildEnumerationParams(query)));
+    }
+    return this._enumerate('/analytics/slow-requests', query);
   }
 
   // ---- Management API history (administrators only) ----

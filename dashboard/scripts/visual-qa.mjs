@@ -20,6 +20,8 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build, preview } from 'vite';
 import { chromium } from '@playwright/test';
+import { analyticsMockResponse, isAnalyticsPath } from '../src/utils/analyticsMock.js';
+import { CHART_VIEWS } from '../src/utils/analytics.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, 'qa');
@@ -172,6 +174,7 @@ function api(path, url, state) {
     '/headers': headers,
     '/listeners': listeners,
     '/history': history,
+    '/management-history': [],
   };
   if (collections[path]) {
     if (state === 'error') return { status: 500, body: { error: 'InternalError', message: 'Mocked failure for visual QA' } };
@@ -189,7 +192,10 @@ function api(path, url, state) {
     case '/history/stats':
       return { status: 200, body: { totalRecords: history.length, successCount: 32, failureCount: 32 } };
     case '/history/timeseries':
+    case '/management-history/timeseries':
       return { status: 200, body: { buckets: [] } };
+    case '/management-history/stats':
+      return { status: 200, body: { totalRequests: 0, failedRequests: 0, successRate: 100 } };
     case '/cache':
       return { status: 200, body: { enabled: false, endpoints: [] } };
     case '/acme':
@@ -287,7 +293,21 @@ const PAGES = [
   },
   { name: 'listeners', path: '/dashboard/listeners', table: true },
   { name: 'rewrites', path: '/dashboard/rewrites', table: true },
-  { name: 'history', path: '/dashboard/history', table: true },
+  // Analytics (F6): Request History is its first tab, reached here through the old address's redirect; every
+  // chart view runs on the analytics mock (PascalCase answers, camelCased by the real client).
+  { name: 'analytics-requests', path: '/dashboard/history', table: true },
+  { name: 'analytics-management', path: '/dashboard/management-history', table: true },
+  ...CHART_VIEWS.map((view) => ({ name: `analytics-${view}`, path: `/dashboard/analytics/${view}` })),
+  { name: 'analytics-filtered', path: '/dashboard/analytics/latency?range=week&listener=web&protocol=Http2&statusClass=ServerError&pct=p999' },
+  { name: 'analytics-window', path: `/dashboard/analytics/traffic?from=${iso(3 * 3600000)}&to=${iso(3600000)}` },
+  {
+    name: 'analytics-view-menu',
+    path: '/dashboard/analytics/traffic',
+    act: async (page) => page.getByRole('button', { name: 'Share this view' }).click(),
+  },
+  { name: 'analytics-empty', path: '/dashboard/analytics/traffic', analytics: 'empty' },
+  { name: 'analytics-disabled', path: '/dashboard/analytics/traffic', analytics: 'disabled' },
+  { name: 'analytics-unavailable', path: '/dashboard/analytics/traffic', analytics: 'unavailable' },
   { name: 'users', path: '/dashboard/users', table: true },
   { name: 'credentials', path: '/dashboard/credentials', table: true },
   { name: 'blocked-headers', path: '/dashboard/blocked-headers', table: true },
@@ -400,7 +420,9 @@ async function main() {
           await page.route('**/_sb/v1.0/**', async (route) => {
             const url = new URL(route.request().url());
             const path = url.pathname.replace(/^\/_sb\/v1\.0/, '').replace(/\/enumerate$/, '');
-            const { status, body } = api(path, url, def.state);
+            const { status, body } = isAnalyticsPath(path)
+              ? analyticsMockResponse({ method: route.request().method(), path, query: url.searchParams, scenario: def.analytics || 'populated' })
+              : api(path, url, def.state);
             await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
           });
           const file = `${theme}-${viewport.width}-${def.name}.png`;
