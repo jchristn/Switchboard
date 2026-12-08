@@ -2,10 +2,10 @@
 // listener, a stacked area with one band per HTTP listener (requests) and one per TCP listener (connections), with
 // the window's total and its busiest bucket; then four at-a-glance cards, each a compact form of a detail view's
 // chart with a "More on <view>" link that keeps the range and filters: status over time (Errors), latency
-// percentiles (Latency), top HTTP and TCP endpoints (Hotspots), and traffic by origin (Origins). The cards have no
-// controls of their own and send the same requests as the KPI row and the detail views, so identical GETs in
-// flight are shared (ApiClient). Every card is full width, like every chart on the Analytics page. Modeled on
-// PepperX `views/analytics/ThroughputPanel.jsx`.
+// percentiles with the Latency view's five lines (Latency), top HTTP and TCP endpoints (Hotspots), and traffic by
+// origin (Origins). The cards have no controls of their own and send the same requests as the KPI row and the
+// detail views, so identical GETs in flight are shared (ApiClient). Every card is full width, like every chart on
+// the Analytics page. Modeled on PepperX `views/analytics/ThroughputPanel.jsx`.
 
 import { useTranslation } from 'react-i18next';
 import { useFormatters } from '../../../hooks/useFormatters';
@@ -164,10 +164,7 @@ export function StatusOverTimeCard() {
   );
 }
 
-/** The percentile lines the latency card draws (the request asks for all of the Latency view's, so it is shared). */
-export const CARD_PERCENTILES = ['p50', 'p95', 'p99'];
-
-/** Latency over time: total request time at p50, p95, and p99, HTTP only. */
+/** Latency over time: total request time at p50, p95, p99, p99.9, and average (AD10), HTTP only. */
 export function LatencyOverTimeCard() {
   const { t } = useTranslation();
   const f = useAnalyticsFormat();
@@ -180,17 +177,17 @@ export function LatencyOverTimeCard() {
   const data = result.data;
   const { times, openIndex, stepMs } = seriesTimes(data, timeWindow.stepMs);
   const points = data?.series?.[0]?.points ?? [];
-  const series = CARD_PERCENTILES.map((pct) => ({
+  // The Latency view's lines, colors, and dashes.
+  const series = PERCENTILE_LINES.map((pct, index) => ({
     key: pct,
     label: t(`analytics.percentiles.${pct}`),
-    // The Latency view's color and dash for each percentile.
-    ...styleForSeries(pct, PERCENTILE_LINES.indexOf(pct)),
+    ...styleForSeries(pct, index),
     values: points.map((point) => point.latency?.[pct] ?? null),
   }));
   const latency = data?.totals?.latency;
   const title = t('analytics.traffic.latency.title');
   const summary = sentence(title, windowText, [
-    CARD_PERCENTILES.map((pct) => `${t(`analytics.percentiles.${pct}`)} ${f.latency(latency?.[pct])}`).join(', '),
+    PERCENTILE_LINES.map((pct) => `${t(`analytics.percentiles.${pct}`)} ${f.latency(latency?.[pct])}`).join(', '),
     latency ? t('analytics.http.summary.samples', { value: f.count(latency.count), count: latency.count }) : null,
   ]);
   return (

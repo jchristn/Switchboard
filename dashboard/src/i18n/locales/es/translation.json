@@ -4975,7 +4975,7 @@
       },
       "latency": {
         "title": "Latencia a lo largo del tiempo",
-        "help": "Tiempo total de solicitud en p50, p95 y p99 por intervalo de {{minutes}} minutos, solo HTTP. Haga clic en un intervalo para ver sus registros; arrastre para ampliar."
+        "help": "Tiempo total de solicitud en p50, p95, p99, p99.9 y promedio por intervalo de {{minutes}} minutos, solo HTTP. Haga clic en un intervalo para ver sus registros; arrastre para ampliar."
       },
       "top": {
         "title": "Endpoints principales",

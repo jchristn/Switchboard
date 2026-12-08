@@ -699,7 +699,8 @@ Traffic analytics for every listener, protocol, endpoint, and origin, kept in th
   than the stored history" shows once above the KPI row instead of on every chart. The management sign-ins
   chart moved from Policies to Security.
 - Traffic is an at-a-glance landing view: under the KPI row and requests by listener, four cards (status over
-  time, latency p50/p95/p99 over time, top HTTP and TCP endpoints, traffic by origin with each origin's state),
+  time, latency over time with the Latency view's p50, p95, p99, p99.9, and average lines, top HTTP and TCP
+  endpoints, traffic by origin with each origin's state),
   each with a "More on" link to Errors, Latency, Hotspots, or Origins that keeps the range and filters. The cards
   send the same requests as the KPI row and those views, so identical requests in flight are shared.
 - `/dashboard/history`, `/dashboard/tcp-sessions`, and `/dashboard/management-history` redirect to their Analytics
@@ -1056,7 +1057,8 @@ limits); the new count fields are additions, and a client that reads only the li
   `PUT /settings` rejects more than 100 `Acme.HostNames` with `400`; at startup the same check is logged as a
   settings warning and the first 100 in name order are used. The dashboard's automatic TLS panel lists the
   names left out (with the full count), and the Settings form refuses to save more than 100 host names.
-- Dashboard: the top bar no longer scrolls the page sideways at 390 px.
+- Dashboard: the top bar no longer scrolls the page sideways at 390 px. On phone-sized screens (560 px and
+  narrower) the GitHub and Discord links, hidden from the bar, are items in the account menu instead.
 - Dashboard Settings page: saving the settings sent every listener's `Id` as `ID` and its `IO` section as `Io`,
   which the server does not read, so a save that included the listeners was rejected (`ListenerIdRequired`) and
   `IO` (keep-alive among it) would have been reset; `Analytics.InstanceId` was dropped the same way. Settings are

@@ -12,6 +12,23 @@ import './Topbar.css';
 const GITHUB_URL = 'https://github.com/jchristn/switchboard';
 const DISCORD_URL = 'https://discord.gg/tRAN8HgvK5';
 
+// The width at which Topbar.css hides the GitHub and Discord links; below it they are items in the user menu.
+const PHONE_QUERY = '(max-width: 560px)';
+
+/** Whether the viewport matches PHONE_QUERY, kept current as it is resized. */
+function usePhoneWidth() {
+  const [phone, setPhone] = useState(() => Boolean(window.matchMedia?.(PHONE_QUERY).matches));
+  useEffect(() => {
+    if (!window.matchMedia) return undefined;
+    const query = window.matchMedia(PHONE_QUERY);
+    const update = () => setPhone(query.matches);
+    update();
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+  return phone;
+}
+
 function Topbar() {
   const { t } = useTranslation();
   const location = useLocation();
@@ -20,6 +37,7 @@ function Topbar() {
   const { showSuccess } = useApp();
   const [health, setHealth] = useState('checking');
   const [changingPassword, setChangingPassword] = useState(false);
+  const phone = usePhoneWidth();
   const doSignOut = signOut || disconnect;
   const userLabel = currentUser?.username || currentUser?.email || '';
 
@@ -117,6 +135,23 @@ function Topbar() {
               </>
             }
             items={[
+              {
+                key: 'github',
+                label: t('topbar.github'),
+                tooltip: t('topbar.githubTip'),
+                icon: createElement(Icons.Github, { size: 16 }),
+                href: GITHUB_URL,
+                hidden: !phone,
+              },
+              {
+                key: 'discord',
+                label: t('topbar.discord'),
+                tooltip: t('topbar.discordTip'),
+                icon: createElement(Icons.Discord, { size: 16 }),
+                href: DISCORD_URL,
+                hidden: !phone,
+              },
+              { key: 'communityDivider', divider: true, hidden: !phone },
               {
                 key: 'changePassword',
                 label: t('topbar.changePassword'),
