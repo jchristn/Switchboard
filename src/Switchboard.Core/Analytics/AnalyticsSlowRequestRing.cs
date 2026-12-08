@@ -7,7 +7,7 @@ namespace Switchboard.Core.Analytics
     using Switchboard.Core.Models.Analytics;
 
     /// <summary>
-    /// The slow requests an instance captured and has not written yet (V7_ANALYTICS_PLAN.md F8): a fixed-size ring, so
+    /// The slow requests an instance captured and has not written yet (../../../archive/V7_ANALYTICS_PLAN.md F8): a fixed-size ring, so
     /// memory stays bounded whatever the database does. At most <c>maxPerMinute</c> are taken per UTC minute; past it,
     /// and when the ring is full (the oldest is then overwritten), the request is counted in <see cref="Dropped"/>.
     /// Thread-safe (one lock).

@@ -1,4 +1,4 @@
-// The Throughput view's body size charts (V7_ANALYTICS_PLAN.md AN-46 Request and response sizes, AN-59 Streamed
+// The Throughput view's body size charts (../../../../../archive/V7_ANALYTICS_PLAN.md AN-46 Request and response sizes, AN-59 Streamed
 // large bodies). Sizes come from the power-of-two size histograms (`GET /analytics/histogram?measure=requestBytes`
 // or `responseBytes`): the distribution, its p50 to p99.9 read from the bins (each an upper bound, within a factor
 // of two, as the contract says) with the toolbar's percentile drawn heavier, and the exact average from the byte

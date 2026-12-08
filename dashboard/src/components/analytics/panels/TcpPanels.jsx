@@ -1,4 +1,4 @@
-// The TCP view's charts (V7_ANALYTICS_PLAN.md "TCP listeners"): connection activity by outcome with a close
+// The TCP view's charts (../../../../../archive/V7_ANALYTICS_PLAN.md "TCP listeners"): connection activity by outcome with a close
 // reason 100% toggle (AN-05), throughput in both directions (AN-15), concurrent connections (AN-68, scoped to
 // TCP), and dial latency percentiles (AN-65, `tcpOriginConnect`). The KPI tiles above them (AN-66) are the
 // view's KpiRow. Every chart reads the rollups (AD2) and clicks through to the TCP Sessions tab with the bucket's

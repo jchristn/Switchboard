@@ -6,7 +6,7 @@ namespace Switchboard.Core.Models.Analytics
     using System.Text.Json.Serialization;
 
     /// <summary>
-    /// A slow request or TCP connection (ANALYTICS.md, Slow requests; V7_ANALYTICS_PLAN.md F8), stored in
+    /// A slow request or TCP connection (ANALYTICS.md, Slow requests; ../../../../archive/V7_ANALYTICS_PLAN.md F8), stored in
     /// <c>analytics_slow_requests</c>. An HTTP request is slow when its total time reaches
     /// <c>Analytics.SlowRequestThresholdMs</c>; a TCP connection when its time to origin connected does (a session's
     /// duration is not latency). Kept apart from request history, so it includes requests history sampled out. Nullable

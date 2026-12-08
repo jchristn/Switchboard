@@ -1,4 +1,4 @@
-// The Hotspots view's sketch tables (V7_ANALYTICS_PLAN.md AN-43 Top hosts and AN-49 Top clients): the busiest
+// The Hotspots view's sketch tables (../../../../../archive/V7_ANALYTICS_PLAN.md AN-43 Top hosts and AN-49 Top clients): the busiest
 // Host header values, and the busiest clients by address, User-Agent product token, and credential, from
 // `GET /analytics/breakdown?groupBy=host|clientIp|userAgent|credential`. The server keeps these with a bounded
 // sketch of 32 values per listener and bucket, so the counts are estimates (`Estimated: true`) and the chart says

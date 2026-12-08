@@ -21,7 +21,7 @@ namespace Test.Shared
     using Touchstone.Core;
 
     /// <summary>
-    /// v7 analytics API (V7_ANALYTICS_PLAN.md F4 and F5; ANALYTICS.md is the contract): query parsing and its 400s, the
+    /// v7 analytics API (../../../archive/V7_ANALYTICS_PLAN.md F4 and F5; ANALYTICS.md is the contract): query parsing and its 400s, the
     /// live request rate, and against the selected database provider the tier choice, <c>Partial</c>, the <c>(other)</c>
     /// merge, percentile accuracy against known traffic, the setup kinds and <c>SetupMeasured</c>, counters, the catalog,
     /// the reset, and over HTTP every route, the access rules, the live route, and the settings.

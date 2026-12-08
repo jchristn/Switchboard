@@ -1,4 +1,4 @@
-// The Connections view's charts (V7_ANALYTICS_PLAN.md "All listeners"): live connections per listener with the
+// The Connections view's charts (../../../../../archive/V7_ANALYTICS_PLAN.md "All listeners"): live connections per listener with the
 // hour's peak (AN-04, the live route), concurrent connections over time (AN-68, rollups), and connections opened
 // and closed with the peak open (AN-17, the gauge sampler). The KPI tiles above them are the view's KpiRow.
 // Clicking a listener or a bucket opens TCP Sessions for TCP listeners and Request History for HTTP listeners.

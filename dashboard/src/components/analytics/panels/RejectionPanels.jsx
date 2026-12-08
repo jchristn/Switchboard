@@ -1,4 +1,4 @@
-// The Errors view's wave B charts (V7_ANALYTICS_PLAN.md "HTTP listeners"): AN-23 gateway rejections, the
+// The Errors view's wave B charts (../../../../../archive/V7_ANALYTICS_PLAN.md "HTTP listeners"): AN-23 gateway rejections, the
 // requests Switchboard refused before reaching an origin (no route, blocked, CORS, IP filter, maintenance,
 // authentication, rate limit, too large) by reason or by listener, with the CORS preflights it answered; and
 // AN-28 timeouts by kind (connect, first byte, idle, and the endpoint's overall TimeoutMs) over time and per

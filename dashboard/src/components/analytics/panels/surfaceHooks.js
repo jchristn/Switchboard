@@ -1,4 +1,4 @@
-// Data hooks of the Origins and Hotspots panels and the detail-view Analytics tabs (V7_ANALYTICS_PLAN.md AN-10,
+// Data hooks of the Origins and Hotspots panels and the detail-view Analytics tabs (../../../../../archive/V7_ANALYTICS_PLAN.md AN-10,
 // AN-11, AN-12, AN-13, AN-18, AN-19). Each request is built from the toolbar's params (or the detail tab's own
 // params), so the range, the custom window, and the filters drive every chart. Modeled on PepperX
 // `views/analytics/panelKit.jsx`.

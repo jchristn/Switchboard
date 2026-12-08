@@ -1,4 +1,4 @@
-// AN-58 DNS instance changes, on the Origins view (V7_ANALYTICS_PLAN.md "Origins"): for origins with
+// AN-58 DNS instance changes, on the Origins view (../../../../../archive/V7_ANALYTICS_PLAN.md "Origins"): for origins with
 // `Connection.ExpandAddresses`, the addresses DNS added and removed and the lookups that failed over time (the
 // `DnsAddressesAdded`, `DnsAddressesRemoved`, and `DnsResolutionFailures` counters, per origin), and a table of
 // the expanded origins with the instances they have now (live, from `/origins/health`) beside the window's

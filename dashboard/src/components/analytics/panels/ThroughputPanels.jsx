@@ -1,4 +1,4 @@
-// The Throughput view's charts (V7_ANALYTICS_PLAN.md "All listeners" and "HTTP listeners"): AN-09 bytes in and
+// The Throughput view's charts (../../../../../archive/V7_ANALYTICS_PLAN.md "All listeners" and "HTTP listeners"): AN-09 bytes in and
 // out per second, stacked by listener or by protocol. Bytes in are request bodies (TCP: client to origin) and
 // bytes out response bodies (TCP: origin to client), so TCP relay bytes and WebSocket tunnel bytes are in the
 // same bands as HTTP bodies. Modeled on PepperX `views/analytics/ThroughputPanel.jsx`.

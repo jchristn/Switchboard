@@ -1,4 +1,4 @@
-// The Analytics page against recorded responses of a real server (V7_ANALYTICS_PLAN.md F4), with the mock off:
+// The Analytics page against recorded responses of a real server (../../../../archive/V7_ANALYTICS_PLAN.md F4), with the mock off:
 // the ApiClient builds the real query strings, fetch answers with the bodies a Switchboard instance sent for
 // them (test/fixtures/analytics, recorded with 146 requests in the day: 112 proxied, 34 more with 9 misses
 // through the gateway, no TCP traffic), and the KPI row reads the camelCased answers.

@@ -1,4 +1,4 @@
-// AN-53 PROXY v2 usage, on the TCP view (V7_ANALYTICS_PLAN.md "TCP listeners"): TCP connections whose origin was
+// AN-53 PROXY v2 usage, on the TCP view (../../../../../archive/V7_ANALYTICS_PLAN.md "TCP listeners"): TCP connections whose origin was
 // sent a PROXY protocol v2 header (protocol `TcpProxyV2` in the rollups) per TCP endpoint or origin, their share of
 // all TCP connections, and the bytes those headers cost (the `ProxyV2HeaderBytes` counter, by TCP endpoint or
 // origin). Bars and buckets open the TCP Sessions tab with the PROXY v2 connections.

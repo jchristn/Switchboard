@@ -1,4 +1,4 @@
-// The Live view's panels (V7_ANALYTICS_PLAN.md "All listeners"): AN-37 Live now (requests per second over the last
+// The Live view's panels (../../../../../archive/V7_ANALYTICS_PLAN.md "All listeners"): AN-37 Live now (requests per second over the last
 // 10 seconds, requests in flight, and open connections, per listener and protocol, with WebSocket tunnels and SSE
 // streams) and AN-25 the drain monitor (the instance's own drain and every draining origin: requests in flight, TCP
 // connections left, and affinity pins held until, with a countdown). Both read `GET /analytics/live`, which this view

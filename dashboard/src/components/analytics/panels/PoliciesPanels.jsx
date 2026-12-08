@@ -1,4 +1,4 @@
-// The Policies view's charts (V7_ANALYTICS_PLAN.md "HTTP listeners"): AN-21 rate limiting (requests allowed
+// The Policies view's charts (../../../../../archive/V7_ANALYTICS_PLAN.md "HTTP listeners"): AN-21 rate limiting (requests allowed
 // against requests the endpoint rate limit refused, and shared limits decided without the shared store, per
 // endpoint and listener); AN-22 the response cache (hits, stale hits, revalidations, and misses with the share
 // served from the cache, then stores, responses not stored, and keys purged); AN-30 authentication failures by

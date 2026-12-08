@@ -21,7 +21,7 @@ namespace Test.Shared
     using Touchstone.Core;
 
     /// <summary>
-    /// v7 analytics foundations (V7_ANALYTICS_PLAN.md F1, F2, F7, and the F9.4 count check): the series key, the latency
+    /// v7 analytics foundations (../../../archive/V7_ANALYTICS_PLAN.md F1, F2, F7, and the F9.4 count check): the series key, the latency
     /// and size histograms and their codec, the recorder (concurrency, zero allocation, the off switch, overflow into
     /// <c>(other)</c>), the tiers, the flush into all four tiers on the selected database provider, restart in the middle
     /// of a bucket, retention, two instances on one database, and the gateway and TCP record points against the

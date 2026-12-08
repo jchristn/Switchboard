@@ -1,4 +1,4 @@
-// The Resilience view's charts (V7_ANALYTICS_PLAN.md "HTTP listeners" and "Origins"): AN-20 retries, failovers,
+// The Resilience view's charts (../../../../../archive/V7_ANALYTICS_PLAN.md "HTTP listeners" and "Origins"): AN-20 retries, failovers,
 // Retry-After honored, and the retry budget exhausted, over time and per endpoint or origin; AN-31 passive
 // ejections with early returns and backoff doublings, over time and per origin; AN-34 affinity: learned and
 // cookie pins that held (hits) or moved (misses), new cookie pins, pins moved by drains, and the learned sessions

@@ -1,4 +1,4 @@
-// Capacity against limits on the Connections view (V7_ANALYTICS_PLAN.md AN-36): each listener's open connections
+// Capacity against limits on the Connections view (../../../../../archive/V7_ANALYTICS_PLAN.md AN-36): each listener's open connections
 // against its `MaxConnections` (TCP listeners), each origin's requests in flight against its `MaxParallelRequests`,
 // and each origin's TCP connections against `Connection.MaxConnections` when set. Now (from `GET /analytics/live`)
 // and the window's peak (the highest sample, from the gauges' `max`), as bars with the peak marked, and the peak

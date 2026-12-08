@@ -1,4 +1,4 @@
-// The Protocols view's charts (V7_ANALYTICS_PLAN.md "HTTP listeners"): AN-02 requests by client protocol, a
+// The Protocols view's charts (../../../../../archive/V7_ANALYTICS_PLAN.md "HTTP listeners"): AN-02 requests by client protocol, a
 // stacked area over HTTP/1.1, HTTP/2, HTTP/3, WebSocket, server-sent events, gRPC, TCP, and TCP with PROXY v2.
 // Each protocol keeps its color on every chart, and the bands stack in the catalog's protocol order so a
 // protocol does not jump between refreshes. Modeled on PepperX `views/analytics/ProtocolsPanel.jsx`.

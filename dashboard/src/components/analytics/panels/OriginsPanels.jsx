@@ -1,4 +1,4 @@
-// The Origins view (V7_ANALYTICS_PLAN.md "Origins (Origins view, both protocols)"): the origin health timeline
+// The Origins view (../../../../../archive/V7_ANALYTICS_PLAN.md "Origins (Origins view, both protocols)"): the origin health timeline
 // (AN-18), load distribution per origin for HTTP and TCP (AN-11), and latency by origin beside the EWMA that
 // least-latency selection uses (AN-19). Each panel reads the toolbar's window and filters, so picking an
 // endpoint or TCP endpoint shows the distribution within it. The panels are also embedded, filtered to one

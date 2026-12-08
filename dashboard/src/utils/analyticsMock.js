@@ -1,4 +1,4 @@
-// Mock data layer for `/_sb/v1.0/analytics/*` (V7_ANALYTICS_PLAN.md F6), shaped exactly like ANALYTICS.md:
+// Mock data layer for `/_sb/v1.0/analytics/*` (../../../archive/V7_ANALYTICS_PLAN.md F6), shaped exactly like ANALYTICS.md:
 // PascalCase bodies, the window fields, `(other)` and `(none)` groups, gaps as `SampleCount: 0`, and the 400s
 // the contract lists. Modeled on PepperX `utils/analyticsMock.js`.
 //

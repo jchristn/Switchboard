@@ -2,7 +2,7 @@ apiVersion: 1
 
 providers:
 
-  # Switchboard dashboards, in four folders by protocol (V7_ANALYTICS_PLAN.md F13):
+  # Switchboard dashboards, in four folders by protocol (../../../../../archive/V7_ANALYTICS_PLAN.md F13):
   #   Switchboard           00 Overview (every listener and protocol; start here)
   #   Switchboard / HTTP    10 HTTP traffic and endpoints, 11 HTTP latency, 12 HTTP gateway,
   #                         13 WebSockets, SSE, and gRPC

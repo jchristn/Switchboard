@@ -1,4 +1,4 @@
-// The Errors view's charts (V7_ANALYTICS_PLAN.md "HTTP listeners"): AN-07 error rate over time, client errors
+// The Errors view's charts (../../../../../archive/V7_ANALYTICS_PLAN.md "HTTP listeners"): AN-07 error rate over time, client errors
 // against server errors as counts or as a rate, optionally one line per listener, endpoint, or origin, with a 404
 // toggle as PepperX has; and AN-06 status codes, the origin's responses split from the ones Switchboard
 // generated, with the Switchboard responses by reason (response source). Modeled on PepperX

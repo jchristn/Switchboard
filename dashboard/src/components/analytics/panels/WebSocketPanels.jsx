@@ -1,4 +1,4 @@
-// WebSocket tunnels on the Protocols view (V7_ANALYTICS_PLAN.md AN-24): tunnels open (sampled), tunnels opened
+// WebSocket tunnels on the Protocols view (../../../../../archive/V7_ANALYTICS_PLAN.md AN-24): tunnels open (sampled), tunnels opened
 // per bucket, and the bytes relayed each way, per bucket, plus how long tunnels stay open (DurationPanel with the
 // protocol narrowed to WebSocket). The tunnel gauges are per listener and endpoint; the bytes are the WebSocket
 // records' request and response bytes, which for a tunnel are the frames relayed client to origin and back.

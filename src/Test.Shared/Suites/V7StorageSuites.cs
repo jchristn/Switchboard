@@ -21,7 +21,7 @@ namespace Test.Shared
     using Touchstone.Core;
 
     /// <summary>
-    /// Storage utilization (V7_ANALYTICS_PLAN.md AN-70, decision AD20; ANALYTICS.md <c>GET /analytics/storage</c>): the
+    /// Storage utilization (../../../archive/V7_ANALYTICS_PLAN.md AN-70, decision AD20; ANALYTICS.md <c>GET /analytics/storage</c>): the
     /// projection, warnings, and tips from a measurement and the live settings; against the selected database provider
     /// the exact row counts in short chunks, the sizes, the rates, the client and error shares, the refusal of unknown
     /// tables, the cache; and over HTTP the route, its access rule, and the <c>DatabaseBytes</c> gauge.

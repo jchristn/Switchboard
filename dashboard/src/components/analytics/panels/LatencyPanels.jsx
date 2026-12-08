@@ -1,4 +1,4 @@
-// The Latency view's charts (V7_ANALYTICS_PLAN.md "HTTP listeners"; AD10): AN-08 total time percentiles,
+// The Latency view's charts (../../../../../archive/V7_ANALYTICS_PLAN.md "HTTP listeners"; AD10): AN-08 total time percentiles,
 // AN-64 time to first byte (its percentiles, and the toolbar's percentile split into time waiting on the origin
 // and time in Switchboard), and AN-65 connection setup on both sides (client TLS and first request per
 // listener; origin pool wait, DNS, connect, and TLS per origin; new against reused origin connections). Every

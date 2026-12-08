@@ -712,7 +712,7 @@ export class ApiClient {
     return this.get('/history/timeseries', { start, end, intervalMinutes });
   }
 
-  // ---- Analytics (ANALYTICS.md; V7_ANALYTICS_PLAN.md F4, F5, F8) ----
+  // ---- Analytics (ANALYTICS.md; ../../../archive/V7_ANALYTICS_PLAN.md F4, F5, F8) ----
   // Each method takes one object whose keys are the query parameter names of the contract (`range`, `fromUtc`,
   // `toUtc`, `bucketMinutes`, `metric`, `groupBy`, the filters, ...). Arrays are joined with commas; undefined
   // and empty values are left out. Responses are camelCased like every other response. In mock mode

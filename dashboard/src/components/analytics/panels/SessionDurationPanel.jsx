@@ -1,4 +1,4 @@
-// How long connections stay open (V7_ANALYTICS_PLAN.md AN-45 TCP session duration, and the duration part of
+// How long connections stay open (../../../../../archive/V7_ANALYTICS_PLAN.md AN-45 TCP session duration, and the duration part of
 // AN-24 WebSocket tunnels): the distribution of a session's total time from `GET /analytics/histogram` with
 // `measure=total` and the protocol filter narrowed to the session's protocols, its p50, p95, p99, p99.9, and
 // average, and the same percentiles over the window from the latency series. The toolbar's percentile is drawn

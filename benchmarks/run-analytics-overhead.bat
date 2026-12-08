@@ -1,5 +1,5 @@
 @echo off
-rem Switchboard analytics overhead budget (BENCHMARKING.md, "Analytics overhead budget"; V7_ANALYTICS_PLAN.md F9.3).
+rem Switchboard analytics overhead budget (BENCHMARKING.md, "Analytics overhead budget"; ../archive/V7_ANALYTICS_PLAN.md F9.3).
 rem
 rem Usage: benchmarks\run-analytics-overhead.bat <round-label> [harness options forwarded to every command]
 rem
