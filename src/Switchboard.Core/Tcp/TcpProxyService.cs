@@ -66,7 +66,6 @@ namespace Switchboard.Core.Tcp
         private readonly CancellationTokenSource _Cts = new CancellationTokenSource();
         private readonly Task _SweepTask;
         private long _NextId = 0;
-        private int _Stopping = 0;
         private int _Disposed = 0;
 
         #endregion
@@ -146,7 +145,7 @@ namespace Switchboard.Core.Tcp
 
         /// <summary>
         /// Take a connection a listener accepted. Returns at once; the connection is handled in the background.
-        /// After <see cref="BeginShutdown"/> the connection is closed. Thread-safe.
+        /// After <see cref="Dispose"/> the connection is closed. Thread-safe.
         /// </summary>
         /// <param name="listenerId">Listener identifier. Cannot be null.</param>
         /// <param name="client">Accepted socket; owned by the service from here on. Cannot be null.</param>
@@ -157,7 +156,7 @@ namespace Switchboard.Core.Tcp
             ArgumentNullException.ThrowIfNull(listenerId);
             ArgumentNullException.ThrowIfNull(client);
 
-            if (Volatile.Read(ref _Stopping) == 1 || Volatile.Read(ref _Disposed) == 1)
+            if (Volatile.Read(ref _Disposed) == 1)
             {
                 TcpProxyConnection.CloseSocket(client, true);
                 release?.Invoke();
@@ -184,25 +183,6 @@ namespace Switchboard.Core.Tcp
                     release?.Invoke();
                 }
             });
-        }
-
-        /// <summary>
-        /// Start draining every open connection for a daemon stop: each closes when it ends by itself or at its
-        /// endpoint's <c>DrainTimeoutMs</c>, capped at <paramref name="cap"/>. New connections are closed from now on.
-        /// Thread-safe.
-        /// </summary>
-        /// <param name="cap">Longest drain; negative is treated as zero.</param>
-        public void BeginShutdown(TimeSpan cap)
-        {
-            Volatile.Write(ref _Stopping, 1);
-            if (cap < TimeSpan.Zero) cap = TimeSpan.Zero;
-            DateTime now = DateTime.UtcNow;
-            foreach (TcpProxyConnection c in _Connections.Values)
-            {
-                TimeSpan drain = TimeSpan.FromMilliseconds(c.Endpoint?.DrainTimeoutMs ?? 0);
-                StartDrain(c, now + (drain < cap ? drain : cap), "the daemon is stopping");
-            }
-            Sweep();
         }
 
         /// <summary>
@@ -247,7 +227,6 @@ namespace Switchboard.Core.Tcp
         public void Dispose()
         {
             if (Interlocked.Exchange(ref _Disposed, 1) == 1) return;
-            Volatile.Write(ref _Stopping, 1);
             foreach (TcpProxyConnection c in _Connections.Values) c.RequestClose(TcpTelemetry.CloseReason.Drained);
             try { _Cts.Cancel(); } catch (ObjectDisposedException) { }
             try { _SweepTask.Wait(TimeSpan.FromSeconds(2)); } catch (AggregateException) { }
