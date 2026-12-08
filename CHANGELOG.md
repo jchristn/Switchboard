@@ -339,10 +339,10 @@ Work on `feature/v7.0`, not yet released. See `V7_PLAN.md`.
   integrity) against `benchmarks/baselines/` and fail on any failed probe. The `bench-gate` job in
   `.github/workflows/tests.yaml` runs it on every push and pull request. Latency is compared only against a
   baseline from the same machine (`--latency-tolerance`), never in CI.
-- **Found by the benchmark suite (not yet changed).** Gateway listeners answer every request with
-  `Connection: close` unless `Listeners.Http[].IO.EnableKeepAlive` is set, and a passive ejection keeps a restarted
-  origin out of rotation for the rest of `EjectionDurationMs` even after its health checks pass. Both are in
-  `IMPROVEMENTS.md` with measurements.
+- **Found by the benchmark suite, since changed.** Gateway listeners answered every request with
+  `Connection: close`, and a passive ejection kept a restarted origin out of rotation for the rest of
+  `EjectionDurationMs` even after its health checks passed. Keep-alive is now on by default and an ejected origin
+  returns early once its health checks pass (see the sections below). Measurements are in `IMPROVEMENTS.md`.
 
 #### Passive ejection: early return and backoff
 
