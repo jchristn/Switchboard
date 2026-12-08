@@ -1,0 +1,203 @@
+#
+# PepperX high availability behind Switchboard v7 (V7_PLAN.md R3; PepperX HA_PLAN.md H-07).
+#
+# Two PepperX nodes in Durable mode (shared PostgreSQL and a shared extent volume), one Switchboard in
+# front of every PepperX surface on PepperX's own port layout, and the telemetry stack. Clients keep their
+# ports and only change the host name: REST 8000, S3 8001, WebSockets 8002, MCP over HTTP 8003, MCP over TCP
+# 8004, RESP 6379. The management API is on 9000. The nodes publish no ports; reach them through Switchboard.
+#
+#   cd Docker/pepperx-ha && docker compose up -d
+#
+# Every published port, the images, and the container name prefix come from variables with the defaults below.
+# See README.md for the variables, the smoke tests, and a rolling restart.
+#
+
+name: ${PEPPERX_HA_PROJECT:-pepperx-ha}
+
+services:
+
+  #
+  # PostgreSQL: PepperX's metadata (database pepperx) and Switchboard's configuration (database switchboard,
+  # created by postgres-init/10-switchboard.sql on a fresh volume).
+  #
+
+  postgres:
+    container_name: '${PEPPERX_HA_PREFIX:-pepperx-ha}-postgres'
+    image: 'postgres:17'
+    environment:
+      POSTGRES_USER: pepperx
+      POSTGRES_PASSWORD: pepperx
+      POSTGRES_DB: pepperx
+    ports:
+      - "${PEPPERX_HA_POSTGRES_PORT:-5442}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pepperx -d pepperx"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  #
+  # PepperX nodes (Durable mode). Both read the same settings file and mount the same extent volume, so any
+  # node can serve any object. Service names are the host names Switchboard's origins use.
+  #
+
+  pepperx-node1:
+    container_name: '${PEPPERX_HA_PREFIX:-pepperx-ha}-node1'
+    image: '${PEPPERX_SERVER_IMAGE:-jchristn77/pepperx-server}:${PEPPERX_VERSION:-v0.2.0}'
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PEPPERX_TELEMETRY_ENABLED: "true"
+      PEPPERX_TELEMETRY_OTLP_ENDPOINT: "http://otel-collector:4317"
+      PEPPERX_TELEMETRY_OTLP_PROTOCOL: "grpc"
+    volumes:
+      - ./pepperx/pepperx.json:/app/pepperx.json:ro
+      - extent-data:/app/data/extents
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8000/v1.0/api/health"]
+      interval: 5s
+      timeout: 5s
+      start_period: 20s
+      retries: 2
+    restart: unless-stopped
+
+  pepperx-node2:
+    container_name: '${PEPPERX_HA_PREFIX:-pepperx-ha}-node2'
+    image: '${PEPPERX_SERVER_IMAGE:-jchristn77/pepperx-server}:${PEPPERX_VERSION:-v0.2.0}'
+    depends_on:
+      postgres:
+        condition: service_healthy
+      pepperx-node1:
+        # Only so one node creates the schema before the other starts.
+        condition: service_healthy
+    environment:
+      PEPPERX_TELEMETRY_ENABLED: "true"
+      PEPPERX_TELEMETRY_OTLP_ENDPOINT: "http://otel-collector:4317"
+      PEPPERX_TELEMETRY_OTLP_PROTOCOL: "grpc"
+    volumes:
+      - ./pepperx/pepperx.json:/app/pepperx.json:ro
+      - extent-data:/app/data/extents
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8000/v1.0/api/health"]
+      interval: 5s
+      timeout: 5s
+      start_period: 20s
+      retries: 2
+    restart: unless-stopped
+
+  #
+  # Switchboard v7: four HTTP listeners and two TCP listeners on PepperX's ports, the management API on 9000.
+  # Endpoints, origins, and TCP endpoints are in sb.json (Source SettingsFile); drain and undrain work on them.
+  #
+
+  switchboard:
+    container_name: '${PEPPERX_HA_PREFIX:-pepperx-ha}-switchboard'
+    image: '${SWITCHBOARD_IMAGE:-jchristn77/switchboard}:${SWITCHBOARD_VERSION:-v7.0.0}'
+    depends_on:
+      postgres:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+    ports:
+      - "${PEPPERX_HA_REST_PORT:-8000}:8000"          # REST
+      - "${PEPPERX_HA_S3_PORT:-8001}:8001"            # S3
+      - "${PEPPERX_HA_WS_PORT:-8002}:8002"            # WebSockets
+      - "${PEPPERX_HA_MCP_HTTP_PORT:-8003}:8003"      # MCP over HTTP
+      - "${PEPPERX_HA_MCP_TCP_PORT:-8004}:8004"       # MCP over TCP
+      - "${PEPPERX_HA_RESP_PORT:-6379}:6379"          # RESP
+      - "${PEPPERX_HA_MANAGEMENT_PORT:-9000}:9000"    # Switchboard management API
+    volumes:
+      - ./sb.json:/app/sb.json:ro
+      - switchboard-logs:/app/logs
+    healthcheck:
+      # Same as the image's own check: the liveness URL Switchboard writes at startup.
+      test: ["CMD-SHELL", "curl -fsk \"$$(cat /tmp/switchboard-health-url 2>/dev/null || echo http://127.0.0.1:9000/_sb/health)\" || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 2
+    restart: unless-stopped
+
+  #
+  # Switchboard dashboard (optional: COMPOSE_PROFILES=ui). Sign in to http://localhost:9000 with the admin token.
+  #
+
+  switchboard-ui:
+    profiles: ["ui"]
+    container_name: '${PEPPERX_HA_PREFIX:-pepperx-ha}-switchboard-ui'
+    image: '${SWITCHBOARD_UI_IMAGE:-jchristn77/switchboard-ui}:${SWITCHBOARD_VERSION:-v7.0.0}'
+    ports:
+      - "${PEPPERX_HA_SWITCHBOARD_UI_PORT:-3002}:80"
+    depends_on:
+      - switchboard
+    restart: unless-stopped
+
+  #
+  # Telemetry (Docker/telemetry): Switchboard and both PepperX nodes push OTLP to the collector, which feeds
+  # Prometheus, Tempo, and Loki. Grafana has the Switchboard and PepperX dashboard folders.
+  #
+
+  otel-collector:
+    container_name: '${PEPPERX_HA_PREFIX:-pepperx-ha}-otel-collector'
+    image: 'otel/opentelemetry-collector-contrib:0.109.0'
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    volumes:
+      - ../telemetry/otel-collector-config.yaml:/etc/otelcol-contrib/config.yaml:ro
+      - switchboard-logs:/app/logs:ro
+    depends_on:
+      - tempo
+      - loki
+    restart: unless-stopped
+
+  prometheus:
+    container_name: '${PEPPERX_HA_PREFIX:-pepperx-ha}-prometheus'
+    image: 'prom/prometheus:v2.54.1'
+    command: ["--config.file=/etc/prometheus/prometheus.yaml"]
+    volumes:
+      - ../telemetry/prometheus.yaml:/etc/prometheus/prometheus.yaml:ro
+    ports:
+      - "${PEPPERX_HA_PROMETHEUS_PORT:-9090}:9090"
+    restart: unless-stopped
+
+  tempo:
+    container_name: '${PEPPERX_HA_PREFIX:-pepperx-ha}-tempo'
+    image: 'grafana/tempo:2.6.1'
+    command: ["-config.file=/etc/tempo.yaml"]
+    volumes:
+      - ../telemetry/tempo.yaml:/etc/tempo.yaml:ro
+    restart: unless-stopped
+
+  loki:
+    container_name: '${PEPPERX_HA_PREFIX:-pepperx-ha}-loki'
+    image: 'grafana/loki:3.2.1'
+    command: ["-config.file=/etc/loki/local-config.yaml"]
+    volumes:
+      - ../telemetry/loki-config.yaml:/etc/loki/local-config.yaml:ro
+    restart: unless-stopped
+
+  grafana:
+    container_name: '${PEPPERX_HA_PREFIX:-pepperx-ha}-grafana'
+    image: 'grafana/grafana:11.2.2'
+    environment:
+      - GF_AUTH_ANONYMOUS_ENABLED=true
+      - GF_AUTH_ANONYMOUS_ORG_ROLE=Admin
+      - GF_SECURITY_ALLOW_EMBEDDING=true
+    volumes:
+      - ../telemetry/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ../telemetry/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "${PEPPERX_HA_GRAFANA_PORT:-3001}:3000"
+    depends_on:
+      - prometheus
+      - tempo
+      - loki
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  extent-data:
+  switchboard-logs:

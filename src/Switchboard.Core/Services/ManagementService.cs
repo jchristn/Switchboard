@@ -946,15 +946,19 @@ namespace Switchboard.Core.Services
             {
                 if (!AuthenticateRequest(ctx)) { await SendUnauthorized(ctx).ConfigureAwait(false); return; }
 
-                string? guidStr = ctx.Request.Url.Parameters["guid"];
-                if (!Guid.TryParse(guidStr, out Guid guid)) { await SendBadRequest(ctx, "Invalid GUID").ConfigureAwait(false); return; }
+                // The GUID or the identifier (URL-encoded), as on the drain routes, so a script can poll health by name.
+                string? raw = ctx.Request.Url.Parameters["guid"];
+                if (String.IsNullOrWhiteSpace(raw)) { await SendBadRequest(ctx, "Invalid GUID").ConfigureAwait(false); return; }
+                string value = Uri.UnescapeDataString(raw);
+                bool isGuid = Guid.TryParse(value, out Guid guid);
 
                 OriginServer? origin = null;
                 if (_SwitchboardSettings?.Origins != null)
                 {
                     foreach (OriginServer candidate in _SwitchboardSettings.Origins)
                     {
-                        if (DeterministicGuid.FromString(candidate.Identifier) == guid)
+                        if (candidate == null) continue;
+                        if (isGuid ? DeterministicGuid.FromString(candidate.Identifier) == guid : String.Equals(candidate.Identifier, value, StringComparison.Ordinal))
                         {
                             origin = candidate;
                             break;
@@ -966,7 +970,9 @@ namespace Switchboard.Core.Services
                     {
                         foreach (OriginServer candidate in _SwitchboardSettings.Origins)
                         {
-                            origin = candidate?.Instances.FirstOrDefault(i => DeterministicGuid.FromString(i.Identifier) == guid);
+                            origin = candidate?.Instances.FirstOrDefault(i => isGuid
+                                ? DeterministicGuid.FromString(i.Identifier) == guid
+                                : String.Equals(i.Identifier, value, StringComparison.Ordinal));
                             if (origin != null) break;
                         }
                     }

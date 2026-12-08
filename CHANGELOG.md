@@ -354,6 +354,10 @@ Each change is described in full, with the startup error or symptom and the fix,
   injectable `IOriginAddressResolver`; `OriginHttpClientCache.PinAddress` and `Remove`.
 - **Tests.** `V7Unit_Drain`, `V7Int_Drain`, `V7Unit_DnsExpansion`, and `V7Int_DnsExpansion` (skipped where `::1`
   cannot be bound).
+- **PepperX high availability stack.** `Docker/pepperx-ha/`: two PepperX nodes in Durable mode behind one
+  Switchboard on PepperX's own ports (REST 8000, S3 8001, WebSockets 8002, MCP over HTTP 8003, MCP over TCP 8004,
+  RESP 6379), shared PostgreSQL, and the telemetry stack, with `sb.json`, the PepperX smoke tests
+  (`smoke/smoke.py`), and `rolling-restart.sh` (R3).
 
 #### Passive ejection: early return and backoff
 
@@ -1000,6 +1004,12 @@ limits); the new count fields are additions, and a client that reads only the li
 
 ### Fixes
 
+- `GET /origins/{guid}/health` accepted only a GUID, while the drain routes also take the identifier, so the
+  rolling-restart script in `LOAD_BALANCING.md` (which polls health by identifier) never saw the origin healthy
+  and waited forever (found by R3, PepperX behind v7). The health route now takes the identifier too; an
+  identifier that names no origin is `404` (it was `400`). The same script could also put an origin back in
+  rotation before it was up: after a fast restart, `IsHealthy` still described the old process until the next
+  check. It now waits for a passing check made after the restart (`LastCheckUtc`).
 - PostgreSQL, found by the provider matrix runs: request history records read back with a random `GUID` on every read
   (it now mirrors `RequestId`, as on SQLite, so the GET and POST enumerate routes return the same page), and
   history timestamps read back without a UTC kind. The driver also pins its session time zone to UTC (unless
