@@ -1593,7 +1593,10 @@
     "firstCheckTip": "Cuándo se ejecutó la primera comprobación de estado registrada.",
     "lastCheckTip": "Cuándo se ejecutó la comprobación de estado más reciente.",
     "lastHealthyTip": "La última vez que el origen se marcó como sano.",
-    "lastUnhealthyTip": "La última vez que el origen se marcó como no sano."
+    "lastUnhealthyTip": "La última vez que el origen se marcó como no sano.",
+    "instances": "Instancias ({{count}})",
+    "instancesTip": "Una instancia por cada dirección a la que resuelve el nombre de host del origen (Connection.ExpandAddresses). Cada una tiene sus propias comprobaciones de estado, expulsión, estado de drenaje y conexiones; una dirección que sale del DNS se drena y luego desaparece.",
+    "instancesEmpty": "Aún no se ha resuelto ninguna dirección."
   },
   "status": {
     "healthy": "Correcto",

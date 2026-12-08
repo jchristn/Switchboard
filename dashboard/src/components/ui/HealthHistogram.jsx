@@ -1,7 +1,7 @@
 import PropTypes from 'prop-types';
 import { useTranslation } from 'react-i18next';
 import Modal from './Modal';
-import { HealthBadge } from './Badge';
+import Badge, { HealthBadge } from './Badge';
 import './HealthHistogram.css';
 
 // Format a duration in milliseconds as a compact "Nh Nm" / "Nm" string.
@@ -76,7 +76,8 @@ function fmtTime(value) {
   return Number.isNaN(d.getTime()) ? null : d.toLocaleString();
 }
 
-// Detail modal: stat-card row, optional last-error box, wide histogram, and a timestamp grid.
+// Detail modal: stat-card row, optional last-error box, wide histogram, the DNS instances of an expanded origin
+// (each with its health, HealthFrom partner, and drain state), and a timestamp grid.
 export function HealthDetailModal({ open, onClose, health }) {
   const { t } = useTranslation();
   if (!open || !health) return null;
@@ -145,6 +146,40 @@ export function HealthDetailModal({ open, onClose, health }) {
             <HealthHistogram history={history} slots={40} height={36} />
           </div>
         </div>
+
+        {Array.isArray(health.instances) && (
+          <div className="sb-health-section">
+            <div className="sb-health-section__label" title={t('health.instancesTip')}>
+              {t('health.instances', { count: health.instances.length })}
+            </div>
+            {health.instances.length === 0 ? (
+              <div className="sb-health-instances__empty" title={t('health.instancesTip')}>
+                {t('health.instancesEmpty')}
+              </div>
+            ) : (
+              <ul className="sb-health-instances">
+                {health.instances.map((i) => (
+                  <li key={i.identifier} className="sb-health-instance" data-testid="health-instance">
+                    <HealthBadge healthy={!!i.isHealthy} />
+                    <span className="sb-health-instance__id" title={i.identifier}>
+                      {i.identifier}
+                    </span>
+                    {i.healthFrom && (
+                      <span className="sb-health-instance__note" title={t('origins.healthFromCellTip', { id: i.healthFrom })}>
+                        {t('origins.healthFromNote', { id: i.healthFrom })}
+                      </span>
+                    )}
+                    {i.draining && (
+                      <Badge tone="warning" title={t('origins.drainingTip')}>
+                        {t('origins.draining')}
+                      </Badge>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
 
         <div className="sb-health-timestamps">
           {timestamps.map((ts) => (

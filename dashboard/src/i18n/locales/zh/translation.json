@@ -1593,7 +1593,10 @@
     "firstCheckTip": "首次记录的健康检查的运行时间。",
     "lastCheckTip": "最近一次健康检查的运行时间。",
     "lastHealthyTip": "源服务器上次被标记为健康的时间。",
-    "lastUnhealthyTip": "源服务器上次被标记为不健康的时间。"
+    "lastUnhealthyTip": "源服务器上次被标记为不健康的时间。",
+    "instances": "实例 ({{count}})",
+    "instancesTip": "源服务器主机名解析出的每个地址对应一个实例 (Connection.ExpandAddresses)。每个实例都有自己的健康检查、驱逐、排空状态和连接；从 DNS 中消失的地址会先排空，然后移除。",
+    "instancesEmpty": "尚未解析到任何地址。"
   },
   "status": {
     "healthy": "健康",

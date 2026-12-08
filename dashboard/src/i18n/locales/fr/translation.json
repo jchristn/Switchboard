@@ -1593,7 +1593,10 @@
     "firstCheckTip": "Moment où la première vérification d'état enregistrée a été exécutée.",
     "lastCheckTip": "Moment où la dernière vérification d'état a été exécutée.",
     "lastHealthyTip": "Dernière fois où l'origine a été marquée saine.",
-    "lastUnhealthyTip": "Dernière fois où l'origine a été marquée défaillante."
+    "lastUnhealthyTip": "Dernière fois où l'origine a été marquée défaillante.",
+    "instances": "Instances ({{count}})",
+    "instancesTip": "Une instance par adresse vers laquelle se résout le nom d'hôte de l'origine (Connection.ExpandAddresses). Chacune a ses propres vérifications de santé, éjection, état de drainage et connexions ; une adresse qui quitte le DNS est drainée, puis disparaît.",
+    "instancesEmpty": "Aucune adresse résolue pour l'instant."
   },
   "status": {
     "healthy": "Sain",

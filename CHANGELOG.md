@@ -180,7 +180,8 @@ Work on `feature/v7.0`, not yet released. See `V7_PLAN.md`.
 - **Health API.** `OriginServerHealthStatus` gains `Draining`, `DrainStartedUtc`, `Parent`, `Address`, and
   `Instances`; an instance's GUID returns that instance.
 - **Dashboard.** Drain and Undrain actions (admins) with a confirmation, a Draining badge and instance count in
-  the origin health cell, and an Expand DNS addresses option in the origin's connection settings.
+  the origin health cell, the origin's DNS instances (health, `HealthFrom` partner, drain state) in its health
+  details, and an Expand DNS addresses option in the origin's connection settings.
 - **Library.** `OriginServer.Draining`, `DrainStartedUtc`, `IsDraining`, `DrainSource`, `InFlightRequests`,
   `TcpConnections`, `TcpConnectionOpened()`/`TcpConnectionClosed()` (for the TCP proxy), `Parent`, `Address`, and
   `Instances`; `OriginDrainStatus`; `OriginAddressExpansionService` (`SwitchboardDaemon.OriginExpansion`) with an
