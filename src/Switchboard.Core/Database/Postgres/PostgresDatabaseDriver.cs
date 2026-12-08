@@ -380,8 +380,6 @@ namespace Switchboard.Core.Database.Postgres
                 CREATE INDEX IF NOT EXISTS idx_endpoint_origin_endpoint ON endpoint_origin_mappings(endpoint_identifier);
                 CREATE INDEX IF NOT EXISTS idx_endpoint_routes_endpoint ON endpoint_routes(endpoint_identifier);
                 CREATE INDEX IF NOT EXISTS idx_url_rewrites_endpoint ON url_rewrites(endpoint_identifier);
-                CREATE INDEX IF NOT EXISTS idx_history_timestamp ON request_history(timestamp_utc);
-                CREATE INDEX IF NOT EXISTS idx_history_endpoint ON request_history(endpoint_identifier);
                 CREATE INDEX IF NOT EXISTS idx_history_status ON request_history(status_code);
 
                 -- Indexes backing the enumeration orderings and filters
@@ -391,17 +389,9 @@ namespace Switchboard.Core.Database.Postgres
                 CREATE INDEX IF NOT EXISTS idx_api_endpoints_created ON api_endpoints(created_utc);
                 CREATE INDEX IF NOT EXISTS idx_endpoint_routes_pattern ON endpoint_routes(url_pattern);
                 CREATE INDEX IF NOT EXISTS idx_url_rewrites_source ON url_rewrites(source_pattern);
-                CREATE INDEX IF NOT EXISTS idx_history_path ON request_history(request_path);
-                CREATE INDEX IF NOT EXISTS idx_history_origin ON request_history(origin_identifier);
                 CREATE INDEX IF NOT EXISTS idx_tcp_endpoints_created ON tcp_endpoints(created_utc);
                 CREATE UNIQUE INDEX IF NOT EXISTS idx_tcp_endpoints_listener ON tcp_endpoints(listener_id);
                 CREATE INDEX IF NOT EXISTS idx_tcp_endpoint_origins_origin ON tcp_endpoint_origins(origin_identifier);
-                CREATE INDEX IF NOT EXISTS idx_tcp_sessions_closed ON tcp_session_history(closed_utc);
-                CREATE INDEX IF NOT EXISTS idx_tcp_sessions_listener ON tcp_session_history(listener_id);
-                CREATE INDEX IF NOT EXISTS idx_tcp_sessions_endpoint ON tcp_session_history(tcp_endpoint_identifier);
-                CREATE INDEX IF NOT EXISTS idx_tcp_sessions_origin ON tcp_session_history(origin_identifier);
-                CREATE INDEX IF NOT EXISTS idx_tcp_sessions_reason ON tcp_session_history(close_reason);
-                CREATE INDEX IF NOT EXISTS idx_tcp_sessions_outcome ON tcp_session_history(outcome);
                 CREATE INDEX IF NOT EXISTS idx_tcp_sessions_guid ON tcp_session_history(connection_guid);
             ";
 
@@ -470,31 +460,38 @@ namespace Switchboard.Core.Database.Postgres
             // v7.0.0 (O3): origin drain state.
             await AddColumnIfNotExistsAsync("origin_servers", "draining", "BOOLEAN NOT NULL DEFAULT FALSE", token).ConfigureAwait(false);
             await AddColumnIfNotExistsAsync("origin_servers", "drain_started_utc", "TIMESTAMP", token).ConfigureAwait(false);
-            // v7.0.0 (L4.4): the HTTP listener that received a request (NULL for older rows), and the index behind the
-            // history listener filter, created after the column exists.
+            // v7.0.0 (L4.4): the HTTP listener that received a request (NULL for older rows). The index behind the history
+            // listener filter is created with the other history indexes below, after the column exists.
             await AddColumnIfNotExistsAsync("request_history", "listener_id", "VARCHAR(64)", token).ConfigureAwait(false);
             // v7.0.0 (H2.4): the TCP endpoint's connection log policy (all NULL when it inherits).
             await AddColumnIfNotExistsAsync("tcp_endpoints", "history_enabled", "BOOLEAN", token).ConfigureAwait(false);
             await AddColumnIfNotExistsAsync("tcp_endpoints", "history_sample_rate", "DOUBLE PRECISION", token).ConfigureAwait(false);
             await AddColumnIfNotExistsAsync("tcp_endpoints", "history_always_record_errors", "BOOLEAN", token).ConfigureAwait(false);
-            using (NpgsqlCommand indexCmd = _DataSource!.CreateCommand())
-            {
-                indexCmd.CommandText = "CREATE INDEX IF NOT EXISTS idx_history_listener ON request_history(listener_id)";
-                await indexCmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
-            }
 
-            // v7.0.0 (F10): management API history, and the indexes behind its time window, user, and route filters.
-            // Every statement is IF NOT EXISTS, so it runs on new and existing databases alike.
+            // v7.0.0 (F10): management API history. IF NOT EXISTS, so it runs on new and existing databases alike.
             using (NpgsqlCommand managementCmd = _DataSource!.CreateCommand())
             {
-                managementCmd.CommandText = ManagementHistoryTableSql
-                    + "; CREATE INDEX IF NOT EXISTS idx_mgmt_history_timestamp ON management_history(timestamp_utc)"
-                    + "; CREATE INDEX IF NOT EXISTS idx_mgmt_history_principal ON management_history(principal)"
-                    + "; CREATE INDEX IF NOT EXISTS idx_mgmt_history_route ON management_history(route_template)";
+                managementCmd.CommandText = ManagementHistoryTableSql;
                 await managementCmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
             }
 
             await InitializeAnalyticsSchemaAsync(token).ConfigureAwait(false);
+
+            // v7.0.0 (query performance): composite indexes matching the history (its listener filter included), TCP
+            // session, management history, and slow request filters and orderings (QueryIndexes), replacing the
+            // single-column indexes on the same filters. Every statement is idempotent; on a large database the first
+            // start builds them (docs/V6_TO_V7_MIGRATION.md has measured times).
+            List<string> indexStatements = new List<string>(QueryIndexes.History);
+            indexStatements.AddRange(QueryIndexes.SlowRequests);
+            foreach (string name in QueryIndexes.Superseded) indexStatements.Add("DROP INDEX IF EXISTS " + name);
+            foreach (string statement in indexStatements)
+            {
+                using (NpgsqlCommand indexCmd = _DataSource!.CreateCommand())
+                {
+                    indexCmd.CommandText = statement;
+                    await indexCmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+                }
+            }
         }
 
         // Analytics tables (v7.0.0, F2 and F7). New tables only, so CREATE ... IF NOT EXISTS is the guard.
@@ -643,8 +640,6 @@ namespace Switchboard.Core.Database.Postgres
                 );
 
                 CREATE INDEX IF NOT EXISTS idx_analytics_samples_bucket ON analytics_samples(bucket_minutes, bucket_start_utc, gauge);
-                CREATE INDEX IF NOT EXISTS idx_analytics_slow_requests_created ON analytics_slow_requests(created_utc);
-                CREATE INDEX IF NOT EXISTS idx_analytics_slow_requests_total ON analytics_slow_requests(total_ms);
             ";
 
             string[] statements = sql.Split(new[] { ";\r\n", ";\n" }, StringSplitOptions.RemoveEmptyEntries);
@@ -1074,6 +1069,21 @@ namespace Switchboard.Core.Database.Postgres
         protected override Task<DbCommand> CreateEnumerationCommandAsync(CancellationToken token)
         {
             return Task.FromResult<DbCommand>(_DataSource!.CreateCommand());
+        }
+
+        /// <summary>
+        /// Whole buckets between the window start and the column. The difference is an interval shorter than the
+        /// window (at most 1000 buckets), so its seconds as double precision are exact to the stored microsecond and
+        /// FLOOR never moves a row across a bucket edge.
+        /// </summary>
+        /// <param name="column">Timestamp column name.</param>
+        /// <param name="startParameter">Parameter name holding the window start.</param>
+        /// <param name="intervalSeconds">Bucket width in seconds.</param>
+        /// <returns>SQL expression.</returns>
+        protected override string? BucketIndexExpression(string column, string startParameter, int intervalSeconds)
+        {
+            return "CAST(FLOOR(date_part('epoch', " + column + " - " + startParameter + ") / "
+                + intervalSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture) + ") AS BIGINT)";
         }
 
         /// <inheritdoc />

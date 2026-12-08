@@ -227,6 +227,56 @@ describe('ApiClient TCP sessions', () => {
   });
 });
 
+describe('ApiClient shares identical GETs in flight', () => {
+  let release;
+  beforeEach(() => {
+    global.fetch = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve({ ok: true, status: 200, text: async () => '{"Buckets":[{"Total":3}]}' });
+        })
+    );
+  });
+
+  it('sends one request for identical GETs and gives each caller its own copy', async () => {
+    const c = new ApiClient('http://x:8000', 'tok');
+    const a = c.get('/analytics/series', { metric: 'requests', range: 'day' });
+    const b = c.get('/analytics/series', { metric: 'requests', range: 'day' });
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    release();
+    const [ra, rb] = await Promise.all([a, b]);
+    expect(ra).toEqual({ buckets: [{ total: 3 }] });
+    expect(rb).toEqual(ra);
+    ra.buckets[0].total = 99;
+    expect(rb.buckets[0].total).toBe(3);
+  });
+
+  it('sends different GETs separately and asks again once the first answer arrived', async () => {
+    global.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, text: async () => '{"Buckets":[]}' });
+    const c = new ApiClient('http://x:8000', 'tok');
+    await Promise.all([c.get('/analytics/series', { metric: 'requests' }), c.get('/analytics/series', { metric: 'bytesOut' })]);
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+    await c.get('/analytics/series', { metric: 'requests' });
+    expect(global.fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it('never shares writes', async () => {
+    const c = new ApiClient('http://x:8000', 'tok');
+    c.post('/cache/purge', { all: true });
+    c.post('/cache/purge', { all: true });
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('gives every caller of a shared GET the same error', async () => {
+    global.fetch = vi.fn().mockResolvedValue({ ok: false, status: 500, headers: { get: () => null }, text: async () => '{"Error":"Boom"}' });
+    const c = new ApiClient('http://x:8000', 'tok');
+    const results = await Promise.allSettled([c.get('/history/stats'), c.get('/history/stats')]);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(results.map((r) => r.status)).toEqual(['rejected', 'rejected']);
+    expect(results[1].reason).toBeInstanceOf(ApiError);
+  });
+});
+
 describe('ApiClient passwords, sign-in, and token reveal', () => {
   beforeEach(() => {
     global.fetch = vi.fn().mockResolvedValue({ ok: true, status: 204, text: async () => '' });

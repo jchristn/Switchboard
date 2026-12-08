@@ -81,6 +81,20 @@ namespace Switchboard.Core.Client.Implementations
             return await _Database.GetManagementHistoryStatsAsync(startUtc, endUtc, token).ConfigureAwait(false);
         }
 
+        /// <inheritdoc />
+        public async Task FillTimeSeriesAsync(Services.TimeSeriesAggregator aggregator, CancellationToken token = default)
+        {
+            ArgumentNullException.ThrowIfNull(aggregator);
+            await _Database.FillManagementHistoryTimeSeriesAsync(aggregator, token).ConfigureAwait(false);
+        }
+
+        /// <inheritdoc />
+        public async Task FillBreakdownAsync(Services.ManagementHistoryBreakdownAggregator aggregator, DateTime startUtc, DateTime endUtc, CancellationToken token = default)
+        {
+            ArgumentNullException.ThrowIfNull(aggregator);
+            await _Database.FillManagementHistoryBreakdownAsync(aggregator, startUtc, endUtc, token).ConfigureAwait(false);
+        }
+
         #endregion
     }
 }

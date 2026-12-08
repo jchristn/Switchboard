@@ -37,6 +37,14 @@ namespace Switchboard.Core.Services
         /// </summary>
         public int IntervalMinutes { get; }
 
+        /// <summary>
+        /// Number of buckets in the window.
+        /// </summary>
+        public int BucketCount
+        {
+            get => _Buckets.Count;
+        }
+
         #endregion
 
         #region Private-Members
@@ -137,6 +145,27 @@ namespace Switchboard.Core.Services
             if (success) bucket.Success += 1;
             else bucket.Failure += 1;
             _DurationSums[index] += durationMs;
+        }
+
+        /// <summary>
+        /// Add the totals of one bucket counted by the database (requests, successes, and summed duration). An index
+        /// outside the window is ignored; counts below 0 are treated as 0.
+        /// </summary>
+        /// <param name="index">Bucket index from the window start (0-based).</param>
+        /// <param name="total">Requests in the bucket.</param>
+        /// <param name="success">Successful requests in the bucket.</param>
+        /// <param name="durationSumMs">Summed request duration in milliseconds.</param>
+        public void AddBucket(long index, long total, long success, double durationSumMs)
+        {
+            if (index < 0 || index >= _Buckets.Count || total <= 0) return;
+            if (success < 0) success = 0;
+            if (success > total) success = total;
+
+            TimeSeriesBucket bucket = _Buckets[(int)index];
+            bucket.Total += total;
+            bucket.Success += success;
+            bucket.Failure += total - success;
+            _DurationSums[index] += durationSumMs;
         }
 
         /// <summary>

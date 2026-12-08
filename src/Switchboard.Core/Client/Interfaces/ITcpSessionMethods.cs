@@ -82,5 +82,14 @@ namespace Switchboard.Core.Client.Interfaces
         /// <param name="token">Cancellation token.</param>
         /// <returns>A count for every outcome group. Never null.</returns>
         Task<Dictionary<TcpOutcomeEnum, long>> CountByOutcomeAsync(CancellationToken token = default);
+
+        /// <summary>
+        /// Add the sessions that closed in the aggregator's window to it, counted by the database.
+        /// </summary>
+        /// <param name="aggregator">Aggregator whose window and interval define the buckets. Cannot be null.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Task.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when aggregator is null.</exception>
+        Task FillTimeSeriesAsync(Services.TcpSessionTimeSeriesAggregator aggregator, CancellationToken token = default);
     }
 }

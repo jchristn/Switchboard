@@ -38,6 +38,14 @@ namespace Switchboard.Core.Services
         /// </summary>
         public int IntervalMinutes { get; }
 
+        /// <summary>
+        /// Number of buckets in the window.
+        /// </summary>
+        public int BucketCount
+        {
+            get => _Buckets.Count;
+        }
+
         #endregion
 
         #region Private-Members
@@ -101,11 +109,9 @@ namespace Switchboard.Core.Services
         {
             if (row == null) return;
 
-            DateTime closed = Utc(row.ClosedUtc);
-            DateTime connected = Utc(row.ConnectedUtc);
-            if (connected > closed) connected = closed;
-            AddInterval(connected, closed);
+            AddOpenInterval(row.ConnectedUtc, row.ClosedUtc);
 
+            DateTime closed = Utc(row.ClosedUtc);
             if (closed < StartUtc || closed >= EndUtc) return;
             long index = (closed.Ticks - StartUtc.Ticks) / _IntervalTicks;
             if (index < 0 || index >= _Buckets.Count) return;
@@ -130,6 +136,70 @@ namespace Switchboard.Core.Services
                 _LatencySums[index] += row.ConnectLatencyMs.Value;
                 _LatencyCounts[index] += 1;
             }
+        }
+
+        /// <summary>
+        /// Add the sessions that closed in one bucket, as counted by the database. Equivalent to calling
+        /// <see cref="Add(TcpSessionRecord?)"/> for each of them, except for the open-interval part, which is added by
+        /// <see cref="AddOpenInterval"/>. An index outside the window is ignored.
+        /// </summary>
+        /// <param name="index">Bucket index of the close time from the window start (0-based).</param>
+        /// <param name="outcomes">Sessions per outcome group. Cannot be null.</param>
+        /// <param name="bytesIn">Summed bytes from clients (negative values counted as 0 per session).</param>
+        /// <param name="bytesOut">Summed bytes to clients (negative values counted as 0 per session).</param>
+        /// <param name="durationSumMs">Summed duration in milliseconds (negative values counted as 0 per session).</param>
+        /// <param name="latencySumMs">Summed connect latency of the sessions that have one, in milliseconds.</param>
+        /// <param name="latencyCount">Sessions that have a connect latency.</param>
+        /// <exception cref="ArgumentNullException">Thrown when outcomes is null.</exception>
+        public void AddClosedBucket(long index, IReadOnlyDictionary<TcpOutcomeEnum, long> outcomes, long bytesIn, long bytesOut, double durationSumMs, double latencySumMs, long latencyCount)
+        {
+            ArgumentNullException.ThrowIfNull(outcomes);
+            if (index < 0 || index >= _Buckets.Count) return;
+
+            TcpSessionTimeSeriesBucket bucket = _Buckets[(int)index];
+            long total = 0;
+            foreach (KeyValuePair<TcpOutcomeEnum, long> outcome in outcomes)
+            {
+                long count = outcome.Value;
+                if (count <= 0) continue;
+                total += count;
+                if (TcpCloseReasons.IsFailure(outcome.Key)) bucket.Failure += count;
+                else bucket.Success += count;
+                switch (outcome.Key)
+                {
+                    case TcpOutcomeEnum.Clean: bucket.Clean += count; break;
+                    case TcpOutcomeEnum.DialFailure: bucket.DialFailure += count; break;
+                    case TcpOutcomeEnum.ResetOrTimeout: bucket.ResetOrTimeout += count; break;
+                    case TcpOutcomeEnum.Rejected: bucket.Rejected += count; break;
+                    case TcpOutcomeEnum.Drained: bucket.Drained += count; break;
+                }
+            }
+            if (total == 0) return;
+
+            bucket.Total += total;
+            bucket.BytesIn += Math.Max(0, bytesIn);
+            bucket.BytesOut += Math.Max(0, bytesOut);
+            _DurationSums[index] += Math.Max(0, durationSumMs);
+            if (latencyCount > 0)
+            {
+                _LatencySums[index] += latencySumMs;
+                _LatencyCounts[index] += latencyCount;
+            }
+        }
+
+        /// <summary>
+        /// Add one session's open interval (from its connect time to its close time, clipped to the window) to the
+        /// peak and average open connections. Equivalent to the open-interval part of <see cref="Add(TcpSessionRecord?)"/>.
+        /// A connect time after the close time is treated as the close time. Timestamps are normalized to UTC.
+        /// </summary>
+        /// <param name="connectedUtc">When the session was accepted.</param>
+        /// <param name="closedUtc">When the session closed.</param>
+        public void AddOpenInterval(DateTime connectedUtc, DateTime closedUtc)
+        {
+            DateTime closed = Utc(closedUtc);
+            DateTime connected = Utc(connectedUtc);
+            if (connected > closed) connected = closed;
+            AddInterval(connected, closed);
         }
 
         /// <summary>

@@ -420,8 +420,6 @@ namespace Switchboard.Core.Database.Sqlite
                 CREATE INDEX IF NOT EXISTS idx_endpoint_origin_endpoint ON endpoint_origin_mappings(endpoint_identifier);
                 CREATE INDEX IF NOT EXISTS idx_endpoint_routes_endpoint ON endpoint_routes(endpoint_identifier);
                 CREATE INDEX IF NOT EXISTS idx_url_rewrites_endpoint ON url_rewrites(endpoint_identifier);
-                CREATE INDEX IF NOT EXISTS idx_history_timestamp ON request_history(timestamp_utc);
-                CREATE INDEX IF NOT EXISTS idx_history_endpoint ON request_history(endpoint_identifier);
                 CREATE INDEX IF NOT EXISTS idx_history_status ON request_history(status_code);
 
                 -- Indexes backing the enumeration orderings and filters
@@ -431,17 +429,9 @@ namespace Switchboard.Core.Database.Sqlite
                 CREATE INDEX IF NOT EXISTS idx_api_endpoints_created ON api_endpoints(created_utc);
                 CREATE INDEX IF NOT EXISTS idx_endpoint_routes_pattern ON endpoint_routes(url_pattern);
                 CREATE INDEX IF NOT EXISTS idx_url_rewrites_source ON url_rewrites(source_pattern);
-                CREATE INDEX IF NOT EXISTS idx_history_path ON request_history(request_path);
-                CREATE INDEX IF NOT EXISTS idx_history_origin ON request_history(origin_identifier);
                 CREATE INDEX IF NOT EXISTS idx_tcp_endpoints_created ON tcp_endpoints(created_utc);
                 CREATE UNIQUE INDEX IF NOT EXISTS idx_tcp_endpoints_listener ON tcp_endpoints(listener_id);
                 CREATE INDEX IF NOT EXISTS idx_tcp_endpoint_origins_origin ON tcp_endpoint_origins(origin_identifier);
-                CREATE INDEX IF NOT EXISTS idx_tcp_sessions_closed ON tcp_session_history(closed_utc);
-                CREATE INDEX IF NOT EXISTS idx_tcp_sessions_listener ON tcp_session_history(listener_id);
-                CREATE INDEX IF NOT EXISTS idx_tcp_sessions_endpoint ON tcp_session_history(tcp_endpoint_identifier);
-                CREATE INDEX IF NOT EXISTS idx_tcp_sessions_origin ON tcp_session_history(origin_identifier);
-                CREATE INDEX IF NOT EXISTS idx_tcp_sessions_reason ON tcp_session_history(close_reason);
-                CREATE INDEX IF NOT EXISTS idx_tcp_sessions_outcome ON tcp_session_history(outcome);
                 CREATE INDEX IF NOT EXISTS idx_tcp_sessions_guid ON tcp_session_history(connection_guid);
 
                 -- Insert initial schema version if not exists
@@ -496,22 +486,24 @@ namespace Switchboard.Core.Database.Sqlite
             // Schema migrations (v7.0.0, K1): passive ejection backoff cap and window.
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('origin_servers') WHERE name='max_ejection_duration_ms'", "ALTER TABLE origin_servers ADD COLUMN max_ejection_duration_ms INTEGER NOT NULL DEFAULT 300000", token).ConfigureAwait(false);
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('origin_servers') WHERE name='ejection_backoff_window_ms'", "ALTER TABLE origin_servers ADD COLUMN ejection_backoff_window_ms INTEGER NOT NULL DEFAULT 60000", token).ConfigureAwait(false);
-            // Schema migration (v7.0.0, L4.4): the HTTP listener that received a request (NULL for older rows), and the
-            // index behind the history listener filter, created after the column exists.
+            // Schema migration (v7.0.0, L4.4): the HTTP listener that received a request (NULL for older rows). The index
+            // behind the history listener filter is created with the other history indexes below, after the column exists.
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('request_history') WHERE name='listener_id'", "ALTER TABLE request_history ADD COLUMN listener_id TEXT", token).ConfigureAwait(false);
-            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='idx_history_listener'", "CREATE INDEX IF NOT EXISTS idx_history_listener ON request_history(listener_id)", token).ConfigureAwait(false);
             // Schema migrations (v7.0.0, H2.4): the TCP endpoint's connection log policy (all NULL when it inherits).
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('tcp_endpoints') WHERE name='history_enabled'", "ALTER TABLE tcp_endpoints ADD COLUMN history_enabled INTEGER", token).ConfigureAwait(false);
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('tcp_endpoints') WHERE name='history_sample_rate'", "ALTER TABLE tcp_endpoints ADD COLUMN history_sample_rate REAL", token).ConfigureAwait(false);
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('tcp_endpoints') WHERE name='history_always_record_errors'", "ALTER TABLE tcp_endpoints ADD COLUMN history_always_record_errors INTEGER", token).ConfigureAwait(false);
-            // Schema migrations (v7.0.0, F10): management API history, and the indexes behind its time window, user, and
-            // route filters.
+            // Schema migrations (v7.0.0, F10): management API history. The indexes behind its time window, user, and route
+            // filters are created with the other history indexes below.
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='management_history'", ManagementHistoryTableSql, token).ConfigureAwait(false);
-            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='idx_mgmt_history_timestamp'", "CREATE INDEX IF NOT EXISTS idx_mgmt_history_timestamp ON management_history(timestamp_utc)", token).ConfigureAwait(false);
-            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='idx_mgmt_history_principal'", "CREATE INDEX IF NOT EXISTS idx_mgmt_history_principal ON management_history(principal)", token).ConfigureAwait(false);
-            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='idx_mgmt_history_route'", "CREATE INDEX IF NOT EXISTS idx_mgmt_history_route ON management_history(route_template)", token).ConfigureAwait(false);
 
             await InitializeAnalyticsSchemaAsync(token).ConfigureAwait(false);
+
+            // Schema migrations (v7.0.0, query performance): composite indexes matching the history, TCP session,
+            // management history, and slow request filters and orderings (QueryIndexes), replacing the single-column
+            // indexes on the same filters. Every statement is idempotent; on a large database the first start builds them
+            // (docs/V6_TO_V7_MIGRATION.md has measured times).
+            await ApplyQueryIndexesAsync(token).ConfigureAwait(false);
 
             // Before foreign keys were enabled, deleting an endpoint, origin, or user left its child rows
             // behind. Remove them now; this is idempotent and removes nothing on a consistent database.
@@ -560,6 +552,21 @@ namespace Switchboard.Core.Database.Sqlite
                 "DELETE FROM credentials WHERE NOT EXISTS (SELECT 1 FROM user_master u WHERE u.guid = credentials.user_guid)",
                 token).ConfigureAwait(false);
             return removed;
+        }
+
+        private async Task ApplyQueryIndexesAsync(CancellationToken token)
+        {
+            List<string> statements = new List<string>(QueryIndexes.History);
+            statements.AddRange(QueryIndexes.SlowRequests);
+            foreach (string name in QueryIndexes.Superseded) statements.Add("DROP INDEX IF EXISTS " + name);
+            foreach (string statement in statements)
+            {
+                using (SqliteCommand cmd = await CreateCommandAsync(token).ConfigureAwait(false))
+                {
+                    cmd.CommandText = statement;
+                    await cmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+                }
+            }
         }
 
         private async Task<int> ExecuteDeleteAsync(string sql, CancellationToken token)
@@ -717,8 +724,6 @@ namespace Switchboard.Core.Database.Sqlite
                 );
 
                 CREATE INDEX IF NOT EXISTS idx_analytics_samples_bucket ON analytics_samples(bucket_minutes, bucket_start_utc, gauge);
-                CREATE INDEX IF NOT EXISTS idx_analytics_slow_requests_created ON analytics_slow_requests(created_utc);
-                CREATE INDEX IF NOT EXISTS idx_analytics_slow_requests_total ON analytics_slow_requests(total_ms);
             ";
 
             using (SqliteCommand cmd = await CreateCommandAsync(token).ConfigureAwait(false))
@@ -1186,6 +1191,29 @@ namespace Switchboard.Core.Database.Sqlite
         protected override object ToBooleanParameter(bool value)
         {
             return value ? 1 : 0;
+        }
+
+        /// <summary>
+        /// Ticks since the Unix epoch from the stored round-trip text (<c>yyyy-MM-ddTHH:mm:ss.fffffffZ</c>): whole
+        /// seconds from the date and time part (<c>unixepoch</c>, SQLite 3.38 or later, which the bundled library is)
+        /// plus the seven fractional digits, in integer arithmetic. Cheaper than parsing the text per row in .NET.
+        /// </summary>
+        /// <param name="column">Timestamp column name.</param>
+        /// <returns>SQL expression.</returns>
+        protected override string IntervalTimeExpression(string column)
+        {
+            return "(unixepoch(substr(" + column + ", 1, 19)) * 10000000 + CAST(substr(" + column + ", 21, 7) AS INTEGER))";
+        }
+
+        /// <summary>
+        /// Read the ticks since the Unix epoch that <see cref="IntervalTimeExpression"/> computes.
+        /// </summary>
+        /// <param name="reader">Reader positioned on a row.</param>
+        /// <param name="ordinal">Column ordinal.</param>
+        /// <returns>UTC time.</returns>
+        protected override DateTime ReadIntervalTime(DbDataReader reader, int ordinal)
+        {
+            return new DateTime(DateTime.UnixEpoch.Ticks + reader.GetInt64(ordinal), DateTimeKind.Utc);
         }
 
         /// <inheritdoc />

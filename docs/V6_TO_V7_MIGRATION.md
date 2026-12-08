@@ -502,7 +502,10 @@ Do these in order. Steps 1 and 2 are what make a rollback quick.
 
 1. **Back up the database.** For SQLite, stop Switchboard and copy the database file (`sb.db`, or
    `./data/switchboard.db` in the Docker demo). For PostgreSQL, `pg_dump`. v7 changes the schema the first time
-   it starts, even when it then refuses to start because of the settings file.
+   it starts, even when it then refuses to start because of the settings file. That first start also builds the
+   history query indexes, which takes time in proportion to the history tables: on a 1.1 GB SQLite database with
+   1.0 million request history rows and 381,000 TCP sessions it took about 5 s, and on the same rows in
+   PostgreSQL about 4 s. Switchboard answers health checks only after it finishes; later starts skip it.
 2. **Keep a copy of your v6 `sb.json`.** v6.0.1 cannot use the v7 file (see
    [Rolling back](#rolling-back-to-v601)).
 3. **Edit `sb.json`.**
@@ -557,6 +560,8 @@ v6.0.1 can open a database that v7 has migrated. v7's changes are all additions:
   `analytics_setup_rollups`, `analytics_counters`, `analytics_dimension_counts`, `analytics_samples`,
   `analytics_slow_requests`, and `analytics_instances`. v6.0.1 never reads them; after a rollback, drop them if
   you do not plan to return to v7.
+- replaced indexes: v7 replaces the single-column `request_history` indexes on time, endpoint, origin, and path
+  with composite ones. v6.0.1 creates its own again when it starts, and v7 drops them again on its next start.
 
 No existing column is renamed, retyped, or dropped, and `schema_version` is unchanged. The v6.0.1 drivers read
 every row by column name (`GetOrdinal`), so the extra columns returned by their `SELECT *` queries are ignored,
