@@ -90,7 +90,7 @@ namespace Switchboard.Core.Database.Postgres
 
             // A pooled data source: every command runs on its own pooled connection, so concurrent operations
             // (request-history capture alongside management API calls, for example) never share a connection.
-            NpgsqlDataSource dataSource = NpgsqlDataSource.Create(ConnectionString);
+            NpgsqlDataSource dataSource = NpgsqlDataSource.Create(WithUtcSession(ConnectionString));
             try
             {
                 await using (NpgsqlConnection probe = await dataSource.OpenConnectionAsync(token).ConfigureAwait(false))
@@ -1161,7 +1161,10 @@ namespace Switchboard.Core.Database.Postgres
                 RequestHistory rh = new RequestHistory
                 {
                     RequestId = Guid.Parse(reader.GetString(reader.GetOrdinal("request_id"))),
-                    TimestampUtc = reader.GetDateTime(reader.GetOrdinal("timestamp_utc")),
+                    // request_id is the row's identity (there is no guid column); mirror it into GUID, as the SQLite
+                    // driver does, so a record keeps one identity across reads.
+                    GUID = Guid.Parse(reader.GetString(reader.GetOrdinal("request_id"))),
+                    TimestampUtc = DateTime.SpecifyKind(reader.GetDateTime(reader.GetOrdinal("timestamp_utc")), DateTimeKind.Utc),
                     HttpMethod = reader.GetString(reader.GetOrdinal("http_method")),
                     RequestPath = reader.GetString(reader.GetOrdinal("request_path")),
                     StatusCode = reader.GetInt32(reader.GetOrdinal("status_code")),
@@ -1217,6 +1220,17 @@ namespace Switchboard.Core.Database.Postgres
             }
 
             throw new NotSupportedException($"Type {type.Name} is not supported.");
+        }
+
+        private static string WithUtcSession(string connectionString)
+        {
+            // Every timestamp column is "timestamp without time zone" holding UTC. Npgsql sends a UTC DateTime as
+            // timestamptz, and PostgreSQL converts it to the column type using the session time zone, so a server
+            // whose TimeZone is not UTC would store (and filter on) local wall-clock times. Pin the session to UTC
+            // unless the connection string chooses a time zone itself.
+            NpgsqlConnectionStringBuilder builder = new NpgsqlConnectionStringBuilder(connectionString);
+            if (String.IsNullOrEmpty(builder.Timezone)) builder.Timezone = "UTC";
+            return builder.ConnectionString;
         }
 
         private static string? ReadNullableString(System.Data.Common.DbDataReader reader, string column)
