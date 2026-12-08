@@ -210,6 +210,22 @@ namespace Test.Shared
                         Check.Equal(0, SharedStateValidator.Warnings(SharedStateStoreEnum.Redis, config).Count, "Redis shares");
                         Check.Equal(0, SharedStateValidator.Warnings(SharedStateStoreEnum.PepperX, config).Count, "PepperX shares");
                     }),
+                    Case(s, "PepperXPasswordWarns", "a password for the PepperX store warns, since PepperX does not check it", () =>
+                    {
+                        SharedStateSettings settings = new SharedStateSettings();
+                        Check.Equal(0, SharedStateValidator.StoreWarnings(null).Count, "null settings");
+                        Check.Equal(0, SharedStateValidator.StoreWarnings(settings).Count, "memory store");
+                        settings.Store = SharedStateStoreEnum.PepperX;
+                        Check.Equal(0, SharedStateValidator.StoreWarnings(settings).Count, "PepperX without a password");
+                        settings.PepperX.Password = "secret-value";
+                        List<string> warnings = SharedStateValidator.StoreWarnings(settings);
+                        Check.Equal(1, warnings.Count, "PepperX with a password");
+                        Check.True(warnings[0].Contains("SharedState.PepperX.Password", StringComparison.Ordinal), "names the field");
+                        Check.False(warnings[0].Contains("secret-value", StringComparison.Ordinal), "never the password itself");
+                        settings.Store = SharedStateStoreEnum.Redis;
+                        settings.Redis.Password = "secret-value";
+                        Check.Equal(0, SharedStateValidator.StoreWarnings(settings).Count, "Redis checks its password");
+                    }),
                     Case(s, "FactoryCreatesInstrumentedStores", "the factory wraps each store with telemetry and names it", () =>
                     {
                         SharedStateSettings settings = new SharedStateSettings();

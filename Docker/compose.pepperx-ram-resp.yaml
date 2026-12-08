@@ -1,10 +1,12 @@
 #
 # Switchboard with PepperX in Memory mode as the response cache store, reached
-# over the Redis protocol (Store: Redis, Endpoint pepperx:6379).
+# over the Redis protocol (Store: Redis, Endpoint pepperx:6379), and as the
+# shared state store for shared rate limits and learned affinity (SharedState
+# Store: PepperX, Endpoint pepperx:6379).
 #
 # The same stack as compose.yaml (SQLite, dashboard, observability) plus the
 # store. Switchboard reads cache/pepperx-ram-resp/sb.json, which differs from sb.json only
-# in ResponseCache; endpoints and origins are kept in ./data/ as with compose.yaml.
+# in ResponseCache and SharedState; endpoints and origins are kept in ./data/ as with compose.yaml.
 #   docker compose -f compose.pepperx-ram-resp.yaml up -d
 # See CACHING.md.
 #
@@ -147,7 +149,7 @@ services:
     restart: unless-stopped
 
   #
-  # PepperX in Memory mode: the response cache store. One node, everything in
+  # PepperX in Memory mode: the response cache and shared state store. One node, everything in
   # memory, no database or volume; entries are lost when it restarts. The least
   # recently used entries are evicted at the 512 MiB data limit (PepperX's own
   # default, noeviction, refuses writes when full). REST published on

@@ -404,6 +404,18 @@ Each change is described in full, with the startup error or symptom and the fix,
   `{store} sharedstate.{operation}`.
 - Dashboard: the endpoint editor has the new rate limit and affinity fields, and Settings has a Shared state
   store section.
+- **PepperX in Memory mode is a supported shared state store**, alongside Redis. Shared rate limits, learned
+  affinity, expiry, and a store restart were verified end to end with two instances against the
+  `jchristn77/pepperx-server:v0.2.0` container, and every RESP command Switchboard sends is supported by
+  PepperX. [CACHING.md](CACHING.md#choosing-redis-or-pepperx-for-shared-state) has `docker run` and Compose
+  examples and says when to choose Redis or PepperX (Redis when you need a password or TLS; PepperX has
+  neither on its RESP port). `Docker/compose.redis.yaml` and `Docker/compose.pepperx-ram-resp.yaml` now also
+  keep shared state in their store.
+- A `SharedState.PepperX.Password` logs a startup warning: PepperX has no authentication, so the password is
+  not checked. Store failure warnings name PepperX instead of Redis when the store is PepperX.
+- Tests: `V7Int_SharedStatePepperX` runs the shared state store cases against a running PepperX node named by
+  `SWITCHBOARD_TEST_PEPPERX` (`host:port`); `V7Int_SharedStateStores` adds learned affinity expiry across two
+  gateways and a Memory-mode PepperX restart.
 
 #### Origin Host header
 

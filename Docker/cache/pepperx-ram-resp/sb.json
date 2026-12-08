@@ -138,5 +138,15 @@
       "KeyPrefix": "switchboard-cache:",
       "TimeoutMs": 2000
     }
+  },
+  "SharedState": {
+    "Store": "PepperX",
+    "PepperX": {
+      "Endpoint": "pepperx:6379",
+      "Password": null,
+      "Database": 0,
+      "KeyPrefix": "switchboard-state:",
+      "TimeoutMs": 500
+    }
   }
 }

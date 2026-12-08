@@ -8,8 +8,9 @@ namespace Switchboard.Core.SharedState
     using Switchboard.Core.Settings;
 
     /// <summary>
-    /// Warnings about endpoint policies that rely on shared state while the store shares nothing with other instances.
-    /// Used at startup and by <c>POST /config/validate</c> (code <c>SharedStateNotShared</c>). Stateless and thread-safe.
+    /// Warnings about endpoint policies that rely on shared state while the store shares nothing with other instances
+    /// (used at startup and by <c>POST /config/validate</c>, code <c>SharedStateNotShared</c>), and about store settings
+    /// the server cannot honor (used at startup). Stateless and thread-safe.
     /// </summary>
     public static class SharedStateValidator
     {
@@ -40,6 +41,23 @@ namespace Switchboard.Core.SharedState
 
             if (policies.RateLimit != null && policies.RateLimit.Enabled && policies.RateLimit.Scope == RateLimitScopeEnum.Shared)
                 warnings.Add("RateLimit.Scope Shared counts in the Memory shared state store, so each Switchboard instance counts on its own. Behind more than one instance, set SharedState.Store to Redis or PepperX.");
+
+            return warnings;
+        }
+
+        /// <summary>
+        /// Warnings about the store's own settings: a password set for PepperX, which has no authentication on its RESP
+        /// port, so the password protects nothing.
+        /// </summary>
+        /// <param name="settings">Shared state settings; null returns no warnings.</param>
+        /// <returns>Warning messages; never null.</returns>
+        public static List<string> StoreWarnings(SharedStateSettings? settings)
+        {
+            List<string> warnings = new List<string>();
+            if (settings == null) return warnings;
+
+            if (settings.Store == SharedStateStoreEnum.PepperX && !String.IsNullOrEmpty(settings.PepperX.Password))
+                warnings.Add("SharedState.PepperX.Password is set, but PepperX has no authentication on its RESP port: the password is not checked and protects nothing. Keep the PepperX RESP port on a private network.");
 
             return warnings;
         }

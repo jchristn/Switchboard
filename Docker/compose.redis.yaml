@@ -1,9 +1,11 @@
 #
-# Switchboard with Redis as the shared response cache store (Store: Redis).
+# Switchboard with Redis as the shared response cache store (Store: Redis) and
+# as the shared state store for shared rate limits and learned affinity
+# (SharedState Store: Redis).
 #
 # The same stack as compose.yaml (SQLite, dashboard, observability) plus the
 # store. Switchboard reads cache/redis/sb.json, which differs from sb.json only
-# in ResponseCache; endpoints and origins are kept in ./data/ as with compose.yaml.
+# in ResponseCache and SharedState; endpoints and origins are kept in ./data/ as with compose.yaml.
 #   docker compose -f compose.redis.yaml up -d
 # See CACHING.md.
 #
@@ -146,7 +148,7 @@ services:
     restart: unless-stopped
 
   #
-  # Redis: the response cache store. A cache, so no persistence, and the least
+  # Redis: the response cache and shared state store. No persistence, and the least
   # recently used keys are evicted at 512 MB instead of refusing writes.
   # Published on 127.0.0.1 only: it has no password.
   #

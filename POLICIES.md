@@ -357,13 +357,16 @@ Where state shared between Switchboard instances is kept: counters for [RateLimi
 |---|---|---|---|---|
 | `Store` | string | `Memory` | `Memory`, `PepperX`, `Redis` | `Memory`: in-process, per instance, lost on restart; correct for a single instance only. `PepperX`: the RESP port of a [PepperX](https://github.com/jchristn/PepperX) node. `Redis`: a Redis server. Both are shared by every instance that points at them |
 | `MemoryMaxEntries` | int | `1000000` | 1,000-100,000,000 | Most keys the memory store holds. Past it, expired keys are dropped first, then the 10% closest to expiry |
-| `PepperX.Endpoint`, `Redis.Endpoint` | string | `localhost:6379` | | `host:port`, optionally followed by StackExchange.Redis options (`ssl=true`, `user=name`) |
-| `PepperX.Password`, `Redis.Password` | string | `null` | | Password; masked by `GET /settings` |
+| `PepperX.Endpoint`, `Redis.Endpoint` | string | `localhost:6379` | | `host:port`, optionally followed by StackExchange.Redis options (`ssl=true`, `user=name`). PepperX's RESP port has no TLS, so `ssl=true` works with Redis only |
+| `PepperX.Password`, `Redis.Password` | string | `null` | | Password; masked by `GET /settings`. PepperX has no authentication and does not check it (a startup warning says so) |
 | `PepperX.Database`, `Redis.Database` | int | `0` | 0-255 | Database number |
 | `PepperX.KeyPrefix`, `Redis.KeyPrefix` | string | `switchboard-state:` | | Prefix of every key written. Instances that share limits and affinity must use the same prefix |
 | `PepperX.TimeoutMs`, `Redis.TimeoutMs` | int | `500` | 50-60,000 | Timeout for connecting and for each command. A command that times out is a store failure |
 
-The store needs only `GET`, `SET` with `NX` and `PX`, `INCRBY`, `DEL`, and `MULTI`/`EXEC`; no scripting.
+The store needs only plain string commands (`GET`, `SET` with `NX` and an expiry, `SETEX`, `INCR`/`INCRBY`/`DECR`,
+`UNLINK`) and `MULTI`/`EXEC`; no scripting. PepperX supports all of them in Memory and Durable mode;
+[CACHING.md](CACHING.md#choosing-redis-or-pepperx-for-shared-state) lists every command and says when to choose
+Redis or PepperX.
 Keys never contain client values: the rate limit key, affinity key, and learned value are stored as a SHA-256
 digest. A store that cannot be reached never fails a request: rate limits follow
 [`OnStoreFailure`](#ratelimit), and learned affinity falls back to normal selection. A warning is logged at

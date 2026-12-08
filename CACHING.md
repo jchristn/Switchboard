@@ -41,6 +41,7 @@ learned affinity; it is configured separately and described in [Shared state sto
 - [When the store is unavailable](#when-the-store-is-unavailable)
 - [Running several Switchboard instances](#running-several-switchboard-instances)
 - [Shared state store](#shared-state-store)
+  - [Choosing Redis or PepperX for shared state](#choosing-redis-or-pepperx-for-shared-state)
 - [Keys and what the store holds](#keys-and-what-the-store-holds)
 - [Management API and dashboard](#management-api-and-dashboard)
 - [Metrics, logs, and Grafana](#metrics-logs-and-grafana)
@@ -485,15 +486,102 @@ other way round. The settings database (SQLite or PostgreSQL) holds neither.
 
 PepperX is reached over RESP for shared state, not over REST, because the store needs atomic increments and
 set-if-absent with an expiry. Both server stores use the same StackExchange.Redis connection code as the
-`Redis` cache store (lazy connect, fail fast while disconnected, reconnect in the background). Only `GET`,
-`SET` (with `NX` and `PX`), `INCRBY`, `DEL`, and `MULTI`/`EXEC` are used.
+`Redis` cache store (lazy connect, fail fast while disconnected, reconnect in the background). No scripts
+are used. The data commands are `GET`, `SET` with `NX` and `EX` or `PX`, `SETEX` or `PSETEX`, `INCR`,
+`INCRBY`, `DECR`, `UNLINK`, `SELECT`, and `MULTI`/`EXEC`; at connect time the client library also sends
+`HELLO`, `CLIENT SETNAME`/`SETINFO`/`ID`, `ECHO`, `INFO`, `CONFIG GET`, `PING`, `SUBSCRIBE`, and probes for
+`CLUSTER` and `SENTINEL`, whose "unknown command" replies it ignores (a standalone Redis refuses them too).
+PepperX v0.2.0 supports every one of the others in both modes.
+
+### Choosing Redis or PepperX for shared state
+
+Both are supported, and the same tests run against Redis and against PepperX in both modes: the store
+contract, one shared rate limit across two gateways, and learned affinity across two gateways (with expiry,
+`DELETE`, and origin failover). A paused Redis and a restarted Memory-mode PepperX are tested too.
+
+| | Redis | PepperX, Memory mode | PepperX, Durable mode |
+|---|---|---|---|
+| Authentication | `Password`, or an ACL user (`user=` in `Endpoint`) | None. A `Password` is not checked; Switchboard warns at startup when one is set | None |
+| TLS | `ssl=true` in `Endpoint` | None on the RESP port | None on the RESP port |
+| After a store restart | Empty unless persistence is on | Empty | Kept |
+| Latency per command | Memory | Memory | A PostgreSQL transaction |
+
+Which to use:
+
+- **Redis** when the store is reached over a network you do not fully trust, when you need a password or
+  TLS, or when you already run Redis.
+- **PepperX in Memory mode** when you already run PepperX (for example as the response cache store) and
+  the RESP port stays on a private network, such as a compose network or a private subnet. One server then
+  holds the cache and the shared state, under different `KeyPrefix` values.
+- **PepperX in Durable mode** works too, but every shared rate limit check waits for a PostgreSQL
+  transaction. Shared state is short-lived, so keeping it across restarts gains little; prefer Memory mode.
+
+Losing the store's contents, as a Memory-mode PepperX or a Redis without persistence does on restart, is
+safe: rate limit counters start again from zero (so right after the restart a key can be admitted up to its
+`PermitLimit` again, even if it had used it up), and sessions with a learned origin go through normal origin selection until they are learned again. While
+the store is restarting, requests are still served as described below.
+
+PepperX in Memory mode as the shared state store, with Docker:
+
+```bash
+docker run -d --name pepperx -p 127.0.0.1:6379:6379 \
+  -e PEPPERX_MODE=Memory \
+  -e PEPPERX_MEMORY_MAX_BYTES=268435456 \
+  -e PEPPERX_MEMORY_EVICTION_POLICY=allkeys-lru \
+  jchristn77/pepperx-server:v0.2.0
+```
 
 ```json
 "SharedState": {
   "Store": "PepperX",
-  "PepperX": { "Endpoint": "pepperx:6379", "KeyPrefix": "switchboard-state:", "TimeoutMs": 500 }
+  "PepperX": { "Endpoint": "pepperx-host:6379", "KeyPrefix": "switchboard-state:", "TimeoutMs": 500 }
 }
 ```
+
+Redis, with Docker:
+
+```bash
+docker run -d --name redis -p 127.0.0.1:6379:6379 redis:8.12.1 \
+  redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru --save "" --appendonly no --requirepass "<password>"
+```
+
+```json
+"SharedState": {
+  "Store": "Redis",
+  "Redis": { "Endpoint": "redis-host:6379", "Password": "<password>", "KeyPrefix": "switchboard-state:", "TimeoutMs": 500 }
+}
+```
+
+In Compose, put the store on the same network as every Switchboard instance and use its service name as the
+host. `Docker/compose.pepperx-ram-resp.yaml` (PepperX in Memory mode) and `Docker/compose.redis.yaml` (Redis)
+already do this for both the response cache and shared state; see [Docker Compose](#docker-compose). The
+part that matters for shared state:
+
+```yaml
+services:
+  switchboard:
+    image: 'jchristn77/switchboard:v7.0.0'
+    volumes:
+      - ./sb.json:/app/sb.json   # with "SharedState": { "Store": "PepperX", "PepperX": { "Endpoint": "pepperx:6379" } }
+    depends_on:
+      pepperx:
+        condition: service_healthy
+
+  pepperx:
+    image: 'jchristn77/pepperx-server:v0.2.0'
+    environment:
+      - PEPPERX_MODE=Memory
+      - PEPPERX_MEMORY_MAX_BYTES=268435456
+      - PEPPERX_MEMORY_EVICTION_POLICY=allkeys-lru
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8000/v1.0/api/health"]
+      interval: 5s
+      timeout: 5s
+      start_period: 20s
+      retries: 2
+```
+
+Every Switchboard instance must use the same `Endpoint`, `Database`, and `KeyPrefix`.
 
 The cache and the shared state can use the same server; keep their `KeyPrefix` values different so a cache
 purge never touches shared state. The default `TimeoutMs` is 500, shorter than the cache's, because a shared
@@ -622,7 +710,7 @@ docker compose -f compose.redis.yaml up -d
 ```
 
 Each file mounts its own settings from `Docker/cache/<name>/sb.json` (the same as `Docker/sb.json` apart
-from `ResponseCache`); `Docker/cache/pepperx-disk/pepperx.json` is the Durable node's settings. Endpoints and
+from `ResponseCache`, and `SharedState` in two of them); `Docker/cache/pepperx-disk/pepperx.json` is the Durable node's settings. Endpoints and
 origins live in `Docker/data/` as with `compose.yaml`, so switching files keeps them. Stop one stack
 (`docker compose -f <file> down`) before starting another: they use the same container names and ports.
 
@@ -632,11 +720,13 @@ PepperX RESP on `6379`. PepperX sends its telemetry to the stack's collector.
 To use a Redis or PepperX you already run, start `compose.yaml` and set `ResponseCache` in `Docker/sb.json`
 (or in the dashboard), then `docker compose restart switchboard`.
 
-None of the compose files configures `SharedState`, so shared rate limits and learned affinity use the memory
-store. To share them through the store a file already runs, add a `SharedState` section to its `sb.json`, for
-example `{ "Store": "Redis", "Redis": { "Endpoint": "redis:6379" } }` with `compose.redis.yaml`, or
-`{ "Store": "PepperX", "PepperX": { "Endpoint": "pepperx:6379" } }` with either PepperX file, and restart
-Switchboard.
+Two files also keep shared rate limits and learned affinity in their store: `compose.redis.yaml`
+(`"SharedState": { "Store": "Redis", "Redis": { "Endpoint": "redis:6379" } }`) and
+`compose.pepperx-ram-resp.yaml` (`"SharedState": { "Store": "PepperX", "PepperX": { "Endpoint": "pepperx:6379" } }`),
+both with `KeyPrefix` `switchboard-state:`. The other files keep them in the memory store. To share them
+through the store another PepperX file runs, add
+`"SharedState": { "Store": "PepperX", "PepperX": { "Endpoint": "pepperx:6379" } }` to its `sb.json` and
+restart Switchboard.
 
 ---
 
@@ -697,5 +787,13 @@ The shared state store is covered by `src/Test.Shared/Suites/V7SharedStateSuites
 memory store, the sliding window, and learned affinity; `V7Int_SharedState` for the gateway (learned affinity,
 failover, expiry, `DELETE`, and both `OnStoreFailure` behaviors against an unreachable store); and
 `V7Int_SharedStateStores` (Docker, same fixture) for the store contract, two gateways enforcing one limit, and
-learned affinity across two gateways, against Redis and PepperX Memory and Durable mode over RESP, plus a Redis
-that stops answering.
+learned affinity across two gateways (with expiry and failover), against Redis and PepperX Memory and Durable
+mode over RESP, plus a Redis that stops answering and a Memory-mode PepperX that restarts.
+`V7Int_SharedStatePepperX` runs the same per-store cases against a PepperX node you already run: set
+`SWITCHBOARD_TEST_PEPPERX` to the `host:port` of its RESP port (it is skipped when the variable is not set):
+
+```bash
+docker run -d --rm --name sb-pepperx -p 127.0.0.1:16379:6379 -e PEPPERX_MODE=Memory jchristn77/pepperx-server:v0.2.0
+SWITCHBOARD_TEST_PEPPERX=127.0.0.1:16379 dotnet run --project src/Test.Automated -- --suite V7Int_SharedStatePepperX
+docker rm -f sb-pepperx
+```

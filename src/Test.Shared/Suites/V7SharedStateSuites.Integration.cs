@@ -1,11 +1,13 @@
 namespace Test.Shared
 {
     using System;
+    using System.Collections.Concurrent;
     using System.Collections.Generic;
     using System.Linq;
     using System.Net.Http;
     using System.Threading.Tasks;
 
+    using SyslogLogging;
     using Switchboard.Core;
     using Switchboard.Core.Policies;
     using Switchboard.Core.Settings;
@@ -73,6 +75,26 @@ namespace Test.Shared
                         Check.True((DateTime.UtcNow - start).TotalSeconds < 10, "fails within the timeout, not hanging");
                         Check.False(await store.PingAsync(), "ping reports down");
                         Check.False(store.IsAvailable, "health signal down");
+                    }),
+                    PolicyTestKit.AsyncCase(s, "UnreachableStoreLogNamesServer", "the failure warning names PepperX for the PepperX store and Redis for the Redis store", async () =>
+                    {
+                        foreach (string name in new[] { "pepperx", "redis" })
+                        {
+                            ConcurrentQueue<string> lines = new ConcurrentQueue<string>();
+                            LoggingModule logging = new LoggingModule();
+                            logging.Settings.EnableConsole = false;
+                            logging.Settings.MinimumSeverity = Severity.Debug;
+                            logging.MessageLogged += entry =>
+                            {
+                                if (entry?.Message != null) lines.Enqueue(entry.Message);
+                            };
+                            RedisSharedStateSettings rs = new RedisSharedStateSettings { Endpoint = "127.0.0.1:1", TimeoutMs = 200 };
+                            using RedisSharedStateStore store = new RedisSharedStateStore(name, rs, logging);
+                            Check.False(await store.PingAsync(), name + ": ping reports down");
+                            string expected = (name == "pepperx" ? "PepperX" : "Redis") + " at 127.0.0.1:1";
+                            Check.True(lines.Any(l => l.Contains(expected, StringComparison.Ordinal)), name + ": a warning names '" + expected + "'");
+                            if (name == "pepperx") Check.False(lines.Any(l => l.Contains("Redis at", StringComparison.Ordinal)), "pepperx: no warning calls it Redis");
+                        }
                     }),
                     GatewayCase(s, "LearnedSticks", "initialize, then calls carrying the session land on the issuing origin", st => Learning(st, 300), async h =>
                     {

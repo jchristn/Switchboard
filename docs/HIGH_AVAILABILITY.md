@@ -97,7 +97,10 @@ Generate one key (`openssl rand -base64 32`) and set it everywhere.
 
 The shared state store, configured in the `SharedState` section (`Memory`, `Redis`, or `PepperX`), holds state
 that every instance needs to see: affinity learned from a response header, and rate limits with
-`RateLimit.Scope: Shared`. Point every instance at the same Redis or PepperX. With `Memory`, the default, each
+`RateLimit.Scope: Shared`. Point every instance at the same Redis or PepperX (a PepperX node in Memory mode
+works as well as Redis; see
+[Choosing Redis or PepperX for shared state](../CACHING.md#choosing-redis-or-pepperx-for-shared-state) for
+`docker run` and Compose examples and when to pick which). With `Memory`, the default, each
 instance keeps its own copy, which is right for a single instance and wrong for several.
 `/_sb/v1.0/config/validate` warns when learned affinity is configured with the `Memory` store.
 

@@ -69,6 +69,7 @@ namespace Switchboard.Core.SharedState
                 _Settings.Password,
                 _Settings.Database,
                 _Settings.TimeoutMs,
+                ServerName(name),
                 "[RedisSharedStateStore] ",
                 " (shared rate limits apply their OnStoreFailure setting and learned affinity is not used meanwhile)",
                 logging);
@@ -197,6 +198,11 @@ namespace Switchboard.Core.SharedState
         #endregion
 
         #region Private-Methods
+
+        private static string ServerName(string name)
+        {
+            return String.Equals(name, "pepperx", StringComparison.OrdinalIgnoreCase) ? "PepperX" : "Redis";
+        }
 
         private RedisKey Key(string key)
         {
