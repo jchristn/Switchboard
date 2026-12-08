@@ -244,6 +244,7 @@ namespace Switchboard.Core.Tcp
                 {
                     Interlocked.Decrement(ref _Open);
                     Interlocked.Increment(ref _Rejected);
+                    _Proxy.RecordRejectedLimit(Id, client);
                     TcpProxyConnection.CloseSocket(client, true);
                     TcpTelemetry.RecordConnection(Id, _Proxy.EndpointIdentifierFor(Id), null, TcpTelemetry.Outcome.RejectedLimit);
                     continue;

@@ -5,6 +5,7 @@ namespace Switchboard.Core.Database
     using System;
     using System.Collections.Generic;
     using Switchboard.Core.Models;
+    using Switchboard.Core.Models.Analytics;
 
     /// <summary>
     /// Describes how a persisted record type is enumerated in SQL: its table, primary key, creation and name sort
@@ -26,7 +27,7 @@ namespace Switchboard.Core.Database
         internal string PrimaryKey { get; }
 
         /// <summary>
-        /// Whether the primary key is an integer (otherwise a string).
+        /// Whether the primary key is an integer (otherwise a string). TCP session history keys are 64-bit.
         /// </summary>
         internal bool IntegerKey { get; }
 
@@ -91,6 +92,10 @@ namespace Switchboard.Core.Database
         private static readonly EnumerationTable _TcpEndpoints = new EnumerationTable("tcp_endpoints", "identifier", false, "created_utc", "COALESCE(name, '')",
             new[] { "identifier", "name", "listener_id" }, typeof(EnumerationQuery), r => ((TcpEndpointConfig)r).Identifier);
 
+        private static readonly EnumerationTable _TcpSessions = new EnumerationTable("tcp_session_history", "id", true, "closed_utc", "COALESCE(client_address, '')",
+            new[] { "client_address", "sni_hostname" }, typeof(TcpSessionEnumerationQuery),
+            r => ((TcpSessionRecord)r).Id.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
         #endregion
 
         #region Constructors-and-Factories
@@ -138,6 +143,7 @@ namespace Switchboard.Core.Database
             if (type == typeof(BlockedHeader)) return _Headers;
             if (type == typeof(RequestHistory)) return _History;
             if (type == typeof(TcpEndpointConfig)) return _TcpEndpoints;
+            if (type == typeof(TcpSessionRecord)) return _TcpSessions;
             throw new NotSupportedException("Type " + type.Name + " cannot be enumerated.");
         }
 
@@ -145,11 +151,12 @@ namespace Switchboard.Core.Database
         /// Convert a decoded continuation token key to the primary key's parameter value.
         /// </summary>
         /// <param name="key">Decoded key.</param>
-        /// <returns>Parameter value, or null when the key is not valid for this table.</returns>
+        /// <returns>Parameter value (an Int32, or an Int64 beyond its range), or null when the key is not valid for this table.</returns>
         internal object? ParseKey(string key)
         {
             if (!IntegerKey) return key;
             if (Int32.TryParse(key, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int id)) return id;
+            if (Int64.TryParse(key, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out long longId)) return longId;
             return null;
         }
 

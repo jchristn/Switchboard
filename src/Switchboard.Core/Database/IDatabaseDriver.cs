@@ -8,6 +8,7 @@ namespace Switchboard.Core.Database
     using System.Threading;
     using System.Threading.Tasks;
     using Switchboard.Core.Models;
+    using Switchboard.Core.Models.Analytics;
 
     /// <summary>
     /// Database driver interface.
@@ -84,7 +85,7 @@ namespace Switchboard.Core.Database
         /// <see cref="EnumerationResult{T}.TotalRecords"/>. Every value is parameterized.
         /// </summary>
         /// <typeparam name="T">Record type: UserMaster, Credential, OriginServerConfig, ApiEndpointConfig,
-        /// EndpointOriginMapping, EndpointRoute, UrlRewrite, BlockedHeader, RequestHistory, or TcpEndpointConfig.</typeparam>
+        /// EndpointOriginMapping, EndpointRoute, UrlRewrite, BlockedHeader, RequestHistory, TcpEndpointConfig, or TcpSessionRecord.</typeparam>
         /// <param name="query">Query: the base <see cref="EnumerationQuery"/> or the record type's typed subclass.</param>
         /// <param name="token">Cancellation token.</param>
         /// <returns>One page of at most <see cref="EnumerationQuery.MaxResults"/> records.</returns>
@@ -123,6 +124,40 @@ namespace Switchboard.Core.Database
         /// <exception cref="ArgumentNullException">Thrown when records is null or contains null.</exception>
         /// <exception cref="System.Data.Common.DbException">Thrown when the database rejects the batch; nothing is stored.</exception>
         Task<int> InsertRequestHistoryBatchAsync(IReadOnlyList<RequestHistory> records, CancellationToken token = default);
+
+        /// <summary>
+        /// Insert TCP session history records in one transaction: either every record is stored or none is. An empty
+        /// list does nothing. Each record's <see cref="TcpSessionRecord.Id"/> is assigned by the database and not read back.
+        /// </summary>
+        /// <param name="records">Records. Cannot be null; must not contain null.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Number of records inserted.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when records is null or contains null.</exception>
+        Task<int> InsertTcpSessionBatchAsync(IReadOnlyList<TcpSessionRecord> records, CancellationToken token = default);
+
+        /// <summary>
+        /// Read one TCP session history record by its database identifier or its connection GUID.
+        /// </summary>
+        /// <param name="id">Database identifier; ignored when null.</param>
+        /// <param name="connectionGuid">Connection GUID; ignored when null.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>The record, or null when none matches (or both keys are null).</returns>
+        Task<TcpSessionRecord?> SelectTcpSessionAsync(long? id, Guid? connectionGuid, CancellationToken token = default);
+
+        /// <summary>
+        /// Delete every TCP session history record that closed before a cutoff, in one set-based statement.
+        /// </summary>
+        /// <param name="olderThanUtc">Cutoff (UTC).</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Number of records deleted.</returns>
+        Task<int> DeleteTcpSessionsOlderThanAsync(DateTime olderThanUtc, CancellationToken token = default);
+
+        /// <summary>
+        /// Count TCP session history records per outcome group, in one grouped query.
+        /// </summary>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>A count for every <see cref="TcpOutcomeEnum"/> value (0 when none). Never null.</returns>
+        Task<Dictionary<TcpOutcomeEnum, long>> CountTcpSessionsByOutcomeAsync(CancellationToken token = default);
 
         /// <summary>
         /// Select a record by its identifier.

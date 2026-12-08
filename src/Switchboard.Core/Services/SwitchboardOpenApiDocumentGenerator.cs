@@ -680,6 +680,7 @@ namespace Switchboard.Core.Services
             AddDrainSchemas(schemas);
             AddListenerSchemas(schemas);
             AddTcpEndpointSchemas(schemas);
+            AddTcpSessionSchemas(schemas);
             AddConfigValidationSchemas(schemas);
             return schemas;
         }
@@ -1071,6 +1072,7 @@ namespace Switchboard.Core.Services
             AddDrainPaths(paths, basePath);
             AddListenerPaths(paths, basePath);
             AddTcpEndpointPaths(paths, basePath);
+            AddTcpSessionPaths(paths, basePath);
             AddConfigValidationPaths(paths, basePath);
 
             return paths;
@@ -1218,6 +1220,8 @@ namespace Switchboard.Core.Services
                 case "UserMaster": return "UserEnumerationQuery";
                 case "Credential": return "CredentialEnumerationQuery";
                 case "RequestHistory": return "RequestHistoryEnumerationQuery";
+                case "TcpSessionRecord": return "TcpSessionEnumerationQuery";
+                case "TcpActiveSession": return "TcpActiveSessionEnumerationQuery";
                 default: return "EnumerationQuery";
             }
         }
@@ -1278,6 +1282,22 @@ namespace Switchboard.Core.Services
                     parameters.Add(QueryParameter("method", StringSchema(), "HTTP method (case-insensitive)."));
                     parameters.Add(QueryParameter("status", StringSchema(), "Status filter: exact codes (200), ranges (403-429), classes (4xx), comparisons (>=200,<300, ANDed into one range), exclusions (!2xx, !404); comma-separated."));
                     parameters.Add(QueryParameter("success", new Dictionary<string, object> { ["type"] = "boolean" }, "false for failed requests, true for successful ones."));
+                    break;
+                case "TcpSessionEnumerationQuery":
+                    parameters.Add(QueryParameter("listener", StringSchema(), "Exact TCP listener id (case-insensitive)."));
+                    parameters.Add(QueryParameter("tcpEndpoint", StringSchema(), "Exact TCP endpoint identifier."));
+                    parameters.Add(QueryParameter("origin", StringSchema(), "Exact origin identifier."));
+                    parameters.Add(QueryParameter("clientIp", StringSchema(), "Exact client address."));
+                    parameters.Add(QueryParameter("closeReason", StringSchema(), "Comma-separated close reasons (ClientFin, OriginFin, ClientRst, OriginRst, IdleTimeout, LifetimeExceeded, ConnectRefused, ConnectTimeout, DnsError, NoHealthyOrigin, RejectedLimit, RejectedFilter, NoEndpoint, Drained, ShutDown)."));
+                    parameters.Add(QueryParameter("outcome", StringSchema(), "Comma-separated outcomes (Clean, DialFailure, ResetOrTimeout, Rejected, Drained)."));
+                    parameters.Add(QueryParameter("minDurationMs", new Dictionary<string, object> { ["type"] = "number", ["minimum"] = 0 }, "DurationMs at least this."));
+                    parameters.Add(QueryParameter("minBytes", new Dictionary<string, object> { ["type"] = "integer", ["format"] = "int64", ["minimum"] = 0 }, "BytesFromClient + BytesToClient at least this."));
+                    break;
+                case "TcpActiveSessionEnumerationQuery":
+                    parameters.Add(QueryParameter("listener", StringSchema(), "Exact TCP listener id (case-insensitive)."));
+                    parameters.Add(QueryParameter("tcpEndpoint", StringSchema(), "Exact TCP endpoint identifier."));
+                    parameters.Add(QueryParameter("origin", StringSchema(), "Exact origin identifier."));
+                    parameters.Add(QueryParameter("clientIp", StringSchema(), "Exact client address."));
                     break;
             }
 
@@ -1373,6 +1393,24 @@ namespace Switchboard.Core.Services
                     ["HttpMethod"] = StringSchema(),
                     ["StatusFilter"] = StringSchema(),
                     ["Success"] = new Dictionary<string, object> { ["type"] = "boolean", ["nullable"] = true }
+                },
+                ["TcpSessionEnumerationQuery"] = new Dictionary<string, object>
+                {
+                    ["ListenerId"] = StringSchema(),
+                    ["TcpEndpointIdentifier"] = StringSchema(),
+                    ["OriginIdentifier"] = StringSchema(),
+                    ["ClientIp"] = StringSchema(),
+                    ["CloseReason"] = StringSchema(),
+                    ["Outcome"] = StringSchema(),
+                    ["MinDurationMs"] = new Dictionary<string, object> { ["type"] = "number", ["nullable"] = true },
+                    ["MinBytes"] = new Dictionary<string, object> { ["type"] = "integer", ["format"] = "int64", ["nullable"] = true }
+                },
+                ["TcpActiveSessionEnumerationQuery"] = new Dictionary<string, object>
+                {
+                    ["ListenerId"] = StringSchema(),
+                    ["TcpEndpointIdentifier"] = StringSchema(),
+                    ["OriginIdentifier"] = StringSchema(),
+                    ["ClientIp"] = StringSchema()
                 }
             };
 
@@ -1387,7 +1425,7 @@ namespace Switchboard.Core.Services
             {
                 "OriginServerConfig", "OriginServerHealthStatus", "ApiEndpointConfig", "EndpointRoute", "EndpointOriginMapping",
                 "UrlRewrite", "BlockedHeader", "UserMaster", "Credential", "RequestHistory", "ListenerInfo",
-                "TcpEndpointConfig", "TcpEndpointStatus"
+                "TcpEndpointConfig", "TcpEndpointStatus", "TcpSessionRecord", "TcpActiveSession"
             };
             foreach (string type in resultTypes)
             {

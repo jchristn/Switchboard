@@ -203,6 +203,7 @@
         private ConfigurationReloadService _ConfigurationReloadService = null;
         private OriginAddressExpansionService _OriginExpansion = null;
         private Switchboard.Core.Tcp.TcpProxyService _TcpProxy = null;
+        private TcpSessionCaptureService _TcpSessionService = null;
         private List<Switchboard.Core.Tcp.TcpListenerHost> _TcpListeners = new List<Switchboard.Core.Tcp.TcpListenerHost>();
 
         private bool _IsDisposed = false;
@@ -299,6 +300,10 @@
                     _TcpListeners.Clear();
                     _TcpProxy?.Dispose();
                     _TcpProxy = null;
+
+                    // After the proxy, so the sessions it closed at shutdown are written.
+                    _TcpSessionService?.Dispose();
+                    _TcpSessionService = null;
 
                     CloseManagementConnections();
                     _ManagementWebserver?.Dispose();
@@ -745,7 +750,10 @@
                 }
 
                 // TCP listeners (v7): one socket per Listeners.Tcp entry; connections go to the TCP proxy.
-                _TcpProxy = new Switchboard.Core.Tcp.TcpProxyService(_Settings, _Logging);
+                // TCP session history (v7, F11): written by its own background writer when a database is open.
+                if (_Client != null)
+                    _TcpSessionService = new TcpSessionCaptureService(_Settings, _Client, _Logging, Environment.MachineName + ":" + _Settings.Management.Port);
+                _TcpProxy = new Switchboard.Core.Tcp.TcpProxyService(_Settings, _Logging, _TcpSessionService);
                 foreach (TcpListenerSettings tcpSettings in _Settings.Listeners.Tcp.Where(t => t != null))
                 {
                     Switchboard.Core.Tcp.TcpListenerHost tcpListener = new Switchboard.Core.Tcp.TcpListenerHost(tcpSettings, _TcpProxy, _Logging);

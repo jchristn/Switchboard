@@ -146,6 +146,8 @@ namespace Switchboard.Core.Services
             "RequestHistory.CaptureResponseBody",
             "RequestHistory.CaptureRequestHeaders",
             "RequestHistory.CaptureResponseHeaders",
+            "TcpSessionHistory.Enable",
+            "TcpSessionHistory.RetentionDays",
             "BlockedHeaders",
             "Management.AdminToken",
             "Management.RequireAuthentication",
@@ -358,6 +360,7 @@ namespace Switchboard.Core.Services
             InitializeCacheRoutes(webserver, basePath);
             InitializeDrainRoutes(webserver, basePath);
             InitializeTcpEndpointRoutes(webserver, basePath);
+            InitializeTcpSessionRoutes(webserver, basePath);
             InitializeAcmeRoutes(webserver, basePath);
             InitializeListenerRoutes(webserver, basePath);
 
@@ -2119,6 +2122,10 @@ namespace Switchboard.Core.Services
             live.RequestHistory.RetentionDays = incoming.RequestHistory.RetentionDays;
             live.RequestHistory.MaxRecords = incoming.RequestHistory.MaxRecords;
             live.RequestHistory.CleanupIntervalSeconds = incoming.RequestHistory.CleanupIntervalSeconds;
+
+            // ---- TcpSessionHistory (hot-swap; read per connection and per cleanup) ----
+            live.TcpSessionHistory.Enable = incoming.TcpSessionHistory.Enable;
+            live.TcpSessionHistory.RetentionDays = incoming.TcpSessionHistory.RetentionDays;
 
             // ---- BlockedHeaders (hot-swap; mutate list in place) ----
             if (replaceBlockedHeaders)

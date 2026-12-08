@@ -20,10 +20,10 @@ namespace Test.Shared
     using Touchstone.Core;
 
     /// <summary>
-    /// v7 H2.4: TCP connections follow Q3 (metrics and logs only, no connection history table) with the request history
-    /// volume controls. The TCP endpoint <c>History</c> policy and the <c>Listeners.Tcp[].History</c> default decide
-    /// whether a connection's open and close log lines are written: disabled, sampled (once per connection), and resets
-    /// kept by <c>AlwaysRecordErrors</c>. Covers the model, storage and migration in <c>tcp_endpoints</c>, the listener
+    /// v7 H2.4: the request history volume controls applied to TCP connections. The TCP endpoint <c>History</c> policy
+    /// and the <c>Listeners.Tcp[].History</c> default decide whether a connection's open and close log lines (and, since F11,
+    /// its TCP session row) are written: disabled, sampled (once per connection), and non-clean closes kept by <c>AlwaysRecordErrors</c>.
+    /// Covers the model, storage and migration in <c>tcp_endpoints</c>, the listener
     /// API, the OpenAPI document, and the relay over real sockets (counted by
     /// <see cref="Switchboard.Core.Tcp.TcpProxyService.ConnectionLogsWritten"/> and its siblings).
     /// </summary>

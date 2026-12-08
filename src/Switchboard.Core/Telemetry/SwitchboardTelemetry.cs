@@ -87,7 +87,8 @@ namespace Switchboard.Core.Telemetry
             "switchboard_retry_delay_seconds",
             "http.server.request.duration",
             "switchboard_shared_state_operation_duration_seconds",
-            "switchboard_dns_resolution_duration_seconds"
+            "switchboard_dns_resolution_duration_seconds",
+            "switchboard_tcp_connect_duration_seconds"
         };
 
         /// <summary>
@@ -124,9 +125,32 @@ namespace Switchboard.Core.Telemetry
             "http.server.response.body.size"
         };
 
+        /// <summary>
+        /// Histogram bucket boundaries, in bytes, applied to the bytes relayed over one TCP connection in each direction
+        /// (switchboard_tcp_connection_bytes). Powers of two from 64 B to 64 GiB, since TCP sessions range from a few
+        /// bytes to bulk transfers. Must be non-empty, positive, and strictly ascending. Set before the telemetry
+        /// service starts.
+        /// </summary>
+        /// <exception cref="ArgumentException">Thrown when the value is null, empty, non-positive, or not strictly ascending.</exception>
+        public static double[] ConnectionBytesBucketBoundaries
+        {
+            get => (double[])_ConnectionBytesBucketBoundaries.Clone();
+            set => _ConnectionBytesBucketBoundaries = ValidateBoundaries(value, nameof(ConnectionBytesBucketBoundaries));
+        }
+
+        /// <summary>
+        /// Instrument names that receive <see cref="ConnectionBytesBucketBoundaries"/>.
+        /// </summary>
+        public static readonly IReadOnlyList<string> ConnectionBytesHistogramNames = new List<string>
+        {
+            "switchboard_tcp_connection_bytes"
+        };
+
         #endregion
 
         #region Private-Members
+
+        private static double[] _ConnectionBytesBucketBoundaries = PowersOfTwo(6, 36);
 
         private static double[] _DurationBucketBoundariesSeconds = new double[]
         {
@@ -268,7 +292,7 @@ namespace Switchboard.Core.Telemetry
             Meter.CreateObservableGauge<long>("switchboard_build_info", ObserveBuildInfo, null, "Static build information; value is always 1, version carried as a label.");
             Meter.CreateObservableGauge<long>("switchboard_config_origins", ObserveConfigOrigins, "origins", "Number of configured origin servers.");
             Meter.CreateObservableGauge<long>("switchboard_config_endpoints", ObserveConfigEndpoints, "endpoints", "Number of configured API endpoints.");
-            Meter.CreateObservableGauge<long>("switchboard_origin_up", ObserveOriginUp, null, "Origin health, 1 if healthy else 0, by origin.");
+            Meter.CreateObservableGauge<long>("switchboard_origin_up", ObserveOriginUp, null, "Origin health, 1 if healthy else 0, by origin and origin_type (http, tcp).");
             Meter.CreateObservableGauge<long>("switchboard_origin_ejected", ObserveOriginEjected, null, "Origin ejection state, 1 if ejected from routing else 0, by origin.");
             Meter.CreateObservableGauge<long>("switchboard_origin_active_requests", ObserveOriginActive, "requests", "In-flight requests being served by the origin, by origin.");
             Meter.CreateObservableGauge<long>("switchboard_origin_pending_requests", ObserveOriginPending, "requests", "Requests queued for the origin, by origin.");
@@ -1070,6 +1094,13 @@ namespace Switchboard.Core.Telemetry
                 : statusCode.ToString(CultureInfo.InvariantCulture);
         }
 
+        private static double[] PowersOfTwo(int fromExponent, int toExponent)
+        {
+            double[] boundaries = new double[toExponent - fromExponent + 1];
+            for (int i = 0; i < boundaries.Length; i++) boundaries[i] = Math.Pow(2, fromExponent + i);
+            return boundaries;
+        }
+
         private static double[] ValidateBoundaries(double[] value, string name)
         {
             if (value == null || value.Length == 0)
@@ -1118,7 +1149,11 @@ namespace Switchboard.Core.Telemetry
             if (settings == null) yield break;
             foreach (OriginServer origin in LiveOrigins(settings))
             {
-                yield return new Measurement<long>(origin.StateOwner.Healthy ? 1 : 0, OriginTags(origin));
+                KeyValuePair<string, object?>[] originTags = OriginTags(origin);
+                KeyValuePair<string, object?>[] tags = new KeyValuePair<string, object?>[originTags.Length + 1];
+                originTags.CopyTo(tags, 0);
+                tags[originTags.Length] = new KeyValuePair<string, object?>("origin_type", origin.Type == OriginTypeEnum.Tcp ? "tcp" : "http");
+                yield return new Measurement<long>(origin.StateOwner.Healthy ? 1 : 0, tags);
             }
         }
 

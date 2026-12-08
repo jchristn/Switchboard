@@ -12,6 +12,7 @@ namespace Switchboard.Core.Database.Postgres
     using System.Threading.Tasks;
     using Npgsql;
     using Switchboard.Core.Models;
+    using Switchboard.Core.Models.Analytics;
     using Switchboard.Core.Policies;
 
     /// <summary>
@@ -344,6 +345,35 @@ namespace Switchboard.Core.Database.Postgres
                     listener_id VARCHAR(64)
                 );
 
+                -- TCP session history (v7, F11): one row per connection accepted on a TCP listener, written at close
+                CREATE TABLE IF NOT EXISTS tcp_session_history (
+                    id BIGSERIAL PRIMARY KEY,
+                    connection_guid VARCHAR(36) NOT NULL,
+                    instance_id VARCHAR(255),
+                    listener_id VARCHAR(64) NOT NULL,
+                    tcp_endpoint_identifier VARCHAR(255),
+                    origin_identifier VARCHAR(255),
+                    client_address VARCHAR(45),
+                    client_port INTEGER NOT NULL DEFAULT 0,
+                    origin_address VARCHAR(45),
+                    origin_port INTEGER,
+                    connected_utc TIMESTAMP(6) NOT NULL,
+                    origin_connected_utc TIMESTAMP(6),
+                    closed_utc TIMESTAMP(6) NOT NULL,
+                    connect_latency_ms DOUBLE PRECISION,
+                    dns_ms DOUBLE PRECISION,
+                    tcp_connect_ms DOUBLE PRECISION,
+                    proxy_header_ms DOUBLE PRECISION,
+                    connect_attempts INTEGER NOT NULL DEFAULT 0,
+                    duration_ms DOUBLE PRECISION NOT NULL DEFAULT 0,
+                    bytes_from_client BIGINT NOT NULL DEFAULT 0,
+                    bytes_to_client BIGINT NOT NULL DEFAULT 0,
+                    close_reason VARCHAR(32) NOT NULL,
+                    outcome VARCHAR(32) NOT NULL,
+                    proxy_protocol BOOLEAN NOT NULL DEFAULT FALSE,
+                    sni_hostname VARCHAR(255)
+                );
+
                 -- Indexes
                 CREATE INDEX IF NOT EXISTS idx_credentials_user_guid ON credentials(user_guid);
                 CREATE INDEX IF NOT EXISTS idx_credentials_token_hash ON credentials(bearer_token_hash);
@@ -366,6 +396,13 @@ namespace Switchboard.Core.Database.Postgres
                 CREATE INDEX IF NOT EXISTS idx_tcp_endpoints_created ON tcp_endpoints(created_utc);
                 CREATE UNIQUE INDEX IF NOT EXISTS idx_tcp_endpoints_listener ON tcp_endpoints(listener_id);
                 CREATE INDEX IF NOT EXISTS idx_tcp_endpoint_origins_origin ON tcp_endpoint_origins(origin_identifier);
+                CREATE INDEX IF NOT EXISTS idx_tcp_sessions_closed ON tcp_session_history(closed_utc);
+                CREATE INDEX IF NOT EXISTS idx_tcp_sessions_listener ON tcp_session_history(listener_id);
+                CREATE INDEX IF NOT EXISTS idx_tcp_sessions_endpoint ON tcp_session_history(tcp_endpoint_identifier);
+                CREATE INDEX IF NOT EXISTS idx_tcp_sessions_origin ON tcp_session_history(origin_identifier);
+                CREATE INDEX IF NOT EXISTS idx_tcp_sessions_reason ON tcp_session_history(close_reason);
+                CREATE INDEX IF NOT EXISTS idx_tcp_sessions_outcome ON tcp_session_history(outcome);
+                CREATE INDEX IF NOT EXISTS idx_tcp_sessions_guid ON tcp_session_history(connection_guid);
             ";
 
             string[] statements = sql.Split(new[] { ";\r\n", ";\n" }, StringSplitOptions.RemoveEmptyEntries);
@@ -485,7 +522,7 @@ namespace Switchboard.Core.Database.Postgres
             List<string> parameters = columns.Select(c => "@" + c).ToList();
 
             // Handle SERIAL columns for auto-increment
-            bool hasAutoIncrement = record is EndpointOriginMapping or EndpointRoute or UrlRewrite or BlockedHeader;
+            bool hasAutoIncrement = record is EndpointOriginMapping or EndpointRoute or UrlRewrite or BlockedHeader or TcpSessionRecord;
             string returningClause = hasAutoIncrement ? " RETURNING id" : "";
 
             string sql = $"INSERT INTO {tableName} ({String.Join(", ", columns)}) VALUES ({String.Join(", ", parameters)}){returningClause}";
@@ -501,6 +538,12 @@ namespace Switchboard.Core.Database.Postgres
                 if (hasAutoIncrement)
                 {
                     object? result = await cmd.ExecuteScalarAsync(token).ConfigureAwait(false);
+                    if (record is TcpSessionRecord session)
+                    {
+                        session.Id = Convert.ToInt64(result, System.Globalization.CultureInfo.InvariantCulture);
+                        return record;
+                    }
+
                     int newId = Convert.ToInt32(result);
 
                     if (record is EndpointOriginMapping mapping)
@@ -524,22 +567,33 @@ namespace Switchboard.Core.Database.Postgres
         /// <inheritdoc />
         public override async Task<int> InsertRequestHistoryBatchAsync(IReadOnlyList<RequestHistory> records, CancellationToken token = default)
         {
+            return await InsertBatchAsync(records, token).ConfigureAwait(false);
+        }
+
+        /// <inheritdoc />
+        public override async Task<int> InsertTcpSessionBatchAsync(IReadOnlyList<TcpSessionRecord> records, CancellationToken token = default)
+        {
+            return await InsertBatchAsync(records, token).ConfigureAwait(false);
+        }
+
+        // One INSERT per record, sent together as one batch (one round trip) inside one transaction.
+        private async Task<int> InsertBatchAsync<T>(IReadOnlyList<T> records, CancellationToken token) where T : class
+        {
             ThrowIfDisposed();
             ThrowIfNotConnected();
             ArgumentNullException.ThrowIfNull(records);
             if (records.Any(r => r == null)) throw new ArgumentNullException(nameof(records), "The batch contains a null record.");
             if (records.Count == 0) return 0;
 
-            // One INSERT per record, sent together as one batch (one round trip) inside one transaction.
             List<string> columns = GetColumnValues(records[0]).Keys.ToList();
-            string sql = "INSERT INTO request_history (" + String.Join(", ", columns) + ") VALUES ("
+            string sql = "INSERT INTO " + GetTableName<T>() + " (" + String.Join(", ", columns) + ") VALUES ("
                 + String.Join(", ", Enumerable.Range(1, columns.Count).Select(i => "$" + i)) + ")";
 
             await using (NpgsqlConnection connection = await _DataSource!.OpenConnectionAsync(token).ConfigureAwait(false))
             await using (NpgsqlTransaction transaction = await connection.BeginTransactionAsync(token).ConfigureAwait(false))
             await using (NpgsqlBatch batch = new NpgsqlBatch(connection, transaction))
             {
-                foreach (RequestHistory record in records)
+                foreach (T record in records)
                 {
                     Dictionary<string, object?> values = GetColumnValues(record);
                     NpgsqlBatchCommand command = new NpgsqlBatchCommand(sql);
@@ -835,6 +889,7 @@ namespace Switchboard.Core.Database.Postgres
                 nameof(SchemaVersion) => "schema_version",
                 nameof(AcmeRecord) => "acme_records",
                 nameof(TcpEndpointConfig) => "tcp_endpoints",
+                nameof(TcpSessionRecord) => "tcp_session_history",
                 _ => throw new NotSupportedException($"Type {type.Name} is not supported.")
             };
         }
@@ -856,6 +911,7 @@ namespace Switchboard.Core.Database.Postgres
                 nameof(SchemaVersion) => "version",
                 nameof(AcmeRecord) => "id",
                 nameof(TcpEndpointConfig) => "identifier",
+                nameof(TcpSessionRecord) => "id",
                 _ => throw new NotSupportedException($"Type {type.Name} is not supported.")
             };
         }
@@ -868,6 +924,7 @@ namespace Switchboard.Core.Database.Postgres
                 nameof(UserMaster) => "guid",
                 nameof(Credential) => "guid",
                 nameof(RequestHistory) => "request_id",
+                nameof(TcpSessionRecord) => "connection_guid",
                 _ => "guid"
             };
         }
@@ -1057,6 +1114,34 @@ namespace Switchboard.Core.Database.Postgres
                     values["was_authenticated"] = rh.WasAuthenticated;
                     values["error_message"] = rh.ErrorMessage;
                     values["success"] = rh.Success;
+                    break;
+
+                case TcpSessionRecord ts:
+                    // id is assigned by the database.
+                    values["connection_guid"] = ts.ConnectionGUID.ToString();
+                    values["instance_id"] = ts.InstanceId;
+                    values["listener_id"] = ts.ListenerId;
+                    values["tcp_endpoint_identifier"] = ts.TcpEndpointIdentifier;
+                    values["origin_identifier"] = ts.OriginIdentifier;
+                    values["client_address"] = ts.ClientAddress;
+                    values["client_port"] = ts.ClientPort;
+                    values["origin_address"] = ts.OriginAddress;
+                    values["origin_port"] = ts.OriginPort;
+                    values["connected_utc"] = NormalizeUtc(ts.ConnectedUtc);
+                    values["origin_connected_utc"] = NormalizeUtc(ts.OriginConnectedUtc);
+                    values["closed_utc"] = NormalizeUtc(ts.ClosedUtc);
+                    values["connect_latency_ms"] = ts.ConnectLatencyMs;
+                    values["dns_ms"] = ts.DnsMs;
+                    values["tcp_connect_ms"] = ts.TcpConnectMs;
+                    values["proxy_header_ms"] = ts.ProxyHeaderMs;
+                    values["connect_attempts"] = ts.ConnectAttempts;
+                    values["duration_ms"] = ts.DurationMs;
+                    values["bytes_from_client"] = ts.BytesFromClient;
+                    values["bytes_to_client"] = ts.BytesToClient;
+                    values["close_reason"] = ts.CloseReason.ToString();
+                    values["outcome"] = ts.Outcome.ToString();
+                    values["proxy_protocol"] = ts.ProxyProtocol;
+                    values["sni_hostname"] = ts.SniHostname;
                     break;
 
                 case SchemaVersion sv:
@@ -1352,6 +1437,40 @@ namespace Switchboard.Core.Database.Postgres
                 return (ar as T)!;
             }
 
+            if (type == typeof(TcpSessionRecord))
+            {
+                TcpSessionRecord ts = new TcpSessionRecord
+                {
+                    Id = reader.GetInt64(reader.GetOrdinal("id")),
+                    ConnectionGUID = Guid.Parse(reader.GetString(reader.GetOrdinal("connection_guid"))),
+                    InstanceId = ReadNullableString(reader, "instance_id"),
+                    ListenerId = reader.GetString(reader.GetOrdinal("listener_id")),
+                    TcpEndpointIdentifier = ReadNullableString(reader, "tcp_endpoint_identifier"),
+                    OriginIdentifier = ReadNullableString(reader, "origin_identifier"),
+                    ClientAddress = ReadNullableString(reader, "client_address"),
+                    ClientPort = reader.GetInt32(reader.GetOrdinal("client_port")),
+                    OriginAddress = ReadNullableString(reader, "origin_address"),
+                    OriginPort = ReadNullableInt(reader, "origin_port"),
+                    ConnectedUtc = ReadUtc(reader, "connected_utc"),
+                    ClosedUtc = ReadUtc(reader, "closed_utc"),
+                    ConnectLatencyMs = ReadNullableDouble(reader, "connect_latency_ms"),
+                    DnsMs = ReadNullableDouble(reader, "dns_ms"),
+                    TcpConnectMs = ReadNullableDouble(reader, "tcp_connect_ms"),
+                    ProxyHeaderMs = ReadNullableDouble(reader, "proxy_header_ms"),
+                    ConnectAttempts = reader.GetInt32(reader.GetOrdinal("connect_attempts")),
+                    DurationMs = reader.GetDouble(reader.GetOrdinal("duration_ms")),
+                    BytesFromClient = reader.GetInt64(reader.GetOrdinal("bytes_from_client")),
+                    BytesToClient = reader.GetInt64(reader.GetOrdinal("bytes_to_client")),
+                    CloseReason = ParseCloseReason(reader.GetString(reader.GetOrdinal("close_reason"))),
+                    Outcome = ParseOutcome(reader.GetString(reader.GetOrdinal("outcome"))),
+                    ProxyProtocol = reader.GetBoolean(reader.GetOrdinal("proxy_protocol")),
+                    SniHostname = ReadNullableString(reader, "sni_hostname")
+                };
+                if (!reader.IsDBNull(reader.GetOrdinal("origin_connected_utc")))
+                    ts.OriginConnectedUtc = ReadUtc(reader, "origin_connected_utc");
+                return (ts as T)!;
+            }
+
             if (type == typeof(SchemaVersion))
             {
                 SchemaVersion sv = new SchemaVersion
@@ -1391,6 +1510,20 @@ namespace Switchboard.Core.Database.Postgres
             }
             if (reader.IsDBNull(ordinal)) return null;
             return reader.GetString(ordinal);
+        }
+
+        private static int? ReadNullableInt(System.Data.Common.DbDataReader reader, string column)
+        {
+            int ordinal = reader.GetOrdinal(column);
+            if (reader.IsDBNull(ordinal)) return null;
+            return reader.GetInt32(ordinal);
+        }
+
+        private static double? ReadNullableDouble(System.Data.Common.DbDataReader reader, string column)
+        {
+            int ordinal = reader.GetOrdinal(column);
+            if (reader.IsDBNull(ordinal)) return null;
+            return reader.GetDouble(ordinal);
         }
 
         private static DateTime ReadUtc(System.Data.Common.DbDataReader reader, string column)
