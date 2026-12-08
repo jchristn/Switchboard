@@ -143,6 +143,82 @@ namespace Test.Shared
                     rh.QueueCapacity = 5000000;
                     Check.Equal(1000000, rh.QueueCapacity, "max");
                 }),
+                PolicyTestKit.Case(s, "BatchSettingsClamped", "RequestHistory.BatchSize defaults to 100 (1..1000) and BatchMaxWaitMs to 50 (0..10000)", () =>
+                {
+                    RequestHistorySettings rh = new RequestHistorySettings();
+                    Check.Equal(100, rh.BatchSize, "batch default");
+                    Check.Equal(50, rh.BatchMaxWaitMs, "wait default");
+                    rh.BatchSize = 0;
+                    rh.BatchMaxWaitMs = -1;
+                    Check.Equal(1, rh.BatchSize, "batch min");
+                    Check.Equal(0, rh.BatchMaxWaitMs, "wait min");
+                    rh.BatchSize = 5000;
+                    rh.BatchMaxWaitMs = 50000;
+                    Check.Equal(1000, rh.BatchSize, "batch max");
+                    Check.Equal(10000, rh.BatchMaxWaitMs, "wait max");
+                }),
+                ServiceCase(s, "BatchedWrites", "Records are written in batches: 250 records with BatchSize 100 are all stored, and the counters match", 10000, async (db, svc) =>
+                {
+                    ApiEndpoint ep = new ApiEndpoint { Identifier = "batched" };
+                    for (int i = 0; i < 250; i++) Check.True(svc.Submit(Context(svc, ep, 200)), "queued " + i);
+                    Check.True(await svc.FlushAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false), "flushed");
+                    Check.Equal(250L, svc.Written, "written");
+                    Check.Equal(0L, svc.Dropped, "dropped");
+                    Check.Equal(250L, await db.Client.RequestHistory.CountAsync().ConfigureAwait(false), "rows");
+                }),
+                ServiceCase(s, "BatchSingleRecordPromptly", "A lone record is stored within about BatchMaxWaitMs, without waiting for a full batch", 10000, async (db, svc) =>
+                {
+                    Check.True(svc.Submit(Context(svc, new ApiEndpoint { Identifier = "lone" }, 200)), "queued");
+                    Check.True(await svc.FlushAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false), "flushed");
+                    Check.Equal(1L, await db.Client.RequestHistory.CountAsync().ConfigureAwait(false), "row");
+                }, settings => settings.BatchMaxWaitMs = 1000),
+                ServiceCase(s, "BatchFailureFallsBack", "A batch the database rejects is stored one record at a time: only the bad record is dropped", 10000, async (db, svc) =>
+                {
+                    ApiEndpoint ep = new ApiEndpoint { Identifier = "dup" };
+                    RequestCaptureContext first = Context(svc, ep, 200);
+                    RequestCaptureContext duplicate = new RequestCaptureContext(first.RequestId) { HttpMethod = "GET", RequestPath = "/h", EndpointIdentifier = "dup", Endpoint = ep, StatusCode = 200 };
+                    svc.Submit(first);
+                    svc.Submit(duplicate);
+                    for (int i = 0; i < 8; i++) svc.Submit(Context(svc, ep, 200));
+                    Check.True(await svc.FlushAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false), "flushed");
+                    Check.Equal(9L, svc.Written, "written");
+                    Check.Equal(1L, svc.Dropped, "dropped");
+                    Check.Equal(9L, await db.Client.RequestHistory.CountAsync().ConfigureAwait(false), "rows");
+                }, settings => settings.BatchMaxWaitMs = 2000),
+                PolicyTestKit.AsyncCase(s, "DriverBatchAtomic", "InsertRequestHistoryBatchAsync stores a batch in one transaction: a rejected batch stores nothing", async () =>
+                {
+                    TempDatabase db = await TempDatabase.CreateAsync().ConfigureAwait(false);
+                    try
+                    {
+                        Guid shared = Guid.NewGuid();
+                        List<RequestHistory> good = new List<RequestHistory>();
+                        for (int i = 0; i < 5; i++) good.Add(new RequestHistory(Guid.NewGuid()) { HttpMethod = "GET", RequestPath = "/a", StatusCode = 200, TimestampUtc = DateTime.UtcNow });
+                        Check.Equal(5, await db.Driver.InsertRequestHistoryBatchAsync(good).ConfigureAwait(false), "inserted");
+                        Check.Equal(0, await db.Driver.InsertRequestHistoryBatchAsync(new List<RequestHistory>()).ConfigureAwait(false), "empty batch");
+                        List<RequestHistory> bad = new List<RequestHistory>
+                        {
+                            new RequestHistory(shared) { HttpMethod = "GET", RequestPath = "/b", StatusCode = 200, TimestampUtc = DateTime.UtcNow },
+                            new RequestHistory(Guid.NewGuid()) { HttpMethod = "GET", RequestPath = "/b", StatusCode = 200, TimestampUtc = DateTime.UtcNow },
+                            new RequestHistory(shared) { HttpMethod = "GET", RequestPath = "/b", StatusCode = 200, TimestampUtc = DateTime.UtcNow }
+                        };
+                        bool threw = false;
+                        try
+                        {
+                            await db.Driver.InsertRequestHistoryBatchAsync(bad).ConfigureAwait(false);
+                        }
+                        catch (System.Data.Common.DbException)
+                        {
+                            threw = true;
+                        }
+                        Check.True(threw, "duplicate key rejected");
+                        Check.Equal(5L, await db.Client.RequestHistory.CountAsync().ConfigureAwait(false), "nothing of the rejected batch stored");
+                        Check.Equal(6L, await InsertOneMoreAsync(db).ConfigureAwait(false), "connection still usable after the rollback");
+                    }
+                    finally
+                    {
+                        await db.DisposeAsync().ConfigureAwait(false);
+                    }
+                }),
                 ServiceCase(s, "ServiceSubmit", "Submit applies the endpoint policy: disabled and sampled-out records are not written, errors are", 10000, async (db, svc) =>
                 {
                     ApiEndpoint disabled = new ApiEndpoint { Identifier = "off", History = new HistoryPolicy { Enabled = false } };
@@ -213,7 +289,13 @@ namespace Test.Shared
             return new TestSuiteDescriptor(suiteId: s, displayName: "v7 Request history volume (unit)", cases: cases);
         }
 
-        private static TestCaseDescriptor ServiceCase(string suiteId, string caseId, string name, int queueCapacity, Func<TempDatabase, RequestHistoryCaptureService, Task> body)
+        private static async Task<long> InsertOneMoreAsync(TempDatabase db)
+        {
+            await db.Client.RequestHistory.CreateAsync(new RequestHistory(Guid.NewGuid()) { HttpMethod = "GET", RequestPath = "/c", StatusCode = 200 }).ConfigureAwait(false);
+            return await db.Client.RequestHistory.CountAsync().ConfigureAwait(false);
+        }
+
+        private static TestCaseDescriptor ServiceCase(string suiteId, string caseId, string name, int queueCapacity, Func<TempDatabase, RequestHistoryCaptureService, Task> body, Action<RequestHistorySettings>? configure = null)
         {
             return new TestCaseDescriptor(
                 suiteId: suiteId,
@@ -225,6 +307,7 @@ namespace Test.Shared
                     try
                     {
                         RequestHistorySettings settings = new RequestHistorySettings { Enable = true, QueueCapacity = queueCapacity };
+                        configure?.Invoke(settings);
                         using (RequestHistoryCaptureService svc = new RequestHistoryCaptureService(settings, db.Client, QuietLogging()))
                         {
                             await body(db, svc).ConfigureAwait(false);

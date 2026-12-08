@@ -474,6 +474,43 @@ namespace Switchboard.Core.Database.Postgres
         }
 
         /// <inheritdoc />
+        public override async Task<int> InsertRequestHistoryBatchAsync(IReadOnlyList<RequestHistory> records, CancellationToken token = default)
+        {
+            ThrowIfDisposed();
+            ThrowIfNotConnected();
+            ArgumentNullException.ThrowIfNull(records);
+            if (records.Any(r => r == null)) throw new ArgumentNullException(nameof(records), "The batch contains a null record.");
+            if (records.Count == 0) return 0;
+
+            // One INSERT per record, sent together as one batch (one round trip) inside one transaction.
+            List<string> columns = GetColumnValues(records[0]).Keys.ToList();
+            string sql = "INSERT INTO request_history (" + String.Join(", ", columns) + ") VALUES ("
+                + String.Join(", ", Enumerable.Range(1, columns.Count).Select(i => "$" + i)) + ")";
+
+            await using (NpgsqlConnection connection = await _DataSource!.OpenConnectionAsync(token).ConfigureAwait(false))
+            await using (NpgsqlTransaction transaction = await connection.BeginTransactionAsync(token).ConfigureAwait(false))
+            await using (NpgsqlBatch batch = new NpgsqlBatch(connection, transaction))
+            {
+                foreach (RequestHistory record in records)
+                {
+                    Dictionary<string, object?> values = GetColumnValues(record);
+                    NpgsqlBatchCommand command = new NpgsqlBatchCommand(sql);
+                    foreach (string column in columns)
+                    {
+                        command.Parameters.Add(new NpgsqlParameter { Value = values[column] ?? DBNull.Value });
+                    }
+                    batch.BatchCommands.Add(command);
+                }
+
+                // Disposing the transaction without a commit rolls it back, so a failed batch stores nothing.
+                await batch.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+                await transaction.CommitAsync(token).ConfigureAwait(false);
+            }
+
+            return records.Count;
+        }
+
+        /// <inheritdoc />
         public override async Task<T?> SelectByIdAsync<T>(string id, CancellationToken token = default) where T : class
         {
             ThrowIfDisposed();

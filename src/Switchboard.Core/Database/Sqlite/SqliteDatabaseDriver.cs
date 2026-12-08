@@ -555,6 +555,58 @@ namespace Switchboard.Core.Database.Sqlite
         }
 
         /// <inheritdoc />
+        public override async Task<int> InsertRequestHistoryBatchAsync(IReadOnlyList<RequestHistory> records, CancellationToken token = default)
+        {
+            ThrowIfDisposed();
+            ThrowIfNotConnected();
+            ArgumentNullException.ThrowIfNull(records);
+            if (records.Any(r => r == null)) throw new ArgumentNullException(nameof(records), "The batch contains a null record.");
+            if (records.Count == 0) return 0;
+
+            // One statement, prepared once and run per record, inside one transaction: a single commit (and journal
+            // sync) for the whole batch instead of one per record.
+            List<string> columns = GetColumnValues(records[0]).Keys.ToList();
+            string sql = "INSERT INTO request_history (" + String.Join(", ", columns) + ") VALUES (" + String.Join(", ", columns.Select(c => "@" + c)) + ")";
+
+            using (SqliteCommand cmd = await CreateCommandAsync(token).ConfigureAwait(false))
+            using (SqliteTransaction transaction = _Connection!.BeginTransaction())
+            {
+                cmd.Transaction = transaction;
+                cmd.CommandText = sql;
+                foreach (string column in columns) cmd.Parameters.Add(new SqliteParameter("@" + column, DBNull.Value));
+
+                try
+                {
+                    foreach (RequestHistory record in records)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        foreach (KeyValuePair<string, object?> kvp in GetColumnValues(record))
+                        {
+                            cmd.Parameters["@" + kvp.Key].Value = kvp.Value ?? DBNull.Value;
+                        }
+                        await cmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+                    }
+
+                    await transaction.CommitAsync(token).ConfigureAwait(false);
+                }
+                catch (Exception)
+                {
+                    try
+                    {
+                        await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+                    }
+                    catch (Exception)
+                    {
+                        // The transaction is already gone; nothing was committed.
+                    }
+                    throw;
+                }
+            }
+
+            return records.Count;
+        }
+
+        /// <inheritdoc />
         public override async Task<T?> SelectByIdAsync<T>(string id, CancellationToken token = default) where T : class
         {
             ThrowIfDisposed();

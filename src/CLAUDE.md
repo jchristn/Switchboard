@@ -174,7 +174,10 @@ v6 request policies. The source files are the spec; `POLICIES.md` at the repo ro
   `DefaultRoute`'s finally block, with the request's `HttpListenerSettings.History` as the listener default, and
   records `ListenerId` (`request_history.listener_id`, filter `listener`). It decides with `HistoryPolicyResolver.Decide` (sampling, errors kept) and
   queues the record on a bounded channel (`RequestHistory.QueueCapacity`) read by one background writer; a
-  full queue drops the record. `FlushAsync` waits for the queue to drain (tests). `EndCaptureAsync` still
+  full queue drops the record. The writer takes up to `BatchSize` records (waiting up to `BatchMaxWaitMs`),
+  reads endpoint and origin configs once per batch (`ConfigLookup`), and stores them with
+  `IRequestHistoryMethods.CreateManyAsync` (`IDatabaseDriver.InsertRequestHistoryBatchAsync`: one transaction;
+  SQLite reuses one prepared statement, PostgreSQL sends an `NpgsqlBatch`); a failed batch is retried per record. `FlushAsync` waits for the queue to drain (tests). `EndCaptureAsync` still
   writes directly. Outcomes go to `switchboard_history_records_total`.
 - Large bodies (v6.0.1): `Constants.BufferedBodyLimit` (1 MiB). `GatewayService.IsStreamedRequestBody` is true for
   gRPC, chunked uploads, and a declared `Content-Length` over the limit, unless the body was already read

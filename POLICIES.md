@@ -1085,8 +1085,11 @@ turns all recording off, whatever this policy says.
 | `AlwaysRecordErrors` | bool | `true` | Record every response with a status from 400 to 599 whatever `SampleRate` says |
 
 Records are written off the request path: the gateway puts each record on a bounded queue
-(`RequestHistory.QueueCapacity`, default 10000) and one background writer saves them. When the queue is
-full the record is dropped, never the request. `switchboard_history_records_total` counts each decision by
+(`RequestHistory.QueueCapacity`, default 10000) and one background writer saves them, up to
+`RequestHistory.BatchSize` records (default 100) per database transaction. The writer waits at most
+`RequestHistory.BatchMaxWaitMs` (default 50) for a batch to fill, so a record is stored about that long after
+the request ends. If the database rejects a batch, its records are stored one at a time and only the ones that
+still fail are dropped. When the queue is full the record is dropped, never the request. `switchboard_history_records_total` counts each decision by
 `outcome`: `written`, `sampled_out`, `disabled`, `dropped`.
 
 ```json

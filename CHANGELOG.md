@@ -49,6 +49,11 @@ Work on `feature/v7.0`, not yet released. See `V7_PLAN.md`.
   `RequestHistory.Enable` still turns all recording off.
 - History records are now written off the request path by one background writer from a bounded queue
   (`RequestHistory.QueueCapacity`, default 10000, read at startup). A record that does not fit is dropped.
+- The history writer stores records in batches, one transaction per batch on SQLite and PostgreSQL
+  (`RequestHistory.BatchSize`, default 100; `RequestHistory.BatchMaxWaitMs`, default 50; both read at
+  startup), and reads each endpoint and origin configuration once per batch instead of once per record. A
+  batch the database rejects is retried one record at a time. In a local benchmark of 10,000 records, writing
+  went from about 8,800 to 57,000 records per second on SQLite and from about 880 to 18,000 on PostgreSQL.
 - New metric `switchboard_history_records_total` with `outcome` `written`, `sampled_out`, `disabled`, or
   `dropped`.
 

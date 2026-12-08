@@ -2074,13 +2074,17 @@ Track and analyze requests passing through Switchboard:
     "RetentionDays": 7,
     "MaxRecords": 10000,
     "CleanupIntervalSeconds": 3600,
-    "QueueCapacity": 10000
+    "QueueCapacity": 10000,
+    "BatchSize": 100,
+    "BatchMaxWaitMs": 50
   }
 }
 ```
 
 Records are written by a background writer from a bounded queue (`QueueCapacity`, default 10000); when the
-queue is full a record is dropped rather than slowing the request. An endpoint's `History` policy can sample
+queue is full a record is dropped rather than slowing the request. The writer stores up to `BatchSize`
+records (default 100, 1 to 1000) in one transaction, waiting at most `BatchMaxWaitMs` (default 50, 0 to
+10000) for a batch to fill. These three settings are read at startup. An endpoint's `History` policy can sample
 or turn off recording for that endpoint (`{ "Enabled": true, "SampleRate": 0.1, "AlwaysRecordErrors": true }`),
 and `switchboard_history_records_total` counts records by outcome. A listener's `History`
 (`Listeners.Http[].History`) is the default for endpoints served on it that set none. Each record has the
