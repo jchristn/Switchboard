@@ -9,7 +9,7 @@
 // Layout, top to bottom: the header (title and help on the left; the icon actions, data table and share, at the
 // top right, the same place on every chart whatever its width); the chart's own controls (`actions`: measure,
 // split, and mode switches) on their own row; notes, legend, chart, and caption; then the links out of the chart
-// (Open in history, Open in Grafana) in a footer. On the Analytics page the "older than the stored history" note
+// (Open in history, Open in Grafana, and `more`, a link to the view with the detail) in a footer. On the Analytics page the "older than the stored history" note
 // is shown once for the page (`reportPartial` in the context) rather than on every chart; elsewhere each chart
 // shows it. An empty or not-applicable chart gets the `sb-an-frame--empty` class and a compact empty state.
 //
@@ -87,6 +87,7 @@ export default function ChartFrame({
   note = null,
   exportName = 'chart',
   historyHref = null,
+  more = null,
   height = 240,
   className = '',
   share = true,
@@ -183,7 +184,7 @@ export default function ChartFrame({
         </div>
       ) : null}
 
-      {(historyHref && showData) || (grafanaHref && !notApplicable && !state.unavailable) ? (
+      {(historyHref && showData) || (grafanaHref && !notApplicable && !state.unavailable) || more ? (
         <div className="sb-an-frame__footer">
           {historyHref && showData ? (
             <Link className="sb-an-link" to={historyHref} title={t('analytics.chart.openHistoryTip')}>
@@ -194,6 +195,11 @@ export default function ChartFrame({
             <a className="sb-an-link" href={grafanaHref} target="_blank" rel="noopener noreferrer" title={t('analytics.chart.openGrafanaTip')}>
               {t('analytics.chart.openGrafana')}
             </a>
+          ) : null}
+          {more ? (
+            <Link className="sb-an-link sb-an-frame__more" to={more.href} title={more.tip} data-testid="analytics-more-link">
+              {more.label}
+            </Link>
           ) : null}
         </div>
       ) : null}

@@ -315,6 +315,12 @@
   font-size: var(--font-size-xs);
 }
 
+/* "More on <view>": the way on to the detail view, at the footer's far end. */
+.sb-an-frame__footer .sb-an-frame__more {
+  margin-inline-start: auto;
+  font-weight: 600;
+}
+
 /* An empty or not-applicable chart: a compact one-line state instead of a chart-sized blank. */
 .sb-an-frame--empty .sb-an-frame__body .sb-empty {
   padding: var(--spacing-3) var(--spacing-2);

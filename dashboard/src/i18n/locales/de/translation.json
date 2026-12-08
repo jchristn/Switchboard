@@ -4923,6 +4923,42 @@
           "requestIdTip": "Die Anfrage-ID, gemeinsam mit dem Anfrageverlauf."
         }
       }
+    },
+    "traffic": {
+      "more": "Mehr unter {{view}}",
+      "moreTip": "Die Ansicht {{view}} mit diesem Zeitraum und diesen Filtern öffnen.",
+      "httpHidden": "HTTP-Verkehr ist ausgeblendet: Der Protokollfilter enthält nur TCP-Protokolle.",
+      "tcpHidden": "TCP-Verkehr ist ausgeblendet: Der Protokollfilter enthält nur HTTP-Protokolle.",
+      "requests_one": "{{value}} Anfrage",
+      "requests_other": "{{value}} Anfragen",
+      "connections_one": "{{value}} Verbindung",
+      "connections_other": "{{value}} Verbindungen",
+      "status": {
+        "title": "Status im Zeitverlauf",
+        "help": "HTTP-Anfragen je {{minutes}}-Minuten-Intervall: erfolgreich, Clientfehler (4xx) und Serverfehler (5xx). Ein Intervall anklicken öffnet seine Einträge; Ziehen zoomt.",
+        "none": "Keine HTTP-Anfragen in diesem Zeitraum.",
+        "successes_one": "{{value}} erfolgreiche Anfrage",
+        "successes_other": "{{value}} erfolgreiche Anfragen"
+      },
+      "latency": {
+        "title": "Latenz im Zeitverlauf",
+        "help": "Gesamte Anfragezeit bei p50, p95 und p99 je {{minutes}}-Minuten-Intervall, nur HTTP. Ein Intervall anklicken öffnet seine Einträge; Ziehen zoomt."
+      },
+      "top": {
+        "title": "Top-Endpunkte",
+        "help": "Die meistgenutzten HTTP-Endpunkte nach Anfragen und TCP-Endpunkte nach Verbindungen. Eine Zeile anklicken öffnet ihre Einträge.",
+        "none": "Kein Endpunktverkehr in diesem Zeitraum.",
+        "summary_one": "{{count}} Endpunkt, am meisten genutzt {{name}} mit {{value}}",
+        "summary_other": "{{count}} Endpunkte, am meisten genutzt {{name}} mit {{value}}"
+      },
+      "origins": {
+        "title": "Verkehr nach Ursprung",
+        "help": "Anfragen und Verbindungen je Ursprungsserver, gefärbt nach seinem aktuellen Zustand. Eine Zeile anklicken öffnet ihre Einträge.",
+        "none": "Kein Ursprungsverkehr in diesem Zeitraum.",
+        "unknown": "Zustand unbekannt",
+        "summary_one": "{{count}} Ursprung, am meisten genutzt {{name}} mit {{value}}",
+        "summary_other": "{{count}} Ursprünge, am meisten genutzt {{name}} mit {{value}}"
+      }
     }
   },
   "tcpSessions": {

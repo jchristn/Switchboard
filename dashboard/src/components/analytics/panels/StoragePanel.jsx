@@ -231,7 +231,7 @@ export function StorageTiersFrame({ result }) {
     rows: tiers,
     rowKey: (tier) => tier.bucketMinutes,
   };
-  // Rows stay in the data table and the CSV; five columns fit the half-width card without scrolling.
+  // Rows stay in the data table and the CSV; five columns fit without scrolling on a phone.
   const shown = table.columns.filter((column) => column.key !== 'rows');
   const largest = tiers.reduce((best, tier) => (!best || tier.projectedBytes > best.projectedBytes ? tier : best), null);
   const title = t('storage.tiersTitle');
@@ -353,7 +353,7 @@ export default function StoragePanel() {
       <h3 className="sb-an-group__title" id="an-70-title" title={t('storage.groupTip')}>
         {t('storage.group')}
       </h3>
-      <div className="sb-an-grid sb-an-grid--two">
+      <div className="sb-an-grid">
         <StorageSizeFrame result={result} />
         <StorageGrowthPanel />
         <StorageTiersFrame result={result} />

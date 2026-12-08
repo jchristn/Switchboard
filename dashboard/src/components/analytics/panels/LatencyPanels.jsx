@@ -387,10 +387,9 @@ export function ConnectionSetup() {
       <h3 className="sb-an-group__title" id="an-65-title" title={t('analytics.http.setup.help')}>
         {t('analytics.http.setup.title')}
       </h3>
-      {/* The client side is not measured in v7.0: a short full-width card, rather than a near-empty card paired with
-          the much taller origin chart. The measured origin side follows as a pair. */}
+      {/* The client side is not measured in v7.0: a short card saying so, then the measured origin side. */}
       <ClientSetupNotMeasured />
-      <div className="sb-an-grid sb-an-grid--two">
+      <div className="sb-an-grid">
         <SetupChart
           id="an-65-origin"
           kinds={ORIGIN_SETUP}

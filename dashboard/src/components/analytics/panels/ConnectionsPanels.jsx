@@ -238,15 +238,11 @@ export function ChurnPanel() {
 /** The Connections view below its KPI row. */
 export default function ConnectionsPanels() {
   return (
-    <div className="sb-an-conn-grid" data-testid="analytics-connections-panels">
-      <div className="sb-an-conn-grid__wide">
-        <LiveConnectionsPanel />
-      </div>
+    <div className="sb-an-grid" data-testid="analytics-connections-panels">
+      <LiveConnectionsPanel />
       <ConcurrencyPanel scope="all" />
       <ChurnPanel />
-      <div className="sb-an-conn-grid__wide">
-        <CapacityPanel />
-      </div>
+      <CapacityPanel />
     </div>
   );
 }

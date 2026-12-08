@@ -119,7 +119,7 @@ export default function DnsChangesPanel() {
       <h3 className="sb-an-group__title" id="an-58-title" title={t('analyticsOps.dns.groupTip')}>
         {t('analyticsOps.dns.group')}
       </h3>
-      <div className="sb-an-grid sb-an-grid--two">
+      <div className="sb-an-grid">
         <CounterChart
           id="an-58-time"
           title={t('analyticsOps.dns.title')}

@@ -181,7 +181,7 @@ export default function OverheadPanel() {
       <h3 className="sb-an-group__title" id="an-16-title" title={t('analytics.latency.overhead.groupTip')}>
         {t('analytics.latency.overhead.group')}
       </h3>
-      <div className="sb-an-grid sb-an-grid--two">
+      <div className="sb-an-grid">
         <OverheadOverTime />
         <OverheadByEndpoint />
       </div>

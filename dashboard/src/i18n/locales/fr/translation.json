@@ -4943,6 +4943,47 @@
           "requestIdTip": "L'ID de requête, partagé avec l'historique des requêtes."
         }
       }
+    },
+    "traffic": {
+      "more": "Plus dans {{view}}",
+      "moreTip": "Ouvrir la vue {{view}} avec cette période et ces filtres.",
+      "httpHidden": "Le trafic HTTP est exclu : le filtre de protocole ne nomme que des protocoles TCP.",
+      "tcpHidden": "Le trafic TCP est exclu : le filtre de protocole ne nomme que des protocoles HTTP.",
+      "requests_one": "{{value}} requête",
+      "requests_many": "{{value}} requêtes",
+      "requests_other": "{{value}} requêtes",
+      "connections_one": "{{value}} connexion",
+      "connections_many": "{{value}} connexions",
+      "connections_other": "{{value}} connexions",
+      "status": {
+        "title": "Statut dans le temps",
+        "help": "Requêtes HTTP par intervalle de {{minutes}} minutes : réussies, erreurs client (4xx) et erreurs serveur (5xx). Cliquez sur un intervalle pour ses enregistrements ; faites glisser pour zoomer.",
+        "none": "Aucune requête HTTP sur cette période.",
+        "successes_one": "{{value}} requête réussie",
+        "successes_many": "{{value}} requêtes réussies",
+        "successes_other": "{{value}} requêtes réussies"
+      },
+      "latency": {
+        "title": "Latence dans le temps",
+        "help": "Durée totale des requêtes à p50, p95 et p99 par intervalle de {{minutes}} minutes, HTTP uniquement. Cliquez sur un intervalle pour ses enregistrements ; faites glisser pour zoomer."
+      },
+      "top": {
+        "title": "Endpoints les plus actifs",
+        "help": "Les endpoints HTTP les plus sollicités par requêtes et les endpoints TCP par connexions. Cliquez sur une ligne pour ses enregistrements.",
+        "none": "Aucun trafic d'endpoint sur cette période.",
+        "summary_one": "{{count}} endpoint, le plus actif {{name}} avec {{value}}",
+        "summary_many": "{{count}} endpoints, le plus actif {{name}} avec {{value}}",
+        "summary_other": "{{count}} endpoints, le plus actif {{name}} avec {{value}}"
+      },
+      "origins": {
+        "title": "Trafic par origine",
+        "help": "Requêtes et connexions servies par chaque origine, colorées selon son état actuel. Cliquez sur une ligne pour ses enregistrements.",
+        "none": "Aucun trafic d'origine sur cette période.",
+        "unknown": "État inconnu",
+        "summary_one": "{{count}} origine, la plus active {{name}} avec {{value}}",
+        "summary_many": "{{count}} origines, la plus active {{name}} avec {{value}}",
+        "summary_other": "{{count}} origines, la plus active {{name}} avec {{value}}"
+      }
     }
   },
   "tcpSessions": {

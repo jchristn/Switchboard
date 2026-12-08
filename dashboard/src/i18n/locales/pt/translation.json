@@ -4943,6 +4943,47 @@
           "requestIdTip": "O ID do pedido, partilhado com o histórico de pedidos."
         }
       }
+    },
+    "traffic": {
+      "more": "Mais em {{view}}",
+      "moreTip": "Abrir a visão {{view}} com este intervalo e estes filtros.",
+      "httpHidden": "O tráfego HTTP fica de fora: o filtro de protocolo indica apenas protocolos TCP.",
+      "tcpHidden": "O tráfego TCP fica de fora: o filtro de protocolo indica apenas protocolos HTTP.",
+      "requests_one": "{{value}} requisição",
+      "requests_many": "{{value}} requisições",
+      "requests_other": "{{value}} requisições",
+      "connections_one": "{{value}} conexão",
+      "connections_many": "{{value}} conexões",
+      "connections_other": "{{value}} conexões",
+      "status": {
+        "title": "Status ao longo do tempo",
+        "help": "Requisições HTTP por intervalo de {{minutes}} minutos: bem-sucedidas, erros de cliente (4xx) e erros de servidor (5xx). Clique em um intervalo para ver seus registros; arraste para ampliar.",
+        "none": "Nenhuma requisição HTTP neste intervalo.",
+        "successes_one": "{{value}} requisição bem-sucedida",
+        "successes_many": "{{value}} requisições bem-sucedidas",
+        "successes_other": "{{value}} requisições bem-sucedidas"
+      },
+      "latency": {
+        "title": "Latência ao longo do tempo",
+        "help": "Tempo total das requisições em p50, p95 e p99 por intervalo de {{minutes}} minutos, apenas HTTP. Clique em um intervalo para ver seus registros; arraste para ampliar."
+      },
+      "top": {
+        "title": "Principais endpoints",
+        "help": "Os endpoints HTTP mais usados por requisições e os endpoints TCP por conexões. Clique em uma linha para ver seus registros.",
+        "none": "Nenhum tráfego de endpoint neste intervalo.",
+        "summary_one": "{{count}} endpoint, o mais ativo {{name}} com {{value}}",
+        "summary_many": "{{count}} endpoints, o mais ativo {{name}} com {{value}}",
+        "summary_other": "{{count}} endpoints, o mais ativo {{name}} com {{value}}"
+      },
+      "origins": {
+        "title": "Tráfego por origem",
+        "help": "Requisições e conexões atendidas por cada origem, coloridas pelo estado atual. Clique em uma linha para ver seus registros.",
+        "none": "Nenhum tráfego de origem neste intervalo.",
+        "unknown": "Estado desconhecido",
+        "summary_one": "{{count}} origem, a mais ativa {{name}} com {{value}}",
+        "summary_many": "{{count}} origens, a mais ativa {{name}} com {{value}}",
+        "summary_other": "{{count}} origens, a mais ativa {{name}} com {{value}}"
+      }
     }
   },
   "tcpSessions": {

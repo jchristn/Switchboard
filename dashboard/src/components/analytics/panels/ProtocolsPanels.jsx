@@ -67,16 +67,16 @@ export function RequestsByProtocol() {
   );
 }
 
-/** The protocol mix full width, then pairs: origin protocol and its downgrades, WebSocket tunnels and their duration. */
+/** The protocol mix, origin protocol and its downgrades, then WebSocket tunnels and their duration, each full width. */
 export default function ProtocolsPanels() {
   return (
     <div className="sb-an-grid">
       <RequestsByProtocol />
-      <div className="sb-an-grid sb-an-grid--two">
+      <div className="sb-an-grid">
         <OriginProtocolMixPanel />
         <ProtocolDowngradesPanel />
       </div>
-      <div className="sb-an-grid sb-an-grid--two">
+      <div className="sb-an-grid">
         <WebSocketTunnelsPanel />
         <WebSocketDurationPanel />
       </div>

@@ -227,13 +227,9 @@ export function AcmePanel({ acmeResult }) {
 export default function SecurityPanels() {
   const acme = useAnalyticsData((client) => client.getAcmeStatus(), ['acme']);
   return (
-    <div className="sb-an-conn-grid" data-testid="analytics-security-panels">
-      <div className="sb-an-conn-grid__wide">
-        <CertificatesPanel acme={acme.data} />
-      </div>
-      <div className="sb-an-conn-grid__wide">
-        <AcmePanel acmeResult={acme} />
-      </div>
+    <div className="sb-an-grid" data-testid="analytics-security-panels">
+      <CertificatesPanel acme={acme.data} />
+      <AcmePanel acmeResult={acme} />
     </div>
   );
 }

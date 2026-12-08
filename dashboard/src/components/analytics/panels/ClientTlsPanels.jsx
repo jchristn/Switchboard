@@ -131,7 +131,7 @@ export function ClientTlsPanel() {
       <div className="sb-an-note" role="note" data-testid="client-tls-not-measured">
         <strong>{t('analyticsBreakdowns.tls.notMeasuredTitle')}</strong> {t('analyticsBreakdowns.tls.notMeasured', { items: NOT_MEASURED.map((key) => t(`analyticsBreakdowns.tls.missing.${key}`)).join(', ') })}
       </div>
-      <div className="sb-an-grid sb-an-grid--two">
+      <div className="sb-an-grid">
         <div id="an-54-listeners" className="sb-an-slot" data-surface="client-tls-listeners">
           <ChartFrame
             title={title}

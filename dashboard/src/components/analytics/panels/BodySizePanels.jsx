@@ -251,7 +251,7 @@ export function LargeBodiesPanel() {
       <h3 className="sb-an-group__title" id="an-59-title" title={t('analyticsBreakdowns.large.groupTip', { threshold })}>
         {t('analyticsBreakdowns.large.group')}
       </h3>
-      <div className="sb-an-grid sb-an-grid--two">
+      <div className="sb-an-grid">
         <CounterChart
           id="an-59-time"
           title={t('analyticsBreakdowns.large.title')}

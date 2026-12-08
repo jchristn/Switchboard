@@ -290,7 +290,7 @@ const CHARTS = { area: StackedAreaChart, line: MultiLineChart, bar: StackedBarCh
  * A time chart in its frame, from already-built series: the loading, error, empty, and not-applicable states,
  * the legend, the data table and CSV, the summary sentence, the click-through on buckets and the frame's "Open in
  * history" link (AN-14), and drag to zoom. `kind` is `area` (stacked areas), `line` (lines with gaps), or `bar`
- * (stacked bars on the bucket grid).
+ * (stacked bars on the bucket grid). `more` ({ href, label, tip }) adds a footer link to the view with the detail.
  */
 export function TimeSeriesFrame({
   id,
@@ -311,6 +311,7 @@ export function TimeSeriesFrame({
   notApplicableMessage = null,
   emptyMessage = null,
   exportName,
+  more = null,
   height = 280,
 }) {
   const { t } = useTranslation();
@@ -333,6 +334,7 @@ export function TimeSeriesFrame({
         emptyMessage={emptyMessage}
         exportName={exportName}
         historyHref={historyHref}
+        more={more}
         height={height}
       >
         <Chart

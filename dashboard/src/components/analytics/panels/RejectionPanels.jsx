@@ -96,7 +96,7 @@ export function GatewayRejections() {
       <h3 className="sb-an-group__title" id="an-23-title" title={t('analytics.errors.rejections.groupTip')}>
         {t('analytics.errors.rejections.group')}
       </h3>
-      <div className="sb-an-grid sb-an-grid--two">
+      <div className="sb-an-grid">
         <TimeSeriesFrame
           id="an-23-time"
           title={title}
@@ -172,7 +172,7 @@ export function TimeoutsByKind() {
       <h3 className="sb-an-group__title" id="an-28-title" title={t('analytics.errors.timeouts.groupTip')}>
         {t('analytics.errors.timeouts.group')}
       </h3>
-      <div className="sb-an-grid sb-an-grid--two">
+      <div className="sb-an-grid">
         <CounterChart
           id="an-28-time"
           title={t('analytics.errors.timeouts.title')}
