@@ -68,7 +68,7 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 | R6 | High availability guide for Switchboard itself | E13 | | In progress: R6.5 (G1 done; remaining after S1/O3 review) |
 | U1 | Dashboard data table compliance | | | Done (2026-12-07; U1.5 4444911) |
 | K1 | Defaults from benchmark round 0 | E1, E6 | B1 | In progress: acceptance rerun (B1) open |
-| C2 | Enumeration compliance audit | | | In progress: C2.1 to C2.6 done (2026-12-07); C2.7 to C2.9 open |
+| C2 | Enumeration compliance audit | | | Done (2026-12-07); C2.10 open |
 | B1 | Networking benchmarks | E1, E2 | L2, T3 | In progress: HTTP round 0 done (1ce33a3); TCP harness done (c832afc); TCP round and K1 rerun open |
 | R4 | Simulated user testing | | R1, R2 | Not started |
 | R5 | Version and artifacts | | all | Not started |
@@ -1142,7 +1142,7 @@ Log:
 
 ### C2. Enumeration compliance audit
 
-Status: In progress · Depends on: none
+Status: Done · Depends on: none
 
 Audit on 2026-12-07 against `BACKEND_ARCHITECTURE.md` Retrieval and Enumeration (no unbounded collection in any
 response, SDK method, or driver method). Compliant: all 13 collection routes (`GET` and `POST .../enumerate`) return
@@ -1166,14 +1166,16 @@ instances by `MaxAddresses`); `/history/timeseries` caps buckets at 1000.
 - [x] C2.5 `/tcp-endpoints/status`: loads every TCP endpoint and pages in memory. Page in the database, then join
       the runtime state. (`/origins/health` and `/listeners` page runtime state in memory, which has no table.)
 - [x] C2.6 Tests for each cap, and `REST_API.md` documents every cap.
-- [ ] C2.7 ACME with more than 100 names: every wanted name goes into one order, which Let's Encrypt rejects, so
+- [x] C2.7 ACME with more than 100 names: every wanted name goes into one order, which Let's Encrypt rejects, so
       issuance fails and retries forever while the old or placeholder certificate is served. Take at most 100
       names (`Acme.HostNames` first, then endpoint hosts), warn about the rest and report them in `/acme`, and
       have `PUT /settings` and startup validation reject more than 100 `Acme.HostNames`.
-- [ ] C2.8 `OriginDrainStatus.Instances` (and the health equivalent): bounded by `MaxAddresses` (up to 1024) plus
+- [x] C2.8 `OriginDrainStatus.Instances` (and the health equivalent): bounded by `MaxAddresses` (up to 1024) plus
       instances still draining after leaving DNS. Cap the response list with a full count.
-- [ ] C2.9 409 messages on `DELETE /origins/{id}` join every `HealthFrom` follower and TCP endpoint user into one
+- [x] C2.9 409 messages on `DELETE /origins/{id}` join every `HealthFrom` follower and TCP endpoint user into one
       string. Name at most a few, then the count.
+- [ ] C2.10 Dashboard: show `ExcludedHostNames` in the ACME panel, and check the 100-name limit on `Acme.HostNames`
+      in the Settings form before saving.
 
 Log:
 - 2026-12-07: C2.1 to C2.6 done (5f06b31, merged with the O3 drain changes). C2.1 was already met: the settings
@@ -1187,6 +1189,13 @@ Log:
   Left as is: settings-view configuration lists (`Acme.HostNames`, `Logging.Servers`, `OpenApi.Servers`, `Tags`,
   `Listeners`) are bounded only by the settings file; the gateway `/openapi.json` is a document that grows with
   the configuration; `LoadAllAsync` walks pages into memory for reload and validation and is never returned.
+- 2026-12-07: C2.7 to C2.9 done (a8d3998). An ACME order takes at most 100 names (`AcmeSettings.MaxHostNames`):
+  `Acme.HostNames` first, then endpoint hosts, each in name order; the rest are warned about once per change and
+  reported in `/acme` as `ExcludedHostNames` with `ExcludedHostNameCount`. `PUT /settings` answers 400 above 100
+  `Acme.HostNames`; startup logs a settings warning and uses the first 100 rather than refusing to start (only
+  listener checks stop startup today). Drain and health `Instances` capped at 100 by identifier with
+  `InstanceCount`; dashboard health details use it. `DELETE /origins/{id}` 409 messages and the `HealthFrom`
+  validation message name at most 10, then "and N more". Pebble suites not run.
 
 
 ## Phase 6: Release
