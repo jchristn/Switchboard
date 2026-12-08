@@ -51,7 +51,7 @@ Version numbers are not changed by any item here.
 | F12 | TCP telemetry additions | F11.2 | Done (a76ffb5) |
 | F13 | Grafana dashboards reorganized by protocol | F12 | Done (ef3bf32) |
 | AN-A | Surfaces, wave A (rank 1 to 22) | F1 to F6 | Done (1590646) |
-| AN-B | Surfaces, wave B (rank 23 to 50) | AN-A | In progress: 24 of 28 merged (1d94733); AN-27, AN-29, AN-38, AN-44 in progress |
+| AN-B | Surfaces, wave B (rank 23 to 50) | AN-A | Done (378c509) |
 | AN-C | Surfaces, wave C (rank 51 to 69): the twelve breakdowns in AD16; seven deferred | AN-B | Done; seven deferred (AD16) |
 
 ## Execution order
@@ -634,6 +634,7 @@ Log:
 - 2026-12-07: Wave C HTTP breakdowns (v7-an-wave-c-http ef4989e, f302202; merged 224bb3e): AN-43, AN-49 (Hotspots), AN-46, AN-59 (Throughput), AN-51 (Protocols), AN-50 (Errors), AN-47 (Policies), AN-54 (Security). `SseEventsRelayed` counted at the SSE relay. AN-54 shows TLS against plain requests and negotiated HTTP version; handshake counts, versions, and failures are not measured (AD19), and the Security TLS tiles say so. AN-59 does not split duration by body size. Follow-up: the sketch breakdowns (host, clientIp, userAgent, credential, grpcStatus) return 0 success and error counts although `ANALYTICS.md` says they are filled.
 - 2026-12-07: Wave C ops (v7-an-wave-c-ops 76d1037): AN-48 history capture (Instances), AN-52 Management API usage (new `GET /management-history/breakdown`), AN-53 PROXY v2 usage (TCP), AN-58 DNS instance changes (Origins). History counters wired for TCP session and management history; request history write failures count as dropped; `HistoryQueueDepth` sums the three writers; `ProxyV2HeaderBytes` wired. Verified on a real server. AN-58 shows no DNS resolution latency (not recorded).
 - 2026-12-07: Sketch breakdowns (v7-an-sketch-counts 005cf9a, merged eb575d6): `host`, `clientIp`, `userAgent`, `credential`, and `grpcStatus` breakdowns now return success, client error, and server error counts per value (three columns in `analytics_dimension_counts` with a guarded migration; rows from before read 0), so `orderBy=errors` and `errorRate` work for them. gRPC codes are classed as client or server errors by the `google.rpc.Code` HTTP mapping (`AnalyticsClassifier.GrpcStatusClass`). Both providers.
+- 2026-12-08: Wave B rest (v7-an-wave-b-rest 220fe90, 9d97f10, 85a6823, 86f5763; merged 378c509): AN-27 listener Analytics tab (HTTP and TCP), AN-29 origin connection pressure with limit lines, AN-38 chart-local controls and Hotspots sort in the URL, AN-44 Open in Grafana per chart from `Telemetry.GrafanaUrl` (catalog `GrafanaUrl`; set to http://localhost:3001 in the Docker settings files). Fixes: origin state is a gap before the first health check; CORS rejections recorded with source `Cors`; plural forms in 14 locales; whole-number ticks on count charts. About a dozen sentences with two or more numbers keep their wording. All surfaces planned for v7.0 are built.
 
 - [x] AN-01 Requests by listener (total 18).
 - [x] AN-02 Requests by protocol (total 17).
@@ -664,7 +665,7 @@ Log:
 - [x] AN-24 WebSocket tunnels (total 15).
 - [x] AN-25 Drain monitor (total 15).
 - [x] AN-26 TCP endpoint detail Analytics tab (total 15).
-- [ ] AN-27 Listener detail Analytics tab (total 15).
+- [x] AN-27 Listener detail Analytics tab (total 15).
 - [x] AN-16 Gateway overhead (total 14).
 - [x] AN-35 Instance comparison (total 14).
 - [x] AN-65 Connection setup time (total 14).
@@ -674,17 +675,17 @@ Log:
 - [x] AN-36 Capacity against limits (total 14).
 - [x] AN-37 Live now (total 14).
 - [x] AN-28 Timeouts by kind (total 14).
-- [ ] AN-29 Origin connection pressure (total 14).
+- [x] AN-29 Origin connection pressure (total 14).
 - [x] AN-30 Auth failures (total 14).
 - [x] AN-31 Ejections, early returns, and backoffs (total 14).
 - [x] AN-32 Instance readiness and uptime (total 14).
-- [ ] AN-38 Shareable links and range control (total 14).
+- [x] AN-38 Shareable links and range control (total 14).
 - [x] AN-39 ACME certificates (total 14).
 - [x] AN-42 Process resources (total 13).
 - [x] AN-45 TCP session duration (total 13).
 - [x] AN-40 Origin protocol mix (total 13).
 - [x] AN-41 Shared state store (total 13).
-- [ ] AN-44 Grafana links (total 13).
+- [x] AN-44 Grafana links (total 13).
 - [ ] ~~AN-55~~ Deferred past v7.0 (AD16). AN-55 Attention items from analytics (total 12).
 - [x] AN-49 Top clients (total 12).
 - [x] AN-50 gRPC status codes (total 12).
