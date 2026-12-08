@@ -50,8 +50,8 @@ Version numbers are not changed by any item here.
 | F11 | TCP session history | F1 | Done (a76ffb5) |
 | F12 | TCP telemetry additions | F11.2 | Done (a76ffb5) |
 | F13 | Grafana dashboards reorganized by protocol | F12 | Done (ef3bf32) |
-| AN-A | Surfaces, wave A (rank 1 to 22) | F1 to F6 | In progress: HTTP views; origins, hotspots, and details; TCP and connections |
-| AN-B | Surfaces, wave B (rank 23 to 50) | AN-A | Not started |
+| AN-A | Surfaces, wave A (rank 1 to 22) | F1 to F6 | Done (1590646) |
+| AN-B | Surfaces, wave B (rank 23 to 50) | AN-A | In progress: policies and resilience merged (7afa741); live, instances, protocols merging; AN-27, AN-29, AN-38 rest, AN-44 open |
 | AN-C | Surfaces, wave C (rank 51 to 69): the twelve breakdowns in AD16; seven deferred | AN-B | Not started |
 
 ## Execution order
@@ -628,12 +628,14 @@ Log:
 
 - 2026-12-07: Wave A HTTP surfaces (v7-an-wave-a-http 5d19b6d, merged 1e39fbe): AN-01, AN-02, AN-07, AN-06, AN-08, AN-64, AN-65 (HTTP side), AN-09, AN-67, and AN-14 on every chart; panels in `dashboard/src/components/analytics/panels/`; verified against a real server; dashboard tests 643/643. Server gaps for AN-65: `clientTls` and `clientFirstRequest` not recorded; origin TLS timed only on own-TLS clients.
 - 2026-12-07: Wave A TCP and Connections (v7-an-wave-a-tcp 1839065, 235d46c): AN-66, AN-05 (outcome bars, close-reason 100% toggle), AN-15, AN-65 TCP part (`tcpOriginConnect` percentiles and per origin), AN-04, AN-68, AN-17; TCP click-through to TCP Sessions with `outcome` and `closeReason`; verified with two TCP echo origins. AN-65 ticks when the setup-timing work lands.
+- 2026-12-07: Wave A origins (v7-an-wave-a-origins a46e3e6, 0191b01; merged 1590646): AN-03 listener tiles on Overview, AN-10 top endpoints, AN-11 load by origin, AN-18 health timeline (verified with real gauges: unhealthy, ejected, draining), AN-19 latency by origin with EWMA, AN-12/AN-13/AN-26 Analytics tabs in endpoint, origin, TCP endpoint detail. `/origins/health` gains `LatencyEwmaMs` and `EjectedUntilUtc`. Wave A complete. Follow-ups: every origin samples unhealthy in its first bucket before the first health check (should be a gap); "1 origins" plural.
+- 2026-12-07: Wave B policies and resilience (v7-an-wave-b-policies 25a269b, 3af97c6, 930f985; merged 7afa741): AN-20, AN-31, AN-34 (Resilience), AN-21, AN-22, AN-30 (Policies), AN-23, AN-28 (Errors), AN-16, AN-33 (Latency); counters wired (TimeoutsTotal, BackoffDoublings, affinity, RateLimitStoreFallbacks), new CacheKeysPurged; AffinitySessions is an Instance gauge; the client setup chart states it is not measured (AD19). Follow-ups: rate limited by credential needs a contract change; CORS rejections never recorded as a response source (preflights bypass the record); y-axis labels repeat when a count chart peaks at 1.
 
 - [x] AN-01 Requests by listener (total 18).
 - [x] AN-02 Requests by protocol (total 17).
 - [x] AN-07 Error rate over time (total 17).
 - [x] AN-64 Time to first byte (total 17).
-- [ ] AN-03 Listener KPI strip on Overview (total 17).
+- [x] AN-03 Listener KPI strip on Overview (total 17).
 - [x] AN-04 Live connections per listener (total 17).
 - [x] AN-05 TCP connection activity by outcome (total 17).
 - [x] AN-66 TCP KPI tiles (total 17).
@@ -641,36 +643,36 @@ Log:
 - [x] AN-08 Latency percentiles (total 16).
 - [x] AN-06 Status code breakdown (total 16).
 - [x] AN-09 Throughput by listener and protocol (total 16).
-- [ ] AN-10 Top endpoints table (total 16).
-- [ ] AN-11 Origin load distribution (total 16).
-- [ ] AN-12 Endpoint detail Analytics tab (total 16).
-- [ ] AN-13 Origin detail Analytics tab (total 16).
+- [x] AN-10 Top endpoints table (total 16).
+- [x] AN-11 Origin load distribution (total 16).
+- [x] AN-12 Endpoint detail Analytics tab (total 16).
+- [x] AN-13 Origin detail Analytics tab (total 16).
 - [x] AN-68 Concurrent connections over time (total 16).
 - [x] AN-14 Chart click-through to request history (total 16).
 - [x] AN-15 TCP throughput in both directions (total 16).
-- [ ] AN-18 Origin health timeline (total 15).
+- [x] AN-18 Origin health timeline (total 15).
 - [x] AN-17 Connection churn and peak (total 15).
-- [ ] AN-19 Origin latency by origin (total 15).
-- [ ] AN-20 Retries, failovers, and retry budget (total 15).
-- [ ] AN-21 Rate limiting (total 15).
-- [ ] AN-22 Response cache (total 15).
-- [ ] AN-23 Gateway rejections (total 15).
+- [x] AN-19 Origin latency by origin (total 15).
+- [x] AN-20 Retries, failovers, and retry budget (total 15).
+- [x] AN-21 Rate limiting (total 15).
+- [x] AN-22 Response cache (total 15).
+- [x] AN-23 Gateway rejections (total 15).
 - [ ] AN-24 WebSocket tunnels (total 15).
 - [ ] AN-25 Drain monitor (total 15).
-- [ ] AN-26 TCP endpoint detail Analytics tab (total 15).
+- [x] AN-26 TCP endpoint detail Analytics tab (total 15).
 - [ ] AN-27 Listener detail Analytics tab (total 15).
-- [ ] AN-16 Gateway overhead (total 14).
+- [x] AN-16 Gateway overhead (total 14).
 - [ ] AN-35 Instance comparison (total 14).
 - [x] AN-65 Connection setup time (total 14).
 - [ ] AN-69 TCP Sessions tab (total 14).
-- [ ] AN-33 Slow requests (total 14).
-- [ ] AN-34 Affinity and sessions (total 14).
+- [x] AN-33 Slow requests (total 14).
+- [x] AN-34 Affinity and sessions (total 14).
 - [ ] AN-36 Capacity against limits (total 14).
 - [ ] AN-37 Live now (total 14).
-- [ ] AN-28 Timeouts by kind (total 14).
+- [x] AN-28 Timeouts by kind (total 14).
 - [ ] AN-29 Origin connection pressure (total 14).
-- [ ] AN-30 Auth failures (total 14).
-- [ ] AN-31 Ejections, early returns, and backoffs (total 14).
+- [x] AN-30 Auth failures (total 14).
+- [x] AN-31 Ejections, early returns, and backoffs (total 14).
 - [ ] AN-32 Instance readiness and uptime (total 14).
 - [ ] AN-38 Shareable links and range control (total 14).
 - [ ] AN-39 ACME certificates (total 14).
