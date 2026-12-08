@@ -25,6 +25,7 @@ import KpiRow from '../analytics/KpiRow';
 import { AnalyticsEmpty } from '../analytics/ChartFrame';
 import { AnalyticsContext, useAsyncData } from '../analytics/AnalyticsContext';
 import { viewUsesPercentile } from '../analytics/kpis';
+import { VIEW_PANELS } from '../analytics/panels';
 import { useAnalyticsParams } from '../../hooks/useAnalyticsParams';
 import { analyticsMockScenario } from '../../utils/api';
 import {
@@ -190,6 +191,7 @@ function AnalyticsPage({ view }) {
   ];
 
   const HistoryPanel = HISTORY_PANELS[view]?.Panel;
+  const ViewPanels = VIEW_PANELS[view];
   const viewTitle = t(`analytics.views.${view}.title`);
 
   return (
@@ -253,7 +255,7 @@ function AnalyticsPage({ view }) {
             ) : (
               <div key={view} className="sb-an-view">
                 <KpiRow view={view} />
-                <ViewPlaceholder view={view} historyHref={historyLinkFor()} />
+                {ViewPanels ? <ViewPanels /> : <ViewPlaceholder view={view} historyHref={historyLinkFor()} />}
               </div>
             )}
           </section>

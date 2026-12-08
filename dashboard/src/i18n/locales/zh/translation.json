@@ -3427,12 +3427,15 @@
       "latest": "最新读数",
       "lastTenSeconds": "最近 10 秒",
       "notApplicable": "不适用于这些筛选条件",
-      "failed": "无法加载"
+      "failed": "无法加载",
+      "allTime": "历史总计 {{value}}",
+      "perNewConnection": "每个新连接的平均值",
+      "http3NotMeasured": "未测量 HTTP/3 源服务器"
     },
     "kpi": {
       "requestsHttp": {
         "label": "HTTP 请求",
-        "tip": "窗口内完成的 HTTP 请求（包括 WebSocket、SSE 和 gRPC）。备注为最繁忙时的速率。"
+        "tip": "时间范围内完成的 HTTP 请求（包括 WebSocket、SSE 和 gRPC）。注释为分析数据保留的全部范围（90 天）内的总数。"
       },
       "connectionsTcp": {
         "label": "TCP 连接",
@@ -3475,8 +3478,8 @@
         "tip": "在 Switchboard 中花费的时间（路由、策略、等待连接），取 {{pct}}。"
       },
       "originSetup": {
-        "label": "源服务器连接",
-        "tip": "与源服务器建立新 TCP 连接的平均时间。"
+        "label": "源服务器连接建立",
+        "tip": "打开新源服务器连接的平均时间：DNS 查询、TCP 连接，以及源服务器使用 TLS 时的 TLS 握手。不包括 HTTP/3 源服务器（没有可为 QUIC 计时的回调）。"
       },
       "busiestProtocol": {
         "label": "最繁忙的协议",
@@ -3513,10 +3516,6 @@
       "timeouts": {
         "label": "超时",
         "tip": "Switchboard 在连接或响应头超时后以 504 应答的请求。"
-      },
-      "httpBytes": {
-        "label": "HTTP 字节",
-        "tip": "窗口内 HTTP 监听器上的请求体和响应体字节。"
       },
       "tcpBytes": {
         "label": "TCP 字节",
@@ -3697,6 +3696,18 @@
       "liveActive": {
         "label": "处理中",
         "tip": "当前处理中的 HTTP 请求加上打开的 TCP 连接。"
+      },
+      "activeHttpConnections": {
+        "label": "活动 HTTP 连接",
+        "tip": "HTTP 监听器上当前打开的客户端连接（keep-alive、WebSocket 隧道和流），从内存读取。"
+      },
+      "httpBandwidthIn": {
+        "label": "HTTP 入站字节",
+        "tip": "时间范围内 HTTP 监听器收到的请求正文字节数。注释为平均速率。"
+      },
+      "httpBandwidthOut": {
+        "label": "HTTP 出站字节",
+        "tip": "时间范围内 HTTP 监听器发送的响应正文字节数。注释为平均速率。"
       }
     },
     "chart": {
@@ -3742,6 +3753,142 @@
       "noDataTitle": "此窗口内没有任何记录",
       "noData": "没有请求或连接符合该范围和筛选条件。请扩大范围或移除筛选条件。",
       "partial": "此窗口的一部分早于已存储的历史记录，因此可能缺少一些时间桶。"
+    },
+    "panel": {
+      "bucket": "时间桶",
+      "other": "（其他）",
+      "windowPreset": "{{range}}，按 {{minutes}} 分钟分桶",
+      "windowCustom": "{{from}} 至 {{to}}，按 {{minutes}} 分钟分桶",
+      "ranges": {
+        "hour": "最近一小时",
+        "day": "最近一天",
+        "week": "最近一周",
+        "month": "最近一个月"
+      },
+      "notNarrowed": "未按 {{filters}} 筛选：此图表没有这些维度。"
+    },
+    "http": {
+      "splitBy": "拆分方式",
+      "splitByTip": "显示整个选择范围，或按监听器、端点或源服务器各显示一个序列（最繁忙的 8 个，其余归入（其他））。",
+      "splitNone": "客户端和服务器错误",
+      "httpOnly": "此图表统计 HTTP 请求。协议筛选器只指定了 TCP 协议。",
+      "summary": {
+        "total": "共 {{value}}",
+        "busiest": "最繁忙的时间桶为 {{time}}，共 {{value}}",
+        "groups": "{{groups}} 个组",
+        "share": "{{name}} {{value}}",
+        "errors": "{{client}} 个客户端错误，{{server}} 个服务器错误",
+        "errorRate": "错误率 {{value}}",
+        "samples": "{{value}} 个样本"
+      },
+      "byListener": {
+        "title": "按监听器统计请求",
+        "help": "每个 HTTP 监听器上的请求和每个 TCP 监听器上的连接，每 {{minutes}} 分钟一个时间桶。点击时间桶可在历史中打开其记录；拖动可缩放。"
+      },
+      "byProtocol": {
+        "title": "按协议统计请求",
+        "help": "此网关承载的流量：HTTP/1.1、HTTP/2、HTTP/3、WebSocket 隧道、服务器发送事件流、gRPC 调用和 TCP 连接，按时间桶统计。"
+      },
+      "errorRate": {
+        "title": "错误率趋势",
+        "help": "每个时间桶的 HTTP 客户端错误（4xx）和服务器错误（5xx），以数量或占该时间桶请求的比例显示。",
+        "mode": "错误显示方式",
+        "counts": "数量",
+        "countsTip": "每个时间桶的错误数。",
+        "rate": "比率",
+        "rateTip": "错误占该时间桶请求的比例。没有请求的时间桶没有比率，显示为空缺。",
+        "include404": "包含 404",
+        "include404Tip": "统计 404 Not Found 响应。当扫描器和缺失的资源掩盖了重要错误时，请取消勾选。",
+        "without404": "已排除 404 响应",
+        "none": "在此时间范围内，这些筛选条件下没有错误。"
+      },
+      "status": {
+        "title": "状态码",
+        "help": "按状态码统计的 HTTP 响应，分为源服务器发送的响应和 Switchboard 生成的响应（无路由、限流、已阻止、超时及其他原因）。点击状态码可在历史中打开其请求。",
+        "origin": "来自源服务器",
+        "switchboard": "来自 Switchboard",
+        "code": "{{code}}（{{statusClass}}）",
+        "codeColumn": "状态码",
+        "class": "状态类别",
+        "group": "状态码分组",
+        "byCode": "按状态码",
+        "byCodeTip": "每个状态码一根柱。",
+        "byClass": "按类别",
+        "byClassTip": "每个状态类别一根柱（2xx、3xx、4xx、5xx）。",
+        "linkTip": "以相同的时间范围和筛选条件在请求历史中打开这些请求。",
+        "sources": "Switchboard 生成的响应，按原因",
+        "sourcesTip": "Switchboard 代替源服务器作出响应的原因。",
+        "generatedSummary": "{{value}} 由 Switchboard 生成（{{share}}）"
+      },
+      "sources": {
+        "Origin": "源服务器响应",
+        "Cache": "响应缓存",
+        "NoRoute": "无路由",
+        "IpFilter": "IP 过滤",
+        "Maintenance": "维护",
+        "Blocked": "已阻止",
+        "Cors": "CORS 拒绝",
+        "AuthFailed": "身份验证失败",
+        "RateLimited": "已限流",
+        "TooLarge": "请求过大",
+        "Timeout": "源服务器超时",
+        "NoOrigin": "无可用源服务器"
+      },
+      "latency": {
+        "totalTitle": "总时间百分位数",
+        "totalHelp": "从请求头到响应最后一个字节的时间，在 Switchboard 中测量。显示 P50、P95、P99、P99.9 和平均值，或按工具栏的百分位数每组显示一条线。",
+        "ttfbTitle": "首字节时间",
+        "ttfbHelp": "从请求头到响应头发送给客户端的时间。",
+        "splitTitle": "{{pct}} 首字节时间：源服务器与 Switchboard",
+        "splitHelp": "工具栏百分位数下的首字节时间，与等待源服务器的时间和在 Switchboard 中花费的时间（路由、策略、等待连接池连接、重试）并列显示。百分位数不能相加，因此以线条绘制。",
+        "partTtfb": "首字节时间",
+        "partOrigin": "等待源服务器",
+        "partSwitchboard": "在 Switchboard 中",
+        "allPercentiles": "所有百分位数",
+        "splitTip": "显示所有百分位数，或按 {{pct}}（工具栏的百分位数）每组显示一条线。",
+        "splitSummary": "{{groups}} 个组中 {{pct}} {{value}}",
+        "showMax": "最大值",
+        "showMaxTip": "添加每个时间桶中最慢的请求。",
+        "jumpTtfb": "首字节时间",
+        "jumpTtfbTip": "转到首字节时间图表。",
+        "jumpSetup": "连接建立",
+        "jumpSetupTip": "转到连接建立图表。"
+      },
+      "setup": {
+        "title": "连接建立",
+        "help": "打开连接所需的时间，每个新连接测量一次。TCP 端点的拨号时间在 TCP 视图中。",
+        "clientTitle": "客户端连接",
+        "clientHelp": "按监听器，以工具栏的百分位数显示：从接受到 TLS 握手完成，以及从接受到第一个请求（仅限新的客户端连接）。",
+        "originTitle": "源服务器连接",
+        "originHelp": "按源服务器，以工具栏的百分位数显示：等待连接池连接、DNS 查询、TCP 连接和 TLS 握手。",
+        "kinds": {
+          "clientTls": "客户端 TLS 握手",
+          "clientFirstRequest": "接受到第一个请求",
+          "originPoolWait": "连接池等待",
+          "originDns": "DNS 查询",
+          "originConnect": "TCP 连接",
+          "originTls": "源服务器 TLS 握手"
+        },
+        "kindSummary": "{{name}} {{value}}，共 {{samples}} 次建立",
+        "none": "在此时间范围内，这些筛选条件下没有测量到新连接。",
+        "notMeasured": "HTTP/3 源服务器连接不在 {{kinds}} 中：QUIC 打开这些连接时没有可供 Switchboard 计时的回调。连接池等待包含它们。",
+        "reuseTitle": "新建与复用的源服务器连接",
+        "reuseHelp": "打开新源服务器连接的请求与复用连接池连接的请求对比。新连接比例较高通常意味着 keep-alive 过短或连接池限制。",
+        "newConnections": "新建",
+        "reusedConnections": "复用",
+        "reuseSummary": "新建 {{created}}，复用 {{reused}}，新建占 {{share}}"
+      },
+      "throughput": {
+        "bytesInTitle": "每秒入站字节",
+        "bytesInHelp": "收到的请求正文（TCP：客户端到源服务器），包括 WebSocket 隧道字节，按所选维度堆叠。",
+        "bytesOutTitle": "每秒出站字节",
+        "bytesOutHelp": "发送的响应正文（TCP：源服务器到客户端），包括 WebSocket 隧道字节，按所选维度堆叠。",
+        "stackBy": "堆叠方式",
+        "listenerTip": "每个监听器一个色带，包括 HTTP 和 TCP。",
+        "protocolTip": "每个客户端协议一个色带。",
+        "totalSummary": "共 {{value}}",
+        "peakSummary": "峰值 {{value}}"
+      }
     }
   },
   "tcpSessions": {

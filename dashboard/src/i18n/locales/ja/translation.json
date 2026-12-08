@@ -3427,12 +3427,15 @@
       "latest": "最新の測定値",
       "lastTenSeconds": "過去10秒間",
       "notApplicable": "これらのフィルターには該当しません",
-      "failed": "読み込めませんでした"
+      "failed": "読み込めませんでした",
+      "allTime": "全期間 {{value}}",
+      "perNewConnection": "新しい接続あたりの平均",
+      "http3NotMeasured": "HTTP/3オリジンは計測対象外"
     },
     "kpi": {
       "requestsHttp": {
-        "label": "HTTP リクエスト",
-        "tip": "期間内に完了した HTTP リクエスト (WebSocket、SSE、gRPC を含む)。注記は最も混雑したときのレートです。"
+        "label": "HTTPリクエスト",
+        "tip": "期間内に完了したHTTPリクエスト(WebSocket、SSE、gRPCを含む)。注記はアナリティクスが保持する全期間(90日)の合計です。"
       },
       "connectionsTcp": {
         "label": "TCP 接続",
@@ -3475,8 +3478,8 @@
         "tip": "Switchboard 内で費やした時間 (ルーティング、ポリシー、接続待ち) ({{pct}})。"
       },
       "originSetup": {
-        "label": "オリジンへの接続",
-        "tip": "オリジンへの新しい TCP 接続を開くまでの平均時間。"
+        "label": "オリジン接続確立",
+        "tip": "新しいオリジン接続を開くまでの平均時間: DNS解決、TCP接続、およびオリジンがTLSを使用する場合はTLSハンドシェイク。HTTP/3オリジンは除外されます(QUICを計測するコールバックがないため)。"
       },
       "busiestProtocol": {
         "label": "最も多いプロトコル",
@@ -3513,10 +3516,6 @@
       "timeouts": {
         "label": "タイムアウト",
         "tip": "接続またはレスポンスヘッダーのタイムアウト後に Switchboard が 504 で応答したリクエスト。"
-      },
-      "httpBytes": {
-        "label": "HTTP バイト数",
-        "tip": "期間内の HTTP リスナーにおけるリクエストとレスポンスのボディのバイト数。"
       },
       "tcpBytes": {
         "label": "TCP バイト数",
@@ -3697,6 +3696,18 @@
       "liveActive": {
         "label": "処理中",
         "tip": "現在処理中の HTTP リクエストと開いている TCP 接続の合計。"
+      },
+      "activeHttpConnections": {
+        "label": "アクティブなHTTP接続",
+        "tip": "現在HTTPリスナーで開いているクライアント接続(キープアライブ、WebSocketトンネル、ストリーム)。メモリから読み取ります。"
+      },
+      "httpBandwidthIn": {
+        "label": "HTTP受信バイト",
+        "tip": "期間内にHTTPリスナーで受信したリクエスト本文のバイト数。注記は平均レートです。"
+      },
+      "httpBandwidthOut": {
+        "label": "HTTP送信バイト",
+        "tip": "期間内にHTTPリスナーで送信した応答本文のバイト数。注記は平均レートです。"
       }
     },
     "chart": {
@@ -3742,6 +3753,142 @@
       "noDataTitle": "この期間に記録されたものはありません",
       "noData": "範囲とフィルターに一致するリクエストや接続はありません。範囲を広げるか、フィルターを外してください。",
       "partial": "この期間の一部は保存されている履歴より古いため、一部の区間が欠けている可能性があります。"
+    },
+    "panel": {
+      "bucket": "区間",
+      "other": "(その他)",
+      "windowPreset": "{{range}}、{{minutes}}分間隔",
+      "windowCustom": "{{from}}から{{to}}まで、{{minutes}}分間隔",
+      "ranges": {
+        "hour": "過去1時間",
+        "day": "過去1日",
+        "week": "過去1週間",
+        "month": "過去1か月"
+      },
+      "notNarrowed": "{{filters}}で絞り込まれていません: このグラフにはそのディメンションがありません。"
+    },
+    "http": {
+      "splitBy": "分割",
+      "splitByTip": "選択範囲全体を表示するか、リスナー、エンドポイント、オリジンごとに1系列を表示します(上位8件、残りは(その他))。",
+      "splitNone": "クライアントエラーとサーバーエラー",
+      "httpOnly": "このグラフはHTTPリクエストを数えます。プロトコルフィルターはTCPプロトコルのみを指定しています。",
+      "summary": {
+        "total": "合計 {{value}}",
+        "busiest": "最も多い区間は {{time}} で {{value}}",
+        "groups": "{{groups}} グループ",
+        "share": "{{name}} {{value}}",
+        "errors": "クライアントエラー {{client}} 件、サーバーエラー {{server}} 件",
+        "errorRate": "エラー率 {{value}}",
+        "samples": "{{value}} サンプル"
+      },
+      "byListener": {
+        "title": "リスナー別リクエスト",
+        "help": "各HTTPリスナーのリクエストと各TCPリスナーの接続を{{minutes}}分区間ごとに表示します。区間をクリックすると履歴でそのレコードを開きます。ドラッグでズームします。"
+      },
+      "byProtocol": {
+        "title": "プロトコル別リクエスト",
+        "help": "このゲートウェイが扱うもの: HTTP/1.1、HTTP/2、HTTP/3、WebSocketトンネル、サーバー送信イベントのストリーム、gRPC呼び出し、TCP接続を区間ごとに表示します。"
+      },
+      "errorRate": {
+        "title": "エラー率の推移",
+        "help": "区間ごとのHTTPクライアントエラー(4xx)とサーバーエラー(5xx)を、件数または区間内リクエストに対する割合で表示します。",
+        "mode": "エラーの表示方法",
+        "counts": "件数",
+        "countsTip": "区間ごとのエラー数。",
+        "rate": "割合",
+        "rateTip": "区間内リクエストに対するエラーの割合。リクエストのない区間には割合がなく、空白になります。",
+        "include404": "404を含める",
+        "include404Tip": "404 Not Found応答を数えます。スキャナーや存在しないアセットが重要なエラーを埋もれさせる場合はオフにしてください。",
+        "without404": "404応答を除外",
+        "none": "この期間、これらのフィルターではエラーはありません。"
+      },
+      "status": {
+        "title": "ステータスコード",
+        "help": "ステータスコード別のHTTP応答を、オリジンが送信した応答とSwitchboardが生成した応答(ルートなし、レート制限、ブロック、タイムアウト、その他の理由)に分けて表示します。コードをクリックすると履歴でそのリクエストを開きます。",
+        "origin": "オリジンから",
+        "switchboard": "Switchboardから",
+        "code": "{{code}} ({{statusClass}})",
+        "codeColumn": "ステータスコード",
+        "class": "ステータスクラス",
+        "group": "ステータスコードをまとめる",
+        "byCode": "コード別",
+        "byCodeTip": "ステータスコードごとに1本の棒。",
+        "byClass": "クラス別",
+        "byClassTip": "ステータスクラス(2xx、3xx、4xx、5xx)ごとに1本の棒。",
+        "linkTip": "同じ期間とフィルターで、これらのリクエストをリクエスト履歴で開きます。",
+        "sources": "Switchboardが生成した応答(理由別)",
+        "sourcesTip": "オリジンの代わりにSwitchboardが応答した理由。",
+        "generatedSummary": "Switchboardが生成 {{value}} ({{share}})"
+      },
+      "sources": {
+        "Origin": "オリジンの応答",
+        "Cache": "応答キャッシュ",
+        "NoRoute": "ルートなし",
+        "IpFilter": "IPフィルター",
+        "Maintenance": "メンテナンス",
+        "Blocked": "ブロック",
+        "Cors": "CORS拒否",
+        "AuthFailed": "認証失敗",
+        "RateLimited": "レート制限",
+        "TooLarge": "リクエストが大きすぎる",
+        "Timeout": "オリジンのタイムアウト",
+        "NoOrigin": "利用可能なオリジンなし"
+      },
+      "latency": {
+        "totalTitle": "合計時間のパーセンタイル",
+        "totalHelp": "リクエストヘッダーから応答の最終バイトまでの時間(Switchboard内で計測)。P50、P95、P99、P99.9、平均、またはツールバーのパーセンタイルでグループごとに1本の線を表示します。",
+        "ttfbTitle": "最初のバイトまでの時間",
+        "ttfbHelp": "リクエストヘッダーから、応答ヘッダーがクライアントに送信されるまでの時間。",
+        "splitTitle": "最初のバイトまでの時間の{{pct}}: オリジンとSwitchboard",
+        "splitHelp": "ツールバーのパーセンタイルでの最初のバイトまでの時間を、オリジンの待ち時間およびSwitchboard内の時間(ルーティング、ポリシー、プール接続の待機、再試行)と並べて表示します。パーセンタイルは足し合わせられないため、線で描画します。",
+        "partTtfb": "最初のバイトまでの時間",
+        "partOrigin": "オリジンの待ち時間",
+        "partSwitchboard": "Switchboard内",
+        "allPercentiles": "すべてのパーセンタイル",
+        "splitTip": "すべてのパーセンタイルを表示するか、{{pct}}(ツールバーのパーセンタイル)でグループごとに1本の線を表示します。",
+        "splitSummary": "{{groups}} グループ全体で {{pct}} {{value}}",
+        "showMax": "最大",
+        "showMaxTip": "各区間で最も遅いリクエストを追加します。",
+        "jumpTtfb": "最初のバイトまでの時間",
+        "jumpTtfbTip": "最初のバイトまでの時間のグラフへ移動します。",
+        "jumpSetup": "接続確立",
+        "jumpSetupTip": "接続確立のグラフへ移動します。"
+      },
+      "setup": {
+        "title": "接続確立",
+        "help": "接続を開くまでの時間。新しい接続ごとに1回計測します。TCPエンドポイントの接続時間はTCPビューにあります。",
+        "clientTitle": "クライアント接続",
+        "clientHelp": "リスナーごと、ツールバーのパーセンタイルで: 受け入れからTLSハンドシェイク完了まで、および受け入れから最初のリクエストまで(新しいクライアント接続のみ)。",
+        "originTitle": "オリジン接続",
+        "originHelp": "オリジンごと、ツールバーのパーセンタイルで: プール接続の待機、DNS解決、TCP接続、TLSハンドシェイク。",
+        "kinds": {
+          "clientTls": "クライアントTLSハンドシェイク",
+          "clientFirstRequest": "受け入れから最初のリクエストまで",
+          "originPoolWait": "プール待機",
+          "originDns": "DNS解決",
+          "originConnect": "TCP接続",
+          "originTls": "オリジンTLSハンドシェイク"
+        },
+        "kindSummary": "{{name}} {{value}} ({{samples}} 回の接続確立)",
+        "none": "この期間、これらのフィルターでは新しい接続は計測されませんでした。",
+        "notMeasured": "HTTP/3のオリジン接続は{{kinds}}に含まれません: QUICはSwitchboardが計測できるコールバックなしで接続を開くためです。プール待機には含まれます。",
+        "reuseTitle": "新規および再利用のオリジン接続",
+        "reuseHelp": "新しいオリジン接続を開いたリクエストと、プール接続を再利用したリクエストの比較。新規接続の割合が高い場合、キープアライブが短いかプールの上限が原因と考えられます。",
+        "newConnections": "新規",
+        "reusedConnections": "再利用",
+        "reuseSummary": "新規 {{created}}、再利用 {{reused}}、新規の割合 {{share}}"
+      },
+      "throughput": {
+        "bytesInTitle": "受信バイト/秒",
+        "bytesInHelp": "受信したリクエスト本文(TCP: クライアントからオリジン)。WebSocketトンネルのバイトを含み、選択したディメンションで積み上げます。",
+        "bytesOutTitle": "送信バイト/秒",
+        "bytesOutHelp": "送信した応答本文(TCP: オリジンからクライアント)。WebSocketトンネルのバイトを含み、選択したディメンションで積み上げます。",
+        "stackBy": "積み上げ",
+        "listenerTip": "リスナー(HTTPとTCP)ごとに1本の帯。",
+        "protocolTip": "クライアントプロトコルごとに1本の帯。",
+        "totalSummary": "合計 {{value}}",
+        "peakSummary": "ピーク {{value}}"
+      }
     }
   },
   "tcpSessions": {

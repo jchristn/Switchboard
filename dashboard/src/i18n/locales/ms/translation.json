@@ -3427,12 +3427,15 @@
       "latest": "Bacaan terkini",
       "lastTenSeconds": "10 saat lepas",
       "notApplicable": "Tidak berkenaan dengan penapis ini",
-      "failed": "Tidak dapat dimuatkan"
+      "failed": "Tidak dapat dimuatkan",
+      "allTime": "{{value}} sepanjang masa",
+      "perNewConnection": "Purata bagi setiap sambungan baharu",
+      "http3NotMeasured": "Pelayan asal HTTP/3 tidak diukur"
     },
     "kpi": {
       "requestsHttp": {
         "label": "Permintaan HTTP",
-        "tip": "Permintaan HTTP (termasuk WebSocket, SSE dan gRPC) yang selesai dalam tetingkap. Nota ialah kadar tersibuk."
+        "tip": "Permintaan HTTP (termasuk WebSocket, SSE dan gRPC) yang selesai dalam tempoh ini. Nota ialah jumlah bagi semua yang disimpan oleh analitik (90 hari)."
       },
       "connectionsTcp": {
         "label": "Sambungan TCP",
@@ -3475,8 +3478,8 @@
         "tip": "Masa yang dihabiskan dalam Switchboard (penghalaan, dasar, menunggu sambungan), pada {{pct}}."
       },
       "originSetup": {
-        "label": "Sambungan ke pelayan asal",
-        "tip": "Purata masa untuk membuka sambungan TCP baharu ke pelayan asal."
+        "label": "Penyediaan sambungan pelayan asal",
+        "tip": "Purata masa untuk membuka sambungan pelayan asal baharu: carian DNS, sambungan TCP dan jabat tangan TLS jika pelayan asal menggunakan TLS. Pelayan asal HTTP/3 dikecualikan (tiada panggilan balik untuk mengukur masa QUIC)."
       },
       "busiestProtocol": {
         "label": "Protokol tersibuk",
@@ -3513,10 +3516,6 @@
       "timeouts": {
         "label": "Tamat masa",
         "tip": "Permintaan yang dijawab Switchboard dengan 504 selepas tamat masa sambungan atau pengepala respons."
-      },
-      "httpBytes": {
-        "label": "Bait HTTP",
-        "tip": "Bait badan permintaan dan respons pada pendengar HTTP dalam tetingkap."
       },
       "tcpBytes": {
         "label": "Bait TCP",
@@ -3697,6 +3696,18 @@
       "liveActive": {
         "label": "Sedang diproses",
         "tip": "Permintaan HTTP yang sedang berjalan ditambah sambungan TCP yang terbuka sekarang."
+      },
+      "activeHttpConnections": {
+        "label": "Sambungan HTTP aktif",
+        "tip": "Sambungan klien yang terbuka sekarang pada pendengar HTTP (keep-alive, terowong WebSocket dan strim), dibaca daripada memori."
+      },
+      "httpBandwidthIn": {
+        "label": "Bait HTTP masuk",
+        "tip": "Bait badan permintaan yang diterima pada pendengar HTTP dalam tempoh ini. Nota ialah kadar purata."
+      },
+      "httpBandwidthOut": {
+        "label": "Bait HTTP keluar",
+        "tip": "Bait badan respons yang dihantar pada pendengar HTTP dalam tempoh ini. Nota ialah kadar purata."
       }
     },
     "chart": {
@@ -3742,6 +3753,142 @@
       "noDataTitle": "Tiada apa yang direkodkan dalam tetingkap ini",
       "noData": "Tiada permintaan atau sambungan yang sepadan dengan julat dan penapis. Luaskan julat atau alih keluar penapis.",
       "partial": "Sebahagian tetingkap ini lebih lama daripada sejarah yang disimpan, jadi sesetengah baldi mungkin tiada."
+    },
+    "panel": {
+      "bucket": "Baldi",
+      "other": "(lain-lain)",
+      "windowPreset": "{{range}} dalam baldi {{minutes}} minit",
+      "windowCustom": "{{from}} hingga {{to}} dalam baldi {{minutes}} minit",
+      "ranges": {
+        "hour": "sejam lepas",
+        "day": "sehari lepas",
+        "week": "seminggu lepas",
+        "month": "sebulan lepas"
+      },
+      "notNarrowed": "Tidak ditapis mengikut {{filters}}: carta ini tidak mempunyai dimensi tersebut."
+    },
+    "http": {
+      "splitBy": "Pisahkan mengikut",
+      "splitByTip": "Tunjukkan keseluruhan pilihan, atau satu siri bagi setiap pendengar, endpoint atau pelayan asal (8 yang paling sibuk, selebihnya sebagai (lain-lain)).",
+      "splitNone": "Ralat klien dan pelayan",
+      "httpOnly": "Carta ini mengira permintaan HTTP. Penapis protokol hanya menamakan protokol TCP.",
+      "summary": {
+        "total": "{{value}} keseluruhannya",
+        "busiest": "baldi paling sibuk pada {{time}} dengan {{value}}",
+        "groups": "{{groups}} kumpulan",
+        "share": "{{name}} {{value}}",
+        "errors": "{{client}} ralat klien dan {{server}} ralat pelayan",
+        "errorRate": "kadar ralat {{value}}",
+        "samples": "{{value}} sampel"
+      },
+      "byListener": {
+        "title": "Permintaan mengikut pendengar",
+        "help": "Permintaan pada setiap pendengar HTTP dan sambungan pada setiap pendengar TCP, bagi setiap baldi {{minutes}} minit. Klik baldi untuk membuka rekodnya dalam sejarah; seret untuk zum."
+      },
+      "byProtocol": {
+        "title": "Permintaan mengikut protokol",
+        "help": "Apa yang dibawa oleh get laluan ini: HTTP/1.1, HTTP/2, HTTP/3, terowong WebSocket, strim peristiwa yang dihantar pelayan, panggilan gRPC dan sambungan TCP, bagi setiap baldi."
+      },
+      "errorRate": {
+        "title": "Kadar ralat dari semasa ke semasa",
+        "help": "Ralat klien HTTP (4xx) dan ralat pelayan (5xx) bagi setiap baldi, sebagai kiraan atau sebagai bahagian daripada permintaan dalam baldi.",
+        "mode": "Tunjukkan ralat sebagai",
+        "counts": "Kiraan",
+        "countsTip": "Ralat bagi setiap baldi.",
+        "rate": "Kadar",
+        "rateTip": "Ralat sebagai bahagian daripada permintaan dalam baldi. Baldi tanpa permintaan tidak mempunyai kadar dan ditunjukkan sebagai jurang.",
+        "include404": "Sertakan 404",
+        "include404Tip": "Kira respons 404 Not Found. Nyahtandakan apabila pengimbas dan aset yang tiada menyembunyikan ralat yang penting.",
+        "without404": "Respons 404 dikecualikan",
+        "none": "Tiada ralat dalam tempoh ini bagi penapis ini."
+      },
+      "status": {
+        "title": "Kod status",
+        "help": "Respons HTTP mengikut kod status, dibahagikan kepada respons yang dihantar oleh pelayan asal dan respons yang dijana oleh Switchboard (tiada laluan, had kadar, disekat, tamat masa dan sebab lain). Klik kod untuk membuka permintaannya dalam sejarah.",
+        "origin": "Daripada pelayan asal",
+        "switchboard": "Daripada Switchboard",
+        "code": "{{code}} ({{statusClass}})",
+        "codeColumn": "Kod status",
+        "class": "Kelas status",
+        "group": "Kumpulkan kod status",
+        "byCode": "Mengikut kod",
+        "byCodeTip": "Satu bar bagi setiap kod status.",
+        "byClass": "Mengikut kelas",
+        "byClassTip": "Satu bar bagi setiap kelas status (2xx, 3xx, 4xx, 5xx).",
+        "linkTip": "Buka permintaan ini dalam Sejarah Permintaan, dengan tempoh dan penapis yang sama.",
+        "sources": "Dijana oleh Switchboard, mengikut sebab",
+        "sourcesTip": "Sebab Switchboard menjawab dan bukannya pelayan asal.",
+        "generatedSummary": "{{value}} dijana oleh Switchboard ({{share}})"
+      },
+      "sources": {
+        "Origin": "Respons pelayan asal",
+        "Cache": "Cache respons",
+        "NoRoute": "Tiada laluan",
+        "IpFilter": "Penapis IP",
+        "Maintenance": "Penyelenggaraan",
+        "Blocked": "Disekat",
+        "Cors": "Penolakan CORS",
+        "AuthFailed": "Pengesahan gagal",
+        "RateLimited": "Had kadar dicapai",
+        "TooLarge": "Permintaan terlalu besar",
+        "Timeout": "Tamat masa pelayan asal",
+        "NoOrigin": "Tiada pelayan asal tersedia"
+      },
+      "latency": {
+        "totalTitle": "Persentil jumlah masa",
+        "totalHelp": "Masa dari pengepala permintaan hingga bait terakhir respons, diukur dalam Switchboard. P50, P95, P99, P99.9 dan purata, atau satu garis bagi setiap kumpulan pada persentil bar alat.",
+        "ttfbTitle": "Masa hingga bait pertama",
+        "ttfbHelp": "Masa dari pengepala permintaan hingga pengepala respons dihantar kepada klien.",
+        "splitTitle": "{{pct}} masa hingga bait pertama: pelayan asal dan Switchboard",
+        "splitHelp": "Persentil bar alat bagi masa hingga bait pertama di sebelah masa menunggu pelayan asal dan masa dalam Switchboard (penghalaan, dasar, menunggu sambungan kolam, cubaan semula). Persentil tidak boleh dijumlahkan, jadi ia dilukis sebagai garis.",
+        "partTtfb": "Masa hingga bait pertama",
+        "partOrigin": "Menunggu pelayan asal",
+        "partSwitchboard": "Dalam Switchboard",
+        "allPercentiles": "Semua persentil",
+        "splitTip": "Tunjukkan semua persentil, atau satu garis bagi setiap kumpulan pada {{pct}} (persentil bar alat).",
+        "splitSummary": "{{pct}} {{value}} merentas {{groups}} kumpulan",
+        "showMax": "Maksimum",
+        "showMaxTip": "Tambah permintaan paling perlahan bagi setiap baldi.",
+        "jumpTtfb": "Masa hingga bait pertama",
+        "jumpTtfbTip": "Pergi ke carta masa hingga bait pertama.",
+        "jumpSetup": "Penyediaan sambungan",
+        "jumpSetupTip": "Pergi ke carta penyediaan sambungan."
+      },
+      "setup": {
+        "title": "Penyediaan sambungan",
+        "help": "Masa untuk membuka sambungan, diukur sekali bagi setiap sambungan baharu. Masa dail endpoint TCP terdapat dalam paparan TCP.",
+        "clientTitle": "Sambungan klien",
+        "clientHelp": "Bagi setiap pendengar, pada persentil bar alat: dari penerimaan hingga jabat tangan TLS selesai, dan dari penerimaan hingga permintaan pertama (sambungan klien baharu sahaja).",
+        "originTitle": "Sambungan pelayan asal",
+        "originHelp": "Bagi setiap pelayan asal, pada persentil bar alat: menunggu sambungan kolam, carian DNS, sambungan TCP dan jabat tangan TLS.",
+        "kinds": {
+          "clientTls": "Jabat tangan TLS klien",
+          "clientFirstRequest": "Penerimaan hingga permintaan pertama",
+          "originPoolWait": "Menunggu kolam",
+          "originDns": "Carian DNS",
+          "originConnect": "Sambungan TCP",
+          "originTls": "Jabat tangan TLS pelayan asal"
+        },
+        "kindSummary": "{{name}} {{value}} bagi {{samples}} penyediaan",
+        "none": "Tiada sambungan baharu diukur dalam tempoh ini bagi penapis ini.",
+        "notMeasured": "Sambungan pelayan asal HTTP/3 tiada dalam {{kinds}}: QUIC membukanya tanpa panggilan balik yang masanya boleh diukur oleh Switchboard. Menunggu kolam termasuk sambungan ini.",
+        "reuseTitle": "Sambungan pelayan asal baharu dan diguna semula",
+        "reuseHelp": "Permintaan yang membuka sambungan pelayan asal baharu berbanding permintaan yang menggunakan semula sambungan kolam. Bahagian sambungan baharu yang tinggi menunjukkan keep-alive yang singkat atau had kolam.",
+        "newConnections": "Baharu",
+        "reusedConnections": "Diguna semula",
+        "reuseSummary": "{{created}} baharu dan {{reused}} diguna semula, {{share}} baharu"
+      },
+      "throughput": {
+        "bytesInTitle": "Bait masuk sesaat",
+        "bytesInHelp": "Badan permintaan yang diterima (TCP: klien ke pelayan asal), termasuk bait terowong WebSocket, disusun mengikut dimensi yang dipilih.",
+        "bytesOutTitle": "Bait keluar sesaat",
+        "bytesOutHelp": "Badan respons yang dihantar (TCP: pelayan asal ke klien), termasuk bait terowong WebSocket, disusun mengikut dimensi yang dipilih.",
+        "stackBy": "Susun mengikut",
+        "listenerTip": "Satu jalur bagi setiap pendengar, HTTP dan TCP.",
+        "protocolTip": "Satu jalur bagi setiap protokol klien.",
+        "totalSummary": "{{value}} keseluruhannya",
+        "peakSummary": "puncak {{value}}"
+      }
     }
   },
   "tcpSessions": {
