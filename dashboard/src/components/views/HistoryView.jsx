@@ -30,6 +30,7 @@ import { parseStatusFilter } from '../../utils/statusFilter';
 import { summarizeBuckets } from '../../utils/timeseries';
 import { endpointLookup, originLookup } from '../../utils/lookups';
 import { MAX_RESULTS_CEILING } from '../../utils/enumeration';
+import { historyWindow } from '../../utils/analytics';
 
 const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
 
@@ -97,15 +98,54 @@ function localInputToIso(value) {
   return new Date(ms).toISOString();
 }
 
-function HistoryView() {
+/**
+ * The filters and chart range a link opens Request History with. Analytics click-through (AN-14) and the old
+ * `/dashboard/history` address both pass them in the query string: `listener`, `endpoint`, `origin`, `status`
+ * (statusFilter grammar), `failed=1`, a custom window as `from` and `to` (ISO 8601), or a preset `range`.
+ */
+export function historyStateFromSearch(searchParams, nowMs = Date.now()) {
+  const single = (name) => {
+    const values = String(searchParams.get(name) || '')
+      .split(',')
+      .map((value) => value.trim())
+      .filter(Boolean);
+    return values.length === 1 ? values[0] : '';
+  };
+  const filters = {
+    ...EMPTY_FILTERS,
+    failedOnly: searchParams.get('failed') === '1',
+    listener: single('listener'),
+    endpoint: single('endpoint'),
+    origin: single('origin'),
+    status: String(searchParams.get('status') || '').trim(),
+  };
+  let rangeId = TIME_RANGES[String(searchParams.get('range') || '').toLowerCase()] ? String(searchParams.get('range')).toLowerCase() : 'hour';
+  if (searchParams.get('from') && searchParams.get('to')) {
+    const win = historyWindow(searchParams, nowMs);
+    if (win) {
+      filters.from = toLocalInputValue(win.fromMs);
+      filters.to = toLocalInputValue(win.toMs);
+      // The chart shows the narrowest range that still reaches back to the window's start.
+      rangeId = Object.keys(TIME_RANGES).find((id) => nowMs - TIME_RANGES[id].windowMs <= win.fromMs) || 'month';
+    }
+  }
+  return { filters, rangeId };
+}
+
+/**
+ * Request History. On its own it has a page header; inside Analytics (`embedded`, AD6) the Analytics page header
+ * and toolbar sit above it instead.
+ */
+function HistoryView({ embedded = false }) {
   const { t } = useTranslation();
   const fmt = useFormatters();
   const { apiClient } = useAuth();
   const { showSuccess, showError } = useApp();
   const [searchParams] = useSearchParams();
+  const [initial] = useState(() => historyStateFromSearch(searchParams));
 
   // Chart state.
-  const [rangeId, setRangeId] = useState('hour');
+  const [rangeId, setRangeId] = useState(initial.rangeId);
   const [timeseries, setTimeseries] = useState([]);
   const [chartLoading, setChartLoading] = useState(true);
   // The "now" the loaded series was fetched for; the chart draws exactly that window.
@@ -114,11 +154,8 @@ function HistoryView() {
   // KPI stats.
   const [stats, setStats] = useState(null);
 
-  // Filters — `?failed=1` presets the failed-only toggle.
-  const [filters, setFilters] = useState(() => ({
-    ...EMPTY_FILTERS,
-    failedOnly: searchParams.get('failed') === '1',
-  }));
+  // Filters, seeded from the address (`?failed=1`, Analytics click-through filters and window).
+  const [filters, setFilters] = useState(initial.filters);
   const endpoints = useMemo(() => endpointLookup(apiClient), [apiClient]);
   const origins = useMemo(() => originLookup(apiClient), [apiClient]);
 
@@ -410,7 +447,7 @@ function HistoryView() {
 
   return (
     <div className="view history-view">
-      <PageHeader title={t('history.title')} subtitle={t('history.subtitle')} />
+      {embedded ? null : <PageHeader title={t('history.title')} subtitle={t('history.subtitle')} />}
 
       <div className="history-chart" title={t('history.chartTip')}>
         <ActivityChart

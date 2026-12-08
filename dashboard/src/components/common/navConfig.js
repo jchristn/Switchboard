@@ -9,7 +9,7 @@ export const NAV_GROUPS = [
     sectionTipKey: 'nav.groupOperateTip',
     items: [
       { to: '/dashboard', end: true, labelKey: 'nav.overview', tipKey: 'nav.overviewTip', icon: 'Gauge', titleKey: 'overview.title', subtitleKey: 'overview.subtitle' },
-      { to: '/dashboard/history', labelKey: 'nav.history', tipKey: 'nav.historyTip', icon: 'History', titleKey: 'history.title', subtitleKey: 'history.subtitle' },
+      { to: '/dashboard/analytics', labelKey: 'nav.analytics', tipKey: 'nav.analyticsTip', icon: 'Analytics', titleKey: 'analytics.title', subtitleKey: 'analytics.subtitle' },
       { to: '/dashboard/observability', labelKey: 'nav.observability', tipKey: 'nav.observabilityTip', icon: 'Eye', titleKey: 'observability.title', subtitleKey: 'observability.subtitle' },
     ],
   },

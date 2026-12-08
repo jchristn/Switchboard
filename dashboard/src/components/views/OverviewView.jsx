@@ -173,7 +173,7 @@ function OverviewView() {
         id: 'failures',
         message: t('overview.attnFailures', { count: failedRequests }),
         tip: t('overview.attnFailuresTip'),
-        to: '/dashboard/history?failed=1',
+        to: '/dashboard/analytics/requests?failed=1',
       });
     }
     return list;
@@ -210,7 +210,7 @@ function OverviewView() {
       title: t('overview.qaViewFailures'),
       hint: t('overview.qaViewFailuresHint'),
       tip: t('overview.qaViewFailuresTip'),
-      to: '/dashboard/history?failed=1',
+      to: '/dashboard/analytics/requests?failed=1',
     },
   ];
 
@@ -262,7 +262,7 @@ function OverviewView() {
             value={num(totalRequests)}
             note={stats ? t('kpi.allTimeCount', { count: num(stats.totalRequests ?? 0) }) : null}
             icon={<Icons.History size={18} />}
-            onClick={() => navigate('/dashboard/history')}
+            onClick={() => navigate('/dashboard/analytics/requests')}
           />
         </div>
         <div className="ov-kpi" title={t('overview.kpiFailuresTip')}>
@@ -272,7 +272,7 @@ function OverviewView() {
             note={stats ? t('kpi.allTimeCount', { count: num(stats.failedRequests ?? 0) }) : null}
             tone={failedRequests > 0 ? 'danger' : 'neutral'}
             icon={<Icons.Warning size={18} />}
-            onClick={() => navigate('/dashboard/history?failed=1')}
+            onClick={() => navigate('/dashboard/analytics/requests?failed=1')}
           />
         </div>
         <div className="ov-kpi" title={t('overview.kpiSuccessRateTip')}>
@@ -376,7 +376,7 @@ function OverviewView() {
           data={timeseries}
           rangeId={rangeId}
           onRangeChange={setRangeId}
-          onBucketClick={() => navigate('/dashboard/history')}
+          onBucketClick={() => navigate('/dashboard/analytics/requests')}
           onRefresh={() => loadData(rangeId)}
           loading={chartLoading}
           nowMs={seriesNowMs || undefined}

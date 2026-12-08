@@ -1,4 +1,4 @@
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
 import Login from './components/Login';
 import { ForcedPasswordChange, DefaultPasswordPrompt } from './components/ChangePassword';
@@ -8,7 +8,7 @@ import OriginsView from './components/views/OriginsView';
 import EndpointsView from './components/views/EndpointsView';
 import TcpEndpointsView from './components/views/TcpEndpointsView';
 import ListenersView from './components/views/ListenersView';
-import HistoryView from './components/views/HistoryView';
+import AnalyticsView from './components/views/AnalyticsView';
 import SettingsView from './components/views/SettingsView';
 import UsersView from './components/views/UsersView';
 import CredentialsView from './components/views/CredentialsView';
@@ -38,6 +38,12 @@ function ProtectedRoute({ children }) {
   return children;
 }
 
+// Request History moved into Analytics as its first tab (AD6); the old address keeps working, query string included.
+function HistoryRedirect() {
+  const location = useLocation();
+  return <Navigate to={`/dashboard/analytics/requests${location.search}`} replace />;
+}
+
 function App() {
   return (
     <Routes>
@@ -56,7 +62,9 @@ function App() {
         <Route path="tcp-endpoints" element={<TcpEndpointsView />} />
         <Route path="listeners" element={<ListenersView />} />
         <Route path="rewrites" element={<RewritesView />} />
-        <Route path="history" element={<HistoryView />} />
+        <Route path="analytics" element={<AnalyticsView />} />
+        <Route path="analytics/:view" element={<AnalyticsView />} />
+        <Route path="history" element={<HistoryRedirect />} />
         <Route path="observability" element={<ObservabilityView />} />
         <Route path="users" element={<UsersView />} />
         <Route path="credentials" element={<CredentialsView />} />

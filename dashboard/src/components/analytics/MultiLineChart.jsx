@@ -1,0 +1,98 @@
+// Several lines over time: percentile lines (p50, p95, p99, p99.9, and a dashed average), gauges such as open
+// connections per listener, or one line per group. A null value breaks the line, so a missing reading is never
+// drawn as a zero; an isolated reading between gaps is drawn as a dot. An optional reference line marks a limit
+// (MaxConnections). Modeled on PepperX `MultiLineChart.jsx`.
+
+import { useTranslation } from 'react-i18next';
+import { useFormatters } from '../../hooks/useFormatters';
+import { ChartCanvas, isReading, linePath, niceTicks } from './chartKit';
+
+/**
+ * @param {number[]} times Bucket start times in milliseconds.
+ * @param {{key:string,label:string,color:string,dash?:string,values:(number|null)[]}[]} series
+ * @param {{value:number,label:string}} [reference]
+ * @param {number} [openIndex] The bucket still filling, shaded.
+ */
+export default function MultiLineChart({
+  times,
+  series,
+  formatValue,
+  reference = null,
+  onSelect = null,
+  onWindow = null,
+  ariaLabel,
+  height = 320,
+  openIndex = -1,
+}) {
+  const { t } = useTranslation();
+  const fmt = useFormatters();
+  const values = series.flatMap((item) => item.values.filter(isReading));
+  const { ceiling, ticks } = niceTicks(Math.max(0, ...values, reference?.value ?? 0));
+
+  const describe = (index) => ({
+    title: `${fmt.dateTime(times[index])}${index === openIndex ? ` (${t('analytics.chart.open')})` : ''}`,
+    rows: series.map(
+      (item) => `${item.label}: ${isReading(item.values[index]) ? formatValue(item.values[index]) : t('analytics.chart.gap')}`
+    ),
+  });
+
+  return (
+    <ChartCanvas
+      height={height}
+      count={times.length}
+      times={times}
+      yTicks={ticks}
+      yCeiling={ceiling}
+      formatY={formatValue}
+      describe={describe}
+      onSelect={onSelect}
+      onWindow={onWindow}
+      ariaLabel={ariaLabel}
+    >
+      {({ box, y, xOf, columnWidth, active }) => {
+        const cx = (index) => xOf(index) + columnWidth / 2;
+        return (
+          <>
+            {openIndex >= 0 ? (
+              <rect className="sb-an-chart__open" x={xOf(openIndex)} y={box.top} width={Math.max(1, columnWidth)} height={box.height} />
+            ) : null}
+            {reference ? (
+              <g>
+                <line className="sb-an-chart__reference" x1={box.left} x2={box.right} y1={y(reference.value)} y2={y(reference.value)} />
+                <text className="sb-an-chart__label" x={box.right - 4} y={y(reference.value) - 4} textAnchor="end">
+                  {reference.label}
+                </text>
+              </g>
+            ) : null}
+            {series.map((item) => {
+              const isolated = item.values
+                .map((value, index) => ({ value, index }))
+                .filter(
+                  ({ value, index }) => isReading(value) && !isReading(item.values[index - 1]) && !isReading(item.values[index + 1])
+                );
+              return (
+                <g key={item.key}>
+                  <path
+                    d={linePath(item.values, cx, y)}
+                    fill="none"
+                    stroke={item.color}
+                    strokeWidth={2}
+                    strokeDasharray={item.dash || 'none'}
+                    strokeLinejoin="round"
+                    strokeLinecap="round"
+                  />
+                  {isolated.map(({ value, index }) => (
+                    <circle key={index} cx={cx(index)} cy={y(value)} r="3" fill={item.color} />
+                  ))}
+                  {active !== null && isReading(item.values[active]) ? (
+                    <circle className="sb-an-chart__marker" cx={cx(active)} cy={y(item.values[active])} r="4" fill={item.color} />
+                  ) : null}
+                </g>
+              );
+            })}
+          </>
+        );
+      }}
+    </ChartCanvas>
+  );
+}
