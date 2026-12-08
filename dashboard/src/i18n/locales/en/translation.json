@@ -3424,12 +3424,15 @@
       "latest": "Latest reading",
       "lastTenSeconds": "Last 10 seconds",
       "notApplicable": "Not applicable to these filters",
-      "failed": "Could not load"
+      "failed": "Could not load",
+      "allTime": "{{value}} all time",
+      "perNewConnection": "Average per new connection",
+      "http3NotMeasured": "HTTP/3 origins not measured"
     },
     "kpi": {
       "requestsHttp": {
         "label": "HTTP requests",
-        "tip": "HTTP requests (including WebSocket, SSE, and gRPC) completed in the window. The note is the busiest rate."
+        "tip": "HTTP requests (including WebSocket, SSE, and gRPC) completed in the window. The note is the total over everything analytics keeps (90 days)."
       },
       "connectionsTcp": {
         "label": "TCP connections",
@@ -3472,8 +3475,8 @@
         "tip": "Time spent in Switchboard (routing, policies, waiting for a connection), at {{pct}}."
       },
       "originSetup": {
-        "label": "Origin connect",
-        "tip": "Average time to open a new TCP connection to an origin."
+        "label": "Origin connection setup",
+        "tip": "Average time to open a new origin connection: DNS lookup, TCP connect, and TLS handshake where the origin uses TLS. HTTP/3 origins are left out (no callback to time QUIC)."
       },
       "busiestProtocol": {
         "label": "Busiest protocol",
@@ -3510,10 +3513,6 @@
       "timeouts": {
         "label": "Timeouts",
         "tip": "Requests Switchboard answered with 504 after a connect or response headers timeout."
-      },
-      "httpBytes": {
-        "label": "HTTP bytes",
-        "tip": "Request and response body bytes on HTTP listeners in the window."
       },
       "tcpBytes": {
         "label": "TCP bytes",
@@ -3694,6 +3693,18 @@
       "liveActive": {
         "label": "In flight",
         "tip": "HTTP requests in progress plus open TCP connections right now."
+      },
+      "activeHttpConnections": {
+        "label": "Active HTTP connections",
+        "tip": "Open client connections on HTTP listeners now (keep-alive, WebSocket tunnels, and streams), read from memory."
+      },
+      "httpBandwidthIn": {
+        "label": "HTTP bytes in",
+        "tip": "Request body bytes received on HTTP listeners in the window. The note is the average rate."
+      },
+      "httpBandwidthOut": {
+        "label": "HTTP bytes out",
+        "tip": "Response body bytes sent on HTTP listeners in the window. The note is the average rate."
       }
     },
     "chart": {
@@ -3739,6 +3750,142 @@
       "noDataTitle": "Nothing recorded in this window",
       "noData": "No requests or connections match the range and filters. Widen the range or remove a filter.",
       "partial": "Part of this window is older than the stored history, so some buckets may be missing."
+    },
+    "panel": {
+      "bucket": "Bucket",
+      "other": "(other)",
+      "windowPreset": "{{range}} in {{minutes}}-minute buckets",
+      "windowCustom": "{{from}} to {{to}} in {{minutes}}-minute buckets",
+      "ranges": {
+        "hour": "the last hour",
+        "day": "the last day",
+        "week": "the last week",
+        "month": "the last month"
+      },
+      "notNarrowed": "Not narrowed by {{filters}}: this chart does not have those dimensions."
+    },
+    "http": {
+      "splitBy": "Split by",
+      "splitByTip": "Show the whole selection, or one series per listener, endpoint, or origin (the busiest 8, the rest as (other)).",
+      "splitNone": "Client and server errors",
+      "httpOnly": "This chart counts HTTP requests. The protocol filter names only TCP protocols.",
+      "summary": {
+        "total": "{{value}} in total",
+        "busiest": "busiest bucket at {{time}} with {{value}}",
+        "groups": "{{groups}} groups",
+        "share": "{{name}} {{value}}",
+        "errors": "{{client}} client errors and {{server}} server errors",
+        "errorRate": "error rate {{value}}",
+        "samples": "{{value}} samples"
+      },
+      "byListener": {
+        "title": "Requests by listener",
+        "help": "Requests on each HTTP listener and connections on each TCP listener, per {{minutes}}-minute bucket. Click a bucket to open its records in history; drag to zoom."
+      },
+      "byProtocol": {
+        "title": "Requests by protocol",
+        "help": "What this gateway carries: HTTP/1.1, HTTP/2, HTTP/3, WebSocket tunnels, server-sent event streams, gRPC calls, and TCP connections, per bucket."
+      },
+      "errorRate": {
+        "title": "Error rate over time",
+        "help": "HTTP client errors (4xx) and server errors (5xx) per bucket, as counts or as a share of the bucket's requests.",
+        "mode": "Show errors as",
+        "counts": "Counts",
+        "countsTip": "Errors per bucket.",
+        "rate": "Rate",
+        "rateTip": "Errors as a share of the bucket's requests. A bucket with no requests has no rate and is a gap.",
+        "include404": "Include 404",
+        "include404Tip": "Count 404 Not Found responses. Clear it when scanners and missing assets hide the errors that matter.",
+        "without404": "404 responses left out",
+        "none": "No errors in this window for these filters."
+      },
+      "status": {
+        "title": "Status codes",
+        "help": "HTTP responses by status code, split into responses the origin sent and responses Switchboard generated (no route, rate limited, blocked, timeout, and the other reasons). Click a code to open its requests in history.",
+        "origin": "From the origin",
+        "switchboard": "From Switchboard",
+        "code": "{{code}} ({{statusClass}})",
+        "codeColumn": "Status code",
+        "class": "Status class",
+        "group": "Group status codes",
+        "byCode": "By code",
+        "byCodeTip": "One bar per status code.",
+        "byClass": "By class",
+        "byClassTip": "One bar per status class (2xx, 3xx, 4xx, 5xx).",
+        "linkTip": "Open these requests in Request History, with the same window and filters.",
+        "sources": "Generated by Switchboard, by reason",
+        "sourcesTip": "Why Switchboard answered instead of an origin.",
+        "generatedSummary": "{{value}} generated by Switchboard ({{share}})"
+      },
+      "sources": {
+        "Origin": "Origin response",
+        "Cache": "Response cache",
+        "NoRoute": "No route",
+        "IpFilter": "IP filter",
+        "Maintenance": "Maintenance",
+        "Blocked": "Blocked",
+        "Cors": "CORS rejection",
+        "AuthFailed": "Authentication failed",
+        "RateLimited": "Rate limited",
+        "TooLarge": "Request too large",
+        "Timeout": "Origin timeout",
+        "NoOrigin": "No origin available"
+      },
+      "latency": {
+        "totalTitle": "Total time percentiles",
+        "totalHelp": "Time from the request headers to the last response byte, measured in Switchboard. P50, P95, P99, P99.9, and average, or one line per group at the toolbar's percentile.",
+        "ttfbTitle": "Time to first byte",
+        "ttfbHelp": "Time from the request headers to the response headers being sent to the client.",
+        "splitTitle": "{{pct}} time to first byte: origin and Switchboard",
+        "splitHelp": "The toolbar's percentile of time to first byte beside the time spent waiting on the origin and the time spent in Switchboard (routing, policies, waiting for a pooled connection, retries). Percentiles do not add up, so they are drawn as lines.",
+        "partTtfb": "Time to first byte",
+        "partOrigin": "Waiting on the origin",
+        "partSwitchboard": "In Switchboard",
+        "allPercentiles": "Every percentile",
+        "splitTip": "Show every percentile, or one line per group at {{pct}} (the toolbar's percentile).",
+        "splitSummary": "{{pct}} {{value}} across {{groups}} groups",
+        "showMax": "Maximum",
+        "showMaxTip": "Add the slowest request of each bucket.",
+        "jumpTtfb": "Time to first byte",
+        "jumpTtfbTip": "Go to the time to first byte charts.",
+        "jumpSetup": "Connection setup",
+        "jumpSetupTip": "Go to the connection setup charts."
+      },
+      "setup": {
+        "title": "Connection setup",
+        "help": "Time to open connections, measured once per new connection. TCP endpoint dial times are on the TCP view.",
+        "clientTitle": "Client connections",
+        "clientHelp": "Per listener, at the toolbar's percentile: accept to TLS handshake done, and accept to the first request (new client connections only).",
+        "originTitle": "Origin connections",
+        "originHelp": "Per origin, at the toolbar's percentile: waiting for a pooled connection, DNS lookup, TCP connect, and TLS handshake.",
+        "kinds": {
+          "clientTls": "Client TLS handshake",
+          "clientFirstRequest": "Accept to first request",
+          "originPoolWait": "Pool wait",
+          "originDns": "DNS lookup",
+          "originConnect": "TCP connect",
+          "originTls": "Origin TLS handshake"
+        },
+        "kindSummary": "{{name}} {{value}} over {{samples}} setups",
+        "none": "No new connections were measured in this window for these filters.",
+        "notMeasured": "HTTP/3 origin connections are not in {{kinds}}: QUIC opens them without a callback Switchboard can time. Pool wait includes them.",
+        "reuseTitle": "New and reused origin connections",
+        "reuseHelp": "Requests that opened a new origin connection against requests that reused a pooled one. A high share of new connections points at short keep-alive or pool limits.",
+        "newConnections": "New",
+        "reusedConnections": "Reused",
+        "reuseSummary": "{{created}} new and {{reused}} reused, {{share}} new"
+      },
+      "throughput": {
+        "bytesInTitle": "Bytes in per second",
+        "bytesInHelp": "Request bodies received (TCP: client to origin), including WebSocket tunnel bytes, stacked by the chosen dimension.",
+        "bytesOutTitle": "Bytes out per second",
+        "bytesOutHelp": "Response bodies sent (TCP: origin to client), including WebSocket tunnel bytes, stacked by the chosen dimension.",
+        "stackBy": "Stack by",
+        "listenerTip": "One band per listener, HTTP and TCP.",
+        "protocolTip": "One band per client protocol.",
+        "totalSummary": "{{value}} in total",
+        "peakSummary": "peak {{value}}"
+      }
     }
   },
   "tcpSessions": {

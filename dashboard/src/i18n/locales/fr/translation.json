@@ -3424,12 +3424,15 @@
       "latest": "Dernière mesure",
       "lastTenSeconds": "10 dernières secondes",
       "notApplicable": "Non applicable avec ces filtres",
-      "failed": "Chargement impossible"
+      "failed": "Chargement impossible",
+      "allTime": "{{value}} depuis le début",
+      "perNewConnection": "Moyenne par nouvelle connexion",
+      "http3NotMeasured": "Serveurs d'origine HTTP/3 non mesurés"
     },
     "kpi": {
       "requestsHttp": {
         "label": "Requêtes HTTP",
-        "tip": "Requêtes HTTP (y compris WebSocket, SSE et gRPC) terminées dans la fenêtre. La note indique le débit le plus élevé."
+        "tip": "Requêtes HTTP (y compris WebSocket, SSE et gRPC) terminées pendant la période. La note indique le total sur tout ce que conservent les analyses (90 jours)."
       },
       "connectionsTcp": {
         "label": "Connexions TCP",
@@ -3472,8 +3475,8 @@
         "tip": "Temps passé dans Switchboard (routage, politiques, attente d'une connexion), à {{pct}}."
       },
       "originSetup": {
-        "label": "Connexion à l'origine",
-        "tip": "Temps moyen d'ouverture d'une nouvelle connexion TCP vers une origine."
+        "label": "Établissement de connexion d'origine",
+        "tip": "Temps moyen d'ouverture d'une nouvelle connexion au serveur d'origine : résolution DNS, connexion TCP et négociation TLS lorsque le serveur d'origine utilise TLS. Les serveurs d'origine HTTP/3 sont exclus (aucun callback pour chronométrer QUIC)."
       },
       "busiestProtocol": {
         "label": "Protocole le plus utilisé",
@@ -3510,10 +3513,6 @@
       "timeouts": {
         "label": "Délais d'attente dépassés",
         "tip": "Requêtes auxquelles Switchboard a répondu par 504 après un délai d'attente de connexion ou des en-têtes de réponse."
-      },
-      "httpBytes": {
-        "label": "Octets HTTP",
-        "tip": "Octets des corps de requête et de réponse sur les listeners HTTP dans la fenêtre."
       },
       "tcpBytes": {
         "label": "Octets TCP",
@@ -3694,6 +3693,18 @@
       "liveActive": {
         "label": "En cours",
         "tip": "Requêtes HTTP en cours plus connexions TCP ouvertes en ce moment."
+      },
+      "activeHttpConnections": {
+        "label": "Connexions HTTP actives",
+        "tip": "Connexions client actuellement ouvertes sur les listeners HTTP (keep-alive, tunnels WebSocket et flux), lues en mémoire."
+      },
+      "httpBandwidthIn": {
+        "label": "Octets HTTP entrants",
+        "tip": "Octets de corps de requête reçus sur les listeners HTTP pendant la période. La note indique le débit moyen."
+      },
+      "httpBandwidthOut": {
+        "label": "Octets HTTP sortants",
+        "tip": "Octets de corps de réponse envoyés sur les listeners HTTP pendant la période. La note indique le débit moyen."
       }
     },
     "chart": {
@@ -3739,6 +3750,142 @@
       "noDataTitle": "Rien n'a été enregistré dans cette fenêtre",
       "noData": "Aucune requête ni connexion ne correspond à la période et aux filtres. Élargissez la période ou supprimez un filtre.",
       "partial": "Une partie de cette fenêtre est plus ancienne que l'historique conservé, certains intervalles peuvent donc manquer."
+    },
+    "panel": {
+      "bucket": "Intervalle",
+      "other": "(autres)",
+      "windowPreset": "{{range}}, en intervalles de {{minutes}} minutes",
+      "windowCustom": "{{from}} à {{to}}, en intervalles de {{minutes}} minutes",
+      "ranges": {
+        "hour": "la dernière heure",
+        "day": "le dernier jour",
+        "week": "la dernière semaine",
+        "month": "le dernier mois"
+      },
+      "notNarrowed": "Non filtré par {{filters}} : ce graphique ne possède pas ces dimensions."
+    },
+    "http": {
+      "splitBy": "Répartir par",
+      "splitByTip": "Afficher toute la sélection, ou une série par listener, point de terminaison ou serveur d'origine (les 8 plus actifs, le reste dans (autres)).",
+      "splitNone": "Erreurs client et serveur",
+      "httpOnly": "Ce graphique compte les requêtes HTTP. Le filtre de protocole ne désigne que des protocoles TCP.",
+      "summary": {
+        "total": "{{value}} au total",
+        "busiest": "intervalle le plus actif à {{time}} avec {{value}}",
+        "groups": "{{groups}} groupes",
+        "share": "{{name}} {{value}}",
+        "errors": "{{client}} erreurs client et {{server}} erreurs serveur",
+        "errorRate": "taux d'erreur {{value}}",
+        "samples": "{{value}} échantillons"
+      },
+      "byListener": {
+        "title": "Requêtes par listener",
+        "help": "Requêtes sur chaque listener HTTP et connexions sur chaque listener TCP, par intervalle de {{minutes}} minutes. Cliquez sur un intervalle pour ouvrir ses enregistrements dans l'historique ; faites glisser pour zoomer."
+      },
+      "byProtocol": {
+        "title": "Requêtes par protocole",
+        "help": "Ce que transporte cette passerelle : HTTP/1.1, HTTP/2, HTTP/3, tunnels WebSocket, flux d'événements envoyés par le serveur, appels gRPC et connexions TCP, par intervalle."
+      },
+      "errorRate": {
+        "title": "Taux d'erreur dans le temps",
+        "help": "Erreurs client HTTP (4xx) et erreurs serveur (5xx) par intervalle, en nombre ou en proportion des requêtes de l'intervalle.",
+        "mode": "Afficher les erreurs en",
+        "counts": "Nombre",
+        "countsTip": "Erreurs par intervalle.",
+        "rate": "Taux",
+        "rateTip": "Erreurs en proportion des requêtes de l'intervalle. Un intervalle sans requêtes n'a pas de taux et apparaît comme un vide.",
+        "include404": "Inclure les 404",
+        "include404Tip": "Compter les réponses 404 Not Found. Désactivez cette option lorsque les scanners et les ressources manquantes masquent les erreurs importantes.",
+        "without404": "Réponses 404 exclues",
+        "none": "Aucune erreur dans cette période pour ces filtres."
+      },
+      "status": {
+        "title": "Codes de statut",
+        "help": "Réponses HTTP par code de statut, réparties entre les réponses envoyées par le serveur d'origine et celles générées par Switchboard (aucune route, limitation de débit, blocage, délai dépassé et autres raisons). Cliquez sur un code pour ouvrir ses requêtes dans l'historique.",
+        "origin": "Du serveur d'origine",
+        "switchboard": "De Switchboard",
+        "code": "{{code}} ({{statusClass}})",
+        "codeColumn": "Code de statut",
+        "class": "Classe de statut",
+        "group": "Regrouper les codes de statut",
+        "byCode": "Par code",
+        "byCodeTip": "Une barre par code de statut.",
+        "byClass": "Par classe",
+        "byClassTip": "Une barre par classe de statut (2xx, 3xx, 4xx, 5xx).",
+        "linkTip": "Ouvrir ces requêtes dans l'historique des requêtes, avec la même période et les mêmes filtres.",
+        "sources": "Générées par Switchboard, par raison",
+        "sourcesTip": "Pourquoi Switchboard a répondu à la place d'un serveur d'origine.",
+        "generatedSummary": "{{value}} générées par Switchboard ({{share}})"
+      },
+      "sources": {
+        "Origin": "Réponse du serveur d'origine",
+        "Cache": "Cache de réponses",
+        "NoRoute": "Aucune route",
+        "IpFilter": "Filtre IP",
+        "Maintenance": "Maintenance",
+        "Blocked": "Bloquée",
+        "Cors": "Rejet CORS",
+        "AuthFailed": "Échec de l'authentification",
+        "RateLimited": "Débit limité",
+        "TooLarge": "Requête trop volumineuse",
+        "Timeout": "Délai du serveur d'origine dépassé",
+        "NoOrigin": "Aucun serveur d'origine disponible"
+      },
+      "latency": {
+        "totalTitle": "Percentiles du temps total",
+        "totalHelp": "Temps entre les en-têtes de la requête et le dernier octet de la réponse, mesuré dans Switchboard. P50, P95, P99, P99.9 et moyenne, ou une ligne par groupe au percentile de la barre d'outils.",
+        "ttfbTitle": "Temps jusqu'au premier octet",
+        "ttfbHelp": "Temps entre les en-têtes de la requête et l'envoi des en-têtes de la réponse au client.",
+        "splitTitle": "{{pct}} du temps jusqu'au premier octet : serveur d'origine et Switchboard",
+        "splitHelp": "Le percentile de la barre d'outils pour le temps jusqu'au premier octet, à côté du temps d'attente du serveur d'origine et du temps passé dans Switchboard (routage, politiques, attente d'une connexion du pool, nouvelles tentatives). Les percentiles ne s'additionnent pas, ils sont donc tracés sous forme de lignes.",
+        "partTtfb": "Temps jusqu'au premier octet",
+        "partOrigin": "Attente du serveur d'origine",
+        "partSwitchboard": "Dans Switchboard",
+        "allPercentiles": "Tous les percentiles",
+        "splitTip": "Afficher tous les percentiles, ou une ligne par groupe à {{pct}} (le percentile de la barre d'outils).",
+        "splitSummary": "{{pct}} {{value}} sur {{groups}} groupes",
+        "showMax": "Maximum",
+        "showMaxTip": "Ajouter la requête la plus lente de chaque intervalle.",
+        "jumpTtfb": "Temps jusqu'au premier octet",
+        "jumpTtfbTip": "Aller aux graphiques du temps jusqu'au premier octet.",
+        "jumpSetup": "Établissement de connexion",
+        "jumpSetupTip": "Aller aux graphiques d'établissement de connexion."
+      },
+      "setup": {
+        "title": "Établissement de connexion",
+        "help": "Temps d'ouverture des connexions, mesuré une fois par nouvelle connexion. Les temps de connexion des points de terminaison TCP figurent dans la vue TCP.",
+        "clientTitle": "Connexions client",
+        "clientHelp": "Par listener, au percentile de la barre d'outils : de l'acceptation à la fin de la négociation TLS, et de l'acceptation à la première requête (nouvelles connexions client uniquement).",
+        "originTitle": "Connexions aux serveurs d'origine",
+        "originHelp": "Par serveur d'origine, au percentile de la barre d'outils : attente d'une connexion du pool, résolution DNS, connexion TCP et négociation TLS.",
+        "kinds": {
+          "clientTls": "Négociation TLS client",
+          "clientFirstRequest": "Acceptation à première requête",
+          "originPoolWait": "Attente du pool",
+          "originDns": "Résolution DNS",
+          "originConnect": "Connexion TCP",
+          "originTls": "Négociation TLS d'origine"
+        },
+        "kindSummary": "{{name}} {{value}} sur {{samples}} établissements",
+        "none": "Aucune nouvelle connexion n'a été mesurée dans cette période pour ces filtres.",
+        "notMeasured": "Les connexions HTTP/3 aux serveurs d'origine ne figurent pas dans {{kinds}} : QUIC les ouvre sans callback que Switchboard puisse chronométrer. L'attente du pool les inclut.",
+        "reuseTitle": "Connexions nouvelles et réutilisées aux serveurs d'origine",
+        "reuseHelp": "Requêtes ayant ouvert une nouvelle connexion au serveur d'origine face aux requêtes ayant réutilisé une connexion du pool. Une forte proportion de nouvelles connexions indique un keep-alive court ou des limites de pool.",
+        "newConnections": "Nouvelles",
+        "reusedConnections": "Réutilisées",
+        "reuseSummary": "{{created}} nouvelles et {{reused}} réutilisées, {{share}} nouvelles"
+      },
+      "throughput": {
+        "bytesInTitle": "Octets entrants par seconde",
+        "bytesInHelp": "Corps de requête reçus (TCP : du client vers le serveur d'origine), octets des tunnels WebSocket compris, empilés selon la dimension choisie.",
+        "bytesOutTitle": "Octets sortants par seconde",
+        "bytesOutHelp": "Corps de réponse envoyés (TCP : du serveur d'origine vers le client), octets des tunnels WebSocket compris, empilés selon la dimension choisie.",
+        "stackBy": "Empiler par",
+        "listenerTip": "Une bande par listener, HTTP et TCP.",
+        "protocolTip": "Une bande par protocole client.",
+        "totalSummary": "{{value}} au total",
+        "peakSummary": "pic {{value}}"
+      }
     }
   },
   "tcpSessions": {

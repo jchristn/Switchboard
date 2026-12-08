@@ -522,7 +522,7 @@ limits); the new count fields are additions, and a client that reads only the li
   Protocols, Latency, Errors, Throughput, Connections, TCP, Origins, Resilience, Policies, Hotspots, Instances,
   Security, and Live.
   Each chart view opens with a row of KPI tiles read from the analytics routes in
-  [ANALYTICS.md](ANALYTICS.md); its charts follow in later releases.
+  [ANALYTICS.md](ANALYTICS.md), followed by its charts (views without charts yet list the ones to come).
 - One toolbar above every view: a view selector, the range (last hour, day, week, or month, or a custom window
   set by dragging across a chart), filters filled from `/analytics/catalog` (instance, listener, protocol,
   endpoint, TCP endpoint, origin, status), a percentile selector (P50, P95, P99, P99.9, average, maximum) on
@@ -538,6 +538,22 @@ limits); the new count fields are additions, and a client that reads only the li
 - The charts the views will use share an eight-color series palette checked for 3:1 contrast and color-vision
   separation in both themes (`--color-chart-1` to `--color-chart-8`). They draw missing data as gaps and come
   with a data table, keyboard navigation, and accessible names.
+- Charts on the HTTP views. **Traffic**: requests by listener (one band per HTTP listener, connections per TCP
+  listener). **Protocols**: requests by protocol (HTTP/1.1, HTTP/2, HTTP/3, WebSocket, SSE, gRPC, TCP, TCP with
+  PROXY v2). **Errors**: client and server errors over time as counts or a rate, optionally per listener,
+  endpoint, or origin, with an Include 404 toggle; status codes with origin responses split from the ones
+  Switchboard generated, and Switchboard's responses by reason. **Latency**: total time and time to first byte
+  (P50, P95, P99, P99.9, average, and the maximum on request, or one line per listener, protocol, endpoint, or
+  origin at the toolbar's percentile), time to first byte beside origin wait and time in Switchboard, and
+  connection setup (client TLS handshake and accept to first request; origin pool wait, DNS, connect, and TLS;
+  new against reused origin connections), with a note where HTTP/3 origin connections cannot be timed.
+  **Throughput**: bytes in and out per second by listener or protocol.
+- Every chart opens its records in history: a bucket opens its minute (or bucket) with the toolbar's filters,
+  a status code bar opens Request History filtered to that code, and the error chart carries its status filter
+  (`4xx,5xx`, and `!404` when 404 is left out).
+- The HTTP views open with one KPI row: HTTP requests (with the total over everything analytics keeps), success
+  rate, active HTTP connections, time to first byte and total time at the chosen percentile, HTTP bytes in and
+  out, and the average setup time of a new origin connection.
 
 #### Analytics recorder and storage
 

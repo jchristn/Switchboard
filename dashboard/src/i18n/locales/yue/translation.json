@@ -3424,12 +3424,15 @@
       "latest": "最新讀數",
       "lastTenSeconds": "最近 10 秒",
       "notApplicable": "唔適用於呢啲篩選條件",
-      "failed": "無法載入"
+      "failed": "無法載入",
+      "allTime": "歷來總共 {{value}}",
+      "perNewConnection": "每個新連線嘅平均值",
+      "http3NotMeasured": "冇量度 HTTP/3 來源伺服器"
     },
     "kpi": {
       "requestsHttp": {
         "label": "HTTP 請求",
-        "tip": "視窗內完成嘅 HTTP 請求（包括 WebSocket、SSE 同 gRPC）。備註係最繁忙時嘅速率。"
+        "tip": "時間範圍內完成嘅 HTTP 請求（包括 WebSocket、SSE 同 gRPC）。註記係分析數據保留嘅全部範圍（90 日）入面嘅總數。"
       },
       "connectionsTcp": {
         "label": "TCP 連線",
@@ -3472,8 +3475,8 @@
         "tip": "喺 Switchboard 入面花嘅時間（路由、原則、等待連線），取 {{pct}}。"
       },
       "originSetup": {
-        "label": "來源伺服器連線",
-        "tip": "同來源伺服器建立新 TCP 連線嘅平均時間。"
+        "label": "來源伺服器連線建立",
+        "tip": "打開新來源伺服器連線嘅平均時間：DNS 查詢、TCP 連線，以及來源伺服器用 TLS 時嘅 TLS 交握。唔包括 HTTP/3 來源伺服器（冇可以為 QUIC 計時嘅回呼）。"
       },
       "busiestProtocol": {
         "label": "最繁忙嘅協定",
@@ -3510,10 +3513,6 @@
       "timeouts": {
         "label": "逾時",
         "tip": "Switchboard 喺連線或回應標頭逾時後以 504 回應嘅請求。"
-      },
-      "httpBytes": {
-        "label": "HTTP 位元組",
-        "tip": "視窗內 HTTP 監聽器上嘅請求內容同回應內容位元組。"
       },
       "tcpBytes": {
         "label": "TCP 位元組",
@@ -3694,6 +3693,18 @@
       "liveActive": {
         "label": "處理緊",
         "tip": "而家處理緊嘅 HTTP 請求加上開住嘅 TCP 連線。"
+      },
+      "activeHttpConnections": {
+        "label": "使用中嘅 HTTP 連線",
+        "tip": "HTTP 監聽器上而家打開咗嘅用戶端連線（keep-alive、WebSocket 隧道同串流），由記憶體讀取。"
+      },
+      "httpBandwidthIn": {
+        "label": "HTTP 入站位元組",
+        "tip": "時間範圍內 HTTP 監聽器收到嘅請求內容位元組數。註記係平均速率。"
+      },
+      "httpBandwidthOut": {
+        "label": "HTTP 出站位元組",
+        "tip": "時間範圍內 HTTP 監聽器傳送嘅回應內容位元組數。註記係平均速率。"
       }
     },
     "chart": {
@@ -3739,6 +3750,142 @@
       "noDataTitle": "呢個視窗內冇記錄",
       "noData": "冇請求或連線符合該範圍同篩選條件。請擴大範圍或者移除篩選條件。",
       "partial": "呢個視窗有一部分早過已儲存嘅記錄，所以可能欠咗一啲時間組。"
+    },
+    "panel": {
+      "bucket": "時段",
+      "other": "（其他）",
+      "windowPreset": "{{range}}，按 {{minutes}} 分鐘分組",
+      "windowCustom": "{{from}} 至 {{to}}，按 {{minutes}} 分鐘分組",
+      "ranges": {
+        "hour": "最近一個鐘",
+        "day": "最近一日",
+        "week": "最近一個星期",
+        "month": "最近一個月"
+      },
+      "notNarrowed": "冇按 {{filters}} 篩選：呢個圖表冇呢啲維度。"
+    },
+    "http": {
+      "splitBy": "拆分方式",
+      "splitByTip": "顯示成個選擇範圍，或者按監聽器、端點或來源伺服器各顯示一條序列（最繁忙嘅 8 個，其餘歸入（其他））。",
+      "splitNone": "用戶端同伺服器錯誤",
+      "httpOnly": "呢個圖表計算 HTTP 請求。協定篩選器只係指定咗 TCP 協定。",
+      "summary": {
+        "total": "總共 {{value}}",
+        "busiest": "最繁忙嘅時段喺 {{time}}，有 {{value}}",
+        "groups": "{{groups}} 個組",
+        "share": "{{name}} {{value}}",
+        "errors": "{{client}} 個用戶端錯誤，{{server}} 個伺服器錯誤",
+        "errorRate": "錯誤率 {{value}}",
+        "samples": "{{value}} 個樣本"
+      },
+      "byListener": {
+        "title": "按監聽器統計請求",
+        "help": "每個 HTTP 監聽器上嘅請求同每個 TCP 監聽器上嘅連線，每 {{minutes}} 分鐘一個時段。撳一個時段就可以喺記錄度打開佢嘅項目；拖曳可以縮放。"
+      },
+      "byProtocol": {
+        "title": "按協定統計請求",
+        "help": "呢個閘道承載嘅流量：HTTP/1.1、HTTP/2、HTTP/3、WebSocket 隧道、伺服器推送事件串流、gRPC 呼叫同 TCP 連線，按時段統計。"
+      },
+      "errorRate": {
+        "title": "錯誤率走勢",
+        "help": "每個時段嘅 HTTP 用戶端錯誤（4xx）同伺服器錯誤（5xx），以數量或者佔該時段請求嘅比例顯示。",
+        "mode": "錯誤顯示方式",
+        "counts": "數量",
+        "countsTip": "每個時段嘅錯誤數。",
+        "rate": "比率",
+        "rateTip": "錯誤佔該時段請求嘅比例。冇請求嘅時段冇比率，會顯示成空隙。",
+        "include404": "包括 404",
+        "include404Tip": "計埋 404 Not Found 回應。如果掃描器同缺失嘅資源遮住咗重要嘅錯誤，請取消剔選。",
+        "without404": "已排除 404 回應",
+        "none": "喺呢個時間範圍，呢啲篩選條件下冇錯誤。"
+      },
+      "status": {
+        "title": "狀態碼",
+        "help": "按狀態碼統計嘅 HTTP 回應，分為來源伺服器發出嘅回應同 Switchboard 產生嘅回應（冇路由、限流、已封鎖、逾時同其他原因）。撳一個狀態碼就可以喺記錄度打開佢嘅請求。",
+        "origin": "來自來源伺服器",
+        "switchboard": "來自 Switchboard",
+        "code": "{{code}}（{{statusClass}}）",
+        "codeColumn": "狀態碼",
+        "class": "狀態類別",
+        "group": "狀態碼分組",
+        "byCode": "按狀態碼",
+        "byCodeTip": "每個狀態碼一條柱。",
+        "byClass": "按類別",
+        "byClassTip": "每個狀態類別一條柱（2xx、3xx、4xx、5xx）。",
+        "linkTip": "用相同嘅時間範圍同篩選條件，喺請求記錄度打開呢啲請求。",
+        "sources": "Switchboard 產生嘅回應，按原因",
+        "sourcesTip": "點解係 Switchboard 而唔係來源伺服器作出回應。",
+        "generatedSummary": "{{value}} 由 Switchboard 產生（{{share}}）"
+      },
+      "sources": {
+        "Origin": "來源伺服器回應",
+        "Cache": "回應快取",
+        "NoRoute": "冇路由",
+        "IpFilter": "IP 篩選",
+        "Maintenance": "維護",
+        "Blocked": "已封鎖",
+        "Cors": "CORS 拒絕",
+        "AuthFailed": "驗證失敗",
+        "RateLimited": "已限流",
+        "TooLarge": "請求太大",
+        "Timeout": "來源伺服器逾時",
+        "NoOrigin": "冇可用嘅來源伺服器"
+      },
+      "latency": {
+        "totalTitle": "總時間百分位數",
+        "totalHelp": "由請求標頭到回應最後一個位元組嘅時間，喺 Switchboard 入面量度。顯示 P50、P95、P99、P99.9 同平均值，或者按工具列嘅百分位數每組顯示一條線。",
+        "ttfbTitle": "首位元組時間",
+        "ttfbHelp": "由請求標頭到回應標頭傳送俾用戶端嘅時間。",
+        "splitTitle": "{{pct}} 首位元組時間：來源伺服器同 Switchboard",
+        "splitHelp": "工具列百分位數下嘅首位元組時間，同等候來源伺服器嘅時間以及喺 Switchboard 入面用咗嘅時間（路由、政策、等候連線池連線、重試）並列顯示。百分位數唔可以相加，所以用線條畫出。",
+        "partTtfb": "首位元組時間",
+        "partOrigin": "等候來源伺服器",
+        "partSwitchboard": "喺 Switchboard 入面",
+        "allPercentiles": "所有百分位數",
+        "splitTip": "顯示所有百分位數，或者按 {{pct}}（工具列嘅百分位數）每組顯示一條線。",
+        "splitSummary": "{{groups}} 個組入面 {{pct}} {{value}}",
+        "showMax": "最大值",
+        "showMaxTip": "加入每個時段入面最慢嘅請求。",
+        "jumpTtfb": "首位元組時間",
+        "jumpTtfbTip": "去首位元組時間圖表。",
+        "jumpSetup": "連線建立",
+        "jumpSetupTip": "去連線建立圖表。"
+      },
+      "setup": {
+        "title": "連線建立",
+        "help": "打開連線所需嘅時間，每個新連線量度一次。TCP 端點嘅撥號時間喺 TCP 檢視入面。",
+        "clientTitle": "用戶端連線",
+        "clientHelp": "按監聽器，以工具列嘅百分位數顯示：由接受到 TLS 交握完成，以及由接受到第一個請求（只計新嘅用戶端連線）。",
+        "originTitle": "來源伺服器連線",
+        "originHelp": "按來源伺服器，以工具列嘅百分位數顯示：等候連線池連線、DNS 查詢、TCP 連線同 TLS 交握。",
+        "kinds": {
+          "clientTls": "用戶端 TLS 交握",
+          "clientFirstRequest": "接受到第一個請求",
+          "originPoolWait": "連線池等候",
+          "originDns": "DNS 查詢",
+          "originConnect": "TCP 連線",
+          "originTls": "來源伺服器 TLS 交握"
+        },
+        "kindSummary": "{{name}} {{value}}，共 {{samples}} 次建立",
+        "none": "喺呢個時間範圍，呢啲篩選條件下冇量度到新連線。",
+        "notMeasured": "HTTP/3 來源伺服器連線唔包括喺 {{kinds}} 入面：QUIC 打開呢啲連線時冇 Switchboard 可以計時嘅回呼。連線池等候有包括佢哋。",
+        "reuseTitle": "新建同重用嘅來源伺服器連線",
+        "reuseHelp": "打開新來源伺服器連線嘅請求，對比重用連線池連線嘅請求。新連線比例高通常代表 keep-alive 太短或者連線池有限制。",
+        "newConnections": "新建",
+        "reusedConnections": "重用",
+        "reuseSummary": "新建 {{created}}，重用 {{reused}}，新建佔 {{share}}"
+      },
+      "throughput": {
+        "bytesInTitle": "每秒入站位元組",
+        "bytesInHelp": "收到嘅請求內容（TCP：用戶端到來源伺服器），包括 WebSocket 隧道位元組，按所選維度堆疊。",
+        "bytesOutTitle": "每秒出站位元組",
+        "bytesOutHelp": "傳送嘅回應內容（TCP：來源伺服器到用戶端），包括 WebSocket 隧道位元組，按所選維度堆疊。",
+        "stackBy": "堆疊方式",
+        "listenerTip": "每個監聽器一條色帶，包括 HTTP 同 TCP。",
+        "protocolTip": "每個用戶端協定一條色帶。",
+        "totalSummary": "總共 {{value}}",
+        "peakSummary": "峰值 {{value}}"
+      }
     }
   },
   "tcpSessions": {

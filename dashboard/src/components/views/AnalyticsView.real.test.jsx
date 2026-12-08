@@ -47,7 +47,19 @@ function installFetch() {
   global.fetch = vi.fn(async (url) => {
     const parsed = new URL(url);
     const path = parsed.pathname.replace('/_sb/v1.0', '');
-    const body = ANSWERS.get(keyOf(path, Object.fromEntries(parsed.searchParams)));
+    const query = Object.fromEntries(parsed.searchParams);
+    // The all-time note asks for the coarsest tier's whole retention (AN-67); the recorded day stands in for it.
+    if (query.fromUtc && query.toUtc) {
+      delete query.fromUtc;
+      delete query.toUtc;
+      query.range = 'day';
+    }
+    // The Traffic view's chart (AN-01) is covered by panels/HttpPanels.real.test.jsx; here it gets the ungrouped day.
+    if (query.groupBy === 'listener') {
+      delete query.groupBy;
+      delete query.top;
+    }
+    const body = ANSWERS.get(keyOf(path, query));
     if (path === '/analytics/series' && parsed.searchParams.get('range') === 'year') {
       return new Response(fixture('bad-range.json'), { status: 400, headers: { 'Content-Type': 'application/json' } });
     }
