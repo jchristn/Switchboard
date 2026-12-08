@@ -334,10 +334,13 @@ for origin in backend-1 backend-2 backend-3; do
     sleep 1
   done
 
-  ./restart-backend.sh "$origin"     # your own restart step
+  ./restart-backend.sh "$origin"     # your own restart step, returning once the backend answers again
 
-  # Wait until health checks pass again.
-  until curl -fsS -H "$AUTH" "$SB/origins/$origin/health" | jq -e '.IsHealthy' > /dev/null; do
+  # Wait until a health check made after the restart passes. A fast restart can finish between two checks,
+  # so IsHealthy alone may still describe the old process.
+  since=$(date -u +%Y-%m-%dT%H:%M:%S)
+  until curl -fsS -H "$AUTH" "$SB/origins/$origin/health" \
+      | jq -e --arg since "$since" '.IsHealthy and (.LastCheckUtc[0:19] > $since)' > /dev/null; do
     sleep 2
   done
 

@@ -848,13 +848,14 @@ GET /_sb/v1.0/origins/{guid}/health
 ```
 
 Returns the live health status of a single origin server, addressed by the same deterministic `GUID`
-used for its configuration. For an origin with a `HealthFrom`, `HealthFrom` names the source and every health
+used for its configuration or by its identifier (URL-encoded), as on the [drain routes](#drain-an-origin-server).
+An identifier that names no origin is `404`. For an origin with a `HealthFrom`, `HealthFrom` names the source and every health
 field is the source's, read live. For an origin with `Connection.ExpandAddresses`, `Instances` lists each
 instance (`origin@address`), at most 100 by identifier, and `InstanceCount` is the full count; the GUID of an
 instance's name returns that instance.
 
-**Response:** [OriginServerHealthStatus](#originserverhealthstatus); `400` for a malformed GUID,
-`404` when no origin matches the GUID.
+**Response:** [OriginServerHealthStatus](#originserverhealthstatus); `404` when no origin matches the GUID or
+identifier.
 
 **Example:**
 

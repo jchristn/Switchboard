@@ -1849,7 +1849,7 @@ namespace Switchboard.Core.Services
             return new Dictionary<string, object>
             {
                 ["tags"] = new List<string> { "Origins" },
-                ["summary"] = "Get origin server health by GUID",
+                ["summary"] = "Get origin server health by GUID or identifier",
                 ["description"] = "Get the current health status of a single origin server, including uptime, rolling check history, and last error.",
                 ["security"] = new List<object> { new Dictionary<string, List<string>> { ["bearerAuth"] = new List<string>() } },
                 ["parameters"] = new List<object>
@@ -1859,7 +1859,8 @@ namespace Switchboard.Core.Services
                         ["name"] = "guid",
                         ["in"] = "path",
                         ["required"] = true,
-                        ["schema"] = new Dictionary<string, object> { ["type"] = "string", ["format"] = "uuid" }
+                        ["description"] = "The origin's GUID or identifier, or an instance's identifier (origin@address, URL-encoded) or GUID.",
+                        ["schema"] = new Dictionary<string, object> { ["type"] = "string" }
                     }
                 },
                 ["responses"] = new Dictionary<string, object>
