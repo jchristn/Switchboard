@@ -72,6 +72,7 @@ no enterprise edition, and no feature held back: everything in this README, incl
   - [Database Configuration](#database-configuration)
   - [Request History](#request-history)
 - [Observability](#observability)
+- [Benchmarks](#benchmarks)
 - [Support](#support)
 - [Contributing](#contributing)
 - [License](#license)
@@ -2314,6 +2315,21 @@ default credentials.
 > [Docker Compose services table](#quick-start-with-docker-compose) for every service's URL and credentials.
 
 ---
+
+## Benchmarks
+
+The benchmark suite measures Switchboard the way a client uses it: requests through several HTTP listeners to stub
+origins, compared with the same requests sent straight to the stubs. It reports the correct-route rate, payload
+checksum integrity, latency percentiles, requests per second, connection setup time, failover time, and memory.
+`benchmarks/ci-gate.sh` runs the deterministic part (routing and payload integrity) in CI on every push.
+
+- [BENCHMARKING.md](BENCHMARKING.md): the plan, hypotheses, and status
+- [benchmarks/README.md](benchmarks/README.md): how to run it
+- [benchmarks/RESULTS.md](benchmarks/RESULTS.md): baseline numbers
+- [IMPROVEMENTS.md](IMPROVEMENTS.md): changes the measurements point to
+
+`src/LoadGenerator` stays as a demo tool: it writes synthetic request history into a database for the dashboard,
+and is not a benchmark.
 
 ## Support
 

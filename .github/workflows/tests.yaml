@@ -1,8 +1,8 @@
 name: Tests
 
-# Every push to every branch, and every pull request, runs the full backend suite and the dashboard checks
-# (BACKEND_TEST_ARCHITECTURE.md, Continuous Integration). Nothing is filtered out: a case that cannot run on
-# the runner reports itself as skipped with a reason.
+# Every push to every branch, and every pull request, runs the full backend suite, the benchmark gate, and the
+# dashboard checks (BACKEND_TEST_ARCHITECTURE.md, Continuous Integration). Nothing is filtered out: a case that
+# cannot run on the runner reports itself as skipped with a reason.
 on:
   push:
   pull_request:
@@ -41,6 +41,33 @@ jobs:
         with:
           name: test-results-ubuntu-latest
           path: results-*.json
+          if-no-files-found: warn
+
+  # The deterministic benchmark subset (BENCHMARKING.md, "CI gate"): correct routes across four HTTP listeners and
+  # payload checksums for buffered and streamed bodies, through Switchboard and straight to the stub origins,
+  # compared against benchmarks/baselines/. Latency is never gated here; it is only compared on one machine.
+  bench-gate:
+    name: Benchmark gate (routing and payload integrity)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Benchmark gate
+        run: bash benchmarks/ci-gate.sh
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-gate-results
+          path: benchmarks/results/
           if-no-files-found: warn
 
   dashboard:
