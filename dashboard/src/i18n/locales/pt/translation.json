@@ -4412,7 +4412,8 @@
       "colVersion": "Versão",
       "status": {
         "title": "Prontidão e tempo ativo das instâncias",
-        "help": "Cada instância do Switchboard que escreve nesta base de dados: o seu estado (a partir das amostras de prontidão mais recentes; o desta instância é em direto), tempo ativo, última escrita de análises e versão. Uma instância que não escreve há dois minutos não está a reportar.",
+        "help": "Cada instância do Switchboard que escreve nesta base de dados: o seu estado (a partir das amostras de prontidão mais recentes; o desta instância é em direto), tempo ativo, última escrita de análises e versão. Uma instância que não escreve durante dois intervalos de escrita não está a reportar.",
+        "flushWindow": "Aqui, são {{seconds}} segundos.",
         "summary": "{{ready}} de {{instances}} instâncias prontas.",
         "summaryStale": "{{ready}} de {{reporting}} instâncias a reportar prontas, {{stale}} sem relatórios.",
         "empty": "Nenhuma instância escreveu análises ainda.",

@@ -4412,7 +4412,8 @@
       "colVersion": "Version",
       "status": {
         "title": "Disponibilité et durée de fonctionnement des instances",
-        "help": "Chaque instance Switchboard qui écrit dans cette base de données : son état (d'après les derniers échantillons de disponibilité ; celui de cette instance est en direct), sa durée de fonctionnement, sa dernière écriture d'analyses et sa version. Une instance qui n'a rien écrit depuis deux minutes ne rapporte pas.",
+        "help": "Chaque instance Switchboard qui écrit dans cette base de données : son état (d'après les derniers échantillons de disponibilité ; celui de cette instance est en direct), sa durée de fonctionnement, sa dernière écriture d'analyses et sa version. Une instance qui n'a rien écrit pendant deux intervalles d'écriture ne rapporte pas.",
+        "flushWindow": "Ici, cela fait {{seconds}} secondes.",
         "summary": "{{ready}} instances prêtes sur {{instances}}.",
         "summaryStale": "{{ready}} instances prêtes sur {{reporting}} actives, {{stale}} ne rapportent pas.",
         "empty": "Aucune instance n'a encore écrit d'analyses.",

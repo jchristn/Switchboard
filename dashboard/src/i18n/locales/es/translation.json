@@ -4412,7 +4412,8 @@
       "colVersion": "Versión",
       "status": {
         "title": "Disponibilidad y tiempo activo de las instancias",
-        "help": "Cada instancia de Switchboard que escribe en esta base de datos: su estado (de las últimas muestras de disponibilidad; el de esta instancia es en directo), tiempo activo, última escritura de analíticas y versión. Una instancia que no ha escrito en dos minutos no está informando.",
+        "help": "Cada instancia de Switchboard que escribe en esta base de datos: su estado (de las últimas muestras de disponibilidad; el de esta instancia es en directo), tiempo activo, última escritura de analíticas y versión. Una instancia que no ha escrito durante dos intervalos de escritura no está informando.",
+        "flushWindow": "Aquí son {{seconds}} segundos.",
         "summary": "{{ready}} de {{instances}} instancias listas.",
         "summaryStale": "{{ready}} de {{reporting}} instancias que reportan listas, {{stale}} sin informes.",
         "empty": "Ninguna instancia ha escrito analíticas todavía.",

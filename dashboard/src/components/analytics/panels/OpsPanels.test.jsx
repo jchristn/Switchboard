@@ -24,7 +24,7 @@ vi.mock('../../../context/AppContext', () => ({ useApp: () => mocks.app }));
 import AnalyticsView from '../../views/AnalyticsView';
 import { ANALYTICS_MOCK_KEY, ApiClient } from '../../../utils/api';
 import { LIVE_HISTORY, appendReading, countdownText, liveRows, secondsUntil } from './LivePanels';
-import { averageLatencyMs, compareLines, instanceRows, instanceSummary } from './InstancesPanels';
+import { averageLatencyMs, compareLines, instanceRows, instanceSummary, staleInstances, statusHelp, uptimeCell } from './InstancesPanels';
 import { storedBytesTile } from '../kpis';
 import { MISSING_VALUE } from '../../../hooks/useAnalyticsFormat';
 import { certificateRows, expiryTone } from './SecurityPanels';
@@ -382,6 +382,17 @@ describe('wave B helpers', () => {
     expect(instanceSummary(t, f, rows)).toBe(t('analytics.instance.status.summaryStale', { ready: '2', reporting: '2', stale: '2' }));
     expect(instanceSummary(t, f, rows.slice(0, 2))).toBe(t('analytics.instance.status.summary', { ready: '2', instances: '2' }));
     expect(instanceSummary(t, f, [])).toBe('');
+    expect(uptimeCell(t, { reporting: false, uptime: 120 })).toBe(MISSING_VALUE);
+    expect(uptimeCell(t, { reporting: true, uptime: 3720 })).toBe(t('analytics.instance.uptimeHours', { hours: 1, minutes: 2 }));
+    expect(uptimeCell(t, { reporting: null, uptime: null })).toBe('-');
+    expect([...staleInstances(catalog)]).toEqual(['older']);
+  });
+
+  it('states the staleness window from the catalog flush interval when it has one', () => {
+    const help = t('analytics.instance.status.help');
+    expect(help).toContain('two flush intervals');
+    expect(statusHelp(t, { settings: { flushIntervalSeconds: 15 } })).toBe(`${help} ${t('analytics.instance.status.flushWindow', { seconds: 30 })}`);
+    expect(statusHelp(t, null)).toBe(help);
   });
 
   it('reads analytics storage from the storage route when the catalog cannot measure it', () => {
