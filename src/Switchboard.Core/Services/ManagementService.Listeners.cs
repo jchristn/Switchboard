@@ -30,10 +30,27 @@ namespace Switchboard.Core.Services
         public Func<List<ListenerInfo>>? ListenerSource { get; set; } = null;
 
         /// <summary>
+        /// New identifiers of running listeners renamed since startup, shared with the gateway and the TCP proxy. A rename
+        /// saved through <c>PUT /settings</c> is recorded here once it commits, so the running listener keeps serving the
+        /// endpoints that now name its new identifier until a restart. Default is an empty map; null is ignored.
+        /// </summary>
+        public ListenerAliasMap ListenerAliases
+        {
+            get => _ListenerAliases;
+            set => _ListenerAliases = value ?? _ListenerAliases;
+        }
+
+        /// <summary>
         /// The instance's readiness, read by <c>GET /instance</c> and changed by <c>POST /instance/drain</c> and
         /// <c>POST /instance/undrain</c>. Set by the daemon. When null, those routes answer 409.
         /// </summary>
         public InstanceReadiness? Readiness { get; set; } = null;
+
+        #endregion
+
+        #region Private-Members-ListenerRoutes
+
+        private ListenerAliasMap _ListenerAliases = new ListenerAliasMap();
 
         #endregion
 

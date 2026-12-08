@@ -1774,9 +1774,12 @@ nothing changes (the listeners are restored) and the request fails. The response
 ```
 
 [`GET /listeners/{id}/references`](#get-listener-references) lists the same endpoints beforehand. The references
-change at once, but the listener keeps its old `Id` until the restart, so until then the renamed endpoints are not
-served by it: restart right after saving. Other instances sharing the database see the new references too, so
-rename the listener in their settings files as well. Without `ListenerRenames`, a changed `Id` is a removed listener
+change at once and there is no gap in service on this instance: the running listener stays bound under its old `Id`
+until the next restart, and answers to the new one as well from the moment the rename commits, so the renamed
+endpoints and TCP endpoints keep being served. Request history, TCP sessions, telemetry, and analytics keep reporting
+the old `Id` until that restart. Other instances sharing the database see the new references too, so rename the
+listener in their settings files as well (until then their listener with the old `Id` no longer serves those
+endpoints). Without `ListenerRenames`, a changed `Id` is a removed listener
 plus a new one, and endpoints keep naming the old `Id`.
 
 Rename rules (`400`, each in `Context` at the new listener's `Id` field, or at `ListenerRenames[i]`):

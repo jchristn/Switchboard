@@ -154,6 +154,10 @@ Each change is described in full, with the startup error or symptom and the fix,
   `ListenerRenameSettingsFileReference` naming them, and a TCP rename onto an Id another stored TCP endpoint names
   is `409 ListenerRenameTcpEndpointConflict`. A renamed listener keeps its masked certificate password.
   `GET /_sb/v1.0/listeners/{id}/references` (`ListenerReferences`) lists what a rename updates and what blocks it.
+  The rename takes effect without a gap on the instance that saves it: the running listener stays bound under its old
+  `Id` until the next restart and answers to the new one as well, so the renamed endpoints and TCP endpoints keep
+  being served (request history, telemetry, and analytics keep reporting the old `Id` until the restart). Other
+  instances sharing the database need the same rename in their settings files.
 - **Listener form.** A **Keep-alive** switch per HTTP listener (`IO.EnableKeepAlive`, on by default). Changing a
   listener's ID is a rename: the field notes the old ID, and **Save** shows how many endpoints and TCP endpoints
   follow before saving, or refuses when settings-file endpoints name the listener.

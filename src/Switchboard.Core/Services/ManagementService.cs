@@ -2188,6 +2188,9 @@ namespace Switchboard.Core.Services
                         throw;
                     }
 
+                    // The running listeners keep their identifiers until a restart: let them answer to the new ones now.
+                    _ListenerAliases.Apply(renames);
+
                     foreach (ListenerRenameResult result in renamed)
                     {
                         _Logging.Info(_Header + "listener '" + result.From + "' renamed to '" + result.To + "': "

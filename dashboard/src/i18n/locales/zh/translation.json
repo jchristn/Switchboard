@@ -887,7 +887,7 @@
       "removeConfirmTip": "从表单中移除该监听器。选择保存以写入更改。",
       "renameConfirmTitle": "重命名监听器？",
       "renameConfirmItem": "{{from}} 改为 {{to}}：将更新 {{endpoints}} 个端点和 {{tcpEndpoints}} 个 TCP 端点。",
-      "renameConfirmBody": "端点在保存后立即变更，但监听器在服务器重启前仍使用旧 ID，因此请在保存后立即重启。共享同一数据库的其他实例需要在其设置文件中进行相同的重命名。",
+      "renameConfirmBody": "端点会继续提供服务：保存后，正在运行的监听器立即响应新 ID，并在下次重启时改用新 ID。共享同一数据库的其他实例需要在其设置文件中进行相同的重命名。",
       "renameConfirm": "保存并重命名",
       "renameConfirmTip": "保存设置，并在引用监听器的端点中重命名它们。",
       "renamedSaved": "监听器 {{from}} 已重命名为 {{to}}：已更新 {{endpoints}} 个端点和 {{tcpEndpoints}} 个 TCP 端点。",

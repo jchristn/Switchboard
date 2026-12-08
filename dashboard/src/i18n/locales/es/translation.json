@@ -887,7 +887,7 @@
       "removeConfirmTip": "Quitar el listener del formulario. Seleccione Guardar para escribir el cambio.",
       "renameConfirmTitle": "¿Renombrar listeners?",
       "renameConfirmItem": "{{from}} a {{to}}: se actualizarán {{endpoints}} endpoint(s) y {{tcpEndpoints}} endpoint(s) TCP.",
-      "renameConfirmBody": "Los endpoints cambian en cuanto guarda, pero los listeners conservan sus ID antiguos hasta que el servidor se reinicia, así que reinicie justo después de guardar. Otras instancias que comparten la base de datos necesitan el mismo cambio de nombre en sus archivos de configuración.",
+      "renameConfirmBody": "Los endpoints siguen atendiéndose: los listeners en ejecución responden a sus nuevos ID en cuanto guarda y los adoptan en el próximo reinicio. Otras instancias que comparten la base de datos necesitan el mismo cambio de nombre en sus archivos de configuración.",
       "renameConfirm": "Guardar y renombrar",
       "renameConfirmTip": "Guardar la configuración y renombrar los listeners en los endpoints que los nombran.",
       "renamedSaved": "Listener {{from}} renombrado a {{to}}: {{endpoints}} endpoint(s) y {{tcpEndpoints}} endpoint(s) TCP actualizados.",

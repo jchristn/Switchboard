@@ -142,7 +142,8 @@ namespace Switchboard.Core.Services
                     + "Management bind settings) take effect at the next restart. A masked secret (********) keeps its stored value. BlockedHeaders, Listeners, Webserver, Shutdown, "
                     + "ManagementHistory, and Analytics are replaced only when the body includes them. Invalid listener settings are 400 with one Context entry per issue "
                     + "({ code, message, listener, field }). A listener rename is sent as ListenerRenames ({ From, To } per renamed listener); the stored endpoint and TCP "
-                    + "endpoint references follow in one transaction, and the response lists them in listenerRenames. Needs write access.",
+                    + "endpoint references follow in one transaction, and the response lists them in listenerRenames. The running listener answers to its "
+                    + "new Id at once (and binds under it at the next restart), so the renamed endpoints keep being served. Needs write access.",
                 secured: true,
                 requestSchema: "SettingsResponse",
                 successCode: "200",

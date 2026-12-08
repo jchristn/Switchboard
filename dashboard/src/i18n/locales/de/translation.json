@@ -887,7 +887,7 @@
       "removeConfirmTip": "Den Listener aus dem Formular entfernen. Mit Speichern wird die Änderung geschrieben.",
       "renameConfirmTitle": "Listener umbenennen?",
       "renameConfirmItem": "{{from}} in {{to}}: {{endpoints}} Endpunkt(e) und {{tcpEndpoints}} TCP-Endpunkt(e) werden aktualisiert.",
-      "renameConfirmBody": "Die Endpunkte ändern sich sofort beim Speichern, die Listener behalten ihre alten IDs aber bis zum Neustart des Servers. Starten Sie daher direkt nach dem Speichern neu. Andere Instanzen mit derselben Datenbank brauchen dieselbe Umbenennung in ihren Einstellungsdateien.",
+      "renameConfirmBody": "Die Endpunkte werden weiter bedient: Die laufenden Listener reagieren ab dem Speichern auf ihre neuen IDs und übernehmen sie beim nächsten Neustart. Andere Instanzen mit derselben Datenbank brauchen dieselbe Umbenennung in ihren Einstellungsdateien.",
       "renameConfirm": "Speichern und umbenennen",
       "renameConfirmTip": "Einstellungen speichern und die Listener in den Endpunkten umbenennen, die sie nennen.",
       "renamedSaved": "Listener {{from}} in {{to}} umbenannt: {{endpoints}} Endpunkt(e) und {{tcpEndpoints}} TCP-Endpunkt(e) aktualisiert.",

@@ -887,7 +887,7 @@
       "removeConfirmTip": "Remove the listener from the form. Select Save to write the change.",
       "renameConfirmTitle": "Rename listeners?",
       "renameConfirmItem": "{{from}} to {{to}}: {{endpoints}} endpoint(s) and {{tcpEndpoints}} TCP endpoint(s) will be updated.",
-      "renameConfirmBody": "The endpoints change as soon as you save, but the listeners keep their old IDs until the server restarts, so restart right after saving. Other instances that share the database need the same rename in their settings files.",
+      "renameConfirmBody": "The endpoints keep being served: the running listeners answer to their new IDs as soon as you save and take them over at the next restart. Other instances that share the database need the same rename in their settings files.",
       "renameConfirm": "Save and rename",
       "renameConfirmTip": "Save the settings and rename the listeners in the endpoints that name them.",
       "renamedSaved": "Listener {{from}} renamed to {{to}}: {{endpoints}} endpoint(s) and {{tcpEndpoints}} TCP endpoint(s) updated.",

@@ -887,7 +887,7 @@
       "removeConfirmTip": "Buang pendengar daripada borang. Pilih Simpan untuk menulis perubahan.",
       "renameConfirmTitle": "Namakan semula listener?",
       "renameConfirmItem": "{{from}} kepada {{to}}: {{endpoints}} endpoint dan {{tcpEndpoints}} endpoint TCP akan dikemas kini.",
-      "renameConfirmBody": "Endpoint berubah sebaik sahaja anda menyimpan, tetapi listener mengekalkan ID lama sehingga pelayan dimulakan semula, jadi mulakan semula sejurus selepas menyimpan. Instans lain yang berkongsi pangkalan data memerlukan penamaan semula yang sama dalam fail tetapan mereka.",
+      "renameConfirmBody": "Endpoint terus dilayan: listener yang sedang berjalan menjawab kepada ID baharu sebaik sahaja anda menyimpan dan menggunakannya selepas mula semula seterusnya. Instans lain yang berkongsi pangkalan data memerlukan penamaan semula yang sama dalam fail tetapan mereka.",
       "renameConfirm": "Simpan dan namakan semula",
       "renameConfirmTip": "Simpan tetapan dan namakan semula listener dalam endpoint yang menamakannya.",
       "renamedSaved": "Listener {{from}} dinamakan semula kepada {{to}}: {{endpoints}} endpoint dan {{tcpEndpoints}} endpoint TCP dikemas kini.",

@@ -887,7 +887,7 @@
       "removeConfirmTip": "Rimuovi il listener dal modulo. Seleziona Salva per scrivere la modifica.",
       "renameConfirmTitle": "Rinominare i listener?",
       "renameConfirmItem": "Da {{from}} a {{to}}: verranno aggiornati {{endpoints}} endpoint e {{tcpEndpoints}} endpoint TCP.",
-      "renameConfirmBody": "Gli endpoint cambiano appena salvi, ma i listener mantengono i vecchi ID fino al riavvio del server, quindi riavvia subito dopo il salvataggio. Le altre istanze che condividono il database richiedono la stessa ridenominazione nei loro file di configurazione.",
+      "renameConfirmBody": "Gli endpoint continuano a essere serviti: i listener in esecuzione rispondono ai nuovi ID appena salvi e li adottano al prossimo riavvio. Le altre istanze che condividono il database richiedono la stessa ridenominazione nei loro file di configurazione.",
       "renameConfirm": "Salva e rinomina",
       "renameConfirmTip": "Salva le impostazioni e rinomina i listener negli endpoint che li nominano.",
       "renamedSaved": "Listener {{from}} rinominato in {{to}}: {{endpoints}} endpoint e {{tcpEndpoints}} endpoint TCP aggiornati.",

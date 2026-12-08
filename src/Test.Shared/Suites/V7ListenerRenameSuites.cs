@@ -5,14 +5,18 @@ namespace Test.Shared
     using System;
     using System.Collections.Generic;
     using System.Linq;
+    using System.Net;
     using System.Net.Http;
+    using System.Net.Sockets;
     using System.Text;
     using System.Text.Json.Nodes;
+    using System.Threading;
     using System.Threading.Tasks;
     using Switchboard.Core;
     using Switchboard.Core.Client;
     using Switchboard.Core.Database;
     using Switchboard.Core.Models;
+    using Switchboard.Core.Policies;
     using Switchboard.Core.Settings;
     using Test.Shared.Harness;
     using Touchstone.Core;
@@ -90,6 +94,40 @@ namespace Test.Shared
 
                     List<ListenerRename> twice = new List<ListenerRename> { new ListenerRename("rest", "api"), new ListenerRename("rest", "api2") };
                     CheckOnly(ListenerValidator.ValidateRenames(current, Listeners(new[] { "api", "api2", "admin" }, new[] { "resp" }), twice), ListenerValidator.CodeRenameDuplicate, "Listeners.Http[1].Id");
+                }),
+                PolicyTestKit.Case(s, "AliasMap", "A running listener answers to the Id it was renamed to: chained renames follow, a swap applies at once, a rename back removes the alias", () =>
+                {
+                    ListenerAliasMap map = new ListenerAliasMap();
+                    Check.True(map.AliasFor("rest") == null, "no alias at first");
+                    Check.True(map.Answers("rest", "REST"), "own Id, any case");
+                    map.Apply(One("rest", "api"));
+                    Check.Equal("api", map.AliasFor("REST"), "renamed");
+                    Check.True(map.Answers("rest", "API") && map.Answers("rest", "rest"), "answers to both");
+                    map.Apply(One("api", "edge"));
+                    Check.Equal("edge", map.AliasFor("rest"), "a second rename follows the first");
+                    Check.False(map.Answers("rest", "api"), "the intermediate Id is gone");
+                    map.Apply(new List<ListenerRename> { new ListenerRename("edge", "s3"), new ListenerRename("s3", "edge") });
+                    Check.Equal("s3", map.AliasFor("rest"), "swap: rest's current Id edge becomes s3");
+                    Check.Equal("edge", map.AliasFor("s3"), "swap: the running s3 becomes edge");
+                    map.Apply(One("s3", "rest"));
+                    Check.True(map.AliasFor("rest") == null, "renamed back: no alias");
+                    Check.Equal(1, map.Count, "only s3 is still renamed");
+                    map.Apply(null);
+                    Check.Equal(1, map.Count, "null does nothing");
+                }),
+                PolicyTestKit.Case(s, "AliasMatchesRoutes", "Route matching serves an endpoint that names the request's listener or the Id it was renamed to", () =>
+                {
+                    ApiEndpoint renamed = V6IntKit.Endpoint("renamed", "o1", "/a");
+                    renamed.Listeners = new List<string> { "edge" };
+                    ApiEndpoint old = V6IntKit.Endpoint("old", "o1", "/b");
+                    old.Listeners = new List<string> { "public" };
+                    List<ApiEndpoint> eps = new List<ApiEndpoint> { renamed, old };
+                    RequestFacts facts = PolicyTestKit.Facts();
+                    facts.ListenerId = "public";
+                    Check.True(RouteMatcher.FindEndpoint(eps, "GET", "/a", facts) == null, "no alias: the new Id is not served");
+                    facts.ListenerAlias = "edge";
+                    Check.Equal("renamed", RouteMatcher.FindEndpoint(eps, "GET", "/a", facts)?.Endpoint.Identifier, "the new Id is served");
+                    Check.Equal("old", RouteMatcher.FindEndpoint(eps, "GET", "/b", facts)?.Endpoint.Identifier, "the running Id still is");
                 }),
                 PolicyTestKit.Case(s, "RenameModelJson", "ListenerRename trims and reads From and To without regard to case; the result reports its counts", () =>
                 {
@@ -319,7 +357,8 @@ namespace Test.Shared
                     Resp put = await SendRaw(h, "PUT", Base + "/settings", root.ToJsonString()).ConfigureAwait(false);
                     Check.Equal(200, put.Status, "put: " + put.Body);
                     Check.Equal("listener-pfx-secret", h.Settings.Listeners.Http.Single(l => l.Id == "tls-new").Ssl.PfxCertificatePassword, "password kept");
-                })
+                }),
+                new TestCaseDescriptor(s, "RenameKeepsServing", "Right after a rename, and after the endpoints reload with the new Ids, the running listeners still serve the renamed HTTP endpoint and relay the renamed TCP endpoint", RenameKeepsServingAsync)
             };
             return new TestSuiteDescriptor(suiteId: s, displayName: "v7 Listener rename (integration)", cases: cases);
         }
@@ -327,6 +366,116 @@ namespace Test.Shared
         #endregion
 
         #region Private-Methods
+
+        private static async Task RenameKeepsServingAsync(CancellationToken ct)
+        {
+            using (TcpTestOrigin tcpOrigin = new TcpTestOrigin(IPAddress.Loopback))
+            {
+                int publicPort = TestPorts.Next();
+                ProxyHarness h = new ProxyHarness(V6IntKit.Names(1), enableManagement: true, configure: st =>
+                {
+                    foreach (OriginServer o in st.Origins)
+                    {
+                        o.HealthyThreshold = 1;
+                        o.MaxFailures = 0;
+                    }
+                    st.Origins.Add(new OriginServer
+                    {
+                        Identifier = "tcp-o",
+                        Name = "tcp-o",
+                        Hostname = tcpOrigin.Address.ToString(),
+                        Port = tcpOrigin.Port,
+                        Type = OriginTypeEnum.Tcp,
+                        HealthCheckIntervalMs = 1000,
+                        HealthyThreshold = 1,
+                        UnhealthyThreshold = 1
+                    });
+                    st.Listeners.Http.Add(new HttpListenerSettings("public", "127.0.0.1", publicPort));
+                    st.Listeners.Tcp.Add(new TcpListenerSettings { Id = "resp", IpAddress = "127.0.0.1", Port = TestPorts.Next() });
+                });
+                try
+                {
+                    await h.StartAsync(ct).ConfigureAwait(false);
+                    int tcpPort = h.Settings.Listeners.Tcp[0].Port;
+                    string publicUrl = "http://127.0.0.1:" + publicPort + "/api/renamed";
+
+                    await SeedAsync(h, async client =>
+                    {
+                        OriginServerConfig? origin = await client.OriginServers.GetByIdentifierAsync("o1").ConfigureAwait(false);
+                        Check.True(origin != null, "origin imported");
+                        ApiEndpointConfig ep = await client.ApiEndpoints.CreateAsync(new ApiEndpointConfig("db-pub") { Name = "db-pub", Listeners = new List<string> { "public" } }).ConfigureAwait(false);
+                        await client.EndpointRoutes.CreateAsync(new EndpointRoute("db-pub", "GET", "/api/renamed", requiresAuthentication: false) { EndpointGUID = ep.GUID }).ConfigureAwait(false);
+                        await client.EndpointOriginMappings.CreateAsync(new EndpointOriginMapping("db-pub", "o1", 0) { EndpointGUID = ep.GUID, OriginGUID = origin!.GUID }).ConfigureAwait(false);
+                        await client.TcpEndpoints.CreateAsync(TcpEndpointConfig.FromEndpoint(new TcpEndpoint { Identifier = "cache", Listener = "resp", OriginServers = new List<string> { "tcp-o" } })).ConfigureAwait(false);
+                    }).ConfigureAwait(false);
+
+                    // Served before the rename (once the reload has picked the endpoints up).
+                    await WaitForAsync(async () => (await V6IntKit.SendUrlAsync(publicUrl, HttpMethod.Get, null, null).ConfigureAwait(false)).Status == 200, "HTTP endpoint served before the rename").ConfigureAwait(false);
+                    await WaitForAsync(() => EchoAsync(tcpPort, ct), "TCP endpoint relayed before the rename").ConfigureAwait(false);
+
+                    JsonObject root = await GetSettingsAsync(h).ConfigureAwait(false);
+                    root["Listeners"]!["Http"]![1]!["Id"] = "edge";
+                    root["Listeners"]!["Tcp"]![0]!["Id"] = "redis";
+                    root["ListenerRenames"] = new JsonArray
+                    {
+                        new JsonObject { ["From"] = "public", ["To"] = "edge" },
+                        new JsonObject { ["From"] = "resp", ["To"] = "redis" }
+                    };
+                    Resp put = await SendRaw(h, "PUT", Base + "/settings", root.ToJsonString()).ConfigureAwait(false);
+                    Check.Equal(200, put.Status, "put: " + put.Body);
+
+                    // Immediately after the save: no gap.
+                    V6Response first = await V6IntKit.SendUrlAsync(publicUrl, HttpMethod.Get, null, null).ConfigureAwait(false);
+                    V6IntKit.Status(200, first, "HTTP endpoint right after the rename");
+                    Check.True(await EchoAsync(tcpPort, ct).ConfigureAwait(false), "TCP round trip right after the rename");
+
+                    // Once the reload has the new Ids in the runtime endpoints, the running listeners still serve them.
+                    await WaitForAsync(() => Task.FromResult(
+                        h.Settings.Endpoints.Any(e => e != null && e.Identifier == "db-pub" && e.Listeners.Contains("edge"))
+                        && h.Settings.TcpEndpoints.Any(e => e != null && e.Identifier == "cache" && e.Listener == "redis")), "runtime endpoints reloaded with the new Ids").ConfigureAwait(false);
+                    V6IntKit.Status(200, await V6IntKit.SendUrlAsync(publicUrl, HttpMethod.Get, null, null).ConfigureAwait(false), "HTTP endpoint after the reload");
+                    Check.True(await EchoAsync(tcpPort, ct).ConfigureAwait(false), "TCP round trip after the reload");
+                    V6IntKit.Status(400, await V6IntKit.GetAsync(h, "/api/renamed").ConfigureAwait(false), "still not served on the default listener");
+                }
+                finally
+                {
+                    h.Dispose();
+                }
+            }
+        }
+
+        // One byte out and back through the TCP listener; false when the connection fails or no echo comes back.
+        private static async Task<bool> EchoAsync(int port, CancellationToken token)
+        {
+            try
+            {
+                using (Socket c = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp))
+                using (CancellationTokenSource cts = CancellationTokenSource.CreateLinkedTokenSource(token))
+                {
+                    cts.CancelAfter(TimeSpan.FromSeconds(5));
+                    await c.ConnectAsync(new IPEndPoint(IPAddress.Loopback, port), cts.Token).ConfigureAwait(false);
+                    byte[] data = Encoding.ASCII.GetBytes("r");
+                    await c.SendAsync(new ArraySegment<byte>(data), SocketFlags.None, cts.Token).ConfigureAwait(false);
+                    byte[] back = new byte[1];
+                    int got = await TcpTestOrigin.ReadAtMostAsync(c, back, 1, cts.Token).ConfigureAwait(false);
+                    return got == 1 && back[0] == data[0];
+                }
+            }
+            catch (Exception e) when (e is SocketException || e is OperationCanceledException || e is System.IO.IOException)
+            {
+                return false;
+            }
+        }
+
+        private static async Task WaitForAsync(Func<Task<bool>> condition, string label)
+        {
+            DateTime deadline = DateTime.UtcNow.AddSeconds(30);
+            while (!await condition().ConfigureAwait(false))
+            {
+                if (DateTime.UtcNow > deadline) throw new TimeoutException(label + ": not within 30 seconds");
+                await Task.Delay(250).ConfigureAwait(false);
+            }
+        }
 
         private static ListenersSettings Listeners(string[] http, string[] tcp)
         {

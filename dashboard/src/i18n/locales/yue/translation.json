@@ -887,7 +887,7 @@
       "removeConfirmTip": "由表單移除呢個監聽器。揀儲存先會寫入更改。",
       "renameConfirmTitle": "重新命名監聽器？",
       "renameConfirmItem": "{{from}} 改做 {{to}}：會更新 {{endpoints}} 個端點同 {{tcpEndpoints}} 個 TCP 端點。",
-      "renameConfirmBody": "端點一儲存就即刻改變，但監聽器要等伺服器重新啟動先會用新 ID，所以儲存之後請即刻重新啟動。共用同一個資料庫嘅其他實例，需要喺佢哋嘅設定檔做同樣嘅重新命名。",
+      "renameConfirmBody": "端點會繼續提供服務：儲存之後，運行緊嘅監聽器即刻會回應新 ID，並喺下次重新啟動時改用新 ID。共用同一個資料庫嘅其他實例，需要喺佢哋嘅設定檔做同樣嘅重新命名。",
       "renameConfirm": "儲存並重新命名",
       "renameConfirmTip": "儲存設定，並喺引用監聽器嘅端點入面重新命名佢哋。",
       "renamedSaved": "監聽器 {{from}} 已重新命名為 {{to}}：已更新 {{endpoints}} 個端點同 {{tcpEndpoints}} 個 TCP 端點。",
