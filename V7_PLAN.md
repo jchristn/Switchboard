@@ -907,6 +907,8 @@ Log:
   `LastHealthyUtc` is never set, so a non-expanded follower of it gets no slow start, and a new instance paired
   with a long-healthy source skips slow start; `DnsRefreshSeconds` defaults to 300, so PepperX scale-up takes up
   to 5 minutes unless lowered (R3 should set it); the `--scale node=3` acceptance run belongs to R3.
+- 2026-12-08: acceptance run done (v7-d1-scale d6e946e, merged ec57895). `Docker/pepperx-ha` nodes are one compose service `node` (2 replicas); six origins on host `node` with `ExpandAddresses`, `DnsRefreshSeconds` 5, and `HealthFrom` pairing. `--scale node=3` with no Switchboard change: every origin listed 3 instances after 1 to 5 s and all were healthy within 6 s; the third node served REST, S3, WebSocket, MCP over HTTP and TCP, and RESP. 0 failed HTTP requests under load during scale-up (about 8.4k), plain scale-down (about 6.3k, 4 retried), drain-first scale-down (about 7.8k, no retries), rolling restart, and node stop. TCP connections on a removed node are closed by PepperX at stop and clients reconnect; Docker drops the address only once the container is stopping, so drain the instance first (documented). Fix: an instance's drain status lists its paired follower instances. Follow-ups: paired followers lose drain state when their source instance is removed, until their own next refresh; analytics cannot break down by expanded instance (Prometheus can).
+
 
 ## Phase 5b: PepperX additions
 
