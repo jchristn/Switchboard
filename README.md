@@ -204,28 +204,28 @@ field by field in **[POLICIES.md](POLICIES.md)**. v6.0.1 fixed large request and
 
 ## Key Features
 
-- ✅ **Intelligent Load Balancing** – Round-robin, random, least-connections, power-of-two-choices, weighted, and latency-based (EWMA), with priority tiers, stable sticky sessions (rendezvous hashing), signed affinity cookies, pinning rules, slow start, passive ejection, retries/failover with backoff and budgets, and weighted canary ([details](LOAD_BALANCING.md))
-- ✅ **Observability** – OpenTelemetry metrics + traces over OTLP, with a bundled Prometheus/Tempo/Loki/Grafana stack ([details](#observability))
-- ✅ **Automatic Health Checks** – Continuous monitoring with configurable thresholds, expected status codes, body match, custom headers, `Host`, and port
-- ✅ **Rate Limiting** – Per-client token buckets (by IP, header, identity, and more), limits shared across instances through Redis or PepperX, and per-origin concurrency limits
-- ✅ **Listeners** – Any number of HTTP listeners, each with its own port, TLS, and protocols, and a separate management listener ([details](#listeners))
-- ✅ **TCP Proxy** – Layer 4 relay with half-close, connection limits, IP filters, draining, and PROXY protocol v2 ([details](#tcp-proxy))
-- ✅ **Analytics** – Traffic, latency, errors, and connections per listener, endpoint, and origin, stored in the database ([details](ANALYTICS.md))
-- ✅ **Authentication** – Built-in API keys and JWT validation (HMAC or JWKS), or callback-based auth/authz, with context forwarding
-- ✅ **Access Control** – Per-endpoint IP allow and deny lists, trusted proxies, and configurable CORS
-- ✅ **URL Rewriting** – Transform URLs before proxying to backends
-- ✅ **Protocol Support** – HTTP/1.1, HTTP/2, and HTTP/3 clients, WebSockets, chunked transfer encoding, server-sent events
-- ✅ **Smart Routing** – Parameterized URLs (`/users/{id}`), catch-all routes (`/api/{*rest}`), host names, and header/query/cookie conditions ([details](#route-patterns-and-catch-all-routes))
-- ✅ **Header Management** – Add, set, and remove request and response headers with template variables; forwarded headers; blocked headers
-- ✅ **Maintenance and Error Pages** – Per-endpoint maintenance mode and templated error bodies ([details](POLICIES.md))
-- ✅ **Logging** – Built-in syslog integration with multiple severity levels
-- ✅ **Docker Ready** – Server and Dashboard available on Docker Hub ([switchboard](https://hub.docker.com/r/jchristn77/switchboard), [switchboard-ui](https://hub.docker.com/r/jchristn77/switchboard-ui))
-- ✅ **Embeddable** – Integrate directly into your application via NuGet
-- ✅ **OpenAPI Support** – Auto-generate OpenAPI 3.0.3 docs with Swagger UI
-- ✅ **Management API** – RESTful API for runtime configuration changes
-- ✅ **Web Dashboard** – React-based UI for configuration and monitoring
-- ✅ **Database Backend** – Store config in SQLite (the default) or PostgreSQL
-- ✅ **Request History** – Track and analyze requests with searchable history, plus TCP session and management API history
+- ✅ **Intelligent Load Balancing**: Round-robin, random, least-connections, power-of-two-choices, weighted, and latency-based (EWMA), with priority tiers, stable sticky sessions (rendezvous hashing), signed affinity cookies, pinning rules, slow start, passive ejection, retries/failover with backoff and budgets, and weighted canary ([details](LOAD_BALANCING.md))
+- ✅ **Observability**: OpenTelemetry metrics + traces over OTLP, with a bundled Prometheus/Tempo/Loki/Grafana stack ([details](#observability))
+- ✅ **Automatic Health Checks**: Continuous monitoring with configurable thresholds, expected status codes, body match, custom headers, `Host`, and port
+- ✅ **Rate Limiting**: Per-client token buckets (by IP, header, identity, and more), limits shared across instances through Redis or PepperX, and per-origin concurrency limits
+- ✅ **Listeners**: Any number of HTTP listeners, each with its own port, TLS, and protocols, and a separate management listener ([details](#listeners))
+- ✅ **TCP Proxy**: Layer 4 relay with half-close, connection limits, IP filters, draining, and PROXY protocol v2 ([details](#tcp-proxy))
+- ✅ **Analytics**: Traffic, latency, errors, and connections per listener, endpoint, and origin, stored in the database ([details](ANALYTICS.md))
+- ✅ **Authentication**: Built-in API keys and JWT validation (HMAC or JWKS), or callback-based auth/authz, with context forwarding
+- ✅ **Access Control**: Per-endpoint IP allow and deny lists, trusted proxies, and configurable CORS
+- ✅ **URL Rewriting**: Transform URLs before proxying to backends
+- ✅ **Protocol Support**: HTTP/1.1, HTTP/2, and HTTP/3 clients, WebSockets, chunked transfer encoding, server-sent events
+- ✅ **Smart Routing**: Parameterized URLs (`/users/{id}`), catch-all routes (`/api/{*rest}`), host names, and header/query/cookie conditions ([details](#route-patterns-and-catch-all-routes))
+- ✅ **Header Management**: Add, set, and remove request and response headers with template variables; forwarded headers; blocked headers
+- ✅ **Maintenance and Error Pages**: Per-endpoint maintenance mode and templated error bodies ([details](POLICIES.md))
+- ✅ **Logging**: Built-in syslog integration with multiple severity levels
+- ✅ **Docker Ready**: Server and Dashboard available on Docker Hub ([switchboard](https://hub.docker.com/r/jchristn77/switchboard), [switchboard-ui](https://hub.docker.com/r/jchristn77/switchboard-ui))
+- ✅ **Embeddable**: Integrate directly into your application via NuGet
+- ✅ **OpenAPI Support**: Auto-generate OpenAPI 3.0.3 docs with Swagger UI
+- ✅ **Management API**: RESTful API for runtime configuration changes
+- ✅ **Web Dashboard**: React-based UI for configuration and monitoring
+- ✅ **Database Backend**: Store config in SQLite (the default) or PostgreSQL
+- ✅ **Request History**: Track and analyze requests with searchable history, plus TCP session and management API history
 
 ---
 
@@ -359,19 +359,19 @@ Switchboard is designed for:
 
 Switchboard provides:
 
-1. **Request Routing** – Match incoming requests to API endpoints by URL pattern, host name, and header, query, or cookie conditions
-2. **Load Balancing** – Distribute traffic across origin servers with round-robin, random, least-connections, power-of-two-choices, weighted, or latency-based selection, plus priority tiers, sticky sessions, affinity cookies, learned affinity, pinning rules, and weighted canary (see [LOAD_BALANCING.md](LOAD_BALANCING.md))
-3. **Health Monitoring** – Actively probe origins, passively eject misbehaving ones, drain origins through the API, and expand an origin's host name into one instance per DNS address
-4. **Rate Limiting** – Token-bucket limits per client, sliding-window limits shared across instances, and concurrency limits per origin
-5. **Authentication** – Validate API keys and JWTs, or invoke custom callbacks for auth/authz decisions
-6. **Access Control** – Allow or deny client IP ranges, answer CORS preflights, and identify clients behind trusted proxies
-7. **Header Rewriting** – Add, set, and remove request and response headers; forward auth context and JWT claims
-8. **URL Transformation** – Rewrite URLs before forwarding to backends
-9. **Error Handling** – Structured JSON errors by default, replaceable with templates; per-endpoint maintenance mode
-10. **Protocol Handling** – HTTP/1.1, HTTP/2, and HTTP/3 clients, WebSockets, chunked transfer encoding, server-sent events, and raw TCP relayed from TCP listeners
-11. **Retries and Timeouts** – Retry idempotent requests with backoff, jitter, `Retry-After`, and a retry budget; separate connect, header, and idle timeouts
-12. **Response Compression** – Brotli, gzip, or deflate for clients that accept it, including streamed responses
-13. **Logging and Telemetry** – Request history, TCP session history, built-in analytics, syslog logging, and OpenTelemetry metrics and traces
+1. **Request Routing**: Match incoming requests to API endpoints by URL pattern, host name, and header, query, or cookie conditions
+2. **Load Balancing**: Distribute traffic across origin servers with round-robin, random, least-connections, power-of-two-choices, weighted, or latency-based selection, plus priority tiers, sticky sessions, affinity cookies, learned affinity, pinning rules, and weighted canary (see [LOAD_BALANCING.md](LOAD_BALANCING.md))
+3. **Health Monitoring**: Actively probe origins, passively eject misbehaving ones, drain origins through the API, and expand an origin's host name into one instance per DNS address
+4. **Rate Limiting**: Token-bucket limits per client, sliding-window limits shared across instances, and concurrency limits per origin
+5. **Authentication**: Validate API keys and JWTs, or invoke custom callbacks for auth/authz decisions
+6. **Access Control**: Allow or deny client IP ranges, answer CORS preflights, and identify clients behind trusted proxies
+7. **Header Rewriting**: Add, set, and remove request and response headers; forward auth context and JWT claims
+8. **URL Transformation**: Rewrite URLs before forwarding to backends
+9. **Error Handling**: Structured JSON errors by default, replaceable with templates; per-endpoint maintenance mode
+10. **Protocol Handling**: HTTP/1.1, HTTP/2, and HTTP/3 clients, WebSockets, chunked transfer encoding, server-sent events, and raw TCP relayed from TCP listeners
+11. **Retries and Timeouts**: Retry idempotent requests with backoff, jitter, `Retry-After`, and a retry budget; separate connect, header, and idle timeouts
+12. **Response Compression**: Brotli, gzip, or deflate for clients that accept it, including streamed responses
+13. **Logging and Telemetry**: Request history, TCP session history, built-in analytics, syslog logging, and OpenTelemetry metrics and traces
 
 ---
 
@@ -1014,20 +1014,20 @@ proxies (the client IP is the connected peer), and no automatic redirect followi
 
 For standalone deployment, customize `sb.json` with:
 
-- **Logging** – Syslog servers, severity levels, console output
-- **Endpoints** – API routes, authentication groups, URL rewrites
-- **Origins** – Backend servers, health checks, rate limits
-- **BlockedHeaders** – Headers to filter from requests forwarded to origins
-- **Listeners** – The HTTP listeners (`Http`: Watson's settings per listener, so hostname, port, SSL/mTLS,
+- **Logging**: Syslog servers, severity levels, console output
+- **Endpoints**: API routes, authentication groups, URL rewrites
+- **Origins**: Backend servers, health checks, rate limits
+- **BlockedHeaders**: Headers to filter from requests forwarded to origins
+- **Listeners**: The HTTP listeners (`Http`: Watson's settings per listener, so hostname, port, SSL/mTLS,
   HTTP/2 and HTTP/3, and listener-wide access control) and TCP listeners (`Tcp`) that carry gateway traffic; see [Listeners](#listeners)
-- **Management** – The management API, including its own listener (`Hostname`, `Port`, `Ssl`)
-- **Forwarding** – Trusted proxies and the `X-Forwarded-*` headers sent to origins
-- **Cors** – Default CORS policy for endpoints without their own
-- **ErrorResponses** – Templates for responses Switchboard generates (401, 403, 429, 502, 503, 504, ...)
-- **AffinityCookieSecret** – Secret for signing affinity cookies; set the same value on every instance
-- **SharedState** – Store for state shared between instances (`Memory`, `Redis`, or `PepperX` over RESP): shared rate limit counters and learned affinity
-- **Analytics** – Built-in traffic analytics: recording on or off, flush and sample intervals, retention per tier, `MaxSeries`, slow requests, and client capture; see [Analytics](#analytics)
-- **ManagementHistory** and **TcpSessionHistory** – Records of management API calls and of TCP connections, with their retention; see [ANALYTICS.md](ANALYTICS.md#settings)
+- **Management**: The management API, including its own listener (`Hostname`, `Port`, `Ssl`)
+- **Forwarding**: Trusted proxies and the `X-Forwarded-*` headers sent to origins
+- **Cors**: Default CORS policy for endpoints without their own
+- **ErrorResponses**: Templates for responses Switchboard generates (401, 403, 429, 502, 503, 504, ...)
+- **AffinityCookieSecret**: Secret for signing affinity cookies; set the same value on every instance
+- **SharedState**: Store for state shared between instances (`Memory`, `Redis`, or `PepperX` over RESP): shared rate limit counters and learned affinity
+- **Analytics**: Built-in traffic analytics: recording on or off, flush and sample intervals, retention per tier, `MaxSeries`, slow requests, and client capture; see [Analytics](#analytics)
+- **ManagementHistory** and **TcpSessionHistory**: Records of management API calls and of TCP connections, with their retention; see [ANALYTICS.md](ANALYTICS.md#settings)
 
 Endpoints and origins carry their own policies (header rules, rate limits, authentication, health check
 rules, and more). See [POLICIES.md](POLICIES.md) for every field.
