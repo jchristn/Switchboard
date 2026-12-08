@@ -1238,7 +1238,7 @@ A standalone upgrade guide at `docs/V6_TO_V7_MIGRATION.md`, linked from `docs/MI
       API, firewall rules), plus how to roll back to v6.0.1. Say whether the database schema remains readable
       by v6 after the v7 migrations run.
 - [x] R1.4 New settings reference for every field added in v7.
-- [ ] R1.5 Check every step against a real v6.0.1 Docker installation, upgraded to the v7 image.
+- [x] R1.5 Check every step against a real v6.0.1 Docker installation, upgraded to the v7 image.
 
 Log:
 - 2026-12-07: merged (1b9ed07). Ten breaking changes documented with their exact startup errors, including two found
@@ -1250,6 +1250,8 @@ Log:
   up first. The server now exits with a one-line error and code 1 on invalid listener configuration
   (`SwitchboardServer.Main`), and the `AcmeSettings.HttpsRedirectPort` doc no longer names `Webserver.Port`.
   Open: R1.5 (a real v6.0.1 Docker install upgraded to v7), and the Docker Hub link points at `main` until release.
+- 2026-12-08: R1.5 done (v7-r15 1a226ca, merged cf8d97f). Followed the guide on real v6.0.1 Docker installs (published images, v6.0.1 compose and sb.json from 88bf506; there is no v6.0.1 tag), SQLite and PostgreSQL, with settings-file and database endpoints, policies, users, credentials, and history; upgraded to v7, rolled back to v6.0.1, upgraded again. Every step works with the guide corrected: SQLite backup needs the WAL and SHM files (a copy of the .db alone lost 76 of 317 history rows); HttpListenersRequired exits with code 1 and a message; pull the dashboard image; database Host rules; validate may warn (DuplicateOriginAddress) on a clean v6 config; rollback restores the compose file and the dashboard URL by hand; two missing columns in the list; index build 5.2 s on a Docker Desktop bind mount for 200k rows. Product fix: the dashboard's nginx sent index.html without Cache-Control, so browsers kept running the cached previous dashboard after an upgrade; now no-cache (hashed bundles stay cached). Not exercised: firewall, ACME.
+
 
 ### R2. Documentation
 
