@@ -38,7 +38,8 @@ namespace Switchboard.Core.Tcp
     /// Half-close: when one side ends its stream (sends FIN), the proxy ends the stream to the other side and keeps
     /// relaying the opposite direction until it ends too; the side that ended first is the close reason
     /// (<c>ClientFin</c>, <c>OriginFin</c>). A reset or error on either side resets both (<c>ClientRst</c>,
-    /// <c>OriginRst</c>). A background sweep (every 200 ms) applies <c>IdleTimeoutMs</c> (no byte in either direction),
+    /// <c>OriginRst</c>). A connection closed by a drain or shutdown ends both streams with a FIN and is reset only when a
+    /// side has not ended its stream within <see cref="GracefulCloseTimeoutMs"/>. A background sweep (every 200 ms) applies <c>IdleTimeoutMs</c> (no byte in either direction),
     /// <c>MaxConnectionLifetimeMs</c>, and drains: a connection whose endpoint was deleted or moved to another
     /// listener, whose origin left the endpoint, or whose origin is draining is closed <c>DrainTimeoutMs</c> after the
     /// change (after the origin's drain started, for an origin drain) unless it ends first. Thread-safe.
@@ -56,6 +57,13 @@ namespace Switchboard.Core.Tcp
         /// Interval of the sweep that applies idle, lifetime, and drain limits, in milliseconds. Value is 200.
         /// </summary>
         public const int SweepIntervalMs = 200;
+
+        /// <summary>
+        /// Longest wait, in milliseconds, for a peer to end its stream after a drain or shutdown closed the connection
+        /// with a FIN. A side that has not ended its stream by then (for example, one that never reads) is reset. Value
+        /// is 1000.
+        /// </summary>
+        public const int GracefulCloseTimeoutMs = 1000;
 
         /// <summary>
         /// Connections currently open (from accept to close), across every listener. Thread-safe.
@@ -461,7 +469,10 @@ namespace Switchboard.Core.Tcp
                     acceptSpan?.SetTag("switchboard.tcp.close_reason", TcpCloseReasons.LabelOf(reason));
                     _Logging?.Warn(_Header + "connection " + connection.ConnectionGUID + " to endpoint " + endpoint.Identifier + " closed ("
                         + TcpCloseReasons.LabelOf(reason) + "): no origin available or reachable");
-                    TcpProxyConnection.CloseSocket(connection.Client, true);
+                    if (TcpCloseReasons.ToOutcome(reason) == TcpOutcomeEnum.Drained)
+                        await TcpProxyConnection.CloseGracefullyAsync(connection.Client, GracefulCloseTimeoutMs).ConfigureAwait(false);
+                    else
+                        TcpProxyConnection.CloseSocket(connection.Client, true);
                     SubmitSession(connection, endpoint, reason, roll);
                     return;
                 }
@@ -837,9 +848,20 @@ namespace Switchboard.Core.Tcp
             // A close the service asked for (idle, lifetime, drain, shutdown, or a reset seen first) wins.
             TcpCloseReasonEnum reason = connection.CloseRequestedReason ?? observed ?? TcpCloseReasonEnum.ClientRst;
             TcpOutcomeEnum outcome = TcpCloseReasons.ToOutcome(reason);
-            bool reset = outcome != TcpOutcomeEnum.Clean;
-            TcpProxyConnection.CloseSocket(client, reset);
-            TcpProxyConnection.CloseSocket(server, reset);
+            if (outcome == TcpOutcomeEnum.Drained)
+            {
+                // A drain or shutdown ends both streams with a FIN, so clients reconnect without an error; a side that
+                // does not end its stream within GracefulCloseTimeoutMs is reset.
+                await Task.WhenAll(
+                    TcpProxyConnection.CloseGracefullyAsync(client, GracefulCloseTimeoutMs),
+                    TcpProxyConnection.CloseGracefullyAsync(server, GracefulCloseTimeoutMs)).ConfigureAwait(false);
+            }
+            else
+            {
+                bool reset = outcome != TcpOutcomeEnum.Clean;
+                TcpProxyConnection.CloseSocket(client, reset);
+                TcpProxyConnection.CloseSocket(server, reset);
+            }
 
             double seconds = connection.ElapsedMs(Stopwatch.GetTimestamp()) / 1000.0;
             string label = TcpCloseReasons.LabelOf(reason);

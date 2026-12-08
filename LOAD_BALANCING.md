@@ -289,7 +289,7 @@ hold below; null when no endpoint using the origin has learned or cookie affinit
 counts are 0 and `AffinityPinsUntilUtc` is null or has passed).
 The counts are this Switchboard instance's own, so a script polls every instance it runs. `TcpConnections`
 counts open connections relayed by the TCP proxy; a draining origin's TCP connections get the TCP endpoint's
-`DrainTimeoutMs` (counted from `DrainStartedUtc`) and are then closed (see [TCP selection](#tcp-selection)).
+`DrainTimeoutMs` (counted from `DrainStartedUtc`) and are then closed gracefully (see [TCP selection](#tcp-selection)).
 
 - The state is stored with the origin (`draining` and `drain_started_utc` columns), so it survives a restart,
   and other Switchboard instances sharing the database apply it on their next configuration reload (the
@@ -416,7 +416,9 @@ or is drained.
 
 Draining a `Tcp` origin (or its `HealthFrom` source) stops new connections to it at once. Connections already
 open keep relaying until the TCP endpoint's `DrainTimeoutMs` (default 30000, 0 to 3600000) has passed since
-the drain started, and are then closed. A client that reconnects lands on another origin. The same hold applies when the
+the drain started, and are then closed gracefully: Switchboard ends both streams with a FIN, so the client reads
+end of stream rather than a reset, and a side that has not closed its end within 1 second after that is reset. A
+client that reconnects lands on another origin. The same hold applies when the
 TCP endpoint is deleted or moved to another listener, or when the origin is removed from its list. At shutdown,
 the hold is capped at `Shutdown.DrainTimeoutMs`. Set `DrainTimeoutMs` to the longest a client session may need
 to finish, for example 300000 for long-lived RESP connections.

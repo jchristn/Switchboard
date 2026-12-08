@@ -230,6 +230,23 @@ namespace Test.Shared
                         h.Dispose();
                     }
                 }),
+                PortInUse(s, "PortInUseOnLoopbackStopsWildcard", "A wildcard listener whose port another process serves on 127.0.0.1 stops startup with ListenerPortInUse", IPAddress.Loopback, "*"),
+                PortInUse(s, "PortInUseOnWildcardStopsLoopback", "A 127.0.0.1 listener whose port another process serves on the wildcard address stops startup with ListenerPortInUse", IPAddress.Any, "127.0.0.1"),
+                PortInUse(s, "PortInUseOnLoopbackStopsLocalhost", "A localhost listener whose port another process serves on 127.0.0.1 stops startup with ListenerPortInUse", IPAddress.Loopback, "localhost"),
+                Case(s, "SamePortTwoAddressesStarts", "Listeners of one instance on the same port and different addresses start (no ListenerPortInUse)", 1, st =>
+                {
+                    TcpListenerSettings tcp = new TcpListenerSettings();
+                    tcp.Id = "v6";
+                    tcp.IpAddress = "::1";
+                    tcp.Port = st.Listeners.Http[0].Port;
+                    st.Listeners.Tcp.Add(tcp);
+                }, async h =>
+                {
+                    Check.Equal("127.0.0.1", h.Listener.Hostname, "the HTTP listener binds 127.0.0.1");
+                    V6Response r = await V6IntKit.GetAsync(h, "/_sb/health").ConfigureAwait(false);
+                    Check.Equal(200, r.Status, "the HTTP listener serves");
+                    Check.True(h.Daemon!.Drainables.FindListenerHost("v6")!.IsBound, "the TCP listener on ::1 and the same port is bound");
+                }),
                 Case(s, "ShutdownStopsEveryListener", "Disposing the daemon stops every listener", 1, st =>
                 {
                     st.Listeners.Http.Add(new HttpListenerSettings("second", "127.0.0.1", TestPorts.Next()));
@@ -405,6 +422,52 @@ namespace Test.Shared
         private static TestCaseDescriptor Case(string suiteId, string caseId, string name, int origins, Action<SwitchboardSettings>? configure, Func<ProxyHarness, Task> body, bool management = false)
         {
             return V6IntKit.Case(suiteId, caseId, name, origins, configure, body, management);
+        }
+
+        // Another process (a socket in the test) listens on the port at blockerAddress; the harness listener "busy" binds
+        // the same port at listenerHost. Startup stops before any listener is bound, naming the listener and the address
+        // that answered.
+        private static TestCaseDescriptor PortInUse(string suiteId, string caseId, string name, IPAddress blockerAddress, string listenerHost)
+        {
+            return new TestCaseDescriptor(suiteId, caseId, name, async ct =>
+            {
+                TcpListener blocker = new TcpListener(blockerAddress, TestPorts.Next());
+                blocker.Start();
+                int busyPort = ((IPEndPoint)blocker.LocalEndpoint).Port;
+                int firstPort = TestPorts.Next();
+                ProxyHarness h = new ProxyHarness(V6IntKit.Names(1), configure: st =>
+                {
+                    st.Listeners.Http.Clear();
+                    st.Listeners.Http.Add(new HttpListenerSettings("first", "127.0.0.1", firstPort));
+                    st.Listeners.Http.Add(new HttpListenerSettings("busy", listenerHost, busyPort));
+                }, waitForHealthy: false);
+                try
+                {
+                    ListenerConfigurationException? caught = null;
+                    try
+                    {
+                        await h.StartAsync(ct).ConfigureAwait(false);
+                    }
+                    catch (ListenerConfigurationException ex)
+                    {
+                        caught = ex;
+                    }
+                    Check.True(caught != null, "startup failed");
+                    Check.Equal("busy", caught!.ListenerId, "listener id");
+                    Check.Contains(caught.Message, ListenerValidator.CodePortInUse, "code");
+                    Check.Contains(caught.Message, "port " + busyPort, "names the port");
+                    Check.Contains(caught.Message, ":" + busyPort, "names the address that answered");
+                    Check.Contains(caught.Message, "Listeners.Http[1].Port", "names the setting");
+                    TcpListener probe = new TcpListener(IPAddress.Loopback, firstPort);
+                    probe.Start();
+                    probe.Stop();
+                }
+                finally
+                {
+                    blocker.Stop();
+                    h.Dispose();
+                }
+            });
         }
 
         private static TestCaseDescriptor StartupError(string suiteId, string caseId, string name, Action<SwitchboardSettings> configure, bool management, Action<ListenerConfigurationException> verify)

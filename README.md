@@ -425,7 +425,10 @@ docker run -p 8000:8000 -p 9000:9000 -v $(pwd)/sb.json:/app/sb.json jchristn77/s
 ```
 
 Visit `http://localhost:8000/` to confirm Switchboard is running. Gateway traffic uses port 8000 (the HTTP
-listener); the management API, OpenAPI document, Swagger UI, and dashboard connection use port 9000.
+listener); the management API, OpenAPI document, Swagger UI, and dashboard connection use port 9000. If another
+program already serves one of these ports, startup stops with `ListenerPortInUse` naming the port; change
+`Listeners.Http[0].Port` or `Management.Port` in `sb.json` (see
+[Startup errors](docs/V6_TO_V7_MIGRATION.md#startup-errors-and-warnings)).
 
 Upgrading a v6 installation? Read [docs/V6_TO_V7_MIGRATION.md](docs/V6_TO_V7_MIGRATION.md) first: a v6 `sb.json`
 with endpoints needs a `Listeners` section before v7 will start.
@@ -1094,7 +1097,12 @@ case), `ListenerPortInvalid`, `ListenerAddressConflict` (same port on overlappin
 any listener port), and `HttpListenersRequired` (endpoints exist but `Listeners.Http` is empty). Startup refuses
 to run on any of these. Warnings: `EndpointListenersNotFound`, `EndpointListenerNotFound`, and
 `ListenerWithoutEndpoints`. If a listener cannot bind, the listeners already started are stopped and the error
-names the listener.
+names the listener. Before binding anything, startup also checks that no other process already accepts
+connections on each listener's port (HTTP, TCP, and management): it connects to the listener's address (127.0.0.1
+and ::1 for `*`, `0.0.0.0`, `::`, or `localhost`), and an answer stops startup with `ListenerPortInUse` naming the
+port and the address that answered. macOS and Windows would otherwise let Switchboard bind 127.0.0.1 beside
+another program on the wildcard address of the same port and silently take its local traffic; Linux usually
+refuses that bind itself, so there the check only makes the error clearer.
 
 A v6 `Webserver` section still works: it sets the management listener's `Hostname`, `Port`, and `Ssl` (fields
 `Management` sets itself win) and logs one deprecation warning.
@@ -1162,7 +1170,9 @@ v7 relays raw TCP (Redis/RESP, databases, MQTT, any protocol) from a `Listeners.
   relaying the opposite direction until it finishes too. A reset or error on either side resets both.
 - **Draining**: deleting or moving the endpoint, removing an origin from it, draining an origin
   (`POST /origins/{id}/drain`), or shutting down stops new connections there and gives open ones
-  `DrainTimeoutMs` (shutdown: at most `Shutdown.DrainTimeoutMs`) before they are closed.
+  `DrainTimeoutMs` (shutdown: at most `Shutdown.DrainTimeoutMs`) before they are closed gracefully: Switchboard
+  ends both streams with a FIN, so the client reads end of stream (not "connection reset") and can reconnect. A
+  side that has not closed its end within 1 second after that is reset.
 - **PROXY protocol**: `ProxyProtocol` `V2` sends the binary PROXY protocol v2 header (`PROXY` command, `TCP4` or
   `TCP6`, client address and port, listener address and port) before the first relayed byte, followed by a TLV
   of type `0xE0` whose value is the listener `Id` in UTF-8, so an origin behind several listeners can tell them
