@@ -4859,5 +4859,95 @@
       "Drained": "因端点、源服务器或监听器被排空或更改，在排空超时后关闭。",
       "ShutDown": "因实例关闭而关闭。"
     }
+  },
+  "analyticsOps": {
+    "history": {
+      "group": "历史记录采集",
+      "groupTip": "提交给请求历史、TCP 会话历史和管理历史的行的去向。无论历史保留了什么，analytics 都会统计每个请求和连接。",
+      "title": "按结果划分的历史行",
+      "help": "已写入的行、被历史策略采样排除的行、已丢弃的行（队列已满或写入失败）以及未记录的行（历史策略关闭或管理路径被排除）。管理历史计入监听器 management。",
+      "barsTitle": "按监听器或端点划分的历史行",
+      "barsHelp": "窗口内按监听器、HTTP 端点或 TCP 端点统计的历史行，按结果拆分。点击柱条可打开对应的历史选项卡。",
+      "none": "此窗口内没有提交任何历史行。",
+      "writtenShare": "已写入提交行的 {{value}}",
+      "counters": {
+        "HistoryWritten": "已写入",
+        "HistorySampledOut": "采样排除",
+        "HistoryDropped": "已丢弃",
+        "HistoryDisabled": "未记录"
+      },
+      "queue": {
+        "title": "历史写入队列",
+        "help": "等待请求历史、TCP 会话历史和管理历史写入器的行总数，每个采样间隔读取一次。队列持续偏高说明数据库跟不上；超出队列容量的行会被丢弃。",
+        "max": "最高",
+        "last": "最近读数",
+        "summary": "队列中最多 {{value}} 行",
+        "none": "此窗口内没有队列读数。"
+      }
+    },
+    "proxy": {
+      "group": "PROXY v2 使用情况",
+      "groupTip": "向源服务器发送了包含客户端地址的 PROXY protocol v2 头的 TCP 连接，以及这些头的开销。",
+      "title": "使用 PROXY v2 发送的连接",
+      "help": "向源服务器发送了 PROXY v2 头的 TCP 连接，按 TCP 端点或源服务器统计。点击时间段可在 TCP 会话 中打开这些连接。",
+      "summary": "{{count}} 个连接",
+      "share": "占 TCP 连接的 {{value}}",
+      "none": "此窗口内没有连接发送 PROXY v2 头。",
+      "notApplicable": "PROXY v2 适用于 TCP 连接；协议筛选器已将其排除。",
+      "bytesTitle": "PROXY v2 头字节数",
+      "bytesHelp": "发送给源服务器的 PROXY v2 头字节数，按 TCP 端点或源服务器统计。每个头包含客户端和监听器地址以及监听器 ID。",
+      "headerBytes": "头字节数",
+      "average": "平均每个连接 {{value}}"
+    },
+    "dns": {
+      "group": "DNS 实例变化",
+      "groupTip": "启用 ExpandAddresses 的源服务器会将其主机名解析到的每个地址作为一个实例。这些图表显示地址集合的变化以及失败的解析。",
+      "title": "新增和移除的地址",
+      "help": "DNS 为扩展源服务器新增和移除的地址，以及失败的解析，按时间段统计。解析失败时保留之前的实例。",
+      "noChanges": "此窗口内没有 DNS 变化或失败的解析。",
+      "tableTitle": "扩展源服务器",
+      "tableHelp": "启用 ExpandAddresses 的源服务器、当前实例以及窗口内的变化。实时计数来自源服务器健康状态，不受窗口影响。",
+      "tableSummary": "{{origins}} 个扩展源服务器，当前共 {{instances}} 个实例",
+      "hostname": "主机名",
+      "instances": "当前实例",
+      "instancesTip": "主机名当前解析到的地址，每个地址都是一个拥有独立健康状态的实例。",
+      "healthy": "当前健康",
+      "unknown": "-",
+      "none": "没有源服务器从 DNS 扩展其地址。",
+      "counters": {
+        "DnsAddressesAdded": "新增",
+        "DnsAddressesRemoved": "移除",
+        "DnsResolutionFailures": "解析失败"
+      }
+    },
+    "mgmt": {
+      "title": "管理 API 使用情况",
+      "help": "此范围内的管理 API 调用，按路由组或按用户和凭据统计，分为成功和失败。选择柱条可筛选下方表格。",
+      "groupByLabel": "分组依据",
+      "groupBy": {
+        "routeGroup": "路由组",
+        "principal": "用户或凭据"
+      },
+      "groupByTip": {
+        "routeGroup": "按基础路径之后路由的第一部分对调用分组，例如 origins 或 endpoints。",
+        "principal": "按会话的用户名、凭据名称或 AdminToken 对调用分组。"
+      },
+      "succeeded": "成功",
+      "failed": "失败",
+      "calls": "调用",
+      "avgDuration": "平均耗时",
+      "last": "最近调用",
+      "anonymous": "未登录",
+      "basePath": "基础路径",
+      "unmatched": "无匹配路由",
+      "none": "此范围内没有管理 API 调用。",
+      "logins": "登录：{{logins}}，登录失败：{{failed}}",
+      "loginsTip": "此范围内的登录和登录失败次数，来自 analytics。",
+      "summaryTotal": "{{count}} 次调用，{{failed}} 次失败",
+      "summaryLogins": "{{logins}} 次登录，{{failed}} 次失败",
+      "pickTip": "在下方表格中显示这些调用",
+      "pickUserTip": "在下方表格中显示 {{name}} 的调用",
+      "pickRouteTip": "在下方表格中显示对 {{name}} 的调用"
+    }
   }
 }

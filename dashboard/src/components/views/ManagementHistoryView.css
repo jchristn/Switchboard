@@ -83,3 +83,8 @@
   color: var(--color-text-subtle);
   font-size: var(--font-size-sm);
 }
+
+/* AN-52 usage panel: space between the sign-in line and the bars. */
+.mh-usage__logins {
+  margin: 0 0 var(--spacing-2);
+}

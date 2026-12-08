@@ -4859,5 +4859,95 @@
       "Drained": "因為端點、來源伺服器或監聽器被排清或者更改，喺排清逾時之後關閉。",
       "ShutDown": "因為實例關機而關閉。"
     }
+  },
+  "analyticsOps": {
+    "history": {
+      "group": "歷史記錄擷取",
+      "groupTip": "交畀請求記錄、TCP 工作階段記錄同管理記錄嘅行最後點樣處理。無論歷史保留咗啲乜，analytics 都會計算每個請求同連線。",
+      "title": "按結果劃分嘅歷史行",
+      "help": "已寫入嘅行、被歷史策略取樣排除嘅行、已丟棄嘅行（佇列滿咗或者寫入失敗）同未記錄嘅行（歷史策略關閉或者管理路徑被排除）。管理記錄計入監聽器 management。",
+      "barsTitle": "按監聽器或端點劃分嘅歷史行",
+      "barsHelp": "時段內按監聽器、HTTP 端點或 TCP 端點統計嘅歷史行，按結果拆分。撳柱條會打開對應嘅歷史分頁。",
+      "none": "呢個時段冇交過任何歷史行。",
+      "writtenShare": "已寫入交來嘅行嘅 {{value}}",
+      "counters": {
+        "HistoryWritten": "已寫入",
+        "HistorySampledOut": "取樣排除",
+        "HistoryDropped": "已丟棄",
+        "HistoryDisabled": "未記錄"
+      },
+      "queue": {
+        "title": "歷史寫入佇列",
+        "help": "等緊請求記錄、TCP 工作階段記錄同管理記錄寫入器嘅行總數，每個取樣間隔讀取一次。佇列一直偏高即係資料庫跟唔上；超出佇列容量嘅行會被丟棄。",
+        "max": "最高",
+        "last": "最近讀數",
+        "summary": "佇列最多 {{value}} 行",
+        "none": "呢個時段冇佇列讀數。"
+      }
+    },
+    "proxy": {
+      "group": "PROXY v2 使用情況",
+      "groupTip": "向來源伺服器傳送咗包含用戶端地址嘅 PROXY protocol v2 標頭嘅 TCP 連線，同埋呢啲標頭嘅開銷。",
+      "title": "用 PROXY v2 傳送嘅連線",
+      "help": "向來源伺服器傳送咗 PROXY v2 標頭嘅 TCP 連線，按 TCP 端點或來源伺服器統計。撳時段會喺 TCP 工作階段 打開呢啲連線。",
+      "summary": "{{count}} 個連線",
+      "share": "佔 TCP 連線嘅 {{value}}",
+      "none": "呢個時段冇連線傳送 PROXY v2 標頭。",
+      "notApplicable": "PROXY v2 適用於 TCP 連線；協定篩選器已將佢哋排除。",
+      "bytesTitle": "PROXY v2 標頭位元組",
+      "bytesHelp": "傳送畀來源伺服器嘅 PROXY v2 標頭位元組，按 TCP 端點或來源伺服器統計。每個標頭包含用戶端同監聽器地址，以及監聽器 ID。",
+      "headerBytes": "標頭位元組",
+      "average": "平均每個連線 {{value}}"
+    },
+    "dns": {
+      "group": "DNS 實例變化",
+      "groupTip": "啟用 ExpandAddresses 嘅來源伺服器會將主機名稱解析到嘅每個地址變成一個實例。呢啲圖表顯示地址集合嘅變化同失敗嘅解析。",
+      "title": "新增同移除嘅地址",
+      "help": "DNS 為擴展來源伺服器新增同移除嘅地址，以及失敗嘅解析，按時段統計。解析失敗時會保留之前嘅實例。",
+      "noChanges": "呢個時段冇 DNS 變化或者失敗嘅解析。",
+      "tableTitle": "擴展來源伺服器",
+      "tableHelp": "啟用 ExpandAddresses 嘅來源伺服器、而家嘅實例同時段內嘅變化。即時數字來自來源伺服器健康狀態，唔受時段影響。",
+      "tableSummary": "{{origins}} 個擴展來源伺服器，而家共有 {{instances}} 個實例",
+      "hostname": "主機名稱",
+      "instances": "而家嘅實例",
+      "instancesTip": "主機名稱而家解析到嘅地址，每個都係有獨立健康狀態嘅實例。",
+      "healthy": "而家正常",
+      "unknown": "-",
+      "none": "冇來源伺服器由 DNS 擴展佢嘅地址。",
+      "counters": {
+        "DnsAddressesAdded": "新增",
+        "DnsAddressesRemoved": "移除",
+        "DnsResolutionFailures": "解析失敗"
+      }
+    },
+    "mgmt": {
+      "title": "管理 API 使用情況",
+      "help": "呢個範圍內嘅管理 API 調用，按路由組或者按用戶同憑據統計，分成成功同失敗。揀一條柱條可以篩選下面嘅表格。",
+      "groupByLabel": "分組依據",
+      "groupBy": {
+        "routeGroup": "路由組",
+        "principal": "用戶或憑據"
+      },
+      "groupByTip": {
+        "routeGroup": "按基本路徑之後路由嘅第一部分將調用分組，例如 origins 或 endpoints。",
+        "principal": "按工作階段嘅用戶名稱、憑據名稱或者 AdminToken 將調用分組。"
+      },
+      "succeeded": "成功",
+      "failed": "失敗",
+      "calls": "調用",
+      "avgDuration": "平均耗時",
+      "last": "最近調用",
+      "anonymous": "未登入",
+      "basePath": "基本路徑",
+      "unmatched": "冇相符路由",
+      "none": "呢個範圍冇管理 API 調用。",
+      "logins": "登入：{{logins}}，登入失敗：{{failed}}",
+      "loginsTip": "呢個範圍內嘅登入同登入失敗次數，來自 analytics。",
+      "summaryTotal": "{{count}} 次調用，{{failed}} 次失敗",
+      "summaryLogins": "{{logins}} 次登入，{{failed}} 次失敗",
+      "pickTip": "喺下面表格顯示呢啲調用",
+      "pickUserTip": "喺下面表格顯示 {{name}} 嘅調用",
+      "pickRouteTip": "喺下面表格顯示對 {{name}} 嘅調用"
+    }
   }
 }

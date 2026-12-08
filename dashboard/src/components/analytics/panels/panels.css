@@ -193,3 +193,13 @@
     gap: var(--spacing-1);
   }
 }
+
+/* A bar name that acts in place (filters the table beside it) rather than opening another page. */
+.sb-an-bars__button {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}

@@ -32,6 +32,7 @@ import './ManagementHistoryView.css';
 import { useServerTable } from '../../hooks/useServerTable';
 import { parseStatusFilter } from '../../utils/statusFilter';
 import { summarizeBuckets } from '../../utils/timeseries';
+import ManagementUsagePanel from '../analytics/panels/ManagementUsagePanel';
 
 const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
 
@@ -207,6 +208,8 @@ function ManagementHistoryView({ embedded = false }) {
   const [distinctPrincipals, setDistinctPrincipals] = useState(null);
   const [chartLoading, setChartLoading] = useState(true);
   const [seriesNowMs, setSeriesNowMs] = useState(null);
+  const [usageWindow, setUsageWindow] = useState(null);
+  const [usageReload, setUsageReload] = useState(0);
   const [stats, setStats] = useState(null);
   const [filters, setFilters] = useState({ ...EMPTY_FILTERS });
 
@@ -255,6 +258,7 @@ function ManagementHistoryView({ embedded = false }) {
   const loadTimeseries = useCallback(async () => {
     if (!isAdmin) return;
     const win = rangeWindow(rangeId);
+    setUsageWindow({ start: win.start, end: win.end });
     setChartLoading(true);
     try {
       const data = await apiClient.getManagementHistoryTimeseries({
@@ -285,6 +289,13 @@ function ManagementHistoryView({ embedded = false }) {
     table.reload();
     loadStats();
     loadTimeseries();
+    setUsageReload((value) => value + 1);
+  };
+
+  // AN-52: a bar of the usage panel filters the table to that user, or to the paths of that route group.
+  const pickUsage = ({ user, routeGroup }) => {
+    if (user) setFilters({ ...EMPTY_FILTERS, user });
+    else if (routeGroup) setFilters({ ...EMPTY_FILTERS, path: `${apiClient?.basePath ?? '/_sb/v1.0'}/${routeGroup}` });
   };
 
   const handleBucketClick = (bucket) => {
@@ -457,6 +468,8 @@ function ManagementHistoryView({ embedded = false }) {
           />
         </div>
       </div>
+
+      <ManagementUsagePanel start={usageWindow?.start} end={usageWindow?.end} reloadKey={usageReload} onPick={pickUsage} />
 
       <FilterBar>
         <FilterGrid>

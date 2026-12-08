@@ -3,6 +3,7 @@
 namespace Switchboard.Core.Services
 {
     using System;
+    using System.Linq;
     using System.Threading;
     using System.Threading.Tasks;
     using WatsonWebserver;
@@ -125,6 +126,7 @@ namespace Switchboard.Core.Services
             webserver.Routes.PreAuthentication.Static.Add(HttpMethod.POST, basePath + "/management-history/enumerate", GetManagementHistoryAsync);
             webserver.Routes.PreAuthentication.Static.Add(HttpMethod.GET, basePath + "/management-history/stats", GetManagementHistoryStatsAsync);
             webserver.Routes.PreAuthentication.Static.Add(HttpMethod.GET, basePath + "/management-history/timeseries", GetManagementHistoryTimeSeriesAsync);
+            webserver.Routes.PreAuthentication.Static.Add(HttpMethod.GET, basePath + "/management-history/breakdown", GetManagementHistoryBreakdownAsync);
             webserver.Routes.PreAuthentication.Static.Add(HttpMethod.POST, basePath + "/management-history/cleanup", RunManagementHistoryCleanupAsync);
             webserver.Routes.PreAuthentication.Parameter.Add(HttpMethod.GET, basePath + "/management-history/{id}", GetManagementHistoryByIdAsync);
         }
@@ -205,6 +207,79 @@ namespace Switchboard.Core.Services
 
                     ManagementHistoryStats window = await _Client.ManagementHistory.GetStatsAsync(aggregator.StartUtc, aggregator.EndUtc, token).ConfigureAwait(false);
                     return window.DistinctPrincipals;
+                }).ConfigureAwait(false);
+            }
+            catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
+        }
+
+        // Management API usage (AN-52): calls in a window grouped by route group, route, or principal, streamed from
+        // the table one page at a time like the time series.
+        private async Task GetManagementHistoryBreakdownAsync(HttpContextBase ctx)
+        {
+            try
+            {
+                if (await RequireAdminAsync(ctx, "read management API history").ConfigureAwait(false) == null) return;
+
+                string? groupByStr = ctx.Request.Query.Elements["groupBy"];
+                string groupBy = ManagementHistoryBreakdownAggregator.GroupByRouteGroup;
+                if (!String.IsNullOrEmpty(groupByStr))
+                {
+                    string? found = ManagementHistoryBreakdownAggregator.FindGroupBy(groupByStr);
+                    if (found == null)
+                    {
+                        await SendBadRequest(ctx, "Invalid 'groupBy': '" + groupByStr + "'. Use one of "
+                            + String.Join(", ", ManagementHistoryBreakdownAggregator.GroupByValues) + ".").ConfigureAwait(false);
+                        return;
+                    }
+                    groupBy = found;
+                }
+
+                string? topStr = ctx.Request.Query.Elements["top"];
+                int top = ManagementHistoryBreakdownAggregator.DefaultTop;
+                if (!String.IsNullOrEmpty(topStr)
+                    && (!Int32.TryParse(topStr, out top) || top < ManagementHistoryBreakdownAggregator.MinTop || top > ManagementHistoryBreakdownAggregator.MaxTop))
+                {
+                    await SendBadRequest(ctx, "Invalid 'top': '" + topStr + "'. Use an integer from "
+                        + ManagementHistoryBreakdownAggregator.MinTop + " to " + ManagementHistoryBreakdownAggregator.MaxTop + ".").ConfigureAwait(false);
+                    return;
+                }
+
+                string? startStr = ctx.Request.Query.Elements["start"];
+                string? endStr = ctx.Request.Query.Elements["end"];
+                DateTime end = DateTime.UtcNow;
+                if (!String.IsNullOrEmpty(endStr) && !TryParseUtc(endStr, out end)) { await SendBadRequest(ctx, "Invalid 'end' timestamp").ConfigureAwait(false); return; }
+                DateTime start = end.AddHours(-24);
+                if (!String.IsNullOrEmpty(startStr) && !TryParseUtc(startStr, out start)) { await SendBadRequest(ctx, "Invalid 'start' timestamp").ConfigureAwait(false); return; }
+                if (start >= end) { await SendBadRequest(ctx, "'start' must be earlier than 'end'").ConfigureAwait(false); return; }
+
+                ManagementHistoryBreakdownAggregator aggregator = new ManagementHistoryBreakdownAggregator(groupBy, _AuthBasePath);
+                ManagementHistoryEnumerationQuery rangeQuery = EnumerationPager.CreationOrder<ManagementHistoryEnumerationQuery>();
+                rangeQuery.CreatedAfterUtc = start;
+                rangeQuery.CreatedBeforeUtc = end;
+                await foreach (ManagementHistoryRecord row in EnumerationPager.WalkAsync<ManagementHistoryEnumerationQuery, ManagementHistoryRecord>(
+                    _Client.ManagementHistory.EnumerateAsync, rangeQuery, ctx.Token).ConfigureAwait(false))
+                {
+                    aggregator.Add(row);
+                }
+
+                ManagementHistoryStats window = await _Client.ManagementHistory.GetStatsAsync(start, end, ctx.Token).ConfigureAwait(false);
+                await SendOk(ctx, new
+                {
+                    startUtc = start.ToString("o"),
+                    endUtc = end.ToString("o"),
+                    groupBy = aggregator.GroupBy,
+                    totalRequests = aggregator.Total,
+                    failedRequests = aggregator.Failure,
+                    distinctPrincipals = window.DistinctPrincipals,
+                    rows = aggregator.Build(top).Select(r => new
+                    {
+                        key = r.Key,
+                        total = r.Total,
+                        success = r.Success,
+                        failure = r.Failure,
+                        avgDurationMs = r.AvgDurationMs,
+                        lastUtc = r.LastUtc?.ToString("o")
+                    }).ToList()
                 }).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }

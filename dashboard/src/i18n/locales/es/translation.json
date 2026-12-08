@@ -4859,5 +4859,95 @@
       "Drained": "Cerrada tras el tiempo de drenaje porque el endpoint, el origen o el listener se drenó o cambió.",
       "ShutDown": "Cerrada por el apagado de la instancia."
     }
+  },
+  "analyticsOps": {
+    "history": {
+      "group": "Captura de historial",
+      "groupTip": "Qué pasó con las filas ofrecidas al historial de solicitudes, al historial de sesiones TCP y al historial de administración. Analytics cuenta cada solicitud y conexión, sea lo que sea lo que guarde el historial.",
+      "title": "Filas de historial por resultado",
+      "help": "Filas escritas, descartadas por muestreo de una política de historial, descartadas (cola llena o escritura fallida) y no registradas (política de historial desactivada o una ruta de administración excluida). El historial de administración se cuenta bajo el listener management.",
+      "barsTitle": "Filas de historial por listener o endpoint",
+      "barsHelp": "Filas de historial en la ventana por listener, endpoint HTTP o endpoint TCP, divididas por resultado. Una barra abre la pestaña de historial correspondiente.",
+      "none": "No se ofrecieron filas de historial en esta ventana.",
+      "writtenShare": "{{value}} de las filas ofrecidas escritas",
+      "counters": {
+        "HistoryWritten": "Escritas",
+        "HistorySampledOut": "Descartadas por muestreo",
+        "HistoryDropped": "Descartadas",
+        "HistoryDisabled": "No registradas"
+      },
+      "queue": {
+        "title": "Cola de escritura del historial",
+        "help": "Filas en espera para los escritores del historial de solicitudes, del historial de sesiones TCP y del historial de administración en conjunto, leídas en cada intervalo de muestreo. Si la cola se mantiene alta, la base de datos no da abasto; las filas que superan la capacidad de la cola se descartan.",
+        "max": "Máximo",
+        "last": "Última lectura",
+        "summary": "como máximo {{value}} filas en cola",
+        "none": "No hay lecturas de la cola en esta ventana."
+      }
+    },
+    "proxy": {
+      "group": "Uso de PROXY v2",
+      "groupTip": "Conexiones TCP cuyo origen recibió un encabezado PROXY protocol v2 con la dirección del cliente, y lo que cuestan los encabezados.",
+      "title": "Conexiones enviadas con PROXY v2",
+      "help": "Conexiones TCP cuyo origen recibió un encabezado PROXY v2, por endpoint TCP u origen. Un intervalo abre estas conexiones en Sesiones TCP.",
+      "summary": "{{count}} conexiones",
+      "share": "{{value}} de las conexiones TCP",
+      "none": "No se envió un encabezado PROXY v2 en ninguna conexión en esta ventana.",
+      "notApplicable": "PROXY v2 se aplica a conexiones TCP; el filtro de protocolo las excluye.",
+      "bytesTitle": "Bytes de encabezados PROXY v2",
+      "bytesHelp": "Bytes de encabezados PROXY v2 enviados a los orígenes, por endpoint TCP u origen. Cada encabezado lleva las direcciones del cliente y del listener y el ID del listener.",
+      "headerBytes": "Bytes de encabezado",
+      "average": "{{value}} por conexión de media"
+    },
+    "dns": {
+      "group": "Cambios de instancias por DNS",
+      "groupTip": "Los orígenes con ExpandAddresses convierten cada dirección a la que se resuelve su nombre de host en una instancia. Estos gráficos muestran los cambios en el conjunto de direcciones y las resoluciones fallidas.",
+      "title": "Direcciones añadidas y eliminadas",
+      "help": "Direcciones que DNS añadió a los orígenes expandidos o eliminó de ellos, y resoluciones fallidas, por intervalo. Una resolución fallida conserva las instancias anteriores.",
+      "noChanges": "No hay cambios de DNS ni resoluciones fallidas en esta ventana.",
+      "tableTitle": "Orígenes expandidos",
+      "tableHelp": "Orígenes con ExpandAddresses, las instancias que tienen ahora y los cambios en la ventana. Los recuentos en vivo proceden del estado de los orígenes e ignoran la ventana.",
+      "tableSummary": "{{origins}} orígenes expandidos con {{instances}} instancias ahora",
+      "hostname": "Nombre de host",
+      "instances": "Instancias ahora",
+      "instancesTip": "Direcciones a las que se resuelve ahora el nombre de host, cada una una instancia con su propio estado.",
+      "healthy": "Correctas ahora",
+      "unknown": "-",
+      "none": "Ningún origen expande sus direcciones desde DNS.",
+      "counters": {
+        "DnsAddressesAdded": "Añadidas",
+        "DnsAddressesRemoved": "Eliminadas",
+        "DnsResolutionFailures": "Resoluciones fallidas"
+      }
+    },
+    "mgmt": {
+      "title": "Uso de la API de administración",
+      "help": "Llamadas a la API de administración en este rango por grupo de rutas o por usuario y credencial, divididas en correctas y fallidas. Seleccione una barra para filtrar la tabla de abajo.",
+      "groupByLabel": "Agrupar por",
+      "groupBy": {
+        "routeGroup": "Grupo de rutas",
+        "principal": "Usuario o credencial"
+      },
+      "groupByTip": {
+        "routeGroup": "Agrupa las llamadas por la primera parte de la ruta después de la ruta base, como origins o endpoints.",
+        "principal": "Agrupa las llamadas por el nombre de usuario de una sesión, el nombre de una credencial o AdminToken."
+      },
+      "succeeded": "Correctas",
+      "failed": "Fallidas",
+      "calls": "Llamadas",
+      "avgDuration": "Duración media",
+      "last": "Última llamada",
+      "anonymous": "Sin sesión iniciada",
+      "basePath": "Ruta base",
+      "unmatched": "Ninguna ruta coincidente",
+      "none": "No hay llamadas a la API de administración en este rango.",
+      "logins": "Inicios de sesión: {{logins}}, inicios de sesión fallidos: {{failed}}",
+      "loginsTip": "Inicios de sesión e inicios de sesión fallidos en este rango, según analytics.",
+      "summaryTotal": "{{count}} llamadas, {{failed}} fallidas",
+      "summaryLogins": "{{logins}} inicios de sesión, {{failed}} fallidos",
+      "pickTip": "Mostrar estas llamadas en la tabla de abajo",
+      "pickUserTip": "Mostrar las llamadas de {{name}} en la tabla de abajo",
+      "pickRouteTip": "Mostrar las llamadas a {{name}} en la tabla de abajo"
+    }
   }
 }

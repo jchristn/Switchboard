@@ -20,6 +20,9 @@ import OverheadPanel from './OverheadPanel';
 import SlowRequestsPanel from './SlowRequestsPanel';
 import OriginsPanels from './OriginsPanels';
 import HotspotsPanels from './HotspotsPanels';
+import HistoryCapturePanel from './HistoryCapturePanel';
+import ProxyV2Panel from './ProxyV2Panel';
+import DnsChangesPanel from './DnsChangesPanel';
 import './panels.css';
 
 /** A view made of several panel files, shown in order in one grid (wave B adds to wave A's views this way). */
@@ -37,12 +40,12 @@ export const VIEW_PANELS = {
   errors: combine(ErrorsPanels, RejectionPanels),
   throughput: ThroughputPanels,
   connections: ConnectionsPanels,
-  tcp: TcpPanels,
+  tcp: combine(TcpPanels, ProxyV2Panel),
   live: LivePanels,
-  instances: InstancesPanels,
+  instances: combine(InstancesPanels, HistoryCapturePanel),
   security: SecurityPanels,
   resilience: ResiliencePanels,
   policies: PoliciesPanels,
-  origins: OriginsPanels,
+  origins: combine(OriginsPanels, DnsChangesPanel),
   hotspots: HotspotsPanels,
 };

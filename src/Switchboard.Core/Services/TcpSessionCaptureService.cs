@@ -76,6 +76,13 @@ namespace Switchboard.Core.Services
         /// </summary>
         public bool Enabled => !_Disposed && (_Settings.TcpSessionHistory?.Enable ?? false);
 
+        /// <summary>
+        /// Analytics recorder for the history counters (<c>HistoryWritten</c>, <c>HistorySampledOut</c>,
+        /// <c>HistoryDisabled</c>, <c>HistoryDropped</c>) by listener and TCP endpoint (ANALYTICS.md, Counters); null
+        /// counts nothing.
+        /// </summary>
+        public Switchboard.Core.Analytics.AnalyticsRecorder? Analytics { get; set; } = null;
+
         #endregion
 
         #region Private-Members
@@ -158,12 +165,14 @@ namespace Switchboard.Core.Services
             if (!Enabled || decision == HistoryDecisionEnum.Disabled)
             {
                 Interlocked.Increment(ref _Disabled);
+                CountHistory(Switchboard.Core.Analytics.AnalyticsCounterNames.HistoryDisabled, record, 1);
                 return false;
             }
 
             if (decision == HistoryDecisionEnum.SampledOut)
             {
                 Interlocked.Increment(ref _SampledOut);
+                CountHistory(Switchboard.Core.Analytics.AnalyticsCounterNames.HistorySampledOut, record, 1);
                 return false;
             }
 
@@ -173,6 +182,7 @@ namespace Switchboard.Core.Services
 
             Interlocked.Decrement(ref _Pending);
             Interlocked.Increment(ref _Dropped);
+            CountHistory(Switchboard.Core.Analytics.AnalyticsCounterNames.HistoryDropped, record, 1);
             return false;
         }
 
@@ -243,6 +253,7 @@ namespace Switchboard.Core.Services
             {
                 await _Client.TcpSessions.CreateManyAsync(batch, token).ConfigureAwait(false);
                 Interlocked.Add(ref _Written, batch.Count);
+                foreach (TcpSessionRecord record in batch) CountHistory(Switchboard.Core.Analytics.AnalyticsCounterNames.HistoryWritten, record, 1);
                 return;
             }
             catch (Exception ex) when (!token.IsCancellationRequested && batch.Count > 1)
@@ -255,6 +266,7 @@ namespace Switchboard.Core.Services
             {
                 _Logging.Warn(_Header + "failed to store " + batch.Count + " TCP session(s): " + ex.Message);
                 Interlocked.Add(ref _Dropped, batch.Count);
+                foreach (TcpSessionRecord record in batch) CountHistory(Switchboard.Core.Analytics.AnalyticsCounterNames.HistoryDropped, record, 1);
                 return;
             }
 
@@ -264,13 +276,22 @@ namespace Switchboard.Core.Services
                 {
                     await _Client.TcpSessions.CreateAsync(record, token).ConfigureAwait(false);
                     Interlocked.Increment(ref _Written);
+                    CountHistory(Switchboard.Core.Analytics.AnalyticsCounterNames.HistoryWritten, record, 1);
                 }
                 catch (Exception ex)
                 {
                     _Logging.Warn(_Header + "failed to store TCP session " + record.ConnectionGUID + ": " + ex.Message);
                     Interlocked.Increment(ref _Dropped);
+                    CountHistory(Switchboard.Core.Analytics.AnalyticsCounterNames.HistoryDropped, record, 1);
                 }
             }
+        }
+
+        private void CountHistory(string name, TcpSessionRecord record, long count)
+        {
+            Switchboard.Core.Analytics.AnalyticsRecorder? recorder = Analytics;
+            if (recorder == null || !recorder.Enabled) return;
+            recorder.AddCounter(new Switchboard.Core.Analytics.AnalyticsCounterKey(name, record.ListenerId, null, record.TcpEndpointIdentifier, null), count);
         }
 
         private async Task WriterLoopAsync(CancellationToken token)

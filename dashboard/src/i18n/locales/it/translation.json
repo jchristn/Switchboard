@@ -4859,5 +4859,95 @@
       "Drained": "Chiusa dopo il timeout di drenaggio perché l'endpoint, l'origine o il listener è stato drenato o modificato.",
       "ShutDown": "Chiusa per l'arresto dell'istanza."
     }
+  },
+  "analyticsOps": {
+    "history": {
+      "group": "Acquisizione della cronologia",
+      "groupTip": "Che fine hanno fatto le righe offerte alla cronologia delle richieste, alla cronologia delle sessioni TCP e alla cronologia di gestione. Analytics conta ogni richiesta e connessione, qualunque cosa conservi la cronologia.",
+      "title": "Righe di cronologia per esito",
+      "help": "Righe scritte, escluse dal campionamento di una policy di cronologia, scartate (coda piena o scrittura non riuscita) e non registrate (policy di cronologia disattivata o percorso di gestione escluso). La cronologia di gestione è conteggiata sotto il listener management.",
+      "barsTitle": "Righe di cronologia per listener o endpoint",
+      "barsHelp": "Righe di cronologia nella finestra per listener, endpoint HTTP o endpoint TCP, suddivise per esito. Una barra apre la scheda di cronologia corrispondente.",
+      "none": "Nessuna riga di cronologia offerta in questa finestra.",
+      "writtenShare": "{{value}} delle righe offerte scritte",
+      "counters": {
+        "HistoryWritten": "Scritte",
+        "HistorySampledOut": "Escluse dal campionamento",
+        "HistoryDropped": "Scartate",
+        "HistoryDisabled": "Non registrate"
+      },
+      "queue": {
+        "title": "Coda di scrittura della cronologia",
+        "help": "Righe in attesa per gli scrittori della cronologia delle richieste, della cronologia delle sessioni TCP e della cronologia di gestione insieme, lette a ogni intervallo di campionamento. Una coda che resta alta indica che il database non tiene il passo; le righe oltre la capacità della coda vengono scartate.",
+        "max": "Massimo",
+        "last": "Ultima lettura",
+        "summary": "al massimo {{value}} righe in coda",
+        "none": "Nessuna lettura della coda in questa finestra."
+      }
+    },
+    "proxy": {
+      "group": "Uso di PROXY v2",
+      "groupTip": "Connessioni TCP la cui origine ha ricevuto un header PROXY protocol v2 con l'indirizzo del client, e quanto costano gli header.",
+      "title": "Connessioni inviate con PROXY v2",
+      "help": "Connessioni TCP la cui origine ha ricevuto un header PROXY v2, per endpoint TCP o origine. Un intervallo apre queste connessioni in Sessioni TCP.",
+      "summary": "{{count}} connessioni",
+      "share": "{{value}} delle connessioni TCP",
+      "none": "Nessuna connessione ha ricevuto un header PROXY v2 in questa finestra.",
+      "notApplicable": "PROXY v2 si applica alle connessioni TCP; il filtro del protocollo le esclude.",
+      "bytesTitle": "Byte degli header PROXY v2",
+      "bytesHelp": "Byte degli header PROXY v2 inviati alle origini, per endpoint TCP o origine. Ogni header contiene gli indirizzi del client e del listener e l'ID del listener.",
+      "headerBytes": "Byte di header",
+      "average": "{{value}} per connessione in media"
+    },
+    "dns": {
+      "group": "Modifiche DNS alle istanze",
+      "groupTip": "Le origini con ExpandAddresses trasformano ogni indirizzo in cui si risolve il loro nome host in un'istanza. Questi grafici mostrano le variazioni dell'insieme di indirizzi e le risoluzioni non riuscite.",
+      "title": "Indirizzi aggiunti e rimossi",
+      "help": "Indirizzi che DNS ha aggiunto alle origini espanse o rimosso da esse, e risoluzioni non riuscite, per intervallo. Una risoluzione non riuscita mantiene le istanze precedenti.",
+      "noChanges": "Nessuna modifica DNS o risoluzione non riuscita in questa finestra.",
+      "tableTitle": "Origini espanse",
+      "tableHelp": "Origini con ExpandAddresses, le istanze che hanno ora e le modifiche nella finestra. I conteggi in tempo reale provengono dallo stato delle origini e ignorano la finestra.",
+      "tableSummary": "{{origins}} origini espanse con {{instances}} istanze ora",
+      "hostname": "Nome host",
+      "instances": "Istanze ora",
+      "instancesTip": "Indirizzi in cui il nome host si risolve ora, ciascuno un'istanza con il proprio stato.",
+      "healthy": "Operative ora",
+      "unknown": "-",
+      "none": "Nessuna origine espande i propri indirizzi da DNS.",
+      "counters": {
+        "DnsAddressesAdded": "Aggiunti",
+        "DnsAddressesRemoved": "Rimossi",
+        "DnsResolutionFailures": "Risoluzioni non riuscite"
+      }
+    },
+    "mgmt": {
+      "title": "Uso dell'API di gestione",
+      "help": "Chiamate all'API di gestione in questo intervallo per gruppo di route o per utente e credenziale, suddivise in riuscite e non riuscite. Seleziona una barra per filtrare la tabella sottostante.",
+      "groupByLabel": "Raggruppa per",
+      "groupBy": {
+        "routeGroup": "Gruppo di route",
+        "principal": "Utente o credenziale"
+      },
+      "groupByTip": {
+        "routeGroup": "Raggruppa le chiamate per la prima parte della route dopo il percorso base, ad esempio origins o endpoints.",
+        "principal": "Raggruppa le chiamate per il nome utente di una sessione, il nome di una credenziale o AdminToken."
+      },
+      "succeeded": "Riuscite",
+      "failed": "Non riuscite",
+      "calls": "Chiamate",
+      "avgDuration": "Durata media",
+      "last": "Ultima chiamata",
+      "anonymous": "Accesso non effettuato",
+      "basePath": "Percorso base",
+      "unmatched": "Nessuna route corrispondente",
+      "none": "Nessuna chiamata all'API di gestione in questo intervallo.",
+      "logins": "Accessi: {{logins}}, accessi non riusciti: {{failed}}",
+      "loginsTip": "Accessi e accessi non riusciti in questo intervallo, da analytics.",
+      "summaryTotal": "{{count}} chiamate, {{failed}} non riuscite",
+      "summaryLogins": "{{logins}} accessi, {{failed}} non riusciti",
+      "pickTip": "Mostra queste chiamate nella tabella sottostante",
+      "pickUserTip": "Mostra le chiamate di {{name}} nella tabella sottostante",
+      "pickRouteTip": "Mostra le chiamate a {{name}} nella tabella sottostante"
+    }
   }
 }
