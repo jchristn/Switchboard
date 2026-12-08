@@ -43,6 +43,7 @@ namespace Test.Benchmark.Client
             doc.RequestHistory.Enable = options.History;
             doc.Analytics.Enable = options.Analytics;
             doc.Telemetry.Enable = false;
+            doc.Logging.MinimumSeverity = options.ServerLogSeverity;
 
             foreach (TopologyListener listener in topology.HttpListeners)
                 doc.Listeners.Http.Add(new ServerHttpListener { Id = listener.Id, Port = listener.Port, IO = new ServerIoSection { EnableKeepAlive = options.KeepAlive } });

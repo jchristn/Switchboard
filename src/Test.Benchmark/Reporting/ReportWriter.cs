@@ -37,11 +37,23 @@ namespace Test.Benchmark.Reporting
             if (report == null) throw new ArgumentNullException(nameof(report));
             Directory.CreateDirectory(context.ResultsDirectory);
 
-            string name = report.Provenance.StartedUtc.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" + report.Kind + "-" + report.Dataset
-                + (String.IsNullOrEmpty(report.Label) ? "" : "-" + report.Label);
-            string basePath = Path.Combine(context.ResultsDirectory, name);
+            string basePath = Path.Combine(context.ResultsDirectory, BaseName(report));
             await WriteToAsync(context, report, basePath, token).ConfigureAwait(false);
             return basePath + ".json";
+        }
+
+        /// <summary>
+        /// The base name of a report's files (no folder, no extension): <c>{yyyyMMdd-HHmmss UTC}-{kind}-{dataset}[-{label}]</c>.
+        /// Evidence of failed load levels goes into a folder of this name.
+        /// </summary>
+        /// <param name="report">Report.</param>
+        /// <returns>Name. Never null.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="report"/> is null.</exception>
+        public static string BaseName(BenchReport report)
+        {
+            if (report == null) throw new ArgumentNullException(nameof(report));
+            return report.Provenance.StartedUtc.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" + report.Kind + "-" + report.Dataset
+                + (String.IsNullOrEmpty(report.Label) ? "" : "-" + report.Label);
         }
 
         /// <summary>
