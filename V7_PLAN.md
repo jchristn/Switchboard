@@ -38,7 +38,7 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 
 | ID | Item | PepperX | Depends on | Status |
 |---|---|---|---|---|
-| C1 | CI and repository baseline | | | Done (2026-12-07, 61dc550); C1.5 open |
+| C1 | CI and repository baseline | | | Done (2026-12-07, 61dc550; C1.5 20d1e31) |
 | M1 | Management API on its own listener | | | Done (2026-12-07, bf4ae74) |
 | L1 | Listener settings model and validation | E1 | M1 | Done (2026-12-07, bf4ae74) |
 | L2 | One web server per HTTP listener | E1 | L1 | Done (2026-12-07, bf4ae74) |
@@ -341,7 +341,7 @@ v7 work should not be built on top of.
 - [x] C1.4 A PostgreSQL provider job. Needs a `--provider` switch in `Test.Automated`, `TempDatabase`, and
       `ProxyHarness`, and about 50 places in the suites that open SQLite files or run SQLite-only SQL.
 
-- [ ] C1.5 Make timestamp kinds agree between drivers. The SQLite driver reads most timestamps back as local
+- [x] C1.5 Make timestamp kinds agree between drivers. The SQLite driver reads most timestamps back as local
       time and the PostgreSQL driver as unspecified (history, ACME, and drain start are already UTC), so API
       responses can differ by provider. Read every timestamp as UTC in both drivers and add a provider-run
       case that compares them.
@@ -369,6 +369,12 @@ Log:
   connection string picks one). Follow-up: C1.5.
 
 ## Phase 1: Listeners and the management split
+- 2026-12-07: C1.5 done (20d1e31). Both drivers read every timestamp back as `DateTimeKind.Utc` (SQLite returned
+  most as local time, PostgreSQL as unspecified), and both store local values converted to UTC and no-zone values
+  as UTC, so API timestamps end in `Z` on either provider (noted in `V6_TO_V7_MIGRATION.md`). New
+  `V6Unit_PersistenceFix` cases `TimestampsReadAsUtc` and `TimestampsMatchSqlite` cover all 16 stored timestamp
+  fields. SQLite `--unit` 1748/1748; PostgreSQL 17 `--unit` 1740 passed, 8 skipped (SQLite only).
+
 
 ### M1. Management API on its own listener
 
