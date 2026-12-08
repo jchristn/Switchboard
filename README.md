@@ -1165,9 +1165,9 @@ v7 relays raw TCP (Redis/RESP, databases, MQTT, any protocol) from a `Listeners.
   `TcpEndpointIpFilterInvalid`, and the identifier and range checks. Deleting an origin a TCP endpoint uses
   returns `409 OriginInUseByTcpEndpoint`.
 - **Telemetry** (with `listener`, `endpoint`, and `origin` labels plus the ones listed, except where noted):
-  - `switchboard_tcp_connections_total` (`outcome`): `relayed` when an origin is reached, then once more at
-    close as `clean`, `reset_or_timeout`, or `drained`; or `rejected_limit`, `rejected_filter`, `no_origin`,
-    `no_endpoint` for a connection that was never relayed.
+  - `switchboard_tcp_connections_total` (`outcome`): each accepted connection once, when its fate is decided:
+    `relayed` when an origin is reached, or `rejected_limit`, `rejected_filter`, `no_origin` (including dial
+    failures and a drain or shutdown while dialing), or `no_endpoint` for a connection that was never relayed.
   - `switchboard_tcp_active_connections` (gauge).
   - `switchboard_tcp_connection_duration_seconds` (`reason`): `client_fin`, `origin_fin`, `client_rst`,
     `origin_rst`, `idle_timeout`, `lifetime`, `drained`, or `shut_down`, the close reasons of the TCP session
@@ -1187,11 +1187,11 @@ v7 relays raw TCP (Redis/RESP, databases, MQTT, any protocol) from a `Listeners.
   and spans only when `RequestHistory.Enable` is true. The Grafana **Switchboard / TCP** folder has the TCP
   dashboards (see [Grafana dashboards](#grafana-dashboards)).
 
-  A relayed connection is counted twice in `switchboard_tcp_connections_total`, so always filter on `outcome`:
-  connections accepted are `outcome=~"relayed|rejected_limit|rejected_filter|no_origin|no_endpoint"`, closes
-  of relayed connections are `outcome=~"clean|reset_or_timeout|drained"` (or the count of
-  `switchboard_tcp_connection_duration_seconds` by `reason`), and new connections per origin are
-  `outcome="relayed"`.
+  The sum of `switchboard_tcp_connections_total` over every `outcome` is the number of connections accepted, and
+  new connections per origin are `outcome="relayed"`. Closes of relayed connections are counted only by
+  `switchboard_tcp_connection_duration_seconds` (`_count` by `reason`): `client_fin` and `origin_fin` are clean,
+  `client_rst`, `origin_rst`, `idle_timeout`, and `lifetime` are resets and timeouts, `drained` and `shut_down`
+  are drains.
 - **TCP session history**: one row per closed connection (`tcp_session_history`; `TcpSessionHistory.Enable`,
   default true, and `RetentionDays`, default 7): listener, endpoint, origin, addresses, times, connect latency and
   its phases, duration, bytes each way, close reason (`ClientFin`, `OriginFin`, `ClientRst`, `OriginRst`,
@@ -2333,8 +2333,8 @@ dashboards that moved from the v6 layout are unchanged, so existing links and bo
 The dashboard's **Observability** page links to each one.
 
 `Docker/telemetry/check-dashboards.py` checks that every Prometheus query names an instrument Switchboard exports
-(parsed from `src/Switchboard.Core`, plus Watson's), that `switchboard_tcp_connections_total` is always filtered
-on `outcome`, and that each dashboard has the variables above and links only to provisioned UIDs. CI runs it;
+(parsed from `src/Switchboard.Core`, plus Watson's), that `switchboard_tcp_connections_total` is never filtered
+on a close outcome (`clean`, `reset_or_timeout`, `drained`; closes are counted by the duration histogram), and that each dashboard has the variables above and links only to provisioned UIDs. CI runs it;
 run it locally with `python3 Docker/telemetry/check-dashboards.py`.
 
 Not exported as metrics, so not in the dashboards: instance readiness (`/_sb/ready`), time to first byte and

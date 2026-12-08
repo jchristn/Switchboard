@@ -757,7 +757,7 @@
     {
       "type": "timeseries",
       "title": "Connections relayed / s by origin",
-      "description": "New connections per second per origin (outcome relayed, counted once at relay).",
+      "description": "New connections per second per origin (outcome relayed).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"

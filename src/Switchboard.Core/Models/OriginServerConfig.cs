@@ -70,7 +70,8 @@ namespace Switchboard.Core.Models
         }
 
         /// <summary>
-        /// Enable or disable SSL.
+        /// Enable or disable SSL (https to the origin). Ignored for a <see cref="OriginTypeEnum.Tcp"/> origin: the TCP
+        /// proxy relays bytes as they are, its health check is a TCP connect, and <c>Connection.Tls</c> is not validated.
         /// </summary>
         public bool Ssl { get; set; } = false;
 

@@ -379,7 +379,7 @@ namespace Switchboard.Core.Services
                 foreach (OriginServer origin in origins)
                 {
                     if (origin == null) continue;
-                    foreach (string error in PolicyValidator.ValidateOrigin(origin, origin.Ssl))
+                    foreach (string error in PolicyValidator.ValidateOrigin(origin, origin.Ssl, origin.Type))
                         problems.Add("origin '" + origin.Identifier + "': " + error);
                 }
             }

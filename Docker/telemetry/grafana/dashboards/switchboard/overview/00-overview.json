@@ -1422,7 +1422,7 @@
     {
       "type": "stat",
       "title": "Connections accepted / s",
-      "description": "TCP connections accepted per second: every accept-time outcome (relayed or rejected). Close-time outcomes are excluded so a relayed connection counts once.",
+      "description": "TCP connections accepted per second, relayed or rejected (switchboard_tcp_connections_total over every outcome; each connection is counted once).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1433,7 +1433,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(switchboard_tcp_connections_total{service_instance_id=~\"$instance\", listener=~\"$listener\", outcome=~\"relayed|rejected_limit|rejected_filter|no_origin|no_endpoint\"}[$__rate_interval])) or vector(0)",
+          "expr": "sum(rate(switchboard_tcp_connections_total{service_instance_id=~\"$instance\", listener=~\"$listener\"}[$__rate_interval])) or vector(0)",
           "legendFormat": "",
           "refId": "A",
           "range": false,
@@ -1823,7 +1823,7 @@
     {
       "type": "timeseries",
       "title": "TCP connections accepted / s by listener",
-      "description": "TCP connections accepted per second per TCP listener (accept-time outcomes only, so each connection counts once).",
+      "description": "TCP connections accepted per second per TCP listener (every outcome; each connection is counted once).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1834,7 +1834,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (listener) (rate(switchboard_tcp_connections_total{service_instance_id=~\"$instance\", listener=~\"$listener\", outcome=~\"relayed|rejected_limit|rejected_filter|no_origin|no_endpoint\"}[$__rate_interval]))",
+          "expr": "sum by (listener) (rate(switchboard_tcp_connections_total{service_instance_id=~\"$instance\", listener=~\"$listener\"}[$__rate_interval]))",
           "legendFormat": "{{listener}}",
           "refId": "A",
           "range": true,
@@ -1888,7 +1888,7 @@
     {
       "type": "timeseries",
       "title": "Errors / s by listener",
-      "description": "HTTP: responses with a 5xx status. TCP: connections rejected at accept, and relayed connections that ended in a reset or timeout.",
+      "description": "HTTP: responses with a 5xx status. TCP: connections rejected at accept or with no origin (switchboard_tcp_connections_total), and relayed connections that closed with a reset or timeout (switchboard_tcp_connection_duration_seconds count by reason).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1910,9 +1910,20 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (listener) (rate(switchboard_tcp_connections_total{service_instance_id=~\"$instance\", listener=~\"$listener\", outcome=~\"rejected_limit|rejected_filter|no_origin|no_endpoint|reset_or_timeout\"}[$__rate_interval]))",
-          "legendFormat": "TCP {{listener}}",
+          "expr": "sum by (listener) (rate(switchboard_tcp_connections_total{service_instance_id=~\"$instance\", listener=~\"$listener\", outcome=~\"rejected_limit|rejected_filter|no_origin|no_endpoint\"}[$__rate_interval]))",
+          "legendFormat": "TCP {{listener}} rejected",
           "refId": "B",
+          "range": true,
+          "instant": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (listener) (rate(switchboard_tcp_connection_duration_seconds_count{service_instance_id=~\"$instance\", listener=~\"$listener\", reason=~\"client_rst|origin_rst|idle_timeout|lifetime\"}[$__rate_interval]))",
+          "legendFormat": "TCP {{listener}} reset or timeout",
+          "refId": "C",
           "range": true,
           "instant": false
         }

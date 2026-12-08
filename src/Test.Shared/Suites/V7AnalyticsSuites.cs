@@ -507,7 +507,7 @@ namespace Test.Shared
                     Check.Equal(1L, h.Daemon.AnalyticsFlush.SnapshotUnflushed().RecordCount, "one record");
                 }),
 
-                PolicyTestKit.AsyncCase(s, "TcpCountsMatchMetrics", "TCP records match switchboard_tcp_connections_total, one per connection at close, with the origin connect setup", async () =>
+                PolicyTestKit.AsyncCase(s, "TcpCountsMatchMetrics", "TCP records match switchboard_tcp_connections_total, one per connection, with the origin connect setup", async () =>
                 {
                     using (CounterCollector metrics = new CounterCollector())
                     using (TcpProxyHarness h = new TcpProxyHarness(1))
@@ -529,11 +529,9 @@ namespace Test.Shared
                         Check.True(await V6IntKit.WaitUntilAsync(() => h.Daemon.AnalyticsFlush.SnapshotUnflushed().RecordCount == 3, 5000).ConfigureAwait(false), "three records");
 
                         AnalyticsRollupSet set = h.Daemon.AnalyticsFlush.SnapshotUnflushed();
-                        // A relayed connection is counted twice (relayed at connect, its close outcome at close); analytics
-                        // records it once, at close.
-                        double atClose = metrics.Sum("switchboard_tcp_connections_total") - metrics.Sum("switchboard_tcp_connections_total", "outcome", TcpTelemetry.Outcome.Relayed);
-                        Check.Equal(3L, (long)metrics.Sum("switchboard_tcp_connections_total", "outcome", TcpTelemetry.Outcome.Clean), "three clean closes");
-                        Check.Equal((long)atClose, set.RecordCount, "analytics count equals switchboard_tcp_connections_total at close");
+                        // Each connection is counted once in switchboard_tcp_connections_total, and once in analytics.
+                        Check.Equal(3L, (long)metrics.Sum("switchboard_tcp_connections_total", "outcome", TcpTelemetry.Outcome.Relayed), "three relayed");
+                        Check.Equal((long)metrics.Sum("switchboard_tcp_connections_total"), set.RecordCount, "analytics count equals switchboard_tcp_connections_total");
                         AnalyticsSeriesRollup r = set.Series.Values.Single();
                         Check.Equal(AnalyticsProtocolEnum.Tcp, r.Key.Protocol, "protocol");
                         Check.Equal(TcpProxyHarness.EndpointId, r.Key.TcpEndpoint, "TCP endpoint");
