@@ -52,7 +52,7 @@ Version numbers are not changed by any item here.
 | F13 | Grafana dashboards reorganized by protocol | F12 | Done (ef3bf32) |
 | AN-A | Surfaces, wave A (rank 1 to 22) | F1 to F6 | Done (1590646) |
 | AN-B | Surfaces, wave B (rank 23 to 50) | AN-A | In progress: 24 of 28 merged (1d94733); AN-27, AN-29, AN-38, AN-44 in progress |
-| AN-C | Surfaces, wave C (rank 51 to 69): the twelve breakdowns in AD16; seven deferred | AN-B | Not started |
+| AN-C | Surfaces, wave C (rank 51 to 69): the twelve breakdowns in AD16; seven deferred | AN-B | Done; seven deferred (AD16) |
 
 ## Execution order
 
@@ -632,6 +632,7 @@ Log:
 - 2026-12-07: Wave B policies and resilience (v7-an-wave-b-policies 25a269b, 3af97c6, 930f985; merged 7afa741): AN-20, AN-31, AN-34 (Resilience), AN-21, AN-22, AN-30 (Policies), AN-23, AN-28 (Errors), AN-16, AN-33 (Latency); counters wired (TimeoutsTotal, BackoffDoublings, affinity, RateLimitStoreFallbacks), new CacheKeysPurged; AffinitySessions is an Instance gauge; the client setup chart states it is not measured (AD19). Follow-ups: rate limited by credential needs a contract change; CORS rejections never recorded as a response source (preflights bypass the record); y-axis labels repeat when a count chart peaks at 1.
 - 2026-12-07: Wave B live, instances, security, protocols (v7-an-wave-b-live 1afb47b, 7ebd08b; merged 1d94733): AN-37 Live view, AN-25 drain monitor, AN-24 WebSocket tunnels, AN-40 origin protocol mix and downgrades, AN-45 TCP session duration, AN-36 capacity against limits, AN-32 readiness and uptime, AN-35 instance comparison, AN-41 shared store, AN-42 process resources, AN-39 ACME certificates. Verified with two instances on one database and a shared store outage. New: SharedStoreMicroseconds, WebSocketTunnelsOpened, GcCollections, ThreadPoolThreads; live route other-instance state fixed. Gaps: TlsHandshakes cannot be wired on Watson 8.0.1 (AD19); HTTP/3 not run live; instance split per chart, not toolbar-wide.
 - 2026-12-07: Wave C HTTP breakdowns (v7-an-wave-c-http ef4989e, f302202; merged 224bb3e): AN-43, AN-49 (Hotspots), AN-46, AN-59 (Throughput), AN-51 (Protocols), AN-50 (Errors), AN-47 (Policies), AN-54 (Security). `SseEventsRelayed` counted at the SSE relay. AN-54 shows TLS against plain requests and negotiated HTTP version; handshake counts, versions, and failures are not measured (AD19), and the Security TLS tiles say so. AN-59 does not split duration by body size. Follow-up: the sketch breakdowns (host, clientIp, userAgent, credential, grpcStatus) return 0 success and error counts although `ANALYTICS.md` says they are filled.
+- 2026-12-07: Wave C ops (v7-an-wave-c-ops 76d1037): AN-48 history capture (Instances), AN-52 Management API usage (new `GET /management-history/breakdown`), AN-53 PROXY v2 usage (TCP), AN-58 DNS instance changes (Origins). History counters wired for TCP session and management history; request history write failures count as dropped; `HistoryQueueDepth` sums the three writers; `ProxyV2HeaderBytes` wired. Verified on a real server. AN-58 shows no DNS resolution latency (not recorded).
 
 - [x] AN-01 Requests by listener (total 18).
 - [x] AN-02 Requests by protocol (total 17).
@@ -690,14 +691,14 @@ Log:
 - [x] AN-46 Request and response sizes (total 12).
 - [x] AN-51 SSE streams (total 12).
 - [x] AN-47 Compression (total 12).
-- [ ] AN-48 History capture (total 12).
-- [ ] AN-52 Management API usage (total 12).
+- [x] AN-48 History capture (total 12).
+- [x] AN-52 Management API usage (total 12).
 - [ ] ~~AN-56~~ Deferred past v7.0 (AD16). AN-56 Analytics in the SDK (total 12).
-- [ ] AN-53 PROXY v2 usage (total 12).
+- [x] AN-53 PROXY v2 usage (total 12).
 - [ ] ~~AN-60~~ Deferred past v7.0 (AD16). AN-60 Service level objectives (total 11).
 - [x] AN-54 Client TLS (total 11).
 - [ ] ~~AN-57~~ Deferred past v7.0 (AD16). AN-57 Period comparison (total 11).
-- [ ] AN-58 DNS instance changes (total 11).
+- [x] AN-58 DNS instance changes (total 11).
 - [x] AN-59 Streamed large bodies (total 11).
 - [ ] ~~AN-61~~ Deferred past v7.0 (AD16). AN-61 Analytics in an MCP tool (total 8).
 - [ ] ~~AN-62~~ Deferred past v7.0 (AD16). AN-62 Capacity projections (total 8).
