@@ -1,0 +1,1740 @@
+# Switchboard Analytics
+
+Switchboard records every HTTP request and every TCP connection it relays, on every gateway listener, into small
+per-minute rollups and keeps them in four tiers, so you can look back an hour, a day, a week, or a month. The
+dashboard's **Analytics** page draws them, and the same data is available over the management REST API.
+Analytics needs no telemetry stack: a single Switchboard on SQLite with nothing else running has it.
+
+What you get:
+
+- Requests, connections, errors, and throughput per listener, protocol, endpoint, TCP endpoint, origin, and
+  instance.
+- Latency split into total time, time to first byte, time waiting on the origin, and time spent in Switchboard,
+  plus connection setup on both sides (client TLS, origin pool wait, DNS, TCP connect, origin TLS, TCP dial), each
+  with p50, p95, p99, p99.9, average, and maximum.
+- Request and response size distributions, and TCP bytes in each direction.
+- Event counters (retries, rate limiting, cache, timeouts, ejections, and more) and gauges sampled over time (open
+  connections, origin state, process resources, certificate expiry).
+- Slow requests, a TCP session history with a live table of open connections, and a history of management API
+  calls.
+
+Analytics is on by default (`Analytics.Enabled`). Client identities are captured by default
+(`Analytics.CaptureClients`), and so is the TLS server name on TCP listeners (`Listeners.Tcp[].CaptureSni`); both
+can be turned off. Request history keeps its own routes and storage and is the first tab of the Analytics page.
+
+This document is the contract for the v7.0 analytics API: field names, enum values, bounds, and errors below are
+what the server sends and accepts.
+
+---
+
+## Contents
+
+- [What is recorded](#what-is-recorded)
+- [Timings per protocol](#timings-per-protocol)
+- [Tiers, retention, and resolution](#tiers-retention-and-resolution)
+- [Percentiles and their accuracy](#percentiles-and-their-accuracy)
+- [Counters](#counters)
+- [Gauges](#gauges)
+- [Several instances](#several-instances)
+- [Privacy](#privacy)
+- [Settings](#settings)
+- [REST API](#rest-api)
+- [Analytics, Grafana, and OpenTelemetry](#analytics-grafana-and-opentelemetry)
+- [Request history, TCP session history, and management history](#request-history-tcp-session-history-and-management-history)
+- [Overhead](#overhead)
+- [Troubleshooting](#troubleshooting)
+- [Appendix: contract notes for implementers](#appendix-contract-notes-for-implementers)
+
+---
+
+## What is recorded
+
+Each HTTP request and each TCP connection produces one record. Records are not stored one by one (except slow
+requests). They are added to per-minute accumulators keyed by a **series key**, which hold counts, byte sums, and
+histograms.
+
+| Field | HTTP request | TCP connection |
+|---|---|---|
+| Instance | The Switchboard instance (`Analytics.InstanceId`) | The same |
+| Listener | `Id` of the HTTP listener | `Id` of the TCP listener |
+| Protocol | See [Protocols](#protocols) | `Tcp`, or `TcpProxyV2` when the origin is sent a PROXY v2 header |
+| Client HTTP version | `Http11`, `Http2`, or `Http3` | Not applicable (null) |
+| Endpoint | Endpoint identifier, or `(none)` when no endpoint matched | Not applicable (null) |
+| TCP endpoint | Not applicable (null) | TCP endpoint identifier, or `(none)` when the listener has none |
+| Origin | Origin identifier (a DNS instance rolls up to its origin), or `(none)` when no origin was reached | The same |
+| Origin protocol | `Http11`, `Http2`, or `Http3` as negotiated; null when no origin was reached | Not applicable (null) |
+| Status class | `Success`, `ClientError`, `ServerError` | From the close reason (see [TCP close reasons](#tcp-close-reasons-and-outcomes)) |
+| Status code | The HTTP status sent to the client | Not applicable (null) |
+| Response source | See [Response source](#response-source) | Not applicable (null) |
+| Close reason, outcome | Not applicable (null) | See [TCP close reasons](#tcp-close-reasons-and-outcomes) |
+| Timings | Start, first byte, end, origin time | Accept, origin connected, close |
+| Bytes | Request body bytes in, response body bytes out | Bytes client to origin (in), origin to client (out) |
+
+The series key is (instance, listener, protocol, client HTTP version, endpoint, TCP endpoint, origin, origin
+protocol, status class, status code, response source, close reason). Each accumulator holds counts by status
+class, byte sums, histograms of total time, first-byte time, origin time, gateway overhead, request size, and
+response size, and the exact peak and connection-seconds of concurrent requests or connections (see
+[`metric=concurrency`](#get-analyticsseries)). Connection setup histograms are kept in their own accumulators,
+keyed as [Connection setup](#connection-setup) says.
+
+When a dimension does not apply to a record (an endpoint on a TCP connection, a close reason on an HTTP request),
+the record is grouped under `(none)` when you group by that dimension. Filter by protocol to keep HTTP and TCP
+apart.
+
+### Protocols
+
+`Protocol` values are wire protocols. The application behind them (REST, S3, RESP, MCP) is told apart by listener
+and endpoint.
+
+| Value | How it is recognized |
+|---|---|
+| `Http11` | An HTTP/1.1 (or HTTP/1.0) request that is none of the kinds below |
+| `Http2` | An HTTP/2 request that is none of the kinds below |
+| `Http3` | An HTTP/3 request that is none of the kinds below |
+| `WebSocket` | A request upgraded to a WebSocket tunnel. One record when the tunnel closes, with its duration and bytes |
+| `Sse` | A response with `Content-Type: text/event-stream`. One record when the stream ends |
+| `Grpc` | A request with `Content-Type: application/grpc` or `application/grpc+*` |
+| `Tcp` | A TCP listener connection relayed without a PROXY header |
+| `TcpProxyV2` | A TCP listener connection whose origin was sent a PROXY protocol v2 header |
+
+The client HTTP version is a dimension of its own (`clientHttpVersion`), so `Grpc` over HTTP/2 and HTTP/3 can be
+told apart.
+
+### Status classes
+
+| Class | HTTP | TCP |
+|---|---|---|
+| `Success` | Status below 400 | Close reasons `ClientFin`, `OriginFin`, `Drained`, `ShutDown` |
+| `ClientError` | 400 to 499 | `ClientRst`, `IdleTimeout`, `LifetimeExceeded`, `RejectedLimit`, `RejectedFilter`, `NoEndpoint` |
+| `ServerError` | 500 and up | `OriginRst`, `ConnectRefused`, `ConnectTimeout`, `DnsError`, `NoHealthyOrigin` |
+
+`ErrorRate` everywhere is `(ClientErrorCount + ServerErrorCount) / Count`, a fraction from 0 to 1 (0 when `Count`
+is 0). A gRPC call's status class follows its HTTP status; its `grpc-status` is counted separately (`groupBy=grpcStatus`).
+
+### Response source
+
+`Source` tells a response the origin sent from one Switchboard generated. It is null for TCP records.
+
+| Value | Meaning |
+|---|---|
+| `Origin` | The origin's response, relayed (including a failed attempt's status when no retry succeeded) |
+| `Cache` | Served from the response cache (a hit, a stale hit, or `only-if-cached` 504) |
+| `NoRoute` | No endpoint matched (400) |
+| `IpFilter` | Refused by the endpoint IP filter (403) |
+| `Maintenance` | The endpoint is in maintenance |
+| `Blocked` | `BlockHttp10` (505) or a WebSocket upgrade over HTTP/2 (400) |
+| `Cors` | A CORS rejection |
+| `AuthFailed` | Built-in or callback authentication failed (401) |
+| `RateLimited` | The endpoint rate limit or the origin concurrency threshold (429) |
+| `TooLarge` | The request body exceeded `MaxRequestBodySize` (413) |
+| `Timeout` | Switchboard answered 504 after a connect or response headers timeout |
+| `NoOrigin` | Switchboard answered 502 or 503 because no origin was available or every attempt failed |
+
+### TCP close reasons and outcomes
+
+Every TCP connection ends with one `CloseReason`, which maps to one `Outcome` group. The same values are used by the
+rollups, the [TCP session history](#tcp-sessions), the slow request store, and telemetry.
+
+| `CloseReason` | Meaning | `Outcome` |
+|---|---|---|
+| `ClientFin` | The client closed first, cleanly | `Clean` |
+| `OriginFin` | The origin closed first, cleanly | `Clean` |
+| `ClientRst` | The client reset the connection | `ResetOrTimeout` |
+| `OriginRst` | The origin reset the connection | `ResetOrTimeout` |
+| `IdleTimeout` | No bytes either way for `IdleTimeoutMs` | `ResetOrTimeout` |
+| `LifetimeExceeded` | Open longer than `MaxConnectionLifetimeMs` | `ResetOrTimeout` |
+| `ConnectRefused` | Every origin tried refused the connection | `DialFailure` |
+| `ConnectTimeout` | Every origin tried timed out (`ConnectTimeoutMs`) | `DialFailure` |
+| `DnsError` | The origin host name did not resolve | `DialFailure` |
+| `NoHealthyOrigin` | Every origin was unhealthy, ejected, or draining | `DialFailure` |
+| `RejectedLimit` | Closed at accept: the listener's `MaxConnections` was reached | `Rejected` |
+| `RejectedFilter` | Closed at accept: the TCP endpoint IP filter refused the client | `Rejected` |
+| `NoEndpoint` | Closed at accept: no TCP endpoint serves the listener | `Rejected` |
+| `Drained` | Closed after `DrainTimeoutMs` because the endpoint, origin, or listener was drained or changed | `Drained` |
+| `ShutDown` | Closed by instance shutdown | `Drained` |
+
+`Outcome` values: `Clean`, `DialFailure`, `ResetOrTimeout`, `Rejected`, `Drained`. A connection that failed over
+to a second origin and then connected is recorded once, with the origin that served it, and counted in the
+`TcpFailovers` counter.
+
+### Not recorded
+
+- Request and response bodies and headers. Analytics never stores either.
+- Management listener traffic. It has its own [management history](#management-history) and is never mixed into
+  the gateway charts.
+- Gateway paths matching `Analytics.ExcludePaths` (default empty).
+- CORS preflight `OPTIONS` requests answered by Switchboard. They are counted only in the `CorsPreflights`
+  counter. An `OPTIONS` request proxied to an origin is recorded.
+- Health checks Switchboard sends to origins. They are counted in `HealthChecks` and `HealthCheckFailures`, not as
+  traffic.
+- Cache refreshes Switchboard sends on its own (stale-while-revalidate). The client's request, served from the
+  cache, is recorded with `Source: Cache`.
+
+Every request and connection is recorded whatever the request history policy says. History policy decides which
+history rows are stored; it never affects analytics.
+
+---
+
+## Timings per protocol
+
+All timings are taken on the server with `Stopwatch.GetTimestamp()` and exclude the network between the client
+and Switchboard. A client always sees more.
+
+| Protocol | Start | First byte | End | Origin time |
+|---|---|---|---|---|
+| `Http11`, `Http2`, `Http3`, `Grpc` | Request headers parsed | Response status and headers handed to the client connection | Last body byte (and gRPC trailers) sent | From sending the request to the origin until the origin's response headers arrive (the last attempt) |
+| `Sse` | As HTTP | As HTTP (the stream opened) | The stream closed | As HTTP |
+| `WebSocket` | Upgrade request parsed | Upgrade response sent | Tunnel closed | Until the origin accepted the upgrade |
+| `Tcp`, `TcpProxyV2` | Connection accepted | Origin connected and the PROXY v2 header sent | Both directions closed | Origin connect time (the same as first byte minus the IP filter and selection) |
+
+**Gateway overhead** (latency kind `overhead`) is total time minus origin time minus the time spent sending the
+response body, for HTTP requests that reached an origin. It covers routing, policies, waiting for a pooled origin
+connection, and retries' backoff. It is not recorded for requests that never reached an origin, for WebSocket,
+SSE, or TCP.
+
+For a response served without an origin (cache hit, rejection), origin time and overhead are not recorded; first
+byte and total are.
+
+### Connection setup
+
+Connection setup is measured separately from request timings, once per new connection, never per request.
+
+| Latency kind | Measured from | To | Dimensions |
+|---|---|---|---|
+| `clientTls` | Client connection accepted | TLS handshake complete | instance, listener, `tlsVersion`, `cipherSuite` |
+| `clientFirstRequest` | Client connection accepted | First request headers parsed | instance, listener, clientHttpVersion |
+| `originPoolWait` | Request ready to send | An origin connection is available | instance, origin, originProtocol |
+| `originDns` | Lookup started | Address returned (0 for a literal address or a cached answer) | instance, origin |
+| `originConnect` | Connect started | Socket connected | instance, origin |
+| `originTls` | Socket connected | TLS handshake complete | instance, origin, originProtocol |
+| `tcpOriginConnect` | TCP client connection accepted | Origin connected and the PROXY v2 header sent | instance, listener, tcpEndpoint, origin, protocol |
+
+Origin connection phases come from the `SocketsHttpHandler` `ConnectCallback` for HTTP/1.1 and HTTP/2 origins.
+HTTP/3 opens QUIC connections with no callback, so for HTTP/3 origins only `originPoolWait` is measured;
+`originDns`, `originConnect`, and `originTls` leave those connections out and the API says so with
+`SetupMeasured: false`. New and reused origin connections are counted in `OriginConnectionsNew` and
+`OriginConnectionsReused`.
+
+### Latency kinds
+
+`latency` (series and breakdown) and `measure` (histogram) take one of:
+
+| Value | Response value | What | Applies to |
+|---|---|---|---|
+| `total` | `Total` | Start to end | Every protocol (TCP: session duration; WebSocket: tunnel duration) |
+| `ttfb` | `Ttfb` | Start to first byte | Every protocol (TCP: accept to origin connected) |
+| `origin` | `Origin` | Origin time | HTTP, gRPC, SSE, WebSocket, TCP |
+| `overhead` | `Overhead` | Gateway overhead | HTTP and gRPC requests that reached an origin |
+| `clientTls` | `ClientTls` | See [Connection setup](#connection-setup) | HTTP listeners with TLS |
+| `clientFirstRequest` | `ClientFirstRequest` | | HTTP listeners |
+| `originPoolWait` | `OriginPoolWait` | | HTTP origins |
+| `originDns` | `OriginDns` | | HTTP origins (not HTTP/3) |
+| `originConnect` | `OriginConnect` | | HTTP origins (not HTTP/3) |
+| `originTls` | `OriginTls` | | HTTPS origins (not HTTP/3) |
+| `tcpOriginConnect` | `TcpOriginConnect` | | TCP endpoints |
+
+The first four are **request kinds**: they take every filter and `groupBy`. The rest are **setup kinds**: filters
+and `groupBy` are limited to the dimensions in the [Connection setup](#connection-setup) table (anything else is
+`400`), and the request counting fields of a response are 0; `Latency.Count` is the number of setups measured.
+
+---
+
+## Tiers, retention, and resolution
+
+A flusher drains the recorder every `Analytics.FlushIntervalSeconds` (default 15) and adds what it drained to the
+open bucket of all four tiers in one database transaction, so a minute bucket and the hour bucket that contains it
+never disagree.
+
+| Tier (`Resolution`) | `BucketMinutes` | Serves | Points per range | Default retention | Setting |
+|---|---|---|---|---|---|
+| `Minute` | 1 | `range=hour`, custom windows of 6 hours or less | 60 | 26 hours | `Analytics.MinuteRetentionHours` (1 to 168) |
+| `QuarterHour` | 15 | `range=day` | 96 | 8 days | `Analytics.QuarterHourRetentionDays` (1 to 90) |
+| `Hour` | 60 | `range=week` | 168 | 35 days | `Analytics.HourRetentionDays` (1 to 400) |
+| `SixHour` | 360 | `range=month`, longer custom windows | 120 | 90 days | `Analytics.SixHourRetentionDays` (1 to 3650) |
+
+- **Buckets are aligned to UTC.** A six-hour bucket starts at 00:00, 06:00, 12:00, or 18:00 UTC. A `range` ends
+  with the bucket that contains now, which is open. `FromUtc` and `ToUtc` in a response are the aligned bounds
+  (`ToUtc` is the end of the last bucket).
+- **A custom window** (`fromUtc` and `toUtc`) gets the smallest of 1, 15, 60, or 360 minutes that gives at most
+  360 points, raised to the next tier when the window starts before the finer tier's retention. `fromUtc` is
+  aligned down and `toUtc` up to that bucket. `bucketMinutes` overrides the choice; a window and bucket that would
+  return more than 1000 points are refused with `400`.
+- **Every bucket is present.** An empty bucket comes back as zeros (latency `null`), so a chart needs no gap
+  filling. The last bucket carries `Open: true` while it is still filling.
+- **`Partial: true`** means some data may be missing: an instance listed as alive has not flushed for more than
+  two flush intervals, or the window starts before the tier's retention (`OldestBucketUtc` in the catalog).
+- **The data lags by at most one flush interval.** The open bucket is read from storage plus this instance's
+  unflushed recorder, so a request shows up on the instance that served it at once and on other instances within
+  `FlushIntervalSeconds`.
+- **A restart neither drops nor double counts.** An instance reads its own open buckets back on start.
+
+Rollups, gauge samples, and slow requests are stored in the configured database (SQLite or PostgreSQL), in the
+tables `analytics_rollups`, `analytics_setup_rollups`, `analytics_counters`, `analytics_samples`,
+`analytics_dimension_counts` (status codes, gRPC status, hosts, clients), and `analytics_slow_requests`. Histograms
+are stored as a fixed-layout binary column. A janitor deletes each tier's buckets past its retention and slow
+requests past `Analytics.SlowRequestRetentionDays`.
+
+---
+
+## Percentiles and their accuracy
+
+Every latency surface reports p50, p95, p99, p99.9, and average, plus maximum where it fits. In JSON they are one
+object, `LatencySummary`, in milliseconds:
+
+```json
+{ "Count": 9000, "P50": 4.1, "P95": 18.2, "P99": 41.0, "P999": 120.5, "Avg": 6.37, "Max": 310.2 }
+```
+
+| Field | Type | Meaning |
+|---|---|---|
+| `Count` | integer | Samples in the histogram |
+| `P50`, `P95`, `P99`, `P999` | number or null | 50th, 95th, 99th, and 99.9th percentile, ms |
+| `Avg` | number or null | Exact mean, ms |
+| `Max` | number or null | Exact maximum, ms |
+
+A whole `LatencySummary` is null when it has no samples. A field the request did not ask for (series
+`percentiles`) is null.
+
+Latency is kept as a log-linear histogram over microseconds: 16 sub-buckets per power of two, linear below 16
+microseconds, capped at 2^37 microseconds (about 38 hours). A percentile is the midpoint of the bucket it falls
+in, so it is within 3.2% of the exact value. The average and the maximum are exact: the histogram keeps an exact
+sum and maximum beside the buckets.
+
+Merging two histograms adds their buckets, so merging minutes into an hour, or instances into one view, gives the
+histogram of all the requests together. A p99 over a week is the p99 of that week's requests, not an average of
+daily p99s.
+
+Request and response sizes use power-of-two buckets from 0 to 2^40 bytes. Size percentiles (`RequestBytesP95`,
+`ResponseBytesP95`) are within a factor of two; size averages are exact.
+
+---
+
+## Counters
+
+Counters count events that are not requests. They are kept per bucket and tier like the rollups, with the
+dimensions listed (instance always), and read with `series?metric=counter&counter=<name>`. Names match
+case-insensitively in the query and come back as written here.
+
+| Counter | Dimensions | Counts |
+|---|---|---|
+| `Retries` | listener, endpoint, origin | Retry attempts (origin is the one retried against) |
+| `Failovers` | listener, endpoint, origin | Requests that moved to a lower priority tier |
+| `RetryAfterHonored` | listener, endpoint, origin | Retries delayed by an origin's `Retry-After` |
+| `RetryBudgetExhausted` | listener, endpoint | Retries refused by the retry budget |
+| `RateLimited` | listener, endpoint | Requests refused by the endpoint rate limit |
+| `RateLimitStoreFallbacks` | listener, endpoint | Shared rate limit decisions taken without the shared store |
+| `CacheHits`, `CacheMisses`, `CacheStaleHits`, `CacheRevalidations`, `CacheStores`, `CacheNotStored` | listener, endpoint | Response cache events |
+| `CacheBytesServed` | listener, endpoint | Response bytes served from the cache |
+| `CorsPreflights` | listener, endpoint | Preflights answered by Switchboard |
+| `TimeoutsConnect`, `TimeoutsFirstByte`, `TimeoutsIdle`, `TimeoutsTotal` | listener, endpoint, origin | Timeouts by kind (`Timeouts.ConnectTimeoutMs`, `ResponseHeadersTimeoutMs`, `IdleTimeoutMs`, endpoint `TimeoutMs`) |
+| `AuthFailuresApiKey`, `AuthFailuresJwt`, `AuthFailuresCallback` | listener, endpoint | Authentication failures by scheme |
+| `ManagementLogins`, `ManagementLoginFailures` | | `POST /login` results |
+| `Ejections`, `EarlyReturns`, `BackoffDoublings` | origin | Passive ejection events |
+| `HealthChecks`, `HealthCheckFailures` | origin | Active health checks |
+| `AffinityHits`, `AffinityMisses`, `AffinityCookiePins`, `AffinityPinsMovedByDrain` | listener, endpoint, origin | Affinity events |
+| `OriginConnectionsNew`, `OriginConnectionsReused` | origin | Requests that opened a new origin connection, or reused one |
+| `Http3Downgrades`, `ProtocolFallbacks` | origin | Origin protocol downgrades and fallbacks |
+| `SharedStoreOperations`, `SharedStoreFailures` | | Shared state store calls |
+| `ResponsesCompressed`, `CompressionBytesSaved`, `RequestsDecompressed` | listener, endpoint | Compression |
+| `HistoryWritten`, `HistorySampledOut`, `HistoryDisabled`, `HistoryDropped` | listener, endpoint, tcpEndpoint | Request history and TCP session history rows by outcome |
+| `ProxyV2HeaderBytes` | listener, tcpEndpoint, origin | Bytes of PROXY v2 headers sent |
+| `TcpFailovers` | listener, tcpEndpoint, origin | TCP connections that moved to another origin after a dial failure (origin is the one that failed) |
+| `TlsHandshakes`, `TlsHandshakeFailures`, `MutualTlsFailures` | listener | Client TLS handshakes |
+| `DnsAddressesAdded`, `DnsAddressesRemoved`, `DnsResolutionFailures` | origin | DNS expansion changes |
+| `LargeRequestBodies`, `LargeResponseBodies` | listener, endpoint | Bodies of at least `Analytics.LargeBodyThresholdBytes` |
+| `SseEventsRelayed` | listener, endpoint | SSE events relayed (counted on blank-line event terminators; the bytes are never changed) |
+| `AcmeRenewals`, `AcmeRenewalFailures` | | Certificate orders (counted by the instance that ran them) |
+
+---
+
+## Gauges
+
+A sampler reads existing state every `Analytics.SampleIntervalSeconds` (default 60) and folds each reading into
+the open bucket of every tier as last, minimum, maximum, sum, and count. Nothing new runs on a request path.
+
+| Gauge | Dimensions | Scope | Kind | Unit |
+|---|---|---|---|---|
+| `ConnectionsOpen` | listener, protocol | Instance | Level | Count |
+| `ConnectionsPeak` | listener, protocol | Instance | Level (exact peak since the last sample, counted on connect and disconnect) | Count |
+| `ConnectionsOpened`, `ConnectionsClosed` | listener, protocol | Instance | Delta | Count |
+| `WebSocketTunnelsOpen`, `SseStreamsOpen` | listener, endpoint | Instance | Level | Count |
+| `OriginHealthy`, `OriginUnhealthy`, `OriginEjected`, `OriginDraining` | origin | Shared | Level (1 or 0) | Boolean |
+| `OriginActiveRequests`, `OriginPendingRequests`, `OriginTcpConnections` | origin | Instance | Level | Count |
+| `AffinitySessions` | origin | Shared | Level | Count |
+| `InstanceReady`, `InstanceDrained`, `InstanceShuttingDown` | | Instance | Level (1 or 0) | Boolean |
+| `InstanceUptimeSeconds` | | Instance | Level | Seconds |
+| `CertificateDaysToExpiry` | certificate | Shared | Level | Days |
+| `SharedStoreUp` | | Instance | Level (1 or 0) | Boolean |
+| `ProcessCpuPercent` | | Instance | Level | Percent |
+| `ProcessWorkingSetBytes`, `GcHeapBytes` | | Instance | Level | Bytes |
+| `GcPauseMs` | | Instance | Delta | Ms |
+| `ThreadPoolQueueLength`, `ProcessHandles`, `HistoryQueueDepth` | | Instance | Level | Count |
+
+- **Scope** `Instance`: every instance samples its own. `Shared`: one instance samples for all (the live instance
+  with the lowest `InstanceId`), so the value is never double counted.
+- **Kind** `Delta`: the reading is the change since the previous sample, so `Sum` is the total for the bucket.
+  `Level`: a reading of the current value.
+- A 0 or 1 gauge's `Average` is the share of samples in that state, which draws an origin health timeline.
+- An `Origin*` state gauge reads `OriginHealthy` 1 when the origin is healthy and none of ejected or draining;
+  exactly one of the four is 1 at each sample.
+- `certificate` is the first DNS name of a certificate Switchboard holds (ACME or a listener's PFX).
+- A point with `SampleCount: 0` had no reading in that bucket. That is a gap, not a zero, and its value fields
+  are null.
+
+---
+
+## Several instances
+
+Several Switchboard instances may share one database. Every instance writes only its own rows; a query reads every
+instance's rows and merges them, so a p99 is the p99 of every request on every instance.
+
+- `Analytics.InstanceId` names the instance. The default is the machine name and the management port
+  (`host-a:9000`), which stays the same across restarts.
+- `instance=<id>` limits a query to one instance; `groupBy=instance` splits it per instance.
+- Each windowed response lists `Instances`: every instance that contributed, with `LastFlushUtc`, `IsAlive`, and
+  `Version`. `IsAlive` is true when the instance flushed within the last two flush intervals. A dead instance's
+  data stays in the results until its buckets age out.
+- Gauges with `Shared` scope are sampled by one instance at a time (the live instance with the lowest
+  `InstanceId`). If it stops, the next takes over within two sample intervals.
+- The `live` route reports this instance read now, plus the other instances' latest samples. It makes no call to
+  other instances.
+- TCP live sessions (`/tcp-sessions/active`) are this instance's connections only.
+
+---
+
+## Privacy
+
+Analytics stores no request or response bodies and no headers.
+
+**Client identities are captured by default** (`Analytics.CaptureClients`, default `true`). They are personal
+data. They appear in two places: the client breakdowns (`groupBy=clientIp`, `userAgent`, `credential`) and the
+`ClientIp` of slow requests. Turning `CaptureClients` off stops storing them; the client breakdowns then answer
+`Applicable: false` with no rows, and new slow requests have `ClientIp: null`.
+
+- `clientIp` is the resolved client address (after trusted forwarding headers), `userAgent` the product token of
+  the `User-Agent` header (`curl` from `curl/8.4.0`), and `credential` the name of the credential or API key that
+  authenticated the request.
+- Client and host values are counted per listener and bucket with a bounded sketch that keeps 32 values; the rest
+  are counted under `(other)`.
+
+**Slow requests store the request path** (without the query string), the same as request history does.
+
+**TCP session history stores client and origin addresses**, and the TLS server name (SNI) when
+`Listeners.Tcp[].CaptureSni` is on (default `true`). SNI is read from the client's TLS ClientHello without
+terminating TLS. Turn it off per TCP listener when the server name is sensitive, or for protocols where the
+origin speaks first (see [Settings](#settings)).
+
+**Management history** stores who called the management API (user or credential name), from where, and what,
+never request bodies unless `ManagementHistory.CaptureWriteRequestBodies` is on, and never `Authorization`,
+cookies, passwords, or tokens.
+
+`DELETE /_sb/v1.0/analytics?confirm=true` removes everything analytics has stored, including client values.
+`POST /tcp-sessions/cleanup` and the retention settings remove TCP sessions.
+
+---
+
+## Settings
+
+Settings are in the `Analytics`, `ManagementHistory`, and `TcpSessionHistory` blocks of `sb.json`, plus
+`CaptureSni` on each TCP listener. `GET /settings` returns the three blocks; `PUT /settings` changes them (send
+back the object from `GET /settings` with your edits, as for every other block). Settings marked "Restart" are
+listed in `restartRequiredSettings`, the rest in `runtimeEditableSettings`. Out-of-range numbers are clamped into
+range, as for the other Switchboard settings.
+
+### `Analytics`
+
+| Setting | Type | Default | Range | Applies |
+|---|---|---|---|---|
+| `Enabled` | boolean | `true` | | At once. Off, recording is one volatile read and a return; the routes keep answering from what is stored and the catalog reports `Enabled: false` |
+| `InstanceId` | string | null (machine name and management port, `host-a:9000`) | 1 to 64 characters: letters, digits, `.`, `-`, `_`, `:` | Restart |
+| `FlushIntervalSeconds` | integer | `15` | 5 to 60 | At once |
+| `SampleIntervalSeconds` | integer | `60` | 10 to 3600 | At once |
+| `MinuteRetentionHours` | integer | `26` | 1 to 168 | Next prune |
+| `QuarterHourRetentionDays` | integer | `8` | 1 to 90 | Next prune |
+| `HourRetentionDays` | integer | `35` | 1 to 400 | Next prune |
+| `SixHourRetentionDays` | integer | `90` | 1 to 3650 | Next prune |
+| `MaxSeries` | integer | `2000` | 100 to 100000 | New series only. Past it, new series fold into `(other)` per dimension; the catalog reports how many did |
+| `RecorderStripes` | integer | `0` (one per core, at most 8) | 0, or 1 to 64 rounded up to a power of two | Restart |
+| `ExcludePaths` | string[] | `[]` | At most 64 globs (`*` matches any characters), matched case-insensitively against the gateway request path without the query | At once |
+| `SlowRequestThresholdMs` | integer | `1000` | 1 to 600000 | At once |
+| `SlowRequestMaxPerMinute` | integer | `60` | 0 to 10000 per instance (0 turns slow requests off) | At once |
+| `SlowRequestRetentionDays` | integer | `7` | 1 to 90 | Next prune |
+| `CaptureClients` | boolean | `true` | | At once |
+| `LargeBodyThresholdBytes` | integer (int64) | `104857600` (100 MiB) | 1048576 to 1099511627776 | At once |
+
+### `ManagementHistory`
+
+| Setting | Type | Default | Range | Applies |
+|---|---|---|---|---|
+| `Enabled` | boolean | `true` | | At once |
+| `RetentionDays` | integer | `30` | 0 to 3650 (0 keeps rows until deleted) | Next prune |
+| `ExcludePaths` | string[] | `["/_sb/v1.0/analytics*", "/_sb/v1.0/management-history*", "/_sb/health", "/_sb/ready"]` | At most 64 globs, matched against the management request path; the defaults follow `Management.BasePath` | At once |
+| `CaptureWriteRequestBodies` | boolean | `false` | | At once. On, `POST`, `PUT`, and `DELETE` request bodies are stored with secrets masked as `"********"` (the same masking `GET /settings` uses); bodies of `/login`, `/me/password`, `/users/{id}/password`, and credential routes are never stored |
+| `MaxRequestBodySize` | integer | `65536` | 0 to 1048576 bytes; a larger body is not stored | At once |
+
+### `TcpSessionHistory`
+
+| Setting | Type | Default | Range | Applies |
+|---|---|---|---|---|
+| `Enabled` | boolean | `true` | | At once. Off, no session rows are written whatever the TCP history policies say; the live table still works |
+| `RetentionDays` | integer | `7` | 0 to 3650 (0 keeps rows until deleted) | Next prune |
+
+Which TCP connections get a row is decided by the TCP history policy (`TcpEndpoints[].History`, then
+`Listeners.Tcp[].History`, then record every connection): `Enabled`, `SampleRate` (one roll per connection, shared
+with the open and close log lines), and `AlwaysRecordErrors` (any outcome other than `Clean` is kept). Rows are
+written in batches by a background writer with the request history batch settings (`RequestHistory.BatchSize`,
+`BatchMaxWaitMs`, `QueueCapacity`); a full queue drops the row.
+
+### `Listeners.Tcp[].CaptureSni`
+
+| Setting | Type | Default | Applies |
+|---|---|---|---|
+| `CaptureSni` | boolean | `true` | Restart (like every `Listeners` change) |
+
+On, the listener peeks the first TLS record of each connection, at most 16389 bytes and for at most 250 ms after
+accept, reads the server name, and relays the peeked bytes unchanged. A connection that is not TLS, or whose first
+bytes do not arrive within 250 ms, relays as usual with `SniHostname: null`. Turn it off on listeners whose
+protocol has the server speak first (MySQL, SMTP, FTP), where every connection would otherwise wait the full
+250 ms.
+
+```json
+{
+  "Analytics": { "Enabled": true, "CaptureClients": false, "SlowRequestThresholdMs": 500 },
+  "ManagementHistory": { "RetentionDays": 90 },
+  "TcpSessionHistory": { "RetentionDays": 14 },
+  "Listeners": { "Tcp": [ { "Id": "mysql", "Port": 3306, "CaptureSni": false } ] }
+}
+```
+
+---
+
+## REST API
+
+Every route is on the management listener under the base path (`/_sb/v1.0`), requires authentication, and appears
+in the OpenAPI document under the **Analytics** tag.
+
+| Route | Returns | Credential |
+|---|---|---|
+| `GET /analytics/series` | A time series of requests, errors, bytes, latency, concurrency, or a counter | Any |
+| `GET /analytics/breakdown` | Totals per group | Any |
+| `GET /analytics/histogram` | A latency or size distribution | Any |
+| `GET /analytics/gauges` | Sampled gauges over time | Any |
+| `GET /analytics/catalog` | What analytics holds, and its settings | Any |
+| `GET /analytics/live` | This instance now, and the other instances' latest samples | Any |
+| `GET /analytics/slow-requests`, `POST /analytics/slow-requests/enumerate` | Slow requests and connections, paged | Any |
+| `DELETE /analytics?confirm=true` | Clears analytics | Write access |
+| `GET /management-history`, `POST /management-history/enumerate` | Management API calls, paged | Administrator |
+| `GET /management-history/{id}` | One management API call | Administrator |
+| `GET /management-history/stats` | All-time counts | Administrator |
+| `GET /management-history/timeseries` | Bucketed activity | Administrator |
+| `GET /tcp-sessions`, `POST /tcp-sessions/enumerate` | Closed TCP sessions, paged | Any |
+| `GET /tcp-sessions/{id}` | One TCP session | Any |
+| `GET /tcp-sessions/stats` | All-time counts | Any |
+| `GET /tcp-sessions/timeseries` | Bucketed activity | Any |
+| `POST /tcp-sessions/cleanup` | Deletes old sessions | Write access |
+| `GET /tcp-sessions/active`, `POST /tcp-sessions/active/enumerate` | TCP connections open on this instance, paged | Any |
+
+"Any" means any accepted credential, read-only included. "Write access" refuses a read-only credential with
+`403`. "Administrator" is the admin token, or a session or credential of a user with `IsAdmin` that is not
+read-only; anyone else gets `403`.
+
+**JSON casing.** The `/analytics/*` routes and the session and management history records are **PascalCase**, like
+the resource models. The `stats`, `timeseries`, and `cleanup` routes of `/tcp-sessions` and `/management-history`
+are **camelCase**, like `/history/stats`, `/history/timeseries`, and `/history/cleanup`. Query parameter names are
+camelCase. Query parameter values (`range=hour`, `groupBy=tcpEndpoint`, `protocol=Http2`) match
+case-insensitively; the server always answers with the spelling in this document.
+
+### Common parameters
+
+The windowed routes (`series`, `breakdown`, `histogram`, `gauges`, `catalog`) take these:
+
+| Parameter | Type | Default | Values and bounds | Notes |
+|---|---|---|---|---|
+| `range` | string | `day` | `hour`, `day`, `week`, `month` | Picks the tier. Not allowed with `fromUtc` or `toUtc` |
+| `fromUtc` | ISO 8601 | | Within the coarsest tier's retention | Custom window start; requires `toUtc` |
+| `toUtc` | ISO 8601 | | Later than `fromUtc`, at most one bucket past now | Custom window end; requires `fromUtc` |
+| `bucketMinutes` | integer | Chosen by the window | `1`, `15`, `60`, `360` | Must be servable by the tier's retention; at most 1000 points |
+| `instance` | string list | all | Instance ids | Comma-separated, exact |
+| `listener` | string list | all | Listener ids | Comma-separated, case-insensitive |
+| `protocol` | string list | all | [Protocols](#protocols) | Comma-separated |
+| `clientHttpVersion` | string list | all | `Http11`, `Http2`, `Http3` | Comma-separated |
+| `endpoint` | string list | all | Endpoint identifiers, `(none)` | Comma-separated, exact |
+| `tcpEndpoint` | string list | all | TCP endpoint identifiers, `(none)` | Comma-separated, exact |
+| `origin` | string list | all | Origin identifiers, `(none)` | Comma-separated, exact. A DNS instance's name (`api@10.0.0.7`) is `400`; use the origin |
+| `originProtocol` | string list | all | `Http11`, `Http2`, `Http3` | Comma-separated |
+| `statusClass` | string list | all | `Success`, `ClientError`, `ServerError` | Comma-separated |
+| `source` | string list | all | [Response source](#response-source) values | Comma-separated. Matches HTTP records only |
+| `closeReason` | string list | all | [Close reasons](#tcp-close-reasons-and-outcomes) | Comma-separated. Matches TCP records only |
+| `outcome` | string list | all | `Clean`, `DialFailure`, `ResetOrTimeout`, `Rejected`, `Drained` | Comma-separated. Matches TCP records only |
+| `excludeStatus` | integer list | none | Status codes 400 to 599 | Comma-separated. Left out before aggregation, so charts and totals agree (`excludeStatus=404`) |
+
+Filters on different parameters combine with AND; values within one parameter combine with OR. Identifiers that do
+not exist (any more) are accepted and simply match nothing, so a deleted endpoint's history stays readable.
+
+`groupBy` takes one dimension. Its values, and the routes that take each:
+
+| `groupBy` | Response `GroupBy` | series | breakdown | gauges | Notes |
+|---|---|---|---|---|---|
+| `none` | `None` | yes | | yes | One series (series and gauges default) |
+| `instance` | `Instance` | yes | yes | yes | |
+| `listener` | `Listener` | yes | yes | yes | |
+| `protocol` | `Protocol` | yes | yes | yes | |
+| `clientHttpVersion` | `ClientHttpVersion` | yes | yes | | |
+| `endpoint` | `Endpoint` | yes | yes (default) | yes | |
+| `tcpEndpoint` | `TcpEndpoint` | yes | yes | | |
+| `origin` | `Origin` | yes | yes | yes | |
+| `originProtocol` | `OriginProtocol` | yes | yes | | |
+| `statusClass` | `StatusClass` | yes | yes | | |
+| `statusCode` | `StatusCode` | yes | yes | | HTTP records; TCP under `(none)` |
+| `source` | `Source` | yes | yes | | |
+| `closeReason` | `CloseReason` | yes | yes | | |
+| `outcome` | `Outcome` | yes | yes | | |
+| `tlsVersion` | `TlsVersion` | yes | yes | | `latency=clientTls` only. Values `Tls12`, `Tls13` |
+| `cipherSuite` | `CipherSuite` | | yes | | `latency=clientTls` only. IANA names (`TLS_AES_128_GCM_SHA256`) |
+| `certificate` | `Certificate` | | | yes | `CertificateDaysToExpiry` only |
+| `grpcStatus` | `GrpcStatus` | | yes | | Counts only. Values `OK`, `CANCELLED`, ... `UNAUTHENTICATED` |
+| `host` | `Host` | | yes | | Counts only, estimated. The `Host` header (or `:authority`) without the port |
+| `clientIp` | `ClientIp` | | yes | | Counts only, estimated; needs `CaptureClients` |
+| `userAgent` | `UserAgent` | | yes | | Counts only, estimated; needs `CaptureClients` |
+| `credential` | `Credential` | | yes | | Counts only, estimated; needs `CaptureClients` |
+
+`top` (integer, 1 to 50; default 8 for series, 20 for breakdown, 10 for gauges) caps the groups. Series and
+breakdown groups past `top`, ranked as the route says, merge into one group named `(other)` (with `Other: true`),
+so groups always add up to the total. Gauge series past `top` are dropped instead (levels cannot be summed), and
+`GroupCount` gives the full number.
+
+### Window fields
+
+Every response from `series`, `breakdown`, `histogram`, `gauges`, and `catalog` starts with:
+
+```json
+{
+  "FromUtc": "2026-12-06T11:15:00.0000000Z",
+  "ToUtc": "2026-12-07T11:15:00.0000000Z",
+  "BucketSeconds": 900,
+  "BucketMinutes": 15,
+  "Resolution": "QuarterHour",
+  "Partial": false,
+  "Instances": [
+    { "InstanceId": "sb-a:9000", "LastFlushUtc": "2026-12-07T11:00:45.0000000Z", "IsAlive": true, "Version": "7.0.0" }
+  ]
+}
+```
+
+| Field | Type | Meaning |
+|---|---|---|
+| `FromUtc`, `ToUtc` | datetime | Aligned window bounds |
+| `BucketSeconds`, `BucketMinutes` | integer | Bucket width |
+| `Resolution` | string | `Minute`, `QuarterHour`, `Hour`, `SixHour` |
+| `Partial` | boolean | Some data may be missing (see [Tiers](#tiers-retention-and-resolution)) |
+| `Instances` | array | Every instance with rows in the window, by `InstanceId`, at most 100 |
+| `Instances[].InstanceId` | string | Instance id |
+| `Instances[].LastFlushUtc` | datetime or null | Newest flush by that instance |
+| `Instances[].IsAlive` | boolean | Flushed within the last two flush intervals |
+| `Instances[].Version` | string | Switchboard version at its last flush |
+
+### `GET /analytics/series`
+
+A time series over the window, optionally split into groups.
+
+| Parameter | Type | Default | Values and bounds |
+|---|---|---|---|
+| Common parameters | | | See above |
+| `metric` | string | `requests` | `requests`, `errors`, `bytesIn`, `bytesOut`, `latency`, `concurrency`, `counter` |
+| `latency` | string | `total` | A [latency kind](#latency-kinds); used with `metric=latency` |
+| `percentiles` | string list | `p50,p95,p99,p999,avg` | Any of `p50`, `p95`, `p99`, `p999`, `avg`, `max`, comma-separated; used with `metric=latency` |
+| `counter` | string | | One [counter](#counters) name; required with `metric=counter`, otherwise `400` |
+| `groupBy` | string | `none` | See the table above |
+| `top` | integer | `8` | 1 to 50 |
+
+`metric` decides what the groups are ranked by for `top` (request count, error count, bytes in, bytes out,
+request count for `latency` and `concurrency`, counter total) and which optional fields are filled. Every point
+always carries the count and byte fields.
+
+- `concurrency`: in-flight HTTP requests (a WebSocket tunnel or SSE stream counts while open) and open TCP
+  connections. `PeakConcurrent` is exact (counted on start and end); `AverageConcurrent` is request-seconds or
+  connection-seconds divided by the bucket length.
+- `counter`: `groupBy` and filters are limited to the counter's dimensions (`400` otherwise).
+
+```bash
+# Requests per listener over the last hour
+curl -H "Authorization: Bearer sbadmin" \
+  'http://localhost:9000/_sb/v1.0/analytics/series?metric=requests&range=hour&groupBy=listener'
+
+# p50 to p99.9 time to first byte for one endpoint over the last week, with the maximum
+curl -H "Authorization: Bearer sbadmin" \
+  'http://localhost:9000/_sb/v1.0/analytics/series?metric=latency&latency=ttfb&percentiles=p50,p95,p99,p999,avg,max&range=week&endpoint=orders-api'
+
+# TCP connections by outcome
+curl -H "Authorization: Bearer sbadmin" \
+  'http://localhost:9000/_sb/v1.0/analytics/series?metric=requests&protocol=Tcp,TcpProxyV2&groupBy=outcome&range=day'
+
+# Retries per endpoint
+curl -H "Authorization: Bearer sbadmin" \
+  'http://localhost:9000/_sb/v1.0/analytics/series?metric=counter&counter=Retries&groupBy=endpoint&range=day'
+```
+
+```json
+{
+  "FromUtc": "2026-12-07T10:16:00.0000000Z",
+  "ToUtc": "2026-12-07T11:16:00.0000000Z",
+  "BucketSeconds": 60,
+  "BucketMinutes": 1,
+  "Resolution": "Minute",
+  "Partial": false,
+  "Instances": [ { "InstanceId": "sb-a:9000", "LastFlushUtc": "2026-12-07T11:15:45.0000000Z", "IsAlive": true, "Version": "7.0.0" } ],
+  "Metric": "Latency",
+  "Latency": "Ttfb",
+  "Percentiles": [ "P50", "P95", "P99", "P999", "Avg" ],
+  "Counter": null,
+  "GroupBy": "Listener",
+  "Top": 8,
+  "GroupCount": 2,
+  "Totals": {
+    "Count": 120400,
+    "SuccessCount": 119800,
+    "ClientErrorCount": 450,
+    "ServerErrorCount": 150,
+    "ErrorRate": 0.00498,
+    "PeakRequestsPerSecond": 41.5,
+    "PeakBucketStartUtc": "2026-12-07T10:58:00.0000000Z",
+    "BytesIn": 1048576,
+    "BytesOut": 838860800,
+    "Latency": { "Count": 120400, "P50": 3.1, "P95": 11.8, "P99": 24.0, "P999": 98.0, "Avg": 4.42, "Max": null },
+    "PeakConcurrent": null,
+    "AverageConcurrent": null,
+    "CounterValue": null
+  },
+  "Series": [
+    {
+      "Name": "s3",
+      "Dimension": "Listener",
+      "Value": "s3",
+      "Other": false,
+      "SetupMeasured": true,
+      "Points": [
+        {
+          "BucketStartUtc": "2026-12-07T11:15:00.0000000Z",
+          "Open": true,
+          "Count": 2400,
+          "SuccessCount": 2390,
+          "ClientErrorCount": 10,
+          "ServerErrorCount": 0,
+          "ErrorRate": 0.00417,
+          "RequestsPerSecond": 40.0,
+          "BytesIn": 40960,
+          "BytesOut": 16384000,
+          "BytesInPerSecond": 682.67,
+          "BytesOutPerSecond": 273066.67,
+          "Latency": { "Count": 2400, "P50": 2.9, "P95": 10.2, "P99": 21.7, "P999": 80.1, "Avg": 4.01, "Max": null },
+          "PeakConcurrent": null,
+          "AverageConcurrent": null,
+          "CounterValue": null,
+          "CounterPerSecond": null
+        }
+      ]
+    }
+  ]
+}
+```
+
+| Field | Type | Meaning |
+|---|---|---|
+| `Metric` | string | `Requests`, `Errors`, `BytesIn`, `BytesOut`, `Latency`, `Concurrency`, `Counter` |
+| `Latency` | string or null | The latency kind's response value with `metric=latency`, otherwise null |
+| `Percentiles` | string[] or null | The percentile fields filled, from `P50`, `P95`, `P99`, `P999`, `Avg`, `Max`, with `metric=latency` |
+| `Counter` | string or null | The counter name with `metric=counter` |
+| `GroupBy`, `Top` | string, integer | As requested |
+| `GroupCount` | integer | Distinct groups in the window before `top` folded any into `(other)` |
+| `Totals` | object | The whole window, all groups |
+| `Totals.PeakRequestsPerSecond`, `PeakBucketStartUtc` | number, datetime or null | The busiest bucket |
+| `Totals.Latency` | LatencySummary or null | With `metric=latency` |
+| `Totals.PeakConcurrent`, `AverageConcurrent` | integer, number, or null | With `metric=concurrency` |
+| `Totals.CounterValue` | integer or null | With `metric=counter` |
+| `Series[].Name` | string | Display name: the group value, `(none)`, `(other)`, or `All` with `groupBy=none` |
+| `Series[].Dimension` | string or null | Same as `GroupBy`; null with `groupBy=none` |
+| `Series[].Value` | string or null | The group's value as text; null with `groupBy=none` and for `(other)` |
+| `Series[].Other` | boolean | This is the `(other)` group |
+| `Series[].SetupMeasured` | boolean | False when HTTP/3 origin connections were left out of a setup kind (`originDns`, `originConnect`, `originTls`); true otherwise |
+| `Points[]` | array | One per bucket, oldest first, every bucket present |
+| `Points[].Open` | boolean | The bucket is still filling |
+| `Points[].Count`, `SuccessCount`, `ClientErrorCount`, `ServerErrorCount` | integer | Requests or connections ended in the bucket (0 for setup kinds and counters) |
+| `Points[].ErrorRate` | number | 0 to 1 |
+| `Points[].RequestsPerSecond` | number | `Count` / `BucketSeconds` (the open bucket divides by the seconds elapsed) |
+| `Points[].BytesIn`, `BytesOut` | integer | Request body bytes, response body bytes (TCP: client to origin, origin to client) |
+| `Points[].BytesInPerSecond`, `BytesOutPerSecond` | number | Per second, like `RequestsPerSecond` |
+| `Points[].Latency` | LatencySummary or null | With `metric=latency`; null when the bucket has no samples |
+| `Points[].PeakConcurrent`, `AverageConcurrent` | integer, number, or null | With `metric=concurrency` |
+| `Points[].CounterValue`, `CounterPerSecond` | integer, number, or null | With `metric=counter` |
+
+### `GET /analytics/breakdown`
+
+Totals per group over the window, one row per value.
+
+| Parameter | Type | Default | Values and bounds |
+|---|---|---|---|
+| Common parameters | | | See above |
+| `groupBy` | string | `endpoint` | See the table above (not `none`) |
+| `orderBy` | string | `count` | `count`, `errors`, `errorRate`, `bytes`, `bytesIn`, `bytesOut`, `p50`, `p95`, `p99`, `p999`, `avg`, `max`, `value` |
+| `latency` | string | `total` | A [latency kind](#latency-kinds): the kind `Latency` holds and percentile ordering uses |
+| `top` | integer | `20` | 1 to 50 |
+
+Rows are sorted by `orderBy`, descending (ascending for `value`, which sorts by the group value, ordinal), and
+`top` is applied in that order: rows past it merge into one `(other)` row, always last, so `SharePercent` adds up
+to 100. The percentile orderings use the `latency` kind.
+
+```bash
+# The slowest endpoints of the day by p99 time to first byte
+curl -H "Authorization: Bearer sbadmin" \
+  'http://localhost:9000/_sb/v1.0/analytics/breakdown?groupBy=endpoint&orderBy=p99&latency=ttfb&range=day'
+
+# Origin load distribution within one TCP endpoint
+curl -H "Authorization: Bearer sbadmin" \
+  'http://localhost:9000/_sb/v1.0/analytics/breakdown?groupBy=origin&tcpEndpoint=resp&range=hour'
+```
+
+```json
+{
+  "FromUtc": "2026-12-06T11:15:00.0000000Z",
+  "ToUtc": "2026-12-07T11:15:00.0000000Z",
+  "BucketSeconds": 900,
+  "BucketMinutes": 15,
+  "Resolution": "QuarterHour",
+  "Partial": false,
+  "Instances": [ { "InstanceId": "sb-a:9000", "LastFlushUtc": "2026-12-07T11:00:45.0000000Z", "IsAlive": true, "Version": "7.0.0" } ],
+  "GroupBy": "Endpoint",
+  "OrderBy": "P99",
+  "Latency": "Ttfb",
+  "Top": 20,
+  "Applicable": true,
+  "Estimated": false,
+  "TotalCount": 120400,
+  "GroupCount": 7,
+  "Rows": [
+    {
+      "Value": "orders-api",
+      "Other": false,
+      "Count": 80000,
+      "SharePercent": 66.45,
+      "SuccessCount": 79600,
+      "ClientErrorCount": 300,
+      "ServerErrorCount": 100,
+      "ErrorRate": 0.005,
+      "BytesIn": 1200000,
+      "BytesOut": 90000000,
+      "RequestBytesAvg": 15.0,
+      "RequestBytesP95": 64,
+      "ResponseBytesAvg": 1125.0,
+      "ResponseBytesP95": 2048,
+      "Total": { "Count": 80000, "P50": 4.0, "P95": 15.1, "P99": 30.2, "P999": 101.0, "Avg": 5.6, "Max": 410.0 },
+      "Ttfb": { "Count": 80000, "P50": 3.2, "P95": 12.0, "P99": 25.3, "P999": 95.0, "Avg": 4.4, "Max": 400.1 },
+      "Origin": { "Count": 79200, "P50": 2.9, "P95": 11.0, "P99": 24.1, "P999": 90.0, "Avg": 4.0, "Max": 399.0 },
+      "Latency": { "Count": 80000, "P50": 3.2, "P95": 12.0, "P99": 25.3, "P999": 95.0, "Avg": 4.4, "Max": 400.1 },
+      "SetupMeasured": true
+    }
+  ]
+}
+```
+
+| Field | Type | Meaning |
+|---|---|---|
+| `GroupBy`, `Latency`, `Top` | string, string, integer | As requested |
+| `OrderBy` | string | `Count`, `Errors`, `ErrorRate`, `Bytes`, `BytesIn`, `BytesOut`, `P50`, `P95`, `P99`, `P999`, `Avg`, `Max`, `Value` |
+| `Applicable` | boolean | False for `clientIp`, `userAgent`, and `credential` while `CaptureClients` is off (no rows then) |
+| `Estimated` | boolean | True for `host`, `clientIp`, `userAgent`, `credential` (sketch counts) |
+| `TotalCount` | integer | Requests or connections in the window matching the filters |
+| `GroupCount` | integer | Distinct groups before `(other)` |
+| `Rows[].Value` | string or null | The group value; null for `(other)` |
+| `Rows[].Other` | boolean | The `(other)` row |
+| `Rows[].Count` | integer | Requests or connections (setups for a setup kind) |
+| `Rows[].SharePercent` | number | `Count` / `TotalCount` * 100 |
+| `Rows[].SuccessCount`, `ClientErrorCount`, `ServerErrorCount`, `ErrorRate` | integer, number | As in series |
+| `Rows[].BytesIn`, `BytesOut` | integer | Byte sums |
+| `Rows[].RequestBytesAvg`, `ResponseBytesAvg` | number | Exact average body size |
+| `Rows[].RequestBytesP95`, `ResponseBytesP95` | integer | 95th percentile body size (power-of-two bucket upper bound) |
+| `Rows[].Total`, `Ttfb`, `Origin` | LatencySummary or null | Request kinds, all six fields |
+| `Rows[].Latency` | LatencySummary or null | The kind named by `latency` (equal to one of the three above for a request kind) |
+| `Rows[].SetupMeasured` | boolean | As in series |
+
+`groupBy=grpcStatus`, `host`, `clientIp`, `userAgent`, and `credential` fill `Value`, `Other`, `Count`,
+`SharePercent`, and the success and error counts; byte fields are 0 and latency fields null. At most 64 status
+codes, 17 gRPC status values, and 32 hosts or client values are kept per bucket and listener; the rest are counted
+under `(other)`. A setup kind (`latency=clientTls`, ...) fills `Count`, `SharePercent`, and `Latency`; the rest are
+0 or null.
+
+### `GET /analytics/histogram`
+
+The merged distribution for the filters.
+
+| Parameter | Type | Default | Values and bounds |
+|---|---|---|---|
+| Common parameters | | | See above (no `groupBy`, no `top`) |
+| `measure` | string | `total` | A [latency kind](#latency-kinds), `requestBytes`, or `responseBytes` |
+
+At most 120 bins, in ascending order; runs of empty bins are merged into one bin with `Count: 0`, and leading and
+trailing empty bins are dropped.
+
+```bash
+curl -H "Authorization: Bearer sbadmin" \
+  'http://localhost:9000/_sb/v1.0/analytics/histogram?measure=total&protocol=Tcp&range=day'
+```
+
+```json
+{
+  "FromUtc": "2026-12-06T11:15:00.0000000Z",
+  "ToUtc": "2026-12-07T11:15:00.0000000Z",
+  "BucketSeconds": 900,
+  "BucketMinutes": 15,
+  "Resolution": "QuarterHour",
+  "Partial": false,
+  "Instances": [ { "InstanceId": "sb-a:9000", "LastFlushUtc": "2026-12-07T11:00:45.0000000Z", "IsAlive": true, "Version": "7.0.0" } ],
+  "Measure": "Total",
+  "Unit": "Ms",
+  "Count": 1003,
+  "Summary": { "Count": 1003, "P50": 0.264, "P95": 4.224, "P99": 4.352, "P999": 4.352, "Avg": 0.71, "Max": 4.31 },
+  "SetupMeasured": true,
+  "Bins": [
+    { "LowerBound": 0.256, "UpperBound": 0.272, "Count": 900 },
+    { "LowerBound": 0.272, "UpperBound": 4.096, "Count": 0 },
+    { "LowerBound": 4.096, "UpperBound": 4.352, "Count": 103 }
+  ]
+}
+```
+
+| Field | Type | Meaning |
+|---|---|---|
+| `Measure` | string | The latency kind's response value, `RequestBytes`, or `ResponseBytes` |
+| `Unit` | string | `Ms` for latency, `Bytes` for sizes |
+| `Count` | integer | Samples |
+| `Summary` | LatencySummary or null | For latency measures; null for sizes and when `Count` is 0 |
+| `SetupMeasured` | boolean | As in series |
+| `Bins[].LowerBound`, `UpperBound` | number | Inclusive lower and exclusive upper bound, in `Unit` |
+| `Bins[].Count` | integer | Samples in the bin |
+
+### `GET /analytics/gauges`
+
+Sampled gauges over time.
+
+| Parameter | Type | Default | Values and bounds |
+|---|---|---|---|
+| `range`, `fromUtc`, `toUtc`, `bucketMinutes` | | | As the common parameters |
+| `metric` | string list | required | 1 to 10 [gauge](#gauges) names, comma-separated, case-insensitive |
+| `instance`, `listener`, `protocol`, `endpoint`, `origin` | string list | all | Narrow only the gauges with that dimension; the others ignore them |
+| `certificate` | string list | all | Narrows `CertificateDaysToExpiry` |
+| `groupBy` | string | `none` | `none`, `instance`, `listener`, `protocol`, `endpoint`, `origin`, `certificate` |
+| `top` | integer | `10` | 1 to 50 |
+
+The other common filters (`statusClass`, `source`, `tcpEndpoint`, ...) are `400` here. A `groupBy` that none of
+the requested gauges has is `400`; a gauge without it comes back as one series. `Instance` scope gauges grouped by
+`none` are summed across instances per sample time (`ProcessCpuPercent` and the 0 or 1 gauges are averaged
+instead). Groups are ranked for `top` by their highest `Average`.
+
+```bash
+# Open connections per listener over the last hour, with the exact peak
+curl -H "Authorization: Bearer sbadmin" \
+  'http://localhost:9000/_sb/v1.0/analytics/gauges?metric=ConnectionsOpen,ConnectionsPeak&groupBy=listener&range=hour'
+
+# Origin health timeline
+curl -H "Authorization: Bearer sbadmin" \
+  'http://localhost:9000/_sb/v1.0/analytics/gauges?metric=OriginHealthy,OriginUnhealthy,OriginEjected,OriginDraining&groupBy=origin&range=day'
+```
+
+```json
+{
+  "FromUtc": "2026-12-07T10:16:00.0000000Z",
+  "ToUtc": "2026-12-07T11:16:00.0000000Z",
+  "BucketSeconds": 60,
+  "BucketMinutes": 1,
+  "Resolution": "Minute",
+  "Partial": false,
+  "Instances": [ { "InstanceId": "sb-a:9000", "LastFlushUtc": "2026-12-07T11:15:45.0000000Z", "IsAlive": true, "Version": "7.0.0" } ],
+  "GroupBy": "Listener",
+  "Top": 10,
+  "GroupCount": 2,
+  "Series": [
+    {
+      "Gauge": "ConnectionsOpen",
+      "Dimension": "Listener",
+      "Value": "s3",
+      "Scope": "Instance",
+      "Kind": "Level",
+      "Unit": "Count",
+      "Points": [
+        { "BucketStartUtc": "2026-12-07T11:14:00.0000000Z", "Open": false, "Last": 42, "Min": 40, "Max": 45, "Average": 42.5, "Sum": 85, "SampleCount": 2 },
+        { "BucketStartUtc": "2026-12-07T11:15:00.0000000Z", "Open": true, "Last": null, "Min": null, "Max": null, "Average": null, "Sum": null, "SampleCount": 0 }
+      ]
+    }
+  ]
+}
+```
+
+| Field | Type | Meaning |
+|---|---|---|
+| `GroupBy`, `Top`, `GroupCount` | | As in series (`GroupCount` counts groups across all requested gauges) |
+| `Series[].Gauge` | string | Gauge name |
+| `Series[].Dimension`, `Value` | string or null | The group; null when ungrouped |
+| `Series[].Scope` | string | `Instance` or `Shared` |
+| `Series[].Kind` | string | `Level` or `Delta` |
+| `Series[].Unit` | string | `Count`, `Bytes`, `Percent`, `Seconds`, `Ms`, `Days`, `Boolean` |
+| `Points[].Last`, `Min`, `Max`, `Average`, `Sum` | number or null | Over the readings in the bucket; null when `SampleCount` is 0 |
+| `Points[].SampleCount` | integer | Readings in the bucket |
+
+### `GET /analytics/catalog`
+
+Everything a client needs to build filters and labels: whether recording is on, the values seen in the window,
+the instances, tiers, storage, the gauge and counter definitions, and the settings. Takes `range`, `fromUtc`,
+`toUtc`, and `bucketMinutes` only.
+
+```bash
+curl -H "Authorization: Bearer sbadmin" 'http://localhost:9000/_sb/v1.0/analytics/catalog?range=day'
+```
+
+```json
+{
+  "FromUtc": "2026-12-06T11:15:00.0000000Z",
+  "ToUtc": "2026-12-07T11:15:00.0000000Z",
+  "BucketSeconds": 900,
+  "BucketMinutes": 15,
+  "Resolution": "QuarterHour",
+  "Partial": false,
+  "Instances": [ { "InstanceId": "sb-a:9000", "LastFlushUtc": "2026-12-07T11:00:45.0000000Z", "IsAlive": true, "Version": "7.0.0" } ],
+  "Enabled": true,
+  "CaptureClients": true,
+  "InstanceId": "sb-a:9000",
+  "Protocols": [ "Http11", "Http2", "Http3", "WebSocket", "Sse", "Grpc", "Tcp", "TcpProxyV2" ],
+  "Listeners": [ { "Value": "s3", "Type": "Http", "Count": 90000, "MaxConnections": null }, { "Value": "resp", "Type": "Tcp", "Count": 400, "MaxConnections": 1000 } ],
+  "ListenerCount": 2,
+  "Endpoints": [ { "Value": "s3-api", "Count": 90000 } ],
+  "EndpointCount": 1,
+  "TcpEndpoints": [ { "Value": "resp", "Count": 400 } ],
+  "TcpEndpointCount": 1,
+  "Origins": [ { "Value": "pepperx-1", "Count": 45210 }, { "Value": "pepperx-2", "Count": 45190 } ],
+  "OriginCount": 2,
+  "Tiers": [
+    { "Resolution": "Minute", "BucketMinutes": 1, "BucketSeconds": 60, "RetentionHours": 26, "OldestBucketUtc": "2026-12-06T09:16:00.0000000Z" },
+    { "Resolution": "QuarterHour", "BucketMinutes": 15, "BucketSeconds": 900, "RetentionHours": 192, "OldestBucketUtc": "2026-11-29T11:15:00.0000000Z" },
+    { "Resolution": "Hour", "BucketMinutes": 60, "BucketSeconds": 3600, "RetentionHours": 840, "OldestBucketUtc": null },
+    { "Resolution": "SixHour", "BucketMinutes": 360, "BucketSeconds": 21600, "RetentionHours": 2160, "OldestBucketUtc": null }
+  ],
+  "StoredBytes": 2097152,
+  "SeriesCount": 48,
+  "OverflowedSeries": 0,
+  "Gauges": [ { "Name": "ConnectionsOpen", "Dimensions": [ "Listener", "Protocol" ], "Scope": "Instance", "Kind": "Level", "Unit": "Count" } ],
+  "Counters": [ { "Name": "Retries", "Dimensions": [ "Listener", "Endpoint", "Origin" ] } ],
+  "Settings": { "Enabled": true, "InstanceId": null, "FlushIntervalSeconds": 15, "SampleIntervalSeconds": 60, "CaptureClients": true }
+}
+```
+
+| Field | Type | Meaning |
+|---|---|---|
+| `Enabled`, `CaptureClients` | boolean | The current settings |
+| `InstanceId` | string | The answering instance's id |
+| `Protocols` | string[] | Every protocol value, always all eight, in this order |
+| `Listeners`, `Endpoints`, `TcpEndpoints`, `Origins` | array | Values with records in the window, by `Count` descending, at most 100 each; the configured listeners with no records follow with `Count: 0` while there is room |
+| `Listeners[].Type` | string | `Http` or `Tcp` |
+| `Listeners[].MaxConnections` | integer or null | The TCP listener's `MaxConnections` (null for 0 and for HTTP listeners) |
+| `ListenerCount`, `EndpointCount`, `TcpEndpointCount`, `OriginCount` | integer | Full counts, including values left out of the lists |
+| `Tiers[]` | array | Always four, finest first. `RetentionHours` is the tier's retention in hours; `OldestBucketUtc` the oldest stored bucket, null when none |
+| `StoredBytes` | integer or null | Approximate bytes of the analytics tables; null when the database cannot report it |
+| `SeriesCount` | integer | Distinct series keys in the window |
+| `OverflowedSeries` | integer | Series folded into `(other)` because `MaxSeries` was reached, in the window |
+| `Gauges[]`, `Counters[]` | array | Every gauge and counter definition (fixed lists) |
+| `Settings` | object | The whole `Analytics` block (the example shows five fields) |
+
+### `DELETE /analytics?confirm=true`
+
+Clears every rollup, counter, gauge sample, dimension count, and slow request, for every instance (they share the
+database). This instance's unflushed recorder is discarded too. Other instances may still write up to one flush
+interval of data they recorded before the reset. Without `confirm=true` the server answers `400` and deletes
+nothing. A read-only credential gets `403`. TCP sessions and management history are not touched.
+
+```bash
+curl -X DELETE -H "Authorization: Bearer sbadmin" 'http://localhost:9000/_sb/v1.0/analytics?confirm=true'
+```
+
+```json
+{ "DeletedRows": 4821 }
+```
+
+### `GET /analytics/live`
+
+The present, read from memory now rather than from rollups. No parameters. Not windowed: it carries `AsOfUtc`
+instead of the window fields.
+
+```bash
+curl -H "Authorization: Bearer sbadmin" 'http://localhost:9000/_sb/v1.0/analytics/live'
+```
+
+```json
+{
+  "AsOfUtc": "2026-12-07T11:15:12.3450000Z",
+  "InstanceId": "sb-a:9000",
+  "State": "Ready",
+  "RequestsPerSecond": 412.3,
+  "ActiveRequests": 37,
+  "OpenConnections": 520,
+  "WebSocketTunnelsOpen": 3,
+  "SseStreamsOpen": 1,
+  "Listeners": [
+    { "ListenerId": "s3", "Type": "Http", "Bound": true, "RequestsPerSecond": 400.1, "ActiveRequests": 35, "OpenConnections": 108, "PeakConnectionsLastHour": 140, "MaxConnections": null },
+    { "ListenerId": "resp", "Type": "Tcp", "Bound": true, "RequestsPerSecond": 12.2, "ActiveRequests": 412, "OpenConnections": 412, "PeakConnectionsLastHour": 450, "MaxConnections": 1000 }
+  ],
+  "ListenerCount": 2,
+  "Connections": [
+    { "ListenerId": "s3", "Protocol": "Http11", "Open": 100, "PeakLastHour": 130 },
+    { "ListenerId": "s3", "Protocol": "Http2", "Open": 8, "PeakLastHour": 12 },
+    { "ListenerId": "resp", "Protocol": "Tcp", "Open": 412, "PeakLastHour": 450 }
+  ],
+  "ConnectionCount": 3,
+  "DrainingOrigins": [
+    { "Identifier": "pepperx-2", "DrainStartedUtc": "2026-12-07T11:14:00.0000000Z", "InFlightRequests": 2, "TcpConnections": 30, "AffinityPinsUntilUtc": "2026-12-07T11:14:30.0000000Z", "Idle": false }
+  ],
+  "DrainingOriginCount": 1,
+  "InstanceDrain": { "State": "Ready", "ChangedUtc": "2026-12-07T09:00:00.0000000Z", "InFlightRequests": 37, "TcpConnections": 412 },
+  "OtherInstances": [
+    { "InstanceId": "sb-b:9000", "IsAlive": true, "LastSampleUtc": "2026-12-07T11:15:00.0000000Z", "State": "Ready", "RequestsPerSecond": 398.0, "OpenConnections": 505 }
+  ],
+  "OtherInstanceCount": 1
+}
+```
+
+| Field | Type | Meaning |
+|---|---|---|
+| `AsOfUtc` | datetime | When the values were read |
+| `InstanceId` | string | This instance |
+| `State` | string | `Starting`, `Ready`, `Drained`, `ShuttingDown` |
+| `RequestsPerSecond` | number | HTTP requests and TCP connections ended per second over the last 10 seconds, all listeners |
+| `ActiveRequests` | integer | HTTP requests in flight plus open TCP connections |
+| `OpenConnections` | integer | Open client connections, all listeners (HTTP keep-alive, WebSocket tunnels, TCP relays) |
+| `WebSocketTunnelsOpen`, `SseStreamsOpen` | integer | Open tunnels and streams |
+| `Listeners[]` | array | Every listener of this instance, by id, at most 100 (`ListenerCount` is the full count) |
+| `Listeners[].Bound` | boolean | Accepting connections now |
+| `Listeners[].RequestsPerSecond`, `ActiveRequests`, `OpenConnections` | | As above, for the listener |
+| `Listeners[].PeakConnectionsLastHour` | integer | Exact peak of `OpenConnections` over the last 60 minutes |
+| `Listeners[].MaxConnections` | integer or null | TCP listener limit; null when unlimited and for HTTP |
+| `Connections[]` | array | One per listener and protocol with a connection in the last hour, at most 500 (`ConnectionCount`) |
+| `DrainingOrigins[]` | array | Origins draining on this instance, by identifier, at most 100 (`DrainingOriginCount`). Fields as [OriginDrainStatus](REST_API.md#origindrainstatus) |
+| `InstanceDrain` | object | This instance's readiness and what it still has in flight |
+| `OtherInstances[]` | array | Other instances from their latest gauge samples, at most 100 (`OtherInstanceCount`); no call is made to them |
+| `OtherInstances[].State` | string or null | From the `Instance*` gauges; null when unknown |
+
+### Slow requests
+
+```
+GET  /_sb/v1.0/analytics/slow-requests
+POST /_sb/v1.0/analytics/slow-requests/enumerate
+```
+
+HTTP requests whose total time reached `Analytics.SlowRequestThresholdMs`, and TCP connections whose **time to
+origin connected** (first byte) reached it (a TCP session's duration is not latency; long sessions are normal),
+at most `SlowRequestMaxPerMinute` per instance per minute, kept for `SlowRequestRetentionDays`. They are kept apart
+from request history, so they include requests history sampled out.
+
+**Parameters:** the [enumeration parameters](REST_API.md#enumeration) plus these filters (JSON body names in the
+second column):
+
+| Query string | JSON body | Type | Description |
+|---|---|---|---|
+| `instance` | `InstanceId` | string | Exact instance id |
+| `listener` | `ListenerId` | string | Exact listener id, case-insensitive |
+| `protocol` | `Protocol` | string | Comma-separated protocol values |
+| `endpoint` | `EndpointIdentifier` | string | Exact endpoint identifier |
+| `tcpEndpoint` | `TcpEndpointIdentifier` | string | Exact TCP endpoint identifier |
+| `origin` | `OriginIdentifier` | string | Exact origin identifier |
+| `statusClass` | `StatusClass` | string | Comma-separated status classes |
+| `source` | `Source` | string | Comma-separated response sources |
+| `excludeStatus` | `ExcludeStatus` | string | Comma-separated status codes 400 to 599 |
+
+`createdAfterUtc` and `createdBeforeUtc` bound `CreatedUtc`; the Created orderings sort by `CreatedUtc` (default
+`CreatedDescending`, newest first); the Name orderings sort by `TotalMs` (`NameDescending` is slowest first).
+`search` matches `Path` and `EndpointIdentifier`. Ties break on `Id`.
+
+**Response:** [EnumerationResult](REST_API.md#response) of `SlowRequest`.
+
+```json
+{
+  "Success": true,
+  "MaxResults": 100,
+  "Skip": 0,
+  "ContinuationToken": null,
+  "EndOfResults": true,
+  "TotalRecords": 1,
+  "RecordsRemaining": 0,
+  "TotalMs": 0.84,
+  "Objects": [
+    {
+      "Id": "3f0b6a52-6a51-4f3c-9b1b-7d2c4e0a9a11",
+      "InstanceId": "sb-a:9000",
+      "CreatedUtc": "2026-12-07T10:15:02.1230000Z",
+      "ListenerId": "s3",
+      "Protocol": "Http2",
+      "ClientHttpVersion": "Http2",
+      "EndpointIdentifier": "s3-api",
+      "TcpEndpointIdentifier": null,
+      "OriginIdentifier": "pepperx-1",
+      "OriginProtocol": "Http11",
+      "HttpMethod": "GET",
+      "Path": "/media/videos/a.mp4",
+      "StatusCode": 200,
+      "StatusClass": "Success",
+      "Source": "Origin",
+      "GrpcStatus": null,
+      "CloseReason": null,
+      "Outcome": null,
+      "TtfbMs": 3.2,
+      "OriginMs": 2.9,
+      "TotalMs": 1412.7,
+      "BytesIn": 0,
+      "BytesOut": 157286400,
+      "ClientIp": "192.0.2.10",
+      "RequestId": "aa0e8400-e29b-41d4-a716-446655440005",
+      "ConnectionGUID": null
+    }
+  ]
+}
+```
+
+| Field | Type | Meaning |
+|---|---|---|
+| `Id` | string (GUID) | Primary key |
+| `InstanceId` | string | Instance that served it |
+| `CreatedUtc` | datetime | Start (request headers parsed, or connection accepted) |
+| `ListenerId`, `Protocol`, `ClientHttpVersion` | string | As in [What is recorded](#what-is-recorded); `ClientHttpVersion` null for TCP |
+| `EndpointIdentifier`, `TcpEndpointIdentifier`, `OriginIdentifier`, `OriginProtocol` | string or null | Null when not applicable or not reached |
+| `HttpMethod`, `Path` | string or null | HTTP only; `Path` without the query string |
+| `StatusCode`, `Source`, `GrpcStatus` | integer, string, string, or null | HTTP only (`GrpcStatus` for gRPC) |
+| `StatusClass` | string | Always set |
+| `CloseReason`, `Outcome` | string or null | TCP only |
+| `TtfbMs`, `OriginMs`, `TotalMs` | number or null | Timings; `OriginMs` null when no origin was reached; `TotalMs` for TCP is the session duration |
+| `BytesIn`, `BytesOut` | integer | As in series |
+| `ClientIp` | string or null | Null while `CaptureClients` is off |
+| `RequestId` | string (GUID) or null | The request's id (`x-sb-request-id`), which opens its request history row when one was stored |
+| `ConnectionGUID` | string (GUID) or null | TCP: the connection's id, which opens its [TCP session](#tcp-sessions) when one was stored |
+
+### Management history
+
+Calls to the management API, one row each, written after the response is sent (excluding
+`ManagementHistory.ExcludePaths`). Administrators only.
+
+#### List
+
+```
+GET  /_sb/v1.0/management-history
+POST /_sb/v1.0/management-history/enumerate
+```
+
+**Parameters:** the [enumeration parameters](REST_API.md#enumeration) plus:
+
+| Query string | JSON body | Type | Description |
+|---|---|---|---|
+| `user` | `Principal` | string | Exact user name or credential name (case-insensitive), or `AdminToken` |
+| `route` | `RouteTemplate` | string | Exact route template (`/_sb/v1.0/origins/{guid}`) |
+| `method` | `HttpMethod` | string | HTTP method, case-insensitive |
+| `status` | `StatusFilter` | string | The request history status syntax (`200`, `403-429`, `4xx`, `!404`) |
+| `success` | `Success` | boolean | `false` for failed calls |
+
+`createdAfterUtc` and `createdBeforeUtc` bound `TimestampUtc`; the Created orderings sort by `TimestampUtc`; the
+Name orderings sort by `RequestPath`. `search` matches `RequestPath`.
+
+**Response:** [EnumerationResult](REST_API.md#response) of `ManagementHistoryRecord`.
+
+```json
+{
+  "Id": 5121,
+  "GUID": "7d4b1c2e-0f1a-4c3b-8e2d-1a2b3c4d5e6f",
+  "TimestampUtc": "2026-12-07T10:30:45.1230000Z",
+  "InstanceId": "sb-a:9000",
+  "HttpMethod": "PUT",
+  "RouteTemplate": "/_sb/v1.0/origins/{guid}",
+  "RequestPath": "/_sb/v1.0/origins/backend-api-1",
+  "StatusCode": 200,
+  "Success": true,
+  "DurationMs": 12.4,
+  "Principal": "admin",
+  "AuthMethod": "Session",
+  "ClientIp": "192.0.2.100",
+  "RequestBodySize": 512,
+  "RequestBody": null
+}
+```
+
+| Field | Type | Meaning |
+|---|---|---|
+| `Id` | integer (int64) | Primary key |
+| `GUID` | string (GUID) | Stable id; `{id}` accepts either |
+| `TimestampUtc` | datetime | When the request arrived |
+| `InstanceId` | string | Instance that served it |
+| `HttpMethod`, `RouteTemplate`, `RequestPath` | string | `RouteTemplate` is the registered route with its parameters; `(unmatched)` for a 404 path. `RequestPath` without the query string |
+| `StatusCode`, `Success` | integer, boolean | `Success` is a status below 400 |
+| `DurationMs` | number | Request received to response sent |
+| `Principal` | string or null | The user name of a session, the credential name of a credential, `AdminToken` for the static token, null when unauthenticated |
+| `AuthMethod` | string | `Session`, `Credential`, `AdminToken`, `None` |
+| `ClientIp` | string | Client address |
+| `RequestBodySize` | integer (int64) | Request body bytes |
+| `RequestBody` | string or null | Only with `CaptureWriteRequestBodies`, secrets masked |
+
+#### Get by ID
+
+```
+GET /_sb/v1.0/management-history/{id}
+```
+
+`{id}` is the `GUID` or the numeric `Id`. Returns the `ManagementHistoryRecord`; `404` when none matches.
+
+#### Statistics
+
+```
+GET /_sb/v1.0/management-history/stats
+```
+
+camelCase, all time, like `/history/stats`:
+
+```json
+{ "totalRequests": 5121, "failedRequests": 12, "successRate": 99.77 }
+```
+
+`successRate` is a percentage (0 to 100), rounded to two decimals, 0 when there are no rows.
+
+#### Activity time series
+
+```
+GET /_sb/v1.0/management-history/timeseries?start={iso8601}&end={iso8601}&intervalMinutes=60
+```
+
+Parameters and rules are those of [`/history/timeseries`](REST_API.md#activity-time-series): `end` defaults to
+now, `start` to 24 hours before `end`, `intervalMinutes` to 60 (minimum 1), more than 1000 buckets is `400`, empty
+buckets are zero-filled. camelCase, with `distinctPrincipals` added to the wrapper (distinct non-null `Principal`
+values in the window):
+
+```json
+{
+  "startUtc": "2026-12-06T11:00:00.0000000Z",
+  "endUtc": "2026-12-07T11:00:00.0000000Z",
+  "intervalMinutes": 60,
+  "distinctPrincipals": 3,
+  "buckets": [
+    { "bucketStartUtc": "2026-12-06T11:00:00.0000000Z", "total": 14, "success": 13, "failure": 1, "avgDurationMs": 9.8 }
+  ]
+}
+```
+
+### TCP sessions
+
+One row per closed TCP connection that the TCP history policy keeps, plus a live table of open connections.
+
+#### List
+
+```
+GET  /_sb/v1.0/tcp-sessions
+POST /_sb/v1.0/tcp-sessions/enumerate
+```
+
+**Parameters:** the [enumeration parameters](REST_API.md#enumeration) plus:
+
+| Query string | JSON body | Type | Description |
+|---|---|---|---|
+| `listener` | `ListenerId` | string | Exact TCP listener id, case-insensitive |
+| `tcpEndpoint` | `TcpEndpointIdentifier` | string | Exact TCP endpoint identifier |
+| `origin` | `OriginIdentifier` | string | Exact origin identifier |
+| `clientIp` | `ClientIp` | string | Exact client address |
+| `closeReason` | `CloseReason` | string | Comma-separated close reasons |
+| `outcome` | `Outcome` | string | Comma-separated outcomes |
+| `minDurationMs` | `MinDurationMs` | number | `DurationMs` at least this (0 or more) |
+| `minBytes` | `MinBytes` | integer (int64) | `BytesFromClient + BytesToClient` at least this (0 or more) |
+
+`createdAfterUtc` and `createdBeforeUtc` bound `ClosedUtc`; the Created orderings sort by `ClosedUtc` (default
+newest first); the Name orderings sort by `ClientAddress`. `search` matches `ClientAddress` and `SniHostname`. An
+unknown close reason or outcome, or a negative minimum, is `400` naming the parameter.
+
+**Response:** [EnumerationResult](REST_API.md#response) of `TcpSessionRecord`.
+
+```json
+{
+  "Id": 1042,
+  "ConnectionGUID": "c0a8f1e2-1b2c-4d3e-9f40-5a6b7c8d9e0f",
+  "InstanceId": "sb-a:9000",
+  "ListenerId": "resp",
+  "TcpEndpointIdentifier": "resp",
+  "OriginIdentifier": "redis-1",
+  "ClientAddress": "192.0.2.10",
+  "ClientPort": 51234,
+  "OriginAddress": "10.0.0.5",
+  "OriginPort": 6379,
+  "ConnectedUtc": "2026-12-07T10:00:00.0000000Z",
+  "OriginConnectedUtc": "2026-12-07T10:00:00.0018000Z",
+  "ClosedUtc": "2026-12-07T10:20:34.5000000Z",
+  "ConnectLatencyMs": 1.8,
+  "DurationMs": 1234500.0,
+  "BytesFromClient": 1048576,
+  "BytesToClient": 8388608,
+  "CloseReason": "ClientFin",
+  "Outcome": "Clean",
+  "ProxyProtocol": false,
+  "SniHostname": null
+}
+```
+
+| Field | Type | Meaning |
+|---|---|---|
+| `Id` | integer (int64) | Primary key |
+| `ConnectionGUID` | string (GUID) | Correlation id, also on the connection's open and close log lines; `{id}` accepts either |
+| `InstanceId` | string | Instance that relayed it |
+| `ListenerId` | string | TCP listener |
+| `TcpEndpointIdentifier` | string or null | Null for `NoEndpoint` |
+| `OriginIdentifier` | string or null | The origin that served it (a DNS instance's name, `redis@10.0.0.5`); null when none was reached |
+| `ClientAddress`, `ClientPort` | string, integer | Client end point |
+| `OriginAddress`, `OriginPort` | string or null, integer or null | Selected upstream end point; null when none was reached |
+| `ConnectedUtc` | datetime | Accepted |
+| `OriginConnectedUtc` | datetime or null | Origin connected and PROXY v2 header sent |
+| `ClosedUtc` | datetime | Both directions closed |
+| `ConnectLatencyMs` | number or null | `OriginConnectedUtc - ConnectedUtc` at full timer resolution |
+| `DurationMs` | number | `ClosedUtc - ConnectedUtc` |
+| `BytesFromClient`, `BytesToClient` | integer (int64) | Bytes relayed each way (PROXY header not included) |
+| `CloseReason`, `Outcome` | string | See [TCP close reasons](#tcp-close-reasons-and-outcomes) |
+| `ProxyProtocol` | boolean | A PROXY v2 header was sent |
+| `SniHostname` | string or null | TLS server name when `CaptureSni` is on and one was read |
+
+#### Get by ID
+
+```
+GET /_sb/v1.0/tcp-sessions/{id}
+```
+
+`{id}` is the `ConnectionGUID` or the numeric `Id`. Returns the `TcpSessionRecord`; `404` when none matches (an
+open connection is not there yet; see `/tcp-sessions/active`).
+
+#### Cleanup
+
+```
+POST /_sb/v1.0/tcp-sessions/cleanup     (query: days)
+```
+
+Deletes rows whose `ClosedUtc` is older than `days` (integer). `days` missing, 0, negative, or not a number deletes
+nothing, as for `/history/cleanup`. Write access. camelCase:
+
+```json
+{ "deletedRecords": 150 }
+```
+
+#### Statistics
+
+```
+GET /_sb/v1.0/tcp-sessions/stats
+```
+
+camelCase, all stored rows, plus this instance's open connections:
+
+```json
+{ "totalSessions": 10000, "failedSessions": 50, "successRate": 99.5, "activeSessions": 412 }
+```
+
+A session is failed when its outcome is `DialFailure`, `ResetOrTimeout`, or `Rejected`. `successRate` is a
+percentage (0 to 100), two decimals, 0 when there are no rows. The counts reflect history sampling.
+
+#### Activity time series
+
+```
+GET /_sb/v1.0/tcp-sessions/timeseries?start={iso8601}&end={iso8601}&intervalMinutes=60
+```
+
+Parameters and rules are those of [`/history/timeseries`](REST_API.md#activity-time-series) (`end` defaults to
+now, `start` to 24 hours before, `intervalMinutes` to 60, minimum 1, at most 1000 buckets, zero-filled). The bucket
+shape is the request history one extended. camelCase:
+
+```json
+{
+  "startUtc": "2026-12-06T11:00:00.0000000Z",
+  "endUtc": "2026-12-07T11:00:00.0000000Z",
+  "intervalMinutes": 60,
+  "buckets": [
+    {
+      "bucketStartUtc": "2026-12-06T11:00:00.0000000Z",
+      "total": 120,
+      "success": 115,
+      "failure": 5,
+      "avgDurationMs": 6100.5,
+      "peakActiveConnections": 44,
+      "avgActiveConnections": 31.2,
+      "bytesIn": 104857600,
+      "bytesOut": 524288000,
+      "avgConnectLatencyMs": 1.9,
+      "clean": 112,
+      "dialFailure": 2,
+      "resetOrTimeout": 3,
+      "rejected": 0,
+      "drained": 3
+    }
+  ]
+}
+```
+
+| Field | Type | Meaning |
+|---|---|---|
+| `total`, `success`, `failure` | integer | Sessions that closed in the bucket; failure as in stats, success the rest |
+| `avgDurationMs` | number | Mean `DurationMs` of those sessions; 0 when empty |
+| `peakActiveConnections` | integer | Most stored sessions open at one instant within the bucket (by `ConnectedUtc` and `ClosedUtc`) |
+| `avgActiveConnections` | number | Session-seconds overlapping the bucket divided by its length |
+| `bytesIn`, `bytesOut` | integer | `BytesFromClient` and `BytesToClient` of sessions that closed in the bucket |
+| `avgConnectLatencyMs` | number | Mean `ConnectLatencyMs` of those that reached an origin; 0 when none |
+| `clean`, `dialFailure`, `resetOrTimeout`, `rejected`, `drained` | integer | Sessions per outcome; they add up to `total` |
+
+Every value is computed from stored rows, so it reflects sampling. For exact counts use the
+[TCP charts](#get-analyticsseries), which read the rollups.
+
+#### Live sessions
+
+```
+GET  /_sb/v1.0/tcp-sessions/active
+POST /_sb/v1.0/tcp-sessions/active/enumerate
+```
+
+The connections open on this instance now, read from memory. Takes the [enumeration
+parameters](REST_API.md#enumeration) and the filters `listener`, `tcpEndpoint`, `origin`, and `clientIp` (body
+`ListenerId`, `TcpEndpointIdentifier`, `OriginIdentifier`, `ClientIp`). `createdAfterUtc` and `createdBeforeUtc`
+bound `ConnectedUtc`; the Created orderings sort by `ConnectedUtc` (default newest first); the Name orderings sort
+by `ClientAddress`; `search` matches `ClientAddress` and `SniHostname`. A continuation token names a connection;
+one that has closed since is `400`, so start again (or page by `skip`).
+
+**Response:** [EnumerationResult](REST_API.md#response) of `TcpActiveSession`.
+
+```json
+{
+  "ConnectionGUID": "c0a8f1e2-1b2c-4d3e-9f40-5a6b7c8d9e0f",
+  "InstanceId": "sb-a:9000",
+  "ListenerId": "resp",
+  "TcpEndpointIdentifier": "resp",
+  "OriginIdentifier": "redis-1",
+  "ClientAddress": "192.0.2.10",
+  "ClientPort": 51234,
+  "OriginAddress": "10.0.0.5",
+  "OriginPort": 6379,
+  "ConnectedUtc": "2026-12-07T10:00:00.0000000Z",
+  "OriginConnectedUtc": "2026-12-07T10:00:00.0018000Z",
+  "AgeMs": 75012.3,
+  "BytesFromClient": 1048576,
+  "BytesToClient": 8388608,
+  "ProxyProtocol": false,
+  "SniHostname": null,
+  "Draining": false
+}
+```
+
+Fields as `TcpSessionRecord`, without `Id`, `ClosedUtc`, `ConnectLatencyMs`, `DurationMs`, `CloseReason`, and
+`Outcome`, plus `AgeMs` (now minus `ConnectedUtc`) and `Draining` (the connection is in a drain and will be closed
+at its deadline). `OriginIdentifier` and the origin fields are null while connecting.
+
+### Errors
+
+Errors use the standard body (`Error`, `Message`, `StatusCode`, `Description`). A `400 BadRequest` has a
+`Description` naming the parameter, in the form `Invalid 'groupBy': 'foo' is not one of none, instance, listener,
+...`. The cases:
+
+- `range` together with `fromUtc` or `toUtc`; only one of `fromUtc` and `toUtc`; `fromUtc` not before `toUtc`; a
+  `toUtc` more than one bucket past now; a malformed date.
+- A window and bucket that would return more than 1000 points; `bucketMinutes` other than 1, 15, 60, or 360, or
+  finer than the window's start allows by retention.
+- An unknown value of `range`, `metric`, `latency`, `measure`, `percentiles`, `counter`, `groupBy`, `orderBy`,
+  `protocol`, `clientHttpVersion`, `originProtocol`, `statusClass`, `source`, `closeReason`, `outcome`, or a gauge
+  name.
+- `metric=counter` without `counter`, or `counter` with another metric.
+- `top` outside 1 to 50 or not an integer; an `excludeStatus` code outside 400 to 599 or not an integer.
+- A `groupBy` the route does not take (see the table), `tlsVersion` or `cipherSuite` without `latency=clientTls`,
+  and on the gauges route a filter other than `instance`, `listener`, `protocol`, `endpoint`, `origin`, and
+  `certificate`, more than 10 gauges, or a `groupBy` none of them has.
+- With a setup kind or a counter, a filter or `groupBy` on a dimension it does not carry.
+- `origin` naming a DNS instance (`name@address`).
+- `DELETE /analytics` without `confirm=true`.
+- On the enumeration routes, the [enumeration errors](REST_API.md#errors) plus an unknown close reason, outcome,
+  protocol, status class, or source, a negative `minDurationMs` or `minBytes`, and an invalid `status`.
+
+`401` without a credential, `403` for a read-only credential on `DELETE /analytics` and `POST /tcp-sessions/cleanup`
+and for anyone but an administrator on `/management-history`, `404` for an unknown `{id}`.
+
+---
+
+## Analytics, Grafana, and OpenTelemetry
+
+They do different jobs and are meant to be used together.
+
+- **OpenTelemetry, Prometheus, and Grafana** are fleet tooling: cumulative instruments scraped every few seconds,
+  retention under Prometheus's control, alerting, and correlation with traces and logs. The provisioned Grafana
+  dashboards are organized by protocol (HTTP, TCP, shared).
+- **Analytics** is built in. It works with no telemetry stack, splits latency into first byte, origin, overhead,
+  and connection setup, has per-endpoint and per-origin breakdowns, TCP session history, and slow requests, and
+  sits next to request history. No Grafana dashboard reads analytics data, and no existing instrument gains a label.
+
+**They agree on counts.** Analytics counts the same requests as `switchboard_requests_total` and the same TCP
+connections as `switchboard_tcp_connections_total`, with the same error split, except for paths in
+`Analytics.ExcludePaths` and CORS preflights Switchboard answers.
+
+**They differ on durations, by definition.** The OpenTelemetry request duration ends when the response is handed
+off; analytics total time ends with the last body byte sent, and analytics splits out first byte and origin time.
+So an analytics p99 total is never shorter than the matching telemetry p99, and the gap points at slow clients or
+large bodies.
+
+Analytics adds instruments about itself: `switchboard_analytics_series`, `switchboard_analytics_stored_bytes`,
+`switchboard_analytics_flushes_total`, `switchboard_analytics_flush_duration_seconds`, and
+`switchboard_analytics_overflow_total`. It adds no per-request instrument.
+
+---
+
+## Request history, TCP session history, and management history
+
+| | Request history | TCP session history | Management history | Analytics |
+|---|---|---|---|---|
+| Answers | What exactly that request sent and received | What happened to that connection | Who changed what through the management API | How much, how fast, how often |
+| Rows | One per HTTP request the history policy keeps | One per TCP connection the TCP history policy keeps | One per management call not excluded | Per-minute rollups; slow requests |
+| Sampling | Endpoint, listener, global `History` policy | TCP endpoint, listener `History` policy | None | Never sampled |
+| Routes | `/history` | `/tcp-sessions` | `/management-history` | `/analytics` |
+| Retention | `RequestHistory.RetentionDays` | `TcpSessionHistory.RetentionDays` | `ManagementHistory.RetentionDays` | Per tier |
+
+In the dashboard, Request History is the first tab of Analytics, with TCP Sessions and Management API tabs beside
+it. The old `/dashboard/history` page address redirects to `/dashboard/analytics/requests` with its query
+string. Every analytics chart clicks through to the matching history tab with the window and dimension as filters.
+
+---
+
+## Overhead
+
+Recording is built to cost close to nothing:
+
+- A request resolves its series handle once; recording then updates striped counters with interlocked adds.
+  Steady-state recording allocates nothing.
+- With `Analytics.Enabled` off, recording is one volatile read and a return.
+- A flush writes one transaction per instance. Raise `FlushIntervalSeconds` to write less often.
+- The budget, enforced by the B1 benchmark gate: with analytics on, HTTP throughput at 64 workers drops by at most
+  3% and p99 rises by at most 5% against analytics off; TCP relay throughput drops by at most 2%.
+
+SNI capture adds the time until the client's first bytes arrive to the origin connect, which for TLS clients is
+under a round trip. Measured numbers are recorded in `BENCHMARKING.md` once B1 has run with analytics.
+
+---
+
+## Troubleshooting
+
+**The charts are empty.** Check the catalog: `Enabled` must be `true`. Check that the traffic is not excluded by
+`ExcludePaths`, and that the window is not older than the tier's retention (`Partial: true`, or
+`OldestBucketUtc` later than the window).
+
+**The last bucket looks low.** It is still filling (`Open: true`).
+
+**`Partial: true` with several instances.** An instance has not flushed for more than two flush intervals. The
+`Instances` list shows which (`LastFlushUtc`, `IsAlive`).
+
+**Series named `(other)`.** Groups past `top` merge into `(other)` by design. If `OverflowedSeries` in the catalog
+is above zero, `MaxSeries` was reached and new series went to `(other)`; raise it.
+
+**Client breakdowns say `Applicable: false`.** `Analytics.CaptureClients` is off.
+
+**`SetupMeasured: false`.** Some origins use HTTP/3, whose DNS, connect, and TLS phases cannot be measured. The
+pool wait is still measured.
+
+**The TCP Sessions tab and the TCP charts disagree.** The tab reads session rows, which follow the TCP history
+policy's sampling; the charts read the rollups, which count every connection.
+
+**Connections to a TCP listener got slower after upgrading.** The origin speaks first and SNI capture waits for
+the client. Set `CaptureSni` to `false` on that listener.
+
+**Numbers differ from Grafana.** Counts should match; durations differ by definition. See
+[Analytics, Grafana, and OpenTelemetry](#analytics-grafana-and-opentelemetry).
+
+---
+
+## Appendix: contract notes for implementers
+
+This appendix is for the people building the server and the dashboard against this contract in parallel. It is
+not user documentation.
+
+### Enum values
+
+Serialized as strings, exactly as written.
+
+| C# enum | Values |
+|---|---|
+| `AnalyticsProtocolEnum` | `Http11`, `Http2`, `Http3`, `WebSocket`, `Sse`, `Grpc`, `Tcp`, `TcpProxyV2` |
+| `ClientHttpVersionEnum` | `Http11`, `Http2`, `Http3` (also used for origin protocol) |
+| `StatusClassEnum` | `Success`, `ClientError`, `ServerError` |
+| `ResponseSourceEnum` | `Origin`, `Cache`, `NoRoute`, `IpFilter`, `Maintenance`, `Blocked`, `Cors`, `AuthFailed`, `RateLimited`, `TooLarge`, `Timeout`, `NoOrigin` |
+| `TcpCloseReasonEnum` | `ClientFin`, `OriginFin`, `ClientRst`, `OriginRst`, `IdleTimeout`, `LifetimeExceeded`, `ConnectRefused`, `ConnectTimeout`, `DnsError`, `NoHealthyOrigin`, `RejectedLimit`, `RejectedFilter`, `NoEndpoint`, `Drained`, `ShutDown` |
+| `TcpOutcomeEnum` | `Clean`, `DialFailure`, `ResetOrTimeout`, `Rejected`, `Drained` |
+| `LatencyKindEnum` | `Total`, `Ttfb`, `Origin`, `Overhead`, `ClientTls`, `ClientFirstRequest`, `OriginPoolWait`, `OriginDns`, `OriginConnect`, `OriginTls`, `TcpOriginConnect` |
+| `HistogramMeasureEnum` | the `LatencyKindEnum` values plus `RequestBytes`, `ResponseBytes` |
+| `AnalyticsMetricEnum` | `Requests`, `Errors`, `BytesIn`, `BytesOut`, `Latency`, `Concurrency`, `Counter` |
+| `PercentileEnum` | `P50`, `P95`, `P99`, `P999`, `Avg`, `Max` |
+| `AnalyticsDimensionEnum` | `None`, `Instance`, `Listener`, `Protocol`, `ClientHttpVersion`, `Endpoint`, `TcpEndpoint`, `Origin`, `OriginProtocol`, `StatusClass`, `StatusCode`, `Source`, `CloseReason`, `Outcome`, `TlsVersion`, `CipherSuite`, `Certificate`, `GrpcStatus`, `Host`, `ClientIp`, `UserAgent`, `Credential` |
+| `AnalyticsOrderByEnum` | `Count`, `Errors`, `ErrorRate`, `Bytes`, `BytesIn`, `BytesOut`, `P50`, `P95`, `P99`, `P999`, `Avg`, `Max`, `Value` |
+| `AnalyticsRangeEnum` | `Hour`, `Day`, `Week`, `Month` |
+| `AnalyticsResolutionEnum` | `Minute`, `QuarterHour`, `Hour`, `SixHour` |
+| `GaugeScopeEnum` | `Instance`, `Shared` |
+| `GaugeKindEnum` | `Level`, `Delta` |
+| `AnalyticsUnitEnum` | `Count`, `Bytes`, `Percent`, `Seconds`, `Ms`, `Days`, `Boolean` |
+| `ManagementAuthMethodEnum` | `Session`, `Credential`, `AdminToken`, `None` |
+
+Query parameter values are the same words in camelCase (`tcpEndpoint`, `clientTls`, `bytesIn`, `p999`), parsed
+case-insensitively. TLS versions are `Tls12` and `Tls13` (strings, not an enum). Gauge and counter names are strings
+held in two static classes of constants, `AnalyticsGaugeNames` and `AnalyticsCounterNames`, one constant per name
+in the [Gauges](#gauges) and [Counters](#counters) tables, plus a read-only list of definitions the catalog
+returns.
+
+The status class of a TCP record comes from its close reason as the [Status classes](#status-classes) table says.
+Put the mapping in one static method (`TcpCloseReasons.ToOutcome` and `TcpCloseReasons.ToStatusClass`) used by the
+recorder, the session history, and telemetry.
+
+### C# model classes
+
+One class or enum per file, under `src/Switchboard.Core/Models/Analytics/`, namespace
+`Switchboard.Core.Models.Analytics`. Settings classes go with the other settings in `src/Switchboard.Core/Settings/`.
+
+| Area | Classes |
+|---|---|
+| Enums | the enums in the table above |
+| Names | `AnalyticsGaugeNames`, `AnalyticsCounterNames`, `TcpCloseReasons` (mapping) |
+| Shared | `LatencySummary`, `AnalyticsInstanceInfo`, `AnalyticsWindowResponse` (base class with the window fields; the windowed responses derive from it), `AnalyticsQuery` (parsed common parameters and filters) |
+| Series | `AnalyticsSeriesResponse`, `AnalyticsSeriesTotals`, `AnalyticsSeries`, `AnalyticsSeriesPoint` |
+| Breakdown | `AnalyticsBreakdownResponse`, `AnalyticsBreakdownRow` |
+| Histogram | `AnalyticsHistogramResponse`, `AnalyticsHistogramBin` |
+| Gauges | `AnalyticsGaugesResponse`, `AnalyticsGaugeSeries`, `AnalyticsGaugePoint`, `AnalyticsGaugeDefinition` |
+| Catalog | `AnalyticsCatalogResponse`, `AnalyticsCatalogValue` (`Value`, `Count`), `AnalyticsCatalogListener`, `AnalyticsTierInfo`, `AnalyticsCounterDefinition` |
+| Reset | `AnalyticsResetResponse` |
+| Live | `AnalyticsLiveResponse`, `AnalyticsLiveListener`, `AnalyticsLiveConnection`, `AnalyticsLiveDrainingOrigin`, `AnalyticsLiveInstanceDrain`, `AnalyticsLiveInstance` |
+| Slow requests | `SlowRequest`, `SlowRequestEnumerationQuery` (derives from `EnumerationQuery`) |
+| Management history | `ManagementHistoryRecord`, `ManagementHistoryEnumerationQuery` |
+| TCP sessions | `TcpSessionRecord`, `TcpSessionEnumerationQuery`, `TcpActiveSession`, `TcpActiveSessionEnumerationQuery`, `TcpSessionTimeSeriesBucket` |
+| Settings | `Settings/AnalyticsSettings.cs`, `Settings/ManagementHistorySettings.cs`, `Settings/TcpSessionHistorySettings.cs`; `TcpListenerSettings.CaptureSni` |
+
+The management history time series reuses the existing `TimeSeriesBucket`. The camelCase routes (`stats`,
+`timeseries`, `cleanup`) project to camelCase anonymous objects as `GetHistoryTimeSeriesAsync` does; everything
+else serializes the models (PascalCase). Nullable fields are always present in the JSON, as `null`. Timestamps are
+UTC in the round-trip format (`2026-12-07T10:15:00.0000000Z`). Integers that can pass 2^31 (counts, bytes, ids) are
+`long`.
+
+### Dashboard API client
+
+Methods on `ApiClient` in `dashboard/src/utils/api.js`. Each takes one object whose keys are the query parameter
+names above (arrays are joined with commas; undefined and empty values are left out). Responses are camelCased by
+the client, so the dashboard reads `latency.p50`, `latency.p999`, `latency.avg`, `points[].bucketStartUtc`,
+`connectionGuid`, and so on. Avoid dictionaries keyed by data in responses: the client would camelCase their keys.
+
+| Method | Route |
+|---|---|
+| `getAnalyticsSeries(params)` | `GET /analytics/series` |
+| `getAnalyticsBreakdown(params)` | `GET /analytics/breakdown` |
+| `getAnalyticsHistogram(params)` | `GET /analytics/histogram` |
+| `getAnalyticsGauges(params)` | `GET /analytics/gauges` |
+| `getAnalyticsCatalog(params)` | `GET /analytics/catalog` |
+| `getAnalyticsLive()` | `GET /analytics/live` |
+| `resetAnalytics()` | `DELETE /analytics?confirm=true` |
+| `enumerateSlowRequests(query)` | `GET /analytics/slow-requests` (through `_enumerate`) |
+| `enumerateManagementHistory(query)` | `GET /management-history` |
+| `getManagementHistoryDetail(id)` | `GET /management-history/{id}` |
+| `getManagementHistoryStats()` | `GET /management-history/stats` |
+| `getManagementHistoryTimeseries({ start, end, intervalMinutes })` | `GET /management-history/timeseries` |
+| `enumerateTcpSessions(query)` | `GET /tcp-sessions` |
+| `getTcpSessionDetail(id)` | `GET /tcp-sessions/{id}` |
+| `runTcpSessionCleanup(days)` | `POST /tcp-sessions/cleanup` |
+| `getTcpSessionStats()` | `GET /tcp-sessions/stats` |
+| `getTcpSessionTimeseries({ start, end, intervalMinutes })` | `GET /tcp-sessions/timeseries` |
+| `enumerateActiveTcpSessions(query)` | `GET /tcp-sessions/active` |
+
+Mocked data for the page shell (F6) should be built from the JSON examples in this document, so the mocks and the
+server agree.
