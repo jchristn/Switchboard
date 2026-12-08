@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import Login from './Login';
 import { CONNECTION_ERROR_CODES, ApiError, classifyLoginError } from '../utils/api';
 import en from '../i18n/locales/en/translation.json';
+import { tipOf } from '../test/tooltip';
 
 const auth = { connect: vi.fn(), signIn: vi.fn(), isLoading: false, error: null, isAuthenticated: false, serverUrl: '', clearError: vi.fn() };
 vi.mock('../context/AuthContext', () => ({ useAuth: () => auth }));
@@ -28,7 +29,7 @@ describe('Login', () => {
     renderLogin();
     expect(screen.getByLabelText('Server URL').title).toBeTruthy();
     expect(screen.getByLabelText('Bearer token').title).toBeTruthy();
-    expect(screen.getByLabelText('Show token').title).toBeTruthy();
+    expect(tipOf(screen.getByLabelText('Show token'))).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Connect' }).title).toBeTruthy();
   });
 

@@ -7,6 +7,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Share } from '../ui/Icons';
+import Tooltip from '../ui/Tooltip';
 
 const MENU_WIDTH = 240;
 
@@ -80,25 +81,26 @@ export default function ShareMenu({ items, label = null, tip = null, buttonClass
 
   return (
     <div className="sb-an-share">
-      <button
-        ref={buttonRef}
-        type="button"
-        className={buttonClassName}
-        aria-label={name}
-        title={tip || name}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
-        onClick={() => setOpen((value) => !value)}
-        onKeyDown={(event) => {
-          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-            event.preventDefault();
-            setOpen(true);
-          }
-        }}
-      >
-        <Share size={16} />
-      </button>
+      <Tooltip tip={tip || name}>
+        <button
+          ref={buttonRef}
+          type="button"
+          className={buttonClassName}
+          aria-label={name}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          aria-controls={open ? menuId : undefined}
+          onClick={() => setOpen((value) => !value)}
+          onKeyDown={(event) => {
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+              event.preventDefault();
+              setOpen(true);
+            }
+          }}
+        >
+          <Share size={16} />
+        </button>
+      </Tooltip>
       {open ? (
         <div
           ref={menuRef}

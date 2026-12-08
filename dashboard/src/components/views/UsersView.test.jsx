@@ -12,6 +12,7 @@ vi.mock('../../context/AppContext', () => ({ useApp: () => mocks.app }));
 import UsersView from './UsersView';
 import { page } from '../../test/enumeration';
 import { ApiError } from '../../utils/api';
+import { tipOf } from '../../test/tooltip';
 
 const users = [
   { guid: 'u1', username: 'admin', email: 'admin@example.com', firstName: 'Ada', lastName: 'Admin', isAdmin: true, active: true },
@@ -155,7 +156,7 @@ describe('UsersView passwords', () => {
     const shown = await screen.findByDisplayValue('Tmp-Abc123456789');
     const dialog = shown.closest('[role="dialog"]');
     expect(dialog).toHaveTextContent('This password will not be shown again.');
-    expect(within(dialog).getByRole('button', { name: /Copy/ }).getAttribute('title')).toMatch(/temporary password/);
+    expect(tipOf(within(dialog).getByRole('button', { name: /Copy/ }))).toMatch(/temporary password/);
     const close = within(dialog).getAllByRole('button', { name: 'Close' }).find((b) => b.classList.contains('btn-primary'));
     expect(close.getAttribute('title')).toMatch(/cannot be shown again/);
     fireEvent.click(close);

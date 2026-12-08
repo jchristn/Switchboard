@@ -20,7 +20,7 @@
 import { useContext, useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { DataTable, EmptyState, ErrorBanner } from '../ui';
+import { DataTable, EmptyState, ErrorBanner, Tooltip } from '../ui';
 import { Table as TableIcon } from '../ui/Icons';
 import { LegendSwatch } from './chartKit';
 import ShareMenu from './ShareMenu';
@@ -134,17 +134,18 @@ export default function ChartFrame({
         </div>
         <div className="sb-an-frame__actions">
           {table && showData ? (
-            <button
-              type="button"
-              className="sb-an-icon-btn"
-              aria-expanded={showTable}
-              aria-controls={tableId}
-              aria-label={showTable ? t('analytics.chart.hideTable') : t('analytics.chart.showTable')}
-              title={t('analytics.chart.tableTip')}
-              onClick={() => setShowTable((value) => !value)}
-            >
-              <TableIcon size={16} aria-hidden="true" />
-            </button>
+            <Tooltip tip={t('analytics.chart.tableTip')}>
+              <button
+                type="button"
+                className="sb-an-icon-btn"
+                aria-expanded={showTable}
+                aria-controls={tableId}
+                aria-label={showTable ? t('analytics.chart.hideTable') : t('analytics.chart.showTable')}
+                onClick={() => setShowTable((value) => !value)}
+              >
+                <TableIcon size={16} aria-hidden="true" />
+              </button>
+            </Tooltip>
           ) : null}
           <ShareMenu
             items={shareItems}

@@ -8,6 +8,7 @@ import ShareMenu from '../analytics/ShareMenu';
 import { useChartShare, useWindowFooter } from '../../hooks/useChartShare';
 import { formatNumber, formatDateTime, formatPercent } from '../../i18n/formatters';
 import './ActivityChart.css';
+import Tooltip from './Tooltip';
 
 export const TIME_RANGES = {
   hour: { labelKey: 'chart.rangeHour', windowMs: 3600000, bucketMs: 60000, buckets: 60 },
@@ -322,16 +323,17 @@ export default function ActivityChart({
             </button>
           )}
           {onRefresh && (
-            <button
-              type="button"
-              className={`sb-chart__refresh ${loading ? 'sb-chart__refresh--spin' : ''}`.trim()}
-              onClick={onRefresh}
-              aria-label={t('common.refresh')}
-              title={loading ? t('chart.refreshingTip') : t('chart.refreshTip')}
-              disabled={loading}
-            >
-              <Refresh size={16} />
-            </button>
+            <Tooltip tip={loading ? t('chart.refreshingTip') : t('chart.refreshTip')}>
+              <button
+                type="button"
+                className={`sb-chart__refresh ${loading ? 'sb-chart__refresh--spin' : ''}`.trim()}
+                onClick={onRefresh}
+                aria-label={t('common.refresh')}
+                disabled={loading}
+              >
+                <Refresh size={16} />
+              </button>
+            </Tooltip>
           )}
           {!loading ? (
             <ShareMenu items={shareItems} label={shareName} tip={t('analytics.share.chartTip')} buttonClassName="sb-chart__refresh sb-chart__share" />

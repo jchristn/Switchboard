@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { render, screen, within, fireEvent } from '@testing-library/react';
 import EndpointPolicyEditor, { ENDPOINT_POLICY_SECTIONS } from './EndpointPolicyEditor';
 import { buildEndpointPayload, validateEndpointPolicies } from '../../utils/policies';
+import { tipOf } from '../../test/tooltip';
 
 // Holds the edited endpoint in real React state and exposes it for assertions.
 function Harness({ initial, boundOrigins = null, readOnly = false, initialSection, onState }) {
@@ -571,7 +572,7 @@ describe('EndpointPolicyEditor tooltips', () => {
   // Every interactive control and label in every section must carry a non-empty, explanatory title.
   const untitled = (root) =>
     [...root.querySelectorAll('input, select, textarea, button, label.form-label, legend')].filter(
-      (el) => !(el.getAttribute('title') || '').trim()
+      (el) => !tipOf(el)
     );
 
   it('titles every navigation tab with an explanation, not the label', () => {

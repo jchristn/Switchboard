@@ -3,6 +3,7 @@ import PropTypes from 'prop-types';
 import { useTranslation } from 'react-i18next';
 import { Eye, EyeOff } from './Icons';
 import './PasswordInput.css';
+import Tooltip from './Tooltip';
 
 // Password field with a show/hide toggle. The toggle explains what it does in its tooltip; the value is
 // masked again whenever the field is re-mounted.
@@ -43,18 +44,19 @@ export default function PasswordInput({
         maxLength={maxLength}
         spellCheck={false}
       />
-      <button
-        type="button"
-        className="sb-password__toggle"
-        onClick={() => setShown((v) => !v)}
-        disabled={disabled}
-        aria-label={shown ? hideLabel || t('password.hide') : showLabel || t('password.show')}
-        aria-pressed={shown}
-        aria-controls={id}
-        title={shown ? hideTip || t('password.hideTip') : showTip || t('password.showTip')}
-      >
-        {shown ? <EyeOff size={18} /> : <Eye size={18} />}
-      </button>
+      <Tooltip tip={shown ? hideTip || t('password.hideTip') : showTip || t('password.showTip')}>
+        <button
+          type="button"
+          className="sb-password__toggle"
+          onClick={() => setShown((v) => !v)}
+          disabled={disabled}
+          aria-label={shown ? hideLabel || t('password.hide') : showLabel || t('password.show')}
+          aria-pressed={shown}
+          aria-controls={id}
+        >
+          {shown ? <EyeOff size={18} /> : <Eye size={18} />}
+        </button>
+      </Tooltip>
     </div>
   );
 }

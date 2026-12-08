@@ -13,6 +13,7 @@ import {
   Collapsible,
   ConfirmModal,
   Icons,
+  Tooltip,
 } from '../ui';
 import { useFormatters } from '../../hooks/useFormatters';
 import { redactHeaderRows, redactJsonBody } from '../../utils/redact';
@@ -801,15 +802,16 @@ function ApiExplorerView() {
                         value={row.value}
                         onChange={(e) => updateHeader(row.id, { value: e.target.value })}
                       />
-                      <button
-                        type="button"
-                        className="sb-btn sb-btn--ghost api-explorer__icon-btn"
-                        onClick={() => removeHeader(row.id)}
-                        aria-label={t('apiExplorer.removeHeaderTip')}
-                        title={t('apiExplorer.removeHeaderTip')}
-                      >
-                        <Icons.Close size={16} />
-                      </button>
+                      <Tooltip tip={t('apiExplorer.removeHeaderTip')}>
+                        <button
+                          type="button"
+                          className="sb-btn sb-btn--ghost api-explorer__icon-btn"
+                          onClick={() => removeHeader(row.id)}
+                          aria-label={t('apiExplorer.removeHeaderTip')}
+                        >
+                          <Icons.Close size={16} />
+                        </button>
+                      </Tooltip>
                     </div>
                   ))}
                   <button

@@ -8,6 +8,8 @@ export { default as Badge, StatusBadge, MethodBadge, HealthBadge } from './Badge
 
 export { HealthHistogram, HealthDetailModal, formatDuration } from './HealthHistogram';
 
+export { default as Tooltip, useTooltip } from './Tooltip';
+
 export { default as CopyButton } from './CopyButton';
 export { default as CopyableId } from './CopyableId';
 

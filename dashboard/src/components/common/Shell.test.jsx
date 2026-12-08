@@ -5,6 +5,7 @@ import Topbar from './Topbar';
 import Sidebar from './Sidebar';
 import Toast from './Toast';
 import { NAV_GROUPS } from './navConfig';
+import { tipOf } from '../../test/tooltip';
 
 const LONG_URL = 'https://a-very-long-switchboard-host-name.internal.example.com:8443';
 
@@ -50,10 +51,12 @@ describe('Topbar', () => {
       </MemoryRouter>
     );
     container.querySelectorAll('button, a, select').forEach((el) => {
-      expect(el.getAttribute('title')).toBeTruthy();
+      expect(tipOf(el)).toBeTruthy();
     });
-    expect(screen.getByLabelText('Toggle theme').title).toMatch(/light/);
-    expect(screen.getByLabelText('Log Out').title).toMatch(/token/);
+    // Icon-only controls use the styled tooltip in place of the native title, so only one ever shows.
+    expect(screen.getByLabelText('Toggle theme').getAttribute('title')).toBeNull();
+    expect(tipOf(screen.getByLabelText('Toggle theme'))).toMatch(/light/);
+    expect(tipOf(screen.getByLabelText('Log Out'))).toMatch(/token/);
   });
 
   it('offers Change password in the user menu only for password sessions', () => {
@@ -66,7 +69,7 @@ describe('Topbar', () => {
     authState.isSession = false;
     const first = renderBar();
     const tokenTrigger = screen.getByRole('button', { name: 'Account menu' });
-    expect(tokenTrigger.title).toMatch(/bearer token/);
+    expect(tipOf(tokenTrigger)).toMatch(/bearer token/);
     fireEvent.click(tokenTrigger);
     expect(screen.queryByRole('menuitem', { name: 'Change Password' })).toBeNull();
     first.unmount();
@@ -75,7 +78,7 @@ describe('Topbar', () => {
     authState.signOut = vi.fn();
     renderBar();
     const trigger = screen.getByRole('button', { name: 'Account menu' });
-    expect(trigger.title).toMatch(/with a password/);
+    expect(tipOf(trigger)).toMatch(/with a password/);
     fireEvent.click(trigger);
     fireEvent.click(screen.getByRole('menuitem', { name: 'Change Password' }));
     const dialog = screen.getByRole('dialog');
@@ -110,6 +113,6 @@ describe('Sidebar', () => {
 describe('Toast', () => {
   it('has a labelled, titled dismiss button', () => {
     render(<Toast message="hi" type="error" onClose={() => {}} />);
-    expect(screen.getByLabelText('Dismiss notification').title).toBeTruthy();
+    expect(tipOf(screen.getByLabelText('Dismiss notification'))).toBeTruthy();
   });
 });

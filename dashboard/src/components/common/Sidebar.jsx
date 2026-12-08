@@ -1,6 +1,6 @@
 import { NavLink } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Icons } from '../ui';
+import { Icons, Tooltip } from '../ui';
 import { NAV_GROUPS } from './navConfig';
 import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
@@ -38,23 +38,24 @@ function Sidebar() {
               )}
               {items.map((item) => {
                 const Ico = Icons[item.icon] || Icons.Server;
+                // Collapsed, the item is icon-only: the styled tooltip (to the inline end) names it and says what
+                // it opens. Expanded, the label is visible and the native title carries the explanation.
                 return (
-                  <NavLink
-                    key={item.to}
-                    to={item.to}
-                    end={item.end}
-                    data-tour={`nav-${item.icon}`}
-                    className={({ isActive }) => `sb-nav-item${isActive ? ' is-active' : ''}`}
-                    title={
-                      sidebarCollapsed ? `${t(item.labelKey)}: ${t(item.tipKey)}` : t(item.tipKey)
-                    }
-                    aria-label={sidebarCollapsed ? t(item.labelKey) : undefined}
-                  >
-                    <span className="sb-nav-icon">
-                      <Ico size={16} />
-                    </span>
-                    {!sidebarCollapsed && <span className="sb-nav-label">{t(item.labelKey)}</span>}
-                  </NavLink>
+                  <Tooltip key={item.to} tip={sidebarCollapsed ? `${t(item.labelKey)}: ${t(item.tipKey)}` : null} placement="end">
+                    <NavLink
+                      to={item.to}
+                      end={item.end}
+                      data-tour={`nav-${item.icon}`}
+                      className={({ isActive }) => `sb-nav-item${isActive ? ' is-active' : ''}`}
+                      title={t(item.tipKey)}
+                      aria-label={sidebarCollapsed ? t(item.labelKey) : undefined}
+                    >
+                      <span className="sb-nav-icon">
+                        <Ico size={16} />
+                      </span>
+                      {!sidebarCollapsed && <span className="sb-nav-label">{t(item.labelKey)}</span>}
+                    </NavLink>
+                  </Tooltip>
                 );
               })}
             </div>
