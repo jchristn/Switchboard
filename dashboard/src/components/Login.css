@@ -86,6 +86,34 @@
   margin-bottom: var(--spacing-1);
 }
 
+.login-error-hint {
+  margin-top: var(--spacing-2);
+}
+
+.login-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--spacing-3);
+  padding: var(--spacing-3);
+  margin-bottom: var(--spacing-4);
+  background-color: var(--tone-info-bg);
+  border: 1px solid var(--tone-info-border);
+  border-radius: var(--radius-md);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  line-height: 1.45;
+}
+
+.login-notice-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.login-notice .btn {
+  flex-shrink: 0;
+}
+
 .login-error-detail {
   margin-top: var(--spacing-2);
   color: var(--color-text-secondary);

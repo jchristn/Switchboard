@@ -431,6 +431,19 @@ limits); the new count fields are additions, and a client that reads only the li
 - **Visual QA.** `npm run qa:visual` captures every page at 1280, 768, and 390 px in light and dark themes
   against mocked API responses, with automatic overflow checks (screenshots in `dashboard/qa/`, gitignored).
 - **Narrow screens.** The top bar no longer scrolls the page sideways at 390 px.
+- **Type-aware origin form.** With Type `Tcp`, the origin form, view, and list leave out what a TCP origin does
+  not use (SSL/TLS, health check URL, method, and rules, rate limit, slow start, logging, capture, and the HTTP
+  connection, protocol, and TLS settings). They show what it does use: hostname, port, **Max connections**
+  (`MaxParallelRequests`, the cap on relayed connections), health check interval and thresholds with a
+  **Connect timeout** (`HealthCheckRules.TimeoutMs`), passive ejection, Health from, labels, DNS refresh, and
+  address expansion. Hidden HTTP values are kept, since the server ignores them on a `Tcp` origin. Switching to
+  `Tcp` turns `Ssl` off and an `Http3` protocol back to `Http11`, which the server would otherwise validate and
+  can reject, and says so. A type change the server refuses for an origin in use shows the server's message.
+- **Sign-in server URL.** The default server URL is port 9000 on the host the dashboard was opened from (for
+  example `http://myhost:9000` for a dashboard at `http://myhost:3000`). A server URL on port 8000 saved by a
+  pre-v7 dashboard is moved to the same host on port 9000 once, with a dismissible notice on the sign-in form
+  (local storage key `switchboard_storage_version` records that the move ran). A network or CORS failure at
+  sign-in adds that the dashboard connects to the management listener, not a gateway listener.
 
 #### Benchmarks
 

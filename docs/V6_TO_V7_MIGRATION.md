@@ -211,8 +211,20 @@ Each of these models has the read-only `Source`, and the dashboard shows them re
 ### Dashboard: server URL and the Settings page
 
 The dashboard talks only to the management API, so it needs the management port. Its default server URL is now
-`http://localhost:9000`, but a browser that used the dashboard before remembers the old URL (typically
-`http://localhost:8000`) and keeps using it, and sign-in fails. Change the server URL on the sign-in screen.
+port 9000 on the host you opened the dashboard from (`http://localhost:9000` for a dashboard on localhost,
+`http://myhost:9000` for one at `http://myhost:3000`).
+
+A browser that used a v6 dashboard remembers the old server URL. The first time the v7 dashboard loads, it
+changes a remembered URL on port 8000 to the same host on port 9000 (`http://localhost:8000` becomes
+`http://localhost:9000`) and shows a notice on the sign-in form saying the management API moved to port 9000;
+click **Dismiss** to hide it. This happens once per browser: if you set the URL back to port 8000 afterwards, it
+is left alone. A remembered URL on any other port is not changed. If your management listener does not use port
+9000, change the server URL on the sign-in screen.
+
+If sign-in still fails with **Can't reach the server**, the URL most likely points at a gateway listener, which
+does not serve the management API and sends no CORS headers for it, so the browser reports a network or CORS
+error. The message says so: the dashboard connects to the management listener (port 9000 by default), not a
+gateway listener.
 
 On the Settings page, the v6
 Webserver section (with the HTTP/2, HTTP/3, and h2c switches) is gone. A Management listener section replaces it,
