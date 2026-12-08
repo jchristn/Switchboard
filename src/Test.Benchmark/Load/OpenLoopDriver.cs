@@ -80,6 +80,7 @@ namespace Test.Benchmark.Load
 
                         long index = issued;
                         issued++;
+                        recorder.Sent();
                         if (Volatile.Read(ref outstanding) >= maxOutstanding)
                         {
                             recorder.Failure("dropped-outstanding-cap");

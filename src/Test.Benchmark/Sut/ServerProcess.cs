@@ -129,6 +129,43 @@ namespace Test.Benchmark.Sut
         }
 
         /// <summary>
+        /// The server's total processor time so far, or null when it is not running.
+        /// </summary>
+        /// <returns>Processor time, or null.</returns>
+        public TimeSpan? ProcessorTime()
+        {
+            Process? process = _Process;
+            if (process == null) return null;
+            try
+            {
+                process.Refresh();
+                return process.HasExited ? null : process.TotalProcessorTime;
+            }
+            catch (InvalidOperationException)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// The server's thread count, or null when it is not running.
+        /// </summary>
+        /// <returns>Threads, or null.</returns>
+        public int? ThreadCount()
+        {
+            Process? process = _Process;
+            if (process == null) return null;
+            try
+            {
+                return process.HasExited ? null : process.Threads.Count;
+            }
+            catch (InvalidOperationException)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
         /// The last lines of the server's output, for error messages.
         /// </summary>
         /// <param name="lines">Lines to return.</param>

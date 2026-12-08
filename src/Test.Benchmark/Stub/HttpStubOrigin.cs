@@ -1,6 +1,7 @@
 namespace Test.Benchmark.Stub
 {
     using System;
+    using System.Diagnostics;
     using System.Globalization;
     using System.IO;
     using System.Net;
@@ -13,6 +14,7 @@ namespace Test.Benchmark.Stub
     using Microsoft.AspNetCore.Http;
     using Microsoft.AspNetCore.Server.Kestrel.Core;
     using Microsoft.Extensions.Logging;
+    using Test.Benchmark.Diagnostics;
 
     /// <summary>
     /// An HTTP stub origin on Kestrel, bound to <c>127.0.0.1</c>. Every response carries <c>X-Stub-Id</c> and
@@ -44,6 +46,11 @@ namespace Test.Benchmark.Stub
             get { return Interlocked.Read(ref _Served); }
         }
 
+        /// <summary>
+        /// Requests and health checks per second, for the failure timeline (off until enabled). Never null.
+        /// </summary>
+        public StubActivity Activity { get; }
+
         #endregion
 
         #region Private-Members
@@ -71,6 +78,7 @@ namespace Test.Benchmark.Stub
             GroupId = groupId ?? throw new ArgumentNullException(nameof(groupId));
             if (port < 1 || port > 65535) throw new ArgumentOutOfRangeException(nameof(port));
             Port = port;
+            Activity = new StubActivity(id);
         }
 
         #endregion
@@ -149,6 +157,27 @@ namespace Test.Benchmark.Stub
         #region Private-Methods
 
         private async Task HandleAsync(HttpContext ctx)
+        {
+            if (!Activity.Enabled)
+            {
+                await HandleCoreAsync(ctx).ConfigureAwait(false);
+                return;
+            }
+
+            DateTime startUtc = DateTime.UtcNow;
+            long start = Stopwatch.GetTimestamp();
+            try
+            {
+                await HandleCoreAsync(ctx).ConfigureAwait(false);
+            }
+            finally
+            {
+                bool health = String.Equals(ctx.Request.Path.Value, StubProtocol.HealthPath, StringComparison.Ordinal);
+                Activity.Record(startUtc, Stopwatch.GetElapsedTime(start).TotalMilliseconds, health);
+            }
+        }
+
+        private async Task HandleCoreAsync(HttpContext ctx)
         {
             Interlocked.Increment(ref _Served);
             CancellationToken token = ctx.RequestAborted;
