@@ -1111,10 +1111,7 @@ namespace Switchboard.Core.Services
             {
                 if (!AuthenticateRequest(ctx)) { await SendUnauthorized(ctx).ConfigureAwait(false); return; }
 
-                string? guidStr = ctx.Request.Url.Parameters["guid"];
-                if (!Guid.TryParse(guidStr, out Guid guid)) { await SendBadRequest(ctx, "Invalid GUID").ConfigureAwait(false); return; }
-
-                ApiEndpointConfig? config = await _Client.ApiEndpoints.GetByGuidAsync(guid, ctx.Token).ConfigureAwait(false);
+                ApiEndpointConfig? config = await FindEndpointConfigAsync(ctx).ConfigureAwait(false);
                 if (config == null) { await SendNotFound(ctx, "Endpoint not found").ConfigureAwait(false); return; }
 
                 await SendOk(ctx, SetEndpointSource(config)).ConfigureAwait(false);
@@ -1129,17 +1126,14 @@ namespace Switchboard.Core.Services
                 if (!AuthenticateRequest(ctx)) { await SendUnauthorized(ctx).ConfigureAwait(false); return; }
                 if (!HasWriteAccess(ctx)) { await SendForbidden(ctx, "Read-only credentials cannot update resources").ConfigureAwait(false); return; }
 
-                string? guidStr = ctx.Request.Url.Parameters["guid"];
-                if (!Guid.TryParse(guidStr, out Guid guid)) { await SendBadRequest(ctx, "Invalid GUID").ConfigureAwait(false); return; }
-
                 ApiEndpointConfig? config = await ReadBody<ApiEndpointConfig>(ctx).ConfigureAwait(false);
                 if (config == null) { await SendBadRequest(ctx, "Invalid request body").ConfigureAwait(false); return; }
 
-                ApiEndpointConfig? existing = await _Client.ApiEndpoints.GetByGuidAsync(guid, ctx.Token).ConfigureAwait(false);
+                ApiEndpointConfig? existing = await FindEndpointConfigAsync(ctx).ConfigureAwait(false);
                 if (existing == null) { await SendNotFound(ctx, "Endpoint not found").ConfigureAwait(false); return; }
                 if (await RefuseSettingsFileEndpointAsync(ctx, existing).ConfigureAwait(false)) return;
 
-                // The identifier is the primary key; the URL GUID identifies the record to update.
+                // The identifier is the primary key; the URL GUID or identifier names the record to update.
                 config.Identifier = existing.Identifier;
 
                 MappingEnumerationQuery boundQuery = EnumerationPager.CreationOrder<MappingEnumerationQuery>();
@@ -1159,6 +1153,20 @@ namespace Switchboard.Core.Services
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
         }
 
+        // {guid} is a GUID or an identifier (URL-encoded), as on the origin and TCP endpoint routes.
+        private async Task<ApiEndpointConfig?> FindEndpointConfigAsync(HttpContextBase ctx)
+        {
+            string? raw = ctx.Request.Url.Parameters["guid"];
+            if (String.IsNullOrWhiteSpace(raw)) return null;
+            string value = Uri.UnescapeDataString(raw);
+            if (Guid.TryParse(value, out Guid guid))
+            {
+                ApiEndpointConfig? byGuid = await _Client.ApiEndpoints.GetByGuidAsync(guid, ctx.Token).ConfigureAwait(false);
+                if (byGuid != null) return byGuid;
+            }
+            return await _Client.ApiEndpoints.GetByIdentifierAsync(value, ctx.Token).ConfigureAwait(false);
+        }
+
         private async Task DeleteEndpointAsync(HttpContextBase ctx)
         {
             try
@@ -1166,14 +1174,11 @@ namespace Switchboard.Core.Services
                 if (!AuthenticateRequest(ctx)) { await SendUnauthorized(ctx).ConfigureAwait(false); return; }
                 if (!HasWriteAccess(ctx)) { await SendForbidden(ctx, "Read-only credentials cannot delete resources").ConfigureAwait(false); return; }
 
-                string? guidStr = ctx.Request.Url.Parameters["guid"];
-                if (!Guid.TryParse(guidStr, out Guid guid)) { await SendBadRequest(ctx, "Invalid GUID").ConfigureAwait(false); return; }
-
-                ApiEndpointConfig? existing = await _Client.ApiEndpoints.GetByGuidAsync(guid, ctx.Token).ConfigureAwait(false);
+                ApiEndpointConfig? existing = await FindEndpointConfigAsync(ctx).ConfigureAwait(false);
                 if (existing == null) { await SendNotFound(ctx, "Endpoint not found").ConfigureAwait(false); return; }
                 if (await RefuseSettingsFileEndpointAsync(ctx, existing).ConfigureAwait(false)) return;
 
-                await _Client.ApiEndpoints.DeleteByGuidAsync(guid, ctx.Token).ConfigureAwait(false);
+                await _Client.ApiEndpoints.DeleteByGuidAsync(existing.GUID, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "deleted endpoint " + existing.Identifier);
                 await SendNoContent(ctx).ConfigureAwait(false);
             }

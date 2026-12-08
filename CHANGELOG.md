@@ -1077,7 +1077,8 @@ limits); the new count fields are additions, and a client that reads only the li
   check. It now waits for a passing check made after the restart (`LastCheckUtc`).
 - `GET`, `PUT`, and `DELETE /origins/{guid}` took only a GUID (`400 Invalid GUID` for an identifier), while the
   neighbouring health and drain routes also take the identifier (found by R4 user testing). They now take the
-  GUID or the identifier (URL-encoded); an identifier that names no origin is `404`. The management OpenAPI
+  GUID or the identifier (URL-encoded), and so do `GET`, `PUT`, and `DELETE /endpoints/{guid}`, so origins,
+  endpoints, and TCP endpoints behave alike; an identifier that names nothing is `404`. The management OpenAPI
   document describes `{guid}` on these routes and on `/tcp-endpoints/{guid}` (which already took an identifier)
   as a GUID or identifier.
 - Health of an origin expanded from DNS (`Connection.ExpandAddresses`) on `GET /origins/health` and
