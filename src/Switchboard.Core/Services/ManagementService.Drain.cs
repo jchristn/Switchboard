@@ -89,7 +89,8 @@ namespace Switchboard.Core.Services
             if (target.Runtime != null)
             {
                 List<OriginServer> origins = _SwitchboardSettings?.Origins != null ? _SwitchboardSettings.Origins.ToList() : new List<OriginServer>();
-                return OriginDrainStatus.FromOrigin(target.Runtime, origins);
+                List<ApiEndpoint> endpoints = _SwitchboardSettings?.Endpoints != null ? _SwitchboardSettings.Endpoints.ToList() : new List<ApiEndpoint>();
+                return OriginDrainStatus.FromOrigin(target.Runtime, origins, endpoints, DateTime.UtcNow);
             }
 
             // Stored but not running here (for example a management service hosted without live settings).

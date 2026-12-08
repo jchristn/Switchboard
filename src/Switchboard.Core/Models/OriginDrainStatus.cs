@@ -4,6 +4,7 @@ namespace Switchboard.Core.Models
 {
     using System;
     using System.Collections.Generic;
+    using System.Linq;
 
     /// <summary>
     /// Drain state and in-flight work of an origin, returned by <c>GET</c>, <c>POST .../drain</c>, and
@@ -75,8 +76,16 @@ namespace Switchboard.Core.Models
         public long TcpConnections { get; set; } = 0;
 
         /// <summary>
-        /// True when <see cref="InFlightRequests"/> and <see cref="TcpConnections"/> are both 0: a draining origin can
-        /// be restarted.
+        /// Until when (UTC) requests already pinned by affinity (a learned entry or an affinity cookie) may still reach
+        /// the draining origin: <see cref="DrainStartedUtc"/> plus the largest <c>Affinity.DrainTimeoutMs</c> of the HTTP
+        /// endpoints that use the origin (or an origin that drains with it) with learned or cookie affinity (D23). Null
+        /// when not draining or when no such endpoint exists.
+        /// </summary>
+        public DateTime? AffinityPinsUntilUtc { get; set; } = null;
+
+        /// <summary>
+        /// True when <see cref="InFlightRequests"/> and <see cref="TcpConnections"/> are both 0 and
+        /// <see cref="AffinityPinsUntilUtc"/> is null or has passed: a draining origin can be restarted.
         /// </summary>
         public bool Idle { get; set; } = true;
 
@@ -112,6 +121,20 @@ namespace Switchboard.Core.Models
         /// <exception cref="ArgumentNullException">Thrown when an argument is null.</exception>
         public static OriginDrainStatus FromOrigin(OriginServer origin, IEnumerable<OriginServer> allOrigins)
         {
+            return FromOrigin(origin, allOrigins, null, DateTime.UtcNow);
+        }
+
+        /// <summary>
+        /// Build the drain status of a live origin, including how long affinity pins may still reach it (D23).
+        /// </summary>
+        /// <param name="origin">The origin or instance. Cannot be null.</param>
+        /// <param name="allOrigins">Every configured origin (their instances are found through them). Cannot be null.</param>
+        /// <param name="endpoints">The HTTP endpoints, used for <see cref="AffinityPinsUntilUtc"/>. Null reports no pins.</param>
+        /// <param name="nowUtc">Current UTC time, compared with <see cref="AffinityPinsUntilUtc"/> for <see cref="Idle"/>.</param>
+        /// <returns>Status. Never null.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when origin or allOrigins is null.</exception>
+        public static OriginDrainStatus FromOrigin(OriginServer origin, IEnumerable<OriginServer> allOrigins, IEnumerable<ApiEndpoint>? endpoints, DateTime nowUtc)
+        {
             ArgumentNullException.ThrowIfNull(origin);
             ArgumentNullException.ThrowIfNull(allOrigins);
 
@@ -127,11 +150,14 @@ namespace Switchboard.Core.Models
             long inFlight = 0;
             long tcp = 0;
             SortedSet<string> followers = new SortedSet<string>(StringComparer.Ordinal);
+            HashSet<string> bound = new HashSet<string>(StringComparer.Ordinal);
+            AddBindingNames(bound, origin);
             foreach (OriginServer o in live)
             {
                 if (!DrainsWith(o, origin)) continue;
                 inFlight += o.InFlightRequests;
                 tcp += o.TcpConnections;
+                AddBindingNames(bound, o);
                 if (o.Parent == null && !ReferenceEquals(o, origin) && ReferenceEquals(o.StateOwner, origin)) followers.Add(o.Identifier);
             }
             if (!live.Contains(origin))
@@ -142,7 +168,12 @@ namespace Switchboard.Core.Models
 
             status.InFlightRequests = inFlight;
             status.TcpConnections = tcp;
-            status.Idle = inFlight == 0 && tcp == 0;
+            if (status.Draining && status.DrainStartedUtc.HasValue && endpoints != null)
+            {
+                int pinMs = MaxPinTimeoutMs(endpoints, bound);
+                if (pinMs > 0) status.AffinityPinsUntilUtc = status.DrainStartedUtc.Value.ToUniversalTime().AddMilliseconds(pinMs);
+            }
+            status.Idle = inFlight == 0 && tcp == 0 && (!status.AffinityPinsUntilUtc.HasValue || nowUtc >= status.AffinityPinsUntilUtc.Value);
             status.Followers = new List<string>(followers);
 
             IReadOnlyList<OriginServer> instances = origin.Instances;
@@ -187,6 +218,30 @@ namespace Switchboard.Core.Models
         #endregion
 
         #region Private-Methods
+
+        // An endpoint names an origin, or the configured origin an expanded instance belongs to.
+        private static void AddBindingNames(HashSet<string> names, OriginServer origin)
+        {
+            if (!String.IsNullOrEmpty(origin.Identifier)) names.Add(origin.Identifier);
+            if (origin.Parent != null && !String.IsNullOrEmpty(origin.Parent.Identifier)) names.Add(origin.Parent.Identifier);
+        }
+
+        // The largest Affinity.DrainTimeoutMs of the endpoints that use one of the names with learned or cookie affinity.
+        private static int MaxPinTimeoutMs(IEnumerable<ApiEndpoint> endpoints, HashSet<string> names)
+        {
+            int max = 0;
+            foreach (ApiEndpoint endpoint in endpoints)
+            {
+                if (endpoint == null) continue;
+                bool pins = endpoint.Affinity.Cookie.Enabled || !String.IsNullOrEmpty(endpoint.Affinity.LearnFromResponseHeader);
+                if (!pins || endpoint.Affinity.DrainTimeoutMs <= max) continue;
+                bool uses = endpoint.OriginBindings != null && endpoint.OriginBindings.Count > 0
+                    ? endpoint.OriginBindings.Any(b => b != null && b.Identifier != null && names.Contains(b.Identifier))
+                    : endpoint.OriginServers != null && endpoint.OriginServers.Any(id => id != null && names.Contains(id));
+                if (uses) max = endpoint.Affinity.DrainTimeoutMs;
+            }
+            return max;
+        }
 
         private static OriginDrainStatus Describe(OriginServer origin)
         {

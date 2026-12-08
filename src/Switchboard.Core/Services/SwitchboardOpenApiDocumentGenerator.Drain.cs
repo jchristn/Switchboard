@@ -25,7 +25,8 @@ namespace Switchboard.Core.Services
                 ["AddressRemoved"] = Prop("boolean", "For an instance, true once its address left DNS; it is removed when idle."),
                 ["InFlightRequests"] = Prop("integer", "HTTP requests and WebSocket tunnels in flight on this Switchboard instance to this origin, its instances, and the origins that drain with it.", format: "int64"),
                 ["TcpConnections"] = Prop("integer", "Open TCP connections over the same origins. 0 until the TCP proxy reports connections.", format: "int64"),
-                ["Idle"] = Prop("boolean", "True when InFlightRequests and TcpConnections are both 0."),
+                ["AffinityPinsUntilUtc"] = Prop("string", "Until when requests already pinned by learned or cookie affinity may still reach the draining origin: DrainStartedUtc plus the largest Affinity.DrainTimeoutMs of the endpoints using it with that affinity. Null when not draining or none.", format: "date-time", nullable: true),
+                ["Idle"] = Prop("boolean", "True when InFlightRequests and TcpConnections are both 0 and AffinityPinsUntilUtc is null or has passed."),
                 ["Followers"] = new Dictionary<string, object>
                 {
                     ["type"] = "array",

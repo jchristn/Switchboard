@@ -1015,7 +1015,7 @@
     "undrainTip": "Benarkan origin ini menerima permintaan baharu semula. Pentadbir sahaja.",
     "drainTitle": "Salir origin",
     "undrainTitle": "Henti salir origin",
-    "drainMessage": "Salir '{{name}}'? Ia tidak menerima permintaan baharu (begitu juga origin yang mengambil status kesihatan daripadanya) dan permintaan yang sedang berjalan akan selesai. Instans Switchboard lain yang berkongsi pangkalan data menggunakannya pada muat semula seterusnya.",
+    "drainMessage": "Salir '{{name}}'? Ia tidak menerima permintaan baharu (begitu juga origin yang mengambil status kesihatan daripadanya) dan permintaan yang sedang berjalan akan selesai. Instans Switchboard lain yang berkongsi pangkalan data menggunakannya pada muat semula seterusnya. Sesi yang sudah disematkan kepadanya melalui afiniti yang dipelajari atau kuki terus sampai kepadanya sehingga tempoh kekal semasa pengurasan titik akhir tamat.",
     "undrainMessage": "Henti salir '{{name}}'? Ia menerima permintaan semula apabila sihat.",
     "drained": "Origin sedang disalir",
     "undrained": "Salir dihentikan",
@@ -1930,7 +1930,9 @@
       "learnFromResponseHeaderHint": "Contohnya Mcp-Session-Id. Biarkan kosong untuk mematikan pembelajaran.",
       "learnFromResponseHeaderTip": "Apabila respons asal membawa pengepala ini, nilainya direkodkan untuk asal itu. Permintaan kemudian yang membawa nilai itu (dibaca daripada sumber kunci, atau pengepala permintaan dengan nama ini) pergi ke asal yang sama selagi ia tersedia.",
       "learnedTtlSeconds": "Hayat entri dipelajari (saat)",
-      "learnedTtlSecondsTip": "Berapa lama entri yang dipelajari kekal selepas direkodkan atau terakhir digunakan. Lalai 300. Julat 1 hingga 604,800."
+      "learnedTtlSecondsTip": "Berapa lama entri yang dipelajari kekal selepas direkodkan atau terakhir digunakan. Lalai 300. Julat 1 hingga 604,800.",
+      "drainTimeoutMs": "Tempoh kekal sesi yang disematkan semasa pengurasan (ms)",
+      "drainTimeoutMsTip": "Apabila asal dikuras, permintaan yang sudah disematkan kepadanya melalui entri yang dipelajari atau kuki afiniti terus sampai kepadanya selama tempoh ini selepas pengurasan bermula; sesi baharu terus ke tempat lain. 0 memindahkannya serta-merta. Lalai 30,000. Julat 0 hingga 3,600,000."
     },
     "auth": {
       "help": "Pengesahan terbina dalam dijalankan sebelum panggil balik pengesahan. Kegagalan mengembalikan 401.",

@@ -767,6 +767,7 @@ credential or a user who is not an administrator (POST only), `404` when no orig
   "AddressRemoved": false,
   "InFlightRequests": 3,
   "TcpConnections": 0,
+  "AffinityPinsUntilUtc": "2026-12-07T10:15:30.0000000Z",
   "Idle": false,
   "Followers": [ "backend-api-1-grpc" ],
   "Instances": null
@@ -1910,7 +1911,8 @@ Switchboard instance's own.
 | `AddressRemoved` | boolean | For an instance, true once its address left DNS; it is removed when idle |
 | `InFlightRequests` | integer (int64) | HTTP requests and WebSocket tunnels in flight to this origin, its instances, and the origins that drain with it |
 | `TcpConnections` | integer (int64) | Open TCP connections relayed by the TCP proxy over the same origins |
-| `Idle` | boolean | True when `InFlightRequests` and `TcpConnections` are both 0 |
+| `AffinityPinsUntilUtc` | datetime | Until when requests already pinned by a learned entry or the affinity cookie may still reach the draining origin: `DrainStartedUtc` plus the largest `Affinity.DrainTimeoutMs` of the endpoints using it (or an origin that drains with it) with learned or cookie affinity. Null when not draining or no such endpoint |
+| `Idle` | boolean | True when `InFlightRequests` and `TcpConnections` are both 0 and `AffinityPinsUntilUtc` is null or has passed |
 | `Followers` | array of string | Origins that drain with this one (`HealthFrom` followers), in ordinal order |
 | `Instances` | array | For an origin expanded from DNS, an `OriginDrainStatus` per instance; null otherwise |
 
@@ -1994,7 +1996,8 @@ The policy objects are summarized below with their defaults. Every field, range,
     "KeyName": null,
     "Cookie": { "Enabled": false, "Name": "sb-affinity", "TtlSeconds": 0, "Path": "/", "Secure": false, "HttpOnly": true, "SameSite": "Lax" },
     "LearnFromResponseHeader": null,
-    "LearnedTtlSeconds": 300
+    "LearnedTtlSeconds": 300,
+    "DrainTimeoutMs": 30000
   },
   "Authentication": {
     "ApiKey": { "Enabled": false, "HeaderName": "x-api-key", "QueryParameter": null, "Keys": [], "UseCredentialStore": true, "StripFromRequest": true },

@@ -499,6 +499,47 @@ describe('OriginsView', () => {
     expect(httpRow.querySelector(`span[title="${en.origins.tcpConnectionsNaTip}"]`)).toBeTruthy();
   });
 
+  it('drains an origin after confirmation and offers undrain with a Draining badge while it drains', async () => {
+    const c = client();
+    c.drainOrigin = vi.fn().mockResolvedValue({ draining: true });
+    c.undrainOrigin = vi.fn().mockResolvedValue({ draining: false });
+    mocks.auth.apiClient = c;
+    const { unmount } = render(<OriginsView />);
+    let row = (await screen.findByText('Origin')).closest('tr');
+    fireEvent.click(within(row).getByRole('button', { name: /Actions for/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Drain' }));
+    expect(c.drainOrigin).not.toHaveBeenCalled();
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('Drain origin')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Drain' }));
+    await waitFor(() => expect(c.drainOrigin).toHaveBeenCalledWith('og'));
+    unmount();
+
+    c.enumerateOriginsHealth = vi.fn().mockResolvedValue(page([{ guid: 'og', identifier: 'o1', isHealthy: true, draining: true, history: [] }]));
+    render(<OriginsView />);
+    row = (await screen.findByText('Origin')).closest('tr');
+    expect(await within(row).findByText('Draining')).toHaveAttribute('title', en.origins.drainingTip);
+    fireEvent.click(within(row).getByRole('button', { name: /Actions for/ }));
+    expect(screen.queryByRole('menuitem', { name: 'Drain' })).toBeNull();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Undrain' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Undrain' }));
+    await waitFor(() => expect(c.undrainOrigin).toHaveBeenCalledWith('og'));
+  });
+
+  it('hides drain actions from non-admins', async () => {
+    mocks.auth.apiClient = client();
+    mocks.auth.isAdmin = false;
+    try {
+      render(<OriginsView />);
+      const row = (await screen.findByText('Origin')).closest('tr');
+      fireEvent.click(within(row).getByRole('button', { name: /Actions for/ }));
+      expect(screen.queryByRole('menuitem', { name: 'Drain' })).toBeNull();
+      expect(screen.queryByRole('menuitem', { name: 'Undrain' })).toBeNull();
+    } finally {
+      mocks.auth.isAdmin = true;
+    }
+  });
+
   it('duplicates an origin into the create form without its identity', async () => {
     const c = client();
     mocks.auth.apiClient = c;

@@ -62,6 +62,20 @@ namespace Switchboard.Core.Policies
             set => _LearnedTtlSeconds = Math.Clamp(value, 1, 604800);
         }
 
+        /// <summary>
+        /// How long, in milliseconds from the start of an origin's drain, requests already pinned to that origin by a
+        /// learned entry (<see cref="LearnFromResponseHeader"/>) or an affinity cookie still go to it (decision D23).
+        /// No new entry or cookie ever names a draining origin, so new sessions go elsewhere at once. When the time
+        /// passes, the remaining pins move to another origin. Sticky hashing keeps no record of earlier sessions and
+        /// always moves off a draining origin. 0 moves pins at once. Default is 30,000. Minimum is 0. Maximum is
+        /// 3,600,000. Values are clamped.
+        /// </summary>
+        public int DrainTimeoutMs
+        {
+            get => _DrainTimeoutMs;
+            set => _DrainTimeoutMs = Math.Clamp(value, 0, 3600000);
+        }
+
         #endregion
 
         #region Private-Members
@@ -69,6 +83,7 @@ namespace Switchboard.Core.Policies
         private AffinityCookieSettings _Cookie = new AffinityCookieSettings();
         private string? _LearnFromResponseHeader = null;
         private int _LearnedTtlSeconds = 300;
+        private int _DrainTimeoutMs = 30000;
 
         #endregion
 

@@ -1676,7 +1676,9 @@ so they all honor the same cookies. See [LOAD_BALANCING.md](LOAD_BALANCING.md) f
 For origins that issue their own session ids, such as MCP servers, `Affinity.LearnFromResponseHeader` (for
 example `Mcp-Session-Id`) records which origin issued each value and routes later requests carrying it back to
 that origin while it is available, for `LearnedTtlSeconds` (default 300) after each use. A `DELETE` ends the
-entry. Entries live in the `SharedState` store, so every instance sees them.
+entry. Entries live in the `SharedState` store, so every instance sees them. When that origin drains, its existing
+sessions (and clients holding an affinity cookie for it) keep reaching it for `Affinity.DrainTimeoutMs` (default
+30000) while new sessions go elsewhere.
 
 ### Retries and Timeouts
 

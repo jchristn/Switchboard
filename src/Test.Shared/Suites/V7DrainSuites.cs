@@ -35,6 +35,7 @@ namespace Test.Shared
         private const string IntegrationSuiteId = "V7Int_Drain";
         private const string AdminToken = "sbadmin";
         private const string Base = "/_sb/v1.0";
+        private const string SessionHeader = "Mcp-Session-Id";
 
         private static readonly LoggingModule _Logging = CreateQuietLogging();
         private static readonly JsonSerializerOptions _Json = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
@@ -144,7 +145,7 @@ namespace Test.Shared
                         Check.Equal("other", OriginSelector.SelectOrigin(ep, origins, Facts("10.1.0." + i), null, null, new Random(i), DateTime.UtcNow).Origin?.Identifier, "follower skipped");
                 }),
 
-                Sync("Q4AffinityFallsBack", "Sticky and cookie affinity to a draining origin fall back to normal selection", () =>
+                Sync("Q4StickyHashingMoves", "Sticky hashing keeps no record of sessions, so a key on a draining origin moves at once", () =>
                 {
                     List<OriginServer> origins = new List<OriginServer> { Healthy("a"), Healthy("b"), Healthy("c") };
                     ApiEndpoint ep = Endpoint("ep", "a", "b", "c");
@@ -156,10 +157,124 @@ namespace Test.Shared
                     origins.Single(o => o.Identifier == owner).ApplyDrain(true, null);
                     OriginSelection moved = OriginSelector.SelectOrigin(ep, origins, facts, null, null, new Random(1), DateTime.UtcNow);
                     Check.True(moved.Origin != null && moved.Origin.Identifier != owner, "sticky key moved off the draining origin");
+                }),
 
-                    ApiEndpoint cookieEp = Endpoint("ep2", "a", "b", "c");
-                    OriginSelection byCookie = OriginSelector.SelectOrigin(cookieEp, origins, facts, owner, null, new Random(1), DateTime.UtcNow);
-                    Check.True(byCookie.Origin != null && byCookie.Origin.Identifier != owner && byCookie.Reason != SelectionReasonEnum.Cookie, "cookie naming the draining origin ignored");
+                Sync("D23CookiePinHeldUntilTimeout", "A cookie naming a draining origin keeps the client there until Affinity.DrainTimeoutMs, then moves it", () =>
+                {
+                    List<OriginServer> origins = new List<OriginServer> { Healthy("a"), Healthy("b"), Healthy("c") };
+                    ApiEndpoint ep = Endpoint("ep", "a", "b", "c");
+                    ep.Affinity.Cookie.Enabled = true;
+                    ep.Affinity.DrainTimeoutMs = 10000;
+                    DateTime started = new DateTime(2026, 12, 7, 12, 0, 0, DateTimeKind.Utc);
+                    origins[0].ApplyDrain(true, started);
+                    RequestFacts facts = Facts("192.0.2.9");
+
+                    OriginSelection held = OriginSelector.SelectOrigin(ep, origins, facts, "a", null, new Random(1), started.AddMilliseconds(9000));
+                    Check.Equal("a", held.Origin?.Identifier, "pinned request still reaches the draining origin");
+                    Check.Equal(SelectionReasonEnum.Cookie, held.Reason, "by cookie");
+
+                    for (int i = 0; i < 30; i++)
+                        Check.True(OriginSelector.SelectOrigin(ep, origins, Facts("10.2.0." + i), null, null, new Random(i), started.AddMilliseconds(100)).Origin?.Identifier != "a", "new client " + i + " not sent to the draining origin");
+                    Check.Equal("b", OriginSelector.SelectOrigin(ep, origins, facts, "b", null, new Random(1), started.AddMilliseconds(100)).Origin?.Identifier, "a cookie for another origin is unaffected");
+
+                    OriginSelection moved = OriginSelector.SelectOrigin(ep, origins, facts, "a", null, new Random(1), started.AddMilliseconds(10000));
+                    Check.True(moved.Origin != null && moved.Origin.Identifier != "a" && moved.Reason != SelectionReasonEnum.Cookie, "after the timeout the pin moves");
+
+                    ep.Affinity.DrainTimeoutMs = 0;
+                    Check.True(OriginSelector.SelectOrigin(ep, origins, facts, "a", null, new Random(1), started.AddMilliseconds(1)).Origin?.Identifier != "a", "0 moves pins at once");
+
+                    ep.Affinity.DrainTimeoutMs = 10000;
+                    lock (origins[0].Lock) { origins[0].Healthy = false; }
+                    Check.True(OriginSelector.SelectOrigin(ep, origins, facts, "a", null, new Random(1), started.AddMilliseconds(100)).Origin?.Identifier != "a", "a pin never reaches an unhealthy draining origin");
+                }),
+
+                Sync("D23CookiePinAcrossPriority", "A pinned client stays on a draining primary while new clients fail over to the backup tier", () =>
+                {
+                    List<OriginServer> origins = new List<OriginServer> { Healthy("primary"), Healthy("backup") };
+                    ApiEndpoint ep = Endpoint("ep", "primary", "backup");
+                    ep.OriginBindings = new List<OriginBinding> { new OriginBinding("primary") { Priority = 0 }, new OriginBinding("backup") { Priority = 1 } };
+                    ep.Affinity.Cookie.Enabled = true;
+                    DateTime started = DateTime.UtcNow;
+                    origins[0].ApplyDrain(true, started);
+                    Check.Equal("primary", OriginSelector.SelectOrigin(ep, origins, Facts("192.0.2.1"), "primary", null, new Random(1), started.AddSeconds(1)).Origin?.Identifier, "pinned");
+                    Check.Equal("backup", OriginSelector.SelectOrigin(ep, origins, Facts("192.0.2.2"), null, null, new Random(1), started.AddSeconds(1)).Origin?.Identifier, "new client");
+                    lock (origins[1].Lock) { origins[1].Healthy = false; }
+                    Check.Equal("primary", OriginSelector.SelectOrigin(ep, origins, Facts("192.0.2.1"), "primary", null, new Random(1), started.AddSeconds(1)).Origin?.Identifier, "pinned with no other origin up");
+                    Check.True(OriginSelector.SelectOrigin(ep, origins, Facts("192.0.2.2"), null, null, new Random(1), started.AddSeconds(1)).Origin == null, "a new client gets no origin");
+                }),
+
+                Sync("D23LearnedPinHeldUntilTimeout", "A learned entry naming a draining origin routes there until Affinity.DrainTimeoutMs, then reports it unavailable", () =>
+                {
+                    List<OriginServer> origins = new List<OriginServer> { Healthy("a"), Healthy("b") };
+                    ApiEndpoint ep = Endpoint("ep", "a", "b");
+                    ep.Affinity.LearnFromResponseHeader = "Mcp-Session-Id";
+                    ep.Affinity.DrainTimeoutMs = 5000;
+                    DateTime started = new DateTime(2026, 12, 7, 12, 0, 0, DateTimeKind.Utc);
+                    origins[0].ApplyDrain(true, started);
+
+                    OriginSelection held = OriginSelector.SelectOrigin(ep, origins, Facts("192.0.2.3"), null, "a", null, new Random(1), started.AddMilliseconds(4999));
+                    Check.Equal("a", held.Origin?.Identifier, "pinned session still reaches the draining origin");
+                    Check.Equal(SelectionReasonEnum.Learned, held.Reason, "learned");
+                    Check.False(held.LearnedOriginUnavailable, "available for the pin");
+
+                    for (int i = 0; i < 20; i++)
+                        Check.Equal("b", OriginSelector.SelectOrigin(ep, origins, Facts("10.3.0." + i), null, null, null, new Random(i), started.AddMilliseconds(10)).Origin?.Identifier, "new session " + i);
+
+                    OriginSelection moved = OriginSelector.SelectOrigin(ep, origins, Facts("192.0.2.3"), null, "a", null, new Random(1), started.AddMilliseconds(5000));
+                    Check.Equal("b", moved.Origin?.Identifier, "after the timeout the session moves");
+                    Check.True(moved.LearnedOriginUnavailable, "the entry is reported unavailable, so it is removed");
+                }),
+
+                Sync("D23FollowerPinsTimedFromSource", "A follower draining with its source holds its pins for the timeout counted from the source's drain start", () =>
+                {
+                    OriginServer src = Healthy("src");
+                    OriginServer f = Healthy("f");
+                    f.HealthFrom = "src";
+                    List<OriginServer> origins = new List<OriginServer> { src, f, Healthy("other") };
+                    OriginStateResolver.Resolve(origins);
+                    ApiEndpoint ep = Endpoint("ep", "f", "other");
+                    ep.Affinity.LearnFromResponseHeader = "Mcp-Session-Id";
+                    ep.Affinity.DrainTimeoutMs = 2000;
+                    DateTime started = new DateTime(2026, 12, 7, 12, 0, 0, DateTimeKind.Utc);
+                    src.ApplyDrain(true, started);
+                    Check.Equal("f", OriginSelector.SelectOrigin(ep, origins, Facts("192.0.2.4"), null, "f", null, new Random(1), started.AddMilliseconds(1500)).Origin?.Identifier, "follower pin held");
+                    Check.Equal("other", OriginSelector.SelectOrigin(ep, origins, Facts("192.0.2.5"), null, null, null, new Random(1), started.AddMilliseconds(1500)).Origin?.Identifier, "no new session on the follower");
+                    Check.Equal("other", OriginSelector.SelectOrigin(ep, origins, Facts("192.0.2.4"), null, "f", null, new Random(1), started.AddMilliseconds(2000)).Origin?.Identifier, "follower pin moves after the timeout");
+                }),
+
+                Sync("D23DrainStatusPins", "The drain status reports AffinityPinsUntilUtc from endpoints with learned or cookie affinity and is not idle before it", () =>
+                {
+                    OriginServer src = Origin("src");
+                    OriginServer f = Origin("f");
+                    f.HealthFrom = "src";
+                    List<OriginServer> origins = new List<OriginServer> { src, f, Origin("other") };
+                    OriginStateResolver.Resolve(origins);
+                    ApiEndpoint plain = Endpoint("plain", "src", "other");
+                    plain.Affinity.DrainTimeoutMs = 900000;
+                    ApiEndpoint learned = Endpoint("learned", "f", "other");
+                    learned.Affinity.LearnFromResponseHeader = "Mcp-Session-Id";
+                    learned.Affinity.DrainTimeoutMs = 60000;
+                    ApiEndpoint cookie = Endpoint("cookie", "src");
+                    cookie.Affinity.Cookie.Enabled = true;
+                    cookie.Affinity.DrainTimeoutMs = 20000;
+                    ApiEndpoint unrelated = Endpoint("unrelated", "other");
+                    unrelated.Affinity.Cookie.Enabled = true;
+                    unrelated.Affinity.DrainTimeoutMs = 3600000;
+                    List<ApiEndpoint> endpoints = new List<ApiEndpoint> { plain, learned, cookie, unrelated };
+
+                    DateTime started = new DateTime(2026, 12, 7, 12, 0, 0, DateTimeKind.Utc);
+                    OriginDrainStatus notDraining = OriginDrainStatus.FromOrigin(src, origins, endpoints, started);
+                    Check.True(notDraining.AffinityPinsUntilUtc == null && notDraining.Idle, "not draining: no pins");
+
+                    src.ApplyDrain(true, started);
+                    OriginDrainStatus early = OriginDrainStatus.FromOrigin(src, origins, endpoints, started.AddSeconds(30));
+                    Check.Equal(started.AddMilliseconds(60000), early.AffinityPinsUntilUtc!.Value, "largest timeout of the pinning endpoints using the origin or its follower");
+                    Check.False(early.Idle, "not idle while pins may still arrive");
+                    Check.True(OriginDrainStatus.FromOrigin(src, origins, endpoints, started.AddSeconds(60)).Idle, "idle once the pins have moved");
+                    Check.True(OriginDrainStatus.FromOrigin(src, origins).AffinityPinsUntilUtc == null, "no endpoints: no pins");
+
+                    learned.Affinity.LearnFromResponseHeader = null;
+                    Check.Equal(started.AddMilliseconds(20000), OriginDrainStatus.FromOrigin(src, origins, endpoints, started).AffinityPinsUntilUtc!.Value, "the cookie endpoint remains");
                 }),
 
                 Sync("Q4PinningRules", "A Reject pinning rule naming a draining origin rejects (503); a Pool rule falls back", () =>
@@ -450,6 +565,125 @@ namespace Test.Shared
                     }
                 }),
 
+                Int("TwoGatewaysShareDrain", "A drain and undrain through one gateway's API apply to a second gateway on the same database", async ct =>
+                {
+                    ProxyHarness a = AffinityHarness(0, null, null);
+                    ProxyHarness? b = null;
+                    try
+                    {
+                        await a.StartAsync(ct).ConfigureAwait(false);
+                        b = AffinityHarness(0, null, a);
+                        await b.StartAsync(ct).ConfigureAwait(false);
+                        ProxyHarness second = b;
+
+                        Check.Equal(200, (await Mgmt(a, "POST", "/origins/o1/drain").ConfigureAwait(false)).Status, "drain through the first gateway");
+                        await WaitFor(() => second.Settings.Origins.Single(o => o.Identifier == "o1").IsDraining, "second gateway applied the drain").ConfigureAwait(false);
+                        a.Origins[0].ResetCounters();
+                        for (int i = 0; i < 8; i++)
+                            Check.Equal("o2", (await Send(second, "GET", "/api/users", null).ConfigureAwait(false)).Header("x-sb-origin-id"), "second gateway request " + i);
+                        Check.Equal(0, a.Origins[0].RequestCount, "the drained origin received nothing through the second gateway");
+
+                        Check.Equal(200, (await Mgmt(a, "POST", "/origins/o1/undrain").ConfigureAwait(false)).Status, "undrain through the first gateway");
+                        await WaitFor(() => !second.Settings.Origins.Single(o => o.Identifier == "o1").IsDraining, "second gateway applied the undrain").ConfigureAwait(false);
+                        HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
+                        for (int i = 0; i < 8; i++)
+                            seen.Add((await Send(second, "GET", "/api/users", null).ConfigureAwait(false)).Header("x-sb-origin-id") ?? "");
+                        Check.True(seen.Contains("o1"), "back in rotation on the second gateway");
+                    }
+                    finally
+                    {
+                        b?.Dispose();
+                        a.Dispose();
+                    }
+                }),
+
+                Int("D23LearnedSessionsThroughDrain", "Learned sessions on a draining origin keep reaching it until Affinity.DrainTimeoutMs; new sessions do not; then the pins move", async ct =>
+                {
+                    ProxyHarness h = AffinityHarness(8000, ep => ep.Affinity.LearnFromResponseHeader = SessionHeader, null);
+                    try
+                    {
+                        await h.StartAsync(ct).ConfigureAwait(false);
+                        foreach (OriginHost o in h.Origins) o.ExtraResponseHeaders[SessionHeader] = "sess-" + o.ServerName;
+                        Resp init = await Send(h, "POST", "/api/users", "{}").ConfigureAwait(false);
+                        foreach (OriginHost o in h.Origins) o.ExtraResponseHeaders.TryRemove(SessionHeader, out _);
+                        string issuer = init.Header("x-sb-origin-id")!;
+                        string session = init.Header(SessionHeader)!;
+                        Check.Equal("sess-" + issuer, session, "initialize issued the session");
+                        OriginHost issuerHost = h.Origins.Single(o => o.ServerName == issuer);
+                        OriginHost otherHost = h.Origins.Single(o => o.ServerName != issuer);
+
+                        Resp drained = await Mgmt(h, "POST", "/origins/" + issuer + "/drain").ConfigureAwait(false);
+                        Check.Equal(200, drained.Status, "drain");
+                        OriginDrainStatus st = JsonSerializer.Deserialize<OriginDrainStatus>(drained.Body, _Json)!;
+                        Check.True(st.AffinityPinsUntilUtc.HasValue && !st.Idle, "pins reported, not idle: " + drained.Body);
+
+                        for (int i = 0; i < 4; i++)
+                            Check.Equal(issuer, (await Send(h, "GET", "/api/users", null, SessionHeader, session).ConfigureAwait(false)).Header("x-sb-origin-id"), "pinned call " + i + " reaches the draining origin");
+
+                        // A value issued by the draining origin is never recorded against it.
+                        issuerHost.ExtraResponseHeaders[SessionHeader] = "fresh-from-draining";
+                        Check.Equal(issuer, (await Send(h, "GET", "/api/users", null, SessionHeader, session).ConfigureAwait(false)).Header("x-sb-origin-id"), "pinned call issuing a new value");
+                        issuerHost.ExtraResponseHeaders.TryRemove(SessionHeader, out _);
+                        for (int i = 0; i < 4; i++)
+                            Check.Equal(otherHost.ServerName, (await Send(h, "GET", "/api/users", null, SessionHeader, "fresh-from-draining").ConfigureAwait(false)).Header("x-sb-origin-id"), "no entry names the draining origin " + i);
+
+                        otherHost.ExtraResponseHeaders[SessionHeader] = "sess-" + otherHost.ServerName;
+                        Resp second = await Send(h, "POST", "/api/users", "{}").ConfigureAwait(false);
+                        otherHost.ExtraResponseHeaders.TryRemove(SessionHeader, out _);
+                        Check.Equal(otherHost.ServerName, second.Header("x-sb-origin-id"), "a new session starts on the other origin");
+                        for (int i = 0; i < 4; i++)
+                        {
+                            Check.Equal(otherHost.ServerName, (await Send(h, "GET", "/api/users", null, SessionHeader, "sess-" + otherHost.ServerName).ConfigureAwait(false)).Header("x-sb-origin-id"), "new session call " + i);
+                            Check.Equal(otherHost.ServerName, (await Send(h, "GET", "/api/users", null).ConfigureAwait(false)).Header("x-sb-origin-id"), "call without a session " + i);
+                        }
+
+                        await WaitForAsync(async () => (await Send(h, "GET", "/api/users", null, SessionHeader, session).ConfigureAwait(false)).Header("x-sb-origin-id") == otherHost.ServerName, "the pinned session moves after the timeout").ConfigureAwait(false);
+                        Check.True(DateTime.UtcNow >= st.AffinityPinsUntilUtc!.Value.AddSeconds(-1), "moved only after the drain timeout");
+                        Check.Equal(otherHost.ServerName, (await Send(h, "GET", "/api/users", null, SessionHeader, session).ConfigureAwait(false)).Header("x-sb-origin-id"), "stays moved");
+                        Resp idle = await Mgmt(h, "GET", "/origins/" + issuer + "/drain").ConfigureAwait(false);
+                        Check.True(JsonSerializer.Deserialize<OriginDrainStatus>(idle.Body, _Json)!.Idle, "idle after the timeout: " + idle.Body);
+                    }
+                    finally
+                    {
+                        h.Dispose();
+                    }
+                }),
+
+                Int("D23CookiePinsThroughDrain", "A client with an affinity cookie keeps reaching a draining origin until Affinity.DrainTimeoutMs; new clients get cookies for other origins", async ct =>
+                {
+                    ProxyHarness h = AffinityHarness(8000, ep => ep.Affinity.Cookie.Enabled = true, null);
+                    try
+                    {
+                        await h.StartAsync(ct).ConfigureAwait(false);
+                        Resp first = await Send(h, "GET", "/api/users", null).ConfigureAwait(false);
+                        string pinned = first.Header("x-sb-origin-id")!;
+                        string setCookie = first.Header("Set-Cookie")!;
+                        Check.True(!String.IsNullOrEmpty(setCookie), "cookie issued");
+                        string cookie = setCookie.Split(';')[0];
+
+                        Check.Equal(200, (await Mgmt(h, "POST", "/origins/" + pinned + "/drain").ConfigureAwait(false)).Status, "drain");
+                        for (int i = 0; i < 4; i++)
+                        {
+                            Resp r = await Send(h, "GET", "/api/users", null, "Cookie", cookie).ConfigureAwait(false);
+                            Check.Equal(pinned, r.Header("x-sb-origin-id"), "pinned client " + i + " reaches the draining origin");
+                            Check.True(r.Header("Set-Cookie") == null, "no new cookie for the draining origin");
+                        }
+                        for (int i = 0; i < 4; i++)
+                        {
+                            Resp r = await Send(h, "GET", "/api/users", null).ConfigureAwait(false);
+                            Check.True(r.Header("x-sb-origin-id") != pinned, "new client " + i + " not sent to the draining origin");
+                            Check.True(r.Header("Set-Cookie") != null, "new client gets a cookie for another origin");
+                        }
+
+                        Resp moved = await WaitForResponseAsync(() => Send(h, "GET", "/api/users", null, "Cookie", cookie), r => r.Header("x-sb-origin-id") != pinned, "the cookie pin moves after the timeout").ConfigureAwait(false);
+                        Check.True(moved.Header("Set-Cookie") != null, "a new cookie names the new origin");
+                    }
+                    finally
+                    {
+                        h.Dispose();
+                    }
+                }),
+
                 Int("DrainAuthorization", "Drain and undrain are admin-only; reading drain status needs any credential; unknown origins are 404", async ct =>
                 {
                     ProxyHarness h = new ProxyHarness(new List<string> { "Server 1" }, enableManagement: true);
@@ -606,6 +840,53 @@ namespace Test.Shared
                 if (DateTime.UtcNow > deadline) throw new TimeoutException("timed out waiting for: " + what);
                 await Task.Delay(100).ConfigureAwait(false);
             }
+        }
+
+        private static async Task WaitForAsync(Func<Task<bool>> condition, string what)
+        {
+            DateTime deadline = DateTime.UtcNow.AddSeconds(30);
+            while (!await condition().ConfigureAwait(false))
+            {
+                if (DateTime.UtcNow > deadline) throw new TimeoutException("timed out waiting for: " + what);
+                await Task.Delay(250).ConfigureAwait(false);
+            }
+        }
+
+        private static async Task<Resp> WaitForResponseAsync(Func<Task<Resp>> send, Func<Resp, bool> condition, string what)
+        {
+            DateTime deadline = DateTime.UtcNow.AddSeconds(30);
+            while (true)
+            {
+                Resp r = await send().ConfigureAwait(false);
+                if (condition(r)) return r;
+                if (DateTime.UtcNow > deadline) throw new TimeoutException("timed out waiting for: " + what);
+                await Task.Delay(250).ConfigureAwait(false);
+            }
+        }
+
+        // A gateway with the management API and two origins (o1, o2) behind one endpoint "aff" (GET and POST
+        // /api/users), with Affinity.DrainTimeoutMs set and the affinity configured by the caller. With
+        // shareWith, it uses that harness's database and origin hosts, as a second gateway would.
+        private static ProxyHarness AffinityHarness(int drainTimeoutMs, Action<ApiEndpoint>? affinity, ProxyHarness? shareWith)
+        {
+            return new ProxyHarness(V6IntKit.Names(2), enableManagement: shareWith == null, configure: settings =>
+            {
+                ApiEndpoint ep = V6IntKit.Endpoint("aff", "o1", "/api/users");
+                V6IntKit.Routes(ep, "POST", "/api/users");
+                ep.OriginServers = settings.Origins.Select(o => o.Identifier).ToList();
+                ep.Affinity.DrainTimeoutMs = drainTimeoutMs;
+                affinity?.Invoke(ep);
+                settings.Endpoints.Clear();
+                settings.Endpoints.Add(ep);
+                for (int i = 0; i < settings.Origins.Count; i++)
+                {
+                    OriginServer o = settings.Origins[i];
+                    o.HealthyThreshold = 1;
+                    o.UnhealthyThreshold = 1;
+                    o.MaxFailures = 0;
+                    if (shareWith != null) o.Port = shareWith.Settings.Origins[i].Port;
+                }
+            }, database: shareWith?.Database);
         }
 
         private static async Task ExecRawAsync(TempDatabase db, string sql)

@@ -117,6 +117,7 @@ export const defaultAffinity = () => ({
   cookie: defaultAffinityCookie(),
   learnFromResponseHeader: null,
   learnedTtlSeconds: 300,
+  drainTimeoutMs: 30000,
 });
 
 export const defaultStaticKey = () => ({ name: 'api-key', key: null, keySha256: null, active: true });
@@ -268,6 +269,7 @@ export const RANGES = {
   'cors.maxAgeSeconds': [0, 86400],
   'affinity.cookie.ttlSeconds': [0, 31536000],
   'affinity.learnedTtlSeconds': [1, 604800],
+  'affinity.drainTimeoutMs': [0, 3600000],
   'authentication.jwt.clockSkewSeconds': [0, 3600],
   'authentication.jwt.jwksRefreshSeconds': [30, 86400],
   'maintenance.statusCode': [200, 599],
@@ -304,6 +306,7 @@ const NUMBER_DEFAULTS = {
   'cors.maxAgeSeconds': 600,
   'affinity.cookie.ttlSeconds': 0,
   'affinity.learnedTtlSeconds': 300,
+  'affinity.drainTimeoutMs': 30000,
   'authentication.jwt.clockSkewSeconds': 60,
   'authentication.jwt.jwksRefreshSeconds': 3600,
   'maintenance.statusCode': 503,
@@ -899,6 +902,7 @@ export function validateEndpointPolicies(form, t, boundOrigins = null) {
   checkRange(errors, t, t('policies.affinity.ttlSeconds'), af.cookie.ttlSeconds, 'affinity.cookie.ttlSeconds');
   if (af.learnFromResponseHeader && !isToken(af.learnFromResponseHeader)) errors.push(t('policies.v.learnHeader', { value: af.learnFromResponseHeader }));
   checkRange(errors, t, t('policies.affinity.learnedTtlSeconds'), af.learnedTtlSeconds, 'affinity.learnedTtlSeconds');
+  checkRange(errors, t, t('policies.affinity.drainTimeoutMs'), af.drainTimeoutMs, 'affinity.drainTimeoutMs');
 
   const ak = p.authentication.apiKey;
   if (ak.enabled) {

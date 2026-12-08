@@ -1015,7 +1015,7 @@
     "undrainTip": "让此源站重新接收新请求。仅限管理员。",
     "drainTitle": "排空源站",
     "undrainTitle": "取消排空源站",
-    "drainMessage": "排空 '{{name}}'？它将不再接收新请求（从它获取健康状态的源站也一样），进行中的请求会完成。共享同一数据库的其他 Switchboard 实例会在下次重新加载时应用。",
+    "drainMessage": "排空 '{{name}}'？它将不再接收新请求（从它获取健康状态的源站也一样），进行中的请求会完成。共享同一数据库的其他 Switchboard 实例会在下次重新加载时应用。 已通过学习亲和或 Cookie 亲和固定到它的会话，在端点的排空保留时间结束前仍会发送到它。",
     "undrainMessage": "取消排空 '{{name}}'？健康后它将重新接收请求。",
     "drained": "源站正在排空",
     "undrained": "已取消排空",
@@ -1930,7 +1930,9 @@
       "learnFromResponseHeaderHint": "例如 Mcp-Session-Id。留空则关闭学习。",
       "learnFromResponseHeaderTip": "当源站响应带有此头时，其值会记录到该源站。之后携带该值的请求 (从键来源读取，否则从同名请求头读取) 在该源站可用时都发往同一源站。",
       "learnedTtlSeconds": "学习条目有效期 (秒)",
-      "learnedTtlSecondsTip": "学习条目在记录或最后一次使用后的有效时间。默认 300。范围 1 到 604,800。"
+      "learnedTtlSecondsTip": "学习条目在记录或最后一次使用后的有效时间。默认 300。范围 1 到 604,800。",
+      "drainTimeoutMs": "排空期间保留已固定会话 (毫秒)",
+      "drainTimeoutMsTip": "源站排空时，已通过学习条目或亲和 Cookie 固定到该源站的请求，在排空开始后的这段时间内仍会发送到该源站；新会话会立即转到其他源站。0 表示立即转移。默认 30,000。范围 0 到 3,600,000。"
     },
     "auth": {
       "help": "内置身份验证在身份验证回调之前运行。失败时返回 401。",

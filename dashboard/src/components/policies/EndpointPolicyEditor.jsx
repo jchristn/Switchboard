@@ -504,6 +504,14 @@ function AffinitySection({ p, set, readOnly, t }) {
           readOnly={readOnly || !a.learnFromResponseHeader}
           onChange={(v) => set('affinity.learnedTtlSeconds', v)}
         />
+        <NumberField
+          label={t('policies.affinity.drainTimeoutMs')}
+          value={a.drainTimeoutMs}
+          range={RANGES['affinity.drainTimeoutMs']}
+          tip={t('policies.affinity.drainTimeoutMsTip')}
+          readOnly={readOnly || (!a.learnFromResponseHeader && !a.cookie.enabled)}
+          onChange={(v) => set('affinity.drainTimeoutMs', v)}
+        />
       </div>
       <fieldset className="pol-fieldset">
         <legend className="form-label" title={t('policies.affinity.cookieTip')}>
