@@ -41,6 +41,7 @@ namespace Test.Benchmark.Client
             ServerSettingsDocument doc = new ServerSettingsDocument();
             doc.Management.Port = topology.ManagementPort;
             doc.RequestHistory.Enable = options.History;
+            doc.Analytics.Enable = options.Analytics;
             doc.Telemetry.Enable = false;
 
             foreach (TopologyListener listener in topology.HttpListeners)

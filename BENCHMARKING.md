@@ -179,6 +179,47 @@ The headline: with keep-alive on, Switchboard adds about 0.1 ms at p50 for one c
 req/s on this machine (the harness and stubs share it). With the shipped listener settings it closes every
 connection, which caps throughput near 14,000 req/s and exhausts a single client's ports under sustained load.
 
+## Analytics overhead budget
+
+Traffic analytics ([`ANALYTICS.md`](ANALYTICS.md)) records every request and TCP connection, so its cost is on the
+hot path. The budget ([`V7_ANALYTICS_PLAN.md`](V7_ANALYTICS_PLAN.md) F9.3), measured closed loop at 64 workers with
+listener keep-alive on, analytics on against analytics off on the same machine:
+
+| Protocol | Metric | Budget (analytics on against off) |
+|---|---|---|
+| HTTP | Requests per second | At most 3% lower |
+| HTTP | p99 latency | At most 5% higher |
+| TCP relay | Round trips per second | At most 2% lower |
+
+The arm is the `--analytics` option (default true, the shipped default), which writes `Analytics.Enable` into the
+generated settings file; `--analytics false` is the reference. Everything else is identical between the two runs,
+and the effective value is recorded in each report's options.
+
+How to run it (do not run anything else on the machine):
+
+```bash
+benchmarks/run-analytics-overhead.sh round1
+```
+
+The script builds, then runs `load --modes closed --concurrency 64 --keepalive --direct false` four times: HTTP with
+analytics on and off, and `--protocol tcp --proxy-v2 false` with analytics on and off (labels
+`<round>-analytics-on` and `<round>-analytics-off`), and prints `compare` for each pair with analytics off as the
+baseline. `compare` shows requests per second and p95; read p99 from the two reports (`p99 ms` of
+`switchboard/closed/64`). Harness options after the label are passed to every run, for example `--duration 30
+--warmup 10` for a steadier window. The same runs by hand:
+
+```bash
+$BENCH load --label r1-analytics-on --analytics true --keepalive --modes closed --concurrency 64 --direct false
+$BENCH load --label r1-analytics-off --analytics false --keepalive --modes closed --concurrency 64 --direct false
+$BENCH load --protocol tcp --label r1-analytics-on --analytics true --keepalive --modes closed --concurrency 64 --direct false --proxy-v2 false
+$BENCH load --protocol tcp --label r1-analytics-off --analytics false --keepalive --modes closed --concurrency 64 --direct false --proxy-v2 false
+```
+
+A run passes when every row of the table above is within budget. Run each pair at least twice, alternating the
+order, since the difference sits close to run-to-run noise on a shared machine; a single short run says nothing.
+Status: the arms work (smoke runs of 2 s per arm on 2026-12-08); the measured round is not recorded yet and goes
+into [`benchmarks/RESULTS.md`](benchmarks/RESULTS.md) and [`ANALYTICS.md`](ANALYTICS.md#overhead) when it is.
+
 ## Product hooks (Phase 0)
 
 None were needed for HTTP. The stubs identify themselves in response headers, so the harness never relies on
@@ -221,6 +262,8 @@ HTTP:
 - [ ] `history` command (round-over-round tables)
 - [ ] TLS listener arm, HTTP/2 arm
 - [ ] Request history on and off as a standard arm
+- [x] Analytics on and off arm (`--analytics`, `run-analytics-overhead.sh` and `.bat`)
+- [ ] Analytics overhead round recorded against the budget
 - [ ] Server-side stage attribution
 
 TCP (`--protocol tcp` on `routing`, `load`, `connect`, and `failover`, plus the `drain` command):

@@ -29,6 +29,11 @@ namespace Test.Benchmark.Client.ServerSettings
         public ServerToggleSection RequestHistory { get; set; } = new ServerToggleSection();
 
         /// <summary>
+        /// Traffic analytics. Never null.
+        /// </summary>
+        public ServerToggleSection Analytics { get; set; } = new ServerToggleSection();
+
+        /// <summary>
         /// Telemetry. Never null.
         /// </summary>
         public ServerToggleSection Telemetry { get; set; } = new ServerToggleSection();
