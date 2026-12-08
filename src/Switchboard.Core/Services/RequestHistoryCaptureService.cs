@@ -33,6 +33,11 @@ namespace Switchboard.Core.Services
         public event EventHandler<RequestHistory>? RequestCaptured;
 
         /// <summary>
+        /// Analytics recorder for the named counters this service counts (ANALYTICS.md, Counters); null counts nothing.
+        /// </summary>
+        public Switchboard.Core.Analytics.AnalyticsRecorder? Analytics { get; set; } = null;
+
+        /// <summary>
         /// Records written to the database since startup.
         /// </summary>
         public long Written
@@ -186,6 +191,7 @@ namespace Switchboard.Core.Services
             {
                 Interlocked.Increment(ref _Disabled);
                 SwitchboardTelemetry.RecordHistoryRecord(TelemetryLabels.HistoryOutcome.Disabled);
+                CountHistory(Switchboard.Core.Analytics.AnalyticsCounterNames.HistoryDisabled, context.ListenerId, context.EndpointIdentifier, 1);
                 return false;
             }
 
@@ -193,6 +199,7 @@ namespace Switchboard.Core.Services
             {
                 Interlocked.Increment(ref _SampledOut);
                 SwitchboardTelemetry.RecordHistoryRecord(TelemetryLabels.HistoryOutcome.SampledOut);
+                CountHistory(Switchboard.Core.Analytics.AnalyticsCounterNames.HistorySampledOut, context.ListenerId, context.EndpointIdentifier, 1);
                 return false;
             }
 
@@ -202,6 +209,7 @@ namespace Switchboard.Core.Services
             Interlocked.Decrement(ref _Pending);
             Interlocked.Increment(ref _Dropped);
             SwitchboardTelemetry.RecordHistoryRecord(TelemetryLabels.HistoryOutcome.Dropped);
+            CountHistory(Switchboard.Core.Analytics.AnalyticsCounterNames.HistoryDropped, context.ListenerId, context.EndpointIdentifier, 1);
             return false;
         }
 
@@ -450,6 +458,7 @@ namespace Switchboard.Core.Services
                 await _Client.RequestHistory.CreateManyAsync(records, token).ConfigureAwait(false);
                 Interlocked.Add(ref _Written, records.Count);
                 SwitchboardTelemetry.RecordHistoryRecord(TelemetryLabels.HistoryOutcome.Written, records.Count);
+                foreach (RequestHistory record in records) CountHistory(Switchboard.Core.Analytics.AnalyticsCounterNames.HistoryWritten, record.ListenerId, record.EndpointIdentifier, 1);
                 RaiseCaptured(records);
                 return;
             }
@@ -473,6 +482,7 @@ namespace Switchboard.Core.Services
                     RequestHistory saved = await _Client.RequestHistory.CreateAsync(record, token).ConfigureAwait(false);
                     Interlocked.Increment(ref _Written);
                     SwitchboardTelemetry.RecordHistoryRecord(TelemetryLabels.HistoryOutcome.Written);
+                    CountHistory(Switchboard.Core.Analytics.AnalyticsCounterNames.HistoryWritten, record.ListenerId, record.EndpointIdentifier, 1);
                     RequestCaptured?.Invoke(this, saved);
                 }
                 catch (Exception ex)
@@ -498,6 +508,13 @@ namespace Switchboard.Core.Services
                     _Logging.Warn(_Header + "request captured handler failed: " + ex.Message);
                 }
             }
+        }
+
+        private void CountHistory(string name, string? listener, string? endpoint, long count)
+        {
+            Switchboard.Core.Analytics.AnalyticsRecorder? recorder = Analytics;
+            if (recorder == null || !recorder.Enabled) return;
+            recorder.AddCounter(new Switchboard.Core.Analytics.AnalyticsCounterKey(name, listener, endpoint, null, null), count);
         }
 
         private void CountDropped(int count)

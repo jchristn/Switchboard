@@ -9,12 +9,12 @@ import {
   ErrorBanner,
   Icons,
 } from '../ui';
+import { GRAFANA_URL, GRAFANA_FOLDERS, grafanaDashboardUrl } from '../../utils/grafana';
 import './ObservabilityView.css';
 
-// External UI URLs are deployment-specific; the compose stack publishes Grafana on 3001 and
+// External UI URLs are deployment-specific; the compose stack publishes Grafana on 3001 (utils/grafana.js) and
 // Prometheus on 9090, while Loki and Tempo are only reachable inside the Docker network (Grafana
 // queries them). Allow build-time overrides without requiring a backend endpoint.
-const GRAFANA_URL = import.meta.env.VITE_GRAFANA_URL || 'http://localhost:3001';
 const PROMETHEUS_URL = import.meta.env.VITE_PROMETHEUS_URL || 'http://localhost:9090';
 const LOKI_URL = import.meta.env.VITE_LOKI_URL || 'http://loki:3100';
 const TEMPO_URL = import.meta.env.VITE_TEMPO_URL || 'http://tempo:3200';
@@ -172,6 +172,34 @@ function ObservabilityView() {
             </a>
           </article>
         ))}
+      </section>
+
+      <section className="obs-panel" aria-label={t('observability.dashboardsTitle')}>
+        <h2 className="obs-panel__title" title={t('observability.dashboardsTip')}>
+          {t('observability.dashboardsTitle')}
+        </h2>
+        <div className="obs-folders">
+          {GRAFANA_FOLDERS.map((folder) => (
+            <div className="obs-folder" key={folder.key}>
+              <h3 className="obs-folder__title">{folder.title}</h3>
+              <ul className="obs-folder__list">
+                {folder.dashboards.map((dashboard) => (
+                  <li key={dashboard.uid}>
+                    <a
+                      className="obs-folder__link"
+                      href={grafanaDashboardUrl(dashboard.uid)}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                      title={t('observability.openDashboardTip', { name: dashboard.title })}
+                    >
+                      {dashboard.title}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
       </section>
 
       <div className="obs-kpis">

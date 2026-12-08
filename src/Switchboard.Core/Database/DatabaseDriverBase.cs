@@ -653,6 +653,59 @@ namespace Switchboard.Core.Database
         }
 
         /// <inheritdoc />
+        public virtual async Task WriteAnalyticsSamplesAsync(IReadOnlyList<Analytics.AnalyticsSampleRow> rows, CancellationToken token = default)
+        {
+            ThrowIfDisposed();
+            ThrowIfNotConnected();
+            ArgumentNullException.ThrowIfNull(rows);
+            if (rows.Count == 0) return;
+            AnalyticsTableAccess access = AnalyticsAccess();
+            await RunInTransactionAsync(cmd => access.WriteSamplesAsync(cmd, rows, token), token).ConfigureAwait(false);
+        }
+
+        /// <inheritdoc />
+        public virtual Task<List<Analytics.AnalyticsSampleRow>> ReadAnalyticsSamplesAsync(Analytics.AnalyticsSampleQuery query, CancellationToken token = default)
+        {
+            ThrowIfDisposed();
+            ThrowIfNotConnected();
+            ArgumentNullException.ThrowIfNull(query);
+            return AnalyticsAccess().ReadSamplesAsync(CreateEnumerationCommandAsync, query, token);
+        }
+
+        /// <inheritdoc />
+        public virtual Task<int> DeleteAnalyticsSamplesOlderThanAsync(int bucketMinutes, DateTime cutoffUtc, CancellationToken token = default)
+        {
+            ThrowIfDisposed();
+            ThrowIfNotConnected();
+            return AnalyticsAccess().PruneSamplesAsync(CreateEnumerationCommandAsync, bucketMinutes, NormalizeUtc(cutoffUtc), token);
+        }
+
+        /// <inheritdoc />
+        public virtual async Task InsertSlowRequestsAsync(IReadOnlyList<SlowRequest> requests, CancellationToken token = default)
+        {
+            ThrowIfDisposed();
+            ThrowIfNotConnected();
+            ArgumentNullException.ThrowIfNull(requests);
+            if (requests.Count == 0) return;
+            AnalyticsTableAccess access = AnalyticsAccess();
+            await RunInTransactionAsync(cmd => access.InsertSlowRequestsAsync(cmd, requests, token), token).ConfigureAwait(false);
+        }
+
+        /// <inheritdoc />
+        public virtual Task<int> DeleteSlowRequestsOlderThanAsync(DateTime cutoffUtc, CancellationToken token = default)
+        {
+            ThrowIfDisposed();
+            ThrowIfNotConnected();
+            return AnalyticsAccess().PruneSlowRequestsAsync(CreateEnumerationCommandAsync, NormalizeUtc(cutoffUtc), token);
+        }
+
+        /// <inheritdoc />
+        public virtual Task<EnumerationResult<SlowRequest>> EnumerateSlowRequestsAsync(SlowRequestEnumerationQuery? query, CancellationToken token = default)
+        {
+            return EnumerateAsync<SlowRequest>(query ?? new SlowRequestEnumerationQuery(), token);
+        }
+
+        /// <inheritdoc />
         public virtual Task<long?> ReadAnalyticsStoredBytesAsync(CancellationToken token = default)
         {
             ThrowIfDisposed();
@@ -1127,6 +1180,29 @@ namespace Switchboard.Core.Database
                     }
                     break;
 
+                case SlowRequestEnumerationQuery slow:
+                    AddEquals(clauses, parameters, "instance_id", String.IsNullOrWhiteSpace(slow.InstanceId) ? null : slow.InstanceId.Trim());
+                    if (!String.IsNullOrWhiteSpace(slow.ListenerId))
+                        clauses.Add("LOWER(listener_id) = " + AddParameter(parameters, slow.ListenerId.Trim().ToLowerInvariant()));
+                    AddEquals(clauses, parameters, "endpoint_identifier", slow.EndpointIdentifier);
+                    AddEquals(clauses, parameters, "tcp_endpoint_identifier", slow.TcpEndpointIdentifier);
+                    AddEquals(clauses, parameters, "origin_identifier", slow.OriginIdentifier);
+                    AddEnumIn<AnalyticsProtocolEnum>(clauses, parameters, "protocol", "protocol", slow.Protocol);
+                    AddEnumIn<StatusClassEnum>(clauses, parameters, "status_class", "statusClass", slow.StatusClass);
+                    AddEnumIn<ResponseSourceEnum>(clauses, parameters, "source", "source", slow.Source);
+                    if (!String.IsNullOrWhiteSpace(slow.ExcludeStatus))
+                    {
+                        List<string> codes = new List<string>();
+                        foreach (string part in slow.ExcludeStatus.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                        {
+                            if (!Int32.TryParse(part, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int code) || code < 400 || code > 599)
+                                throw new EnumerationQueryException("excludeStatus", "Invalid 'excludeStatus': '" + part + "' is not a status code from 400 to 599.");
+                            codes.Add(AddParameter(parameters, code));
+                        }
+                        if (codes.Count > 0) clauses.Add("(status_code IS NULL OR status_code NOT IN (" + String.Join(", ", codes) + "))");
+                    }
+                    break;
+
                 case TcpSessionEnumerationQuery session:
                     if (!String.IsNullOrWhiteSpace(session.ListenerId))
                         clauses.Add("LOWER(listener_id) = " + AddParameter(parameters, session.ListenerId.Trim().ToLowerInvariant()));
@@ -1198,6 +1274,19 @@ namespace Switchboard.Core.Database
         {
             if (value == null) return;
             clauses.Add(column + " = " + AddParameter(parameters, value));
+        }
+
+        private static void AddEnumIn<TEnum>(List<string> clauses, List<KeyValuePair<string, object>> parameters, string column, string name, string? csv) where TEnum : struct, Enum
+        {
+            if (String.IsNullOrWhiteSpace(csv)) return;
+            List<string> names = new List<string>();
+            foreach (string part in csv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                if (!Enum.TryParse<TEnum>(part, true, out TEnum value) || !Enum.IsDefined(value) || Int32.TryParse(part, out int _))
+                    throw new EnumerationQueryException(name, "Invalid '" + name + "': '" + part + "' is not one of " + String.Join(", ", Enum.GetNames<TEnum>()) + ".");
+                names.Add(AddParameter(parameters, value.ToString()));
+            }
+            if (names.Count > 0) clauses.Add(column + " IN (" + String.Join(", ", names) + ")");
         }
 
         private static void AddMethod(List<string> clauses, List<KeyValuePair<string, object>> parameters, string? method)

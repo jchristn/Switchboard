@@ -133,6 +133,14 @@
         }
 
         /// <summary>
+        /// The analytics gauge sampler (ANALYTICS.md, Gauges). Null before the listeners are started.
+        /// </summary>
+        public Switchboard.Core.Analytics.AnalyticsGaugeSampler AnalyticsSampler
+        {
+            get => _AnalyticsSampler;
+        }
+
+        /// <summary>
         /// Answers the analytics API (series, breakdowns, histograms, gauges, the catalog, the reset, and the live
         /// route). Null before the listeners are started.
         /// </summary>
@@ -245,6 +253,8 @@
         private Switchboard.Core.Analytics.AnalyticsRecorder _AnalyticsRecorder = null;
         private Switchboard.Core.Analytics.AnalyticsFlushService _AnalyticsFlush = null;
         private Switchboard.Core.Analytics.AnalyticsReader _AnalyticsReader = null;
+        private Switchboard.Core.Analytics.AnalyticsGaugeSampler _AnalyticsSampler = null;
+        private readonly DateTime _StartedUtc = DateTime.UtcNow;
         private Switchboard.Core.Analytics.AnalyticsQueryService _AnalyticsQuery = null;
         private ResponseCacheService _ResponseCache = null;
         private Switchboard.Core.SharedState.ISharedStateStore _SharedState = null;
@@ -357,6 +367,9 @@
                     // After the proxy, so the sessions it closed at shutdown are written.
                     _TcpSessionService?.Dispose();
                     _TcpSessionService = null;
+
+                    _AnalyticsSampler?.Dispose();
+                    _AnalyticsSampler = null;
 
                     // After the gateway and the TCP proxy, so their last records are in the final flush.
                     _AnalyticsFlush?.Dispose();
@@ -704,6 +717,7 @@
                 _Settings,
                 _Logging,
                 _Serializer);
+            _HealthCheckService.Analytics = _AnalyticsRecorder;
 
             // Reconcile health checks on every subsequent reload. The database is watched whatever Management.Enable
             // is: another instance sharing the database (or a tool writing to it) can change the configuration, so a
@@ -717,9 +731,11 @@
                 _Logging,
                 _Serializer);
             _GatewayService.Analytics = _AnalyticsRecorder;
+            _GatewayService.AnalyticsInstanceId = _AnalyticsFlush.InstanceId;
 
             // Origins expanded from DNS (Connection.ExpandAddresses): one instance per address, refreshed in the background.
             _OriginExpansion = new OriginAddressExpansionService(_Settings, _Logging);
+            _OriginExpansion.Analytics = _AnalyticsRecorder;
             _OriginExpansion.HealthCheckService = _HealthCheckService;
             GatewayService gatewayForExpansion = _GatewayService;
             _OriginExpansion.InstanceRemoved = id => gatewayForExpansion.HttpClients.Remove(id);
@@ -767,6 +783,7 @@
                         _Logging);
 
                     _GatewayService.RequestHistoryService = _RequestHistoryService;
+                    _RequestHistoryService.Analytics = _AnalyticsRecorder;
 
                     _Logging.Info(_Header + "request history capture enabled");
                 }
@@ -780,6 +797,8 @@
                         _Settings,
                         Constants.SettingsFile);
                     _ManagementService.ResponseCache = _ResponseCache;
+                    _ManagementService.AnalyticsRecorder = _AnalyticsRecorder;
+                    _ManagementService.AnalyticsReader = _AnalyticsReader;
 
                     _ManagementService.CredentialsChanged = () => _GatewayService?.ClearCredentialCache();
                     _ManagementService.Readiness = _Readiness;
@@ -813,6 +832,7 @@
                 foreach (HttpListenerSettings l in _Settings.Listeners.Http.Where(l => l.Ssl.Enable && !String.IsNullOrEmpty(l.Ssl.PfxCertificateFile)))
                     _Logging.Info(_Header + "ACME is enabled; listener '" + l.Id + "' keeps its own Ssl.PfxCertificateFile");
                 _AcmeService = new AcmeCertificateService(_Settings, new AcmeStore(_Client.AcmeRecords, _Client.TokenCipher), _Logging);
+                _AcmeService.Analytics = _AnalyticsRecorder;
                 _AcmeService.InitializeAsync().GetAwaiter().GetResult();
                 if (_ManagementService != null) _ManagementService.Acme = _AcmeService;
             }
@@ -887,6 +907,23 @@
             }
 
             #endregion
+
+            // Gauges (F3): sampled from existing state every Analytics.SampleIntervalSeconds.
+            Switchboard.Core.Analytics.AnalyticsGaugeCollector collector = new Switchboard.Core.Analytics.AnalyticsGaugeCollector(_AnalyticsRecorder, _Settings, _StartedUtc);
+            collector.Readiness = _Readiness;
+            collector.HttpListeners = () => _Listeners.ToList();
+            Switchboard.Core.SharedState.ISharedStateStore sharedState = _SharedState;
+            if (sharedState != null) collector.SharedStoreUp = () => sharedState.IsAvailable;
+            RequestHistoryCaptureService historyService = _RequestHistoryService;
+            if (historyService != null) collector.HistoryQueueDepth = () => historyService.Pending;
+            _AnalyticsSampler = new Switchboard.Core.Analytics.AnalyticsGaugeSampler(
+                _Settings, _DatabaseDriver, _AnalyticsFlush.InstanceId, collector.Collect, _Logging);
+            _AnalyticsSampler.Start();
+            if (_AnalyticsQuery != null)
+            {
+                _AnalyticsQuery.GaugeSamples = _AnalyticsReader.ReadGaugeSamplesAsync;
+                _AnalyticsQuery.Sampler = _AnalyticsSampler;
+            }
 
             // Every listener is up: readiness answers 200 from now on (unless drained).
             _Readiness.MarkStarted();

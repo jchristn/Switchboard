@@ -7,6 +7,7 @@ namespace Switchboard.Core.Analytics
     using System.Collections.Generic;
     using System.Diagnostics;
     using System.Threading;
+    using Switchboard.Core.Models.Analytics;
     using Switchboard.Core.Settings;
 
     /// <summary>
@@ -87,6 +88,93 @@ namespace Switchboard.Core.Analytics
         }
 
         /// <summary>
+        /// Values kept per sketch (hosts and client values per listener and endpoint between flushes). Stored buckets
+        /// keep the top <see cref="AnalyticsDimensionKinds.Cap"/> of them.
+        /// </summary>
+        public const int SketchCapacity = 256;
+
+        /// <summary>
+        /// Most sketches (dimension kind, listener, endpoint) kept; past it, new ones share the listener's
+        /// <c>(other)</c> endpoint.
+        /// </summary>
+        public const int MaxSketches = 4096;
+
+        /// <summary>
+        /// Whether client identities (address, user agent, credential) are counted and kept on slow requests
+        /// (<c>Analytics.CaptureClients</c>).
+        /// </summary>
+        public bool CaptureClients
+        {
+            get { return _CaptureClients; }
+        }
+
+        /// <summary>
+        /// The slow request threshold, milliseconds (<c>Analytics.SlowRequestThresholdMs</c>).
+        /// </summary>
+        public int SlowRequestThresholdMs
+        {
+            get { return Volatile.Read(ref _SlowRequestThresholdMs); }
+        }
+
+        /// <summary>
+        /// Most slow requests taken per minute (<c>Analytics.SlowRequestMaxPerMinute</c>).
+        /// </summary>
+        public int SlowRequestMaxPerMinute
+        {
+            get { return Volatile.Read(ref _SlowRequestMaxPerMinute); }
+        }
+
+        /// <summary>
+        /// Body size from which a body counts as large (<c>Analytics.LargeBodyThresholdBytes</c>).
+        /// </summary>
+        public long LargeBodyThresholdBytes
+        {
+            get { return Interlocked.Read(ref _LargeBodyThresholdBytes); }
+        }
+
+        /// <summary>
+        /// Slow requests captured and not written yet.
+        /// </summary>
+        public AnalyticsSlowRequestRing SlowRequests
+        {
+            get { return _SlowRequests; }
+        }
+
+        /// <summary>
+        /// Open client connections per listener and protocol (gauges <c>ConnectionsOpen</c>, <c>ConnectionsPeak</c>,
+        /// <c>ConnectionsOpened</c>, <c>ConnectionsClosed</c>). Counted whether or not recording is on.
+        /// </summary>
+        public AnalyticsOpenTracker Connections
+        {
+            get { return _Connections; }
+        }
+
+        /// <summary>
+        /// Open WebSocket tunnels per listener and endpoint (gauge <c>WebSocketTunnelsOpen</c>).
+        /// </summary>
+        public AnalyticsOpenTracker WebSocketTunnels
+        {
+            get { return _WebSocketTunnels; }
+        }
+
+        /// <summary>
+        /// Open server-sent event streams per listener and endpoint (gauge <c>SseStreamsOpen</c>).
+        /// </summary>
+        public AnalyticsOpenTracker SseStreams
+        {
+            get { return _SseStreams; }
+        }
+
+        /// <summary>
+        /// Requests and TCP connections in flight per listener and endpoint (or TCP endpoint), for each series'
+        /// peak concurrency.
+        /// </summary>
+        public AnalyticsOpenTracker InFlight
+        {
+            get { return _InFlight; }
+        }
+
+        /// <summary>
         /// Records ended per second over the last <see cref="AnalyticsLiveRate.WindowSeconds"/> seconds, all listeners (F5).
         /// </summary>
         public double LiveRequestsPerSecond
@@ -120,6 +208,16 @@ namespace Switchboard.Core.Analytics
         private readonly ConcurrentDictionary<AnalyticsCounterKey, AnalyticsCounterHandle> _Counters = new ConcurrentDictionary<AnalyticsCounterKey, AnalyticsCounterHandle>();
         private readonly ConcurrentDictionary<AnalyticsCounterKey, AnalyticsCounterHandle> _CounterAliases = new ConcurrentDictionary<AnalyticsCounterKey, AnalyticsCounterHandle>();
         private readonly ConcurrentDictionary<AnalyticsCounterKey, AnalyticsCounterHandle> _Dimensions = new ConcurrentDictionary<AnalyticsCounterKey, AnalyticsCounterHandle>();
+        private readonly ConcurrentDictionary<AnalyticsCounterKey, AnalyticsSketch> _Sketches = new ConcurrentDictionary<AnalyticsCounterKey, AnalyticsSketch>();
+        private readonly AnalyticsSlowRequestRing _SlowRequests = new AnalyticsSlowRequestRing();
+        private readonly AnalyticsOpenTracker _Connections = new AnalyticsOpenTracker();
+        private readonly AnalyticsOpenTracker _WebSocketTunnels = new AnalyticsOpenTracker();
+        private readonly AnalyticsOpenTracker _SseStreams = new AnalyticsOpenTracker();
+        private readonly AnalyticsOpenTracker _InFlight = new AnalyticsOpenTracker();
+        private volatile bool _CaptureClients = true;
+        private int _SlowRequestThresholdMs = 1000;
+        private int _SlowRequestMaxPerMinute = 60;
+        private long _LargeBodyThresholdBytes = 1048576;
         private readonly ConcurrentDictionary<string, AnalyticsLiveRate> _LiveRates = new ConcurrentDictionary<string, AnalyticsLiveRate>(StringComparer.OrdinalIgnoreCase);
 
         #endregion
@@ -165,6 +263,10 @@ namespace Switchboard.Core.Analytics
             ArgumentNullException.ThrowIfNull(settings);
             _Enabled = settings.Enable;
             MaxSeries = settings.MaxSeries;
+            _CaptureClients = settings.CaptureClients;
+            Volatile.Write(ref _SlowRequestThresholdMs, settings.SlowRequestThresholdMs);
+            Volatile.Write(ref _SlowRequestMaxPerMinute, settings.SlowRequestMaxPerMinute);
+            Interlocked.Exchange(ref _LargeBodyThresholdBytes, settings.LargeBodyThresholdBytes);
             string signature = String.Join("\n", settings.ExcludePaths);
             if (!String.Equals(signature, _PathFilterSignature, StringComparison.Ordinal))
             {
@@ -187,7 +289,7 @@ namespace Switchboard.Core.Analytics
         }
 
         /// <summary>
-        /// Record one request or connection in a series. See <see cref="AnalyticsSeriesHandle.Record"/>.
+        /// Record one request or connection in a series. See <see cref="AnalyticsSeriesHandle.Record(long, long, long, long, long, long)"/>.
         /// </summary>
         /// <param name="key">Series key.</param>
         /// <param name="totalUs">Total time, microseconds.</param>
@@ -201,6 +303,25 @@ namespace Switchboard.Core.Analytics
             if (!_Enabled) return;
             AnalyticsSeriesHandle? handle = Resolve(key);
             handle?.Record(totalUs, ttfbUs, originUs, overheadUs, bytesIn, bytesOut);
+        }
+
+        /// <summary>
+        /// Record one request or TCP connection with the number in flight in its scope when it started (see
+        /// <see cref="AnalyticsSeriesHandle.Record(long, long, long, long, long, long, long)"/>).
+        /// </summary>
+        /// <param name="key">Series key.</param>
+        /// <param name="totalUs">Total time, microseconds.</param>
+        /// <param name="ttfbUs">Time to first byte, microseconds.</param>
+        /// <param name="originUs">Origin time, microseconds; below 0 when no origin answered.</param>
+        /// <param name="overheadUs">Overhead, microseconds; below 0 when not measured.</param>
+        /// <param name="bytesIn">Request body bytes.</param>
+        /// <param name="bytesOut">Response body bytes.</param>
+        /// <param name="concurrent">In flight at start; 0 when not counted.</param>
+        public void Record(in AnalyticsSeriesKey key, long totalUs, long ttfbUs, long originUs, long overheadUs, long bytesIn, long bytesOut, long concurrent)
+        {
+            if (!_Enabled) return;
+            AnalyticsSeriesHandle? handle = Resolve(key);
+            handle?.Record(totalUs, ttfbUs, originUs, overheadUs, bytesIn, bytesOut, concurrent);
         }
 
         /// <summary>
@@ -248,6 +369,64 @@ namespace Switchboard.Core.Analytics
             if (!_Dimensions.TryGetValue(key, out AnalyticsCounterHandle? handle))
                 handle = _Dimensions.GetOrAdd(key, k => new AnalyticsCounterHandle(k));
             handle.Add(delta);
+        }
+
+        /// <summary>
+        /// Count a value of a dimension kept by a bounded sketch (<see cref="AnalyticsDimensionKinds.Host"/> and the client
+        /// kinds), per listener and endpoint. Client kinds are counted only while <see cref="CaptureClients"/> is on.
+        /// Counting a value the sketch already holds allocates nothing.
+        /// </summary>
+        /// <param name="kind">Dimension kind.</param>
+        /// <param name="listener">Listener identifier.</param>
+        /// <param name="endpoint">Endpoint identifier, or null.</param>
+        /// <param name="value">Value; null or empty is ignored.</param>
+        public void AddSketch(string kind, string? listener, string? endpoint, string? value)
+        {
+            if (!_Enabled || String.IsNullOrEmpty(value)) return;
+            if (!_CaptureClients && AnalyticsDimensionKinds.IsClient(kind)) return;
+            AnalyticsCounterKey key = new AnalyticsCounterKey(kind, listener, endpoint, null, null, null);
+            if (!_Sketches.TryGetValue(key, out AnalyticsSketch? sketch))
+            {
+                if (_Sketches.Count >= MaxSketches) key = new AnalyticsCounterKey(kind, listener, AnalyticsSeriesKey.Other, null, null, null);
+                sketch = _Sketches.GetOrAdd(key, k => new AnalyticsSketch(SketchCapacity));
+            }
+            sketch.Offer(value);
+        }
+
+        /// <summary>
+        /// Whether a time reaches the slow request threshold (and slow requests are taken at all).
+        /// </summary>
+        /// <param name="milliseconds">Total time (TCP: time to origin connected), milliseconds.</param>
+        /// <returns>True when slow.</returns>
+        public bool IsSlow(double milliseconds)
+        {
+            return _Enabled && Volatile.Read(ref _SlowRequestMaxPerMinute) > 0 && milliseconds >= Volatile.Read(ref _SlowRequestThresholdMs);
+        }
+
+        /// <summary>
+        /// Keep a slow request until the next flush, subject to <see cref="SlowRequestMaxPerMinute"/>. The client address
+        /// is cleared while <see cref="CaptureClients"/> is off.
+        /// </summary>
+        /// <param name="request">Slow request.</param>
+        /// <param name="nowUtc">Current time, UTC.</param>
+        /// <returns>True when kept.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="request"/> is null.</exception>
+        public bool AddSlowRequest(SlowRequest request, DateTime nowUtc)
+        {
+            ArgumentNullException.ThrowIfNull(request);
+            if (!_Enabled) return false;
+            if (!_CaptureClients) request.ClientIp = null;
+            return _SlowRequests.TryAdd(request, nowUtc, Volatile.Read(ref _SlowRequestMaxPerMinute));
+        }
+
+        /// <summary>
+        /// Move the slow requests kept since the last drain into a list, oldest first.
+        /// </summary>
+        /// <param name="target">List to add to.</param>
+        /// <returns>Requests moved.</returns>
+        public int DrainSlowRequests(List<SlowRequest> target)
+        {
+            return _SlowRequests.Drain(target);
         }
 
         /// <summary>
@@ -398,6 +577,13 @@ namespace Switchboard.Core.Analytics
             {
                 long value = kvp.Value.Collect(reset);
                 if (value != 0) set.Dimensions[kvp.Key] = value;
+            }
+            foreach (KeyValuePair<AnalyticsCounterKey, AnalyticsSketch> kvp in _Sketches)
+            {
+                List<KeyValuePair<string, long>> top = reset ? kvp.Value.Drain() : kvp.Value.Top();
+                AnalyticsCounterKey k = kvp.Key;
+                foreach (KeyValuePair<string, long> v in top)
+                    set.AddDimension(new AnalyticsCounterKey(k.Name, k.Listener, k.Endpoint, k.TcpEndpoint, k.Origin, v.Key), v.Value);
             }
             return set;
         }

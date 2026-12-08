@@ -11,6 +11,12 @@ namespace Switchboard.Core.Analytics
     /// </summary>
     public static class AnalyticsClassifier
     {
+        #region Private-Members
+
+        private static readonly char[] _ProductEnd = new[] { '/', ' ', '(' };
+
+        #endregion
+
         #region Public-Methods
 
         /// <summary>
@@ -82,6 +88,23 @@ namespace Switchboard.Core.Analytics
             if (contentType.Length == 16) return true;
             char next = contentType[16];
             return next == '+' || next == ';' || next == ' ';
+        }
+
+        /// <summary>
+        /// The product token of a <c>User-Agent</c> header: the text before the first <c>/</c> or space, at most 64
+        /// characters (<c>curl</c> from <c>curl/8.4.0</c>).
+        /// </summary>
+        /// <param name="userAgent">Header value; may be null.</param>
+        /// <returns>Product token, or null when there is none.</returns>
+        public static string? UserAgentProduct(string? userAgent)
+        {
+            if (String.IsNullOrWhiteSpace(userAgent)) return null;
+            string trimmed = userAgent.Trim();
+            int end = trimmed.IndexOfAny(_ProductEnd);
+            if (end == 0) return null;
+            if (end < 0) end = trimmed.Length;
+            if (end > 64) end = 64;
+            return trimmed.Substring(0, end);
         }
 
         /// <summary>

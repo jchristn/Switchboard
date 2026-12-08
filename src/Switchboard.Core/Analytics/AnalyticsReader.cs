@@ -16,7 +16,7 @@ namespace Switchboard.Core.Analytics
     /// unwritten records, grouped by a dimension, and the instance list (F7). A p99 read here is the p99 of every
     /// request on every instance, because histograms are merged by adding buckets.
     /// </summary>
-    public sealed class AnalyticsReader
+    public sealed partial class AnalyticsReader
     {
         #region Public-Members
 

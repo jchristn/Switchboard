@@ -121,6 +121,12 @@ namespace Switchboard.Core.Tcp
         public long OriginConnectedTimestamp { get; internal set; } = 0;
 
         /// <summary>
+        /// Connections open on the listener's TCP endpoint when this one was accepted, itself included (analytics peak
+        /// concurrency); 0 when not counted.
+        /// </summary>
+        public long Concurrent { get; internal set; } = 0;
+
+        /// <summary>
         /// Bytes read from the client and written to the origin.
         /// </summary>
         public long BytesClientToOrigin => Interlocked.Read(ref _BytesClientToOrigin);

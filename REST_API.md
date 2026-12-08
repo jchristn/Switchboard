@@ -1968,7 +1968,7 @@ The listener errors also stop startup, with a message naming the setting and
 | `Name` | string | No | null | Display name |
 | `Hostname` | string | Yes | `"localhost"` | Server hostname |
 | `Port` | integer | Yes | 8000 | TCP port (0-65535) |
-| `Ssl` | boolean | No | false | Enable HTTPS |
+| `Ssl` | boolean | No | false | Enable HTTPS. Ignored for a `Tcp` origin (bytes are relayed as they are), and its `Connection.Tls` is then not validated |
 | `Type` | string | No | `"Http"` | `Http` or `Tcp`. HTTP endpoints select only `Http` origins. The default health check is an HTTP request for `Http` and a TCP connect (bounded by `HealthCheckRules.TimeoutMs`) for `Tcp`; the other `HealthCheckRules` apply to HTTP checks only |
 | `HealthFrom` | string | No | null | Identifier of another origin whose health, passive ejection, and drain state this origin uses; this origin then runs no health check. The source must exist, must not be this origin, and must not have a `HealthFrom` of its own |
 | `Labels` | object | No | `{}` | Telemetry labels (string to string), added as attributes to this origin's metrics and spans. At most 4; keys match `^[a-z][a-z0-9_]{0,31}$` and may not be a built-in metric attribute name; values up to 64 characters. Stored in the `origin_labels` table |

@@ -203,17 +203,36 @@ Connection setup is measured separately from request timings, once per new conne
 |---|---|---|---|
 | `clientTls` | Client connection accepted | TLS handshake complete | instance, listener, `tlsVersion`, `cipherSuite` |
 | `clientFirstRequest` | Client connection accepted | First request headers parsed | instance, listener, clientHttpVersion |
-| `originPoolWait` | Request ready to send | An origin connection is available | instance, origin, originProtocol |
+| `originPoolWait` | Request ready to send | An origin connection is available (per request) | instance, origin, originProtocol |
 | `originDns` | Lookup started | Address returned (0 for a literal address or a cached answer) | instance, origin |
 | `originConnect` | Connect started | Socket connected | instance, origin |
 | `originTls` | Socket connected | TLS handshake complete | instance, origin, originProtocol |
 | `tcpOriginConnect` | TCP client connection accepted | Origin connected and the PROXY v2 header sent | instance, listener, tcpEndpoint, origin, protocol |
 
-Origin connection phases come from the `SocketsHttpHandler` `ConnectCallback` for HTTP/1.1 and HTTP/2 origins.
-HTTP/3 opens QUIC connections with no callback, so for HTTP/3 origins only `originPoolWait` is measured;
-`originDns`, `originConnect`, and `originTls` leave those connections out and the API says so with
-`SetupMeasured: false`. New and reused origin connections are counted in `OriginConnectionsNew` and
-`OriginConnectionsReused`.
+How each kind is measured:
+
+- `originDns`, `originConnect`, `originTls`: Switchboard opens every HTTP/1.1 and HTTP/2 origin connection itself,
+  in the `SocketsHttpHandler` `ConnectCallback`: it resolves the name, connects, and for an https origin makes the
+  TLS connection with the options, server name, and ALPN protocols the handler would use, timing each phase. The
+  handler uses the returned TLS stream as is, so there is one handshake per connection, recorded once, under the
+  protocol ALPN negotiated (`Http11` or `Http2`). A connection through an HTTP proxy is left to the handler and its
+  TLS handshake is not timed. HTTP/3 opens QUIC connections with no callback, so `originDns`, `originConnect`, and
+  `originTls` leave those connections out and the API says so with `SetupMeasured: false`.
+- `originPoolWait` is recorded once per proxied request, not per connection: the wait for a `MaxParallelRequests`
+  slot plus the time the request waited in the handler's queue for a connection. The queue time is .NET's
+  `http.client.request.time_in_queue` (meter `System.Net.Http`), read in process with a `MeterListener` and
+  attributed to the request it was measured on. A request that finds an idle pooled connection does not wait (0); a
+  request that waits while a new connection opens includes that connection's DNS, connect, and TLS time, so pool
+  wait is not added to the other setup kinds.
+- New and reused origin connections are counted in `OriginConnectionsNew` and `OriginConnectionsReused`.
+- `clientTls` and `clientFirstRequest` are **not recorded yet**. Both are measured from the moment the client
+  connection is accepted, and the web server (Watson 8.0.1) exposes neither that moment nor a TLS handshake hook:
+  its `ConnectionReceived` event fires after the TLS handshake, and its connection identifier does not match the
+  request's. .NET has no TLS handshake metric to fall back on (there is no `System.Net.Security` meter), and the
+  `System.Net.Security` event source cannot tell one listener's handshakes from another's. Rather than record a
+  wrong start time, these kinds return no data (`Latency.Count` 0) until the web server reports accept and
+  handshake times.
+- `tcpOriginConnect`: the TCP proxy's own dial, timed in the proxy.
 
 ### Latency kinds
 
@@ -225,8 +244,8 @@ HTTP/3 opens QUIC connections with no callback, so for HTTP/3 origins only `orig
 | `ttfb` | `Ttfb` | Start to first byte | Every protocol (TCP: accept to origin connected) |
 | `origin` | `Origin` | Origin time | HTTP, gRPC, SSE, WebSocket, TCP |
 | `overhead` | `Overhead` | Gateway overhead | HTTP and gRPC requests that reached an origin |
-| `clientTls` | `ClientTls` | See [Connection setup](#connection-setup) | HTTP listeners with TLS |
-| `clientFirstRequest` | `ClientFirstRequest` | | HTTP listeners |
+| `clientTls` | `ClientTls` | See [Connection setup](#connection-setup) | HTTP listeners with TLS (not recorded yet) |
+| `clientFirstRequest` | `ClientFirstRequest` | | HTTP listeners (not recorded yet) |
 | `originPoolWait` | `OriginPoolWait` | | HTTP origins |
 | `originDns` | `OriginDns` | | HTTP origins (not HTTP/3) |
 | `originConnect` | `OriginConnect` | | HTTP origins (not HTTP/3) |
@@ -395,6 +414,15 @@ the open bucket of every tier as last, minimum, maximum, sum, and count. Nothing
 - `certificate` is the first DNS name of a certificate Switchboard holds (ACME or a listener's PFX).
 - A point with `SampleCount: 0` had no reading in that bucket. That is a gap, not a zero, and its value fields
   are null.
+- HTTP listeners: the web server raises no event when a client connection closes, so `ConnectionsOpen` is the
+  level read at each sample from its statistics (HTTP/1.1 connections; HTTP/2 and HTTP/3 as open streams, as the
+  live route reports them), and `ConnectionsPeak` and `ConnectionsClosed` are sampled for TCP listeners only.
+  `ConnectionsOpened` is counted for both.
+- `AffinitySessions` has no source yet: learned affinity entries live in the shared state store, which cannot
+  count them, so the gauge has no readings (every point is a gap).
+- Samples are stored in `analytics_samples` (one row per tier, bucket, instance, gauge, and dimension values),
+  with the same per-tier retention as the rollups. A `Shared` gauge's row carries the id of the instance that
+  sampled it.
 
 ---
 
@@ -668,8 +696,10 @@ request count for `latency` and `concurrency`, counter total) and which optional
 always carries the count and byte fields.
 
 - `concurrency`: in-flight HTTP requests (a WebSocket tunnel or SSE stream counts while open) and open TCP
-  connections. `PeakConcurrent` is exact (counted on start and end); `AverageConcurrent` is request-seconds or
-  connection-seconds divided by the bucket length.
+  connections. `PeakConcurrent` is counted on start and end per listener and endpoint (or TCP endpoint); a point or
+  total spanning several endpoints reports the highest of them, so it is exact when the query is narrowed or grouped
+  to one endpoint and a lower bound otherwise. `AverageConcurrent` is request-seconds or connection-seconds divided
+  by the bucket length.
 - `counter`: `groupBy` and filters are limited to the counter's dimensions (`400` otherwise).
 
 ```bash
@@ -1126,7 +1156,7 @@ curl -H "Authorization: Bearer sbadmin" 'http://localhost:9000/_sb/v1.0/analytic
 | `Listeners[]` | array | Every listener of this instance, by id, at most 100 (`ListenerCount` is the full count) |
 | `Listeners[].Bound` | boolean | Accepting connections now |
 | `Listeners[].RequestsPerSecond`, `ActiveRequests`, `OpenConnections` | | As above, for the listener |
-| `Listeners[].PeakConnectionsLastHour` | integer | Exact peak of `OpenConnections` over the last 60 minutes |
+| `Listeners[].PeakConnectionsLastHour` | integer | Peak of `OpenConnections` over the last 60 minutes, by minute: exact for TCP (counted on accept and close), for HTTP the highest level read by the gauge sampler or this route. Across protocols, the highest protocol's peak |
 | `Listeners[].MaxConnections` | integer or null | TCP listener limit; null when unlimited and for HTTP |
 | `Connections[]` | array | One per listener and protocol with a connection in the last hour, at most 500 (`ConnectionCount`) |
 | `DrainingOrigins[]` | array | Origins draining on this instance, by identifier, at most 100 (`DrainingOriginCount`). Fields as [OriginDrainStatus](REST_API.md#origindrainstatus) |
@@ -1144,7 +1174,9 @@ POST /_sb/v1.0/analytics/slow-requests/enumerate
 HTTP requests whose total time reached `Analytics.SlowRequestThresholdMs`, and TCP connections whose **time to
 origin connected** (first byte) reached it (a TCP session's duration is not latency; long sessions are normal),
 at most `SlowRequestMaxPerMinute` per instance per minute, kept for `SlowRequestRetentionDays`. They are kept apart
-from request history, so they include requests history sampled out.
+from request history, so they include requests history sampled out. Each instance holds at most 10,000 between
+flushes (the oldest are overwritten) and writes them to `analytics_slow_requests` with its analytics flush.
+`ClientIp` is null while `Analytics.CaptureClients` is off.
 
 **Parameters:** the [enumeration parameters](REST_API.md#enumeration) plus these filters (JSON body names in the
 second column):
@@ -1601,7 +1633,8 @@ They do different jobs and are meant to be used together.
   sits next to request history. No Grafana dashboard reads analytics data, and no existing instrument gains a label.
 
 **They agree on counts.** Analytics counts the same requests as `switchboard_requests_total` and the same TCP
-connections as `switchboard_tcp_connections_total`, with the same error split, except for paths in
+connections as `switchboard_tcp_connections_total` (its sum over every `outcome`, one per connection), with the
+same error split, except for paths in
 `Analytics.ExcludePaths` and CORS preflights Switchboard answers.
 
 **They differ on durations, by definition.** The OpenTelemetry request duration ends when the response is handed
@@ -1665,6 +1698,9 @@ is above zero, `MaxSeries` was reached and new series went to `(other)`; raise i
 
 **`SetupMeasured: false`.** Some origins use HTTP/3, whose DNS, connect, and TLS phases cannot be measured. The
 pool wait is still measured.
+
+**`clientTls` and `clientFirstRequest` are empty.** They are not recorded yet; see
+[Connection setup](#connection-setup).
 
 **The TCP Sessions tab and the TCP charts disagree.** The tab reads session rows, which follow the TCP history
 policy's sampling; the charts read the rollups, which count every connection.

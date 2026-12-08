@@ -1,9 +1,10 @@
 {
   "uid": "sb-gateway",
-  "title": "Switchboard / Gateway & HTTP",
-  "description": "Requests the gateway rejects itself, and the HTTP server layer (connections, throughput, management API) measured by Watson.",
+  "title": "12 HTTP gateway",
+  "description": "What the HTTP gateway answers itself and why: rejections by status and policy, timeouts, retries, protocol negotiation, HTTP/3 downgrades, Watson's HTTP layer, and ACME.",
   "tags": [
     "switchboard",
+    "switchboard-http",
     "gateway"
   ],
   "editable": true,
@@ -18,13 +19,47 @@
   "timepicker": {},
   "links": [
     {
-      "title": "Switchboard",
+      "title": "Overview",
+      "type": "link",
+      "url": "/d/sb-overview",
+      "tags": [],
+      "asDropdown": false,
+      "includeVars": false,
+      "keepTime": true,
+      "icon": "dashboard",
+      "tooltip": "Switchboard / 00 Overview",
+      "targetBlank": false
+    },
+    {
+      "title": "HTTP",
       "type": "dashboards",
       "tags": [
-        "switchboard"
+        "switchboard-http"
       ],
       "asDropdown": true,
       "includeVars": true,
+      "keepTime": true,
+      "icon": "external link"
+    },
+    {
+      "title": "TCP",
+      "type": "dashboards",
+      "tags": [
+        "switchboard-tcp"
+      ],
+      "asDropdown": true,
+      "includeVars": false,
+      "keepTime": true,
+      "icon": "external link"
+    },
+    {
+      "title": "Shared",
+      "type": "dashboards",
+      "tags": [
+        "switchboard-shared"
+      ],
+      "asDropdown": true,
+      "includeVars": false,
       "keepTime": true,
       "icon": "external link"
     }
@@ -47,6 +82,8 @@
         "refresh": 2,
         "multi": true,
         "includeAll": true,
+        "sort": 1,
+        "description": "Switchboard process (service.instance.id). Each restart gets a new id.",
         "allValue": ".*",
         "current": {
           "selected": true,
@@ -56,9 +93,94 @@
           "value": [
             "$__all"
           ]
+        }
+      },
+      {
+        "name": "listener",
+        "label": "Listener",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
         },
+        "query": {
+          "query": "label_values(switchboard_requests_total{service_instance_id=~\"$instance\"}, listener)",
+          "refId": "q"
+        },
+        "definition": "label_values(switchboard_requests_total{service_instance_id=~\"$instance\"}, listener)",
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
         "sort": 1,
-        "description": "Switchboard process (service.instance.id). Each restart gets a new id."
+        "description": "HTTP listener (Listeners.Http[].Id) that received the request. \"none\" collects requests that did not arrive through a configured listener.",
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
+      },
+      {
+        "name": "endpoint",
+        "label": "Endpoint",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": {
+          "query": "label_values(switchboard_requests_total{service_instance_id=~\"$instance\", listener=~\"$listener\"}, endpoint)",
+          "refId": "q"
+        },
+        "definition": "label_values(switchboard_requests_total{service_instance_id=~\"$instance\", listener=~\"$listener\"}, endpoint)",
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "sort": 1,
+        "description": "HTTP endpoint identifier. \"none\" collects requests that matched no endpoint.",
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
+      },
+      {
+        "name": "origin",
+        "label": "Origin",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": {
+          "query": "label_values(switchboard_origin_up{service_instance_id=~\"$instance\", origin_type=\"http\"}, origin)",
+          "refId": "q"
+        },
+        "definition": "label_values(switchboard_origin_up{service_instance_id=~\"$instance\", origin_type=\"http\"}, origin)",
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "sort": 1,
+        "description": "HTTP origin (Type Http).",
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
       }
     ]
   },
@@ -100,7 +222,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(switchboard_gateway_rejections_total{service_instance_id=~\"$instance\"}[$__rate_interval])) or vector(0)",
+          "expr": "sum(rate(switchboard_gateway_rejections_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval])) or vector(0)",
           "legendFormat": "",
           "refId": "A",
           "range": false,
@@ -163,7 +285,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum(rate(switchboard_gateway_rejections_total{service_instance_id=~\"$instance\"}[$__rate_interval])) or vector(0)) / sum(rate(switchboard_requests_total{service_instance_id=~\"$instance\"}[$__rate_interval]))",
+          "expr": "(sum(rate(switchboard_gateway_rejections_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval])) or vector(0)) / sum(rate(switchboard_requests_total{service_instance_id=~\"$instance\", listener=~\"$listener\"}[$__rate_interval]))",
           "legendFormat": "",
           "refId": "A",
           "range": false,
@@ -234,7 +356,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(switchboard_gateway_rejections_total{service_instance_id=~\"$instance\", reason=\"400\"}[$__rate_interval])) or vector(0)",
+          "expr": "sum(rate(switchboard_gateway_rejections_total{service_instance_id=~\"$instance\", reason=\"400\", endpoint=~\"$endpoint\"}[$__rate_interval])) or vector(0)",
           "legendFormat": "",
           "refId": "A",
           "range": false,
@@ -297,7 +419,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(switchboard_gateway_rejections_total{service_instance_id=~\"$instance\", reason=\"401\"}[$__rate_interval])) or vector(0)",
+          "expr": "sum(rate(switchboard_gateway_rejections_total{service_instance_id=~\"$instance\", reason=\"401\", endpoint=~\"$endpoint\"}[$__rate_interval])) or vector(0)",
           "legendFormat": "",
           "refId": "A",
           "range": false,
@@ -360,7 +482,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(switchboard_gateway_rejections_total{service_instance_id=~\"$instance\", reason=\"413\"}[$__rate_interval])) or vector(0)",
+          "expr": "sum(rate(switchboard_gateway_rejections_total{service_instance_id=~\"$instance\", reason=\"413\", endpoint=~\"$endpoint\"}[$__rate_interval])) or vector(0)",
           "legendFormat": "",
           "refId": "A",
           "range": false,
@@ -431,7 +553,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(switchboard_gateway_rejections_total{service_instance_id=~\"$instance\", reason=\"429\"}[$__rate_interval])) or vector(0)",
+          "expr": "sum(rate(switchboard_gateway_rejections_total{service_instance_id=~\"$instance\", reason=\"429\", endpoint=~\"$endpoint\"}[$__rate_interval])) or vector(0)",
           "legendFormat": "",
           "refId": "A",
           "range": false,
@@ -502,7 +624,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(switchboard_gateway_rejections_total{service_instance_id=~\"$instance\", reason=\"502\"}[$__rate_interval])) or vector(0)",
+          "expr": "sum(rate(switchboard_gateway_rejections_total{service_instance_id=~\"$instance\", reason=\"502\", endpoint=~\"$endpoint\"}[$__rate_interval])) or vector(0)",
           "legendFormat": "",
           "refId": "A",
           "range": false,
@@ -573,7 +695,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(switchboard_gateway_rejections_total{service_instance_id=~\"$instance\", reason=\"505\"}[$__rate_interval])) or vector(0)",
+          "expr": "sum(rate(switchboard_gateway_rejections_total{service_instance_id=~\"$instance\", reason=\"505\", endpoint=~\"$endpoint\"}[$__rate_interval])) or vector(0)",
           "legendFormat": "",
           "refId": "A",
           "range": false,
@@ -616,7 +738,7 @@
       }
     },
     {
-      "id": 23,
+      "id": 10,
       "type": "stat",
       "title": "403 IP denied / s",
       "description": "Requests refused with 403 by an endpoint IP filter (policy ip_filter). Other 403s, if any, appear under their own policy below.",
@@ -636,7 +758,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(switchboard_gateway_rejections_total{service_instance_id=~\"$instance\", policy=\"ip_filter\"}[$__rate_interval])) or vector(0)",
+          "expr": "sum(rate(switchboard_gateway_rejections_total{service_instance_id=~\"$instance\", policy=\"ip_filter\", endpoint=~\"$endpoint\"}[$__rate_interval])) or vector(0)",
           "legendFormat": "",
           "refId": "A",
           "range": false,
@@ -679,7 +801,7 @@
       }
     },
     {
-      "id": 24,
+      "id": 11,
       "type": "stat",
       "title": "500 Internal / s",
       "description": "Unhandled exception while handling a gateway request. Should be zero; check the logs.",
@@ -699,7 +821,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(switchboard_gateway_rejections_total{service_instance_id=~\"$instance\", reason=\"500\"}[$__rate_interval])) or vector(0)",
+          "expr": "sum(rate(switchboard_gateway_rejections_total{service_instance_id=~\"$instance\", reason=\"500\", endpoint=~\"$endpoint\"}[$__rate_interval])) or vector(0)",
           "legendFormat": "",
           "refId": "A",
           "range": false,
@@ -746,7 +868,7 @@
       }
     },
     {
-      "id": 25,
+      "id": 12,
       "type": "stat",
       "title": "503 Unavailable / s",
       "description": "Endpoint in maintenance mode (default StatusCode 503), or a pinning rule requires an origin that is unavailable.",
@@ -766,7 +888,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(switchboard_gateway_rejections_total{service_instance_id=~\"$instance\", reason=\"503\"}[$__rate_interval])) or vector(0)",
+          "expr": "sum(rate(switchboard_gateway_rejections_total{service_instance_id=~\"$instance\", reason=\"503\", endpoint=~\"$endpoint\"}[$__rate_interval])) or vector(0)",
           "legendFormat": "",
           "refId": "A",
           "range": false,
@@ -809,7 +931,7 @@
       }
     },
     {
-      "id": 26,
+      "id": 13,
       "type": "stat",
       "title": "504 Timeout / s",
       "description": "Every origin attempt hit a connect or response-header timeout. See Load Balancing & Resilience for the phase.",
@@ -829,7 +951,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(switchboard_gateway_rejections_total{service_instance_id=~\"$instance\", reason=\"504\"}[$__rate_interval])) or vector(0)",
+          "expr": "sum(rate(switchboard_gateway_rejections_total{service_instance_id=~\"$instance\", reason=\"504\", endpoint=~\"$endpoint\"}[$__rate_interval])) or vector(0)",
           "legendFormat": "",
           "refId": "A",
           "range": false,
@@ -872,7 +994,7 @@
       }
     },
     {
-      "id": 27,
+      "id": 14,
       "type": "stat",
       "title": "Per-client rate limited / s",
       "description": "The part of the 429s caused by endpoint per-client rate limits (switchboard_rate_limited_total). The rest of the 429s are origins at capacity.",
@@ -935,7 +1057,7 @@
       }
     },
     {
-      "id": 28,
+      "id": 15,
       "type": "stat",
       "title": "Built-in auth failures / s",
       "description": "The part of the 401s caused by built-in API key or JWT authentication (switchboard_auth_failures_total). The rest come from the authentication callback.",
@@ -998,7 +1120,7 @@
       }
     },
     {
-      "id": 10,
+      "id": 16,
       "type": "timeseries",
       "title": "Rejections / s by policy",
       "description": "Gateway-generated responses by the policy that produced them (no_route, host_mismatch, predicate_mismatch, ip_filter, maintenance, http10_blocked, auth, rate_limit, body_too_large, pinned_unavailable, origin_capacity, timeout, no_origin, relay_failed, upgrade_unsupported, cors_preflight_rejected, exception).",
@@ -1018,7 +1140,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (policy) (rate(switchboard_gateway_rejections_total{service_instance_id=~\"$instance\"}[$__rate_interval]))",
+          "expr": "sum by (policy) (rate(switchboard_gateway_rejections_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval]))",
           "legendFormat": "{{policy}}",
           "refId": "A",
           "range": true,
@@ -1060,7 +1182,7 @@
       }
     },
     {
-      "id": 29,
+      "id": 17,
       "type": "timeseries",
       "title": "Rejections / s by status",
       "description": "Gateway-generated responses by HTTP status (the reason label on switchboard_gateway_rejections_total).",
@@ -1080,7 +1202,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (reason) (rate(switchboard_gateway_rejections_total{service_instance_id=~\"$instance\"}[$__rate_interval]))",
+          "expr": "sum by (reason) (rate(switchboard_gateway_rejections_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval]))",
           "legendFormat": "{{reason}}",
           "refId": "A",
           "range": true,
@@ -1122,7 +1244,7 @@
       }
     },
     {
-      "id": 30,
+      "id": 18,
       "type": "timeseries",
       "title": "Unmatched requests / s by reason",
       "description": "Requests that matched no endpoint (switchboard_route_no_match_total): path (no route for the path and method), host (route matched but no endpoint accepts the host), predicate (match conditions rejected it).",
@@ -1184,7 +1306,7 @@
       }
     },
     {
-      "id": 31,
+      "id": 19,
       "type": "timeseries",
       "title": "Untrusted forwarded headers / s",
       "description": "Requests from peers outside the trusted-proxy list that carried X-Forwarded-* or Forwarded headers; the headers were ignored (switchboard_untrusted_forwarded_headers_total). A steady rate usually means a proxy in front of Switchboard is missing from the trusted list.",
@@ -1204,7 +1326,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (endpoint) (rate(switchboard_untrusted_forwarded_headers_total{service_instance_id=~\"$instance\"}[$__rate_interval]))",
+          "expr": "sum by (endpoint) (rate(switchboard_untrusted_forwarded_headers_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval]))",
           "legendFormat": "{{endpoint}}",
           "refId": "A",
           "range": true,
@@ -1246,7 +1368,7 @@
       }
     },
     {
-      "id": 32,
+      "id": 20,
       "type": "bargauge",
       "title": "Top rejecting endpoints by policy",
       "description": "Endpoints with the most gateway-generated responses over the time range, split by policy.",
@@ -1266,7 +1388,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "topk(15, sum by (endpoint, policy) (increase(switchboard_gateway_rejections_total{service_instance_id=~\"$instance\"}[$__range])))",
+          "expr": "topk(15, sum by (endpoint, policy) (increase(switchboard_gateway_rejections_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__range])))",
           "legendFormat": "{{endpoint}} · {{policy}}",
           "refId": "A",
           "range": false,
@@ -1313,12 +1435,361 @@
       }
     },
     {
-      "id": 11,
+      "type": "row",
+      "title": "Timeouts, retries, and protocols",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 25,
+        "w": 24,
+        "h": 1
+      },
+      "id": 21
+    },
+    {
+      "type": "timeseries",
+      "title": "Timeouts / s by phase",
+      "description": "Proxy attempts that timed out, by phase: connect, response_headers, or idle.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (phase) (rate(switchboard_timeouts_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval]))",
+          "legendFormat": "{{phase}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 26,
+        "w": 8,
+        "h": 8
+      },
+      "id": 22
+    },
+    {
+      "type": "timeseries",
+      "title": "Retries and failovers / s",
+      "description": "Additional attempts beyond the first (retries) and attempts that moved to another origin (failovers).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(switchboard_retries_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval])) or vector(0)",
+          "legendFormat": "retries",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(switchboard_failovers_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval])) or vector(0)",
+          "legendFormat": "failovers",
+          "refId": "B",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 26,
+        "w": 8,
+        "h": 8
+      },
+      "id": 23
+    },
+    {
+      "type": "timeseries",
+      "title": "Origin requests / s by protocol",
+      "description": "Protocol negotiated with the origin for each proxied request (switchboard_origin_requests_total protocol label: HTTP/1.1, HTTP/2, HTTP/3).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (protocol) (rate(switchboard_origin_requests_total{service_instance_id=~\"$instance\", origin=~\"$origin\"}[$__rate_interval]))",
+          "legendFormat": "{{protocol}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 26,
+        "w": 8,
+        "h": 8
+      },
+      "id": 24
+    },
+    {
+      "type": "timeseries",
+      "title": "HTTP/3 downgrades / s by origin",
+      "description": "HTTP/3 requests sent as HTTP/2 because their Host names another server than the origin (own-TLS pool).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (origin) (rate(switchboard_origin_http3_downgrades_total{service_instance_id=~\"$instance\", origin=~\"$origin\"}[$__rate_interval]))",
+          "legendFormat": "{{origin}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 34,
+        "w": 12,
+        "h": 8
+      },
+      "id": 25
+    },
+    {
+      "type": "timeseries",
+      "title": "Request bodies decoded / s by encoding",
+      "description": "Request bodies the gateway decompressed before forwarding (Compression.DecompressRequests), by the Content-Encoding the client sent.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (encoding) (rate(switchboard_decompressed_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval]))",
+          "legendFormat": "{{encoding}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 34,
+        "w": 12,
+        "h": 8
+      },
+      "id": 26
+    },
+    {
+      "id": 27,
       "type": "row",
       "title": "HTTP server (Watson)",
       "gridPos": {
         "x": 0,
-        "y": 25,
+        "y": 42,
         "w": 24,
         "h": 1
       },
@@ -1326,7 +1797,7 @@
       "panels": []
     },
     {
-      "id": 12,
+      "id": 28,
       "type": "stat",
       "title": "Server up",
       "description": "Whether Watson's HTTP listener is up (1) on each instance.",
@@ -1336,7 +1807,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 26,
+        "y": 43,
         "w": 4,
         "h": 4
       },
@@ -1408,7 +1879,7 @@
       }
     },
     {
-      "id": 13,
+      "id": 29,
       "type": "stat",
       "title": "Uptime",
       "description": "Time since the HTTP listener started.",
@@ -1418,7 +1889,7 @@
       },
       "gridPos": {
         "x": 4,
-        "y": 26,
+        "y": 43,
         "w": 4,
         "h": 4
       },
@@ -1470,7 +1941,7 @@
       }
     },
     {
-      "id": 14,
+      "id": 30,
       "type": "stat",
       "title": "Active connections",
       "description": "Open client TCP connections, including WebSocket tunnels.",
@@ -1480,7 +1951,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 26,
+        "y": 43,
         "w": 4,
         "h": 4
       },
@@ -1532,7 +2003,7 @@
       }
     },
     {
-      "id": 15,
+      "id": 31,
       "type": "stat",
       "title": "In-flight requests",
       "description": "HTTP requests in flight in the web server, for gateway and management API traffic.",
@@ -1542,7 +2013,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 26,
+        "y": 43,
         "w": 4,
         "h": 4
       },
@@ -1594,7 +2065,7 @@
       }
     },
     {
-      "id": 16,
+      "id": 32,
       "type": "stat",
       "title": "Received / s",
       "description": "Bytes per second read from clients by the web server.",
@@ -1604,7 +2075,7 @@
       },
       "gridPos": {
         "x": 16,
-        "y": 26,
+        "y": 43,
         "w": 4,
         "h": 4
       },
@@ -1656,7 +2127,7 @@
       }
     },
     {
-      "id": 17,
+      "id": 33,
       "type": "stat",
       "title": "Sent / s",
       "description": "Bytes per second written to clients by the web server.",
@@ -1666,7 +2137,7 @@
       },
       "gridPos": {
         "x": 20,
-        "y": 26,
+        "y": 43,
         "w": 4,
         "h": 4
       },
@@ -1718,7 +2189,7 @@
       }
     },
     {
-      "id": 18,
+      "id": 34,
       "type": "timeseries",
       "title": "Requests / s by route",
       "description": "Web-server requests by route. Gateway traffic is grouped under \"(proxied via gateway)\"; the rest is the management API, OpenAPI, and CORS preflights.",
@@ -1728,7 +2199,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 30,
+        "y": 47,
         "w": 12,
         "h": 8
       },
@@ -1783,7 +2254,7 @@
       }
     },
     {
-      "id": 19,
+      "id": 35,
       "type": "timeseries",
       "title": "p95 latency by route",
       "description": "End-to-end server time per route, as Watson measures it.",
@@ -1793,7 +2264,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 30,
+        "y": 47,
         "w": 12,
         "h": 8
       },
@@ -1848,7 +2319,7 @@
       }
     },
     {
-      "id": 20,
+      "id": 36,
       "type": "timeseries",
       "title": "Requests / s by status code",
       "description": "Every HTTP response by status code, from the web server's view (gateway plus management API).",
@@ -1858,7 +2329,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 38,
+        "y": 55,
         "w": 8,
         "h": 8
       },
@@ -1909,7 +2380,7 @@
       }
     },
     {
-      "id": 21,
+      "id": 37,
       "type": "timeseries",
       "title": "Connections",
       "description": "Open client connections and new connections per second. Many new connections per request means clients are not reusing keep-alive connections.",
@@ -1919,7 +2390,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 38,
+        "y": 55,
         "w": 8,
         "h": 8
       },
@@ -1981,7 +2452,7 @@
       }
     },
     {
-      "id": 22,
+      "id": 38,
       "type": "timeseries",
       "title": "Throughput",
       "description": "Bytes per second received from and sent to clients by the web server.",
@@ -1991,7 +2462,7 @@
       },
       "gridPos": {
         "x": 16,
-        "y": 38,
+        "y": 55,
         "w": 8,
         "h": 8
       },
@@ -2053,12 +2524,12 @@
       }
     },
     {
-      "id": 33,
+      "id": 39,
       "type": "row",
       "title": "Automatic TLS (ACME)",
       "gridPos": {
         "x": 0,
-        "y": 46,
+        "y": 63,
         "w": 24,
         "h": 1
       },
@@ -2066,7 +2537,7 @@
       "panels": []
     },
     {
-      "id": 34,
+      "id": 40,
       "type": "stat",
       "title": "Certificate expires in",
       "description": "Time until the ACME-issued certificate expires, soonest across instances. Renewal starts Acme.RenewBeforeDays (default 30) before expiry, so a value that keeps falling below about 20 days means renewals are failing. Empty while ACME is off or no certificate has been issued yet (the temporary self-signed one is not counted).",
@@ -2076,7 +2547,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 47,
+        "y": 64,
         "w": 8,
         "h": 4
       },
@@ -2137,7 +2608,7 @@
       }
     },
     {
-      "id": 35,
+      "id": 41,
       "type": "stat",
       "title": "Certificates obtained",
       "description": "Certificates obtained from the ACME service in the selected time range (first issue, renewals, reissues for changed host names, and Renew now).",
@@ -2147,7 +2618,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 47,
+        "y": 64,
         "w": 8,
         "h": 4
       },
@@ -2199,7 +2670,7 @@
       }
     },
     {
-      "id": 36,
+      "id": 42,
       "type": "stat",
       "title": "Failed attempts",
       "description": "Attempts to obtain a certificate that failed in the selected time range. The current certificate stays in service and the attempt is retried after Acme.RetryAfterFailureSeconds; the error is on the dashboard's Settings page and GET /acme.",
@@ -2209,7 +2680,7 @@
       },
       "gridPos": {
         "x": 16,
-        "y": 47,
+        "y": 64,
         "w": 8,
         "h": 4
       },
@@ -2265,7 +2736,7 @@
       }
     },
     {
-      "id": 37,
+      "id": 43,
       "type": "timeseries",
       "title": "Certificate expiry by instance",
       "description": "Time until the served ACME certificate expires, per instance. A sawtooth is healthy: it drops steadily and jumps back up at each renewal.",
@@ -2275,7 +2746,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 51,
+        "y": 68,
         "w": 12,
         "h": 8
       },
@@ -2325,7 +2796,7 @@
       }
     },
     {
-      "id": 38,
+      "id": 44,
       "type": "timeseries",
       "title": "ACME attempts by result",
       "description": "Attempts to obtain a certificate, by result, per interval.",
@@ -2335,7 +2806,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 51,
+        "y": 68,
         "w": 12,
         "h": 8
       },

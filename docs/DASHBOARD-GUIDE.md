@@ -198,7 +198,7 @@ To purge old history:
 
 ### Observability
 
-Shows whether telemetry is enabled, which signals are exported (metrics, traces, logs), the trace sampling ratio and metric export interval, the service name, OTLP endpoint and protocol, and whether trace context is propagated to origins. When you run the Docker Compose stack, it links to Grafana and Prometheus and explains where Loki and Tempo data can be browsed. Telemetry is configured under **Settings**.
+Shows whether telemetry is enabled, which signals are exported (metrics, traces, logs), the trace sampling ratio and metric export interval, the service name, OTLP endpoint and protocol, and whether trace context is propagated to origins. When you run the Docker Compose stack, it links to Grafana and Prometheus, explains where Loki and Tempo data can be browsed, and lists the Grafana dashboards by folder (Switchboard, Switchboard / HTTP, Switchboard / TCP, Switchboard / Shared), each opening in a new tab. Telemetry is configured under **Settings**.
 
 ### Origin Servers
 

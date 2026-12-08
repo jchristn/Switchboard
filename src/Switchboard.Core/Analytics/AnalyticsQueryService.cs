@@ -58,6 +58,11 @@ namespace Switchboard.Core.Analytics
         /// </summary>
         public Func<AnalyticsBucketQuery, IReadOnlyList<string>, CancellationToken, Task<List<AnalyticsGaugeSample>>>? GaugeSamples { get; set; } = null;
 
+        /// <summary>
+        /// This instance's gauge sampler; <see cref="ResetAsync"/> makes it forget its open buckets. May be null.
+        /// </summary>
+        public AnalyticsGaugeSampler? Sampler { get; set; } = null;
+
         #endregion
 
         #region Private-Members
@@ -127,8 +132,8 @@ namespace Switchboard.Core.Analytics
         }
 
         /// <summary>
-        /// <c>DELETE /analytics?confirm=true</c>: clear every rollup, counter, and dimension count of every instance, and
-        /// discard this instance's unwritten records.
+        /// <c>DELETE /analytics?confirm=true</c>: clear every rollup, counter, dimension count, gauge sample, and slow
+        /// request of every instance, and discard this instance's unwritten records and open gauge buckets.
         /// </summary>
         /// <param name="token">Cancellation token.</param>
         /// <returns>Rows deleted.</returns>
@@ -137,6 +142,7 @@ namespace Switchboard.Core.Analytics
             long deleted;
             if (_Flush != null) deleted = await _Flush.ResetAsync(token).ConfigureAwait(false);
             else deleted = await _Driver.DeleteAllAnalyticsAsync(token).ConfigureAwait(false);
+            Sampler?.ResetOpenBuckets();
             return new AnalyticsResetResponse { DeletedRows = deleted };
         }
 
@@ -517,6 +523,7 @@ namespace Switchboard.Core.Analytics
             public long Unmeasured;
             public long Setups;
             public long TotalUs;
+            public long PeakConcurrent;
             public long MaxLatencyUs;
             public long SumLatencyUs;
             public long LatencyCount;
@@ -545,6 +552,7 @@ namespace Switchboard.Core.Analytics
                 BytesIn += r.BytesIn;
                 BytesOut += r.BytesOut;
                 TotalUs += r.Total.Sum;
+                if (r.PeakConcurrent > PeakConcurrent) PeakConcurrent = r.PeakConcurrent;
                 if (kind.HasValue)
                 {
                     AnalyticsHistogram? h = LatencyOf(r, kind.Value);
@@ -601,6 +609,7 @@ namespace Switchboard.Core.Analytics
                 Unmeasured += other.Unmeasured;
                 Setups += other.Setups;
                 TotalUs += other.TotalUs;
+                if (other.PeakConcurrent > PeakConcurrent) PeakConcurrent = other.PeakConcurrent;
                 LatencyCount += other.LatencyCount;
                 SumLatencyUs += other.SumLatencyUs;
                 if (other.MaxLatencyUs > MaxLatencyUs) MaxLatencyUs = other.MaxLatencyUs;

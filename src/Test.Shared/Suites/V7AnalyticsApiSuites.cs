@@ -461,8 +461,9 @@ namespace Test.Shared
                     JsonNode histogram = await OkJson(h, "/analytics/histogram?range=hour").ConfigureAwait(false);
                     Check.Equal("Ms", (string?)histogram["Unit"], "unit string");
                     Check.Equal(5L, (long)histogram["Count"]!, "histogram count");
+                    Check.True(await h.Daemon!.AnalyticsSampler.SampleAsync().ConfigureAwait(false), "sampled");
                     JsonNode gauges = await OkJson(h, "/analytics/gauges?range=hour&metric=ConnectionsOpen").ConfigureAwait(false);
-                    Check.True((bool)gauges["Partial"]!, "gauges partial until F3");
+                    Check.True(gauges["Series"]![0]!["Points"]!.AsArray().Any(pt => (long)pt!["SampleCount"]! > 0), "gauges sampled (F3)");
                     Check.True(gauges["Series"]![0]!["Points"]![0]!.AsObject().ContainsKey("Last"), "null gauge values written");
                     JsonNode catalog = await OkJson(h, "/analytics/catalog?range=day").ConfigureAwait(false);
                     Check.Equal(8, catalog["Protocols"]!.AsArray().Count, "protocols");

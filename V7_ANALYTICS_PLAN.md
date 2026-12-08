@@ -39,18 +39,18 @@ Version numbers are not changed by any item here.
 |---|---|---|---|
 | F1 | Recorder: per-minute accumulators and histograms | | Done (a76ffb5); client-side setup timing needs a Watson hook |
 | F2 | Tiers, storage, retention, and cardinality limits | F1 | Done (a76ffb5) except F2.5 sizing |
-| F3 | Gauge sampler | F2 | In progress |
-| F4 | Analytics API: series, breakdown, histogram, gauges, catalog, reset | F2, F3 | In progress |
-| F5 | Live route | F1 | In progress |
+| F3 | Gauge sampler | F2 | Done (604459e) |
+| F4 | Analytics API: series, breakdown, histogram, gauges, catalog, reset | F2, F3 | Done (2646e66; gauges wired 604459e) |
+| F5 | Live route | F1 | Done (2646e66) |
 | F6 | Analytics page shell | F4 | Done (c798051) |
 | F7 | Several instances on one database | F2 | Done (a76ffb5) |
-| F8 | Slow request store | F1 | In progress |
+| F8 | Slow request store | F1 | Done (604459e) |
 | F9 | Settings, self-telemetry, overhead budget, and documentation | F1 to F8 | In progress: `ANALYTICS.md` contract merged (95f9338) |
 | F10 | Management API history tab | F6 | Done (fcd2603); page moves into Analytics with F6 |
 | F11 | TCP session history | F1 | Done (a76ffb5) |
 | F12 | TCP telemetry additions | F11.2 | Done (a76ffb5) |
-| F13 | Grafana dashboards reorganized by protocol | F12 | In progress |
-| AN-A | Surfaces, wave A (rank 1 to 22) | F1 to F6 | Not started |
+| F13 | Grafana dashboards reorganized by protocol | F12 | Done (ef3bf32) |
+| AN-A | Surfaces, wave A (rank 1 to 22) | F1 to F6 | In progress: HTTP views; origins, hotspots, and details; TCP and connections |
 | AN-B | Surfaces, wave B (rank 23 to 50) | AN-A | Not started |
 | AN-C | Surfaces, wave C (rank 51 to 69): the twelve breakdowns in AD16; seven deferred | AN-B | Not started |
 
@@ -82,6 +82,7 @@ Version numbers are not changed by any item here.
 | AD16 | Wave C scope for v7.0: the twelve breakdown surfaces are built (AN-43, AN-46, AN-47, AN-48, AN-49, AN-50, AN-51, AN-52, AN-53, AN-54, AN-58, AN-59). Deferred past v7.0: AN-55 attention items, AN-57 period comparison, AN-60 service level objectives, AN-56 analytics in the SDK, AN-61 MCP tool, AN-62 capacity projections, AN-63 client geography. | 2026-12-07 |
 | AD17 | AQ6: SNI capture on TCP listeners (F11.7) is in v7.0, on by default (`CaptureSni` true), and can be turned off per TCP listener. | 2026-12-07 |
 | AD18 | Contract additions accepted (`ANALYTICS.md`): HTTP status code in the series key, response source `NoOrigin`, named event counters read with `metric=counter`, slow TCP connections judged by time to origin connected, settings `Analytics.InstanceId`, `RecorderStripes`, `LargeBodyThresholdBytes`, `ManagementHistory.CaptureWriteRequestBodies`, `MaxRequestBodySize`, `/management-history/stats` and `/timeseries`, SNI peek bounded at 16389 bytes or 250 ms. New top-level settings sections use `Enable` (as `RequestHistory.Enable`, `Telemetry.Enable`, `Acme.Enable`); policy objects keep `Enabled` (as `HistoryPolicy`). | 2026-12-07 |
+| AD19 | Client-side connection setup (`clientTls`, `clientFirstRequest`) is deferred past v7.0: Watson 8.0.1 gives no accept or handshake timestamps and .NET 10 has no TLS metric. The chart says it is not measured. Origin-side setup (pool wait with handler queue time, DNS, connect, TLS) and time to first byte are complete. The Watson change that would enable it is in the F1 log. | 2026-12-07 |
 | AD9 | AQ5: retention defaults follow PepperX: 1-minute buckets for 26 hours, 15-minute for 8 days, 60-minute for 35 days, 360-minute for 90 days. | 2026-12-07 |
 | AD4 | The scope is every gateway listener (HTTP and TCP; management traffic per AD7), every client protocol, every endpoint and TCP endpoint, and every origin, on every Switchboard instance sharing the database. | 2026-12-07 |
 
@@ -200,7 +201,7 @@ Modeled on PepperX `AnalyticsRecorder`, `AnalyticsStripe`, `AnalyticsSeriesHandl
 - [x] F1.2 The latency histogram: log-linear over microseconds, 16 sub-buckets per power of two, capped near 38
       hours, exact sum and maximum, mergeable by adding buckets (percentiles within 3.2%). Size histograms in
       power-of-two buckets from 0 to 2^40 bytes.
-- [ ] F1.6 Connection setup record points: the listener's accept and TLS handshake, the first request on a new
+- [x] F1.6 Connection setup record points: the listener's accept and TLS handshake, the first request on a new
       connection, and the origin `ConnectCallback` (DNS, TCP connect, TLS) and pool wait, as in
       [Timings per protocol](#timings-per-protocol). A setup histogram is updated only when a connection opens.
 - [x] F1.3 Record points in the gateway (HTTP, including Switchboard-generated responses with their reason), the
@@ -211,6 +212,8 @@ Modeled on PepperX `AnalyticsRecorder`, `AnalyticsStripe`, `AnalyticsSeriesHandl
       recording from many threads, zero allocation per record (BenchmarkDotNet or allocation counter).
 
 Log:
+
+- 2026-12-07: F1.6 origin side done (v7-an-setup-timing f10ee9a, merged 7d187c1). `originTls` timed on every HTTP/1.1 and HTTP/2 https origin (TLS made in the default pool's ConnectCallback); `originPoolWait` adds the handler queue time (`http.client.request.time_in_queue`, `OriginQueueTimeListener`). Client side deferred (AD19). The Watson change: take a Stopwatch timestamp after `AcceptTcpClientAsync` and after `AuthenticateAsServerAsync`; add `AcceptedTimestamp`, `TlsHandshakeCompletedTimestamp`, `TlsProtocol`, `CipherSuite`, and `RequestIndex` to `ConnectionMetadata`; optionally pass `ctx.Connection.Guid` to `ConnectionReceived`.
 
 - 2026-12-07: Done (v7-an-core, merged a76ffb5). Recorder, histograms and codec, record points for HTTP, cache, WebSocket, SSE, gRPC, TCP, origin and TCP setup timing; zero allocation and the Enable-off read tested. Gaps: `clientTls` and `clientFirstRequest` need an accept/handshake hook in Watson; origin TLS timed only on own-TLS clients; pool wait is the `MaxParallelRequests` wait; `PeakConcurrent` not yet; most catalog counters not yet wired; status code, host, and client sketches not yet stored.
 
@@ -240,16 +243,18 @@ Log:
 
 Status: Not started · Depends on: F2
 
-- [ ] F3.1 Every `Analytics.SampleIntervalSeconds` (default 60), read existing state and store last, minimum,
+- [x] F3.1 Every `Analytics.SampleIntervalSeconds` (default 60), read existing state and store last, minimum,
       maximum, sum, and count per bucket: open connections per listener and protocol (with opened, closed, and an
       exact peak counted on connect and disconnect), WebSocket tunnels and SSE streams open, origin state
       (healthy, unhealthy, ejected, draining), origin active and pending requests, learned affinity sessions per
       origin, instance state (ready, draining, stopping), certificate days to expiry, shared store up, process CPU,
       working set, GC heap, thread pool queue.
-- [ ] F3.2 A bucket with no reading is a gap, not a zero, and the API says so (`SampleCount: 0`).
-- [ ] F3.3 Tests for each gauge with a fake clock.
+- [x] F3.2 A bucket with no reading is a gap, not a zero, and the API says so (`SampleCount: 0`).
+- [x] F3.3 Tests for each gauge with a fake clock.
 
 Log:
+
+- 2026-12-07: Done (v7-an-gauges 0f4c810, 20ba532; merged 604459e). Gauge sampler into `analytics_samples` for all tiers, instance and shared scope (lowest live instance), gaps for missing readings; wired to `/analytics/gauges`. Also: named counters at their sources, dimension counts (status, host, user agent, and with CaptureClients the client and credential), `PeakConcurrent` per series, gRPC status names including Switchboard's own errors. V7Unit_AnalyticsGauges, V7Int_AnalyticsGauges on both providers. Not yet wired: affinity session count, shared store operations, TLS handshakes, SSE events, PROXY v2 header bytes, affinity counters, protocol fallbacks, backoff doublings, rate-limit store fallbacks, `TimeoutsTotal`; the gauge route applies the instance filter to shared gauges.
 
 ### F4. Analytics API
 
@@ -258,37 +263,39 @@ Status: Not started · Depends on: F2, F3
 Routes on the management listener under `/_sb/v1.0/analytics`, admin or read-only credentials, mirroring PepperX's
 `/v1.0/admin/analytics/*` contract where it fits.
 
-- [ ] F4.1 Common parameters: `range` (`hour`, `day`, `week`, `month`) or `fromUtc` and `toUtc`, `bucketMinutes`,
+- [x] F4.1 Common parameters: `range` (`hour`, `day`, `week`, `month`) or `fromUtc` and `toUtc`, `bucketMinutes`,
       and filters `instance`, `listener`, `protocol`, `endpoint`, `tcpEndpoint`, `origin`, `statusClass`,
       `source`, `excludeStatus`. Unknown values answer 400 naming the parameter.
-- [ ] F4.2 `GET /analytics/series`: one metric (`requests`, `errors`, `bytesIn`, `bytesOut`, `latency` with
+- [x] F4.2 `GET /analytics/series`: one metric (`requests`, `errors`, `bytesIn`, `bytesOut`, `latency` with
       `latency=total|ttfb|origin|overhead|clientTls|clientFirstRequest|originPoolWait|originDns|originConnect|originTls|tcpOriginConnect`)
       and `percentiles` (default `p50,p95,p99,p999,avg`; `max` on request) over time, optionally `groupBy` one dimension with `top` (1 to 50) and
       the rest as `(other)`. Every bucket present, the open one marked `Open`, `Partial` when data may be missing.
-- [ ] F4.3 `GET /analytics/breakdown`: one row per value of a dimension with requests, errors, error rate, bytes,
+- [x] F4.3 `GET /analytics/breakdown`: one row per value of a dimension with requests, errors, error rate, bytes,
       and percentiles, `orderBy`, `top` (1 to 50).
-- [ ] F4.4 `GET /analytics/histogram`: the merged latency or size distribution for the filters.
-- [ ] F4.5 `GET /analytics/gauges`: one gauge over time, `groupBy` where the gauge has a dimension.
-- [ ] F4.6 `GET /analytics/catalog`: whether recording is on, the listeners, protocols, endpoints, origins, and
+- [x] F4.4 `GET /analytics/histogram`: the merged latency or size distribution for the filters.
+- [x] F4.5 `GET /analytics/gauges`: one gauge over time, `groupBy` where the gauge has a dimension.
+- [x] F4.6 `GET /analytics/catalog`: whether recording is on, the listeners, protocols, endpoints, origins, and
       instances seen in the window (each list capped with a count, C2 rules), the tiers with retention and oldest
       bucket, stored bytes, series count and overflow, and the settings.
-- [ ] F4.7 `DELETE /analytics?confirm=true`: clears every tier and slow request; 400 without `confirm=true`.
-- [ ] F4.8 Every response is bounded (C2 and `BACKEND_ARCHITECTURE.md` Retrieval and Enumeration): at most 1000
+- [x] F4.7 `DELETE /analytics?confirm=true`: clears every tier and slow request; 400 without `confirm=true`.
+- [x] F4.8 Every response is bounded (C2 and `BACKEND_ARCHITECTURE.md` Retrieval and Enumeration): at most 1000
       points per series (400 beyond), at most 50 groups plus `(other)`, capped catalog lists with counts. The
       bounds are in the OpenAPI document and `REST_API.md`.
-- [ ] F4.9 Integration tests for every route and every 400, on both providers.
+- [x] F4.9 Integration tests for every route and every 400, on both providers.
 
 Log:
+
+- 2026-12-07: Done (v7-an-api 34a5dad, merged 2646e66). Series, breakdown, histogram, catalog, gauges (shape; data from F3), live, DELETE reset; OpenAPI, Postman, REST_API.md; `PUT /settings` applies Analytics; fixed percent-encoded query values (46 of 161 dashboard KPI requests failed with 400 before). V7Int_AnalyticsApi passes on SQLite and PostgreSQL. Deviations listed in the agent report: PeakConcurrent null until F3, host/client breakdowns empty until the dimension sketches are stored, live HTTP connection counts come from per-request counts.
 
 ### F5. Live route
 
 Status: Not started · Depends on: F1
 
-- [ ] F5.1 `GET /analytics/live`: read from memory now, not from rollups: requests per second over the last 10
+- [x] F5.1 `GET /analytics/live`: read from memory now, not from rollups: requests per second over the last 10
       seconds, active requests, and open connections per listener and protocol, draining origins with requests in
       flight, TCP connections left and affinity pins held until (D23), the instance's own state, and the other
       instances' latest samples (no call to other instances).
-- [ ] F5.2 Tests, including a drain in progress.
+- [x] F5.2 Tests, including a drain in progress.
 
 Log:
 
@@ -337,14 +344,16 @@ Log:
 
 Status: Not started · Depends on: F1
 
-- [ ] F8.1 Requests and TCP connections whose total time reaches `Analytics.SlowRequestThresholdMs` (default 1000
+- [x] F8.1 Requests and TCP connections whose total time reaches `Analytics.SlowRequestThresholdMs` (default 1000
       for a gateway) are kept, at most `Analytics.SlowRequestMaxPerMinute` (default 60) per instance, for
       `Analytics.SlowRequestRetentionDays` (default 7).
-- [ ] F8.2 `GET /analytics/slow-requests` and `POST /analytics/slow-requests/enumerate` with `EnumerationQuery`
+- [x] F8.2 `GET /analytics/slow-requests` and `POST /analytics/slow-requests/enumerate` with `EnumerationQuery`
       and `EnumerationResult<T>`, filters as F4.1, newest first.
-- [ ] F8.3 Tests including the per-minute cap and retention.
+- [x] F8.3 Tests including the per-minute cap and retention.
 
 Log:
+
+- 2026-12-07: Done (merged 604459e). Ring of at most 10,000 per instance, `SlowRequestMaxPerMinute`, `analytics_slow_requests` pruned after `SlowRequestRetentionDays`; `GET /analytics/slow-requests` and `POST /analytics/slow-requests/enumerate`. Slow TCP judged by time to origin connected.
 
 ### F9. Settings, self-telemetry, overhead budget, and documentation
 
@@ -463,7 +472,7 @@ reused rather than duplicated.
 | Requested | Switchboard instrument | Work |
 |---|---|---|
 | `switchboard.tcp.connections.active` (gauge by listener, origin) | `switchboard_tcp_active_connections` (listener, endpoint, origin) | Exists |
-| `switchboard.tcp.connections.total` (by status, close reason) | `switchboard_tcp_connections_total` (outcome) | Exists; outcome values gain the F11.2 groups for closed connections |
+| `switchboard.tcp.connections.total` (by status, close reason) | `switchboard_tcp_connections_total` (outcome) | Exists; counts each accepted connection once, at accept (`relayed`, `rejected_limit`, `rejected_filter`, `no_origin`, `no_endpoint`); closes are counted by the duration histogram |
 | `switchboard.tcp.connections.closed` (by reason) | The count of `switchboard_tcp_connection_duration_seconds` by `reason` | Exists; `reason` values become the F11.2 close reasons (`client_fin`, `origin_fin`, `client_rst`, `origin_rst`, `idle_timeout`, `lifetime`, `drained`, `shut_down`) instead of `completed` and `reset` |
 | `switchboard.tcp.session.duration` (histogram) | `switchboard_tcp_connection_duration_seconds` | Exists |
 | `switchboard.tcp.bytes.received`, `switchboard.tcp.bytes.sent` | `switchboard_tcp_bytes_total` (direction `client_to_origin`, `origin_to_client`) | Exists; one counter with a direction label |
@@ -479,7 +488,7 @@ reused rather than duplicated.
 
 Log:
 
-- 2026-12-07: Done (merged a76ffb5). New TCP instruments and close-reason labels; migration note for the label change. Note: a relayed connection is counted in `switchboard_tcp_connections_total` at relay and at close.
+- 2026-12-07: Done (merged a76ffb5). New TCP instruments and close-reason labels; migration note for the label change. Note: a relayed connection was counted at relay and again at close; fixed 2026-12-07 (6e7c45a, merged d68a38f): counted once at accept, closes by `switchboard_tcp_connection_duration_seconds` `_count` by `reason`. Tcp origins also ignore `Ssl` now (no TLS validation or probe client).
 
 ### F13. Grafana dashboards reorganized by protocol
 
@@ -506,19 +515,21 @@ endpoints and TCP endpoints each have a complete set.
 | | 35 Traces and logs | From today's 07 |
 | | 36 Instances and analytics recorder | Process resources, shared state store, analytics recorder instruments (F9.2) |
 
-- [ ] F13.1 Build the folders and dashboards; every dashboard has `instance`, `listener` (limited to the folder's
+- [x] F13.1 Build the folders and dashboards; every dashboard has `instance`, `listener` (limited to the folder's
       protocol), `endpoint` or `tcp_endpoint`, and `origin` variables, and links to the matching dashboards in the
       other folders.
-- [ ] F13.2 Keep the UIDs of dashboards that moved whole (02 to 10, 06 to 12, 03 to 30, 04 to 31, 05 to 32, 08 to
+- [x] F13.2 Keep the UIDs of dashboards that moved whole (02 to 10, 06 to 12, 03 to 30, 04 to 31, 05 to 32, 08 to
       33, 09 to 34, 07 to 35), so existing links and bookmarks still open them; update the dashboard's
       Observability page links and the per-panel Grafana links (AN-44).
-- [ ] F13.3 A check (script in `benchmarks/` or `Docker/telemetry/`) that every panel query names an instrument
+- [x] F13.3 A check (script in `benchmarks/` or `Docker/telemetry/`) that every panel query names an instrument
       Switchboard exports, run in CI.
-- [ ] F13.4 Bring up the compose telemetry stack with HTTP and TCP traffic and confirm every panel shows data;
+- [x] F13.4 Bring up the compose telemetry stack with HTTP and TCP traffic and confirm every panel shows data;
       record screenshots in the log.
-- [ ] F13.5 Update `README.md` and the telemetry documentation with the new layout.
+- [x] F13.5 Update `README.md` and the telemetry documentation with the new layout.
 
 Log:
+
+- 2026-12-07: Done (v7-an-grafana 7f7ac24, merged ef3bf32). 15 dashboards in folders Switchboard, Switchboard / HTTP, Switchboard / TCP, Switchboard / Shared; moved UIDs kept; `Docker/telemetry/check-dashboards.py` in CI (15 dashboards, 460 queries OK); Observability page lists dashboards by folder. Checked through the Grafana API under HTTP and TCP traffic: 269 of 333 panels with data, none errored; the empty ones need WebSocket, ACME, cookie affinity, retry budget, HTTP/3 downgrade, or cache purge traffic. Found: `switchboard_tcp_connections_total` counted a relayed connection at relay and at close (fix in progress, v7-tcp-count-fix); Watson 8.0.1 reports 0 for `watson_server_connections_active` and bytes; no Prometheus metric for TTFB, setup, SSE/gRPC streams, PROXY v2 usage, readiness, or the recorder (text panels point to Analytics); `service_version` reports 6.0.1 until R5.
 
 ## Surfaces
 
@@ -612,27 +623,33 @@ locales are merged. Waves follow the rank: wave A is rank 1 to 22, wave B rank 2
 AN-65 (connection setup time) and AN-69 (TCP Sessions tab) are pulled into wave A at the maintainer's request
 (2026-12-07), whatever their rank. Wave C items are candidates: confirm each with the maintainer before starting.
 
-- [ ] AN-01 Requests by listener (total 18).
-- [ ] AN-02 Requests by protocol (total 17).
-- [ ] AN-07 Error rate over time (total 17).
-- [ ] AN-64 Time to first byte (total 17).
+
+Log:
+
+- 2026-12-07: Wave A HTTP surfaces (v7-an-wave-a-http 5d19b6d, merged 1e39fbe): AN-01, AN-02, AN-07, AN-06, AN-08, AN-64, AN-65 (HTTP side), AN-09, AN-67, and AN-14 on every chart; panels in `dashboard/src/components/analytics/panels/`; verified against a real server; dashboard tests 643/643. Server gaps for AN-65: `clientTls` and `clientFirstRequest` not recorded; origin TLS timed only on own-TLS clients.
+- 2026-12-07: Wave A TCP and Connections (v7-an-wave-a-tcp 1839065, 235d46c): AN-66, AN-05 (outcome bars, close-reason 100% toggle), AN-15, AN-65 TCP part (`tcpOriginConnect` percentiles and per origin), AN-04, AN-68, AN-17; TCP click-through to TCP Sessions with `outcome` and `closeReason`; verified with two TCP echo origins. AN-65 ticks when the setup-timing work lands.
+
+- [x] AN-01 Requests by listener (total 18).
+- [x] AN-02 Requests by protocol (total 17).
+- [x] AN-07 Error rate over time (total 17).
+- [x] AN-64 Time to first byte (total 17).
 - [ ] AN-03 Listener KPI strip on Overview (total 17).
-- [ ] AN-04 Live connections per listener (total 17).
-- [ ] AN-05 TCP connection activity by outcome (total 17).
-- [ ] AN-66 TCP KPI tiles (total 17).
-- [ ] AN-67 HTTP KPI tiles (total 17).
-- [ ] AN-08 Latency percentiles (total 16).
-- [ ] AN-06 Status code breakdown (total 16).
-- [ ] AN-09 Throughput by listener and protocol (total 16).
+- [x] AN-04 Live connections per listener (total 17).
+- [x] AN-05 TCP connection activity by outcome (total 17).
+- [x] AN-66 TCP KPI tiles (total 17).
+- [x] AN-67 HTTP KPI tiles (total 17).
+- [x] AN-08 Latency percentiles (total 16).
+- [x] AN-06 Status code breakdown (total 16).
+- [x] AN-09 Throughput by listener and protocol (total 16).
 - [ ] AN-10 Top endpoints table (total 16).
 - [ ] AN-11 Origin load distribution (total 16).
 - [ ] AN-12 Endpoint detail Analytics tab (total 16).
 - [ ] AN-13 Origin detail Analytics tab (total 16).
-- [ ] AN-68 Concurrent connections over time (total 16).
-- [ ] AN-14 Chart click-through to request history (total 16).
-- [ ] AN-15 TCP throughput in both directions (total 16).
+- [x] AN-68 Concurrent connections over time (total 16).
+- [x] AN-14 Chart click-through to request history (total 16).
+- [x] AN-15 TCP throughput in both directions (total 16).
 - [ ] AN-18 Origin health timeline (total 15).
-- [ ] AN-17 Connection churn and peak (total 15).
+- [x] AN-17 Connection churn and peak (total 15).
 - [ ] AN-19 Origin latency by origin (total 15).
 - [ ] AN-20 Retries, failovers, and retry budget (total 15).
 - [ ] AN-21 Rate limiting (total 15).
@@ -644,7 +661,7 @@ AN-65 (connection setup time) and AN-69 (TCP Sessions tab) are pulled into wave 
 - [ ] AN-27 Listener detail Analytics tab (total 15).
 - [ ] AN-16 Gateway overhead (total 14).
 - [ ] AN-35 Instance comparison (total 14).
-- [ ] AN-65 Connection setup time (total 14).
+- [x] AN-65 Connection setup time (total 14).
 - [ ] AN-69 TCP Sessions tab (total 14).
 - [ ] AN-33 Slow requests (total 14).
 - [ ] AN-34 Affinity and sessions (total 14).

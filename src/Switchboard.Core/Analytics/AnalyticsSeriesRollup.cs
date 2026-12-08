@@ -62,6 +62,12 @@ namespace Switchboard.Core.Analytics
         /// </summary>
         public AnalyticsSizeHistogram ResponseSize { get; set; } = new AnalyticsSizeHistogram();
 
+        /// <summary>
+        /// The most requests (or TCP connections) in flight at once in the series' scope (listener and endpoint, or
+        /// listener and TCP endpoint), counted on start and end; merging keeps the higher. 0 when not counted.
+        /// </summary>
+        public long PeakConcurrent { get; set; } = 0;
+
         #endregion
 
         #region Constructors-and-Factories
@@ -103,6 +109,7 @@ namespace Switchboard.Core.Analytics
             Overhead.Merge(other.Overhead);
             RequestSize.Merge(other.RequestSize);
             ResponseSize.Merge(other.ResponseSize);
+            if (other.PeakConcurrent > PeakConcurrent) PeakConcurrent = other.PeakConcurrent;
         }
 
         /// <summary>

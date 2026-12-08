@@ -25,8 +25,7 @@ import KpiRow from '../analytics/KpiRow';
 import { AnalyticsEmpty } from '../analytics/ChartFrame';
 import { AnalyticsContext, useAsyncData } from '../analytics/AnalyticsContext';
 import { viewUsesPercentile } from '../analytics/kpis';
-import OriginsPanels from '../analytics/panels/OriginsPanels';
-import HotspotsPanels from '../analytics/panels/HotspotsPanels';
+import { VIEW_PANELS } from '../analytics/panels';
 import { useAnalyticsParams } from '../../hooks/useAnalyticsParams';
 import { analyticsMockScenario } from '../../utils/api';
 import {
@@ -69,15 +68,6 @@ export const HISTORY_PANELS = {
 };
 
 const HISTORY_TAB_KEYS = Object.keys(HISTORY_PANELS);
-
-/**
- * Chart views with their panels, shown below the view's KPI row; a view not listed here still shows its
- * placeholder. Each view's panels live in their own file under components/analytics/panels/.
- */
-export const VIEW_PANELS = {
-  origins: OriginsPanels,
-  hotspots: HotspotsPanels,
-};
 
 /** Every view with a route, in selector order. */
 export const ROUTED_VIEWS = [...HISTORY_TAB_KEYS, ...CHART_VIEWS];
@@ -201,7 +191,7 @@ function AnalyticsPage({ view }) {
   ];
 
   const HistoryPanel = HISTORY_PANELS[view]?.Panel;
-  const ViewPanels = VIEW_PANELS[view] ?? null;
+  const ViewPanels = VIEW_PANELS[view];
   const viewTitle = t(`analytics.views.${view}.title`);
 
   return (
@@ -265,11 +255,7 @@ function AnalyticsPage({ view }) {
             ) : (
               <div key={view} className="sb-an-view">
                 <KpiRow view={view} />
-                {ViewPanels ? (
-                  <ViewPanels />
-                ) : (
-                  <ViewPlaceholder view={view} historyHref={historyLinkFor()} />
-                )}
+                {ViewPanels ? <ViewPanels /> : <ViewPlaceholder view={view} historyHref={historyLinkFor()} />}
               </div>
             )}
           </section>

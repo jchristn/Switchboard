@@ -2,6 +2,7 @@ namespace Test.Shared
 {
     using System;
     using System.Collections.Generic;
+    using System.Diagnostics.Metrics;
     using System.Linq;
     using System.Net;
     using System.Net.Http;
@@ -16,6 +17,7 @@ namespace Test.Shared
     using Switchboard.Core.Policies;
     using Switchboard.Core.Settings;
     using Switchboard.Core.Tcp;
+    using Switchboard.Core.Telemetry;
     using Test.Shared.Harness;
     using Touchstone.Core;
 
@@ -290,6 +292,78 @@ namespace Test.Shared
                         await RoundTripAsync(c, new byte[] { 4 }, ct);
                     }
                 }, 1, configure: s => s.TcpEndpoints[0].IpFilter = new IpFilterPolicy { Enabled = true, Mode = IpFilterModeEnum.Allow, Cidrs = new List<string> { "127.0.0.1/32" } }),
+
+                Int("ConnectionsCountedOnce", "switchboard_tcp_connections_total counts each accepted connection once (the sum over outcomes is the connections accepted); closes are counted only by the duration histogram", async (h, ct) =>
+                {
+                    Dictionary<string, long> outcomes = new Dictionary<string, long>(StringComparer.Ordinal);
+                    Dictionary<string, long> closes = new Dictionary<string, long>(StringComparer.Ordinal);
+                    object gate = new object();
+                    using (MeterListener listener = new MeterListener())
+                    {
+                        listener.InstrumentPublished = (instrument, l) =>
+                        {
+                            if (instrument.Meter.Name == SwitchboardTelemetry.SourceName
+                                && (instrument.Name == "switchboard_tcp_connections_total" || instrument.Name == "switchboard_tcp_connection_duration_seconds"))
+                                l.EnableMeasurementEvents(instrument);
+                        };
+                        listener.SetMeasurementEventCallback<long>((instrument, value, tags, state) => CountByTag(gate, outcomes, tags, "outcome", value));
+                        listener.SetMeasurementEventCallback<double>((instrument, value, tags, state) => CountByTag(gate, closes, tags, "reason", 1));
+                        listener.Start();
+
+                        // Relayed, closed cleanly by the client.
+                        using (Socket c = await h.ConnectAsync(ct))
+                        {
+                            await RoundTripAsync(c, new byte[] { 1 }, ct);
+                            c.Shutdown(SocketShutdown.Send);
+                            await ReadToEndAsync(c, ct);
+                        }
+                        await WaitFor(() => h.Daemon.TcpListeners[0].OpenConnections == 0, "first closed");
+
+                        // Relayed, reset by the client.
+                        using (Socket c = await h.ConnectAsync(ct))
+                        {
+                            await RoundTripAsync(c, new byte[] { 2 }, ct);
+                            c.LingerState = new LingerOption(true, 0);
+                            c.Close();
+                        }
+                        await WaitFor(() => h.Daemon.TcpListeners[0].OpenConnections == 0, "second closed");
+
+                        // Relayed and held, so the next one is over MaxConnections.
+                        using (Socket held = await h.ConnectAsync(ct))
+                        {
+                            await RoundTripAsync(held, new byte[] { 3 }, ct);
+                            using (Socket over = await h.ConnectAsync(ct))
+                            {
+                                Check.True(await IsClosedAsync(over, TimeSpan.FromSeconds(5)), "over the limit closed");
+                            }
+                            held.Shutdown(SocketShutdown.Send);
+                            await ReadToEndAsync(held, ct);
+                        }
+                        await WaitFor(() => h.Daemon.TcpListeners[0].OpenConnections == 0, "third closed");
+
+                        // The origin is gone: no origin.
+                        h.Origins[0].Dispose();
+                        using (Socket c = await h.ConnectAsync(ct))
+                        {
+                            Check.True(await IsClosedAsync(c, TimeSpan.FromSeconds(10)), "no origin closed");
+                        }
+
+                        await WaitFor(() => { lock (gate) return outcomes.Values.Sum() >= 5 && closes.Values.Sum() >= 3; }, "measurements");
+                        await Task.Delay(200);
+                    }
+
+                    lock (gate)
+                    {
+                        Check.Equal(5L, outcomes.Values.Sum(), "sum over outcomes equals the five connections accepted");
+                        Check.Equal(3L, outcomes.GetValueOrDefault("relayed"), "relayed");
+                        Check.Equal(1L, outcomes.GetValueOrDefault("rejected_limit"), "rejected_limit");
+                        Check.Equal(1L, outcomes.GetValueOrDefault("no_origin"), "no_origin");
+                        Check.Equal(3L, closes.Values.Sum(), "one close per relayed connection on the duration histogram");
+                        Check.Equal(1L, closes.GetValueOrDefault("client_rst"), "client reset close");
+                        foreach (string closeOnly in new[] { "clean", "reset_or_timeout", "drained" })
+                            Check.False(outcomes.ContainsKey(closeOnly), "no close outcome " + closeOnly);
+                    }
+                }, 1, configure: s => s.Listeners.Tcp[0].MaxConnections = 1),
 
                 Int("RespLikeLongIdleSubscriber", "A subscriber that waits quietly for a long time still gets the pushed message", async (h, ct) =>
                 {
@@ -701,6 +775,24 @@ namespace Test.Shared
                 {
                     return false;
                 }
+            }
+        }
+
+        // Counts measurements on the harness listener by one tag's value.
+        private static void CountByTag(object gate, Dictionary<string, long> counts, ReadOnlySpan<KeyValuePair<string, object?>> tags, string key, long value)
+        {
+            string? listener = null;
+            string? tagValue = null;
+            foreach (KeyValuePair<string, object?> tag in tags)
+            {
+                if (tag.Key == "listener") listener = tag.Value as string;
+                else if (tag.Key == key) tagValue = tag.Value as string;
+            }
+            if (listener != TcpProxyHarness.ListenerId || tagValue == null) return;
+            lock (gate)
+            {
+                counts.TryGetValue(tagValue, out long current);
+                counts[tagValue] = current + value;
             }
         }
 

@@ -262,6 +262,12 @@ describe('ObservabilityView', () => {
     expect(screen.getByText('Prometheus')).toHaveAttribute('title', t('observability.prometheusTip'));
     expect(container.querySelectorAll('.obs-kpi[title]').length).toBe(4);
     expect(screen.getByText(t('observability.traces'))).toHaveAttribute('title', t('observability.tracesSignalTip'));
+    expect(screen.getByText(t('observability.dashboardsTitle'))).toHaveAttribute('title', t('observability.dashboardsTip'));
+    const tcp = screen.getByText('21 TCP connections');
+    expect(tcp).toHaveAttribute('href', expect.stringContaining('/d/sb-tcp-connections?'));
+    expect(tcp).toHaveAttribute('title', t('observability.openDashboardTip', { name: '21 TCP connections' }));
+    expect(screen.getByText('10 HTTP traffic and endpoints')).toHaveAttribute('href', expect.stringContaining('/d/sb-traffic?'));
+    expect(screen.getByText('Switchboard / TCP')).toBeInTheDocument();
   });
 });
 

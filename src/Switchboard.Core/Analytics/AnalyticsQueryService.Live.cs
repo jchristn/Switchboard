@@ -105,6 +105,9 @@ namespace Switchboard.Core.Analytics
                     h3 = stats.ActiveHttp3StreamCount;
                     open = stats.ActiveConnectionCount;
                 }
+                long p1 = PeakLastHour(recorder, id, AnalyticsProtocolEnum.Http11, h1, stats != null);
+                long p2 = PeakLastHour(recorder, id, AnalyticsProtocolEnum.Http2, h2, stats != null);
+                long p3 = PeakLastHour(recorder, id, AnalyticsProtocolEnum.Http3, h3, stats != null);
                 listeners.Add(new AnalyticsLiveListener
                 {
                     ListenerId = id,
@@ -113,12 +116,12 @@ namespace Switchboard.Core.Analytics
                     RequestsPerSecond = Round(recorder?.LiveListenerRequestsPerSecond(id) ?? 0),
                     ActiveRequests = inFlight,
                     OpenConnections = open,
-                    PeakConnectionsLastHour = open,
+                    PeakConnectionsLastHour = Math.Max(open, Math.Max(p1, Math.Max(p2, p3))),
                     MaxConnections = null
                 });
-                AddConnection(connections, id, AnalyticsProtocolEnum.Http11, h1);
-                AddConnection(connections, id, AnalyticsProtocolEnum.Http2, h2);
-                AddConnection(connections, id, AnalyticsProtocolEnum.Http3, h3);
+                AddConnection(connections, id, AnalyticsProtocolEnum.Http11, h1, p1);
+                AddConnection(connections, id, AnalyticsProtocolEnum.Http2, h2, p2);
+                AddConnection(connections, id, AnalyticsProtocolEnum.Http3, h3, p3);
             }
 
             List<TcpActiveSession> sessions = TcpProxy?.ActiveSessions() ?? new List<TcpActiveSession>();
@@ -128,6 +131,11 @@ namespace Switchboard.Core.Analytics
                 long open = t.OpenConnections;
                 tcpOpen += open;
                 TcpListenerSettings? settings = _Settings.Listeners?.Tcp.ToList().FirstOrDefault(s => String.Equals(s?.Id, t.Id, StringComparison.OrdinalIgnoreCase));
+                List<TcpActiveSession> mine = sessions.Where(s => String.Equals(s.ListenerId, t.Id, StringComparison.OrdinalIgnoreCase)).ToList();
+                long plain = mine.Count(s => !s.ProxyProtocol);
+                long proxied = mine.Count(s => s.ProxyProtocol);
+                long tcpPeak = PeakLastHour(recorder, t.Id, AnalyticsProtocolEnum.Tcp, plain, false);
+                long proxyPeak = PeakLastHour(recorder, t.Id, AnalyticsProtocolEnum.TcpProxyV2, proxied, false);
                 listeners.Add(new AnalyticsLiveListener
                 {
                     ListenerId = t.Id,
@@ -136,12 +144,11 @@ namespace Switchboard.Core.Analytics
                     RequestsPerSecond = Round(recorder?.LiveListenerRequestsPerSecond(t.Id) ?? 0),
                     ActiveRequests = open,
                     OpenConnections = open,
-                    PeakConnectionsLastHour = open,
+                    PeakConnectionsLastHour = Math.Max(open, Math.Max(tcpPeak, proxyPeak)),
                     MaxConnections = settings != null && settings.MaxConnections > 0 ? settings.MaxConnections : (int?)null
                 });
-                List<TcpActiveSession> mine = sessions.Where(s => String.Equals(s.ListenerId, t.Id, StringComparison.OrdinalIgnoreCase)).ToList();
-                AddConnection(connections, t.Id, AnalyticsProtocolEnum.Tcp, mine.Count(s => !s.ProxyProtocol));
-                AddConnection(connections, t.Id, AnalyticsProtocolEnum.TcpProxyV2, mine.Count(s => s.ProxyProtocol));
+                AddConnection(connections, t.Id, AnalyticsProtocolEnum.Tcp, plain, tcpPeak);
+                AddConnection(connections, t.Id, AnalyticsProtocolEnum.TcpProxyV2, proxied, proxyPeak);
             }
 
             listeners.Sort((a, b) => String.CompareOrdinal(a.ListenerId, b.ListenerId));
@@ -195,10 +202,21 @@ namespace Switchboard.Core.Analytics
 
         #region Private-Methods
 
-        private static void AddConnection(List<AnalyticsLiveConnection> connections, string listenerId, AnalyticsProtocolEnum protocol, long open)
+        private static void AddConnection(List<AnalyticsLiveConnection> connections, string listenerId, AnalyticsProtocolEnum protocol, long open, long peak)
         {
-            if (open <= 0) return;
-            connections.Add(new AnalyticsLiveConnection { ListenerId = listenerId, Protocol = protocol, Open = open, PeakLastHour = open });
+            if (open <= 0 && peak <= 0) return;
+            connections.Add(new AnalyticsLiveConnection { ListenerId = listenerId, Protocol = protocol, Open = open, PeakLastHour = Math.Max(open, peak) });
+        }
+
+        // The highest open count of a listener and protocol over the last hour, from the recorder's connection tracker:
+        // exact for TCP (counted on accept and close); for HTTP the highest level read by the gauge sampler or here
+        // (observe is true: the web server counts open connections but raises no close event).
+        private static long PeakLastHour(AnalyticsRecorder? recorder, string listenerId, AnalyticsProtocolEnum protocol, long open, bool observe)
+        {
+            if (recorder == null) return open;
+            AnalyticsOpenCell cell = recorder.Connections.Cell(listenerId, protocol.ToString());
+            if (observe) cell.ObserveLevel(open);
+            return Math.Max(open, cell.PeakLastHour);
         }
 
         // The other instances: liveness from their last flush, the request rate from their latest complete minute.

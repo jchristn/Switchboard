@@ -186,6 +186,7 @@ namespace Switchboard.Core.Services
             server.Routes.Preflight = OptionsRouteAsync;
             server.Routes.PreRouting = PreRoutingAsync;
             server.Routes.AuthenticateRequest = _Gateway.AuthenticateRequest;
+            server.Events.ConnectionReceived += OnConnectionReceived;
 
             // Liveness wins over the gateway's routes (the web server keeps the first route added for a path).
             server.Routes.PreAuthentication.Static.Add(HttpMethod.GET, Constants.LivenessPath, SwitchboardDaemon.LivenessRouteAsync);
@@ -259,6 +260,21 @@ namespace Switchboard.Core.Services
         #endregion
 
         #region Private-Methods
+
+        // Analytics gauge ConnectionsOpened (listener, protocol). The web server raises no event when a connection closes,
+        // so ConnectionsOpen, ConnectionsPeak, and ConnectionsClosed are exact for TCP listeners only.
+        private void OnConnectionReceived(object? sender, ConnectionEventArgs e)
+        {
+            Switchboard.Core.Analytics.AnalyticsRecorder? recorder = _Gateway.Analytics;
+            if (recorder == null || e == null) return;
+            string protocol = e.Protocol switch
+            {
+                HttpProtocol.Http2 => nameof(Switchboard.Core.Models.Analytics.AnalyticsProtocolEnum.Http2),
+                HttpProtocol.Http3 => nameof(Switchboard.Core.Models.Analytics.AnalyticsProtocolEnum.Http3),
+                _ => nameof(Switchboard.Core.Models.Analytics.AnalyticsProtocolEnum.Http11)
+            };
+            recorder.Connections.Cell(_Settings.Id, protocol).CountOpened();
+        }
 
         private void CloseConnections()
         {

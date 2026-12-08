@@ -40,6 +40,11 @@
             set => _Logging = value ?? throw new ArgumentNullException(nameof(Logging));
         }
 
+        /// <summary>
+        /// Analytics recorder for the named counters this service counts (ANALYTICS.md, Counters); null counts nothing.
+        /// </summary>
+        public Switchboard.Core.Analytics.AnalyticsRecorder Analytics { get; set; } = null;
+
         #endregion
 
         #region Private-Members
@@ -270,7 +275,8 @@
             string tlsHost = tlsOrigin != null ? OriginTls.HostHeader(tlsOrigin) : null;
             if (tlsOrigin != null && tlsOrigin.Address != null)
                 OriginHttpClientCache.PinAddress(handler, tlsOrigin.Address);
-            if (tlsOrigin != null && tlsOrigin.Ssl)
+            // A Tcp origin is probed with a TCP connect and ignores Ssl, so it gets no TLS client.
+            if (tlsOrigin != null && tlsOrigin.Ssl && tlsOrigin.Type != OriginTypeEnum.Tcp)
             {
                 try
                 {
@@ -395,6 +401,20 @@
             }
 
             _Logging.Debug(_Header + "stopping health monitor for " + key);
+        }
+
+        /// <summary>
+        /// The log line for an origin that returned to routing early from passive ejection. Slow start is mentioned
+        /// only for an origin that is not <see cref="OriginTypeEnum.Tcp"/> and has <c>SlowStartMs</c> set: TCP origin
+        /// selection ignores <c>SlowStartMs</c>.
+        /// </summary>
+        /// <param name="origin">Origin.</param>
+        /// <returns>Message, without the service header.</returns>
+        internal static string EarlyReturnMessage(OriginServer origin)
+        {
+            return "origin " + origin.Identifier + " returned to routing early from passive ejection after "
+                + origin.HealthyThreshold + " consecutive passing health checks"
+                + (origin.Type != OriginTypeEnum.Tcp && origin.SlowStartMs > 0 ? ", with slow start over " + origin.SlowStartMs + "ms" : "");
         }
 
         // Build the target signature for an origin's health check: method, scheme, host, port, URL, and
@@ -529,13 +549,13 @@
             }
 
             SwitchboardTelemetry.RecordHealthCheck(origin.Identifier, true);
+            CountOrigin(Switchboard.Core.Analytics.AnalyticsCounterNames.HealthChecks, origin);
 
             if (returnedEarly)
             {
-                _Logging.Info(_Header + "origin " + origin.Identifier + " returned to routing early from passive ejection after "
-                    + origin.HealthyThreshold + " consecutive passing health checks"
-                    + (origin.SlowStartMs > 0 ? ", with slow start over " + origin.SlowStartMs + "ms" : ""));
+                _Logging.Info(_Header + EarlyReturnMessage(origin));
                 SwitchboardTelemetry.RecordEjectionEarlyReturn(origin.Identifier);
+                CountOrigin(Switchboard.Core.Analytics.AnalyticsCounterNames.EarlyReturns, origin);
             }
         }
 
@@ -580,6 +600,16 @@
             }
 
             SwitchboardTelemetry.RecordHealthCheck(origin.Identifier, false, reason);
+            CountOrigin(Switchboard.Core.Analytics.AnalyticsCounterNames.HealthChecks, origin);
+            CountOrigin(Switchboard.Core.Analytics.AnalyticsCounterNames.HealthCheckFailures, origin);
+        }
+
+        // Count an origin's analytics counter; a DNS instance counts under its origin.
+        private void CountOrigin(string name, OriginServer origin)
+        {
+            Switchboard.Core.Analytics.AnalyticsRecorder recorder = Analytics;
+            if (recorder == null || origin == null) return;
+            recorder.AddCounter(new Switchboard.Core.Analytics.AnalyticsCounterKey(name, null, null, null, origin.Parent?.Identifier ?? origin.Identifier));
         }
 
         /// <summary>

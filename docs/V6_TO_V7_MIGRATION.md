@@ -44,6 +44,7 @@ startup, and v6.0.1 can still open the database afterwards (see [Rolling back to
 | SIGTERM stops the listeners at once | SIGTERM drains: readiness turns `503`, listeners keep serving for `Shutdown.ReadinessGraceMs`, stop accepting, then requests in flight get up to `Shutdown.DrainTimeoutMs` |
 | Docker image exposes 8000 and checks health every 10 s | The image exposes 8000 and 9000 and checks the management listener's liveness every 5 s |
 | No Layer 4 proxying | `Listeners.Tcp` listeners relay raw TCP to origins of `Type` `Tcp` through TCP endpoints (`TcpEndpoints`, `/tcp-endpoints`) |
+| Nine Grafana dashboards in one `Switchboard` folder | Fifteen dashboards in four folders by protocol (`Switchboard`, `Switchboard / HTTP`, `Switchboard / TCP`, `Switchboard / Shared`); the v6 UIDs still open their dashboards |
 
 ## Breaking changes
 
@@ -247,6 +248,22 @@ the repository's compose files now fall back to `http://127.0.0.1:9000/_sb/healt
 SIGTERM now drains (see the next section). Docker's default stop timeout is 10 seconds, the same as the default
 `Shutdown.DrainTimeoutMs`, so set `stop_grace_period` above `ReadinessGraceMs` plus `DrainTimeoutMs` if you raise
 either.
+
+### Grafana dashboards moved into folders
+
+The provisioned dashboards in `Docker/telemetry/grafana/dashboards/switchboard/` are now in four subdirectories,
+one per Grafana folder: `overview/` (`Switchboard`), `http/` (`Switchboard / HTTP`), `tcp/`
+(`Switchboard / TCP`), and `shared/` (`Switchboard / Shared`), with one provider per folder in
+`Docker/telemetry/grafana/provisioning/dashboards/dashboards.yaml`. The compose files mount the whole
+`dashboards` directory, so they need no change; a setup that mounts single dashboard files or copies the old
+`dashboards.yaml` needs the new paths and providers.
+
+Links and bookmarks keep working: every dashboard that moved whole kept its UID (`sb-traffic`, `sb-gateway`,
+`sb-origins`, `sb-origin`, `sb-resilience`, `sb-policies`, `sb-cache`, `sb-troubleshooting`), and the overview
+kept `sb-overview`. Titles changed (for example `Switchboard / Traffic & Endpoints` is now
+`10 HTTP traffic and endpoints`), the WebSockets row moved from the traffic dashboard to
+`13 WebSockets, SSE, and gRPC` (`sb-http-streams`), and the TCP proxy row moved to the new TCP dashboards
+(`sb-tcp-overview`, `sb-tcp-connections`, `sb-tcp-origins`). The README's [Grafana dashboards](../README.md#grafana-dashboards) section lists them all.
 
 ### Graceful shutdown and `Listeners.ShutdownTimeoutMs`
 
@@ -711,9 +728,11 @@ The `reason` values are now the close reasons of the TCP session history:
 
 Queries such as `rate(switchboard_tcp_connection_duration_seconds_count{reason="reset"}[5m])` become
 `{reason=~"client_rst|origin_rst"}`, and `reason="completed"` becomes `reason=~"client_fin|origin_fin"`.
-`switchboard_tcp_connections_total` keeps its `outcome` values and adds `clean` and `reset_or_timeout`, which
-with `drained` count each relayed connection again when it closes (so a `sum` over every `outcome` counts a relayed
-connection twice, once as `relayed` and once at close; filter by `outcome`). New instruments:
+`switchboard_tcp_connections_total` counts each accepted connection once, when its fate is decided at accept
+(`relayed`, `rejected_limit`, `rejected_filter`, `no_origin`, `no_endpoint`), so a `sum` over every `outcome` is
+the number of connections accepted. Its `drained` outcome is gone: a relayed connection is no longer counted again
+when it closes. Count closes with `switchboard_tcp_connection_duration_seconds_count` by `reason` (a query on
+`outcome="drained"` becomes `reason=~"drained|shut_down"` on that count). New instruments:
 `switchboard_tcp_connect_duration_seconds`, `switchboard_tcp_connection_bytes`, and
 `switchboard_tcp_failovers_total`. `switchboard_origin_up` has a new `origin_type` label (`http` or `tcp`).
 

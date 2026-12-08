@@ -71,6 +71,20 @@ jobs:
           path: benchmarks/results/
           if-no-files-found: warn
 
+  # Every Prometheus query in the provisioned Grafana dashboards names an instrument Switchboard exports (parsed from
+  # src/Switchboard.Core) or a Watson instrument, switchboard_tcp_connections_total is never filtered on a close outcome,
+  # and every dashboard has the standard variables and links only to provisioned UIDs (V7_ANALYTICS_PLAN.md F13.3).
+  grafana-dashboards:
+    name: Grafana dashboards (instrument names)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check dashboard queries
+        run: python3 Docker/telemetry/check-dashboards.py
+
   providers:
     # The same suites against PostgreSQL. Service containers only run on Linux runners, so the provider job runs
     # on ubuntu-latest; the test job above covers SQLite. Every TempDatabase and ProxyHarness creates its own
