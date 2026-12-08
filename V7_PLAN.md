@@ -53,7 +53,7 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 | T4 | TCP draining, limits, and filtering | E2, E6 | T3, O3 | Done (2026-12-07, v7-tcp) |
 | T5 | TCP telemetry | E2 | T3 | Done (2026-12-07, v7-tcp) |
 | T6 | TCP in the dashboard | E2 | T2 | Done (2026-12-07, v7-tcp); column selector via U1 |
-| S1 | Shared state store | E3, E9 | | Done (2026-12-07, 744ab34) |
+| S1 | Shared state store | E3, E9 | | Done (2026-12-07, 744ab34; S1.5 documented) |
 | S2 | Distributed rate limits | E9 | S1 | Done (2026-12-07, 744ab34) |
 | A1 | Affinity learned from a response header | E3 | S1 | Done (2026-12-07, 744ab34) |
 | D1 | Origins expanded from DNS | E4 | O2 | Merged (93bff64), verifying |
@@ -61,8 +61,8 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 | R2 | Documentation | | all | Not started |
 | R3 | PepperX validation | E1, E2 | L4, T6 | Not started |
 | G1 | Readiness and graceful shutdown | E6, E13 | L2 | Done (2026-12-07, 1dc84f4); G1.6 open |
-| H1 | Keep the client's `Host` header | E12 | | Done (2026-12-07, beeeb9f); H1.5 in progress, H1.6 open |
-| H2 | Request history volume controls | | L2 (for H2.2 only) | In progress: H2.6 in progress; H2.4 open |
+| H1 | Keep the client's `Host` header | E12 | | Done (2026-12-07); H1.6 open |
+| H2 | Request history volume controls | | L2 (for H2.2 only) | In progress: H2.4 open |
 | O4 | Origin labels in telemetry | E10 | | Done (2026-12-07, 45163c0) |
 | P1 | PROXY protocol v2 to origins | E5 | T3 | In progress: TCP part done (P1.1, P1.3, P1.4); P1.2 waits on Q10; P1.5 PepperX |
 | R6 | High availability guide for Switchboard itself | E13 | | In progress: R6.5 (G1 done; remaining after S1/O3 review) |
@@ -741,6 +741,10 @@ than adding another integration.
 - [x] S1.4 Tests for each store, run against containers in the same way as `V6Int_CacheStores`.
 
 Log:
+- 2026-12-07: S1.5 decided: documented, no code change. Unsent commands already fail fast and nothing retries, so
+  a late increment is the request's only one; idempotency markers would not help and PepperX has no scripting.
+  Effect: a temporary over-count (stricter, never looser) for requests waiting when the store stalled, gone when
+  the window expires. POLICIES.md ("Shared scope"), CACHING.md.
 - 2026-12-07: merged (744ab34). `SharedState { Store (Memory, PepperX, Redis), MemoryMaxEntries (1,000,000),
   PepperX/Redis { Endpoint, Password, Database, KeyPrefix ("switchboard-state:"), TimeoutMs (500) } }`; passwords
   masked, restart required. PepperX is used over RESP only and has no scripting, so increment is a transaction
@@ -876,12 +880,17 @@ a PepperX listener bound to a specific host name answers 404.
       `PreserveHost`; document the order.
 - [x] H1.4 Tests: the origin sees the client's `Host` over HTTP/1.1 and HTTP/2; a TLS origin with `PreserveHost`
       still validates its certificate by its own name; WebSocket tunnels honor the setting.
-- [ ] H1.5 Send `:scheme https` on the own-TLS HTTP/2 path (today it sends `http`, which Watson accepts but
+- [x] H1.5 Send `:scheme https` on the own-TLS HTTP/2 path (today it sends `http`, which Watson accepts but
       Kestrel without `AllowAlternateSchemes` rejects).
 - [ ] H1.6 HTTP/3 together with `PreserveHost` or a `Host` rule (today such an `Http3` origin is reached over
       HTTP/2, with no protocol fallback).
 
 Log:
+- 2026-12-07: H1.5 merged (v7-followups). The own-TLS path returns an SslStream from the ConnectCallback and keeps
+  the https URI, so HTTP/2 sends `:scheme https`; SNI and certificate checks use the origin's name, and
+  `ProtocolFallback` to HTTP/1.1 now works there. Cost: one connection pool per `Host` value, so `PreserveHost`
+  opens connections per distinct client host. Tests `TlsHttp2SchemePreserveHost`, `TlsHttp2SchemeDefault`,
+  `TlsHttp2FallbackToHttp11` (`SchemeEchoHttp2Origin`).
 - 2026-12-07: merged (beeeb9f). `PreserveHost` is an endpoint column (`preserve_host`, both drivers). Host sent to
   the origin, in order: the last request header rule that sets or adds `Host`, the client's `Host` or
   `:authority` with `PreserveHost`, `Connection.Tls.ServerName` (with the port unless 443), then
@@ -909,9 +918,13 @@ One history row per proxied request, written to a database PepperX shares, is to
 - [ ] H2.4 TCP connections follow the Q3 decision with the same controls.
 - [x] H2.5 Tests: sampling rate within tolerance over 10,000 requests, errors always kept, disabled endpoint
       writes nothing, listener default inherited (the listener part waits for H2.2).
-- [ ] H2.6 Batch history inserts. Each record still costs two database lookups and one insert.
+- [x] H2.6 Batch history inserts. Each record still costs two database lookups and one insert.
 
 Log:
+- 2026-12-07: H2.6 merged (v7-followups). `RequestHistory.BatchSize` (100, 1 to 1000) and `BatchMaxWaitMs` (50, 0 to
+  10000), restart. One transaction per batch, config lookups once per batch, a rejected batch is retried record by
+  record. 10,000 records: SQLite 1.1 to 1.8 s down to 0.18 s; PostgreSQL 17 11.4 to 13.4 s down to 0.55 s.
+  Timestamps are still set at insert, up to `BatchMaxWaitMs` late. PostgreSQL batch path tested by C1.4.
 - 2026-12-07: H2.2 merged (1dc84f4): `Listeners.Http[].History`, resolved endpoint, then listener, then global.
 - 2026-12-07: H2.1, H2.3, H2.5 merged (beeeb9f). `HistoryPolicy { Enabled, SampleRate, AlwaysRecordErrors }` in the
   endpoint policies (null inherits). Records go through a bounded channel to one background writer
