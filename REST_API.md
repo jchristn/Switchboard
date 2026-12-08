@@ -251,7 +251,7 @@ A JSON body uses the PascalCase names. An empty body means the defaults. Unknown
 
 | Collection | Query string | JSON body | Search matches |
 |---|---|---|---|
-| origins | | | Identifier, Name, Hostname |
+| origins | `type` (`Http`/`Tcp`) | `Type` | Identifier, Name, Hostname |
 | origins/health | | | Identifier, Name |
 | endpoints | | | Identifier, Name |
 | routes | `endpoint`, `method` | `EndpointIdentifier`, `HttpMethod` | URL pattern |
@@ -262,7 +262,8 @@ A JSON body uses the PascalCase names. An empty body means the defaults. Unknown
 | credentials | `user` (GUID), `active` (true/false) | `UserGUID`, `Active` | Name, Description |
 | history | see below | see below | Request path |
 
-`endpoint` and `origin` are exact identifier matches. `method` is an exact, case-insensitive match.
+`endpoint` and `origin` are exact identifier matches. `method` is an exact, case-insensitive match. `type` is an
+origin type name, matched case-insensitively; any other value (a number included) returns `400` naming `type`.
 
 Request history filters:
 
@@ -689,7 +690,9 @@ POST /_sb/v1.0/origins/enumerate
 ```
 
 **Query Parameters / Body:** the [enumeration parameters](#enumeration). `search` matches Identifier, Name,
-and Hostname.
+and Hostname. `type` (body `Type`) returns only origins of that type, `Http` or `Tcp`, filtered and counted in
+the database, so `TotalRecords` and paging cover only that type (for example `GET /origins?type=Tcp` for the
+origins a TCP endpoint may reference). Omit it for every type.
 
 **Response:** [EnumerationResult](#response) of [OriginServerConfig](#originserverconfig)
 

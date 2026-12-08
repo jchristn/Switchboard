@@ -185,6 +185,15 @@ namespace Test.Shared
                     Check.Equal(EnumerationQuery.DefaultMaxResults, unknown.MaxResults, "unrecognized parameters do not change paging");
                     Check.False(EnumerationQueryParser.TryParse(new NameValueCollection { ["active"] = "yes" }, out UserEnumerationQuery _, out _), "user active=yes");
                     Check.False(EnumerationQueryParser.TryParse(new NameValueCollection { ["user"] = "bob" }, out CredentialEnumerationQuery _, out _), "credential user=bob");
+                    Check.True(EnumerationQueryParser.TryParse(new NameValueCollection { ["type"] = "tcp" }, out OriginEnumerationQuery tcpQuery, out _), "origin type=tcp");
+                    Check.Equal(OriginTypeEnum.Tcp, tcpQuery.Type, "origin type is case-insensitive");
+                    Check.True(EnumerationQueryParser.TryParse(new NameValueCollection(), out OriginEnumerationQuery anyType, out _), "no origin type");
+                    Check.True(anyType.Type == null, "no origin type means every type");
+                    foreach (string badType in new[] { "Udp", "1", "-0" })
+                    {
+                        Check.False(EnumerationQueryParser.TryParse(new NameValueCollection { ["type"] = badType }, out OriginEnumerationQuery _, out string? typeError), "origin type=" + badType);
+                        Check.Contains(typeError ?? "", "'type'", "message names type for " + badType);
+                    }
                 }),
 
                 Plain("StatusFilterGrammar", "The status filter grammar matches dashboard/src/utils/statusFilter.js", () =>
@@ -371,6 +380,39 @@ namespace Test.Shared
                     Check.Equal(2, await db.Client.Credentials.CountByUserGuidAsync(alice.GUID), "count by user uses the filter");
                 }),
 
+                Case("OriginTypeFilter", "The origin type filter narrows origins in SQL, combines with search and paging, and rejects undefined types", async db =>
+                {
+                    await SeedAsync(db);
+                    await db.Client.OriginServers.CreateAsync(new OriginServerConfig("t-a") { Name = "Tcp A", Hostname = "tcp-a.example.com", Port = 6379, Type = OriginTypeEnum.Tcp });
+                    await Task.Delay(5);
+                    await db.Client.OriginServers.CreateAsync(new OriginServerConfig("t-b") { Name = "Tcp B", Hostname = "tcp-b.example.com", Port = 6379, Type = OriginTypeEnum.Tcp });
+
+                    EnumerationResult<OriginServerConfig> tcp = await db.Client.OriginServers.EnumerateAsync(new OriginEnumerationQuery { Type = OriginTypeEnum.Tcp, Ordering = EnumerationOrderEnum.CreatedAscending });
+                    Check.Equal(2L, tcp.TotalRecords, "Tcp origins");
+                    Check.Equal("t-a,t-b", String.Join(",", tcp.Objects.Select(o => o.Identifier)), "only Tcp origins, in order");
+                    Check.True(tcp.Objects.All(o => o.Type == OriginTypeEnum.Tcp), "every object is Tcp");
+                    Check.Equal(3L, (await db.Client.OriginServers.EnumerateAsync(new OriginEnumerationQuery { Type = OriginTypeEnum.Http })).TotalRecords, "Http origins");
+                    Check.Equal(5L, (await db.Client.OriginServers.EnumerateAsync(new OriginEnumerationQuery())).TotalRecords, "no type: every origin");
+                    Check.Equal(1L, (await db.Client.OriginServers.EnumerateAsync(new OriginEnumerationQuery { Type = OriginTypeEnum.Tcp, Search = "tcp-b" })).TotalRecords, "type and search");
+
+                    EnumerationResult<OriginServerConfig> first = await db.Client.OriginServers.EnumerateAsync(new OriginEnumerationQuery { Type = OriginTypeEnum.Tcp, MaxResults = 1, Ordering = EnumerationOrderEnum.NameAscending });
+                    Check.Equal(1L, first.RecordsRemaining, "first Tcp page leaves one");
+                    EnumerationResult<OriginServerConfig> second = await db.Client.OriginServers.EnumerateAsync(new OriginEnumerationQuery { Type = OriginTypeEnum.Tcp, MaxResults = 1, Ordering = EnumerationOrderEnum.NameAscending, ContinuationToken = first.ContinuationToken });
+                    Check.Equal("t-b", second.Objects.Single().Identifier, "continuation token pages within the type");
+                    Check.True(second.EndOfResults, "end of Tcp origins");
+
+                    bool threw = false;
+                    try
+                    {
+                        await db.Client.OriginServers.EnumerateAsync(new OriginEnumerationQuery { Type = (OriginTypeEnum)7 });
+                    }
+                    catch (EnumerationQueryException e)
+                    {
+                        threw = e.Parameter == "type";
+                    }
+                    Check.True(threw, "undefined type is rejected naming 'type'");
+                }),
+
                 Case("HistoryFilters", "History filters: identifiers, GUIDs, method, status grammar, success, and the timestamp range", async db =>
                 {
                     await SeedAsync(db);
@@ -554,7 +596,39 @@ namespace Test.Shared
                     Check.Equal(401, unauth.Status, "enumeration requires authentication");
                 }),
 
-                MgmtCase("RemovedRoutes", "GET /history/recent and /history/failed are gone; ordering and success=false replace them", async h =>
+                MgmtCase("OriginTypeFilter", "GET /origins?type=Tcp and POST /origins/enumerate with Type return only that type and the same page; an unknown type is 400", async h =>
+                {
+                    foreach (string id in new[] { "enum-tcp-a", "enum-tcp-b", "enum-tcp-c" })
+                        Check.Equal(201, (await Mgmt(h, "POST", "/origins", new { Identifier = id, Name = id, Hostname = "127.0.0.1", Port = 6379, Type = "Tcp" })).Status, "create " + id);
+
+                    Resp get = await Mgmt(h, "GET", "/origins?type=tcp&maxResults=2&ordering=NameAscending", null);
+                    Resp post = await Mgmt(h, "POST", "/origins/enumerate", new { Type = "Tcp", MaxResults = 2, Ordering = "NameAscending" });
+                    Check.Equal(200, get.Status, "GET: " + get.Body);
+                    Check.Equal(200, post.Status, "POST: " + post.Body);
+                    Check.Equal(Normalize(get.Body), Normalize(post.Body), "GET == POST");
+                    JsonNode page = JsonNode.Parse(get.Body)!;
+                    Check.Equal(3, page["TotalRecords"]!.GetValue<int>(), "Tcp total");
+                    Check.Equal(1, page["RecordsRemaining"]!.GetValue<int>(), "Tcp remaining");
+                    List<string> ids = page["Objects"]!.AsArray().Select(o => o!["Identifier"]!.GetValue<string>()).ToList();
+                    Check.Equal("enum-tcp-a,enum-tcp-b", String.Join(",", ids), "first Tcp page");
+
+                    JsonNode http = JsonNode.Parse((await Mgmt(h, "GET", "/origins?type=Http", null)).Body)!;
+                    Check.True(http["Objects"]!.AsArray().All(o => o!["Type"]!.GetValue<string>() == "Http"), "Http filter returns only Http origins");
+                    Check.True(http["Objects"]!.AsArray().Count > 0, "harness origins are Http");
+                    JsonNode all = JsonNode.Parse((await Mgmt(h, "GET", "/origins", null)).Body)!;
+                    Check.Equal(http["TotalRecords"]!.GetValue<int>() + 3, all["TotalRecords"]!.GetValue<int>(), "no filter returns every type");
+
+                    Resp badGet = await Mgmt(h, "GET", "/origins?type=Udp", null);
+                    Check.Equal(400, badGet.Status, "unknown type in the query string");
+                    Check.Contains(badGet.Body, "type", "query error names type");
+                    Resp badPost = await SendRaw(h, "POST", Base + "/origins/enumerate", "{\"Type\":\"Udp\"}");
+                    Check.Equal(400, badPost.Status, "unknown type in the body");
+                    Check.Contains(badPost.Body, "Type", "body error names Type");
+                    Resp numericPost = await SendRaw(h, "POST", Base + "/origins/enumerate", "{\"Type\":1}");
+                    Check.Equal(400, numericPost.Status, "numeric type in the body");
+                }),
+
+                MgmtCase("RemovedRoutes","GET /history/recent and /history/failed are gone; ordering and success=false replace them", async h =>
                 {
                     Check.True((await Mgmt(h, "GET", "/history/recent", null)).Status != 200, "recent removed");
                     Check.True((await Mgmt(h, "GET", "/history/failed", null)).Status != 200, "failed removed");

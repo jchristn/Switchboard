@@ -68,7 +68,7 @@ namespace Switchboard.Core.Database
             new[] { "name", "description" }, typeof(CredentialEnumerationQuery), r => ((Credential)r).GUID.ToString());
 
         private static readonly EnumerationTable _Origins = new EnumerationTable("origin_servers", "identifier", false, "created_utc", "COALESCE(name, '')",
-            new[] { "identifier", "name", "hostname" }, typeof(EnumerationQuery), r => ((OriginServerConfig)r).Identifier);
+            new[] { "identifier", "name", "hostname" }, typeof(OriginEnumerationQuery), r => ((OriginServerConfig)r).Identifier);
 
         private static readonly EnumerationTable _Endpoints = new EnumerationTable("api_endpoints", "identifier", false, "created_utc", "COALESCE(name, '')",
             new[] { "identifier", "name" }, typeof(EnumerationQuery), r => ((ApiEndpointConfig)r).Identifier);

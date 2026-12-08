@@ -2924,7 +2924,6 @@
     "menuJsonTip": "Tunjukkan endpoint TCP ini sebagai JSON, seperti yang dikembalikan oleh API pengurusan.",
     "menuEditTip": "Tukar tetapan endpoint TCP ini.",
     "menuDeleteTip": "Padam endpoint TCP ini. Sambungannya akan disalir.",
-    "duplicate": "Salin",
     "identifier": "Pengecam",
     "identifierTip": "ID unik endpoint TCP. Ia tidak boleh ditukar selepas dicipta.",
     "colIdentifierTip": "ID unik endpoint TCP. Klik untuk menyalin.",

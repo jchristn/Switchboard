@@ -11,7 +11,7 @@ namespace Switchboard.Core.Services
     /// <summary>
     /// Parses enumeration query-string parameters into an <see cref="EnumerationQuery"/> (or a typed subclass). Every
     /// list route uses this one parser, so every route accepts the same names and clamps them the same way. A
-    /// malformed value (a non-number, an unknown ordering, a bad date, GUID, or boolean, or an invalid status filter)
+    /// malformed value (a non-number, an unknown ordering or origin type, a bad date, GUID, or boolean, or an invalid status filter)
     /// fails with a message naming the parameter. Thread-safe (stateless).
     /// </summary>
     public static class EnumerationQueryParser
@@ -91,6 +91,16 @@ namespace Switchboard.Core.Services
 
             switch (query)
             {
+                case OriginEnumerationQuery origin:
+                    string? originType = Value(get, "type");
+                    if (originType != null)
+                    {
+                        if (!TryParseOriginType(originType, out OriginTypeEnum parsedType))
+                            return Fail(out error, "type", originType, "one of Http, Tcp");
+                        origin.Type = parsedType;
+                    }
+                    break;
+
                 case RouteEnumerationQuery route:
                     route.EndpointIdentifier = Value(get, "endpoint");
                     route.HttpMethod = Value(get, "method");
@@ -177,6 +187,21 @@ namespace Switchboard.Core.Services
                 CultureInfo.InvariantCulture,
                 DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal,
                 out result);
+        }
+
+        /// <summary>
+        /// Parse an origin type name (<c>Http</c> or <c>Tcp</c>), case-insensitively. Numeric values are rejected.
+        /// </summary>
+        /// <param name="value">Origin type name.</param>
+        /// <param name="type">Parsed origin type.</param>
+        /// <returns>True when the name is a defined origin type.</returns>
+        public static bool TryParseOriginType(string? value, out OriginTypeEnum type)
+        {
+            type = OriginTypeEnum.Http;
+            if (String.IsNullOrWhiteSpace(value)) return false;
+            string trimmed = value.Trim();
+            if (Char.IsDigit(trimmed[0]) || trimmed[0] == '-' || trimmed[0] == '+') return false;
+            return Enum.TryParse(trimmed, true, out type) && Enum.IsDefined(typeof(OriginTypeEnum), type);
         }
 
         #endregion

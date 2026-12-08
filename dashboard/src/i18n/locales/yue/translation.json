@@ -2924,7 +2924,6 @@
     "menuJsonTip": "以管理 API 傳回嘅 JSON 格式顯示呢個 TCP 端點。",
     "menuEditTip": "更改呢個 TCP 端點嘅設定。",
     "menuDeleteTip": "刪除呢個 TCP 端點。佢嘅連線會被排清。",
-    "duplicate": "複製",
     "identifier": "識別碼",
     "identifierTip": "TCP 端點嘅唯一 ID。建立之後就改唔到。",
     "colIdentifierTip": "TCP 端點嘅唯一 ID。撳一下就可以複製。",

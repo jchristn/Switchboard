@@ -117,10 +117,16 @@
                                     "key": "search",
                                     "value": "",
                                     "disabled": true
+                                },
+                                {
+                                    "key": "type",
+                                    "value": "Tcp",
+                                    "description": "Only origins of this type: Http or Tcp (case-insensitive). Omit for every type.",
+                                    "disabled": true
                                 }
                             ]
                         },
-                        "description": "Returns one page in an EnumerationResult envelope (Success, MaxResults, Skip, ContinuationToken, EndOfResults, TotalRecords, RecordsRemaining, TotalMs, Objects). Parameters: maxResults (1-1000, default 100), skip, continuationToken, ordering (CreatedAscending, CreatedDescending, NameAscending, NameDescending), createdAfterUtc, createdBeforeUtc, search. Search matches Identifier, Name, and Hostname."
+                        "description": "Returns one page in an EnumerationResult envelope (Success, MaxResults, Skip, ContinuationToken, EndOfResults, TotalRecords, RecordsRemaining, TotalMs, Objects). Parameters: maxResults (1-1000, default 100), skip, continuationToken, ordering (CreatedAscending, CreatedDescending, NameAscending, NameDescending), createdAfterUtc, createdBeforeUtc, search. Filter: type (Http or Tcp), applied in the database so TotalRecords and paging cover only that type; any other value is 400. Search matches Identifier, Name, and Hostname."
                     }
                 },
                 {
@@ -152,7 +158,7 @@
                                 }
                             }
                         },
-                        "description": "Same query as the GET list route, sent as a JSON body (PascalCase). An empty body uses the defaults. Search matches Identifier, Name, and Hostname."
+                        "description": "Same query as the GET list route, sent as a JSON body (PascalCase). An empty body uses the defaults. Add \"Type\": \"Tcp\" (or \"Http\") to return only origins of that type. Search matches Identifier, Name, and Hostname."
                     }
                 },
                 {

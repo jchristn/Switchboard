@@ -5,8 +5,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useApp } from '../../context/AppContext';
 import {
   PageHeader,
-  DataTable,
-  TablePagination,
+  ServerDataTable,
   ActionMenu,
   entityActions,
   Modal,
@@ -368,6 +367,7 @@ export default function TcpEndpointsView() {
       label: t('tcpEndpoints.identifier'),
       tooltip: t('tcpEndpoints.colIdentifierTip'),
       mono: true,
+      pinned: true,
       render: (r) => <CopyableId value={r.identifier} />,
     },
     {
@@ -431,20 +431,11 @@ export default function TcpEndpointsView() {
               onView: () => setViewRow(row),
               onViewJson: () => setJsonRow(row),
               onEdit: () => openEdit(row),
+              onDuplicate: () => openDuplicate(row),
               onDelete: () => setDeleteRow(row),
               canEdit: isAdmin,
               canDelete: isAdmin,
               entity: t('tcpEndpoints.entity'),
-              extra: isAdmin
-                ? [
-                    {
-                      key: 'duplicate',
-                      label: t('tcpEndpoints.duplicate'),
-                      icon: <Icons.Copy size={16} />,
-                      onClick: () => openDuplicate(row),
-                    },
-                  ]
-                : [],
             }),
             menuTips
           )}
@@ -470,15 +461,12 @@ export default function TcpEndpointsView() {
         }
       />
 
-      <TablePagination {...table.paginationProps} onRefresh={load}>
-        <TableSearch {...table.searchProps} title={t('tcpEndpoints.searchTip')} />
-      </TablePagination>
-
-      <DataTable
+      <ServerDataTable
+        table={table}
+        onRefresh={load}
+        toolbar={<TableSearch {...table.searchProps} title={t('tcpEndpoints.searchTip')} />}
         columns={columns}
-        rows={rows}
         rowKey={(r) => r.guid}
-        {...table.tableProps}
         onRowClick={(r) => (isAdmin ? openEdit(r) : setViewRow(r))}
         emptyMessage={t('tcpEndpoints.empty')}
         emptyHint={t('tcpEndpoints.emptyHint')}

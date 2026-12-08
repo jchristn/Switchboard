@@ -2924,7 +2924,6 @@
     "menuJsonTip": "Afficher ce point de terminaison TCP au format JSON, tel que le renvoie l'API de gestion.",
     "menuEditTip": "Modifier les paramètres de ce point de terminaison TCP.",
     "menuDeleteTip": "Supprimer ce point de terminaison TCP. Ses connexions sont drainées.",
-    "duplicate": "Dupliquer",
     "identifier": "Identifiant",
     "identifierTip": "Identifiant unique du point de terminaison TCP. Il ne peut pas être modifié après la création.",
     "colIdentifierTip": "Identifiant unique du point de terminaison TCP. Cliquez pour copier.",

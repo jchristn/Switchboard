@@ -1197,6 +1197,7 @@ namespace Switchboard.Core.Services
         {
             switch (schema)
             {
+                case "OriginServerConfig": return "OriginEnumerationQuery";
                 case "EndpointRoute": return "RouteEnumerationQuery";
                 case "EndpointOriginMapping": return "MappingEnumerationQuery";
                 case "UrlRewrite": return "RewriteEnumerationQuery";
@@ -1235,6 +1236,9 @@ namespace Switchboard.Core.Services
 
             switch (querySchema)
             {
+                case "OriginEnumerationQuery":
+                    parameters.Add(QueryParameter("type", new Dictionary<string, object> { ["type"] = "string", ["enum"] = new List<string> { "Http", "Tcp" } }, "Only origins of this type (case-insensitive). Omit for every type."));
+                    break;
                 case "RouteEnumerationQuery":
                 case "RewriteEnumerationQuery":
                     parameters.Add(QueryParameter("endpoint", StringSchema(), "Exact endpoint identifier."));
@@ -1339,6 +1343,7 @@ namespace Switchboard.Core.Services
             Dictionary<string, Dictionary<string, object>> typed = new Dictionary<string, Dictionary<string, object>>
             {
                 ["EnumerationQuery"] = new Dictionary<string, object>(),
+                ["OriginEnumerationQuery"] = new Dictionary<string, object> { ["Type"] = new Dictionary<string, object> { ["type"] = "string", ["enum"] = new List<string> { "Http", "Tcp" }, ["nullable"] = true, ["description"] = "Only origins of this type. Null for every type." } },
                 ["RouteEnumerationQuery"] = new Dictionary<string, object> { ["EndpointIdentifier"] = StringSchema(), ["HttpMethod"] = StringSchema() },
                 ["MappingEnumerationQuery"] = new Dictionary<string, object> { ["EndpointIdentifier"] = StringSchema(), ["OriginIdentifier"] = StringSchema() },
                 ["RewriteEnumerationQuery"] = new Dictionary<string, object> { ["EndpointIdentifier"] = StringSchema(), ["HttpMethod"] = StringSchema() },
