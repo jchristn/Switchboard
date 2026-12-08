@@ -3,7 +3,7 @@ import { render, fireEvent, screen } from '@testing-library/react';
 import DataTable from './DataTable';
 import TablePagination from './TablePagination';
 import ActivityChart, { describeBucket, generateBuckets, TIME_RANGES } from './ActivityChart';
-import { HealthHistogram } from './HealthHistogram';
+import { HealthHistogram, HealthDetailModal } from './HealthHistogram';
 import Modal from './Modal';
 import ConfirmModal from './ConfirmModal';
 import CopyButton from './CopyButton';
@@ -110,6 +110,38 @@ describe('HealthHistogram', () => {
     expect(slots[2].title).toMatch(/passed/);
     expect(slots[3].title).toMatch(/failed/);
     expect(container.querySelector('.sb-hh').title).toMatch(/1 passed, 1 failed/);
+  });
+});
+
+describe('HealthDetailModal instances', () => {
+  it('lists the DNS instances of an expanded origin with health, HealthFrom partner, and drain state', () => {
+    const health = {
+      identifier: 'resp',
+      isHealthy: true,
+      history: [],
+      instances: [
+        { identifier: 'resp@10.0.0.1', isHealthy: true, healthFrom: 'web@10.0.0.1', draining: false },
+        { identifier: 'resp@10.0.0.2', isHealthy: false, healthFrom: null, draining: true },
+      ],
+    };
+    render(<HealthDetailModal open onClose={() => {}} health={health} />);
+    const rows = screen.getAllByTestId('health-instance');
+    expect(rows).toHaveLength(2);
+    expect(screen.getByText('Instances (2)').title).toMatch(/ExpandAddresses/);
+    expect(rows[0].textContent).toContain('resp@10.0.0.1');
+    expect(rows[0].textContent).toContain('health from web@10.0.0.1');
+    expect(rows[0].textContent).toContain('Healthy');
+    expect(rows[1].textContent).toContain('Unhealthy');
+    expect(rows[1].textContent).toContain('Draining');
+  });
+
+  it('says so when no address has resolved yet, and shows nothing for an origin that is not expanded', () => {
+    const { unmount } = render(<HealthDetailModal open onClose={() => {}} health={{ identifier: 'x', history: [], instances: [] }} />);
+    expect(screen.getByText('No addresses resolved yet.')).toBeTruthy();
+    unmount();
+    render(<HealthDetailModal open onClose={() => {}} health={{ identifier: 'y', history: [] }} />);
+    expect(screen.queryByTestId('health-instance')).toBeNull();
+    expect(screen.queryByText(/^Instances/)).toBeNull();
   });
 });
 

@@ -471,7 +471,8 @@ A/AAAA address, named `<origin>@<address>` (for example `api@10.0.0.7` or `api@f
   (`POST /origins/api%4010.0.0.7/drain`); that drain is held by this Switchboard instance only and is not
   stored, because instances themselves are never stored.
 - The health API returns the origin with its instances in `Instances` (the origin is healthy while any
-  instance is), and the dashboard shows the instance count with each instance's state. Origin metrics use the
+  instance is), and the dashboard shows the instance count in the health cell and lists each instance (health,
+  `HealthFrom` partner, drain state) in the origin's health details. Origin metrics use the
   instance names, carry the origin's labels, and `switchboard_origin_instances` counts the instances.
   Resolutions are counted in `switchboard_dns_resolutions_total` and timed in
   `switchboard_dns_resolution_duration_seconds`; instance changes in `switchboard_origin_instance_changes_total`.

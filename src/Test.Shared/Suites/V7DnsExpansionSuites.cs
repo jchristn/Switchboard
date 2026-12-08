@@ -19,6 +19,7 @@ namespace Test.Shared
     using Switchboard.Core.Models;
     using Switchboard.Core.Policies;
     using Switchboard.Core.Services;
+    using Switchboard.Core.Tcp;
     using Switchboard.Core.Telemetry;
     using SyslogLogging;
     using Test.Shared.Harness;
@@ -157,6 +158,122 @@ namespace Test.Shared
                         Interlocked.Decrement(ref old.PendingRequests);
                         await svc.PassAsync();
                         Check.Equal(2, web.Instances.Count, "a restored instance is not removed");
+                    }
+                }),
+
+                Case("RefreshInterval", "An origin is re-resolved every DnsRefreshSeconds; with 0 it is resolved once, and again only when its hostname changes", async () =>
+                {
+                    SwitchboardSettings s = Settings(out OriginServer web);
+                    web.Connection.DnsRefreshSeconds = 1;
+                    OriginServer api = Expanded("api", OriginTypeEnum.Http);
+                    s.Origins.Add(api);
+                    TestResolver dns = new TestResolver();
+                    dns.Map("web", TestHost, "10.0.0.1");
+                    dns.Map("api", "api.test", "10.0.1.1");
+                    using (OriginAddressExpansionService svc = Service(s, dns))
+                    {
+                        await svc.PassAsync();
+                        Check.Equal(1, dns.Calls(TestHost), "web resolved on the first pass");
+                        Check.Equal(1, dns.Calls("api.test"), "api resolved on the first pass");
+
+                        dns.Map("web", TestHost, "10.0.0.1", "10.0.0.2");
+                        dns.Map("api", "api.test", "10.0.1.1", "10.0.1.2");
+                        await svc.PassAsync();
+                        Check.Equal(1, dns.Calls(TestHost), "web not due yet");
+                        Check.Equal("web@10.0.0.1", Ids(web), "no change before the refresh is due");
+
+                        await Task.Delay(1200);
+                        await svc.PassAsync();
+                        Check.Equal(2, dns.Calls(TestHost), "web due after DnsRefreshSeconds");
+                        Check.Equal("web@10.0.0.1,web@10.0.0.2", Ids(web), "scaled up on the refresh, with no configuration change");
+                        Check.Equal(1, dns.Calls("api.test"), "DnsRefreshSeconds 0 resolves once");
+                        Check.Equal("api@10.0.1.1", Ids(api), "api unchanged");
+
+                        OriginServer before = api.Instances[0];
+                        Interlocked.Increment(ref before.ActiveRequests);
+                        dns.Map("api", "api2.test", "10.0.2.1");
+                        api.Hostname = "api2.test";
+                        await svc.PassAsync();
+                        Check.Equal(1, dns.Calls("api2.test"), "a hostname change resolves at once");
+                        Check.Equal("api@10.0.1.1,api@10.0.2.1", Ids(api), "new hostname's instance joins, old one stays while it drains");
+                        Check.True(before.IsDraining, "the old hostname's instance drains");
+                        Interlocked.Decrement(ref before.ActiveRequests);
+                        await svc.PassAsync();
+                        Check.Equal("api@10.0.2.1", Ids(api), "the idle old instance is removed");
+                    }
+                }),
+
+                Case("NewAddressSlowStart", "A new address takes no requests until its checks pass, then ramps up over SlowStartMs while established instances keep full weight", async () =>
+                {
+                    SwitchboardSettings s = Settings(out OriginServer web);
+                    web.SlowStartMs = 60000;
+                    TestResolver dns = new TestResolver("10.0.0.1");
+                    using (OriginAddressExpansionService svc = Service(s, dns))
+                    {
+                        await svc.RefreshAsync();
+                        DateTime now = DateTime.UtcNow;
+                        OriginServer established = web.Instances[0];
+                        lock (established.Lock)
+                        {
+                            established.Healthy = true;
+                            established.LastHealthyUtc = now.AddMinutes(-10);
+                        }
+
+                        dns.Set("10.0.0.1", "10.0.0.2");
+                        await svc.RefreshAsync();
+                        OriginServer joined = web.Instances.Single(i => i.Identifier == "web@10.0.0.2");
+                        Check.Equal(60000, joined.SlowStartMs, "slow start copied from the origin");
+                        Check.False(joined.Healthy, "a new address starts unhealthy");
+                        Check.True(joined.LastHealthyUtc == null, "and has never been healthy");
+
+                        ApiEndpoint ep = new ApiEndpoint { Identifier = "ep", OriginServers = new List<string> { "web" }, LoadBalancing = LoadBalancingMode.Weighted };
+                        Random rng = new Random(11);
+                        Check.Equal(0, CountPicks(ep, s.Origins, joined.Identifier, rng, now, 500), "no requests before its first passing checks");
+
+                        // The health checker marks the instance healthy at "now"; the ramp starts there.
+                        lock (joined.Lock)
+                        {
+                            joined.Healthy = true;
+                            joined.LastHealthyUtc = now;
+                        }
+                        int early = CountPicks(ep, s.Origins, joined.Identifier, rng, now.AddSeconds(3), 1000);
+                        int middle = CountPicks(ep, s.Origins, joined.Identifier, rng, now.AddSeconds(30), 1000);
+                        int done = CountPicks(ep, s.Origins, joined.Identifier, rng, now.AddSeconds(61), 1000);
+                        Check.True(early > 0 && early < 150, "about 9% at the slow start floor: " + early);
+                        Check.True(middle > 230 && middle < 430, "about 33% halfway: " + middle);
+                        Check.True(done > 420 && done < 580, "about 50% once ramped: " + done);
+                    }
+                }),
+
+                Case("TcpInstancesPairedByAddress", "A Tcp origin expanded from DNS offers TCP endpoints its instances, each following the HTTP instance at its address and counting its own connections", async () =>
+                {
+                    SwitchboardSettings s = Settings(out OriginServer rest);
+                    OriginServer resp = Expanded("resp", OriginTypeEnum.Tcp);
+                    resp.HealthFrom = "web";
+                    s.Origins.Add(resp);
+                    OriginStateResolver.Resolve(s.Origins);
+                    using (OriginAddressExpansionService svc = Service(s, new TestResolver("10.0.0.1", "10.0.0.2")))
+                    {
+                        await svc.RefreshAsync();
+                        OriginServer rest1 = rest.Instances.Single(i => i.Address!.ToString() == "10.0.0.1");
+                        OriginServer rest2 = rest.Instances.Single(i => i.Address!.ToString() == "10.0.0.2");
+                        TcpEndpoint ep = new TcpEndpoint { Identifier = "resp-ep", Listener = "tcp1", OriginServers = new List<string> { "resp" } };
+
+                        lock (rest1.Lock) rest1.Healthy = true;
+                        Check.Equal("resp@10.0.0.1", String.Join(",", TcpOriginSelector.Candidates(ep, s.Origins, DateTime.UtcNow).Select(o => o.Identifier)), "only the instance whose REST partner is healthy");
+
+                        lock (rest2.Lock) rest2.Healthy = true;
+                        OriginServer resp1 = resp.Instances.Single(i => i.Identifier == "resp@10.0.0.1");
+                        resp1.TcpConnectionOpened();
+                        resp1.TcpConnectionOpened();
+                        ep.LoadBalancing = LoadBalancingMode.LeastConnections;
+                        List<OriginServer> order = TcpOriginSelector.Candidates(ep, s.Origins, DateTime.UtcNow);
+                        Check.Equal("resp@10.0.0.2,resp@10.0.0.1", String.Join(",", order.Select(o => o.Identifier)), "connections are counted per instance");
+                        Check.Equal(0L, resp.TcpConnections, "the parent holds no connections itself");
+                        Check.Equal(2L, OriginServerHealthStatus.FromOrigin(resp).TcpConnections, "the health API sums its instances");
+
+                        rest1.ApplyDrain(true, null);
+                        Check.Equal("resp@10.0.0.2", String.Join(",", TcpOriginSelector.Candidates(ep, s.Origins, DateTime.UtcNow).Select(o => o.Identifier)), "draining a REST instance drains the RESP instance on the same node");
                     }
                 }),
 
@@ -500,6 +617,17 @@ namespace Test.Shared
             return rows;
         }
 
+        private static int CountPicks(ApiEndpoint endpoint, List<OriginServer> origins, string identifier, Random rng, DateTime nowUtc, int picks)
+        {
+            int count = 0;
+            for (int n = 0; n < picks; n++)
+            {
+                OriginSelection selection = OriginSelector.SelectOrigin(endpoint, origins, Facts("10.8." + (n / 250) + "." + (n % 250)), null, null, rng, nowUtc);
+                if (selection.Origin != null && selection.Origin.Identifier == identifier) count++;
+            }
+            return count;
+        }
+
         private static TestCaseDescriptor Case(string caseId, string displayName, Func<Task> body)
         {
             return new TestCaseDescriptor(
@@ -574,6 +702,7 @@ namespace Test.Shared
         private sealed class TestResolver : IOriginAddressResolver
         {
             private readonly ConcurrentDictionary<string, List<IPAddress>> _ByHost = new ConcurrentDictionary<string, List<IPAddress>>(StringComparer.OrdinalIgnoreCase);
+            private readonly ConcurrentDictionary<string, int> _Calls = new ConcurrentDictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             private volatile List<IPAddress> _Default;
 
             public TestResolver(params string[] addresses)
@@ -593,8 +722,14 @@ namespace Test.Shared
                 _ByHost[hostname] = addresses.Select(IPAddress.Parse).ToList();
             }
 
+            public int Calls(string hostname)
+            {
+                return _Calls.TryGetValue(hostname, out int calls) ? calls : 0;
+            }
+
             public Task<IReadOnlyList<IPAddress>> ResolveAsync(string hostname, CancellationToken token)
             {
+                _Calls.AddOrUpdate(hostname, 1, (key, calls) => calls + 1);
                 if (Fail) throw new SocketException((int)SocketError.HostNotFound);
                 List<IPAddress> answer = _ByHost.TryGetValue(hostname, out List<IPAddress>? mapped) ? mapped : _Default;
                 return Task.FromResult<IReadOnlyList<IPAddress>>(answer.ToList());

@@ -1593,7 +1593,10 @@
     "firstCheckTip": "最初に記録されたヘルスチェックが実行された日時です。",
     "lastCheckTip": "直近のヘルスチェックが実行された日時です。",
     "lastHealthyTip": "オリジンが最後に正常とマークされた日時です。",
-    "lastUnhealthyTip": "オリジンが最後に異常とマークされた日時です。"
+    "lastUnhealthyTip": "オリジンが最後に異常とマークされた日時です。",
+    "instances": "インスタンス ({{count}})",
+    "instancesTip": "オリジンのホスト名が解決されるアドレスごとに 1 つのインスタンスです (Connection.ExpandAddresses)。各インスタンスは独自のヘルスチェック、排除、ドレイン状態、接続を持ちます。DNS から消えたアドレスはドレインされ、その後削除されます。",
+    "instancesEmpty": "まだアドレスが解決されていません。"
   },
   "status": {
     "healthy": "正常",

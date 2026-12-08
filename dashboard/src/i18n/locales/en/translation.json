@@ -1593,7 +1593,10 @@
     "firstCheckTip": "When the first recorded health check ran.",
     "lastCheckTip": "When the most recent health check ran.",
     "lastHealthyTip": "The last time the origin was marked healthy.",
-    "lastUnhealthyTip": "The last time the origin was marked unhealthy."
+    "lastUnhealthyTip": "The last time the origin was marked unhealthy.",
+    "instances": "Instances ({{count}})",
+    "instancesTip": "One instance per address the origin's hostname resolves to (Connection.ExpandAddresses). Each has its own health checks, ejection, drain state, and connections; an address that leaves DNS drains, then disappears.",
+    "instancesEmpty": "No addresses resolved yet."
   },
   "status": {
     "healthy": "Healthy",
