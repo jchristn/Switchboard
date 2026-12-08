@@ -9,6 +9,10 @@ import {
   issueMessage,
   issuesByField,
   issueSummaries,
+  listenerIds,
+  listenerRenames,
+  keepAliveOn,
+  newHttpListener,
 } from './listeners';
 
 const t = i18n.getFixedT('en');
@@ -105,5 +109,40 @@ describe('listener issues for the form', () => {
       'HTTP listener 2: An ID is required.',
       'HTTP listener 2: *:8000 is already used by listener rest.',
     ]);
+  });
+});
+
+describe('listener renames and keep-alive', () => {
+  it('records the loaded IDs and finds the changed ones, ignoring new and unchanged listeners', () => {
+    const loaded = { http: [http('rest', '*', 8000), http('s3', '*', 8001)], tcp: [tcp('resp', '0.0.0.0', 6379)] };
+    const ids = listenerIds(loaded);
+    expect(ids).toEqual({ http: ['rest', 's3'], tcp: ['resp'] });
+    const edited = {
+      http: [http(' api ', '*', 8000), http('s3', '*', 8001), http('new', '*', 8002)],
+      tcp: [tcp('redis', '0.0.0.0', 6379)],
+    };
+    const withNew = { http: [...ids.http, ''], tcp: ids.tcp };
+    expect(listenerRenames(edited, withNew)).toEqual([
+      { from: 'rest', to: 'api' },
+      { from: 'resp', to: 'redis' },
+    ]);
+    expect(listenerRenames(loaded, ids)).toEqual([]);
+    expect(listenerRenames({ http: [http('', '*', 8000)], tcp: [] }, { http: ['rest'], tcp: [] })).toEqual([]);
+  });
+
+  it('lets a renamed listener keep its stored certificate password', () => {
+    const original = { http: [http('tls', '*', 8443, { enable: true, pfxCertificatePassword: SECRET_MASK })], tcp: [] };
+    const renamed = { http: [http('edge', '*', 8443, { enable: true, pfxCertificatePassword: SECRET_MASK })], tcp: [] };
+    expect(codes(validateListeners(renamed, mgmt, original))).toEqual([
+      `${CODES.PASSWORD_UNKNOWN}@Listeners.Http[0].Ssl.PfxCertificatePassword`,
+    ]);
+    expect(validateListeners(renamed, mgmt, original, listenerIds(original))).toEqual([]);
+  });
+
+  it('treats keep-alive as on unless IO.EnableKeepAlive is false, and adds listeners with it on', () => {
+    expect(keepAliveOn({})).toBe(true);
+    expect(keepAliveOn({ io: { enableKeepAlive: true } })).toBe(true);
+    expect(keepAliveOn({ io: { enableKeepAlive: false } })).toBe(false);
+    expect(newHttpListener().io).toEqual({ enableKeepAlive: true });
   });
 });

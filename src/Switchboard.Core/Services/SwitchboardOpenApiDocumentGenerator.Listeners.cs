@@ -50,6 +50,15 @@ namespace Switchboard.Core.Services
                 ["Source"] = Prop("string", "Where the listener is defined; always SettingsFile in v7.0 (restart required to change).")
             });
 
+            schemas["ListenerReferences"] = Obj(new Dictionary<string, object>
+            {
+                ["ListenerId"] = Prop("string", "The listener identifier."),
+                ["Endpoints"] = IdentifierList("Database HTTP endpoints whose Listeners list names the listener, in identifier order. A rename updates them. Endpoints with an empty Listeners list name no listener and are not listed."),
+                ["TcpEndpoints"] = IdentifierList("Database TCP endpoints whose Listener is the listener, in identifier order. A rename updates them."),
+                ["SettingsFileEndpoints"] = IdentifierList("Settings-file HTTP endpoints that name the listener. While any is listed, a rename is refused with 409 ListenerRenameSettingsFileReference."),
+                ["SettingsFileTcpEndpoints"] = IdentifierList("Settings-file TCP endpoints that name the listener. While any is listed, a rename is refused with 409 ListenerRenameSettingsFileReference.")
+            });
+
             schemas["InstanceStatus"] = Obj(new Dictionary<string, object>
             {
                 ["State"] = new Dictionary<string, object>
@@ -62,6 +71,16 @@ namespace Switchboard.Core.Services
                 ["Drained"] = Prop("boolean", "True when drained through POST /instance/drain. Traffic is still served."),
                 ["ChangedUtc"] = Prop("string", "When the state last changed (UTC).", format: "date-time")
             });
+        }
+
+        private static Dictionary<string, object> IdentifierList(string description)
+        {
+            return new Dictionary<string, object>
+            {
+                ["type"] = "array",
+                ["items"] = new Dictionary<string, object> { ["type"] = "string" },
+                ["description"] = description
+            };
         }
 
         private void AddListenerPaths(Dictionary<string, object> paths, string basePath)
@@ -105,6 +124,25 @@ namespace Switchboard.Core.Services
                 }
             };
             paths[basePath + "/listeners/{id}"] = new Dictionary<string, object> { ["get"] = getListener };
+
+            Dictionary<string, object> getReferences = Operation(
+                "Listeners",
+                "Stored references to a listener",
+                "The endpoints and TCP endpoints that name the listener: what renaming it changes, and the settings-file ones that block a rename. "
+                    + "A rename is sent with PUT /settings: the new Listeners plus ListenerRenames, a list of { From, To }. The references change in one "
+                    + "transaction with the settings change, and the response lists them in listenerRenames.",
+                secured: true,
+                requestSchema: null,
+                successCode: "200",
+                successDescription: "The references",
+                successSchema: "ListenerReferences",
+                errors: new Dictionary<string, string>
+                {
+                    ["401"] = "Unauthorized",
+                    ["404"] = "Listener not found"
+                });
+            getReferences["parameters"] = getListener["parameters"];
+            paths[basePath + "/listeners/{id}/references"] = new Dictionary<string, object> { ["get"] = getReferences };
 
             paths[basePath + "/instance"] = new Dictionary<string, object>
             {
