@@ -42,7 +42,7 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 | M1 | Management API on its own listener | | | Done (2026-12-07, bf4ae74) |
 | L1 | Listener settings model and validation | E1 | M1 | Done (2026-12-07, bf4ae74) |
 | L2 | One web server per HTTP listener | E1 | L1 | Done (2026-12-07, bf4ae74) |
-| L3 | Endpoints bound to listeners | E1 | L2 | Done (2026-12-07, bf4ae74) |
+| L3 | Endpoints bound to listeners | E1 | L2 | Done (2026-12-07, bf4ae74); L3.6 open |
 | L4 | Listeners in the API, dashboard, and telemetry | E1 | L3 | Done (2026-12-07, 1dc84f4); L4.4b open |
 | O1 | Origin `Type` | E2 | | Done (2026-12-07, 45163c0) |
 | O2 | Shared health and drain state (`HealthFrom`) | E2, E6 | O1 | Done (2026-12-07, 45163c0) |
@@ -67,6 +67,7 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 | P1 | PROXY protocol v2 to origins | E5 | T3 | In progress: TCP part done (P1.1, P1.3, P1.4); P1.2 waits on Q10; P1.5 PepperX |
 | R6 | High availability guide for Switchboard itself | E13 | | In progress: R6.5 (G1 done; remaining after S1/O3 review) |
 | U1 | Dashboard data table compliance | | | Done (2026-12-07); U1.5 open |
+| K1 | Defaults from benchmark round 0 | E1, E6 | B1 | Not started |
 | B1 | Networking benchmarks | E1, E2 | L2, T3 | In progress: HTTP round 0 done (1ce33a3); TCP scenarios open |
 | R4 | Simulated user testing | | R1, R2 | Not started |
 | R5 | Version and artifacts | | all | Not started |
@@ -103,6 +104,10 @@ Decisions already made. Change one only by recording the new decision, its date,
 | D20 | Q8: when the shared store is unreachable, shared rate limits fall back to per-instance limits by default (`RateLimit.OnStoreFailure`: `LocalFallback`, or `FailOpen`), with a metric and a warning. | 2026-12-07 |
 | D21 | Q7: PepperX MCP Streamable HTTP sessions live only in the issuing node's memory (Voltaic 2.4.1 `McpHttpServer._Sessions`, no shared store in Memory or Durable mode). A request with the session ID on another node gets 404 `SessionNotFound` for POST, GET (SSE), and DELETE alike. Affinity by `MCP-Session-Id` is needed for correctness, not only for streaming, so A1 is high priority. Sessions end after 300 s idle or on node restart. Stateless `2026-07-28` requests and MCP over TCP need no affinity. | 2026-12-07 |
 | D22 | Q6: learned affinity is kept in the shared state store (S1). Without one, it is kept in memory per instance, which is correct for a single Switchboard instance; `/config/validate` warns when learned affinity is used with the `Memory` store. | 2026-12-07 |
+| D23 | Q4: a draining origin keeps receiving requests already pinned to it by affinity (cookie, header, or learned `MCP-Session-Id`) until the drain timeout, so MCP sessions held in a node's memory (D21) survive a rolling restart. No new affinity entry ever points at a draining origin. When the drain timeout passes, the remaining pins move to another origin. | 2026-12-07 |
+| D24 | Q11: `IO.EnableKeepAlive` defaults to true on HTTP listeners in v7 and stays configurable per listener (`Listeners.Http[].IO.EnableKeepAlive`). Setting it to false restores the v6 behavior (`Connection: close` after each response). Draining and shutdown close idle keep-alive connections. Listed as a behavior change in `V6_TO_V7_MIGRATION.md`. | 2026-12-07 |
+| D25 | Q12: an origin under passive ejection returns early once its active health check passes the healthy threshold of consecutive checks. Only origins with an active health check return early. An origin ejected again soon after returning has its ejection window doubled each time, up to a cap. | 2026-12-07 |
+| D26 | L3.6: settings-file endpoints stay the source of truth. The management API refuses to change or delete them with 409 and the message "The specified endpoint is hard-coded in the system's configuration file and cannot be edited via the API." (it never names the file). The dashboard shows them read-only with a badge. | 2026-12-07 |
 | D16 | PepperX additions accepted into v7: keep the client's `Host` (H1), request history volume controls (H2), PROXY protocol v2 (P1), origin labels in telemetry (O4), and a high availability guide for Switchboard itself (R6). | 2026-12-07 |
 
 ## Open questions
@@ -114,15 +119,15 @@ Each question records who answered it, when, and the answer, then moves to [Deci
 | Q1 | Is the gateway OpenAPI document (`OpenApi` section) served on the management listener only, or on chosen gateway listeners too? | L3 || Decided 2026-12-07, see D17. |
 | Q2 | Does the HTTP-01 challenge responder for ACME run on every HTTP listener, or only on a listener bound to port 80? | L2 || Decided 2026-12-07, see D18. |
 | Q3 | Are TCP connections recorded anywhere besides metrics and logs (a connection history table, like request history)? | T5 || Decided 2026-12-07: metrics and logs only in v7.0 (T5 log). |
-| Q4 | Does a draining HTTP origin still receive requests pinned to it by affinity until the drain timeout? | O3 | |
+| Q4 | Does a draining HTTP origin still receive requests pinned to it by affinity until the drain timeout? | O3 | Decided 2026-12-07, see D23. |
 | Q5 | Does the default for an endpoint's `Listeners` stay "every HTTP listener", or does an endpoint with no listeners serve nothing? | L3 || Decided 2026-12-07, see D19. |
 | Q6 | Which store holds learned affinity when no shared store is configured: memory (per instance) or the database? | A1 || Decided 2026-12-07, see D22. |
 | Q7 | Are PepperX's MCP Streamable HTTP sessions held in node memory? (PepperX `HA_PLAN.md` §6.) The answer sets the priority of A1. | A1 || Decided 2026-12-07, see D21. |
 | Q8 | When the shared store is unreachable, do distributed rate limits fail open, or fall back to per-instance limits? | S2 || Decided 2026-12-07, see D20. |
 | Q9 | Should settings-file endpoints be written to the database? (PepperX `HA_PLAN.md` §6.) Matters once several Switchboard instances with different listeners share a database. | L3 | They are already synced (maintainer, 2026-12-07). See D15. |
 | Q10 | PROXY protocol on HTTP origins: a pooled origin connection carries requests from many clients, but a PROXY header names one client per connection. Use one connection pool per client address, disable pooling for such origins, or support TCP origins only? | P1 | |
-| Q11 | Should `IO.EnableKeepAlive` default to true in v7 (a behavior change for clients, 3x throughput and no port exhaustion under load)? | Lead | |
-| Q12 | Should passing health checks end a passive ejection early, so a restarted origin returns in seconds rather than after the 30 s window? | Lead | |
+| Q11 | Should `IO.EnableKeepAlive` default to true in v7 (a behavior change for clients, 3x throughput and no port exhaustion under load)? | Lead | Decided 2026-12-07, see D24. |
+| Q12 | Should passing health checks end a passive ejection early, so a restarted origin returns in seconds rather than after the 30 s window? | Lead | Decided 2026-12-07, see D25. |
 
 ## Target configuration
 
@@ -486,6 +491,10 @@ Status: Done · Depends on: L2
 - [x] L3.5 Integration tests: the same path on two listeners reaches different origins; an endpoint bound to
       `s3` does not answer on `rest`; an empty list follows the Q5 decision; host routing still works within a
       listener.
+- [ ] L3.6 Apply D26: the management API refuses to update or delete a settings-file endpoint with 409 and the
+      message "The specified endpoint is hard-coded in the system's configuration file and cannot be edited via
+      the API."; the endpoint read model says where it came from; the dashboard shows such endpoints read-only
+      with a badge. Tests for the API refusal and the message text.
 
 Acceptance criteria: the PepperX endpoints in [Target configuration](#target-configuration) route by port with
 no path rules.
@@ -594,7 +603,7 @@ Status: In progress · Depends on: O2
       `POST /_sb/v1.0/origins/{id}/drain` and `POST /_sb/v1.0/origins/{id}/undrain`. Instances sharing a
       database pick up the state on their next configuration reload.
 - [ ] O3.2 A draining origin gets no new HTTP requests and no new TCP connections. Requests in flight finish.
-      Followers (O2) drain with their source. Resolve Q4 for affinity-pinned requests.
+      Followers (O2) drain with their source. Affinity-pinned requests follow D23.
 - [ ] O3.3 `GET /_sb/v1.0/origins/{id}/drain` returns the drain state, the requests in flight, and the open TCP
       connections, so a script can wait until the origin is idle before restarting it.
 - [ ] O3.4 Dashboard: drain and undrain actions with a confirmation dialog, and a draining badge in the origin
@@ -1017,6 +1026,32 @@ Log:
   (Playwright, build plus preview with mocked API) saves 114 screenshots to `dashboard/qa/` (gitignored); it found
   and fixed the 390 px top bar overflow, an unnamed Columns button on phones, and an off-screen row menu.
   Mappings have no update route, so weight and priority change by detach and re-attach.
+
+### K1. Defaults from benchmark round 0
+
+Status: Not started · Depends on: B1 (round 0)
+
+B1 round 0 found that the shipped defaults cost throughput and slow failback. Decisions D24 and D25.
+
+- [ ] K1.1 `IO.EnableKeepAlive` defaults to true on every HTTP listener (and on the management listener), and
+      stays configurable per listener. A settings file that sets it keeps its value.
+- [ ] K1.2 Draining (G1, O3) and shutdown close idle keep-alive connections, and a connection that was open
+      before a drain does not keep a draining instance from stopping.
+- [ ] K1.3 Early return from passive ejection: once the active health check passes the healthy threshold, the
+      origin returns (through slow start when configured). Only origins with an active health check. A repeat
+      ejection within a window doubles the ejection time each time, up to a cap; the settings names and defaults
+      are recorded in the log.
+- [ ] K1.4 Telemetry and logs: an early return and a backoff are logged, and counted in a metric.
+- [ ] K1.5 Tests: keep-alive reuse and the `false` opt-out (`Connection: close`); idle connections closed on
+      drain and shutdown; early return after the threshold; no early return without an active check; backoff
+      doubling and its cap.
+- [ ] K1.6 `V6_TO_V7_MIGRATION.md` lists the keep-alive default as a behavior change, with `false` as the way
+      back to v6 behavior; `LOAD_BALANCING.md` describes early return and backoff.
+
+Acceptance criteria: a B1 rerun with default settings shows no client port exhaustion, and a restarted origin
+returns within a few health check intervals.
+
+Log:
 
 ## Phase 6: Release
 
