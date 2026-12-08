@@ -83,7 +83,16 @@ namespace Test.Benchmark.Sut
         /// <returns>True when the stack is complete.</returns>
         public async Task<bool> StartAsync(BenchmarkContext context, HttpClient client, bool withServer, CancellationToken token)
         {
-            await Stubs.StartAsync(token).ConfigureAwait(false);
+            try
+            {
+                await Stubs.StartAsync(token).ConfigureAwait(false);
+            }
+            catch (IOException e)
+            {
+                IncompleteReason = "A stub origin could not bind its port in the block from " + Options.PortBase
+                    + " (is another run, or a leftover Switchboard.Server, still holding it?): " + e.Message;
+                return false;
+            }
             if (!withServer) return true;
 
             Server = new ServerProcess(Options.ServerAssembly, Path.Combine(context.RunDirectory, "server"));
