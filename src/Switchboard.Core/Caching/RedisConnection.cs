@@ -62,6 +62,7 @@ namespace Switchboard.Core.Caching
 
         #region Private-Members
 
+        private readonly string _ServerName;
         private readonly string _Header;
         private readonly string _FailureSuffix;
         private readonly LoggingModule? _Logging;
@@ -78,7 +79,8 @@ namespace Switchboard.Core.Caching
         #region Constructors-and-Factories
 
         /// <summary>
-        /// Instantiate. Does not connect; the first call to <see cref="DatabaseAsync(CancellationToken)"/> does.
+        /// Instantiate a connection to a Redis server. Does not connect; the first call to
+        /// <see cref="DatabaseAsync(CancellationToken)"/> does.
         /// </summary>
         /// <param name="endpoint">Server address as <c>host:port</c>, optionally followed by StackExchange.Redis options separated by commas. Cannot be null or empty.</param>
         /// <param name="password">Password (<c>AUTH</c>); null or empty for none.</param>
@@ -91,11 +93,31 @@ namespace Switchboard.Core.Caching
         /// <exception cref="ArgumentException">Thrown when the endpoint cannot be parsed or names no server.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when database is negative or timeoutMs is less than 1.</exception>
         public RedisConnection(string endpoint, string? password, int database, int timeoutMs, string? logHeader, string? failureSuffix, LoggingModule? logging)
+            : this(endpoint, password, database, timeoutMs, "Redis", logHeader, failureSuffix, logging)
+        {
+        }
+
+        /// <summary>
+        /// Instantiate. Does not connect; the first call to <see cref="DatabaseAsync(CancellationToken)"/> does.
+        /// </summary>
+        /// <param name="endpoint">Server address as <c>host:port</c>, optionally followed by StackExchange.Redis options separated by commas. Cannot be null or empty.</param>
+        /// <param name="password">Password (<c>AUTH</c>); null or empty for none.</param>
+        /// <param name="database">Database number, 0 or more.</param>
+        /// <param name="timeoutMs">Timeout, in milliseconds, for connecting and for each command; at least 1.</param>
+        /// <param name="serverName">What the server is, for log lines, for example <c>Redis</c> or <c>PepperX</c>. Null or empty means <c>Redis</c>.</param>
+        /// <param name="logHeader">Prefix for log lines, for example <c>[RedisResponseCacheStore] </c>. Null for none.</param>
+        /// <param name="failureSuffix">Text appended to each failure log line, saying what happens meanwhile. Null for none.</param>
+        /// <param name="logging">Logging module; may be null.</param>
+        /// <exception cref="ArgumentNullException">Thrown when endpoint is null.</exception>
+        /// <exception cref="ArgumentException">Thrown when the endpoint cannot be parsed or names no server.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when database is negative or timeoutMs is less than 1.</exception>
+        public RedisConnection(string endpoint, string? password, int database, int timeoutMs, string? serverName, string? logHeader, string? failureSuffix, LoggingModule? logging)
         {
             ArgumentNullException.ThrowIfNull(endpoint);
             if (database < 0) throw new ArgumentOutOfRangeException(nameof(database));
             if (timeoutMs < 1) throw new ArgumentOutOfRangeException(nameof(timeoutMs));
 
+            _ServerName = String.IsNullOrEmpty(serverName) ? "Redis" : serverName;
             _Header = logHeader ?? "";
             _FailureSuffix = failureSuffix ?? "";
             _Logging = logging;
@@ -147,7 +169,7 @@ namespace Switchboard.Core.Caching
                     // AbortOnConnectFail is off: the multiplexer comes back even when the server is down, and keeps
                     // reconnecting; commands fail fast meanwhile.
                     _Multiplexer = await ConnectionMultiplexer.ConnectAsync(_Options).ConfigureAwait(false);
-                    if (_Multiplexer.IsConnected) _Logging?.Info(_Header + "connected to " + _EndpointText);
+                    if (_Multiplexer.IsConnected) _Logging?.Info(_Header + "connected to " + _ServerName + " at " + _EndpointText);
                     else LogFailure("not connected yet; retrying in the background");
                 }
                 return _Multiplexer.GetDatabase(_Database);
@@ -168,7 +190,7 @@ namespace Switchboard.Core.Caching
             long last = Interlocked.Read(ref _LastFailureLogTicks);
             if (now - last < TimeSpan.TicksPerMinute) return;
             if (Interlocked.CompareExchange(ref _LastFailureLogTicks, now, last) != last) return;
-            _Logging?.Warn(_Header + "Redis at " + _EndpointText + ": " + (message ?? "") + _FailureSuffix);
+            _Logging?.Warn(_Header + _ServerName + " at " + _EndpointText + ": " + (message ?? "") + _FailureSuffix);
         }
 
         /// <summary>

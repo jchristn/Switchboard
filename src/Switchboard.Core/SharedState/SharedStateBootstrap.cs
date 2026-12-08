@@ -10,8 +10,8 @@ namespace Switchboard.Core.SharedState
     /// <summary>
     /// Startup wiring for the shared state store: creates it from <see cref="SwitchboardSettings.SharedState"/>, hands
     /// it to the gateway's shared rate limiter and learned affinity, registers it for <c>switchboard_shared_state_up</c>,
-    /// opens a remote store's connection in the background, and warns about endpoints that rely on shared state while
-    /// the store shares nothing. Thread-safe.
+    /// opens a remote store's connection in the background, and warns about store settings the server cannot honor and
+    /// about endpoints that rely on shared state while the store shares nothing. Thread-safe.
     /// </summary>
     public static class SharedStateBootstrap
     {
@@ -37,6 +37,8 @@ namespace Switchboard.Core.SharedState
             gateway.SharedRateLimiter = new SharedRateLimiter(store, gateway.RateLimiter, logging);
             gateway.LearnedAffinity = new LearnedAffinityService(store, logging);
             logging?.Info("[SwitchboardDaemon] shared state store: " + store.Name);
+            foreach (string warning in SharedStateValidator.StoreWarnings(settings.SharedState))
+                logging?.Warn("[SwitchboardDaemon] " + warning);
 
             // Connect now rather than on the first request, so the health gauge is meaningful from the start.
             if (store.IsShared) _ = store.PingAsync();

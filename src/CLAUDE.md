@@ -322,9 +322,11 @@ or `Redis`; PepperX is reached over RESP), created once at startup by `SharedSta
   unavailable origin deletes the entry), `LearnAsync` in `ProxyRequest` before the response headers are set,
   `ForgetAsync` after a proxied `DELETE`. Store failures are misses.
 - `SharedStateValidator`: `/config/validate` warning `SharedStateNotShared` (and a startup warning) for shared
-  limits or learned affinity on the `Memory` store.
+  limits or learned affinity on the `Memory` store; `StoreWarnings` (startup only) for a PepperX `Password`, which
+  PepperX does not check (it has no authentication and no TLS on RESP).
 - Tests: `V7SharedStateSuites` (`.cs` unit, `.Integration.cs`, `.Stores.cs` live against Docker through
-  `CacheStoreFixture`), `Harness/FaultySharedStateStore`.
+  `CacheStoreFixture`, and `V7Int_SharedStatePepperX` against a running PepperX named by
+  `SWITCHBOARD_TEST_PEPPERX=host:port`, skipped when unset), `Harness/FaultySharedStateStore`.
 
 ### Automatic TLS (`Switchboard.Core/Acme`, namespace `Switchboard.Core.Acme`)
 
