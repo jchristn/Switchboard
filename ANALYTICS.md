@@ -203,17 +203,36 @@ Connection setup is measured separately from request timings, once per new conne
 |---|---|---|---|
 | `clientTls` | Client connection accepted | TLS handshake complete | instance, listener, `tlsVersion`, `cipherSuite` |
 | `clientFirstRequest` | Client connection accepted | First request headers parsed | instance, listener, clientHttpVersion |
-| `originPoolWait` | Request ready to send | An origin connection is available | instance, origin, originProtocol |
+| `originPoolWait` | Request ready to send | An origin connection is available (per request) | instance, origin, originProtocol |
 | `originDns` | Lookup started | Address returned (0 for a literal address or a cached answer) | instance, origin |
 | `originConnect` | Connect started | Socket connected | instance, origin |
 | `originTls` | Socket connected | TLS handshake complete | instance, origin, originProtocol |
 | `tcpOriginConnect` | TCP client connection accepted | Origin connected and the PROXY v2 header sent | instance, listener, tcpEndpoint, origin, protocol |
 
-Origin connection phases come from the `SocketsHttpHandler` `ConnectCallback` for HTTP/1.1 and HTTP/2 origins.
-HTTP/3 opens QUIC connections with no callback, so for HTTP/3 origins only `originPoolWait` is measured;
-`originDns`, `originConnect`, and `originTls` leave those connections out and the API says so with
-`SetupMeasured: false`. New and reused origin connections are counted in `OriginConnectionsNew` and
-`OriginConnectionsReused`.
+How each kind is measured:
+
+- `originDns`, `originConnect`, `originTls`: Switchboard opens every HTTP/1.1 and HTTP/2 origin connection itself,
+  in the `SocketsHttpHandler` `ConnectCallback`: it resolves the name, connects, and for an https origin makes the
+  TLS connection with the options, server name, and ALPN protocols the handler would use, timing each phase. The
+  handler uses the returned TLS stream as is, so there is one handshake per connection, recorded once, under the
+  protocol ALPN negotiated (`Http11` or `Http2`). A connection through an HTTP proxy is left to the handler and its
+  TLS handshake is not timed. HTTP/3 opens QUIC connections with no callback, so `originDns`, `originConnect`, and
+  `originTls` leave those connections out and the API says so with `SetupMeasured: false`.
+- `originPoolWait` is recorded once per proxied request, not per connection: the wait for a `MaxParallelRequests`
+  slot plus the time the request waited in the handler's queue for a connection. The queue time is .NET's
+  `http.client.request.time_in_queue` (meter `System.Net.Http`), read in process with a `MeterListener` and
+  attributed to the request it was measured on. A request that finds an idle pooled connection does not wait (0); a
+  request that waits while a new connection opens includes that connection's DNS, connect, and TLS time, so pool
+  wait is not added to the other setup kinds.
+- New and reused origin connections are counted in `OriginConnectionsNew` and `OriginConnectionsReused`.
+- `clientTls` and `clientFirstRequest` are **not recorded yet**. Both are measured from the moment the client
+  connection is accepted, and the web server (Watson 8.0.1) exposes neither that moment nor a TLS handshake hook:
+  its `ConnectionReceived` event fires after the TLS handshake, and its connection identifier does not match the
+  request's. .NET has no TLS handshake metric to fall back on (there is no `System.Net.Security` meter), and the
+  `System.Net.Security` event source cannot tell one listener's handshakes from another's. Rather than record a
+  wrong start time, these kinds return no data (`Latency.Count` 0) until the web server reports accept and
+  handshake times.
+- `tcpOriginConnect`: the TCP proxy's own dial, timed in the proxy.
 
 ### Latency kinds
 
@@ -225,8 +244,8 @@ HTTP/3 opens QUIC connections with no callback, so for HTTP/3 origins only `orig
 | `ttfb` | `Ttfb` | Start to first byte | Every protocol (TCP: accept to origin connected) |
 | `origin` | `Origin` | Origin time | HTTP, gRPC, SSE, WebSocket, TCP |
 | `overhead` | `Overhead` | Gateway overhead | HTTP and gRPC requests that reached an origin |
-| `clientTls` | `ClientTls` | See [Connection setup](#connection-setup) | HTTP listeners with TLS |
-| `clientFirstRequest` | `ClientFirstRequest` | | HTTP listeners |
+| `clientTls` | `ClientTls` | See [Connection setup](#connection-setup) | HTTP listeners with TLS (not recorded yet) |
+| `clientFirstRequest` | `ClientFirstRequest` | | HTTP listeners (not recorded yet) |
 | `originPoolWait` | `OriginPoolWait` | | HTTP origins |
 | `originDns` | `OriginDns` | | HTTP origins (not HTTP/3) |
 | `originConnect` | `OriginConnect` | | HTTP origins (not HTTP/3) |
@@ -1679,6 +1698,9 @@ is above zero, `MaxSeries` was reached and new series went to `(other)`; raise i
 
 **`SetupMeasured: false`.** Some origins use HTTP/3, whose DNS, connect, and TLS phases cannot be measured. The
 pool wait is still measured.
+
+**`clientTls` and `clientFirstRequest` are empty.** They are not recorded yet; see
+[Connection setup](#connection-setup).
 
 **The TCP Sessions tab and the TCP charts disagree.** The tab reads session rows, which follow the TCP history
 policy's sampling; the charts read the rollups, which count every connection.

@@ -2792,8 +2792,9 @@
         }
 
         /// <summary>
-        /// Note an origin's response headers for the analytics record, and record the origin pool wait and whether the
-        /// request opened a new origin connection.
+        /// Note an origin's response headers for the analytics record, and record the origin pool wait (the
+        /// <c>MaxParallelRequests</c> wait plus the handler's connection queue time) and whether the request opened a
+        /// new origin connection.
         /// </summary>
         private void NoteOriginResponse(RequestFacts facts, OriginServer origin, HttpResponseMessage resp, long sentTicks, long poolWaitTicks)
         {
@@ -2822,7 +2823,7 @@
                     : nameof(Switchboard.Core.Models.Analytics.ClientHttpVersionEnum.Http11);
             recorder.RecordSetup(
                 new Switchboard.Core.Analytics.AnalyticsSetupKey(Switchboard.Core.Models.Analytics.LatencyKindEnum.OriginPoolWait, null, null, originId, versionName, null, null),
-                Switchboard.Core.Analytics.AnalyticsRecorder.TicksToMicroseconds(poolWaitTicks));
+                Switchboard.Core.Analytics.AnalyticsRecorder.TicksToMicroseconds(poolWaitTicks) + facts.AnalyticsMarks.OriginQueueMicros);
             if (version == Switchboard.Core.Models.Analytics.ClientHttpVersionEnum.Http3)
             {
                 // QUIC connections open without a ConnectCallback, so their setup cannot be measured.
@@ -3412,9 +3413,23 @@
                         _Logging.Debug(_Header + "request transfer encoding: " + ctx.Request.Headers.Get("Transfer-Encoding") + ", chunked: " + ctx.Request.ChunkedTransfer + ", origin version " + requestVersion + " (" + versionPolicy + ")");
 
                         long originSentTicks = Stopwatch.GetTimestamp();
+                        // Name the request for the handler's queue time (OriginQueueTimeListener), added to the pool wait.
+                        bool timeQueue = facts != null && !refreshOnly && _Analytics != null && _Analytics.Enabled;
+                        if (timeQueue)
+                        {
+                            facts.AnalyticsMarks.OriginQueueMicros = 0;
+                            Switchboard.Core.Analytics.OriginQueueTimeListener.Request.Value = facts;
+                        }
                         try
                         {
-                            resp = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, sendToken).ConfigureAwait(false);
+                            try
+                            {
+                                resp = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, sendToken).ConfigureAwait(false);
+                            }
+                            finally
+                            {
+                                if (timeQueue) Switchboard.Core.Analytics.OriginQueueTimeListener.Request.Value = null;
+                            }
                             lock (timerLock) headersArrived = true;
                             if (facts != null && !refreshOnly) NoteOriginResponse(facts, origin, resp, originSentTicks, poolWaitTicks);
                         }
