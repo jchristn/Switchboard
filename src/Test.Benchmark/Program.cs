@@ -7,6 +7,7 @@ namespace Test.Benchmark
     using System.Threading;
     using System.Threading.Tasks;
     using Test.Benchmark.Runners;
+    using Test.Benchmark.Sut;
 
     /// <summary>
     /// Entry point: command dispatch and exit codes.
@@ -47,8 +48,10 @@ namespace Test.Benchmark
                 return arguments.Command == "help" ? ExitCodes.Success : ExitCodes.Usage;
             }
 
+            using (HostSuspendMonitor host = new HostSuspendMonitor())
             using (CancellationTokenSource cts = new CancellationTokenSource())
             {
+                host.Start();
                 ConsoleCancelEventHandler onCancel = (object? sender, ConsoleCancelEventArgs e) =>
                 {
                     e.Cancel = true;
@@ -57,7 +60,7 @@ namespace Test.Benchmark
                 Console.CancelKeyPress += onCancel;
                 try
                 {
-                    BenchmarkContext context = new BenchmarkContext(arguments, cts.Token);
+                    BenchmarkContext context = new BenchmarkContext(arguments, cts.Token, host);
                     return await runner.RunAsync(context).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) when (cts.IsCancellationRequested)

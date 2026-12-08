@@ -89,7 +89,12 @@ the dataset name `multilistener-tcp`, so they never pair with HTTP reports in `c
 
 Every command exits 2 on bad usage (including an unknown option) and 130 on Ctrl+C. Exit 3 means the stack did not
 come up (a listener never answered `/_sb/ready`, or an origin was never reached through Switchboard); the report
-says so in a banner and its numbers are not comparable.
+says so in a banner and its numbers are not comparable. Exit 3 also means the host was suspended during the run:
+the harness keeps the machine from idle sleep while it runs (`caffeinate -i -s` on macOS, `SetThreadExecutionState`
+on Windows; nothing on Linux, and nothing stops a sleep you ask for, such as closing the lid on battery) and watches
+for a sleep (the wall clock moving more than 1 s past the monotonic clock) or a freeze (its watch thread not running
+for more than 3 s). A report spanning one is incomplete, names the window in UTC, and the harness prints it when it
+happens. On macOS, `pmset -g log | grep -E "Entering Sleep|Wake from|DarkWake from"` lists the machine's sleeps.
 
 ### Examples
 
@@ -99,6 +104,7 @@ $BENCH load --label round1 --concurrency 1,16,64 --rates 1000,5000,10000 --durat
 $BENCH load --label round1-keepalive --keepalive
 $BENCH load --label history-off --history false --modes closed --concurrency 64
 $BENCH load --label analytics-off --analytics false --keepalive --modes closed --concurrency 64 --direct false
+$BENCH load --protocol tcp --label sni-off --capture-sni false --modes closed --concurrency 64 --direct false --proxy-v2 false
 $BENCH connect --label round1 --connections 500 --hold 1000
 $BENCH failover --label round1 --keepalive
 $BENCH routing --protocol tcp --label round1
@@ -135,6 +141,7 @@ Options common to every command that starts the stack:
 | `--startup-timeout` | 60 | Seconds to wait for readiness and every origin |
 | `--tcp-listeners` | 2 | Plain TCP listeners with an endpoint (0 to 8); `resp-pp2` and `tcp-none` are added when above 0 |
 | `--tcp-drain-timeout` | 5000 | TCP endpoint `DrainTimeoutMs` (shipped default 30000) |
+| `--capture-sni` | true | TCP listener `CaptureSni` (shipped default true); `false` is the reference arm of the SNI capture cost |
 | `--scrub` | false | Replace the machine name in the report (for anything committed) |
 | `--environment-note` | none | Anything else running on the machine, recorded in the report |
 | `--repo-root` | found | Repository root, when it cannot be found from the executable |

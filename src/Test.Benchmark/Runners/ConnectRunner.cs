@@ -163,7 +163,7 @@ namespace Test.Benchmark.Runners
                         report.Notes.Add("Memory per held connection: server resident memory growth after opening the connections (each with one completed keep-alive request), divided by the connections still open. Indicative: the runtime's heap growth is not linear.");
                     }
                     await RunnerSupport.WriteAsync(context, report, scrub).ConfigureAwait(false);
-                    return report.Passed ? ExitCodes.Success : ExitCodes.Failure;
+                    return report.Incomplete ? ExitCodes.Incomplete : (report.Passed ? ExitCodes.Success : ExitCodes.Failure);
                 }
             }
         }

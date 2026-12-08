@@ -194,10 +194,33 @@ namespace Test.Benchmark.Runners
         public static async Task<string> WriteAsync(BenchmarkContext context, BenchReport report, bool scrub)
         {
             if (scrub) ProvenanceCollector.Scrub(report.Provenance);
+            MarkHostSuspensions(context, report);
             string path = await ReportWriter.WriteAsync(context, report, context.Token).ConfigureAwait(false);
             Console.WriteLine("Report: " + context.Relative(path) + " (and .md)");
             if (report.Incomplete) Console.Error.WriteLine("Incomplete run: " + report.IncompleteReason + ". These results are not comparable.");
             return path;
+        }
+
+        /// <summary>
+        /// Mark the report incomplete when the machine slept or the harness was frozen after the report started
+        /// (<see cref="HostSuspendMonitor"/>): latency and errors measured across such a window describe the
+        /// machine, not Switchboard (a sleeping server's health checks time out and its origins go unhealthy at wake).
+        /// </summary>
+        /// <param name="context">Context.</param>
+        /// <param name="report">Report.</param>
+        /// <exception cref="ArgumentNullException">Thrown when an argument is null.</exception>
+        public static void MarkHostSuspensions(BenchmarkContext context, BenchReport report)
+        {
+            ArgumentNullException.ThrowIfNull(context);
+            ArgumentNullException.ThrowIfNull(report);
+            List<HostSuspension> suspensions = context.Host.Since(report.Provenance.StartedUtc);
+            if (suspensions.Count == 0) return;
+
+            string windows = String.Join(", ", suspensions.Select(s => s.Describe()));
+            report.Notes.Add("Host suspended during the run: " + windows + ". The harness did not run in these windows, nor the server when the machine slept (pmset -g log on macOS shows sleeps).");
+            if (report.Incomplete) return;
+            report.Incomplete = true;
+            report.IncompleteReason = "the host was suspended during the run (" + windows + ")";
         }
 
         /// <summary>

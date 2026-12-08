@@ -80,7 +80,7 @@ namespace Test.Benchmark.Client
 
             foreach (TopologyTcpListener listener in topology.TcpListeners)
             {
-                doc.Listeners.Tcp.Add(new ServerTcpListener { Id = listener.Id, Port = listener.Port });
+                doc.Listeners.Tcp.Add(new ServerTcpListener { Id = listener.Id, Port = listener.Port, CaptureSni = options.CaptureSni });
                 if (!listener.HasEndpoint) continue;
 
                 TopologyGroup group = topology.TcpGroup(listener.GroupId);

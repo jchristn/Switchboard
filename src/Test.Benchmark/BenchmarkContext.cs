@@ -3,6 +3,7 @@ namespace Test.Benchmark
     using System;
     using System.IO;
     using System.Threading;
+    using Test.Benchmark.Sut;
 
     /// <summary>
     /// Shared state for one harness invocation: the parsed arguments, the repository paths, and the cancellation token
@@ -66,6 +67,11 @@ namespace Test.Benchmark
         /// </summary>
         public CancellationToken Token { get; }
 
+        /// <summary>
+        /// Watches for system sleep and process freezes during the run (and keeps the machine awake). Never null.
+        /// </summary>
+        public HostSuspendMonitor Host { get; }
+
         #endregion
 
         #region Constructors-and-Factories
@@ -75,12 +81,14 @@ namespace Test.Benchmark
         /// </summary>
         /// <param name="arguments">Parsed arguments.</param>
         /// <param name="token">Cancellation token raised by Ctrl+C.</param>
+        /// <param name="host">Host suspend monitor, already started; null for one that is never started (records nothing).</param>
         /// <exception cref="ArgumentNullException">Thrown when <paramref name="arguments"/> is null.</exception>
         /// <exception cref="DirectoryNotFoundException">Thrown when no repository root can be found.</exception>
-        public BenchmarkContext(BenchmarkArguments arguments, CancellationToken token)
+        public BenchmarkContext(BenchmarkArguments arguments, CancellationToken token, HostSuspendMonitor? host = null)
         {
             Arguments = arguments ?? throw new ArgumentNullException(nameof(arguments));
             Token = token;
+            Host = host ?? new HostSuspendMonitor();
 
             string? explicitRoot = arguments.GetString("repo-root", null);
             RepoRoot = !String.IsNullOrEmpty(explicitRoot)
