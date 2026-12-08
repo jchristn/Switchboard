@@ -75,6 +75,7 @@ namespace Switchboard.Core.Acme
         private long _Renewals;
         private long _Failures;
         private bool _Disposed;
+        private string _ExcludedWarned = "";
 
         #endregion
 
@@ -154,12 +155,14 @@ namespace Switchboard.Core.Acme
         /// <summary>
         /// The host names to certify: <see cref="AcmeSettings.HostNames"/>, plus the exact host names endpoints route on
         /// when <see cref="AcmeSettings.IncludeEndpointHosts"/> is set. Lowercased, without duplicates, sorted.
-        /// Wildcards, IP addresses, and malformed names are left out (see <see cref="SkippedHostNames"/>).
+        /// Wildcards, IP addresses, and malformed names are left out (see <see cref="SkippedHostNames"/>). At most
+        /// <see cref="AcmeSettings.MaxHostNames"/> (100) names, the most one order takes: <see cref="AcmeSettings.HostNames"/>
+        /// first, then endpoint host names, each in name order; the rest are in <see cref="ExcludedHostNames"/>.
         /// </summary>
         /// <returns>Host names.</returns>
         public List<string> DesiredHostNames()
         {
-            return CollectHostNames(out _);
+            return CollectHostNames(out _, out _);
         }
 
         /// <summary>
@@ -168,8 +171,19 @@ namespace Switchboard.Core.Acme
         /// <returns>Names.</returns>
         public List<string> SkippedHostNames()
         {
-            CollectHostNames(out List<string> skipped);
+            CollectHostNames(out List<string> skipped, out _);
             return skipped;
+        }
+
+        /// <summary>
+        /// Certifiable names left out of the order because it already holds <see cref="AcmeSettings.MaxHostNames"/> (100)
+        /// names. Sorted. A warning naming the count is logged once each time this set changes.
+        /// </summary>
+        /// <returns>Names; empty when every certifiable name fits.</returns>
+        public List<string> ExcludedHostNames()
+        {
+            CollectHostNames(out _, out List<string> excluded);
+            return excluded;
         }
 
         /// <summary>
@@ -289,7 +303,7 @@ namespace Switchboard.Core.Acme
         /// <returns>Status.</returns>
         public AcmeStatus Status()
         {
-            List<string> desired = CollectHostNames(out List<string> skipped);
+            List<string> desired = CollectHostNames(out List<string> skipped, out List<string> excluded);
             AcmeStatus status = new AcmeStatus
             {
                 Enabled = true,
@@ -298,6 +312,8 @@ namespace Switchboard.Core.Acme
                 HostNameCount = desired.Count,
                 SkippedHostNames = skipped.Take(AcmeStatus.MaxListedNames).ToList(),
                 SkippedHostNameCount = skipped.Count,
+                ExcludedHostNames = excluded.Take(AcmeStatus.MaxListedNames).ToList(),
+                ExcludedHostNameCount = excluded.Count,
                 RenewBeforeDays = _Acme.RenewBeforeDays
             };
             lock (_StateLock)
@@ -607,29 +623,51 @@ namespace Switchboard.Core.Acme
             SwitchboardTelemetry.SetAcmeCertificate(placeholder ? null : cert.NotAfter.ToUniversalTime());
         }
 
-        private List<string> CollectHostNames(out List<string> skipped)
+        // Acme.HostNames first, then endpoint host names, each group in name order; one order takes at most
+        // AcmeSettings.MaxHostNames names, and the rest are excluded (warned about once per change).
+        private List<string> CollectHostNames(out List<string> skipped, out List<string> excluded)
         {
-            SortedSet<string> names = new SortedSet<string>(StringComparer.Ordinal);
+            SortedSet<string> configured = new SortedSet<string>(StringComparer.Ordinal);
+            SortedSet<string> endpointHosts = new SortedSet<string>(StringComparer.Ordinal);
             SortedSet<string> rejected = new SortedSet<string>(StringComparer.Ordinal);
-            void Consider(string? raw)
+            void Consider(string? raw, SortedSet<string> into)
             {
                 if (String.IsNullOrWhiteSpace(raw)) return;
                 string name = raw.Trim().TrimEnd('.').ToLowerInvariant();
-                if (IsCertifiable(name)) names.Add(name);
+                if (IsCertifiable(name)) into.Add(name);
                 else rejected.Add(name);
             }
 
-            foreach (string h in _Acme.HostNames) Consider(h);
+            foreach (string h in _Acme.HostNames.ToList()) Consider(h, configured);
             if (_Acme.IncludeEndpointHosts)
             {
                 foreach (ApiEndpoint e in _Settings.Endpoints.ToList())
                 {
                     if (e?.Hosts == null) continue;
-                    foreach (string h in e.Hosts) Consider(h);
+                    foreach (string h in e.Hosts) Consider(h, endpointHosts);
                 }
             }
+            endpointHosts.ExceptWith(configured);
+
+            List<string> ordered = configured.Concat(endpointHosts).ToList();
+            SortedSet<string> names = new SortedSet<string>(ordered.Take(AcmeSettings.MaxHostNames), StringComparer.Ordinal);
+            SortedSet<string> left = new SortedSet<string>(ordered.Skip(AcmeSettings.MaxHostNames), StringComparer.Ordinal);
             skipped = rejected.ToList();
+            excluded = left.ToList();
+            WarnExcluded(excluded);
             return names.ToList();
+        }
+
+        private void WarnExcluded(List<string> excluded)
+        {
+            string key = String.Join(",", excluded);
+            lock (_StateLock)
+            {
+                if (String.Equals(key, _ExcludedWarned, StringComparison.Ordinal)) return;
+                _ExcludedWarned = key;
+            }
+            if (excluded.Count > 0)
+                _Logging?.Warn(_Header + "leaving " + excluded.Count + " host name(s) out of the certificate: one order takes at most " + AcmeSettings.MaxHostNames + " names (Acme.HostNames first, then endpoint host names); GET /acme lists them in ExcludedHostNames");
         }
 
         // True for a syntactically valid DNS name with at least two labels. Wildcards and IP addresses need other

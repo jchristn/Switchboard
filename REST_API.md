@@ -371,6 +371,7 @@ naming the field (see [Policy Validation Errors](#policy-validation-errors)).
 | Credential | `ApiKeyEndpoints` | 256 |
 | Global settings | `Forwarding.TrustedProxies` | 256 |
 | Global settings | `ErrorResponses` | 200 (one per status code 400-599) |
+| Global settings | `Acme.HostNames` | 100 (the most names one certificate order takes) |
 | Origin health | `History` (check samples) | 200, oldest dropped first |
 
 Lists in computed, single-object responses are capped too, and each capped list comes with its full count. A
@@ -380,7 +381,9 @@ list that hits its cap holds the first entries in the stated order.
 |---|---|---|---|
 | `GET /listeners`, `GET /listeners/{id}` ([ListenerInfo](#listenerinfo)) | `Endpoints` | 100 | `EndpointCount` |
 | Origin drain routes ([OriginDrainStatus](#origindrainstatus)) | `Followers` | 100 | `FollowerCount` |
-| `GET /acme`, `POST /acme/renew` | `HostNames`, `SkippedHostNames`, `Certificate.DnsNames` | 100 each | `HostNameCount`, `SkippedHostNameCount`, `Certificate.DnsNameCount` |
+| Origin drain routes ([OriginDrainStatus](#origindrainstatus)) | `Instances` (by identifier) | 100 | `InstanceCount` |
+| `GET /origins/health`, `GET /origins/{id}/health` ([OriginServerHealthStatus](#originserverhealthstatus)) | `Instances` (by identifier) | 100 | `InstanceCount` |
+| `GET /acme`, `POST /acme/renew` | `HostNames`, `SkippedHostNames`, `ExcludedHostNames`, `Certificate.DnsNames` | 100 each | `HostNameCount`, `SkippedHostNameCount`, `ExcludedHostNameCount`, `Certificate.DnsNameCount` |
 | `GET /cache` | `endpoints` | 100 | `endpointCount` |
 | `POST /config/validate` | `errors`, `warnings` | 1000 each | `errorCount`, `warningCount` (and `truncated`) |
 | `POST /config/validate`, `DuplicateOriginAddress` warning | `origins` | 100 | `originCount` |
@@ -739,7 +742,8 @@ returns `400` when the origin's policies, `Labels`, or `HealthFrom` are invalid,
 `Tcp` while an HTTP endpoint maps the origin (`HttpEndpointRequiresHttpOrigin`). Deleting an origin also deletes
 its endpoint mappings. `DELETE` returns `409 Conflict` (`OriginHasHealthFollowers`) while other origins name it
 in `HealthFrom`; change or clear their `HealthFrom` first. It also returns `409 Conflict`
-(`OriginInUseByTcpEndpoint`) while a TCP endpoint lists the origin. Changing the `Type` of an origin a TCP
+(`OriginInUseByTcpEndpoint`) while a TCP endpoint lists the origin. Each message names at most 10 followers or
+TCP endpoints, in ordinal order, then `and N more`. Changing the `Type` of an origin a TCP
 endpoint uses to `Http` is `400` (`TcpEndpointRequiresTcpOrigin`).
 
 #### Drain an Origin Server
@@ -788,7 +792,8 @@ credential or a user who is not an administrator (POST only), `404` when no orig
   "Idle": false,
   "Followers": [ "backend-api-1-grpc" ],
   "FollowerCount": 1,
-  "Instances": null
+  "Instances": null,
+  "InstanceCount": 0
 }
 ```
 
@@ -818,7 +823,8 @@ GET /_sb/v1.0/origins/{guid}/health
 Returns the live health status of a single origin server, addressed by the same deterministic `GUID`
 used for its configuration. For an origin with a `HealthFrom`, `HealthFrom` names the source and every health
 field is the source's, read live. For an origin with `Connection.ExpandAddresses`, `Instances` lists each
-instance (`origin@address`); the GUID of an instance's name returns that instance.
+instance (`origin@address`), at most 100 by identifier, and `InstanceCount` is the full count; the GUID of an
+instance's name returns that instance.
 
 **Response:** [OriginServerHealthStatus](#originserverhealthstatus) — `400` for a malformed GUID,
 `404` when no origin matches the GUID.
@@ -1567,7 +1573,8 @@ Returns `400` with `Invalid settings: ...` when the listeners or the management 
 listener codes under [Configuration Validation](#configuration-validation)), when `Forwarding.TrustedProxies`
 contains an invalid address or has more than 256 entries, a `Cors` list has more than 128 entries,
 the global `Cors` policy is invalid (for example `*` with `AllowCredentials`), or `ErrorResponses` repeats a
-status code, has more than 200 entries, or uses an unknown template variable. Nothing is applied in that case.
+status code, has more than 200 entries, or uses an unknown template variable, or `Acme.HostNames` has more than
+100 entries (the most names one certificate order takes). Nothing is applied in that case.
 
 ---
 
@@ -1659,6 +1666,8 @@ GET /_sb/v1.0/acme
   "HostNameCount": 2,
   "SkippedHostNames": [ "*.example.com" ],
   "SkippedHostNameCount": 1,
+  "ExcludedHostNames": [],
+  "ExcludedHostNameCount": 0,
   "RenewBeforeDays": 30,
   "Certificate": {
     "Subject": "CN=api.example.com",
@@ -1684,8 +1693,12 @@ GET /_sb/v1.0/acme
 
 `HostNames` are the names being certified (the configured `HostNames` plus endpoint host names when
 `IncludeEndpointHosts` is on); `SkippedHostNames` are configured names HTTP-01 cannot validate (wildcards, IP
-addresses, single-label names such as `localhost`, malformed names). Each list is sorted and holds at most 100
-names; `HostNameCount`, `SkippedHostNameCount`, and `Certificate.DnsNameCount` are the full counts. `Placeholder` is `true` for the temporary self-signed certificate served before
+addresses, single-label names such as `localhost`, malformed names). One certificate order takes at most 100
+names (Let's Encrypt's limit): the configured `HostNames` go first, then endpoint host names, each in name
+order, and `ExcludedHostNames` are the certifiable names past the 100th, left off the certificate (a warning
+with their count is logged once each time the set changes). Each list is sorted and holds at most 100
+names; `HostNameCount`, `SkippedHostNameCount`, `ExcludedHostNameCount`, and `Certificate.DnsNameCount` are the
+full counts. `Placeholder` is `true` for the temporary self-signed certificate served before
 the first issuance. `LastError` is present when the last attempt failed; the previous certificate keeps
 being served. `Renewals` and `Failures` count this instance's attempts since startup. With automatic TLS off
 the response is only `Enabled: false`, `DirectoryUrl`, and `RenewBeforeDays`.
@@ -1913,7 +1926,8 @@ as input. All timestamps are UTC. Uptime and downtime include the current in-pro
 | `DrainStartedUtc` | datetime | When that drain started (null when not draining) |
 | `Parent` | string | For an instance expanded from DNS, the origin it belongs to (null otherwise) |
 | `Address` | string | For an instance expanded from DNS, the address it connects to (null otherwise) |
-| `Instances` | array | For an origin with `Connection.ExpandAddresses`, an `OriginServerHealthStatus` per instance, ordered by identifier (empty until the host name resolves); null for any other origin |
+| `Instances` | array | For an origin with `Connection.ExpandAddresses`, an `OriginServerHealthStatus` per instance, ordered by identifier, at most 100 (empty until the host name resolves); null for any other origin |
+| `InstanceCount` | integer | For an origin with `Connection.ExpandAddresses`, the number of instances, including any left out of `Instances`; 0 for any other origin |
 | `IsHealthy` | boolean | Whether the origin is currently considered healthy. For an expanded origin: whether any instance still in DNS is |
 | `FirstCheckUtc` | datetime | First health check since startup (null if none yet) |
 | `LastCheckUtc` | datetime | Most recent health check (null if none yet) |
@@ -1953,7 +1967,8 @@ Switchboard instance's own.
 | `Idle` | boolean | True when `InFlightRequests` and `TcpConnections` are both 0 and `AffinityPinsUntilUtc` is null or has passed |
 | `Followers` | array of string | Origins that drain with this one (`HealthFrom` followers), in ordinal order, at most 100 |
 | `FollowerCount` | integer | Number of origins that drain with this one, including any left out of `Followers` |
-| `Instances` | array | For an origin expanded from DNS, an `OriginDrainStatus` per instance; null otherwise |
+| `Instances` | array | For an origin expanded from DNS, an `OriginDrainStatus` per instance, ordered by identifier, at most 100; null otherwise |
+| `InstanceCount` | integer | For an origin expanded from DNS, the number of instances, including any left out of `Instances` (`InFlightRequests` and `TcpConnections` cover them all); 0 otherwise |
 
 ---
 

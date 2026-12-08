@@ -79,10 +79,17 @@ namespace Switchboard.Core.Models
 
         /// <summary>
         /// For an origin expanded from DNS (<c>Connection.ExpandAddresses</c>), the health of each instance, ordered by
-        /// identifier (at most <c>Connection.MaxAddresses</c> plus instances still draining). The origin's own
-        /// <see cref="IsHealthy"/> is then true while any instance in DNS is healthy. Null for any other origin.
+        /// identifier, capped at <see cref="MaxInstances"/> (100); <see cref="InstanceCount"/> is the full count (up to
+        /// <c>Connection.MaxAddresses</c> plus instances still draining). The origin's own <see cref="IsHealthy"/> is then
+        /// true while any instance in DNS is healthy. Null for any other origin.
         /// </summary>
         public List<OriginServerHealthStatus>? Instances { get; set; } = null;
+
+        /// <summary>
+        /// For an origin expanded from DNS, the number of instances, including any left out of <see cref="Instances"/>;
+        /// 0 for any other origin.
+        /// </summary>
+        public int InstanceCount { get; set; } = 0;
 
         /// <summary>
         /// Open TCP connections the TCP proxy relays to this origin on this Switchboard instance (v7). For an origin
@@ -157,6 +164,11 @@ namespace Switchboard.Core.Models
         /// </summary>
         public List<HealthCheckRecord> History { get; set; } = new List<HealthCheckRecord>();
 
+        /// <summary>
+        /// The most instances listed in <see cref="Instances"/>.
+        /// </summary>
+        public const int MaxInstances = 100;
+
         #endregion
 
         #region Constructors-and-Factories
@@ -201,8 +213,9 @@ namespace Switchboard.Core.Models
             if (origin.Parent == null && (instances.Count > 0 || origin.Connection.ExpandAddresses))
             {
                 status.Instances = new List<OriginServerHealthStatus>();
-                foreach (OriginServer instance in instances) status.Instances.Add(FromOrigin(instance));
-                status.TcpConnections += status.Instances.Sum(i => i.TcpConnections);
+                status.InstanceCount = instances.Count;
+                foreach (OriginServer instance in instances.Take(MaxInstances)) status.Instances.Add(FromOrigin(instance));
+                status.TcpConnections += instances.Sum(i => i.TcpConnections);
             }
 
             // A HealthFrom follower reports its source's state, read live.

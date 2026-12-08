@@ -1605,7 +1605,8 @@
     "lastUnhealthyTip": "Dernière fois où l'origine a été marquée défaillante.",
     "instances": "Instances ({{count}})",
     "instancesTip": "Une instance par adresse vers laquelle se résout le nom d'hôte de l'origine (Connection.ExpandAddresses). Chacune a ses propres vérifications de santé, éjection, état de drainage et connexions ; une adresse qui quitte le DNS est drainée, puis disparaît.",
-    "instancesEmpty": "Aucune adresse résolue pour l'instant."
+    "instancesEmpty": "Aucune adresse résolue pour l'instant.",
+    "instancesMore": "{{extra}} de plus non affichées (le serveur en liste au plus 100)."
   },
   "status": {
     "healthy": "Sain",

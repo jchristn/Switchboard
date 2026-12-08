@@ -5,6 +5,7 @@ import {
   clampMaxResults,
   normalizeEnumerationResult,
   emptyEnumerationResult,
+  cappedListTotal,
   MAX_RESULTS_CEILING,
   ORDERING,
 } from './enumeration';
@@ -86,5 +87,14 @@ describe('normalizeEnumerationResult', () => {
     expect(normalizeEnumerationResult([1, 2, 3])).toEqual(emptyEnumerationResult());
     expect(normalizeEnumerationResult('oops')).toEqual(emptyEnumerationResult());
     expect(normalizeEnumerationResult(null).objects).toEqual([]);
+  });
+});
+
+describe('cappedListTotal', () => {
+  it('prefers the server count, falling back to the list length', () => {
+    expect(cappedListTotal(new Array(100).fill('x'), 130)).toBe(130);
+    expect(cappedListTotal(['a', 'b'], undefined)).toBe(2);
+    expect(cappedListTotal(['a', 'b'], 1)).toBe(2);
+    expect(cappedListTotal(null, null)).toBe(0);
   });
 });

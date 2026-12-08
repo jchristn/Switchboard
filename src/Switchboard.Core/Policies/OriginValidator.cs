@@ -68,6 +68,12 @@ namespace Switchboard.Core.Policies
         public const string LabelKeyPattern = "^[a-z][a-z0-9_]{0,31}$";
 
         /// <summary>
+        /// The most identifiers an error message names (HealthFrom followers, TCP endpoints using an origin); the rest
+        /// are counted ("and N more"). 10.
+        /// </summary>
+        public const int MaxNamedInMessage = 10;
+
+        /// <summary>
         /// Label keys that may not be used because they would shadow an attribute Switchboard already puts on
         /// its metrics, or a label Prometheus reserves. Never null.
         /// </summary>
@@ -189,7 +195,7 @@ namespace Switchboard.Core.Policies
                 .OrderBy(k => k, StringComparer.Ordinal)
                 .ToList();
             if (followers.Count > 0)
-                errors.Add("Origin '" + identifier + "' is the HealthFrom source of " + String.Join(", ", followers) + ", so it cannot take its health from another origin; only one level is allowed.");
+                errors.Add("Origin '" + identifier + "' is the HealthFrom source of " + NameSome(followers) + ", so it cannot take its health from another origin; only one level is allowed.");
 
             return errors;
         }
@@ -285,6 +291,20 @@ namespace Switchboard.Core.Policies
             }
 
             return problems;
+        }
+
+        /// <summary>
+        /// Join identifiers for an error message: at most <see cref="MaxNamedInMessage"/> (10), in the order given, then
+        /// "and N more" for the rest.
+        /// </summary>
+        /// <param name="names">Identifiers. Cannot be null.</param>
+        /// <returns>For example <c>a, b, c</c>, or <c>a, b, ..., j and 5 more</c>.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="names"/> is null.</exception>
+        public static string NameSome(IReadOnlyList<string> names)
+        {
+            ArgumentNullException.ThrowIfNull(names);
+            string named = String.Join(", ", names.Take(MaxNamedInMessage));
+            return names.Count > MaxNamedInMessage ? named + " and " + (names.Count - MaxNamedInMessage) + " more" : named;
         }
 
         #endregion

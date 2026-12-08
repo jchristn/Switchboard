@@ -23,7 +23,7 @@ import {
 import './ResourceViews.css';
 import { useServerTable } from '../../hooks/useServerTable';
 import { useFormatters } from '../../hooks/useFormatters';
-import { MAX_RESULTS_CEILING } from '../../utils/enumeration';
+import { MAX_RESULTS_CEILING, cappedListTotal } from '../../utils/enumeration';
 import { clearLookupCache, originLookup } from '../../utils/lookups';
 import { createdColumn } from './columns';
 import { normalizeOriginPolicies, buildOriginPayload, validateOriginPolicies } from '../../utils/policies';
@@ -459,7 +459,7 @@ export default function OriginsView() {
         )}
         {Array.isArray(h.instances) && (
           <span className="rv-health-from" title={h.instances.map((i) => instanceLine(i)).join('\n') || t('origins.instancesNoneTip')}>
-            {t('origins.instancesNote', { count: h.instances.length })}
+            {t('origins.instancesNote', { count: cappedListTotal(h.instances, h.instanceCount) })}
           </span>
         )}
       </span>

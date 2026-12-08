@@ -1605,7 +1605,8 @@
     "lastUnhealthyTip": "オリジンが最後に異常とマークされた日時です。",
     "instances": "インスタンス ({{count}})",
     "instancesTip": "オリジンのホスト名が解決されるアドレスごとに 1 つのインスタンスです (Connection.ExpandAddresses)。各インスタンスは独自のヘルスチェック、排除、ドレイン状態、接続を持ちます。DNS から消えたアドレスはドレインされ、その後削除されます。",
-    "instancesEmpty": "まだアドレスが解決されていません。"
+    "instancesEmpty": "まだアドレスが解決されていません。",
+    "instancesMore": "ほかに {{extra}} 件は表示されていません（サーバーが一覧に含めるのは最大 100 件です）。"
   },
   "status": {
     "healthy": "正常",

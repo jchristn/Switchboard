@@ -691,7 +691,18 @@ Beyond the port change, the API itself grew:
   `SkippedHostNameCount`, `DnsNameCount`); the origin drain routes list at most 100 `Followers`
   (`FollowerCount`); `GET /cache` lists at most 100 `endpoints` (`endpointCount`). Below the caps the lists are
   as in v6. A script that counts list entries should read the count field instead.
+- `Instances` on the origin health routes (`OriginServerHealthStatus`) and the drain routes (`OriginDrainStatus`)
+  lists at most 100 DNS instances, by identifier, with a new `InstanceCount` (0 for an origin that is not
+  expanded). An origin with more addresses than that (`Connection.MaxAddresses` allows up to 1024) no longer
+  lists every instance; the GUID of an unlisted instance's name still returns it from `GET /origins/{id}/health`.
+- ACME: a certificate order takes at most 100 names, `Acme.HostNames` first, then endpoint host names, each in
+  name order. In v6 an order with more names failed at Let's Encrypt and was retried forever; now the names past
+  the 100th are left off, logged, and listed in `GET /acme` as `ExcludedHostNames` (with
+  `ExcludedHostNameCount`). `PUT /settings` rejects more than 100 `Acme.HostNames`; a settings file with more
+  starts with a warning and uses the first 100 in name order.
 - `GET /tcp-endpoints/status` orders by creation time for the Created orderings, as `GET /tcp-endpoints` does.
 - `PUT /settings` rejects an `ErrorResponses` list longer than 200 (one template per status code 400-599).
+- The `409` messages of `DELETE /origins/{id}` (`OriginHasHealthFollowers`, `OriginInUseByTcpEndpoint`) name at
+  most 10 origins or TCP endpoints, then `and N more`; v6 had no such conflicts, and the codes are unchanged.
 
 [REST_API.md](../REST_API.md) documents every route and model.

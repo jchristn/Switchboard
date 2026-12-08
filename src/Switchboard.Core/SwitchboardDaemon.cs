@@ -669,6 +669,8 @@
 
             foreach (string problem in PolicyValidator.ValidateGlobal(_Settings.Forwarding, _Settings.Cors, _Settings.ErrorResponses))
                 _Logging.Warn(_Header + "settings: " + problem);
+            foreach (string problem in PolicyValidator.ValidateAcme(_Settings.Acme))
+                _Logging.Warn(_Header + "settings: " + problem + " The first " + AcmeSettings.MaxHostNames + " in name order go into the certificate order.");
 
             if (String.IsNullOrEmpty(_Settings.AffinityCookieSecret)
                 && _Settings.Endpoints.Exists(e => e != null && e.Affinity.Cookie.Enabled))

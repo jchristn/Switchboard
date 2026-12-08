@@ -1605,7 +1605,8 @@
     "lastUnhealthyTip": "Das letzte Mal, dass der Ursprungsserver als fehlerhaft markiert wurde.",
     "instances": "Instanzen ({{count}})",
     "instancesTip": "Eine Instanz pro Adresse, in die der Hostname des Ursprungsservers aufgelöst wird (Connection.ExpandAddresses). Jede hat eigene Integritätsprüfungen, Auswurf, Drain-Status und Verbindungen; eine Adresse, die aus dem DNS verschwindet, wird geleert und dann entfernt.",
-    "instancesEmpty": "Noch keine Adressen aufgelöst."
+    "instancesEmpty": "Noch keine Adressen aufgelöst.",
+    "instancesMore": "{{extra}} weitere nicht angezeigt (der Server listet höchstens 100)."
   },
   "status": {
     "healthy": "Fehlerfrei",

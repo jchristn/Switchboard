@@ -1605,7 +1605,8 @@
     "lastUnhealthyTip": "源服务器上次被标记为不健康的时间。",
     "instances": "实例 ({{count}})",
     "instancesTip": "源服务器主机名解析出的每个地址对应一个实例 (Connection.ExpandAddresses)。每个实例都有自己的健康检查、驱逐、排空状态和连接；从 DNS 中消失的地址会先排空，然后移除。",
-    "instancesEmpty": "尚未解析到任何地址。"
+    "instancesEmpty": "尚未解析到任何地址。",
+    "instancesMore": "另有 {{extra}} 个未显示（服务器最多列出 100 个）。"
   },
   "status": {
     "healthy": "健康",

@@ -102,15 +102,29 @@ namespace Switchboard.Core.Models
         public int FollowerCount { get; set; } = 0;
 
         /// <summary>
-        /// For an origin expanded from DNS, the state of each instance (at most <c>Connection.MaxAddresses</c> plus
-        /// instances still draining after their address left DNS); null for any other origin.
+        /// For an origin expanded from DNS, the state of each instance, ordered by identifier, capped at
+        /// <see cref="MaxInstances"/> (100); <see cref="InstanceCount"/> is the full count (up to
+        /// <c>Connection.MaxAddresses</c> plus instances still draining after their address left DNS). Null for any other
+        /// origin.
         /// </summary>
         public List<OriginDrainStatus>? Instances { get; set; } = null;
+
+        /// <summary>
+        /// For an origin expanded from DNS, the number of instances, including any left out of <see cref="Instances"/>;
+        /// 0 for any other origin. The origin's <see cref="InFlightRequests"/> and <see cref="TcpConnections"/> cover
+        /// every instance.
+        /// </summary>
+        public int InstanceCount { get; set; } = 0;
 
         /// <summary>
         /// The most follower identifiers listed in <see cref="Followers"/>.
         /// </summary>
         public const int MaxFollowers = 100;
+
+        /// <summary>
+        /// The most instances listed in <see cref="Instances"/>.
+        /// </summary>
+        public const int MaxInstances = 100;
 
         #endregion
 
@@ -192,7 +206,8 @@ namespace Switchboard.Core.Models
             if (origin.Parent == null && (instances.Count > 0 || origin.Connection.ExpandAddresses))
             {
                 status.Instances = new List<OriginDrainStatus>();
-                foreach (OriginServer instance in instances)
+                status.InstanceCount = instances.Count;
+                foreach (OriginServer instance in instances.Take(MaxInstances))
                 {
                     OriginDrainStatus child = Describe(instance);
                     child.InFlightRequests = instance.InFlightRequests;
