@@ -359,7 +359,18 @@ namespace Test.Shared
                     Check.Equal(404, (await Bearer(h, "GET", "/origins/" + Guid.NewGuid(), audit).ConfigureAwait(false)).Status, "audit missing origin");
                     Check.True(await svc.FlushAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false), "flushed");
 
+                    // A call is recorded after its response is sent, so the last one can reach the queue after the
+                    // flush above: wait until all five calls are stored before reading the breakdown.
                     Resp byPrincipal = await Mgmt(h, "GET", "/management-history/breakdown?groupBy=principal").ConfigureAwait(false);
+                    for (int attempt = 0; attempt < 100; attempt++)
+                    {
+                        JsonArray seen = JsonNode.Parse(byPrincipal.Body)?["rows"]?.AsArray() ?? new JsonArray();
+                        long stored = seen.Where(r => (string?)r?["key"] == "deploy-bot" || (string?)r?["key"] == "audit-bot").Sum(r => (long)r!["total"]!);
+                        if (byPrincipal.Status != 200 || stored >= 5) break;
+                        await Task.Delay(100).ConfigureAwait(false);
+                        await svc.FlushAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false);
+                        byPrincipal = await Mgmt(h, "GET", "/management-history/breakdown?groupBy=principal").ConfigureAwait(false);
+                    }
                     Check.Equal(200, byPrincipal.Status, byPrincipal.Body);
                     JsonNode p = JsonNode.Parse(byPrincipal.Body)!;
                     Check.Equal("principal", (string)p["groupBy"]!, "groupBy");
