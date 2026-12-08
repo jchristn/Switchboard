@@ -44,6 +44,7 @@ import EndpointListenersPicker, {
   LISTENER_ID_PATTERN,
   MAX_ENDPOINT_LISTENERS,
 } from '../policies/EndpointListenersPicker';
+import EntityAnalytics from '../analytics/panels/EntityAnalytics';
 
 // Routes shown inline per endpoint in the master table; the cell asks for this many and shows "+N" for the
 // rest using the server's TotalRecords.
@@ -939,10 +940,13 @@ function EndpointsView() {
               { value: 'origins', label: `${t('endpoints.tabOrigins')} (${fmt.number(mappingsTable.total)})`, title: t('endpoints.tabOriginsTip') },
               { value: 'settings', label: t('endpoints.tabSettings'), title: t('endpoints.tabSettingsTip') },
               { value: 'policies', label: t('policies.tab'), title: t('endpoints.tabPoliciesTip') },
+              { value: 'analytics', label: t('analyticsSurfaces.entity.tab'), title: t('analyticsSurfaces.entity.tabEndpointTip') },
             ]}
           />
 
           <div className="ep-tabpanel">
+            {activeTab === 'analytics' && <EntityAnalytics kind="endpoint" identifier={detail.identifier} />}
+
             {activeTab === 'routes' && (
               <RoutesTab
                 t={t}

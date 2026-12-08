@@ -2092,6 +2092,8 @@ as input. All timestamps are UTC. Uptime and downtime include the current in-pro
 | `Address` | string | For an instance expanded from DNS, the address it connects to (null otherwise) |
 | `Instances` | array | For an origin with `Connection.ExpandAddresses`, an `OriginServerHealthStatus` per instance, ordered by identifier, at most 100 (empty until the host name resolves); null for any other origin |
 | `InstanceCount` | integer | For an origin with `Connection.ExpandAddresses`, the number of instances, including any left out of `Instances`; 0 for any other origin |
+| `LatencyEwmaMs` | number (double) | Exponentially weighted moving average of proxied response latency in milliseconds, the value `LatencyBased` load balancing compares; per origin (not shared with a `HealthFrom` source), this instance only. Null until a successful proxied response. For an expanded origin, the average over its instances that have one |
+| `EjectedUntilUtc` | datetime | When passive ejection of the origin (its state owner) ends; null when not ejected |
 | `IsHealthy` | boolean | Whether the origin is currently considered healthy. For an expanded origin: whether any instance still in DNS is |
 | `FirstCheckUtc` | datetime | First health check since startup (null if none yet) |
 | `LastCheckUtc` | datetime | Most recent health check (null if none yet) |

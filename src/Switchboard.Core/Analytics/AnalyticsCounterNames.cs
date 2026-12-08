@@ -80,6 +80,12 @@ namespace Switchboard.Core.Analytics
         public const string CacheBytesServed = "CacheBytesServed";
 
         /// <summary>
+        /// Cache keys (entries and vary records) deleted by a purge (<c>POST /cache/purge</c>; listener none, endpoint
+        /// none for a purge of everything) or by the invalidation after an unsafe request. Dimensions: listener, endpoint.
+        /// </summary>
+        public const string CacheKeysPurged = "CacheKeysPurged";
+
+        /// <summary>
         /// Preflights answered by Switchboard. Dimensions: listener, endpoint.
         /// </summary>
         public const string CorsPreflights = "CorsPreflights";
@@ -328,6 +334,7 @@ namespace Switchboard.Core.Analytics
             CacheStores,
             CacheNotStored,
             CacheBytesServed,
+            CacheKeysPurged,
             CorsPreflights,
             TimeoutsConnect,
             TimeoutsFirstByte,
@@ -394,6 +401,7 @@ namespace Switchboard.Core.Analytics
             Define(CacheStores, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint),
             Define(CacheNotStored, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint),
             Define(CacheBytesServed, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint),
+            Define(CacheKeysPurged, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint),
             Define(CorsPreflights, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint),
             Define(TimeoutsConnect, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint, AnalyticsDimensionEnum.Origin),
             Define(TimeoutsFirstByte, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint, AnalyticsDimensionEnum.Origin),

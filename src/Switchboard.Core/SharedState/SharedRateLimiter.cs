@@ -213,7 +213,7 @@ namespace Switchboard.Core.SharedState
             WarnOnce(scope, failOpen, error);
 
             if (failOpen)
-                return new RateLimitDecision { Allowed = true, Enforced = false, Limit = policy.PermitLimit, Key = key, StoreFallback = true };
+                return new RateLimitDecision { Allowed = true, Enforced = false, StoreFallback = true, Limit = policy.PermitLimit, Key = key };
 
             RateLimitDecision local = _LocalFallback.TryAcquire(scope, key, policy);
             local.StoreFallback = true;

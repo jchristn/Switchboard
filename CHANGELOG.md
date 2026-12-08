@@ -591,6 +591,55 @@ limits); the new count fields are additions, and a client that reads only the li
   origin `MaxParallelRequests`, and origin `Connection.MaxConnections`, now and at the window's peak). Durations
   show a histogram or P50, P95, P99, P99.9, and average over time, led by the toolbar's percentile.
 - The error, latency, throughput, and concurrency charts can be split by instance.
+- **Origins view.** An origin health timeline (each origin's state per bucket from the state gauges, with marks
+  where health checks failed), HTTP and TCP load by origin (share of requests or connections, requests in flight
+  or connections open now, bytes, error rate, and the live state with when an ejection ends, with a note when one
+  origin carries far more than an even share), and latency by origin (the toolbar percentile over time, and every
+  percentile per origin beside the EWMA that latency-based load balancing compares). Under a listener or endpoint
+  filter the timeline lists the origins that served that traffic.
+- **Hotspots view.** Top HTTP endpoints and top TCP endpoints, sortable on the server by requests or connections,
+  errors, error rate, the toolbar percentile, and bytes. A name narrows the view to it; Records opens its history.
+- **Overview.** A tile per HTTP and TCP listener for the last hour (rate, error rate, P99 or P99 duration, open
+  connections, and a sparkline); a tile opens Analytics filtered to that listener.
+- **Detail views.** An Analytics tab in the endpoint, origin, and TCP endpoint views shows that resource's KPIs and
+  charts (activity, percentiles, status codes or close reasons, the origin split, and for an origin its health
+  timeline, ejections, failed checks, and the endpoints it serves) with its own range and percentile and a link
+  to the Analytics page filtered to it.
+- `GET /origins/health` reports `LatencyEwmaMs` (this instance's moving average of the origin's response time,
+  averaged over the instances of an expanded origin) and `EjectedUntilUtc` (while passive ejection holds the
+  origin out). **Tests.** `V7Unit_Origins` (`HealthStatusEwmaAndEjection`).
+
+#### Analytics resilience, policies, rejections, overhead, and slow requests (dashboard)
+
+- **Resilience view**: retries, failovers, `Retry-After` waits, and retries refused by the retry budget (with the
+  refused share), split by listener, endpoint, or origin, and totals per endpoint or origin; ejections, early
+  returns, and backoff doublings with totals per origin; affinity hits and misses (with the hit rate), cookie pins
+  issued, and pins moved by a drain; learned sessions per origin (`AffinitySessions`).
+- **Policies view**: requests allowed against requests the rate limit refused (as counts or as the limited share)
+  with shared store fallbacks, per endpoint or listener; response cache lookups by result or as the share served
+  from the cache, bytes served from the cache, stores, responses not stored, and keys purged; authentication
+  failures by scheme per endpoint or listener, and management API logins.
+- **Errors view** adds gateway rejections (no route, blocked, CORS, IP filter, maintenance, authentication, rate
+  limit, too large) by reason or by listener, with the CORS preflights answered, and each reason linked to Request
+  History at its status; and timeouts by kind (connect, first byte, idle, endpoint timeout) per endpoint or origin.
+- **Latency view** adds gateway overhead: time in Switchboard against time at the origin at the toolbar's
+  percentile, or every percentile of the overhead, and the endpoints that spend the most time in Switchboard; and
+  the slow requests table (`/analytics/slow-requests`, paged on the server with the toolbar's window and filters),
+  whose rows open their details with links to Request History (or TCP Sessions) around the request and to the
+  stored request when history kept it.
+- The Latency view's client connection setup chart now says that client TLS handshake time and accept-to-first-
+  request time are not measured in this version, instead of showing an empty chart.
+- Counter charts keep only the toolbar filters a counter has and say which they ignored; every chart opens its
+  requests in Request History (5xx for ejections, 429 for rate limiting, 401 for authentication, 504 for timeouts).
+- Server: `RateLimitStoreFallbacks`, `BackoffDoublings` (HTTP and TCP; TCP ejections are now counted by the
+  selector), `TimeoutsTotal` (a response headers timeout where the endpoint `TimeoutMs` was the limit),
+  `AffinityHits`, `AffinityMisses`, `AffinityCookiePins`, and `AffinityPinsMovedByDrain` are now counted. New
+  counter `CacheKeysPurged` (listener, endpoint): keys deleted by `POST /cache/purge` and by unsafe requests.
+  `AffinitySessions` now has readings and is an `Instance` gauge: each instance tracks the learned sessions it
+  learned or used, by origin, up to 100,000. `RateLimitDecision.StoreFallback` marks a shared limit decided without
+  the store.
+- **Tests.** `V7Unit_AnalyticsCounters` and `V7Int_AnalyticsCounters`; dashboard `WaveBPanels.test.jsx` (mock) and
+  `WaveBPanels.real.test.jsx` (answers recorded from a real server).
 
 #### Analytics recorder and storage
 
@@ -604,9 +653,17 @@ them.
   Each holds the count, bytes in and out, and histograms of total time, time to first byte, origin time, gateway
   overhead, request size, and response size. The gRPC status (from the trailers) is counted per listener and
   endpoint.
-- Connection setup is measured once per new connection: origin DNS, connect, and pool wait for every HTTP origin;
-  the origin TLS handshake where Switchboard makes the TLS connection itself; the TCP proxy's origin connect.
-  `OriginConnectionsNew` and `OriginConnectionsReused` count whether a request opened an origin connection.
+- Connection setup is measured once per new connection: origin DNS, connect, and TLS handshake for every HTTP/1.1
+  and HTTP/2 origin, and the TCP proxy's origin connect. Pool wait is measured per request: the
+  `MaxParallelRequests` wait plus the time the request waited in the origin handler's queue for a connection
+  (.NET's `http.client.request.time_in_queue`, read in process). `OriginConnectionsNew` and
+  `OriginConnectionsReused` count whether a request opened an origin connection. The client side (`clientTls`,
+  `clientFirstRequest`) is not recorded yet: the web server does not expose when a connection was accepted (see
+  [ANALYTICS.md](ANALYTICS.md#connection-setup)).
+- Switchboard now makes the TLS connection to every https origin itself, in the connection handler's
+  `ConnectCallback`, with the same TLS options, server name, and ALPN protocols the handler would use, so the
+  handshake can be timed. Nothing changes on the wire, and a TLS failure is still reported as a secure connection
+  error. HTTP/3 connections are still made by the handler.
 - Recording costs one volatile read with `Analytics.Enable` off and allocates nothing in steady state with it on.
   Past `Analytics.MaxSeries` (2000) new series fold into `(other)`.
 - A flusher writes the open bucket of the 1, 15, 60, and 360-minute tiers every `Analytics.FlushIntervalSeconds`
@@ -627,8 +684,8 @@ them.
   `analytics_samples` table. `Instance` gauges are sampled by every instance; `Shared` gauges (origin state,
   certificates) by the live instance with the lowest `InstanceId`, so they are never counted twice. A bucket with
   no reading is a gap (`SampleCount: 0`). HTTP `ConnectionsOpen` is read from the web server's statistics, and
-  `ConnectionsPeak` and `ConnectionsClosed` are TCP only (no close event for HTTP); `AffinitySessions` has no
-  source yet. `GET /analytics/gauges` reads the samples.
+  `ConnectionsPeak` and `ConnectionsClosed` are TCP only (no close event for HTTP); `AffinitySessions` is each
+  instance's count of the learned sessions it holds (see the wave B entry below). `GET /analytics/gauges` reads the samples.
 - Slow requests: HTTP requests whose total time reaches `Analytics.SlowRequestThresholdMs` and TCP connections
   whose time to origin connected reaches it, at most `SlowRequestMaxPerMinute` per instance per minute, written
   with each flush to the new `analytics_slow_requests` table and kept `SlowRequestRetentionDays`. New routes
@@ -647,8 +704,8 @@ them.
 - `DELETE /analytics?confirm=true` also clears gauge samples and slow requests, and the sampler's open buckets.
 - New gauges `WebSocketTunnelsOpened`, `GcCollections` (both per sample interval), and `ThreadPoolThreads`, and a
   new counter `SharedStoreMicroseconds` (time spent in shared state store calls). `ProtocolFallbacks` (an HTTP/2
-  or HTTP/3 request answered on a lower version), `SharedStoreOperations`, `SharedStoreFailures`, and
-  `RateLimitStoreFallbacks` are now counted.
+  or HTTP/3 request answered on a lower version), `SharedStoreOperations`, and `SharedStoreFailures`
+  are now counted.
 - `GET /analytics/live` fills `OtherInstances[].State` and `OpenConnections` from the other instances' samples of
   the last 3 minutes (they were always null).
 - **Tests.** `V7Unit_AnalyticsGauges` and `V7Int_AnalyticsGauges` (both providers).

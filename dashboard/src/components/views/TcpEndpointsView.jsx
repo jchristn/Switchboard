@@ -16,7 +16,9 @@ import {
   TableSearch,
   EntityLookup,
   Icons,
+  Segmented,
 } from '../ui';
+import EntityAnalytics from '../analytics/panels/EntityAnalytics';
 import './ResourceViews.css';
 import '../policies/policies.css';
 import { useServerTable } from '../../hooks/useServerTable';
@@ -255,6 +257,9 @@ export default function TcpEndpointsView() {
   const [formServerError, setFormServerError] = useState(null);
 
   const [viewRow, setViewRow] = useState(null);
+  // The view modal's tab: the details, or the Analytics tab (AN-13, AN-26); every opened row starts on details.
+  const [viewTab, setViewTab] = useState('details');
+  useEffect(() => setViewTab('details'), [viewRow?.guid]);
   const [jsonRow, setJsonRow] = useState(null);
   const [deleteRow, setDeleteRow] = useState(null);
   const [deleting, setDeleting] = useState(false);
@@ -547,13 +552,26 @@ export default function TcpEndpointsView() {
       )}
 
       {/* View detail */}
-      <Modal open={!!viewRow} onClose={() => setViewRow(null)} size="medium" title={t('tcpEndpoints.viewTitle')}>
-        {viewRow && isSettingsFileResource(viewRow) && (
+      <Modal open={!!viewRow} onClose={() => setViewRow(null)} size={viewTab === 'analytics' ? 'xl' : 'medium'} title={t('tcpEndpoints.viewTitle')}>
+        {viewRow && (
+          <Segmented
+            className="sb-an-entity-tabs"
+            ariaLabel={t('tcpEndpoints.viewTitle')}
+            value={viewTab}
+            onChange={setViewTab}
+            options={[
+              { value: 'details', label: t('analyticsSurfaces.entity.details'), title: t('analyticsSurfaces.entity.detailsTip') },
+              { value: 'analytics', label: t('analyticsSurfaces.entity.tab'), title: t('analyticsSurfaces.entity.tabTcpEndpointTip') },
+            ]}
+          />
+        )}
+        {viewRow && viewTab === 'analytics' && <EntityAnalytics kind="tcpEndpoint" identifier={viewRow.identifier} />}
+        {viewRow && viewTab === 'details' && isSettingsFileResource(viewRow) && (
           <p className="form-hint" role="note" title={t('tcpEndpoints.sourceSettingsFileTip')}>
             {t('tcpEndpoints.settingsFileNotice')}
           </p>
         )}
-        {viewRow && (
+        {viewRow && viewTab === 'details' && (
           <div className="rv-detail-grid">
             <DetailItem label={t('tcpEndpoints.guid')} title={t('tcpEndpoints.guidTip')} full mono>
               <CopyableId value={viewRow.guid} />

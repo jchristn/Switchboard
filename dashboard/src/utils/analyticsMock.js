@@ -523,7 +523,7 @@ function rankGroups(groups, top, rank) {
 
 const COUNTER_RATE = {
   Retries: 6, Failovers: 0.8, RetryAfterHonored: 0.3, RetryBudgetExhausted: 0.1, RateLimited: 9, RateLimitStoreFallbacks: 0.05,
-  CacheHits: 70, CacheMisses: 22, CacheStaleHits: 3, CacheRevalidations: 4, CacheStores: 18, CacheNotStored: 5, CacheBytesServed: 2100000,
+  CacheHits: 70, CacheMisses: 22, CacheStaleHits: 3, CacheRevalidations: 4, CacheStores: 18, CacheNotStored: 5, CacheBytesServed: 2100000, CacheKeysPurged: 0.6,
   CorsPreflights: 12, TimeoutsConnect: 0.4, TimeoutsFirstByte: 1.1, TimeoutsIdle: 0.3, TimeoutsTotal: 0.5,
   AuthFailuresApiKey: 2.4, AuthFailuresJwt: 1.2, AuthFailuresCallback: 0.2, ManagementLogins: 0.05, ManagementLoginFailures: 0.01,
   Ejections: 0.05, EarlyReturns: 0.02, BackoffDoublings: 0.01, HealthChecks: 24, HealthCheckFailures: 0.3,
@@ -568,7 +568,7 @@ const GAUGE_DEFINITIONS = [
   ['OriginActiveRequests', ['Origin'], 'Instance', 'Level', 'Count'],
   ['OriginPendingRequests', ['Origin'], 'Instance', 'Level', 'Count'],
   ['OriginTcpConnections', ['Origin'], 'Instance', 'Level', 'Count'],
-  ['AffinitySessions', ['Origin'], 'Shared', 'Level', 'Count'],
+  ['AffinitySessions', ['Origin'], 'Instance', 'Level', 'Count'],
   ['InstanceReady', [], 'Instance', 'Level', 'Boolean'],
   ['InstanceDrained', [], 'Instance', 'Level', 'Boolean'],
   ['InstanceShuttingDown', [], 'Instance', 'Level', 'Boolean'],

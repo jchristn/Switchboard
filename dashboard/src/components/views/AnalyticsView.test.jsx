@@ -216,9 +216,16 @@ describe('Analytics toolbar and URL', () => {
   });
 
   it('links the placeholder to Request History with the toolbar filters (AN-14)', async () => {
-    renderAt('/dashboard/analytics/hotspots?range=week&endpoint=api&statusClass=ServerError');
-    const link = await screen.findByRole('link', { name: t('analytics.placeholder.openHistory') });
-    expect(link.getAttribute('href')).toBe('/dashboard/analytics/requests?range=week&endpoint=api&status=5xx');
+    // Every chart view has panels now, so take one view's away to show its placeholder.
+    const panels = VIEW_PANELS.security;
+    delete VIEW_PANELS.security;
+    try {
+      renderAt('/dashboard/analytics/security?range=week&endpoint=api&statusClass=ServerError');
+      const link = await screen.findByRole('link', { name: t('analytics.placeholder.openHistory') });
+      expect(link.getAttribute('href')).toBe('/dashboard/analytics/requests?range=week&endpoint=api&status=5xx');
+    } finally {
+      VIEW_PANELS.security = panels;
+    }
   });
 });
 

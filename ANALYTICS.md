@@ -203,17 +203,36 @@ Connection setup is measured separately from request timings, once per new conne
 |---|---|---|---|
 | `clientTls` | Client connection accepted | TLS handshake complete | instance, listener, `tlsVersion`, `cipherSuite` |
 | `clientFirstRequest` | Client connection accepted | First request headers parsed | instance, listener, clientHttpVersion |
-| `originPoolWait` | Request ready to send | An origin connection is available | instance, origin, originProtocol |
+| `originPoolWait` | Request ready to send | An origin connection is available (per request) | instance, origin, originProtocol |
 | `originDns` | Lookup started | Address returned (0 for a literal address or a cached answer) | instance, origin |
 | `originConnect` | Connect started | Socket connected | instance, origin |
 | `originTls` | Socket connected | TLS handshake complete | instance, origin, originProtocol |
 | `tcpOriginConnect` | TCP client connection accepted | Origin connected and the PROXY v2 header sent | instance, listener, tcpEndpoint, origin, protocol |
 
-Origin connection phases come from the `SocketsHttpHandler` `ConnectCallback` for HTTP/1.1 and HTTP/2 origins.
-HTTP/3 opens QUIC connections with no callback, so for HTTP/3 origins only `originPoolWait` is measured;
-`originDns`, `originConnect`, and `originTls` leave those connections out and the API says so with
-`SetupMeasured: false`. New and reused origin connections are counted in `OriginConnectionsNew` and
-`OriginConnectionsReused`.
+How each kind is measured:
+
+- `originDns`, `originConnect`, `originTls`: Switchboard opens every HTTP/1.1 and HTTP/2 origin connection itself,
+  in the `SocketsHttpHandler` `ConnectCallback`: it resolves the name, connects, and for an https origin makes the
+  TLS connection with the options, server name, and ALPN protocols the handler would use, timing each phase. The
+  handler uses the returned TLS stream as is, so there is one handshake per connection, recorded once, under the
+  protocol ALPN negotiated (`Http11` or `Http2`). A connection through an HTTP proxy is left to the handler and its
+  TLS handshake is not timed. HTTP/3 opens QUIC connections with no callback, so `originDns`, `originConnect`, and
+  `originTls` leave those connections out and the API says so with `SetupMeasured: false`.
+- `originPoolWait` is recorded once per proxied request, not per connection: the wait for a `MaxParallelRequests`
+  slot plus the time the request waited in the handler's queue for a connection. The queue time is .NET's
+  `http.client.request.time_in_queue` (meter `System.Net.Http`), read in process with a `MeterListener` and
+  attributed to the request it was measured on. A request that finds an idle pooled connection does not wait (0); a
+  request that waits while a new connection opens includes that connection's DNS, connect, and TLS time, so pool
+  wait is not added to the other setup kinds.
+- New and reused origin connections are counted in `OriginConnectionsNew` and `OriginConnectionsReused`.
+- `clientTls` and `clientFirstRequest` are **not recorded yet**. Both are measured from the moment the client
+  connection is accepted, and the web server (Watson 8.0.1) exposes neither that moment nor a TLS handshake hook:
+  its `ConnectionReceived` event fires after the TLS handshake, and its connection identifier does not match the
+  request's. .NET has no TLS handshake metric to fall back on (there is no `System.Net.Security` meter), and the
+  `System.Net.Security` event source cannot tell one listener's handshakes from another's. Rather than record a
+  wrong start time, these kinds return no data (`Latency.Count` 0) until the web server reports accept and
+  handshake times.
+- `tcpOriginConnect`: the TCP proxy's own dial, timed in the proxy.
 
 ### Latency kinds
 
@@ -225,8 +244,8 @@ HTTP/3 opens QUIC connections with no callback, so for HTTP/3 origins only `orig
 | `ttfb` | `Ttfb` | Start to first byte | Every protocol (TCP: accept to origin connected) |
 | `origin` | `Origin` | Origin time | HTTP, gRPC, SSE, WebSocket, TCP |
 | `overhead` | `Overhead` | Gateway overhead | HTTP and gRPC requests that reached an origin |
-| `clientTls` | `ClientTls` | See [Connection setup](#connection-setup) | HTTP listeners with TLS |
-| `clientFirstRequest` | `ClientFirstRequest` | | HTTP listeners |
+| `clientTls` | `ClientTls` | See [Connection setup](#connection-setup) | HTTP listeners with TLS (not recorded yet) |
+| `clientFirstRequest` | `ClientFirstRequest` | | HTTP listeners (not recorded yet) |
 | `originPoolWait` | `OriginPoolWait` | | HTTP origins |
 | `originDns` | `OriginDns` | | HTTP origins (not HTTP/3) |
 | `originConnect` | `OriginConnect` | | HTTP origins (not HTTP/3) |
@@ -337,16 +356,17 @@ case-insensitively in the query and come back as written here.
 | `RetryAfterHonored` | listener, endpoint, origin | Retries delayed by an origin's `Retry-After` |
 | `RetryBudgetExhausted` | listener, endpoint | Retries refused by the retry budget |
 | `RateLimited` | listener, endpoint | Requests refused by the endpoint rate limit |
-| `RateLimitStoreFallbacks` | listener, endpoint | Shared rate limit decisions taken without the shared store |
+| `RateLimitStoreFallbacks` | listener, endpoint | Shared rate limit decisions taken without the shared store (`OnStoreFailure` `LocalFallback` or `FailOpen`) |
 | `CacheHits`, `CacheMisses`, `CacheStaleHits`, `CacheRevalidations`, `CacheStores`, `CacheNotStored` | listener, endpoint | Response cache events |
 | `CacheBytesServed` | listener, endpoint | Response bytes served from the cache |
+| `CacheKeysPurged` | listener, endpoint | Cache keys deleted: by `POST /cache/purge` (no listener; no endpoint for a purge of every endpoint) and by unsafe requests that invalidate the URL |
 | `CorsPreflights` | listener, endpoint | Preflights answered by Switchboard |
-| `TimeoutsConnect`, `TimeoutsFirstByte`, `TimeoutsIdle`, `TimeoutsTotal` | listener, endpoint, origin | Timeouts by kind (`Timeouts.ConnectTimeoutMs`, `ResponseHeadersTimeoutMs`, `IdleTimeoutMs`, endpoint `TimeoutMs`) |
+| `TimeoutsConnect`, `TimeoutsFirstByte`, `TimeoutsIdle`, `TimeoutsTotal` | listener, endpoint, origin | Timeouts by kind (`Timeouts.ConnectTimeoutMs`, `ResponseHeadersTimeoutMs`, `IdleTimeoutMs`, endpoint `TimeoutMs`). A wait for response headers that ran out is `TimeoutsTotal` when the endpoint's `TimeoutMs` was the limit in force (set, and no larger than `ResponseHeadersTimeoutMs` or with that unset), else `TimeoutsFirstByte` |
 | `AuthFailuresApiKey`, `AuthFailuresJwt`, `AuthFailuresCallback` | listener, endpoint | Authentication failures by scheme |
 | `ManagementLogins`, `ManagementLoginFailures` | | `POST /login` results |
-| `Ejections`, `EarlyReturns`, `BackoffDoublings` | origin | Passive ejection events |
+| `Ejections`, `EarlyReturns`, `BackoffDoublings` | origin | Passive ejection events, HTTP and TCP (`BackoffDoublings`: ejections lengthened by backoff) |
 | `HealthChecks`, `HealthCheckFailures` | origin | Active health checks |
-| `AffinityHits`, `AffinityMisses`, `AffinityCookiePins`, `AffinityPinsMovedByDrain` | listener, endpoint, origin | Affinity events |
+| `AffinityHits`, `AffinityMisses`, `AffinityCookiePins`, `AffinityPinsMovedByDrain` | listener, endpoint, origin | Affinity events. A request that carried a learned session or a valid affinity cookie is a hit when the first attempt went to that origin and a miss otherwise (origin: the pinned one); a miss whose pinned origin was draining is also a pin moved by drain. `AffinityCookiePins` counts `Set-Cookie` headers issued (origin: the one named) |
 | `OriginConnectionsNew`, `OriginConnectionsReused` | origin | Requests that opened a new origin connection, or reused one |
 | `Http3Downgrades`, `ProtocolFallbacks` | origin | Origin protocol downgrades (HTTP/3 sent as HTTP/2 because of the `Host`), and responses whose HTTP version is lower than the one asked for (`ProtocolFallback` let ALPN or the handler fall back) |
 | `SharedStoreOperations`, `SharedStoreFailures` | | Shared state store calls, and those that failed (a cancelled call is not a failure) |
@@ -377,7 +397,7 @@ the open bucket of every tier as last, minimum, maximum, sum, and count. Nothing
 | `WebSocketTunnelsOpened` | listener, endpoint | Instance | Delta | Count |
 | `OriginHealthy`, `OriginUnhealthy`, `OriginEjected`, `OriginDraining` | origin | Shared | Level (1 or 0) | Boolean |
 | `OriginActiveRequests`, `OriginPendingRequests`, `OriginTcpConnections` | origin | Instance | Level | Count |
-| `AffinitySessions` | origin | Shared | Level | Count |
+| `AffinitySessions` | origin | Instance | Level | Count |
 | `InstanceReady`, `InstanceDrained`, `InstanceShuttingDown` | | Instance | Level (1 or 0) | Boolean |
 | `InstanceUptimeSeconds` | | Instance | Level | Seconds |
 | `CertificateDaysToExpiry` | certificate | Shared | Level | Days |
@@ -402,8 +422,10 @@ the open bucket of every tier as last, minimum, maximum, sum, and count. Nothing
   level read at each sample from its statistics (HTTP/1.1 connections; HTTP/2 and HTTP/3 as open streams, as the
   live route reports them), and `ConnectionsPeak` and `ConnectionsClosed` are sampled for TCP listeners only.
   `ConnectionsOpened` is counted for both.
-- `AffinitySessions` has no source yet: learned affinity entries live in the shared state store, which cannot
-  count them, so the gauge has no readings (every point is a gap).
+- `AffinitySessions` is each instance's own view: the learned sessions (`Affinity.LearnFromResponseHeader`) it
+  learned or used and that have not expired, per origin (DNS instances counted under their origin), tracked in
+  memory up to 100,000 sessions. The shared state store cannot count its entries, so with a shared store a
+  session used by several instances is counted by each; with the `Memory` store the sum over instances is exact.
 - Samples are stored in `analytics_samples` (one row per tier, bucket, instance, gauge, and dimension values),
   with the same per-tier retention as the rollups. A `Shared` gauge's row carries the id of the instance that
   sampled it.
@@ -1683,6 +1705,9 @@ is above zero, `MaxSeries` was reached and new series went to `(other)`; raise i
 
 **`SetupMeasured: false`.** Some origins use HTTP/3, whose DNS, connect, and TLS phases cannot be measured. The
 pool wait is still measured.
+
+**`clientTls` and `clientFirstRequest` are empty.** They are not recorded yet; see
+[Connection setup](#connection-setup).
 
 **The TCP Sessions tab and the TCP charts disagree.** The tab reads session rows, which follow the TCP history
 policy's sampling; the charts read the rollups, which count every connection.

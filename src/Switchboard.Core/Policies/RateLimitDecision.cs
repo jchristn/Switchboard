@@ -47,8 +47,8 @@ namespace Switchboard.Core.Policies
         public bool Enforced { get; set; } = true;
 
         /// <summary>
-        /// True when a shared limit's store could not be used and the decision was taken without it (counted by this
-        /// instance's own limiter, or failed open). Default is false.
+        /// True when a shared limit (<see cref="RateLimitScopeEnum.Shared"/>) was decided without the shared store: the
+        /// store failed (or failed moments ago), and the policy's <c>OnStoreFailure</c> decided instead. Default is false.
         /// </summary>
         public bool StoreFallback { get; set; } = false;
 

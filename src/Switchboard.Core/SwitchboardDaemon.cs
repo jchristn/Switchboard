@@ -455,6 +455,30 @@
 
         #region Private-Methods
 
+        // Learned sessions by origin for the AffinitySessions gauge: a DNS instance's sessions roll up to its origin.
+        internal static IReadOnlyDictionary<string, long> AffinitySessionsByOrigin(IReadOnlyDictionary<string, long> sessions, List<OriginServer> origins)
+        {
+            Dictionary<string, long> byOrigin = new Dictionary<string, long>(StringComparer.Ordinal);
+            if (sessions == null || sessions.Count == 0) return byOrigin;
+            Dictionary<string, string> parents = new Dictionary<string, string>(StringComparer.Ordinal);
+            if (origins != null)
+            {
+                foreach (OriginServer origin in origins.ToList())
+                {
+                    if (origin == null || String.IsNullOrEmpty(origin.Identifier)) continue;
+                    foreach (OriginServer instance in origin.Instances)
+                        if (instance != null && !String.IsNullOrEmpty(instance.Identifier)) parents[instance.Identifier] = origin.Identifier;
+                }
+            }
+            foreach (KeyValuePair<string, long> entry in sessions)
+            {
+                string id = parents.TryGetValue(entry.Key, out string parent) ? parent : entry.Key;
+                byOrigin.TryGetValue(id, out long count);
+                byOrigin[id] = count + entry.Value;
+            }
+            return byOrigin;
+        }
+
         private void CreateDefaultAdminIfNeeded()
         {
             int userCount = _Client.Users.CountAsync().GetAwaiter().GetResult();
@@ -916,6 +940,8 @@
             if (sharedState != null) collector.SharedStoreUp = () => sharedState.IsAvailable;
             RequestHistoryCaptureService historyService = _RequestHistoryService;
             if (historyService != null) collector.HistoryQueueDepth = () => historyService.Pending;
+            Switchboard.Core.SharedState.LearnedAffinityService learned = _GatewayService?.LearnedAffinity;
+            if (learned != null) collector.AffinitySessions = () => AffinitySessionsByOrigin(learned.CountSessionsByOrigin(), _Settings.Origins);
             _AnalyticsSampler = new Switchboard.Core.Analytics.AnalyticsGaugeSampler(
                 _Settings, _DatabaseDriver, _AnalyticsFlush.InstanceId, collector.Collect, _Logging);
             _AnalyticsSampler.Start();

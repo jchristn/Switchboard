@@ -732,6 +732,7 @@
                     facts.OriginId = origin.Identifier;
 
                     RecordSelectionTelemetry(endpoint, origin, selection, attempt, cookieSettings.Enabled, cookieResult);
+                    if (attempt == 0) CountAffinity(facts, endpoint, origin, learnedOrigin, cookieOrigin);
                     if (attempt > 0) CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.Retries, facts, endpoint.Identifier, OriginKey(origin));
 
                     // No new cookie names a draining origin (D23); a draining origin is only chosen for an existing pin.
@@ -1320,7 +1321,11 @@
             if (!String.IsNullOrEmpty(state?.AffinityCookie))
             {
                 headers.Add("Set-Cookie", state.AffinityCookie);
-                if (endpoint != null) SwitchboardTelemetry.RecordAffinityCookie(endpoint.Identifier, TelemetryLabels.AffinityResult.Issued);
+                if (endpoint != null)
+                {
+                    SwitchboardTelemetry.RecordAffinityCookie(endpoint.Identifier, TelemetryLabels.AffinityResult.Issued);
+                    CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.AffinityCookiePins, facts, endpoint.Identifier, facts?.AnalyticsMarks.Origin ?? facts?.OriginId);
+                }
             }
 
             if (endpoint != null)
@@ -1718,6 +1723,7 @@
                 facts.OriginId = origin.Identifier;
                 lastOrigin = origin.Identifier;
                 RecordSelectionTelemetry(endpoint, origin, selection, attempt, endpoint.Affinity.Cookie.Enabled, cookieResult);
+                if (attempt == 0) CountAffinity(facts, endpoint, origin, null, cookieOrigin);
                 if (attempt > 0) CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.Retries, facts, endpoint.Identifier, OriginKey(origin));
 
                 if (captureContext != null)
@@ -1844,7 +1850,11 @@
                     // responses feed passive health and latency tracking.
                     if (result.Upgraded) SwitchboardTelemetry.RecordOriginRequest(origin.Identifier, result.StatusCode);
                     else RecordProxyOutcome(origin, endpoint.Identifier, facts?.ListenerId, result.StatusCode, true, sw.Elapsed.TotalMilliseconds);
-                    if (issuesCookie) SwitchboardTelemetry.RecordAffinityCookie(endpointId, TelemetryLabels.AffinityResult.Issued);
+                    if (issuesCookie)
+                    {
+                        SwitchboardTelemetry.RecordAffinityCookie(endpointId, TelemetryLabels.AffinityResult.Issued);
+                        CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.AffinityCookiePins, facts, endpointId, OriginKey(origin));
+                    }
 
                     if (captureContext != null)
                     {
@@ -2453,7 +2463,7 @@
         /// After a successful unsafe request (POST, PUT, PATCH, DELETE, and other methods than GET, HEAD, OPTIONS, and
         /// TRACE), delete the cached responses for its URL on every caching endpoint (RFC 9111 section 4.4).
         /// </summary>
-        private async Task InvalidateAfterUnsafeRequestAsync(HttpContextBase ctx, int statusCode)
+        private async Task InvalidateAfterUnsafeRequestAsync(HttpContextBase ctx, RequestFacts facts, int statusCode)
         {
             if (ResponseCache == null) return;
             HttpMethod method = ctx.Request.Method;
@@ -2465,7 +2475,8 @@
                 if (e == null || !e.Cache.Enabled) continue;
                 try
                 {
-                    await ResponseCache.PurgeAsync(HttpCacheRules.UrlPrefix(e.Identifier, ctx.Request.Url.RawWithQuery), "invalidation").ConfigureAwait(false);
+                    int purged = await ResponseCache.PurgeAsync(HttpCacheRules.UrlPrefix(e.Identifier, ctx.Request.Url.RawWithQuery), "invalidation").ConfigureAwait(false);
+                    if (purged > 0) CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.CacheKeysPurged, facts, e.Identifier, null, purged);
                 }
                 catch (ResponseCacheStoreException ex)
                 {
@@ -2671,6 +2682,61 @@
             };
         }
 
+        // Whether a response headers timeout was the endpoint's overall TimeoutMs (TimeoutsTotal) rather than
+        // Timeouts.ResponseHeadersTimeoutMs (TimeoutsFirstByte): TimeoutMs is set and is the smaller of the two.
+        internal static bool IsEndpointTimeout(ApiEndpoint endpoint)
+        {
+            if (endpoint == null || endpoint.TimeoutMs <= 0) return false;
+            int headers = endpoint.Timeouts.ResponseHeadersTimeoutMs;
+            return headers <= 0 || endpoint.TimeoutMs <= headers;
+        }
+
+        // Affinity counters of a request's first selection (ANALYTICS.md, Counters). A request carrying a pin (a learned
+        // entry, else a verified affinity cookie) that went to the pinned origin is a hit; one that went elsewhere is a
+        // miss, counted against the pinned origin, and also a pin moved by a drain when that origin is draining (its
+        // Affinity.DrainTimeoutMs has passed, or it would have been kept). Requests without a pin count nothing.
+        private void CountAffinity(RequestFacts facts, ApiEndpoint endpoint, OriginServer selected, string learnedOrigin, string cookieOrigin)
+        {
+            Switchboard.Core.Analytics.AnalyticsRecorder recorder = _Analytics;
+            if (recorder == null || !recorder.Enabled) return;
+            string pinned = !String.IsNullOrEmpty(learnedOrigin) ? learnedOrigin : cookieOrigin;
+            if (String.IsNullOrEmpty(pinned)) return;
+            if (selected != null
+                && (String.Equals(selected.Identifier, learnedOrigin, StringComparison.Ordinal) || String.Equals(selected.Identifier, cookieOrigin, StringComparison.Ordinal)))
+            {
+                CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.AffinityHits, facts, endpoint.Identifier, OriginKey(selected));
+                return;
+            }
+
+            OriginServer pinnedOrigin = FindRuntimeOrigin(pinned);
+            string key = pinnedOrigin != null ? OriginKey(pinnedOrigin) : pinned;
+            CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.AffinityMisses, facts, endpoint.Identifier, key);
+            if (pinnedOrigin != null && pinnedOrigin.IsDraining)
+                CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.AffinityPinsMovedByDrain, facts, endpoint.Identifier, key);
+        }
+
+        // The runtime origin (or DNS instance) with an identifier, or null. Only on the affinity miss path.
+        private OriginServer FindRuntimeOrigin(string identifier)
+        {
+            List<OriginServer> origins = _Settings.Origins;
+            if (origins == null || String.IsNullOrEmpty(identifier)) return null;
+            try
+            {
+                foreach (OriginServer origin in origins)
+                {
+                    if (origin == null) continue;
+                    if (String.Equals(origin.Identifier, identifier, StringComparison.Ordinal)) return origin;
+                    foreach (OriginServer instance in origin.Instances)
+                        if (instance != null && String.Equals(instance.Identifier, identifier, StringComparison.Ordinal)) return instance;
+                }
+            }
+            catch (InvalidOperationException)
+            {
+                // The list changed under a reload; the miss is still counted against the identifier.
+            }
+            return null;
+        }
+
         // An origin's analytics identifier: a DNS instance rolls up to its origin.
         private static string OriginKey(OriginServer origin)
         {
@@ -2793,8 +2859,9 @@
         }
 
         /// <summary>
-        /// Note an origin's response headers for the analytics record, and record the origin pool wait and whether the
-        /// request opened a new origin connection.
+        /// Note an origin's response headers for the analytics record, and record the origin pool wait (the
+        /// <c>MaxParallelRequests</c> wait plus the handler's connection queue time) and whether the request opened a
+        /// new origin connection.
         /// </summary>
         private void NoteOriginResponse(RequestFacts facts, OriginServer origin, HttpResponseMessage resp, long sentTicks, long poolWaitTicks)
         {
@@ -2823,7 +2890,7 @@
                     : nameof(Switchboard.Core.Models.Analytics.ClientHttpVersionEnum.Http11);
             recorder.RecordSetup(
                 new Switchboard.Core.Analytics.AnalyticsSetupKey(Switchboard.Core.Models.Analytics.LatencyKindEnum.OriginPoolWait, null, null, originId, versionName, null, null),
-                Switchboard.Core.Analytics.AnalyticsRecorder.TicksToMicroseconds(poolWaitTicks));
+                Switchboard.Core.Analytics.AnalyticsRecorder.TicksToMicroseconds(poolWaitTicks) + facts.AnalyticsMarks.OriginQueueMicros);
             if (version == Switchboard.Core.Models.Analytics.ClientHttpVersionEnum.Http3)
             {
                 // QUIC connections open without a ConnectCallback, so their setup cannot be measured.
@@ -3015,7 +3082,11 @@
                 SwitchboardTelemetry.RecordEjection(owner.Identifier);
                 _Analytics?.AddCounter(new Switchboard.Core.Analytics.AnalyticsCounterKey(Switchboard.Core.Analytics.AnalyticsCounterNames.Ejections, null, null, null, OriginKey(owner)));
             }
-            if (backedOff) SwitchboardTelemetry.RecordEjectionBackoff(owner.Identifier);
+            if (backedOff)
+            {
+                SwitchboardTelemetry.RecordEjectionBackoff(owner.Identifier);
+                _Analytics?.AddCounter(new Switchboard.Core.Analytics.AnalyticsCounterKey(Switchboard.Core.Analytics.AnalyticsCounterNames.BackoffDoublings, null, null, null, OriginKey(owner)));
+            }
         }
 
         // Start a gateway span, continuing the client's trace when an inbound W3C traceparent is present.
@@ -3436,9 +3507,23 @@
                         _Logging.Debug(_Header + "request transfer encoding: " + ctx.Request.Headers.Get("Transfer-Encoding") + ", chunked: " + ctx.Request.ChunkedTransfer + ", origin version " + requestVersion + " (" + versionPolicy + ")");
 
                         long originSentTicks = Stopwatch.GetTimestamp();
+                        // Name the request for the handler's queue time (OriginQueueTimeListener), added to the pool wait.
+                        bool timeQueue = facts != null && !refreshOnly && _Analytics != null && _Analytics.Enabled;
+                        if (timeQueue)
+                        {
+                            facts.AnalyticsMarks.OriginQueueMicros = 0;
+                            Switchboard.Core.Analytics.OriginQueueTimeListener.Request.Value = facts;
+                        }
                         try
                         {
-                            resp = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, sendToken).ConfigureAwait(false);
+                            try
+                            {
+                                resp = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, sendToken).ConfigureAwait(false);
+                            }
+                            finally
+                            {
+                                if (timeQueue) Switchboard.Core.Analytics.OriginQueueTimeListener.Request.Value = null;
+                            }
                             lock (timerLock) headersArrived = true;
                             if (facts != null && !refreshOnly) NoteOriginResponse(facts, origin, resp, originSentTicks, poolWaitTicks);
                             CountProtocolFallback(origin, requestVersion, resp.Version);
@@ -3729,7 +3814,7 @@
                         #region Send-Response
 
                         // Before the response is sent, so a client that reads it and then asks again sees fresh data.
-                        await InvalidateAfterUnsafeRequestAsync(ctx, statusCode).ConfigureAwait(false);
+                        await InvalidateAfterUnsafeRequestAsync(ctx, facts, statusCode).ConfigureAwait(false);
 
                         responseStarted = true;
                         if (facts != null && !refreshOnly) facts.AnalyticsMarks.FirstByteTicks = Stopwatch.GetTimestamp();
@@ -3850,7 +3935,7 @@
                     {
                         state.TimeoutPhase = phase;
                         SwitchboardTelemetry.RecordTimeout(ep.Identifier, phase);
-                        CountAnalytics(TimeoutCounter(phase), facts, ep.Identifier, OriginKey(origin));
+                        CountAnalytics(TimeoutCounter(phase == "response_headers" && IsEndpointTimeout(ep) ? "total" : phase), facts, ep.Identifier, OriginKey(origin));
                     }
 
                     _Logging.Warn(

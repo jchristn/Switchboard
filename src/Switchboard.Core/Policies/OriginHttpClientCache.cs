@@ -18,8 +18,10 @@ namespace Switchboard.Core.Policies
     /// Pooled <see cref="HttpClient"/> instances for proxied requests, one per origin and connection
     /// configuration. Each client uses a <see cref="SocketsHttpHandler"/> that does not follow redirects
     /// (redirects are relayed to the client), does not keep a cookie jar (cookies pass through as headers),
-    /// and recycles pooled connections every <c>DnsRefreshSeconds</c> so host names are re-resolved.
-    /// Thread-safe.
+    /// and recycles pooled connections every <c>DnsRefreshSeconds</c> so host names are re-resolved. Connections
+    /// are made by the handler's <c>ConnectCallback</c> (name resolution, TCP connect, and for https the TLS
+    /// handshake, with the TLS options and server name the handler would use), so each phase can be timed for
+    /// analytics; HTTP/3 connections are made by the handler itself. Thread-safe.
     /// </summary>
     public class OriginHttpClientCache : IDisposable
     {
@@ -35,9 +37,19 @@ namespace Switchboard.Core.Policies
 
         /// <summary>
         /// The analytics recorder that origin connection setups are recorded in; null records nothing. Read when a
-        /// connection opens, so it may be set after clients were created.
+        /// connection opens, so it may be set after clients were created. Setting a recorder also starts reading the
+        /// handler's connection queue time (<see cref="Switchboard.Core.Analytics.OriginQueueTimeListener"/>), stopped
+        /// when the cache is disposed.
         /// </summary>
-        public Switchboard.Core.Analytics.AnalyticsRecorder? Analytics { get; set; } = null;
+        public Switchboard.Core.Analytics.AnalyticsRecorder? Analytics
+        {
+            get => _Analytics;
+            set
+            {
+                _Analytics = value;
+                if (value != null && _QueueTime == null && !_Disposed) _QueueTime = new Switchboard.Core.Analytics.OriginQueueTimeListener();
+            }
+        }
 
         #endregion
 
@@ -45,6 +57,8 @@ namespace Switchboard.Core.Policies
 
         private readonly ConcurrentDictionary<string, Lazy<HttpClient>> _Clients = new ConcurrentDictionary<string, Lazy<HttpClient>>(StringComparer.Ordinal);
         private readonly ConcurrentDictionary<string, Switchboard.Core.Analytics.OriginConnectObserver> _Observers = new ConcurrentDictionary<string, Switchboard.Core.Analytics.OriginConnectObserver>(StringComparer.Ordinal);
+        private Switchboard.Core.Analytics.AnalyticsRecorder? _Analytics = null;
+        private Switchboard.Core.Analytics.OriginQueueTimeListener? _QueueTime = null;
         private bool _Disposed = false;
 
         #endregion
@@ -169,40 +183,7 @@ namespace Switchboard.Core.Policies
             handler.ConnectCallback = async (context, token) =>
             {
                 Socket socket = await ConnectSocketAsync(context.DnsEndPoint, address, observer, token).ConfigureAwait(false);
-
-                // Offer the protocols the handler itself would offer for this request: h2 only when HTTP/2 is
-                // required, h2 then http/1.1 when either will do, else http/1.1. The handler reads the negotiated
-                // protocol from the returned stream and falls back to HTTP/1.1 when it is allowed.
-                HttpRequestMessage request = context.InitialRequestMessage;
-                bool http2Only = request.Version.Major >= 2 && request.VersionPolicy != HttpVersionPolicy.RequestVersionOrLower;
-                bool http2Allowed = request.Version.Major >= 2 || request.VersionPolicy == HttpVersionPolicy.RequestVersionOrHigher;
-                List<SslApplicationProtocol> protocols = new List<SslApplicationProtocol>();
-                if (http2Only || http2Allowed) protocols.Add(SslApplicationProtocol.Http2);
-                if (!http2Only) protocols.Add(SslApplicationProtocol.Http11);
-
-                SslStream ssl = new SslStream(new NetworkStream(socket, true), false);
-                try
-                {
-                    SslClientAuthenticationOptions options = new SslClientAuthenticationOptions
-                    {
-                        TargetHost = template.TargetHost,
-                        RemoteCertificateValidationCallback = template.RemoteCertificateValidationCallback,
-                        ClientCertificates = template.ClientCertificates,
-                        LocalCertificateSelectionCallback = template.LocalCertificateSelectionCallback,
-                        ApplicationProtocols = protocols
-                    };
-                    long tlsStart = Stopwatch.GetTimestamp();
-                    await ssl.AuthenticateAsClientAsync(options, token).ConfigureAwait(false);
-                    observer?.Tls(tlsStart, Stopwatch.GetTimestamp(), ssl.NegotiatedApplicationProtocol == SslApplicationProtocol.Http2);
-                    if (http2Only && ssl.NegotiatedApplicationProtocol != SslApplicationProtocol.Http2)
-                        throw new AuthenticationException("The origin did not negotiate HTTP/2 (ALPN h2) with " + template.TargetHost + ".");
-                    return ssl;
-                }
-                catch (Exception)
-                {
-                    await ssl.DisposeAsync().ConfigureAwait(false);
-                    throw;
-                }
+                return await AuthenticateAsync(socket, template, template.TargetHost ?? hostname, context.InitialRequestMessage, observer, token).ConfigureAwait(false);
             };
             return handler;
         }
@@ -366,6 +347,8 @@ namespace Switchboard.Core.Policies
                     if (lazy.IsValueCreated) lazy.Value.Dispose();
                 }
                 _Clients.Clear();
+                _QueueTime?.Dispose();
+                _QueueTime = null;
             }
             _Disposed = true;
         }
@@ -408,18 +391,82 @@ namespace Switchboard.Core.Policies
             return socket;
         }
 
+        // Make the TLS connection (and, for an https request, the TLS handshake) the way the handler would, timing each
+        // phase: ALPN offers what the handler would offer for the request, and the returned SslStream is used by the
+        // handler as is, without a second handshake.
+        private static async ValueTask<SslStream> AuthenticateAsync(Socket socket, SslClientAuthenticationOptions template, string targetHost, HttpRequestMessage request, Switchboard.Core.Analytics.OriginConnectObserver? observer, CancellationToken token)
+        {
+            // Offer the protocols the handler itself would offer for this request: h2 only when HTTP/2 is required, h2
+            // then http/1.1 when either will do, else http/1.1. The handler reads the negotiated protocol from the
+            // returned stream and falls back to HTTP/1.1 when it is allowed.
+            bool http2Only = request.Version.Major >= 2 && request.VersionPolicy != HttpVersionPolicy.RequestVersionOrLower;
+            bool http2Allowed = request.Version.Major >= 2 || request.VersionPolicy == HttpVersionPolicy.RequestVersionOrHigher;
+            List<SslApplicationProtocol> protocols = new List<SslApplicationProtocol>();
+            if (http2Only || http2Allowed) protocols.Add(SslApplicationProtocol.Http2);
+            if (!http2Only) protocols.Add(SslApplicationProtocol.Http11);
+
+            SslStream ssl = new SslStream(new NetworkStream(socket, true), false);
+            try
+            {
+                SslClientAuthenticationOptions options = new SslClientAuthenticationOptions
+                {
+                    TargetHost = targetHost,
+                    RemoteCertificateValidationCallback = template.RemoteCertificateValidationCallback,
+                    ClientCertificates = template.ClientCertificates,
+                    LocalCertificateSelectionCallback = template.LocalCertificateSelectionCallback,
+                    ApplicationProtocols = protocols
+                };
+                long tlsStart = Stopwatch.GetTimestamp();
+                await ssl.AuthenticateAsClientAsync(options, token).ConfigureAwait(false);
+                observer?.Tls(tlsStart, Stopwatch.GetTimestamp(), ssl.NegotiatedApplicationProtocol == SslApplicationProtocol.Http2);
+                if (http2Only && ssl.NegotiatedApplicationProtocol != SslApplicationProtocol.Http2)
+                    throw new AuthenticationException("The origin did not negotiate HTTP/2 (ALPN h2) with " + targetHost + ".");
+                return ssl;
+            }
+            catch (Exception)
+            {
+                await ssl.DisposeAsync().ConfigureAwait(false);
+                throw;
+            }
+        }
+
+        // The TLS server name the handler would use for a request: the host of its Host header (the port removed, IPv6
+        // brackets kept), else the URI's host. As HttpConnectionPoolManager does.
+        private static string SslHostName(HttpRequestMessage request, Uri uri)
+        {
+            string? hostHeader = request.Headers.Host;
+            if (String.IsNullOrEmpty(hostHeader)) return uri.IdnHost;
+            int colon = hostHeader.IndexOf(':');
+            if (colon < 0) return hostHeader;
+            int ipv6End = hostHeader.IndexOf(']');
+            if (ipv6End < 0) return hostHeader.Substring(0, colon);
+            colon = hostHeader.LastIndexOf(':');
+            return colon > ipv6End ? hostHeader.Substring(0, colon) : hostHeader;
+        }
+
         private static HttpClient Create(OriginConnectionSettings settings, int connectTimeoutMs, string hostname, IPAddress? address, Switchboard.Core.Analytics.OriginConnectObserver observer)
         {
             SocketsHttpHandler handler = CreateHandler(settings, connectTimeoutMs, hostname);
-            if (address != null) PinAddress(handler, address, observer);
-            else
+            SslClientAuthenticationOptions template = handler.SslOptions;
+            handler.ConnectCallback = async (context, token) =>
             {
-                handler.ConnectCallback = async (context, token) =>
+                Socket socket = await ConnectSocketAsync(context.DnsEndPoint, address, observer, token).ConfigureAwait(false);
+
+                // An https connection is made here rather than by the handler, so its TLS handshake can be timed; the
+                // handler uses the returned SslStream as is. A connection to anything other than the request's own host
+                // and port (a proxy, where the handler makes the TLS connection inside the tunnel) stays plain.
+                HttpRequestMessage request = context.InitialRequestMessage;
+                Uri? uri = request.RequestUri;
+                if (uri == null
+                    || !String.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
+                    || context.DnsEndPoint.Port != uri.Port
+                    || !String.Equals(context.DnsEndPoint.Host, uri.IdnHost, StringComparison.OrdinalIgnoreCase))
                 {
-                    Socket socket = await ConnectSocketAsync(context.DnsEndPoint, null, observer, token).ConfigureAwait(false);
                     return new NetworkStream(socket, true);
-                };
-            }
+                }
+
+                return await AuthenticateAsync(socket, template, template.TargetHost ?? SslHostName(request, uri), request, observer, token).ConfigureAwait(false);
+            };
             return new HttpClient(handler, true)
             {
                 Timeout = Timeout.InfiniteTimeSpan

@@ -11,6 +11,7 @@ import { useTranslation } from 'react-i18next';
 import { useAnalyticsFormat } from '../../../hooks/useAnalyticsFormat';
 import { HTTP_PROTOCOLS, SETUP_FILTERS, counterQuery, latencyQuery, scopedProtocols, styleForSeries } from '../../../utils/analytics';
 import { frameState, useAnalytics } from '../AnalyticsContext';
+import ChartFrame from '../ChartFrame';
 import { useAnalyticsRequests } from '../KpiRow';
 import {
   ChartCheck,
@@ -360,6 +361,23 @@ function OriginReuse() {
   );
 }
 
+/**
+ * AN-65 client side: the client TLS handshake and accept to first request are not measured in v7.0 (AD19: the web
+ * server gives no accept or handshake timestamps), so the chart says so plainly instead of showing an empty chart.
+ */
+export function ClientSetupNotMeasured() {
+  const { t } = useTranslation();
+  return (
+    <div id="an-65-client" className="sb-an-slot" data-surface="setup-client">
+      <ChartFrame title={t('analytics.http.setup.clientTitle')} exportName="setup-client">
+        <p className="sb-an-notice" role="note" data-testid="client-setup-not-measured">
+          {t('analytics.http.setup.clientNotMeasured')}
+        </p>
+      </ChartFrame>
+    </div>
+  );
+}
+
 /** AN-65 Connection setup time (the HTTP side; the TCP dial is on the TCP view). */
 export function ConnectionSetup() {
   const { t } = useTranslation();
@@ -369,14 +387,7 @@ export function ConnectionSetup() {
         {t('analytics.http.setup.title')}
       </h3>
       <div className="sb-an-grid sb-an-grid--two">
-        <SetupChart
-          id="an-65-client"
-          kinds={CLIENT_SETUP}
-          title={t('analytics.http.setup.clientTitle')}
-          help={t('analytics.http.setup.clientHelp')}
-          applies={SETUP_FILTERS.clientTls}
-          exportName="setup-client"
-        />
+        <ClientSetupNotMeasured />
         <SetupChart
           id="an-65-origin"
           kinds={ORIGIN_SETUP}

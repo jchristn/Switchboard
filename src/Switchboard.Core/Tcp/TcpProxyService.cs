@@ -715,8 +715,7 @@ namespace Switchboard.Core.Tcp
                 attempt.TcpConnectMs = null;
                 attempt.RemoteEndPoint = null;
                 TcpTelemetry.RecordConnectFailure(connection.ListenerId, endpoint.Identifier, origin.Identifier, failure);
-                if (TcpOriginSelector.RecordConnectResult(origin, false, _Logging))
-                    Analytics?.AddCounter(new Switchboard.Core.Analytics.AnalyticsCounterKey(Switchboard.Core.Analytics.AnalyticsCounterNames.Ejections, null, null, null, origin.StateOwner.Parent?.Identifier ?? origin.StateOwner.Identifier));
+                TcpOriginSelector.RecordConnectResult(origin, false, _Logging, Analytics);
                 span?.SetStatus(ActivityStatusCode.Error, failure);
                 span?.SetTag("error.type", failure);
                 span?.Dispose();
@@ -724,7 +723,7 @@ namespace Switchboard.Core.Tcp
                 return attempt;
             }
 
-            TcpOriginSelector.RecordConnectResult(origin, true, _Logging);
+            TcpOriginSelector.RecordConnectResult(origin, true, _Logging, Analytics);
             span?.Dispose();
             attempt.Socket = socket;
             return attempt;

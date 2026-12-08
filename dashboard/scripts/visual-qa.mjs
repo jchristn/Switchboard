@@ -292,6 +292,16 @@ const PAGES = [
       await page.getByRole('menuitem', { name: 'View', exact: true }).click();
     },
   },
+  {
+    // The Analytics tab of an origin's detail view (AN-13).
+    name: 'origins-analytics-tab',
+    path: '/dashboard/origins',
+    act: async (page) => {
+      await openRowMenu(page);
+      await page.getByRole('menuitem', { name: 'View', exact: true }).click();
+      await page.getByRole('radio', { name: 'Analytics', exact: true }).click();
+    },
+  },
   { name: 'origins-empty', path: '/dashboard/origins', state: 'empty' },
   { name: 'origins-error', path: '/dashboard/origins', state: 'error' },
   { name: 'endpoints', path: '/dashboard/endpoints', table: true },
@@ -324,6 +334,16 @@ const PAGES = [
       await page.getByRole('menuitem', { name: 'View', exact: true }).click();
       await page.getByRole('radio', { name: /Origin Servers/ }).click();
       await page.getByRole('combobox', { name: /Select an origin server/ }).click();
+    },
+  },
+  {
+    // The Analytics tab of an endpoint's detail view (AN-12).
+    name: 'endpoint-analytics-tab',
+    path: '/dashboard/endpoints',
+    act: async (page) => {
+      await openRowMenu(page);
+      await page.getByRole('menuitem', { name: 'View', exact: true }).click();
+      await page.getByRole('radio', { name: 'Analytics', exact: true }).click();
     },
   },
   { name: 'listeners', path: '/dashboard/listeners', table: true },

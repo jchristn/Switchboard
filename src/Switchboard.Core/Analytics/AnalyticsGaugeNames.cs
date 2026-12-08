@@ -85,7 +85,8 @@ namespace Switchboard.Core.Analytics
         public const string OriginTcpConnections = "OriginTcpConnections";
 
         /// <summary>
-        /// Learned affinity sessions pinned to the origin. Dimensions: origin.
+        /// Learned affinity sessions pinned to the origin that this instance recorded or refreshed and whose time-to-live
+        /// has not ended (the shared store cannot count its entries). Dimensions: origin.
         /// </summary>
         public const string AffinitySessions = "AffinitySessions";
 
@@ -183,7 +184,7 @@ namespace Switchboard.Core.Analytics
             Define(OriginActiveRequests, GaugeScopeEnum.Instance, GaugeKindEnum.Level, AnalyticsUnitEnum.Count, AnalyticsDimensionEnum.Origin),
             Define(OriginPendingRequests, GaugeScopeEnum.Instance, GaugeKindEnum.Level, AnalyticsUnitEnum.Count, AnalyticsDimensionEnum.Origin),
             Define(OriginTcpConnections, GaugeScopeEnum.Instance, GaugeKindEnum.Level, AnalyticsUnitEnum.Count, AnalyticsDimensionEnum.Origin),
-            Define(AffinitySessions, GaugeScopeEnum.Shared, GaugeKindEnum.Level, AnalyticsUnitEnum.Count, AnalyticsDimensionEnum.Origin),
+            Define(AffinitySessions, GaugeScopeEnum.Instance, GaugeKindEnum.Level, AnalyticsUnitEnum.Count, AnalyticsDimensionEnum.Origin),
             Define(InstanceReady, GaugeScopeEnum.Instance, GaugeKindEnum.Level, AnalyticsUnitEnum.Boolean),
             Define(InstanceDrained, GaugeScopeEnum.Instance, GaugeKindEnum.Level, AnalyticsUnitEnum.Boolean),
             Define(InstanceShuttingDown, GaugeScopeEnum.Instance, GaugeKindEnum.Level, AnalyticsUnitEnum.Boolean),

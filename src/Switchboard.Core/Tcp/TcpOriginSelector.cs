@@ -120,9 +120,10 @@ namespace Switchboard.Core.Tcp
         /// <param name="origin">Origin attempted. Cannot be null.</param>
         /// <param name="success">True when the connection was established.</param>
         /// <param name="logging">Logging; may be null.</param>
+        /// <param name="analytics">Analytics recorder for the <c>Ejections</c> and <c>BackoffDoublings</c> counters; may be null.</param>
         /// <returns>True when this failure ejected the owner.</returns>
         /// <exception cref="ArgumentNullException">Thrown when <paramref name="origin"/> is null.</exception>
-        public static bool RecordConnectResult(OriginServer origin, bool success, LoggingModule? logging)
+        public static bool RecordConnectResult(OriginServer origin, bool success, LoggingModule? logging, Switchboard.Core.Analytics.AnalyticsRecorder? analytics = null)
         {
             ArgumentNullException.ThrowIfNull(origin);
             bool ejectedNow = false;
@@ -141,7 +142,13 @@ namespace Switchboard.Core.Tcp
                     + (backedOff ? " (backoff: ejected again within " + owner.EjectionBackoffWindowMs + "ms of returning)" : "")
                     + (ReferenceEquals(owner, origin) ? "" : " (last failure on follower " + origin.Identifier + ")"));
                 SwitchboardTelemetry.RecordEjection(owner.Identifier);
-                if (backedOff) SwitchboardTelemetry.RecordEjectionBackoff(owner.Identifier);
+                string originKey = owner.Parent?.Identifier ?? owner.Identifier;
+                analytics?.AddCounter(new Switchboard.Core.Analytics.AnalyticsCounterKey(Switchboard.Core.Analytics.AnalyticsCounterNames.Ejections, null, null, null, originKey));
+                if (backedOff)
+                {
+                    SwitchboardTelemetry.RecordEjectionBackoff(owner.Identifier);
+                    analytics?.AddCounter(new Switchboard.Core.Analytics.AnalyticsCounterKey(Switchboard.Core.Analytics.AnalyticsCounterNames.BackoffDoublings, null, null, null, originKey));
+                }
             }
 
             return ejectedNow;
