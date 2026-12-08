@@ -9,9 +9,10 @@ share a database. Clients also need one address that keeps working when an insta
 is outside Switchboard: you put a floating IP managed by keepalived, a Kubernetes Service, or a cloud load
 balancer in front of it.
 
-Items marked (v7.0) describe features that ship in v7.0: the shared state store (`SharedState`), the origin
-drain API, and the management listener on its own port. Everything else describes behavior that already exists
-in v6.
+This guide describes v7.0.0. The parts that v6 did not have are the shared state store (`SharedState`), the
+management listener on its own port, readiness and graceful shutdown, instance and origin draining, origins
+expanded from DNS, and the refresh of settings-file resources at every start. The upgrade guide,
+[V6_TO_V7_MIGRATION.md](V6_TO_V7_MIGRATION.md), covers moving an existing deployment.
 
 ## Several instances on one database
 
@@ -39,27 +40,36 @@ management API read or write the database, so they fail until it returns.
 
 ### How configuration moves between instances
 
-Every instance runs the same startup sequence. It creates the schema if needed, then copies the origins,
-endpoints, and blocked headers from its settings file into the database. That copy is insert-only: an
-identifier that already exists in the database is skipped, never overwritten. It then loads the full
-configuration from the database and starts serving.
+Every instance runs the same startup sequence. It creates the schema if needed, then synchronizes the origins,
+endpoints (with their routes, mappings, and rewrites), TCP endpoints, and blocked headers from its settings file
+into the database. It adds what is missing and updates a stored row that differs from the file, keeping the
+row's GUID, its creation time, and an origin's drain state, and it logs a warning that names the fields that
+changed (never their values). A row that an earlier version of the file defined and the file no longer does
+stays in the database as an API-managed row, with a warning. The instance then loads the full configuration
+from the database and starts serving.
 
 After startup, a background task in each instance (`ConfigurationReloadService`) polls the database every 3
-seconds. A change made through the management API or the dashboard on any instance, whether a new endpoint, an
-edited origin, a route, a mapping, a URL rewrite, or a blocked header, reaches every other instance within
-about 3 seconds, with no restart and no message bus. Two exceptions apply:
+seconds, whether or not the management API is enabled on that instance. A change made through the management
+API or the dashboard on any instance, whether a new endpoint, an edited origin, a TCP endpoint, a route, a
+mapping, a URL rewrite, a blocked header, or an origin drain, reaches every other instance within about 3
+seconds, with no restart and no message bus.
 
-- The poller runs only when `Management.Enable` is `true`. An instance with the management API turned off
-  reads the database once at startup and never again.
-- Objects defined in an instance's own `sb.json` are its baseline. The instance keeps them exactly as the file
-  describes them and takes only the objects that are *not* in its file from the database. If you edit a
-  file-defined endpoint through the API, the database row changes, but every instance whose file defines that
-  endpoint keeps using its file copy, even after a restart.
+Objects defined in an instance's own `sb.json` are its baseline. The instance serves them exactly as its file
+describes them and takes only the objects that are *not* in its file from the database. The management API
+refuses to change or delete a settings-file origin, endpoint, TCP endpoint, or blocked header with `409`
+(drain and undrain still work on settings-file origins), so edit the file and restart instead. The file is read
+only at startup: the 3-second poll reads the database and never the file.
 
-The baseline rule decides how to organize configuration. Keep origins and endpoints in the database and
-manage them through the API or dashboard, and keep each `sb.json` down to instance-level settings
-(database, logging, listeners, secrets). If you prefer configuration in files, keep the files identical on
-every instance and change them all together.
+When several instances share a database, each one runs its own file, and the stored copy of a settings-file
+resource is whatever the instance that started last wrote. If two instances define the same identifier
+differently, each keeps serving its own version, the database shows the last starter's, and every restart
+of either one rewrites the row (with the warning above). Instances that do not define the resource in their
+file use the stored copy, so they follow whichever instance started last.
+
+That decides how to organize configuration. Keep origins and endpoints in the database and manage them through
+the API or dashboard, and keep each `sb.json` down to instance-level settings (database, logging, listeners,
+secrets). If you prefer configuration in files, keep the files identical on every instance and change them all
+together, restarting each instance after its file changes.
 
 Global settings edited through the settings API (`PUT /_sb/v1.0/settings`) are written to the settings file of
 the instance that received the request, not to the database. Apply them to each instance, or distribute
@@ -85,7 +95,7 @@ generates one and writes it back to that instance's `sb.json`, so instances that
 different keys.
 Generate one key (`openssl rand -base64 32`) and set it everywhere.
 
-The shared state store (v7.0), configured in the `SharedState` section (`Memory`, `Redis`, or `PepperX`), holds state
+The shared state store, configured in the `SharedState` section (`Memory`, `Redis`, or `PepperX`), holds state
 that every instance needs to see: affinity learned from a response header, and rate limits with
 `RateLimit.Scope: Shared`. Point every instance at the same Redis or PepperX. With `Memory`, the default, each
 instance keeps its own copy, which is right for a single instance and wrong for several.
@@ -93,9 +103,19 @@ instance keeps its own copy, which is right for a single instance and wrong for 
 
 Two more belong on this list even though a mismatch only costs efficiency. Endpoints with response caching
 should use the same `ResponseCache` store (Redis or PepperX) on every instance, or each instance fills and
-serves its own cache. Listener definitions (v7.0) should match too, unless you mean for instances to serve
+serves its own cache. Listener definitions should match too, unless you mean for instances to serve
 different ports. An endpoint bound to a listener that an instance lacks is inactive on that instance, and
 `config/validate` reports it.
+
+Renaming a listener needs the same care. `PUT /_sb/v1.0/settings` with `ListenerRenames` (see
+[REST_API.md](../REST_API.md#renaming-a-listener)) renames the listener in the settings file of the instance that
+received the request and, in the shared database, in every endpoint and TCP endpoint that names it. That
+instance's running listener answers to the new `Id` as well as the old one until its next restart, so it keeps
+serving those endpoints. The other instances still run a listener with the old `Id`, so from their next reload
+the renamed endpoints are inactive on them. Send the same request to each of them (the database has nothing left
+to rename, and their listener starts answering to the new `Id` at once), or rename the listener in their
+settings files and restart them. Request history, telemetry, and analytics report the old `Id` on each instance
+until it restarts.
 
 ### What stays per instance
 
@@ -104,13 +124,16 @@ client differently.
 
 | State | Per instance | Notes |
 |---|---|---|
-| Rate limit buckets | Yes, unless `RateLimit.Scope` is `Shared` (v7.0) | With per-instance limits, N instances allow up to N times the configured rate in total. |
+| Rate limit buckets | Yes, unless `RateLimit.Scope` is `Shared` | With per-instance limits, N instances allow up to N times the configured rate in total. |
 | Active health checks and their history | Yes | Each instance probes every origin itself. Instances can briefly disagree about an origin that is flapping. |
 | Passive ejection | Yes | An origin ejected by A for returning 5xx may still get traffic from B until B sees the errors too. |
 | Open connections, in-flight requests, WebSockets | Yes | Lost with the instance. Clients reconnect through the shared address. |
 | Dashboard sign-in sessions | Yes | Held in memory. Point the dashboard at one instance; see below. |
+| Instance drain (`POST /instance/drain`) | Yes | In memory; a restart starts ready again. |
+| Drain of an origin instance expanded from DNS | Yes | Expanded instances are never stored; drain one on every Switchboard instance. |
+| Listener rename aliases | Yes | Until that instance restarts; see above. |
 | In-memory response cache | Yes | Use a Redis or PepperX `ResponseCache` store to share it. |
-| Learned affinity with the `Memory` store (v7.0) | Yes | Use a shared `SharedState` store. |
+| Learned affinity with the `Memory` store | Yes | Use a shared `SharedState` store. |
 
 Sticky sessions based on a key (`StickySessionEnabled` with `Affinity.KeySource`) need no shared state at all.
 The key is mapped to an origin with rendezvous hashing over the origin identifiers and weights, so every
@@ -120,14 +143,14 @@ Request history, credentials, users, and ACME certificates live in the database 
 answer an HTTP-01 challenge that another instance requested, and an instance adopts a certificate that another
 one renewed.
 
-The dashboard talks to one instance's management API (on its own port, 9000 by default, in v7.0). Because
+The dashboard talks to one instance's management API (on its own port, 9000 by default). Because
 sign-in sessions are per instance, a dashboard behind a round-robin balancer signs you out whenever a request
 lands on a different instance. Give the dashboard a fixed instance, or put the management port behind
 something with client affinity. Changes you make there still reach every instance through the database.
 
 ## Draining an instance before a restart
 
-Switchboard (v7.0) has two health endpoints on every listener, gateway and management alike, and neither is
+Switchboard has two health endpoints on every listener, gateway and management alike, and neither is
 proxied or needs a token:
 
 - **Liveness, `GET`/`HEAD /_sb/health`**: `200 OK` for as long as the process answers. Use it to decide whether
@@ -169,11 +192,51 @@ balancer, deregister the instance and wait out its deregistration delay. How lon
 normal request. A minute covers most APIs, while long downloads, Server-Sent Events, and WebSockets may need
 more or may simply have to reconnect.
 
-Don't confuse this with draining an *origin*. `POST /_sb/v1.0/origins/{id}/drain` (v7.0) stops
-Switchboard from sending new requests to one of your backends so you can restart that backend. Its state is
-stored in the database, so one call drains the origin on every Switchboard instance within one reload
-interval. `GET /_sb/v1.0/origins/{id}/drain` reports the requests still in flight, so a script can wait for
-zero before restarting the backend.
+Don't confuse this with draining an *origin*. `POST /_sb/v1.0/origins/{id}/drain` stops Switchboard from
+sending new requests to one of your backends so you can restart that backend. Its state is stored in the
+database, so one call drains the origin on every Switchboard instance within one reload interval.
+`GET /_sb/v1.0/origins/{id}/drain` reports the requests still in flight, the open TCP connections, and how long
+affinity pins are still honored, so a script can wait until the origin is idle before restarting the backend
+([LOAD_BALANCING.md](../LOAD_BALANCING.md#rolling-restart) has a rolling-restart script). The exception is an
+instance of an origin expanded from DNS (`origin@address`, below): instances are never stored, so its drain
+holds on the Switchboard instance that received the call only. With several Switchboard instances, drain it on
+each.
+
+### Backends that scale: origins expanded from DNS
+
+When a backend runs as several replicas behind one DNS name (a Docker Compose service with `--scale`, a
+Kubernetes headless Service), set `"Connection": { "ExpandAddresses": true }` on the origin. On each DNS refresh
+(`DnsRefreshSeconds`, default 300, so lower it, for example to 5), Switchboard keeps one instance per address,
+named `<origin>@<address>`, each with its own health, ejection, drain state, and connections. A new address joins
+in slow start once it passes its health checks, and an address that disappears is drained rather than cut.
+`HealthFrom` between expanded origins pairs instances by address, so draining one surface's instance drains that
+whole node. Every Switchboard instance resolves the name itself, so the instances agree without coordination. See
+[LOAD_BALANCING.md](../LOAD_BALANCING.md#origins-expanded-from-dns).
+
+A container's address leaves Docker's DNS only once the container is stopping, so a plain scale-down gives
+Switchboard nothing to drain: requests sent to the node while it stops fail, and only an endpoint with
+`MaxRetries` set retries them on another node. To scale down with no failed attempts, drain the node's instance
+first (on every Switchboard instance), wait until `GET /origins/{id}/drain` shows it idle, then scale down.
+
+### Validated with PepperX
+
+[`Docker/pepperx-ha/`](../Docker/pepperx-ha/README.md) runs two or more PepperX nodes (Durable mode) as one
+scalable compose service behind Switchboard, with every PepperX surface on its own listener: REST, S3,
+WebSockets, MCP over HTTP, MCP over TCP, and RESP. It was run on 2026-12-08 (PepperX v0.2.0):
+
+- Smoke tests on every surface, including 1 GiB uploads checked by SHA-256.
+- Stopping either node under load: 0 failed HTTP requests over about 5,600 operations each, and RESP and MCP over
+  TCP clients reconnected through Switchboard.
+- Rolling restart of every node through the drain API (`rolling-restart.sh`): 0 failed HTTP requests over about
+  9,800.
+- `docker compose up --scale node=3` with no Switchboard change: every origin listed three instances within 1 to 5
+  seconds, all healthy within 6 seconds, and 0 failed HTTP requests over about 8,400 during the scale-up.
+- Scaling back to two nodes: 0 failed HTTP requests over about 6,300 with a plain scale-down (4 attempts retried
+  by `MaxRetries` 1), and 0 failed over about 7,800 with no retries when the node was drained first.
+
+Open TCP connections on a node that stops are closed with it, and their clients reconnect to another node through
+the same Switchboard port. The stack uses one Switchboard instance; with several, set `SharedState.Store` so they
+share the MCP session affinity they learn, and drain expanded instances on each.
 
 ## Active and standby with a floating address
 
@@ -373,14 +436,17 @@ Before calling a deployment highly available, check that:
 
 - every instance points at the same PostgreSQL, and that database has its own failover;
 - `AffinityCookieSecret` and `Management.SecretEncryptionKey` are set, and identical everywhere;
-- `SharedState` (v7.0) and `ResponseCache` point at the same Redis or PepperX on every instance, if you use
+- `SharedState` and `ResponseCache` point at the same Redis or PepperX on every instance, if you use
   learned affinity, shared rate limits, or caching;
-- `Management.Enable` is `true` on every instance that should pick up configuration changes;
-- origins and endpoints live in the database, or the settings files are identical;
+- origins and endpoints live in the database, or the settings files are identical (and each instance restarted
+  after its file changed);
+- listener definitions match, and a listener renamed on one instance is renamed on every instance;
 - something in front of Switchboard owns the client-facing address, and it health-checks `/_sb/ready` (or
   `/_sb/health` if it cannot tell readiness from liveness);
 - restarts drain first: `Shutdown.ReadinessGraceMs` covers the front end's probe interval, or you take the
-  instance out of the front end (`POST /_sb/v1.0/instance/drain`), wait, then stop it.
+  instance out of the front end (`POST /_sb/v1.0/instance/drain`), wait, then stop it;
+- backends that scale use `ExpandAddresses` with a short `DnsRefreshSeconds`, and are drained before they are
+  scaled down.
 
 Then stop the active instance under load and watch what clients see: how many requests fail, for how long,
 and whether long-lived connections come back on their own.
