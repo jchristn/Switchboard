@@ -5001,5 +5001,95 @@
       "Drained": "Closed after the drain timeout because the endpoint, origin, or listener was drained or changed.",
       "ShutDown": "Closed by instance shutdown."
     }
+  },
+  "analyticsOps": {
+    "history": {
+      "group": "History capture",
+      "groupTip": "What became of the rows offered to request history, TCP session history, and management history. Analytics counts every request and connection whatever history keeps.",
+      "title": "History rows by outcome",
+      "help": "Rows written, sampled out by a history policy, dropped (queue full or a failed write), and not recorded (history policy off or an excluded management path). Management history counts under the listener management.",
+      "barsTitle": "History rows by listener or endpoint",
+      "barsHelp": "History rows in the window per listener, HTTP endpoint, or TCP endpoint, split by outcome. A bar opens the matching history tab.",
+      "none": "No history rows were offered in this window.",
+      "writtenShare": "{{value}} of the offered rows written",
+      "counters": {
+        "HistoryWritten": "Written",
+        "HistorySampledOut": "Sampled out",
+        "HistoryDropped": "Dropped",
+        "HistoryDisabled": "Not recorded"
+      },
+      "queue": {
+        "title": "History writer queue",
+        "help": "Rows waiting for the request history, TCP session history, and management history writers together, read every sample interval. A queue that stays high means the database is not keeping up; rows past the queue capacity are dropped.",
+        "max": "Highest",
+        "last": "Last reading",
+        "summary": "at most {{value}} rows queued",
+        "none": "No queue readings in this window."
+      }
+    },
+    "proxy": {
+      "group": "PROXY v2 usage",
+      "groupTip": "TCP connections whose origin was sent a PROXY protocol v2 header with the client address, and what the headers cost.",
+      "title": "Connections sent with PROXY v2",
+      "help": "TCP connections whose origin was sent a PROXY v2 header, per TCP endpoint or origin. A bucket opens these connections in TCP Sessions.",
+      "summary": "{{count}} connections",
+      "share": "{{value}} of TCP connections",
+      "none": "No connections were sent a PROXY v2 header in this window.",
+      "notApplicable": "PROXY v2 applies to TCP connections; the protocol filter leaves them out.",
+      "bytesTitle": "PROXY v2 header bytes",
+      "bytesHelp": "Bytes of PROXY v2 headers sent to origins, per TCP endpoint or origin. Each header carries the client and listener addresses and the listener ID.",
+      "headerBytes": "Header bytes",
+      "average": "{{value}} per connection on average"
+    },
+    "dns": {
+      "group": "DNS instance changes",
+      "groupTip": "Origins with ExpandAddresses turn every address their host name resolves to into an instance. These charts show the address set changing and the lookups that failed.",
+      "title": "Addresses added and removed",
+      "help": "Addresses DNS added to and removed from expanded origins, and lookups that failed, per bucket. A failed lookup keeps the previous instances.",
+      "noChanges": "No DNS changes or failed lookups in this window.",
+      "tableTitle": "Expanded origins",
+      "tableHelp": "Origins with ExpandAddresses, the instances they have now, and the changes in the window. Live counts come from origin health and ignore the window.",
+      "tableSummary": "{{origins}} expanded origins with {{instances}} instances now",
+      "hostname": "Host name",
+      "instances": "Instances now",
+      "instancesTip": "Addresses the host name resolves to now, each one an instance with its own health.",
+      "healthy": "Healthy now",
+      "unknown": "-",
+      "none": "No origin expands its addresses from DNS.",
+      "counters": {
+        "DnsAddressesAdded": "Added",
+        "DnsAddressesRemoved": "Removed",
+        "DnsResolutionFailures": "Failed lookups"
+      }
+    },
+    "mgmt": {
+      "title": "Management API usage",
+      "help": "Management API calls in this range by route group or by user and credential, split into succeeded and failed. Select a bar to filter the table below.",
+      "groupByLabel": "Group by",
+      "groupBy": {
+        "routeGroup": "Route group",
+        "principal": "User or credential"
+      },
+      "groupByTip": {
+        "routeGroup": "Group calls by the first part of the route after the base path, such as origins or endpoints.",
+        "principal": "Group calls by the user name of a session, the name of a credential, or AdminToken."
+      },
+      "succeeded": "Succeeded",
+      "failed": "Failed",
+      "calls": "Calls",
+      "avgDuration": "Average duration",
+      "last": "Last call",
+      "anonymous": "Not signed in",
+      "basePath": "Base path",
+      "unmatched": "No matching route",
+      "none": "No management API calls in this range.",
+      "logins": "Sign-ins: {{logins}}, failed sign-ins: {{failed}}",
+      "loginsTip": "Sign-ins and failed sign-ins in this range, from analytics.",
+      "summaryTotal": "{{count}} calls, {{failed}} failed",
+      "summaryLogins": "{{logins}} sign-ins, {{failed}} failed",
+      "pickTip": "Show these calls in the table below",
+      "pickUserTip": "Show the calls of {{name}} in the table below",
+      "pickRouteTip": "Show the calls to {{name}} in the table below"
+    }
   }
 }

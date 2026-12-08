@@ -259,6 +259,58 @@ namespace Test.Shared
                         Check.Equal(0, await svc.RunCleanupAsync().ConfigureAwait(false), "0 keeps rows");
                     }
                 }),
+                PolicyTestKit.Case(s, "BreakdownRouteGroups", "Route groups are the first segment after the base path; (unmatched) and the base path itself have their own keys", () =>
+                {
+                    Check.Equal("origins", ManagementHistoryBreakdownAggregator.RouteGroupOf("/_sb/v1.0/origins/{guid}", "/_sb/v1.0"), "parameter route");
+                    Check.Equal("login", ManagementHistoryBreakdownAggregator.RouteGroupOf("/_sb/v1.0/login", "/_sb/v1.0/"), "static route, trailing slash on the base");
+                    Check.Equal("(unmatched)", ManagementHistoryBreakdownAggregator.RouteGroupOf("(unmatched)", "/_sb/v1.0"), "unmatched");
+                    Check.Equal("(none)", ManagementHistoryBreakdownAggregator.RouteGroupOf("/_sb/v1.0", "/_sb/v1.0"), "the base path");
+                    Check.Equal("openapi.json", ManagementHistoryBreakdownAggregator.RouteGroupOf("/openapi.json", "/_sb/v1.0"), "outside the base path");
+                    Check.Equal("principal", ManagementHistoryBreakdownAggregator.FindGroupBy("PRINCIPAL"), "groupBy case-insensitive");
+                    Check.True(ManagementHistoryBreakdownAggregator.FindGroupBy("user") == null, "unknown groupBy");
+                }),
+                PolicyTestKit.Case(s, "BreakdownTopAndOther", "Rows are ordered by calls, failures and average duration kept, and rows past top fold into (other)", () =>
+                {
+                    DateTime now = DateTime.UtcNow;
+                    ManagementHistoryBreakdownAggregator agg = new ManagementHistoryBreakdownAggregator("principal", "/_sb/v1.0");
+                    for (int i = 0; i < 3; i++) agg.Add(Rec(now.AddSeconds(i), "GET", "/_sb/v1.0/origins", 200, "alice", "Session"));
+                    agg.Add(Rec(now, "GET", "/_sb/v1.0/origins", 403, "bob", "Credential"));
+                    agg.Add(Rec(now, "GET", "/_sb/v1.0/origins", 200, "bob", "Credential"));
+                    agg.Add(Rec(now, "GET", "/_sb/v1.0/origins", 401, null, "None"));
+                    agg.Add(null);
+                    Check.Equal(6L, agg.Total, "total");
+                    Check.Equal(2L, agg.Failure, "failures");
+                    List<ManagementHistoryBreakdownRow> all = agg.Build(10);
+                    Check.Equal(3, all.Count, "three principals");
+                    Check.Equal("alice", all[0].Key, "most calls first");
+                    Check.Equal(now.AddSeconds(2), all[0].LastUtc, "latest call");
+                    Check.Equal(1L, all[1].Failure, "bob's failure");
+                    Check.Equal(3.5, all[1].AvgDurationMs, "average duration");
+                    Check.Equal("(none)", all[2].Key, "unauthenticated");
+                    List<ManagementHistoryBreakdownRow> top = agg.Build(1);
+                    Check.Equal(2, top.Count, "one row plus (other)");
+                    Check.Equal("(other)", top[1].Key, "other row");
+                    Check.Equal(3L, top[1].Total, "other total");
+                    Check.Equal(2L, top[1].Failure, "other failures");
+                }),
+                DbCase(s, "ServiceCountsAnalytics", "The capture service counts HistoryWritten and HistoryDisabled (excluded paths) under the management listener", async db =>
+                {
+                    ManagementHistorySettings settings = new ManagementHistorySettings();
+                    Switchboard.Core.Analytics.AnalyticsRecorder recorder = new Switchboard.Core.Analytics.AnalyticsRecorder(new AnalyticsSettings());
+                    using (ManagementHistoryCaptureService svc = new ManagementHistoryCaptureService(settings, db.Client, QuietLogging(), "unit:9000", "/_sb/v1.0"))
+                    {
+                        svc.Analytics = recorder;
+                        Check.True(svc.Submit(Rec(DateTime.UtcNow, "GET", "/_sb/v1.0/origins", 200, "a", "Session", "/_sb/v1.0/origins")), "accepted");
+                        Check.True(svc.Submit(Rec(DateTime.UtcNow, "GET", "/_sb/v1.0/endpoints", 200, "a", "Session", "/_sb/v1.0/endpoints")), "accepted");
+                        Check.False(svc.Accepts("/_sb/v1.0/analytics/series"), "excluded");
+                        Check.True(await svc.FlushAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false), "flushed");
+                    }
+
+                    Switchboard.Core.Analytics.AnalyticsRollupSet set = recorder.Drain();
+                    Check.Equal(2L, ManagementCounter(set, Switchboard.Core.Analytics.AnalyticsCounterNames.HistoryWritten), "written");
+                    Check.Equal(1L, ManagementCounter(set, Switchboard.Core.Analytics.AnalyticsCounterNames.HistoryDisabled), "excluded");
+                    Check.Equal(0L, ManagementCounter(set, Switchboard.Core.Analytics.AnalyticsCounterNames.HistoryDropped), "nothing dropped");
+                }),
                 DbCase(s, "ServiceMasksBodies", "The writer masks a stored body and drops a non-JSON or oversized one", async db =>
                 {
                     ManagementHistorySettings settings = new ManagementHistorySettings { CaptureWriteRequestBodies = true, MaxRequestBodySize = 200 };
@@ -296,6 +348,45 @@ namespace Test.Shared
             string s = IntSuiteId;
             List<TestCaseDescriptor> cases = new List<TestCaseDescriptor>
             {
+                Int(s, "UsageBreakdown", "GET /management-history/breakdown groups calls by principal and route group for two credentials; bad groupBy and top are 400", null, async h =>
+                {
+                    ManagementHistoryCaptureService svc = Service(h);
+                    string userGuid = await CreateUser(h, "mhusage", true).ConfigureAwait(false);
+                    string deploy = await CreateCredential(h, userGuid, "deploy-bot", false).ConfigureAwait(false);
+                    string audit = await CreateCredential(h, userGuid, "audit-bot", false).ConfigureAwait(false);
+                    for (int i = 0; i < 3; i++) Check.Equal(200, (await Bearer(h, "GET", "/origins", deploy).ConfigureAwait(false)).Status, "deploy origins");
+                    Check.Equal(200, (await Bearer(h, "GET", "/endpoints", audit).ConfigureAwait(false)).Status, "audit endpoints");
+                    Check.Equal(404, (await Bearer(h, "GET", "/origins/" + Guid.NewGuid(), audit).ConfigureAwait(false)).Status, "audit missing origin");
+                    Check.True(await svc.FlushAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false), "flushed");
+
+                    Resp byPrincipal = await Mgmt(h, "GET", "/management-history/breakdown?groupBy=principal").ConfigureAwait(false);
+                    Check.Equal(200, byPrincipal.Status, byPrincipal.Body);
+                    JsonNode p = JsonNode.Parse(byPrincipal.Body)!;
+                    Check.Equal("principal", (string)p["groupBy"]!, "groupBy");
+                    JsonArray rows = p["rows"]!.AsArray();
+                    JsonNode deployRow = rows.First(r => (string)r!["key"]! == "deploy-bot")!;
+                    JsonNode auditRow = rows.First(r => (string)r!["key"]! == "audit-bot")!;
+                    Check.Equal(3L, (long)deployRow["total"]!, "deploy calls");
+                    Check.Equal(2L, (long)auditRow["total"]!, "audit calls");
+                    Check.Equal(1L, (long)auditRow["failure"]!, "audit failure");
+                    Check.True((long)p["distinctPrincipals"]! >= 2, "distinct principals");
+
+                    Resp byGroup = await Mgmt(h, "GET", "/management-history/breakdown?groupBy=routeGroup&top=50").ConfigureAwait(false);
+                    Check.Equal(200, byGroup.Status, byGroup.Body);
+                    JsonArray groups = JsonNode.Parse(byGroup.Body)!["rows"]!.AsArray();
+                    Check.True((long)groups.First(r => (string)r!["key"]! == "origins")!["total"]! >= 4, "origins group");
+                    Check.True(groups.Any(r => (string)r!["key"]! == "credentials"), "credentials group");
+
+                    Resp top = await Mgmt(h, "GET", "/management-history/breakdown?groupBy=routeGroup&top=1").ConfigureAwait(false);
+                    JsonArray topRows = JsonNode.Parse(top.Body)!["rows"]!.AsArray();
+                    Check.Equal(2, topRows.Count, "one row plus (other)");
+                    Check.Equal("(other)", (string)topRows[1]!["key"]!, "other");
+
+                    Check.Equal(400, (await Mgmt(h, "GET", "/management-history/breakdown?groupBy=user").ConfigureAwait(false)).Status, "bad groupBy");
+                    Check.Equal(400, (await Mgmt(h, "GET", "/management-history/breakdown?top=0").ConfigureAwait(false)).Status, "top 0");
+                    Check.Equal(400, (await Mgmt(h, "GET", "/management-history/breakdown?top=51").ConfigureAwait(false)).Status, "top 51");
+                    Check.Equal(403, (await Bearer(h, "GET", "/management-history/breakdown", await CreateCredential(h, userGuid, "ro-bot", true).ConfigureAwait(false)).ConfigureAwait(false)).Status, "read-only refused");
+                }),
                 Int(s, "RecordsCallers", "Records method, route template, path, status, principal, and auth method for admin token, credential, session, and anonymous calls", null, async h =>
                 {
                     ManagementHistoryCaptureService svc = Service(h);
@@ -590,6 +681,11 @@ namespace Test.Shared
             configure(q);
             EnumerationResult<ManagementHistoryRecord> page = await db.Client.ManagementHistory.EnumerateAsync(q).ConfigureAwait(false);
             return page.Objects.Count;
+        }
+
+        private static long ManagementCounter(Switchboard.Core.Analytics.AnalyticsRollupSet set, string name)
+        {
+            return set.Counters.Where(kvp => kvp.Key.Name == name && kvp.Key.Listener == ListenerValidator.ManagementListenerId && kvp.Key.Endpoint == null && kvp.Key.TcpEndpoint == null).Sum(kvp => kvp.Value);
         }
 
         private static ManagementHistoryCaptureService Service(ProxyHarness h)

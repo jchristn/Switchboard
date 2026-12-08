@@ -25,6 +25,9 @@ import BodySizePanels from './BodySizePanels';
 import StreamPanels, { GrpcStatusPanel } from './StreamPanels';
 import CompressionPanels from './CompressionPanels';
 import ClientTlsPanels from './ClientTlsPanels';
+import HistoryCapturePanel from './HistoryCapturePanel';
+import ProxyV2Panel from './ProxyV2Panel';
+import DnsChangesPanel from './DnsChangesPanel';
 import './panels.css';
 
 /** A view made of several panel files, shown in order in one grid (wave B adds to wave A's views this way). */
@@ -42,12 +45,12 @@ export const VIEW_PANELS = {
   errors: combine(ErrorsPanels, RejectionPanels, GrpcStatusPanel),
   throughput: combine(ThroughputPanels, BodySizePanels),
   connections: ConnectionsPanels,
-  tcp: TcpPanels,
+  tcp: combine(TcpPanels, ProxyV2Panel),
   live: LivePanels,
-  instances: InstancesPanels,
+  instances: combine(InstancesPanels, HistoryCapturePanel),
   security: combine(SecurityPanels, ClientTlsPanels),
   resilience: ResiliencePanels,
   policies: combine(PoliciesPanels, CompressionPanels),
-  origins: OriginsPanels,
+  origins: combine(OriginsPanels, DnsChangesPanel),
   hotspots: combine(HotspotsPanels, TopValuesPanels),
 };

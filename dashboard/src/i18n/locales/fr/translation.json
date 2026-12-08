@@ -5001,5 +5001,95 @@
       "Drained": "Fermée après le délai de drainage, car le point de terminaison, l'origine ou le listener a été drainé ou modifié.",
       "ShutDown": "Fermée par l'arrêt de l'instance."
     }
+  },
+  "analyticsOps": {
+    "history": {
+      "group": "Capture de l'historique",
+      "groupTip": "Ce que sont devenues les lignes proposées à l'historique des requêtes, à l'historique des sessions TCP et à l'historique d'administration. Analytics compte chaque requête et connexion, quoi que conserve l'historique.",
+      "title": "Lignes d'historique par résultat",
+      "help": "Lignes écrites, écartées par échantillonnage d'une politique d'historique, abandonnées (file pleine ou écriture échouée) et non enregistrées (politique d'historique désactivée ou chemin d'administration exclu). L'historique d'administration est compté sous le listener management.",
+      "barsTitle": "Lignes d'historique par listener ou point de terminaison",
+      "barsHelp": "Lignes d'historique dans la fenêtre par listener, point de terminaison HTTP ou point de terminaison TCP, réparties par résultat. Une barre ouvre l'onglet d'historique correspondant.",
+      "none": "Aucune ligne d'historique proposée dans cette fenêtre.",
+      "writtenShare": "{{value}} des lignes proposées écrites",
+      "counters": {
+        "HistoryWritten": "Écrites",
+        "HistorySampledOut": "Écartées par échantillonnage",
+        "HistoryDropped": "Abandonnées",
+        "HistoryDisabled": "Non enregistrées"
+      },
+      "queue": {
+        "title": "File d'écriture de l'historique",
+        "help": "Lignes en attente pour les rédacteurs de l'historique des requêtes, de l'historique des sessions TCP et de l'historique d'administration réunis, lues à chaque intervalle d'échantillonnage. Une file qui reste haute signifie que la base de données ne suit pas ; les lignes au-delà de la capacité de la file sont abandonnées.",
+        "max": "Maximum",
+        "last": "Dernière lecture",
+        "summary": "au plus {{value}} lignes en file",
+        "none": "Aucune lecture de la file dans cette fenêtre."
+      }
+    },
+    "proxy": {
+      "group": "Utilisation de PROXY v2",
+      "groupTip": "Connexions TCP dont l'origine a reçu un en-tête PROXY protocol v2 avec l'adresse du client, et ce que coûtent les en-têtes.",
+      "title": "Connexions envoyées avec PROXY v2",
+      "help": "Connexions TCP dont l'origine a reçu un en-tête PROXY v2, par point de terminaison TCP ou origine. Un intervalle ouvre ces connexions dans Sessions TCP.",
+      "summary": "{{count}} connexions",
+      "share": "{{value}} des connexions TCP",
+      "none": "Aucune connexion n'a reçu d'en-tête PROXY v2 dans cette fenêtre.",
+      "notApplicable": "PROXY v2 s'applique aux connexions TCP ; le filtre de protocole les exclut.",
+      "bytesTitle": "Octets des en-têtes PROXY v2",
+      "bytesHelp": "Octets des en-têtes PROXY v2 envoyés aux origines, par point de terminaison TCP ou origine. Chaque en-tête contient les adresses du client et du listener et l'ID du listener.",
+      "headerBytes": "Octets d'en-tête",
+      "average": "{{value}} par connexion en moyenne"
+    },
+    "dns": {
+      "group": "Changements d'instances DNS",
+      "groupTip": "Les origines avec ExpandAddresses transforment chaque adresse résolue pour leur nom d'hôte en instance. Ces graphiques montrent l'évolution de l'ensemble d'adresses et les résolutions échouées.",
+      "title": "Adresses ajoutées et retirées",
+      "help": "Adresses que DNS a ajoutées aux origines étendues ou retirées, et résolutions échouées, par intervalle. Une résolution échouée conserve les instances précédentes.",
+      "noChanges": "Aucun changement DNS ni résolution échouée dans cette fenêtre.",
+      "tableTitle": "Origines étendues",
+      "tableHelp": "Origines avec ExpandAddresses, leurs instances actuelles et les changements dans la fenêtre. Les nombres en direct proviennent de la santé des origines et ignorent la fenêtre.",
+      "tableSummary": "{{origins}} origines étendues avec {{instances}} instances actuellement",
+      "hostname": "Nom d'hôte",
+      "instances": "Instances actuelles",
+      "instancesTip": "Adresses vers lesquelles le nom d'hôte se résout actuellement, chacune étant une instance avec sa propre santé.",
+      "healthy": "Saines actuellement",
+      "unknown": "-",
+      "none": "Aucune origine n'étend ses adresses depuis DNS.",
+      "counters": {
+        "DnsAddressesAdded": "Ajoutées",
+        "DnsAddressesRemoved": "Retirées",
+        "DnsResolutionFailures": "Résolutions échouées"
+      }
+    },
+    "mgmt": {
+      "title": "Utilisation de l'API d'administration",
+      "help": "Appels à l'API d'administration sur cette plage par groupe de routes ou par utilisateur et identifiant, répartis entre réussis et échoués. Sélectionnez une barre pour filtrer le tableau ci-dessous.",
+      "groupByLabel": "Regrouper par",
+      "groupBy": {
+        "routeGroup": "Groupe de routes",
+        "principal": "Utilisateur ou identifiant"
+      },
+      "groupByTip": {
+        "routeGroup": "Regroupe les appels selon la première partie de la route après le chemin de base, par exemple origins ou endpoints.",
+        "principal": "Regroupe les appels selon le nom d'utilisateur d'une session, le nom d'un identifiant ou AdminToken."
+      },
+      "succeeded": "Réussis",
+      "failed": "Échoués",
+      "calls": "Appels",
+      "avgDuration": "Durée moyenne",
+      "last": "Dernier appel",
+      "anonymous": "Non connecté",
+      "basePath": "Chemin de base",
+      "unmatched": "Aucune route correspondante",
+      "none": "Aucun appel à l'API d'administration sur cette plage.",
+      "logins": "Connexions : {{logins}}, connexions échouées : {{failed}}",
+      "loginsTip": "Connexions et connexions échouées sur cette plage, d'après analytics.",
+      "summaryTotal": "{{count}} appels, {{failed}} échoués",
+      "summaryLogins": "{{logins}} connexions, {{failed}} échouées",
+      "pickTip": "Afficher ces appels dans le tableau ci-dessous",
+      "pickUserTip": "Afficher les appels de {{name}} dans le tableau ci-dessous",
+      "pickRouteTip": "Afficher les appels vers {{name}} dans le tableau ci-dessous"
+    }
   }
 }

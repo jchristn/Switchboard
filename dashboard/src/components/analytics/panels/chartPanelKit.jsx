@@ -245,7 +245,11 @@ export function SegmentBars({ rows, segments, label, formatValue, linkTip }) {
           })
           .filter(Boolean)
           .join(', ');
-        const name = row.href ? (
+        const name = row.onSelect ? (
+          <button type="button" className="sb-an-link sb-an-bars__name sb-an-bars__button" title={row.tip ?? linkTip} onClick={row.onSelect}>
+            {row.label}
+          </button>
+        ) : row.href ? (
           <Link className="sb-an-link sb-an-bars__name" to={row.href} title={linkTip} data-testid="analytics-bar-link">
             {row.label}
           </Link>

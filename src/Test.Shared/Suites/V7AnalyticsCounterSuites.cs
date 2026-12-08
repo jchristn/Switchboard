@@ -154,6 +154,38 @@ namespace Test.Shared
                     Check.False(service.CountSessionsByOrigin().ContainsKey("o2"), "not tracked past MaxTrackedSessions");
                 }),
 
+                PolicyTestKit.AsyncCase(s, "TcpSessionHistoryCounted", "The TCP session writer counts HistoryWritten, HistorySampledOut, and HistoryDisabled by listener and TCP endpoint", async () =>
+                {
+                    TempDatabase db = await TempDatabase.CreateAsync().ConfigureAwait(false);
+                    try
+                    {
+                        SwitchboardSettings settings = new SwitchboardSettings();
+                        AnalyticsRecorder recorder = new AnalyticsRecorder(new AnalyticsSettings());
+                        SyslogLogging.LoggingModule logging = new SyslogLogging.LoggingModule();
+                        logging.Settings.EnableConsole = false;
+                        using (TcpSessionCaptureService svc = new TcpSessionCaptureService(settings, db.Client, logging, "unit:9000"))
+                        {
+                            svc.Analytics = recorder;
+                            Check.True(svc.Submit(Session("l1", "t1"), HistoryDecisionEnum.Record), "kept");
+                            Check.True(svc.Submit(Session("l1", "t1"), HistoryDecisionEnum.Record), "kept");
+                            Check.False(svc.Submit(Session("l1", "t1"), HistoryDecisionEnum.SampledOut), "sampled out");
+                            Check.False(svc.Submit(Session("l2", "t2"), HistoryDecisionEnum.Disabled), "disabled");
+                            Check.True(await svc.FlushAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false), "flushed");
+                        }
+
+                        AnalyticsRollupSet set = recorder.Drain();
+                        Check.Equal(2L, HistoryCounter(set, AnalyticsCounterNames.HistoryWritten, "l1", "t1"), "written");
+                        Check.Equal(1L, HistoryCounter(set, AnalyticsCounterNames.HistorySampledOut, "l1", "t1"), "sampled out");
+                        Check.Equal(1L, HistoryCounter(set, AnalyticsCounterNames.HistoryDisabled, "l2", "t2"), "disabled");
+                        Check.Equal(0L, HistoryCounter(set, AnalyticsCounterNames.HistoryDropped, "l1", "t1"), "nothing dropped");
+                        Check.True(set.Counters.Keys.Where(k => k.Name.StartsWith("History", StringComparison.Ordinal)).All(k => k.Endpoint == null && k.Origin == null), "no HTTP endpoint or origin");
+                    }
+                    finally
+                    {
+                        await db.DisposeAsync().ConfigureAwait(false);
+                    }
+                }),
+
                 PolicyTestKit.Case(s, "LearnedSessionsRollUp", "Sessions on a DNS instance roll up to its origin for the AffinitySessions gauge", () =>
                 {
                     Dictionary<string, long> sessions = new Dictionary<string, long> { { "api", 2 }, { "other", 1 } };
@@ -333,6 +365,23 @@ namespace Test.Shared
             SseEventCounter counter = default;
             counter.Observe(System.Text.Encoding.UTF8.GetBytes(text));
             return counter.Events;
+        }
+
+        private static long HistoryCounter(AnalyticsRollupSet set, string name, string listener, string tcpEndpoint)
+        {
+            return set.Counters.Where(kvp => kvp.Key.Name == name && kvp.Key.Listener == listener && kvp.Key.TcpEndpoint == tcpEndpoint).Sum(kvp => kvp.Value);
+        }
+
+        private static TcpSessionRecord Session(string listener, string tcpEndpoint)
+        {
+            DateTime now = DateTime.UtcNow;
+            return new TcpSessionRecord
+            {
+                ListenerId = listener,
+                TcpEndpointIdentifier = tcpEndpoint,
+                ConnectedUtc = now.AddSeconds(-1),
+                ClosedUtc = now
+            };
         }
 
         private static long CounterSum(AnalyticsRollupSet set, string name, string? origin)

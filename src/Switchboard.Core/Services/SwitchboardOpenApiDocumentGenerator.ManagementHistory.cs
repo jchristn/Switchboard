@@ -93,6 +93,27 @@ namespace Switchboard.Core.Services
             };
             paths[basePath + "/management-history/timeseries"] = new Dictionary<string, object> { ["get"] = timeseries };
 
+            Dictionary<string, object> breakdown = Operation(
+                "Management History",
+                "Management API usage by route group, route, or principal",
+                "Calls in a window grouped by one dimension, most calls first, at most top rows plus an (other) row for the rest (camelCase): { startUtc, endUtc, groupBy, totalRequests, failedRequests, distinctPrincipals, rows: [ { key, total, success, failure, avgDurationMs, lastUtc } ] }. "
+                    + "A route group is the first segment of the route template after the base path (origins for /_sb/v1.0/origins/{guid}); (unmatched) for paths no route matched; (none) for unauthenticated calls when grouped by principal. "
+                    + "The window defaults to the 24 hours before now. Administrators only.",
+                secured: true,
+                requestSchema: null,
+                successCode: "200",
+                successDescription: "Rows",
+                successSchema: null,
+                errors: readErrors);
+            breakdown["parameters"] = new List<object>
+            {
+                QueryParameter("groupBy", new Dictionary<string, object> { ["type"] = "string", ["enum"] = new List<string> { "routeGroup", "route", "principal" }, ["default"] = "routeGroup" }, "Dimension to group by."),
+                QueryParameter("top", new Dictionary<string, object> { ["type"] = "integer", ["default"] = 10, ["minimum"] = 1, ["maximum"] = 50 }, "Rows to return before the (other) row."),
+                QueryParameter("start", StringSchema("date-time"), "Window start (inclusive). Default: end minus 24 hours."),
+                QueryParameter("end", StringSchema("date-time"), "Window end (exclusive). Default: now.")
+            };
+            paths[basePath + "/management-history/breakdown"] = new Dictionary<string, object> { ["get"] = breakdown };
+
             Dictionary<string, object> cleanup = Operation(
                 "Management History",
                 "Delete old management API history",

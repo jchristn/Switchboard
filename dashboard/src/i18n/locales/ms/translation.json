@@ -5001,5 +5001,95 @@
       "Drained": "Ditutup selepas tamat masa salir kerana endpoint, pelayan asal atau pendengar telah disalir atau diubah.",
       "ShutDown": "Ditutup oleh penutupan instans."
     }
+  },
+  "analyticsOps": {
+    "history": {
+      "group": "Tangkapan sejarah",
+      "groupTip": "Apa yang berlaku kepada baris yang ditawarkan kepada sejarah permintaan, sejarah sesi TCP dan sejarah pengurusan. Analytics mengira setiap permintaan dan sambungan tanpa mengira apa yang disimpan oleh sejarah.",
+      "title": "Baris sejarah mengikut hasil",
+      "help": "Baris yang ditulis, dikecualikan oleh pensampelan dasar sejarah, digugurkan (baris gilir penuh atau penulisan gagal) dan tidak direkodkan (dasar sejarah dimatikan atau laluan pengurusan yang dikecualikan). Sejarah pengurusan dikira di bawah pendengar management.",
+      "barsTitle": "Baris sejarah mengikut pendengar atau endpoint",
+      "barsHelp": "Baris sejarah dalam tetingkap mengikut pendengar, endpoint HTTP atau endpoint TCP, dipecahkan mengikut hasil. Bar membuka tab sejarah yang sepadan.",
+      "none": "Tiada baris sejarah ditawarkan dalam tetingkap ini.",
+      "writtenShare": "{{value}} daripada baris yang ditawarkan ditulis",
+      "counters": {
+        "HistoryWritten": "Ditulis",
+        "HistorySampledOut": "Dikecualikan oleh pensampelan",
+        "HistoryDropped": "Digugurkan",
+        "HistoryDisabled": "Tidak direkodkan"
+      },
+      "queue": {
+        "title": "Baris gilir penulis sejarah",
+        "help": "Baris yang menunggu penulis sejarah permintaan, sejarah sesi TCP dan sejarah pengurusan bersama-sama, dibaca pada setiap selang sampel. Baris gilir yang kekal tinggi bermakna pangkalan data tidak dapat mengikut; baris yang melebihi kapasiti baris gilir digugurkan.",
+        "max": "Tertinggi",
+        "last": "Bacaan terakhir",
+        "summary": "paling banyak {{value}} baris dalam baris gilir",
+        "none": "Tiada bacaan baris gilir dalam tetingkap ini."
+      }
+    },
+    "proxy": {
+      "group": "Penggunaan PROXY v2",
+      "groupTip": "Sambungan TCP yang pelayan asalnya dihantar pengepala PROXY protocol v2 dengan alamat klien, dan kos pengepala tersebut.",
+      "title": "Sambungan dihantar dengan PROXY v2",
+      "help": "Sambungan TCP yang pelayan asalnya dihantar pengepala PROXY v2, mengikut endpoint TCP atau pelayan asal. Satu selang membuka sambungan ini dalam Sesi TCP.",
+      "summary": "{{count}} sambungan",
+      "share": "{{value}} daripada sambungan TCP",
+      "none": "Tiada sambungan dihantar pengepala PROXY v2 dalam tetingkap ini.",
+      "notApplicable": "PROXY v2 terpakai pada sambungan TCP; penapis protokol mengecualikannya.",
+      "bytesTitle": "Bait pengepala PROXY v2",
+      "bytesHelp": "Bait pengepala PROXY v2 yang dihantar kepada pelayan asal, mengikut endpoint TCP atau pelayan asal. Setiap pengepala membawa alamat klien dan pendengar serta ID pendengar.",
+      "headerBytes": "Bait pengepala",
+      "average": "purata {{value}} setiap sambungan"
+    },
+    "dns": {
+      "group": "Perubahan instans DNS",
+      "groupTip": "Pelayan asal dengan ExpandAddresses menjadikan setiap alamat yang diselesaikan oleh nama hosnya sebagai instans. Carta ini menunjukkan perubahan set alamat dan carian yang gagal.",
+      "title": "Alamat ditambah dan dibuang",
+      "help": "Alamat yang DNS tambah kepada dan buang daripada pelayan asal yang dikembangkan, dan carian yang gagal, mengikut selang. Carian yang gagal mengekalkan instans sebelumnya.",
+      "noChanges": "Tiada perubahan DNS atau carian gagal dalam tetingkap ini.",
+      "tableTitle": "Pelayan asal yang dikembangkan",
+      "tableHelp": "Pelayan asal dengan ExpandAddresses, instans yang ada sekarang dan perubahan dalam tetingkap. Kiraan langsung datang daripada kesihatan pelayan asal dan mengabaikan tetingkap.",
+      "tableSummary": "{{origins}} pelayan asal yang dikembangkan dengan {{instances}} instans sekarang",
+      "hostname": "Nama hos",
+      "instances": "Instans sekarang",
+      "instancesTip": "Alamat yang diselesaikan oleh nama hos sekarang, setiap satu instans dengan kesihatannya sendiri.",
+      "healthy": "Sihat sekarang",
+      "unknown": "-",
+      "none": "Tiada pelayan asal yang mengembangkan alamatnya daripada DNS.",
+      "counters": {
+        "DnsAddressesAdded": "Ditambah",
+        "DnsAddressesRemoved": "Dibuang",
+        "DnsResolutionFailures": "Carian gagal"
+      }
+    },
+    "mgmt": {
+      "title": "Penggunaan API pengurusan",
+      "help": "Panggilan API pengurusan dalam julat ini mengikut kumpulan laluan atau mengikut pengguna dan bukti kelayakan, dipecahkan kepada berjaya dan gagal. Pilih bar untuk menapis jadual di bawah.",
+      "groupByLabel": "Kumpulkan mengikut",
+      "groupBy": {
+        "routeGroup": "Kumpulan laluan",
+        "principal": "Pengguna atau bukti kelayakan"
+      },
+      "groupByTip": {
+        "routeGroup": "Kumpulkan panggilan mengikut bahagian pertama laluan selepas laluan asas, seperti origins atau endpoints.",
+        "principal": "Kumpulkan panggilan mengikut nama pengguna sesi, nama bukti kelayakan atau AdminToken."
+      },
+      "succeeded": "Berjaya",
+      "failed": "Gagal",
+      "calls": "Panggilan",
+      "avgDuration": "Tempoh purata",
+      "last": "Panggilan terakhir",
+      "anonymous": "Tidak log masuk",
+      "basePath": "Laluan asas",
+      "unmatched": "Tiada laluan sepadan",
+      "none": "Tiada panggilan API pengurusan dalam julat ini.",
+      "logins": "Log masuk: {{logins}}, log masuk gagal: {{failed}}",
+      "loginsTip": "Log masuk dan log masuk gagal dalam julat ini, daripada analytics.",
+      "summaryTotal": "{{count}} panggilan, {{failed}} gagal",
+      "summaryLogins": "{{logins}} log masuk, {{failed}} gagal",
+      "pickTip": "Tunjukkan panggilan ini dalam jadual di bawah",
+      "pickUserTip": "Tunjukkan panggilan oleh {{name}} dalam jadual di bawah",
+      "pickRouteTip": "Tunjukkan panggilan ke {{name}} dalam jadual di bawah"
+    }
   }
 }

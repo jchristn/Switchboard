@@ -5001,5 +5001,95 @@
       "Drained": "Fechada após o tempo limite de drenagem porque o endpoint, a origem ou o listener foi drenado ou alterado.",
       "ShutDown": "Fechada pelo encerramento da instância."
     }
+  },
+  "analyticsOps": {
+    "history": {
+      "group": "Captura de histórico",
+      "groupTip": "O que aconteceu com as linhas oferecidas ao histórico de requisições, ao histórico de sessões TCP e ao histórico de gerenciamento. O analytics conta cada requisição e conexão, independentemente do que o histórico guarda.",
+      "title": "Linhas de histórico por resultado",
+      "help": "Linhas gravadas, descartadas por amostragem de uma política de histórico, descartadas (fila cheia ou falha na gravação) e não registradas (política de histórico desativada ou um caminho de gerenciamento excluído). O histórico de gerenciamento é contado sob o listener management.",
+      "barsTitle": "Linhas de histórico por listener ou endpoint",
+      "barsHelp": "Linhas de histórico na janela por listener, endpoint HTTP ou endpoint TCP, divididas por resultado. Uma barra abre a aba de histórico correspondente.",
+      "none": "Nenhuma linha de histórico foi oferecida nesta janela.",
+      "writtenShare": "{{value}} das linhas oferecidas gravadas",
+      "counters": {
+        "HistoryWritten": "Gravadas",
+        "HistorySampledOut": "Descartadas por amostragem",
+        "HistoryDropped": "Descartadas",
+        "HistoryDisabled": "Não registradas"
+      },
+      "queue": {
+        "title": "Fila de gravação do histórico",
+        "help": "Linhas aguardando os gravadores do histórico de requisições, do histórico de sessões TCP e do histórico de gerenciamento juntos, lidas a cada intervalo de amostragem. Uma fila que continua alta significa que o banco de dados não está acompanhando; linhas além da capacidade da fila são descartadas.",
+        "max": "Máximo",
+        "last": "Última leitura",
+        "summary": "no máximo {{value}} linhas na fila",
+        "none": "Nenhuma leitura da fila nesta janela."
+      }
+    },
+    "proxy": {
+      "group": "Uso do PROXY v2",
+      "groupTip": "Conexões TCP cuja origem recebeu um cabeçalho PROXY protocol v2 com o endereço do cliente, e o custo dos cabeçalhos.",
+      "title": "Conexões enviadas com PROXY v2",
+      "help": "Conexões TCP cuja origem recebeu um cabeçalho PROXY v2, por endpoint TCP ou origem. Um intervalo abre essas conexões em Sessões TCP.",
+      "summary": "{{count}} conexões",
+      "share": "{{value}} das conexões TCP",
+      "none": "Nenhuma conexão recebeu um cabeçalho PROXY v2 nesta janela.",
+      "notApplicable": "O PROXY v2 se aplica a conexões TCP; o filtro de protocolo as exclui.",
+      "bytesTitle": "Bytes de cabeçalho PROXY v2",
+      "bytesHelp": "Bytes de cabeçalhos PROXY v2 enviados às origens, por endpoint TCP ou origem. Cada cabeçalho leva os endereços do cliente e do listener e o ID do listener.",
+      "headerBytes": "Bytes de cabeçalho",
+      "average": "{{value}} por conexão em média"
+    },
+    "dns": {
+      "group": "Mudanças de instâncias por DNS",
+      "groupTip": "Origens com ExpandAddresses transformam cada endereço para o qual o nome de host resolve em uma instância. Estes gráficos mostram o conjunto de endereços mudando e as resoluções que falharam.",
+      "title": "Endereços adicionados e removidos",
+      "help": "Endereços que o DNS adicionou a origens expandidas ou removeu delas, e resoluções que falharam, por intervalo. Uma resolução com falha mantém as instâncias anteriores.",
+      "noChanges": "Nenhuma mudança de DNS ou resolução com falha nesta janela.",
+      "tableTitle": "Origens expandidas",
+      "tableHelp": "Origens com ExpandAddresses, as instâncias que têm agora e as mudanças na janela. As contagens ao vivo vêm da saúde das origens e ignoram a janela.",
+      "tableSummary": "{{origins}} origens expandidas com {{instances}} instâncias agora",
+      "hostname": "Nome de host",
+      "instances": "Instâncias agora",
+      "instancesTip": "Endereços para os quais o nome de host resolve agora, cada um uma instância com sua própria saúde.",
+      "healthy": "Saudáveis agora",
+      "unknown": "-",
+      "none": "Nenhuma origem expande seus endereços a partir do DNS.",
+      "counters": {
+        "DnsAddressesAdded": "Adicionados",
+        "DnsAddressesRemoved": "Removidos",
+        "DnsResolutionFailures": "Resoluções com falha"
+      }
+    },
+    "mgmt": {
+      "title": "Uso da API de gerenciamento",
+      "help": "Chamadas à API de gerenciamento neste período por grupo de rotas ou por usuário e credencial, divididas em bem-sucedidas e com falha. Selecione uma barra para filtrar a tabela abaixo.",
+      "groupByLabel": "Agrupar por",
+      "groupBy": {
+        "routeGroup": "Grupo de rotas",
+        "principal": "Usuário ou credencial"
+      },
+      "groupByTip": {
+        "routeGroup": "Agrupa as chamadas pela primeira parte da rota após o caminho base, como origins ou endpoints.",
+        "principal": "Agrupa as chamadas pelo nome de usuário de uma sessão, pelo nome de uma credencial ou por AdminToken."
+      },
+      "succeeded": "Bem-sucedidas",
+      "failed": "Com falha",
+      "calls": "Chamadas",
+      "avgDuration": "Duração média",
+      "last": "Última chamada",
+      "anonymous": "Sem sessão iniciada",
+      "basePath": "Caminho base",
+      "unmatched": "Nenhuma rota correspondente",
+      "none": "Nenhuma chamada à API de gerenciamento neste período.",
+      "logins": "Inícios de sessão: {{logins}}, inícios de sessão com falha: {{failed}}",
+      "loginsTip": "Inícios de sessão e inícios de sessão com falha neste período, a partir do analytics.",
+      "summaryTotal": "{{count}} chamadas, {{failed}} com falha",
+      "summaryLogins": "{{logins}} inícios de sessão, {{failed}} com falha",
+      "pickTip": "Mostrar essas chamadas na tabela abaixo",
+      "pickUserTip": "Mostrar as chamadas de {{name}} na tabela abaixo",
+      "pickRouteTip": "Mostrar as chamadas para {{name}} na tabela abaixo"
+    }
   }
 }

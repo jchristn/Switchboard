@@ -5001,5 +5001,95 @@
       "Drained": "Nach dem Entleerungs-Timeout geschlossen, weil der Endpunkt, der Ursprungsserver oder der Listener entleert oder geändert wurde.",
       "ShutDown": "Durch das Herunterfahren der Instanz geschlossen."
     }
+  },
+  "analyticsOps": {
+    "history": {
+      "group": "Verlaufserfassung",
+      "groupTip": "Was aus den Zeilen wurde, die dem Anfrageverlauf, dem TCP-Sitzungsverlauf und dem Management-Verlauf angeboten wurden. Analytics zählt jede Anfrage und Verbindung, unabhängig davon, was der Verlauf speichert.",
+      "title": "Verlaufszeilen nach Ergebnis",
+      "help": "Geschriebene Zeilen, durch eine Verlaufsrichtlinie per Sampling verworfene, verworfene (Warteschlange voll oder fehlgeschlagener Schreibvorgang) und nicht erfasste (Verlaufsrichtlinie aus oder ein ausgeschlossener Management-Pfad). Der Management-Verlauf wird unter dem Listener management gezählt.",
+      "barsTitle": "Verlaufszeilen nach Listener oder Endpunkt",
+      "barsHelp": "Verlaufszeilen im Zeitfenster pro Listener, HTTP-Endpunkt oder TCP-Endpunkt, aufgeteilt nach Ergebnis. Ein Balken öffnet den passenden Verlaufs-Tab.",
+      "none": "In diesem Zeitfenster wurden keine Verlaufszeilen angeboten.",
+      "writtenShare": "{{value}} der angebotenen Zeilen geschrieben",
+      "counters": {
+        "HistoryWritten": "Geschrieben",
+        "HistorySampledOut": "Per Sampling verworfen",
+        "HistoryDropped": "Verworfen",
+        "HistoryDisabled": "Nicht erfasst"
+      },
+      "queue": {
+        "title": "Warteschlange der Verlaufsschreiber",
+        "help": "Zeilen, die zusammen auf die Schreiber für Anfrageverlauf, TCP-Sitzungsverlauf und Management-Verlauf warten, in jedem Abtastintervall gelesen. Bleibt die Warteschlange hoch, kommt die Datenbank nicht nach; Zeilen über der Kapazität der Warteschlange werden verworfen.",
+        "max": "Höchstwert",
+        "last": "Letzter Messwert",
+        "summary": "höchstens {{value}} Zeilen in der Warteschlange",
+        "none": "Keine Messwerte der Warteschlange in diesem Zeitfenster."
+      }
+    },
+    "proxy": {
+      "group": "Nutzung von PROXY v2",
+      "groupTip": "TCP-Verbindungen, deren Ursprungsserver ein PROXY protocol v2-Header mit der Clientadresse gesendet wurde, und was die Header kosten.",
+      "title": "Mit PROXY v2 gesendete Verbindungen",
+      "help": "TCP-Verbindungen, deren Ursprungsserver ein PROXY v2-Header gesendet wurde, pro TCP-Endpunkt oder Ursprungsserver. Ein Intervall öffnet diese Verbindungen in TCP-Sitzungen.",
+      "summary": "{{count}} Verbindungen",
+      "share": "{{value}} der TCP-Verbindungen",
+      "none": "In diesem Zeitfenster wurde keiner Verbindung ein PROXY v2-Header gesendet.",
+      "notApplicable": "PROXY v2 gilt für TCP-Verbindungen; der Protokollfilter schließt sie aus.",
+      "bytesTitle": "Bytes der PROXY v2-Header",
+      "bytesHelp": "Bytes der an Ursprungsserver gesendeten PROXY v2-Header, pro TCP-Endpunkt oder Ursprungsserver. Jeder Header enthält die Client- und Listener-Adressen und die Listener-ID.",
+      "headerBytes": "Header-Bytes",
+      "average": "durchschnittlich {{value}} pro Verbindung"
+    },
+    "dns": {
+      "group": "DNS-Änderungen an Instanzen",
+      "groupTip": "Ursprungsserver mit ExpandAddresses machen jede Adresse, in die ihr Hostname aufgelöst wird, zu einer Instanz. Diese Diagramme zeigen, wie sich die Adressmenge ändert und welche Auflösungen fehlgeschlagen sind.",
+      "title": "Hinzugefügte und entfernte Adressen",
+      "help": "Adressen, die DNS erweiterten Ursprungsservern hinzugefügt oder von ihnen entfernt hat, und fehlgeschlagene Auflösungen, pro Intervall. Bei einer fehlgeschlagenen Auflösung bleiben die bisherigen Instanzen erhalten.",
+      "noChanges": "Keine DNS-Änderungen oder fehlgeschlagenen Auflösungen in diesem Zeitfenster.",
+      "tableTitle": "Erweiterte Ursprungsserver",
+      "tableHelp": "Ursprungsserver mit ExpandAddresses, ihre aktuellen Instanzen und die Änderungen im Zeitfenster. Live-Werte stammen aus dem Zustand der Ursprungsserver und ignorieren das Zeitfenster.",
+      "tableSummary": "{{origins}} erweiterte Ursprungsserver mit derzeit {{instances}} Instanzen",
+      "hostname": "Hostname",
+      "instances": "Instanzen jetzt",
+      "instancesTip": "Adressen, in die der Hostname jetzt aufgelöst wird, jede eine Instanz mit eigenem Zustand.",
+      "healthy": "Jetzt fehlerfrei",
+      "unknown": "-",
+      "none": "Kein Ursprungsserver erweitert seine Adressen über DNS.",
+      "counters": {
+        "DnsAddressesAdded": "Hinzugefügt",
+        "DnsAddressesRemoved": "Entfernt",
+        "DnsResolutionFailures": "Fehlgeschlagene Auflösungen"
+      }
+    },
+    "mgmt": {
+      "title": "Nutzung der Management-API",
+      "help": "Aufrufe der Management-API in diesem Zeitraum nach Routengruppe oder nach Benutzer und Anmeldedaten, aufgeteilt in erfolgreich und fehlgeschlagen. Wählen Sie einen Balken, um die Tabelle unten zu filtern.",
+      "groupByLabel": "Gruppieren nach",
+      "groupBy": {
+        "routeGroup": "Routengruppe",
+        "principal": "Benutzer oder Anmeldedaten"
+      },
+      "groupByTip": {
+        "routeGroup": "Aufrufe nach dem ersten Teil der Route nach dem Basispfad gruppieren, etwa origins oder endpoints.",
+        "principal": "Aufrufe nach dem Benutzernamen einer Sitzung, dem Namen der Anmeldedaten oder AdminToken gruppieren."
+      },
+      "succeeded": "Erfolgreich",
+      "failed": "Fehlgeschlagen",
+      "calls": "Aufrufe",
+      "avgDuration": "Durchschnittliche Dauer",
+      "last": "Letzter Aufruf",
+      "anonymous": "Nicht angemeldet",
+      "basePath": "Basispfad",
+      "unmatched": "Keine passende Route",
+      "none": "Keine Aufrufe der Management-API in diesem Zeitraum.",
+      "logins": "Anmeldungen: {{logins}}, fehlgeschlagene Anmeldungen: {{failed}}",
+      "loginsTip": "Anmeldungen und fehlgeschlagene Anmeldungen in diesem Zeitraum, aus Analytics.",
+      "summaryTotal": "{{count}} Aufrufe, {{failed}} fehlgeschlagen",
+      "summaryLogins": "{{logins}} Anmeldungen, {{failed}} fehlgeschlagen",
+      "pickTip": "Diese Aufrufe in der Tabelle unten anzeigen",
+      "pickUserTip": "Die Aufrufe von {{name}} in der Tabelle unten anzeigen",
+      "pickRouteTip": "Die Aufrufe an {{name}} in der Tabelle unten anzeigen"
+    }
   }
 }

@@ -732,6 +732,11 @@ export class ApiClient {
   getManagementHistoryTimeseries({ start, end, intervalMinutes } = {}) {
     return this.get('/management-history/timeseries', { start, end, intervalMinutes });
   }
+  // Management API usage (AN-52): calls in the window grouped by routeGroup, route, or principal, top rows plus
+  // (other). camelCase: { groupBy, totalRequests, failedRequests, distinctPrincipals, rows: [{ key, total, ... }] }.
+  getManagementHistoryBreakdown({ groupBy, top, start, end } = {}) {
+    return this.get('/management-history/breakdown', { groupBy, top, start, end });
+  }
   runManagementHistoryCleanup(days = 0) {
     return this.post('/management-history/cleanup', undefined, { days });
   }

@@ -35,7 +35,8 @@ namespace Switchboard.Core.Analytics
         public Func<bool>? SharedStoreUp { get; set; } = null;
 
         /// <summary>
-        /// Request history records queued for the writer; null leaves out <c>HistoryQueueDepth</c>.
+        /// History rows queued for the writers (request history, TCP session history, and management history together);
+        /// null leaves out <c>HistoryQueueDepth</c>.
         /// </summary>
         public Func<long>? HistoryQueueDepth { get; set; } = null;
 

@@ -397,6 +397,32 @@ namespace Test.Shared
                     s.Listeners.Tcp[0].IpAddress = "::1";
                 }, captureHeaders: true),
 
+                Int("ProxyV2AndHistoryCounters", "A PROXY v2 header counts ProxyV2HeaderBytes by listener, TCP endpoint, and origin; a sampled-out session counts HistorySampledOut", async (h, ct) =>
+                {
+                    using (Socket c = await h.ConnectAsync(ct))
+                    {
+                        await RoundTripAsync(c, Encoding.ASCII.GetBytes("after the header"), ct);
+                    }
+                    byte[] header = h.Origins[0].CapturedHeaders.Last();
+
+                    // The session is submitted when the proxy sees the close; wait for its counter.
+                    Switchboard.Core.Analytics.AnalyticsRollupSet set = h.Daemon.AnalyticsFlush.SnapshotUnflushed();
+                    for (int i = 0; i < 100 && TcpCounter(set, Switchboard.Core.Analytics.AnalyticsCounterNames.HistorySampledOut) == 0; i++)
+                    {
+                        await Task.Delay(50, ct);
+                        set = h.Daemon.AnalyticsFlush.SnapshotUnflushed();
+                    }
+                    Check.Equal((long)header.Length, TcpCounter(set, Switchboard.Core.Analytics.AnalyticsCounterNames.ProxyV2HeaderBytes), "header bytes");
+                    Check.True(set.Counters.Keys.Where(k => k.Name == Switchboard.Core.Analytics.AnalyticsCounterNames.ProxyV2HeaderBytes).All(k => k.Origin == TcpProxyHarness.OriginId(0)), "origin dimension");
+                    Check.Equal(1L, TcpCounter(set, Switchboard.Core.Analytics.AnalyticsCounterNames.HistorySampledOut), "sampled out");
+                    Check.Equal(0L, TcpCounter(set, Switchboard.Core.Analytics.AnalyticsCounterNames.HistoryWritten), "nothing written");
+
+                }, 1, configure: s =>
+                {
+                    s.TcpEndpoints[0].ProxyProtocol = TcpProxyProtocolEnum.V2;
+                    s.TcpEndpoints[0].History = new HistoryPolicy { Enabled = true, SampleRate = 0.0, AlwaysRecordErrors = false };
+                }, captureHeaders: true),
+
                 Int("ProxyNoneSendsNothing", "With ProxyProtocol None the origin's first bytes are the client's", async (h, ct) =>
                 {
                     using (Socket c = await h.ConnectAsync(ct))
@@ -651,6 +677,13 @@ namespace Test.Shared
                 total += n;
             }
             if (total > 0) Volatile.Write(ref _HalfCloseReceived, total);
+        }
+
+        private static long TcpCounter(Switchboard.Core.Analytics.AnalyticsRollupSet set, string name)
+        {
+            return set.Counters
+                .Where(kvp => kvp.Key.Name == name && kvp.Key.Listener == TcpProxyHarness.ListenerId && kvp.Key.TcpEndpoint == TcpProxyHarness.EndpointId && kvp.Key.Endpoint == null)
+                .Sum(kvp => kvp.Value);
         }
 
         private static async Task ProxyHeaderCaseAsync(TcpProxyHarness h, AddressFamily family, CancellationToken ct)
