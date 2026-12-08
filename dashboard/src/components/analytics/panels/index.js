@@ -20,6 +20,11 @@ import OverheadPanel from './OverheadPanel';
 import SlowRequestsPanel from './SlowRequestsPanel';
 import OriginsPanels from './OriginsPanels';
 import HotspotsPanels from './HotspotsPanels';
+import TopValuesPanels from './TopValuesPanels';
+import BodySizePanels from './BodySizePanels';
+import StreamPanels, { GrpcStatusPanel } from './StreamPanels';
+import CompressionPanels from './CompressionPanels';
+import ClientTlsPanels from './ClientTlsPanels';
 import './panels.css';
 
 /** A view made of several panel files, shown in order in one grid (wave B adds to wave A's views this way). */
@@ -32,17 +37,17 @@ function combine(...parts) {
 
 export const VIEW_PANELS = {
   traffic: TrafficPanels,
-  protocols: ProtocolsPanels,
+  protocols: combine(ProtocolsPanels, StreamPanels),
   latency: combine(LatencyPanels, OverheadPanel, SlowRequestsPanel),
-  errors: combine(ErrorsPanels, RejectionPanels),
-  throughput: ThroughputPanels,
+  errors: combine(ErrorsPanels, RejectionPanels, GrpcStatusPanel),
+  throughput: combine(ThroughputPanels, BodySizePanels),
   connections: ConnectionsPanels,
   tcp: TcpPanels,
   live: LivePanels,
   instances: InstancesPanels,
-  security: SecurityPanels,
+  security: combine(SecurityPanels, ClientTlsPanels),
   resilience: ResiliencePanels,
-  policies: PoliciesPanels,
+  policies: combine(PoliciesPanels, CompressionPanels),
   origins: OriginsPanels,
-  hotspots: HotspotsPanels,
+  hotspots: combine(HotspotsPanels, TopValuesPanels),
 };

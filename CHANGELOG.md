@@ -641,6 +641,28 @@ limits); the new count fields are additions, and a client that reads only the li
 - **Tests.** `V7Unit_AnalyticsCounters` and `V7Int_AnalyticsCounters`; dashboard `WaveBPanels.test.jsx` (mock) and
   `WaveBPanels.real.test.jsx` (answers recorded from a real server).
 
+#### Analytics HTTP breakdowns (dashboard, wave C)
+
+- **Hotspots view** adds top hosts (the `Host` header without the port) and top clients by address, User-Agent
+  product, or credential, both marked as estimated (bounded sketch). With `Analytics.CaptureClients` off, top
+  clients says capture is off. Error columns appear only when the server counted status per value.
+- **Throughput view** adds request and response body sizes: the power-of-two distribution, p50 to p99.9 read from
+  the buckets (upper bounds) with the toolbar's percentile highlighted, the exact average, and average and p95 per
+  endpoint; and streamed large bodies (requests and responses of at least `Analytics.LargeBodyThresholdBytes`) per
+  bucket and per endpoint or listener.
+- **Protocols view** adds server-sent event streams (open, peak, ended, and events relayed per stream) and stream
+  duration. **Errors view** adds gRPC calls by `grpc-status`. **Policies view** adds compression: responses
+  compressed, requests decompressed, bytes saved (and their share of response bytes), per endpoint or listener.
+- **Security view** adds client TLS: requests per HTTP listener marked TLS or plain, and the HTTP version clients
+  negotiated (ALPN) on TLS listeners. TLS handshakes, handshake failures, TLS versions, cipher suites, and mutual
+  TLS failures are not measured (Watson 8.0.1 has no handshake hook); the panel and the Security KPI tiles say so
+  instead of showing zeros.
+- Server: `SseEventsRelayed` is now counted when a server-sent event stream is relayed, on the blank lines that end
+  events (LF, CRLF, or CR, across reads), without changing or copying the bytes.
+- **Tests.** `V7Unit_AnalyticsCounters` (`SseEventCounter*`) and `V7Int_AnalyticsCounters` (`SseEventsRelayed`);
+  dashboard `WaveCHttpPanels.test.jsx` (mock) and `WaveCHttpPanels.real.test.jsx` (answers recorded from a real
+  server).
+
 #### Analytics recorder and storage
 
 The foundations of traffic analytics ([ANALYTICS.md](ANALYTICS.md)); the API and the dashboard pages build on

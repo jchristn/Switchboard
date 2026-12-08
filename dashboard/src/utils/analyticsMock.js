@@ -1168,7 +1168,7 @@ function catalog(query, now, scenario) {
     OverflowedSeries: 0,
     Gauges: GAUGE_DEFINITIONS,
     Counters: Object.entries(COUNTER_DIMENSIONS).map(([Name, dims]) => ({ Name, Dimensions: dims.map((dim) => dim.charAt(0).toUpperCase() + dim.slice(1)) })),
-    Settings: { Enable: enabled, InstanceId: null, FlushIntervalSeconds: 15, SampleIntervalSeconds: 60, CaptureClients: true },
+    Settings: { Enable: enabled, InstanceId: null, FlushIntervalSeconds: 15, SampleIntervalSeconds: 60, CaptureClients: true, LargeBodyThresholdBytes: 104857600 },
   };
 }
 
