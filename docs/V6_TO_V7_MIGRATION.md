@@ -5,13 +5,14 @@ v7 splits Switchboard's one web server in two. Proxied traffic now arrives on li
 of their own (9000 by default). Almost every v6 installation needs a settings file change before v7 will start,
 and every script or dashboard that talks to the management API needs a new port.
 
-v7.0.0 is not released yet. This guide covers what has merged on `feature/v7.0` so far, and it grows as the
-remaining work lands. The TCP proxy is the main piece still in progress; its settings have a placeholder
-[below](#tcp-proxy-in-progress).
+v7.0.0 is not released yet. This guide covers what has merged on `feature/v7.0`, including the TCP proxy (its
+settings are under [TCP proxy](#tcp-proxy)). The upgrade steps were checked against real v6.0.1 Docker
+installations, on SQLite and on PostgreSQL, upgraded to a v7 image.
 
 If you only read one section, read [Breaking changes](#breaking-changes) and then follow
-[Upgrade steps](#upgrade-steps). The database needs nothing from you: v7 adds columns and one table at
-startup, and v6.0.1 can still open the database afterwards (see [Rolling back to v6.0.1](#rolling-back-to-v601)).
+[Upgrade steps](#upgrade-steps). The database needs nothing from you but a backup: v7 adds columns, indexes, and
+tables at startup, and v6.0.1 can still open the database afterwards (see
+[Rolling back to v6.0.1](#rolling-back-to-v601)).
 
 ## Contents
 
@@ -58,8 +59,9 @@ nearly everyone hits. Log lines are wrapped here; Switchboard writes each on one
 traffic is served only by entries in `Listeners.Http`, and a v6 settings file has none.
 
 **How you notice.** If any endpoint exists, in `sb.json` or in the database, Switchboard refuses to start. The
-log shows an alert and the process exits with an unhandled `ListenerConfigurationException` carrying the same
-text:
+log shows the `Webserver` deprecation warning (see
+[`Webserver` is deprecated](#webserver-is-deprecated-and-now-configures-the-management-listener)), then an alert,
+and the process prints the same text after `Switchboard could not start:` and exits with code 1:
 
 ```
 [SwitchboardDaemon] Invalid listener configuration: HttpListenersRequired: 3 endpoint(s) are configured but
@@ -68,7 +70,9 @@ traffic: add an entry to Listeners.Http (for example { "Id": "default", "Hostnam
 See docs/V6_TO_V7_MIGRATION.md.
 ```
 
-Under Docker with `restart: unless-stopped`, the container restarts in a loop with this message in its logs.
+Under Docker with `restart: unless-stopped`, the container restarts in a loop with this message in its logs
+(`docker ps` shows `Restarting (1)`). The database schema has already been upgraded by then; see
+[Upgrade steps](#upgrade-steps), step 1.
 
 There is a quieter version of the same problem. A v6 Docker installation whose endpoints were all created in the
 dashboard, and which has none at the moment, starts normally: the `Webserver` section becomes the management
@@ -194,8 +198,14 @@ return `409`:
 ```
 
 A script that edits or deletes these endpoints through the API now fails where it used to appear to succeed.
-Change the endpoint in the settings file and restart, or remove it from the file and create it through the API
-to manage it there. `ApiEndpointConfig.Source` (`SettingsFile` or `Database`) tells the two apart, and the
+Change the endpoint in the settings file and restart. At every start, the stored copy of each resource the
+settings file defines is refreshed from the file: changed fields are updated and the routes, origin mappings, and
+rewrites replaced, while the GUID, the created time, and an origin's drain state are kept. The API and the
+dashboard therefore show what the instance runs (in v6 the stored copy kept the values of the first import, and
+only wiping the database corrected it). To manage an endpoint through the API instead, remove it from the file
+and restart: it stays in the database as an ordinary endpoint that the API can change or delete, and a warning
+names it. Instances that share a database with different settings files each run their own file; the stored copy
+is the last starter's, and that instance logs a warning naming the fields that differed. `ApiEndpointConfig.Source` (`SettingsFile` or `Database`) tells the two apart, and the
 dashboard marks such endpoints with a **Configuration file** badge and opens them read-only.
 
 The other resources from the settings file follow the same rule, each with its own code and the same message
@@ -215,6 +225,13 @@ Each of these models has the read-only `Source`, and the dashboard shows them re
 The dashboard talks only to the management API, so it needs the management port. Its default server URL is now
 port 9000 on the host you opened the dashboard from (`http://localhost:9000` for a dashboard on localhost,
 `http://myhost:9000` for one at `http://myhost:3000`).
+
+Upgrade the dashboard image (`switchboard-ui`) together with the server. After the upgrade, reload the dashboard
+page once in each browser that used the v6 dashboard (F5, or Cmd+R on macOS). The v6 image served its page with
+no caching headers, so a browser may keep running the cached v6 dashboard for hours or days when you open it from
+a bookmark or a new tab: it shows the old sign-in form with `http://localhost:8000`, no notice, and fails with
+**Can't reach the server**. A reload fetches the v7 page. The v7 image tells browsers to check for a new page on
+every load, so later upgrades need no reload.
 
 A browser that used a v6 dashboard remembers the old server URL. The first time the v7 dashboard loads, it
 changes a remembered URL on port 8000 to the same host on port 9000 (`http://localhost:8000` becomes
@@ -506,32 +523,58 @@ start; in that case requests on port 80 are routed to your endpoints, not redire
 
 Do these in order. Steps 1 and 2 are what make a rollback quick.
 
-1. **Back up the database.** For SQLite, stop Switchboard and copy the database file (`sb.db`, or
-   `./data/switchboard.db` in the Docker demo). For PostgreSQL, `pg_dump`. v7 changes the schema the first time
-   it starts, even when it then refuses to start because of the settings file. That first start also builds the
-   history query indexes, which takes time in proportion to the history tables: on a 1.1 GB SQLite database with
-   1.0 million request history rows and 381,000 TCP sessions it took about 5 s, and on the same rows in
-   PostgreSQL about 4 s. Switchboard answers health checks only after it finishes; later starts skip it.
-2. **Keep a copy of your v6 `sb.json`.** v6.0.1 cannot use the v7 file (see
-   [Rolling back](#rolling-back-to-v601)).
+1. **Back up the database.** v7 changes the schema the first time it starts, even when it then refuses to start
+   because of the settings file.
+   - SQLite: stop Switchboard and copy the database file together with its `-wal` and `-shm` files when they
+     exist (`sb.db*`, or the whole `./data/` directory in the Docker demo). v6.0.1 leaves recent writes in
+     `switchboard.db-wal` when it stops, so a copy of `switchboard.db` alone can be missing the latest request
+     history and settings changes. In the Docker demo:
+
+     ```bash
+     docker compose -f compose.sqlite.yaml stop switchboard
+     cp -a data data-v6-backup
+     ```
+
+   - PostgreSQL: `pg_dump`, which can run while Switchboard is up. In the Docker demo:
+
+     ```bash
+     docker exec switchboard-postgres pg_dump -U switchboard -Fc switchboard > switchboard-v6.dump
+     ```
+
+   That first start also builds the history query indexes, which takes time in proportion to the history tables:
+   on a 1.1 GB SQLite database with 1.0 million request history rows and 381,000 TCP sessions it took about 5 s,
+   and on the same rows in PostgreSQL about 4 s. Docker Desktop on macOS and Windows is slower when the SQLite
+   file is on a bind mount, as `./data/` is in the Docker demo: 200,000 rows took about 5 s there and 0.6 s in a
+   Docker volume. Switchboard answers health checks only after it finishes; later starts skip it.
+2. **Keep a copy of your v6 `sb.json`** and of your compose file or `docker run` command. v6.0.1 cannot use the
+   v7 file (see [Rolling back](#rolling-back-to-v601)).
 3. **Edit `sb.json`.**
    - Move the `Webserver` object into `Listeners.Http` as one entry and give it an `Id`.
    - Add `Management.Hostname`, `Management.Port`, and, for HTTPS, `Management.Ssl`. The port must differ from
      every listener port.
    - Remove `Webserver`.
    - With `Acme` on, set `"Ssl": { "Enable": true }` on each listener that should serve the certificate.
-   - Search request `HeaderRules` for rules on `Host`; they now apply.
+   - Search request `HeaderRules` for rules on `Host`; they now apply. Endpoints created in the dashboard or
+     through the API are in the database, not in `sb.json`: check their header rules on the endpoint pages, or
+     with `GET /_sb/v1.0/endpoints` after the upgrade.
    - If you ran an early v7 build, move `Listeners.ShutdownTimeoutMs` to `Shutdown.DrainTimeoutMs`.
    - Keep-alive is now on. If a client or load balancer needs v6's `Connection: close`, set
      `"IO": { "EnableKeepAlive": false }` on that listener (see
      [Keep-alive is on by default](#keep-alive-is-on-by-default)).
-4. **Docker.** Publish the management port (`-p 9000:9000`) and pull the v7 image. If you raised
-   `Shutdown.DrainTimeoutMs` or set `ReadinessGraceMs`, raise `stop_grace_period` to match.
+4. **Docker.** Publish the management port (`-p 9000:9000`, or `- "9000:9000"` under `ports`) and pull the v7
+   images of both the server (`jchristn77/switchboard`) and the dashboard (`jchristn77/switchboard-ui`). A v6
+   health check in your compose file keeps working. If you raised `Shutdown.DrainTimeoutMs` or set
+   `ReadinessGraceMs`, raise `stop_grace_period` to match.
 5. **Firewall.** Open the management port to administrators only. The gateway port no longer carries the
    management API, so rules that let administrators reach it for management can go.
 6. **Start v7 and read the log.** Look for the `listener 'default' started on ...` and
    `management listener started on ...` lines, and for any deprecation warning; each one names what is left.
-7. **Dashboard.** Sign in with the management URL, for example `http://localhost:9000`.
+   The schema changes are not logged; the log shows `initializing database` and, once they are done,
+   `database initialized successfully`.
+7. **Dashboard.** Open the dashboard and reload the page once (see
+   [Dashboard: server URL and the Settings page](#dashboard-server-url-and-the-settings-page)). A server URL
+   remembered on port 8000 is changed to 9000 with a notice; otherwise enter the management URL, for example
+   `http://localhost:9000`. Sign in as before: users, passwords, and access tokens are unchanged.
 8. **Scripts and tools.** Change the base URL of everything that calls `/_sb/v1.0/...`, `/openapi.json`, or
    `/swagger`: Postman (`baseUrl`), CI jobs, monitoring, and backup scripts.
 9. **Verify.**
@@ -544,23 +587,36 @@ Do these in order. Steps 1 and 2 are what make a rollback quick.
    # The management API answers on its own port
    curl -fsS -H "Authorization: Bearer sbadmin" http://localhost:9000/_sb/v1.0/listeners
 
-   # No warnings about the configuration
+   # No errors in the configuration ("valid": true)
    curl -fsS -X POST -H "Authorization: Bearer sbadmin" http://localhost:9000/_sb/v1.0/config/validate
 
    # The instance is ready for traffic
    curl -fsS http://localhost:8000/_sb/ready
    ```
 
+   `config/validate` checks more than v6 did, so a configuration that ran cleanly on v6 can have warnings, for
+   example `DuplicateOriginAddress` for two origins with the same host and port. Warnings do not stop anything;
+   each one says what it found.
+
+   Request history recorded by v6 stays readable. Its records have no `ListenerId`, so a history search filtered
+   by listener leaves them out.
+
 ## Rolling back to v6.0.1
 
-Stop v7, put the v6 `sb.json` back, and start v6.0.1 against the same database. Restoring the database backup is
-not required.
+Stop v7, put the v6 `sb.json` and the v6 compose file or `docker run` command back (the v6.0.1 images of the
+server and the dashboard), and start v6.0.1 against the same database. Restoring the database backup is not
+required.
+
+The dashboard's server URL needs changing back by hand: on the sign-in screen, set it to port 8000 again (for
+example `http://localhost:8000`). The move to port 9000 happens once per browser, so when you upgrade to v7 again,
+set it to the management port yourself.
 
 v6.0.1 can open a database that v7 has migrated. v7's changes are all additions:
 
 - new columns, each nullable or with a default: `api_endpoints.listeners`, `api_endpoints.preserve_host`,
   `origin_servers.type` (default `Http`), `origin_servers.health_from`, `origin_servers.draining`,
-  `origin_servers.drain_started_utc`, and `request_history.listener_id` (with an index);
+  `origin_servers.drain_started_utc`, `origin_servers.max_ejection_duration_ms` (default 300000),
+  `origin_servers.ejection_backoff_window_ms` (default 60000), and `request_history.listener_id` (with an index);
 - new tables: `origin_labels`; the TCP proxy's `tcp_endpoints`, `tcp_endpoint_origins`, `tcp_endpoint_cidrs`,
   and `tcp_session_history`; `management_history`; and the analytics tables `analytics_rollups`,
   `analytics_setup_rollups`, `analytics_counters`, `analytics_dimension_counts`, `analytics_samples`,

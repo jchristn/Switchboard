@@ -197,6 +197,7 @@ namespace Switchboard.Core.Database.Postgres
                     health_from VARCHAR(255),
                     draining BOOLEAN NOT NULL DEFAULT FALSE,
                     drain_started_utc TIMESTAMP,
+                    settings_file BOOLEAN NOT NULL DEFAULT FALSE,
                     created_utc TIMESTAMP NOT NULL,
                     modified_utc TIMESTAMP
                 );
@@ -235,6 +236,7 @@ namespace Switchboard.Core.Database.Postgres
                     max_retries INTEGER NOT NULL DEFAULT 0,
                     retry_on_5xx BOOLEAN NOT NULL DEFAULT TRUE,
                     listeners TEXT,
+                    settings_file BOOLEAN NOT NULL DEFAULT FALSE,
                     created_utc TIMESTAMP NOT NULL,
                     modified_utc TIMESTAMP
                 );
@@ -275,7 +277,8 @@ namespace Switchboard.Core.Database.Postgres
                 -- Blocked headers
                 CREATE TABLE IF NOT EXISTS blocked_headers (
                     id SERIAL PRIMARY KEY,
-                    header_name VARCHAR(255) NOT NULL UNIQUE
+                    header_name VARCHAR(255) NOT NULL UNIQUE,
+                    settings_file BOOLEAN NOT NULL DEFAULT FALSE
                 );
 
                 -- ACME account, certificate, and pending challenges (values are JSON; secrets inside are encrypted)
@@ -301,6 +304,7 @@ namespace Switchboard.Core.Database.Postgres
                     history_enabled BOOLEAN,
                     history_sample_rate DOUBLE PRECISION,
                     history_always_record_errors BOOLEAN,
+                    settings_file BOOLEAN NOT NULL DEFAULT FALSE,
                     created_utc TIMESTAMP NOT NULL,
                     modified_utc TIMESTAMP
                 );
@@ -467,6 +471,12 @@ namespace Switchboard.Core.Database.Postgres
             await AddColumnIfNotExistsAsync("tcp_endpoints", "history_enabled", "BOOLEAN", token).ConfigureAwait(false);
             await AddColumnIfNotExistsAsync("tcp_endpoints", "history_sample_rate", "DOUBLE PRECISION", token).ConfigureAwait(false);
             await AddColumnIfNotExistsAsync("tcp_endpoints", "history_always_record_errors", "BOOLEAN", token).ConfigureAwait(false);
+
+            // v7.0.0: which rows the settings file defines (SettingsImportService, MarkSettingsFileRowsAsync).
+            await AddColumnIfNotExistsAsync("origin_servers", "settings_file", "BOOLEAN NOT NULL DEFAULT FALSE", token).ConfigureAwait(false);
+            await AddColumnIfNotExistsAsync("api_endpoints", "settings_file", "BOOLEAN NOT NULL DEFAULT FALSE", token).ConfigureAwait(false);
+            await AddColumnIfNotExistsAsync("tcp_endpoints", "settings_file", "BOOLEAN NOT NULL DEFAULT FALSE", token).ConfigureAwait(false);
+            await AddColumnIfNotExistsAsync("blocked_headers", "settings_file", "BOOLEAN NOT NULL DEFAULT FALSE", token).ConfigureAwait(false);
 
             // v7.0.0 (F10): management API history. IF NOT EXISTS, so it runs on new and existing databases alike.
             using (NpgsqlCommand managementCmd = _DataSource!.CreateCommand())

@@ -7,6 +7,7 @@ namespace Test.Benchmark.Runners
     using System.Net.Http;
     using System.Threading.Tasks;
     using Test.Benchmark.Client;
+    using Test.Benchmark.Diagnostics;
     using Test.Benchmark.Load;
     using Test.Benchmark.Metrics;
     using Test.Benchmark.Reporting;
@@ -59,12 +60,13 @@ namespace Test.Benchmark.Runners
             int connections = tcp ? 0 : a.GetInt("connections", 1024, 1, 100000);
             bool proxyV2 = tcp && a.GetBool("proxy-v2", true);
             bool direct = a.GetBool("direct", true);
+            bool diagnostics = !tcp && a.GetBool("diagnostics", true);
             bool scrub = a.GetBool("scrub", false);
             if (protocol.Length == 0 || !RunnerSupport.UsageOk(context)) return ExitCodes.Usage;
 
             BenchReport report = tcp
                 ? await ExecuteTcpAsync(context, stackOptions, label, concurrency, rates, modes, size, duration, warmup, maxOutstanding, direct, proxyV2).ConfigureAwait(false)
-                : await ExecuteAsync(context, stackOptions, label, concurrency, rates, modes, size, duration, warmup, maxOutstanding, connections, direct).ConfigureAwait(false);
+                : await ExecuteAsync(context, stackOptions, label, concurrency, rates, modes, size, duration, warmup, maxOutstanding, connections, direct, diagnostics).ConfigureAwait(false);
             await RunnerSupport.WriteAsync(context, report, scrub).ConfigureAwait(false);
             return report.Incomplete ? ExitCodes.Incomplete : (report.Passed ? ExitCodes.Success : ExitCodes.Failure);
         }
@@ -84,9 +86,11 @@ namespace Test.Benchmark.Runners
         /// <param name="maxOutstanding">Open-loop in-flight cap.</param>
         /// <param name="connections">HTTP client connection limit per host.</param>
         /// <param name="direct">True to run the reference arm.</param>
+        /// <param name="diagnostics">True to watch every level second by second (<see cref="LevelMonitor"/>) and keep the
+        /// evidence of a level with errors (<see cref="EvidenceWriter"/>).</param>
         /// <returns>Report. Never null.</returns>
         public static async Task<BenchReport> ExecuteAsync(BenchmarkContext context, StackOptions stackOptions, string label, List<int> concurrency, List<int> rates,
-            List<string> modes, int size, double duration, double warmup, int maxOutstanding, int connections, bool direct)
+            List<string> modes, int size, double duration, double warmup, int maxOutstanding, int connections, bool direct, bool diagnostics)
         {
             const int timeoutSeconds = 30;
             using (HttpClient client = SwitchboardClient.CreateHttpClient(connections, timeoutSeconds))
@@ -111,12 +115,12 @@ namespace Test.Benchmark.Runners
                             if (modes.Contains("closed"))
                             {
                                 foreach (int c in concurrency)
-                                    report.Load.Add(await RunLevelAsync(context, client, targets, arm, "closed", c, duration, warmup, maxOutstanding, sampler).ConfigureAwait(false));
+                                    report.Load.Add(await RunLevelAsync(context, client, targets, arm, "closed", c, duration, warmup, maxOutstanding, sampler, diagnostics ? stack : null, report).ConfigureAwait(false));
                             }
                             if (modes.Contains("open"))
                             {
                                 foreach (int r in rates)
-                                    report.Load.Add(await RunLevelAsync(context, client, targets, arm, "open", r, duration, warmup, maxOutstanding, sampler).ConfigureAwait(false));
+                                    report.Load.Add(await RunLevelAsync(context, client, targets, arm, "open", r, duration, warmup, maxOutstanding, sampler, diagnostics ? stack : null, report).ConfigureAwait(false));
                             }
                         }
                     }
@@ -127,6 +131,8 @@ namespace Test.Benchmark.Runners
                     report.Notes.Add("Response body " + size + " bytes per request, spread round robin over every listener's /api/ route (direct arm: over every origin of those groups).");
                     report.Notes.Add("Server memory is the Switchboard process's resident set; the direct arm's columns show the idle server for reference.");
                     report.Notes.Add("Harness, stubs, and Switchboard share the machine; the direct arm carries the same harness and stub cost, so the difference between arms is the proxy's.");
+                    if (diagnostics)
+                        report.Notes.Add("Diagnostics on (--diagnostics): every level is watched second by second (the gateway's /_sb/health every 250 ms, analytics/live and origins/health every second, the stubs' health check arrivals, the harness's GC pauses, thread pool queue, and tick lag); a level with errors keeps its evidence in a folder named after this report and gets a timeline below.");
                     return report;
                 }
             }
@@ -254,25 +260,49 @@ namespace Test.Benchmark.Runners
         #region Private-Methods
 
         private static async Task<LoadLevelResult> RunLevelAsync(BenchmarkContext context, HttpClient client, List<LoadTarget> targets, ArmEnum arm, string mode, int level,
-            double duration, double warmup, int maxOutstanding, MemorySampler sampler)
+            double duration, double warmup, int maxOutstanding, MemorySampler sampler, BenchStack? monitored, BenchReport report)
         {
             string armName = arm == ArmEnum.Switchboard ? "switchboard" : "direct";
             Console.Write(armName + " " + mode + " " + level + ": ");
 
             LoadLevelResult result = new LoadLevelResult { Arm = armName, Mode = mode, Level = level };
-            sampler.Reset();
-            if (warmup > 0) await RunWindowAsync(client, targets, mode, level, warmup, maxOutstanding, new LatencyRecorder(), context).ConfigureAwait(false);
+            LevelMonitor? monitor = monitored != null ? new LevelMonitor(monitored, result.Key) : null;
+            try
+            {
+                monitor?.Start();
+                sampler.Reset();
+                if (warmup > 0) await RunWindowAsync(client, targets, mode, level, warmup, maxOutstanding, new LatencyRecorder { Timeline = monitor }, context).ConfigureAwait(false);
 
-            result.ServerMemoryStartBytes = sampler.Sample();
-            LatencyRecorder recorder = new LatencyRecorder();
-            double seconds = await RunWindowAsync(client, targets, mode, level, duration, maxOutstanding, recorder, context).ConfigureAwait(false);
-            result.ServerMemoryPeakBytes = Math.Max(sampler.PeakBytes, sampler.Sample());
-            result.Summary = recorder.Summarize(seconds);
-            result.Errors = recorder.ErrorsByKind();
+                monitor?.MarkMeasured();
+                result.ServerMemoryStartBytes = sampler.Sample();
+                LatencyRecorder recorder = new LatencyRecorder { Timeline = monitor };
+                double seconds = await RunWindowAsync(client, targets, mode, level, duration, maxOutstanding, recorder, context).ConfigureAwait(false);
+                result.ServerMemoryPeakBytes = Math.Max(sampler.PeakBytes, sampler.Sample());
+                result.Summary = recorder.Summarize(seconds);
+                result.Errors = recorder.ErrorsByKind();
 
-            Console.WriteLine(MarkdownRenderer.F(result.Summary.PerSecond, "0") + " req/s, p50 " + MarkdownRenderer.F(result.Summary.P50Ms, "0.000") + " ms, p95 "
-                + MarkdownRenderer.F(result.Summary.P95Ms, "0.000") + " ms, p99 " + MarkdownRenderer.F(result.Summary.P99Ms, "0.000") + " ms, errors " + result.Summary.Failed
-                + ", server peak " + MarkdownRenderer.MiB(result.ServerMemoryPeakBytes));
+                Console.WriteLine(MarkdownRenderer.F(result.Summary.PerSecond, "0") + " req/s, p50 " + MarkdownRenderer.F(result.Summary.P50Ms, "0.000") + " ms, p95 "
+                    + MarkdownRenderer.F(result.Summary.P95Ms, "0.000") + " ms, p99 " + MarkdownRenderer.F(result.Summary.P99Ms, "0.000") + " ms, errors " + result.Summary.Failed
+                    + ", server peak " + MarkdownRenderer.MiB(result.ServerMemoryPeakBytes));
+
+                if (monitor != null)
+                {
+                    LevelEvidence evidence = await monitor.StopAsync(context.Token).ConfigureAwait(false);
+                    if (result.Summary.Failed > 0 || evidence.FirstErrorUtc.HasValue)
+                    {
+                        string dir = await EvidenceWriter.WriteAsync(context, ReportWriter.BaseName(report), result, evidence, monitored!.Server, context.Token).ConfigureAwait(false);
+                        result.EvidenceDirectory = context.Relative(dir);
+                        result.Timeline = TimelineBuilder.Window(evidence, 10, 5, 60);
+                        result.Indicators = evidence.Indicators;
+                        Console.WriteLine("Evidence: " + result.EvidenceDirectory);
+                        foreach (string indicator in evidence.Indicators) Console.WriteLine("  " + indicator);
+                    }
+                }
+            }
+            finally
+            {
+                if (monitor != null) await monitor.DisposeAsync().ConfigureAwait(false);
+            }
             return result;
         }
 

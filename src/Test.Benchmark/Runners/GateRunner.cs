@@ -117,7 +117,7 @@ namespace Test.Benchmark.Runners
         {
             string localBase = Path.Combine(context.RunDirectory, "baselines", "load-" + GateLabel);
             BenchReport load = await LoadRunner.ExecuteAsync(context, stackOptions, GateLabel, new List<int> { 16 }, new List<int>(), new List<string> { "closed" },
-                1024, 5, 2, 10000, 1024, true).ConfigureAwait(false);
+                1024, 5, 2, 10000, 1024, true, true).ConfigureAwait(false);
             string loadPath = await RunnerSupport.WriteAsync(context, load, false).ConfigureAwait(false);
             if (load.Incomplete) return ExitCodes.Incomplete;
 

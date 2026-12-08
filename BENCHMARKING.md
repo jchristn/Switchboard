@@ -137,18 +137,135 @@ noted rather than hidden.
 | H8 | A restarted origin is back in rotation within about 3 s (2 passing checks at 1 s) | **Refuted**: about 22 s, because the passive ejection runs its full 30 s `EjectionDurationMs` |
 | H9 | An idle keep-alive connection costs Switchboard under 16 KiB of memory | Confirmed: about 1.7 KiB per held connection (1,000 held), indicative |
 
-TCP hypotheses, written before the TCP round. Smoke runs while building the TCP scenarios already showed one
-outcome, noted here.
+TCP hypotheses, written before the TCP round. Smoke runs while building the TCP scenarios had already shown T-H1's
+outcome, which is noted here. The outcomes come from round 1 (`9e768dd`, `round1-tcp-9e768dd`) and the SNI runs of
+round 2 (`af9c5da`), both in [`benchmarks/RESULTS.md`](benchmarks/RESULTS.md).
 
 | # | Hypothesis | Outcome |
 |---|---|---|
 | T-H1 | Every TCP listener reaches only its own group, the listener with no endpoint closes connections, and `RoundRobin` uses every origin | **Refuted, then fixed** (seen in smoke runs): every new connection went to the first origin; `TcpProxyService` selected on a cloned endpoint whose round-robin cursor always started at -1. Fixed in the same change; 6/6 origins since |
-| T-H2 | Bytes arrive intact at every size from 1 B to 64 MiB in both directions, with half-close | Pending the TCP round (passes in the gate) |
-| T-H3 | The PROXY v2 header costs under 0.05 ms per new connection at p50 | Pending |
-| T-H4 | The relay adds well under 1 ms at p50 per round trip at low concurrency | Pending |
-| T-H5 | A relayed TCP connection costs Switchboard under 32 KiB of memory (two sockets, two pump buffers) | Pending |
-| T-H6 | Stopping one of two TCP origins fails only connections open on it; new connections go to the other at once (connect-time failover) | Pending |
-| T-H7 | Draining an origin closes its connections within `DrainTimeoutMs` plus one 200 ms sweep, and no new connection reaches it | Pending |
+| T-H2 | Bytes arrive intact at every size from 1 B to 64 MiB in both directions, with half-close | Confirmed: 80/80 through Switchboard and 78/78 direct, integrity 1.0000, 6/6 origins |
+| T-H3 | The PROXY v2 header costs under 0.05 ms per new connection at p50 | **Refuted**: first round trip p50 0.333 ms on `resp-pp2` against 0.232 ms on the plain listeners (+0.101 ms); connect p50 0.057 against 0.038 ms; parallel connections per second 8,146 against 8,771 (-7%). On held connections the cost is about 1% (56,563 against 57,103 round trips/s at 64). Where the 0.1 ms goes is T-H8 |
+| T-H4 | The relay adds well under 1 ms at p50 per round trip at low concurrency | Confirmed: open 10,000/s p50 0.108 ms through Switchboard against 0.032 ms direct (+0.076 ms); closed loop with 1 connection p50 0.077 ms. At 64 connections the relay adds 0.69 ms at p50 (1.118 against 0.430 ms) and caps throughput at 57,103 against 147,912 round trips/s (T-H10) |
+| T-H5 | A relayed TCP connection costs Switchboard under 32 KiB of memory (two sockets, two pump buffers) | **Refuted**: 54.2 KiB per held connection (1,000 held, indicative). Each connection rents two 64 KiB pump buffers, which the hypothesis undercounted (T-H9) |
+| T-H6 | Stopping one of two TCP origins fails only connections open on it; new connections go to the other at once (connect-time failover) | Confirmed: new connections 2 errors of 64,212, persistent connections 4 of 381,073, none reached the stopped origin; recovery after restart 1,142 and 1,931 ms |
+| T-H7 | Draining an origin closes its connections within `DrainTimeoutMs` plus one 200 ms sweep, and no new connection reaches it | Confirmed: 10/10 held connections closed at 5,077 ms against 5,000 + 200 ms; 0 of 242 new connections reached the drained origin; undrain recovery 29 ms |
+
+### TCP gap hypotheses (round 3)
+
+Round 1 left four gaps between the relay and the direct arm on the same machine:
+
+| Gap | Through Switchboard | Direct |
+|---|---|---|
+| Closed loop, 64 connections | 57,103 round trips/s, p50 1.118 ms | 147,912 round trips/s, p50 0.430 ms |
+| First round trip on a new connection, p50 | 0.232 ms | 0.090 ms |
+| New connections per second, 16 workers | 8,771 | 18,855 |
+| Memory per held connection | 54.2 KiB | |
+
+The direct arm runs the same harness clients and stubs in the same process, so the harness can do at least 147,912
+round trips/s: the gap is in Switchboard or in the extra loopback hops. What the code does per connection and per read
+(paths under `src/Switchboard.Core/`):
+
+- **Accept:** a `TcpProxyConnection` with a linked `CancellationTokenSource` (`Tcp/TcpProxyService.cs:251`,
+  `Tcp/TcpProxyConnection.cs:223`), a `ConcurrentDictionary` insert and two analytics open cells
+  (`Tcp/TcpProxyService.cs:253-263`), then `Task.Run` of the handler (`Tcp/TcpProxyService.cs:265`).
+- **Origin choice:** a clone of the endpoint (`Tcp/TcpProxyService.cs:410`, `TcpEndpoint.cs:175`), then
+  `TcpOriginSelector.Candidates`, which builds a `Dictionary` of every configured origin and a `HashSet` per
+  connection (`Tcp/TcpOriginSelector.cs:63-70`) and takes each candidate's lock (`Tcp/TcpOriginSelector.cs:35`).
+- **Dial:** a new origin socket with `NoDelay` and a full TCP connect per client connection, no origin connection
+  reuse (`Tcp/TcpProxyService.cs:650-679`). The client socket also gets `NoDelay` (default true,
+  `Settings/TcpListenerSettings.cs:103`, applied at `Tcp/TcpListenerHost.cs:267`).
+- **PROXY v2:** the header is built and sent as its own `SendAsync` before the pumps start
+  (`Tcp/TcpProxyService.cs:759-760`).
+- **Pumps:** two, each renting a 64 KiB buffer from `ArrayPool<byte>.Shared` (`Tcp/TcpProxyService.cs:53`, `:975`).
+- **Per read:** one `ReceiveAsync` (`:985`), the SNI capture's look while it is not done (`:999`), `SendAllAsync`
+  (`:1003`), two `Interlocked` operations and a `DateTime.UtcNow` read (`Tcp/TcpProxyConnection.cs:265-272`), and a
+  meter `Add` (`Tcp/TcpProxyService.cs:1012`).
+- **Close:** "opened" and "closed" log lines built by string concatenation when the history decision is `Record`
+  (`Tcp/TcpProxyService.cs:747`, `:835`), an analytics record, and a `TcpSessionRecord` queued for the SQLite writer
+  (`Tcp/TcpProxyService.cs:504-510`, `Services/TcpSessionCaptureService.cs:136`, `:182`). TCP session history is on
+  by default (`Settings/TcpSessionHistorySettings.cs:24`).
+- **Sweep:** every 200 ms over all open connections (`Tcp/TcpProxyService.cs:58`, `:1062`).
+
+Per-connection timings stay in the server's database after a run, in `tcp_session_history` of
+`benchmarks/.run/server/switchboard.db` (`listener_id`, `connect_latency_ms`, `tcp_connect_ms`, `proxy_header_ms`,
+`duration_ms`). Read them before the next run deletes the folder:
+
+```bash
+sqlite3 benchmarks/.run/server/switchboard.db "SELECT listener_id, COUNT(*), AVG(connect_latency_ms), AVG(tcp_connect_ms), AVG(proxy_header_ms) FROM tcp_session_history GROUP BY listener_id;"
+```
+
+| # | Hypothesis (motivating code) | Prediction | Measurement | Confirms / refutes |
+|---|---|---|---|---|
+| T-H8 | The PROXY v2 cost per new connection (+0.10 ms, T-H3) is mostly not Switchboard building and sending the header (`Tcp/ProxyProtocolV2.cs:68`, `Tcp/TcpProxyService.cs:759-760`) but the extra segment and the stub's extra read before it greets | `proxy_header_ms` p50 under 0.02 ms, and `connect_latency_ms` on `resp-pp2` within 0.02 ms of `resp` | `connect --protocol tcp --direct false --hold 0`, then the `sqlite3` query above, `resp` against `resp-pp2` | Confirmed if both hold. Refuted if `connect_latency_ms` on `resp-pp2` is 0.05 ms or more above `resp`: the header path costs Switchboard, and the next step is to send the header with the first client bytes |
+| T-H9 | Memory per held connection is dominated by the two 64 KiB pump buffers (`Tcp/TcpProxyService.cs:53`, `:975`); with 1,000 idle connections `ArrayPool<byte>.Shared` allocates most of them new, and only touched pages count in the resident set (hence 54 KiB, not 128 KiB) | With `BufferSize` 16384, memory per held connection drops below 30 KiB while closed 64 at `--size 1024` changes by under 3% | Scratch branch, never committed: `BufferSize = 16384` in `Tcp/TcpProxyService.cs:53`. On both builds: `connect --protocol tcp --direct false --proxy-v2 false --hold 1000` (and `--hold 4000` for linearity) and `load --protocol tcp --modes closed --concurrency 64 --direct false --proxy-v2 false` | Confirmed if memory falls by 20 KiB or more and throughput holds. Refuted under 10 KiB: sockets, the linked token source (`Tcp/TcpProxyConnection.cs:223`), and the handler's async state dominate; `dotnet-gcdump collect -p <server pid>` while holding shows which |
+| T-H10 | The closed 64 ceiling (57,103 against 147,912 direct, already flat from 16 connections at 54,383) is CPU and dispatch in the relay: each round trip adds two receives, two sends, and two async completions through the thread pool (`Tcp/TcpProxyService.cs:985`, `:1003`, `:1029`), not a lack of offered load | At closed 64 Switchboard uses 400% CPU or more, or keeps a thread pool queue above 0; closed 128 and 256 stay within 5% of closed 64 | `load --protocol tcp --modes closed --concurrency 16,64,128,256 --duration 30 --warmup 5 --direct false --proxy-v2 false`, with `dotnet-counters monitor -n Switchboard.Server --counters System.Runtime[cpu-usage,threadpool-queue-length,threadpool-thread-count,gc-heap-size]` alongside and `sample <server pid> 5` at 64 | Confirmed if throughput plateaus with Switchboard CPU high and samples dominated by socket send, receive, and dispatch. Refuted if Switchboard CPU is under 300% at the plateau: the limit is outside the process (loopback or the harness), and the harness is profiled next |
+| T-H11 | Thread pool dispatch of each socket completion is a large share of the per-round-trip cost (T-H10); running continuations inline on the socket event thread removes it | With `DOTNET_SYSTEM_NET_SOCKETS_INLINE_COMPLETIONS=1`, Switchboard closed 64 rises 15% or more and open 10,000/s p50 falls by 0.02 ms or more | The same `load --protocol tcp --modes closed,open --concurrency 64 --rates 10000 --proxy-v2 false` with and without the variable. The server inherits the harness's environment, so the direct arm changes too: compare arm ratios | Confirmed if the Switchboard arm gains 15% or more and more than the direct arm. Refuted if both gain under 5% (or the variable has no effect on macOS, which is unverified) |
+| T-H12 | The per-read bookkeeping (two `Interlocked` operations and `DateTime.UtcNow`, `Tcp/TcpProxyConnection.cs:265-272`; the meter `Add` with telemetry off, `Tcp/TcpProxyService.cs:1012`; the SNI check after capture is done, `:999`) is under 2% of relay throughput | Removing it changes closed 64 by under 2% | `--capture-sni false` already showed under 1% for SNI. Scratch branch: comment out `Tcp/TcpProxyService.cs:1010-1012`; run `load --protocol tcp --modes closed --concurrency 64 --duration 30 --direct false --proxy-v2 false` twice per build, alternating | Confirmed under 2%. Refuted at 5% or more: batch the counters per connection and update `LastActivity` from a coarse clock |
+| T-H13 | Most of the first-round-trip gap (0.232 against 0.090 ms) is accept to origin connected (the `Task.Run` hop, the endpoint clone, the candidate build at `Tcp/TcpOriginSelector.cs:63-70`, and a second loopback handshake at `Tcp/TcpProxyService.cs:679`), not the relay of the first bytes | `connect_latency_ms` p50 on `resp` is 0.08 ms or more (over half of the 0.14 ms gap), and `tcp_connect_ms` p50 is under half of it | `connect --protocol tcp --direct false --proxy-v2 false --hold 0 --connections 2000`, then `sqlite3 benchmarks/.run/server/switchboard.db "SELECT connect_latency_ms, tcp_connect_ms FROM tcp_session_history WHERE listener_id='resp' ORDER BY connect_latency_ms;"` and read the middle row | Confirmed at 0.08 ms or more: the non-dial part (`connect_latency_ms` minus `tcp_connect_ms`) is Switchboard's setup work, profiled with `dotnet-trace collect -p <server pid> --profile cpu-sampling`. Refuted under 0.05 ms: the gap is in relaying the greeting and the first echo |
+| T-H14 | TCP session history costs 10% or more of new connections per second: every closed connection becomes a `TcpSessionRecord` with string formatting (`Tcp/TcpProxyService.cs:518-549`) and a batched SQLite insert (`Services/TcpSessionCaptureService.cs:300-322`), and the log lines are concatenated even when the log level drops them (`Tcp/TcpProxyService.cs:747`, `:835`) | Parallel new connections per second rise 10% or more with `TcpSessionHistory.Enable` false | The harness has no option for it. Scratch branch: a `TcpSessionHistory` section with `Enable` false in `src/Test.Benchmark/Client/ServerSettings/ServerSettingsDocument.cs`; run `connect --protocol tcp --direct false --proxy-v2 false --hold 0 --connect-concurrency 16 --duration 10` on and off, twice each, alternating. `--analytics false` on the same command measures the analytics record at close (`Tcp/TcpProxyService.cs:854`) | Confirmed at 10% or more. Refuted under 3% |
+| T-H15 | New connections per second through Switchboard (8,771) are bounded by per-connection work on the server (two accepts or connects, four socket closes, two 64 KiB rents, a linked token source, and T-H13 and T-H14), not by the client or the stubs | With 32 and 64 workers the Switchboard arm stays within 10% of 8,771 while the direct arm rises; Switchboard CPU 300% or more during the parallel phase | `connect --protocol tcp --proxy-v2 false --hold 0 --connect-concurrency 16 --duration 10`, then `32` and `64`, with `dotnet-counters monitor -n Switchboard.Server --counters System.Runtime[cpu-usage,alloc-rate,gen-0-gc-count,threadpool-queue-length]` | Confirmed if the Switchboard arm is flat with high CPU; `alloc-rate` divided by connections per second gives bytes allocated per connection. Refuted if it scales with workers: the limit at 16 was latency per connection (T-H13) |
+| T-H16 | The 200 ms sweep over every open connection (`Tcp/TcpProxyService.cs:1062-1100`: a linear `FirstOrDefault` over endpoints and a `Contains` over origin identifiers per connection) does not disturb latency at 1,000 held connections | The sweep is under 1% of server CPU samples with 4,000 connections held | Not isolable with the existing options (`load` does not hold idle connections beside its traffic): `connect --protocol tcp --direct false --proxy-v2 false --hold 4000` and, while it holds, `sample <server pid> 5` | Confirmed under 1% of samples. Refuted at 5% or more |
+
+How to run the set on the unchanged build (do not run anything else on the machine; install `dotnet-counters`,
+`dotnet-trace`, and `dotnet-gcdump` with `dotnet tool install -g` first):
+
+```bash
+BENCH="dotnet src/Test.Benchmark/bin/Release/net10.0/Switchboard.Benchmark.dll"
+# T-H8, T-H13: per-connection timings from tcp_session_history after each run
+$BENCH connect --protocol tcp --label th8 --direct false --hold 0
+$BENCH connect --protocol tcp --label th13 --direct false --proxy-v2 false --hold 0 --connections 2000
+# T-H9 (repeat on the BufferSize 16384 scratch build)
+$BENCH connect --protocol tcp --label th9 --direct false --proxy-v2 false --hold 1000
+$BENCH connect --protocol tcp --label th9-4000 --direct false --proxy-v2 false --hold 4000
+# T-H10 (dotnet-counters and sample attached to the server)
+$BENCH load --protocol tcp --label th10 --modes closed --concurrency 16,64,128,256 --duration 30 --warmup 5 --direct false --proxy-v2 false
+# T-H11
+$BENCH load --protocol tcp --label th11-off --modes closed,open --concurrency 64 --rates 10000 --proxy-v2 false
+DOTNET_SYSTEM_NET_SOCKETS_INLINE_COMPLETIONS=1 $BENCH load --protocol tcp --label th11-on --modes closed,open --concurrency 64 --rates 10000 --proxy-v2 false
+# T-H12 (unchanged and scratch builds, twice each, alternating)
+$BENCH load --protocol tcp --label th12 --modes closed --concurrency 64 --duration 30 --direct false --proxy-v2 false
+# T-H14 and T-H15 (session history on and off on the scratch build; the analytics arm)
+$BENCH connect --protocol tcp --label th14 --direct false --proxy-v2 false --hold 0 --connect-concurrency 16 --duration 10
+$BENCH connect --protocol tcp --label th14-analytics-off --analytics false --direct false --proxy-v2 false --hold 0 --connect-concurrency 16 --duration 10
+$BENCH connect --protocol tcp --label th15-32 --proxy-v2 false --hold 0 --connect-concurrency 32 --duration 10
+$BENCH connect --protocol tcp --label th15-64 --proxy-v2 false --hold 0 --connect-concurrency 64 --duration 10
+# T-H16
+$BENCH connect --protocol tcp --label th16 --direct false --proxy-v2 false --hold 4000
+```
+
+Time: about 35 minutes on the unchanged build (`connect` runs 30 to 60 s each, T-H10 about 3 minutes, T-H11 about 2
+minutes, T-H12 four runs of 40 s), plus about 10 minutes per scratch build (T-H9, T-H12, T-H14), build included:
+about 1 hour in all.
+
+## Open 10,000/s failure (round 2)
+
+One HTTP pass of round 2 (`b1stall-b`) failed at open 10,000/s with no sleep and no freeze recorded: 50,946 errors,
+every origin marked unhealthy at once, then `502` until the checks passed again. Eight more runs did not reproduce
+it ([`benchmarks/RESULTS.md`](benchmarks/RESULTS.md)). The bench origins are checked every 1,000 ms with a 1,000 ms
+timeout and `UnhealthyThreshold` 2, so a stall of about 2 s anywhere on the health check path ejects every origin
+together. Hypotheses, each with what the evidence folder would show:
+
+| # | Hypothesis | Shows as |
+|---|---|---|
+| S-H1 | The harness stalled (GC, thread pool starvation, or the process descheduled) for 1 to 3 s: the stubs it hosts answered the gateway's health checks late | `[harness]`: tick late, GC pause, or thread pool queue in the seconds before the first error. The sleep watch misses a stall under 3 s; a smoke run with the harness stopped for 2.5 s gave the same shape as the failure |
+| S-H2 | The gateway stalled (its thread pool, a lock, or the process descheduled) and its health check loop did not send or did not finish its probes | `[gateway]`: health checks stop arriving at the stubs while the harness ticks on time, liveness slow, server CPU near 0. A smoke run with the server stopped for 2.5 s showed exactly this |
+| S-H3 | The probes were sent and answered, and the responses were delayed on the way back (loopback) or in the gateway's continuation | `[gateway or network]`: arrivals on time, stub handling under 50 ms, the gateway recording results hundreds of ms later |
+| S-H4 | Something else on the machine took the CPU from both processes | Harness and server CPU fall together with tick lag on the harness; `pmset-log.txt` shows no sleep. Record what else ran with `--environment-note` |
+
+Every HTTP `load` now keeps that evidence for any level with errors (`--diagnostics`, on by default; see
+[`benchmarks/README.md`](benchmarks/README.md#evidence-of-a-failed-level)). To repeat the level until it fails
+(do not run anything else on the machine):
+
+```bash
+benchmarks/repeat-until-failure.sh 40 r3-stall
+# or the whole sequence the failure happened in, which runs closed 1, 16, 64 and open 1,000 and 5,000 first:
+benchmarks/repeat-until-failure.sh 10 r3-stall-seq --modes closed,open --concurrency 1,16,64 --rates 1000,5000,10000
+```
+
+Each run of the first form takes about 20 s (startup, 5 s warmup, 10 s measured), so 40 runs take about 15 minutes;
+each run of the second takes about 1 minute and 40 s, so 10 runs take about 17 minutes. The script stops at the first
+failure and prints the report and the evidence folder; read `timeline.md` there first.
 
 ## Round 0 baseline
 
@@ -287,6 +404,8 @@ HTTP:
 - [ ] Analytics overhead round recorded against the budget
 - [ ] Server-side stage attribution
 - [x] Sleep guard: idle-sleep assertion while the harness runs; runs spanning a sleep or freeze reported incomplete
+- [x] Failure evidence: per-second timeline (client, gateway, stubs, harness) and the server's data and logs kept for any HTTP load level with errors (`--diagnostics`); `repeat-until-failure.sh` and `.bat`
+- [ ] Open 10,000/s failure of round 2 reproduced and attributed ([Open 10,000/s failure](#open-10000s-failure-round-2))
 
 TCP (`--protocol tcp` on `routing`, `load`, `connect`, and `failover`, plus the `drain` command):
 
@@ -305,6 +424,8 @@ TCP (`--protocol tcp` on `routing`, `load`, `connect`, and `failover`, plus the 
 - [x] TCP routing correctness: each TCP listener reaches only its own origins, in the CI gate (its own baseline)
 - [ ] TCP round recorded in `benchmarks/RESULTS.md`
 - [x] SNI capture cost (`--capture-sni`), recorded in `benchmarks/RESULTS.md`
+- [x] TCP outcomes T-H2 to T-H7 filled from round 1; gap hypotheses T-H8 to T-H16 written with their commands
+- [ ] TCP gap hypotheses T-H8 to T-H16 measured
 
 ## Where the implementation departs from this plan
 

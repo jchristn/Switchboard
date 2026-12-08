@@ -142,6 +142,24 @@ Each change is described in full, with the startup error or symptom and the fix,
 - **Request history.** A `listener_id` column (added at startup on SQLite and PostgreSQL), `RequestHistory.ListenerId`,
   and the `listener` filter. `Listeners.Http[].History` is the history default for endpoints on that listener
   that set none: endpoint, then listener, then the built-in default.
+- **Renaming a listener renames its references.** `PUT /settings` takes `ListenerRenames` (`[{ "From", "To" }]`,
+  with `Listeners`): every stored HTTP endpoint whose `Listeners` names `From` and every stored TCP endpoint whose
+  `Listener` is `From` gets `To`, in one transaction (SQLite and PostgreSQL) that commits only once the settings
+  file is written; the response lists each rename in `listenerRenames` (`EndpointsUpdated`,
+  `TcpEndpointsUpdated`, and the identifiers). Rename rules are `400` (`ListenerRenameUnknown`,
+  `ListenerRenameTargetMissing`, `ListenerRenameSourceKept`, `ListenerRenameTargetExists`,
+  `ListenerRenameTypeChanged`, `ListenerRenameDuplicate`, `ListenerRenameInvalid`,
+  `ListenerRenameWithoutListeners`); a listener that a settings-file endpoint or TCP endpoint names is `409`
+  `ListenerRenameSettingsFileReference` naming them, and a TCP rename onto an Id another stored TCP endpoint names
+  is `409 ListenerRenameTcpEndpointConflict`. A renamed listener keeps its masked certificate password.
+  `GET /_sb/v1.0/listeners/{id}/references` (`ListenerReferences`) lists what a rename updates and what blocks it.
+  The rename takes effect without a gap on the instance that saves it: the running listener stays bound under its old
+  `Id` until the next restart and answers to the new one as well, so the renamed endpoints and TCP endpoints keep
+  being served (request history, telemetry, and analytics keep reporting the old `Id` until the restart). Other
+  instances sharing the database need the same rename in their settings files.
+- **Listener form.** A **Keep-alive** switch per HTTP listener (`IO.EnableKeepAlive`, on by default). Changing a
+  listener's ID is a rename: the field notes the old ID, and **Save** shows how many endpoints and TCP endpoints
+  follow before saving, or refuses when settings-file endpoints name the listener.
 
 #### Readiness, graceful shutdown, and keep-alive
 
@@ -335,6 +353,14 @@ Each change is described in full, with the startup error or symptom and the fix,
   injectable `IOriginAddressResolver`; `OriginHttpClientCache.PinAddress` and `Remove`.
 - **Tests.** `V7Unit_Drain`, `V7Int_Drain`, `V7Unit_DnsExpansion`, and `V7Int_DnsExpansion` (skipped where `::1`
   cannot be bound).
+- **PepperX high availability stack.** `Docker/pepperx-ha/`: PepperX nodes in Durable mode behind one
+  Switchboard on PepperX's own ports (REST 8000, S3 8001, WebSockets 8002, MCP over HTTP 8003, MCP over TCP 8004,
+  RESP 6379), shared PostgreSQL, and the telemetry stack, with `sb.json`, the PepperX smoke tests
+  (`smoke/smoke.py`), and `rolling-restart.sh` (R3). The nodes are one scalable compose service (`node`, two
+  replicas by default); every origin names the host `node` with `Connection.ExpandAddresses` and
+  `DnsRefreshSeconds` 5, and the five non-REST origins follow `pepperx-rest` by address (`HealthFrom`), so
+  `docker compose up -d --scale node=3` adds the third node to every surface with no Switchboard change (D1).
+  `rolling-restart.sh` drains each node's instance (`pepperx-rest@<address>`).
 
 #### Passive ejection: early return and backoff
 
@@ -702,7 +728,8 @@ Traffic analytics for every listener, protocol, endpoint, and origin, kept in th
   than the stored history" shows once above the KPI row instead of on every chart. The management sign-ins
   chart moved from Policies to Security.
 - Traffic is an at-a-glance landing view: under the KPI row and requests by listener, four cards (status over
-  time, latency p50/p95/p99 over time, top HTTP and TCP endpoints, traffic by origin with each origin's state),
+  time, latency over time with the Latency view's p50, p95, p99, p99.9, and average lines, top HTTP and TCP
+  endpoints, traffic by origin with each origin's state),
   each with a "More on" link to Errors, Latency, Hotspots, or Origins that keeps the range and filters. The cards
   send the same requests as the KPI row and those views, so identical requests in flight are shared.
 - `/dashboard/history`, `/dashboard/tcp-sessions`, and `/dashboard/management-history` redirect to their Analytics
@@ -972,6 +999,14 @@ limits); the new count fields are additions, and a client that reads only the li
   integrity, HTTP and TCP) against `benchmarks/baselines/` and fail on any failed probe. The `bench-gate` job in
   `.github/workflows/tests.yaml` runs it on every push and pull request. Latency is compared only against a
   baseline from the same machine (`--latency-tolerance`), never in CI.
+- **Evidence of a failed load level.** HTTP `load` watches every level second by second (`--diagnostics`, on by
+  default): the client, the gateway's liveness and in-flight requests, which origins it holds unhealthy and when it
+  recorded each health check, the health checks as the stubs received them, and the harness's own GC pauses, thread
+  pool queue, and scheduling lag. A level with errors keeps a timeline, the server's data and logs, and the machine's
+  sleep log in `benchmarks/results/<report>/failed-<arm>-<mode>-<level>/`, and its report says whether the harness,
+  the gateway, or the path between them stalled. `benchmarks/repeat-until-failure.sh` (and `.bat`) repeats the open
+  loop at 10,000 requests per second until a run fails. `--server-log-severity` (default 2) keeps origin health
+  changes in the server log.
 - **Found by the benchmark suite, since changed.** Gateway listeners answered every request with
   `Connection: close`, and a passive ejection kept a restarted origin out of rotation for the rest of
   `EjectionDurationMs` even after its health checks passed. Keep-alive is now on by default and an ejected origin
@@ -999,6 +1034,29 @@ limits); the new count fields are additions, and a client that reads only the li
 
 ### Fixes
 
+- Settings-file resources (found by R3, PepperX behind v7): the database copy of an origin, endpoint, or TCP endpoint
+  from the settings file was written only at the first start, so after a change to the file (for example
+  `MaxRetries` 0 to 1) the instance ran the new value while the management API and the dashboard kept showing the
+  old one, and since the API refuses changes to these resources (`409`), only wiping the database corrected it.
+  The settings file is now the source of truth for every resource it defines: at each start the stored copy is
+  refreshed from the file (changed fields updated; routes, origin mappings, rewrites, labels, TCP origin lists and
+  IP filter entries, and policies replaced), keeping the GUID, the created time, and an origin's drain state. Each
+  refreshed resource is logged as a warning naming the fields that differed (never their values); with instances
+  that share a database and define a resource differently, the stored copy is the last starter's and the warning
+  shows the divergence. A resource that an earlier settings file defined and the current one does not (origins,
+  endpoints, TCP endpoints, blocked headers) stays in the database as an API-managed resource, with a warning
+  naming it. The new `settings_file` column on `origin_servers`, `api_endpoints`, `tcp_endpoints`, and
+  `blocked_headers` records which rows the settings file defined (added on startup on both drivers).
+- `GET /origins/{guid}/health` accepted only a GUID, while the drain routes also take the identifier, so the
+  rolling-restart script in `LOAD_BALANCING.md` (which polls health by identifier) never saw the origin healthy
+  and waited forever (found by R3, PepperX behind v7). The health route now takes the identifier too; an
+  identifier that names no origin is `404` (it was `400`). The same script could also put an origin back in
+  rotation before it was up: after a fast restart, `IsHealthy` still described the old process until the next
+  check. It now waits for a passing check made after the restart (`LastCheckUtc`).
+- The drain status of an instance expanded from DNS (`GET`/`POST /origins/{origin@address}/drain`) counted the
+  connections of the follower instances paired with it by address in `TcpConnections` and `Idle`, but listed none
+  of them in `Followers` (found by the D1 scale run, PepperX behind v7). `Followers` and `FollowerCount` now list
+  the paired instances; an origin's status still lists origin-level followers only.
 - PostgreSQL, found by the provider matrix runs: request history records read back with a random `GUID` on every read
   (it now mirrors `RequestId`, as on SQLite, so the GET and POST enumerate routes return the same page), and
   history timestamps read back without a UTC kind. The driver also pins its session time zone to UTC (unless
@@ -1032,7 +1090,17 @@ limits); the new count fields are additions, and a client that reads only the li
   `PUT /settings` rejects more than 100 `Acme.HostNames` with `400`; at startup the same check is logged as a
   settings warning and the first 100 in name order are used. The dashboard's automatic TLS panel lists the
   names left out (with the full count), and the Settings form refuses to save more than 100 host names.
-- Dashboard: the top bar no longer scrolls the page sideways at 390 px.
+- Dashboard: the top bar no longer scrolls the page sideways at 390 px. On phone-sized screens (560 px and
+  narrower) the GitHub and Discord links, hidden from the bar, are items in the account menu instead.
+- Dashboard Settings page: saving the settings sent every listener's `Id` as `ID` and its `IO` section as `Io`,
+  which the server does not read, so a save that included the listeners was rejected (`ListenerIdRequired`) and
+  `IO` (keep-alive among it) would have been reset; `Analytics.InstanceId` was dropped the same way. Settings are
+  now sent in the server's spelling.
+- Dashboard image (found by upgrading a v6.0.1 Docker installation): nginx served `index.html` with no
+  `Cache-Control`, so a browser could keep running the previous image's dashboard from its cache for hours or
+  days after an upgrade (heuristic caching from `Last-Modified`). `index.html` is now sent with
+  `Cache-Control: no-cache`, so every load revalidates it; the hashed bundles stay cached for a year. A browser
+  that cached the v6 page still needs one reload after the upgrade (see the upgrade guide).
 
 ## Current Version
 

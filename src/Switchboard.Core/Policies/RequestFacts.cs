@@ -148,6 +148,14 @@ namespace Switchboard.Core.Policies
         /// </summary>
         public string? ListenerId { get; set; } = null;
 
+        /// <summary>
+        /// The identifier <see cref="ListenerId"/> has been renamed to since startup (<c>PUT /settings</c>
+        /// <c>ListenerRenames</c>), or null. Route matching also considers endpoints that name it, so a renamed listener
+        /// keeps serving its endpoints until a restart binds it under the new identifier. History, telemetry, and analytics
+        /// keep reporting <see cref="ListenerId"/>.
+        /// </summary>
+        public string? ListenerAlias { get; set; } = null;
+
         #endregion
 
         #region Internal-Members

@@ -310,21 +310,31 @@ namespace Test.Shared
                         recorder.Record(key, i, i, i, 0, i, i, cell.Open());
                         cell.Close();
                     }
-                    long before = GC.GetAllocatedBytesForCurrentThread();
-                    for (int i = 0; i < 100000; i++)
+                    // A per-record allocation would show as megabytes over 100,000 rounds. The runtime can still make a
+                    // one-time allocation of a few KB on this thread during a run (tiered recompilation landing inside
+                    // the loop), so measure up to three runs and require one of them to allocate nothing at all.
+                    long rounds = 1000;
+                    long smallest = Int64.MaxValue;
+                    for (int attempt = 0; attempt < 3 && smallest != 0; attempt++)
                     {
-                        recorder.AddCounter(counter);
-                        recorder.AddDimension(dimension, StatusClassEnum.Success);
-                        recorder.AddSketch(AnalyticsDimensionKinds.Host, "default", "ep", "api.example", StatusClassEnum.ClientError);
-                        recorder.Record(key, i, i, i, 0, i, i, cell.Open());
-                        cell.Close();
+                        long before = GC.GetAllocatedBytesForCurrentThread();
+                        for (int i = 0; i < 100000; i++)
+                        {
+                            recorder.AddCounter(counter);
+                            recorder.AddDimension(dimension, StatusClassEnum.Success);
+                            recorder.AddSketch(AnalyticsDimensionKinds.Host, "default", "ep", "api.example", StatusClassEnum.ClientError);
+                            recorder.Record(key, i, i, i, 0, i, i, cell.Open());
+                            cell.Close();
+                        }
+                        smallest = Math.Min(smallest, GC.GetAllocatedBytesForCurrentThread() - before);
+                        rounds += 100000;
                     }
-                    Check.Equal(0L, GC.GetAllocatedBytesForCurrentThread() - before, "bytes allocated by 100,000 rounds");
+                    Check.Equal(0L, smallest, "bytes allocated by 100,000 rounds (the smallest of up to three runs)");
                     AnalyticsRollupSet set = recorder.Drain();
-                    Check.Equal(101000L, set.Counters[counter], "counted");
-                    Check.Equal(101000L, set.Dimensions[dimension].Count, "dimension");
-                    Check.Equal(101000L, set.Dimensions[dimension].SuccessCount, "dimension successes");
-                    Check.Equal(101000L, set.Dimensions.Single(k => k.Key.Name == AnalyticsDimensionKinds.Host).Value.ClientErrorCount, "sketch client errors");
+                    Check.Equal(rounds, set.Counters[counter], "counted");
+                    Check.Equal(rounds, set.Dimensions[dimension].Count, "dimension");
+                    Check.Equal(rounds, set.Dimensions[dimension].SuccessCount, "dimension successes");
+                    Check.Equal(rounds, set.Dimensions.Single(k => k.Key.Name == AnalyticsDimensionKinds.Host).Value.ClientErrorCount, "sketch client errors");
                     Check.Equal(1L, set.Series[key].PeakConcurrent, "one at a time");
                 }),
 

@@ -98,6 +98,8 @@ namespace Test.Shared
                 suites.AddRange(V7DnsExpansionSuites.Integration);
                 suites.AddRange(V7ListenerApiSuites.Unit);
                 suites.AddRange(V7ListenerApiSuites.Integration);
+                suites.AddRange(V7ListenerRenameSuites.Unit);
+                suites.AddRange(V7ListenerRenameSuites.Integration);
                 suites.AddRange(V7ReadinessSuites.Unit);
                 suites.AddRange(V7ReadinessSuites.Integration);
                 suites.AddRange(V7KeepAliveSuites.Unit);
@@ -108,6 +110,7 @@ namespace Test.Shared
                 suites.AddRange(V7SettingsFileEndpointSuites.Integration);
                 suites.AddRange(V7SettingsFileResourceSuites.Unit);
                 suites.AddRange(V7SettingsFileResourceSuites.Integration);
+                suites.AddRange(V7SettingsSyncSuites.Integration);
                 suites.AddRange(V7TcpHistorySuites.Unit);
                 suites.AddRange(V7TcpHistorySuites.Integration);
                 suites.AddRange(V7TcpSessionSuites.Unit);
@@ -180,6 +183,7 @@ namespace Test.Shared
                     .Concat(V7EjectionSuites.Unit)
                     .Concat(V7DnsExpansionSuites.Unit)
                     .Concat(V7ListenerApiSuites.Unit)
+                    .Concat(V7ListenerRenameSuites.Unit)
                     .Concat(V7ReadinessSuites.Unit)
                     .Concat(V7SettingsFileEndpointSuites.Unit)
                     .Concat(V7SettingsFileResourceSuites.Unit)

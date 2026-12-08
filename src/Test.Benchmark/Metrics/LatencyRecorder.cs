@@ -8,6 +8,16 @@ namespace Test.Benchmark.Metrics
     /// </summary>
     public class LatencyRecorder
     {
+        #region Public-Members
+
+        /// <summary>
+        /// Also told about every send and completion, for a per-second timeline; null for none. Set before the window
+        /// starts.
+        /// </summary>
+        public ITimelineSink? Timeline { get; set; } = null;
+
+        #endregion
+
         #region Private-Members
 
         private readonly object _Lock = new object();
@@ -29,6 +39,15 @@ namespace Test.Benchmark.Metrics
             {
                 _Samples.Add(latencyMs);
             }
+            Timeline?.OnSuccess(latencyMs);
+        }
+
+        /// <summary>
+        /// Record a send (open loop), for the timeline only.
+        /// </summary>
+        public void Sent()
+        {
+            Timeline?.OnSent();
         }
 
         /// <summary>
@@ -43,6 +62,7 @@ namespace Test.Benchmark.Metrics
                 _Errors.TryGetValue(kind, out long count);
                 _Errors[kind] = count + 1;
             }
+            Timeline?.OnFailure(kind);
         }
 
         /// <summary>

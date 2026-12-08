@@ -89,6 +89,41 @@ describe('Topbar', () => {
     authState.isSession = false;
     authState.signOut = null;
   });
+
+  it('moves the GitHub and Discord links into the user menu on phones only', () => {
+    const original = window.matchMedia;
+    const openMenu = (phone) => {
+      window.matchMedia = (query) => ({ matches: phone && query === '(max-width: 560px)', addEventListener: () => {}, removeEventListener: () => {} });
+      const view = render(
+        <MemoryRouter>
+          <Topbar />
+        </MemoryRouter>
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Account menu' }));
+      return view;
+    };
+    try {
+      const wide = openMenu(false);
+      expect(screen.queryByRole('menuitem', { name: 'View on GitHub' })).toBeNull();
+      expect(screen.queryByRole('menuitem', { name: 'Join us on Discord' })).toBeNull();
+      wide.unmount();
+
+      openMenu(true);
+      for (const [name, href] of [
+        ['View on GitHub', 'https://github.com/jchristn/switchboard'],
+        ['Join us on Discord', 'https://discord.gg/tRAN8HgvK5'],
+      ]) {
+        const link = screen.getByRole('menuitem', { name });
+        expect(link.tagName).toBe('A');
+        expect(link.getAttribute('href')).toBe(href);
+        expect(link.getAttribute('target')).toBe('_blank');
+        expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+        expect(link.querySelector('svg')).toBeTruthy();
+      }
+    } finally {
+      window.matchMedia = original;
+    }
+  });
 });
 
 describe('Sidebar', () => {

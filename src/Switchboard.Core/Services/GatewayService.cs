@@ -81,6 +81,16 @@
         }
 
         /// <summary>
+        /// New identifiers of running listeners renamed since startup (shared with the management API and the TCP proxy).
+        /// A request's <see cref="RequestFacts.ListenerAlias"/> comes from it. Default is an empty map; null is ignored.
+        /// </summary>
+        public ListenerAliasMap ListenerAliases
+        {
+            get => _ListenerAliases;
+            set => _ListenerAliases = value ?? _ListenerAliases;
+        }
+
+        /// <summary>
         /// WebSocket tunnels open now (upgraded by the origin and not yet closed), all listeners. Thread-safe.
         /// </summary>
         public long WebSocketTunnelsOpen
@@ -185,6 +195,7 @@
         private static readonly string[] _GrpcStatusValues = BuildGrpcStatusValues();
         private static readonly string[] _StatusCodeValues = BuildStatusCodeValues();
         private string _AnalyticsInstanceId = null;
+        private ListenerAliasMap _ListenerAliases = new ListenerAliasMap();
         private readonly JwtAuthenticator _Jwt = new JwtAuthenticator();
         private Func<string, CancellationToken, Task<Credential>> _CredentialLookup = null;
         private CachedCredentialLookup _CachedCredentials = null;
@@ -1037,7 +1048,8 @@
                 Scheme = client.Scheme,
                 TrustedForwardedFor = client.TrustedForwardedFor,
                 RequestId = requestGuid.ToString(),
-                ListenerId = listener?.Id
+                ListenerId = listener?.Id,
+                ListenerAlias = _ListenerAliases.AliasFor(listener?.Id)
             };
 
             string host = client.Host;

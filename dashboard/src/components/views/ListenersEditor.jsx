@@ -6,6 +6,7 @@ import {
   SECRET_MASK,
   listenerLists,
   listenerPath,
+  keepAliveOn,
   newHttpListener,
   newTcpListener,
   issueMessage,
@@ -16,18 +17,38 @@ const EXAMPLE_HTTP_ID = 'default';
 const EXAMPLE_TCP_ID = 'resp';
 
 // Purpose-built form for the gateway listeners (Listeners.Http and Listeners.Tcp) on the Settings page. It edits the
-// socket fields operators change (ID, address, port, TLS, connection limit); every other listener option in the
-// settings tree (protocols, timeouts, headers, keepalive) is kept as it is. Listeners are read at startup, so a saved
+// socket fields operators change (ID, address, port, TLS, keep-alive, connection limit); every other listener option
+// in the settings tree (protocols, timeouts, headers) is kept as it is. Listeners are read at startup, so a saved
 // change needs a restart (D13); the section carries the restart-required badge.
-export default function ListenersEditor({ value, original, readOnly, errors = {}, onChange }) {
+//
+// originalIds (listenerIds) holds each listener's ID as loaded, by kind and position, so a changed ID is a rename
+// (the endpoints that name it follow on save) and not a new listener. onChange(value, originalIds) passes it back
+// whenever a listener is added or removed.
+export default function ListenersEditor({ value, original, originalIds, readOnly, errors = {}, onChange }) {
   const { t } = useTranslation();
   const { http, tcp } = listenerLists(value);
+  const ids = {
+    http: http.map((_, i) => originalIds?.http?.[i] ?? ''),
+    tcp: tcp.map((_, i) => originalIds?.tcp?.[i] ?? ''),
+  };
   const [removing, setRemoving] = useState(null); // { kind, index, id }
 
   const update = (kind, index, patch) => {
     const lists = { http: [...http], tcp: [...tcp] };
     lists[kind][index] = { ...lists[kind][index], ...patch };
-    onChange({ ...(value || {}), http: lists.http, tcp: lists.tcp });
+    onChange({ ...(value || {}), http: lists.http, tcp: lists.tcp }, ids);
+  };
+
+  const updateIo = (index, patch) => {
+    const current = http[index]?.io || {};
+    update('http', index, { io: { ...current, ...patch } });
+  };
+
+  // The loaded ID when this listener's ID was changed, else null.
+  const renamedFrom = (kind, index, id) => {
+    const from = ids[kind][index];
+    const to = String(id ?? '').trim();
+    return from && to && from !== to ? from : null;
   };
 
   const updateSsl = (index, patch) => {
@@ -38,14 +59,18 @@ export default function ListenersEditor({ value, original, readOnly, errors = {}
   const add = (kind) => {
     const lists = { http: [...http], tcp: [...tcp] };
     lists[kind].push(kind === 'http' ? newHttpListener() : newTcpListener());
-    onChange({ ...(value || {}), http: lists.http, tcp: lists.tcp });
+    const next = { http: [...ids.http], tcp: [...ids.tcp] };
+    next[kind].push('');
+    onChange({ ...(value || {}), http: lists.http, tcp: lists.tcp }, next);
   };
 
   const remove = () => {
     if (!removing) return;
     const lists = { http: [...http], tcp: [...tcp] };
     lists[removing.kind].splice(removing.index, 1);
-    onChange({ ...(value || {}), http: lists.http, tcp: lists.tcp });
+    const next = { http: [...ids.http], tcp: [...ids.tcp] };
+    next[removing.kind].splice(removing.index, 1);
+    onChange({ ...(value || {}), http: lists.http, tcp: lists.tcp }, next);
     setRemoving(null);
   };
 
@@ -77,11 +102,12 @@ export default function ListenersEditor({ value, original, readOnly, errors = {}
         {http.map((l, i) => {
           const path = listenerPath('http', i);
           const ssl = l?.ssl || {};
-          const hadStored = storedPasswordIds.has(
-            String(l?.id ?? '')
-              .trim()
-              .toLowerCase()
-          );
+          const hadStored =
+            storedPasswordIds.has(
+              String(l?.id ?? '')
+                .trim()
+                .toLowerCase()
+            ) || storedPasswordIds.has(ids.http[i].toLowerCase());
           const password = ssl.pfxCertificatePassword;
           return (
             <ListenerCard
@@ -101,6 +127,11 @@ export default function ListenersEditor({ value, original, readOnly, errors = {}
                 mono
                 readOnly={readOnly}
                 errors={fieldErrors(`${path}.Id`)}
+                hint={
+                  renamedFrom('http', i, l?.id)
+                    ? t('settings.listenerEditor.renameHint', { from: renamedFrom('http', i, l?.id) })
+                    : null
+                }
                 onChange={(v) => update('http', i, { id: v })}
               />
               <TextField
@@ -120,6 +151,13 @@ export default function ListenersEditor({ value, original, readOnly, errors = {}
                 readOnly={readOnly}
                 errors={fieldErrors(`${path}.Port`)}
                 onChange={(v) => update('http', i, { port: v })}
+              />
+              <ToggleField
+                label={t('settings.listenerEditor.fieldKeepAlive')}
+                tip={t('settings.listenerEditor.fieldKeepAliveTip')}
+                checked={keepAliveOn(l)}
+                readOnly={readOnly}
+                onChange={(v) => updateIo(i, { enableKeepAlive: v })}
               />
               <ToggleField
                 label={t('settings.listenerEditor.fieldTls')}
@@ -200,6 +238,11 @@ export default function ListenersEditor({ value, original, readOnly, errors = {}
                 mono
                 readOnly={readOnly}
                 errors={fieldErrors(`${path}.Id`)}
+                hint={
+                  renamedFrom('tcp', i, l?.id)
+                    ? t('settings.listenerEditor.renameHint', { from: renamedFrom('tcp', i, l?.id) })
+                    : null
+                }
                 onChange={(v) => update('tcp', i, { id: v })}
               />
               <TextField
@@ -259,6 +302,10 @@ export default function ListenersEditor({ value, original, readOnly, errors = {}
 ListenersEditor.propTypes = {
   value: PropTypes.object,
   original: PropTypes.object,
+  originalIds: PropTypes.shape({
+    http: PropTypes.arrayOf(PropTypes.string),
+    tcp: PropTypes.arrayOf(PropTypes.string),
+  }),
   readOnly: PropTypes.bool,
   errors: PropTypes.object,
   onChange: PropTypes.func.isRequired,
@@ -379,13 +426,14 @@ FieldErrors.propTypes = {
   errors: PropTypes.arrayOf(PropTypes.string),
 };
 
-function FieldShell({ id, label, tip, errors, children }) {
+function FieldShell({ id, label, tip, errors, hint, children }) {
   return (
     <div className="settings-field">
       <label className="form-label" htmlFor={id} title={tip}>
         {label}
       </label>
       {children}
+      {hint && <p className="form-hint">{hint}</p>}
       <FieldErrors id={`${id}-errors`} errors={errors} />
     </div>
   );
@@ -396,16 +444,17 @@ FieldShell.propTypes = {
   label: PropTypes.string.isRequired,
   tip: PropTypes.string,
   errors: PropTypes.arrayOf(PropTypes.string),
+  hint: PropTypes.string,
   children: PropTypes.node,
 };
 
 const invalidProps = (id, errors) =>
   errors && errors.length > 0 ? { 'aria-invalid': true, 'aria-describedby': `${id}-errors` } : {};
 
-function TextField({ label, tip, value, placeholder, mono, readOnly, errors, onChange }) {
+function TextField({ label, tip, value, placeholder, mono, readOnly, errors, hint, onChange }) {
   const id = useId();
   return (
-    <FieldShell id={id} label={label} tip={tip} errors={errors}>
+    <FieldShell id={id} label={label} tip={tip} errors={errors} hint={hint}>
       <input
         id={id}
         type="text"
@@ -431,6 +480,7 @@ TextField.propTypes = {
   mono: PropTypes.bool,
   readOnly: PropTypes.bool,
   errors: PropTypes.arrayOf(PropTypes.string),
+  hint: PropTypes.string,
   onChange: PropTypes.func.isRequired,
 };
 

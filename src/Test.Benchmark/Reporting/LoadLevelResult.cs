@@ -2,6 +2,7 @@ namespace Test.Benchmark.Reporting
 {
     using System;
     using System.Collections.Generic;
+    using Test.Benchmark.Diagnostics;
     using Test.Benchmark.Metrics;
 
     /// <summary>
@@ -52,5 +53,22 @@ namespace Test.Benchmark.Reporting
         /// Peak server resident memory during warmup and the measured window, bytes (0 for the direct arm).
         /// </summary>
         public long ServerMemoryPeakBytes { get; set; } = 0;
+
+        /// <summary>
+        /// For a level with errors (and <c>--diagnostics</c> on): the seconds around the failure, from 10 s before the
+        /// first error to 5 s after the last, at most 60. Empty otherwise. Never null.
+        /// </summary>
+        public List<TimelineSecond> Timeline { get; set; } = new List<TimelineSecond>();
+
+        /// <summary>
+        /// For a level with errors: which side the timeline points at (<see cref="StallIndicators"/>). Empty otherwise.
+        /// Never null.
+        /// </summary>
+        public List<string> Indicators { get; set; } = new List<string>();
+
+        /// <summary>
+        /// For a level with errors: the evidence folder, relative to the repository root, or null.
+        /// </summary>
+        public string? EvidenceDirectory { get; set; } = null;
     }
 }

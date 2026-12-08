@@ -416,10 +416,26 @@ namespace Test.Shared
                         Check.Equal(404, s, "unknown origin health not found");
                     }),
 
-                    Case("GetOriginHealthBadGuid", "GET /origins/{guid}/health with a malformed GUID returns 400", async (h, ct) =>
+                    Case("GetOriginHealthByIdentifier", "GET /origins/{id}/health accepts the identifier, as the drain routes do", async (h, ct) =>
+                    {
+                        (int ls, string lb) = await Send(h, HttpMethod.Get, "/origins");
+                        Check.Equal(200, ls, "list origins for identifier");
+                        List<ResourceRef> origins = JsonSerializer.Deserialize<EnumerationResult<ResourceRef>>(lb, _Json)?.Objects ?? new List<ResourceRef>();
+                        Check.True(origins.Count > 0, "at least one origin listed");
+                        string identifier = origins[0].Identifier ?? string.Empty;
+                        string guid = origins[0].GUID ?? string.Empty;
+                        Check.True(!string.IsNullOrEmpty(identifier), "origin identifier resolved");
+
+                        (int s, string b) = await Send(h, HttpMethod.Get, "/origins/" + Uri.EscapeDataString(identifier) + "/health");
+                        Check.Equal(200, s, "health by identifier status");
+                        Check.Contains(b, "IsHealthy", "health status field present");
+                        Check.Contains(b, guid, "health by identifier names the same origin as its GUID");
+                    }),
+
+                    Case("GetOriginHealthUnknownIdentifier", "GET /origins/{id}/health for an identifier that names no origin returns 404", async (h, ct) =>
                     {
                         (int s, _) = await Send(h, HttpMethod.Get, "/origins/not-a-guid/health");
-                        Check.Equal(400, s, "malformed guid bad request");
+                        Check.Equal(404, s, "unknown identifier not found");
                     }),
 
                     Case("GetOriginHealthUnauthorized", "GET /origins/{guid}/health without a token returns 401", async (h, ct) =>
@@ -917,10 +933,11 @@ namespace Test.Shared
             public bool Valid { get; set; }
         }
 
-        // Minimal projection to read a resource's GUID (and Id) from a create/list response.
+        // Minimal projection to read a resource's GUID (and Id, and Identifier) from a create/list response.
         private sealed class ResourceRef
         {
             public string GUID { get; set; } = string.Empty;
+            public string Identifier { get; set; } = string.Empty;
             public int Id { get; set; }
         }
     }

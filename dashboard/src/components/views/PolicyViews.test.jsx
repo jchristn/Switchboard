@@ -356,6 +356,80 @@ describe('SettingsView with v6 settings', () => {
     expect(c.updateSettings).not.toHaveBeenCalled();
   });
 
+  it('turns keep-alive off for one listener and adds new listeners with it on', async () => {
+    const c = client();
+    mocks.auth.apiClient = c;
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    const section = within(await screen.findByRole('region', { name: 'Gateway listeners' }));
+    const rest = listenerCard('rest');
+    expect(rest.getByLabelText('Keep-alive')).toBeChecked();
+    fireEvent.click(rest.getByLabelText('Keep-alive'));
+    fireEvent.click(section.getByRole('button', { name: /Add HTTP listener/ }));
+    const added = listenerCard('HTTP listener 3');
+    expect(added.getByLabelText('Keep-alive')).toBeChecked();
+    type(added.getByLabelText('ID'), 'admin');
+    type(added.getByLabelText('Port'), '8100');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(c.updateSettings).toHaveBeenCalledTimes(1));
+    const body = c.updateSettings.mock.calls[0][0];
+    expect(body.listeners.http[0].io).toEqual({ enableKeepAlive: false });
+    expect(body.listeners.http[2].io).toEqual({ enableKeepAlive: true });
+    expect(body.listenerRenames).toBeUndefined();
+  });
+
+  it('renames a listener after showing how many endpoints follow, and sends the rename', async () => {
+    const c = client();
+    c.getListenerReferences = vi.fn().mockResolvedValue({
+      listenerId: 'rest',
+      endpoints: ['orders', 'shop'],
+      tcpEndpoints: [],
+      settingsFileEndpoints: [],
+      settingsFileTcpEndpoints: [],
+    });
+    c.updateSettings.mockResolvedValue({ listenerRenames: [{ from: 'rest', to: 'api', endpointsUpdated: 2, tcpEndpointsUpdated: 0 }] });
+    mocks.auth.apiClient = c;
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    await screen.findByRole('region', { name: 'Gateway listeners' });
+    type(listenerCard('rest').getByLabelText('ID'), 'api');
+    expect(listenerCard('api').getByText('Renamed from rest. Endpoints that name rest are updated when you save.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(c.getListenerReferences).toHaveBeenCalledWith('rest');
+    expect(dialog.getByText('Rename listeners?')).toBeInTheDocument();
+    expect(dialog.getByText('rest to api: 2 endpoint(s) and 0 TCP endpoint(s) will be updated.')).toBeInTheDocument();
+    expect(c.updateSettings).not.toHaveBeenCalled();
+    fireEvent.click(dialog.getByRole('button', { name: 'Save and rename' }));
+
+    await waitFor(() => expect(c.updateSettings).toHaveBeenCalledTimes(1));
+    const body = c.updateSettings.mock.calls[0][0];
+    expect(body.listeners.http[0].id).toBe('api');
+    expect(body.listenerRenames).toEqual([{ from: 'rest', to: 'api' }]);
+  });
+
+  it('does not rename a listener that settings-file endpoints name', async () => {
+    const c = client();
+    c.getListenerReferences = vi.fn().mockResolvedValue({
+      listenerId: 'resp',
+      endpoints: [],
+      tcpEndpoints: [],
+      settingsFileEndpoints: [],
+      settingsFileTcpEndpoints: ['cache'],
+    });
+    mocks.auth.apiClient = c;
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    await screen.findByRole('region', { name: 'Gateway listeners' });
+    type(listenerCard('resp').getByLabelText('ID'), 'redis');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(
+      await screen.findByText(
+        'Listener resp cannot be renamed here: endpoints in the settings file name it (cache). Rename it in the settings file.'
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(c.updateSettings).not.toHaveBeenCalled();
+  });
+
   it('removes a listener only after the in-app confirmation', async () => {
     const c = client();
     mocks.auth.apiClient = c;

@@ -848,13 +848,14 @@ GET /_sb/v1.0/origins/{guid}/health
 ```
 
 Returns the live health status of a single origin server, addressed by the same deterministic `GUID`
-used for its configuration. For an origin with a `HealthFrom`, `HealthFrom` names the source and every health
+used for its configuration or by its identifier (URL-encoded), as on the [drain routes](#drain-an-origin-server).
+An identifier that names no origin is `404`. For an origin with a `HealthFrom`, `HealthFrom` names the source and every health
 field is the source's, read live. For an origin with `Connection.ExpandAddresses`, `Instances` lists each
 instance (`origin@address`), at most 100 by identifier, and `InstanceCount` is the full count; the GUID of an
 instance's name returns that instance.
 
-**Response:** [OriginServerHealthStatus](#originserverhealthstatus); `400` for a malformed GUID,
-`404` when no origin matches the GUID.
+**Response:** [OriginServerHealthStatus](#originserverhealthstatus); `404` when no origin matches the GUID or
+identifier.
 
 **Example:**
 
@@ -917,8 +918,11 @@ next request.
 
 #### Settings-file endpoints
 
-Endpoints defined in the settings file are copied to the database at startup, so every instance sharing the
-database lists them, but the instance that defines them keeps using its file definition. Every endpoint the API
+Endpoints defined in the settings file are copied to the database at every start (a stored copy that differs from
+the file is updated, keeping its GUID), so every instance sharing the database lists them, but the instance that
+defines them keeps using its file definition. When instances sharing the database define an endpoint differently,
+the stored copy is the last starter's. An endpoint removed from the settings file stays in the database and is then
+managed through the API. Every endpoint the API
 returns has `Source`: `SettingsFile` for an endpoint in this instance's settings file, `Database` otherwise.
 `PUT` and `DELETE` on a `SettingsFile` endpoint are refused, and nothing is stored:
 
@@ -1541,6 +1545,28 @@ Returns one listener by ID (case insensitive). `404` when no listener has that I
 }
 ```
 
+#### Get Listener References
+
+```
+GET /_sb/v1.0/listeners/{id}/references
+```
+
+The stored configuration that names one listener (ID case insensitive): what [renaming it](#renaming-a-listener)
+changes, and what blocks a rename. Endpoints with an empty `Listeners` list serve every HTTP listener without naming
+one, so they are not listed. `404` when no listener has that ID.
+
+**Response:** [ListenerReferences](#listenerreferences)
+
+```json
+{
+  "ListenerId": "public",
+  "Endpoints": [ "orders", "shop" ],
+  "TcpEndpoints": [],
+  "SettingsFileEndpoints": [],
+  "SettingsFileTcpEndpoints": []
+}
+```
+
 ---
 
 ### Instance
@@ -1722,8 +1748,70 @@ a `BlockedHeaders` member, so sending back a `GET /settings` response (which omi
 `Endpoints`, `Origins`, and `TcpEndpoints` in the body are ignored; they change only through their own routes.
 
 A masked `Listeners.Http[].Ssl.PfxCertificatePassword` keeps the password stored for the listener with the same `Id`
-(compared without regard to case); when no stored listener with that `Id` has one (a listener renamed or added with
-the mask), the update is rejected with `ListenerPasswordUnknown` at that field.
+(compared without regard to case), or for a renamed listener the password stored under its previous `Id` (see
+below); when there is none (a listener added with the mask, or renamed without `ListenerRenames`), the update is
+rejected with `ListenerPasswordUnknown` at that field.
+
+##### Renaming a listener
+
+Endpoints name listeners by `Id` (HTTP endpoints in `Listeners`, TCP endpoints in `Listener`). To rename a listener
+and keep what names it, send the new `Listeners` with a `ListenerRenames` list (not part of the settings tree, and
+only with `Listeners`):
+
+```json
+{
+  "Listeners": { "Http": [ { "Id": "edge", "Hostname": "*", "Port": 8000 } ], "Tcp": [] },
+  "ListenerRenames": [ { "From": "public", "To": "edge" } ]
+}
+```
+
+Every stored HTTP endpoint whose `Listeners` names `From` (compared without regard to case) gets `To` in its place,
+and every stored TCP endpoint whose `Listener` is `From` gets `To`, in one database transaction (SQLite or
+PostgreSQL) that commits only after the settings file with the renamed listener is written. If either step fails,
+nothing changes (the listeners are restored) and the request fails. The response is the settings view plus
+`listenerRenames`, one entry per rename:
+
+```json
+"listenerRenames": [
+  { "From": "public", "To": "edge", "EndpointsUpdated": 2, "TcpEndpointsUpdated": 0, "Endpoints": [ "orders", "shop" ], "TcpEndpoints": [] }
+]
+```
+
+[`GET /listeners/{id}/references`](#get-listener-references) lists the same endpoints beforehand. The references
+change at once and there is no gap in service on this instance: the running listener stays bound under its old `Id`
+until the next restart, and answers to the new one as well from the moment the rename commits, so the renamed
+endpoints and TCP endpoints keep being served. Request history, TCP sessions, telemetry, and analytics keep reporting
+the old `Id` until that restart. Other instances sharing the database see the new references too, so rename the
+listener in their settings files as well (until then their listener with the old `Id` no longer serves those
+endpoints). Without `ListenerRenames`, a changed `Id` is a removed listener
+plus a new one, and endpoints keep naming the old `Id`.
+
+Rename rules (`400`, each in `Context` at the new listener's `Id` field, or at `ListenerRenames[i]`):
+
+| Code | Meaning |
+|------|---------|
+| `ListenerRenameWithoutListeners` | `ListenerRenames` without a `Listeners` section |
+| `ListenerRenameInvalid` | `From` or `To` is not a valid listener ID |
+| `ListenerRenameUnknown` | `From` is not a configured listener |
+| `ListenerRenameTargetMissing` | The body's `Listeners` has no listener `To` |
+| `ListenerRenameSourceKept` | The body's `Listeners` still has a listener `From` |
+| `ListenerRenameTargetExists` | `To` is already a configured listener (no swaps or merges) |
+| `ListenerRenameTypeChanged` | An HTTP listener renamed to a TCP one, or the other way round |
+| `ListenerRenameDuplicate` | A listener is named by two renames |
+
+A rename is refused with `409 Conflict` before anything changes when a settings-file endpoint or TCP endpoint names
+the listener (`ListenerRenameSettingsFileReference`; they cannot be changed through the API, so rename the listener
+in the settings file), or when the listener and `To` both have a stored TCP endpoint
+(`ListenerRenameTcpEndpointConflict`; a TCP listener has at most one). `Description` and `Context` name them:
+
+```json
+{
+  "Error": "Conflict",
+  "StatusCode": 409,
+  "Description": "ListenerRenameSettingsFileReference: Listener 'public' cannot be renamed to 'edge' through the API: settings-file endpoint(s) shop name it ...",
+  "Context": [ { "code": "ListenerRenameSettingsFileReference", "message": "...", "listener": "public", "field": null } ]
+}
+```
 
 Returns `400` with `Invalid settings: ...` when the listeners or the management listener are invalid (the
 listener codes under [Configuration Validation](#configuration-validation); a body that includes `Listeners` with
@@ -1980,7 +2068,7 @@ Postman collection, and in the OpenAPI document, and that every schema is named 
 
 | Schema | Described in |
 |---|---|
-| `OriginServerConfig`, `OriginServerHealthStatus`, `OriginDrainStatus`, `HealthCheckRecord`, `ApiEndpointConfig`, `EndpointRoute`, `EndpointOriginMapping`, `UrlRewrite`, `BlockedHeader`, `UserMaster`, `Credential`, `RequestHistory`, `TcpEndpointConfig`, `TcpEndpointStatus`, `ListenerInfo`, `InstanceStatus` | The sections below |
+| `OriginServerConfig`, `OriginServerHealthStatus`, `OriginDrainStatus`, `HealthCheckRecord`, `ApiEndpointConfig`, `EndpointRoute`, `EndpointOriginMapping`, `UrlRewrite`, `BlockedHeader`, `UserMaster`, `Credential`, `RequestHistory`, `TcpEndpointConfig`, `TcpEndpointStatus`, `ListenerInfo`, `ListenerReferences`, `InstanceStatus` | The sections below |
 | `EnumerationQuery`, `OriginEnumerationQuery`, `RouteEnumerationQuery`, `MappingEnumerationQuery`, `RewriteEnumerationQuery`, `UserEnumerationQuery`, `CredentialEnumerationQuery`, `RequestHistoryEnumerationQuery`, `ManagementHistoryEnumerationQuery`, `TcpSessionEnumerationQuery`, `TcpActiveSessionEnumerationQuery`, `SlowRequestEnumerationQuery` | [Query parameters](#query-parameters) and [Typed filters](#typed-filters) |
 | `ApiErrorResponse` | [Error Response Structure](#error-response-structure) |
 | `HealthResponse` | [Get System Health](#get-system-health) |
@@ -2198,7 +2286,7 @@ Switchboard instance's own.
 | `TcpConnections` | integer (int64) | Open TCP connections relayed by the TCP proxy over the same origins |
 | `AffinityPinsUntilUtc` | datetime | Until when requests already pinned by a learned entry or the affinity cookie may still reach the draining origin: `DrainStartedUtc` plus the largest `Affinity.DrainTimeoutMs` of the endpoints using it (or an origin that drains with it) with learned or cookie affinity. Null when not draining or no such endpoint |
 | `Idle` | boolean | True when `InFlightRequests` and `TcpConnections` are both 0 and `AffinityPinsUntilUtc` is null or has passed |
-| `Followers` | array of string | Origins that drain with this one (`HealthFrom` followers), in ordinal order, at most 100 |
+| `Followers` | array of string | Origins that drain with this one (`HealthFrom` followers), in ordinal order, at most 100. For an instance expanded from DNS, the follower instances paired with it by address |
 | `FollowerCount` | integer | Number of origins that drain with this one, including any left out of `Followers` |
 | `Instances` | array | For an origin expanded from DNS, an `OriginDrainStatus` per instance, ordered by identifier, at most 100; null otherwise |
 | `InstanceCount` | integer | For an origin expanded from DNS, the number of instances, including any left out of `Instances` (`InFlightRequests` and `TcpConnections` cover them all); 0 otherwise |
@@ -2636,6 +2724,16 @@ The password hash is never returned and is ignored in request bodies.
 | `InFlight` | integer | HTTP requests being handled, or open TCP connections |
 | `History` | object | The listener's request history default, or null (HTTP only) |
 | `Source` | string | Always `SettingsFile` |
+
+### ListenerReferences
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `ListenerId` | string | The listener's configured ID |
+| `Endpoints` | string[] | Database HTTP endpoints whose `Listeners` names it, in identifier order; a rename updates them |
+| `TcpEndpoints` | string[] | Database TCP endpoints whose `Listener` is it; a rename updates them |
+| `SettingsFileEndpoints` | string[] | Settings-file HTTP endpoints that name it; while any is listed, a rename is `409` |
+| `SettingsFileTcpEndpoints` | string[] | Settings-file TCP endpoints that name it; while any is listed, a rename is `409` |
 
 ### InstanceStatus
 

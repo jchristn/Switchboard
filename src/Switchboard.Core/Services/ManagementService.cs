@@ -946,15 +946,19 @@ namespace Switchboard.Core.Services
             {
                 if (!AuthenticateRequest(ctx)) { await SendUnauthorized(ctx).ConfigureAwait(false); return; }
 
-                string? guidStr = ctx.Request.Url.Parameters["guid"];
-                if (!Guid.TryParse(guidStr, out Guid guid)) { await SendBadRequest(ctx, "Invalid GUID").ConfigureAwait(false); return; }
+                // The GUID or the identifier (URL-encoded), as on the drain routes, so a script can poll health by name.
+                string? raw = ctx.Request.Url.Parameters["guid"];
+                if (String.IsNullOrWhiteSpace(raw)) { await SendBadRequest(ctx, "Invalid GUID").ConfigureAwait(false); return; }
+                string value = Uri.UnescapeDataString(raw);
+                bool isGuid = Guid.TryParse(value, out Guid guid);
 
                 OriginServer? origin = null;
                 if (_SwitchboardSettings?.Origins != null)
                 {
                     foreach (OriginServer candidate in _SwitchboardSettings.Origins)
                     {
-                        if (DeterministicGuid.FromString(candidate.Identifier) == guid)
+                        if (candidate == null) continue;
+                        if (isGuid ? DeterministicGuid.FromString(candidate.Identifier) == guid : String.Equals(candidate.Identifier, value, StringComparison.Ordinal))
                         {
                             origin = candidate;
                             break;
@@ -966,7 +970,9 @@ namespace Switchboard.Core.Services
                     {
                         foreach (OriginServer candidate in _SwitchboardSettings.Origins)
                         {
-                            origin = candidate?.Instances.FirstOrDefault(i => DeterministicGuid.FromString(i.Identifier) == guid);
+                            origin = candidate?.Instances.FirstOrDefault(i => isGuid
+                                ? DeterministicGuid.FromString(i.Identifier) == guid
+                                : String.Equals(i.Identifier, value, StringComparison.Ordinal));
                             if (origin != null) break;
                         }
                     }
@@ -2102,7 +2108,11 @@ namespace Switchboard.Core.Services
                 bool replaceWebserver = BodyHasProperty(ctx, "Webserver");
                 ManagementSettings effectiveManagement = EffectiveManagementBind(incoming.Management);
                 List<ListenerValidationIssue> listenerIssues = new List<ListenerValidationIssue>();
-                if (replaceListeners) listenerIssues.AddRange(RestoreListenerPasswords(incoming.Listeners));
+                // ListenerRenames (not part of the settings tree) says which new listener Ids are renamed listeners, so
+                // the stored references to them follow (L4.4c).
+                List<ListenerRename>? renameBody = ReadListenerRenames(ctx);
+                if (renameBody == null) { await SendBadRequest(ctx, "Invalid settings: ListenerRenames must be a list of { \"From\": ..., \"To\": ... } objects").ConfigureAwait(false); return; }
+                if (replaceListeners) listenerIssues.AddRange(RestoreListenerPasswords(incoming.Listeners, renameBody));
                 ListenersSettings effectiveListeners = replaceListeners ? incoming.Listeners : _SwitchboardSettings.Listeners;
                 listenerIssues.AddRange(ListenerValidator.Validate(effectiveListeners, effectiveManagement));
                 if (replaceListeners)
@@ -2110,6 +2120,7 @@ namespace Switchboard.Core.Services
                     ListenerValidationIssue? noListeners = ListenerValidator.CheckHttpListenersPresent(effectiveListeners, _SwitchboardSettings.Endpoints.Count);
                     if (noListeners != null) listenerIssues.Add(noListeners);
                 }
+                listenerIssues.AddRange(ListenerValidator.ValidateRenames(_SwitchboardSettings.Listeners, replaceListeners ? incoming.Listeners : null, renameBody));
                 foreach (ListenerValidationIssue issue in listenerIssues)
                     settingsProblems.Add(issue.Code + ": " + issue.Message);
                 if (settingsProblems.Count > 0)
@@ -2129,6 +2140,31 @@ namespace Switchboard.Core.Services
                     return;
                 }
 
+                // A rename that leaves its Id as it was changes nothing. One that a settings-file endpoint or TCP endpoint
+                // depends on is refused before anything changes.
+                List<ListenerRename> renames = renameBody.Where(r => !String.Equals(r.From, r.To, StringComparison.Ordinal)).ToList();
+                if (renames.Count > 0)
+                {
+                    List<ListenerValidationIssue> conflicts = await FindListenerRenameConflictsAsync(renames, ctx.Token).ConfigureAwait(false);
+                    if (conflicts.Count > 0)
+                    {
+                        List<object> context = conflicts.Select(issue => (object)new
+                        {
+                            code = issue.Code,
+                            message = issue.Message,
+                            listener = issue.ListenerId,
+                            field = issue.Field
+                        }).ToList();
+                        SwitchboardApiErrorResponse conflict = new SwitchboardApiErrorResponse(
+                            ApiErrorEnum.Conflict, context, String.Join("; ", conflicts.Select(c => c.Code + ": " + c.Message)));
+                        ctx.Response.StatusCode = 409;
+                        ctx.Response.ContentType = "application/json";
+                        await ctx.Response.Send(JsonSerializer.Serialize(conflict, _JsonOptions)).ConfigureAwait(false);
+                        return;
+                    }
+                }
+
+                ListenersSettings previousListeners = _SwitchboardSettings.Listeners;
                 ApplySettings(incoming, replaceBlockedHeaders, replaceListeners, replaceWebserver);
                 // Shutdown settings are read when a shutdown starts, so they apply at once; replaced only when the body
                 // includes them, so a client that omits them cannot reset them.
@@ -2139,11 +2175,43 @@ namespace Switchboard.Core.Services
                 // Analytics settings are copied onto the live object the recorder, flush loop, and query service hold;
                 // InstanceId and RecorderStripes are stored for the next start.
                 if (BodyHasProperty(ctx, "Analytics")) ApplyAnalytics(incoming.Analytics);
-                PersistSettings();
+
+                List<ListenerRenameResult>? renamed = null;
+                if (renames.Count > 0)
+                {
+                    // The stored references change in one transaction that commits only once the settings file holding
+                    // the renamed listeners is written. If either fails, the references are rolled back and the
+                    // previous listeners restored (and written back).
+                    try
+                    {
+                        renamed = await _Client.Database.RenameListenerReferencesAsync(renames, () => PersistSettings(true), ctx.Token).ConfigureAwait(false);
+                    }
+                    catch (Exception)
+                    {
+                        _SwitchboardSettings.Listeners = previousListeners;
+                        PersistSettings();
+                        _Logging.Warn(_Header + "listener rename failed; listeners and endpoint references left as they were");
+                        throw;
+                    }
+
+                    // The running listeners keep their identifiers until a restart: let them answer to the new ones now.
+                    _ListenerAliases.Apply(renames);
+
+                    foreach (ListenerRenameResult result in renamed)
+                    {
+                        _Logging.Info(_Header + "listener '" + result.From + "' renamed to '" + result.To + "': "
+                            + result.EndpointsUpdated + " endpoint(s) and " + result.TcpEndpointsUpdated + " TCP endpoint(s) updated");
+                    }
+                }
+                else
+                {
+                    PersistSettings();
+                }
 
                 _Logging.Info(_Header + "settings updated");
 
                 SettingsResponse view = BuildSettingsView();
+                if (renamed != null) view.ListenerRenames = renamed;
 
                 ctx.Response.StatusCode = 200;
                 ctx.Response.ContentType = "application/json";
@@ -2404,7 +2472,8 @@ namespace Switchboard.Core.Services
         // GET /settings masks each HTTP listener's certificate password, so a masked value in an update means "keep the
         // stored one": it is taken from the live listener with the same Id. A masked password with no such listener (a
         // listener renamed or added with the mask) cannot be resolved and is reported at its field.
-        private List<ListenerValidationIssue> RestoreListenerPasswords(ListenersSettings incoming)
+        // A renamed listener (ListenerRenames) keeps the password stored under its previous Id.
+        private List<ListenerValidationIssue> RestoreListenerPasswords(ListenersSettings incoming, IReadOnlyList<ListenerRename> renames)
         {
             List<ListenerValidationIssue> issues = new List<ListenerValidationIssue>();
             List<HttpListenerSettings> live = _SwitchboardSettings!.Listeners.Http;
@@ -2412,9 +2481,11 @@ namespace Switchboard.Core.Services
             {
                 HttpListenerSettings? listener = incoming.Http[i];
                 if (listener == null || !IsMaskedPfxPassword(listener.Ssl)) continue;
+                string? storedId = renames.FirstOrDefault(r => r != null && String.Equals(r.To, listener.Id?.Trim(), StringComparison.OrdinalIgnoreCase))?.From
+                    ?? listener.Id;
                 HttpListenerSettings? stored = live.FirstOrDefault(l => l != null
                     && !String.IsNullOrEmpty(l.Id)
-                    && String.Equals(l.Id, listener.Id, StringComparison.OrdinalIgnoreCase));
+                    && String.Equals(l.Id, storedId, StringComparison.OrdinalIgnoreCase));
                 if (stored != null && !String.IsNullOrEmpty(stored.Ssl?.PfxCertificatePassword))
                 {
                     listener.Ssl.PfxCertificatePassword = stored.Ssl.PfxCertificatePassword;
@@ -2524,7 +2595,9 @@ namespace Switchboard.Core.Services
             return serializer;
         }
 
-        private void PersistSettings()
+        // A failure is logged; with throwOnFailure (a listener rename, whose database change must not commit without the
+        // file) it is also thrown.
+        private void PersistSettings(bool throwOnFailure = false)
         {
             try
             {
@@ -2540,7 +2613,37 @@ namespace Switchboard.Core.Services
             catch (Exception ex)
             {
                 _Logging.Warn(_Header + "failed to persist settings: " + ex.Message);
+                if (throwOnFailure) throw;
             }
+        }
+
+        // ListenerRenames from a settings update body: empty when absent or null, null when it is not a list of
+        // { From, To } objects.
+        private static List<ListenerRename>? ReadListenerRenames(HttpContextBase ctx)
+        {
+            byte[]? data = ctx.Request.DataAsBytes;
+            if (data == null || data.Length < 1) return new List<ListenerRename>();
+            try
+            {
+                using (JsonDocument doc = JsonDocument.Parse(data))
+                {
+                    if (doc.RootElement.ValueKind != JsonValueKind.Object) return new List<ListenerRename>();
+                    foreach (JsonProperty p in doc.RootElement.EnumerateObject())
+                    {
+                        if (!String.Equals(p.Name, "ListenerRenames", StringComparison.OrdinalIgnoreCase)) continue;
+                        if (p.Value.ValueKind == JsonValueKind.Null) return new List<ListenerRename>();
+                        if (p.Value.ValueKind != JsonValueKind.Array) return null;
+                        List<ListenerRename>? renames = p.Value.Deserialize<List<ListenerRename>>(_EnumerationBodyOptions);
+                        if (renames == null || renames.Any(r => r == null)) return null;
+                        return renames;
+                    }
+                }
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
+            return new List<ListenerRename>();
         }
 
         #endregion

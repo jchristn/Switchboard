@@ -142,6 +142,7 @@ Options common to every command that starts the stack:
 | `--tcp-listeners` | 2 | Plain TCP listeners with an endpoint (0 to 8); `resp-pp2` and `tcp-none` are added when above 0 |
 | `--tcp-drain-timeout` | 5000 | TCP endpoint `DrainTimeoutMs` (shipped default 30000) |
 | `--capture-sni` | true | TCP listener `CaptureSni` (shipped default true); `false` is the reference arm of the SNI capture cost |
+| `--server-log-severity` | 2 | Server `Logging.MinimumSeverity` (0 debug to 4 alert). 2 logs warnings: an origin going unhealthy or healthy, and each request that found no origin. Nothing per request in a clean run |
 | `--scrub` | false | Replace the machine name in the report (for anything committed) |
 | `--environment-note` | none | Anything else running on the machine, recorded in the report |
 | `--repo-root` | found | Repository root, when it cannot be found from the executable |
@@ -162,6 +163,7 @@ Command options:
 | `load` | `--duration`, `--warmup` | 10, 5 | Seconds per level, measured and untimed |
 | `load` | `--connections` | 1024 | HTTP client connection limit per host (HTTP only) |
 | `load` | `--max-outstanding` | 10000 | Open-loop in-flight cap; sends past it count as errors |
+| `load` | `--diagnostics` | true | HTTP only: watch every level second by second and keep the evidence of a level with errors (see [Evidence of a failed level](#evidence-of-a-failed-level)) |
 | `connect` | `--connections` | 500 | Sequential new connections |
 | `connect` | `--connect-concurrency`, `--duration` | 16, 3 | Workers and seconds for the parallel connection rate |
 | `connect` | `--hold` | 1000 | Keep-alive connections held open for the memory measurement (0 skips) |
@@ -190,6 +192,7 @@ build, then call the harness. `BENCH_CONFIGURATION` overrides the build configur
 |---|---|
 | `ci-gate.sh` / `.bat` | Builds, runs `gate`. Arguments go to the harness (`--update`, `--latency-tolerance 0.2`). Deletes the previous gate outputs from `results/` first |
 | `run-baseline.sh` / `.bat <label>` | Builds, then runs `routing`, `load` (shipped listener settings), `load --keepalive`, `connect`, and `failover --keepalive`, then the TCP round: `routing`, `load`, `connect`, and `failover` with `--protocol tcp`, and `drain`. Further arguments go to every command |
+| `repeat-until-failure.sh` / `.bat [runs] [label]` | Builds, then runs `load --modes open --rates 10000 --direct false` (label `<label>-<n>`, default 20 runs, label `repeat`) on a fresh stack each time, until a run exits non-zero; then prints the report and the evidence folder. Further arguments go to every run and override those defaults. About 20 s per run |
 | `run-analytics-overhead.sh` / `.bat <label>` | Builds, then runs `load` closed loop at 64 workers with keep-alive, HTTP and TCP, each with analytics on and off, and compares each pair. Further arguments go to every run. The budget is in [`BENCHMARKING.md`](../BENCHMARKING.md#analytics-overhead-budget) |
 
 There is no `start-bench-server` script: every command starts its own Switchboard with a generated settings file
@@ -226,6 +229,45 @@ Every run writes `benchmarks/results/<yyyyMMdd-HHmmss UTC>-<kind>-multilistener[
 topology hash, HTTP client settings, the command line, and every option value. The JSON adds every probe outcome
 or every load level, so runs can be compared and re-analyzed offline. To discard a run, rename its files with a
 `-void` suffix and add a line at the top of the Markdown saying why.
+
+### Evidence of a failed level
+
+With `--diagnostics` (the default for HTTP `load`), every level, warmup included, is watched second by second:
+
+- **Client:** sends (open loop), successes, failures by kind, requests in flight, the slowest request.
+- **Gateway:** `GET /_sb/health` on the first listener every 250 ms; `GET /_sb/v1.0/analytics/live` (`ActiveRequests`,
+  `OpenConnections`) and `GET /_sb/v1.0/origins/health` (which origins are unhealthy, and every health check result
+  with the time the gateway recorded it) every second. Each on its own HTTP client, so the load's connection pool
+  cannot delay them. The Switchboard process's CPU and threads.
+- **Stubs:** requests and the slowest handler per second per origin, and every health check request as it arrived
+  with its handling time.
+- **Harness:** garbage collection pause time per second (`GC.GetTotalPauseDuration`), generation 2 collections, the
+  thread pool queue length, how late a 100 ms tick ran (a stalled harness shows here), and CPU.
+
+Each health check result the gateway recorded is matched to the stub arrival it belongs to. That gives a probe
+latency per origin per second (stub arrival to the gateway recording the result), and the failed checks whose probe
+never reached a stub. A stall can then be told apart:
+
+| Seen | Points at |
+|---|---|
+| Tick late, GC pause, or thread pool queue in the harness | The harness, which hosts the stubs: probes are answered late and time out |
+| Health checks stop arriving at the stubs while the harness ticks on time; liveness slow; server CPU near 0 | The gateway (its health check loop or thread pool stalled, or the process was not scheduled) |
+| Probes arrive and are answered within 50 ms, but the gateway records them hundreds of ms later | The way back (loopback) or the gateway's continuation |
+
+A level with any error keeps its evidence in `results/<report base name>/failed-<arm>-<mode>-<level>/`:
+
+- `timeline.md`: what the timeline points at (`[harness]`, `[gateway]`, `[gateway or network]`), then every second
+  of the level;
+- `timeline.json`: the same, plus health checks per origin per second, every arrival, and every recorded result;
+- `server/`: a copy of the server's working directory, taken right after the level: `sb.json`, the SQLite database
+  (request history, analytics), `logs/`, `server-output.log`;
+- `pmset-log.txt` (macOS): the sleep and wake lines of `pmset -g log`.
+
+The report itself gets a "Timeline around the failure" table, from 10 s before the first error to 5 s after the
+last. The pollers add about six small requests per second to the gateway; `--diagnostics false` turns all of this
+off. A smoke test stopping the harness (`kill -STOP`) for 2.5 s pointed at the harness. Stopping the server for
+2.5 s pointed at the gateway. Both produced the round 2 shape: every origin unhealthy at once, then thousands of
+`502`. The harness pause is below the 3 s freeze threshold of the sleep watch, so only the timeline shows it.
 
 ## Reading the results
 

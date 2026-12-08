@@ -196,7 +196,7 @@
     max-inline-size: 6.5rem;
   }
 
-  /* The GitHub and Discord links are the least needed controls, so they are hidden on phones to keep the
+  /* The GitHub and Discord links move into the user menu on phones (Topbar.jsx, PHONE_QUERY) to keep the
      sidebar toggle and the status controls on one line. */
   .sb-topbar-community {
     display: none;

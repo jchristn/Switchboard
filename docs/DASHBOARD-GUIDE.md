@@ -122,10 +122,10 @@ From left to right:
 - **Collapse navigation** button, followed by the **server URL** you are connected to, with a copy button
 - **Server health** indicator (Healthy, Unreachable, or Checking), refreshed every 30 seconds
 - **Role** (Admin or Read-only)
-- Links to GitHub and Discord (hidden on phone-sized screens)
+- Links to GitHub and Discord (on phone-sized screens they move into the account menu)
 - **Language** selector
 - **Theme** toggle (light or dark)
-- **Account menu** - Your user name. **Change password** (password sign-ins only) and **Sign out**
+- **Account menu** - Your user name. **Change password** (password sign-ins only) and **Sign out**; on phone-sized screens also **View on GitHub** and **Join us on Discord**, which open in a new tab
 - **Log out**
 
 On narrow screens the collapse button keeps its size and the right-hand controls give way first.
@@ -224,7 +224,7 @@ open the Request History tab, TCP charts the TCP Sessions tab, filtered to that 
 
 | View | What it shows |
 |---|---|
-| **Traffic** | The landing view: requests and connections by listener, then four overview cards, each with a **More on** link to its detail view that keeps the range and filters: status over time (successful, client errors, server errors; More on Errors), latency over time (p50, p95, p99; More on Latency), top endpoints (HTTP by requests and TCP by connections in one ranked list with a protocol tag, top 8; More on Hotspots), and traffic by origin (requests and connections per origin colored by its current state, top 8; More on Origins). The cards have no controls of their own; a protocol filter that rules out HTTP or TCP leaves that part out with a note |
+| **Traffic** | The landing view: requests and connections by listener, then four overview cards, each with a **More on** link to its detail view that keeps the range and filters: status over time (successful, client errors, server errors; More on Errors), latency over time (p50, p95, p99, p99.9, and average, the Latency view's lines; More on Latency), top endpoints (HTTP by requests and TCP by connections in one ranked list with a protocol tag, top 8; More on Hotspots), and traffic by origin (requests and connections per origin colored by its current state, top 8; More on Origins). The cards have no controls of their own; a protocol filter that rules out HTTP or TCP leaves that part out with a note |
 | **Protocols** | Requests by protocol (HTTP/1.1, HTTP/2, HTTP/3, WebSocket, SSE, gRPC, TCP, TCP with PROXY v2), WebSocket tunnels, server-sent event streams, and gRPC status codes |
 | **Throughput** | Bytes in and out by listener and protocol, request and response sizes, body sizes by endpoint, and large bodies |
 | **Connections** | Live connections per listener, connections opened and closed, concurrent connections (peak and average), and capacity against limits |
@@ -643,7 +643,7 @@ Sections:
 - **Instance readiness** - The state of the instance serving this management API (**Ready**, **Drained**, **Starting**, or **Shutting down**), what its readiness probe `/_sb/ready` answers, and when that last changed. **Drain instance** makes `/_sb/ready` answer `503` on every listener so load balancers take the instance out of rotation, while it keeps serving the requests it receives; **Undrain instance** makes it ready again. Both ask for confirmation and need write access. The drain state is held in memory, so a restart makes the instance ready again
 - **Shutdown** - **Readiness grace (ms)** and **Drain timeout (ms)** (`Shutdown.ReadinessGraceMs` and `Shutdown.DrainTimeoutMs`). Applies live. With a grace period set, the section shows the minimum Docker Compose `stop_grace_period` and Kubernetes `terminationGracePeriodSeconds` (grace plus drain timeout)
 - **Management listener** - Hostname, port, SSL/TLS, and **Require client certificates (mutual TLS)** of the management API's own listener. All need a restart
-- **Gateway listeners** - Add, change, and remove HTTP listeners (ID, address, port, TLS with PFX file and password, mutual TLS) and TCP listeners (ID, IP address, port, maximum connections). Removing a listener asks for confirmation, and other listener options are kept as they are. The form checks the listener rules before saving and shows each problem at its field. Restart required
+- **Gateway listeners** - Add, change, and remove HTTP listeners (ID, address, port, keep-alive, TLS with PFX file and password, mutual TLS) and TCP listeners (ID, IP address, port, maximum connections). **Keep-alive** (`IO.EnableKeepAlive`, on by default) lets clients reuse a connection; off answers every response with `Connection: close`, as v6 did, and a draining or stopping instance closes connections either way. Changing a listener's ID renames it: the field notes the old ID, and **Save** first shows how many endpoints and TCP endpoints name it and will be updated with it, in the same save. A listener that endpoints from `sb.json` name cannot be renamed here (rename it in `sb.json`). The renamed endpoints keep being served without a gap: the running listener answers to its new ID at once and binds under it at the next restart. Other instances sharing the database need the same rename in their settings files. Removing a listener asks for confirmation, and other listener options are kept as they are. The form checks the listener rules before saving and shows each problem at its field. Restart required
 - **Logging** - Minimum severity, console logging, colored output, log directory and filename
 - **Database** - Type (SQLite or PostgreSQL) and connection fields
 - **Management** - Enable, base path, admin token, require authentication

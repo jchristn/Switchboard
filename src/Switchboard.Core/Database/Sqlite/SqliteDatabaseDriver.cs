@@ -230,6 +230,7 @@ namespace Switchboard.Core.Database.Sqlite
                     health_from TEXT,
                     draining INTEGER NOT NULL DEFAULT 0,
                     drain_started_utc TEXT,
+                    settings_file INTEGER NOT NULL DEFAULT 0,
                     created_utc TEXT NOT NULL,
                     modified_utc TEXT
                 );
@@ -269,6 +270,7 @@ namespace Switchboard.Core.Database.Sqlite
                     max_retries INTEGER NOT NULL DEFAULT 0,
                     retry_on_5xx INTEGER NOT NULL DEFAULT 1,
                     listeners TEXT,
+                    settings_file INTEGER NOT NULL DEFAULT 0,
                     created_utc TEXT NOT NULL,
                     modified_utc TEXT
                 );
@@ -313,7 +315,8 @@ namespace Switchboard.Core.Database.Sqlite
                 -- Blocked headers
                 CREATE TABLE IF NOT EXISTS blocked_headers (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    header_name TEXT NOT NULL UNIQUE
+                    header_name TEXT NOT NULL UNIQUE,
+                    settings_file INTEGER NOT NULL DEFAULT 0
                 );
 
                 -- ACME account, certificate, and pending challenges (values are JSON; secrets inside are encrypted)
@@ -339,6 +342,7 @@ namespace Switchboard.Core.Database.Sqlite
                     history_enabled INTEGER,
                     history_sample_rate REAL,
                     history_always_record_errors INTEGER,
+                    settings_file INTEGER NOT NULL DEFAULT 0,
                     created_utc TEXT NOT NULL,
                     modified_utc TEXT
                 );
@@ -493,6 +497,11 @@ namespace Switchboard.Core.Database.Sqlite
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('tcp_endpoints') WHERE name='history_enabled'", "ALTER TABLE tcp_endpoints ADD COLUMN history_enabled INTEGER", token).ConfigureAwait(false);
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('tcp_endpoints') WHERE name='history_sample_rate'", "ALTER TABLE tcp_endpoints ADD COLUMN history_sample_rate REAL", token).ConfigureAwait(false);
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('tcp_endpoints') WHERE name='history_always_record_errors'", "ALTER TABLE tcp_endpoints ADD COLUMN history_always_record_errors INTEGER", token).ConfigureAwait(false);
+            // Schema migrations (v7.0.0): which rows the settings file defines (SettingsImportService, MarkSettingsFileRowsAsync).
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('origin_servers') WHERE name='settings_file'", "ALTER TABLE origin_servers ADD COLUMN settings_file INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('api_endpoints') WHERE name='settings_file'", "ALTER TABLE api_endpoints ADD COLUMN settings_file INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('tcp_endpoints') WHERE name='settings_file'", "ALTER TABLE tcp_endpoints ADD COLUMN settings_file INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('blocked_headers') WHERE name='settings_file'", "ALTER TABLE blocked_headers ADD COLUMN settings_file INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
             // Schema migrations (v7.0.0, F10): management API history. The indexes behind its time window, user, and route
             // filters are created with the other history indexes below.
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='management_history'", ManagementHistoryTableSql, token).ConfigureAwait(false);

@@ -544,7 +544,7 @@ Status: Done · Depends on: L3
       (`EnumerationResult`), and `GET /_sb/v1.0/listeners/{id}`. Each entry shows type, address, port, TLS,
       whether it is bound, and its endpoint count.
 - [x] L4.4b Editing listeners in the dashboard's Settings page (today read-only; edited in `sb.json`).
-- [ ] L4.4c Listener form follow-ups: `IO.EnableKeepAlive` (K1) in the form; renaming a listener does not rename
+- [x] L4.4c Listener form follow-ups: `IO.EnableKeepAlive` (K1) in the form; renaming a listener does not rename
       it in the endpoints that name it (the field's tooltip says so; decide whether to rename them or refuse).
 - [x] L4.2 Dashboard: a Listeners view (read only, labeled as coming from the settings file) and a listener picker
       on the endpoint form.
@@ -578,6 +578,7 @@ Log:
   `ListenerPasswordUnknown`. Security fix: `GET /settings` returned `Ssl.PfxCertificatePassword` in plain text for
   the management listener, `Webserver`, and every HTTP listener; it is now masked, and the mask sent back keeps the
   stored password, matched by listener ID. Tests in `V7Int_ListenerApi` (13).
+- 2026-12-08: L4.4c done (v7-l44c 38879a8, 200f472; merged 1b32dab). Renaming a listener renames HTTP endpoint and TCP endpoint references in one database transaction committed after the settings file write (`PUT /settings` `ListenerRenames`; 409 for settings-file references and TCP endpoint conflicts; `GET /listeners/{id}/references` for the counts). The running listener answers to its new Id until restart (ListenerAliasMap), so renamed endpoints keep serving; history and analytics keep the running Id until restart; other instances sharing the database need the same settings-file rename. Keep-alive (`IO.EnableKeepAlive`) switch in the listener form; rename hint and confirm dialog with counts. Fixed: the dashboard sent listener `Id`/`IO` as `ID`/`Io` in `PUT /settings`, so a save with listeners was rejected and keep-alive dropped.
 
 
 ## Phase 2: Origins
@@ -906,6 +907,8 @@ Log:
   `LastHealthyUtc` is never set, so a non-expanded follower of it gets no slow start, and a new instance paired
   with a long-healthy source skips slow start; `DnsRefreshSeconds` defaults to 300, so PepperX scale-up takes up
   to 5 minutes unless lowered (R3 should set it); the `--scale node=3` acceptance run belongs to R3.
+- 2026-12-08: acceptance run done (v7-d1-scale d6e946e, merged ec57895). `Docker/pepperx-ha` nodes are one compose service `node` (2 replicas); six origins on host `node` with `ExpandAddresses`, `DnsRefreshSeconds` 5, and `HealthFrom` pairing. `--scale node=3` with no Switchboard change: every origin listed 3 instances after 1 to 5 s and all were healthy within 6 s; the third node served REST, S3, WebSocket, MCP over HTTP and TCP, and RESP. 0 failed HTTP requests under load during scale-up (about 8.4k), plain scale-down (about 6.3k, 4 retried), drain-first scale-down (about 7.8k, no retries), rolling restart, and node stop. TCP connections on a removed node are closed by PepperX at stop and clients reconnect; Docker drops the address only once the container is stopping, so drain the instance first (documented). Fix: an instance's drain status lists its paired follower instances. Follow-ups: paired followers lose drain state when their source instance is removed, until their own next refresh; analytics cannot break down by expanded instance (Prometheus can).
+
 
 ## Phase 5b: PepperX additions
 
@@ -1070,6 +1073,8 @@ Status: Not started · Depends on: T3 · PepperX: E5 (PepperX must accept the he
 
 Log:
 - 2026-12-07: P1.1, P1.3, P1.4 merged (v7-tcp). TLV `0xE0` carries the listener `Id` in UTF-8.
+- 2026-12-08: P1.5: matching item H-08 added to PepperX's HA_PLAN.md (branch `switchboard-v7-coordination` 66e5db6). The `CLIENT LIST` check is blocked on PepperX: v0.2.0 closes a RESP connection that starts with a PROXY v2 header, so `CLIENT LIST` shows Switchboard's address. Stays open until PepperX accepts PROXY v2.
+
 
 ### U1. Dashboard data table compliance
 
@@ -1105,6 +1110,7 @@ Log:
   screenshots, 0 findings).
 2026-12-07: Type-aware origin form, view, and list for Tcp origins (fields checked against the server code; Ssl and Http3 reset when switching to Tcp); sign-in defaults to port 9000 on the dashboard's host, a one-time migration of saved pre-v7 :8000 URLs with a notice, and a management-port hint on network errors (907edc3, merged 347d9af). Open: the server validates TLS files and builds a TLS probe client for Tcp origins with Ssl true, which it should skip.
 - 2026-12-08: Maintainer review fixes. Chart share menu on every chart (copy and download CSV and PNG; v7-chart-share af36b07, merged e211852). One Config pill with a per-kind tooltip for settings-file resources (6acd220, merged 22936a0). Analytics layout pass (v7-an-ux 6e945aa, merged 9825ccb): chart actions top right, controls row, footer links, one partial-window note per page, equal-height pairs, compact empty charts, KPI rows of at most six tiles with the view's own first, selector regrouped History/Traffic/HTTP/TCP/Origins/Operations, per-view filters, management sign-ins on Security. Instances counts ready among reporting instances only (ce5fcfe, merged 4ed0d59). Query performance (v7-query-perf e3aa4a8, merged 0fd6592): history, TCP session, and management time series aggregated in SQL instead of paged per row (a day of request history 192 s to 46 ms on a 1.1 GB copy), composite history indexes ending in the sort tie-break (built at first start, about 5 s on that copy), identical in-flight dashboard GETs shared. On the review stack every Analytics view loads in 0.3 to 1.1 s. Open: TCP session day series about 1 s under live write load on SQLite; request history MaxRecords cleanup deletes row by row; Traffic view has one chart (maintainer's call).
+- 2026-12-08: v7-ui-small 89684c1 (merged): Traffic latency card draws p50, p95, p99, p99.9, and average (AD10), shared with the Latency view's query and line styles; GitHub and Discord move into the account menu at 560 px and narrower (user decisions; dark-theme tooltip contrast left as is).
 
 
 ### K1. Defaults from benchmark round 0
@@ -1235,7 +1241,7 @@ A standalone upgrade guide at `docs/V6_TO_V7_MIGRATION.md`, linked from `docs/MI
       API, firewall rules), plus how to roll back to v6.0.1. Say whether the database schema remains readable
       by v6 after the v7 migrations run.
 - [x] R1.4 New settings reference for every field added in v7.
-- [ ] R1.5 Check every step against a real v6.0.1 Docker installation, upgraded to the v7 image.
+- [x] R1.5 Check every step against a real v6.0.1 Docker installation, upgraded to the v7 image.
 
 Log:
 - 2026-12-07: merged (1b9ed07). Ten breaking changes documented with their exact startup errors, including two found
@@ -1247,6 +1253,8 @@ Log:
   up first. The server now exits with a one-line error and code 1 on invalid listener configuration
   (`SwitchboardServer.Main`), and the `AcmeSettings.HttpsRedirectPort` doc no longer names `Webserver.Port`.
   Open: R1.5 (a real v6.0.1 Docker install upgraded to v7), and the Docker Hub link points at `main` until release.
+- 2026-12-08: R1.5 done (v7-r15 1a226ca, merged cf8d97f). Followed the guide on real v6.0.1 Docker installs (published images, v6.0.1 compose and sb.json from 88bf506; there is no v6.0.1 tag), SQLite and PostgreSQL, with settings-file and database endpoints, policies, users, credentials, and history; upgraded to v7, rolled back to v6.0.1, upgraded again. Every step works with the guide corrected: SQLite backup needs the WAL and SHM files (a copy of the .db alone lost 76 of 317 history rows); HttpListenersRequired exits with code 1 and a message; pull the dashboard image; database Host rules; validate may warn (DuplicateOriginAddress) on a clean v6 config; rollback restores the compose file and the dashboard URL by hand; two missing columns in the list; index build 5.2 s on a Docker Desktop bind mount for 200k rows. Product fix: the dashboard's nginx sent index.html without Cache-Control, so browsers kept running the cached previous dashboard after an upgrade; now no-cache (hashed bundles stay cached). Not exercised: firewall, ACME.
+
 
 ### R2. Documentation
 
@@ -1277,15 +1285,18 @@ Status: Not started · Depends on: L4, T6
 Run PepperX's `HA_PLAN.md` H-05 smoke tests through v7, with listeners matching PepperX's port layout (its
 H-07).
 
-- [ ] R3.1 A compose stack: two PepperX nodes (Durable mode), Switchboard v7 with the
+- [x] R3.1 A compose stack: two PepperX nodes (Durable mode), Switchboard v7 with the
       [target configuration](#target-configuration), the shared PostgreSQL, and the telemetry stack.
-- [ ] R3.2 REST CRUD, S3 single and multipart uploads of at least 1 GiB, a WebSocket round trip, MCP over HTTP
+- [x] R3.2 REST CRUD, S3 single and multipart uploads of at least 1 GiB, a WebSocket round trip, MCP over HTTP
       (`initialize`, then `tools/call`), MCP over TCP, and RESP (`SET`/`GET`, `SUBSCRIBE`, `BLPOP`).
-- [ ] R3.3 Stop a node during the run: confirm failover on every surface, and reconnection for TCP clients.
-- [ ] R3.4 Rolling restart of both nodes through the drain API, with no failed HTTP requests.
-- [ ] R3.5 Record the results in this plan's log, and give PepperX the compose file and `sb.json` for its H-07.
+- [x] R3.3 Stop a node during the run: confirm failover on every surface, and reconnection for TCP clients.
+- [x] R3.4 Rolling restart of both nodes through the drain API, with no failed HTTP requests.
+- [x] R3.5 Record the results in this plan's log, and give PepperX the compose file and `sb.json` for its H-07.
 
 Log:
+- 2026-12-08: R3.1 to R3.5 done (v7-r3 6445ada, 9c2022a; merged 96a868b). `Docker/pepperx-ha/` (compose, sb.json, `smoke/smoke.py`, `rolling-restart.sh`, README): two Durable PepperX v0.2.0 nodes, Switchboard on 8000-8004, 6379 and 9000, shared PostgreSQL, telemetry. Smoke: every surface ok (REST CRUD, 1 GiB REST PUT and 1 GiB S3 multipart verified by SHA-256, S3 single at 128 MiB because PepperX caps single PutObject there, WebSocket, MCP over HTTP and TCP, RESP SET/GET, SUBSCRIBE, BLPOP). Stopping either node: 0 failed HTTP requests over about 5.6k operations each; RESP and MCP TCP clients reconnected through Switchboard. Rolling restart through the drain API: 0 failed HTTP requests over 9.8k after two fixes (origin health route accepts the identifier; the restart script waits for a check after the restart, `LastCheckUtc`); the first run had 142 failures. Target configuration: `MaxRetries` 1 on HTTP endpoints, origins `MaxParallelRequests` 256, `HealthyThreshold` 2, labels. PepperX findings recorded in its HA_PLAN.md H-08 (branch `switchboard-v7-coordination` 66e5db6, not pushed). Follow-ups: settings-file rows go stale in the database (fix in progress); D1's `--scale node=3` run with `ExpandAddresses`.
+- 2026-12-08: R3 follow-up (v7-settings-sync fdaee1b, merged 3f54093): the stored copy of settings-file origins, endpoints (routes, mappings, rewrites), TCP endpoints, and blocked headers is refreshed from the file at every start (GUID, created time, drain state kept; differing field names warned, never values; last starter wins on a shared database; each instance runs its own file). Rows dropped from the file stay as API-managed with a warning (`settings_file` column, both drivers). Not on reload: the reload polls the database and never re-reads the file, and a reload-time sync between instances with different files would loop. Tests: `SettingsImport` 31, `V7Int_SettingsSync` 3, both providers.
+
 
 ### B1. Networking benchmarks
 
@@ -1346,6 +1357,7 @@ Log:
   gap.
 - 2026-12-08: Round 2 at d7050f2 (analytics merged). HTTP routing 208/208; closed 64 36,435 req/s (round 1 36,697, round 0 41,108 with HTTP listeners only), so the gap is unchanged since round 1 and not from analytics (analytics on against off: -1.1%). Open 1,000 and 10,000 clean, but open 5,000 failed in both passes (shipped: 13,768 errors, 9,341 of them 502, p99 3.7 s; keep-alive: 7,928 errors, p99 13.3 s). TCP routing 80/80, closed 64 55,105 round trips/s, failover and drain pass. Investigating the 5,000 step (v7-b1-stall), with the SNI cost measurement.
 - 2026-12-08: Round 2 open 5,000 failure explained: macOS idle sleep on battery (1 min timer) during that level in both passes, not Switchboard. Harness fix (5729368, merged e437fb0): a sleep assertion for every command (`caffeinate` on macOS), and a watcher that marks a report incomplete and exits 3 when it spans a sleep or freeze. Reruns: four HTTP passes, open 1,000/5,000/10,000 clean in three (p99 0.3/0.8/1.2 ms); one pass failed at open 10,000 (50,946 errors, every origin marked unhealthy at once, no sleep logged), not reproduced in eight further runs. Benchmark origins are health checked every 1 s with a 1 s timeout and two failures, so any 2 s stall in the gateway or the harness (which hosts the stubs) ejects every origin together. SNI capture cost: none measurable (56,299 against 55,934 round trips/s, first round trip p50 0.246 against 0.274 ms). Open: the open 10,000 failure; keep server data after a failed level and repeat until it recurs. Note: stray traffic generators were running during round 2 (see `V7_ANALYTICS_PLAN.md` F9 log).
+- 2026-12-08: Failure evidence for HTTP load (v7-b1-prep 87b77c3, merged): per-second timeline of client, gateway (liveness, in flight, health check results), stubs (health check arrivals matched to the gateway's results, so probe latency per origin), and harness (GC pause, thread pool queue, tick lag); a level with errors keeps the timeline, the server's data and logs, and the pmset log under results/<report>/failed-.../; `benchmarks/repeat-until-failure.sh`/`.bat`. Smoke: a 2.5 s harness pause reproduces the open 10,000 failure shape and is attributed to the harness; a 2.5 s server pause to the gateway (the sleep check only flags pauses over 3 s). TCP outcomes T-H2 to T-H7 filled (T-H3, T-H5 refuted); T-H8 to T-H16 and S-H1 to S-H4 written with commands. Open: repeat runs and TCP measurements on a quiet machine (about 15 to 30 minutes for the repeats, about 1 hour for TCP).
 
 
 ### R6. High availability guide for Switchboard itself

@@ -277,6 +277,34 @@ namespace Test.Shared
                     }
                 }),
 
+                Case("InstanceDrainListsPairedFollowers", "The drain status of an instance lists the follower instances paired with it by address and counts their connections", async () =>
+                {
+                    SwitchboardSettings s = Settings(out OriginServer rest);
+                    OriginServer resp = Expanded("resp", OriginTypeEnum.Tcp);
+                    resp.HealthFrom = "web";
+                    s.Origins.Add(resp);
+                    OriginServer plain = new OriginServer { Identifier = "plain", Hostname = TestHost, Port = 9, HealthFrom = "web" };
+                    s.Origins.Add(plain);
+                    OriginStateResolver.Resolve(s.Origins);
+                    using (OriginAddressExpansionService svc = Service(s, new TestResolver("10.0.0.1", "10.0.0.2")))
+                    {
+                        await svc.RefreshAsync();
+                        OriginServer rest1 = rest.Instances.Single(i => i.Address!.ToString() == "10.0.0.1");
+                        OriginServer resp1 = resp.Instances.Single(i => i.Address!.ToString() == "10.0.0.1");
+                        resp1.TcpConnectionOpened();
+                        rest1.ApplyDrain(true, DateTime.UtcNow);
+
+                        OriginDrainStatus st = OriginDrainStatus.FromOrigin(rest1, s.Origins);
+                        Check.Equal("resp@10.0.0.1", String.Join(",", st.Followers), "the paired instance, not the other address and not origin-level followers");
+                        Check.Equal(1, st.FollowerCount, "follower count");
+                        Check.Equal(1L, st.TcpConnections, "its connections are counted");
+                        Check.False(st.Idle, "not idle while the follower holds a connection");
+
+                        OriginDrainStatus parent = OriginDrainStatus.FromOrigin(rest, s.Origins);
+                        Check.Equal("plain,resp", String.Join(",", parent.Followers), "the origin still lists origin-level followers only");
+                    }
+                }),
+
                 Case("FailuresKeepInstances", "A failed or empty resolution keeps the current instances", async () =>
                 {
                     SwitchboardSettings s = Settings(out OriginServer web);
