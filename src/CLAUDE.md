@@ -33,6 +33,28 @@ proxy and its origins), and runner parallelization is disabled. The `--unit` fla
 network-free suites (models, settings, routing and route matching, telemetry units, settings import,
 configuration reload, client CRUD, and request-history capture).
 
+Database provider: the suites run against SQLite by default. `--provider postgresql` runs the same suites
+against PostgreSQL; the `SWITCHBOARD_TEST_POSTGRES` environment variable holds a connection string whose user
+may create databases (the xUnit and NUnit hosts read the provider from `SWITCHBOARD_TEST_PROVIDER` instead).
+Every `TempDatabase` and `ProxyHarness` creates its own `sbtest_<guid>` database and drops it afterwards
+(leftovers are dropped when the process exits). A missing variable, an unknown provider, or a server that
+cannot create a database exits with code 3 instead of falling back to SQLite. Locally:
+
+```bash
+docker run -d --rm --name sb-pg -e POSTGRES_PASSWORD=sbtest -p 127.0.0.1:55432:5432 postgres:17
+export SWITCHBOARD_TEST_POSTGRES="Host=127.0.0.1;Port=55432;Username=postgres;Password=sbtest;Database=postgres"
+dotnet run --project Test.Automated -- --provider postgresql
+docker rm -f sb-pg
+```
+
+Tests that need a database go through the provider: `TempDatabase` (or `TestDatabaseLease` for a database
+with no driver open yet), and `ProxyHarness.Database` for the daemon's database (`CreateDriver`,
+`OpenDriverAsync`, and the `database:` constructor argument to share one database between two harnesses).
+Raw SQL that bypasses the driver uses `ExecuteRawAsync`, `ScalarRawAsync`, `CountColumnsAsync`, and
+`CountTablesAsync`, which pick the provider's catalog. A case that can only run on SQLite (pragmas, the SQLite
+orphan-row repair) sets `skipReason: TestDatabaseProvider.SqliteOnly("why")`. CI runs the suites once per
+provider: the `test` job on SQLite and the `Provider matrix (postgresql)` job with a PostgreSQL service container.
+
 Test conventions:
 
 - Suites live in `Test.Shared/Suites/` as `public static class XxxSuites` exposing
