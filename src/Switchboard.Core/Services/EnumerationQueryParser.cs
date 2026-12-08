@@ -170,6 +170,18 @@ namespace Switchboard.Core.Services
                     }
                     break;
 
+                case SlowRequestEnumerationQuery slow:
+                    slow.InstanceId = Value(get, "instance");
+                    slow.ListenerId = Value(get, "listener");
+                    slow.Protocol = Value(get, "protocol");
+                    slow.EndpointIdentifier = Value(get, "endpoint");
+                    slow.TcpEndpointIdentifier = Value(get, "tcpEndpoint");
+                    slow.OriginIdentifier = Value(get, "origin");
+                    slow.StatusClass = Value(get, "statusClass");
+                    slow.Source = Value(get, "source");
+                    slow.ExcludeStatus = Value(get, "excludeStatus");
+                    break;
+
                 case TcpSessionEnumerationQuery session:
                     session.ListenerId = Value(get, "listener");
                     session.TcpEndpointIdentifier = Value(get, "tcpEndpoint");

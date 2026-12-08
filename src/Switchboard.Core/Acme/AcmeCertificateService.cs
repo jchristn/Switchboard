@@ -31,6 +31,11 @@ namespace Switchboard.Core.Acme
         public HttpChallengeProvider ChallengeProvider { get; }
 
         /// <summary>
+        /// Analytics recorder for the named counters this service counts (ANALYTICS.md, Counters); null counts nothing.
+        /// </summary>
+        public Switchboard.Core.Analytics.AnalyticsRecorder? Analytics { get; set; } = null;
+
+        /// <summary>
         /// How often the loop wakes to look for changed host names. Default is 60 seconds; tests shorten it. Setting it
         /// wakes the loop.
         /// </summary>
@@ -490,6 +495,7 @@ namespace Switchboard.Core.Acme
                     _Renewals++;
                 }
                 SwitchboardTelemetry.RecordAcmeRenewal(TelemetryLabels.AcmeResult.Success);
+                Analytics?.AddCounter(new Switchboard.Core.Analytics.AnalyticsCounterKey(Switchboard.Core.Analytics.AnalyticsCounterNames.AcmeRenewals, null, null, null, null));
                 _Logging?.Info(_Header + "now serving a certificate for " + String.Join(", ", hostNames) + ", valid until " + _Current!.NotAfter.ToUniversalTime().ToString("u"));
                 return true;
             }
@@ -505,6 +511,8 @@ namespace Switchboard.Core.Acme
                     _Failures++;
                 }
                 SwitchboardTelemetry.RecordAcmeRenewal(TelemetryLabels.AcmeResult.Failure);
+                Analytics?.AddCounter(new Switchboard.Core.Analytics.AnalyticsCounterKey(Switchboard.Core.Analytics.AnalyticsCounterNames.AcmeRenewals, null, null, null, null));
+                Analytics?.AddCounter(new Switchboard.Core.Analytics.AnalyticsCounterKey(Switchboard.Core.Analytics.AnalyticsCounterNames.AcmeRenewalFailures, null, null, null, null));
                 string expiry = _CurrentIsPlaceholder || _Current == null
                     ? "still serving the temporary self-signed certificate"
                     : "the current certificate expires " + _Current.NotAfter.ToUniversalTime().ToString("u");

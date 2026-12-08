@@ -599,7 +599,8 @@ namespace Switchboard.Core.Database.Sqlite
                     origin_histogram BLOB NOT NULL,
                     overhead_histogram BLOB NOT NULL,
                     request_size_histogram BLOB NOT NULL,
-                    response_size_histogram BLOB NOT NULL
+                    response_size_histogram BLOB NOT NULL,
+                    peak_concurrent INTEGER NOT NULL DEFAULT 0
                 );
 
                 -- Analytics connection setup histograms (v7.0.0, F1.6), by setup kind and the kind's dimensions
@@ -663,6 +664,58 @@ namespace Switchboard.Core.Database.Sqlite
                 CREATE INDEX IF NOT EXISTS idx_analytics_setup_bucket ON analytics_setup_rollups(bucket_minutes, bucket_start_utc, instance_id);
                 CREATE INDEX IF NOT EXISTS idx_analytics_counters_bucket ON analytics_counters(bucket_minutes, bucket_start_utc, instance_id);
                 CREATE INDEX IF NOT EXISTS idx_analytics_dimensions_bucket ON analytics_dimension_counts(bucket_minutes, bucket_start_utc, instance_id);
+
+                -- Analytics gauge samples (v7.0.0, F3): readings folded per bucket, gauge, and dimension values
+                CREATE TABLE IF NOT EXISTS analytics_samples (
+                    bucket_minutes INTEGER NOT NULL,
+                    bucket_start_utc TEXT NOT NULL,
+                    instance_id TEXT NOT NULL,
+                    gauge TEXT NOT NULL,
+                    listener_id TEXT,
+                    protocol TEXT,
+                    endpoint_identifier TEXT,
+                    origin_identifier TEXT,
+                    certificate TEXT,
+                    last_value REAL NOT NULL,
+                    min_value REAL NOT NULL,
+                    max_value REAL NOT NULL,
+                    sum_value REAL NOT NULL,
+                    sample_count INTEGER NOT NULL
+                );
+
+                -- Analytics slow requests (v7.0.0, F8)
+                CREATE TABLE IF NOT EXISTS analytics_slow_requests (
+                    id TEXT PRIMARY KEY,
+                    instance_id TEXT NOT NULL,
+                    created_utc TEXT NOT NULL,
+                    listener_id TEXT NOT NULL,
+                    protocol TEXT NOT NULL,
+                    client_http_version TEXT,
+                    endpoint_identifier TEXT,
+                    tcp_endpoint_identifier TEXT,
+                    origin_identifier TEXT,
+                    origin_protocol TEXT,
+                    http_method TEXT,
+                    path TEXT,
+                    status_code INTEGER,
+                    status_class TEXT NOT NULL,
+                    source TEXT,
+                    grpc_status TEXT,
+                    close_reason TEXT,
+                    outcome TEXT,
+                    ttfb_ms REAL,
+                    origin_ms REAL,
+                    total_ms REAL,
+                    bytes_in INTEGER NOT NULL,
+                    bytes_out INTEGER NOT NULL,
+                    client_ip TEXT,
+                    request_id TEXT,
+                    connection_guid TEXT
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_analytics_samples_bucket ON analytics_samples(bucket_minutes, bucket_start_utc, gauge);
+                CREATE INDEX IF NOT EXISTS idx_analytics_slow_requests_created ON analytics_slow_requests(created_utc);
+                CREATE INDEX IF NOT EXISTS idx_analytics_slow_requests_total ON analytics_slow_requests(total_ms);
             ";
 
             using (SqliteCommand cmd = await CreateCommandAsync(token).ConfigureAwait(false))
@@ -670,6 +723,9 @@ namespace Switchboard.Core.Database.Sqlite
                 cmd.CommandText = sql;
                 await cmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
             }
+
+            // Analytics rollups made before peak concurrency was stored (v7.0.0 development databases).
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('analytics_rollups') WHERE name='peak_concurrent'", "ALTER TABLE analytics_rollups ADD COLUMN peak_concurrent INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
         }
 
         /// <inheritdoc />
@@ -1127,6 +1183,7 @@ namespace Switchboard.Core.Database.Sqlite
         /// <inheritdoc />
         protected override T MapEnumerationRecord<T>(DbDataReader reader)
         {
+            if (typeof(T) == typeof(SlowRequest)) return (AnalyticsTableAccess.ReadSlowRequest(reader) as T)!;
             return MapReaderToObject<T>((SqliteDataReader)reader);
         }
 

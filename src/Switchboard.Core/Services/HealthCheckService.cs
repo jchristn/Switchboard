@@ -40,6 +40,11 @@
             set => _Logging = value ?? throw new ArgumentNullException(nameof(Logging));
         }
 
+        /// <summary>
+        /// Analytics recorder for the named counters this service counts (ANALYTICS.md, Counters); null counts nothing.
+        /// </summary>
+        public Switchboard.Core.Analytics.AnalyticsRecorder Analytics { get; set; } = null;
+
         #endregion
 
         #region Private-Members
@@ -529,6 +534,7 @@
             }
 
             SwitchboardTelemetry.RecordHealthCheck(origin.Identifier, true);
+            CountOrigin(Switchboard.Core.Analytics.AnalyticsCounterNames.HealthChecks, origin);
 
             if (returnedEarly)
             {
@@ -536,6 +542,7 @@
                     + origin.HealthyThreshold + " consecutive passing health checks"
                     + (origin.SlowStartMs > 0 ? ", with slow start over " + origin.SlowStartMs + "ms" : ""));
                 SwitchboardTelemetry.RecordEjectionEarlyReturn(origin.Identifier);
+                CountOrigin(Switchboard.Core.Analytics.AnalyticsCounterNames.EarlyReturns, origin);
             }
         }
 
@@ -580,6 +587,16 @@
             }
 
             SwitchboardTelemetry.RecordHealthCheck(origin.Identifier, false, reason);
+            CountOrigin(Switchboard.Core.Analytics.AnalyticsCounterNames.HealthChecks, origin);
+            CountOrigin(Switchboard.Core.Analytics.AnalyticsCounterNames.HealthCheckFailures, origin);
+        }
+
+        // Count an origin's analytics counter; a DNS instance counts under its origin.
+        private void CountOrigin(string name, OriginServer origin)
+        {
+            Switchboard.Core.Analytics.AnalyticsRecorder recorder = Analytics;
+            if (recorder == null || origin == null) return;
+            recorder.AddCounter(new Switchboard.Core.Analytics.AnalyticsCounterKey(name, null, null, null, origin.Parent?.Identifier ?? origin.Identifier));
         }
 
         /// <summary>

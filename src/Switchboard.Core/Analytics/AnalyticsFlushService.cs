@@ -7,6 +7,7 @@ namespace Switchboard.Core.Analytics
     using System.Threading;
     using System.Threading.Tasks;
     using Switchboard.Core.Database;
+    using Switchboard.Core.Models.Analytics;
     using Switchboard.Core.Settings;
     using SyslogLogging;
 
@@ -89,6 +90,7 @@ namespace Switchboard.Core.Analytics
         private readonly SortedDictionary<DateTime, AnalyticsRollupSet> _Pending = new SortedDictionary<DateTime, AnalyticsRollupSet>();
         private readonly Dictionary<int, AnalyticsStoredBucket> _Open = new Dictionary<int, AnalyticsStoredBucket>();
         private readonly CancellationTokenSource _Cts = new CancellationTokenSource();
+        private readonly List<SlowRequest> _PendingSlow = new List<SlowRequest>();
 
         private DateTime? _LastDrainUtc = null;
         private DateTime? _LastFlushUtc = null;
@@ -146,10 +148,12 @@ namespace Switchboard.Core.Analytics
         }
 
         /// <summary>
-        /// Drain the recorder and write this instance's open buckets of every tier.
+        /// Drain the recorder and write this instance's open buckets of every tier, with each bucket's dimension values
+        /// capped (<see cref="AnalyticsRollupSet.CapDimensions"/>); then store the slow requests captured since the last
+        /// flush. What fails to write is kept for the next flush.
         /// </summary>
         /// <param name="token">Cancellation token.</param>
-        /// <returns>True when the write succeeded.</returns>
+        /// <returns>True when every write succeeded.</returns>
         public async Task<bool> FlushAsync(CancellationToken token = default)
         {
             await _FlushLock.WaitAsync(token).ConfigureAwait(false);
@@ -194,6 +198,7 @@ namespace Switchboard.Core.Analytics
                             candidate.Rollups.Merge(kvp.Value);
                         }
                     }
+                    foreach (AnalyticsStoredBucket candidate in ordered) candidate.Rollups.CapDimensions();
 
                     await _Driver.WriteAnalyticsAsync(InstanceId, _Version, _Settings.Analytics.FlushIntervalSeconds, now, ordered, token).ConfigureAwait(false);
 
@@ -209,7 +214,7 @@ namespace Switchboard.Core.Analytics
                         _LastFlushUtc = now;
                     }
                     Interlocked.Increment(ref _Flushes);
-                    return true;
+                    return await FlushSlowRequestsAsync(token).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested)
                 {
@@ -229,7 +234,8 @@ namespace Switchboard.Core.Analytics
         }
 
         /// <summary>
-        /// Delete each tier's buckets past its retention, for every instance.
+        /// Delete each tier's buckets past its retention, and slow requests past <c>Analytics.SlowRequestRetentionDays</c>,
+        /// for every instance.
         /// </summary>
         /// <param name="token">Cancellation token.</param>
         /// <returns>Rows deleted.</returns>
@@ -243,6 +249,7 @@ namespace Switchboard.Core.Analytics
                 DateTime cutoff = AnalyticsTiers.Floor(now - AnalyticsTiers.Retention(settings, tier), tier);
                 deleted += await _Driver.DeleteAnalyticsOlderThanAsync(tier, cutoff, token).ConfigureAwait(false);
             }
+            deleted += await _Driver.DeleteSlowRequestsOlderThanAsync(now.AddDays(-settings.SlowRequestRetentionDays), token).ConfigureAwait(false);
             if (deleted > 0) _Logging?.Debug(_Header + "pruned " + deleted + " analytics rows past retention");
             return deleted;
         }
@@ -265,7 +272,7 @@ namespace Switchboard.Core.Analytics
 
         /// <summary>
         /// Forget the open buckets this instance wrote (after the analytics tables were cleared), so the next flush
-        /// reads them back from storage.
+        /// reads them back from storage. Slow requests not yet written are discarded.
         /// </summary>
         public void ResetOpenBuckets()
         {
@@ -273,6 +280,8 @@ namespace Switchboard.Core.Analytics
             try
             {
                 _Open.Clear();
+                _PendingSlow.Clear();
+                Recorder.SlowRequests.Clear();
             }
             finally
             {
@@ -320,6 +329,30 @@ namespace Switchboard.Core.Analytics
         #endregion
 
         #region Private-Methods
+
+        private async Task<bool> FlushSlowRequestsAsync(CancellationToken token)
+        {
+            Recorder.DrainSlowRequests(_PendingSlow);
+            if (_PendingSlow.Count == 0) return true;
+            int capacity = Recorder.SlowRequests.Capacity;
+            if (_PendingSlow.Count > capacity) _PendingSlow.RemoveRange(0, _PendingSlow.Count - capacity);
+            try
+            {
+                await _Driver.InsertSlowRequestsAsync(_PendingSlow, token).ConfigureAwait(false);
+                _PendingSlow.Clear();
+                return true;
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception e)
+            {
+                Interlocked.Increment(ref _FlushFailures);
+                _Logging?.Warn(_Header + "slow request write failed, kept for the next flush: " + e.GetType().Name + ": " + e.Message);
+                return false;
+            }
+        }
 
         private async Task<AnalyticsRollupSet> ReadBasisAsync(int tier, DateTime start, CancellationToken token)
         {

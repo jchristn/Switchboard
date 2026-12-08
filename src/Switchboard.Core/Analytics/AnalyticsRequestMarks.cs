@@ -46,6 +46,15 @@ namespace Switchboard.Core.Analytics
         /// <summary>gRPC status from the trailers or headers; below 0 when none.</summary>
         internal int GrpcStatus;
 
+        /// <summary>Open SSE stream cell, closed when the request ends; null when the response is not an event stream.</summary>
+        internal AnalyticsOpenCell? SseCell;
+
+        /// <summary>In-flight cell of the request's listener and endpoint, closed when the request ends; null until matched.</summary>
+        internal AnalyticsOpenCell? InFlightCell;
+
+        /// <summary>Requests in flight in the request's listener and endpoint when it was matched, itself included.</summary>
+        internal long Concurrent;
+
         #endregion
     }
 }

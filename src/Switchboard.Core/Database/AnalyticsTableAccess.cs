@@ -19,7 +19,7 @@ namespace Switchboard.Core.Database
     /// <see cref="AnalyticsHistogramCodec"/>. Statements are parameterized; the driver supplies the command, the
     /// transaction for writes, and the timestamp representation.
     /// </summary>
-    internal sealed class AnalyticsTableAccess
+    internal sealed partial class AnalyticsTableAccess
     {
         #region Private-Members
 
@@ -35,7 +35,7 @@ namespace Switchboard.Core.Database
 
         private const string RollupColumns = "bucket_minutes, bucket_start_utc, instance_id, listener_id, protocol, client_http_version, endpoint_identifier, "
             + "tcp_endpoint_identifier, origin_identifier, origin_protocol, status_class, status_code, source, close_reason, request_count, bytes_in, bytes_out, "
-            + "total_histogram, ttfb_histogram, origin_histogram, overhead_histogram, request_size_histogram, response_size_histogram";
+            + "total_histogram, ttfb_histogram, origin_histogram, overhead_histogram, request_size_histogram, response_size_histogram, peak_concurrent";
 
         private const string SetupColumns = "bucket_minutes, bucket_start_utc, instance_id, kind, listener_id, tcp_endpoint_identifier, origin_identifier, protocol, "
             + "tls_version, cipher_suite, setup_count, unmeasured_count, histogram";
@@ -96,7 +96,8 @@ namespace Switchboard.Core.Database
                         k.TcpEndpoint, k.Origin, Name(k.OriginProtocol), k.StatusClass.ToString(), k.StatusCode == 0 ? null : (object)k.StatusCode,
                         k.Source.HasValue ? k.Source.Value.ToString() : null, k.CloseReason.HasValue ? k.CloseReason.Value.ToString() : null, r.Count, r.BytesIn, r.BytesOut,
                         AnalyticsHistogramCodec.Encode(r.Total), AnalyticsHistogramCodec.Encode(r.Ttfb), AnalyticsHistogramCodec.Encode(r.Origin),
-                        AnalyticsHistogramCodec.Encode(r.Overhead), AnalyticsHistogramCodec.Encode(r.RequestSize), AnalyticsHistogramCodec.Encode(r.ResponseSize)
+                        AnalyticsHistogramCodec.Encode(r.Overhead), AnalyticsHistogramCodec.Encode(r.RequestSize), AnalyticsHistogramCodec.Encode(r.ResponseSize),
+                        r.PeakConcurrent
                     });
                 }
                 await InsertAsync(cmd, "analytics_rollups", RollupColumns, rows, token).ConfigureAwait(false);
@@ -181,6 +182,7 @@ namespace Switchboard.Core.Database
                             rollup.Overhead = AnalyticsHistogramCodec.DecodeHistogram(Bytes(reader, 20));
                             rollup.RequestSize = AnalyticsHistogramCodec.DecodeSizeHistogram(Bytes(reader, 21));
                             rollup.ResponseSize = AnalyticsHistogramCodec.DecodeSizeHistogram(Bytes(reader, 22));
+                            rollup.PeakConcurrent = Int64(reader, 23);
                             bucket.Rollups.Add(rollup);
                         }
                     }
@@ -320,11 +322,13 @@ namespace Switchboard.Core.Database
         }
 
         /// <summary>
-        /// Delete every analytics row, every instance's.
+        /// Delete every analytics row, every instance's: rollups, samples, slow requests, and instances.
         /// </summary>
         internal async Task DeleteAllAsync(Func<CancellationToken, Task<DbCommand>> createCommand, CancellationToken token)
         {
             List<string> tables = new List<string>(_Tables);
+            tables.Add("analytics_samples");
+            tables.Add("analytics_slow_requests");
             tables.Add("analytics_instances");
             foreach (string table in tables)
             {
@@ -356,7 +360,7 @@ namespace Switchboard.Core.Database
 
         #region Private-Methods
 
-        private async Task InsertAsync(DbCommand cmd, string table, string columns, List<object?[]> rows, CancellationToken token)
+        private async Task InsertAsync(DbCommand cmd, string table, string columns, List<object?[]> rows, CancellationToken token, string suffix = "")
         {
             for (int offset = 0; offset < rows.Count; offset += RowsPerInsert)
             {
@@ -375,6 +379,7 @@ namespace Switchboard.Core.Database
                     }
                     sql.Append(')');
                 }
+                sql.Append(suffix);
                 await ExecuteAsync(cmd, sql.ToString(), p, token).ConfigureAwait(false);
             }
         }

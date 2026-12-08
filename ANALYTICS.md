@@ -395,6 +395,15 @@ the open bucket of every tier as last, minimum, maximum, sum, and count. Nothing
 - `certificate` is the first DNS name of a certificate Switchboard holds (ACME or a listener's PFX).
 - A point with `SampleCount: 0` had no reading in that bucket. That is a gap, not a zero, and its value fields
   are null.
+- HTTP listeners report `ConnectionsOpened` only. The web server raises no event when a client connection closes,
+  so `ConnectionsOpen`, `ConnectionsPeak`, and `ConnectionsClosed` are sampled for TCP listeners. For HTTP, the
+  requests in flight are in [`metric=concurrency`](#get-analyticsseries) and the open WebSocket tunnels and SSE
+  streams are in their own gauges.
+- `AffinitySessions` has no source yet: learned affinity entries live in the shared state store, which cannot
+  count them, so the gauge has no readings (every point is a gap).
+- Samples are stored in `analytics_samples` (one row per tier, bucket, instance, gauge, and dimension values),
+  with the same per-tier retention as the rollups. A `Shared` gauge's row carries the id of the instance that
+  sampled it.
 
 ---
 
@@ -1144,7 +1153,9 @@ POST /_sb/v1.0/analytics/slow-requests/enumerate
 HTTP requests whose total time reached `Analytics.SlowRequestThresholdMs`, and TCP connections whose **time to
 origin connected** (first byte) reached it (a TCP session's duration is not latency; long sessions are normal),
 at most `SlowRequestMaxPerMinute` per instance per minute, kept for `SlowRequestRetentionDays`. They are kept apart
-from request history, so they include requests history sampled out.
+from request history, so they include requests history sampled out. Each instance holds at most 10,000 between
+flushes (the oldest are overwritten) and writes them to `analytics_slow_requests` with its analytics flush.
+`ClientIp` is null while `Analytics.CaptureClients` is off.
 
 **Parameters:** the [enumeration parameters](REST_API.md#enumeration) plus these filters (JSON body names in the
 second column):

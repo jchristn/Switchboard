@@ -395,6 +395,60 @@ namespace Switchboard.Core.Database
         /// <returns>Task.</returns>
         Task DeleteAllAnalyticsAsync(CancellationToken token = default);
 
+        /// <summary>
+        /// Replace the gauge sample rows (<c>analytics_samples</c>) of every tier, bucket, and instance present in
+        /// <paramref name="rows"/> with those rows, in one transaction.
+        /// </summary>
+        /// <param name="rows">Rows; a row with no reading is not stored.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Task.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="rows"/> is null.</exception>
+        Task WriteAnalyticsSamplesAsync(IReadOnlyList<Analytics.AnalyticsSampleRow> rows, CancellationToken token = default);
+
+        /// <summary>
+        /// Read the gauge sample rows a query selects, every instance's, ordered by bucket start.
+        /// </summary>
+        /// <param name="query">Query.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Rows.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="query"/> is null.</exception>
+        Task<List<Analytics.AnalyticsSampleRow>> ReadAnalyticsSamplesAsync(Analytics.AnalyticsSampleQuery query, CancellationToken token = default);
+
+        /// <summary>
+        /// Delete a tier's gauge sample rows that start before a cutoff, every instance's.
+        /// </summary>
+        /// <param name="bucketMinutes">Tier.</param>
+        /// <param name="cutoffUtc">Cutoff, UTC.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Rows deleted.</returns>
+        Task<int> DeleteAnalyticsSamplesOlderThanAsync(int bucketMinutes, DateTime cutoffUtc, CancellationToken token = default);
+
+        /// <summary>
+        /// Store slow requests (<c>analytics_slow_requests</c>) in one transaction; an id already stored is skipped.
+        /// </summary>
+        /// <param name="requests">Slow requests.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Task.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="requests"/> is null.</exception>
+        Task InsertSlowRequestsAsync(IReadOnlyList<SlowRequest> requests, CancellationToken token = default);
+
+        /// <summary>
+        /// Delete slow requests created before a cutoff, every instance's.
+        /// </summary>
+        /// <param name="cutoffUtc">Cutoff, UTC.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Rows deleted.</returns>
+        Task<int> DeleteSlowRequestsOlderThanAsync(DateTime cutoffUtc, CancellationToken token = default);
+
+        /// <summary>
+        /// Enumerate slow requests (filters, ordering, and paging of <see cref="SlowRequestEnumerationQuery"/>).
+        /// </summary>
+        /// <param name="query">Query; null uses the defaults.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Page.</returns>
+        /// <exception cref="EnumerationQueryException">Thrown when a filter value is invalid.</exception>
+        Task<EnumerationResult<SlowRequest>> EnumerateSlowRequestsAsync(SlowRequestEnumerationQuery? query, CancellationToken token = default);
+
         #endregion
     }
 }
