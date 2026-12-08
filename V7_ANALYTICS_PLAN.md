@@ -40,8 +40,8 @@ Version numbers are not changed by any item here.
 | F1 | Recorder: per-minute accumulators and histograms | | Done (a76ffb5); client-side setup timing needs a Watson hook |
 | F2 | Tiers, storage, retention, and cardinality limits | F1 | Done (a76ffb5) except F2.5 sizing |
 | F3 | Gauge sampler | F2 | In progress |
-| F4 | Analytics API: series, breakdown, histogram, gauges, catalog, reset | F2, F3 | In progress |
-| F5 | Live route | F1 | In progress |
+| F4 | Analytics API: series, breakdown, histogram, gauges, catalog, reset | F2, F3 | Done (2646e66); gauge data arrives with F3 |
+| F5 | Live route | F1 | Done (2646e66) |
 | F6 | Analytics page shell | F4 | Done (c798051) |
 | F7 | Several instances on one database | F2 | Done (a76ffb5) |
 | F8 | Slow request store | F1 | In progress |
@@ -50,7 +50,7 @@ Version numbers are not changed by any item here.
 | F11 | TCP session history | F1 | Done (a76ffb5) |
 | F12 | TCP telemetry additions | F11.2 | Done (a76ffb5) |
 | F13 | Grafana dashboards reorganized by protocol | F12 | In progress |
-| AN-A | Surfaces, wave A (rank 1 to 22) | F1 to F6 | Not started |
+| AN-A | Surfaces, wave A (rank 1 to 22) | F1 to F6 | In progress: HTTP views, and origins/hotspots/details; TCP and connections after F3 |
 | AN-B | Surfaces, wave B (rank 23 to 50) | AN-A | Not started |
 | AN-C | Surfaces, wave C (rank 51 to 69): the twelve breakdowns in AD16; seven deferred | AN-B | Not started |
 
@@ -258,37 +258,39 @@ Status: Not started · Depends on: F2, F3
 Routes on the management listener under `/_sb/v1.0/analytics`, admin or read-only credentials, mirroring PepperX's
 `/v1.0/admin/analytics/*` contract where it fits.
 
-- [ ] F4.1 Common parameters: `range` (`hour`, `day`, `week`, `month`) or `fromUtc` and `toUtc`, `bucketMinutes`,
+- [x] F4.1 Common parameters: `range` (`hour`, `day`, `week`, `month`) or `fromUtc` and `toUtc`, `bucketMinutes`,
       and filters `instance`, `listener`, `protocol`, `endpoint`, `tcpEndpoint`, `origin`, `statusClass`,
       `source`, `excludeStatus`. Unknown values answer 400 naming the parameter.
-- [ ] F4.2 `GET /analytics/series`: one metric (`requests`, `errors`, `bytesIn`, `bytesOut`, `latency` with
+- [x] F4.2 `GET /analytics/series`: one metric (`requests`, `errors`, `bytesIn`, `bytesOut`, `latency` with
       `latency=total|ttfb|origin|overhead|clientTls|clientFirstRequest|originPoolWait|originDns|originConnect|originTls|tcpOriginConnect`)
       and `percentiles` (default `p50,p95,p99,p999,avg`; `max` on request) over time, optionally `groupBy` one dimension with `top` (1 to 50) and
       the rest as `(other)`. Every bucket present, the open one marked `Open`, `Partial` when data may be missing.
-- [ ] F4.3 `GET /analytics/breakdown`: one row per value of a dimension with requests, errors, error rate, bytes,
+- [x] F4.3 `GET /analytics/breakdown`: one row per value of a dimension with requests, errors, error rate, bytes,
       and percentiles, `orderBy`, `top` (1 to 50).
-- [ ] F4.4 `GET /analytics/histogram`: the merged latency or size distribution for the filters.
-- [ ] F4.5 `GET /analytics/gauges`: one gauge over time, `groupBy` where the gauge has a dimension.
+- [x] F4.4 `GET /analytics/histogram`: the merged latency or size distribution for the filters.
+- [x] F4.5 `GET /analytics/gauges`: one gauge over time, `groupBy` where the gauge has a dimension.
 - [ ] F4.6 `GET /analytics/catalog`: whether recording is on, the listeners, protocols, endpoints, origins, and
       instances seen in the window (each list capped with a count, C2 rules), the tiers with retention and oldest
       bucket, stored bytes, series count and overflow, and the settings.
-- [ ] F4.7 `DELETE /analytics?confirm=true`: clears every tier and slow request; 400 without `confirm=true`.
-- [ ] F4.8 Every response is bounded (C2 and `BACKEND_ARCHITECTURE.md` Retrieval and Enumeration): at most 1000
+- [x] F4.7 `DELETE /analytics?confirm=true`: clears every tier and slow request; 400 without `confirm=true`.
+- [x] F4.8 Every response is bounded (C2 and `BACKEND_ARCHITECTURE.md` Retrieval and Enumeration): at most 1000
       points per series (400 beyond), at most 50 groups plus `(other)`, capped catalog lists with counts. The
       bounds are in the OpenAPI document and `REST_API.md`.
-- [ ] F4.9 Integration tests for every route and every 400, on both providers.
+- [x] F4.9 Integration tests for every route and every 400, on both providers.
 
 Log:
+
+- 2026-12-07: Done (v7-an-api 34a5dad, merged 2646e66). Series, breakdown, histogram, catalog, gauges (shape; data from F3), live, DELETE reset; OpenAPI, Postman, REST_API.md; `PUT /settings` applies Analytics; fixed percent-encoded query values (46 of 161 dashboard KPI requests failed with 400 before). V7Int_AnalyticsApi passes on SQLite and PostgreSQL. Deviations listed in the agent report: PeakConcurrent null until F3, host/client breakdowns empty until the dimension sketches are stored, live HTTP connection counts come from per-request counts.
 
 ### F5. Live route
 
 Status: Not started · Depends on: F1
 
-- [ ] F5.1 `GET /analytics/live`: read from memory now, not from rollups: requests per second over the last 10
+- [x] F5.1 `GET /analytics/live`: read from memory now, not from rollups: requests per second over the last 10
       seconds, active requests, and open connections per listener and protocol, draining origins with requests in
       flight, TCP connections left and affinity pins held until (D23), the instance's own state, and the other
       instances' latest samples (no call to other instances).
-- [ ] F5.2 Tests, including a drain in progress.
+- [x] F5.2 Tests, including a drain in progress.
 
 Log:
 
