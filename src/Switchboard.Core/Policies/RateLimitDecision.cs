@@ -46,6 +46,12 @@ namespace Switchboard.Core.Policies
         /// </summary>
         public bool Enforced { get; set; } = true;
 
+        /// <summary>
+        /// True when a shared limit's store could not be used and the decision was taken without it (counted by this
+        /// instance's own limiter, or failed open). Default is false.
+        /// </summary>
+        public bool StoreFallback { get; set; } = false;
+
         #endregion
 
         #region Constructors-and-Factories

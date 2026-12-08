@@ -68,6 +68,7 @@ namespace Switchboard.Core.Analytics
         private TimeSpan _LastCpu = TimeSpan.Zero;
         private DateTime _LastCpuUtc = DateTime.MinValue;
         private TimeSpan _LastGcPause = TimeSpan.Zero;
+        private long _LastGcCollections = 0;
         private bool _Primed = false;
 
         #endregion
@@ -135,7 +136,10 @@ namespace Switchboard.Core.Analytics
                 readings.Add(new AnalyticsGaugeReading(AnalyticsGaugeNames.ConnectionsClosed, s.Closed, listener, protocol));
             }
             foreach (AnalyticsOpenSnapshot s in _Recorder.WebSocketTunnels.Drain())
+            {
                 readings.Add(new AnalyticsGaugeReading(AnalyticsGaugeNames.WebSocketTunnelsOpen, s.Current, s.Key.Listener, null, s.Key.Dimension));
+                readings.Add(new AnalyticsGaugeReading(AnalyticsGaugeNames.WebSocketTunnelsOpened, s.Opened, s.Key.Listener, null, s.Key.Dimension));
+            }
             foreach (AnalyticsOpenSnapshot s in _Recorder.SseStreams.Drain())
                 readings.Add(new AnalyticsGaugeReading(AnalyticsGaugeNames.SseStreamsOpen, s.Current, s.Key.Listener, null, s.Key.Dimension));
 
@@ -326,7 +330,12 @@ namespace Switchboard.Core.Analytics
             TimeSpan pause = GC.GetTotalPauseDuration();
             if (_Primed) readings.Add(new AnalyticsGaugeReading(AnalyticsGaugeNames.GcPauseMs, Math.Max(0, (pause - _LastGcPause).TotalMilliseconds)));
             _LastGcPause = pause;
+            // Every collection collects generation 0, so its count is the number of collections of any generation.
+            long collections = GC.CollectionCount(0);
+            if (_Primed) readings.Add(new AnalyticsGaugeReading(AnalyticsGaugeNames.GcCollections, Math.Max(0, collections - _LastGcCollections)));
+            _LastGcCollections = collections;
             readings.Add(new AnalyticsGaugeReading(AnalyticsGaugeNames.ThreadPoolQueueLength, ThreadPool.PendingWorkItemCount));
+            readings.Add(new AnalyticsGaugeReading(AnalyticsGaugeNames.ThreadPoolThreads, ThreadPool.ThreadCount));
         }
 
         #endregion

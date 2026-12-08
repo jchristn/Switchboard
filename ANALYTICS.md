@@ -348,8 +348,9 @@ case-insensitively in the query and come back as written here.
 | `HealthChecks`, `HealthCheckFailures` | origin | Active health checks |
 | `AffinityHits`, `AffinityMisses`, `AffinityCookiePins`, `AffinityPinsMovedByDrain` | listener, endpoint, origin | Affinity events |
 | `OriginConnectionsNew`, `OriginConnectionsReused` | origin | Requests that opened a new origin connection, or reused one |
-| `Http3Downgrades`, `ProtocolFallbacks` | origin | Origin protocol downgrades and fallbacks |
-| `SharedStoreOperations`, `SharedStoreFailures` | | Shared state store calls |
+| `Http3Downgrades`, `ProtocolFallbacks` | origin | Origin protocol downgrades (HTTP/3 sent as HTTP/2 because of the `Host`), and responses whose HTTP version is lower than the one asked for (`ProtocolFallback` let ALPN or the handler fall back) |
+| `SharedStoreOperations`, `SharedStoreFailures` | | Shared state store calls, and those that failed (a cancelled call is not a failure) |
+| `SharedStoreMicroseconds` | | Total time of shared state store calls in microseconds; divided by `SharedStoreOperations` it is the average call latency |
 | `ResponsesCompressed`, `CompressionBytesSaved`, `RequestsDecompressed` | listener, endpoint | Compression |
 | `HistoryWritten`, `HistorySampledOut`, `HistoryDisabled`, `HistoryDropped` | listener, endpoint, tcpEndpoint | Request history and TCP session history rows by outcome |
 | `ProxyV2HeaderBytes` | listener, tcpEndpoint, origin | Bytes of PROXY v2 headers sent |
@@ -373,6 +374,7 @@ the open bucket of every tier as last, minimum, maximum, sum, and count. Nothing
 | `ConnectionsPeak` | listener, protocol | Instance | Level (exact peak since the last sample, counted on connect and disconnect) | Count |
 | `ConnectionsOpened`, `ConnectionsClosed` | listener, protocol | Instance | Delta | Count |
 | `WebSocketTunnelsOpen`, `SseStreamsOpen` | listener, endpoint | Instance | Level | Count |
+| `WebSocketTunnelsOpened` | listener, endpoint | Instance | Delta | Count |
 | `OriginHealthy`, `OriginUnhealthy`, `OriginEjected`, `OriginDraining` | origin | Shared | Level (1 or 0) | Boolean |
 | `OriginActiveRequests`, `OriginPendingRequests`, `OriginTcpConnections` | origin | Instance | Level | Count |
 | `AffinitySessions` | origin | Shared | Level | Count |
@@ -383,7 +385,8 @@ the open bucket of every tier as last, minimum, maximum, sum, and count. Nothing
 | `ProcessCpuPercent` | | Instance | Level | Percent |
 | `ProcessWorkingSetBytes`, `GcHeapBytes` | | Instance | Level | Bytes |
 | `GcPauseMs` | | Instance | Delta | Ms |
-| `ThreadPoolQueueLength`, `ProcessHandles`, `HistoryQueueDepth` | | Instance | Level | Count |
+| `GcCollections` | | Instance | Delta (collections of any generation) | Count |
+| `ThreadPoolQueueLength`, `ThreadPoolThreads`, `ProcessHandles`, `HistoryQueueDepth` | | Instance | Level | Count |
 
 - **Scope** `Instance`: every instance samples its own. `Shared`: one instance samples for all (the live instance
   with the lowest `InstanceId`), so the value is never double counted.
@@ -1143,7 +1146,8 @@ curl -H "Authorization: Bearer sbadmin" 'http://localhost:9000/_sb/v1.0/analytic
 | `DrainingOrigins[]` | array | Origins draining on this instance, by identifier, at most 100 (`DrainingOriginCount`). Fields as [OriginDrainStatus](REST_API.md#origindrainstatus) |
 | `InstanceDrain` | object | This instance's readiness and what it still has in flight |
 | `OtherInstances[]` | array | Other instances from their latest gauge samples, at most 100 (`OtherInstanceCount`); no call is made to them |
-| `OtherInstances[].State` | string or null | From the `Instance*` gauges; null when unknown |
+| `OtherInstances[].State` | string or null | From the newest `InstanceShuttingDown`, `InstanceDrained`, and `InstanceReady` samples of the last 3 minutes (in that order; `Starting` when none is set); null when unknown or not alive |
+| `OtherInstances[].OpenConnections` | integer or null | Sum of the newest `ConnectionsOpen` samples of the last 3 minutes; null when unknown or not alive |
 
 ### Slow requests
 

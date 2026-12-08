@@ -40,6 +40,11 @@ namespace Switchboard.Core.Analytics
         public const string WebSocketTunnelsOpen = "WebSocketTunnelsOpen";
 
         /// <summary>
+        /// WebSocket tunnels opened since the last sample. Dimensions: listener, endpoint.
+        /// </summary>
+        public const string WebSocketTunnelsOpened = "WebSocketTunnelsOpened";
+
+        /// <summary>
         /// Open server-sent event streams. Dimensions: listener, endpoint.
         /// </summary>
         public const string SseStreamsOpen = "SseStreamsOpen";
@@ -140,6 +145,16 @@ namespace Switchboard.Core.Analytics
         public const string ThreadPoolQueueLength = "ThreadPoolQueueLength";
 
         /// <summary>
+        /// Thread pool threads. Dimensions: none.
+        /// </summary>
+        public const string ThreadPoolThreads = "ThreadPoolThreads";
+
+        /// <summary>
+        /// Garbage collections since the last sample, of any generation. Dimensions: none.
+        /// </summary>
+        public const string GcCollections = "GcCollections";
+
+        /// <summary>
         /// Process handles. Dimensions: none.
         /// </summary>
         public const string ProcessHandles = "ProcessHandles";
@@ -159,6 +174,7 @@ namespace Switchboard.Core.Analytics
             Define(ConnectionsOpened, GaugeScopeEnum.Instance, GaugeKindEnum.Delta, AnalyticsUnitEnum.Count, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Protocol),
             Define(ConnectionsClosed, GaugeScopeEnum.Instance, GaugeKindEnum.Delta, AnalyticsUnitEnum.Count, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Protocol),
             Define(WebSocketTunnelsOpen, GaugeScopeEnum.Instance, GaugeKindEnum.Level, AnalyticsUnitEnum.Count, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint),
+            Define(WebSocketTunnelsOpened, GaugeScopeEnum.Instance, GaugeKindEnum.Delta, AnalyticsUnitEnum.Count, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint),
             Define(SseStreamsOpen, GaugeScopeEnum.Instance, GaugeKindEnum.Level, AnalyticsUnitEnum.Count, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint),
             Define(OriginHealthy, GaugeScopeEnum.Shared, GaugeKindEnum.Level, AnalyticsUnitEnum.Boolean, AnalyticsDimensionEnum.Origin),
             Define(OriginUnhealthy, GaugeScopeEnum.Shared, GaugeKindEnum.Level, AnalyticsUnitEnum.Boolean, AnalyticsDimensionEnum.Origin),
@@ -178,7 +194,9 @@ namespace Switchboard.Core.Analytics
             Define(ProcessWorkingSetBytes, GaugeScopeEnum.Instance, GaugeKindEnum.Level, AnalyticsUnitEnum.Bytes),
             Define(GcHeapBytes, GaugeScopeEnum.Instance, GaugeKindEnum.Level, AnalyticsUnitEnum.Bytes),
             Define(GcPauseMs, GaugeScopeEnum.Instance, GaugeKindEnum.Delta, AnalyticsUnitEnum.Ms),
+            Define(GcCollections, GaugeScopeEnum.Instance, GaugeKindEnum.Delta, AnalyticsUnitEnum.Count),
             Define(ThreadPoolQueueLength, GaugeScopeEnum.Instance, GaugeKindEnum.Level, AnalyticsUnitEnum.Count),
+            Define(ThreadPoolThreads, GaugeScopeEnum.Instance, GaugeKindEnum.Level, AnalyticsUnitEnum.Count),
             Define(ProcessHandles, GaugeScopeEnum.Instance, GaugeKindEnum.Level, AnalyticsUnitEnum.Count),
             Define(HistoryQueueDepth, GaugeScopeEnum.Instance, GaugeKindEnum.Level, AnalyticsUnitEnum.Count)
         };

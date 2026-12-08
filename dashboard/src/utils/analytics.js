@@ -166,6 +166,7 @@ export const COUNTER_DIMENSIONS = {
   ProtocolFallbacks: ['origin'],
   SharedStoreOperations: [],
   SharedStoreFailures: [],
+  SharedStoreMicroseconds: [],
   ResponsesCompressed: ['listener', 'endpoint'],
   CompressionBytesSaved: ['listener', 'endpoint'],
   RequestsDecompressed: ['listener', 'endpoint'],

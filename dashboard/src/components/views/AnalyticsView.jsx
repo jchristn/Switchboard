@@ -164,8 +164,8 @@ function AnalyticsPage({ view }) {
   const historyLinkFor = useCallback((selection = {}) => historyLink(params, selection, CLICK_THROUGH_TABS), [params]);
 
   const context = useMemo(
-    () => ({ view, params, query, window: timeWindow, refreshKey, track, catalog, setWindow, setFilter, setRange, historyLinkFor }),
-    [view, params, query, timeWindow, refreshKey, track, catalog, setWindow, setFilter, setRange, historyLinkFor]
+    () => ({ view, params, query, window: timeWindow, refreshKey, refresh, track, catalog, setWindow, setFilter, setRange, historyLinkFor }),
+    [view, params, query, timeWindow, refreshKey, refresh, track, catalog, setWindow, setFilter, setRange, historyLinkFor]
   );
 
   const mock = analyticsMockScenario();

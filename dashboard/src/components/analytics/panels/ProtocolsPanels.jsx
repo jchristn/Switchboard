@@ -17,6 +17,8 @@ import {
   useGroupLabel,
   useWindowText,
 } from './chartPanelKit';
+import { OriginProtocolMixPanel, ProtocolDowngradesPanel } from './OriginProtocolPanels';
+import { WebSocketDurationPanel, WebSocketTunnelsPanel } from './WebSocketPanels';
 
 /** The AN-02 request: requests and connections per bucket, one group per protocol (all eight fit in `top`). */
 export function protocolRequest(params) {
@@ -69,6 +71,10 @@ export default function ProtocolsPanels() {
   return (
     <div className="sb-an-grid">
       <RequestsByProtocol />
+      <OriginProtocolMixPanel />
+      <ProtocolDowngradesPanel />
+      <WebSocketTunnelsPanel />
+      <WebSocketDurationPanel />
     </div>
   );
 }

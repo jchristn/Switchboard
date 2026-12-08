@@ -32,6 +32,11 @@ namespace Switchboard.Core.Analytics
         public const int MaxLiveConnections = 500;
 
         /// <summary>
+        /// Minutes of gauge samples read back for the other instances' state and open connections.
+        /// </summary>
+        public const int OtherInstanceSampleMinutes = 3;
+
+        /// <summary>
         /// This instance's HTTP listeners; null for none.
         /// </summary>
         public Func<IReadOnlyList<GatewayListener>>? HttpListeners { get; set; } = null;
@@ -55,6 +60,18 @@ namespace Switchboard.Core.Analytics
         /// This instance's readiness; null reports <c>Ready</c>.
         /// </summary>
         public InstanceReadiness? Readiness { get; set; } = null;
+
+        #endregion
+
+        #region Private-Members
+
+        private static readonly IReadOnlyList<string> _OtherInstanceGauges = new List<string>
+        {
+            AnalyticsGaugeNames.InstanceReady,
+            AnalyticsGaugeNames.InstanceDrained,
+            AnalyticsGaugeNames.InstanceShuttingDown,
+            AnalyticsGaugeNames.ConnectionsOpen
+        };
 
         #endregion
 
@@ -219,8 +236,8 @@ namespace Switchboard.Core.Analytics
             return Math.Max(open, cell.PeakLastHour);
         }
 
-        // The other instances: liveness from their last flush, the request rate from their latest complete minute.
-        // State and open connections come from gauge samples (F3) and are null until the sampler is wired.
+        // The other instances: liveness from their last flush, the request rate from their latest complete minute, and
+        // state and open connections from their newest gauge samples (null when they sampled nothing lately).
         private async Task FillOtherInstancesAsync(AnalyticsLiveResponse response, DateTime now, CancellationToken token)
         {
             List<AnalyticsInstanceInfo> known = await _Reader.ReadInstancesAsync(token).ConfigureAwait(false);
@@ -253,20 +270,69 @@ namespace Switchboard.Core.Analytics
                 counts[bucket.InstanceId] = current + sum;
             }
 
+            AnalyticsBucketQuery sampleQuery = new AnalyticsBucketQuery
+            {
+                BucketMinutes = 1,
+                FromUtc = AnalyticsTiers.Floor(now, 1).AddMinutes(-OtherInstanceSampleMinutes),
+                ToUtc = AnalyticsTiers.Floor(now, 1).AddMinutes(1),
+                Instances = others.Select(i => i.InstanceId).ToList()
+            };
+            List<AnalyticsGaugeSample> samples = await _Reader.ReadGaugeSamplesAsync(sampleQuery, _OtherInstanceGauges, token).ConfigureAwait(false);
+
             foreach (AnalyticsInstanceInfo info in others)
             {
                 bool alive = info.IsAlive(now);
                 counts.TryGetValue(info.InstanceId, out long count);
+                List<AnalyticsGaugeSample> own = samples.Where(x => String.Equals(x.InstanceId, info.InstanceId, StringComparison.Ordinal)).ToList();
                 response.OtherInstances.Add(new AnalyticsLiveInstance
                 {
                     InstanceId = info.InstanceId,
                     IsAlive = alive,
                     LastSampleUtc = info.LastFlushUtc,
-                    State = null,
+                    State = alive ? StateFromSamples(own) : null,
                     RequestsPerSecond = alive ? Round(count / 60.0) : (double?)null,
-                    OpenConnections = null
+                    OpenConnections = alive ? OpenFromSamples(own) : null
                 });
             }
+        }
+
+        /// <summary>
+        /// An instance's state from the newest bucket of its <c>Instance*</c> gauge samples: shutting down, drained, ready,
+        /// or starting (sampled, but none of the three). Null without a sample.
+        /// </summary>
+        /// <param name="samples">The instance's samples of the state and connection gauges.</param>
+        /// <returns>State, or null.</returns>
+        internal static InstanceStateEnum? StateFromSamples(IReadOnlyList<AnalyticsGaugeSample> samples)
+        {
+            List<AnalyticsGaugeSample> state = Newest(samples.Where(x => x.Gauge == AnalyticsGaugeNames.InstanceReady
+                || x.Gauge == AnalyticsGaugeNames.InstanceDrained
+                || x.Gauge == AnalyticsGaugeNames.InstanceShuttingDown));
+            if (state.Count == 0) return null;
+            if (state.Any(x => x.Gauge == AnalyticsGaugeNames.InstanceShuttingDown && x.Last >= 1)) return InstanceStateEnum.ShuttingDown;
+            if (state.Any(x => x.Gauge == AnalyticsGaugeNames.InstanceDrained && x.Last >= 1)) return InstanceStateEnum.Drained;
+            if (state.Any(x => x.Gauge == AnalyticsGaugeNames.InstanceReady && x.Last >= 1)) return InstanceStateEnum.Ready;
+            return InstanceStateEnum.Starting;
+        }
+
+        /// <summary>
+        /// An instance's open client connections from the newest bucket of its <c>ConnectionsOpen</c> samples, summed over
+        /// its listeners and protocols. Null without a sample.
+        /// </summary>
+        /// <param name="samples">The instance's samples of the state and connection gauges.</param>
+        /// <returns>Open connections, or null.</returns>
+        internal static long? OpenFromSamples(IReadOnlyList<AnalyticsGaugeSample> samples)
+        {
+            List<AnalyticsGaugeSample> open = Newest(samples.Where(x => x.Gauge == AnalyticsGaugeNames.ConnectionsOpen));
+            if (open.Count == 0) return null;
+            return (long)Math.Round(open.Sum(x => x.Last));
+        }
+
+        private static List<AnalyticsGaugeSample> Newest(IEnumerable<AnalyticsGaugeSample> samples)
+        {
+            List<AnalyticsGaugeSample> list = samples.Where(x => x.Count > 0).ToList();
+            if (list.Count == 0) return list;
+            DateTime newest = list.Max(x => x.BucketStartUtc);
+            return list.Where(x => x.BucketStartUtc == newest).ToList();
         }
 
         #endregion

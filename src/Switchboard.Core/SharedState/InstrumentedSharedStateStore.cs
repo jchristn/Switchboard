@@ -6,13 +6,16 @@ namespace Switchboard.Core.SharedState
     using System.Diagnostics;
     using System.Threading;
     using System.Threading.Tasks;
+    using Switchboard.Core.Analytics;
     using Switchboard.Core.Telemetry;
 
     /// <summary>
     /// Wraps a shared state store with telemetry: every operation gets a span named <c>{store} sharedstate.{operation}</c>,
     /// a count in <c>switchboard_shared_state_operations_total</c> by operation and outcome, and a latency sample in
     /// <c>switchboard_shared_state_operation_duration_seconds</c>. Behavior, results, and exceptions are the inner
-    /// store's. Thread-safe when the inner store is.
+    /// store's. With <see cref="Analytics"/> set, every operation is also counted in the analytics counters
+    /// <c>SharedStoreOperations</c>, <c>SharedStoreFailures</c>, and <c>SharedStoreMicroseconds</c>. Thread-safe when the
+    /// inner store is.
     /// </summary>
     public sealed class InstrumentedSharedStateStore : ISharedStateStore
     {
@@ -32,9 +35,18 @@ namespace Switchboard.Core.SharedState
         /// </summary>
         public ISharedStateStore Inner => _Inner;
 
+        /// <summary>
+        /// Analytics recorder that counts the operations; null counts nothing.
+        /// </summary>
+        public AnalyticsRecorder? Analytics { get; set; } = null;
+
         #endregion
 
         #region Private-Members
+
+        private static readonly AnalyticsCounterKey _OperationsKey = new AnalyticsCounterKey(AnalyticsCounterNames.SharedStoreOperations, null, null, null, null);
+        private static readonly AnalyticsCounterKey _FailuresKey = new AnalyticsCounterKey(AnalyticsCounterNames.SharedStoreFailures, null, null, null, null);
+        private static readonly AnalyticsCounterKey _MicrosecondsKey = new AnalyticsCounterKey(AnalyticsCounterNames.SharedStoreMicroseconds, null, null, null, null);
 
         private readonly ISharedStateStore _Inner;
 
@@ -179,8 +191,13 @@ namespace Switchboard.Core.SharedState
 
         private void End(Activity? activity, string operation, string outcome, long start, string? error)
         {
-            double seconds = Stopwatch.GetElapsedTime(start).TotalSeconds;
-            SharedStateTelemetry.EndOperation(activity, Name, operation, outcome, seconds, error);
+            TimeSpan elapsed = Stopwatch.GetElapsedTime(start);
+            SharedStateTelemetry.EndOperation(activity, Name, operation, outcome, elapsed.TotalSeconds, error);
+            AnalyticsRecorder? recorder = Analytics;
+            if (recorder == null) return;
+            recorder.AddCounter(_OperationsKey);
+            recorder.AddCounter(_MicrosecondsKey, elapsed.Ticks / TimeSpan.TicksPerMicrosecond);
+            if (outcome == SharedStateTelemetry.OperationOutcome.Failure) recorder.AddCounter(_FailuresKey);
         }
 
         private static string OutcomeOf(Exception e)

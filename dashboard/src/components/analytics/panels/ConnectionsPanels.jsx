@@ -14,6 +14,7 @@ import { useAnalyticsFormat } from '../../../hooks/useAnalyticsFormat';
 import { useFormatters } from '../../../hooks/useFormatters';
 import { PROTOCOLS, TCP_PROTOCOLS } from '../../../utils/analytics';
 import ConcurrencyPanel from './ConcurrencyPanel';
+import CapacityPanel from './CapacityPanel';
 import {
   gaugeSeriesOf,
   listenerSelection,
@@ -241,6 +242,9 @@ export default function ConnectionsPanels() {
       </div>
       <ConcurrencyPanel scope="all" />
       <ChurnPanel />
+      <div className="sb-an-conn-grid__wide">
+        <CapacityPanel />
+      </div>
     </div>
   );
 }

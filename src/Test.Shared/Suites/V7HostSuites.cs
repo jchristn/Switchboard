@@ -306,6 +306,10 @@ namespace Test.Shared
                         V6Response r = await V6IntKit.GetHostAsync(h, ClientHost, "/api/users").ConfigureAwait(false);
                         Check.Equal(200, r.Status, "status " + r);
                         Check.Equal("sni=origin.test;host=" + ClientHost, r.Body, "sni and host");
+                        Switchboard.Core.Analytics.AnalyticsRollupSet set = h.Daemon!.AnalyticsRecorder.Drain();
+                        Switchboard.Core.Analytics.AnalyticsCounterKey fallbacks = new Switchboard.Core.Analytics.AnalyticsCounterKey(
+                            Switchboard.Core.Analytics.AnalyticsCounterNames.ProtocolFallbacks, null, null, null, "tlsorigin");
+                        Check.True(set.Counters.TryGetValue(fallbacks, out long counted) && counted >= 1, "counted as a protocol fallback (analytics)");
                     },
                     connection: c => { c.Protocol = OriginProtocolEnum.Http2; c.ProtocolFallback = true; }),
                 ProtocolCase(s, "Http3PreserveHostOtherName", "PreserveHost to an Http3 origin (no fallback) with a client Host that names another server: sent as HTTP/2 over the origin's own TLS name, counted as a downgrade",
