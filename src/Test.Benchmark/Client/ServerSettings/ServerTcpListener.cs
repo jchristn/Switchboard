@@ -20,5 +20,10 @@ namespace Test.Benchmark.Client.ServerSettings
         /// Port.
         /// </summary>
         public int Port { get; set; } = 0;
+
+        /// <summary>
+        /// Read the server name from a TLS ClientHello (shipped default true).
+        /// </summary>
+        public bool CaptureSni { get; set; } = true;
     }
 }

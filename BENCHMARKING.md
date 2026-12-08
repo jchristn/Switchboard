@@ -114,6 +114,11 @@ trusts a checksum from the stub or the proxy.
 - The harness, the stubs, and Switchboard share the machine. The direct arm carries the same harness and stub
   cost, so the arm difference is the proxy's; absolute numbers are this machine's.
 - Latency regressions are compared only between reports with the same machine fingerprint.
+- The machine must stay awake. Every command holds an idle-sleep assertion for its lifetime (`caffeinate -i -s` on
+  macOS, `SetThreadExecutionState` on Windows) and watches for a sleep (wall clock more than 1 s past the monotonic
+  clock) or a freeze (its watch thread idle more than 3 s). A report spanning either is incomplete (exit 3) and names
+  the window. Round 2's failed open loop at 5,000/s was a sleep, not a regression
+  ([`benchmarks/RESULTS.md`](benchmarks/RESULTS.md)).
 
 ## Hypotheses
 
@@ -220,6 +225,22 @@ order, since the difference sits close to run-to-run noise on a shared machine; 
 Status: the arms work (smoke runs of 2 s per arm on 2026-12-08); the measured round is not recorded yet and goes
 into [`benchmarks/RESULTS.md`](benchmarks/RESULTS.md) and [`ANALYTICS.md`](ANALYTICS.md#overhead) when it is.
 
+## TCP SNI capture cost
+
+`Listeners.Tcp[].CaptureSni` (default true) shows the first client reads of every relayed connection to the TLS
+ClientHello parser. Its cost is measured with the `--capture-sni` option (default true; `false` is the reference):
+
+```bash
+$BENCH load --protocol tcp --label sni-on --capture-sni true --modes closed --concurrency 64 --direct false --proxy-v2 false
+$BENCH load --protocol tcp --label sni-off --capture-sni false --modes closed --concurrency 64 --direct false --proxy-v2 false
+$BENCH connect --protocol tcp --label sni-on --capture-sni true --direct false --proxy-v2 false --hold 0
+$BENCH connect --protocol tcp --label sni-off --capture-sni false --direct false --proxy-v2 false --hold 0
+```
+
+Measured on 2026-12-08 (`af9c5da`, on, off, off, on): no measurable cost. Closed loop at 64 connections averaged
+56,299 round trips/s with capture on and 55,934 off (p99 1.31 and 1.32 ms); first round trip p50 0.246 ms on and
+0.274 ms off, within run-to-run noise. Details in [`benchmarks/RESULTS.md`](benchmarks/RESULTS.md).
+
 ## Product hooks (Phase 0)
 
 None were needed for HTTP. The stubs identify themselves in response headers, so the harness never relies on
@@ -265,6 +286,7 @@ HTTP:
 - [x] Analytics on and off arm (`--analytics`, `run-analytics-overhead.sh` and `.bat`)
 - [ ] Analytics overhead round recorded against the budget
 - [ ] Server-side stage attribution
+- [x] Sleep guard: idle-sleep assertion while the harness runs; runs spanning a sleep or freeze reported incomplete
 
 TCP (`--protocol tcp` on `routing`, `load`, `connect`, and `failover`, plus the `drain` command):
 
@@ -282,6 +304,7 @@ TCP (`--protocol tcp` on `routing`, `load`, `connect`, and `failover`, plus the 
       undrain
 - [x] TCP routing correctness: each TCP listener reaches only its own origins, in the CI gate (its own baseline)
 - [ ] TCP round recorded in `benchmarks/RESULTS.md`
+- [x] SNI capture cost (`--capture-sni`), recorded in `benchmarks/RESULTS.md`
 
 ## Where the implementation departs from this plan
 

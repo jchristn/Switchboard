@@ -82,6 +82,11 @@ namespace Test.Benchmark.Sut
         /// </summary>
         public int TcpDrainTimeoutMs { get; set; } = 5000;
 
+        /// <summary>
+        /// TCP listener <c>CaptureSni</c> (read the server name from a TLS ClientHello). Default true, the shipped default.
+        /// </summary>
+        public bool CaptureSni { get; set; } = true;
+
         #endregion
 
         #region Public-Methods
@@ -114,6 +119,7 @@ namespace Test.Benchmark.Sut
             options.StartupTimeoutSeconds = a.GetInt("startup-timeout", options.StartupTimeoutSeconds, 5, 600);
             options.TcpListeners = a.GetInt("tcp-listeners", options.TcpListeners, 0, 8);
             options.TcpDrainTimeoutMs = a.GetInt("tcp-drain-timeout", options.TcpDrainTimeoutMs, 0, 3600000);
+            options.CaptureSni = a.GetBool("capture-sni", options.CaptureSni);
             return options;
         }
 

@@ -156,6 +156,61 @@ connections, 4 errors of 381,073, recovery 1,931 ms; no connection reached the s
 connections stayed until the drain timeout (closed at 5,077 ms against `DrainTimeoutMs` 5000), 0 of 242 new
 connections reached the drained origin, undrain recovery 29 ms.
 
+## Round 2 open-loop failure at 5,000/s (`round2-d7050f2`): the machine slept
+
+In round 2 (`d7050f2`, analytics merged) the HTTP open loop at 5,000/s failed in both passes while 1,000/s and
+10,000/s were clean: 3,238 req/s, p99 3,724 ms, 13,768 errors (9,341 `502`, 4,427 over the in-flight cap) with
+shipped settings; 1,983 req/s, p99 13,309 ms, 7,928 errors in the `-keepalive` pass. Nothing in Switchboard caused
+it. The laptop was on battery with a 1 minute idle sleep timer, and `pmset -g log` shows `Entering Sleep state due
+to 'Idle Sleep'` at 14:50:13 and 14:53:57 UTC, inside the 5,000/s window of each pass (both started about 60 s into
+their run, which is why the offset matched). While the machine sleeps nothing runs; at wake every in-flight health
+check has timed out, so every origin goes unhealthy at once and requests get `502` ("after 0 origin attempts")
+until the checks pass again, while the open loop's backlog hits `--max-outstanding`.
+
+Evidence from a reproduction on 2026-12-08 (`stall-r1`, before the fix): request history recorded no request
+between 15:09:21 and 15:12:32 and between 15:13:18 and 15:14:17 UTC, yet the requests on either side of each gap
+took at most 6 ms (`Stopwatch` does not advance during sleep on macOS); an independent shell sampler stopped for the
+same 59 s; `pmset -g log` has `Sleep` at 15:09:20 and 15:13:17 (`Maintenance Sleep`) and wake at 15:12:32 and
+15:14:17. At 15:14:19 to 15:14:21 the server logged every origin unhealthy (`Timeout`) and the `502`s followed. With
+the machine awake the same build ran open 5,000/s with p99 0.766 ms and 0 errors (`stall-repro`).
+
+Fix (harness): every command now holds an idle-sleep assertion while it runs (`caffeinate -i -s -w` on macOS,
+`SetThreadExecutionState` on Windows) and watches for sleeps and freezes; a report that spans one is marked
+incomplete (exit 3) with the window in UTC, instead of reading as a latency regression. A 5 s `SIGSTOP` of the harness
+was reported as `freeze of 4.9 s` and exit 3.
+
+Reruns after the fix (`b1stall-a`, `b1stall-b`, each with its `-keepalive` pass, product `af9c5da`):
+
+| Report | Open 1,000/s p99 | Open 5,000/s p99 | Open 10,000/s p99 | Errors |
+|---|---:|---:|---:|---:|
+| `b1stall-a` | 0.374 ms | 0.796 ms | 1.240 ms | 0 |
+| `b1stall-a-keepalive` | 0.341 ms | 0.814 ms | 1.248 ms | 0 |
+| `b1stall-b` | 0.297 ms | 0.841 ms | 3,554.541 ms (3,968 req/s) | 50,946 at 10,000/s |
+| `b1stall-b-keepalive` | 0.412 ms | 0.818 ms | 1.359 ms | 0 |
+
+Open 5,000/s is clean in all four (p99 0.80 to 0.84 ms, 0 errors; round 1 had 0.825 ms). One level of `b1stall-b`
+failed with no sleep or freeze detected and no sleep in `pmset -g log`: open 10,000/s at about 15:27:45 UTC, 32,411
+`502` and 18,535 over the in-flight cap, max 3.9 s, the same shape as the sleeps (every origin unhealthy at once).
+It did not come back in eight more runs of the switchboard arm (three full sequences, four of closed 64 then open
+10,000/s, one of open 10,000/s for 120 s, all 0 errors, a liveness probe every 100 ms never slower than 200 ms), so
+its cause is open. The bench origins check health every 1,000 ms with a 1,000 ms timeout and `UnhealthyThreshold`
+2, so any stall of about 2 s on the gateway or in the harness process (which hosts the stub origins) marks every
+origin unhealthy and turns into seconds of `502`.
+
+## TCP SNI capture cost (`Listeners.Tcp[].CaptureSni`)
+
+Product `af9c5da`, 2026-12-08, `--protocol tcp --direct false --proxy-v2 false`, run once each in the order on,
+off, off, on (`--capture-sni`). The clients send plain bytes, so every connection pays the capture's look at its
+first read and finds no ClientHello, the common case for RESP and MCP over TCP.
+
+| `CaptureSni` | Closed 64 round trips/s | Closed 64 p99 | First round trip p50 | First round trip p99 | New conn/s |
+|---|---:|---:|---:|---:|---:|
+| true | 55,794 / 56,803 | 1.323 / 1.302 ms | 0.242 / 0.250 ms | 0.385 / 0.419 ms | 8,568 / 8,280 |
+| false | 56,284 / 55,584 | 1.313 / 1.327 ms | 0.259 / 0.288 ms | 0.444 / 0.378 ms | 8,336 / 8,210 |
+
+No measurable cost: the means differ by under 1% (56,299 against 55,934 round trips/s, capture on faster) and the
+first round trip by less than run-to-run noise. Keep the default on.
+
 ## Defects found by the benchmarks
 
 | Finding | Status |
@@ -164,6 +219,7 @@ connections reached the drained origin, undrain recovery 29 ms.
 | A passive ejection outlasts passing health checks after an origin recovers | Fixed in K1 (D25), measured in round 1 |
 | TCP `RoundRobin` sent every connection to the first origin (selection on a cloned endpoint) | Fixed in bfa02cd, `V7Int_Tcp` `RoundRobinSpread` |
 | A path no endpoint serves gets `400 No matching API endpoint found` rather than `404` | Open, `IMPROVEMENTS.md` 4 |
+| Round 2 open loop at 5,000/s failed (`502`s, p99 3.7 s) | Not a product defect: the machine slept mid-level. The harness now keeps the machine awake and marks a run spanning a sleep incomplete |
 
 Harness defects found and fixed during round 0: the stub parsed payload seeds above 2^63 as 0 (half the
 download checksums failed in both arms; the direct arm caught it); the open-loop scheduler first used
@@ -175,6 +231,9 @@ download checksums failed in both arms; the direct arm caught it); the open-loop
   is 30 s). This is a property of the client host, triggered by the product default above.
 - Direct-arm throughput (about 147,000 req/s) is the ceiling of the harness and the Kestrel stubs on this machine,
   not a property of Switchboard.
+- The machine is a laptop whose idle sleep timer is 1 minute on battery. A run started from a session nobody is
+  typing into sleeps unless something holds an assertion; the harness now holds one (`caffeinate`) for its own
+  lifetime. Closing the lid on battery still sleeps it.
 
 ## Known weaknesses of the suite
 
