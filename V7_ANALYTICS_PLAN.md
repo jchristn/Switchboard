@@ -82,6 +82,7 @@ Version numbers are not changed by any item here.
 | AD16 | Wave C scope for v7.0: the twelve breakdown surfaces are built (AN-43, AN-46, AN-47, AN-48, AN-49, AN-50, AN-51, AN-52, AN-53, AN-54, AN-58, AN-59). Deferred past v7.0: AN-55 attention items, AN-57 period comparison, AN-60 service level objectives, AN-56 analytics in the SDK, AN-61 MCP tool, AN-62 capacity projections, AN-63 client geography. | 2026-12-07 |
 | AD17 | AQ6: SNI capture on TCP listeners (F11.7) is in v7.0, on by default (`CaptureSni` true), and can be turned off per TCP listener. | 2026-12-07 |
 | AD18 | Contract additions accepted (`ANALYTICS.md`): HTTP status code in the series key, response source `NoOrigin`, named event counters read with `metric=counter`, slow TCP connections judged by time to origin connected, settings `Analytics.InstanceId`, `RecorderStripes`, `LargeBodyThresholdBytes`, `ManagementHistory.CaptureWriteRequestBodies`, `MaxRequestBodySize`, `/management-history/stats` and `/timeseries`, SNI peek bounded at 16389 bytes or 250 ms. New top-level settings sections use `Enable` (as `RequestHistory.Enable`, `Telemetry.Enable`, `Acme.Enable`); policy objects keep `Enabled` (as `HistoryPolicy`). | 2026-12-07 |
+| AD19 | Client-side connection setup (`clientTls`, `clientFirstRequest`) is deferred past v7.0: Watson 8.0.1 gives no accept or handshake timestamps and .NET 10 has no TLS metric. The chart says it is not measured. Origin-side setup (pool wait with handler queue time, DNS, connect, TLS) and time to first byte are complete. The Watson change that would enable it is in the F1 log. | 2026-12-07 |
 | AD9 | AQ5: retention defaults follow PepperX: 1-minute buckets for 26 hours, 15-minute for 8 days, 60-minute for 35 days, 360-minute for 90 days. | 2026-12-07 |
 | AD4 | The scope is every gateway listener (HTTP and TCP; management traffic per AD7), every client protocol, every endpoint and TCP endpoint, and every origin, on every Switchboard instance sharing the database. | 2026-12-07 |
 
@@ -200,7 +201,7 @@ Modeled on PepperX `AnalyticsRecorder`, `AnalyticsStripe`, `AnalyticsSeriesHandl
 - [x] F1.2 The latency histogram: log-linear over microseconds, 16 sub-buckets per power of two, capped near 38
       hours, exact sum and maximum, mergeable by adding buckets (percentiles within 3.2%). Size histograms in
       power-of-two buckets from 0 to 2^40 bytes.
-- [ ] F1.6 Connection setup record points: the listener's accept and TLS handshake, the first request on a new
+- [x] F1.6 Connection setup record points: the listener's accept and TLS handshake, the first request on a new
       connection, and the origin `ConnectCallback` (DNS, TCP connect, TLS) and pool wait, as in
       [Timings per protocol](#timings-per-protocol). A setup histogram is updated only when a connection opens.
 - [x] F1.3 Record points in the gateway (HTTP, including Switchboard-generated responses with their reason), the
@@ -211,6 +212,8 @@ Modeled on PepperX `AnalyticsRecorder`, `AnalyticsStripe`, `AnalyticsSeriesHandl
       recording from many threads, zero allocation per record (BenchmarkDotNet or allocation counter).
 
 Log:
+
+- 2026-12-07: F1.6 origin side done (v7-an-setup-timing f10ee9a, merged 7d187c1). `originTls` timed on every HTTP/1.1 and HTTP/2 https origin (TLS made in the default pool's ConnectCallback); `originPoolWait` adds the handler queue time (`http.client.request.time_in_queue`, `OriginQueueTimeListener`). Client side deferred (AD19). The Watson change: take a Stopwatch timestamp after `AcceptTcpClientAsync` and after `AuthenticateAsServerAsync`; add `AcceptedTimestamp`, `TlsHandshakeCompletedTimestamp`, `TlsProtocol`, `CipherSuite`, and `RequestIndex` to `ConnectionMetadata`; optionally pass `ctx.Connection.Guid` to `ConnectionReceived`.
 
 - 2026-12-07: Done (v7-an-core, merged a76ffb5). Recorder, histograms and codec, record points for HTTP, cache, WebSocket, SSE, gRPC, TCP, origin and TCP setup timing; zero allocation and the Enable-off read tested. Gaps: `clientTls` and `clientFirstRequest` need an accept/handshake hook in Watson; origin TLS timed only on own-TLS clients; pool wait is the `MaxParallelRequests` wait; `PeakConcurrent` not yet; most catalog counters not yet wired; status code, host, and client sketches not yet stored.
 
@@ -658,7 +661,7 @@ Log:
 - [ ] AN-27 Listener detail Analytics tab (total 15).
 - [ ] AN-16 Gateway overhead (total 14).
 - [ ] AN-35 Instance comparison (total 14).
-- [ ] AN-65 Connection setup time (total 14).
+- [x] AN-65 Connection setup time (total 14).
 - [ ] AN-69 TCP Sessions tab (total 14).
 - [ ] AN-33 Slow requests (total 14).
 - [ ] AN-34 Affinity and sessions (total 14).
