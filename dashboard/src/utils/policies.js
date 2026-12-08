@@ -1069,6 +1069,7 @@ export function validateGlobalPolicies(settings, t) {
   });
   errors.push(...validateResponseCacheSettings(s.responseCache, t));
   errors.push(...validateAcmeSettings(s.acme, t));
+  errors.push(...validateAnalyticsSettings(s, t));
   return errors;
 }
 
@@ -1155,6 +1156,53 @@ export function validateResponseCacheSettings(value, t) {
   const rdTimeout = Number(rd.timeoutMs);
   if (rd.timeoutMs != null && rd.timeoutMs !== '' && (!Number.isInteger(rdTimeout) || rdTimeout < 100 || rdTimeout > 60000))
     errors.push(t('policies.v.range', { field: t('policies.settings.cacheRedisTimeoutMs'), min: 100, max: 60000 }));
+  return errors;
+}
+
+// The most ExcludePaths globs analytics keeps (AnalyticsSettings.ExcludePaths); the server drops the rest.
+export const ANALYTICS_MAX_EXCLUDE_PATHS = 64;
+
+// An analytics instance id: 1 to 64 letters, digits, '.', '-', '_', or ':' (AnalyticsSettings.IsValidInstanceId).
+export function isValidAnalyticsInstanceId(value) {
+  return /^[A-Za-z0-9._:-]{1,64}$/.test(String(value ?? ''));
+}
+
+// Analytics and TCP session history settings (ANALYTICS.md, Settings). The server clamps the numbers and drops an
+// invalid instance id (falling back to the machine name and management port); this catches what it would change.
+export function validateAnalyticsSettings(settings, t) {
+  const errors = [];
+  const s = isPlainObject(settings) ? settings : {};
+  const a = isPlainObject(s.analytics) ? s.analytics : null;
+  const checkRanges = (value, ranges) =>
+    ranges.forEach(([key, label, min, max]) => {
+      const raw = value[key];
+      if (raw == null || raw === '') return;
+      const n = Number(raw);
+      if (!Number.isInteger(n) || n < min || n > max) errors.push(t('policies.v.range', { field: t(label), min, max }));
+    });
+  if (a) {
+    const id = a.instanceId == null ? '' : String(a.instanceId).trim();
+    if (id !== '' && !isValidAnalyticsInstanceId(id)) errors.push(t('policies.v.analyticsInstanceId', { value: id }));
+    checkRanges(a, [
+      ['flushIntervalSeconds', 'settings.fieldAnalyticsFlushInterval', 5, 60],
+      ['sampleIntervalSeconds', 'settings.fieldAnalyticsSampleInterval', 10, 3600],
+      ['minuteRetentionHours', 'settings.fieldAnalyticsMinuteRetention', 1, 168],
+      ['quarterHourRetentionDays', 'settings.fieldAnalyticsQuarterHourRetention', 1, 90],
+      ['hourRetentionDays', 'settings.fieldAnalyticsHourRetention', 1, 400],
+      ['sixHourRetentionDays', 'settings.fieldAnalyticsSixHourRetention', 1, 3650],
+      ['maxSeries', 'settings.fieldAnalyticsMaxSeries', 100, 100000],
+      ['recorderStripes', 'settings.fieldAnalyticsRecorderStripes', 0, 64],
+      ['slowRequestThresholdMs', 'settings.fieldAnalyticsSlowThreshold', 1, 600000],
+      ['slowRequestMaxPerMinute', 'settings.fieldAnalyticsSlowMaxPerMinute', 0, 10000],
+      ['slowRequestRetentionDays', 'settings.fieldAnalyticsSlowRetention', 1, 90],
+      ['largeBodyThresholdBytes', 'settings.fieldAnalyticsLargeBody', 1048576, 1099511627776],
+    ]);
+    const paths = arr(a.excludePaths);
+    if (paths.length > ANALYTICS_MAX_EXCLUDE_PATHS)
+      errors.push(t('policies.v.analyticsExcludePathsMax', { count: paths.length, max: ANALYTICS_MAX_EXCLUDE_PATHS }));
+  }
+  if (isPlainObject(s.tcpSessionHistory))
+    checkRanges(s.tcpSessionHistory, [['retentionDays', 'settings.fieldTcpSessionHistRetentionDays', 0, 3650]]);
   return errors;
 }
 
