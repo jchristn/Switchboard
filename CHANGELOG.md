@@ -573,6 +573,24 @@ limits); the new count fields are additions, and a client that reads only the li
   TCP Sessions also reads `outcome` and `closeReason` (comma-separated) from the address.
 - The `tcpOriginConnect` latency kind takes the `listener` and `protocol` filters in the dashboard, as the
   server already did.
+- **Live view**: live now (requests per second over the last 10 seconds, requests in flight, and open connections
+  per listener and protocol, WebSocket tunnels, SSE streams, and the other instances with their state), reloaded
+  every 5 seconds while the tab is visible (with a pause, or the toolbar's auto refresh), drawn from the readings
+  collected since the view opened; and a drain monitor (this instance's drain and every draining origin with
+  requests in flight, TCP connections left, and a countdown to when its affinity pins are released).
+- **Instances view**: readiness and uptime of every instance sharing the database, instance comparison (requests,
+  error rate, latency at the toolbar percentile, bytes out, open connections, CPU, or memory per instance, and
+  each instance's totals, a click filtering every chart to it), process resources per instance (CPU, working set,
+  GC heap, pauses, and collections, thread pool queue and threads, handles), and the shared state store (up per
+  instance, calls, failures, average call time, and rate limit fallbacks).
+- **Security view**: days to expiry of each certificate, now and over the window, and automatic TLS renewals and
+  failures with the names certified, left off past 100, and not certifiable.
+- **Protocols view** also shows the origin protocol mix, HTTP/3 downgrades and protocol fallbacks over time or
+  by origin, WebSocket tunnels (open, opened, and bytes each way), and WebSocket tunnel duration. The **TCP view**
+  adds TCP session duration and the **Connections view** capacity against limits (TCP listener `MaxConnections`,
+  origin `MaxParallelRequests`, and origin `Connection.MaxConnections`, now and at the window's peak). Durations
+  show a histogram or P50, P95, P99, P99.9, and average over time, led by the toolbar's percentile.
+- The error, latency, throughput, and concurrency charts can be split by instance.
 - **Origins view.** An origin health timeline (each origin's state per bucket from the state gauges, with marks
   where health checks failed), HTTP and TCP load by origin (share of requests or connections, requests in flight
   or connections open now, bytes, error rate, and the live state with when an ejection ends, with a note when one
@@ -684,6 +702,12 @@ them.
   at startup to existing databases. The live route's `PeakConnectionsLastHour` and `PeakLastHour` come from the
   same connection tracking.
 - `DELETE /analytics?confirm=true` also clears gauge samples and slow requests, and the sampler's open buckets.
+- New gauges `WebSocketTunnelsOpened`, `GcCollections` (both per sample interval), and `ThreadPoolThreads`, and a
+  new counter `SharedStoreMicroseconds` (time spent in shared state store calls). `ProtocolFallbacks` (an HTTP/2
+  or HTTP/3 request answered on a lower version), `SharedStoreOperations`, and `SharedStoreFailures`
+  are now counted.
+- `GET /analytics/live` fills `OtherInstances[].State` and `OpenConnections` from the other instances' samples of
+  the last 3 minutes (they were always null).
 - **Tests.** `V7Unit_AnalyticsGauges` and `V7Int_AnalyticsGauges` (both providers).
 
 #### Analytics API

@@ -31,7 +31,7 @@ import {
 export const PERCENTILE_LINES = ['p50', 'p95', 'p99', 'p999', 'avg'];
 
 /** Dimensions a request latency chart can split by. */
-export const LATENCY_SPLITS = ['none', 'listener', 'protocol', 'endpoint', 'origin'];
+export const LATENCY_SPLITS = ['none', 'listener', 'protocol', 'endpoint', 'origin', 'instance'];
 
 /**
  * A request latency series (`total` or `ttfb`) on HTTP protocols: every percentile line, or one group per value

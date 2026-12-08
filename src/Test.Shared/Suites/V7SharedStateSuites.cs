@@ -347,6 +347,7 @@ namespace Test.Shared
                         {
                             RateLimitDecision d = await limiter.TryAcquireAsync("ep", "c", policy);
                             Check.True(d.Allowed && d.Enforced, "local allows " + i);
+                            Check.True(d.StoreFallback, "decided without the store " + i);
                         }
                         RateLimitDecision over = await limiter.TryAcquireAsync("ep", "c", policy);
                         Check.False(over.Allowed, "local bucket enforces the limit");
@@ -363,6 +364,7 @@ namespace Test.Shared
                             RateLimitDecision d = await limiter.TryAcquireAsync("ep", "c", policy);
                             Check.True(d.Allowed, "allowed " + i);
                             Check.False(d.Enforced, "not enforced");
+                            Check.True(d.StoreFallback, "decided without the store");
                         }
                     }),
                     AsyncCase(s, "SkipStoreAfterFailure", "after a failure the store is skipped briefly, then tried again", async () =>

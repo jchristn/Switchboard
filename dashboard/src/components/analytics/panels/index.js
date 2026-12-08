@@ -10,6 +10,9 @@ import ErrorsPanels from './ErrorsPanels';
 import ThroughputPanels from './ThroughputPanels';
 import ConnectionsPanels from './ConnectionsPanels';
 import TcpPanels from './TcpPanels';
+import LivePanels from './LivePanels';
+import InstancesPanels from './InstancesPanels';
+import SecurityPanels from './SecurityPanels';
 import ResiliencePanels from './ResiliencePanels';
 import PoliciesPanels from './PoliciesPanels';
 import RejectionPanels from './RejectionPanels';
@@ -35,6 +38,9 @@ export const VIEW_PANELS = {
   throughput: ThroughputPanels,
   connections: ConnectionsPanels,
   tcp: TcpPanels,
+  live: LivePanels,
+  instances: InstancesPanels,
+  security: SecurityPanels,
   resilience: ResiliencePanels,
   policies: PoliciesPanels,
   origins: OriginsPanels,

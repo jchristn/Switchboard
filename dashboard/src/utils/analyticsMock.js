@@ -529,7 +529,7 @@ const COUNTER_RATE = {
   Ejections: 0.05, EarlyReturns: 0.02, BackoffDoublings: 0.01, HealthChecks: 24, HealthCheckFailures: 0.3,
   AffinityHits: 40, AffinityMisses: 5, AffinityCookiePins: 3, AffinityPinsMovedByDrain: 0.1,
   OriginConnectionsNew: 30, OriginConnectionsReused: 1400, Http3Downgrades: 0.2, ProtocolFallbacks: 0.1,
-  SharedStoreOperations: 220, SharedStoreFailures: 0.02, ResponsesCompressed: 300, CompressionBytesSaved: 4200000, RequestsDecompressed: 4,
+  SharedStoreOperations: 220, SharedStoreFailures: 0.02, SharedStoreMicroseconds: 92000, ResponsesCompressed: 300, CompressionBytesSaved: 4200000, RequestsDecompressed: 4,
   HistoryWritten: 160, HistorySampledOut: 1300, HistoryDisabled: 250, HistoryDropped: 0.1, ProxyV2HeaderBytes: 980, TcpFailovers: 0.2,
   TlsHandshakes: 45, TlsHandshakeFailures: 0.6, MutualTlsFailures: 0.05, DnsAddressesAdded: 0.02, DnsAddressesRemoved: 0.02,
   DnsResolutionFailures: 0.01, LargeRequestBodies: 0.3, LargeResponseBodies: 0.8, SseEventsRelayed: 600, AcmeRenewals: 0.0007, AcmeRenewalFailures: 0.0001,
@@ -559,6 +559,7 @@ const GAUGE_DEFINITIONS = [
   ['ConnectionsOpened', ['Listener', 'Protocol'], 'Instance', 'Delta', 'Count'],
   ['ConnectionsClosed', ['Listener', 'Protocol'], 'Instance', 'Delta', 'Count'],
   ['WebSocketTunnelsOpen', ['Listener', 'Endpoint'], 'Instance', 'Level', 'Count'],
+  ['WebSocketTunnelsOpened', ['Listener', 'Endpoint'], 'Instance', 'Delta', 'Count'],
   ['SseStreamsOpen', ['Listener', 'Endpoint'], 'Instance', 'Level', 'Count'],
   ['OriginHealthy', ['Origin'], 'Shared', 'Level', 'Boolean'],
   ['OriginUnhealthy', ['Origin'], 'Shared', 'Level', 'Boolean'],
@@ -579,6 +580,8 @@ const GAUGE_DEFINITIONS = [
   ['GcHeapBytes', [], 'Instance', 'Level', 'Bytes'],
   ['GcPauseMs', [], 'Instance', 'Delta', 'Ms'],
   ['ThreadPoolQueueLength', [], 'Instance', 'Level', 'Count'],
+  ['ThreadPoolThreads', [], 'Instance', 'Level', 'Count'],
+  ['GcCollections', [], 'Instance', 'Delta', 'Count'],
   ['ProcessHandles', [], 'Instance', 'Level', 'Count'],
   ['HistoryQueueDepth', [], 'Instance', 'Level', 'Count'],
 ].map(([Name, Dimensions, Scope, Kind, Unit]) => ({ Name, Dimensions, Scope, Kind, Unit }));
@@ -590,8 +593,8 @@ function gaugeAtoms(definition) {
   const instances = definition.Scope === 'Shared' ? [MOCK_INSTANCES[0]] : MOCK_INSTANCES;
   const dims = definition.Dimensions.map((dim) => dim.charAt(0).toLowerCase() + dim.slice(1));
   if (dims.includes('certificate')) return Object.keys(MOCK_CERTIFICATES).map((certificate) => ({ instance: instances[0], certificate, share: 1 }));
-  if (definition.Name === 'WebSocketTunnelsOpen' || definition.Name === 'SseStreamsOpen') {
-    const protocol = definition.Name === 'WebSocketTunnelsOpen' ? 'WebSocket' : 'Sse';
+  if (definition.Name.startsWith('WebSocketTunnels') || definition.Name === 'SseStreamsOpen') {
+    const protocol = definition.Name.startsWith('WebSocketTunnels') ? 'WebSocket' : 'Sse';
     return instances.map((instance) => ({ instance, listener: 'web-tls', endpoint: protocol === 'WebSocket' ? 'chat-ws' : 'events-stream', share: 1 }));
   }
   const atoms = new Map();
@@ -624,6 +627,8 @@ function gaugeReading(definition, atom, ms, now) {
       return Math.round(120 * atom.share * wave);
     case 'WebSocketTunnelsOpen':
       return Math.round(30 * wave);
+    case 'WebSocketTunnelsOpened':
+      return Math.round(9 * wave);
     case 'SseStreamsOpen':
       return Math.round(12 * wave);
     case 'OriginHealthy':
@@ -663,6 +668,10 @@ function gaugeReading(definition, atom, ms, now) {
       return Number((3 * wave).toFixed(1));
     case 'ThreadPoolQueueLength':
       return Math.round(2 * wave * noise(`${atom.instance}|${ms}|q`));
+    case 'ThreadPoolThreads':
+      return Math.round(18 + 6 * wave);
+    case 'GcCollections':
+      return Math.round(4 * wave);
     case 'ProcessHandles':
       return Math.round(820 + 40 * wave);
     case 'HistoryQueueDepth':

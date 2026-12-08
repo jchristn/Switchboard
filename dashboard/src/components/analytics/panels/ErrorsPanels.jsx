@@ -27,7 +27,7 @@ import {
 } from './chartPanelKit';
 
 /** Dimensions the error chart can split by. */
-export const ERROR_SPLITS = ['none', 'listener', 'endpoint', 'origin'];
+export const ERROR_SPLITS = ['none', 'listener', 'endpoint', 'origin', 'instance'];
 
 /** Sources Switchboard answers itself: every source but the origin's own response. */
 export const SWITCHBOARD_SOURCES = RESPONSE_SOURCES.filter((source) => source !== 'Origin');

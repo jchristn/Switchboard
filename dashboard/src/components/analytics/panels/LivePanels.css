@@ -1,0 +1,266 @@
+/* The Live, Instances, and Security views' panels and the wave B panels on other views (AN-24, AN-25, AN-32,
+   AN-35, AN-36, AN-37, AN-39, AN-40, AN-41, AN-42, AN-45). Theme tokens only. */
+
+.sb-an-live {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-4);
+  min-width: 0;
+}
+
+.sb-an-live__stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+  gap: var(--spacing-3);
+  margin: 0;
+}
+
+.sb-an-live__stat {
+  padding: var(--spacing-2) var(--spacing-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-alt);
+  min-width: 0;
+}
+
+/* The toolbar's percentile among the duration percentiles (AN-24, AN-45). */
+.sb-an-live__stat[data-active] {
+  border-color: var(--color-primary);
+  box-shadow: inset 0 0 0 1px var(--color-primary);
+}
+
+.sb-an-live__stat dt {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+.sb-an-live__stat dd {
+  margin: 0;
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.sb-an-live__waiting {
+  min-height: 6rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.sb-an-live__table,
+.sb-an-ops-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.sb-an-live__table th,
+.sb-an-live__table td,
+.sb-an-ops-table th,
+.sb-an-ops-table td {
+  padding: var(--spacing-2) var(--spacing-3);
+  border-bottom: 1px solid var(--color-border);
+  text-align: start;
+  vertical-align: top;
+}
+
+.sb-an-live__table th,
+.sb-an-ops-table th {
+  font-weight: 600;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.sb-an-live__caption {
+  caption-side: top;
+  text-align: start;
+  padding-bottom: var(--spacing-2);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.sb-an-table-scroll {
+  overflow-x: auto;
+  min-width: 0;
+}
+
+.sb-an-live__name {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-2);
+}
+
+.sb-an-live__mono {
+  font-family: var(--font-family-mono);
+  overflow-wrap: anywhere;
+}
+
+.sb-an-live__subtitle {
+  margin: 0 0 var(--spacing-2);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.sb-an-live__other-list,
+.sb-an-drain__origins {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sb-an-live__other {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-2) var(--spacing-3);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.sb-an-drain {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-4);
+  min-width: 0;
+}
+
+.sb-an-drain__instance,
+.sb-an-drain__origin {
+  padding: var(--spacing-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  min-width: 0;
+}
+
+.sb-an-drain__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-2) var(--spacing-3);
+}
+
+.sb-an-drain__since {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.sb-an-drain__values {
+  margin: var(--spacing-2) 0 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.sb-an-drain__none {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+/* Utilization bars (AN-36) and expiry bars (AN-39): the fill is the share of the limit, the tick the peak. */
+.sb-an-meter-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sb-an-meter__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--spacing-1) var(--spacing-3);
+  font-size: var(--font-size-sm);
+}
+
+.sb-an-meter__name {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sb-an-meter__value {
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.sb-an-meter__track {
+  position: relative;
+  height: 0.6rem;
+  margin-top: var(--spacing-1);
+  border-radius: 999px;
+  background: var(--color-surface-sunken);
+  overflow: hidden;
+}
+
+.sb-an-meter__fill {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  border-radius: 999px;
+  background: var(--color-chart-1);
+}
+
+.sb-an-meter__fill--warning {
+  background: var(--color-warning);
+}
+
+.sb-an-meter__fill--danger {
+  background: var(--color-danger);
+}
+
+.sb-an-meter__peak {
+  position: absolute;
+  inset-block: 0;
+  width: 2px;
+  background: var(--color-text);
+}
+
+.sb-an-ops-subgrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--spacing-4);
+  min-width: 0;
+}
+
+.sb-an-ops-subgrid > * {
+  min-width: 0;
+}
+
+@media (max-width: 900px) {
+  .sb-an-ops-subgrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.sb-an-ops-metric {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-2) var(--spacing-4);
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.sb-an-ops-metric strong {
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+}

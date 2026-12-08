@@ -3010,6 +3010,29 @@
                 + " counted in switchboard_origin_http3_downgrades_total, warned at most once an hour per origin");
         }
 
+        /// <summary>
+        /// Count a request the origin answered with a lower HTTP version than was asked for (the version policy let
+        /// ALPN or the handler fall back, for example HTTP/2 to HTTP/1.1 or HTTP/3 to HTTP/2).
+        /// </summary>
+        private void CountProtocolFallback(OriginServer origin, Version requested, Version negotiated)
+        {
+            if (!IsProtocolFallback(requested, negotiated)) return;
+            _Analytics?.AddCounter(new Switchboard.Core.Analytics.AnalyticsCounterKey(Switchboard.Core.Analytics.AnalyticsCounterNames.ProtocolFallbacks, null, null, null, OriginKey(origin)));
+        }
+
+        /// <summary>
+        /// Whether a response's HTTP version is lower than the version requested (a protocol fallback). HTTP/1.0 and
+        /// HTTP/1.1 count as the same version.
+        /// </summary>
+        /// <param name="requested">Version asked for; null is never a fallback.</param>
+        /// <param name="negotiated">Version of the response; null is never a fallback.</param>
+        /// <returns>True when the major version is lower.</returns>
+        internal static bool IsProtocolFallback(Version requested, Version negotiated)
+        {
+            if (requested == null || negotiated == null) return false;
+            return negotiated.Major < requested.Major;
+        }
+
         private void RecordProxyOutcome(OriginServer origin, string endpointId, string listenerId, int statusCode, bool hadResponse, double latencyMs, string protocol = "1.1")
         {
             bool failure = !hadResponse || statusCode >= 500;
@@ -3503,6 +3526,7 @@
                             }
                             lock (timerLock) headersArrived = true;
                             if (facts != null && !refreshOnly) NoteOriginResponse(facts, origin, resp, originSentTicks, poolWaitTicks);
+                            CountProtocolFallback(origin, requestVersion, resp.Version);
                         }
                         catch (Exception sendError) when (streamedBody == null || !streamedBody.Started)
                         {
