@@ -1,0 +1,398 @@
+#!/usr/bin/env node
+// Visual QA for the dashboard (DASHBOARD_STYLE_AND_USABILITY.md, Mandatory Visual QA).
+//
+//   npm run qa:visual                       # every page, 1280/768/390 px, light and dark
+//   npm run qa:visual -- --pages origins    # a subset (comma-separated page names)
+//   npm run qa:visual -- --themes dark      # one theme (light, dark)
+//
+// Builds the dashboard into qa/dist and serves it with `vite preview` on 127.0.0.1 (a production build is a
+// handful of files; the dev server's hundreds of module requests per page exhaust local ports over a full run),
+// serves the management API from mocked fixtures (no Switchboard
+// server needed), and drives Chromium through Playwright. Screenshots go to qa/<theme>-<width>-<page>.png and
+// a summary of automatic checks to qa/report.json. The qa/ folder is gitignored.
+//
+// Automatic checks per screenshot: no horizontal scrolling of the page body, the table toolbar above the
+// table, and no clipped text in buttons, badges, and the pager (scrollWidth larger than clientWidth).
+// Read the screenshots too: the checks catch overflow, not every layout problem.
+
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { build, preview } from 'vite';
+import { chromium } from '@playwright/test';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const OUT = join(ROOT, 'qa');
+const PORT = 5199;
+const API_ORIGIN = 'http://127.0.0.1:5199';
+const VIEWPORTS = [
+  { width: 1280, height: 800 },
+  { width: 768, height: 1024 },
+  { width: 390, height: 844 },
+];
+const THEMES = ['light', 'dark'];
+
+// ---------------------------------------------------------------------------------------------------------
+// Fixtures. The real API answers in PascalCase; the client camelCases every response, so camelCase here is
+// equivalent and easier to read.
+const now = Date.now();
+const iso = (msAgo) => new Date(now - msAgo).toISOString();
+
+const origins = Array.from({ length: 37 }, (_, i) => ({
+  guid: `00000000-0000-0000-0000-${String(i + 1).padStart(12, '0')}`,
+  identifier: `origin-${i + 1}`,
+  name: i % 5 === 0 ? `Primary backend pool member number ${i + 1}` : `Origin ${i + 1}`,
+  hostname: `10.0.${Math.floor(i / 10)}.${i + 10}`,
+  port: 8000 + i,
+  ssl: i % 3 === 0,
+  type: i % 7 === 0 ? 'Tcp' : 'Http',
+  healthFrom: i > 0 && i % 6 === 0 ? 'origin-1' : null,
+  maxParallelRequests: 10,
+  createdUtc: iso(i * 3600000),
+}));
+
+const originHealth = origins.map((o, i) => ({
+  guid: o.guid,
+  identifier: o.identifier,
+  isHealthy: i % 4 !== 1,
+  draining: i === 2,
+  healthFrom: o.healthFrom,
+  history: Array.from({ length: 10 }, (_, j) => ({ success: (i + j) % 5 !== 0, timestampUtc: iso(j * 10000) })),
+}));
+
+const endpoints = Array.from({ length: 12 }, (_, i) => ({
+  guid: `10000000-0000-0000-0000-${String(i + 1).padStart(12, '0')}`,
+  identifier: `api-${i + 1}`,
+  name: i === 0 ? 'Public storefront API with a long display name' : `API ${i + 1}`,
+  loadBalancingMode: i % 2 ? 'RoundRobin' : 'Weighted',
+  createdUtc: iso(i * 7200000),
+}));
+
+const routes = [
+  { id: 1, endpointIdentifier: 'api-1', httpMethod: 'GET', urlPattern: '/api/products/{id}', requiresAuthentication: false },
+  { id: 2, endpointIdentifier: 'api-1', httpMethod: 'POST', urlPattern: '/api/orders', requiresAuthentication: true },
+  { id: 3, endpointIdentifier: 'api-1', httpMethod: 'GET', urlPattern: '/static/{*rest}', requiresAuthentication: false },
+];
+
+const mappings = [
+  { id: 11, endpointIdentifier: 'api-1', originIdentifier: 'origin-1', weight: 100, priority: 0 },
+  { id: 12, endpointIdentifier: 'api-1', originIdentifier: 'origin-2', weight: 0, priority: 1, canaryHeader: 'x-canary', canaryValue: 'on' },
+];
+
+const rewrites = [
+  { id: 1, endpointIdentifier: 'api-1', httpMethod: 'GET', sourcePattern: '/v1/{*rest}', targetPattern: '/api/{rest}', sortOrder: 0, createdUtc: iso(86400000) },
+  { id: 2, endpointIdentifier: null, httpMethod: null, sourcePattern: '/legacy', targetPattern: '/', sortOrder: 10, createdUtc: iso(172800000) },
+];
+
+const users = [
+  { guid: 'u-1', username: 'admin', email: 'admin@switchboard', firstName: 'Ada', lastName: 'Admin', isAdmin: true, active: true, createdUtc: iso(9e8) },
+  { guid: 'u-2', username: 'operator-with-a-very-long-username', email: 'ops@example.com', isAdmin: false, active: false, createdUtc: iso(5e8) },
+];
+
+const credentials = [
+  { guid: 'c-1', name: 'CI deploy key', userGuid: 'u-1', bearerToken: '****************', active: true, isReadOnly: false, createdUtc: iso(4e8) },
+  { guid: 'c-2', name: 'Read-only dashboards', userGuid: 'u-2', bearerToken: '****************', active: true, isReadOnly: true, createdUtc: iso(3e8) },
+];
+
+const headers = ['X-Debug-Token', 'X-Internal-User'].map((h, i) => ({ id: i + 1, headerName: h, createdUtc: iso(i * 1e7) }));
+
+const listeners = [
+  { id: 'web', type: 'Http', address: '0.0.0.0', port: 8000, tls: false, bound: true, endpointCount: 12, inFlight: 3, source: 'SettingsFile' },
+  { id: 'web-tls', type: 'Http', address: '0.0.0.0', port: 8443, tls: true, bound: true, endpointCount: 4, inFlight: 0, source: 'SettingsFile' },
+  { id: 'redis', type: 'Tcp', address: '0.0.0.0', port: 6379, tls: false, bound: false, endpointCount: 0, inFlight: 0, source: 'SettingsFile' },
+];
+
+const history = Array.from({ length: 64 }, (_, i) => ({
+  requestId: `req-${i + 1}`,
+  timestampUtc: iso(i * 61000),
+  httpMethod: ['GET', 'POST', 'PUT', 'DELETE'][i % 4],
+  requestPath: i % 9 === 0 ? '/api/products/12345/reviews/with/a/long/path/segment' : `/api/products/${i}`,
+  queryString: i % 5 === 0 ? '?page=2' : '',
+  statusCode: [200, 201, 404, 503][i % 4],
+  durationMs: 12 + i * 7,
+  clientIp: `10.1.0.${i}`,
+  endpointIdentifier: 'api-1',
+  originIdentifier: 'origin-1',
+  listenerId: 'web',
+}));
+
+const settings = {
+  logging: { minimumSeverity: 1 },
+  database: { type: 'Sqlite', filename: 'switchboard.db' },
+  management: { hostname: '*', port: 9000, ssl: { enable: false, mutuallyAuthenticate: false } },
+  listeners: { http: [{ id: 'web', hostname: '*', port: 8000, ssl: { enable: false } }], tcp: [{ id: 'redis', ipAddress: '0.0.0.0', port: 6379 }] },
+  shutdown: { readinessGraceMs: 10000, drainTimeoutMs: 30000 },
+  requestHistory: { enable: true, retentionDays: 7 },
+  openApi: { enable: true },
+  telemetry: { enable: false, otlp: {} },
+  forwarding: { trustedProxies: [] },
+  cors: { enabled: false, allowedOrigins: [], allowedMethods: ['GET'], allowedHeaders: ['*'], exposedHeaders: [] },
+  errorResponses: [],
+  restartRequiredSettings: ['Management.Hostname', 'Management.Port', 'Listeners'],
+  runtimeEditableSettings: ['Forwarding', 'Cors', 'ErrorResponses', 'Shutdown'],
+};
+
+function enumeration(list, url) {
+  const q = url.searchParams;
+  const max = Math.min(1000, Number(q.get('maxResults') || 100));
+  const skip = Number(q.get('skip') || 0);
+  const search = (q.get('search') || '').toLowerCase();
+  const rows = search ? list.filter((r) => JSON.stringify(r).toLowerCase().includes(search)) : list;
+  const objects = rows.slice(skip, skip + max);
+  return {
+    success: true,
+    maxResults: max,
+    skip,
+    continuationToken: null,
+    endOfResults: skip + objects.length >= rows.length,
+    totalRecords: rows.length,
+    recordsRemaining: Math.max(0, rows.length - skip - objects.length),
+    totalMs: 1,
+    objects,
+  };
+}
+
+// state: 'populated' (default), 'empty' (every collection empty), 'error' (every collection 500).
+function api(path, url, state) {
+  const collections = {
+    '/origins': origins,
+    '/origins/health': originHealth,
+    '/endpoints': endpoints,
+    '/routes': routes,
+    '/mappings': mappings,
+    '/rewrites': rewrites,
+    '/users': users,
+    '/credentials': credentials,
+    '/headers': headers,
+    '/listeners': listeners,
+    '/history': history,
+  };
+  if (collections[path]) {
+    if (state === 'error') return { status: 500, body: { error: 'InternalError', message: 'Mocked failure for visual QA' } };
+    return { status: 200, body: enumeration(state === 'empty' ? [] : collections[path], url) };
+  }
+  switch (path) {
+    case '/health':
+      return { status: 200, body: { status: 'Healthy', version: '7.0.0', uptime: '1.02:03:04' } };
+    case '/me':
+      return { status: 200, body: { username: 'admin', email: 'admin@switchboard', isAdmin: true } };
+    case '/settings':
+      return { status: 200, body: settings };
+    case '/instance':
+      return { status: 200, body: { state: 'Ready', ready: true, drained: false, changedUtc: iso(3600000) } };
+    case '/history/stats':
+      return { status: 200, body: { totalRecords: history.length, successCount: 32, failureCount: 32 } };
+    case '/history/timeseries':
+      return { status: 200, body: { buckets: [] } };
+    case '/cache':
+      return { status: 200, body: { enabled: false, endpoints: [] } };
+    case '/acme':
+      return { status: 200, body: { enabled: false } };
+    case '/openapi.json':
+      return {
+        status: 200,
+        body: {
+          openapi: '3.0.1',
+          info: { title: 'Switchboard Management API', version: '7.0.0' },
+          paths: { '/_sb/v1.0/origins': { get: { tags: ['Origins'], summary: 'List origins', responses: { 200: { description: 'OK' } } } } },
+        },
+      };
+    default:
+      return { status: 404, body: { error: 'NotFound', message: `No mock for ${path}` } };
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Pages and interactions. Each step returns after the page settles.
+const settle = (page) => page.waitForTimeout(350);
+
+// Row menus close when anything scrolls, so bring the kebab into view before clicking it.
+async function openRowMenu(page) {
+  const kebab = page.getByRole('button', { name: /Actions for/ }).first();
+  await kebab.scrollIntoViewIfNeeded();
+  await settle(page);
+  await kebab.click();
+}
+
+const PAGES = [
+  { name: 'overview', path: '/dashboard' },
+  { name: 'origins', path: '/dashboard/origins', table: true },
+  {
+    name: 'origins-columns',
+    path: '/dashboard/origins',
+    act: async (page) => page.getByRole('button', { name: /Columns/ }).click(),
+  },
+  {
+    name: 'origins-row-menu',
+    path: '/dashboard/origins',
+    act: openRowMenu,
+  },
+  {
+    name: 'origins-delete-confirm',
+    path: '/dashboard/origins',
+    act: async (page) => {
+      await openRowMenu(page);
+      await page.getByRole('menuitem', { name: 'Delete' }).click();
+    },
+  },
+  {
+    name: 'origins-health-from-picker',
+    path: '/dashboard/origins',
+    act: async (page) => {
+      await page.getByText('Origin 2', { exact: true }).click();
+      const picker = page.getByRole('combobox', { name: 'Health from' });
+      await picker.scrollIntoViewIfNeeded();
+      await picker.click();
+    },
+  },
+  { name: 'origins-empty', path: '/dashboard/origins', state: 'empty' },
+  { name: 'origins-error', path: '/dashboard/origins', state: 'error' },
+  { name: 'endpoints', path: '/dashboard/endpoints', table: true },
+  {
+    name: 'endpoint-mappings',
+    path: '/dashboard/endpoints',
+    act: async (page) => {
+      await openRowMenu(page);
+      await page.getByRole('menuitem', { name: 'View', exact: true }).click();
+      await page.getByRole('radio', { name: /Origin Servers/ }).click();
+    },
+  },
+  { name: 'listeners', path: '/dashboard/listeners', table: true },
+  { name: 'rewrites', path: '/dashboard/rewrites', table: true },
+  { name: 'history', path: '/dashboard/history', table: true },
+  { name: 'users', path: '/dashboard/users', table: true },
+  { name: 'credentials', path: '/dashboard/credentials', table: true },
+  { name: 'blocked-headers', path: '/dashboard/blocked-headers', table: true },
+  { name: 'settings', path: '/dashboard/settings' },
+  {
+    name: 'settings-drain-confirm',
+    path: '/dashboard/settings',
+    act: async (page) => page.getByRole('button', { name: 'Drain instance' }).click(),
+  },
+  { name: 'api-explorer', path: '/dashboard/api-explorer' },
+];
+
+// Checks run in the page. Returns a list of problem strings.
+function inPageChecks(expectTable) {
+  const problems = [];
+  const doc = document.documentElement;
+  if (doc.scrollWidth > doc.clientWidth + 1) problems.push(`page scrolls horizontally (${doc.scrollWidth} > ${doc.clientWidth})`);
+  if (expectTable) {
+    const toolbar = document.querySelector('.sb-pagination');
+    const table = document.querySelector('.sb-dt');
+    if (!toolbar || !table) problems.push('table or table toolbar missing');
+    else if (!(toolbar.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING)) problems.push('pager is not above the table');
+    if (!document.querySelector('.sb-colsel__button')) problems.push('column selector missing');
+  }
+  const clipped = [];
+  for (const el of document.querySelectorAll('button, .sb-badge, .sb-pagination__showing, .sb-colsel__button')) {
+    const style = getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden') continue;
+    if (el.scrollWidth > el.clientWidth + 1 && style.overflow !== 'visible' && el.textContent.trim()) clipped.push(el.textContent.trim().slice(0, 40));
+  }
+  if (clipped.length) problems.push(`clipped text: ${[...new Set(clipped)].slice(0, 8).join(' | ')}`);
+  return problems;
+}
+
+// ---------------------------------------------------------------------------------------------------------
+async function main() {
+  const arg = (name) => {
+    const i = process.argv.indexOf(name);
+    return i > 0 ? new Set(process.argv[i + 1].split(',')) : null;
+  };
+  const only = arg('--pages');
+  const themes = arg('--themes');
+  mkdirSync(OUT, { recursive: true });
+
+  const outDir = join(OUT, 'dist');
+  await build({ root: ROOT, logLevel: 'error', build: { outDir, emptyOutDir: true, sourcemap: false } });
+  const server = await preview({
+    root: ROOT,
+    logLevel: 'error',
+    build: { outDir },
+    preview: { host: '127.0.0.1', port: PORT, strictPort: true },
+  });
+  const browser = await chromium.launch();
+  const report = [];
+  try {
+    for (const theme of THEMES.filter((th) => !themes || themes.has(th))) {
+      for (const viewport of VIEWPORTS) {
+        for (const def of PAGES) {
+          if (only && !only.has(def.name)) continue;
+          const context = await browser.newContext({ viewport, locale: 'en-US', reducedMotion: 'reduce' });
+          await context.addInitScript(
+            ({ origin, theme: th }) => {
+              // Also runs on Chromium's own error pages (a failed navigation), where storage is off limits.
+              if (!/^https?:$/.test(window.location.protocol)) return;
+              localStorage.setItem('switchboard_server_url', origin);
+              localStorage.setItem('switchboard_token', 'qa-token');
+              localStorage.setItem('switchboard_auth_method', 'token');
+              localStorage.setItem('switchboard_setup_completed', 'true');
+              localStorage.setItem('switchboard_tour_completed', 'true');
+              localStorage.setItem('switchboard_theme', th);
+              localStorage.setItem('i18nextLng', 'en');
+            },
+            { origin: API_ORIGIN, theme }
+          );
+          const page = await context.newPage();
+          page.setDefaultTimeout(8000);
+          const consoleErrors = [];
+          page.on('pageerror', (err) => consoleErrors.push(String(err)));
+          await page.route('**/_sb/v1.0/**', async (route) => {
+            const url = new URL(route.request().url());
+            const path = url.pathname.replace(/^\/_sb\/v1\.0/, '').replace(/\/enumerate$/, '');
+            const { status, body } = api(path, url, def.state);
+            await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+          });
+          const file = `${theme}-${viewport.width}-${def.name}.png`;
+          const entry = { page: def.name, theme, width: viewport.width, file, problems: [] };
+          try {
+            for (let attempt = 1; ; attempt++) {
+              try {
+                await page.goto(`http://127.0.0.1:${PORT}${def.path}`, { waitUntil: 'networkidle' });
+                break;
+              } catch (err) {
+                // ERR_ADDRESS_INVALID: no free local port right now; wait for TIME_WAIT sockets to clear.
+                if (attempt >= 6 || !/ERR_ADDRESS_INVALID/.test(String(err))) throw err;
+                await new Promise((r) => setTimeout(r, 5000 * attempt));
+              }
+            }
+            await settle(page);
+            if (def.act) {
+              // Menus close when the page re-renders under them (the origins health poll), so try twice.
+              try {
+                await def.act(page);
+              } catch {
+                await page.keyboard.press('Escape');
+                await page.reload({ waitUntil: 'networkidle' });
+                await settle(page);
+                await def.act(page);
+              }
+              await settle(page);
+            }
+            entry.problems = await page.evaluate(inPageChecks, Boolean(def.table));
+          } catch (err) {
+            entry.problems.push(`interaction failed: ${String(err.message || err).split('\n')[0]}`);
+          }
+          entry.problems.push(...consoleErrors.map((e) => `page error: ${e}`));
+          await page.screenshot({ path: join(OUT, file), fullPage: !def.act });
+          report.push(entry);
+          const flag = entry.problems.length ? `  ${entry.problems.join('; ')}` : '';
+          process.stdout.write(`${entry.problems.length ? 'WARN' : 'ok  '} ${file}${flag}\n`);
+          await context.close();
+        }
+      }
+    }
+  } finally {
+    await browser.close();
+    await server.httpServer.close();
+  }
+  writeFileSync(join(OUT, 'report.json'), JSON.stringify(report, null, 2) + '\n');
+  const warned = report.filter((r) => r.problems.length).length;
+  process.stdout.write(`\n${report.length} screenshots in qa/, ${warned} with findings (qa/report.json)\n`);
+}
+
+main().catch((err) => {
+  process.stderr.write(`${err.stack || err}\n`);
+  process.exit(1);
+});
