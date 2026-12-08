@@ -1,0 +1,256 @@
+#nullable enable
+
+namespace Switchboard.Core.Analytics
+{
+    using System;
+    using System.Collections.Generic;
+    using System.Linq;
+    using System.Threading;
+    using System.Threading.Tasks;
+    using Switchboard.Core.Models;
+    using Switchboard.Core.Models.Analytics;
+    using Switchboard.Core.Services;
+    using Switchboard.Core.Settings;
+    using Switchboard.Core.Tcp;
+    using WatsonWebserver.Core;
+
+    /// <summary>
+    /// <c>GET /analytics/live</c> (F5): this instance read from memory now.
+    /// </summary>
+    public sealed partial class AnalyticsQueryService
+    {
+        #region Public-Members
+
+        /// <summary>
+        /// Most listeners, draining origins, and other instances in the live response.
+        /// </summary>
+        public const int MaxLiveItems = 100;
+
+        /// <summary>
+        /// Most connection rows in the live response.
+        /// </summary>
+        public const int MaxLiveConnections = 500;
+
+        /// <summary>
+        /// This instance's HTTP listeners; null for none.
+        /// </summary>
+        public Func<IReadOnlyList<GatewayListener>>? HttpListeners { get; set; } = null;
+
+        /// <summary>
+        /// This instance's TCP listener hosts; null for none.
+        /// </summary>
+        public Func<IReadOnlyList<TcpListenerHost>>? TcpListeners { get; set; } = null;
+
+        /// <summary>
+        /// The TCP proxy (open sessions per listener and PROXY protocol); null for none.
+        /// </summary>
+        public TcpProxyService? TcpProxy { get; set; } = null;
+
+        /// <summary>
+        /// The gateway (open WebSocket tunnels and server-sent event streams); null for none.
+        /// </summary>
+        public GatewayService? Gateway { get; set; } = null;
+
+        /// <summary>
+        /// This instance's readiness; null reports <c>Ready</c>.
+        /// </summary>
+        public InstanceReadiness? Readiness { get; set; } = null;
+
+        #endregion
+
+        #region Public-Methods
+
+        /// <summary>
+        /// The present: request rate over the last 10 seconds, requests in flight, open connections, draining origins,
+        /// this instance's readiness, and the other instances from their latest stored data. Makes no call to other
+        /// instances.
+        /// </summary>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Live view.</returns>
+        public async Task<AnalyticsLiveResponse> LiveAsync(CancellationToken token = default)
+        {
+            DateTime now = _Clock();
+            AnalyticsRecorder? recorder = _Flush?.Recorder;
+            InstanceStateEnum state = Readiness?.State ?? InstanceStateEnum.Ready;
+            AnalyticsLiveResponse response = new AnalyticsLiveResponse
+            {
+                AsOfUtc = now,
+                InstanceId = InstanceId,
+                State = state,
+                RequestsPerSecond = Round(recorder?.LiveRequestsPerSecond ?? 0),
+                WebSocketTunnelsOpen = Gateway?.WebSocketTunnelsOpen ?? 0,
+                SseStreamsOpen = Gateway?.SseStreamsOpen ?? 0
+            };
+
+            List<AnalyticsLiveListener> listeners = new List<AnalyticsLiveListener>();
+            List<AnalyticsLiveConnection> connections = new List<AnalyticsLiveConnection>();
+            long httpInFlight = 0;
+            long tcpOpen = 0;
+
+            IReadOnlyList<GatewayListener> http = HttpListeners?.Invoke() ?? new List<GatewayListener>();
+            foreach (GatewayListener l in http)
+            {
+                string id = l.Id ?? "";
+                long inFlight = l.InFlightRequests;
+                httpInFlight += inFlight;
+                long h1 = 0;
+                long h2 = 0;
+                long h3 = 0;
+                long open = 0;
+                WebserverStatistics? stats = l.Webserver?.Statistics;
+                if (stats != null)
+                {
+                    h1 = stats.ActiveHttp1ConnectionCount;
+                    h2 = stats.ActiveHttp2StreamCount;
+                    h3 = stats.ActiveHttp3StreamCount;
+                    open = stats.ActiveConnectionCount;
+                }
+                listeners.Add(new AnalyticsLiveListener
+                {
+                    ListenerId = id,
+                    Type = ListenerTypeEnum.Http,
+                    Bound = l.IsBound,
+                    RequestsPerSecond = Round(recorder?.LiveListenerRequestsPerSecond(id) ?? 0),
+                    ActiveRequests = inFlight,
+                    OpenConnections = open,
+                    PeakConnectionsLastHour = open,
+                    MaxConnections = null
+                });
+                AddConnection(connections, id, AnalyticsProtocolEnum.Http11, h1);
+                AddConnection(connections, id, AnalyticsProtocolEnum.Http2, h2);
+                AddConnection(connections, id, AnalyticsProtocolEnum.Http3, h3);
+            }
+
+            List<TcpActiveSession> sessions = TcpProxy?.ActiveSessions() ?? new List<TcpActiveSession>();
+            IReadOnlyList<TcpListenerHost> tcp = TcpListeners?.Invoke() ?? new List<TcpListenerHost>();
+            foreach (TcpListenerHost t in tcp)
+            {
+                long open = t.OpenConnections;
+                tcpOpen += open;
+                TcpListenerSettings? settings = _Settings.Listeners?.Tcp.ToList().FirstOrDefault(s => String.Equals(s?.Id, t.Id, StringComparison.OrdinalIgnoreCase));
+                listeners.Add(new AnalyticsLiveListener
+                {
+                    ListenerId = t.Id,
+                    Type = ListenerTypeEnum.Tcp,
+                    Bound = t.IsBound,
+                    RequestsPerSecond = Round(recorder?.LiveListenerRequestsPerSecond(t.Id) ?? 0),
+                    ActiveRequests = open,
+                    OpenConnections = open,
+                    PeakConnectionsLastHour = open,
+                    MaxConnections = settings != null && settings.MaxConnections > 0 ? settings.MaxConnections : (int?)null
+                });
+                List<TcpActiveSession> mine = sessions.Where(s => String.Equals(s.ListenerId, t.Id, StringComparison.OrdinalIgnoreCase)).ToList();
+                AddConnection(connections, t.Id, AnalyticsProtocolEnum.Tcp, mine.Count(s => !s.ProxyProtocol));
+                AddConnection(connections, t.Id, AnalyticsProtocolEnum.TcpProxyV2, mine.Count(s => s.ProxyProtocol));
+            }
+
+            listeners.Sort((a, b) => String.CompareOrdinal(a.ListenerId, b.ListenerId));
+            response.ListenerCount = listeners.Count;
+            response.Listeners = listeners.Take(MaxLiveItems).ToList();
+            response.ActiveRequests = httpInFlight + tcpOpen;
+            response.OpenConnections = listeners.Sum(l => l.OpenConnections);
+            connections.Sort((a, b) =>
+            {
+                int cmp = String.CompareOrdinal(a.ListenerId, b.ListenerId);
+                return cmp != 0 ? cmp : a.Protocol.CompareTo(b.Protocol);
+            });
+            response.ConnectionCount = connections.Count;
+            response.Connections = connections.Take(MaxLiveConnections).ToList();
+
+            // Draining origins.
+            List<OriginServer> origins = _Settings.Origins != null ? _Settings.Origins.ToList() : new List<OriginServer>();
+            List<ApiEndpoint> endpoints = _Settings.Endpoints != null ? _Settings.Endpoints.ToList() : new List<ApiEndpoint>();
+            List<AnalyticsLiveDrainingOrigin> draining = new List<AnalyticsLiveDrainingOrigin>();
+            foreach (OriginServer origin in origins)
+            {
+                if (origin == null || !origin.IsDraining) continue;
+                OriginDrainStatus status = OriginDrainStatus.FromOrigin(origin, origins, endpoints, now);
+                draining.Add(new AnalyticsLiveDrainingOrigin
+                {
+                    Identifier = status.Identifier,
+                    DrainStartedUtc = status.DrainStartedUtc,
+                    InFlightRequests = status.InFlightRequests,
+                    TcpConnections = status.TcpConnections,
+                    AffinityPinsUntilUtc = status.AffinityPinsUntilUtc,
+                    Idle = status.Idle
+                });
+            }
+            draining.Sort((a, b) => String.CompareOrdinal(a.Identifier, b.Identifier));
+            response.DrainingOriginCount = draining.Count;
+            response.DrainingOrigins = draining.Take(MaxLiveItems).ToList();
+
+            response.InstanceDrain = new AnalyticsLiveInstanceDrain
+            {
+                State = state,
+                ChangedUtc = Readiness?.ChangedUtc ?? now,
+                InFlightRequests = httpInFlight,
+                TcpConnections = tcpOpen
+            };
+
+            await FillOtherInstancesAsync(response, now, token).ConfigureAwait(false);
+            return response;
+        }
+
+        #endregion
+
+        #region Private-Methods
+
+        private static void AddConnection(List<AnalyticsLiveConnection> connections, string listenerId, AnalyticsProtocolEnum protocol, long open)
+        {
+            if (open <= 0) return;
+            connections.Add(new AnalyticsLiveConnection { ListenerId = listenerId, Protocol = protocol, Open = open, PeakLastHour = open });
+        }
+
+        // The other instances: liveness from their last flush, the request rate from their latest complete minute.
+        // State and open connections come from gauge samples (F3) and are null until the sampler is wired.
+        private async Task FillOtherInstancesAsync(AnalyticsLiveResponse response, DateTime now, CancellationToken token)
+        {
+            List<AnalyticsInstanceInfo> known = await _Reader.ReadInstancesAsync(token).ConfigureAwait(false);
+            List<AnalyticsInstanceInfo> others = known
+                .Where(i => !String.Equals(i.InstanceId, InstanceId, StringComparison.Ordinal))
+                .OrderBy(i => i.InstanceId, StringComparer.Ordinal)
+                .ToList();
+            response.OtherInstanceCount = others.Count;
+            if (others.Count == 0) return;
+            others = others.Take(MaxLiveItems).ToList();
+
+            DateTime minute = AnalyticsTiers.Floor(now, 1).AddMinutes(-1);
+            AnalyticsBucketQuery bq = new AnalyticsBucketQuery
+            {
+                BucketMinutes = 1,
+                FromUtc = minute,
+                ToUtc = minute.AddMinutes(1),
+                Instances = others.Select(i => i.InstanceId).ToList(),
+                IncludeSeries = true,
+                IncludeSetup = false,
+                IncludeCounters = false,
+                IncludeDimensions = false
+            };
+            List<AnalyticsStoredBucket> buckets = await _Driver.ReadAnalyticsBucketsAsync(bq, token).ConfigureAwait(false);
+            Dictionary<string, long> counts = new Dictionary<string, long>(StringComparer.Ordinal);
+            foreach (AnalyticsStoredBucket bucket in buckets)
+            {
+                long sum = bucket.Rollups.Series.Values.Sum(r => r.Count);
+                counts.TryGetValue(bucket.InstanceId, out long current);
+                counts[bucket.InstanceId] = current + sum;
+            }
+
+            foreach (AnalyticsInstanceInfo info in others)
+            {
+                bool alive = info.IsAlive(now);
+                counts.TryGetValue(info.InstanceId, out long count);
+                response.OtherInstances.Add(new AnalyticsLiveInstance
+                {
+                    InstanceId = info.InstanceId,
+                    IsAlive = alive,
+                    LastSampleUtc = info.LastFlushUtc,
+                    State = null,
+                    RequestsPerSecond = alive ? Round(count / 60.0) : (double?)null,
+                    OpenConnections = null
+                });
+            }
+        }
+
+        #endregion
+    }
+}

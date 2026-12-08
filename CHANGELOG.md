@@ -544,6 +544,33 @@ them.
 - New `Analytics` settings block (see [ANALYTICS.md](ANALYTICS.md#analytics)).
 - **Tests.** `V7Unit_Analytics`, `V7Int_AnalyticsStorage` (both providers), and `V7Int_AnalyticsRecordPoints`.
 
+#### Analytics API
+
+The management routes over the rollups ([ANALYTICS.md](ANALYTICS.md#rest-api)); responses are PascalCase.
+
+- `GET /analytics/series`, `/analytics/breakdown`, `/analytics/histogram`, `/analytics/gauges`, and
+  `/analytics/catalog` answer over a named range (`hour`, `day`, `week`, `month`, each with its tier and point
+  count) or a custom window (the finest tier with at most 360 points that its retention still covers). Every
+  answer merges every instance's stored buckets with this instance's unwritten records, and reports the
+  instances and `Partial` (a window older than the tier keeps, or an instance that stopped flushing).
+- Series and breakdowns rank their groups and merge the rest into one `(other)` series or row. Latency summaries
+  (`P50`, `P95`, `P99`, `P999`, `Avg`, `Max`, in milliseconds) come from the merged histograms; the connection setup
+  kinds read the setup rollups, accept only the dimensions they keep, and report `SetupMeasured: false` where
+  HTTP/3 origin connections were left out. Counters, gRPC status names, and the histogram bins (at most 120) follow
+  the contract.
+- `GET /analytics/live` reads this instance from memory: requests per second over the last 10 seconds per
+  listener, requests in flight, open connections per listener and protocol, open WebSocket tunnels and SSE
+  streams, draining origins, readiness, and the other instances from their stored data.
+- `DELETE /analytics?confirm=true` clears every instance's analytics and this instance's unwritten records
+  (`400` without `confirm=true`, `403` for a read-only credential). Reads accept read-only credentials.
+- The gauges route has its full shape; until the gauge sampler runs it answers gaps with `Partial: true`.
+- `PUT /settings` applies the `Analytics` block: `InstanceId` and `RecorderStripes` after a restart, the rest at
+  once.
+- OpenAPI describes every route and schema (with `maxItems`); Postman has an Analytics folder.
+- Dashboard: the Analytics KPI rows were checked against recorded server responses (a new test replays them with
+  the mock off).
+- **Tests.** `V7Unit_AnalyticsApi` and `V7Int_AnalyticsApi` (both providers).
+
 ## Current Version
 
 v6.0.1

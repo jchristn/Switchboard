@@ -71,6 +71,22 @@
         }
 
         /// <summary>
+        /// WebSocket tunnels open now (upgraded by the origin and not yet closed), all listeners. Thread-safe.
+        /// </summary>
+        public long WebSocketTunnelsOpen
+        {
+            get => Interlocked.Read(ref _WebSocketTunnelsOpen);
+        }
+
+        /// <summary>
+        /// Server-sent event streams being relayed now, all listeners. Thread-safe.
+        /// </summary>
+        public long SseStreamsOpen
+        {
+            get => Interlocked.Read(ref _SseStreamsOpen);
+        }
+
+        /// <summary>
         /// Limiter for rate limits with <c>Scope</c> <c>Shared</c>, counting in the shared state store. Null makes
         /// such limits count per instance, like <c>Instance</c> scope.
         /// </summary>
@@ -141,6 +157,8 @@
         #region Private-Members
 
         private readonly string _Header = "[GatewayService] ";
+        private long _WebSocketTunnelsOpen = 0;
+        private long _SseStreamsOpen = 0;
         private SwitchboardSettings _Settings = null;
         private SwitchboardCallbacks _Callbacks = null;
         private LoggingModule _Logging = null;
@@ -1727,6 +1745,7 @@
                         upgradedAt = Stopwatch.GetTimestamp();
                         SwitchboardTelemetry.RecordWebSocketConnection(endpointId, originId, TelemetryLabels.WebSocketResult.Upgraded);
                         SwitchboardTelemetry.RecordWebSocketActive(endpointId, originId, 1);
+                        Interlocked.Increment(ref _WebSocketTunnelsOpen);
                     }
                     else
                     {
@@ -1753,6 +1772,7 @@
                     if (upgradedAt != 0)
                     {
                         SwitchboardTelemetry.RecordWebSocketActive(endpointId, originId, -1);
+                        Interlocked.Decrement(ref _WebSocketTunnelsOpen);
                         SwitchboardTelemetry.RecordWebSocketTunnelDuration(endpointId, Stopwatch.GetElapsedTime(upgradedAt).TotalSeconds);
                     }
                 }
@@ -3495,45 +3515,53 @@
 
                         if (relayChunked)
                         {
-                            // Relay each read as soon as it arrives: nothing is held back, and the payload is not
-                            // changed (no added newlines, no re-framing of events). The empty final chunk is sent when
-                            // the origin's body ends.
-                            using StreamingCompressor chunkCompressor = compression.Encoding.HasValue
-                                ? new StreamingCompressor(compression.Encoding.Value, ep.Compression.Level)
-                                : null;
-
-                            Stream originStream = await resp.Content.ReadAsStreamAsync(CancellationToken.None).ConfigureAwait(false);
-                            byte[] buffer = new byte[16384];
-                            while (true)
+                            if (sse) Interlocked.Increment(ref _SseStreamsOpen);
+                            try
                             {
-                                idleCts?.CancelAfter(ep.Timeouts.IdleTimeoutMs);
-                                int read = await originStream.ReadAsync(buffer, 0, buffer.Length, idleCts?.Token ?? clientToken).ConfigureAwait(false);
-                                if (read <= 0) break;
-                                relayedBytes += read;
+                                // Relay each read as soon as it arrives: nothing is held back, and the payload is not
+                                // changed (no added newlines, no re-framing of events). The empty final chunk is sent when
+                                // the origin's body ends.
+                                using StreamingCompressor chunkCompressor = compression.Encoding.HasValue
+                                    ? new StreamingCompressor(compression.Encoding.Value, ep.Compression.Level)
+                                    : null;
 
-                                byte[] data = new byte[read];
-                                Buffer.BlockCopy(buffer, 0, data, 0, read);
-                                if (chunkCompressor != null) data = chunkCompressor.Write(data);
-
-                                // An empty non-final chunk would end the chunked body early. A failed write means the
-                                // client is gone: stop reading, and the origin response is disposed (closing its
-                                // connection) on the way out.
-                                if (data.Length > 0 && !await ctx.Response.SendChunk(data, false, clientToken).ConfigureAwait(false))
+                                Stream originStream = await resp.Content.ReadAsStreamAsync(CancellationToken.None).ConfigureAwait(false);
+                                byte[] buffer = new byte[16384];
+                                while (true)
                                 {
-                                    clientDisconnected = true;
-                                    LogClientDisconnected(origin, ep, requestGuid, "relaying the response (" + relayedBytes + " bytes read from the origin)");
-                                    return ProxyOutcome.ClientDisconnected;
-                                }
-                            }
+                                    idleCts?.CancelAfter(ep.Timeouts.IdleTimeoutMs);
+                                    int read = await originStream.ReadAsync(buffer, 0, buffer.Length, idleCts?.Token ?? clientToken).ConfigureAwait(false);
+                                    if (read <= 0) break;
+                                    relayedBytes += read;
 
-                            byte[] finalChunk = Array.Empty<byte>();
-                            if (chunkCompressor != null)
-                            {
-                                finalChunk = chunkCompressor.Finish();
-                                SwitchboardTelemetry.RecordCompression(ep.Identifier, ResponseCompressor.Token(compression.Encoding.Value), chunkCompressor.BytesIn, chunkCompressor.BytesOut);
+                                    byte[] data = new byte[read];
+                                    Buffer.BlockCopy(buffer, 0, data, 0, read);
+                                    if (chunkCompressor != null) data = chunkCompressor.Write(data);
+
+                                    // An empty non-final chunk would end the chunked body early. A failed write means the
+                                    // client is gone: stop reading, and the origin response is disposed (closing its
+                                    // connection) on the way out.
+                                    if (data.Length > 0 && !await ctx.Response.SendChunk(data, false, clientToken).ConfigureAwait(false))
+                                    {
+                                        clientDisconnected = true;
+                                        LogClientDisconnected(origin, ep, requestGuid, "relaying the response (" + relayedBytes + " bytes read from the origin)");
+                                        return ProxyOutcome.ClientDisconnected;
+                                    }
+                                }
+
+                                byte[] finalChunk = Array.Empty<byte>();
+                                if (chunkCompressor != null)
+                                {
+                                    finalChunk = chunkCompressor.Finish();
+                                    SwitchboardTelemetry.RecordCompression(ep.Identifier, ResponseCompressor.Token(compression.Encoding.Value), chunkCompressor.BytesIn, chunkCompressor.BytesOut);
+                                }
+                                RelayTrailers(resp, ctx);
+                                await ctx.Response.SendChunk(finalChunk, true).ConfigureAwait(false);
                             }
-                            RelayTrailers(resp, ctx);
-                            await ctx.Response.SendChunk(finalChunk, true).ConfigureAwait(false);
+                            finally
+                            {
+                                if (sse) Interlocked.Decrement(ref _SseStreamsOpen);
+                            }
                         }
                         else if (largeResponse)
                         {

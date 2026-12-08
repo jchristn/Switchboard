@@ -645,11 +645,19 @@ namespace Switchboard.Core.Database
         }
 
         /// <inheritdoc />
-        public virtual Task DeleteAllAnalyticsAsync(CancellationToken token = default)
+        public virtual Task<int> DeleteAllAnalyticsAsync(CancellationToken token = default)
         {
             ThrowIfDisposed();
             ThrowIfNotConnected();
             return AnalyticsAccess().DeleteAllAsync(CreateEnumerationCommandAsync, token);
+        }
+
+        /// <inheritdoc />
+        public virtual Task<long?> ReadAnalyticsStoredBytesAsync(CancellationToken token = default)
+        {
+            ThrowIfDisposed();
+            ThrowIfNotConnected();
+            return AnalyticsAccess().ReadStoredBytesAsync(CreateEnumerationCommandAsync, DatabaseType, token);
         }
 
         /// <summary>
