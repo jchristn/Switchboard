@@ -187,7 +187,7 @@ connection, which caps throughput near 14,000 req/s and exhausts a single client
 ## Analytics overhead budget
 
 Traffic analytics ([`ANALYTICS.md`](ANALYTICS.md)) records every request and TCP connection, so its cost is on the
-hot path. The budget ([`V7_ANALYTICS_PLAN.md`](V7_ANALYTICS_PLAN.md) F9.3), measured closed loop at 64 workers with
+hot path. The budget ([`archive/V7_ANALYTICS_PLAN.md`](archive/V7_ANALYTICS_PLAN.md) F9.3), measured closed loop at 64 workers with
 listener keep-alive on, analytics on against analytics off on the same machine:
 
 | Protocol | Metric | Budget (analytics on against off) |

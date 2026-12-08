@@ -1,7 +1,7 @@
 # Switchboard v7 Analytics Plan
 
 Status: **planned on `feature/v7.0`** (written 2026-12-07). Part of the v7.0.0 release; tracked as item `AN` in
-[`V7_PLAN.md`](V7_PLAN.md).
+[`V7_PLAN.md`](../V7_PLAN.md).
 
 v7 makes Switchboard a multiprotocol gateway: several HTTP listeners carrying REST, S3, WebSockets, server-sent
 events, and gRPC over HTTP/1.1, HTTP/2, and HTTP/3, plus raw TCP listeners with optional PROXY protocol v2. The
@@ -26,7 +26,7 @@ The plan has two parts:
   foundations exist). The [scored table](#surfaces-ranked-by-total-score) is ordered by total score, highest
   first. Ties are broken by value.
 
-To record progress, follow the rules in [`V7_PLAN.md`](V7_PLAN.md#how-to-use-this-plan): change the status in the
+To record progress, follow the rules in [`V7_PLAN.md`](../V7_PLAN.md#how-to-use-this-plan): change the status in the
 [status board](#status-board), tick tasks as they land (`- [x] F1.2 ... (name, date, commit)`), and add notes
 under each item's **Log**. Strike out planned text that turned out wrong (`~~text~~`) and say why. Scores may be
 revised; record the old and new score and the reason in the log.
@@ -677,7 +677,8 @@ Log:
 - [x] AN-35 Instance comparison (total 14).
 - [x] AN-65 Connection setup time (total 14).
 - [x] AN-69 TCP Sessions tab (total 14).
-- [ ] AN-70 Storage utilization (AD20): database size per table group (analytics, request history, TCP session history, management history), rows, growth per day, projected steady state at the configured retention and series, database file and free disk where readable, and tips with estimated savings (CaptureClients off, shorter tier retention, history sampling and retention, MaxSeries). A `GET /analytics/storage` route; a Storage panel on the Instances view; a KPI tile and attention item on the Overview when growth would exceed a threshold; the same figures next to the retention fields on the Settings page; a startup log line with the estimate. Works on bundled SQLite without `dbstat` (page counts and measured row sizes).
+- [x] AN-70 Storage utilization (AD20): database size per table group (analytics, request history, TCP session history, management history), rows, growth per day, projected steady state at the configured retention and series, database file and free disk where readable, and tips with estimated savings (CaptureClients off, shorter tier retention, history sampling and retention, MaxSeries). A `GET /analytics/storage` route; a Storage panel on the Instances view; a KPI tile and attention item on the Overview when growth would exceed a threshold; the same figures next to the retention fields on the Settings page; a startup log line with the estimate. Works on bundled SQLite without `dbstat` (page counts and measured row sizes).
+  - 2026-12-08: Done (v7-an-storage 01208b8, merged a5ac01d). `GET /analytics/storage`: per group rows, bytes, growth per day, steady state at the configured retention, file size, free disk on SQLite, tips with savings, warnings; no `dbstat` needed (page counts and sampled row sizes, marked estimated); exact chunked counts measured in the background by the shared sampler at most every 5 minutes. `DatabaseBytes` gauge, startup log line, Storage panel on Instances, Overview Database tile and attention items, size notes on Settings, 14 locales. Follow-ups: long group names cut at 390 px in the shared bar; the Instances "Analytics storage" tile showed a dash on a real server before this change.
 - [x] AN-33 Slow requests (total 14).
 - [x] AN-34 Affinity and sessions (total 14).
 - [x] AN-36 Capacity against limits (total 14).

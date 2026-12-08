@@ -69,7 +69,7 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 | U1 | Dashboard data table compliance | | | Done (2026-12-07; U1.5 4444911) |
 | K1 | Defaults from benchmark round 0 | E1, E6 | B1 | Done (2026-12-07; acceptance in B1 round 1) |
 | C2 | Enumeration compliance audit | | | Done (2026-12-07; C2.10 2aea2c9) |
-| AN | Analytics across every listener and protocol ([`V7_ANALYTICS_PLAN.md`](V7_ANALYTICS_PLAN.md)) | E1, E2 | L4, T5 | Not started |
+| AN | Analytics across every listener and protocol ([`archive/V7_ANALYTICS_PLAN.md`](archive/V7_ANALYTICS_PLAN.md)) | E1, E2 | L4, T5 | Done (a5ac01d); plan archived 2026-12-08 |
 | B1 | Networking benchmarks | E1, E2 | L2, T3 | In progress: round 1 recorded (HTTP and TCP); the 8% HTTP gap against round 0 to check in round 2 |
 | R4 | Simulated user testing | | R1, R2 | Not started |
 | R5 | Version and artifacts | | all | Not started |
