@@ -1921,7 +1921,8 @@
       "title": "Origin health timeline",
       "help": "Each origin's state over the window. A bucket shows the most severe state sampled in it; empty means no sample.",
       "empty": "No origin state was sampled in this window. The gauge sampler records origin state every sample interval.",
-      "summary": "{{count}} origins; not healthy at the latest sample: {{attention}}",
+      "summary_one": "{{count}} origin; not healthy at the latest sample: {{attention}}",
+      "summary_other": "{{count}} origins; not healthy at the latest sample: {{attention}}",
       "allHealthy": "none",
       "failureMark": "Health check failed",
       "failureMarkTip": "A mark under the band: at least one health check failed in that bucket.",
@@ -1932,7 +1933,8 @@
       "titleTcp": "TCP load by origin",
       "helpHttp": "Share of requests each origin served, with its error rate and state. Pick an endpoint in the toolbar to see the split within it.",
       "helpTcp": "Share of connections each origin took, open connections now, bytes, and state. Pick a TCP endpoint in the toolbar to see the split within it.",
-      "summary": "{{count}} origins; the busiest, {{origin}}, took {{share}}",
+      "summary_one": "{{count}} origin; the busiest, {{origin}}, took {{share}}",
+      "summary_other": "{{count}} origins; the busiest, {{origin}}, took {{share}}",
       "skewed": "The busiest origin carries {{value}} times an even share.",
       "until": "until {{time}}"
     },
@@ -1955,7 +1957,8 @@
       "helpTcp": "TCP endpoints ranked by the column you sort by (connections by default), the rest as (other). Click a name to narrow this view to it.",
       "total": "{{pct}} total time",
       "duration": "{{pct}} duration",
-      "summary": "{{count}} endpoints; the busiest, {{endpoint}}, took {{share}}"
+      "summary_one": "{{count}} endpoint; the busiest, {{endpoint}}, took {{share}}",
+      "summary_other": "{{count}} endpoints; the busiest, {{endpoint}}, took {{share}}"
     },
     "entity": {
       "tab": "Analytics",
@@ -3568,16 +3571,19 @@
       "perSecond": "{{value}}/s",
       "ms": "{{value}} ms",
       "seconds": "{{value}} s",
-      "days": "{{value}} days"
+      "days_one": "{{value}} day",
+      "days_other": "{{value}} days"
     },
     "kpiNotes": {
       "live": "Live now",
       "peak": "Peak {{value}}",
-      "errors": "{{value}} errors",
+      "errors_one": "{{value}} error",
+      "errors_other": "{{value}} errors",
       "average": "Average",
       "averageRate": "Average {{value}}",
       "share": "{{value}} of the total",
-      "hits": "{{value}} hits",
+      "hits_one": "{{value}} hit",
+      "hits_other": "{{value}} hits",
       "errorRate": "{{value}} error rate",
       "overflow": "{{value}} folded into (other)",
       "latest": "Latest reading",
@@ -3931,11 +3937,13 @@
       "summary": {
         "total": "{{value}} in total",
         "busiest": "busiest bucket at {{time}} with {{value}}",
-        "groups": "{{groups}} groups",
+        "groups_one": "{{groups}} group",
+        "groups_other": "{{groups}} groups",
         "share": "{{name}} {{value}}",
         "errors": "{{client}} client errors and {{server}} server errors",
         "errorRate": "error rate {{value}}",
-        "samples": "{{value}} samples"
+        "samples_one": "{{value}} sample",
+        "samples_other": "{{value}} samples"
       },
       "byListener": {
         "title": "Requests by listener",
@@ -4002,7 +4010,8 @@
         "partSwitchboard": "In Switchboard",
         "allPercentiles": "Every percentile",
         "splitTip": "Show every percentile, or one line per group at {{pct}} (the toolbar's percentile).",
-        "splitSummary": "{{pct}} {{value}} across {{groups}} groups",
+        "splitSummary_one": "{{pct}} {{value}} across {{groups}} group",
+        "splitSummary_other": "{{pct}} {{value}} across {{groups}} groups",
         "showMax": "Maximum",
         "showMaxTip": "Add the slowest request of each bucket.",
         "jumpTtfb": "Time to first byte",
@@ -4024,7 +4033,8 @@
           "originConnect": "TCP connect",
           "originTls": "Origin TLS handshake"
         },
-        "kindSummary": "{{name}} {{value}} over {{samples}} setups",
+        "kindSummary_one": "{{name}} {{value}} over {{samples}} setup",
+        "kindSummary_other": "{{name}} {{value}} over {{samples}} setups",
         "none": "No new connections were measured in this window for these filters.",
         "notMeasured": "HTTP/3 origin connections are not in {{kinds}}: QUIC opens them without a callback Switchboard can time. Pool wait includes them.",
         "reuseTitle": "New and reused origin connections",
@@ -4071,7 +4081,8 @@
         "modeOutcomeTip": "Stacked bars: connections ended per bucket, by outcome group.",
         "modeReason": "Close reasons (100%)",
         "modeReasonTip": "Stacked area: each close reason as a share of the connections that ended in the bucket.",
-        "summary": "{{total}} connections ended: {{parts}}.",
+        "summary_one": "{{total}} connection ended: {{parts}}.",
+        "summary_other": "{{total}} connections ended: {{parts}}.",
         "linksLabel": "Open in TCP Sessions:",
         "linkLabel": "{{name}} ({{count}})",
         "linkTip": "Open the TCP sessions that ended this way in the window, with the same filters."
@@ -4092,7 +4103,8 @@
         "modePercentilesTip": "P50, P95, P99, P99.9, and the average over time; the toolbar's percentile is drawn heavier.",
         "modeOrigin": "{{pct}} by origin",
         "modeOriginTip": "The toolbar's percentile ({{pct}}) per origin over time.",
-        "summary": "{{pct}} {{value}} over {{count}} connections."
+        "summary_one": "{{pct}} {{value}} over {{connections}} connection.",
+        "summary_other": "{{pct}} {{value}} over {{connections}} connections."
       },
       "concurrency": {
         "title": "Concurrent connections",
@@ -4207,7 +4219,8 @@
         "hitRate": "hit rate {{value}}",
         "sessionsTitle": "Learned sessions",
         "sessionsHelp": "Learned sessions (such as MCP session IDs) each instance pins, per origin. Each instance counts the sessions it learned or used; with a shared store, sum the instances.",
-        "sessionsSummary": "{{value}} sessions at the end of the window",
+        "sessionsSummary_one": "{{value}} session at the end of the window",
+        "sessionsSummary_other": "{{value}} sessions at the end of the window",
         "sessionsNone": "No learned sessions in this window for these filters."
       }
     },

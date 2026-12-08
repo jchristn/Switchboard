@@ -20,7 +20,7 @@ export default function HistogramChart({ bins, formatBound, ariaLabel, height = 
   const logMax = Math.log10(top);
   const xIn = (box) => (value) =>
     box.left + ((Math.log10(Math.max(floor, value)) - logMin) / Math.max(1e-9, logMax - logMin)) * box.width;
-  const { ceiling, ticks } = niceTicks(Math.max(0, ...usable.map((bin) => bin.count)));
+  const { ceiling, ticks } = niceTicks(Math.max(0, ...usable.map((bin) => bin.count)), 4, { integer: true });
   const total = usable.reduce((sum, bin) => sum + bin.count, 0);
   const lowerOf = (bin) => (bin.lowerBound > 0 ? bin.lowerBound : floor);
 

@@ -1921,7 +1921,7 @@
       "title": "オリジンのヘルスタイムライン",
       "help": "期間中の各オリジンの状態。区間にはその中でサンプルされた最も深刻な状態を表示し、空はサンプルなしを意味します。",
       "empty": "この期間にオリジンの状態はサンプルされていません。ゲージサンプラーはサンプル間隔ごとにオリジンの状態を記録します。",
-      "summary": "オリジン {{count}} 件。最新サンプルで正常でないもの: {{attention}}",
+      "summary_other": "オリジン {{count}} 件。最新サンプルで正常でないもの: {{attention}}",
       "allHealthy": "なし",
       "failureMark": "ヘルスチェック失敗",
       "failureMarkTip": "帯の下の印: その区間で少なくとも 1 回ヘルスチェックが失敗しました。",
@@ -1932,7 +1932,7 @@
       "titleTcp": "オリジン別 TCP 負荷",
       "helpHttp": "各オリジンが処理したリクエストの割合と、エラー率および状態。ツールバーでエンドポイントを選ぶと、その中の配分が表示されます。",
       "helpTcp": "各オリジンが受けた接続の割合、現在開いている接続、バイト、状態。ツールバーで TCP エンドポイントを選ぶと、その中の配分が表示されます。",
-      "summary": "オリジン {{count}} 件。最も多い {{origin}} が {{share}} を処理",
+      "summary_other": "オリジン {{count}} 件。最も多い {{origin}} が {{share}} を処理",
       "skewed": "最も多いオリジンは均等な割合の {{value}} 倍を担っています。",
       "until": "{{time}} まで"
     },
@@ -1955,7 +1955,7 @@
       "helpTcp": "並べ替えた列 (既定は接続) の順の TCP エンドポイント。残りは (その他) です。名前をクリックするとこのビューをそれに絞り込みます。",
       "total": "{{pct}} 合計時間",
       "duration": "{{pct}} 継続時間",
-      "summary": "エンドポイント {{count}} 件。最も多い {{endpoint}} が {{share}} を処理"
+      "summary_other": "エンドポイント {{count}} 件。最も多い {{endpoint}} が {{share}} を処理"
     },
     "entity": {
       "tab": "分析",
@@ -3568,16 +3568,16 @@
       "perSecond": "{{value}}/秒",
       "ms": "{{value}} ms",
       "seconds": "{{value}}秒",
-      "days": "{{value}}日"
+      "days_other": "{{value}}日"
     },
     "kpiNotes": {
       "live": "現在",
       "peak": "ピーク {{value}}",
-      "errors": "エラー {{value}} 件",
+      "errors_other": "エラー {{value}} 件",
       "average": "平均",
       "averageRate": "平均 {{value}}",
       "share": "全体の {{value}}",
-      "hits": "ヒット {{value}} 件",
+      "hits_other": "ヒット {{value}} 件",
       "errorRate": "エラー率 {{value}}",
       "overflow": "{{value}} 件は (other) にまとめられています",
       "latest": "最新の測定値",
@@ -3931,11 +3931,11 @@
       "summary": {
         "total": "合計 {{value}}",
         "busiest": "最も多い区間は {{time}} で {{value}}",
-        "groups": "{{groups}} グループ",
+        "groups_other": "{{groups}} グループ",
         "share": "{{name}} {{value}}",
         "errors": "クライアントエラー {{client}} 件、サーバーエラー {{server}} 件",
         "errorRate": "エラー率 {{value}}",
-        "samples": "{{value}} サンプル"
+        "samples_other": "{{value}} サンプル"
       },
       "byListener": {
         "title": "リスナー別リクエスト",
@@ -4002,7 +4002,7 @@
         "partSwitchboard": "Switchboard内",
         "allPercentiles": "すべてのパーセンタイル",
         "splitTip": "すべてのパーセンタイルを表示するか、{{pct}}(ツールバーのパーセンタイル)でグループごとに1本の線を表示します。",
-        "splitSummary": "{{groups}} グループ全体で {{pct}} {{value}}",
+        "splitSummary_other": "{{groups}} グループ全体で {{pct}} {{value}}",
         "showMax": "最大",
         "showMaxTip": "各区間で最も遅いリクエストを追加します。",
         "jumpTtfb": "最初のバイトまでの時間",
@@ -4024,7 +4024,7 @@
           "originConnect": "TCP接続",
           "originTls": "オリジンTLSハンドシェイク"
         },
-        "kindSummary": "{{name}} {{value}} ({{samples}} 回の接続確立)",
+        "kindSummary_other": "{{name}} {{value}} ({{samples}} 回の接続確立)",
         "none": "この期間、これらのフィルターでは新しい接続は計測されませんでした。",
         "notMeasured": "HTTP/3のオリジン接続は{{kinds}}に含まれません: QUICはSwitchboardが計測できるコールバックなしで接続を開くためです。プール待機には含まれます。",
         "reuseTitle": "新規および再利用のオリジン接続",
@@ -4071,7 +4071,7 @@
         "modeOutcomeTip": "積み上げ棒グラフ: バケットごとに終了した接続を結果グループ別に表示します。",
         "modeReason": "クローズ理由 (100%)",
         "modeReasonTip": "積み上げ面グラフ: 各クローズ理由をバケット内で終了した接続に占める割合で表示します。",
-        "summary": "{{total}} 件の接続が終了: {{parts}}。",
+        "summary_other": "{{total}} 件の接続が終了: {{parts}}。",
         "linksLabel": "TCP セッションで開く:",
         "linkLabel": "{{name}} ({{count}})",
         "linkTip": "同じフィルターで、期間内にこの形で終了した TCP セッションを開きます。"
@@ -4092,7 +4092,7 @@
         "modePercentilesTip": "P50、P95、P99、P99.9 と平均の時間推移です。ツールバーで選んだパーセンタイルは太線で描画されます。",
         "modeOrigin": "オリジン別の {{pct}}",
         "modeOriginTip": "ツールバーで選んだパーセンタイル ({{pct}}) のオリジン別の時間推移です。",
-        "summary": "{{count}} 件の接続の {{pct}} は {{value}}。"
+        "summary_other": "{{connections}} 件の接続の {{pct}} は {{value}}。"
       },
       "concurrency": {
         "title": "同時接続",
@@ -4207,7 +4207,7 @@
         "hitRate": "ヒット率 {{value}}",
         "sessionsTitle": "学習したセッション",
         "sessionsHelp": "各インスタンスがオリジンごとに固定している、学習したセッション (MCP セッション ID など)。各インスタンスは、学習または使用したセッションを数えます。共有ストアを使う場合は、インスタンスを合計してください。",
-        "sessionsSummary": "期間終了時点で {{value}} セッション",
+        "sessionsSummary_other": "期間終了時点で {{value}} セッション",
         "sessionsNone": "この期間、これらのフィルターでは学習したセッションはありません。"
       }
     },

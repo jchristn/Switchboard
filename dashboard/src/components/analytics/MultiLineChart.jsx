@@ -5,7 +5,7 @@
 
 import { useTranslation } from 'react-i18next';
 import { useFormatters } from '../../hooks/useFormatters';
-import { ChartCanvas, isReading, linePath, niceTicks } from './chartKit';
+import { ChartCanvas, allIntegers, isReading, linePath, niceTicks } from './chartKit';
 
 /**
  * @param {number[]} times Bucket start times in milliseconds.
@@ -13,6 +13,7 @@ import { ChartCanvas, isReading, linePath, niceTicks } from './chartKit';
  *   `width` (default 2) draws one line heavier, such as the percentile the toolbar selects.
  * @param {{value:number,label:string}} [reference]
  * @param {number} [openIndex] The bucket still filling, shaded.
+ * @param {boolean} [integer] Whole-number axis ticks; by default when every reading is a whole number (counts).
  */
 export default function MultiLineChart({
   times,
@@ -24,11 +25,12 @@ export default function MultiLineChart({
   ariaLabel,
   height = 320,
   openIndex = -1,
+  integer = null,
 }) {
   const { t } = useTranslation();
   const fmt = useFormatters();
   const values = series.flatMap((item) => item.values.filter(isReading));
-  const { ceiling, ticks } = niceTicks(Math.max(0, ...values, reference?.value ?? 0));
+  const { ceiling, ticks } = niceTicks(Math.max(0, ...values, reference?.value ?? 0), 4, { integer: integer ?? allIntegers(values) });
 
   const describe = (index) => ({
     title: `${fmt.dateTime(times[index])}${index === openIndex ? ` (${t('analytics.chart.open')})` : ''}`,

@@ -79,7 +79,7 @@ export function OverheadOverTime() {
   }
   const title = mode === 'compare' ? t('analytics.latency.overhead.title', { pct: pctLabel(params.pct) }) : t('analytics.latency.overhead.percentilesTitle');
   const samples = overhead?.totals?.latency?.count;
-  const summary = sentence(title, windowText, [...parts, samples ? t('analytics.http.summary.samples', { value: f.count(samples) }) : null]);
+  const summary = sentence(title, windowText, [...parts, samples ? t('analytics.http.summary.samples', { value: f.count(samples), count: samples }) : null]);
   return (
     <TimeSeriesFrame
       id="an-16-time"

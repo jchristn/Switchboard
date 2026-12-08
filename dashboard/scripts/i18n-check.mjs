@@ -2,7 +2,10 @@
 // Catalog checks for the dashboard's translations. Run with `npm run i18n:check`; CI runs it on every push.
 //
 //   1. Missing keys: every locale has exactly the key set of the base locale (en), with the same value types,
-//      no empty strings, and the same {{placeholders}} and $t() references as the English text.
+//      no empty strings, and the same {{placeholders}} and $t() references as the English text. A plural key
+//      (`summary_one`, `summary_other` in en) has, in each locale, exactly that locale's plural categories
+//      (Intl.PluralRules: `_other` only in Japanese, `_one`, `_few`, `_many`, `_other` in Russian, all six in
+//      Arabic), each with the placeholders of the English `_other` text.
 //   2. Orphan keys: every key in the base catalog is referenced from source, either literally
 //      ('nav.dashboard') or through a template literal that builds it (`policies.sections.${s}`).
 //
@@ -90,14 +93,45 @@ function collectSourceReferences(files) {
   return { literals, templates };
 }
 
+/** The plural stem of a key (`summary_one` gives `summary`), or null. */
+function pluralStem(key) {
+  const suffix = PLURAL_SUFFIXES.find((s) => key.endsWith(s));
+  return suffix ? key.slice(0, -suffix.length) : null;
+}
+
+/** The keys a locale must have for each plural stem of the base catalog, with the base key to compare each to. */
+function pluralKeys(stems, locale) {
+  const categories = new Intl.PluralRules(locale).resolvedOptions().pluralCategories;
+  const out = {};
+  for (const stem of stems) for (const category of categories) out[`${stem}_${category}`] = `${stem}_other`;
+  return out;
+}
+
 function checkMissing(base, locales) {
   const problems = [];
-  const baseKeys = Object.keys(base);
+  const stems = new Set(Object.keys(base).map(pluralStem).filter(Boolean));
+  const baseKeys = Object.keys(base).filter((key) => !stems.has(pluralStem(key)));
   for (const [key, value] of Object.entries(base)) {
     if (typeof value !== 'string' || value.length === 0) problems.push(`${BASE_LOCALE}: "${key}" is empty or not a string`);
   }
+  const ownPlurals = pluralKeys(stems, BASE_LOCALE);
+  for (const key of Object.keys(ownPlurals)) if (!(key in base)) problems.push(`${BASE_LOCALE}: missing plural form "${key}"`);
+  for (const stem of stems) if (!(`${stem}_other` in base)) problems.push(`${BASE_LOCALE}: plural "${stem}" has no _other form`);
+  for (const key of Object.keys(base)) if (pluralStem(key) && !(key in ownPlurals)) problems.push(`${BASE_LOCALE}: "${key}" is not a plural category of ${BASE_LOCALE}`);
   for (const locale of locales) {
     const catalog = loadCatalog(locale);
+    const plurals = pluralKeys(stems, locale);
+    for (const [key, baseKey] of Object.entries(plurals)) {
+      if (!(baseKey in base)) continue;
+      const value = catalog[key];
+      if (typeof value !== 'string' || value.length === 0) {
+        problems.push(`${locale}: missing plural form "${key}"`);
+        continue;
+      }
+      const expected = tokens(base[baseKey]).join(' ');
+      const actual = tokens(value).join(' ');
+      if (expected !== actual) problems.push(`${locale}: "${key}" has placeholders [${actual}], expected [${expected}]`);
+    }
     for (const key of baseKeys) {
       if (!(key in catalog)) {
         problems.push(`${locale}: missing "${key}"`);
@@ -113,7 +147,9 @@ function checkMissing(base, locales) {
       if (expected !== actual) problems.push(`${locale}: "${key}" has placeholders [${actual}], expected [${expected}]`);
     }
     for (const key of Object.keys(catalog)) {
-      if (!(key in base)) problems.push(`${locale}: "${key}" is not in the ${BASE_LOCALE} catalog`);
+      if (stems.has(pluralStem(key))) {
+        if (!(key in plurals)) problems.push(`${locale}: "${key}" is not a plural category of ${locale}`);
+      } else if (!(key in base)) problems.push(`${locale}: "${key}" is not in the ${BASE_LOCALE} catalog`);
     }
   }
   return problems;

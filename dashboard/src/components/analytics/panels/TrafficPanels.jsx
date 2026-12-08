@@ -42,7 +42,7 @@ export function RequestsByListener() {
     totals?.peakBucketStartUtc
       ? t('analytics.http.summary.busiest', { time: fmt.dateTime(totals.peakBucketStartUtc), value: f.rate(totals.peakRequestsPerSecond) })
       : null,
-    t('analytics.http.summary.groups', { groups: data?.groupCount ?? series.length }),
+    t('analytics.http.summary.groups', { groups: data?.groupCount ?? series.length, count: data?.groupCount ?? series.length }),
   ]);
   return (
     <TimeSeriesFrame

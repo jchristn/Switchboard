@@ -1921,7 +1921,9 @@
       "title": "Linha do tempo de integridade das origens",
       "help": "O estado de cada origem no período. Um intervalo mostra o estado mais grave amostrado; vazio significa sem amostra.",
       "empty": "Nenhum estado de origem foi amostrado neste período. O amostrador de gauges registra o estado das origens a cada intervalo de amostragem.",
-      "summary": "{{count}} origens; não íntegras na última amostra: {{attention}}",
+      "summary_one": "{{count}} origem; não íntegras na última amostra: {{attention}}",
+      "summary_many": "{{count}} origens; não íntegras na última amostra: {{attention}}",
+      "summary_other": "{{count}} origens; não íntegras na última amostra: {{attention}}",
       "allHealthy": "nenhuma",
       "failureMark": "Verificação de integridade com falha",
       "failureMarkTip": "Uma marca sob a faixa: pelo menos uma verificação de integridade falhou nesse intervalo.",
@@ -1932,7 +1934,9 @@
       "titleTcp": "Carga TCP por origem",
       "helpHttp": "Participação das solicitações atendidas por cada origem, com taxa de erros e estado. Escolha um endpoint na barra de ferramentas para ver a divisão dentro dele.",
       "helpTcp": "Participação das conexões recebidas por cada origem, conexões abertas agora, bytes e estado. Escolha um endpoint TCP na barra de ferramentas para ver a divisão dentro dele.",
-      "summary": "{{count}} origens; a mais carregada, {{origin}}, recebeu {{share}}",
+      "summary_one": "{{count}} origem; a mais carregada, {{origin}}, recebeu {{share}}",
+      "summary_many": "{{count}} origens; a mais carregada, {{origin}}, recebeu {{share}}",
+      "summary_other": "{{count}} origens; a mais carregada, {{origin}}, recebeu {{share}}",
       "skewed": "A origem mais carregada suporta {{value}} vezes uma participação igual.",
       "until": "até {{time}}"
     },
@@ -1955,7 +1959,9 @@
       "helpTcp": "Endpoints TCP ordenados pela coluna escolhida (conexões por padrão), o restante como (outros). Clique em um nome para restringir esta visualização a ele.",
       "total": "{{pct}} tempo total",
       "duration": "{{pct}} duração",
-      "summary": "{{count}} endpoints; o mais carregado, {{endpoint}}, recebeu {{share}}"
+      "summary_one": "{{count}} endpoint; o mais carregado, {{endpoint}}, recebeu {{share}}",
+      "summary_many": "{{count}} endpoints; o mais carregado, {{endpoint}}, recebeu {{share}}",
+      "summary_other": "{{count}} endpoints; o mais carregado, {{endpoint}}, recebeu {{share}}"
     },
     "entity": {
       "tab": "Analytics",
@@ -3568,16 +3574,22 @@
       "perSecond": "{{value}}/s",
       "ms": "{{value}} ms",
       "seconds": "{{value}} s",
-      "days": "{{value}} dias"
+      "days_one": "{{value}} dia",
+      "days_many": "{{value}} dias",
+      "days_other": "{{value}} dias"
     },
     "kpiNotes": {
       "live": "Em direto agora",
       "peak": "Máximo {{value}}",
-      "errors": "{{value}} erros",
+      "errors_one": "{{value}} erro",
+      "errors_many": "{{value}} erros",
+      "errors_other": "{{value}} erros",
       "average": "Média",
       "averageRate": "Média {{value}}",
       "share": "{{value}} do total",
-      "hits": "{{value}} acertos",
+      "hits_one": "{{value}} acerto",
+      "hits_many": "{{value}} acertos",
+      "hits_other": "{{value}} acertos",
       "errorRate": "Taxa de erros {{value}}",
       "overflow": "{{value}} agrupados em (other)",
       "latest": "Última leitura",
@@ -3931,11 +3943,15 @@
       "summary": {
         "total": "{{value}} no total",
         "busiest": "intervalo com mais atividade às {{time}} com {{value}}",
-        "groups": "{{groups}} grupos",
+        "groups_one": "{{groups}} grupo",
+        "groups_many": "{{groups}} grupos",
+        "groups_other": "{{groups}} grupos",
         "share": "{{name}} {{value}}",
         "errors": "{{client}} erros de cliente e {{server}} erros de servidor",
         "errorRate": "taxa de erros {{value}}",
-        "samples": "{{value}} amostras"
+        "samples_one": "{{value}} amostra",
+        "samples_many": "{{value}} amostras",
+        "samples_other": "{{value}} amostras"
       },
       "byListener": {
         "title": "Pedidos por listener",
@@ -4002,7 +4018,9 @@
         "partSwitchboard": "No Switchboard",
         "allPercentiles": "Todos os percentis",
         "splitTip": "Mostrar todos os percentis, ou uma linha por grupo em {{pct}} (o percentil da barra de ferramentas).",
-        "splitSummary": "{{pct}} {{value}} em {{groups}} grupos",
+        "splitSummary_one": "{{pct}} {{value}} em {{groups}} grupo",
+        "splitSummary_many": "{{pct}} {{value}} em {{groups}} grupos",
+        "splitSummary_other": "{{pct}} {{value}} em {{groups}} grupos",
         "showMax": "Máximo",
         "showMaxTip": "Adicionar o pedido mais lento de cada intervalo.",
         "jumpTtfb": "Tempo até ao primeiro byte",
@@ -4024,7 +4042,9 @@
           "originConnect": "Ligação TCP",
           "originTls": "Handshake TLS da origem"
         },
-        "kindSummary": "{{name}} {{value}} em {{samples}} estabelecimentos de ligação",
+        "kindSummary_one": "{{name}} {{value}} em {{samples}} estabelecimento de ligação",
+        "kindSummary_many": "{{name}} {{value}} em {{samples}} estabelecimentos de ligação",
+        "kindSummary_other": "{{name}} {{value}} em {{samples}} estabelecimentos de ligação",
         "none": "Não foram medidas novas ligações neste período para estes filtros.",
         "notMeasured": "As ligações HTTP/3 às origens não estão em {{kinds}}: o QUIC abre-as sem um callback que o Switchboard possa cronometrar. A espera do pool inclui-as.",
         "reuseTitle": "Ligações novas e reutilizadas às origens",
@@ -4071,7 +4091,9 @@
         "modeOutcomeTip": "Barras empilhadas: ligações terminadas por intervalo, por grupo de resultado.",
         "modeReason": "Motivos de fecho (100%)",
         "modeReasonTip": "Área empilhada: cada motivo de fecho como parcela das ligações terminadas no intervalo.",
-        "summary": "{{total}} ligações terminadas: {{parts}}.",
+        "summary_one": "{{total}} ligação terminada: {{parts}}.",
+        "summary_many": "{{total}} ligações terminadas: {{parts}}.",
+        "summary_other": "{{total}} ligações terminadas: {{parts}}.",
         "linksLabel": "Abrir em Sessões TCP:",
         "linkLabel": "{{name}} ({{count}})",
         "linkTip": "Abre as sessões TCP que terminaram desta forma na janela, com os mesmos filtros."
@@ -4092,7 +4114,9 @@
         "modePercentilesTip": "P50, P95, P99, P99.9 e a média ao longo do tempo; o percentil da barra de ferramentas é desenhado mais grosso.",
         "modeOrigin": "{{pct}} por origem",
         "modeOriginTip": "O percentil da barra de ferramentas ({{pct}}) por origem ao longo do tempo.",
-        "summary": "{{pct}} {{value}} em {{count}} ligações."
+        "summary_one": "{{pct}} {{value}} em {{connections}} ligação.",
+        "summary_many": "{{pct}} {{value}} em {{connections}} ligações.",
+        "summary_other": "{{pct}} {{value}} em {{connections}} ligações."
       },
       "concurrency": {
         "title": "Ligações simultâneas",
@@ -4207,7 +4231,9 @@
         "hitRate": "taxa de acertos {{value}}",
         "sessionsTitle": "Sessões aprendidas",
         "sessionsHelp": "Sessões aprendidas (como os IDs de sessão MCP) que cada instância fixa, por origem. Cada instância conta as sessões que aprendeu ou usou; com um armazenamento partilhado, some as instâncias.",
-        "sessionsSummary": "{{value}} sessões no fim da janela",
+        "sessionsSummary_one": "{{value}} sessão no fim da janela",
+        "sessionsSummary_many": "{{value}} sessões no fim da janela",
+        "sessionsSummary_other": "{{value}} sessões no fim da janela",
         "sessionsNone": "Sem sessões aprendidas nesta janela para estes filtros."
       }
     },

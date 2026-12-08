@@ -1921,7 +1921,8 @@
       "title": "ओरिजिन हेल्थ टाइमलाइन",
       "help": "विंडो में हर ओरिजिन की स्थिति। एक अंतराल उसमें सैंपल की गई सबसे गंभीर स्थिति दिखाता है; खाली का अर्थ है कोई सैंपल नहीं।",
       "empty": "इस विंडो में किसी ओरिजिन की स्थिति सैंपल नहीं हुई। गेज सैंपलर हर सैंपल अंतराल पर ओरिजिन की स्थिति रिकॉर्ड करता है।",
-      "summary": "{{count}} ओरिजिन; नवीनतम सैंपल पर अस्वस्थ: {{attention}}",
+      "summary_one": "{{count}} ओरिजिन; नवीनतम सैंपल पर अस्वस्थ: {{attention}}",
+      "summary_other": "{{count}} ओरिजिन; नवीनतम सैंपल पर अस्वस्थ: {{attention}}",
       "allHealthy": "कोई नहीं",
       "failureMark": "हेल्थ चेक विफल",
       "failureMarkTip": "बैंड के नीचे निशान: उस अंतराल में कम से कम एक हेल्थ चेक विफल हुआ।",
@@ -1932,7 +1933,8 @@
       "titleTcp": "ओरिजिन के अनुसार TCP लोड",
       "helpHttp": "हर ओरिजिन द्वारा संभाले गए अनुरोधों का हिस्सा, त्रुटि दर और स्थिति के साथ। उसके भीतर का बँटवारा देखने के लिए टूलबार में एक एंडपॉइंट चुनें।",
       "helpTcp": "हर ओरिजिन द्वारा लिए गए कनेक्शनों का हिस्सा, अभी खुले कनेक्शन, बाइट और स्थिति। उसके भीतर का बँटवारा देखने के लिए टूलबार में एक TCP एंडपॉइंट चुनें।",
-      "summary": "{{count}} ओरिजिन; सबसे व्यस्त, {{origin}}, ने {{share}} लिया",
+      "summary_one": "{{count}} ओरिजिन; सबसे व्यस्त, {{origin}}, ने {{share}} लिया",
+      "summary_other": "{{count}} ओरिजिन; सबसे व्यस्त, {{origin}}, ने {{share}} लिया",
       "skewed": "सबसे व्यस्त ओरिजिन बराबर हिस्से का {{value}} गुना उठा रहा है।",
       "until": "{{time}} तक"
     },
@@ -1955,7 +1957,8 @@
       "helpTcp": "आपके द्वारा क्रमबद्ध कॉलम (डिफ़ॉल्ट रूप से कनेक्शन) के अनुसार TCP एंडपॉइंट, बाकी (अन्य) के रूप में। इस व्यू को उस तक सीमित करने के लिए नाम पर क्लिक करें।",
       "total": "{{pct}} कुल समय",
       "duration": "{{pct}} अवधि",
-      "summary": "{{count}} एंडपॉइंट; सबसे व्यस्त, {{endpoint}}, ने {{share}} लिया"
+      "summary_one": "{{count}} एंडपॉइंट; सबसे व्यस्त, {{endpoint}}, ने {{share}} लिया",
+      "summary_other": "{{count}} एंडपॉइंट; सबसे व्यस्त, {{endpoint}}, ने {{share}} लिया"
     },
     "entity": {
       "tab": "एनालिटिक्स",
@@ -3568,16 +3571,19 @@
       "perSecond": "{{value}}/सेकंड",
       "ms": "{{value}} ms",
       "seconds": "{{value}} सेकंड",
-      "days": "{{value}} दिन"
+      "days_one": "{{value}} दिन",
+      "days_other": "{{value}} दिन"
     },
     "kpiNotes": {
       "live": "अभी लाइव",
       "peak": "चरम {{value}}",
-      "errors": "{{value}} त्रुटियाँ",
+      "errors_one": "{{value}} त्रुटि",
+      "errors_other": "{{value}} त्रुटियाँ",
       "average": "औसत",
       "averageRate": "औसत {{value}}",
       "share": "कुल का {{value}}",
-      "hits": "{{value}} हिट",
+      "hits_one": "{{value}} हिट",
+      "hits_other": "{{value}} हिट",
       "errorRate": "{{value}} त्रुटि दर",
       "overflow": "{{value}} को (other) में समेटा गया",
       "latest": "ताज़ा माप",
@@ -3931,11 +3937,13 @@
       "summary": {
         "total": "कुल {{value}}",
         "busiest": "सबसे व्यस्त अंतराल {{time}} पर, {{value}} के साथ",
-        "groups": "{{groups}} समूह",
+        "groups_one": "{{groups}} समूह",
+        "groups_other": "{{groups}} समूह",
         "share": "{{name}} {{value}}",
         "errors": "{{client}} क्लाइंट त्रुटियाँ और {{server}} सर्वर त्रुटियाँ",
         "errorRate": "त्रुटि दर {{value}}",
-        "samples": "{{value}} नमूने"
+        "samples_one": "{{value}} नमूना",
+        "samples_other": "{{value}} नमूने"
       },
       "byListener": {
         "title": "लिसनर के अनुसार अनुरोध",
@@ -4002,7 +4010,8 @@
         "partSwitchboard": "Switchboard में",
         "allPercentiles": "सभी पर्सेंटाइल",
         "splitTip": "सभी पर्सेंटाइल दिखाएँ, या {{pct}} (टूलबार का पर्सेंटाइल) पर हर समूह के लिए एक रेखा।",
-        "splitSummary": "{{groups}} समूहों में {{pct}} {{value}}",
+        "splitSummary_one": "{{groups}} समूह में {{pct}} {{value}}",
+        "splitSummary_other": "{{groups}} समूहों में {{pct}} {{value}}",
         "showMax": "अधिकतम",
         "showMaxTip": "हर अंतराल का सबसे धीमा अनुरोध जोड़ें।",
         "jumpTtfb": "पहले बाइट तक का समय",
@@ -4024,7 +4033,8 @@
           "originConnect": "TCP कनेक्ट",
           "originTls": "ऑरिजिन TLS हैंडशेक"
         },
-        "kindSummary": "{{name}} {{value}}, {{samples}} सेटअप में",
+        "kindSummary_one": "{{name}} {{value}}, {{samples}} सेटअप में",
+        "kindSummary_other": "{{name}} {{value}}, {{samples}} सेटअप में",
         "none": "इन फ़िल्टर के लिए इस अवधि में कोई नया कनेक्शन नहीं मापा गया।",
         "notMeasured": "HTTP/3 ऑरिजिन कनेक्शन {{kinds}} में शामिल नहीं हैं: QUIC उन्हें ऐसे कॉलबैक के बिना खोलता है जिसका समय Switchboard माप सके। पूल प्रतीक्षा में वे शामिल हैं।",
         "reuseTitle": "नए और पुनः उपयोग किए गए ऑरिजिन कनेक्शन",
@@ -4071,7 +4081,8 @@
         "modeOutcomeTip": "स्टैक्ड बार: हर बकेट में समाप्त हुए कनेक्शन, परिणाम समूह के अनुसार।",
         "modeReason": "बंद होने के कारण (100%)",
         "modeReasonTip": "स्टैक्ड एरिया: हर बंद होने का कारण, बकेट में समाप्त हुए कनेक्शनों की हिस्सेदारी के रूप में।",
-        "summary": "{{total}} कनेक्शन समाप्त हुए: {{parts}}।",
+        "summary_one": "{{total}} कनेक्शन समाप्त हुआ: {{parts}}।",
+        "summary_other": "{{total}} कनेक्शन समाप्त हुए: {{parts}}।",
         "linksLabel": "TCP सत्र में खोलें:",
         "linkLabel": "{{name}} ({{count}})",
         "linkTip": "इसी तरह समाप्त हुए TCP सत्र उसी फ़िल्टर के साथ अवधि में खोलें।"
@@ -4092,7 +4103,8 @@
         "modePercentilesTip": "P50, P95, P99, P99.9 और समय के साथ औसत; टूलबार का पर्सेंटाइल मोटी रेखा में बनता है।",
         "modeOrigin": "ऑरिजिन के अनुसार {{pct}}",
         "modeOriginTip": "टूलबार का पर्सेंटाइल ({{pct}}) समय के साथ हर ऑरिजिन के लिए।",
-        "summary": "{{count}} कनेक्शन पर {{pct}} {{value}}।"
+        "summary_one": "{{connections}} कनेक्शन पर {{pct}} {{value}}।",
+        "summary_other": "{{connections}} कनेक्शन पर {{pct}} {{value}}।"
       },
       "concurrency": {
         "title": "एक साथ कनेक्शन",
@@ -4207,7 +4219,8 @@
         "hitRate": "हिट दर {{value}}",
         "sessionsTitle": "सीखे गए सत्र",
         "sessionsHelp": "हर इंस्टेंस द्वारा प्रति ऑरिजिन पिन किए गए सीखे गए सत्र (जैसे MCP सत्र ID)। हर इंस्टेंस वे सत्र गिनता है जो उसने सीखे या इस्तेमाल किए; साझा स्टोर होने पर इंस्टेंस का जोड़ लें।",
-        "sessionsSummary": "अवधि के अंत में {{value}} सत्र",
+        "sessionsSummary_one": "अवधि के अंत में {{value}} सत्र",
+        "sessionsSummary_other": "अवधि के अंत में {{value}} सत्र",
         "sessionsNone": "इन फ़िल्टर के लिए इस अवधि में कोई सीखा गया सत्र नहीं।"
       }
     },

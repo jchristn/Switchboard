@@ -373,7 +373,7 @@ function EntityKpis({ kind, identifier }) {
         tip={t('analyticsSurfaces.entity.kpi.errorRateTip')}
         value={show(requests, () => f.share(rate))}
         tone={rate > 0.05 ? 'danger' : rate > 0.01 ? 'warning' : 'neutral'}
-        note={totals ? t('analytics.kpiNotes.errors', { value: f.count(errorCount(totals)) }) : null}
+        note={totals ? t('analytics.kpiNotes.errors', { value: f.count(errorCount(totals)), count: errorCount(totals) }) : null}
       />
       <Tile
         label={t(`analyticsSurfaces.entity.kpi.latency.${latencyKind === 'origin' ? 'origin' : kind === 'tcpEndpoint' ? 'duration' : 'total'}`, { pct: pctLabel })}

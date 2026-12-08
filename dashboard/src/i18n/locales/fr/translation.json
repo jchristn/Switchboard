@@ -1921,7 +1921,9 @@
       "title": "Chronologie de santé des origines",
       "help": "L'état de chaque origine sur la période. Un intervalle montre l'état le plus grave échantillonné ; vide signifie aucun échantillon.",
       "empty": "Aucun état d'origine n'a été échantillonné sur cette période. L'échantillonneur de jauges enregistre l'état des origines à chaque intervalle d'échantillonnage.",
-      "summary": "{{count}} origines ; non saines au dernier échantillon : {{attention}}",
+      "summary_one": "{{count}} origine ; non saine au dernier échantillon : {{attention}}",
+      "summary_many": "{{count}} origines ; non saines au dernier échantillon : {{attention}}",
+      "summary_other": "{{count}} origines ; non saines au dernier échantillon : {{attention}}",
       "allHealthy": "aucune",
       "failureMark": "Contrôle de santé échoué",
       "failureMarkTip": "Une marque sous la bande : au moins un contrôle de santé a échoué dans cet intervalle.",
@@ -1932,7 +1934,9 @@
       "titleTcp": "Charge TCP par origine",
       "helpHttp": "Part des requêtes servies par chaque origine, avec son taux d'erreur et son état. Choisissez un point de terminaison dans la barre d'outils pour voir la répartition en son sein.",
       "helpTcp": "Part des connexions prises par chaque origine, connexions ouvertes maintenant, octets et état. Choisissez un point de terminaison TCP dans la barre d'outils pour voir la répartition en son sein.",
-      "summary": "{{count}} origines ; la plus chargée, {{origin}}, a pris {{share}}",
+      "summary_one": "{{count}} origine ; la plus chargée, {{origin}}, a pris {{share}}",
+      "summary_many": "{{count}} origines ; la plus chargée, {{origin}}, a pris {{share}}",
+      "summary_other": "{{count}} origines ; la plus chargée, {{origin}}, a pris {{share}}",
       "skewed": "L'origine la plus chargée porte {{value}} fois une part égale.",
       "until": "jusqu'à {{time}}"
     },
@@ -1955,7 +1959,9 @@
       "helpTcp": "Points de terminaison TCP classés selon la colonne triée (connexions par défaut), le reste en (autres). Cliquez sur un nom pour restreindre cette vue à celui-ci.",
       "total": "{{pct}} temps total",
       "duration": "{{pct}} durée",
-      "summary": "{{count}} points de terminaison ; le plus chargé, {{endpoint}}, a pris {{share}}"
+      "summary_one": "{{count}} point de terminaison ; le plus chargé, {{endpoint}}, a pris {{share}}",
+      "summary_many": "{{count}} points de terminaison ; le plus chargé, {{endpoint}}, a pris {{share}}",
+      "summary_other": "{{count}} points de terminaison ; le plus chargé, {{endpoint}}, a pris {{share}}"
     },
     "entity": {
       "tab": "Analytics",
@@ -3568,16 +3574,22 @@
       "perSecond": "{{value}}/s",
       "ms": "{{value}} ms",
       "seconds": "{{value}} s",
-      "days": "{{value}} jours"
+      "days_one": "{{value}} jour",
+      "days_many": "{{value}} jours",
+      "days_other": "{{value}} jours"
     },
     "kpiNotes": {
       "live": "En direct",
       "peak": "Pic : {{value}}",
-      "errors": "{{value}} erreurs",
+      "errors_one": "{{value}} erreur",
+      "errors_many": "{{value}} erreurs",
+      "errors_other": "{{value}} erreurs",
       "average": "Moyenne",
       "averageRate": "Moyenne : {{value}}",
       "share": "{{value}} du total",
-      "hits": "{{value}} succès",
+      "hits_one": "{{value}} succès",
+      "hits_many": "{{value}} succès",
+      "hits_other": "{{value}} succès",
       "errorRate": "Taux d'erreur : {{value}}",
       "overflow": "{{value}} regroupés dans (other)",
       "latest": "Dernière mesure",
@@ -3931,11 +3943,15 @@
       "summary": {
         "total": "{{value}} au total",
         "busiest": "intervalle le plus actif à {{time}} avec {{value}}",
-        "groups": "{{groups}} groupes",
+        "groups_one": "{{groups}} groupe",
+        "groups_many": "{{groups}} groupes",
+        "groups_other": "{{groups}} groupes",
         "share": "{{name}} {{value}}",
         "errors": "{{client}} erreurs client et {{server}} erreurs serveur",
         "errorRate": "taux d'erreur {{value}}",
-        "samples": "{{value}} échantillons"
+        "samples_one": "{{value}} échantillon",
+        "samples_many": "{{value}} échantillons",
+        "samples_other": "{{value}} échantillons"
       },
       "byListener": {
         "title": "Requêtes par listener",
@@ -4002,7 +4018,9 @@
         "partSwitchboard": "Dans Switchboard",
         "allPercentiles": "Tous les percentiles",
         "splitTip": "Afficher tous les percentiles, ou une ligne par groupe à {{pct}} (le percentile de la barre d'outils).",
-        "splitSummary": "{{pct}} {{value}} sur {{groups}} groupes",
+        "splitSummary_one": "{{pct}} {{value}} sur {{groups}} groupe",
+        "splitSummary_many": "{{pct}} {{value}} sur {{groups}} groupes",
+        "splitSummary_other": "{{pct}} {{value}} sur {{groups}} groupes",
         "showMax": "Maximum",
         "showMaxTip": "Ajouter la requête la plus lente de chaque intervalle.",
         "jumpTtfb": "Temps jusqu'au premier octet",
@@ -4024,7 +4042,9 @@
           "originConnect": "Connexion TCP",
           "originTls": "Négociation TLS d'origine"
         },
-        "kindSummary": "{{name}} {{value}} sur {{samples}} établissements",
+        "kindSummary_one": "{{name}} {{value}} sur {{samples}} établissement",
+        "kindSummary_many": "{{name}} {{value}} sur {{samples}} établissements",
+        "kindSummary_other": "{{name}} {{value}} sur {{samples}} établissements",
         "none": "Aucune nouvelle connexion n'a été mesurée dans cette période pour ces filtres.",
         "notMeasured": "Les connexions HTTP/3 aux serveurs d'origine ne figurent pas dans {{kinds}} : QUIC les ouvre sans callback que Switchboard puisse chronométrer. L'attente du pool les inclut.",
         "reuseTitle": "Connexions nouvelles et réutilisées aux serveurs d'origine",
@@ -4071,7 +4091,9 @@
         "modeOutcomeTip": "Barres empilées : connexions terminées par intervalle, par groupe de résultat.",
         "modeReason": "Motifs de fermeture (100 %)",
         "modeReasonTip": "Aire empilée : chaque motif de fermeture en part des connexions terminées dans l'intervalle.",
-        "summary": "{{total}} connexions terminées : {{parts}}.",
+        "summary_one": "{{total}} connexion terminée : {{parts}}.",
+        "summary_many": "{{total}} connexions terminées : {{parts}}.",
+        "summary_other": "{{total}} connexions terminées : {{parts}}.",
         "linksLabel": "Ouvrir dans Sessions TCP :",
         "linkLabel": "{{name}} ({{count}})",
         "linkTip": "Ouvre les sessions TCP terminées de cette façon dans la fenêtre, avec les mêmes filtres."
@@ -4092,7 +4114,9 @@
         "modePercentilesTip": "P50, P95, P99, P99.9 et la moyenne dans le temps ; le percentile de la barre d'outils est tracé plus épais.",
         "modeOrigin": "{{pct}} par origine",
         "modeOriginTip": "Le percentile de la barre d'outils ({{pct}}) par origine dans le temps.",
-        "summary": "{{pct}} {{value}} sur {{count}} connexions."
+        "summary_one": "{{pct}} {{value}} sur {{connections}} connexion.",
+        "summary_many": "{{pct}} {{value}} sur {{connections}} connexions.",
+        "summary_other": "{{pct}} {{value}} sur {{connections}} connexions."
       },
       "concurrency": {
         "title": "Connexions simultanées",
@@ -4207,7 +4231,9 @@
         "hitRate": "taux de succès {{value}}",
         "sessionsTitle": "Sessions apprises",
         "sessionsHelp": "Sessions apprises (comme les ID de session MCP) que chaque instance épingle, par origine. Chaque instance compte les sessions qu'elle a apprises ou utilisées ; avec un magasin partagé, additionnez les instances.",
-        "sessionsSummary": "{{value}} sessions à la fin de la fenêtre",
+        "sessionsSummary_one": "{{value}} session à la fin de la fenêtre",
+        "sessionsSummary_many": "{{value}} sessions à la fin de la fenêtre",
+        "sessionsSummary_other": "{{value}} sessions à la fin de la fenêtre",
         "sessionsNone": "Aucune session apprise dans cette fenêtre pour ces filtres."
       }
     },

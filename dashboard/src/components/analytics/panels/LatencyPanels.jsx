@@ -108,8 +108,8 @@ function PercentileChart({ id, kind, title, help, exportName, extraActions = nul
   const summary = sentence(title, windowText, [
     split === 'none'
       ? PERCENTILE_LINES.map((pct) => `${pctLabel(pct)} ${f.latency(summaryLatency?.[pct])}`).join(', ')
-      : t('analytics.http.latency.splitSummary', { pct: pctLabel(params.pct), value: f.latency(summaryLatency?.[params.pct]), groups: data?.groupCount ?? series.length }),
-    summaryLatency ? t('analytics.http.summary.samples', { value: f.count(summaryLatency.count) }) : null,
+      : t('analytics.http.latency.splitSummary', { pct: pctLabel(params.pct), value: f.latency(summaryLatency?.[params.pct]), groups: data?.groupCount ?? series.length, count: data?.groupCount ?? series.length }),
+    summaryLatency ? t('analytics.http.summary.samples', { value: f.count(summaryLatency.count), count: summaryLatency.count }) : null,
   ]);
 
   const actions = (
@@ -287,6 +287,7 @@ function SetupChart({ id, kinds, title, help, exportName, applies }) {
         name: t(`analytics.http.setup.kinds.${kind}`),
         value: f.latency(latency?.[params.pct]),
         samples: f.count(latency?.count ?? 0),
+        count: latency?.count ?? 0,
       });
     })
   );

@@ -1921,7 +1921,7 @@
       "title": "Garis masa kesihatan origin",
       "help": "Keadaan setiap origin sepanjang tempoh. Satu selang menunjukkan keadaan paling teruk yang disampel di dalamnya; kosong bermaksud tiada sampel.",
       "empty": "Tiada keadaan origin disampel dalam tempoh ini. Pensampel tolok merekod keadaan origin pada setiap selang sampel.",
-      "summary": "{{count}} origin; tidak sihat pada sampel terkini: {{attention}}",
+      "summary_other": "{{count}} origin; tidak sihat pada sampel terkini: {{attention}}",
       "allHealthy": "tiada",
       "failureMark": "Semakan kesihatan gagal",
       "failureMarkTip": "Tanda di bawah jalur: sekurang-kurangnya satu semakan kesihatan gagal dalam selang itu.",
@@ -1932,7 +1932,7 @@
       "titleTcp": "Beban TCP mengikut origin",
       "helpHttp": "Bahagian permintaan yang dilayan setiap origin, dengan kadar ralat dan keadaannya. Pilih titik akhir dalam bar alat untuk melihat pembahagian di dalamnya.",
       "helpTcp": "Bahagian sambungan yang diambil setiap origin, sambungan terbuka sekarang, bait dan keadaan. Pilih titik akhir TCP dalam bar alat untuk melihat pembahagian di dalamnya.",
-      "summary": "{{count}} origin; yang paling sibuk, {{origin}}, mengambil {{share}}",
+      "summary_other": "{{count}} origin; yang paling sibuk, {{origin}}, mengambil {{share}}",
       "skewed": "Origin paling sibuk menanggung {{value}} kali bahagian sama rata.",
       "until": "hingga {{time}}"
     },
@@ -1955,7 +1955,7 @@
       "helpTcp": "Titik akhir TCP disusun mengikut lajur yang anda isih (lalai: sambungan), selebihnya sebagai (lain-lain). Klik nama untuk menghadkan paparan ini kepadanya.",
       "total": "{{pct}} masa keseluruhan",
       "duration": "{{pct}} tempoh",
-      "summary": "{{count}} titik akhir; yang paling sibuk, {{endpoint}}, mengambil {{share}}"
+      "summary_other": "{{count}} titik akhir; yang paling sibuk, {{endpoint}}, mengambil {{share}}"
     },
     "entity": {
       "tab": "Analitik",
@@ -3568,16 +3568,16 @@
       "perSecond": "{{value}}/s",
       "ms": "{{value}} ms",
       "seconds": "{{value}} s",
-      "days": "{{value}} hari"
+      "days_other": "{{value}} hari"
     },
     "kpiNotes": {
       "live": "Langsung sekarang",
       "peak": "Puncak {{value}}",
-      "errors": "{{value}} ralat",
+      "errors_other": "{{value}} ralat",
       "average": "Purata",
       "averageRate": "Purata {{value}}",
       "share": "{{value}} daripada jumlah",
-      "hits": "{{value}} hit",
+      "hits_other": "{{value}} hit",
       "errorRate": "Kadar ralat {{value}}",
       "overflow": "{{value}} digabungkan ke dalam (other)",
       "latest": "Bacaan terkini",
@@ -3931,11 +3931,11 @@
       "summary": {
         "total": "{{value}} keseluruhannya",
         "busiest": "baldi paling sibuk pada {{time}} dengan {{value}}",
-        "groups": "{{groups}} kumpulan",
+        "groups_other": "{{groups}} kumpulan",
         "share": "{{name}} {{value}}",
         "errors": "{{client}} ralat klien dan {{server}} ralat pelayan",
         "errorRate": "kadar ralat {{value}}",
-        "samples": "{{value}} sampel"
+        "samples_other": "{{value}} sampel"
       },
       "byListener": {
         "title": "Permintaan mengikut pendengar",
@@ -4002,7 +4002,7 @@
         "partSwitchboard": "Dalam Switchboard",
         "allPercentiles": "Semua persentil",
         "splitTip": "Tunjukkan semua persentil, atau satu garis bagi setiap kumpulan pada {{pct}} (persentil bar alat).",
-        "splitSummary": "{{pct}} {{value}} merentas {{groups}} kumpulan",
+        "splitSummary_other": "{{pct}} {{value}} merentas {{groups}} kumpulan",
         "showMax": "Maksimum",
         "showMaxTip": "Tambah permintaan paling perlahan bagi setiap baldi.",
         "jumpTtfb": "Masa hingga bait pertama",
@@ -4024,7 +4024,7 @@
           "originConnect": "Sambungan TCP",
           "originTls": "Jabat tangan TLS pelayan asal"
         },
-        "kindSummary": "{{name}} {{value}} bagi {{samples}} penyediaan",
+        "kindSummary_other": "{{name}} {{value}} bagi {{samples}} penyediaan",
         "none": "Tiada sambungan baharu diukur dalam tempoh ini bagi penapis ini.",
         "notMeasured": "Sambungan pelayan asal HTTP/3 tiada dalam {{kinds}}: QUIC membukanya tanpa panggilan balik yang masanya boleh diukur oleh Switchboard. Menunggu kolam termasuk sambungan ini.",
         "reuseTitle": "Sambungan pelayan asal baharu dan diguna semula",
@@ -4071,7 +4071,7 @@
         "modeOutcomeTip": "Bar bertindan: sambungan yang berakhir bagi setiap selang, mengikut kumpulan hasil.",
         "modeReason": "Sebab penutupan (100%)",
         "modeReasonTip": "Kawasan bertindan: setiap sebab penutupan sebagai bahagian sambungan yang berakhir dalam selang.",
-        "summary": "{{total}} sambungan berakhir: {{parts}}.",
+        "summary_other": "{{total}} sambungan berakhir: {{parts}}.",
         "linksLabel": "Buka dalam Sesi TCP:",
         "linkLabel": "{{name}} ({{count}})",
         "linkTip": "Buka sesi TCP yang berakhir dengan cara ini dalam tetingkap, dengan penapis yang sama."
@@ -4092,7 +4092,7 @@
         "modePercentilesTip": "P50, P95, P99, P99.9 dan purata dari semasa ke semasa; persentil bar alat dilukis lebih tebal.",
         "modeOrigin": "{{pct}} mengikut pelayan asal",
         "modeOriginTip": "Persentil bar alat ({{pct}}) bagi setiap pelayan asal dari semasa ke semasa.",
-        "summary": "{{pct}} {{value}} bagi {{count}} sambungan."
+        "summary_other": "{{pct}} {{value}} bagi {{connections}} sambungan."
       },
       "concurrency": {
         "title": "Sambungan serentak",
@@ -4207,7 +4207,7 @@
         "hitRate": "kadar hit {{value}}",
         "sessionsTitle": "Sesi yang dipelajari",
         "sessionsHelp": "Sesi yang dipelajari (seperti ID sesi MCP) yang dipin oleh setiap instans, bagi setiap pelayan asal. Setiap instans mengira sesi yang dipelajari atau digunakannya; dengan stor kongsi, jumlahkan instans.",
-        "sessionsSummary": "{{value}} sesi pada akhir tetingkap",
+        "sessionsSummary_other": "{{value}} sesi pada akhir tetingkap",
         "sessionsNone": "Tiada sesi yang dipelajari dalam tetingkap ini untuk penapis ini."
       }
     },

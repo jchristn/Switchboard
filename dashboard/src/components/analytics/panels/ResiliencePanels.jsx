@@ -121,7 +121,7 @@ export function LearnedSessions() {
     return points.length ? points[points.length - 1].last : 0;
   });
   const title = t('analytics.resilience.affinity.sessionsTitle');
-  const summary = sentence(title, windowText, [t('analytics.resilience.affinity.sessionsSummary', { value: f.exact(latest.reduce((sum, value) => sum + (value ?? 0), 0)) })]);
+  const summary = sentence(title, windowText, [t('analytics.resilience.affinity.sessionsSummary', { value: f.exact(latest.reduce((sum, value) => sum + (value ?? 0), 0)), count: latest.reduce((sum, value) => sum + (value ?? 0), 0) })]);
   const note = useIgnoredFilterNote(['instance', 'origin']);
   return (
     <TimeSeriesFrame

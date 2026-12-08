@@ -1921,7 +1921,8 @@
       "title": "Origin-Health-Zeitleiste",
       "help": "Der Status jedes Origins über das Zeitfenster. Ein Intervall zeigt den schwersten darin gemessenen Status; leer bedeutet keine Messung.",
       "empty": "In diesem Zeitfenster wurde kein Origin-Status gemessen. Der Gauge-Sampler erfasst den Origin-Status in jedem Messintervall.",
-      "summary": "{{count}} Origins; bei der letzten Messung nicht gesund: {{attention}}",
+      "summary_one": "{{count}} Origin; bei der letzten Messung nicht gesund: {{attention}}",
+      "summary_other": "{{count}} Origins; bei der letzten Messung nicht gesund: {{attention}}",
       "allHealthy": "keine",
       "failureMark": "Health Check fehlgeschlagen",
       "failureMarkTip": "Eine Markierung unter dem Band: mindestens ein Health Check ist in diesem Intervall fehlgeschlagen.",
@@ -1932,7 +1933,8 @@
       "titleTcp": "TCP-Last nach Origin",
       "helpHttp": "Anteil der Anfragen, die jeder Origin bedient hat, mit Fehlerquote und Status. Wählen Sie in der Symbolleiste einen Endpunkt, um die Aufteilung darin zu sehen.",
       "helpTcp": "Anteil der Verbindungen, die jeder Origin übernommen hat, jetzt offene Verbindungen, Bytes und Status. Wählen Sie in der Symbolleiste einen TCP-Endpunkt, um die Aufteilung darin zu sehen.",
-      "summary": "{{count}} Origins; der meistgenutzte, {{origin}}, übernahm {{share}}",
+      "summary_one": "{{count}} Origin; der meistgenutzte, {{origin}}, übernahm {{share}}",
+      "summary_other": "{{count}} Origins; der meistgenutzte, {{origin}}, übernahm {{share}}",
       "skewed": "Der meistgenutzte Origin trägt das {{value}}-fache eines gleichmäßigen Anteils.",
       "until": "bis {{time}}"
     },
@@ -1955,7 +1957,8 @@
       "helpTcp": "TCP-Endpunkte, geordnet nach der sortierten Spalte (standardmäßig Verbindungen), der Rest als (andere). Klicken Sie auf einen Namen, um diese Ansicht darauf einzugrenzen.",
       "total": "{{pct}} Gesamtzeit",
       "duration": "{{pct}} Dauer",
-      "summary": "{{count}} Endpunkte; der meistgenutzte, {{endpoint}}, übernahm {{share}}"
+      "summary_one": "{{count}} Endpunkt; der meistgenutzte, {{endpoint}}, übernahm {{share}}",
+      "summary_other": "{{count}} Endpunkte; der meistgenutzte, {{endpoint}}, übernahm {{share}}"
     },
     "entity": {
       "tab": "Analytics",
@@ -3568,16 +3571,19 @@
       "perSecond": "{{value}}/s",
       "ms": "{{value}} ms",
       "seconds": "{{value}} s",
-      "days": "{{value}} Tage"
+      "days_one": "{{value}} Tag",
+      "days_other": "{{value}} Tage"
     },
     "kpiNotes": {
       "live": "Jetzt live",
       "peak": "Spitze {{value}}",
-      "errors": "{{value}} Fehler",
+      "errors_one": "{{value}} Fehler",
+      "errors_other": "{{value}} Fehler",
       "average": "Durchschnitt",
       "averageRate": "Durchschnitt {{value}}",
       "share": "{{value}} der Gesamtmenge",
-      "hits": "{{value}} Treffer",
+      "hits_one": "{{value}} Treffer",
+      "hits_other": "{{value}} Treffer",
       "errorRate": "{{value}} Fehlerrate",
       "overflow": "{{value}} in (other) zusammengefasst",
       "latest": "Letzter Messwert",
@@ -3931,11 +3937,13 @@
       "summary": {
         "total": "{{value}} insgesamt",
         "busiest": "aktivstes Intervall um {{time}} mit {{value}}",
-        "groups": "{{groups}} Gruppen",
+        "groups_one": "{{groups}} Gruppe",
+        "groups_other": "{{groups}} Gruppen",
         "share": "{{name}} {{value}}",
         "errors": "{{client}} Clientfehler und {{server}} Serverfehler",
         "errorRate": "Fehlerrate {{value}}",
-        "samples": "{{value}} Messwerte"
+        "samples_one": "{{value}} Messwert",
+        "samples_other": "{{value}} Messwerte"
       },
       "byListener": {
         "title": "Anfragen nach Listener",
@@ -4002,7 +4010,8 @@
         "partSwitchboard": "In Switchboard",
         "allPercentiles": "Alle Perzentile",
         "splitTip": "Alle Perzentile anzeigen oder eine Linie pro Gruppe bei {{pct}} (dem Perzentil der Symbolleiste).",
-        "splitSummary": "{{pct}} {{value}} über {{groups}} Gruppen",
+        "splitSummary_one": "{{pct}} {{value}} über {{groups}} Gruppe",
+        "splitSummary_other": "{{pct}} {{value}} über {{groups}} Gruppen",
         "showMax": "Maximum",
         "showMaxTip": "Die langsamste Anfrage jedes Intervalls hinzufügen.",
         "jumpTtfb": "Zeit bis zum ersten Byte",
@@ -4024,7 +4033,8 @@
           "originConnect": "TCP-Verbindungsaufbau",
           "originTls": "TLS-Handshake zum Ursprungsserver"
         },
-        "kindSummary": "{{name}} {{value}} über {{samples}} Verbindungsaufbauten",
+        "kindSummary_one": "{{name}} {{value}} über {{samples}} Verbindungsaufbau",
+        "kindSummary_other": "{{name}} {{value}} über {{samples}} Verbindungsaufbauten",
         "none": "In diesem Zeitraum wurden für diese Filter keine neuen Verbindungen gemessen.",
         "notMeasured": "HTTP/3-Verbindungen zu Ursprungsservern sind nicht in {{kinds}} enthalten: QUIC öffnet sie ohne einen Callback, den Switchboard messen kann. Die Pool-Wartezeit schließt sie ein.",
         "reuseTitle": "Neue und wiederverwendete Verbindungen zum Ursprungsserver",
@@ -4071,7 +4081,8 @@
         "modeOutcomeTip": "Gestapelte Balken: beendete Verbindungen pro Intervall, nach Ergebnisgruppe.",
         "modeReason": "Schließgründe (100 %)",
         "modeReasonTip": "Gestapelte Fläche: jeder Schließgrund als Anteil der im Intervall beendeten Verbindungen.",
-        "summary": "{{total}} Verbindungen beendet: {{parts}}.",
+        "summary_one": "{{total}} Verbindung beendet: {{parts}}.",
+        "summary_other": "{{total}} Verbindungen beendet: {{parts}}.",
         "linksLabel": "In TCP-Sitzungen öffnen:",
         "linkLabel": "{{name}} ({{count}})",
         "linkTip": "Öffnet die TCP-Sitzungen, die im Fenster auf diese Weise endeten, mit denselben Filtern."
@@ -4092,7 +4103,8 @@
         "modePercentilesTip": "P50, P95, P99, P99.9 und der Durchschnitt im Zeitverlauf; das Perzentil der Symbolleiste wird dicker gezeichnet.",
         "modeOrigin": "{{pct}} nach Ursprungsserver",
         "modeOriginTip": "Das Perzentil der Symbolleiste ({{pct}}) pro Ursprungsserver im Zeitverlauf.",
-        "summary": "{{pct}} {{value}} über {{count}} Verbindungen."
+        "summary_one": "{{pct}} {{value}} über {{connections}} Verbindung.",
+        "summary_other": "{{pct}} {{value}} über {{connections}} Verbindungen."
       },
       "concurrency": {
         "title": "Gleichzeitige Verbindungen",
@@ -4207,7 +4219,8 @@
         "hitRate": "Trefferquote {{value}}",
         "sessionsTitle": "Gelernte Sitzungen",
         "sessionsHelp": "Gelernte Sitzungen (etwa MCP-Sitzungs-IDs), die jede Instanz pro Ursprungsserver bindet. Jede Instanz zählt die Sitzungen, die sie gelernt oder verwendet hat; bei einem gemeinsamen Store addieren Sie die Instanzen.",
-        "sessionsSummary": "{{value}} Sitzungen am Ende des Zeitraums",
+        "sessionsSummary_one": "{{value}} Sitzung am Ende des Zeitraums",
+        "sessionsSummary_other": "{{value}} Sitzungen am Ende des Zeitraums",
         "sessionsNone": "Keine gelernten Sitzungen in diesem Zeitraum für diese Filter."
       }
     },

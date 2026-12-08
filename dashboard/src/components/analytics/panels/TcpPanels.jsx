@@ -99,6 +99,7 @@ export function TcpOutcomesPanel() {
   const summary = total
     ? t('analytics.conn.outcomes.summary', {
         total: f.count(total),
+        count: total,
         parts: counts.map((item) => `${item.label} ${f.count(item.total)} (${f.share(item.total / total)})`).join(', '),
       })
     : '';
@@ -272,7 +273,7 @@ export function TcpDialLatencyPanel() {
   const summaryValue = data?.totals?.latency?.[pct];
   const title = t('analytics.conn.dial.title');
   const summary = data?.totals?.latency?.count
-    ? t('analytics.conn.dial.summary', { pct: pctLabel, value: f.latency(summaryValue), count: f.count(data.totals.latency.count) })
+    ? t('analytics.conn.dial.summary', { pct: pctLabel, value: f.latency(summaryValue), connections: f.count(data.totals.latency.count), count: data.totals.latency.count })
     : '';
 
   return (

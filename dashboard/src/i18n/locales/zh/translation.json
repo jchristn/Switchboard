@@ -1921,7 +1921,7 @@
       "title": "源站健康时间线",
       "help": "每个源站在时间窗口内的状态。每个时间段显示其中采样到的最严重状态；空白表示没有采样。",
       "empty": "此时间窗口内没有采样到源站状态。仪表采样器会在每个采样间隔记录源站状态。",
-      "summary": "{{count}} 个源站；最新采样时不健康的：{{attention}}",
+      "summary_other": "{{count}} 个源站；最新采样时不健康的：{{attention}}",
       "allHealthy": "无",
       "failureMark": "健康检查失败",
       "failureMarkTip": "色带下方的标记：该时间段内至少有一次健康检查失败。",
@@ -1932,7 +1932,7 @@
       "titleTcp": "按源站的 TCP 负载",
       "helpHttp": "每个源站处理的请求占比，以及错误率和状态。在工具栏中选择一个端点，可查看其内部的分配。",
       "helpTcp": "每个源站接收的连接占比、当前打开的连接、字节和状态。在工具栏中选择一个 TCP 端点，可查看其内部的分配。",
-      "summary": "{{count}} 个源站；最繁忙的 {{origin}} 承担了 {{share}}",
+      "summary_other": "{{count}} 个源站；最繁忙的 {{origin}} 承担了 {{share}}",
       "skewed": "最繁忙的源站承担了平均份额的 {{value}} 倍。",
       "until": "直到 {{time}}"
     },
@@ -1955,7 +1955,7 @@
       "helpTcp": "按所排序的列（默认按连接）排列的 TCP 端点，其余归为（其他）。点击名称可将此视图缩小到该端点。",
       "total": "{{pct}} 总时间",
       "duration": "{{pct}} 时长",
-      "summary": "{{count}} 个端点；最繁忙的 {{endpoint}} 承担了 {{share}}"
+      "summary_other": "{{count}} 个端点；最繁忙的 {{endpoint}} 承担了 {{share}}"
     },
     "entity": {
       "tab": "分析",
@@ -3568,16 +3568,16 @@
       "perSecond": "{{value}}/秒",
       "ms": "{{value}} 毫秒",
       "seconds": "{{value}} 秒",
-      "days": "{{value}} 天"
+      "days_other": "{{value}} 天"
     },
     "kpiNotes": {
       "live": "当前实时",
       "peak": "峰值 {{value}}",
-      "errors": "{{value}} 个错误",
+      "errors_other": "{{value}} 个错误",
       "average": "平均值",
       "averageRate": "平均 {{value}}",
       "share": "占总数的 {{value}}",
-      "hits": "{{value}} 次命中",
+      "hits_other": "{{value}} 次命中",
       "errorRate": "错误率 {{value}}",
       "overflow": "{{value}} 已合并到 (other)",
       "latest": "最新读数",
@@ -3931,11 +3931,11 @@
       "summary": {
         "total": "共 {{value}}",
         "busiest": "最繁忙的时间桶为 {{time}}，共 {{value}}",
-        "groups": "{{groups}} 个组",
+        "groups_other": "{{groups}} 个组",
         "share": "{{name}} {{value}}",
         "errors": "{{client}} 个客户端错误，{{server}} 个服务器错误",
         "errorRate": "错误率 {{value}}",
-        "samples": "{{value}} 个样本"
+        "samples_other": "{{value}} 个样本"
       },
       "byListener": {
         "title": "按监听器统计请求",
@@ -4002,7 +4002,7 @@
         "partSwitchboard": "在 Switchboard 中",
         "allPercentiles": "所有百分位数",
         "splitTip": "显示所有百分位数，或按 {{pct}}（工具栏的百分位数）每组显示一条线。",
-        "splitSummary": "{{groups}} 个组中 {{pct}} {{value}}",
+        "splitSummary_other": "{{groups}} 个组中 {{pct}} {{value}}",
         "showMax": "最大值",
         "showMaxTip": "添加每个时间桶中最慢的请求。",
         "jumpTtfb": "首字节时间",
@@ -4024,7 +4024,7 @@
           "originConnect": "TCP 连接",
           "originTls": "源服务器 TLS 握手"
         },
-        "kindSummary": "{{name}} {{value}}，共 {{samples}} 次建立",
+        "kindSummary_other": "{{name}} {{value}}，共 {{samples}} 次建立",
         "none": "在此时间范围内，这些筛选条件下没有测量到新连接。",
         "notMeasured": "HTTP/3 源服务器连接不在 {{kinds}} 中：QUIC 打开这些连接时没有可供 Switchboard 计时的回调。连接池等待包含它们。",
         "reuseTitle": "新建与复用的源服务器连接",
@@ -4071,7 +4071,7 @@
         "modeOutcomeTip": "堆叠柱状图:每个时间段内结束的连接,按结果分组。",
         "modeReason": "关闭原因(100%)",
         "modeReasonTip": "堆叠面积图:每种关闭原因占该时间段内结束连接的比例。",
-        "summary": "共 {{total}} 个连接结束:{{parts}}。",
+        "summary_other": "共 {{total}} 个连接结束:{{parts}}。",
         "linksLabel": "在 TCP 会话中打开:",
         "linkLabel": "{{name}}({{count}})",
         "linkTip": "使用相同的筛选器,打开窗口内以这种方式结束的 TCP 会话。"
@@ -4092,7 +4092,7 @@
         "modePercentilesTip": "P50、P95、P99、P99.9 以及随时间变化的平均值;工具栏所选的百分位数用较粗的线绘制。",
         "modeOrigin": "按源服务器的 {{pct}}",
         "modeOriginTip": "工具栏所选的百分位数({{pct}})按源服务器随时间的变化。",
-        "summary": "{{count}} 个连接的 {{pct}} 为 {{value}}。"
+        "summary_other": "{{connections}} 个连接的 {{pct}} 为 {{value}}。"
       },
       "concurrency": {
         "title": "并发连接",
@@ -4207,7 +4207,7 @@
         "hitRate": "命中率 {{value}}",
         "sessionsTitle": "已学习的会话",
         "sessionsHelp": "每个实例按源服务器绑定的已学习会话（例如 MCP 会话 ID）。每个实例统计其学习或使用的会话；使用共享存储时，请将各实例相加。",
-        "sessionsSummary": "窗口结束时有 {{value}} 个会话",
+        "sessionsSummary_other": "窗口结束时有 {{value}} 个会话",
         "sessionsNone": "此窗口内，这些筛选条件下没有已学习的会话。"
       }
     },

@@ -52,7 +52,7 @@ function ThroughputChart({ direction, split, actions }) {
   const summary = sentence(title, windowText, [
     t('analytics.http.throughput.totalSummary', { value: f.bytes(total) }),
     t('analytics.http.throughput.peakSummary', { value: f.bytesRate(peak) }),
-    t('analytics.http.summary.groups', { groups: data?.groupCount ?? series.length }),
+    t('analytics.http.summary.groups', { groups: data?.groupCount ?? series.length, count: data?.groupCount ?? series.length }),
   ]);
   return (
     <TimeSeriesFrame
