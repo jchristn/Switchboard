@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../../context/AuthContext', () => ({ useAuth: () => mocks.auth }));
 vi.mock('../../context/AppContext', () => ({ useApp: () => mocks.app }));
 
-import AnalyticsView, { ROUTED_VIEWS, availableViews } from './AnalyticsView';
+import AnalyticsView, { ROUTED_VIEWS, VIEW_PANELS, availableViews } from './AnalyticsView';
 import { HistoryRedirect, ManagementHistoryRedirect, TcpSessionsRedirect } from '../../App';
 import MultiLineChart from '../analytics/MultiLineChart';
 import { VIEW_KPIS, viewTiles } from '../analytics/kpis';
@@ -125,7 +125,9 @@ describe('Analytics views', () => {
     expect(row.querySelectorAll('[data-kpi]')).toHaveLength(tiles.length);
     await waitFor(() => expect(within(row).getAllByText((text) => text !== MISSING_VALUE && /\d/.test(text)).length).toBeGreaterThan(0));
     expect(within(row).queryByText(t('analytics.kpiNotes.failed'))).toBeNull();
-    expect(screen.getByText(t('analytics.placeholder.title'))).toBeInTheDocument();
+    // A view with panels shows them in place of the placeholder.
+    if (VIEW_PANELS[view]) expect(screen.queryByText(t('analytics.placeholder.title'))).toBeNull();
+    else expect(screen.getByText(t('analytics.placeholder.title'))).toBeInTheDocument();
   });
 
   it('has a label and a tip for every KPI tile', () => {

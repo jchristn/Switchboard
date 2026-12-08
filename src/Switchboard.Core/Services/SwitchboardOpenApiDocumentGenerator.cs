@@ -797,6 +797,20 @@ namespace Switchboard.Core.Services
                             ["nullable"] = true,
                             ["description"] = "Set when this origin takes its health from another origin; every health field is then the source's."
                         },
+                        ["LatencyEwmaMs"] = new Dictionary<string, object>
+                        {
+                            ["type"] = "number",
+                            ["format"] = "double",
+                            ["nullable"] = true,
+                            ["description"] = "This instance's moving average of the origin's response time, the value latency-based load balancing compares; for an expanded origin, the average over its instances. Null before the first sampled response."
+                        },
+                        ["EjectedUntilUtc"] = new Dictionary<string, object>
+                        {
+                            ["type"] = "string",
+                            ["format"] = "date-time",
+                            ["nullable"] = true,
+                            ["description"] = "When passive ejection ends, while the origin (or the origin it takes its health from) is ejected; null otherwise."
+                        },
                         ["IsHealthy"] = new Dictionary<string, object> { ["type"] = "boolean" },
                         ["FirstCheckUtc"] = new Dictionary<string, object> { ["type"] = "string", ["format"] = "date-time", ["nullable"] = true },
                         ["LastCheckUtc"] = new Dictionary<string, object> { ["type"] = "string", ["format"] = "date-time", ["nullable"] = true },

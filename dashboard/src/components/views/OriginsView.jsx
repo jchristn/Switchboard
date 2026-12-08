@@ -19,7 +19,9 @@ import {
   TableSearch,
   EntityLookup,
   Icons,
+  Segmented,
 } from '../ui';
+import EntityAnalytics from '../analytics/panels/EntityAnalytics';
 import './ResourceViews.css';
 import { useServerTable } from '../../hooks/useServerTable';
 import { useFormatters } from '../../hooks/useFormatters';
@@ -291,6 +293,9 @@ export default function OriginsView() {
   const [typeReset, setTypeReset] = useState(false);
 
   const [viewRow, setViewRow] = useState(null);
+  // The view modal's tab: the details, or the Analytics tab (AN-13, AN-26); every opened row starts on details.
+  const [viewTab, setViewTab] = useState('details');
+  useEffect(() => setViewTab('details'), [viewRow?.guid]);
   const [jsonRow, setJsonRow] = useState(null);
   const [deleteRow, setDeleteRow] = useState(null);
   const [deleting, setDeleting] = useState(false);
@@ -1194,13 +1199,26 @@ export default function OriginsView() {
       </Modal>
 
       {/* View detail */}
-      <Modal open={!!viewRow} onClose={() => setViewRow(null)} size="medium" title={t('origins.viewTitle')}>
-        {viewRow && isSettingsFileResource(viewRow) && (
+      <Modal open={!!viewRow} onClose={() => setViewRow(null)} size={viewTab === 'analytics' ? 'xl' : 'medium'} title={t('origins.viewTitle')}>
+        {viewRow && (
+          <Segmented
+            className="sb-an-entity-tabs"
+            ariaLabel={t('origins.viewTitle')}
+            value={viewTab}
+            onChange={setViewTab}
+            options={[
+              { value: 'details', label: t('analyticsSurfaces.entity.details'), title: t('analyticsSurfaces.entity.detailsTip') },
+              { value: 'analytics', label: t('analyticsSurfaces.entity.tab'), title: t('analyticsSurfaces.entity.tabOriginTip') },
+            ]}
+          />
+        )}
+        {viewRow && viewTab === 'analytics' && <EntityAnalytics kind="origin" identifier={viewRow.identifier} />}
+        {viewRow && viewTab === 'details' && isSettingsFileResource(viewRow) && (
           <p className="form-hint" role="note" title={t('origins.sourceSettingsFileTip')}>
             {t('origins.settingsFileNotice')}
           </p>
         )}
-        {viewRow && (
+        {viewRow && viewTab === 'details' && (
           <div className="rv-detail-grid">
             <DetailItem label={t('origins.guid')} title={t('origins.guidTip')} full mono>
               <CopyableId value={viewRow.guid} />

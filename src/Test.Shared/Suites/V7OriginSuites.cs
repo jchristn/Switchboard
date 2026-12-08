@@ -285,6 +285,34 @@ namespace Test.Shared
                     Check.True(OriginServerHealthStatus.FromOrigin(src).HealthFrom == null, "source has no HealthFrom");
                 }),
 
+                Sync("HealthStatusEwmaAndEjection", "The health snapshot reports the origin's own latency EWMA and its owner's ejection end", () =>
+                {
+                    OriginServer src = Origin("src");
+                    OriginServer follower = Origin("follower");
+                    follower.HealthFrom = "src";
+                    OriginStateResolver.Resolve(new List<OriginServer> { src, follower });
+
+                    OriginServerHealthStatus fresh = OriginServerHealthStatus.FromOrigin(follower);
+                    Check.True(fresh.LatencyEwmaMs == null, "no sample: null EWMA");
+                    Check.True(fresh.EjectedUntilUtc == null, "not ejected: null");
+
+                    DateTime until = DateTime.UtcNow.AddMinutes(5);
+                    lock (follower.Lock)
+                    {
+                        follower.EwmaLatencyMs = 12.5;
+                        follower.HasLatencySample = true;
+                    }
+                    lock (src.Lock) { src.EjectedUntilUtc = until; }
+
+                    OriginServerHealthStatus st = OriginServerHealthStatus.FromOrigin(follower);
+                    Check.Equal(12.5, st.LatencyEwmaMs!.Value, "own EWMA");
+                    Check.Equal(until, st.EjectedUntilUtc!.Value, "owner's ejection end");
+                    Check.True(OriginServerHealthStatus.FromOrigin(src).LatencyEwmaMs == null, "EWMA stays per origin");
+
+                    lock (src.Lock) { src.EjectedUntilUtc = DateTime.UtcNow.AddMinutes(-1); }
+                    Check.True(OriginServerHealthStatus.FromOrigin(follower).EjectedUntilUtc == null, "a past ejection end is not reported");
+                }),
+
                 #endregion
 
                 #region Persistence

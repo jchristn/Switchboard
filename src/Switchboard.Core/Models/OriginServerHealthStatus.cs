@@ -98,6 +98,19 @@ namespace Switchboard.Core.Models
         public long TcpConnections { get; set; } = 0;
 
         /// <summary>
+        /// Exponentially weighted moving average of this origin's proxied response latency in milliseconds, the value
+        /// <c>LatencyBased</c> load balancing compares (v7). Null until the origin has a successful proxied response on
+        /// this instance. For an origin expanded from DNS, the average over its instances that have one.
+        /// </summary>
+        public double? LatencyEwmaMs { get; set; } = null;
+
+        /// <summary>
+        /// When passive ejection ends for this origin (its state owner: the <c>HealthFrom</c> source, or the origin
+        /// itself), in UTC (v7). Null when the origin is not ejected now.
+        /// </summary>
+        public DateTime? EjectedUntilUtc { get; set; } = null;
+
+        /// <summary>
         /// True if the origin server is currently considered healthy.
         /// </summary>
         public bool IsHealthy { get; set; } = false;
@@ -218,6 +231,24 @@ namespace Switchboard.Core.Models
                 status.TcpConnections += instances.Sum(i => i.TcpConnections);
             }
 
+            lock (origin.Lock)
+            {
+                if (origin.HasLatencySample) status.LatencyEwmaMs = origin.EwmaLatencyMs;
+            }
+
+            if (status.Instances != null && instances.Count > 0)
+            {
+                List<double> sampled = new List<double>();
+                foreach (OriginServer instance in instances)
+                {
+                    lock (instance.Lock)
+                    {
+                        if (instance.HasLatencySample) sampled.Add(instance.EwmaLatencyMs);
+                    }
+                }
+                status.LatencyEwmaMs = sampled.Any() ? sampled.Average() : null;
+            }
+
             // A HealthFrom follower reports its source's state, read live.
             OriginServer owner = origin.StateOwner;
             if (!ReferenceEquals(owner, origin)) status.HealthFrom = owner.Identifier;
@@ -233,6 +264,7 @@ namespace Switchboard.Core.Models
                 status.ConsecutiveSuccesses = owner.HealthCheckSuccess;
                 status.ConsecutiveFailures = owner.HealthCheckFailure;
                 status.LastError = owner.LastError;
+                if (owner.EjectedUntilUtc.HasValue && owner.EjectedUntilUtc.Value > DateTime.UtcNow) status.EjectedUntilUtc = owner.EjectedUntilUtc;
 
                 owner.ComputeUptime(DateTime.UtcNow, out long uptimeMs, out long downtimeMs);
 
