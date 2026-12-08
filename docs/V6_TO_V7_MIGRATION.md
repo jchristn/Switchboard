@@ -344,8 +344,10 @@ Code that embeds `Switchboard.Core` needs recompiling, and some of it needs edit
   `DeleteRequestHistoryBeyondAsync` (implemented in `DatabaseDriverBase`), `IRequestHistoryMethods` has
   `DeleteOldestBeyondAsync`, and `IEndpointPolicies` has `History`. Your own implementations need them.
 - `IDatabaseDriver.DeleteRequestHistoryOlderThanAsync`, `DeleteTcpSessionsOlderThanAsync`, and
-  `DeleteManagementHistoryOlderThanAsync` take a `chunkSize` before the cancellation token (default
-  `Constants.HistoryDeleteChunkSize`); callers that pass a token by position pass the chunk size too.
+  `DeleteManagementHistoryOlderThanAsync` take a `HistoryCleanupPacer` (namespace `Switchboard.Core.Database`)
+  before the cancellation token (null for the default pacing); callers that pass a token by position pass `null`
+  first. The client's `DeleteOlderThanAsync(cutoff, token)` on request, TCP session, and management history is
+  unchanged and has an overload that takes a pacer.
 - `SelectionReasonEnum` has a new value, `Learned`, and `ApiErrorEnum` has `SettingsFileEndpoint`,
   `SettingsFileOrigin`, `SettingsFileTcpEndpoint`, `SettingsFileRoute`, `SettingsFileMapping`, `SettingsFileRewrite`,
   and `SettingsFileBlockedHeader`. Exhaustive

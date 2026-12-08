@@ -10,6 +10,7 @@ namespace Switchboard.Core.Services
     using System.Threading.Tasks;
     using SyslogLogging;
     using Switchboard.Core.Client;
+    using Switchboard.Core.Database;
     using Switchboard.Core.Models;
     using Switchboard.Core.Policies;
     using Switchboard.Core.Security;
@@ -78,6 +79,28 @@ namespace Switchboard.Core.Services
         }
 
         /// <summary>
+        /// Fill of the write queue: records queued or being written over the queue capacity, 0 to 1 (can briefly
+        /// exceed 1 while a batch is written).
+        /// </summary>
+        public double QueueFill
+        {
+            get => _QueueCapacity < 1 ? 0 : (double)Interlocked.Read(ref _Pending) / _QueueCapacity;
+        }
+
+        /// <summary>
+        /// Paces this service's retention cleanup so it yields to the history writers. The default pacer watches this
+        /// service's own queue (<see cref="QueueFill"/>); <see cref="SwitchboardDaemon"/> gives the request, TCP
+        /// session, and management history services one shared pacer that watches all three queues, since they share
+        /// the database, so their cleanups also take turns.
+        /// </summary>
+        /// <exception cref="ArgumentNullException">Thrown when set to null.</exception>
+        public HistoryCleanupPacer CleanupPacer
+        {
+            get => _CleanupPacer;
+            set => _CleanupPacer = value ?? throw new ArgumentNullException(nameof(CleanupPacer));
+        }
+
+        /// <summary>
         /// Logging module.
         /// </summary>
         public LoggingModule Logging
@@ -98,6 +121,8 @@ namespace Switchboard.Core.Services
         private readonly Task _CleanupTask;
         private readonly TimeSpan _FirstCleanupDelay;
         private readonly Channel<RequestCaptureContext> _Queue;
+        private readonly int _QueueCapacity;
+        private HistoryCleanupPacer _CleanupPacer = new HistoryCleanupPacer();
         private readonly Task _WriterTask;
         private long _Written = 0;
         private long _SampledOut = 0;
@@ -148,6 +173,8 @@ namespace Switchboard.Core.Services
             _FirstCleanupDelay = firstCleanupDelay < TimeSpan.Zero ? TimeSpan.Zero : firstCleanupDelay;
 
             _TokenSource = new CancellationTokenSource();
+            _QueueCapacity = _Settings.QueueCapacity;
+            _CleanupPacer.PressureSource = () => QueueFill;
 
             // Wait mode is never waited on: Submit uses TryWrite, which fails at once when the queue is full.
             _Queue = Channel.CreateBounded<RequestCaptureContext>(new BoundedChannelOptions(_Settings.QueueCapacity)
@@ -276,7 +303,8 @@ namespace Switchboard.Core.Services
         /// <summary>
         /// Run retention cleanup immediately: delete records older than <see cref="RequestHistorySettings.RetentionDays"/>,
         /// then the oldest records beyond <see cref="RequestHistorySettings.MaxRecords"/> (newest kept, in list order).
-        /// Both deletes are set-based, in statements of at most <see cref="Constants.HistoryDeleteChunkSize"/> rows.
+        /// Both deletes are set-based, in short statements paced by <see cref="CleanupPacer"/>, so the history writers
+        /// keep the database while a large backlog is trimmed.
         /// </summary>
         /// <param name="token">Cancellation token.</param>
         /// <returns>Number of records deleted.</returns>
@@ -290,24 +318,26 @@ namespace Switchboard.Core.Services
                 if (_Settings.RetentionDays > 0)
                 {
                     DateTime cutoff = DateTime.UtcNow.AddDays(-_Settings.RetentionDays);
-                    int deleted = await _Client.RequestHistory.DeleteOlderThanAsync(cutoff, token).ConfigureAwait(false);
+                    CleanupProgress progress = new CleanupProgress(_CleanupPacer);
+                    int deleted = await _Client.RequestHistory.DeleteOlderThanAsync(cutoff, _CleanupPacer, token).ConfigureAwait(false);
                     totalDeleted += deleted;
 
                     if (deleted > 0)
                     {
-                        _Logging.Info(_Header + "deleted " + deleted + " records older than " + _Settings.RetentionDays + " days");
+                        _Logging.Info(_Header + "deleted " + deleted + " records older than " + _Settings.RetentionDays + " days" + progress.Describe());
                     }
                 }
 
                 // Delete the oldest records beyond the newest MaxRecords.
                 if (_Settings.MaxRecords > 0)
                 {
-                    int deleted = await _Client.RequestHistory.DeleteOldestBeyondAsync(_Settings.MaxRecords, token).ConfigureAwait(false);
+                    CleanupProgress progress = new CleanupProgress(_CleanupPacer);
+                    int deleted = await _Client.RequestHistory.DeleteOldestBeyondAsync(_Settings.MaxRecords, _CleanupPacer, token).ConfigureAwait(false);
                     totalDeleted += deleted;
 
                     if (deleted > 0)
                     {
-                        _Logging.Info(_Header + "deleted " + deleted + " excess records (max: " + _Settings.MaxRecords + ")");
+                        _Logging.Info(_Header + "deleted " + deleted + " excess records (max: " + _Settings.MaxRecords + ")" + progress.Describe());
                     }
                 }
             }

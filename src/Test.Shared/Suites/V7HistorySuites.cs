@@ -410,6 +410,7 @@ namespace Test.Shared
                 }),
             };
             cases.AddRange(CleanupUnitCases(s));
+            cases.AddRange(PacerUnitCases(s));
             return new TestSuiteDescriptor(suiteId: s, displayName: "v7 Request history volume (unit)", cases: cases);
         }
 

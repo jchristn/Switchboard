@@ -50,22 +50,6 @@ namespace Switchboard.Core
 
         #endregion
 
-        #region History-Cleanup
-
-        /// <summary>
-        /// Most rows one history cleanup statement deletes (request history, TCP session history, and management
-        /// history retention and the request history <c>MaxRecords</c> trim). Larger deletes run as several statements,
-        /// each its own short transaction, so the history writers are never blocked for long.
-        /// </summary>
-        public const int HistoryDeleteChunkSize = 5000;
-
-        /// <summary>
-        /// Pause, in milliseconds, between two history cleanup statements, so queued history writes run in between.
-        /// </summary>
-        public const int HistoryDeletePauseMs = 25;
-
-        #endregion
-
         #region Logo
 
         /// <summary>
