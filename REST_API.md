@@ -1434,9 +1434,15 @@ POST /_sb/v1.0/management-history/enumerate
 GET  /_sb/v1.0/management-history/{id}           (GUID or numeric Id)
 GET  /_sb/v1.0/management-history/stats          (camelCase)
 GET  /_sb/v1.0/management-history/timeseries     (start, end, intervalMinutes; camelCase, at most 1000 buckets)
+POST /_sb/v1.0/management-history/cleanup?days=N (camelCase { deletedRecords }; 0 when days is missing)
 ```
 
 **Response:** [EnumerationResult](#response) of `ManagementHistoryRecord`.
+
+`stats` returns `{ totalRequests, failedRequests, successRate }` over every retained record. `timeseries` returns
+the `/history/timeseries` object plus `distinctPrincipals`, the number of distinct callers in the window.
+`cleanup` deletes records older than `days` days; the hourly prune applies `ManagementHistory.RetentionDays` on
+its own.
 
 ---
 

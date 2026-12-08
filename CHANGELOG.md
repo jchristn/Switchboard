@@ -416,6 +416,34 @@ limits); the new count fields are additions, and a client that reads only the li
   with origin labels). The ejection log line gives the ejection time applied.
 - **Tests.** `V7Unit_Ejection` and `V7Int_Ejection`.
 
+#### Management API history
+
+- Every call to the management API is recorded in the new `management_history` table (created by a startup
+  migration on SQLite and PostgreSQL): the time, instance, method, route template (`/_sb/v1.0/origins/{guid}`,
+  or `(unmatched)` for a 404), path, status, duration, client address, and who called (`Principal`: the user of
+  a session, the name of a credential, or `AdminToken`) with `AuthMethod`. Records are written after the
+  response is sent, in batches by a background writer, so recording never slows a management call. `OPTIONS`
+  preflights are not recorded.
+- Secrets are never stored: no `Authorization` header, cookie, token, password, or key. Request bodies are not
+  stored unless `ManagementHistory.CaptureWriteRequestBodies` is on; then the JSON bodies of `POST`, `PUT`, and
+  `DELETE` calls are stored with every secret value masked as `"********"`, the masking `GET /settings` uses.
+  Bodies of `/login`, `/me/password`, `/users/{id}/password`, and the credential routes are never stored.
+- New `ManagementHistory` settings block: `Enable` (`true`), `RetentionDays` (30; 0 keeps rows), `ExcludePaths`
+  (globs; by default the analytics routes, the management history routes, `/_sb/health`, and `/_sb/ready`; the
+  defaults follow `Management.BasePath`), `CaptureWriteRequestBodies` (`false`), and `MaxRequestBodySize`
+  (65536, up to 1048576). Every field applies at once through `PUT /settings`. Rows past `RetentionDays` are
+  deleted hourly.
+- New routes, for administrators only (a read-only credential or a non-administrator gets `403`):
+  `GET /management-history`, `POST /management-history/enumerate` (filters `user`, `route`, `method`, `status`,
+  `success`, the time window, and `search` on the path), `GET /management-history/{id}` (GUID or numeric `Id`),
+  `GET /management-history/stats`, `GET /management-history/timeseries` (the `/history/timeseries` shape plus
+  `distinctPrincipals`), and `POST /management-history/cleanup?days=N`. See
+  [ANALYTICS.md](ANALYTICS.md#management-history).
+- Dashboard: a **Management API** page next to Request History (administrators only) with calls, failures, and
+  distinct callers for the selected range, an activity chart, filters, a paged table, and a detail view; and a
+  Management API history section on the Settings page.
+- **Tests.** `V7Unit_ManagementHistory` and `V7Int_ManagementHistory`.
+
 ## Current Version
 
 v6.0.1

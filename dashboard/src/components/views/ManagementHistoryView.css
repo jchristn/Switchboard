@@ -1,0 +1,85 @@
+/* Management API history: the page reuses the request history layout (HistoryView.css). */
+
+.mh-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-primary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.mh-link:hover {
+  text-decoration: underline;
+}
+
+.mh-muted {
+  color: var(--color-text-subtle);
+}
+
+.mh-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-4);
+}
+
+.mh-detail__hero {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-3);
+  min-width: 0;
+}
+
+.mh-detail__path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-family-mono);
+}
+
+.mh-detail__grid {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--spacing-2) var(--spacing-4);
+  margin: 0;
+}
+
+.mh-detail__grid dt {
+  color: var(--color-text-subtle);
+  font-size: var(--font-size-sm);
+}
+
+.mh-detail__grid dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.mh-detail__body-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--spacing-2);
+  font-weight: 600;
+}
+
+.mh-detail__pre {
+  margin: 0;
+  padding: var(--spacing-3);
+  max-height: 360px;
+  overflow: auto;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-sunken, var(--color-bg-tertiary));
+  color: var(--color-text);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
+  white-space: pre;
+}
+
+.mh-detail__empty {
+  color: var(--color-text-subtle);
+  font-size: var(--font-size-sm);
+}
