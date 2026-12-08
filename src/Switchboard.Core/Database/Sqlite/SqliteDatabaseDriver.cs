@@ -6,6 +6,7 @@ namespace Switchboard.Core.Database.Sqlite
     using System.Collections.Generic;
     using System.Data;
     using System.Data.Common;
+    using System.IO;
     using System.Linq;
     using System.Linq.Expressions;
     using System.Threading;
@@ -94,6 +95,20 @@ namespace Switchboard.Core.Database.Sqlite
             throw new ArgumentException("Connection string does not contain a Data Source value.", nameof(connectionString));
         }
 
+        /// <summary>
+        /// Create the directory that holds the database file, so a configured path in a folder that does not exist
+        /// yet opens instead of failing with SQLite error 14. In-memory and URI data sources are left alone.
+        /// </summary>
+        /// <param name="databasePath">Data Source value.</param>
+        private static void CreateDatabaseDirectory(string? databasePath)
+        {
+            if (String.IsNullOrWhiteSpace(databasePath)) return;
+            if (databasePath.Equals(":memory:", StringComparison.OrdinalIgnoreCase)) return;
+            if (databasePath.StartsWith("file:", StringComparison.OrdinalIgnoreCase)) return;
+            string? directory = Path.GetDirectoryName(Path.GetFullPath(databasePath));
+            if (!String.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+        }
+
         #endregion
 
         #region Public-Methods
@@ -105,6 +120,7 @@ namespace Switchboard.Core.Database.Sqlite
 
             if (IsOpen) return;
 
+            CreateDatabaseDirectory(_DatabasePath);
             _Connection = new SqliteConnection(ConnectionString);
             await _Connection.OpenAsync(token).ConfigureAwait(false);
 

@@ -522,6 +522,27 @@ namespace Test.Shared
                     }
                 }),
 
+                Case("CreatesMissingDirectory", "A database file path in a folder that does not exist yet opens: the driver creates the folder", SqliteOnly("builds a SqliteDatabaseDriver on a new path"), async db =>
+                {
+                    string root = Path.Combine(Path.GetTempPath(), "sb-missing-" + Guid.NewGuid().ToString("N"));
+                    string path = Path.Combine(root, "nested", "sb.db");
+                    try
+                    {
+                        using (SqliteDatabaseDriver driver = new SqliteDatabaseDriver("Data Source=" + path + ";Pooling=False"))
+                        {
+                            await driver.OpenAsync();
+                            await driver.InitializeSchemaAsync();
+                            Check.True(File.Exists(path), "database file created");
+                            await driver.CloseAsync();
+                        }
+                    }
+                    finally
+                    {
+                        TestDatabaseLease.ClearPools();
+                        if (Directory.Exists(root)) Directory.Delete(root, true);
+                    }
+                }),
+
                 Case("ForeignKeysOnOverridesConnectionString", "Foreign keys are enabled even when the connection string turns them off (as SQLite builds without the default do)", SqliteOnly("builds a SqliteDatabaseDriver with the SQLite Foreign Keys connection option"), async db =>
                 {
                     await db.Driver.CloseAsync();

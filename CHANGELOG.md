@@ -1049,6 +1049,10 @@ limits); the new count fields are additions, and a client that reads only the li
 
 ### Fixes
 
+- SQLite: a database `Filename` in a folder that does not exist yet (for example `./data/sb.db` on a first run)
+  stopped startup with an unhandled `SQLite Error 14: unable to open database file`. The driver now creates the
+  folder before opening the file.
+
 - Settings-file resources (found by R3, PepperX behind v7): the database copy of an origin, endpoint, or TCP endpoint
   from the settings file was written only at the first start, so after a change to the file (for example
   `MaxRetries` 0 to 1) the instance ran the new value while the management API and the dashboard kept showing the
