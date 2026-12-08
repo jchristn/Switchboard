@@ -1103,6 +1103,7 @@ Log:
   origin names wrap in the shared `EntityLookup` picker (every page) and in the mapped origins Name column.
   `qa:visual` checks tab overflow and adds `endpoint-mappings-table` and `endpoint-origin-picker` (144
   screenshots, 0 findings).
+2026-12-07: Type-aware origin form, view, and list for Tcp origins (fields checked against the server code; Ssl and Http3 reset when switching to Tcp); sign-in defaults to port 9000 on the dashboard's host, a one-time migration of saved pre-v7 :8000 URLs with a notice, and a management-port hint on network errors (907edc3, merged 347d9af). Open: the server validates TLS files and builds a TLS probe client for Tcp origins with Ssl true, which it should skip.
 
 
 ### K1. Defaults from benchmark round 0
