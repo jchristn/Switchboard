@@ -1008,6 +1008,11 @@ limits); the new count fields are additions, and a client that reads only the li
   settings warning and the first 100 in name order are used. The dashboard's automatic TLS panel lists the
   names left out (with the full count), and the Settings form refuses to save more than 100 host names.
 - Dashboard: the top bar no longer scrolls the page sideways at 390 px.
+- Dashboard image (found by upgrading a v6.0.1 Docker installation): nginx served `index.html` with no
+  `Cache-Control`, so a browser could keep running the previous image's dashboard from its cache for hours or
+  days after an upgrade (heuristic caching from `Last-Modified`). `index.html` is now sent with
+  `Cache-Control: no-cache`, so every load revalidates it; the hashed bundles stay cached for a year. A browser
+  that cached the v6 page still needs one reload after the upgrade (see the upgrade guide).
 
 ## Current Version
 
