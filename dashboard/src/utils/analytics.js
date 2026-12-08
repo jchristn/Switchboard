@@ -141,6 +141,7 @@ export const COUNTER_DIMENSIONS = {
   CacheStores: ['listener', 'endpoint'],
   CacheNotStored: ['listener', 'endpoint'],
   CacheBytesServed: ['listener', 'endpoint'],
+  CacheKeysPurged: ['listener', 'endpoint'],
   CorsPreflights: ['listener', 'endpoint'],
   TimeoutsConnect: ['listener', 'endpoint', 'origin'],
   TimeoutsFirstByte: ['listener', 'endpoint', 'origin'],

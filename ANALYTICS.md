@@ -356,16 +356,17 @@ case-insensitively in the query and come back as written here.
 | `RetryAfterHonored` | listener, endpoint, origin | Retries delayed by an origin's `Retry-After` |
 | `RetryBudgetExhausted` | listener, endpoint | Retries refused by the retry budget |
 | `RateLimited` | listener, endpoint | Requests refused by the endpoint rate limit |
-| `RateLimitStoreFallbacks` | listener, endpoint | Shared rate limit decisions taken without the shared store |
+| `RateLimitStoreFallbacks` | listener, endpoint | Shared rate limit decisions taken without the shared store (`OnStoreFailure` `LocalFallback` or `FailOpen`) |
 | `CacheHits`, `CacheMisses`, `CacheStaleHits`, `CacheRevalidations`, `CacheStores`, `CacheNotStored` | listener, endpoint | Response cache events |
 | `CacheBytesServed` | listener, endpoint | Response bytes served from the cache |
+| `CacheKeysPurged` | listener, endpoint | Cache keys deleted: by `POST /cache/purge` (no listener; no endpoint for a purge of every endpoint) and by unsafe requests that invalidate the URL |
 | `CorsPreflights` | listener, endpoint | Preflights answered by Switchboard |
-| `TimeoutsConnect`, `TimeoutsFirstByte`, `TimeoutsIdle`, `TimeoutsTotal` | listener, endpoint, origin | Timeouts by kind (`Timeouts.ConnectTimeoutMs`, `ResponseHeadersTimeoutMs`, `IdleTimeoutMs`, endpoint `TimeoutMs`) |
+| `TimeoutsConnect`, `TimeoutsFirstByte`, `TimeoutsIdle`, `TimeoutsTotal` | listener, endpoint, origin | Timeouts by kind (`Timeouts.ConnectTimeoutMs`, `ResponseHeadersTimeoutMs`, `IdleTimeoutMs`, endpoint `TimeoutMs`). A wait for response headers that ran out is `TimeoutsTotal` when the endpoint's `TimeoutMs` was the limit in force (set, and no larger than `ResponseHeadersTimeoutMs` or with that unset), else `TimeoutsFirstByte` |
 | `AuthFailuresApiKey`, `AuthFailuresJwt`, `AuthFailuresCallback` | listener, endpoint | Authentication failures by scheme |
 | `ManagementLogins`, `ManagementLoginFailures` | | `POST /login` results |
-| `Ejections`, `EarlyReturns`, `BackoffDoublings` | origin | Passive ejection events |
+| `Ejections`, `EarlyReturns`, `BackoffDoublings` | origin | Passive ejection events, HTTP and TCP (`BackoffDoublings`: ejections lengthened by backoff) |
 | `HealthChecks`, `HealthCheckFailures` | origin | Active health checks |
-| `AffinityHits`, `AffinityMisses`, `AffinityCookiePins`, `AffinityPinsMovedByDrain` | listener, endpoint, origin | Affinity events |
+| `AffinityHits`, `AffinityMisses`, `AffinityCookiePins`, `AffinityPinsMovedByDrain` | listener, endpoint, origin | Affinity events. A request that carried a learned session or a valid affinity cookie is a hit when the first attempt went to that origin and a miss otherwise (origin: the pinned one); a miss whose pinned origin was draining is also a pin moved by drain. `AffinityCookiePins` counts `Set-Cookie` headers issued (origin: the one named) |
 | `OriginConnectionsNew`, `OriginConnectionsReused` | origin | Requests that opened a new origin connection, or reused one |
 | `Http3Downgrades`, `ProtocolFallbacks` | origin | Origin protocol downgrades and fallbacks |
 | `SharedStoreOperations`, `SharedStoreFailures` | | Shared state store calls |
@@ -394,7 +395,7 @@ the open bucket of every tier as last, minimum, maximum, sum, and count. Nothing
 | `WebSocketTunnelsOpen`, `SseStreamsOpen` | listener, endpoint | Instance | Level | Count |
 | `OriginHealthy`, `OriginUnhealthy`, `OriginEjected`, `OriginDraining` | origin | Shared | Level (1 or 0) | Boolean |
 | `OriginActiveRequests`, `OriginPendingRequests`, `OriginTcpConnections` | origin | Instance | Level | Count |
-| `AffinitySessions` | origin | Shared | Level | Count |
+| `AffinitySessions` | origin | Instance | Level | Count |
 | `InstanceReady`, `InstanceDrained`, `InstanceShuttingDown` | | Instance | Level (1 or 0) | Boolean |
 | `InstanceUptimeSeconds` | | Instance | Level | Seconds |
 | `CertificateDaysToExpiry` | certificate | Shared | Level | Days |
@@ -418,8 +419,10 @@ the open bucket of every tier as last, minimum, maximum, sum, and count. Nothing
   level read at each sample from its statistics (HTTP/1.1 connections; HTTP/2 and HTTP/3 as open streams, as the
   live route reports them), and `ConnectionsPeak` and `ConnectionsClosed` are sampled for TCP listeners only.
   `ConnectionsOpened` is counted for both.
-- `AffinitySessions` has no source yet: learned affinity entries live in the shared state store, which cannot
-  count them, so the gauge has no readings (every point is a gap).
+- `AffinitySessions` is each instance's own view: the learned sessions (`Affinity.LearnFromResponseHeader`) it
+  learned or used and that have not expired, per origin (DNS instances counted under their origin), tracked in
+  memory up to 100,000 sessions. The shared state store cannot count its entries, so with a shared store a
+  session used by several instances is counted by each; with the `Memory` store the sum over instances is exact.
 - Samples are stored in `analytics_samples` (one row per tier, bucket, instance, gauge, and dimension values),
   with the same per-tier retention as the rollups. A `Shared` gauge's row carries the id of the instance that
   sampled it.

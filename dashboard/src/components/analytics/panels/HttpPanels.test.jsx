@@ -166,16 +166,19 @@ describe('view panels', () => {
     await chart(t('analytics.http.latency.splitTitle', { pct: t('analytics.percentiles.p999') }));
   });
 
-  it('AN-65 shows both sides of connection setup, the unmeasured HTTP/3 gap, and new against reused', async () => {
+  it('AN-65 shows origin connection setup, says client setup is not measured (AD19), and new against reused', async () => {
     renderAt('/dashboard/analytics/latency?range=hour&endpoint=orders-api');
     const origin = await chart(t('analytics.http.setup.originTitle'));
-    await chart(t('analytics.http.setup.clientTitle'));
     await chart(t('analytics.http.setup.reuseTitle'));
-    for (const kind of ['clientTls', 'clientFirstRequest', 'originPoolWait', 'originDns', 'originConnect', 'originTls']) {
+    const client = screen.getByRole('figure', { name: t('analytics.http.setup.clientTitle') });
+    expect(within(client).getByTestId('client-setup-not-measured')).toHaveTextContent(t('analytics.http.setup.clientNotMeasured'));
+    expect(within(client).queryByText(t('analytics.http.setup.none'))).toBeNull();
+    for (const kind of ['originPoolWait', 'originDns', 'originConnect', 'originTls']) {
       const call = seriesCalls().find((entry) => entry.latency === kind);
       expect(call, kind).toBeTruthy();
       expect(call.endpoint, kind).toBeUndefined();
     }
+    for (const kind of ['clientTls', 'clientFirstRequest']) expect(seriesCalls().find((entry) => entry.latency === kind), kind).toBeUndefined();
     expect(seriesCalls()).toContainEqual(expect.objectContaining({ metric: 'counter', counter: 'OriginConnectionsNew' }));
     expect(within(origin).getByText(/HTTP\/3 origin connections are not in/)).toBeInTheDocument();
     expect(within(origin).getByText(/Not narrowed by Endpoint/)).toBeInTheDocument();

@@ -574,6 +574,38 @@ limits); the new count fields are additions, and a client that reads only the li
 - The `tcpOriginConnect` latency kind takes the `listener` and `protocol` filters in the dashboard, as the
   server already did.
 
+#### Analytics resilience, policies, rejections, overhead, and slow requests (dashboard)
+
+- **Resilience view**: retries, failovers, `Retry-After` waits, and retries refused by the retry budget (with the
+  refused share), split by listener, endpoint, or origin, and totals per endpoint or origin; ejections, early
+  returns, and backoff doublings with totals per origin; affinity hits and misses (with the hit rate), cookie pins
+  issued, and pins moved by a drain; learned sessions per origin (`AffinitySessions`).
+- **Policies view**: requests allowed against requests the rate limit refused (as counts or as the limited share)
+  with shared store fallbacks, per endpoint or listener; response cache lookups by result or as the share served
+  from the cache, bytes served from the cache, stores, responses not stored, and keys purged; authentication
+  failures by scheme per endpoint or listener, and management API logins.
+- **Errors view** adds gateway rejections (no route, blocked, CORS, IP filter, maintenance, authentication, rate
+  limit, too large) by reason or by listener, with the CORS preflights answered, and each reason linked to Request
+  History at its status; and timeouts by kind (connect, first byte, idle, endpoint timeout) per endpoint or origin.
+- **Latency view** adds gateway overhead: time in Switchboard against time at the origin at the toolbar's
+  percentile, or every percentile of the overhead, and the endpoints that spend the most time in Switchboard; and
+  the slow requests table (`/analytics/slow-requests`, paged on the server with the toolbar's window and filters),
+  whose rows open their details with links to Request History (or TCP Sessions) around the request and to the
+  stored request when history kept it.
+- The Latency view's client connection setup chart now says that client TLS handshake time and accept-to-first-
+  request time are not measured in this version, instead of showing an empty chart.
+- Counter charts keep only the toolbar filters a counter has and say which they ignored; every chart opens its
+  requests in Request History (5xx for ejections, 429 for rate limiting, 401 for authentication, 504 for timeouts).
+- Server: `RateLimitStoreFallbacks`, `BackoffDoublings` (HTTP and TCP; TCP ejections are now counted by the
+  selector), `TimeoutsTotal` (a response headers timeout where the endpoint `TimeoutMs` was the limit),
+  `AffinityHits`, `AffinityMisses`, `AffinityCookiePins`, and `AffinityPinsMovedByDrain` are now counted. New
+  counter `CacheKeysPurged` (listener, endpoint): keys deleted by `POST /cache/purge` and by unsafe requests.
+  `AffinitySessions` now has readings and is an `Instance` gauge: each instance tracks the learned sessions it
+  learned or used, by origin, up to 100,000. `RateLimitDecision.StoreFallback` marks a shared limit decided without
+  the store.
+- **Tests.** `V7Unit_AnalyticsCounters` and `V7Int_AnalyticsCounters`; dashboard `WaveBPanels.test.jsx` (mock) and
+  `WaveBPanels.real.test.jsx` (answers recorded from a real server).
+
 #### Analytics recorder and storage
 
 The foundations of traffic analytics ([ANALYTICS.md](ANALYTICS.md)); the API and the dashboard pages build on
@@ -617,8 +649,8 @@ them.
   `analytics_samples` table. `Instance` gauges are sampled by every instance; `Shared` gauges (origin state,
   certificates) by the live instance with the lowest `InstanceId`, so they are never counted twice. A bucket with
   no reading is a gap (`SampleCount: 0`). HTTP `ConnectionsOpen` is read from the web server's statistics, and
-  `ConnectionsPeak` and `ConnectionsClosed` are TCP only (no close event for HTTP); `AffinitySessions` has no
-  source yet. `GET /analytics/gauges` reads the samples.
+  `ConnectionsPeak` and `ConnectionsClosed` are TCP only (no close event for HTTP); `AffinitySessions` is each
+  instance's count of the learned sessions it holds (see the wave B entry below). `GET /analytics/gauges` reads the samples.
 - Slow requests: HTTP requests whose total time reaches `Analytics.SlowRequestThresholdMs` and TCP connections
   whose time to origin connected reaches it, at most `SlowRequestMaxPerMinute` per instance per minute, written
   with each flush to the new `analytics_slow_requests` table and kept `SlowRequestRetentionDays`. New routes
