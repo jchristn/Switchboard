@@ -586,9 +586,17 @@ them.
   Each holds the count, bytes in and out, and histograms of total time, time to first byte, origin time, gateway
   overhead, request size, and response size. The gRPC status (from the trailers) is counted per listener and
   endpoint.
-- Connection setup is measured once per new connection: origin DNS, connect, and pool wait for every HTTP origin;
-  the origin TLS handshake where Switchboard makes the TLS connection itself; the TCP proxy's origin connect.
-  `OriginConnectionsNew` and `OriginConnectionsReused` count whether a request opened an origin connection.
+- Connection setup is measured once per new connection: origin DNS, connect, and TLS handshake for every HTTP/1.1
+  and HTTP/2 origin, and the TCP proxy's origin connect. Pool wait is measured per request: the
+  `MaxParallelRequests` wait plus the time the request waited in the origin handler's queue for a connection
+  (.NET's `http.client.request.time_in_queue`, read in process). `OriginConnectionsNew` and
+  `OriginConnectionsReused` count whether a request opened an origin connection. The client side (`clientTls`,
+  `clientFirstRequest`) is not recorded yet: the web server does not expose when a connection was accepted (see
+  [ANALYTICS.md](ANALYTICS.md#connection-setup)).
+- Switchboard now makes the TLS connection to every https origin itself, in the connection handler's
+  `ConnectCallback`, with the same TLS options, server name, and ALPN protocols the handler would use, so the
+  handshake can be timed. Nothing changes on the wire, and a TLS failure is still reported as a secure connection
+  error. HTTP/3 connections are still made by the handler.
 - Recording costs one volatile read with `Analytics.Enable` off and allocates nothing in steady state with it on.
   Past `Analytics.MaxSeries` (2000) new series fold into `(other)`.
 - A flusher writes the open bucket of the 1, 15, 60, and 360-minute tiers every `Analytics.FlushIntervalSeconds`
