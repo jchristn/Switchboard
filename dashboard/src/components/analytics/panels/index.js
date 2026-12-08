@@ -15,6 +15,8 @@ import PoliciesPanels from './PoliciesPanels';
 import RejectionPanels from './RejectionPanels';
 import OverheadPanel from './OverheadPanel';
 import SlowRequestsPanel from './SlowRequestsPanel';
+import OriginsPanels from './OriginsPanels';
+import HotspotsPanels from './HotspotsPanels';
 import './panels.css';
 
 /** A view made of several panel files, shown in order in one grid (wave B adds to wave A's views this way). */
@@ -35,4 +37,6 @@ export const VIEW_PANELS = {
   tcp: TcpPanels,
   resilience: ResiliencePanels,
   policies: PoliciesPanels,
+  origins: OriginsPanels,
+  hotspots: HotspotsPanels,
 };

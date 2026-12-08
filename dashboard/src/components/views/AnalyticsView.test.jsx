@@ -216,7 +216,7 @@ describe('Analytics toolbar and URL', () => {
   });
 
   it('links the placeholder to Request History with the toolbar filters (AN-14)', async () => {
-    renderAt('/dashboard/analytics/hotspots?range=week&endpoint=api&statusClass=ServerError');
+    renderAt('/dashboard/analytics/security?range=week&endpoint=api&statusClass=ServerError');
     const link = await screen.findByRole('link', { name: t('analytics.placeholder.openHistory') });
     expect(link.getAttribute('href')).toBe('/dashboard/analytics/requests?range=week&endpoint=api&status=5xx');
   });

@@ -13,6 +13,7 @@ import {
 } from '../ui';
 import './OverviewView.css';
 import { summarizeBuckets } from '../../utils/timeseries';
+import ListenerKpiStrip from '../analytics/panels/ListenerKpiStrip';
 
 const POLL_MS = 30000;
 
@@ -301,6 +302,9 @@ function OverviewView() {
           />
         </div>
       </div>
+
+      {/* One tile per HTTP and TCP listener (AN-03); absent on a server without the analytics routes. */}
+      <ListenerKpiStrip />
 
       <div className="ov-columns">
         {/* Quick actions */}
