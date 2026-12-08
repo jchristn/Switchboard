@@ -139,7 +139,7 @@ function Topbar() {
 
         <Tooltip tip={t('topbar.githubTip')}>
           <a
-            className="sb-icon-btn"
+            className="sb-icon-btn sb-topbar-community"
             href={GITHUB_URL}
             target="_blank"
             rel="noreferrer"
@@ -151,7 +151,7 @@ function Topbar() {
 
         <Tooltip tip={t('topbar.discordTip')}>
           <a
-            className="sb-icon-btn"
+            className="sb-icon-btn sb-topbar-community"
             href={DISCORD_URL}
             target="_blank"
             rel="noreferrer"
