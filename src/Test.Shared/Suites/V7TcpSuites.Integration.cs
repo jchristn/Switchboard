@@ -160,6 +160,26 @@ namespace Test.Shared
                     s.TcpEndpoints[0].ConnectTimeoutMs = 2000;
                 }),
 
+                Int("RoundRobinSpread", "RoundRobin takes turns across origins for new connections (found by the benchmark suite)", async (h, ct) =>
+                {
+                    List<Socket> held = new List<Socket>();
+                    try
+                    {
+                        for (int i = 0; i < 10; i++)
+                        {
+                            Socket c = await h.ConnectAsync(ct);
+                            held.Add(c);
+                            await RoundTripAsync(c, new byte[] { 5 }, ct);
+                        }
+                        Check.Equal(5L, h.Settings.Origins[0].TcpConnections, "origin 1");
+                        Check.Equal(5L, h.Settings.Origins[1].TcpConnections, "origin 2");
+                    }
+                    finally
+                    {
+                        foreach (Socket c in held) c.Dispose();
+                    }
+                }, 2, configure: s => s.TcpEndpoints[0].LoadBalancing = LoadBalancingMode.RoundRobin),
+
                 Int("LeastConnectionsSpread", "LeastConnections spreads held connections evenly", async (h, ct) =>
                 {
                     List<Socket> held = new List<Socket>();

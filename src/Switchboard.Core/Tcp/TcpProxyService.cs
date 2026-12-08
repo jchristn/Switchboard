@@ -272,7 +272,7 @@ namespace Switchboard.Core.Tcp
                     return;
                 }
 
-                OriginServer? origin = await ConnectAsync(connection, endpoint).ConfigureAwait(false);
+                OriginServer? origin = await ConnectAsync(connection, endpoint, live).ConfigureAwait(false);
                 if (origin == null)
                 {
                     TcpTelemetry.RecordConnection(listenerId, endpoint.Identifier, null, TcpTelemetry.Outcome.NoOrigin);
@@ -320,10 +320,12 @@ namespace Switchboard.Core.Tcp
         }
 
         // Try the candidates in order. The origin's connection count is taken before the attempt, so concurrent
-        // connections cannot pass MaxParallelRequests together; a failed attempt gives it back.
-        private async Task<OriginServer?> ConnectAsync(TcpProxyConnection connection, TcpEndpoint endpoint)
+        // connections cannot pass MaxParallelRequests together; a failed attempt gives it back. Candidates come from the
+        // live endpoint, whose round-robin cursor is shared by every connection; the snapshot's own cursor starts over
+        // on every clone, which sent every new connection to the first origin.
+        private async Task<OriginServer?> ConnectAsync(TcpProxyConnection connection, TcpEndpoint endpoint, TcpEndpoint live)
         {
-            List<OriginServer> candidates = TcpOriginSelector.Candidates(endpoint, _Settings.Origins, DateTime.UtcNow);
+            List<OriginServer> candidates = TcpOriginSelector.Candidates(live, _Settings.Origins, DateTime.UtcNow);
             foreach (OriginServer origin in candidates)
             {
                 if (connection.Token.IsCancellationRequested) return null;
