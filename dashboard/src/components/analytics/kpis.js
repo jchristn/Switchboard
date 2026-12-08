@@ -498,8 +498,6 @@ export const VIEW_KPIS = {
   security: {
     requests: (params) => ({
       certificates: gauges(params, ['CertificateDaysToExpiry'], { groupBy: 'certificate', top: 50 }),
-      handshakes: counter(params, 'TlsHandshakes'),
-      failures: counter(params, 'TlsHandshakeFailures'),
       logins: counter(params, 'ManagementLoginFailures'),
     }),
     tiles: [
@@ -515,8 +513,10 @@ export const VIEW_KPIS = {
           return { value: x.f.days(soonest), tone: soonest < 14 ? 'danger' : soonest < 30 ? 'warning' : 'success', note: which?.value ?? null };
         },
       },
-      { key: 'tlsHandshakes', request: 'handshakes', read: (r, x) => ({ value: x.f.count(counterTotal(r.handshakes)) }) },
-      { key: 'tlsFailures', request: 'failures', read: (r, x) => ({ value: x.f.count(counterTotal(r.failures)), tone: counterTotal(r.failures) ? 'warning' : 'neutral' }) },
+      // Watson 8.0.1 gives no handshake hook (AD19): TlsHandshakes and TlsHandshakeFailures are never counted, so the
+      // tiles say so instead of showing a zero (AN-54).
+      { key: 'tlsHandshakes', request: 'certificates', read: (r, x) => ({ value: MISSING_VALUE, note: x.t('analyticsBreakdowns.tls.kpiNotMeasured') }) },
+      { key: 'tlsFailures', request: 'certificates', read: (r, x) => ({ value: MISSING_VALUE, note: x.t('analyticsBreakdowns.tls.kpiNotMeasured') }) },
       { key: 'loginFailures', request: 'logins', read: (r, x) => ({ value: x.f.count(counterTotal(r.logins)), tone: counterTotal(r.logins) ? 'warning' : 'neutral' }) },
     ],
   },

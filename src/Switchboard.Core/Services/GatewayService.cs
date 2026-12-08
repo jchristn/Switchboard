@@ -3824,6 +3824,8 @@
                         if (relayChunked)
                         {
                             if (sse) Interlocked.Increment(ref _SseStreamsOpen);
+                            // Events relayed on a server-sent event stream, counted on the bytes the client was sent.
+                            Switchboard.Core.Analytics.SseEventCounter sseEvents = default;
                             try
                             {
                                 // Relay each read as soon as it arrives: nothing is held back, and the payload is not
@@ -3855,6 +3857,7 @@
                                         LogClientDisconnected(origin, ep, requestGuid, "relaying the response (" + relayedBytes + " bytes read from the origin)");
                                         return ProxyOutcome.ClientDisconnected;
                                     }
+                                    if (sse) sseEvents.Observe(new ReadOnlySpan<byte>(buffer, 0, read));
                                 }
 
                                 byte[] finalChunk = Array.Empty<byte>();
@@ -3869,7 +3872,11 @@
                             }
                             finally
                             {
-                                if (sse) Interlocked.Decrement(ref _SseStreamsOpen);
+                                if (sse)
+                                {
+                                    Interlocked.Decrement(ref _SseStreamsOpen);
+                                    CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.SseEventsRelayed, facts, ep.Identifier, null, sseEvents.Events);
+                                }
                             }
                         }
                         else if (largeResponse)

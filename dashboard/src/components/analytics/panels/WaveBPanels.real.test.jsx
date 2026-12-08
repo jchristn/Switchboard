@@ -14,6 +14,7 @@ import { resolve } from 'node:path';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import i18n from '../../../i18n';
+import { isWaveCHttpRequest } from '../../../test/waveCHttpRequests';
 
 const mocks = vi.hoisted(() => ({
   auth: { apiClient: null, serverUrl: 'http://gw.test:8000', isAdmin: true },
@@ -73,6 +74,7 @@ function installFetch() {
     const path = parsed.pathname.replace('/_sb/v1.0', '');
     const answer = ANSWERS.get(keyOf(path, parsed.searchParams));
     if (!answer) {
+      if (isWaveCHttpRequest(path, parsed.searchParams)) return new Response('{"Error":"NotFound","StatusCode":404}', { status: 404, headers: { 'Content-Type': 'application/json' } });
       const missing = `${path}?${parsed.searchParams.toString()}`;
       unanswered.push(missing);
       if (RECORD_TO) appendFileSync(RECORD_TO, `${missing}\n`);
