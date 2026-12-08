@@ -2,7 +2,7 @@
 
 The Switchboard Dashboard is a web-based management interface for configuring and monitoring your Switchboard API gateway. This guide covers the v7.0.0 dashboard.
 
-Everything the dashboard shows and changes goes through the Switchboard management API. Policy fields are described here by their dashboard labels; [POLICIES.md](../POLICIES.md) documents the matching configuration fields, defaults, and ranges.
+Everything the dashboard shows and changes goes through the Switchboard management API. Policy fields are described here by their dashboard labels; [POLICIES.md](POLICIES.md) documents the matching configuration fields, defaults, and ranges.
 
 ## Getting Started
 
@@ -175,7 +175,7 @@ The Overview page provides a live summary of your gateway:
 ### Analytics
 
 Traffic analytics for every listener, protocol, endpoint, TCP endpoint, and origin, read from the server's
-analytics rollups (see [ANALYTICS.md](../ANALYTICS.md)). Nothing outside Switchboard is needed: no Prometheus or
+analytics rollups (see [ANALYTICS.md](ANALYTICS.md)). Nothing outside Switchboard is needed: no Prometheus or
 Grafana. With `Analytics.Enable` off, stored data stays readable and new traffic is not recorded.
 
 The page address names the view (`/dashboard/analytics/<view>`); the range, custom window, filters, percentile,
@@ -266,7 +266,7 @@ The panel shows sizes as they are now, not a growth forecast: a rate measured mi
 an idle install, extrapolates badly. Warnings say when the free disk is low (under 1 GiB, or under 5% of the
 volume) and when a history is kept until deleted. On SQLite the split over table groups is estimated from sampled
 row sizes, and the panel says so. The Settings page shows what the data of the retention, client capture, and
-series cap fields takes now, and notes a history retention of 0 with no row cap. See [ANALYTICS.md](../ANALYTICS.md#get-analyticsstorage) for how the figures are measured.
+series cap fields takes now, and notes a history retention of 0 with no row cap. See [ANALYTICS.md](ANALYTICS.md#get-analyticsstorage) for how the figures are measured.
 
 ### Request History
 
@@ -657,7 +657,7 @@ Sections:
   Instance ID and recorder stripes need a restart; the rest apply live
 - **TCP session history** - Enable and retention days. Applies live
 - **OpenAPI & Swagger** - Enable OpenAPI and Swagger UI; title, version, and description
-- **Response cache store** - Where endpoints with response caching keep their entries: memory, PepperX, or Redis, with the connection fields. Restart required (see [CACHING.md](../CACHING.md))
+- **Response cache store** - Where endpoints with response caching keep their entries: memory, PepperX, or Redis, with the connection fields. Restart required (see [CACHING.md](CACHING.md))
 - **Automatic TLS (ACME)** - Obtain and renew a listener's certificate from Let's Encrypt or another ACME service: directory URL, terms, contact email, host names (at most 100), endpoint host names, renewal window, HTTP-01 port and redirect, key type, and external account binding. Restart required
 - **Shared state store** - Where shared rate limit counters and learned affinity are kept: **Memory** (this instance only), **PepperX (RESP)**, or **Redis**, with the endpoint, password, database, key prefix, and timeout. Instances that share limits and affinity must point at the same server with the same key prefix. Restart required
 - **Telemetry & Observability** - Service name, metrics, traces (sampling ratio, propagation to origins), logs, and the OTLP protocol, endpoint, timeout, and headers

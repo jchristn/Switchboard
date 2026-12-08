@@ -258,7 +258,7 @@ Only `ResponseCache.Store` changes between them; endpoint policies, behavior, he
 same for every store.
 
 For a short guide to running Redis or PepperX and configuring each for the response cache and for shared state, see
-[docs/REDIS_AND_PEPPERX.md](docs/REDIS_AND_PEPPERX.md).
+[docs/REDIS_AND_PEPPERX.md](REDIS_AND_PEPPERX.md).
 
 ---
 

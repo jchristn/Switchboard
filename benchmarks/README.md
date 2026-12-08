@@ -2,8 +2,8 @@
 
 This folder holds the scripts, baselines, and results of the Switchboard benchmark suite. The harness is
 `src/Test.Benchmark` (process and assembly name `Switchboard.Benchmark`). The plan, hypotheses, and status are in
-[`BENCHMARKING.md`](../BENCHMARKING.md) at the repository root, the numbers in [`RESULTS.md`](RESULTS.md), and the
-changes they point to in [`IMPROVEMENTS.md`](../IMPROVEMENTS.md).
+[`BENCHMARKING.md`](../docs/BENCHMARKING.md) at the repository root, the numbers in [`RESULTS.md`](RESULTS.md), and the
+changes they point to in [`IMPROVEMENTS.md`](../docs/IMPROVEMENTS.md).
 
 ## What runs where
 
@@ -193,7 +193,7 @@ build, then call the harness. `BENCH_CONFIGURATION` overrides the build configur
 | `ci-gate.sh` / `.bat` | Builds, runs `gate`. Arguments go to the harness (`--update`, `--latency-tolerance 0.2`). Deletes the previous gate outputs from `results/` first |
 | `run-baseline.sh` / `.bat <label>` | Builds, then runs `routing`, `load` (shipped listener settings), `load --keepalive`, `connect`, and `failover --keepalive`, then the TCP round: `routing`, `load`, `connect`, and `failover` with `--protocol tcp`, and `drain`. Further arguments go to every command |
 | `repeat-until-failure.sh` / `.bat [runs] [label]` | Builds, then runs `load --modes open --rates 10000 --direct false` (label `<label>-<n>`, default 20 runs, label `repeat`) on a fresh stack each time, until a run exits non-zero; then prints the report and the evidence folder. Further arguments go to every run and override those defaults. About 20 s per run |
-| `run-analytics-overhead.sh` / `.bat <label>` | Builds, then runs `load` closed loop at 64 workers with keep-alive, HTTP and TCP, each with analytics on and off, and compares each pair. Further arguments go to every run. The budget is in [`BENCHMARKING.md`](../BENCHMARKING.md#analytics-overhead-budget) |
+| `run-analytics-overhead.sh` / `.bat <label>` | Builds, then runs `load` closed loop at 64 workers with keep-alive, HTTP and TCP, each with analytics on and off, and compares each pair. Further arguments go to every run. The budget is in [`BENCHMARKING.md`](../docs/BENCHMARKING.md#analytics-overhead-budget) |
 
 There is no `start-bench-server` script: every command starts its own Switchboard with a generated settings file
 and stops it afterwards. To poke at the stack by hand, run `stub` and start `Switchboard.Server` with a copy of

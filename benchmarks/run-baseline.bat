@@ -1,5 +1,5 @@
 @echo off
-rem Switchboard benchmark standard suite (BENCHMARKING.md, "run-baseline").
+rem Switchboard benchmark standard suite (../docs/BENCHMARKING.md, "run-baseline").
 rem
 rem Usage: benchmarks\run-baseline.bat <round-label> [harness options forwarded to every command]
 rem

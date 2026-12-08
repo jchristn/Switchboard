@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
 	<!--
-		Switchboard benchmark harness (BENCHMARKING.md). A console application, not a test project. It talks to
+		Switchboard benchmark harness (docs/BENCHMARKING.md). A console application, not a test project. It talks to
 		Switchboard only over its public surfaces (a settings file, HTTP listeners) and never references product
 		assemblies. The assembly and process name is Switchboard.Benchmark so cleanup scripts for other products
 		cannot kill it by accident.

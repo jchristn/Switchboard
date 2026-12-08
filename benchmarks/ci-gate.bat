@@ -1,5 +1,5 @@
 @echo off
-rem Switchboard benchmark CI gate (BENCHMARKING.md, "CI gate").
+rem Switchboard benchmark CI gate (../docs/BENCHMARKING.md, "CI gate").
 rem
 rem Builds Switchboard.Server and the harness, then runs the deterministic subset: correct routes across every HTTP
 rem listener and payload integrity (buffered and streamed bodies, both directions), then the same for every TCP

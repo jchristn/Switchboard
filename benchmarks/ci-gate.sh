@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Switchboard benchmark CI gate (BENCHMARKING.md, "CI gate").
+# Switchboard benchmark CI gate (../docs/BENCHMARKING.md, "CI gate").
 #
 # Builds Switchboard.Server and the harness, then runs the deterministic subset: correct routes across every HTTP
 # listener and payload integrity (buffered and streamed bodies, both directions), then the same for every TCP

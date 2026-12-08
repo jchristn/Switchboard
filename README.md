@@ -79,8 +79,8 @@ no enterprise edition, and no feature held back: everything in this README, incl
 - [Support](#support)
 - [Contributing](#contributing)
 - [License](#license)
-- [Policy Reference](POLICIES.md)
-- [Response Caching](CACHING.md)
+- [Policy Reference](docs/POLICIES.md)
+- [Response Caching](docs/CACHING.md)
 - [Using Redis or PepperX](docs/REDIS_AND_PEPPERX.md)
 - [High Availability](docs/HIGH_AVAILABILITY.md)
 - [Version History](CHANGELOG.md)
@@ -198,27 +198,27 @@ v7.0.0 is a major release with breaking changes. Read
 v6.0.0 added endpoint policies: host and header routing, built-in API keys and JWT validation, IP filters,
 trusted proxies, CORS, header rules, per-client rate limits, signed affinity cookies and pinning, retries and
 timeouts, response caching, and automatic TLS. They are summarized under [Policies](#policies) and documented
-field by field in **[POLICIES.md](POLICIES.md)**. v6.0.1 fixed large request and response bodies (see
+field by field in **[POLICIES.md](docs/POLICIES.md)**. v6.0.1 fixed large request and response bodies (see
 [Large Request and Response Bodies](#large-request-and-response-bodies)).
 
 ---
 
 ## Key Features
 
-- ✅ **Intelligent Load Balancing**: Round-robin, random, least-connections, power-of-two-choices, weighted, and latency-based (EWMA), with priority tiers, stable sticky sessions (rendezvous hashing), signed affinity cookies, pinning rules, slow start, passive ejection, retries/failover with backoff and budgets, and weighted canary ([details](LOAD_BALANCING.md))
+- ✅ **Intelligent Load Balancing**: Round-robin, random, least-connections, power-of-two-choices, weighted, and latency-based (EWMA), with priority tiers, stable sticky sessions (rendezvous hashing), signed affinity cookies, pinning rules, slow start, passive ejection, retries/failover with backoff and budgets, and weighted canary ([details](docs/LOAD_BALANCING.md))
 - ✅ **Observability**: OpenTelemetry metrics + traces over OTLP, with a bundled Prometheus/Tempo/Loki/Grafana stack ([details](#observability))
 - ✅ **Automatic Health Checks**: Continuous monitoring with configurable thresholds, expected status codes, body match, custom headers, `Host`, and port
 - ✅ **Rate Limiting**: Per-client token buckets (by IP, header, identity, and more), limits shared across instances through Redis or [PepperX](https://github.com/jchristn/pepperx) ([setup](docs/REDIS_AND_PEPPERX.md)), and per-origin concurrency limits
 - ✅ **Listeners**: Any number of HTTP listeners, each with its own port, TLS, and protocols, and a separate management listener ([details](#listeners))
 - ✅ **TCP Proxy**: Layer 4 relay with half-close, connection limits, IP filters, draining, and PROXY protocol v2 ([details](#tcp-proxy))
-- ✅ **Analytics**: Traffic, latency, errors, and connections per listener, endpoint, and origin, stored in the database ([details](ANALYTICS.md))
+- ✅ **Analytics**: Traffic, latency, errors, and connections per listener, endpoint, and origin, stored in the database ([details](docs/ANALYTICS.md))
 - ✅ **Authentication**: Built-in API keys and JWT validation (HMAC or JWKS), or callback-based auth/authz, with context forwarding
 - ✅ **Access Control**: Per-endpoint IP allow and deny lists, trusted proxies, and configurable CORS
 - ✅ **URL Rewriting**: Transform URLs before proxying to backends
 - ✅ **Protocol Support**: HTTP/1.1, HTTP/2, and HTTP/3 clients, WebSockets, chunked transfer encoding, server-sent events
 - ✅ **Smart Routing**: Parameterized URLs (`/users/{id}`), catch-all routes (`/api/{*rest}`), host names, and header/query/cookie conditions ([details](#route-patterns-and-catch-all-routes))
 - ✅ **Header Management**: Add, set, and remove request and response headers with template variables; forwarded headers; blocked headers
-- ✅ **Maintenance and Error Pages**: Per-endpoint maintenance mode and templated error bodies ([details](POLICIES.md))
+- ✅ **Maintenance and Error Pages**: Per-endpoint maintenance mode and templated error bodies ([details](docs/POLICIES.md))
 - ✅ **Logging**: Built-in syslog integration with multiple severity levels
 - ✅ **Docker Ready**: Server and Dashboard available on Docker Hub ([switchboard](https://hub.docker.com/r/jchristn77/switchboard), [switchboard-ui](https://hub.docker.com/r/jchristn77/switchboard-ui))
 - ✅ **Embeddable**: Integrate directly into your application via NuGet
@@ -361,7 +361,7 @@ Switchboard is designed for:
 Switchboard provides:
 
 1. **Request Routing**: Match incoming requests to API endpoints by URL pattern, host name, and header, query, or cookie conditions
-2. **Load Balancing**: Distribute traffic across origin servers with round-robin, random, least-connections, power-of-two-choices, weighted, or latency-based selection, plus priority tiers, sticky sessions, affinity cookies, learned affinity, pinning rules, and weighted canary (see [LOAD_BALANCING.md](LOAD_BALANCING.md))
+2. **Load Balancing**: Distribute traffic across origin servers with round-robin, random, least-connections, power-of-two-choices, weighted, or latency-based selection, plus priority tiers, sticky sessions, affinity cookies, learned affinity, pinning rules, and weighted canary (see [LOAD_BALANCING.md](docs/LOAD_BALANCING.md))
 3. **Health Monitoring**: Actively probe origins, passively eject misbehaving ones, drain origins through the API, and expand an origin's host name into one instance per DNS address
 4. **Rate Limiting**: Token-bucket limits per client, sliding-window limits shared across instances, and concurrency limits per origin
 5. **Authentication**: Validate API keys and JWTs, or invoke custom callbacks for auth/authz decisions
@@ -380,7 +380,7 @@ Switchboard provides:
 
 Switchboard is **intentionally lightweight**. As of v7.0.0 it does not include:
 
-- ❌ gRPC-Web (gRPC itself is proxied, including client-streaming and bidirectional calls; see [POLICIES.md](POLICIES.md#grpc-proxying))
+- ❌ gRPC-Web (gRPC itself is proxied, including client-streaming and bidirectional calls; see [POLICIES.md](docs/POLICIES.md#grpc-proxying))
 - ❌ Request or response **body** transformation (headers and URLs can be rewritten; bodies pass through unchanged)
 - ❌ Traffic mirroring or shadowing
 - ❌ Wildcard certificates and DNS-01 validation for automatic TLS (HTTP-01 certificates for exact host names are built in)
@@ -802,7 +802,7 @@ Each compose file includes:
 
 #### Shared Response Cache (PepperX or Redis)
 
-Endpoints with [Cache](POLICIES.md#cache) enabled use an in-memory store by default. To share cached
+Endpoints with [Cache](docs/POLICIES.md#cache) enabled use an in-memory store by default. To share cached
 responses between instances and keep them across Switchboard restarts, use the compose file for a shared
 store. Each runs the same stack plus the store, with Switchboard already pointed at it:
 
@@ -822,7 +822,7 @@ Each file reads its settings from `Docker/cache/<name>/sb.json` (the same as `sb
 `ResponseCache`). To use your own Redis or PepperX instead, set `ResponseCache` in `sb.json` (for example
 `Redis.Endpoint` and `Password`) and restart Switchboard. [docs/REDIS_AND_PEPPERX.md](docs/REDIS_AND_PEPPERX.md)
 shows how to run Redis or [PepperX](https://github.com/jchristn/pepperx) and configure each for caching and shared
-state. [CACHING.md](CACHING.md) covers caching end to end:
+state. [CACHING.md](docs/CACHING.md) covers caching end to end:
 choosing a store, eviction settings, failures, and troubleshooting.
 
 The store's ports are published on `127.0.0.1` only (PepperX REST on 8100, Redis or PepperX RESP on 6379). PepperX sends its metrics, traces, and logs to the same OpenTelemetry
@@ -1033,10 +1033,10 @@ For standalone deployment, customize `sb.json` with:
 - **AffinityCookieSecret**: Secret for signing affinity cookies; set the same value on every instance
 - **SharedState**: Store for state shared between instances (`Memory`, `Redis`, or `PepperX` over RESP): shared rate limit counters and learned affinity
 - **Analytics**: Built-in traffic analytics: recording on or off, flush and sample intervals, retention per tier, `MaxSeries`, slow requests, and client capture; see [Analytics](#analytics)
-- **ManagementHistory** and **TcpSessionHistory**: Records of management API calls and of TCP connections, with their retention; see [ANALYTICS.md](ANALYTICS.md#settings)
+- **ManagementHistory** and **TcpSessionHistory**: Records of management API calls and of TCP connections, with their retention; see [ANALYTICS.md](docs/ANALYTICS.md#settings)
 
 Endpoints and origins carry their own policies (header rules, rate limits, authentication, health check
-rules, and more). See [POLICIES.md](POLICIES.md) for every field.
+rules, and more). See [POLICIES.md](docs/POLICIES.md) for every field.
 
 Refer to the `Test` project for a comprehensive configuration example.
 
@@ -1183,7 +1183,7 @@ v7 relays raw TCP (Redis/RESP, databases, MQTT, any protocol) from a `Listeners.
 - **Storage and API**: TCP endpoints live in the `tcp_endpoints` table (SQLite and PostgreSQL) and reload
   without a restart. The admin-only API is `GET`/`POST /_sb/v1.0/tcp-endpoints`, `POST
   /tcp-endpoints/enumerate`, `GET`/`PUT`/`DELETE /tcp-endpoints/{id}`, and `GET /tcp-endpoints/status` for live
-  connection counts; see [REST_API.md](REST_API.md#tcp-endpoints). The dashboard's TCP Endpoints page manages them.
+  connection counts; see [REST_API.md](docs/REST_API.md#tcp-endpoints). The dashboard's TCP Endpoints page manages them.
 - **Validation** (startup, the API, and `POST /config/validate`): `TcpEndpointListenerNotFound`,
   `TcpEndpointListenerNotTcp`, `TcpEndpointListenerInUse` (one endpoint per listener),
   `TcpEndpointOriginNotFound`, `TcpEndpointRequiresTcpOrigin`, `TcpEndpointLoadBalancingUnsupported`,
@@ -1226,7 +1226,7 @@ v7 relays raw TCP (Redis/RESP, databases, MQTT, any protocol) from a `Listeners.
   (default true) is on. The server name is read from a copy of the client's first bytes (at most 16389 bytes,
   within 250 ms of accept); the relayed bytes are never changed or delayed. Routes: `/tcp-sessions` (list,
   `{id}`, `stats`, `timeseries`, `cleanup`) and `/tcp-sessions/active` for the connections open now; see
-  [ANALYTICS.md](ANALYTICS.md#tcp-sessions). The TCP Sessions tab of the dashboard's Analytics page shows both.
+  [ANALYTICS.md](docs/ANALYTICS.md#tcp-sessions). The TCP Sessions tab of the dashboard's Analytics page shows both.
 - **Connection log volume**: `History` on the TCP endpoint (or `Listeners.Tcp[].History` on its listener) takes
   the request history policy (`Enabled`, `SampleRate`, `AlwaysRecordErrors`) and applies it to the open and
   close log lines and the TCP session row. `Enabled` false writes none, `SampleRate` keeps that fraction of
@@ -1390,7 +1390,7 @@ then tunneled to the selected origin, relaying frames in both directions until e
 Connect failures are retried against another origin up to `MaxRetries`; `Timeouts.IdleTimeoutMs` closes a
 tunnel with no traffic. Upgrades work on HTTP/1.1 connections (an upgrade over HTTP/2 receives `400`).
 Request history records the handshake, and the `switchboard_websocket_*` metrics count connections and
-bytes. See [POLICIES.md](POLICIES.md#websocket-proxying).
+bytes. See [POLICIES.md](docs/POLICIES.md#websocket-proxying).
 
 ### OpenAPI Documentation
 
@@ -1537,7 +1537,7 @@ The management API's own document and Swagger UI then stay available under its b
 Endpoints, origins, and the global settings carry policies. They are plain JSON properties, so they
 work the same in `sb.json`, the management API, and the dashboard, and changes apply to the next request
 without a restart. All of them are off by default. This section shows one example per feature;
-**[POLICIES.md](POLICIES.md)** is the complete reference (every field, default, range, template variable,
+**[POLICIES.md](docs/POLICIES.md)** is the complete reference (every field, default, range, template variable,
 evaluation order, and status code).
 
 The order of evaluation for a request is: endpoint match (listener, host, conditions, path) → IP filter (`403`) →
@@ -1589,7 +1589,7 @@ By default the origin receives its own `Hostname:Port` as `Host`. Set `"Preserve
 to send the client's `Host` instead, for origins that route by virtual host. A request header rule that sets
 `Host` still wins, and a TLS origin keeps validating its certificate against `Connection.Tls.ServerName` or
 its `Hostname`. WebSocket upgrades and gRPC calls follow the same rule. See
-[POLICIES.md](POLICIES.md#origin-host-header-and-preservehost).
+[POLICIES.md](docs/POLICIES.md#origin-host-header-and-preservehost).
 
 ### Per-Client Rate Limiting
 
@@ -1734,7 +1734,7 @@ it. Pinning rules send specific tenants or users to a specific origin before any
 
 `Affinity.KeySource` applies only with `StickySessionEnabled`; the cookie works with or without it and is
 marked `Secure` on HTTPS requests. Set the global `AffinityCookieSecret` to the same value on every instance
-so they all honor the same cookies. See [LOAD_BALANCING.md](LOAD_BALANCING.md) for how these layers fit the selection pipeline.
+so they all honor the same cookies. See [LOAD_BALANCING.md](docs/LOAD_BALANCING.md) for how these layers fit the selection pipeline.
 
 For origins that issue their own session ids, such as MCP servers, `Affinity.LearnFromResponseHeader` (for
 example `Mcp-Session-Id`) records which origin issued each value and routes later requests carrying it back to
@@ -1775,7 +1775,7 @@ timeout on the last attempt returns `504 Gateway Timeout`; an idle timeout abort
 Text, JSON, XML, JavaScript, and SVG responses of at least `MinSizeBytes` are compressed with the first
 offered encoding the client accepts. Chunked responses are compressed as they stream; server-sent events,
 range responses, and bodies the origin already compressed are never touched. See
-[POLICIES.md](POLICIES.md#compression), including the note on BREACH before enabling it on pages that mix
+[POLICIES.md](docs/POLICIES.md#compression), including the note on BREACH before enabling it on pages that mix
 user input with secrets.
 
 ### Maintenance Mode and Error Templates
@@ -1826,17 +1826,17 @@ origin cookies; both go back to the client.
 With `"Connection": { "ExpandAddresses": true }`, a host name with several A/AAAA addresses (a headless
 Kubernetes service, for example) becomes one instance per address, named `origin@address`, each with its own
 health check, ejection, drain, and connections; `Host` and TLS keep the host name. Addresses that leave DNS
-drain before they are removed. See [Origins expanded from DNS](LOAD_BALANCING.md#origins-expanded-from-dns).
+drain before they are removed. See [Origins expanded from DNS](docs/LOAD_BALANCING.md#origins-expanded-from-dns).
 
 To take an origin out of rotation for maintenance without cutting requests in flight, drain it
 (`POST /_sb/v1.0/origins/{id}/drain`, admin only), poll `GET .../drain` until `Idle` is true, and undrain it
-afterwards. [LOAD_BALANCING.md](LOAD_BALANCING.md#rolling-restart) has a rolling-restart script.
+afterwards. [LOAD_BALANCING.md](docs/LOAD_BALANCING.md#rolling-restart) has a rolling-restart script.
 
 ### HTTP/2, HTTP/3, and mTLS
 
 Each `Listeners.Http` entry is Watson's `WebserverSettings` (plus an `Id`), so a listener's protocols and TLS
 are configured there. Origins are reached over HTTP/1.1 unless the origin's `Connection.Protocol` says otherwise
-(`Http2`, `Http3`, or `MatchClient`; see [POLICIES.md](POLICIES.md#connection)).
+(`Http2`, `Http3`, or `MatchClient`; see [POLICIES.md](docs/POLICIES.md#connection)).
 
 ```json
 "Listeners": { "Http": [ {
@@ -1860,7 +1860,7 @@ HTTP/3 needs QUIC support from the runtime (libmsquic on Linux), is turned off b
 unavailable, and is not covered by tests. `MutuallyAuthenticate` requires a client certificate that chains to a
 CA trusted by the host operating system: Watson 8.0.1 has no custom validation hook, and
 `AcceptInvalidAcertificates` does not make self-signed client certificates work. Listener settings take effect after a restart. See
-[POLICIES.md](POLICIES.md#listener-protocols-http2-http3-and-mtls).
+[POLICIES.md](docs/POLICIES.md#listener-protocols-http2-http3-and-mtls).
 
 ### Automatic TLS (ACME / Let's Encrypt)
 
@@ -2057,10 +2057,10 @@ curl -X POST -H "Authorization: Bearer your-token" -H "Content-Type: application
 A malformed parameter returns `400` naming it. The pre-v6 `take`, `count`, `start`, and `end` parameters and
 the `/history/recent` and `/history/failed` routes were removed. In the .NET client, the list methods are
 `EnumerateAsync(query)` returning `EnumerationResult<T>`. See
-[REST_API.md](REST_API.md#enumeration) for the full parameter list, ordering rules, and the maximum sizes of
+[REST_API.md](docs/REST_API.md#enumeration) for the full parameter list, ordering rules, and the maximum sizes of
 lists embedded in endpoints and credentials.
 
-See [REST_API.md](REST_API.md) for complete API reference.
+See [REST_API.md](docs/REST_API.md) for complete API reference.
 
 ### Management Authentication
 
@@ -2249,7 +2249,7 @@ records (default 100, 1 to 1000) in one transaction, waiting at most `BatchMaxWa
 or turn off recording for that endpoint (`{ "Enabled": true, "SampleRate": 0.1, "AlwaysRecordErrors": true }`),
 and `switchboard_history_records_total` counts records by outcome. A listener's `History`
 (`Listeners.Http[].History`) is the default for endpoints served on it that set none. Each record has the
-`ListenerId` of the HTTP listener that received it. See [POLICIES.md](POLICIES.md#history).
+`ListenerId` of the HTTP listener that received it. See [POLICIES.md](docs/POLICIES.md#history).
 
 A cleanup deletes records older than `RetentionDays` and then the oldest records beyond `MaxRecords` (0 turns either
 off), 60 to 90 seconds after startup and then every `CleanupIntervalSeconds` (60 to 86400). It yields to the
@@ -2310,7 +2310,7 @@ Sessions, and Management API tabs. Every chart clicks through to the matching hi
 
 Every setting applies without a restart except `InstanceId` and `RecorderStripes`; the dashboard's Settings page
 edits them. The database grows with the number of active series: at the default retention about 0.45 GB for 50
-series and 1.6 GB for 200 on one instance (see [storage sizing](ANALYTICS.md#storage-sizing)).
+series and 1.6 GB for 200 on one instance (see [storage sizing](docs/ANALYTICS.md#storage-sizing)).
 
 ```bash
 # Requests per listener over the last hour
@@ -2327,7 +2327,7 @@ curl -H "Authorization: Bearer your-token" http://localhost:9000/_sb/v1.0/analyt
 
 OpenTelemetry instruments about the recorder itself (`switchboard_analytics_*`: series, overflow, stored bytes,
 flushes and their duration, sampler runs, slow requests dropped) feed the **36 Instances and analytics recorder**
-Grafana dashboard. [ANALYTICS.md](ANALYTICS.md) is the full reference: what is recorded, timings per protocol,
+Grafana dashboard. [ANALYTICS.md](docs/ANALYTICS.md) is the full reference: what is recorded, timings per protocol,
 tiers, percentiles, every route and setting, storage sizing, overhead, and troubleshooting.
 
 ---
@@ -2488,10 +2488,10 @@ origins, compared with the same requests sent straight to the stubs. It reports 
 checksum integrity, latency percentiles, requests per second, connection setup time, failover time, and memory.
 `benchmarks/ci-gate.sh` runs the deterministic part (routing and payload integrity) in CI on every push.
 
-- [BENCHMARKING.md](BENCHMARKING.md): the plan, hypotheses, and status
+- [BENCHMARKING.md](docs/BENCHMARKING.md): the plan, hypotheses, and status
 - [benchmarks/README.md](benchmarks/README.md): how to run it
 - [benchmarks/RESULTS.md](benchmarks/RESULTS.md): baseline numbers
-- [IMPROVEMENTS.md](IMPROVEMENTS.md): changes the measurements point to
+- [IMPROVEMENTS.md](docs/IMPROVEMENTS.md): changes the measurements point to
 
 `src/LoadGenerator` stays as a demo tool: it writes synthetic request history into a database for the dashboard,
 and is not a benchmark.

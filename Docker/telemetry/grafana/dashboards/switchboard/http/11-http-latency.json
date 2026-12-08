@@ -1124,10 +1124,10 @@
     {
       "type": "text",
       "title": "Time to first byte",
-      "description": "Switchboard does not export this timing as a metric: time to first byte and connection setup (client TLS, origin DNS, TCP connect, origin TLS) are recorded by the analytics recorder only. Read p50, p95, p99, p99.9, and average in the Switchboard dashboard under Analytics, or from GET /analytics/series?metric=latency&latency=ttfb (latency=clientTls, dns, tcpConnect, originTls for setup), described in ANALYTICS.md.",
+      "description": "Switchboard does not export this timing as a metric: time to first byte and connection setup (client TLS, origin DNS, TCP connect, origin TLS) are recorded by the analytics recorder only. Read p50, p95, p99, p99.9, and average in the Switchboard dashboard under Analytics, or from GET /analytics/series?metric=latency&latency=ttfb (latency=clientTls, dns, tcpConnect, originTls for setup), described in docs/ANALYTICS.md.",
       "options": {
         "mode": "markdown",
-        "content": "**Time to first byte (p50, p95, p99, p99.9, average): from analytics only.**\n\nSwitchboard does not export this timing as a metric: time to first byte and connection setup (client TLS, origin DNS, TCP connect, origin TLS) are recorded by the analytics recorder only. Read p50, p95, p99, p99.9, and average in the Switchboard dashboard under Analytics, or from GET /analytics/series?metric=latency&latency=ttfb (latency=clientTls, dns, tcpConnect, originTls for setup), described in ANALYTICS.md."
+        "content": "**Time to first byte (p50, p95, p99, p99.9, average): from analytics only.**\n\nSwitchboard does not export this timing as a metric: time to first byte and connection setup (client TLS, origin DNS, TCP connect, origin TLS) are recorded by the analytics recorder only. Read p50, p95, p99, p99.9, and average in the Switchboard dashboard under Analytics, or from GET /analytics/series?metric=latency&latency=ttfb (latency=clientTls, dns, tcpConnect, originTls for setup), described in docs/ANALYTICS.md."
       },
       "gridPos": {
         "x": 0,
@@ -1140,10 +1140,10 @@
     {
       "type": "text",
       "title": "Client connection setup",
-      "description": "Switchboard does not export this timing as a metric: time to first byte and connection setup (client TLS, origin DNS, TCP connect, origin TLS) are recorded by the analytics recorder only. Read p50, p95, p99, p99.9, and average in the Switchboard dashboard under Analytics, or from GET /analytics/series?metric=latency&latency=ttfb (latency=clientTls, dns, tcpConnect, originTls for setup), described in ANALYTICS.md.",
+      "description": "Switchboard does not export this timing as a metric: time to first byte and connection setup (client TLS, origin DNS, TCP connect, origin TLS) are recorded by the analytics recorder only. Read p50, p95, p99, p99.9, and average in the Switchboard dashboard under Analytics, or from GET /analytics/series?metric=latency&latency=ttfb (latency=clientTls, dns, tcpConnect, originTls for setup), described in docs/ANALYTICS.md.",
       "options": {
         "mode": "markdown",
-        "content": "**Client TLS handshake: from analytics only.**\n\nMeasured once per new client connection, never per request. Switchboard does not export this timing as a metric: time to first byte and connection setup (client TLS, origin DNS, TCP connect, origin TLS) are recorded by the analytics recorder only. Read p50, p95, p99, p99.9, and average in the Switchboard dashboard under Analytics, or from GET /analytics/series?metric=latency&latency=ttfb (latency=clientTls, dns, tcpConnect, originTls for setup), described in ANALYTICS.md."
+        "content": "**Client TLS handshake: from analytics only.**\n\nMeasured once per new client connection, never per request. Switchboard does not export this timing as a metric: time to first byte and connection setup (client TLS, origin DNS, TCP connect, origin TLS) are recorded by the analytics recorder only. Read p50, p95, p99, p99.9, and average in the Switchboard dashboard under Analytics, or from GET /analytics/series?metric=latency&latency=ttfb (latency=clientTls, dns, tcpConnect, originTls for setup), described in docs/ANALYTICS.md."
       },
       "gridPos": {
         "x": 8,
@@ -1156,10 +1156,10 @@
     {
       "type": "text",
       "title": "Origin connection setup",
-      "description": "Switchboard does not export this timing as a metric: time to first byte and connection setup (client TLS, origin DNS, TCP connect, origin TLS) are recorded by the analytics recorder only. Read p50, p95, p99, p99.9, and average in the Switchboard dashboard under Analytics, or from GET /analytics/series?metric=latency&latency=ttfb (latency=clientTls, dns, tcpConnect, originTls for setup), described in ANALYTICS.md.",
+      "description": "Switchboard does not export this timing as a metric: time to first byte and connection setup (client TLS, origin DNS, TCP connect, origin TLS) are recorded by the analytics recorder only. Read p50, p95, p99, p99.9, and average in the Switchboard dashboard under Analytics, or from GET /analytics/series?metric=latency&latency=ttfb (latency=clientTls, dns, tcpConnect, originTls for setup), described in docs/ANALYTICS.md.",
       "options": {
         "mode": "markdown",
-        "content": "**Origin DNS, TCP connect, and TLS: from analytics only.**\n\nMeasured once per new origin connection. Switchboard does not export this timing as a metric: time to first byte and connection setup (client TLS, origin DNS, TCP connect, origin TLS) are recorded by the analytics recorder only. Read p50, p95, p99, p99.9, and average in the Switchboard dashboard under Analytics, or from GET /analytics/series?metric=latency&latency=ttfb (latency=clientTls, dns, tcpConnect, originTls for setup), described in ANALYTICS.md."
+        "content": "**Origin DNS, TCP connect, and TLS: from analytics only.**\n\nMeasured once per new origin connection. Switchboard does not export this timing as a metric: time to first byte and connection setup (client TLS, origin DNS, TCP connect, origin TLS) are recorded by the analytics recorder only. Read p50, p95, p99, p99.9, and average in the Switchboard dashboard under Analytics, or from GET /analytics/series?metric=latency&latency=ttfb (latency=clientTls, dns, tcpConnect, originTls for setup), described in docs/ANALYTICS.md."
       },
       "gridPos": {
         "x": 16,

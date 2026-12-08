@@ -2,9 +2,9 @@
 
 Status: **round 0 recorded 2026-12-08** for HTTP. TCP scenarios are implemented and in the CI gate; the TCP
 measurement round is not recorded yet.
-This plan follows `~/Code/Agents/requirements/BENCHMARKING.md` and is item B1 of [`V7_PLAN.md`](V7_PLAN.md).
-How to run the suite is in [`benchmarks/README.md`](benchmarks/README.md); the curated numbers are in
-[`benchmarks/RESULTS.md`](benchmarks/RESULTS.md); the changes they point to are in
+This plan follows `~/Code/Agents/requirements/BENCHMARKING.md` and is item B1 of [`V7_PLAN.md`](../V7_PLAN.md).
+How to run the suite is in [`benchmarks/README.md`](../benchmarks/README.md); the curated numbers are in
+[`benchmarks/RESULTS.md`](../benchmarks/RESULTS.md); the changes they point to are in
 [`IMPROVEMENTS.md`](IMPROVEMENTS.md).
 
 ## What the suite measures, and why
@@ -45,7 +45,7 @@ in ways that change the measurements:
 The topology is modeled on PepperX's port layout (`V7_PLAN.md`, Target configuration): HTTP listeners `rest`,
 `s3`, `ws`, and `mcp`, each with an endpoint bound to that listener alone, and one endpoint with no listener
 binding (`shared`) that every listener serves. Each group has two stub origins on round robin. The endpoint and
-route table is in [`benchmarks/README.md`](benchmarks/README.md#topology).
+route table is in [`benchmarks/README.md`](../benchmarks/README.md#topology).
 
 The routing probe set has 104 probes, 26 per listener:
 
@@ -118,7 +118,7 @@ trusts a checksum from the stub or the proxy.
   macOS, `SetThreadExecutionState` on Windows) and watches for a sleep (wall clock more than 1 s past the monotonic
   clock) or a freeze (its watch thread idle more than 3 s). A report spanning either is incomplete (exit 3) and names
   the window. Round 2's failed open loop at 5,000/s was a sleep, not a regression
-  ([`benchmarks/RESULTS.md`](benchmarks/RESULTS.md)).
+  ([`benchmarks/RESULTS.md`](../benchmarks/RESULTS.md)).
 
 ## Hypotheses
 
@@ -139,7 +139,7 @@ noted rather than hidden.
 
 TCP hypotheses, written before the TCP round. Smoke runs while building the TCP scenarios had already shown T-H1's
 outcome, which is noted here. The outcomes come from round 1 (`9e768dd`, `round1-tcp-9e768dd`) and the SNI runs of
-round 2 (`af9c5da`), both in [`benchmarks/RESULTS.md`](benchmarks/RESULTS.md).
+round 2 (`af9c5da`), both in [`benchmarks/RESULTS.md`](../benchmarks/RESULTS.md).
 
 | # | Hypothesis | Outcome |
 |---|---|---|
@@ -242,7 +242,7 @@ about 1 hour in all.
 
 One HTTP pass of round 2 (`b1stall-b`) failed at open 10,000/s with no sleep and no freeze recorded: 50,946 errors,
 every origin marked unhealthy at once, then `502` until the checks passed again. Eight more runs did not reproduce
-it ([`benchmarks/RESULTS.md`](benchmarks/RESULTS.md)). The bench origins are checked every 1,000 ms with a 1,000 ms
+it ([`benchmarks/RESULTS.md`](../benchmarks/RESULTS.md)). The bench origins are checked every 1,000 ms with a 1,000 ms
 timeout and `UnhealthyThreshold` 2, so a stall of about 2 s anywhere on the health check path ejects every origin
 together. Hypotheses, each with what the evidence folder would show:
 
@@ -254,7 +254,7 @@ together. Hypotheses, each with what the evidence folder would show:
 | S-H4 | Something else on the machine took the CPU from both processes | Harness and server CPU fall together with tick lag on the harness; `pmset-log.txt` shows no sleep. Record what else ran with `--environment-note` |
 
 Every HTTP `load` now keeps that evidence for any level with errors (`--diagnostics`, on by default; see
-[`benchmarks/README.md`](benchmarks/README.md#evidence-of-a-failed-level)). To repeat the level until it fails
+[`benchmarks/README.md`](../benchmarks/README.md#evidence-of-a-failed-level)). To repeat the level until it fails
 (do not run anything else on the machine):
 
 ```bash
@@ -269,7 +269,7 @@ failure and prints the report and the evidence folder; read `timeline.md` there 
 
 ## Round 0 baseline
 
-See [`benchmarks/RESULTS.md`](benchmarks/RESULTS.md) for the full tables.
+See [`benchmarks/RESULTS.md`](../benchmarks/RESULTS.md) for the full tables.
 
 Machine: Apple M5 Max (18 logical processors, 128 GiB), macOS 26.6 (arm64), .NET 10.0.14. Date: 2026-12-08 UTC.
 Commit: `ecac356` (harness) on `11486b9` (product), tree dirty only with generated `*.xml` documentation files and
@@ -304,7 +304,7 @@ connection, which caps throughput near 14,000 req/s and exhausts a single client
 ## Analytics overhead budget
 
 Traffic analytics ([`ANALYTICS.md`](ANALYTICS.md)) records every request and TCP connection, so its cost is on the
-hot path. The budget ([`archive/V7_ANALYTICS_PLAN.md`](archive/V7_ANALYTICS_PLAN.md) F9.3), measured closed loop at 64 workers with
+hot path. The budget ([`archive/V7_ANALYTICS_PLAN.md`](../archive/V7_ANALYTICS_PLAN.md) F9.3), measured closed loop at 64 workers with
 listener keep-alive on, analytics on against analytics off on the same machine:
 
 | Protocol | Metric | Budget (analytics on against off) |
@@ -340,7 +340,7 @@ $BENCH load --protocol tcp --label r1-analytics-off --analytics false --keepaliv
 A run passes when every row of the table above is within budget. Run each pair at least twice, alternating the
 order, since the difference sits close to run-to-run noise on a shared machine; a single short run says nothing.
 Status: the arms work (smoke runs of 2 s per arm on 2026-12-08); the measured round is not recorded yet and goes
-into [`benchmarks/RESULTS.md`](benchmarks/RESULTS.md) and [`ANALYTICS.md`](ANALYTICS.md#overhead) when it is.
+into [`benchmarks/RESULTS.md`](../benchmarks/RESULTS.md) and [`ANALYTICS.md`](ANALYTICS.md#overhead) when it is.
 
 ## TCP SNI capture cost
 
@@ -356,7 +356,7 @@ $BENCH connect --protocol tcp --label sni-off --capture-sni false --direct false
 
 Measured on 2026-12-08 (`af9c5da`, on, off, off, on): no measurable cost. Closed loop at 64 connections averaged
 56,299 round trips/s with capture on and 55,934 off (p99 1.31 and 1.32 ms); first round trip p50 0.246 ms on and
-0.274 ms off, within run-to-run noise. Details in [`benchmarks/RESULTS.md`](benchmarks/RESULTS.md).
+0.274 ms off, within run-to-run noise. Details in [`benchmarks/RESULTS.md`](../benchmarks/RESULTS.md).
 
 ## Product hooks (Phase 0)
 

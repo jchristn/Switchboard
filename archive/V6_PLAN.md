@@ -9,7 +9,7 @@ ships.
 | ✅ **Done** in v6.0.0 | 1–19, 21–26, plus the unplanned work in [Also done in v6.0.0](#also-done-in-v600) |
 | ⏸ **Deferred** past v6.0.0 | 20 (traffic mirroring), and the unfinished parts of 9 (client certificate forwarding), 21 (address expansion, SRV), and 23 (DNS-01 and wildcard certificates, per-host SNI selection) |
 
-See the [change log](CHANGELOG.md), [POLICIES.md](POLICIES.md), and [LOAD_BALANCING.md](LOAD_BALANCING.md) for
+See the [change log](../CHANGELOG.md), [POLICIES.md](../docs/POLICIES.md), and [LOAD_BALANCING.md](../docs/LOAD_BALANCING.md) for
 what shipped.
 
 This plan compares Switchboard with current reverse proxies, load balancers, and API gateways (NGINX,
@@ -83,7 +83,7 @@ That should be corrected in v6.0.0 whatever else is chosen.
 > **Resolved in v6.0.0.** This section describes v5 behavior. v6.0.0 replaced range mapping with weighted
 > rendezvous hashing, added affinity key sources (header, cookie, query, route parameter, identity, client
 > IP behind trusted proxies), signed affinity cookies, and explicit pinning rules. See
-> [LOAD_BALANCING.md](LOAD_BALANCING.md#sticky-sessions).
+> [LOAD_BALANCING.md](../docs/LOAD_BALANCING.md#sticky-sessions).
 
 Switchboard had two pinning mechanisms. Both live in `OriginSelector.Select`.
 
@@ -247,7 +247,7 @@ Work that was not on the original roadmap:
 ## 4. Implementation notes
 
 These are the notes written before implementation. For shipped items, the behavior that actually shipped is
-documented in [POLICIES.md](POLICIES.md) and [LOAD_BALANCING.md](LOAD_BALANCING.md); some names differ from the
+documented in [POLICIES.md](../docs/POLICIES.md) and [LOAD_BALANCING.md](../docs/LOAD_BALANCING.md); some names differ from the
 proposals below (for example `HeaderRules`, `RateLimit.PermitLimit`, `Affinity.KeySource`, `MatchConditions`
 on the endpoint, policies stored in a `policies_json` column rather than child tables).
 
@@ -412,7 +412,7 @@ Shared conventions for every item:
 
 ### 14. Response compression (shipped in v6.0.0)
 
-Shipped as planned, with these details (see [POLICIES.md](POLICIES.md#compression)):
+Shipped as planned, with these details (see [POLICIES.md](../docs/POLICIES.md#compression)):
 
 - `Compression { Enabled, Encodings (Brotli, Gzip, Deflate, in preference order), Level, MinSizeBytes,
   ContentTypes (with `type/*` and `type/*+suffix`), CompressStreaming }`, validated, cloned, imported, and in

@@ -125,7 +125,7 @@ curl -X PUT -H "Authorization: Bearer sbs_..." -H "Content-Type: application/jso
 
 ### Postman
 
-[`postman/Switchboard.postman_collection.json`](postman/Switchboard.postman_collection.json) covers every
+[`postman/Switchboard.postman_collection.json`](../postman/Switchboard.postman_collection.json) covers every
 route. Its collection variables default to the credentials above:
 
 | Variable | Default | Purpose |
@@ -1012,7 +1012,7 @@ DELETE /_sb/v1.0/routes/{id}
 catch-all that matches zero or more remaining segments (for example `/api/{*rest}` matches `/api`,
 `/api/users`, and `/api/users/42/orders`). Routes without a catch-all always take precedence over
 catch-all routes; among catch-alls the longest literal prefix wins. See
-[Route Patterns and Catch-All Routes](README.md#route-patterns-and-catch-all-routes) for the full rules.
+[Route Patterns and Catch-All Routes](../README.md#route-patterns-and-catch-all-routes) for the full rules.
 
 `POST` and `PUT` return `400 Bad Request` for an invalid pattern and store nothing. A pattern is invalid
 when it is empty, when a catch-all is not the last segment, when it has more than one catch-all, or when
@@ -1320,7 +1320,7 @@ response wrapper and buckets are **camelCase**:
 ### TCP Endpoints
 
 A TCP endpoint relays raw TCP connections arriving on one `Listeners.Tcp` listener to origins of `Type` `Tcp` (see
-the README's [TCP Proxy](README.md#tcp-proxy) section). Every route requires an admin credential. Changes reach
+the README's [TCP Proxy](../README.md#tcp-proxy) section). Every route requires an admin credential. Changes reach
 the proxy within a few seconds (configuration reload), and connections already open on a changed or deleted
 endpoint get its `DrainTimeoutMs` before they are closed.
 
@@ -1642,7 +1642,7 @@ The metadata arrays are:
 - `restartRequiredSettings`: dotted paths that only take effect after a restart
 - `runtimeEditableSettings`: dotted paths that apply immediately
 
-The `Telemetry` block configures OpenTelemetry export (see the [Observability](README.md#observability)
+The `Telemetry` block configures OpenTelemetry export (see the [Observability](../README.md#observability)
 section of the README). All of its
 fields require a restart except `Telemetry.Traces.PropagateToOrigin` and `Telemetry.GrafanaUrl`, which apply immediately:
 
@@ -1683,7 +1683,7 @@ The `Management` block:
 Changing `Management.SecretEncryptionKey` (or losing it) does not affect authentication, but tokens stored
 under the old key can no longer be revealed (`409`) until their credentials are regenerated.
 
-The `Listeners` block (restart required; see the README, [Listeners](README.md#listeners)):
+The `Listeners` block (restart required; see the README, [Listeners](../README.md#listeners)):
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
@@ -1940,7 +1940,7 @@ the number of keys deleted before the failure, so a purge never reports success 
 ### Automatic TLS (ACME)
 
 Status of, and renewing, the listener certificate obtained through ACME (see
-[Automatic TLS](README.md#automatic-tls-acme--lets-encrypt) in the README).
+[Automatic TLS](../README.md#automatic-tls-acme--lets-encrypt) in the README).
 
 #### Get Certificate Status
 
@@ -2078,7 +2078,7 @@ rest by count); `originCount` is the full count.
 | `TcpEndpointListenerNotFound` | warning | A TCP endpoint's `Listener` does not run on this instance, so it is inactive here; with `endpoint` and `listener` |
 
 The listener errors also stop startup, with a message naming the setting and
-[docs/V6_TO_V7_MIGRATION.md](docs/V6_TO_V7_MIGRATION.md).
+[docs/V6_TO_V7_MIGRATION.md](V6_TO_V7_MIGRATION.md).
 
 ---
 

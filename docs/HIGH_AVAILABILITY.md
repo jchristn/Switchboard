@@ -99,7 +99,7 @@ The shared state store, configured in the `SharedState` section (`Memory`, `Redi
 that every instance needs to see: affinity learned from a response header, and rate limits with
 `RateLimit.Scope: Shared`. Point every instance at the same Redis or PepperX (a PepperX node in Memory mode
 works as well as Redis; see
-[Choosing Redis or PepperX for shared state](../CACHING.md#choosing-redis-or-pepperx-for-shared-state) for
+[Choosing Redis or PepperX for shared state](CACHING.md#choosing-redis-or-pepperx-for-shared-state) for
 `docker run` and Compose examples and when to pick which). With `Memory`, the default, each
 instance keeps its own copy, which is right for a single instance and wrong for several.
 `/_sb/v1.0/config/validate` warns when learned affinity is configured with the `Memory` store.
@@ -111,7 +111,7 @@ different ports. An endpoint bound to a listener that an instance lacks is inact
 `config/validate` reports it.
 
 Renaming a listener needs the same care. `PUT /_sb/v1.0/settings` with `ListenerRenames` (see
-[REST_API.md](../REST_API.md#renaming-a-listener)) renames the listener in the settings file of the instance that
+[REST_API.md](REST_API.md#renaming-a-listener)) renames the listener in the settings file of the instance that
 received the request (with the endpoints and TCP endpoints that file defines) and, in the shared database, in every
 endpoint and TCP endpoint that names it. That instance's running listener answers to the new `Id` as well as the old
 one until its next restart, so it keeps serving those endpoints; its Listeners page shows it under the new `Id` with
@@ -201,7 +201,7 @@ sending new requests to one of your backends so you can restart that backend. It
 database, so one call drains the origin on every Switchboard instance within one reload interval.
 `GET /_sb/v1.0/origins/{id}/drain` reports the requests still in flight, the open TCP connections, and how long
 affinity pins are still honored, so a script can wait until the origin is idle before restarting the backend
-([LOAD_BALANCING.md](../LOAD_BALANCING.md#rolling-restart) has a rolling-restart script). The exception is an
+([LOAD_BALANCING.md](LOAD_BALANCING.md#rolling-restart) has a rolling-restart script). The exception is an
 instance of an origin expanded from DNS (`origin@address`, below): instances are never stored, so its drain
 holds on the Switchboard instance that received the call only. With several Switchboard instances, drain it on
 each.
@@ -215,7 +215,7 @@ named `<origin>@<address>`, each with its own health, ejection, drain state, and
 in slow start once it passes its health checks, and an address that disappears is drained rather than cut.
 `HealthFrom` between expanded origins pairs instances by address, so draining one surface's instance drains that
 whole node. Every Switchboard instance resolves the name itself, so the instances agree without coordination. See
-[LOAD_BALANCING.md](../LOAD_BALANCING.md#origins-expanded-from-dns).
+[LOAD_BALANCING.md](LOAD_BALANCING.md#origins-expanded-from-dns).
 
 A container's address leaves Docker's DNS only once the container is stopping, so a plain scale-down gives
 Switchboard nothing to drain: requests sent to the node while it stops fail, and only an endpoint with

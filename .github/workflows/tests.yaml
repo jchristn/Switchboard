@@ -43,7 +43,7 @@ jobs:
           path: results-*.json
           if-no-files-found: warn
 
-  # The deterministic benchmark subset (BENCHMARKING.md, "CI gate"): correct routes across four HTTP listeners and
+  # The deterministic benchmark subset (docs/BENCHMARKING.md, "CI gate"): correct routes across four HTTP listeners and
   # payload checksums for buffered and streamed bodies, then the same for the TCP listeners (greeting route, PROXY
   # v2 header, byte integrity), through Switchboard and straight to the stub origins, compared against
   # benchmarks/baselines/. Latency is never gated here; it is only compared on one machine.
@@ -85,7 +85,7 @@ jobs:
       - name: Check dashboard queries
         run: python3 Docker/telemetry/check-dashboards.py
 
-  # Every management route registered in src/Switchboard.Core is documented in REST_API.md, has a described request
+  # Every management route registered in src/Switchboard.Core is documented in docs/REST_API.md, has a described request
   # in the Postman collection, and is an operation in the management OpenAPI document, and every OpenAPI schema is
   # documented (scripts/check-api-docs.py). The script starts the built server (dotnet run --no-build) with a
   # throwaway settings file on 127.0.0.1:9150, fetches /openapi.json, and stops it.

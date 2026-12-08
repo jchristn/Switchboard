@@ -401,7 +401,7 @@ Each change is described in full, with the startup error or symptom and the fix,
   `RateLimit-*` headers) while the store is unreachable, with a warning and
   `switchboard_rate_limit_store_failures_total`. An increment that times out on a slow store can still run
   later, which makes the limit slightly stricter (never looser) until that window's counter expires; see
-  [POLICIES.md](POLICIES.md#shared-scope).
+  [POLICIES.md](docs/POLICIES.md#shared-scope).
 - **Learned affinity.** `Affinity.LearnFromResponseHeader` (for example `Mcp-Session-Id`) records which origin
   issued a value and routes later requests carrying it to that origin while it is available.
   `Affinity.LearnedTtlSeconds` (default 300) restarts on each use; a `DELETE` removes the entry; an unavailable
@@ -417,7 +417,7 @@ Each change is described in full, with the startup error or symptom and the fix,
 - **PepperX in Memory mode is a supported shared state store**, alongside Redis. Shared rate limits, learned
   affinity, expiry, and a store restart were verified end to end with two instances against the
   `jchristn77/pepperx-server:v0.2.0` container, and every RESP command Switchboard sends is supported by
-  PepperX. [CACHING.md](CACHING.md#choosing-redis-or-pepperx-for-shared-state) has `docker run` and Compose
+  PepperX. [CACHING.md](docs/CACHING.md#choosing-redis-or-pepperx-for-shared-state) has `docker run` and Compose
   examples and says when to choose Redis or PepperX (Redis when you need a password or TLS; PepperX has
   neither on its RESP port). `Docker/compose.redis.yaml` and `Docker/compose.pepperx-ram-resp.yaml` now also
   keep shared state in their store.
@@ -443,7 +443,7 @@ Each change is described in full, with the startup error or symptom and the fix,
   per origin whose connections Switchboard opens itself. On that path HTTP/2 requests carry `:scheme https`
   (servers such as Kestrel reject `http` over TLS), `ProtocolFallback` falls back from HTTP/2 to HTTP/1.1
   through ALPN, an `Http3` origin is reached over HTTP/2, and connections are pooled per `Host` value. See
-  [POLICIES.md](POLICIES.md#origin-host-header-and-preservehost).
+  [POLICIES.md](docs/POLICIES.md#origin-host-header-and-preservehost).
 - A `Host` (from `PreserveHost` or a rule) whose host name is the origin's own TLS name
   (`Connection.Tls.ServerName`, else `Hostname`) uses the origin's usual connection pool, so an `Http3` origin is
   reached over HTTP/3 with that `Host` as `:authority`. Any other `Host` still sends HTTP/3 requests as HTTP/2,
@@ -568,7 +568,7 @@ Each change is described in full, with the startup error or symptom and the fix,
   `success`, the time window, and `search` on the path), `GET /management-history/{id}` (GUID or numeric `Id`),
   `GET /management-history/stats`, `GET /management-history/timeseries` (the `/history/timeseries` shape plus
   `distinctPrincipals`), and `POST /management-history/cleanup?days=N`. See
-  [ANALYTICS.md](ANALYTICS.md#management-history).
+  [ANALYTICS.md](docs/ANALYTICS.md#management-history).
 - Dashboard: a **Management API** tab in Analytics (administrators only) with calls, failures, and distinct
   callers for the selected range, an activity chart, filters, a paged table, and a detail view; and a Management
   API history section on the Settings page.
@@ -577,7 +577,7 @@ Each change is described in full, with the startup error or symptom and the fix,
 #### Analytics: recorder, storage, and API
 
 Traffic analytics for every listener, protocol, endpoint, and origin, kept in the configured database
-([ANALYTICS.md](ANALYTICS.md)). The analytics routes answer in PascalCase.
+([ANALYTICS.md](docs/ANALYTICS.md)). The analytics routes answer in PascalCase.
 
 - Every gateway request and every TCP connection is recorded once, when it ends, into per-minute accumulators keyed
   by listener, protocol (`Http11`, `Http2`, `Http3`, `WebSocket`, `Sse`, `Grpc`, `Tcp`, `TcpProxyV2`), client HTTP
@@ -592,7 +592,7 @@ Traffic analytics for every listener, protocol, endpoint, and origin, kept in th
   (.NET's `http.client.request.time_in_queue`, read in process). `OriginConnectionsNew` and
   `OriginConnectionsReused` count whether a request opened an origin connection. The client side (`clientTls`,
   `clientFirstRequest`) is not recorded yet: the web server does not expose when a connection was accepted (see
-  [ANALYTICS.md](ANALYTICS.md#connection-setup)).
+  [ANALYTICS.md](docs/ANALYTICS.md#connection-setup)).
 - Switchboard now makes the TLS connection to every https origin itself, in the connection handler's
   `ConnectCallback`, with the same TLS options, server name, and ALPN protocols the handler would use, so the
   handshake can be timed. Nothing changes on the wire, and a TLS failure is still reported as a secure connection
@@ -607,9 +607,9 @@ Traffic analytics for every listener, protocol, endpoint, and origin, kept in th
   machine name and management port) and reads merge them. Management API history and TCP session history (stored
   and live sessions) record the same instance identifier.
 - TCP close reasons in the rollups are `TcpCloseReasonEnum` values, the same as on TCP session records.
-- New `Analytics` settings block (see [ANALYTICS.md](ANALYTICS.md#analytics)).
+- New `Analytics` settings block (see [ANALYTICS.md](docs/ANALYTICS.md#analytics)).
 - **Tests.** `V7Unit_Analytics`, `V7Int_AnalyticsStorage` (both providers), and `V7Int_AnalyticsRecordPoints`.
-- A gauge sampler reads every gauge in [ANALYTICS.md](ANALYTICS.md#gauges) each `Analytics.SampleIntervalSeconds`
+- A gauge sampler reads every gauge in [ANALYTICS.md](docs/ANALYTICS.md#gauges) each `Analytics.SampleIntervalSeconds`
   and folds the readings into the open bucket of every tier (last, minimum, maximum, sum, count), stored in the new
   `analytics_samples` table. `Instance` gauges are sampled by every instance; `Shared` gauges (origin state,
   certificates) by the live instance with the lowest `InstanceId`, so they are never counted twice. A bucket with
@@ -620,7 +620,7 @@ Traffic analytics for every listener, protocol, endpoint, and origin, kept in th
   whose time to origin connected reaches it, at most `SlowRequestMaxPerMinute` per instance per minute, written
   with each flush to the new `analytics_slow_requests` table and kept `SlowRequestRetentionDays`. New routes
   `GET /analytics/slow-requests` and `POST /analytics/slow-requests/enumerate` (any credential).
-- The named counters in [ANALYTICS.md](ANALYTICS.md#counters) are counted at their sources: CORS preflights, rate
+- The named counters in [ANALYTICS.md](docs/ANALYTICS.md#counters) are counted at their sources: CORS preflights, rate
   limiting, decompression, retries and the retry budget, failovers, authentication failures, timeouts,
   compression, cache results, ejections, HTTP/3 downgrades, health checks, management sign-ins, DNS expansion,
   ACME renewals, and history outcomes.
@@ -730,7 +730,7 @@ Traffic analytics for every listener, protocol, endpoint, and origin, kept in th
   Protocols, Latency, Errors, Throughput, Connections, TCP, Origins, Resilience, Policies, Hotspots, Instances,
   Security, and Live.
   Each chart view opens with a row of KPI tiles read from the analytics routes in
-  [ANALYTICS.md](ANALYTICS.md), followed by its charts.
+  [ANALYTICS.md](docs/ANALYTICS.md), followed by its charts.
 - One toolbar above every view: a view selector, the range (last hour, day, week, or month, or a custom window
   set by dragging across a chart), filters filled from `/analytics/catalog` (instance, listener, protocol,
   endpoint, TCP endpoint, origin, status), a percentile selector (P50, P95, P99, P99.9, average, maximum) on
@@ -1060,6 +1060,10 @@ limits); the new count fields are additions, and a client that reads only the li
 
 #### CI, tests, and documentation
 
+- Documentation moved to `docs/`: `ANALYTICS.md`, `BENCHMARKING.md`, `CACHING.md`, `LOAD_BALANCING.md`, `POLICIES.md`,
+  `REST_API.md`, `DOCKERHUB_README.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `DONATIONS.md`, and `IMPROVEMENTS.md`;
+  the root keeps `README.md`, `CHANGELOG.md`, and `LICENSE.md`. Finished plans and the v7 user testing report are in
+  `archive/`. Links are updated.
 - New `docs/REDIS_AND_PEPPERX.md`: how to run Redis or [PepperX](https://github.com/jchristn/pepperx) and configure
   each for the response cache (`ResponseCache`) and for shared state (`SharedState`), with the compose files, failure
   behavior, and security notes. Linked from the README and CACHING.md.
@@ -1264,7 +1268,7 @@ the database schema, and the management API are unchanged. See
 A major release. v6.0.0 adds the edge features most gateways ship with (header rules, per-client rate
 limiting, trusted proxies, configurable CORS, built-in API key and JWT authentication, IP filtering,
 WebSockets, host routing, maintenance mode, response caching), makes session affinity stable, and moves to .NET 10. Every
-policy is documented field by field in the new [POLICIES.md](POLICIES.md). Read
+policy is documented field by field in the new [POLICIES.md](docs/POLICIES.md). Read
 [Breaking changes](#breaking-changes-in-v600) before upgrading.
 
 #### Platform and dependencies
@@ -1449,7 +1453,7 @@ policy is documented field by field in the new [POLICIES.md](POLICIES.md). Read
   an expired entry at once while one request refreshes it, or instead of an error when the origin fails. The store is global
   `ResponseCache`: in memory (LRU with a size cap, the default), a [PepperX](https://github.com/jchristn/PepperX)
   node (Durable or Memory mode), or a Redis server, the last two shared by every instance and kept across
-  Switchboard restarts. An unreachable store is treated as an empty cache. See [CACHING.md](CACHING.md)
+  Switchboard restarts. An unreachable store is treated as an empty cache. See [CACHING.md](docs/CACHING.md)
 - **Redis response cache store.** `ResponseCache.Store: "Redis"` keeps entries on a Redis server, or on any
   server that speaks the Redis protocol, including PepperX's RESP port (`Redis.Endpoint`, `Password`,
   `Database`, `KeyPrefix`, `TimeoutMs`). Entries are written with `SET ... PX`; purges `SCAN` each primary for
@@ -1526,10 +1530,10 @@ policy is documented field by field in the new [POLICIES.md](POLICIES.md). Read
   Collector, and Grafana provisions PepperX's own dashboards in a **PepperX** folder. The collector now also
   forwards logs received over OTLP to Loki (Switchboard's own logs still come from its log files, and the
   OTLP copy is dropped so each line is stored once)
-- Docs: new [CACHING.md](CACHING.md), covering response caching end to end: the policy, what is stored, the
+- Docs: new [CACHING.md](docs/CACHING.md), covering response caching end to end: the policy, what is stored, the
   memory, PepperX (Durable and Memory mode), and Redis stores, eviction settings, failures, several instances,
   the management API, metrics, compose files, and troubleshooting
-- Docs: new [POLICIES.md](POLICIES.md); README, REST_API.md, LOAD_BALANCING.md, the Docker Hub README, the
+- Docs: new [POLICIES.md](docs/POLICIES.md); README, REST_API.md, LOAD_BALANCING.md, the Docker Hub README, the
   Docker `sb*.json` files, and the Postman collection cover the new settings. The README's "What It Doesn't
   Do" list is accurate again
 
@@ -1953,7 +1957,7 @@ for anyone using the Grafana dashboards or the latency and uptime metrics, which
   random: **least-connections**, **power-of-two-choices**, **weighted**, and **latency-based** (EWMA). The
   gateway now applies a layered selection pipeline per request (explicit canary header match → availability
   (health, passive ejection, drain) → priority tier → sticky-session affinity → mode), documented in the new
-  [LOAD_BALANCING.md](LOAD_BALANCING.md)
+  [LOAD_BALANCING.md](docs/LOAD_BALANCING.md)
 - **Passive health checks / outlier ejection**: an origin returning transport errors or 5xx on real traffic is
   ejected from routing after `MaxFailures` consecutive failures for `EjectionDurationMs`, independent of the
   active health probe

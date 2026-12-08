@@ -7,7 +7,7 @@ Sources of truth:
   * Models: every schema under `components.schemas` in the management OpenAPI document.
 
 Checked against:
-  * REST_API.md: each route as `METHOD /_sb/v1.0/path` (code blocks, tables, or prose; a `{guid}` or `{id}`
+  * docs/REST_API.md: each route as `METHOD /_sb/v1.0/path` (code blocks, tables, or prose; a `{guid}` or `{id}`
     placeholder matches any placeholder), and each model name mentioned (in REST_API.md or a topic document it
     delegates to: ANALYTICS.md, POLICIES.md, CACHING.md, LOAD_BALANCING.md).
   * postman/Switchboard.postman_collection.json: one request per route (method and path, query ignored), a
@@ -223,7 +223,7 @@ def main():
 
     gaps = []
 
-    with open(os.path.join(ROOT, "REST_API.md"), encoding="utf-8") as fh:
+    with open(os.path.join(ROOT, "docs", "REST_API.md"), encoding="utf-8") as fh:
         rest_text = fh.read()
     documented = doc_routes(rest_text)
     for r in sorted(routes - documented, key=lambda x: (x[1], x[0])):
@@ -253,7 +253,7 @@ def main():
 
         model_text = ""
         for name in MODEL_DOCS:
-            p = os.path.join(ROOT, name)
+            p = os.path.join(ROOT, "docs", name)
             if os.path.exists(p):
                 with open(p, encoding="utf-8") as fh:
                     model_text += fh.read() + "\n"

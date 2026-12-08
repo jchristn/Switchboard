@@ -1,5 +1,5 @@
 @echo off
-rem Repeat the HTTP open loop at 10,000 requests per second until a run fails (BENCHMARKING.md, "Open 10,000/s
+rem Repeat the HTTP open loop at 10,000 requests per second until a run fails (../docs/BENCHMARKING.md, "Open 10,000/s
 rem failure"; V7_PLAN.md B1).
 rem
 rem Usage: benchmarks\repeat-until-failure.bat [runs (default 20)] [label (default repeat)] [harness options]

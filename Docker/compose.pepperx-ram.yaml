@@ -6,7 +6,7 @@
 # store. Switchboard reads cache/pepperx-ram/sb.json, which differs from sb.json only
 # in ResponseCache; endpoints and origins are kept in ./data/ as with compose.yaml.
 #   docker compose -f compose.pepperx-ram.yaml up -d
-# See CACHING.md.
+# See docs/CACHING.md and docs/REDIS_AND_PEPPERX.md.
 #
 
 services:

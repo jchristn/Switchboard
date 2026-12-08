@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Switchboard benchmark standard suite (BENCHMARKING.md, "run-baseline").
+# Switchboard benchmark standard suite (../docs/BENCHMARKING.md, "run-baseline").
 #
 # Usage: benchmarks/run-baseline.sh <round-label> [harness options forwarded to every command]
 #

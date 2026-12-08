@@ -61,7 +61,7 @@ are now `long` instead of `int`. Recompile against the new package; code that as
 v6.0.0 adds endpoint and origin policies (header rules, rate limiting, CORS, built-in API key and JWT
 authentication, IP filtering, host routing, maintenance mode, WebSockets, affinity cookies, pinning, retry
 and timeout refinements), moves to .NET 10, and changes several proxy defaults. Every policy is documented
-field by field in [POLICIES.md](../POLICIES.md); the full list of changes is in
+field by field in [POLICIES.md](POLICIES.md); the full list of changes is in
 [CHANGELOG.md](../CHANGELOG.md).
 
 Most deployments upgrade without editing `sb.json`. You need to act if any of these apply:
@@ -154,7 +154,7 @@ global one entirely (fields are not merged); `null` or omitted means "use the gl
 
 `Cors` fields: `Enabled`, `AllowedOrigins`, `AllowedMethods` (default `GET, HEAD, POST, PUT, PATCH, DELETE,
 OPTIONS`), `AllowedHeaders` (default `["*"]`), `ExposedHeaders`, `AllowCredentials`, `MaxAgeSeconds`
-(default `600`). See [POLICIES.md](../POLICIES.md#cors).
+(default `600`). See [POLICIES.md](POLICIES.md#cors).
 
 #### Forwarded headers and trusted proxies
 
@@ -203,7 +203,7 @@ After (v6, behind a load balancer in `10.0.0.0/8`):
 
 Only `TrustedProxies` needs to be set; the other fields above show their defaults. Origins that read
 `X-Forwarded-Proto`, `-Host`, or `-Port` now receive them; review origins that previously trusted a
-client-supplied value. See [POLICIES.md](../POLICIES.md#forwarding-trusted-proxies).
+client-supplied value. See [POLICIES.md](POLICIES.md#forwarding-trusted-proxies).
 
 #### Sticky sessions remap once
 
@@ -243,7 +243,7 @@ Credentials have a new `ApiKeyEndpoints` field (default `[]`). A credential with
 Credentials with an empty list (every credential that existed before the upgrade) keep working for the
 management API and are never accepted as gateway API keys. Issue gateway API keys under a dedicated user
 per partner or application so they are easy to find, rotate, and revoke. See
-[POLICIES.md](../POLICIES.md#credential-api-key-scoping).
+[POLICIES.md](POLICIES.md#credential-api-key-scoping).
 
 ### Upgrade steps
 
@@ -374,8 +374,8 @@ New optional objects on endpoints, origins, and credentials:
 
 Field names are the same in `sb.json` and the management API. The management API returns `400` with every
 problem listed when an endpoint or origin policy is invalid, and `PUT /settings` validates `Forwarding`,
-`Cors`, and `ErrorResponses` the same way. See [POLICIES.md](../POLICIES.md) for every field and
-[REST_API.md](../REST_API.md) for the API.
+`Cors`, and `ErrorResponses` the same way. See [POLICIES.md](POLICIES.md) for every field and
+[REST_API.md](REST_API.md) for the API.
 
 The listener's HTTP/2, HTTP/3, and mutual TLS settings (`Webserver.Protocols`, `Webserver.AltSvc`,
 `Webserver.Ssl.MutuallyAuthenticate`) are now documented in the README and POLICIES.md. They are Watson
@@ -785,7 +785,7 @@ value on every instance (see [Affinity cookie secret](#affinity-cookie-secret)).
 ## Getting Help
 
 - **Documentation**: See [README.md](../README.md) and the other files in `docs/`
-- **REST API Reference**: [REST_API.md](../REST_API.md)
-- **Policy Reference**: [POLICIES.md](../POLICIES.md)
+- **REST API Reference**: [REST_API.md](REST_API.md)
+- **Policy Reference**: [POLICIES.md](POLICIES.md)
 - **Dashboard Guide**: [DASHBOARD-GUIDE.md](DASHBOARD-GUIDE.md)
 - **Issues**: [GitHub Issues](https://github.com/jchristn/switchboard/issues)

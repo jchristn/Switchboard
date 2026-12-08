@@ -5,7 +5,7 @@ outlives a Switchboard restart:
 
 | Setting | Holds | Used by |
 |---|---|---|
-| `ResponseCache` | Cached responses | Endpoints with [Cache](../POLICIES.md#cache) enabled |
+| `ResponseCache` | Cached responses | Endpoints with [Cache](POLICIES.md#cache) enabled |
 | `SharedState` | Shared rate limit counters and learned affinity entries | Endpoints with `RateLimit.Scope` `Shared` or `Affinity.LearnFromResponseHeader` |
 
 Both default to `Memory`: kept inside each Switchboard process, per instance, and empty after a restart. That is
@@ -14,7 +14,7 @@ correct for a single instance. With several instances, point both at [Redis](htt
 or both can use the same server with different key prefixes.
 
 This guide shows how to run each store and what to put in `sb.json`. Every field, default, and range is in
-[CACHING.md](../CACHING.md) (response cache) and [POLICIES.md](../POLICIES.md#sharedstate-store) (shared state).
+[CACHING.md](CACHING.md) (response cache) and [POLICIES.md](POLICIES.md#sharedstate-store) (shared state).
 Both settings are read at startup, so a change needs a restart.
 
 ## Contents
@@ -209,7 +209,7 @@ state, which a shared rate limit waits for on every request.
 ## Checking that it works
 
 - **Response cache**: request a cacheable URL twice; the second response has `X-Cache: HIT`. `GET /_sb/v1.0/cache`
-  on the management port shows the store and its counters. See [CACHING.md](../CACHING.md#troubleshooting).
+  on the management port shows the store and its counters. See [CACHING.md](CACHING.md#troubleshooting).
 - **Shared state**: set a shared rate limit with a small `PermitLimit` on an endpoint, send requests through two
   instances, and the limit holds across both (`429` on either once it is used up).
 - **Grafana**: the compose files include the **Switchboard / Response Cache** dashboard, and the shared state

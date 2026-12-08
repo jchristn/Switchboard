@@ -196,7 +196,7 @@ no valid cookie are placed by the load-balancing mode; `Affinity.KeySource` does
 
 Set the same `AffinityCookieSecret` on every instance. Without it, each process generates a random secret and
 cookies stop working after a restart or on another instance.
-[docs/HIGH_AVAILABILITY.md](docs/HIGH_AVAILABILITY.md) lists the other settings that must match when you run
+[docs/HIGH_AVAILABILITY.md](HIGH_AVAILABILITY.md) lists the other settings that must match when you run
 several Switchboard instances, and how to put one address in front of them.
 
 ## Pinning rules
@@ -387,7 +387,7 @@ only, and a `Tcp` origin's `HealthCheckUrl` and `HealthCheckMethod` are ignored.
 
 ## TCP selection
 
-TCP endpoints (v7, `TcpEndpoints`; see [TCP Proxy](README.md#tcp-proxy) in the README) pick an origin once per
+TCP endpoints (v7, `TcpEndpoints`; see [TCP Proxy](../README.md#tcp-proxy) in the README) pick an origin once per
 connection, from their `OriginServers` list of `Tcp` origins (1 to 64). The pipeline is much shorter than HTTP's: no pinning, canary,
 affinity, priority tiers, weights, or slow start.
 

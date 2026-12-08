@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Rolling restart of the PepperX nodes through Switchboard's drain API (LOAD_BALANCING.md, "Rolling restart").
+# Rolling restart of the PepperX nodes through Switchboard's drain API (docs/LOAD_BALANCING.md, "Rolling restart").
 # The nodes are replicas of the compose service "node", and every origin expands the host name "node" into one
 # instance per node (Connection.ExpandAddresses). For each running replica the script drains its REST instance,
 # pepperx-rest@<address>; the node's other instances (S3, WebSockets, MCP over HTTP and TCP, RESP) are paired

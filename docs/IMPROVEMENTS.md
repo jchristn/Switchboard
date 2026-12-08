@@ -2,7 +2,7 @@
 
 Candidate changes found by the benchmark suite ([`BENCHMARKING.md`](BENCHMARKING.md)), ranked by value (measured
 or estimated effect on a named metric) and simplicity (size and risk). Each entry names its evidence in
-[`benchmarks/RESULTS.md`](benchmarks/RESULTS.md) and, once built, the measured result. One change per round,
+[`benchmarks/RESULTS.md`](../benchmarks/RESULTS.md) and, once built, the measured result. One change per round,
 compared with `compare` against the previous round on the same machine.
 
 Nothing here has been changed in the product yet. Product changes go through `V7_PLAN.md` like any other item.

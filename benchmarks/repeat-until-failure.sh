@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Repeat the HTTP open loop at 10,000 requests per second until a run fails (BENCHMARKING.md, "Open 10,000/s
+# Repeat the HTTP open loop at 10,000 requests per second until a run fails (../docs/BENCHMARKING.md, "Open 10,000/s
 # failure"; V7_PLAN.md B1).
 #
 # Usage: benchmarks/repeat-until-failure.sh [runs (default 20)] [label (default repeat)] [harness options]

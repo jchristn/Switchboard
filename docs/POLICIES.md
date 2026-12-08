@@ -62,7 +62,7 @@ For load-balancing behavior (modes, weights, tiers, sticky sessions, pinning, re
 
 Field names are identical in `sb.json` and in the management API, and all are PascalCase. Enum values
 are strings (`"Header"`, `"Allow"`, `"Request"`). Every policy object is optional: an omitted object takes the
-defaults listed below, which reproduce v5 behavior except where the [breaking changes](CHANGELOG.md) say
+defaults listed below, which reproduce v5 behavior except where the [breaking changes](../CHANGELOG.md) say
 otherwise. Endpoint `Cors` and `History` are nullable: `null` (or omitted) means "use the default".
 
 In the database, endpoint and origin policies are stored as one JSON document in a `policies_json` column on
@@ -1165,7 +1165,7 @@ no open or close line, `SampleRate` keeps that fraction of connections (decided 
 so a connection logs both lines or neither), and `AlwaysRecordErrors` keeps the close line of a connection that
 ended with a reset even when it was sampled out. Resolution is the same: endpoint, then listener, then log every
 connection. Metrics, spans, and the lines for rejected connections and failed origin connects are not affected,
-and `RequestHistory.Enable` does not turn connection logs off. See [README.md](README.md#tcp-proxy).
+and `RequestHistory.Enable` does not turn connection logs off. See [README.md](../README.md#tcp-proxy).
 
 ---
 

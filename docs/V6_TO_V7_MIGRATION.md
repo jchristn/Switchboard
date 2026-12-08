@@ -46,7 +46,7 @@ tables at startup, and v6.0.1 can still open the database afterwards (see
 | Docker image exposes 8000 and checks health every 10 s | The image exposes 8000 and 9000 and checks the management listener's liveness every 5 s |
 | No Layer 4 proxying | `Listeners.Tcp` listeners relay raw TCP to origins of `Type` `Tcp` through TCP endpoints (`TcpEndpoints`, `/tcp-endpoints`) |
 | Nine Grafana dashboards in one `Switchboard` folder | Fifteen dashboards in four folders by protocol (`Switchboard`, `Switchboard / HTTP`, `Switchboard / TCP`, `Switchboard / Shared`); the v6 UIDs still open their dashboards |
-| Request history is the only built-in traffic record | Traffic analytics ([ANALYTICS.md](../ANALYTICS.md)) is on by default: per-minute rollups of every request and TCP connection in four tiers, slow requests, TCP session history, and management API history, in new tables of the same database. `Analytics.Enable` false turns recording off |
+| Request history is the only built-in traffic record | Traffic analytics ([ANALYTICS.md](ANALYTICS.md)) is on by default: per-minute rollups of every request and TCP connection in four tiers, slow requests, TCP session history, and management API history, in new tables of the same database. `Analytics.Enable` false turns recording off |
 
 ## Breaking changes
 
@@ -183,7 +183,7 @@ Delete the rule if it was never meant to work, or leave it if you wanted it all 
 origin is now the first of: the last request rule that sets `Host`, the client's `Host` when the endpoint's new
 `PreserveHost` is on, the origin's `Connection.Tls.ServerName`, then the origin's `Hostname:Port`. TLS origins
 keep their own name for SNI and certificate checks. Details and limits are in
-[POLICIES.md](../POLICIES.md#origin-host-header-and-preservehost).
+[POLICIES.md](POLICIES.md#origin-host-header-and-preservehost).
 
 ### Settings-file endpoints cannot be changed through the API
 
@@ -252,7 +252,7 @@ On the Settings page, the v6
 Webserver section (with the HTTP/2, HTTP/3, and h2c switches) is gone. A Management listener section replaces it,
 and the Gateway listeners section is a form: add, change, and remove HTTP and TCP listeners. Changing a listener's
 ID renames it in the endpoints and TCP endpoints that name it. `PUT /settings` makes the same changes (`Listeners`,
-and `ListenerRenames` for a rename; see [REST_API.md](../REST_API.md#renaming-a-listener)). Listener changes are
+and `ListenerRenames` for a rename; see [REST_API.md](REST_API.md#renaming-a-listener)). Listener changes are
 saved to the settings file and take effect after a restart; a renamed listener also answers to its new ID as soon
 as you save. Listener options the form does not show, such as protocols, keep their values; change them in
 `sb.json` or through `PUT /settings`.
@@ -734,11 +734,11 @@ Every setting v7 has added so far. Settings marked "restart" are read at startup
 
 `Shutdown`, `ManagementHistory`, `TcpSessionHistory`, and `Analytics` changes through `PUT /settings` apply
 without a restart, except `Analytics.InstanceId` and `Analytics.RecorderStripes`. Every `Analytics` setting is in
-[ANALYTICS.md](../ANALYTICS.md#analytics), and the Settings page of the dashboard edits them.
+[ANALYTICS.md](ANALYTICS.md#analytics), and the Settings page of the dashboard edits them.
 
 Analytics needs database space: at the default retention, about 0.45 GB for 50 active series and 1.6 GB for 200
 on one instance, and more with many clients; the sizing table is in
-[ANALYTICS.md](../ANALYTICS.md#storage-sizing). Lower the tier retentions, turn `Analytics.CaptureClients` off, or
+[ANALYTICS.md](ANALYTICS.md#storage-sizing). Lower the tier retentions, turn `Analytics.CaptureClients` off, or
 set `Analytics.Enable` to false before upgrading a deployment with little disk.
 
 ### Endpoint settings
@@ -756,7 +756,7 @@ set `Analytics.Enable` to false before upgrading a deployment with little disk.
 | `Affinity.LearnedTtlSeconds` | integer | `300` | Lifetime of a learned entry, restarted on each use (1 to 604800) |
 | `Affinity.DrainTimeoutMs` | integer | `30000` | How long requests pinned by a learned entry or the affinity cookie still reach a draining origin, from the drain's start (0 to 3600000) |
 
-`History: null` inherits the listener default. See [POLICIES.md](../POLICIES.md) for the full policy reference.
+`History: null` inherits the listener default. See [POLICIES.md](POLICIES.md) for the full policy reference.
 
 ### Origin settings
 
@@ -776,12 +776,12 @@ passes `HealthyThreshold` checks in a row, instead of always waiting out `Ejecti
 ejected again soon after returning is ejected for longer each time. To keep the v6 ejection length for repeat
 ejections, set `EjectionBackoffWindowMs` to 0. There is no setting to turn off the early return.
 
-See [LOAD_BALANCING.md](../LOAD_BALANCING.md) for draining, `HealthFrom`, DNS expansion, and passive ejection.
+See [LOAD_BALANCING.md](LOAD_BALANCING.md) for draining, `HealthFrom`, DNS expansion, and passive ejection.
 
 ### TCP proxy
 
 TCP listeners accept connections; each one is served by one TCP endpoint, which relays every connection
-to an origin of `Type` `Tcp`. See [LOAD_BALANCING.md](../LOAD_BALANCING.md) and [REST_API.md](../REST_API.md).
+to an origin of `Type` `Tcp`. See [LOAD_BALANCING.md](LOAD_BALANCING.md) and [REST_API.md](REST_API.md).
 
 | Setting | Type | Default | Meaning |
 |---|---|---|---|
@@ -900,4 +900,4 @@ Beyond the port change, the API itself grew:
 - The `409` messages of `DELETE /origins/{id}` (`OriginHasHealthFollowers`, `OriginInUseByTcpEndpoint`) name at
   most 10 origins or TCP endpoints, then `and N more`; v6 had no such conflicts, and the codes are unchanged.
 
-[REST_API.md](../REST_API.md) documents every route and model.
+[REST_API.md](REST_API.md) documents every route and model.
