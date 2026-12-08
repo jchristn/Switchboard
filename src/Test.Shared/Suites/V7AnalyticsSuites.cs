@@ -7,6 +7,7 @@ namespace Test.Shared
     using System.Diagnostics.Metrics;
     using System.Linq;
     using System.Net.Sockets;
+    using System.Net.WebSockets;
     using System.Text;
     using System.Threading;
     using System.Threading.Tasks;
@@ -621,6 +622,54 @@ namespace Test.Shared
                     h.Daemon.AnalyticsRecorder.ApplySettings(h.Settings.Analytics);
                     V6IntKit.Status(200, await V6IntKit.GetAsync(h, "/api/data").ConfigureAwait(false), "off");
                     Check.Equal(1L, h.Daemon.AnalyticsFlush.SnapshotUnflushed().RecordCount, "one record");
+                }),
+
+                PolicyTestKit.AsyncCase(s, "StreamCountsMatchMetrics", "Server-sent event streams and WebSocket tunnels match switchboard_requests_total, one record each, by protocol (F9.4)", async () =>
+                {
+                    using (CounterCollector metrics = new CounterCollector())
+                    using (V6WebSocketOriginHost wsOrigin = new V6WebSocketOriginHost("ws-a"))
+                    {
+                        wsOrigin.Start();
+                        ProxyHarness h = new ProxyHarness(new List<string> { "Server 1" }, configure: settings =>
+                        {
+                            settings.Origins.Add(V6WebSocketIntegrationSuites.BuildOrigin(wsOrigin));
+                            settings.Endpoints.Add(V6WebSocketIntegrationSuites.BuildEndpoint("ws-ep", new List<V6WebSocketOriginHost> { wsOrigin }));
+                        });
+                        try
+                        {
+                            await h.StartAsync().ConfigureAwait(false);
+                            for (int i = 0; i < 2; i++)
+                            {
+                                V6Response sse = await V6IntKit.GetAsync(h, "/events").ConfigureAwait(false);
+                                V6IntKit.Status(200, sse, "event stream");
+                                Check.True(sse.Body.Contains("Connection closing"), "whole stream relayed");
+                            }
+
+                            using (CancellationTokenSource cts = new CancellationTokenSource(TimeSpan.FromSeconds(15)))
+                            using (ClientWebSocket ws = new ClientWebSocket())
+                            {
+                                await ws.ConnectAsync(new Uri("ws://127.0.0.1:" + h.ProxyPort + "/ws/echo"), cts.Token).ConfigureAwait(false);
+                                byte[] hello = Encoding.UTF8.GetBytes("hello");
+                                await ws.SendAsync(new ArraySegment<byte>(hello), WebSocketMessageType.Text, true, cts.Token).ConfigureAwait(false);
+                                byte[] buffer = new byte[64];
+                                WebSocketReceiveResult echoed = await ws.ReceiveAsync(new ArraySegment<byte>(buffer), cts.Token).ConfigureAwait(false);
+                                Check.Equal(hello.Length, echoed.Count, "echo");
+                                await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "done", cts.Token).ConfigureAwait(false);
+                            }
+
+                            Check.True(await V6IntKit.WaitUntilAsync(() =>
+                                h.Daemon!.AnalyticsFlush.SnapshotUnflushed().RecordCount == 3 && (long)metrics.Sum("switchboard_requests_total") == 3, 10000).ConfigureAwait(false),
+                                "three records and three counted requests");
+                            AnalyticsRollupSet set = h.Daemon!.AnalyticsFlush.SnapshotUnflushed();
+                            Check.Equal((long)metrics.Sum("switchboard_requests_total"), set.RecordCount, "analytics count equals switchboard_requests_total");
+                            Check.Equal(2L, set.Series.Values.Where(r => r.Key.Protocol == AnalyticsProtocolEnum.Sse).Sum(r => r.Count), "two event streams");
+                            Check.Equal(1L, set.Series.Values.Where(r => r.Key.Protocol == AnalyticsProtocolEnum.WebSocket).Sum(r => r.Count), "one tunnel");
+                        }
+                        finally
+                        {
+                            h.Dispose();
+                        }
+                    }
                 }),
 
                 PolicyTestKit.AsyncCase(s, "TcpCountsMatchMetrics", "TCP records match switchboard_tcp_connections_total, one per connection, with the origin connect setup", async () =>
