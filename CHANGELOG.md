@@ -1060,6 +1060,9 @@ limits); the new count fields are additions, and a client that reads only the li
 
 #### CI, tests, and documentation
 
+- New `docs/REDIS_AND_PEPPERX.md`: how to run Redis or [PepperX](https://github.com/jchristn/pepperx) and configure
+  each for the response cache (`ResponseCache`) and for shared state (`SharedState`), with the compose files, failure
+  behavior, and security notes. Linked from the README and CACHING.md.
 - The test workflow runs on every push to every branch and on every pull request. It runs `Test.Automated`
   once instead of also running the xUnit and NUnit hosts (the build still compiles them), and uploads backend
   and dashboard results even when a step fails.

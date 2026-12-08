@@ -81,6 +81,7 @@ no enterprise edition, and no feature held back: everything in this README, incl
 - [License](#license)
 - [Policy Reference](POLICIES.md)
 - [Response Caching](CACHING.md)
+- [Using Redis or PepperX](docs/REDIS_AND_PEPPERX.md)
 - [High Availability](docs/HIGH_AVAILABILITY.md)
 - [Version History](CHANGELOG.md)
 
@@ -182,7 +183,7 @@ v7.0.0 is a major release with breaking changes. Read
 - Telemetry labels per origin, and passive ejection that ends early once active health checks pass
 
 **Shared state and affinity**
-- A shared state store (`SharedState`: `Memory`, `Redis`, or PepperX over RESP)
+- A shared state store (`SharedState`: `Memory`, `Redis`, or [PepperX](https://github.com/jchristn/pepperx) over RESP); see [Using Redis or PepperX](docs/REDIS_AND_PEPPERX.md)
 - Rate limits shared across Switchboard instances (`RateLimit.Scope` `Shared`)
 - Affinity learned from a response header such as `MCP-Session-Id` (`Affinity.LearnFromResponseHeader`)
 
@@ -207,7 +208,7 @@ field by field in **[POLICIES.md](POLICIES.md)**. v6.0.1 fixed large request and
 - ✅ **Intelligent Load Balancing**: Round-robin, random, least-connections, power-of-two-choices, weighted, and latency-based (EWMA), with priority tiers, stable sticky sessions (rendezvous hashing), signed affinity cookies, pinning rules, slow start, passive ejection, retries/failover with backoff and budgets, and weighted canary ([details](LOAD_BALANCING.md))
 - ✅ **Observability**: OpenTelemetry metrics + traces over OTLP, with a bundled Prometheus/Tempo/Loki/Grafana stack ([details](#observability))
 - ✅ **Automatic Health Checks**: Continuous monitoring with configurable thresholds, expected status codes, body match, custom headers, `Host`, and port
-- ✅ **Rate Limiting**: Per-client token buckets (by IP, header, identity, and more), limits shared across instances through Redis or PepperX, and per-origin concurrency limits
+- ✅ **Rate Limiting**: Per-client token buckets (by IP, header, identity, and more), limits shared across instances through Redis or [PepperX](https://github.com/jchristn/pepperx) ([setup](docs/REDIS_AND_PEPPERX.md)), and per-origin concurrency limits
 - ✅ **Listeners**: Any number of HTTP listeners, each with its own port, TLS, and protocols, and a separate management listener ([details](#listeners))
 - ✅ **TCP Proxy**: Layer 4 relay with half-close, connection limits, IP filters, draining, and PROXY protocol v2 ([details](#tcp-proxy))
 - ✅ **Analytics**: Traffic, latency, errors, and connections per listener, endpoint, and origin, stored in the database ([details](ANALYTICS.md))
@@ -819,7 +820,9 @@ docker compose -f compose.redis.yaml up -d
 
 Each file reads its settings from `Docker/cache/<name>/sb.json` (the same as `sb.json` apart from
 `ResponseCache`). To use your own Redis or PepperX instead, set `ResponseCache` in `sb.json` (for example
-`Redis.Endpoint` and `Password`) and restart Switchboard. [CACHING.md](CACHING.md) covers caching end to end:
+`Redis.Endpoint` and `Password`) and restart Switchboard. [docs/REDIS_AND_PEPPERX.md](docs/REDIS_AND_PEPPERX.md)
+shows how to run Redis or [PepperX](https://github.com/jchristn/pepperx) and configure each for caching and shared
+state. [CACHING.md](CACHING.md) covers caching end to end:
 choosing a store, eviction settings, failures, and troubleshooting.
 
 The store's ports are published on `127.0.0.1` only (PepperX REST on 8100, Redis or PepperX RESP on 6379). PepperX sends its metrics, traces, and logs to the same OpenTelemetry
