@@ -5,8 +5,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useApp } from '../../context/AppContext';
 import {
   PageHeader,
-  DataTable,
-  TablePagination,
+  ServerDataTable,
   ActionMenu,
   entityActions,
   Modal,
@@ -90,8 +89,9 @@ export default function RewritesView() {
     setFormOpen(true);
   };
 
-  const openEdit = (row) => {
-    setEditing(row);
+  // Edit an existing rewrite, or (asNew) open the create form filled from it: Duplicate.
+  const openEdit = (row, asNew = false) => {
+    setEditing(asNew ? null : row);
     setForm({
       endpointIdentifier: row.endpointIdentifier || '',
       httpMethod: row.httpMethod || '',
@@ -185,6 +185,7 @@ export default function RewritesView() {
       tooltip: t('rewrites.colSourceTip'),
       sortField: 'Name',
       mono: true,
+      pinned: true,
       render: (r) => <span title={routePatternTip(t, r.sourcePattern)}>{r.sourcePattern}</span>,
     },
     {
@@ -219,12 +220,14 @@ export default function RewritesView() {
               onView: () => setViewRow(row),
               onViewJson: () => setJsonRow(row),
               onEdit: () => openEdit(row),
+              onDuplicate: () => openEdit(row, true),
               onDelete: () => setDeleteRow(row),
             }),
             {
               view: t('rewrites.menuViewTip'),
               viewJson: t('rewrites.menuJsonTip'),
               edit: t('rewrites.menuEditTip'),
+              duplicate: t('rewrites.menuDuplicateTip'),
               delete: t('rewrites.menuDeleteTip'),
             }
           )}
@@ -246,41 +249,41 @@ export default function RewritesView() {
         }
       />
 
-      <TablePagination {...table.paginationProps}>
-        <TableSearch {...table.searchProps} title={t('rewrites.searchTip')} />
-        <EntityLookup
-          className="rv-toolbar-lookup"
-          value={endpointFilter}
-          onChange={(identifier) => setEndpointFilter(identifier)}
-          fetchPage={endpoints.fetchPage}
-          resolve={endpoints.resolve}
-          getValue={endpoints.getValue}
-          getLabel={endpoints.getLabel}
-          placeholder={t('rewrites.filterEndpoint')}
-          ariaLabel={t('rewrites.filterEndpoint')}
-          title={t('rewrites.filterEndpointTip')}
-        />
-        <select
-          className="form-input rv-toolbar-select"
-          value={methodFilter}
-          onChange={(e) => setMethodFilter(e.target.value)}
-          aria-label={t('rewrites.filterMethod')}
-          title={t('rewrites.filterMethodTip')}
-        >
-          <option value="">{t('rewrites.filterMethodAny')}</option>
-          {METHODS.filter(Boolean).map((m) => (
-            <option key={m} value={m}>
-              {m}
-            </option>
-          ))}
-        </select>
-      </TablePagination>
-
-      <DataTable
+      <ServerDataTable
+        table={table}
+        toolbar={
+          <>
+            <TableSearch {...table.searchProps} title={t('rewrites.searchTip')} />
+            <EntityLookup
+              className="rv-toolbar-lookup"
+              value={endpointFilter}
+              onChange={(identifier) => setEndpointFilter(identifier)}
+              fetchPage={endpoints.fetchPage}
+              resolve={endpoints.resolve}
+              getValue={endpoints.getValue}
+              getLabel={endpoints.getLabel}
+              placeholder={t('rewrites.filterEndpoint')}
+              ariaLabel={t('rewrites.filterEndpoint')}
+              title={t('rewrites.filterEndpointTip')}
+            />
+            <select
+              className="form-input rv-toolbar-select"
+              value={methodFilter}
+              onChange={(e) => setMethodFilter(e.target.value)}
+              aria-label={t('rewrites.filterMethod')}
+              title={t('rewrites.filterMethodTip')}
+            >
+              <option value="">{t('rewrites.filterMethodAny')}</option>
+              {METHODS.filter(Boolean).map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
+          </>
+        }
         columns={columns}
-        rows={table.rows}
         rowKey={(r) => r.id}
-        {...table.tableProps}
         onRowClick={(r) => openEdit(r)}
         emptyMessage={t('rewrites.empty')}
         emptyHint={t('rewrites.emptyHint')}

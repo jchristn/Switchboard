@@ -380,6 +380,16 @@ export function Terminal({ size = 18, ...props }) {
   );
 }
 
+export function Columns({ size = 18, ...props }) {
+  return (
+    <Svg size={size} {...props}>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M9 4v16" />
+      <path d="M15 4v16" />
+    </Svg>
+  );
+}
+
 const iconPropTypes = { size: PropTypes.oneOfType([PropTypes.number, PropTypes.string]) };
 
 Kebab.propTypes = iconPropTypes;
@@ -418,3 +428,4 @@ Key.propTypes = iconPropTypes;
 Shield.propTypes = iconPropTypes;
 Settings.propTypes = iconPropTypes;
 Terminal.propTypes = iconPropTypes;
+Columns.propTypes = iconPropTypes;

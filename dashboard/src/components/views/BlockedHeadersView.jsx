@@ -4,8 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useApp } from '../../context/AppContext';
 import {
   PageHeader,
-  DataTable,
-  TablePagination,
+  ServerDataTable,
   ActionMenu,
   entityActions,
   ConfirmModal,
@@ -78,6 +77,7 @@ export default function BlockedHeadersView() {
       tooltip: t('blockedHeaders.colHeaderNameTip'),
       sortField: 'Name',
       mono: true,
+      pinned: true,
       render: (row) => <span title={t('blockedHeaders.headerCellTip', { name: row.headerName })}>{row.headerName}</span>,
     },
     createdColumn(t, fmt),
@@ -130,15 +130,11 @@ export default function BlockedHeadersView() {
         </button>
       </form>
 
-      <TablePagination {...table.paginationProps}>
-        <TableSearch {...table.searchProps} title={t('blockedHeaders.searchTip')} />
-      </TablePagination>
-
-      <DataTable
+      <ServerDataTable
+        table={table}
+        toolbar={<TableSearch {...table.searchProps} title={t('blockedHeaders.searchTip')} />}
         columns={columns}
-        rows={table.rows}
         rowKey={(r) => r.id}
-        {...table.tableProps}
         onRowClick={(r) => setJsonRow(r)}
         emptyMessage={t('blockedHeaders.empty')}
         emptyHint={t('blockedHeaders.emptyHint')}

@@ -105,7 +105,8 @@
     "saving": "Wird gespeichert…",
     "update": "Aktualisieren",
     "regenerate": "Neu generieren",
-    "copyTip": "Kopiert diesen Wert in die Zwischenablage."
+    "copyTip": "Kopiert diesen Wert in die Zwischenablage.",
+    "duplicate": "Duplizieren"
   },
   "table": {
     "empty": "Keine Datensätze",
@@ -144,7 +145,18 @@
     "created": "Erstellt",
     "createdTip": "Zeitpunkt, zu dem der Datensatz erstellt wurde. Klicken Sie, um die gesamte Liste nach Erstellungszeit zu sortieren, älteste oder neueste zuerst.",
     "createdCellTip": "Erstellt {{when}}",
-    "createdNoneTip": "Keine Erstellungszeit erfasst."
+    "createdNoneTip": "Keine Erstellungszeit erfasst.",
+    "columns": "Spalten",
+    "columnsTitle": "Spalten anzeigen",
+    "columnsTip": "Wählen Sie, welche Spalten diese Tabelle zeigt. Die Auswahl wird für diese Tabelle in diesem Browser gespeichert.",
+    "columnsHiddenTip": "Wählen Sie, welche Spalten diese Tabelle zeigt. Derzeit ausgeblendet: {{count}}.",
+    "columnPinned": "Fixiert",
+    "columnPinnedTip": "{{column}} ist fixiert und wird immer angezeigt.",
+    "columnLastTip": "{{column}} ist die letzte verbleibende Spalte und bleibt daher sichtbar.",
+    "columnHideTip": "Spalte {{column}} ausblenden.",
+    "columnShowTip": "Spalte {{column}} einblenden.",
+    "columnsReset": "Zurücksetzen",
+    "columnsResetTip": "Die Standardspalten dieser Tabelle wieder anzeigen."
   },
   "confirm": {
     "cancelTip": "Schließt diesen Dialog, ohne etwas zu ändern.",
@@ -958,7 +970,10 @@
     "draining": "Wird entleert",
     "drainingTip": "Dieser Origin erhält keine neuen Anfragen; laufende Anfragen werden beendet. Fragen Sie GET /origins/{id}/drain ab, bis Idle true ist, bevor Sie ihn neu starten.",
     "instancesNote": "Instanzen: {{count}}",
-    "instancesNoneTip": "Noch keine Adressen aufgelöst."
+    "instancesNoneTip": "Noch keine Adressen aufgelöst.",
+    "menuDuplicateTip": "Öffnet ein neues Origin-Formular, vorausgefüllt aus diesem Origin. Geben Sie der Kopie vor dem Speichern eine eigene Kennung.",
+    "healthFromPlaceholder": "Origins suchen",
+    "healthFromOptionTip": "Integritäts-, Auswurf- und Entleerungsstatus von {{name}} übernehmen."
   },
   "endpoints": {
     "title": "API-Endpunkte",
@@ -1206,7 +1221,14 @@
     "listenersNoneKnownTip": "Die Servereinstellungen waren nicht verfügbar, daher müssen Listener per ID eingegeben werden.",
     "listenerAdd": "Listener hinzufügen",
     "listenerAddPlaceholder": "listener-id",
-    "listenerAddTip": "Eine Listener-ID hinzufügen (Buchstaben, Ziffern, - und _, bis zu 64 Zeichen), etwa eine, die auf einer anderen Instanz laeuft."
+    "listenerAddTip": "Eine Listener-ID hinzufügen (Buchstaben, Ziffern, - und _, bis zu 64 Zeichen), etwa eine, die auf einer anderen Instanz laeuft.",
+    "menuDuplicateTip": "Öffnet ein neues Endpoint-Formular, vorausgefüllt mit den Einstellungen und Richtlinien dieses Endpoints. Routen und Origin-Zuordnungen werden nicht kopiert. Geben Sie der Kopie vor dem Speichern eine eigene Kennung.",
+    "menuJsonRouteTip": "Zeigt die Route als rohes JSON, wie es die Management-API liefert.",
+    "menuDuplicateRouteTip": "Füllt das Formular für neue Routen mit Methode, Muster und Authentifizierungseinstellung dieser Route.",
+    "routeJsonTitle": "Route als JSON",
+    "mappingActionsFor": "Aktionen für die Zuordnung zu {{name}}",
+    "menuJsonMappingTip": "Zeigt die Origin-Zuordnung als rohes JSON, wie es die Management-API liefert.",
+    "mappingJsonTitle": "Origin-Zuordnung als JSON"
   },
   "users": {
     "title": "Benutzer",
@@ -1486,7 +1508,8 @@
     "filterMethodTip": "Zeigt nur Umschreibungen für eine bestimmte HTTP-Methode an. Der Server wendet den Filter auf die gesamte Liste an.",
     "filterMethodAny": "Beliebige Methode",
     "endpointPick": "Endpunkte suchen…",
-    "endpointRequired": "Wählen Sie den Endpunkt, zu dem diese Umschreibung gehört."
+    "endpointRequired": "Wählen Sie den Endpunkt, zu dem diese Umschreibung gehört.",
+    "menuDuplicateTip": "Öffnet ein neues Rewrite-Formular, vorausgefüllt aus dieser Regel."
   },
   "health": {
     "titleFor": "Zustand: {{name}}",
@@ -2662,7 +2685,8 @@
     "viewTip": "Öffnet eine schreibgeschützte Ansicht von {{entity}}.",
     "viewJsonTip": "Zeigt {{entity}} als rohes JSON an, wie es die Verwaltungs-API zurückgibt, zum Kopieren oder zur Fehlersuche.",
     "editTip": "Öffnet {{entity}} in einem Editor. Änderungen werden beim Speichern wirksam.",
-    "deleteTip": "Löscht {{entity}} dauerhaft. Sie werden zuvor um Bestätigung gebeten; dies kann nicht rückgängig gemacht werden."
+    "deleteTip": "Löscht {{entity}} dauerhaft. Sie werden zuvor um Bestätigung gebeten; dies kann nicht rückgängig gemacht werden.",
+    "duplicateTip": "Öffnet ein neues Formular, vorausgefüllt aus {{entity}}. Passen Sie es an und speichern Sie, um einen neuen Datensatz anzulegen."
   },
   "collapsible": {
     "expandTip": "Klicken, um diesen Abschnitt auszuklappen.",

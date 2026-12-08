@@ -6,8 +6,7 @@ import { useApp } from '../../context/AppContext';
 import { useFormatters } from '../../hooks/useFormatters';
 import {
   PageHeader,
-  DataTable,
-  TablePagination,
+  ServerDataTable,
   ActionMenu,
   entityActions,
   JsonViewerModal,
@@ -610,13 +609,11 @@ function HistoryView() {
           )}
       </FilterBar>
 
-      <TablePagination {...table.paginationProps} onRefresh={refreshAll} />
-
-      <DataTable
+      <ServerDataTable
+        table={table}
+        onRefresh={refreshAll}
         columns={columns}
-        rows={table.rows}
         rowKey={(r) => r.requestId ?? r.guid ?? r.id}
-        {...table.tableProps}
         onRowClick={(r) => openDetail(r, 'view')}
         emptyMessage={emptyMessage}
         emptyHint={filtersActive ? t('common.clear') : t('table.emptyHint')}

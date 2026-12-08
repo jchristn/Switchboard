@@ -105,7 +105,8 @@
     "saving": "Guardando…",
     "update": "Actualizar",
     "regenerate": "Regenerar",
-    "copyTip": "Copia este valor al portapapeles."
+    "copyTip": "Copia este valor al portapapeles.",
+    "duplicate": "Duplicar"
   },
   "table": {
     "empty": "Sin registros",
@@ -144,7 +145,18 @@
     "created": "Creado",
     "createdTip": "Cuándo se creó el registro. Haga clic para ordenar toda la lista por fecha de creación, primero los más antiguos o los más recientes.",
     "createdCellTip": "Creado {{when}}",
-    "createdNoneTip": "No hay fecha de creación registrada."
+    "createdNoneTip": "No hay fecha de creación registrada.",
+    "columns": "Columnas",
+    "columnsTitle": "Mostrar columnas",
+    "columnsTip": "Elige qué columnas muestra esta tabla. La elección se recuerda para esta tabla en este navegador.",
+    "columnsHiddenTip": "Elige qué columnas muestra esta tabla. Ocultas ahora: {{count}}.",
+    "columnPinned": "Fija",
+    "columnPinnedTip": "{{column}} está fija y siempre se muestra.",
+    "columnLastTip": "{{column}} es la única columna que queda, así que sigue visible.",
+    "columnHideTip": "Ocultar la columna {{column}}.",
+    "columnShowTip": "Mostrar la columna {{column}}.",
+    "columnsReset": "Restablecer",
+    "columnsResetTip": "Volver a mostrar las columnas predeterminadas de esta tabla."
   },
   "confirm": {
     "cancelTip": "Cierra este cuadro de diálogo sin realizar ningún cambio.",
@@ -958,7 +970,10 @@
     "draining": "Drenando",
     "drainingTip": "Este origen no recibe solicitudes nuevas; las solicitudes en curso terminan. Consulte GET /origins/{id}/drain hasta que Idle sea true antes de reiniciarlo.",
     "instancesNote": "instancias: {{count}}",
-    "instancesNoneTip": "Aún no se ha resuelto ninguna dirección."
+    "instancesNoneTip": "Aún no se ha resuelto ninguna dirección.",
+    "menuDuplicateTip": "Abre un formulario de origen nuevo rellenado a partir de este origen. Dale a la copia su propio identificador antes de guardar.",
+    "healthFromPlaceholder": "Buscar orígenes",
+    "healthFromOptionTip": "Tomar el estado de salud, expulsión y drenaje de {{name}}."
   },
   "endpoints": {
     "title": "Endpoints de API",
@@ -1206,7 +1221,14 @@
     "listenersNoneKnownTip": "La configuración del servidor no estaba disponible, así que los listeners se escriben por ID.",
     "listenerAdd": "Añadir listener",
     "listenerAddPlaceholder": "listener-id",
-    "listenerAddTip": "Añada un ID de listener (letras, dígitos, - y _, hasta 64 caracteres), por ejemplo uno que se ejecuta en otra instancia."
+    "listenerAddTip": "Añada un ID de listener (letras, dígitos, - y _, hasta 64 caracteres), por ejemplo uno que se ejecuta en otra instancia.",
+    "menuDuplicateTip": "Abre un formulario de endpoint nuevo rellenado con la configuración y las políticas de este endpoint. Las rutas y las asignaciones de origen no se copian. Dale a la copia su propio identificador antes de guardar.",
+    "menuJsonRouteTip": "Muestra la ruta como el JSON sin procesar que devuelve la API de administración.",
+    "menuDuplicateRouteTip": "Rellena el formulario de nueva ruta con el método, el patrón y la autenticación de esta ruta.",
+    "routeJsonTitle": "JSON de la ruta",
+    "mappingActionsFor": "Acciones de la asignación a {{name}}",
+    "menuJsonMappingTip": "Muestra la asignación de origen como el JSON sin procesar que devuelve la API de administración.",
+    "mappingJsonTitle": "JSON de la asignación de origen"
   },
   "users": {
     "title": "Usuarios",
@@ -1486,7 +1508,8 @@
     "filterMethodTip": "Muestra solo las reescrituras de un método HTTP. El servidor aplica el filtro a toda la lista.",
     "filterMethodAny": "Cualquier método",
     "endpointPick": "Buscar endpoints…",
-    "endpointRequired": "Elija el endpoint al que pertenece esta reescritura."
+    "endpointRequired": "Elija el endpoint al que pertenece esta reescritura.",
+    "menuDuplicateTip": "Abre un formulario de reescritura nuevo rellenado a partir de esta regla."
   },
   "health": {
     "titleFor": "Estado: {{name}}",
@@ -2662,7 +2685,8 @@
     "viewTip": "Abre una vista de solo lectura de {{entity}}.",
     "viewJsonTip": "Muestra {{entity}} como el JSON sin procesar que devuelve la API de administración, para copiarlo o solucionar problemas.",
     "editTip": "Abre {{entity}} en un editor. Los cambios surten efecto al guardar.",
-    "deleteTip": "Elimina permanentemente {{entity}}. Primero se le pide confirmación; no se puede deshacer."
+    "deleteTip": "Elimina permanentemente {{entity}}. Primero se le pide confirmación; no se puede deshacer.",
+    "duplicateTip": "Abre un formulario nuevo rellenado a partir de {{entity}}. Ajústalo y guárdalo para crear un registro nuevo."
   },
   "collapsible": {
     "expandTip": "Haga clic para expandir esta sección.",

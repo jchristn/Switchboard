@@ -105,7 +105,8 @@
     "saving": "Menyimpan…",
     "update": "Kemas kini",
     "regenerate": "Jana semula",
-    "copyTip": "Salin nilai ini ke papan keratan."
+    "copyTip": "Salin nilai ini ke papan keratan.",
+    "duplicate": "Pendua"
   },
   "table": {
     "empty": "Tiada rekod",
@@ -144,7 +145,18 @@
     "created": "Dicipta",
     "createdTip": "Masa rekod dicipta. Klik untuk mengisih seluruh senarai mengikut masa penciptaan, yang terlama atau terbaharu dahulu.",
     "createdCellTip": "Dicipta {{when}}",
-    "createdNoneTip": "Tiada masa penciptaan direkodkan."
+    "createdNoneTip": "Tiada masa penciptaan direkodkan.",
+    "columns": "Lajur",
+    "columnsTitle": "Tunjukkan lajur",
+    "columnsTip": "Pilih lajur yang ditunjukkan oleh jadual ini. Pilihan diingati untuk jadual ini dalam pelayar ini.",
+    "columnsHiddenTip": "Pilih lajur yang ditunjukkan oleh jadual ini. Tersembunyi sekarang: {{count}}.",
+    "columnPinned": "Disematkan",
+    "columnPinnedTip": "{{column}} disematkan dan sentiasa ditunjukkan.",
+    "columnLastTip": "{{column}} ialah satu-satunya lajur yang tinggal, jadi ia kekal kelihatan.",
+    "columnHideTip": "Sembunyikan lajur {{column}}.",
+    "columnShowTip": "Tunjukkan lajur {{column}}.",
+    "columnsReset": "Set semula",
+    "columnsResetTip": "Tunjukkan semula lajur lalai jadual ini."
   },
   "confirm": {
     "cancelTip": "Tutup dialog ini tanpa membuat sebarang perubahan.",
@@ -958,7 +970,10 @@
     "draining": "Sedang disalir",
     "drainingTip": "Origin ini tidak menerima permintaan baharu; permintaan yang sedang berjalan akan selesai. Semak GET /origins/{id}/drain sehingga Idle bernilai true sebelum memulakannya semula.",
     "instancesNote": "instans: {{count}}",
-    "instancesNoneTip": "Belum ada alamat yang diselesaikan."
+    "instancesNoneTip": "Belum ada alamat yang diselesaikan.",
+    "menuDuplicateTip": "Buka borang asal baharu yang diisi daripada asal ini. Beri salinan itu pengecam sendiri sebelum menyimpan.",
+    "healthFromPlaceholder": "Cari asal",
+    "healthFromOptionTip": "Ambil keadaan kesihatan, penyingkiran dan salir daripada {{name}}."
   },
   "endpoints": {
     "title": "Endpoint API",
@@ -1206,7 +1221,14 @@
     "listenersNoneKnownTip": "Tetapan pelayan tidak tersedia, jadi pendengar perlu ditaip mengikut ID.",
     "listenerAdd": "Tambah pendengar",
     "listenerAddPlaceholder": "listener-id",
-    "listenerAddTip": "Tambah ID pendengar (huruf, digit, - dan _, sehingga 64 aksara), contohnya yang berjalan pada instans lain."
+    "listenerAddTip": "Tambah ID pendengar (huruf, digit, - dan _, sehingga 64 aksara), contohnya yang berjalan pada instans lain.",
+    "menuDuplicateTip": "Buka borang titik akhir baharu yang diisi dengan tetapan dan dasar titik akhir ini. Laluan dan pemetaan asal tidak disalin. Beri salinan itu pengecam sendiri sebelum menyimpan.",
+    "menuJsonRouteTip": "Tunjukkan laluan sebagai JSON mentah yang dikembalikan oleh API pengurusan.",
+    "menuDuplicateRouteTip": "Isi borang tambah laluan dengan kaedah, corak dan tetapan pengesahan laluan ini.",
+    "routeJsonTitle": "JSON laluan",
+    "mappingActionsFor": "Tindakan untuk pemetaan ke {{name}}",
+    "menuJsonMappingTip": "Tunjukkan pemetaan asal sebagai JSON mentah yang dikembalikan oleh API pengurusan.",
+    "mappingJsonTitle": "JSON pemetaan asal"
   },
   "users": {
     "title": "Pengguna",
@@ -1486,7 +1508,8 @@
     "filterMethodTip": "Paparkan hanya peraturan tulis semula bagi satu kaedah HTTP. Pelayan menggunakan penapis pada seluruh senarai.",
     "filterMethodAny": "Mana-mana kaedah",
     "endpointPick": "Cari endpoint…",
-    "endpointRequired": "Pilih endpoint yang memiliki peraturan tulis semula ini."
+    "endpointRequired": "Pilih endpoint yang memiliki peraturan tulis semula ini.",
+    "menuDuplicateTip": "Buka borang tulis semula baharu yang diisi daripada peraturan ini."
   },
   "health": {
     "titleFor": "Kesihatan: {{name}}",
@@ -2662,7 +2685,8 @@
     "viewTip": "Buka paparan baca sahaja bagi {{entity}}.",
     "viewJsonTip": "Tunjukkan {{entity}} sebagai JSON mentah yang dikembalikan oleh API pengurusan, untuk disalin atau penyelesaian masalah.",
     "editTip": "Buka {{entity}} dalam editor. Perubahan berkuat kuasa apabila anda menyimpan.",
-    "deleteTip": "Padam {{entity}} secara kekal. Anda diminta mengesahkan dahulu; ini tidak boleh dibuat asal."
+    "deleteTip": "Padam {{entity}} secara kekal. Anda diminta mengesahkan dahulu; ini tidak boleh dibuat asal.",
+    "duplicateTip": "Buka borang baharu yang diisi daripada {{entity}}. Laraskan dan simpan untuk mencipta rekod baharu."
   },
   "collapsible": {
     "expandTip": "Klik untuk mengembangkan bahagian ini.",

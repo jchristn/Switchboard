@@ -105,7 +105,8 @@
     "saving": "保存中…",
     "update": "更新",
     "regenerate": "再生成",
-    "copyTip": "この値をクリップボードにコピーします。"
+    "copyTip": "この値をクリップボードにコピーします。",
+    "duplicate": "複製"
   },
   "table": {
     "empty": "レコードがありません",
@@ -144,7 +145,18 @@
     "created": "作成日時",
     "createdTip": "レコードが作成された日時です。クリックすると、リスト全体を作成日時の古い順または新しい順に並べ替えます。",
     "createdCellTip": "{{when}} に作成",
-    "createdNoneTip": "作成日時は記録されていません。"
+    "createdNoneTip": "作成日時は記録されていません。",
+    "columns": "列",
+    "columnsTitle": "表示する列",
+    "columnsTip": "このテーブルに表示する列を選びます。選択はこのブラウザーでこのテーブルごとに記憶されます。",
+    "columnsHiddenTip": "このテーブルに表示する列を選びます。現在非表示: {{count}}。",
+    "columnPinned": "固定",
+    "columnPinnedTip": "{{column}} は固定されており、常に表示されます。",
+    "columnLastTip": "{{column}} は残っている唯一の列なので、表示されたままになります。",
+    "columnHideTip": "{{column}} 列を非表示にします。",
+    "columnShowTip": "{{column}} 列を表示します。",
+    "columnsReset": "リセット",
+    "columnsResetTip": "このテーブルの既定の列を再び表示します。"
   },
   "confirm": {
     "cancelTip": "変更を加えずにこのダイアログを閉じます。",
@@ -958,7 +970,10 @@
     "draining": "ドレイン中",
     "drainingTip": "このオリジンは新しいリクエストを受け付けません。処理中のリクエストは完了します。再起動の前に Idle が true になるまで GET /origins/{id}/drain を確認してください。",
     "instancesNote": "インスタンス: {{count}}",
-    "instancesNoneTip": "まだアドレスが解決されていません。"
+    "instancesNoneTip": "まだアドレスが解決されていません。",
+    "menuDuplicateTip": "このオリジンの内容を入力済みの新しいオリジンフォームを開きます。保存する前にコピーに固有の識別子を付けてください。",
+    "healthFromPlaceholder": "オリジンを検索",
+    "healthFromOptionTip": "{{name}} からヘルス、除外、ドレインの状態を取得します。"
   },
   "endpoints": {
     "title": "APIエンドポイント",
@@ -1206,7 +1221,14 @@
     "listenersNoneKnownTip": "サーバー設定を取得できなかったため、リスナーは ID で入力します。",
     "listenerAdd": "リスナーを追加",
     "listenerAddPlaceholder": "listener-id",
-    "listenerAddTip": "リスナー ID (英数字、- と _、64 文字以内) を追加します。別のインスタンスで動作するリスナーなど。"
+    "listenerAddTip": "リスナー ID (英数字、- と _、64 文字以内) を追加します。別のインスタンスで動作するリスナーなど。",
+    "menuDuplicateTip": "このエンドポイントの設定とポリシーを入力済みの新しいエンドポイントフォームを開きます。ルートとオリジンのマッピングはコピーされません。保存する前にコピーに固有の識別子を付けてください。",
+    "menuJsonRouteTip": "管理 API が返す生の JSON としてルートを表示します。",
+    "menuDuplicateRouteTip": "このルートのメソッド、パターン、認証設定をルート追加フォームに入力します。",
+    "routeJsonTitle": "ルートの JSON",
+    "mappingActionsFor": "{{name}} へのマッピングの操作",
+    "menuJsonMappingTip": "管理 API が返す生の JSON としてオリジンマッピングを表示します。",
+    "mappingJsonTitle": "オリジンマッピングの JSON"
   },
   "users": {
     "title": "ユーザー",
@@ -1486,7 +1508,8 @@
     "filterMethodTip": "特定の HTTP メソッドのリライトのみを表示します。フィルターはサーバーによってリスト全体に適用されます。",
     "filterMethodAny": "すべてのメソッド",
     "endpointPick": "エンドポイントを検索…",
-    "endpointRequired": "このリライトが属するエンドポイントを選択してください。"
+    "endpointRequired": "このリライトが属するエンドポイントを選択してください。",
+    "menuDuplicateTip": "このルールの内容を入力済みの新しいリライトフォームを開きます。"
   },
   "health": {
     "titleFor": "ヘルス: {{name}}",
@@ -2662,7 +2685,8 @@
     "viewTip": "{{entity}} の読み取り専用ビューを開きます。",
     "viewJsonTip": "コピーやトラブルシューティングのために、管理APIが返す生の JSON として {{entity}} を表示します。",
     "editTip": "{{entity}} をエディターで開きます。変更は保存したときに反映されます。",
-    "deleteTip": "{{entity}} を完全に削除します。事前に確認が求められ、この操作は取り消せません。"
+    "deleteTip": "{{entity}} を完全に削除します。事前に確認が求められ、この操作は取り消せません。",
+    "duplicateTip": "{{entity}} の内容を入力済みの新しいフォームを開きます。調整して保存すると新しいレコードが作成されます。"
   },
   "collapsible": {
     "expandTip": "クリックして、このセクションを展開します。",

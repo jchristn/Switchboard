@@ -5,8 +5,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useApp } from '../../context/AppContext';
 import {
   PageHeader,
-  DataTable,
-  TablePagination,
+  ServerDataTable,
   ActionMenu,
   entityActions,
   Modal,
@@ -18,13 +17,14 @@ import {
   Badge,
   CopyableId,
   TableSearch,
+  EntityLookup,
   Icons,
 } from '../ui';
 import './ResourceViews.css';
 import { useServerTable } from '../../hooks/useServerTable';
 import { useFormatters } from '../../hooks/useFormatters';
 import { MAX_RESULTS_CEILING } from '../../utils/enumeration';
-import { clearLookupCache } from '../../utils/lookups';
+import { clearLookupCache, originLookup } from '../../utils/lookups';
 import { createdColumn } from './columns';
 import { normalizeOriginPolicies, buildOriginPayload, validateOriginPolicies } from '../../utils/policies';
 import OriginPolicyEditor from '../policies/OriginPolicyEditor';
@@ -295,6 +295,17 @@ export default function OriginsView() {
     setFormOpen(true);
   };
 
+  // Duplicate: the create form filled from an existing origin, without its identity (GUID, identifier,
+  // creation time), so the user names the copy and saves a new record.
+  const openDuplicate = (row) => {
+    const { guid: _guid, id: _id, createdUtc: _created, ...rest } = row;
+    setEditing(null);
+    setFormErrors([]);
+    setFormServerError(null);
+    setForm({ ...originToForm(rest), identifier: '' });
+    setFormOpen(true);
+  };
+
   const openEdit = (row) => {
     setEditing(row);
     setFormErrors([]);
@@ -305,6 +316,19 @@ export default function OriginsView() {
   };
 
   const setField = (key, value) => setForm((prev) => ({ ...prev, [key]: value }));
+
+  // "Health from" picks an existing origin. The origin being edited and origins that follow another
+  // origin themselves (one level only, as the server requires) are left out of the choices.
+  const origins = originLookup(apiClient);
+  const healthFromCandidates = async (query) => {
+    const result = await origins.fetchPage(query);
+    const self = String(form.identifier || '').trim();
+    const objects = (result?.objects || []).filter(
+      (o) => o.identifier !== self && (!editing || o.guid !== editing.guid) && !o.healthFrom
+    );
+    const removed = (result?.objects || []).length - objects.length;
+    return { ...result, objects, totalRecords: Math.max(objects.length, (result?.totalRecords ?? 0) - removed) };
+  };
 
   const setLabel = (index, part, value) =>
     setForm((prev) => ({
@@ -440,6 +464,7 @@ export default function OriginsView() {
     view: t('origins.menuViewTip'),
     viewJson: t('origins.menuJsonTip'),
     edit: t('origins.menuEditTip'),
+    duplicate: t('origins.menuDuplicateTip'),
     delete: t('origins.menuDeleteTip'),
   };
 
@@ -449,6 +474,7 @@ export default function OriginsView() {
       label: t('origins.identifier'),
       tooltip: t('origins.colIdentifierTip'),
       mono: true,
+      pinned: true,
       render: (r) => <CopyableId value={r.identifier} />,
     },
     {
@@ -547,6 +573,7 @@ export default function OriginsView() {
               onView: () => setViewRow(row),
               onViewJson: () => setJsonRow(row),
               onEdit: () => openEdit(row),
+              onDuplicate: () => openDuplicate(row),
               onDelete: () => setDeleteRow(row),
               extra: isAdmin
                 ? [
@@ -588,15 +615,12 @@ export default function OriginsView() {
         }
       />
 
-      <TablePagination {...table.paginationProps} onRefresh={load}>
-        <TableSearch {...table.searchProps} title={t('origins.searchTip')} />
-      </TablePagination>
-
-      <DataTable
+      <ServerDataTable
+        table={table}
+        onRefresh={load}
+        toolbar={<TableSearch {...table.searchProps} title={t('origins.searchTip')} />}
         columns={columns}
-        rows={rows}
         rowKey={(r) => r.guid}
-        {...table.tableProps}
         onRowClick={(r) => openEdit(r)}
         emptyMessage={t('origins.empty')}
         emptyHint={t('origins.emptyHint')}
@@ -732,16 +756,26 @@ export default function OriginsView() {
             {t('origins.sectionHealth')}
           </h4>
           <div className="rv-form-grid">
-            <TextField
-              id="o-healthfrom"
-              label={t('origins.healthFrom')}
-              tip={t('origins.healthFromTip')}
-              value={form.healthFrom}
-              onChange={(v) => setField('healthFrom', v)}
-              mono
-              placeholder="web-1"
-              hint={t('origins.healthFromHint')}
-            />
+            <div className="form-group">
+              <label className="form-label" htmlFor="o-healthfrom" title={t('origins.healthFromTip')}>
+                {t('origins.healthFrom')}
+              </label>
+              <EntityLookup
+                id="o-healthfrom"
+                value={form.healthFrom}
+                onChange={(v) => setField('healthFrom', v || '')}
+                fetchPage={healthFromCandidates}
+                resolve={origins.resolve}
+                getValue={origins.getValue}
+                getLabel={origins.getLabel}
+                getDetail={origins.getDetail}
+                getOptionTip={(o) => t('origins.healthFromOptionTip', { name: o.name || o.identifier })}
+                placeholder={t('origins.healthFromPlaceholder')}
+                ariaLabel={t('origins.healthFrom')}
+                title={t('origins.healthFromTip')}
+              />
+              <span className="form-hint">{t('origins.healthFromHint')}</span>
+            </div>
             <div />
           </div>
           <div className="rv-form-grid">

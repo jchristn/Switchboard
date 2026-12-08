@@ -5,8 +5,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useApp } from '../../context/AppContext';
 import {
   PageHeader,
-  DataTable,
-  TablePagination,
+  ServerDataTable,
   ActionMenu,
   entityActions,
   Modal,
@@ -290,26 +289,26 @@ export default function UsersView() {
         }
       />
 
-      <TablePagination {...table.paginationProps}>
-        <TableSearch {...table.searchProps} title={t('users.searchTip')} />
-        <select
-          className="form-input rv-toolbar-select"
-          value={activeFilter}
-          onChange={(e) => setActiveFilter(e.target.value)}
-          aria-label={t('users.filterActive')}
-          title={t('users.filterActiveTip')}
-        >
-          <option value="">{t('users.filterAll')}</option>
-          <option value="true">{t('users.filterActiveOnly')}</option>
-          <option value="false">{t('users.filterInactiveOnly')}</option>
-        </select>
-      </TablePagination>
-
-      <DataTable
+      <ServerDataTable
+        table={table}
+        toolbar={
+          <>
+            <TableSearch {...table.searchProps} title={t('users.searchTip')} />
+            <select
+              className="form-input rv-toolbar-select"
+              value={activeFilter}
+              onChange={(e) => setActiveFilter(e.target.value)}
+              aria-label={t('users.filterActive')}
+              title={t('users.filterActiveTip')}
+            >
+              <option value="">{t('users.filterAll')}</option>
+              <option value="true">{t('users.filterActiveOnly')}</option>
+              <option value="false">{t('users.filterInactiveOnly')}</option>
+            </select>
+          </>
+        }
         columns={columns}
-        rows={table.rows}
         rowKey={(r) => r.guid}
-        {...table.tableProps}
         onRowClick={(r) => (isAdmin ? openEdit(r) : setViewRow(r))}
         emptyMessage={t('users.empty')}
         emptyHint={t('users.emptyHint')}

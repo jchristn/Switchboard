@@ -105,7 +105,8 @@
     "saving": "Saving…",
     "update": "Update",
     "regenerate": "Regenerate",
-    "copyTip": "Copy this value to the clipboard."
+    "copyTip": "Copy this value to the clipboard.",
+    "duplicate": "Duplicate"
   },
   "table": {
     "empty": "No records",
@@ -144,7 +145,18 @@
     "created": "Created",
     "createdTip": "When the record was created. Click to sort the whole list by creation time, oldest or newest first.",
     "createdCellTip": "Created {{when}}",
-    "createdNoneTip": "No creation time recorded."
+    "createdNoneTip": "No creation time recorded.",
+    "columns": "Columns",
+    "columnsTitle": "Show columns",
+    "columnsTip": "Choose which columns this table shows. The choice is remembered for this table in this browser.",
+    "columnsHiddenTip": "Choose which columns this table shows. Hidden now: {{count}}.",
+    "columnPinned": "Pinned",
+    "columnPinnedTip": "{{column}} is pinned and always shows.",
+    "columnLastTip": "{{column}} is the only column left, so it stays visible.",
+    "columnHideTip": "Hide the {{column}} column.",
+    "columnShowTip": "Show the {{column}} column.",
+    "columnsReset": "Reset",
+    "columnsResetTip": "Show this table's default columns again."
   },
   "confirm": {
     "cancelTip": "Close this dialog without making any change.",
@@ -958,7 +970,10 @@
     "draining": "Draining",
     "drainingTip": "This origin takes no new requests; requests in flight finish. Poll GET /origins/{id}/drain until Idle is true before restarting it.",
     "instancesNote": "instances: {{count}}",
-    "instancesNoneTip": "No addresses resolved yet."
+    "instancesNoneTip": "No addresses resolved yet.",
+    "menuDuplicateTip": "Open a new origin form filled in from this origin. Give the copy its own identifier before saving.",
+    "healthFromPlaceholder": "Search origins",
+    "healthFromOptionTip": "Take health, ejection, and drain state from {{name}}."
   },
   "endpoints": {
     "title": "API Endpoints",
@@ -1206,7 +1221,14 @@
     "listenersNoneKnownTip": "The server settings were not available, so listeners must be typed by ID.",
     "listenerAdd": "Add listener",
     "listenerAddPlaceholder": "listener-id",
-    "listenerAddTip": "Add a listener ID (letters, digits, - and _, up to 64 characters), for example one that runs on another instance."
+    "listenerAddTip": "Add a listener ID (letters, digits, - and _, up to 64 characters), for example one that runs on another instance.",
+    "menuDuplicateTip": "Open a new endpoint form filled in from this endpoint's settings and policies. Routes and origin mappings are not copied. Give the copy its own identifier before saving.",
+    "menuJsonRouteTip": "Show the route as the raw JSON the management API returns.",
+    "menuDuplicateRouteTip": "Fill the add-route form with this route's method, pattern, and authentication setting.",
+    "routeJsonTitle": "Route JSON",
+    "mappingActionsFor": "Actions for the mapping to {{name}}",
+    "menuJsonMappingTip": "Show the origin mapping as the raw JSON the management API returns.",
+    "mappingJsonTitle": "Origin mapping JSON"
   },
   "users": {
     "title": "Users",
@@ -1486,7 +1508,8 @@
     "filterMethodTip": "Show only rewrites for one HTTP method. The server applies the filter to the whole list.",
     "filterMethodAny": "Any method",
     "endpointPick": "Search endpoints…",
-    "endpointRequired": "Choose the endpoint this rewrite belongs to."
+    "endpointRequired": "Choose the endpoint this rewrite belongs to.",
+    "menuDuplicateTip": "Open a new rewrite form filled in from this rule."
   },
   "health": {
     "titleFor": "Health: {{name}}",
@@ -2662,7 +2685,8 @@
     "viewTip": "Open a read-only view of {{entity}}.",
     "viewJsonTip": "Show {{entity}} as the raw JSON the management API returns, for copying or troubleshooting.",
     "editTip": "Open {{entity}} in an editor. Changes take effect when you save.",
-    "deleteTip": "Permanently delete {{entity}}. You are asked to confirm first; this cannot be undone."
+    "deleteTip": "Permanently delete {{entity}}. You are asked to confirm first; this cannot be undone.",
+    "duplicateTip": "Open a new form filled in from {{entity}}. Adjust it and save to create a new record."
   },
   "collapsible": {
     "expandTip": "Click to expand this section.",

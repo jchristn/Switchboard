@@ -105,7 +105,8 @@
     "saving": "保存中…",
     "update": "更新",
     "regenerate": "重新生成",
-    "copyTip": "将此值复制到剪贴板。"
+    "copyTip": "将此值复制到剪贴板。",
+    "duplicate": "复制"
   },
   "table": {
     "empty": "无记录",
@@ -144,7 +145,18 @@
     "created": "创建时间",
     "createdTip": "记录的创建时间。点击可按创建时间对整个列表排序，从最早或最新开始。",
     "createdCellTip": "创建于 {{when}}",
-    "createdNoneTip": "未记录创建时间。"
+    "createdNoneTip": "未记录创建时间。",
+    "columns": "列",
+    "columnsTitle": "显示的列",
+    "columnsTip": "选择此表格显示哪些列。此选择会在此浏览器中为此表格保留。",
+    "columnsHiddenTip": "选择此表格显示哪些列。当前隐藏：{{count}}。",
+    "columnPinned": "已固定",
+    "columnPinnedTip": "{{column}} 已固定，始终显示。",
+    "columnLastTip": "{{column}} 是剩下的唯一一列，因此保持显示。",
+    "columnHideTip": "隐藏 {{column}} 列。",
+    "columnShowTip": "显示 {{column}} 列。",
+    "columnsReset": "重置",
+    "columnsResetTip": "重新显示此表格的默认列。"
   },
   "confirm": {
     "cancelTip": "关闭此对话框，不做任何更改。",
@@ -958,7 +970,10 @@
     "draining": "排空中",
     "drainingTip": "此源站不接收新请求；进行中的请求会完成。重启前请轮询 GET /origins/{id}/drain，直到 Idle 为 true。",
     "instancesNote": "实例：{{count}}",
-    "instancesNoneTip": "尚未解析到地址。"
+    "instancesNoneTip": "尚未解析到地址。",
+    "menuDuplicateTip": "打开一个根据此源站预先填写的新源站表单。保存前请为副本设置自己的标识符。",
+    "healthFromPlaceholder": "搜索源站",
+    "healthFromOptionTip": "从 {{name}} 获取健康、剔除和排空状态。"
   },
   "endpoints": {
     "title": "API 端点",
@@ -1206,7 +1221,14 @@
     "listenersNoneKnownTip": "服务器设置不可用，因此需要按 ID 输入监听器。",
     "listenerAdd": "添加监听器",
     "listenerAddPlaceholder": "listener-id",
-    "listenerAddTip": "添加监听器 ID (字母、数字、- 和 _，最多 64 个字符)，例如在其他实例上运行的监听器。"
+    "listenerAddTip": "添加监听器 ID (字母、数字、- 和 _，最多 64 个字符)，例如在其他实例上运行的监听器。",
+    "menuDuplicateTip": "打开一个根据此端点的设置和策略预先填写的新端点表单。路由和源站映射不会被复制。保存前请为副本设置自己的标识符。",
+    "menuJsonRouteTip": "以管理 API 返回的原始 JSON 显示该路由。",
+    "menuDuplicateRouteTip": "用此路由的方法、模式和认证设置填写添加路由表单。",
+    "routeJsonTitle": "路由 JSON",
+    "mappingActionsFor": "到 {{name}} 的映射的操作",
+    "menuJsonMappingTip": "以管理 API 返回的原始 JSON 显示该源站映射。",
+    "mappingJsonTitle": "源站映射 JSON"
   },
   "users": {
     "title": "用户",
@@ -1486,7 +1508,8 @@
     "filterMethodTip": "仅显示适用于某个 HTTP 方法的重写规则。服务器会将筛选应用于整个列表。",
     "filterMethodAny": "任意方法",
     "endpointPick": "搜索端点…",
-    "endpointRequired": "请选择此重写规则所属的端点。"
+    "endpointRequired": "请选择此重写规则所属的端点。",
+    "menuDuplicateTip": "打开一个根据此规则预先填写的新重写表单。"
   },
   "health": {
     "titleFor": "健康状态：{{name}}",
@@ -2662,7 +2685,8 @@
     "viewTip": "打开{{entity}}的只读视图。",
     "viewJsonTip": "以管理 API 返回的原始 JSON 显示{{entity}}，用于复制或故障排查。",
     "editTip": "在编辑器中打开{{entity}}。更改在您保存时生效。",
-    "deleteTip": "永久删除{{entity}}。系统会先要求您确认；此操作无法撤销。"
+    "deleteTip": "永久删除{{entity}}。系统会先要求您确认；此操作无法撤销。",
+    "duplicateTip": "打开一个根据{{entity}}预先填写的新表单。调整后保存即可创建新记录。"
   },
   "collapsible": {
     "expandTip": "点击可展开此部分。",

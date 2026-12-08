@@ -105,7 +105,8 @@
     "saving": "Salvataggio…",
     "update": "Aggiorna",
     "regenerate": "Rigenera",
-    "copyTip": "Copia questo valore negli appunti."
+    "copyTip": "Copia questo valore negli appunti.",
+    "duplicate": "Duplica"
   },
   "table": {
     "empty": "Nessun record",
@@ -144,7 +145,18 @@
     "created": "Creazione",
     "createdTip": "Quando è stato creato il record. Fai clic per ordinare l'intero elenco per data di creazione, dal più vecchio o dal più recente.",
     "createdCellTip": "Creato {{when}}",
-    "createdNoneTip": "Nessuna data di creazione registrata."
+    "createdNoneTip": "Nessuna data di creazione registrata.",
+    "columns": "Colonne",
+    "columnsTitle": "Mostra colonne",
+    "columnsTip": "Scegli quali colonne mostra questa tabella. La scelta viene ricordata per questa tabella in questo browser.",
+    "columnsHiddenTip": "Scegli quali colonne mostra questa tabella. Nascoste ora: {{count}}.",
+    "columnPinned": "Fissata",
+    "columnPinnedTip": "{{column}} è fissata e viene sempre mostrata.",
+    "columnLastTip": "{{column}} è l'unica colonna rimasta, quindi resta visibile.",
+    "columnHideTip": "Nascondi la colonna {{column}}.",
+    "columnShowTip": "Mostra la colonna {{column}}.",
+    "columnsReset": "Ripristina",
+    "columnsResetTip": "Mostra di nuovo le colonne predefinite di questa tabella."
   },
   "confirm": {
     "cancelTip": "Chiude questa finestra di dialogo senza apportare modifiche.",
@@ -958,7 +970,10 @@
     "draining": "In drenaggio",
     "drainingTip": "Questa origine non riceve nuove richieste; le richieste in corso terminano. Interroga GET /origins/{id}/drain finché Idle è true prima di riavviarla.",
     "instancesNote": "istanze: {{count}}",
-    "instancesNoneTip": "Nessun indirizzo ancora risolto."
+    "instancesNoneTip": "Nessun indirizzo ancora risolto.",
+    "menuDuplicateTip": "Apre un nuovo modulo di origine compilato a partire da questa origine. Assegna alla copia un identificatore proprio prima di salvare.",
+    "healthFromPlaceholder": "Cerca origini",
+    "healthFromOptionTip": "Usa lo stato di integrità, espulsione e drenaggio di {{name}}."
   },
   "endpoints": {
     "title": "Endpoint API",
@@ -1206,7 +1221,14 @@
     "listenersNoneKnownTip": "Le impostazioni del server non erano disponibili, quindi i listener vanno digitati per ID.",
     "listenerAdd": "Aggiungi listener",
     "listenerAddPlaceholder": "listener-id",
-    "listenerAddTip": "Aggiungere un ID di listener (lettere, cifre, - e _, fino a 64 caratteri), ad esempio uno eseguito su un'altra istanza."
+    "listenerAddTip": "Aggiungere un ID di listener (lettere, cifre, - e _, fino a 64 caratteri), ad esempio uno eseguito su un'altra istanza.",
+    "menuDuplicateTip": "Apre un nuovo modulo di endpoint compilato con le impostazioni e le policy di questo endpoint. Route e mappature di origine non vengono copiate. Assegna alla copia un identificatore proprio prima di salvare.",
+    "menuJsonRouteTip": "Mostra la route come JSON grezzo restituito dall'API di gestione.",
+    "menuDuplicateRouteTip": "Compila il modulo di aggiunta route con il metodo, il pattern e l'impostazione di autenticazione di questa route.",
+    "routeJsonTitle": "JSON della route",
+    "mappingActionsFor": "Azioni per la mappatura verso {{name}}",
+    "menuJsonMappingTip": "Mostra la mappatura di origine come JSON grezzo restituito dall'API di gestione.",
+    "mappingJsonTitle": "JSON della mappatura di origine"
   },
   "users": {
     "title": "Utenti",
@@ -1486,7 +1508,8 @@
     "filterMethodTip": "Mostra solo le riscritture per un metodo HTTP. Il server applica il filtro all'intero elenco.",
     "filterMethodAny": "Qualsiasi metodo",
     "endpointPick": "Cerca endpoint…",
-    "endpointRequired": "Scegli l'endpoint a cui appartiene questa riscrittura."
+    "endpointRequired": "Scegli l'endpoint a cui appartiene questa riscrittura.",
+    "menuDuplicateTip": "Apre un nuovo modulo di riscrittura compilato a partire da questa regola."
   },
   "health": {
     "titleFor": "Stato di salute: {{name}}",
@@ -2662,7 +2685,8 @@
     "viewTip": "Apre una vista di sola lettura di {{entity}}.",
     "viewJsonTip": "Mostra {{entity}} come JSON grezzo restituito dall'API di gestione, per copiarlo o per la risoluzione dei problemi.",
     "editTip": "Apre {{entity}} in un editor. Le modifiche hanno effetto al salvataggio.",
-    "deleteTip": "Elimina definitivamente {{entity}}. Ti viene chiesto prima di confermare; non può essere annullato."
+    "deleteTip": "Elimina definitivamente {{entity}}. Ti viene chiesto prima di confermare; non può essere annullato.",
+    "duplicateTip": "Apre un nuovo modulo compilato a partire da {{entity}}. Modificalo e salvalo per creare un nuovo record."
   },
   "collapsible": {
     "expandTip": "Fai clic per espandere questa sezione.",

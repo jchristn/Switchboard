@@ -148,6 +148,7 @@ export function useServerTable({
   );
 
   return {
+    tableKey,
     rows: result.objects,
     result,
     total,

@@ -105,7 +105,8 @@
     "saving": "Enregistrement…",
     "update": "Mettre à jour",
     "regenerate": "Régénérer",
-    "copyTip": "Copie cette valeur dans le presse-papiers."
+    "copyTip": "Copie cette valeur dans le presse-papiers.",
+    "duplicate": "Dupliquer"
   },
   "table": {
     "empty": "Aucun enregistrement",
@@ -144,7 +145,18 @@
     "created": "Création",
     "createdTip": "Date de création de l'enregistrement. Cliquez pour trier toute la liste par date de création, des plus anciens aux plus récents ou inversement.",
     "createdCellTip": "Créé {{when}}",
-    "createdNoneTip": "Aucune date de création enregistrée."
+    "createdNoneTip": "Aucune date de création enregistrée.",
+    "columns": "Colonnes",
+    "columnsTitle": "Afficher les colonnes",
+    "columnsTip": "Choisissez les colonnes affichées par ce tableau. Le choix est mémorisé pour ce tableau dans ce navigateur.",
+    "columnsHiddenTip": "Choisissez les colonnes affichées par ce tableau. Masquées actuellement : {{count}}.",
+    "columnPinned": "Épinglée",
+    "columnPinnedTip": "{{column}} est épinglée et toujours affichée.",
+    "columnLastTip": "{{column}} est la seule colonne restante, elle reste donc visible.",
+    "columnHideTip": "Masquer la colonne {{column}}.",
+    "columnShowTip": "Afficher la colonne {{column}}.",
+    "columnsReset": "Réinitialiser",
+    "columnsResetTip": "Afficher à nouveau les colonnes par défaut de ce tableau."
   },
   "confirm": {
     "cancelTip": "Ferme cette boîte de dialogue sans effectuer de modification.",
@@ -958,7 +970,10 @@
     "draining": "Drainage",
     "drainingTip": "Cette origine ne reçoit plus de nouvelles requêtes ; les requêtes en cours se terminent. Interrogez GET /origins/{id}/drain jusqu'à ce que Idle soit true avant de la redémarrer.",
     "instancesNote": "instances : {{count}}",
-    "instancesNoneTip": "Aucune adresse résolue pour l'instant."
+    "instancesNoneTip": "Aucune adresse résolue pour l'instant.",
+    "menuDuplicateTip": "Ouvre un nouveau formulaire d'origine prérempli à partir de cette origine. Donnez à la copie son propre identifiant avant d'enregistrer.",
+    "healthFromPlaceholder": "Rechercher des origines",
+    "healthFromOptionTip": "Prendre l'état de santé, d'éjection et de drainage de {{name}}."
   },
   "endpoints": {
     "title": "Points de terminaison API",
@@ -1206,7 +1221,14 @@
     "listenersNoneKnownTip": "Les paramètres du serveur n'étaient pas disponibles, les listeners se saisissent donc par ID.",
     "listenerAdd": "Ajouter un listener",
     "listenerAddPlaceholder": "listener-id",
-    "listenerAddTip": "Ajoutez un ID de listener (lettres, chiffres, - et _, 64 caractères au plus), par exemple un listener d'une autre instance."
+    "listenerAddTip": "Ajoutez un ID de listener (lettres, chiffres, - et _, 64 caractères au plus), par exemple un listener d'une autre instance.",
+    "menuDuplicateTip": "Ouvre un nouveau formulaire d'endpoint prérempli avec les paramètres et les politiques de cet endpoint. Les routes et les mappages d'origine ne sont pas copiés. Donnez à la copie son propre identifiant avant d'enregistrer.",
+    "menuJsonRouteTip": "Affiche la route sous forme du JSON brut renvoyé par l'API de gestion.",
+    "menuDuplicateRouteTip": "Remplit le formulaire d'ajout de route avec la méthode, le modèle et le réglage d'authentification de cette route.",
+    "routeJsonTitle": "JSON de la route",
+    "mappingActionsFor": "Actions du mappage vers {{name}}",
+    "menuJsonMappingTip": "Affiche le mappage d'origine sous forme du JSON brut renvoyé par l'API de gestion.",
+    "mappingJsonTitle": "JSON du mappage d'origine"
   },
   "users": {
     "title": "Utilisateurs",
@@ -1486,7 +1508,8 @@
     "filterMethodTip": "N'affiche que les réécritures d'une méthode HTTP donnée. Le serveur applique le filtre à toute la liste.",
     "filterMethodAny": "Toute méthode",
     "endpointPick": "Rechercher des points de terminaison…",
-    "endpointRequired": "Choisissez le point de terminaison auquel appartient cette réécriture."
+    "endpointRequired": "Choisissez le point de terminaison auquel appartient cette réécriture.",
+    "menuDuplicateTip": "Ouvre un nouveau formulaire de réécriture prérempli à partir de cette règle."
   },
   "health": {
     "titleFor": "Santé : {{name}}",
@@ -2662,7 +2685,8 @@
     "viewTip": "Ouvre une vue en lecture seule de {{entity}}.",
     "viewJsonTip": "Affiche {{entity}} sous forme du JSON brut renvoyé par l'API de gestion, pour copie ou dépannage.",
     "editTip": "Ouvre {{entity}} dans un éditeur. Les modifications prennent effet à l'enregistrement.",
-    "deleteTip": "Supprime définitivement {{entity}}. Une confirmation vous est d'abord demandée ; cette action est irréversible."
+    "deleteTip": "Supprime définitivement {{entity}}. Une confirmation vous est d'abord demandée ; cette action est irréversible.",
+    "duplicateTip": "Ouvre un nouveau formulaire prérempli à partir de {{entity}}. Ajustez-le puis enregistrez pour créer un nouvel enregistrement."
   },
   "collapsible": {
     "expandTip": "Cliquez pour développer cette section.",

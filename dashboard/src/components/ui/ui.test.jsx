@@ -62,4 +62,18 @@ describe('entityActions', () => {
     expect(items.find((i) => i.key === 'regen')).toBeTruthy();
     expect(items.find((i) => i.key === 'delete').hidden).toBe(true);
   });
+
+  it('puts Duplicate after Edit and before Delete, gated like Edit', () => {
+    const items = entityActions(t, {
+      onView: () => {},
+      onViewJson: () => {},
+      onEdit: () => {},
+      onDuplicate: () => {},
+      onDelete: () => {},
+    });
+    expect(items.filter((i) => !i.divider).map((i) => i.key)).toEqual(['view', 'viewJson', 'edit', 'duplicate', 'delete']);
+    expect(items.find((i) => i.key === 'duplicate').tooltip).toBe('actions.duplicateTip');
+    const readOnly = entityActions(t, { onEdit: () => {}, onDuplicate: () => {}, canEdit: false });
+    expect(readOnly.find((i) => i.key === 'duplicate').hidden).toBe(true);
+  });
 });

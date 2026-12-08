@@ -20,6 +20,8 @@ export { entityActions } from './entityActions';
 
 export { default as DataTable, shouldIgnoreRowClick } from './DataTable';
 export { default as TablePagination } from './TablePagination';
+export { default as ServerDataTable } from './ServerDataTable';
+export { default as ColumnSelector } from './ColumnSelector';
 export { default as TableSearch } from './TableSearch';
 export { default as EntityLookup } from './EntityLookup';
 export { default as PasswordInput } from './PasswordInput';
