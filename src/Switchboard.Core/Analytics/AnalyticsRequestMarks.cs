@@ -55,6 +55,12 @@ namespace Switchboard.Core.Analytics
         /// <summary>Requests in flight in the request's listener and endpoint when it was matched, itself included.</summary>
         internal long Concurrent;
 
+        /// <summary>
+        /// Microseconds the last origin attempt waited in the origin handler's queue for a connection, written by
+        /// <see cref="OriginQueueTimeListener"/>; 0 when it did not wait.
+        /// </summary>
+        internal long OriginQueueMicros;
+
         #endregion
     }
 }

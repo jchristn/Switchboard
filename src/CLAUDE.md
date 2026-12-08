@@ -181,7 +181,12 @@ v6 request policies. The source files are the spec; `POLICIES.md` at the repo ro
   `SslStream`, which the handler uses as is for the `https` URI (so HTTP/2 sends `:scheme https`; ALPN decides h2
   or http/1.1; the handler pools per `Host`). HTTP/3 becomes HTTP/2 there (`OriginProtocolSelector.FitOwnTls`;
   .NET makes QUIC connections with no callback and takes their SNI and `:authority` from `Host`), counted in
-  `switchboard_origin_http3_downgrades_total` with a warning at most hourly per origin. Test origin: `SchemeEchoHttp2Origin`. `ClientBodyContent` enforces endpoint `MaxRequestBodySize` (a `long`;
+  `switchboard_origin_http3_downgrades_total` with a warning at most hourly per origin. Test origin: `SchemeEchoHttp2Origin`.
+  The default pool's `ConnectCallback` also makes the TLS connection for https requests (same options, server name
+  from `SslOptions.TargetHost`, else the `Host` header, else the URI; ALPN as the handler would), so analytics times
+  `originTls` (`OriginConnectObserver`); `Analytics/OriginQueueTimeListener` reads .NET's
+  `http.client.request.time_in_queue` for the request named in its `AsyncLocal` around `SendAsync` and adds it to
+  `originPoolWait`. `ClientBodyContent` enforces endpoint `MaxRequestBodySize` (a `long`;
   0 is no limit) on streamed bodies (`RequestBodyTooLargeException`; the gateway answers 413, `RESOURCE_EXHAUSTED`
   on gRPC); with a known length it sends `Content-Length`, and `OnStarted`/`OnCompleted` pause and restart the
   response headers timer around a streamed upload (not gRPC).

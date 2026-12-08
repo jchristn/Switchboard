@@ -9,8 +9,8 @@ namespace Switchboard.Core.Analytics
 
     /// <summary>
     /// Connection setup timing of one origin (ANALYTICS.md, Connection setup), fed by the origin handler's
-    /// <c>ConnectCallback</c>: name resolution, TCP connect, and (when the callback makes the TLS connection) the TLS
-    /// handshake, each once per new connection. It also counts new connections not yet claimed by a request, so a
+    /// <c>ConnectCallback</c>: name resolution, TCP connect, and for https the TLS handshake (the callback makes every
+    /// HTTP/1.1 and HTTP/2 TLS connection), each once per new connection. It also counts new connections not yet claimed by a request, so a
     /// request can tell whether it opened a connection (<c>OriginConnectionsNew</c>) or reused one
     /// (<c>OriginConnectionsReused</c>). DNS instances share their origin's observer. Thread-safe.
     /// </summary>
