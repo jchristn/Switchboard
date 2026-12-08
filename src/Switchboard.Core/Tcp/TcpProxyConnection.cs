@@ -3,10 +3,12 @@
 namespace Switchboard.Core.Tcp
 {
     using System;
+    using System.Buffers;
     using System.Diagnostics;
     using System.Net;
     using System.Net.Sockets;
     using System.Threading;
+    using System.Threading.Tasks;
     using Switchboard.Core.Models.Analytics;
 
     /// <summary>
@@ -295,6 +297,59 @@ namespace Switchboard.Core.Tcp
         {
             if (Interlocked.CompareExchange(ref _DrainDeadlineTicks, deadlineUtc.Ticks, 0) == 0)
                 Volatile.Write(ref _DrainReason, (int)reason);
+        }
+
+        // Close gracefully: end the stream to the peer (FIN), then read and discard what the peer still sends until it
+        // ends its stream too, and close. Reading to the peer's end matters: closing a socket with unread data sends a
+        // reset on Linux. A peer that has not ended its stream within the timeout (it never reads, or keeps the
+        // connection open after the FIN) or that fails is reset, so the wait is bounded. Returns true for a FIN close.
+        internal static async Task<bool> CloseGracefullyAsync(Socket socket, int timeoutMs)
+        {
+            bool ended = false;
+            try
+            {
+                // Already shut down when the stream to this peer was ended by a half-close.
+                socket.Shutdown(SocketShutdown.Send);
+            }
+            catch (SocketException)
+            {
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+
+            byte[] buffer = ArrayPool<byte>.Shared.Rent(4096);
+            try
+            {
+                using (CancellationTokenSource cts = new CancellationTokenSource(Math.Max(1, timeoutMs)))
+                {
+                    while (true)
+                    {
+                        int read = await socket.ReceiveAsync(new Memory<byte>(buffer), SocketFlags.None, cts.Token).ConfigureAwait(false);
+                        if (read == 0)
+                        {
+                            ended = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            catch (SocketException)
+            {
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(buffer);
+            }
+
+            CloseSocket(socket, !ended);
+            return ended;
         }
 
         // Close with a reset (RST) instead of a normal close, so the peer learns that the other side failed.

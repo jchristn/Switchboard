@@ -506,6 +506,44 @@ namespace Test.Shared
                     }
                 }, 2, enableManagement: true),
 
+                Int("DrainClosesWithFin", "A connection closed by an origin drain ends with a FIN: the client reads end of stream, not a reset", async (h, ct) =>
+                {
+                    using (Socket c = await h.ConnectAsync(ct))
+                    {
+                        await RoundTripAsync(c, new byte[] { 1 }, ct);
+                        Resp drain = await Api(h, "POST", "/origins/" + TcpProxyHarness.OriginId(0) + "/drain", null);
+                        Check.Equal(200, drain.Status, "drain: " + drain.Body);
+                        Check.Equal("eof", await ReadCloseAsync(c, TimeSpan.FromSeconds(10)), "close seen by the client");
+                    }
+                    await WaitFor(() => h.Daemon.TcpProxy.OpenConnections == 0, "connection released");
+                }, 1, enableManagement: true),
+
+                Int("ListenerStopClosesWithFin", "A connection closed because its listener stopped ends with a FIN", async (h, ct) =>
+                {
+                    using (Socket c = await h.ConnectAsync(ct))
+                    {
+                        await RoundTripAsync(c, new byte[] { 1 }, ct);
+                        h.Daemon.Drainables.FindListenerHost(TcpProxyHarness.ListenerId)!.StopAccepting();
+                        Check.Equal("eof", await ReadCloseAsync(c, TimeSpan.FromSeconds(10)), "close seen by the client");
+                    }
+                    await WaitFor(() => h.Daemon.TcpProxy.OpenConnections == 0, "connection released");
+                }, 1),
+
+                Int("DrainWaitForPeerIsBounded", "After a drain's FIN, a client that keeps its end open is released within the graceful close bound", async (h, ct) =>
+                {
+                    using (Socket c = await h.ConnectAsync(ct))
+                    {
+                        await RoundTripAsync(c, new byte[] { 1 }, ct);
+                        h.Daemon.Drainables.FindListenerHost(TcpProxyHarness.ListenerId)!.StopAccepting();
+                        Check.Equal("eof", await ReadCloseAsync(c, TimeSpan.FromSeconds(10)), "close seen by the client");
+                        DateTime eof = DateTime.UtcNow;
+
+                        // The client neither reads nor closes; the proxy gives up after GracefulCloseTimeoutMs.
+                        await WaitFor(() => h.Daemon.TcpProxy.OpenConnections == 0, "connection released while the client keeps its end open");
+                        Check.True(DateTime.UtcNow - eof < TimeSpan.FromMilliseconds(TcpProxyService.GracefulCloseTimeoutMs + 5000), "released within the bound");
+                    }
+                }, 1),
+
                 #endregion
 
                 #region Management-API
@@ -784,6 +822,31 @@ namespace Test.Shared
                 all.AddRange(buffer.Take(n));
             }
             return all.ToArray();
+        }
+
+        // How the peer closed: "eof" (end of stream), "reset" (a socket error), or "open" (nothing within the timeout).
+        private static async Task<string> ReadCloseAsync(Socket s, TimeSpan timeout)
+        {
+            using (CancellationTokenSource cts = new CancellationTokenSource(timeout))
+            {
+                byte[] buffer = new byte[4096];
+                try
+                {
+                    while (true)
+                    {
+                        int n = await s.ReceiveAsync(buffer, SocketFlags.None, cts.Token);
+                        if (n == 0) return "eof";
+                    }
+                }
+                catch (SocketException e)
+                {
+                    return "reset (" + e.SocketErrorCode + ")";
+                }
+                catch (OperationCanceledException)
+                {
+                    return "open";
+                }
+            }
         }
 
         // True when the peer closed (end of stream or reset) within the timeout.

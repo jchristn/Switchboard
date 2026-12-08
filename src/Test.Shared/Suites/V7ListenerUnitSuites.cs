@@ -83,6 +83,17 @@ namespace Test.Shared
                     Check.True(ListenerValidator.AddressesOverlap("::", "[::1]"), ":: overlaps");
                     Check.False(ListenerValidator.AddressesOverlap("10.0.0.1", "10.0.0.2"), "distinct");
                 }),
+                PolicyTestKit.Case(s, "PortProbeAddresses", "The port-in-use probe checks the loopback addresses for a wildcard or localhost bind, else the bind address", () =>
+                {
+                    foreach (string wildcard in new[] { "*", "+", "0.0.0.0", "::", "[::]", "", "localhost" })
+                    {
+                        List<string> probed = ListenerPortProbe.AddressesToProbe(wildcard).Select(a => a.ToString()).ToList();
+                        Check.Equal("127.0.0.1,::1", String.Join(",", probed), "'" + wildcard + "'");
+                    }
+                    Check.Equal("10.0.0.1", String.Join(",", ListenerPortProbe.AddressesToProbe("10.0.0.1").Select(a => a.ToString())), "IPv4 address");
+                    Check.Equal("::1", String.Join(",", ListenerPortProbe.AddressesToProbe("[::1]").Select(a => a.ToString())), "bracketed IPv6 address");
+                    Check.Equal(null, ListenerPortProbe.FindListener("127.0.0.1", 0), "port 0 is not probed");
+                }),
                 PolicyTestKit.Case(s, "ManagementPortConflict", "The management port may not equal any listener port, whatever the addresses", () =>
                 {
                     ListenerValidationIssue i = Single(ListenerValidator.Validate(Listeners(Http("rest", "10.0.0.1", 9000)), Mgmt(9000, "127.0.0.1")));

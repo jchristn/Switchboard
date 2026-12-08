@@ -53,6 +53,12 @@ namespace Switchboard.Core.Settings
         public const string CodeManagementPortConflict = "ManagementPortConflict";
 
         /// <summary>
+        /// Error at startup: another process already accepts connections on a listener's port, on the listener's
+        /// address or on an address the listener would also serve (see <see cref="ListenerPortProbe"/>).
+        /// </summary>
+        public const string CodePortInUse = "ListenerPortInUse";
+
+        /// <summary>
         /// Error: endpoints are configured but <c>Listeners.Http</c> is empty, so nothing would be proxied.
         /// </summary>
         public const string CodeHttpListenersRequired = "HttpListenersRequired";

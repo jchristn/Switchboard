@@ -695,6 +695,10 @@
             List<ListenerValidationIssue> listenerErrors = ListenerValidator.Validate(_Settings.Listeners, _Settings.Management);
             if (listenerErrors.Count > 0) throw new ListenerConfigurationException(listenerErrors);
 
+            // Before any socket is bound: a port another process already serves stops startup, also where the operating
+            // system would let this instance bind a more specific address beside it (macOS, Windows).
+            CheckPortsNotInUse();
+
             #endregion
 
             #region Database
@@ -1029,6 +1033,39 @@
 
             // Every listener is up: readiness answers 200 from now on (unless drained).
             _Readiness.MarkStarted();
+        }
+
+        private void CheckPortsNotInUse()
+        {
+            for (int i = 0; i < _Settings.Listeners.Http.Count; i++)
+            {
+                HttpListenerSettings l = _Settings.Listeners.Http[i];
+                if (l == null) continue;
+                CheckPortNotInUse(l.Id, "Listeners.Http[" + i + "]", (l.Ssl.Enable ? "https://" : "http://") + l.Hostname + ":" + l.Port, l.Hostname, l.Port);
+            }
+            for (int i = 0; i < _Settings.Listeners.Tcp.Count; i++)
+            {
+                TcpListenerSettings l = _Settings.Listeners.Tcp[i];
+                if (l == null) continue;
+                CheckPortNotInUse(l.Id, "Listeners.Tcp[" + i + "]", "tcp://" + l.IpAddress + ":" + l.Port, l.IpAddress, l.Port);
+            }
+            if (_Settings.Management.Enable)
+            {
+                ManagementSettings m = _Settings.Management;
+                CheckPortNotInUse(ListenerValidator.ManagementListenerId, "Management", (m.Ssl.Enable ? "https://" : "http://") + m.Hostname + ":" + m.Port, m.Hostname, m.Port);
+            }
+        }
+
+        private static void CheckPortNotInUse(string listenerId, string path, string url, string hostname, int port)
+        {
+            string other = ListenerPortProbe.FindListener(hostname, port);
+            if (other == null) return;
+            throw new ListenerConfigurationException(
+                listenerId,
+                "listener '" + listenerId + "' could not start on " + url + ": " + ListenerValidator.CodePortInUse + ": port " + port
+                    + " is already in use by another process, which accepts connections on " + other
+                    + ". Stop that process or change " + path + ".Port.",
+                null);
         }
 
         private void StartListener(string listenerId, string url, Action start)

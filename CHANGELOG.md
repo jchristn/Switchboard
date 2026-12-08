@@ -1099,6 +1099,21 @@ limits); the new count fields are additions, and a client that reads only the li
   which the server does not read, so a save that included the listeners was rejected (`ListenerIdRequired`) and
   `IO` (keep-alive among it) would have been reset; `Analytics.InstanceId` was dropped the same way. Settings are
   now sent in the server's spelling.
+- TCP drains (found by R4 user testing, UT-18): when a TCP endpoint's `DrainTimeoutMs` ran out (origin drain,
+  endpoint deleted or moved, origin removed) or a TCP listener stopped at shutdown, the remaining connections were
+  closed with a reset, so clients saw "Connection reset by peer". They are now closed gracefully: Switchboard ends
+  both streams with a FIN (the client reads end of stream and can reconnect without an error) and waits up to 1
+  second (`TcpProxyService.GracefulCloseTimeoutMs`) for each side to close its end, resetting only a side that has
+  not. A connection closed by a drain or shutdown while it was still dialing is closed the same way. The session
+  records keep `Drained` and `ShutDown`; resets, idle and lifetime limits, and rejections still close with a reset.
+- Port already in use on another address (found by R4 user testing, UT-16): on macOS a default first run bound
+  `localhost:8000` and `localhost:9000` beside Docker Desktop's published ports (on the wildcard address), started
+  without an error, and answered their local traffic. Before binding, startup now connects to each HTTP, TCP, and
+  management listener's address on its port (127.0.0.1 and ::1 for a wildcard address or `localhost`) and stops
+  with `ListenerPortInUse` (a `ListenerConfigurationException` naming the listener, the port, the address that
+  answered, and the setting to change) when another process answers. The check runs before any Switchboard socket
+  exists, so listeners of one instance on the same port and different addresses still start. Linux usually refused
+  such binds already; there the error is now clearer.
 - Dashboard image (found by upgrading a v6.0.1 Docker installation): nginx served `index.html` with no
   `Cache-Control`, so a browser could keep running the previous image's dashboard from its cache for hours or
   days after an upgrade (heuristic caching from `Last-Modified`). `index.html` is now sent with

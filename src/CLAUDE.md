@@ -174,6 +174,11 @@ Gateway traffic and the management API are served by separate sockets. `README.m
   `ManagementPortConflict` (the management port cannot be a gateway port), `HttpListenersRequired` (endpoints exist
   but `Listeners.Http` is empty: startup stops with a message pointing at `V6_TO_V7_MIGRATION.md`), and the
   warnings `ListenerWithoutEndpoints`, `EndpointListenerNotFound`, and `EndpointListenersNotFound`.
+- `ListenerPortInUse` (startup only, `SwitchboardDaemon.CheckPortsNotInUse` after validation and before any bind):
+  `Settings/ListenerPortProbe` connects to each HTTP, TCP, and management listener's address on its port (127.0.0.1
+  and ::1 for a wildcard or `localhost`); an answer is another process, reported as a bind-style
+  `ListenerConfigurationException` naming the listener. macOS and Windows would let a specific address bind beside
+  a wildcard one.
 - Listeners are read at startup; a change needs a restart. `PUT /settings` accepts listener changes (saved for the
   next start; `Ssl.PfxCertificatePassword` is masked in `GET /settings` and kept by listener `Id`). The listener
   API (`ManagementService.Listeners.cs`, `/listeners`) describes what is bound now.
@@ -503,7 +508,9 @@ Layer 4 relay from `Listeners.Tcp` to origins of `Type` `Tcp`, one `TcpEndpoint`
   `TcpCloseReasons.ToOutcome`): the relay classifies each pump (`TcpPumpResultEnum`; `ClassifyPump`), the side whose
   FIN was read first (`TcpProxyConnection.NoteFin`, recorded before the FIN is passed on) decides `ClientFin` or
   `OriginFin`, and a close the proxy asks for keeps its reason (`RequestClose(reason)`: idle, lifetime, drain
-  `DrainReason`, `ShutDown`). Sockets close with RST unless the outcome is `Clean`. Dial phases (`TcpDialAttempt`:
+  `DrainReason`, `ShutDown`). Sockets close with RST unless the outcome is `Clean` or `Drained`: a drain or shutdown
+  closes gracefully (`TcpProxyConnection.CloseGracefullyAsync`: send FIN, read and discard until the peer's FIN, reset
+  a side still open after `TcpProxyService.GracefulCloseTimeoutMs`, 1000 ms). Dial phases (`TcpDialAttempt`:
   DNS, TCP connect; then the PROXY header) and `ConnectAttempts` are kept on the connection.
 - `Telemetry/TcpTelemetry`: `switchboard_tcp_connections_total` (`outcome`, once per accepted connection when its
   fate is decided at accept; closes only on the duration histogram by `reason`), `switchboard_tcp_active_connections`,
