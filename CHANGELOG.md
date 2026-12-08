@@ -190,6 +190,25 @@ Work on `feature/v7.0`, not yet released. See `V7_PLAN.md`.
   (default 10000) to finish. `Listeners.ShutdownTimeoutMs` is deprecated: it is read as
   `Shutdown.DrainTimeoutMs` when that is not set, with a warning.
 
+#### Benchmarks
+
+- **Benchmark suite.** `src/Test.Benchmark` (`Switchboard.Benchmark`) runs `Switchboard.Server` from the working
+  tree against in-process stub origins through four HTTP listeners, and runs the same requests straight to the
+  stubs as a reference arm. Commands: `routing` (correct-route rate across listeners, negative routes, payload
+  checksums for buffered and streamed bodies over 1 MiB), `load` (closed and open loop, p50/p95/p99, requests per
+  second, server memory), `connect` (connection setup, connections per second, memory per held connection),
+  `failover` (an origin stopped and restarted mid-run), `compare`, and `gate`. The plan is in `BENCHMARKING.md`,
+  the operator guide in `benchmarks/README.md`, baseline numbers in `benchmarks/RESULTS.md`, and the changes they
+  point to in `IMPROVEMENTS.md`. `src/LoadGenerator` stays as a demo tool.
+- **CI gate.** `benchmarks/ci-gate.sh` and `ci-gate.bat` run the deterministic subset (routing and payload
+  integrity) against `benchmarks/baselines/` and fail on any failed probe. The `bench-gate` job in
+  `.github/workflows/tests.yaml` runs it on every push and pull request. Latency is compared only against a
+  baseline from the same machine (`--latency-tolerance`), never in CI.
+- **Found by the benchmark suite (not yet changed).** Gateway listeners answer every request with
+  `Connection: close` unless `Listeners.Http[].IO.EnableKeepAlive` is set, and a passive ejection keeps a restarted
+  origin out of rotation for the rest of `EjectionDurationMs` even after its health checks pass. Both are in
+  `IMPROVEMENTS.md` with measurements.
+
 ## Current Version
 
 v6.0.1
