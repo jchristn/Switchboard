@@ -528,6 +528,7 @@ Every setting v7 has added so far. Settings marked "restart" are read at startup
 | `RateLimit.OnStoreFailure` | `LocalFallback`, `FailOpen` | `LocalFallback` | What `Shared` scope does while the store is unreachable |
 | `Affinity.LearnFromResponseHeader` | string or null | `null` | Origin response header whose value pins later requests carrying it to that origin (for example `MCP-Session-Id`) |
 | `Affinity.LearnedTtlSeconds` | integer | `300` | Lifetime of a learned entry, restarted on each use (1 to 604800) |
+| `Affinity.DrainTimeoutMs` | integer | `30000` | How long requests pinned by a learned entry or the affinity cookie still reach a draining origin, from the drain's start (0 to 3600000) |
 
 `History: null` inherits the listener default. See [POLICIES.md](../POLICIES.md) for the full policy reference.
 

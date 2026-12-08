@@ -666,8 +666,9 @@
 
                     RecordSelectionTelemetry(endpoint, origin, selection, attempt, cookieSettings.Enabled, cookieResult);
 
+                    // No new cookie names a draining origin (D23); a draining origin is only chosen for an existing pin.
                     state.AffinityCookie = null;
-                    if (cookieSettings.Enabled && !String.Equals(cookieOrigin, origin.Identifier, StringComparison.Ordinal))
+                    if (cookieSettings.Enabled && !origin.IsDraining && !String.Equals(cookieOrigin, origin.Identifier, StringComparison.Ordinal))
                         state.AffinityCookie = AffinityCookieCodec.BuildSetCookie(cookieSettings, CookieCodec().Encode(endpoint.Identifier, origin.Identifier), facts.Scheme == "https");
 
                     if (captureContext != null)
@@ -1666,7 +1667,7 @@
                 NameValueCollection extra = new NameValueCollection(StringComparer.InvariantCultureIgnoreCase);
                 extra.Add(Constants.OriginServerHeader, origin.Identifier);
                 extra.Add(Constants.RequestIdHeader, requestGuid.ToString());
-                bool issuesCookie = endpoint.Affinity.Cookie.Enabled && !String.Equals(cookieOrigin, origin.Identifier, StringComparison.Ordinal);
+                bool issuesCookie = endpoint.Affinity.Cookie.Enabled && !origin.IsDraining && !String.Equals(cookieOrigin, origin.Identifier, StringComparison.Ordinal);
                 if (issuesCookie)
                     extra.Add("Set-Cookie", AffinityCookieCodec.BuildSetCookie(endpoint.Affinity.Cookie, CookieCodec().Encode(endpoint.Identifier, origin.Identifier), facts.Scheme == "https"));
                 HeaderRuleApplier.Apply(endpoint.HeaderRules, HeaderRulePhaseEnum.Response, extra, facts);
@@ -3226,10 +3227,12 @@
                         #endregion
 
                         // Learned affinity: this response is the one relayed, so record the value it issues (not on a
-                        // DELETE, whose entry is removed once it has been proxied).
+                        // DELETE, whose entry is removed once it has been proxied). No new entry ever names a draining
+                        // origin (D23); an existing one was already refreshed when it routed the request here.
                         if (LearnedAffinity != null
                             && Switchboard.Core.SharedState.LearnedAffinityService.IsEnabled(ep)
-                            && ctx.Request.Method != HttpMethod.DELETE)
+                            && ctx.Request.Method != HttpMethod.DELETE
+                            && !origin.IsDraining)
                         {
                             await LearnedAffinity.LearnAsync(ep, origin.Identifier, originHeaders.Get(ep.Affinity.LearnFromResponseHeader), state.LearnedKey, state.LearnedHitOrigin).ConfigureAwait(false);
                         }

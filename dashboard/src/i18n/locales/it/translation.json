@@ -1918,7 +1918,9 @@
       "learnFromResponseHeaderHint": "Ad esempio Mcp-Session-Id. Lasci vuoto per disattivare l’apprendimento.",
       "learnFromResponseHeaderTip": "Quando la risposta di un’origine contiene questa intestazione, il suo valore viene associato a quell’origine. Le richieste successive con il valore (letto dalla sorgente della chiave o, altrimenti, dall’intestazione di richiesta con lo stesso nome) vanno alla stessa origine finché è disponibile.",
       "learnedTtlSeconds": "Durata delle voci apprese (secondi)",
-      "learnedTtlSecondsTip": "Quanto dura una voce appresa dopo la registrazione o l’ultimo utilizzo. Predefinito 300. Intervallo da 1 a 604.800."
+      "learnedTtlSecondsTip": "Quanto dura una voce appresa dopo la registrazione o l’ultimo utilizzo. Predefinito 300. Intervallo da 1 a 604.800.",
+      "drainTimeoutMs": "Mantenimento delle sessioni vincolate durante il drenaggio (ms)",
+      "drainTimeoutMsTip": "Quando un'origine viene drenata, le richieste già vincolate a essa da una voce appresa o da un cookie di affinità continuano a raggiungerla per questo tempo dall'inizio del drenaggio; le nuove sessioni vanno subito altrove. 0 le sposta subito. Predefinito 30.000. Intervallo da 0 a 3.600.000."
     },
     "auth": {
       "help": "L'autenticazione integrata viene eseguita prima del callback di autenticazione. Gli errori restituiscono 401.",

@@ -1918,7 +1918,9 @@
       "learnFromResponseHeaderHint": "Contohnya Mcp-Session-Id. Biarkan kosong untuk mematikan pembelajaran.",
       "learnFromResponseHeaderTip": "Apabila respons asal membawa pengepala ini, nilainya direkodkan untuk asal itu. Permintaan kemudian yang membawa nilai itu (dibaca daripada sumber kunci, atau pengepala permintaan dengan nama ini) pergi ke asal yang sama selagi ia tersedia.",
       "learnedTtlSeconds": "Hayat entri dipelajari (saat)",
-      "learnedTtlSecondsTip": "Berapa lama entri yang dipelajari kekal selepas direkodkan atau terakhir digunakan. Lalai 300. Julat 1 hingga 604,800."
+      "learnedTtlSecondsTip": "Berapa lama entri yang dipelajari kekal selepas direkodkan atau terakhir digunakan. Lalai 300. Julat 1 hingga 604,800.",
+      "drainTimeoutMs": "Tempoh kekal sesi yang disematkan semasa pengurasan (ms)",
+      "drainTimeoutMsTip": "Apabila asal dikuras, permintaan yang sudah disematkan kepadanya melalui entri yang dipelajari atau kuki afiniti terus sampai kepadanya selama tempoh ini selepas pengurasan bermula; sesi baharu terus ke tempat lain. 0 memindahkannya serta-merta. Lalai 30,000. Julat 0 hingga 3,600,000."
     },
     "auth": {
       "help": "Pengesahan terbina dalam dijalankan sebelum panggil balik pengesahan. Kegagalan mengembalikan 401.",

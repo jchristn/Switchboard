@@ -1918,7 +1918,9 @@
       "learnFromResponseHeaderHint": "Par exemple Mcp-Session-Id. Laisser vide pour désactiver l'apprentissage.",
       "learnFromResponseHeaderTip": "Quand la réponse d'une origine porte cet en-tête, sa valeur est associée à cette origine. Les requêtes suivantes portant la valeur (lue depuis la source de clé, sinon depuis l'en-tête de requête de même nom) vont à la même origine tant qu'elle est disponible.",
       "learnedTtlSeconds": "Durée de vie des entrées apprises (secondes)",
-      "learnedTtlSecondsTip": "Durée de vie d’une entrée apprise après son enregistrement ou sa dernière utilisation. Par défaut 300. Plage de 1 à 604 800."
+      "learnedTtlSecondsTip": "Durée de vie d’une entrée apprise après son enregistrement ou sa dernière utilisation. Par défaut 300. Plage de 1 à 604 800.",
+      "drainTimeoutMs": "Maintien des sessions épinglées pendant le drainage (ms)",
+      "drainTimeoutMsTip": "Quand une origine est drainée, les requêtes déjà épinglées sur elle par une entrée apprise ou un cookie d'affinité l'atteignent encore pendant cette durée après le début du drainage ; les nouvelles sessions vont ailleurs immédiatement. 0 les déplace immédiatement. Par défaut 30 000. Plage 0 à 3 600 000."
     },
     "auth": {
       "help": "L'authentification intégrée s'exécute avant le callback d'authentification. Les échecs renvoient 401.",

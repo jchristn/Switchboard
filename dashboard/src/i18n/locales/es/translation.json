@@ -1918,7 +1918,9 @@
       "learnFromResponseHeaderHint": "Por ejemplo Mcp-Session-Id. Déjelo en blanco para desactivar el aprendizaje.",
       "learnFromResponseHeaderTip": "Cuando la respuesta de un origen incluye este encabezado, su valor se registra para ese origen. Las solicitudes posteriores con ese valor (leído de la fuente de clave o, si no, del encabezado de solicitud con este nombre) van al mismo origen mientras esté disponible.",
       "learnedTtlSeconds": "Vida de las entradas aprendidas (segundos)",
-      "learnedTtlSecondsTip": "Cuánto dura una entrada aprendida desde que se registró o se usó por última vez. Predeterminado 300. Rango de 1 a 604.800."
+      "learnedTtlSecondsTip": "Cuánto dura una entrada aprendida desde que se registró o se usó por última vez. Predeterminado 300. Rango de 1 a 604.800.",
+      "drainTimeoutMs": "Retención de sesiones fijadas al drenar (ms)",
+      "drainTimeoutMsTip": "Cuando un origen se drena, las solicitudes ya fijadas a él por una entrada aprendida o una cookie de afinidad lo siguen alcanzando durante este tiempo desde el inicio del drenaje; las sesiones nuevas van a otro origen de inmediato. 0 las mueve de inmediato. Predeterminado 30.000. Rango 0 a 3.600.000."
     },
     "auth": {
       "help": "La autenticación integrada se ejecuta antes del callback de autenticación. Los fallos devuelven 401.",

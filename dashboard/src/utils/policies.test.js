@@ -106,6 +106,7 @@ describe('normalizeEndpointPolicies', () => {
       cookie: { enabled: false, name: 'sb-affinity', ttlSeconds: 0, path: '/', secure: false, httpOnly: true, sameSite: 'Lax' },
       learnFromResponseHeader: null,
       learnedTtlSeconds: 300,
+      drainTimeoutMs: 30000,
     });
     expect(p.authentication.apiKey).toEqual({
       enabled: false,
@@ -451,6 +452,8 @@ describe('validateEndpointPolicies', () => {
     expect(keysOf(validateEndpointPolicies({ affinity: { learnFromResponseHeader: 'bad header' } }, t))).toEqual(['policies.v.learnHeader']);
     expect(keysOf(validateEndpointPolicies({ affinity: { learnFromResponseHeader: 'Mcp-Session-Id', learnedTtlSeconds: 0 } }, t))).toEqual(['policies.v.range']);
     expect(validateEndpointPolicies({ affinity: { learnFromResponseHeader: 'Mcp-Session-Id' } }, t)).toEqual([]);
+    expect(keysOf(validateEndpointPolicies({ affinity: { drainTimeoutMs: 3600001 } }, t))).toEqual(['policies.v.range']);
+    expect(validateEndpointPolicies({ affinity: { drainTimeoutMs: 0 } }, t)).toEqual([]);
   });
 
   it('API key authentication rules', () => {

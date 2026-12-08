@@ -1918,7 +1918,9 @@
       "learnFromResponseHeaderHint": "例如 Mcp-Session-Id。留空则关闭学习。",
       "learnFromResponseHeaderTip": "当源站响应带有此头时，其值会记录到该源站。之后携带该值的请求 (从键来源读取，否则从同名请求头读取) 在该源站可用时都发往同一源站。",
       "learnedTtlSeconds": "学习条目有效期 (秒)",
-      "learnedTtlSecondsTip": "学习条目在记录或最后一次使用后的有效时间。默认 300。范围 1 到 604,800。"
+      "learnedTtlSecondsTip": "学习条目在记录或最后一次使用后的有效时间。默认 300。范围 1 到 604,800。",
+      "drainTimeoutMs": "排空期间保留已固定会话 (毫秒)",
+      "drainTimeoutMsTip": "源站排空时，已通过学习条目或亲和 Cookie 固定到该源站的请求，在排空开始后的这段时间内仍会发送到该源站；新会话会立即转到其他源站。0 表示立即转移。默认 30,000。范围 0 到 3,600,000。"
     },
     "auth": {
       "help": "内置身份验证在身份验证回调之前运行。失败时返回 401。",

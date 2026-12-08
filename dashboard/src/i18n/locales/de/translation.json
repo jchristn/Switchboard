@@ -1918,7 +1918,9 @@
       "learnFromResponseHeaderHint": "Zum Beispiel Mcp-Session-Id. Leer lassen, um das Lernen abzuschalten.",
       "learnFromResponseHeaderTip": "Enthält die Antwort eines Origins diesen Header, wird sein Wert diesem Origin zugeordnet. Spätere Anfragen mit dem Wert (aus der Schlüsselquelle oder sonst aus dem gleichnamigen Request-Header) gehen an denselben Origin, solange er verfügbar ist.",
       "learnedTtlSeconds": "Lebensdauer gelernter Einträge (Sekunden)",
-      "learnedTtlSecondsTip": "Wie lange ein gelernter Eintrag nach dem Speichern oder der letzten Nutzung gilt. Standard 300. Bereich 1 bis 604.800."
+      "learnedTtlSecondsTip": "Wie lange ein gelernter Eintrag nach dem Speichern oder der letzten Nutzung gilt. Standard 300. Bereich 1 bis 604.800.",
+      "drainTimeoutMs": "Halten gebundener Sitzungen beim Leeren (ms)",
+      "drainTimeoutMsTip": "Wenn ein Origin geleert wird, erreichen Anfragen, die durch einen gelernten Eintrag oder ein Affinitäts-Cookie an ihn gebunden sind, ihn noch so lange nach Beginn des Leerens; neue Sitzungen gehen sofort woandershin. 0 verschiebt sie sofort. Standard 30.000. Bereich 0 bis 3.600.000."
     },
     "auth": {
       "help": "Die integrierte Authentifizierung läuft vor dem Authentifizierungs-Callback. Fehlschläge liefern 401.",

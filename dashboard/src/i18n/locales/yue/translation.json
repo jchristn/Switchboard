@@ -1918,7 +1918,9 @@
       "learnFromResponseHeaderHint": "例如 Mcp-Session-Id。留空就唔學習。",
       "learnFromResponseHeaderTip": "源站回應帶住呢個標頭嗰陣，個值會記錄落嗰個源站。之後帶住呢個值嘅請求 (由鍵來源讀，冇就由同名請求標頭讀) 喺源站可用期間都會去返同一個源站。",
       "learnedTtlSeconds": "學習條目有效期 (秒)",
-      "learnedTtlSecondsTip": "學習條目由記錄或者最後一次使用起計有效幾耐。預設 300。範圍 1 至 604,800。"
+      "learnedTtlSecondsTip": "學習條目由記錄或者最後一次使用起計有效幾耐。預設 300。範圍 1 至 604,800。",
+      "drainTimeoutMs": "排空期間保留已固定嘅會話 (毫秒)",
+      "drainTimeoutMsTip": "源站排空嗰陣，已經透過學習條目或者親和 Cookie 固定到佢嘅請求，喺排空開始之後呢段時間內仲會送去呢個源站；新會話會即刻轉去其他源站。0 即係即刻轉移。預設 30,000。範圍 0 至 3,600,000。"
     },
     "auth": {
       "help": "內置驗證會喺驗證回呼之前執行。失敗會回傳 401。",

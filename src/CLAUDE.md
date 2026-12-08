@@ -373,7 +373,11 @@ writes `LivenessUrl` of the management listener (or the first gateway listener w
 
 - Drain: `OriginServer.ApplyDrain` (internal) sets `Draining`/`DrainStartedUtc`; `IsDraining`/`DrainSource` look at
   the origin, its `Parent`, its `StateOwner`, and their parents. `OriginSelector.IsAvailable` skips draining
-  origins, so affinity, sticky hashing, and pinning never reach them (a `Reject` pinning rule answers 503).
+  origins, so sticky hashing and pinning rules never reach them (a `Reject` pinning rule answers 503). Learned
+  affinity and the affinity cookie use `IsAvailableForPin` instead (D23): a draining origin stays available to an
+  existing pin until the endpoint's `Affinity.DrainTimeoutMs` from `DrainSource.DrainStartedUtc`. The gateway never
+  issues a cookie or learns a value for a draining origin. `OriginDrainStatus.AffinityPinsUntilUtc` (from the
+  endpoints) holds `Idle` false until then.
   Stored in `origin_servers.draining`/`drain_started_utc`; `ConfigurationReloadService` applies the stored
   state to every runtime origin (settings-file ones too) and logs changes (`LogDrainChange`). Routes live in
   `ManagementService.Drain.cs` (`{guid}` accepts a GUID or identifier; drain and undrain use

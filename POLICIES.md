@@ -614,6 +614,7 @@ Session affinity for an endpoint. Works with `StickySessionEnabled` (hash-based)
 | `Cookie` | object | see below | Cookie-based affinity |
 | `LearnFromResponseHeader` | string | `null` | Origin response header whose value is learned as an affinity key, for example `Mcp-Session-Id`. See [Learned affinity](#learned-affinity). `null` or blank disables learning |
 | `LearnedTtlSeconds` | int | `300` | How long a learned entry lives after it was recorded or last used. 1-604,800 |
+| `DrainTimeoutMs` | int | `30000` | How long, from the start of an origin's drain, requests already pinned to it by a learned entry or the affinity cookie still go to it. See [Affinity while an origin drains](#affinity-while-an-origin-drains). 0-3,600,000 |
 
 `Affinity.Cookie`:
 
@@ -661,8 +662,9 @@ back to them, for example an MCP server's `Mcp-Session-Id`. With `LearnFromRespo
   from `KeySource`/`KeyName` when set, else from the request header with the same name as
   `LearnFromResponseHeader`. There is no client IP fallback. Each request that uses the entry starts its
   lifetime again.
-- When the recorded origin is not available (unhealthy, ejected, draining, or no longer mapped), the entry is
-  removed and normal selection applies; the origin that serves the request and returns the header is learned.
+- When the recorded origin is not available (unhealthy, ejected, draining for longer than `DrainTimeoutMs`, or no
+  longer mapped), the entry is removed and normal selection applies; the origin that serves the request and
+  returns the header is learned.
 - A `DELETE` carrying the value removes the entry once it has been proxied (MCP ends a session with
   `DELETE`).
 - Learned affinity is consulted after pinning rules and before the canary header, priority tiers, the affinity
@@ -675,6 +677,26 @@ own, so `/config/validate` warns (`SharedStateNotShared`); behind more than one 
 ```json
 "Affinity": { "LearnFromResponseHeader": "Mcp-Session-Id", "LearnedTtlSeconds": 300 }
 ```
+
+#### Affinity while an origin drains
+
+When an origin [drains](LOAD_BALANCING.md#draining-an-origin), sessions already pinned to it may finish there
+(decision D23), so a session held in the origin's memory (an MCP session, for example) is not cut by a rolling
+restart:
+
+- A request pinned by a learned entry or a valid affinity cookie still goes to the draining origin until
+  `DrainTimeoutMs` has passed since the drain started (the drain of its `HealthFrom` source or expanded parent,
+  when that is what drains it), while the origin is healthy and not ejected. A learned entry's lifetime is
+  restarted as usual.
+- No new pin ever names a draining origin: requests without a pin go elsewhere, no `Set-Cookie` names it, and
+  a value it returns in `LearnFromResponseHeader` is not recorded.
+- After `DrainTimeoutMs`, the remaining pins move: a learned entry is removed and a new cookie names the new
+  origin. `0` moves pins as soon as the drain starts.
+- Sticky hashing keeps no record of earlier sessions, so it cannot tell a pinned client from a new one; its
+  keys move off a draining origin at once. Pinning rules are configuration, not affinity: a draining origin is
+  unavailable to them (`Pool` falls back, `Reject` answers `503`).
+
+`GET /origins/{id}/drain` reports the end of the hold as `AffinityPinsUntilUtc`, and is not `Idle` before it.
 
 ### Authentication
 

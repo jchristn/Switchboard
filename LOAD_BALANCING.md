@@ -37,8 +37,10 @@ in this order. The first step that picks an origin wins.
    drained (`Weight` of 0), draining (see [Draining an origin](#draining-an-origin)), or already tried earlier
    in this same request during a retry. For an origin with a `HealthFrom`, the health, ejection, and drain
    checked are its source's (see [Shared health with HealthFrom](#shared-health-with-healthfrom)). What
-   remains is the set of origins that can actually serve the request right now. Affinity cookies and sticky
-   hashing only choose among these, so they never send a request to a draining origin.
+   remains is the set of origins that can actually serve the request right now. Sticky hashing only chooses
+   among these, so it never sends a request to a draining origin. The one exception is a session already pinned
+   to a draining origin by a learned entry or an affinity cookie, which keeps reaching it until the endpoint's
+   `Affinity.DrainTimeoutMs` (see [Draining an origin](#draining-an-origin)).
 3. **Priority tier.** Among the available origins, only the lowest `Priority` number present is kept.
    Priority 0 is the primary tier; higher numbers are backups that see no traffic until the entire tier
    below them is gone. This gives you cold-standby and active/passive topologies without a separate feature.
@@ -249,7 +251,9 @@ curl -H "Authorization: Bearer sbadmin" http://localhost:9000/_sb/v1.0/origins/a
 ```
 
 `{id}` is the origin's GUID or its identifier (URL-encoded). The GET answer, `OriginDrainStatus`, carries
-`Draining`, `DrainStartedUtc`, `InFlightRequests`, `TcpConnections`, and `Idle` (true when both counts are 0).
+`Draining`, `DrainStartedUtc`, `InFlightRequests`, `TcpConnections`, `AffinityPinsUntilUtc` (the end of the affinity
+hold below; null when no endpoint using the origin has learned or cookie affinity), and `Idle` (true when both
+counts are 0 and `AffinityPinsUntilUtc` is null or has passed).
 The counts are this Switchboard instance's own, so a script polls every instance it runs. `TcpConnections`
 counts open connections relayed by the TCP proxy; a draining origin's TCP connections get the TCP endpoint's
 `DrainTimeoutMs` (counted from `DrainStartedUtc`) and are then closed (see [TCP selection](#tcp-selection)).
@@ -262,9 +266,14 @@ counts open connections relayed by the TCP proxy; a draining origin's TCP connec
   origin bodies.
 - `HealthFrom` followers drain with their source, and the instances of an origin expanded from DNS drain with
   it (see [Origins expanded from DNS](#origins-expanded-from-dns)).
-- Affinity: a draining origin gets no new requests, even pinned ones. Affinity cookies and sticky hashing move
-  the request to another origin. A pinning rule naming the origin falls back: `Pool` continues with normal
-  selection and `Reject` answers `503`, the same as for an unhealthy origin.
+- Affinity (decision D23): requests already pinned to the draining origin by a learned entry
+  (`Affinity.LearnFromResponseHeader`, for example `MCP-Session-Id`) or an affinity cookie still reach it until the
+  endpoint's `Affinity.DrainTimeoutMs` (default 30000) has passed since the drain started, so sessions held in
+  the origin's memory can finish. No new learned entry or cookie ever names a draining origin, so new sessions go
+  elsewhere at once. After the timeout, the remaining pins move to another origin. Sticky hashing keeps no record
+  of sessions and moves at once. A pinning rule naming the origin falls back: `Pool` continues with normal
+  selection and `Reject` answers `503`, the same as for an unhealthy origin. See
+  [POLICIES.md](POLICIES.md#affinity-while-an-origin-drains).
 - A drain is logged when it starts (with the requests in flight) and when it ends, and the
   `switchboard_origin_draining` gauge is 1 for a draining origin, its followers, and its instances.
 
@@ -285,7 +294,7 @@ for origin in backend-1 backend-2 backend-3; do
   curl -fsS -X POST -H "$AUTH" "$SB/origins/$origin/drain" > /dev/null
   echo "$origin: draining"
 
-  # Wait until nothing is in flight (at most 5 minutes).
+  # Wait until nothing is in flight and affinity pins have moved (at most 5 minutes).
   for _ in $(seq 1 300); do
     idle=$(curl -fsS -H "$AUTH" "$SB/origins/$origin/drain" | jq -r '.Idle')
     [ "$idle" = "true" ] && break

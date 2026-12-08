@@ -159,13 +159,18 @@ Work on `feature/v7.0`, not yet released. See `V7_PLAN.md`.
 
 - **Draining.** `POST /_sb/v1.0/origins/{id}/drain` and `/undrain` (admin only) take an origin out of rotation
   without cutting requests or WebSocket tunnels in flight; `GET /origins/{id}/drain` returns `OriginDrainStatus`
-  (`Draining`, `DrainStartedUtc`, `InFlightRequests`, `TcpConnections`, `Idle`, followers, instances). `{id}` is a
+  (`Draining`, `DrainStartedUtc`, `InFlightRequests`, `TcpConnections`, `AffinityPinsUntilUtc`, `Idle`, followers,
+  instances). `{id}` is a
   GUID or an identifier. The state is stored (`origin_servers.draining`, `drain_started_utc`), applied to
   settings-file and database origins alike, and picked up by other instances sharing the database on their next
   reload. `Draining` is read-only in origin create and update bodies.
-- **Followers and affinity.** `HealthFrom` followers drain with their source (read through `StateOwner`). A
-  draining origin gets no affinity-pinned requests: affinity cookies and sticky hashing move to another origin,
-  and a pinning rule naming it falls back (`Pool`) or answers `503` (`Reject`).
+- **Followers and affinity.** `HealthFrom` followers drain with their source (read through `StateOwner`).
+  Requests already pinned to a draining origin by a learned entry or an affinity cookie still reach it until the
+  endpoint's new `Affinity.DrainTimeoutMs` (default 30000, 0 to 3600000) has passed since the drain started, so
+  MCP sessions held in the origin's memory can finish; no new learned entry or cookie names a draining origin, and
+  after the timeout the pins move. Sticky hashing moves at once, and a pinning rule naming a draining origin falls
+  back (`Pool`) or answers `503` (`Reject`). `OriginDrainStatus.AffinityPinsUntilUtc` reports the end of the hold,
+  and `Idle` stays false until it passes.
 - **DNS expansion.** `Connection.ExpandAddresses` (default false) and `Connection.MaxAddresses` (default 64,
   1 to 1024). The host name is resolved every `DnsRefreshSeconds` into one instance per A/AAAA address,
   `<origin>@<address>`, each with its own health check, ejection, drain, counters, slow start, and connection pool

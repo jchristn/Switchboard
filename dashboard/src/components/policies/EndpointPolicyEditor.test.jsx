@@ -239,6 +239,7 @@ describe('affinity', () => {
       cookie: { enabled: true, name: 'sb-aff', ttlSeconds: 3600, path: '/api', secure: true, httpOnly: false, sameSite: 'Strict' },
       learnFromResponseHeader: null,
       learnedTtlSeconds: 300,
+      drainTimeoutMs: 30000,
     });
     fireEvent.change(within(p).getByLabelText('Key source'), { target: { value: '' } });
     expect(state.current.affinity.keySource).toBeNull();
@@ -254,6 +255,17 @@ describe('affinity', () => {
     expect(state.current.affinity).toMatchObject({ learnFromResponseHeader: 'Mcp-Session-Id', learnedTtlSeconds: 600 });
     type(within(p).getByLabelText('Learn from response header'), '  ');
     expect(buildEndpointPayload(state.current).affinity.learnFromResponseHeader).toBeNull();
+  });
+
+  it('enables the drain hold only with learned or cookie affinity', () => {
+    const { state } = setup();
+    openSection('Affinity');
+    const p = panel();
+    expect(within(p).getByLabelText('Drain hold for pinned sessions (ms)')).toBeDisabled();
+    fireEvent.click(within(p).getByLabelText('Issue and honor the affinity cookie'));
+    type(within(p).getByLabelText('Drain hold for pinned sessions (ms)'), '120000');
+    expect(state.current.affinity.drainTimeoutMs).toBe(120000);
+    expect(buildEndpointPayload(state.current).affinity.drainTimeoutMs).toBe(120000);
   });
 });
 

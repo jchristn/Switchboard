@@ -1918,7 +1918,9 @@
       "learnFromResponseHeaderHint": "For example Mcp-Session-Id. Leave blank to turn learning off.",
       "learnFromResponseHeaderTip": "When an origin's response carries this header, its value is recorded against that origin. Later requests carrying the value (read from the key source, or else from the request header with this name) go to the same origin while it is available.",
       "learnedTtlSeconds": "Learned entry lifetime (seconds)",
-      "learnedTtlSecondsTip": "How long a learned entry lives after it was recorded or last used. Default 300. Range 1 to 604,800."
+      "learnedTtlSecondsTip": "How long a learned entry lives after it was recorded or last used. Default 300. Range 1 to 604,800.",
+      "drainTimeoutMs": "Drain hold for pinned sessions (ms)",
+      "drainTimeoutMsTip": "When an origin drains, requests already pinned to it by a learned entry or an affinity cookie keep reaching it for this long after the drain starts; new sessions go elsewhere at once. 0 moves pins at once. Default 30,000. Range 0 to 3,600,000."
     },
     "auth": {
       "help": "Built-in authentication runs before the authentication callback. Failures return 401.",
