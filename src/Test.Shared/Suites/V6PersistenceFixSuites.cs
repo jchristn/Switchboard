@@ -25,7 +25,8 @@ namespace Test.Shared
     /// Persistence fixes: URL rewrite <see cref="UrlRewrite.SortOrder"/> is stored, migrated, imported,
     /// and applied at request time (SortOrder, then creation order); SQLite enforces foreign keys so
     /// deleting an endpoint, origin, or user cascades to its child rows; and orphan rows left by earlier
-    /// versions are removed when the database is opened.
+    /// versions are removed when the database is opened. Timestamps read back as UTC on every provider and match
+    /// the SQLite driver's.
     /// </summary>
     public static class V6PersistenceFixSuites
     {
@@ -35,6 +36,12 @@ namespace Test.Shared
         private const string IntSuiteId = "V6Int_PersistenceFix";
         private const string AdminToken = "sbadmin";
         private const string Base = "/_sb/v1.0";
+        private const int TimestampFieldCount = 16;
+
+        private static readonly DateTime TimestampBase = new DateTime(2026, 3, 4, 5, 6, 7, DateTimeKind.Utc);
+        private static readonly Guid TimestampUserGuid = new Guid("7d0c2a51-0000-4000-8000-000000000001");
+        private static readonly Guid TimestampCredentialGuid = new Guid("7d0c2a51-0000-4000-8000-000000000002");
+        private static readonly Guid TimestampRequestId = new Guid("7d0c2a51-0000-4000-8000-000000000003");
 
         private static readonly LoggingModule _Logging = CreateQuietLogging();
 
@@ -763,6 +770,59 @@ namespace Test.Shared
                         List<UrlRewrite> left = await client.UrlRewrites.AllAsync();
                         Check.True(left.Count == 1 && left[0].EndpointIdentifier == "ep-b" && left[0].SortOrder == 0, "remaining rewrite migrated");
                     });
+                }),
+
+                #endregion
+
+                #region Timestamp-Kinds
+
+                Case("TimestampsReadAsUtc", "Every stored timestamp reads back as the same instant with DateTimeKind.Utc, whether it was written as UTC, local, or unspecified", async db =>
+                {
+                    await WriteTimestampRowsAsync(db.Driver);
+                    List<KeyValuePair<string, DateTime>> read = await ReadTimestampRowsAsync(db.Driver);
+                    Check.Equal(TimestampFieldCount, read.Count, "timestamp fields read");
+                    for (int i = 0; i < read.Count; i++)
+                    {
+                        Check.Equal(DateTimeKind.Utc, read[i].Value.Kind, read[i].Key + " kind");
+                        Check.Equal(TimestampBase.AddMinutes(i), read[i].Value, read[i].Key + " instant");
+                    }
+
+                    SchemaVersion? version = await db.Driver.SelectByIdAsync<SchemaVersion>(1);
+                    Check.True(version != null, "schema version row");
+                    Check.Equal(DateTimeKind.Utc, version!.AppliedUtc.Kind, "schema version kind");
+                    Check.True(Math.Abs((DateTime.UtcNow - version.AppliedUtc).TotalMinutes) < 10, "schema version applied now in UTC, got " + version.AppliedUtc.ToString("o"));
+                }),
+
+                Case("TimestampsMatchSqlite", "The provider's driver returns the same timestamps, with the same kind, as the SQLite driver for the same rows", async db =>
+                {
+                    await WriteTimestampRowsAsync(db.Driver);
+                    List<KeyValuePair<string, DateTime>> provider = await ReadTimestampRowsAsync(db.Driver);
+
+                    string path = Path.Combine(Path.GetTempPath(), "switchboard_test_" + Guid.NewGuid().ToString("N") + ".db");
+                    List<KeyValuePair<string, DateTime>> sqlite;
+                    try
+                    {
+                        using (SqliteDatabaseDriver driver = new SqliteDatabaseDriver("Data Source=" + path + ";Pooling=False"))
+                        {
+                            await driver.OpenAsync();
+                            await driver.InitializeSchemaAsync();
+                            await WriteTimestampRowsAsync(driver);
+                            sqlite = await ReadTimestampRowsAsync(driver);
+                            await driver.CloseAsync();
+                        }
+                    }
+                    finally
+                    {
+                        if (File.Exists(path)) File.Delete(path);
+                    }
+
+                    Check.Equal(sqlite.Count, provider.Count, "same fields");
+                    for (int i = 0; i < sqlite.Count; i++)
+                    {
+                        Check.Equal(sqlite[i].Key, provider[i].Key, "field " + i);
+                        Check.Equal(sqlite[i].Value.Kind, provider[i].Value.Kind, provider[i].Key + " kind matches SQLite");
+                        Check.Equal(sqlite[i].Value, provider[i].Value, provider[i].Key + " instant matches SQLite");
+                    }
                 })
 
                 #endregion
@@ -1082,6 +1142,117 @@ namespace Test.Shared
         private static TestCaseDescriptor Case(string caseId, string displayName, Func<TempDatabase, Task> body)
         {
             return Case(caseId, displayName, null, body);
+        }
+
+        private static DateTime TimestampValue(int index)
+        {
+            // Field i holds TimestampBase plus i minutes, written as UTC, local, or unspecified in turn. An
+            // unspecified value is taken to be UTC, so every field reads back as TimestampBase plus i minutes.
+            DateTime utc = TimestampBase.AddMinutes(index);
+            if (index % 3 == 1) return utc.ToLocalTime();
+            if (index % 3 == 2) return DateTime.SpecifyKind(utc, DateTimeKind.Unspecified);
+            return utc;
+        }
+
+        private static async Task WriteTimestampRowsAsync(IDatabaseDriver driver)
+        {
+            UserMaster user = new UserMaster("ts-user")
+            {
+                GUID = TimestampUserGuid,
+                CreatedUtc = TimestampValue(0),
+                ModifiedUtc = TimestampValue(1),
+                LastLoginUtc = TimestampValue(2),
+                PasswordChangedUtc = TimestampValue(3)
+            };
+            await driver.InsertAsync(user).ConfigureAwait(false);
+
+            Credential credential = new Credential(TimestampUserGuid, "ts-token")
+            {
+                GUID = TimestampCredentialGuid,
+                CreatedUtc = TimestampValue(4),
+                ExpiresUtc = TimestampValue(5),
+                LastUsedUtc = TimestampValue(6)
+            };
+            await driver.InsertAsync(credential).ConfigureAwait(false);
+
+            OriginServerConfig origin = new OriginServerConfig("ts-origin")
+            {
+                Hostname = "localhost",
+                Port = 8000,
+                CreatedUtc = TimestampValue(7),
+                ModifiedUtc = TimestampValue(8),
+                Draining = true,
+                DrainStartedUtc = TimestampValue(9)
+            };
+            await driver.InsertAsync(origin).ConfigureAwait(false);
+
+            ApiEndpointConfig endpoint = new ApiEndpointConfig("ts-endpoint")
+            {
+                CreatedUtc = TimestampValue(10),
+                ModifiedUtc = TimestampValue(11)
+            };
+            await driver.InsertAsync(endpoint).ConfigureAwait(false);
+
+            TcpEndpointConfig tcp = new TcpEndpointConfig
+            {
+                Identifier = "ts-tcp",
+                Listener = "tcp",
+                CreatedUtc = TimestampValue(12),
+                ModifiedUtc = TimestampValue(13)
+            };
+            await driver.InsertAsync(tcp).ConfigureAwait(false);
+
+            RequestHistory history = new RequestHistory
+            {
+                RequestId = TimestampRequestId,
+                TimestampUtc = TimestampValue(14),
+                HttpMethod = "GET",
+                RequestPath = "/ts"
+            };
+            await driver.InsertAsync(history).ConfigureAwait(false);
+
+            AcmeRecord acme = new AcmeRecord("ts-acme", "value")
+            {
+                UpdatedUtc = TimestampValue(15)
+            };
+            await driver.InsertAsync(acme).ConfigureAwait(false);
+        }
+
+        private static async Task<List<KeyValuePair<string, DateTime>>> ReadTimestampRowsAsync(IDatabaseDriver driver)
+        {
+            UserMaster? user = await driver.SelectByIdAsync<UserMaster>(TimestampUserGuid.ToString()).ConfigureAwait(false);
+            Credential? credential = await driver.SelectByIdAsync<Credential>(TimestampCredentialGuid.ToString()).ConfigureAwait(false);
+            OriginServerConfig? origin = await driver.SelectByIdAsync<OriginServerConfig>("ts-origin").ConfigureAwait(false);
+            ApiEndpointConfig? endpoint = await driver.SelectByIdAsync<ApiEndpointConfig>("ts-endpoint").ConfigureAwait(false);
+            TcpEndpointConfig? tcp = await driver.SelectByIdAsync<TcpEndpointConfig>("ts-tcp").ConfigureAwait(false);
+            RequestHistory? history = await driver.SelectByIdAsync<RequestHistory>(TimestampRequestId.ToString()).ConfigureAwait(false);
+            AcmeRecord? acme = await driver.SelectByIdAsync<AcmeRecord>("ts-acme").ConfigureAwait(false);
+            Check.True(user != null && credential != null && origin != null && endpoint != null && tcp != null && history != null && acme != null, "timestamp rows read back");
+
+            List<KeyValuePair<string, DateTime>> read = new List<KeyValuePair<string, DateTime>>();
+            AddTimestamp(read, "user.CreatedUtc", user!.CreatedUtc);
+            AddTimestamp(read, "user.ModifiedUtc", user.ModifiedUtc);
+            AddTimestamp(read, "user.LastLoginUtc", user.LastLoginUtc);
+            AddTimestamp(read, "user.PasswordChangedUtc", user.PasswordChangedUtc);
+            AddTimestamp(read, "credential.CreatedUtc", credential!.CreatedUtc);
+            AddTimestamp(read, "credential.ExpiresUtc", credential.ExpiresUtc);
+            AddTimestamp(read, "credential.LastUsedUtc", credential.LastUsedUtc);
+            AddTimestamp(read, "origin.CreatedUtc", origin!.CreatedUtc);
+            AddTimestamp(read, "origin.ModifiedUtc", origin.ModifiedUtc);
+            AddTimestamp(read, "origin.DrainStartedUtc", origin.DrainStartedUtc);
+            AddTimestamp(read, "endpoint.CreatedUtc", endpoint!.CreatedUtc);
+            AddTimestamp(read, "endpoint.ModifiedUtc", endpoint.ModifiedUtc);
+            AddTimestamp(read, "tcp.CreatedUtc", tcp!.CreatedUtc);
+            AddTimestamp(read, "tcp.ModifiedUtc", tcp.ModifiedUtc);
+            AddTimestamp(read, "history.TimestampUtc", history!.TimestampUtc);
+            AddTimestamp(read, "acme.UpdatedUtc", acme!.UpdatedUtc);
+            return read;
+        }
+
+        private static void AddTimestamp(List<KeyValuePair<string, DateTime>> read, string field, DateTime? value)
+        {
+            Check.True(value != null, field + " stored");
+            read.Add(new KeyValuePair<string, DateTime>(field, value!.Value));
         }
 
         private static string? SqliteOnly(string why)

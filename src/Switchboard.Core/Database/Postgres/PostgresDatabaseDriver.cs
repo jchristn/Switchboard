@@ -874,12 +874,12 @@ namespace Switchboard.Core.Database.Postgres
                     values["last_name"] = u.LastName;
                     values["active"] = u.Active;
                     values["is_admin"] = u.IsAdmin;
-                    values["created_utc"] = u.CreatedUtc;
-                    values["modified_utc"] = u.ModifiedUtc;
-                    values["last_login_utc"] = u.LastLoginUtc;
+                    values["created_utc"] = NormalizeUtc(u.CreatedUtc);
+                    values["modified_utc"] = NormalizeUtc(u.ModifiedUtc);
+                    values["last_login_utc"] = NormalizeUtc(u.LastLoginUtc);
                     values["password_hash"] = u.PasswordHash;
                     values["must_change_password"] = u.MustChangePassword;
-                    values["password_changed_utc"] = u.PasswordChangedUtc;
+                    values["password_changed_utc"] = NormalizeUtc(u.PasswordChangedUtc);
                     break;
 
                 case Credential c:
@@ -891,9 +891,9 @@ namespace Switchboard.Core.Database.Postgres
                     values["active"] = c.Active;
                     values["is_read_only"] = c.IsReadOnly;
                     values["api_key_endpoints"] = PolicyCloner.Serialize(c.ApiKeyEndpoints);
-                    values["created_utc"] = c.CreatedUtc;
-                    values["expires_utc"] = c.ExpiresUtc;
-                    values["last_used_utc"] = c.LastUsedUtc;
+                    values["created_utc"] = NormalizeUtc(c.CreatedUtc);
+                    values["expires_utc"] = NormalizeUtc(c.ExpiresUtc);
+                    values["last_used_utc"] = NormalizeUtc(c.LastUsedUtc);
                     values["bearer_token_encrypted"] = c.BearerTokenEncrypted;
                     break;
 
@@ -926,10 +926,10 @@ namespace Switchboard.Core.Database.Postgres
                     values["type"] = o.Type.ToString();
                     values["health_from"] = o.HealthFrom;
                     values["draining"] = o.Draining;
-                    values["drain_started_utc"] = o.DrainStartedUtc?.ToUniversalTime();
+                    values["drain_started_utc"] = NormalizeUtc(o.DrainStartedUtc);
                     values["policies_json"] = OriginPolicySet.ToJson(o);
-                    values["created_utc"] = o.CreatedUtc;
-                    values["modified_utc"] = o.ModifiedUtc;
+                    values["created_utc"] = NormalizeUtc(o.CreatedUtc);
+                    values["modified_utc"] = NormalizeUtc(o.ModifiedUtc);
                     break;
 
                 case ApiEndpointConfig e:
@@ -958,8 +958,8 @@ namespace Switchboard.Core.Database.Postgres
                     values["retry_on_5xx"] = e.RetryOn5xx;
                     values["listeners"] = PolicyCloner.Serialize(e.Listeners);
                     values["policies_json"] = EndpointPolicySet.ToJson(e);
-                    values["created_utc"] = e.CreatedUtc;
-                    values["modified_utc"] = e.ModifiedUtc;
+                    values["created_utc"] = NormalizeUtc(e.CreatedUtc);
+                    values["modified_utc"] = NormalizeUtc(e.ModifiedUtc);
                     break;
 
                 case EndpointOriginMapping m:
@@ -999,7 +999,7 @@ namespace Switchboard.Core.Database.Postgres
                 case AcmeRecord ar:
                     values["id"] = ar.Id;
                     values["value"] = ar.Value;
-                    values["updated_utc"] = ar.UpdatedUtc;
+                    values["updated_utc"] = NormalizeUtc(ar.UpdatedUtc);
                     break;
 
                 case TcpEndpointConfig t:
@@ -1015,13 +1015,13 @@ namespace Switchboard.Core.Database.Postgres
                     values["ip_filter_enabled"] = t.IpFilter.Enabled;
                     values["ip_filter_mode"] = t.IpFilter.Mode.ToString();
                     values["proxy_protocol"] = t.ProxyProtocol.ToString();
-                    values["created_utc"] = t.CreatedUtc;
-                    values["modified_utc"] = t.ModifiedUtc;
+                    values["created_utc"] = NormalizeUtc(t.CreatedUtc);
+                    values["modified_utc"] = NormalizeUtc(t.ModifiedUtc);
                     break;
 
                 case RequestHistory rh:
                     values["request_id"] = rh.RequestId.ToString();
-                    values["timestamp_utc"] = rh.TimestampUtc;
+                    values["timestamp_utc"] = NormalizeUtc(rh.TimestampUtc);
                     values["http_method"] = rh.HttpMethod;
                     values["request_path"] = rh.RequestPath;
                     values["query_string"] = rh.QueryString;
@@ -1044,7 +1044,7 @@ namespace Switchboard.Core.Database.Postgres
 
                 case SchemaVersion sv:
                     values["version"] = sv.Version;
-                    values["applied_utc"] = sv.AppliedUtc;
+                    values["applied_utc"] = NormalizeUtc(sv.AppliedUtc);
                     values["description"] = sv.Description;
                     break;
 
@@ -1067,7 +1067,7 @@ namespace Switchboard.Core.Database.Postgres
                     Username = reader.GetString(reader.GetOrdinal("username")),
                     Active = reader.GetBoolean(reader.GetOrdinal("active")),
                     IsAdmin = reader.GetBoolean(reader.GetOrdinal("is_admin")),
-                    CreatedUtc = reader.GetDateTime(reader.GetOrdinal("created_utc"))
+                    CreatedUtc = ReadUtc(reader, "created_utc")
                 };
                 if (!reader.IsDBNull(reader.GetOrdinal("email")))
                     u.Email = reader.GetString(reader.GetOrdinal("email"));
@@ -1076,13 +1076,13 @@ namespace Switchboard.Core.Database.Postgres
                 if (!reader.IsDBNull(reader.GetOrdinal("last_name")))
                     u.LastName = reader.GetString(reader.GetOrdinal("last_name"));
                 if (!reader.IsDBNull(reader.GetOrdinal("modified_utc")))
-                    u.ModifiedUtc = reader.GetDateTime(reader.GetOrdinal("modified_utc"));
+                    u.ModifiedUtc = ReadUtc(reader, "modified_utc");
                 if (!reader.IsDBNull(reader.GetOrdinal("last_login_utc")))
-                    u.LastLoginUtc = reader.GetDateTime(reader.GetOrdinal("last_login_utc"));
+                    u.LastLoginUtc = ReadUtc(reader, "last_login_utc");
                 u.PasswordHash = ReadNullableString(reader, "password_hash");
                 u.MustChangePassword = reader.GetBoolean(reader.GetOrdinal("must_change_password"));
                 if (!reader.IsDBNull(reader.GetOrdinal("password_changed_utc")))
-                    u.PasswordChangedUtc = reader.GetDateTime(reader.GetOrdinal("password_changed_utc"));
+                    u.PasswordChangedUtc = ReadUtc(reader, "password_changed_utc");
                 return (u as T)!;
             }
 
@@ -1094,7 +1094,7 @@ namespace Switchboard.Core.Database.Postgres
                     UserGUID = Guid.Parse(reader.GetString(reader.GetOrdinal("user_guid"))),
                     Active = reader.GetBoolean(reader.GetOrdinal("active")),
                     IsReadOnly = reader.GetBoolean(reader.GetOrdinal("is_read_only")),
-                    CreatedUtc = reader.GetDateTime(reader.GetOrdinal("created_utc"))
+                    CreatedUtc = ReadUtc(reader, "created_utc")
                 };
                 c.BearerTokenHash = reader.GetString(reader.GetOrdinal("bearer_token_hash"));
                 if (!reader.IsDBNull(reader.GetOrdinal("name")))
@@ -1102,9 +1102,9 @@ namespace Switchboard.Core.Database.Postgres
                 if (!reader.IsDBNull(reader.GetOrdinal("description")))
                     c.Description = reader.GetString(reader.GetOrdinal("description"));
                 if (!reader.IsDBNull(reader.GetOrdinal("expires_utc")))
-                    c.ExpiresUtc = reader.GetDateTime(reader.GetOrdinal("expires_utc"));
+                    c.ExpiresUtc = ReadUtc(reader, "expires_utc");
                 if (!reader.IsDBNull(reader.GetOrdinal("last_used_utc")))
-                    c.LastUsedUtc = reader.GetDateTime(reader.GetOrdinal("last_used_utc"));
+                    c.LastUsedUtc = ReadUtc(reader, "last_used_utc");
                 c.ApiKeyEndpoints = PolicyCloner.Deserialize<List<string>>(ReadNullableString(reader, "api_key_endpoints")) ?? new List<string>();
                 c.BearerTokenEncrypted = ReadNullableString(reader, "bearer_token_encrypted");
                 return (c as T)!;
@@ -1138,17 +1138,17 @@ namespace Switchboard.Core.Database.Postgres
                     SlowStartMs = reader.GetInt32(reader.GetOrdinal("slow_start_ms")),
                     MaxFailures = reader.GetInt32(reader.GetOrdinal("max_failures")),
                     EjectionDurationMs = reader.GetInt32(reader.GetOrdinal("ejection_duration_ms")),
-                    CreatedUtc = reader.GetDateTime(reader.GetOrdinal("created_utc"))
+                    CreatedUtc = ReadUtc(reader, "created_utc")
                 };
                 if (!reader.IsDBNull(reader.GetOrdinal("name")))
                     o.Name = reader.GetString(reader.GetOrdinal("name"));
                 if (!reader.IsDBNull(reader.GetOrdinal("modified_utc")))
-                    o.ModifiedUtc = reader.GetDateTime(reader.GetOrdinal("modified_utc"));
+                    o.ModifiedUtc = ReadUtc(reader, "modified_utc");
                 o.Type = ParseOriginType(ReadNullableString(reader, "type"));
                 o.HealthFrom = ReadNullableString(reader, "health_from");
                 o.Draining = reader.GetBoolean(reader.GetOrdinal("draining"));
                 if (!reader.IsDBNull(reader.GetOrdinal("drain_started_utc")))
-                    o.DrainStartedUtc = DateTime.SpecifyKind(reader.GetDateTime(reader.GetOrdinal("drain_started_utc")), DateTimeKind.Utc);
+                    o.DrainStartedUtc = ReadUtc(reader, "drain_started_utc");
                 OriginPolicySet.ApplyJson(ReadNullableString(reader, "policies_json"), o);
                 return (o as T)!;
             }
@@ -1177,7 +1177,7 @@ namespace Switchboard.Core.Database.Postgres
                     StickySessionEnabled = reader.GetBoolean(reader.GetOrdinal("sticky_session_enabled")),
                     MaxRetries = reader.GetInt32(reader.GetOrdinal("max_retries")),
                     RetryOn5xx = reader.GetBoolean(reader.GetOrdinal("retry_on_5xx")),
-                    CreatedUtc = reader.GetDateTime(reader.GetOrdinal("created_utc"))
+                    CreatedUtc = ReadUtc(reader, "created_utc")
                 };
                 if (!reader.IsDBNull(reader.GetOrdinal("name")))
                     e.Name = reader.GetString(reader.GetOrdinal("name"));
@@ -1186,7 +1186,7 @@ namespace Switchboard.Core.Database.Postgres
                 if (!reader.IsDBNull(reader.GetOrdinal("sticky_session_header")))
                     e.StickySessionHeader = reader.GetString(reader.GetOrdinal("sticky_session_header"));
                 if (!reader.IsDBNull(reader.GetOrdinal("modified_utc")))
-                    e.ModifiedUtc = reader.GetDateTime(reader.GetOrdinal("modified_utc"));
+                    e.ModifiedUtc = ReadUtc(reader, "modified_utc");
                 EndpointPolicySet.ApplyJson(ReadNullableString(reader, "policies_json"), e);
                 e.Listeners = PolicyCloner.Deserialize<List<string>>(ReadNullableString(reader, "listeners")) ?? new List<string>();
                 return (e as T)!;
@@ -1256,7 +1256,7 @@ namespace Switchboard.Core.Database.Postgres
                     // request_id is the row's identity (there is no guid column); mirror it into GUID, as the SQLite
                     // driver does, so a record keeps one identity across reads.
                     GUID = Guid.Parse(reader.GetString(reader.GetOrdinal("request_id"))),
-                    TimestampUtc = DateTime.SpecifyKind(reader.GetDateTime(reader.GetOrdinal("timestamp_utc")), DateTimeKind.Utc),
+                    TimestampUtc = ReadUtc(reader, "timestamp_utc"),
                     HttpMethod = reader.GetString(reader.GetOrdinal("http_method")),
                     RequestPath = reader.GetString(reader.GetOrdinal("request_path")),
                     StatusCode = reader.GetInt32(reader.GetOrdinal("status_code")),
@@ -1301,12 +1301,12 @@ namespace Switchboard.Core.Database.Postgres
                     MaxConnectionLifetimeMs = reader.GetInt64(reader.GetOrdinal("max_connection_lifetime_ms")),
                     DrainTimeoutMs = reader.GetInt32(reader.GetOrdinal("drain_timeout_ms")),
                     ProxyProtocol = ParseProxyProtocol(reader.GetString(reader.GetOrdinal("proxy_protocol"))),
-                    CreatedUtc = DateTime.SpecifyKind(reader.GetDateTime(reader.GetOrdinal("created_utc")), DateTimeKind.Utc)
+                    CreatedUtc = ReadUtc(reader, "created_utc")
                 };
                 t.IpFilter.Enabled = reader.GetBoolean(reader.GetOrdinal("ip_filter_enabled"));
                 t.IpFilter.Mode = ParseIpFilterMode(reader.GetString(reader.GetOrdinal("ip_filter_mode")));
                 if (!reader.IsDBNull(reader.GetOrdinal("modified_utc")))
-                    t.ModifiedUtc = DateTime.SpecifyKind(reader.GetDateTime(reader.GetOrdinal("modified_utc")), DateTimeKind.Utc);
+                    t.ModifiedUtc = ReadUtc(reader, "modified_utc");
                 return (t as T)!;
             }
 
@@ -1316,7 +1316,7 @@ namespace Switchboard.Core.Database.Postgres
                 {
                     Id = reader.GetString(reader.GetOrdinal("id")),
                     Value = reader.GetString(reader.GetOrdinal("value")),
-                    UpdatedUtc = DateTime.SpecifyKind(reader.GetDateTime(reader.GetOrdinal("updated_utc")), DateTimeKind.Utc)
+                    UpdatedUtc = ReadUtc(reader, "updated_utc")
                 };
                 return (ar as T)!;
             }
@@ -1326,7 +1326,7 @@ namespace Switchboard.Core.Database.Postgres
                 SchemaVersion sv = new SchemaVersion
                 {
                     Version = reader.GetInt32(reader.GetOrdinal("version")),
-                    AppliedUtc = reader.GetDateTime(reader.GetOrdinal("applied_utc"))
+                    AppliedUtc = ReadUtc(reader, "applied_utc")
                 };
                 if (!reader.IsDBNull(reader.GetOrdinal("description")))
                     sv.Description = reader.GetString(reader.GetOrdinal("description"));
@@ -1360,6 +1360,13 @@ namespace Switchboard.Core.Database.Postgres
             }
             if (reader.IsDBNull(ordinal)) return null;
             return reader.GetString(ordinal);
+        }
+
+        private static DateTime ReadUtc(System.Data.Common.DbDataReader reader, string column)
+        {
+            // Timestamp columns are "timestamp without time zone" holding UTC, which Npgsql reads back as
+            // Unspecified. Mark them UTC so every provider returns the same kind (see WithUtcSession).
+            return DateTime.SpecifyKind(reader.GetDateTime(reader.GetOrdinal(column)), DateTimeKind.Utc);
         }
 
         #endregion

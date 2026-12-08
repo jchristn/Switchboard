@@ -598,6 +598,10 @@ Beyond the port change, the API itself grew:
   and `switchboard_response_body_bytes` have a `listener` label (`none` when there is no listener), and server
   spans have `switchboard.listener.id`. Dashboards and alerts that aggregate these series without `sum by`
   may need adjusting.
+- Timestamps in responses (`CreatedUtc`, `ModifiedUtc`, `TimestampUtc`, and the others) are always UTC with a
+  `Z` suffix. v6 on SQLite returned most of them in the server's local time with an offset, and v6 on PostgreSQL
+  returned them with no zone. The instant is the same; clients that compare the text, not the parsed time, may
+  need adjusting.
 - An unknown path on the management listener answers `404` with
   `No management route for GET /path; proxied traffic is served on the Listeners.Http ports`.
 
