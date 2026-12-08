@@ -1009,7 +1009,7 @@
     "undrainTip": "Diesen Origin wieder neue Anfragen annehmen lassen. Nur für Administratoren.",
     "drainTitle": "Origin entleeren",
     "undrainTitle": "Entleerung beenden",
-    "drainMessage": "'{{name}}' entleeren? Er erhält keine neuen Anfragen (ebenso Origins, die ihren Zustand von ihm übernehmen), laufende Anfragen werden beendet. Andere Switchboard-Instanzen mit derselben Datenbank übernehmen dies beim nächsten Neuladen.",
+    "drainMessage": "'{{name}}' entleeren? Er erhält keine neuen Anfragen (ebenso Origins, die ihren Zustand von ihm übernehmen), laufende Anfragen werden beendet. Andere Switchboard-Instanzen mit derselben Datenbank übernehmen dies beim nächsten Neuladen. Sitzungen, die durch gelernte oder Cookie-Affinität bereits an ihn gebunden sind, erreichen ihn weiter, bis die Haltezeit des Endpunkts beim Leeren endet.",
     "undrainMessage": "Entleerung von '{{name}}' beenden? Er nimmt wieder neue Anfragen an, sobald er gesund ist.",
     "drained": "Origin wird entleert",
     "undrained": "Entleerung beendet",

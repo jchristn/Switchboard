@@ -1009,7 +1009,7 @@
     "undrainTip": "Permitir que este origen vuelva a recibir solicitudes nuevas. Solo administradores.",
     "drainTitle": "Drenar origen",
     "undrainTitle": "Dejar de drenar origen",
-    "drainMessage": "¿Drenar '{{name}}'? No recibirá solicitudes nuevas (tampoco los orígenes que toman su estado de él) y las solicitudes en curso terminan. Otras instancias de Switchboard que comparten la base de datos lo aplican en su próxima recarga.",
+    "drainMessage": "¿Drenar '{{name}}'? No recibirá solicitudes nuevas (tampoco los orígenes que toman su estado de él) y las solicitudes en curso terminan. Otras instancias de Switchboard que comparten la base de datos lo aplican en su próxima recarga. Las sesiones ya fijadas a él por afinidad aprendida o por cookie lo siguen alcanzando hasta que termina la retención al drenar del endpoint.",
     "undrainMessage": "¿Dejar de drenar '{{name}}'? Recibirá solicitudes nuevas de nuevo cuando esté sano.",
     "drained": "Origen en drenaje",
     "undrained": "Drenaje finalizado",

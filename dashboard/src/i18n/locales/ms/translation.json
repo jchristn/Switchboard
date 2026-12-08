@@ -1009,7 +1009,7 @@
     "undrainTip": "Benarkan origin ini menerima permintaan baharu semula. Pentadbir sahaja.",
     "drainTitle": "Salir origin",
     "undrainTitle": "Henti salir origin",
-    "drainMessage": "Salir '{{name}}'? Ia tidak menerima permintaan baharu (begitu juga origin yang mengambil status kesihatan daripadanya) dan permintaan yang sedang berjalan akan selesai. Instans Switchboard lain yang berkongsi pangkalan data menggunakannya pada muat semula seterusnya.",
+    "drainMessage": "Salir '{{name}}'? Ia tidak menerima permintaan baharu (begitu juga origin yang mengambil status kesihatan daripadanya) dan permintaan yang sedang berjalan akan selesai. Instans Switchboard lain yang berkongsi pangkalan data menggunakannya pada muat semula seterusnya. Sesi yang sudah disematkan kepadanya melalui afiniti yang dipelajari atau kuki terus sampai kepadanya sehingga tempoh kekal semasa pengurasan titik akhir tamat.",
     "undrainMessage": "Henti salir '{{name}}'? Ia menerima permintaan semula apabila sihat.",
     "drained": "Origin sedang disalir",
     "undrained": "Salir dihentikan",

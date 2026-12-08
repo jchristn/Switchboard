@@ -1009,7 +1009,7 @@
     "undrainTip": "Let this origin take new requests again. Admin only.",
     "drainTitle": "Drain origin",
     "undrainTitle": "Undrain origin",
-    "drainMessage": "Drain '{{name}}'? It gets no new requests (nor do origins that take their health from it) and requests in flight finish. Other Switchboard instances sharing the database apply this on their next reload.",
+    "drainMessage": "Drain '{{name}}'? It gets no new requests (nor do origins that take their health from it) and requests in flight finish. Other Switchboard instances sharing the database apply this on their next reload. Sessions already pinned to it by learned or cookie affinity keep reaching it until the endpoint's drain hold ends.",
     "undrainMessage": "Undrain '{{name}}'? It takes new requests again once healthy.",
     "drained": "Origin draining",
     "undrained": "Origin undrained",

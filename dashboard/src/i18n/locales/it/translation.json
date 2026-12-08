@@ -1009,7 +1009,7 @@
     "undrainTip": "Consenti di nuovo nuove richieste a questa origine. Solo amministratori.",
     "drainTitle": "Drena origine",
     "undrainTitle": "Annulla drenaggio origine",
-    "drainMessage": "Drenare '{{name}}'? Non riceve nuove richieste (né le origini che ne seguono lo stato di salute) e le richieste in corso terminano. Le altre istanze di Switchboard che condividono il database lo applicano al prossimo ricaricamento.",
+    "drainMessage": "Drenare '{{name}}'? Non riceve nuove richieste (né le origini che ne seguono lo stato di salute) e le richieste in corso terminano. Le altre istanze di Switchboard che condividono il database lo applicano al prossimo ricaricamento. Le sessioni già vincolate a essa da affinità appresa o da cookie continuano a raggiungerla fino alla fine del mantenimento durante il drenaggio dell'endpoint.",
     "undrainMessage": "Annullare il drenaggio di '{{name}}'? Riceverà di nuovo richieste quando è integra.",
     "drained": "Origine in drenaggio",
     "undrained": "Drenaggio annullato",

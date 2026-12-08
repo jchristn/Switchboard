@@ -1009,7 +1009,7 @@
     "undrainTip": "Permitir que esta origem receba novas requisições novamente. Somente administradores.",
     "drainTitle": "Drenar origem",
     "undrainTitle": "Parar drenagem da origem",
-    "drainMessage": "Drenar '{{name}}'? Ela não recebe novas requisições (nem as origens que seguem seu estado de saúde) e as requisições em andamento terminam. Outras instâncias do Switchboard que compartilham o banco aplicam isso no próximo recarregamento.",
+    "drainMessage": "Drenar '{{name}}'? Ela não recebe novas requisições (nem as origens que seguem seu estado de saúde) e as requisições em andamento terminam. Outras instâncias do Switchboard que compartilham o banco aplicam isso no próximo recarregamento. As sessões já fixadas a ela por afinidade aprendida ou por cookie continuam a alcançá-la até terminar a retenção durante a drenagem do endpoint.",
     "undrainMessage": "Parar a drenagem de '{{name}}'? Ela volta a receber requisições quando estiver saudável.",
     "drained": "Origem em drenagem",
     "undrained": "Drenagem encerrada",
