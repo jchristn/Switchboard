@@ -1728,8 +1728,8 @@ for anyone using the Grafana dashboards or the latency and uptime metrics, which
   stack (Grafana on `:3001` with a pre-provisioned dashboard). See the [Observability](README.md#observability) section
 - Intelligent routing and load balancing. Four new per-endpoint load-balancing modes join round-robin and
   random: **least-connections**, **power-of-two-choices**, **weighted**, and **latency-based** (EWMA). The
-  gateway now applies a layered selection pipeline per request — explicit canary header match → availability
-  (health, passive ejection, drain) → priority tier → sticky-session affinity → mode — documented in the new
+  gateway now applies a layered selection pipeline per request (explicit canary header match → availability
+  (health, passive ejection, drain) → priority tier → sticky-session affinity → mode), documented in the new
   [LOAD_BALANCING.md](LOAD_BALANCING.md)
 - **Passive health checks / outlier ejection**: an origin returning transport errors or 5xx on real traffic is
   ejected from routing after `MaxFailures` consecutive failures for `EjectionDurationMs`, independent of the
@@ -1737,8 +1737,8 @@ for anyone using the Grafana dashboards or the latency and uptime metrics, which
 - **Automatic retries / failover**: a failed idempotent request (transport error or, optionally, a 5xx) is
   retried against another origin up to the endpoint's `MaxRetries`, never after any bytes have been sent
 - **Weight and priority per endpoint-origin mapping**: weights split traffic proportionally (0 drains an
-  origin); priority tiers create backups used only when the primary tier is down — enabling true per-endpoint
-  weighted canary
+  origin); priority tiers create backups used only when the primary tier is down, which enables
+  per-endpoint weighted canary
 - **Canary header routing**: a per-mapping `CanaryHeader`/`CanaryValue` pins matching requests to a specific
   origin for explicit blue-green/canary targeting
 - **Sticky sessions**: consistent-hash affinity by a named header (or client IP) pins a client to one origin
@@ -1752,8 +1752,8 @@ for anyone using the Grafana dashboards or the latency and uptime metrics, which
 - Added positive and negative tests for every capability: deterministic `OriginSelector` unit tests plus
   real-daemon integration tests that boot Switchboard in front of live origins on random ports
 - Exposed origin server health checks through the management API and dashboard. Two new read-only,
-  bearer-authenticated endpoints — `GET /origins/health` (all origins) and `GET /origins/{guid}/health`
-  (single origin) — return live health with uptime percentage, a rolling 24-hour window of individual
+  bearer-authenticated endpoints, `GET /origins/health` (all origins) and `GET /origins/{guid}/health`
+  (single origin), return live health with uptime percentage, a rolling 24-hour window of individual
   check results, first/last-check and last-healthy/unhealthy timestamps, consecutive success/failure
   counts, and the most recent error (`OriginServerHealthStatus` / `HealthCheckRecord` models)
 - The dashboard Origins view now renders a health status badge with a bar histogram of recent checks in
@@ -1779,14 +1779,14 @@ for anyone using the Grafana dashboards or the latency and uptime metrics, which
   probe time was added on top of the interval, so healthy origins showed more bars than unhealthy ones over
   the same period)
 - The default health-check interval is now 10 seconds (was 5), and the per-check timeout is 1 second (was 5)
-- The dashboard Health column now renders a fixed 10-slot histogram — every origin shows the same number of
-  bars, filling from newest (right) to oldest (left) with muted cells for not-yet-collected samples — so
+- The dashboard Health column now renders a fixed 10-slot histogram: every origin shows the same number of
+  bars, filling from newest (right) to oldest (left) with muted cells for not-yet-collected samples, so
   origins added at different times are visually consistent
 - Hardened the shared health monitor so exactly one active check runs per target: each monitor loop
   verifies it is still the one registered for its key before probing, guaranteeing each origin records a
   single sample per interval even if a monitor were ever superseded or leaked. Strengthened the
   shared-target test to assert the sample rate (once per interval, not once per subscriber)
-- Added contextual hover tooltips to every form control across the dashboard — every label, dropdown,
+- Added contextual hover tooltips to every form control across the dashboard: every label, dropdown,
   checkbox, and text/number input (and read-only detail values) in every view and modal now explains what
   the field does, its effect, and valid values, rather than just repeating the label
 
@@ -1795,7 +1795,7 @@ for anyone using the Grafana dashboards or the latency and uptime metrics, which
 - Reworked the management dashboard end to end: grouped navigation, an operator overview with KPI cards and a request-activity chart, a request-history inspector, form-based settings editing with restart-required annotations, a first-run setup wizard, an OpenAPI-driven API Explorer, kebab action menus with consistent View / Edit / View JSON / Delete, an icon topbar with a GitHub link, and full internationalization
 - Database-managed configuration (origins, endpoints, routes, origin mappings, URL rewrites, and blocked headers created via the dashboard or management API) now projects into the running gateway automatically, so it takes effect without a restart; file/programmatic configuration remains an untouched baseline
 - Fixed origin and endpoint retrieval, update, and delete by GUID, which previously returned HTTP `500` (`no such column: guid`); GUIDs are now derived deterministically from the identifier and resolved without a persisted column
-- Expanded the dashboard to nine languages — English, Spanish, German, French, Portuguese, Mandarin, Cantonese, Japanese, and Farsi (Farsi with right-to-left layout); moved the login language selector into the login card
+- Expanded the dashboard to nine languages: English, Spanish, German, French, Portuguese, Mandarin, Cantonese, Japanese, and Farsi (Farsi with right-to-left layout); moved the login language selector into the login card
 - The API Endpoints table now shows each endpoint's HTTP method and URL pattern (its routes) directly in the list
 - Added management API endpoints backing the dashboard: `GET /history/timeseries` (bucketed request activity), `GET`/`PUT /settings` (global configuration with masked secrets and restart-required/runtime-editable metadata), `POST /system/restart` (graceful restart for supervised deployments), and `POST /config/validate` (configuration validation)
 - The default administrator credential is now writable, so the out-of-box admin can actually create, update, and delete resources through the dashboard and management API
