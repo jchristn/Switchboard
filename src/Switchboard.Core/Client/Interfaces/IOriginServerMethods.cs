@@ -39,11 +39,12 @@ namespace Switchboard.Core.Client.Interfaces
 
         /// <summary>
         /// Enumerate origin servers one page at a time. Filtering, ordering, and paging run in the database. <see cref="EnumerationQuery.Search"/> matches Identifier, Name, and Hostname; name ordering sorts by Name.
+        /// Pass an <see cref="OriginEnumerationQuery"/> to return only origins of one <see cref="OriginTypeEnum"/>.
         /// </summary>
-        /// <param name="query">Query (paging, ordering, filters). Null uses the defaults (100 records, newest first).</param>
+        /// <param name="query">Query (paging, ordering, filters): an <see cref="EnumerationQuery"/> or an <see cref="OriginEnumerationQuery"/>. Null uses the defaults (100 records, newest first, every type).</param>
         /// <param name="token">Cancellation token.</param>
         /// <returns>One page of at most <see cref="EnumerationQuery.MaxResults"/> records.</returns>
-        /// <exception cref="Switchboard.Core.EnumerationQueryException">Thrown for a malformed or stale continuation token.</exception>
+        /// <exception cref="Switchboard.Core.EnumerationQueryException">Thrown for a malformed or stale continuation token, or an undefined origin type.</exception>
         Task<EnumerationResult<OriginServerConfig>> EnumerateAsync(EnumerationQuery? query = null, CancellationToken token = default);
 
         /// <summary>

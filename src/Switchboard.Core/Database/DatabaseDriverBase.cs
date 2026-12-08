@@ -793,6 +793,15 @@ namespace Switchboard.Core.Database
 
             switch (query)
             {
+                case OriginEnumerationQuery origin:
+                    if (origin.Type.HasValue)
+                    {
+                        if (!Enum.IsDefined(typeof(OriginTypeEnum), origin.Type.Value))
+                            throw new EnumerationQueryException("type", "Invalid 'type': '" + origin.Type.Value + "' is not one of Http, Tcp.");
+                        AddEquals(clauses, parameters, "type", origin.Type.Value.ToString());
+                    }
+                    break;
+
                 case RouteEnumerationQuery route:
                     AddEquals(clauses, parameters, "endpoint_identifier", route.EndpointIdentifier);
                     AddMethod(clauses, parameters, route.HttpMethod);

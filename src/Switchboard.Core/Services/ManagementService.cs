@@ -675,7 +675,7 @@ namespace Switchboard.Core.Services
 
         private async Task GetOriginsAsync(HttpContextBase ctx)
         {
-            await SendEnumerationAsync<EnumerationQuery, OriginServerConfig>(ctx, _Client.OriginServers.EnumerateAsync).ConfigureAwait(false);
+            await SendEnumerationAsync<OriginEnumerationQuery, OriginServerConfig>(ctx, _Client.OriginServers.EnumerateAsync).ConfigureAwait(false);
         }
 
         private async Task CreateOriginAsync(HttpContextBase ctx)
