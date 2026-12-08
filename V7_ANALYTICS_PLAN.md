@@ -19,9 +19,9 @@ single Switchboard on SQLite with nothing else running has it.
 
 The plan has two parts:
 
-- **Foundations (`F1` to `F9`)**: the recorder, storage, API, and page shell that every chart needs. They are not
+- **Foundations (`F1` to `F13`)**: the recorder, storage, API, and page shell that every chart needs. They are not
   scored; they are prerequisites.
-- **Surfaces (`AN-01` to `AN-65`)**: everything that could be shown, each scored for value (1 to 10, how much it
+- **Surfaces (`AN-01` to `AN-69`)**: everything that could be shown, each scored for value (1 to 10, how much it
   helps an operator of a multiprotocol gateway) and simplicity (1 to 10, how little work it is once the
   foundations exist). The [scored table](#surfaces-ranked-by-total-score) is ordered by total score, highest
   first. Ties are broken by value.
@@ -47,9 +47,12 @@ Version numbers are not changed by any item here.
 | F8 | Slow request store | F1 | Not started |
 | F9 | Settings, self-telemetry, overhead budget, and documentation | F1 to F8 | Not started |
 | F10 | Management API history tab | F6 | Not started |
-| AN-A | Surfaces, wave A (rank 1 to 20) | F1 to F6 | Not started |
-| AN-B | Surfaces, wave B (rank 21 to 47) | AN-A | Not started |
-| AN-C | Surfaces, wave C (rank 48 to 65): candidates, each decided before work starts | AN-B | Not started |
+| F11 | TCP session history | F1 | Not started |
+| F12 | TCP telemetry additions | F11.2 | Not started |
+| F13 | Grafana dashboards reorganized by protocol | F12 | Not started |
+| AN-A | Surfaces, wave A (rank 1 to 22) | F1 to F6 | Not started |
+| AN-B | Surfaces, wave B (rank 23 to 50) | AN-A | Not started |
+| AN-C | Surfaces, wave C (rank 51 to 69): candidates, each decided before work starts | AN-B | Not started |
 
 ## Decisions
 
@@ -63,6 +66,11 @@ Version numbers are not changed by any item here.
 | AD7 | AQ3: management API traffic gets its own Management API history tab in Analytics (F10), separate from gateway request history, and is not mixed into the gateway charts. The Analytics page's own polling is excluded from that history by default (`ManagementHistory.ExcludePaths`). | 2026-12-07 |
 | AD8 | AQ4: `Analytics.CaptureClients` defaults to true, as in PepperX, and is documented as personal data; off, Top clients reports not applicable. | 2026-12-07 |
 | AD10 | Every latency surface reports p50, p95, p99, p99.9, and average (plus maximum where it fits) for total time, time to first byte, and connection setup, from the mergeable histograms in F1.2. | 2026-12-07 |
+| AD11 | TCP gets a per-connection session history (F11), written at close, with a live table of open connections, parallel to request history. This supersedes Q3 in `V7_PLAN.md` (D32). The H2.4 TCP history policy governs its rows. | 2026-12-07 |
+| AD12 | TCP connections are classified by one close-reason enum and five outcome groups (F11.2), used by the rollups, the session history, telemetry, and every TCP chart. | 2026-12-07 |
+| AD13 | The provisioned Grafana dashboards are reorganized into folders by protocol (HTTP, TCP, shared), keeping the UIDs of dashboards that moved whole (F13). | 2026-12-07 |
+| AD14 | TCP instruments requested for Prometheus map onto existing `switchboard_tcp_*` instruments where they exist; only connect duration, connection bytes, and failovers are new (F12). | 2026-12-07 |
+| AD15 | The built-in charts reuse the dashboard's existing patterns: KPI tiles as on the Overview, `ActivityChart` and its zero-filled, bucket-aligned grid, and the `/timeseries` bucket shape, extended rather than replaced. | 2026-12-07 |
 | AD9 | AQ5: retention defaults follow PepperX: 1-minute buckets for 26 hours, 15-minute for 8 days, 60-minute for 35 days, 360-minute for 90 days. | 2026-12-07 |
 | AD4 | The scope is every gateway listener (HTTP and TCP; management traffic per AD7), every client protocol, every endpoint and TCP endpoint, and every origin, on every Switchboard instance sharing the database. | 2026-12-07 |
 
@@ -74,6 +82,7 @@ Version numbers are not changed by any item here.
 | AQ2 | Does Request History move into the Analytics page as its first tab, with the old address redirecting, as PepperX did? Recommendation: yes. | F6 | Decided 2026-12-07, see AD6. |
 | AQ3 | Is the management listener's own traffic recorded? PepperX excludes its analytics routes from analytics. Recommendation: record management traffic as its own listener, and exclude `/_sb/v1.0/analytics*` by default. | F1 | Decided 2026-12-07, see AD7. |
 | AQ4 | Are client identities (IP address, User-Agent product token, credential name) captured for AN-49? Recommendation: an `Analytics.CaptureClients` setting, default on, as in PepperX, documented as personal data. | AN-49 | Decided 2026-12-07, see AD8. |
+| AQ6 | Is optional SNI capture on TCP listeners (F11.7) in v7.0? It peeks the TLS ClientHello without terminating TLS. Recommendation: yes, off by default. | F11.7 | |
 | AQ5 | Default retention per tier. Recommendation: PepperX's (1 minute for 26 hours, 15 minutes for 8 days, 60 minutes for 35 days, 360 minutes for 90 days). | F2 | Decided 2026-12-07, see AD9. |
 
 ## What is recorded
@@ -91,7 +100,7 @@ are never stored one by one (except slow requests, F8).
 | Endpoint | Endpoint identifier, or `(none)` when no endpoint matched | TCP endpoint identifier |
 | Origin | Origin identifier (a DNS instance rolls up to its origin), or `(none)` when no origin was reached | The same |
 | Origin protocol | `Http11`, `Http2`, or `Http3` as negotiated | Not applicable |
-| Status class | `Success`, `ClientError`, `ServerError` | `Relayed`, `RejectedLimit`, `RejectedFilter`, `ConnectFailed`, `Reset`, `Drained` |
+| Status class | `Success`, `ClientError`, `ServerError` | Close reason and outcome group (F11.2) |
 | Status code | The HTTP status (and gRPC status for gRPC, AN-50) | Not applicable |
 | Source of the response | `Origin`, or the Switchboard reason (`NoRoute`, `RateLimited`, `Blocked`, `Cors`, `IpFilter`, `Maintenance`, `Timeout`, `TooLarge`, `AuthFailed`, `Cache`) | Not applicable |
 | Timings | Start, first byte, end, and time waiting on the origin | Accept, origin connected, close |
@@ -280,6 +289,8 @@ chart components (`MultiLineChart`, `StackedAreaChart`, `StackedBarChart`, `Hist
       catalog, auto refresh, and a refresh button, all above the charts and all in the URL (AN-38).
 - [ ] F6.2 Views: Traffic, Protocols, Latency, Errors, Throughput, Connections, TCP, Origins, Resilience,
       Policies, Hotspots, Instances, Security, Live, and Request History as the first tab if AQ2 says so.
+- [ ] F6.6 Reuse the existing dashboard patterns (AD15): the Overview KPI tile component, `ActivityChart.jsx` and its
+      zero-filled bucket grid, and the `/timeseries` bucket shape.
 - [ ] F6.3 A chart kit following `DASHBOARD_STYLE_AND_USABILITY.md`: light and dark palettes with checked
       contrast, gaps drawn as gaps, accessible names and data tables behind every chart, tooltips on every
       metric, empty and loading states, 14 locales.
@@ -359,6 +370,131 @@ request history at all.
 
 Log:
 
+### F11. TCP session history
+
+Status: Not started · Depends on: F1 · Decision AD11
+
+A per-connection record for TCP, parallel to request history for HTTP, written when a connection closes, plus a
+live table of connections open now. It feeds the TCP Sessions tab (AN-69) and the click-through from TCP charts.
+The TCP charts themselves read the rollups (AD2), so sampling here never changes a chart.
+
+- [ ] F11.1 A `tcp_session_history` table in both drivers, typed columns, guarded migration:
+
+      | Column | Purpose |
+      |---|---|
+      | `id`, `connection_guid` | Primary key and correlation key (also logged on the open and close lines) |
+      | `instance_id` | The Switchboard instance that relayed it |
+      | `listener_id`, `tcp_endpoint_identifier`, `origin_identifier` | Which listener and TCP endpoint took it and which origin served it (null when none was reached) |
+      | `client_address`, `client_port`, `origin_address`, `origin_port` | Source and selected upstream endpoints |
+      | `connected_utc`, `origin_connected_utc`, `closed_utc` | Lifecycle timestamps (UTC, C1.5) |
+      | `connect_latency_ms`, `duration_ms` | Time to establish the upstream connection (including the PROXY v2 header), and the whole lifetime |
+      | `bytes_from_client`, `bytes_to_client` | Bytes in each direction |
+      | `close_reason`, `outcome` | See F11.2 |
+      | `proxy_protocol` | Whether a PROXY v2 header was sent |
+      | `sni_hostname` | Server name from the client's TLS ClientHello, when F11.7 is on; null otherwise |
+
+      Indexes on `closed_utc`, `listener_id`, `tcp_endpoint_identifier`, `origin_identifier`, `close_reason`.
+- [ ] F11.2 `TcpCloseReasonEnum`: `ClientFin`, `OriginFin`, `ClientRst`, `OriginRst`, `IdleTimeout`,
+      `LifetimeExceeded`, `ConnectRefused`, `ConnectTimeout`, `DnsError`, `NoHealthyOrigin` (every origin
+      unhealthy, ejected, or draining), `RejectedLimit`, `RejectedFilter`, `NoEndpoint`, `Drained`, `ShutDown`. Each
+      maps to one outcome group (`TcpOutcomeEnum`): `Clean` (`ClientFin`, `OriginFin`), `DialFailure` (`ConnectRefused`,
+      `ConnectTimeout`, `DnsError`, `NoHealthyOrigin`), `ResetOrTimeout` (`ClientRst`, `OriginRst`, `IdleTimeout`,
+      `LifetimeExceeded`), `Rejected` (`RejectedLimit`, `RejectedFilter`, `NoEndpoint`), and `Drained` (`Drained`,
+      `ShutDown`). The relay records which side closed first and whether it was a reset. The same reasons are used by
+      the rollups (F1) and telemetry (F12).
+- [ ] F11.3 Rows follow the H2.4 TCP history policy (TCP endpoint, then TCP listener, then default): `Enabled`,
+      `SampleRate` (one roll per connection, shared with the open and close log lines), and `AlwaysRecordErrors`
+      (any outcome other than `Clean` is kept). Rows are written in batches as H2 does for request history, and
+      pruned after `TcpSessionHistory.RetentionDays` (default 7).
+- [ ] F11.4 Live sessions: an in-memory table of open connections with listener, TCP endpoint, origin, client,
+      age, and bytes so far. `GET /tcp-sessions/active` and `POST /tcp-sessions/active/enumerate`
+      (`EnumerationQuery`, `EnumerationResult<T>`).
+- [ ] F11.5 Routes on the management listener: `GET /tcp-sessions`, `POST /tcp-sessions/enumerate` (filters:
+      listener, TCP endpoint, origin, client IP, close reason, outcome, minimum duration, minimum bytes, time
+      window), `GET /tcp-sessions/{id}`, `POST /tcp-sessions/cleanup`, `GET /tcp-sessions/stats`, and
+      `GET /tcp-sessions/timeseries`. The time series uses the request history bucket shape (zero-filled,
+      `total`, `success`, `failure`, `avgDurationMs`, at most 1000 buckets) extended with `peakActiveConnections`,
+      `avgActiveConnections`, `bytesIn`, `bytesOut`, `avgConnectLatencyMs`, and a count per outcome group. It
+      serves the TCP Sessions tab's activity chart; it reflects sampling, which the tab says.
+- [ ] F11.6 The TCP Sessions tab in Analytics (AN-69), mirroring the Request History tab: KPI strip, activity
+      chart (stacked by outcome group), filters, paged table, detail modal, a live sessions table, and
+      click-through from every TCP chart.
+- [ ] F11.7 Optional SNI capture: a TCP listener setting `CaptureSni` (default false) peeks the first TLS record
+      without terminating TLS, reads the server name within a bounded number of bytes and a short timeout, and
+      relays the peeked bytes unchanged. A connection that is not TLS, or a peek that times out, relays as usual
+      with a null `sni_hostname`. Decide before starting (AQ6).
+- [ ] F11.8 Tests on both providers (every close reason produced by a real socket test, sampling, errors kept,
+      retention, filters, live table); docs in `ANALYTICS.md`, `REST_API.md`, the Postman collection,
+      `CHANGELOG.md`, and `docs/V6_TO_V7_MIGRATION.md`; `V7_PLAN.md` records that D32 supersedes Q3.
+
+Log:
+
+### F12. TCP telemetry additions
+
+Status: Not started · Depends on: F11.2 · Decision AD14
+
+The TCP instruments requested for Prometheus and Grafana, mapped onto Switchboard's existing names
+(`switchboard_` prefix, underscores, `listener`, `endpoint`, and `origin` labels). Existing instruments are
+reused rather than duplicated.
+
+| Requested | Switchboard instrument | Work |
+|---|---|---|
+| `switchboard.tcp.connections.active` (gauge by listener, origin) | `switchboard_tcp_active_connections` (listener, endpoint, origin) | Exists |
+| `switchboard.tcp.connections.total` (by status, close reason) | `switchboard_tcp_connections_total` (outcome) | Exists; outcome values gain the F11.2 groups for closed connections |
+| `switchboard.tcp.connections.closed` (by reason) | The count of `switchboard_tcp_connection_duration_seconds` by `reason` | Exists; `reason` values become the F11.2 close reasons (`client_fin`, `origin_fin`, `client_rst`, `origin_rst`, `idle_timeout`, `lifetime`, `drained`, `shut_down`) instead of `completed` and `reset` |
+| `switchboard.tcp.session.duration` (histogram) | `switchboard_tcp_connection_duration_seconds` | Exists |
+| `switchboard.tcp.bytes.received`, `switchboard.tcp.bytes.sent` | `switchboard_tcp_bytes_total` (direction `client_to_origin`, `origin_to_client`) | Exists; one counter with a direction label |
+| `switchboard.tcp.connect.duration` (histogram, `DurationBucketBoundariesSeconds`) | `switchboard_tcp_connect_duration_seconds` (listener, endpoint, origin, outcome) | New |
+| `switchboard.tcp.connection.bytes` (payload size distribution) | `switchboard_tcp_connection_bytes` (direction), power-of-two buckets | New |
+| `switchboard.tcp.failovers.total` | `switchboard_tcp_failovers_total` (listener, endpoint, from origin, to origin): a connection that moved to another origin after a dial failure | New |
+| `switchboard.tcp.origin.healthy` | `switchboard_origin_up` with an `origin_type` label (`http`, `tcp`) | Exists; add the label |
+
+- [ ] F12.1 The three new instruments and the `origin_type` label, with tests.
+- [ ] F12.2 The close-reason values on `switchboard_tcp_connection_duration_seconds`; the change of label values is
+      listed in `docs/V6_TO_V7_MIGRATION.md` for anyone alerting on `reason="completed"`.
+- [ ] F12.3 `TELEMETRY.md` (or the README telemetry section) lists every TCP instrument and label value.
+
+Log:
+
+### F13. Grafana dashboards reorganized by protocol
+
+Status: Not started · Depends on: F12 · Decision AD13
+
+The provisioned dashboards in `Docker/telemetry/grafana/dashboards/switchboard/` are organized by subject today
+(overview, traffic and endpoints, origins, origin detail, load balancing, gateway HTTP, traces and logs, policies,
+response cache), with TCP panels mixed into three of them. They are reorganized into folders by protocol, so HTTP
+endpoints and TCP endpoints each have a complete set.
+
+| Folder | Dashboard | Content |
+|---|---|---|
+| Switchboard | 00 Overview | Every listener and protocol: requests and connections per listener, errors, bandwidth, instances, readiness |
+| Switchboard / HTTP | 10 HTTP traffic and endpoints | From today's 02: requests, status codes, and bytes per listener and endpoint |
+| | 11 HTTP latency | Total time, time to first byte, and connection setup (client TLS, origin DNS, connect, TLS) with p50, p95, p99, p99.9, and average |
+| | 12 HTTP gateway | From today's 06: rejections, timeouts, retries, protocol negotiation, HTTP/3 downgrades |
+| | 13 WebSockets, SSE, and gRPC | Tunnels, streams, gRPC status codes |
+| Switchboard / TCP | 20 TCP overview | Active connections per listener, TCP endpoint, and origin; connections accepted; connect success rate; bandwidth by direction |
+| | 21 TCP connections | Upstream connect latency percentiles (p50, p95, p99, p99.9), close reasons as a 100% stacked area, session duration heatmap, connection bytes distribution |
+| | 22 TCP origin saturation and failover | Per-origin active connections against ejections, failovers, and health; PROXY v2 usage |
+| Switchboard / Shared | 30 Origins, 31 Origin detail | From today's 03 and 04, with panels shown by origin type |
+| | 32 Load balancing and resilience | From today's 05, HTTP and TCP rows |
+| | 33 Policies and security, 34 Response cache | From today's 08 and 09 |
+| | 35 Traces and logs | From today's 07 |
+| | 36 Instances and analytics recorder | Process resources, shared state store, analytics recorder instruments (F9.2) |
+
+- [ ] F13.1 Build the folders and dashboards; every dashboard has `instance`, `listener` (limited to the folder's
+      protocol), `endpoint` or `tcp_endpoint`, and `origin` variables, and links to the matching dashboards in the
+      other folders.
+- [ ] F13.2 Keep the UIDs of dashboards that moved whole (02 to 10, 06 to 12, 03 to 30, 04 to 31, 05 to 32, 08 to
+      33, 09 to 34, 07 to 35), so existing links and bookmarks still open them; update the dashboard's
+      Observability page links and the per-panel Grafana links (AN-44).
+- [ ] F13.3 A check (script in `benchmarks/` or `Docker/telemetry/`) that every panel query names an instrument
+      Switchboard exports, run in CI.
+- [ ] F13.4 Bring up the compose telemetry stack with HTTP and TCP traffic and confirm every panel shows data;
+      record screenshots in the log.
+- [ ] F13.5 Update `README.md` and the telemetry documentation with the new layout.
+
+Log:
+
 ## Surfaces
 
 ### Scoring
@@ -380,72 +516,76 @@ Log:
 | 4 | AN-64 | Time to first byte | Time to first byte as its own chart and table, with p50, p95, p99, p99.9, and average over time, per listener, protocol, endpoint, and origin, split into time waiting on the origin and time in Switchboard. | Latency | Rollup | 10 | 7 | 17 | F1-F4 |
 | 5 | AN-03 | Listener KPI strip on Overview | One card per listener: requests or connections per second, error rate, p99, open connections, and a sparkline. Click opens Analytics filtered to that listener. | Overview | Rollup + live | 9 | 8 | 17 | F1-F5 |
 | 6 | AN-04 | Live connections per listener | Open client connections right now on every listener (HTTP keep-alive, WebSocket tunnels, TCP relays), with the hour's peak. | Connections | Live | 9 | 8 | 17 | F5 |
-| 7 | AN-05 | TCP connection outcomes | Stacked bars per TCP endpoint: relayed, rejected by limit, rejected by IP filter, origin connect failed, drained. | TCP | Rollup | 9 | 8 | 17 | F1-F4 |
-| 8 | AN-08 | Latency percentiles | p50, p95, p99, p99.9, average, and maximum of total time over time, filterable by listener, protocol, endpoint, and origin, with time to first byte (AN-64) and connection setup (AN-65) one click away. | Latency | Rollup | 10 | 6 | 16 | F1-F4 |
-| 9 | AN-06 | Status code breakdown | Bar chart of status codes and status classes per listener or endpoint, with Switchboard-generated responses (no route, rate limited, blocked, maintenance, timeout) split from origin responses. | Errors | Rollup | 9 | 7 | 16 | F1-F4 |
-| 10 | AN-09 | Throughput by listener and protocol | Bytes in and out per second, stacked by listener or protocol, including TCP relay bytes and WebSocket tunnel bytes. | Throughput | Rollup | 9 | 7 | 16 | F1-F4 |
-| 11 | AN-10 | Top endpoints table | Breakdown of HTTP and TCP endpoints by requests, errors, error rate, p99, and bytes, sortable, top N with the rest as (other). | Hotspots | Rollup | 9 | 7 | 16 | F1-F4 |
-| 12 | AN-11 | Origin load distribution | Share of requests (HTTP) and connections (TCP) per origin within an endpoint, over time and as a table, to show whether load balancing is even. | Origins | Rollup | 9 | 7 | 16 | F1-F4 |
-| 13 | AN-12 | Endpoint detail Analytics tab | The endpoint's own requests, errors, p99, status codes, and origin split, inside the endpoint detail view. | Endpoint detail | Rollup | 9 | 7 | 16 | F1-F4, AN-01 |
-| 14 | AN-13 | Origin detail Analytics tab | Requests, errors, latency, health checks, ejections, and drains for one origin (and its DNS instances), inside the origin detail view. | Origin detail | Rollup + gauges | 9 | 7 | 16 | F1-F4 |
-| 15 | AN-14 | Chart click-through to request history | Clicking a bucket or a bar opens Request History filtered to that window and dimension (listener, endpoint, origin, status). | All | Existing history | 8 | 8 | 16 | F6 |
-| 16 | AN-15 | TCP bytes per TCP endpoint | Bytes client to origin and origin to client per TCP endpoint over time. | TCP | Rollup | 8 | 8 | 16 | F1-F4 |
-| 17 | AN-18 | Origin health timeline | One row per origin: healthy, unhealthy, ejected, and draining as colored bands over time, with health check failures marked. | Origins | Gauges | 9 | 6 | 15 | F3 |
-| 18 | AN-17 | Connection churn and peak | Connections opened and closed per minute and peak open connections, per listener and protocol, to spot clients that do not reuse connections. | Connections | Gauges | 8 | 7 | 15 | F3 |
-| 19 | AN-19 | Origin latency by origin | p50 and p99 per origin over time, beside the EWMA that least-latency selection uses. | Origins | Rollup | 8 | 7 | 15 | F1-F4 |
-| 20 | AN-20 | Retries, failovers, and retry budget | Retries, failovers to a backup tier, Retry-After honored, and retry budget exhausted per endpoint over time. | Resilience | Rollup counters | 8 | 7 | 15 | F1-F4 |
-| 21 | AN-21 | Rate limiting | Requests rate limited per endpoint and per key, and shared-store fallbacks (D20), over time. | Policies | Rollup counters | 8 | 7 | 15 | F1-F4 |
-| 22 | AN-22 | Response cache | Hit ratio, hits, misses, revalidations, stores, not-stored reasons, and bytes served from cache, per endpoint. | Policies | Rollup counters | 8 | 7 | 15 | F1-F4 |
-| 23 | AN-23 | Gateway rejections | Requests refused before an origin: no route match, blocked header, CORS rejection, IP filter, maintenance, request too large, per listener. | Errors | Rollup counters | 8 | 7 | 15 | F1-F4 |
-| 24 | AN-24 | WebSocket tunnels | Open tunnels, opened per minute, tunnel duration distribution, and bytes each way, per endpoint. | Protocols | Rollup + gauges | 8 | 7 | 15 | F1-F4 |
-| 25 | AN-25 | Drain monitor | Live view of every draining origin and the instance drain: requests in flight, TCP connections left, affinity pins held until (D23), with a countdown. | Live | Live | 8 | 7 | 15 | F5 |
-| 26 | AN-26 | TCP endpoint detail Analytics tab | Connections, outcomes, bytes, duration, and origin split for one TCP endpoint. | TCP endpoint detail | Rollup | 8 | 7 | 15 | F1-F4 |
-| 27 | AN-27 | Listener detail Analytics tab | The listener's traffic, protocols, errors, latency, and connections inside the Listeners page. | Listener detail | Rollup | 8 | 7 | 15 | F1-F4 |
-| 28 | AN-16 | Gateway overhead | Time spent in Switchboard (routing, policies, queueing for a connection) against time waiting on the origin, per endpoint, as two percentile lines. | Latency | Rollup | 9 | 5 | 14 | F1-F4 |
-| 29 | AN-35 | Instance comparison | Any chart split by Switchboard instance, to see whether instances behind one address behave alike. | All | Rollup | 9 | 5 | 14 | F7 |
-| 30 | AN-65 | Connection setup time | p50, p95, p99, p99.9, and average of connection setup on both sides. Client side, per listener: accept to TLS handshake done, and accept to first request (new connections only). Origin side, per origin: wait for a pooled connection, DNS lookup, TCP connect, TLS handshake, and the share of requests that opened a new connection rather than reusing one. TCP endpoints: accept to origin connected. | Latency | Rollup | 9 | 5 | 14 | F1-F4 |
-| 31 | AN-33 | Slow requests | A paged list of requests past a threshold, newest first: listener, protocol, endpoint, origin, status, first byte, total, bytes. Kept separately from request history, so it covers sampled-out requests. | Latency | Slow request store | 8 | 6 | 14 | F8 |
-| 32 | AN-34 | Affinity and sessions | Active learned sessions (MCP-Session-Id) per origin, affinity hits and misses, cookie pins, and pins moved by drains. | Resilience | Rollup + gauges | 8 | 6 | 14 | F1-F4 |
-| 33 | AN-36 | Capacity against limits | Open connections against MaxConnections per listener and TCP endpoint, and requests against connection and request limits, as utilization percentages. | Connections | Gauges | 8 | 6 | 14 | F3 |
-| 34 | AN-37 | Live now | Requests per second over the last 10 seconds, active requests, and open connections per listener, read from memory, refreshed every few seconds. | Live | Live | 8 | 6 | 14 | F5 |
-| 35 | AN-28 | Timeouts by kind | Connect, first byte, idle, and total timeouts per endpoint and origin over time. | Errors | Rollup counters | 7 | 7 | 14 | F1-F4 |
-| 36 | AN-29 | Origin connection pressure | Active and pending requests per origin (the existing gauges) over time, with the endpoint's limits drawn as lines. | Origins | Gauges | 7 | 7 | 14 | F3 |
-| 37 | AN-30 | Auth failures | Authentication failures by endpoint and scheme (API key, JWT, basic), and management logins, over time. | Policies | Rollup counters | 7 | 7 | 14 | F1-F4 |
-| 38 | AN-31 | Ejections, early returns, and backoffs | Passive ejections per origin over time with early returns (D25) and backoff doublings marked. | Resilience | Rollup counters | 7 | 7 | 14 | F1-F4 |
-| 39 | AN-32 | Instance readiness and uptime | Each Switchboard instance sharing the database: ready, draining, or stopping; uptime; last flush; version. | Instances | Gauges | 7 | 7 | 14 | F3, F7 |
-| 40 | AN-38 | Shareable links and range control | Range (hour, day, week, month, custom) and filters in the URL so one link reproduces a view, with a copy-link menu. | All | Client | 6 | 8 | 14 | F6 |
-| 41 | AN-39 | ACME certificates | Days until expiry per certificate, renewals and failures over time, names excluded by the 100-name cap. | Security | Gauges | 6 | 8 | 14 | F3 |
-| 42 | AN-42 | Process resources | CPU, working set, GC heap and pauses, thread pool queue, and open handles per instance. | Instances | Gauges | 7 | 6 | 13 | F3 |
-| 43 | AN-45 | TCP connection duration | Distribution of TCP connection lifetimes per TCP endpoint, as a histogram and percentiles. | TCP | Rollup | 7 | 6 | 13 | F1-F4 |
-| 44 | AN-40 | Origin protocol mix | Requests to origins by negotiated protocol (HTTP/1.1, HTTP/2, HTTP/3), HTTP/3 downgrades (D29), and protocol fallbacks. | Protocols | Rollup counters | 6 | 7 | 13 | F1-F4 |
-| 45 | AN-41 | Shared state store | Shared store up or down, operation latency, and failures (Redis or PepperX), over time. | Instances | Rollup counters | 6 | 7 | 13 | F1-F4 |
-| 46 | AN-44 | Grafana links | Each panel links to the matching Grafana dashboard panel when telemetry is enabled. | All | Client | 5 | 8 | 13 | F6 |
-| 47 | AN-55 | Attention items from analytics | Overview attention items for an error spike, a p99 jump, or a listener with no traffic, compared with the previous period. | Overview | Rollup | 8 | 4 | 12 | F1-F4 |
-| 48 | AN-49 | Top clients | The busiest clients per listener by IP address, User-Agent product token, and credential, counted with a bounded sketch and switchable off for privacy. | Hotspots | Sketch | 7 | 5 | 12 | F1-F4 |
-| 49 | AN-50 | gRPC status codes | grpc-status values per gRPC endpoint and method, split from the HTTP status. | Errors | Rollup | 7 | 5 | 12 | F1-F4 |
-| 50 | AN-43 | Top hosts | The busiest Host header values per listener, counted with a bounded sketch. | Hotspots | Sketch | 6 | 6 | 12 | F1-F4 |
-| 51 | AN-46 | Request and response sizes | Size distributions (power-of-two buckets) per endpoint, with averages and p95. | Throughput | Rollup | 6 | 6 | 12 | F1-F4 |
-| 52 | AN-51 | SSE streams | Open server-sent event streams, stream duration, and events relayed per endpoint. | Protocols | Rollup + gauges | 6 | 6 | 12 | F1-F4 |
-| 53 | AN-47 | Compression | Responses compressed, bytes saved, and requests decompressed, per endpoint. | Policies | Rollup counters | 5 | 7 | 12 | F1-F4 |
-| 54 | AN-48 | History capture | Request history rows written, sampled out, dropped, and queue depth, per listener and endpoint. | Instances | Rollup counters | 5 | 7 | 12 | F1-F4 |
-| 55 | AN-52 | Management API usage | Management API requests by route group and user, logins, and failed logins. | Security | Rollup | 5 | 7 | 12 | F1-F4 |
-| 56 | AN-56 | Analytics in the SDK | SwitchboardClient methods for series, breakdown, histogram, gauges, live, and slow requests. | SDK | Rollup | 5 | 7 | 12 | F1-F4 |
-| 57 | AN-53 | PROXY v2 usage | Connections sent with PROXY v2 per TCP endpoint and origin, and its byte cost. | TCP | Rollup counters | 4 | 8 | 12 | F1-F4 |
-| 58 | AN-60 | Service level objectives | Per-endpoint availability and latency objectives with error budget burn charts. | Overview | Rollup | 7 | 4 | 11 | F1-F4 |
-| 59 | AN-54 | Client TLS | TLS handshakes and failures per listener, TLS versions and cipher suites negotiated, mutual TLS failures. | Security | Rollup counters | 6 | 5 | 11 | F1-F4 |
-| 60 | AN-57 | Period comparison | Overlay the previous period (same hour yesterday, same day last week) on any time series. | All | Rollup | 6 | 5 | 11 | F1-F4 |
-| 61 | AN-58 | DNS instance changes | Addresses added and removed per expanded origin over time, with resolution latency and failures. | Origins | Rollup counters | 5 | 6 | 11 | F1-F4 |
-| 62 | AN-59 | Streamed large bodies | Requests and responses over a size threshold (for example 100 MiB) per endpoint, with their duration. | Throughput | Rollup | 4 | 7 | 11 | F1-F4 |
-| 63 | AN-61 | Analytics in an MCP tool | A read-only management MCP tool with the analytics views, like pepperx_analytics, for agents. | SDK | Rollup | 4 | 4 | 8 | F1-F4, an MCP surface |
-| 64 | AN-62 | Capacity projections | Growth rate and projected date a listener reaches its connection limit. | Connections | Gauges | 3 | 5 | 8 | F3 |
-| 65 | AN-63 | Client geography | Requests per country from client IP addresses, using a GeoIP database the operator supplies. | Hotspots | Rollup | 4 | 3 | 7 | F1-F4, GeoIP |
+| 7 | AN-05 | TCP connection activity by outcome | Stacked bars on the zero-filled bucket grid, per listener, TCP endpoint, or origin: clean closes (client or origin FIN), dial failures (refused, timeout, DNS, no healthy origin), resets and timeouts (client or origin RST, idle timeout, lifetime), rejected (limit, IP filter, no endpoint), and drained. A toggle shows the close reasons as a 100% stacked area, so a spike in origin resets or idle timeouts stands out against clean closes. | TCP | Rollup | 9 | 8 | 17 | F1-F4, F11.2 |
+| 8 | AN-66 | TCP KPI tiles | Top row of the TCP view: active connections (live gauge), connections accepted (window, with the all-time total as a note), connect success rate, failure and reset rate, bandwidth in and out, average dial latency, and average session duration. | TCP | Rollup + live | 9 | 8 | 17 | F1-F5 |
+| 9 | AN-67 | HTTP KPI tiles | Top row of the HTTP views: requests (window, with the all-time total as a note), success rate, active connections (live), p99 time to first byte, p99 total time, bandwidth in and out, and average origin connection setup. | Traffic | Rollup + live | 9 | 8 | 17 | F1-F5 |
+| 10 | AN-08 | Latency percentiles | p50, p95, p99, p99.9, average, and maximum of total time over time, filterable by listener, protocol, endpoint, and origin, with time to first byte (AN-64) and connection setup (AN-65) one click away. | Latency | Rollup | 10 | 6 | 16 | F1-F4 |
+| 11 | AN-06 | Status code breakdown | Bar chart of status codes and status classes per listener or endpoint, with Switchboard-generated responses (no route, rate limited, blocked, maintenance, timeout) split from origin responses. | Errors | Rollup | 9 | 7 | 16 | F1-F4 |
+| 12 | AN-09 | Throughput by listener and protocol | Bytes in and out per second, stacked by listener or protocol, including TCP relay bytes and WebSocket tunnel bytes. | Throughput | Rollup | 9 | 7 | 16 | F1-F4 |
+| 13 | AN-10 | Top endpoints table | Breakdown of HTTP and TCP endpoints by requests, errors, error rate, p99, and bytes, sortable, top N with the rest as (other). | Hotspots | Rollup | 9 | 7 | 16 | F1-F4 |
+| 14 | AN-11 | Origin load distribution | Horizontal bars and a table per origin within an endpoint or TCP endpoint: share of requests (HTTP) or connections (TCP), active connections now, total connections, bytes transferred, error rate, and health and ejection status. Shows load-balancing fairness, which matters most on long-lived TCP streams where round robin can skew compared with least connections. | Origins | Rollup + live | 9 | 7 | 16 | F1-F5 |
+| 15 | AN-12 | Endpoint detail Analytics tab | The endpoint's own requests, errors, p99, status codes, and origin split, inside the endpoint detail view. | Endpoint detail | Rollup | 9 | 7 | 16 | F1-F4, AN-01 |
+| 16 | AN-13 | Origin detail Analytics tab | Requests, errors, latency, health checks, ejections, and drains for one origin (and its DNS instances), inside the origin detail view. | Origin detail | Rollup + gauges | 9 | 7 | 16 | F1-F4 |
+| 17 | AN-68 | Concurrent connections over time | Peak and average concurrent connections per bucket, per listener, protocol, endpoint, TCP endpoint, and origin. The peak is counted exactly on connect and disconnect; the average is connection-seconds divided by the bucket length. Ten 1-second connections and ten 1-hour connections look alike in a count chart; this separates them and shows leaks and pool exhaustion. | Connections | Rollup + gauges | 9 | 7 | 16 | F1-F4 |
+| 18 | AN-14 | Chart click-through to request history | Clicking a bucket or a bar opens Request History filtered to that window and dimension (listener, endpoint, origin, status). | All | Existing history | 8 | 8 | 16 | F6 |
+| 19 | AN-15 | TCP throughput in both directions | Bytes per second client to origin and origin to client on one chart (dual series or diverging bars) per bucket, per listener, TCP endpoint, or origin, so asymmetric workloads (database reads against log ingestion or backup writes) are obvious. | TCP | Rollup | 8 | 8 | 16 | F1-F4 |
+| 20 | AN-18 | Origin health timeline | One row per origin: healthy, unhealthy, ejected, and draining as colored bands over time, with health check failures marked. | Origins | Gauges | 9 | 6 | 15 | F3 |
+| 21 | AN-17 | Connection churn and peak | Connections opened and closed per minute and peak open connections, per listener and protocol, to spot clients that do not reuse connections. | Connections | Gauges | 8 | 7 | 15 | F3 |
+| 22 | AN-19 | Origin latency by origin | p50 and p99 per origin over time, beside the EWMA that least-latency selection uses. | Origins | Rollup | 8 | 7 | 15 | F1-F4 |
+| 23 | AN-20 | Retries, failovers, and retry budget | Retries, failovers to a backup tier, Retry-After honored, and retry budget exhausted per endpoint over time. | Resilience | Rollup counters | 8 | 7 | 15 | F1-F4 |
+| 24 | AN-21 | Rate limiting | Requests rate limited per endpoint and per key, and shared-store fallbacks (D20), over time. | Policies | Rollup counters | 8 | 7 | 15 | F1-F4 |
+| 25 | AN-22 | Response cache | Hit ratio, hits, misses, revalidations, stores, not-stored reasons, and bytes served from cache, per endpoint. | Policies | Rollup counters | 8 | 7 | 15 | F1-F4 |
+| 26 | AN-23 | Gateway rejections | Requests refused before an origin: no route match, blocked header, CORS rejection, IP filter, maintenance, request too large, per listener. | Errors | Rollup counters | 8 | 7 | 15 | F1-F4 |
+| 27 | AN-24 | WebSocket tunnels | Open tunnels, opened per minute, tunnel duration distribution, and bytes each way, per endpoint. | Protocols | Rollup + gauges | 8 | 7 | 15 | F1-F4 |
+| 28 | AN-25 | Drain monitor | Live view of every draining origin and the instance drain: requests in flight, TCP connections left, affinity pins held until (D23), with a countdown. | Live | Live | 8 | 7 | 15 | F5 |
+| 29 | AN-26 | TCP endpoint detail Analytics tab | Connections, outcomes, bytes, duration, and origin split for one TCP endpoint. | TCP endpoint detail | Rollup | 8 | 7 | 15 | F1-F4 |
+| 30 | AN-27 | Listener detail Analytics tab | The listener's traffic, protocols, errors, latency, and connections inside the Listeners page. | Listener detail | Rollup | 8 | 7 | 15 | F1-F4 |
+| 31 | AN-16 | Gateway overhead | Time spent in Switchboard (routing, policies, queueing for a connection) against time waiting on the origin, per endpoint, as two percentile lines. | Latency | Rollup | 9 | 5 | 14 | F1-F4 |
+| 32 | AN-35 | Instance comparison | Any chart split by Switchboard instance, to see whether instances behind one address behave alike. | All | Rollup | 9 | 5 | 14 | F7 |
+| 33 | AN-65 | Connection setup time | p50, p95, p99, p99.9, and average of connection setup on both sides. Client side, per listener: accept to TLS handshake done, and accept to first request (new connections only). Origin side, per origin: wait for a pooled connection, DNS lookup, TCP connect, TLS handshake, and the share of requests that opened a new connection rather than reusing one. TCP endpoints: accept to origin connected. | Latency | Rollup | 9 | 5 | 14 | F1-F4 |
+| 34 | AN-69 | TCP Sessions tab | A per-connection history parallel to Request History: KPI strip, activity chart, a paged table filterable by listener, TCP endpoint, origin, client IP, close reason, outcome, minimum duration, and minimum bytes, a detail modal, and a live table of connections open now. | TCP | TCP session history | 9 | 5 | 14 | F11 |
+| 35 | AN-33 | Slow requests | A paged list of requests past a threshold, newest first: listener, protocol, endpoint, origin, status, first byte, total, bytes. Kept separately from request history, so it covers sampled-out requests. | Latency | Slow request store | 8 | 6 | 14 | F8 |
+| 36 | AN-34 | Affinity and sessions | Active learned sessions (MCP-Session-Id) per origin, affinity hits and misses, cookie pins, and pins moved by drains. | Resilience | Rollup + gauges | 8 | 6 | 14 | F1-F4 |
+| 37 | AN-36 | Capacity against limits | Open connections against MaxConnections per listener and TCP endpoint, and requests against connection and request limits, as utilization percentages. | Connections | Gauges | 8 | 6 | 14 | F3 |
+| 38 | AN-37 | Live now | Requests per second over the last 10 seconds, active requests, and open connections per listener, read from memory, refreshed every few seconds. | Live | Live | 8 | 6 | 14 | F5 |
+| 39 | AN-28 | Timeouts by kind | Connect, first byte, idle, and total timeouts per endpoint and origin over time. | Errors | Rollup counters | 7 | 7 | 14 | F1-F4 |
+| 40 | AN-29 | Origin connection pressure | Active and pending requests per origin (the existing gauges) over time, with the endpoint's limits drawn as lines. | Origins | Gauges | 7 | 7 | 14 | F3 |
+| 41 | AN-30 | Auth failures | Authentication failures by endpoint and scheme (API key, JWT, basic), and management logins, over time. | Policies | Rollup counters | 7 | 7 | 14 | F1-F4 |
+| 42 | AN-31 | Ejections, early returns, and backoffs | Passive ejections per origin over time with early returns (D25) and backoff doublings marked. | Resilience | Rollup counters | 7 | 7 | 14 | F1-F4 |
+| 43 | AN-32 | Instance readiness and uptime | Each Switchboard instance sharing the database: ready, draining, or stopping; uptime; last flush; version. | Instances | Gauges | 7 | 7 | 14 | F3, F7 |
+| 44 | AN-38 | Shareable links and range control | Range (hour, day, week, month, custom) and filters in the URL so one link reproduces a view, with a copy-link menu. | All | Client | 6 | 8 | 14 | F6 |
+| 45 | AN-39 | ACME certificates | Days until expiry per certificate, renewals and failures over time, names excluded by the 100-name cap. | Security | Gauges | 6 | 8 | 14 | F3 |
+| 46 | AN-42 | Process resources | CPU, working set, GC heap and pauses, thread pool queue, and open handles per instance. | Instances | Gauges | 7 | 6 | 13 | F3 |
+| 47 | AN-45 | TCP session duration | Distribution of TCP session lifetimes per listener, TCP endpoint, and origin as a histogram, with p50, p95, p99, p99.9, and average over time, to tell short-lived RPC-style connections from pooled long-lived ones and from stuck sockets. | TCP | Rollup | 7 | 6 | 13 | F1-F4 |
+| 48 | AN-40 | Origin protocol mix | Requests to origins by negotiated protocol (HTTP/1.1, HTTP/2, HTTP/3), HTTP/3 downgrades (D29), and protocol fallbacks. | Protocols | Rollup counters | 6 | 7 | 13 | F1-F4 |
+| 49 | AN-41 | Shared state store | Shared store up or down, operation latency, and failures (Redis or PepperX), over time. | Instances | Rollup counters | 6 | 7 | 13 | F1-F4 |
+| 50 | AN-44 | Grafana links | Each panel links to the matching Grafana dashboard panel when telemetry is enabled. | All | Client | 5 | 8 | 13 | F6 |
+| 51 | AN-55 | Attention items from analytics | Overview attention items for an error spike, a p99 jump, or a listener with no traffic, compared with the previous period. | Overview | Rollup | 8 | 4 | 12 | F1-F4 |
+| 52 | AN-49 | Top clients | The busiest clients per listener by IP address, User-Agent product token, and credential, counted with a bounded sketch and switchable off for privacy. | Hotspots | Sketch | 7 | 5 | 12 | F1-F4 |
+| 53 | AN-50 | gRPC status codes | grpc-status values per gRPC endpoint and method, split from the HTTP status. | Errors | Rollup | 7 | 5 | 12 | F1-F4 |
+| 54 | AN-43 | Top hosts | The busiest Host header values per listener, counted with a bounded sketch. | Hotspots | Sketch | 6 | 6 | 12 | F1-F4 |
+| 55 | AN-46 | Request and response sizes | Size distributions (power-of-two buckets) per endpoint, with averages and p95. | Throughput | Rollup | 6 | 6 | 12 | F1-F4 |
+| 56 | AN-51 | SSE streams | Open server-sent event streams, stream duration, and events relayed per endpoint. | Protocols | Rollup + gauges | 6 | 6 | 12 | F1-F4 |
+| 57 | AN-47 | Compression | Responses compressed, bytes saved, and requests decompressed, per endpoint. | Policies | Rollup counters | 5 | 7 | 12 | F1-F4 |
+| 58 | AN-48 | History capture | Request history rows written, sampled out, dropped, and queue depth, per listener and endpoint. | Instances | Rollup counters | 5 | 7 | 12 | F1-F4 |
+| 59 | AN-52 | Management API usage | Management API requests by route group and user, logins, and failed logins. | Security | Rollup | 5 | 7 | 12 | F1-F4 |
+| 60 | AN-56 | Analytics in the SDK | SwitchboardClient methods for series, breakdown, histogram, gauges, live, and slow requests. | SDK | Rollup | 5 | 7 | 12 | F1-F4 |
+| 61 | AN-53 | PROXY v2 usage | Connections sent with PROXY v2 per TCP endpoint and origin, and its byte cost. | TCP | Rollup counters | 4 | 8 | 12 | F1-F4 |
+| 62 | AN-60 | Service level objectives | Per-endpoint availability and latency objectives with error budget burn charts. | Overview | Rollup | 7 | 4 | 11 | F1-F4 |
+| 63 | AN-54 | Client TLS | TLS handshakes and failures per listener, TLS versions and cipher suites negotiated, mutual TLS failures. | Security | Rollup counters | 6 | 5 | 11 | F1-F4 |
+| 64 | AN-57 | Period comparison | Overlay the previous period (same hour yesterday, same day last week) on any time series. | All | Rollup | 6 | 5 | 11 | F1-F4 |
+| 65 | AN-58 | DNS instance changes | Addresses added and removed per expanded origin over time, with resolution latency and failures. | Origins | Rollup counters | 5 | 6 | 11 | F1-F4 |
+| 66 | AN-59 | Streamed large bodies | Requests and responses over a size threshold (for example 100 MiB) per endpoint, with their duration. | Throughput | Rollup | 4 | 7 | 11 | F1-F4 |
+| 67 | AN-61 | Analytics in an MCP tool | A read-only management MCP tool with the analytics views, like pepperx_analytics, for agents. | SDK | Rollup | 4 | 4 | 8 | F1-F4, an MCP surface |
+| 68 | AN-62 | Capacity projections | Growth rate and projected date a listener reaches its connection limit. | Connections | Gauges | 3 | 5 | 8 | F3 |
+| 69 | AN-63 | Client geography | Requests per country from client IP addresses, using a GeoIP database the operator supplies. | Hotspots | Rollup | 4 | 3 | 7 | F1-F4, GeoIP |
 
 ### Surface checklist
 
 Tick each surface when its chart, API support, tests (component test and a visual QA page), tooltips, and 14
-locales are merged. Waves follow the rank: wave A is rank 1 to 20, wave B rank 21 to 47, wave C rank 48 to 65. AN-65 (connection setup time) is pulled into wave A at the maintainer's request (2026-12-07),
-whatever its rank.
-Wave C items are candidates: confirm each with the maintainer before starting.
+locales are merged. Waves follow the rank: wave A is rank 1 to 22, wave B rank 23 to 50, wave C rank 51 to 69.
+AN-65 (connection setup time) and AN-69 (TCP Sessions tab) are pulled into wave A at the maintainer's request
+(2026-12-07), whatever their rank. Wave C items are candidates: confirm each with the maintainer before starting.
 
 - [ ] AN-01 Requests by listener (total 18).
 - [ ] AN-02 Requests by protocol (total 17).
@@ -453,7 +593,9 @@ Wave C items are candidates: confirm each with the maintainer before starting.
 - [ ] AN-64 Time to first byte (total 17).
 - [ ] AN-03 Listener KPI strip on Overview (total 17).
 - [ ] AN-04 Live connections per listener (total 17).
-- [ ] AN-05 TCP connection outcomes (total 17).
+- [ ] AN-05 TCP connection activity by outcome (total 17).
+- [ ] AN-66 TCP KPI tiles (total 17).
+- [ ] AN-67 HTTP KPI tiles (total 17).
 - [ ] AN-08 Latency percentiles (total 16).
 - [ ] AN-06 Status code breakdown (total 16).
 - [ ] AN-09 Throughput by listener and protocol (total 16).
@@ -461,8 +603,9 @@ Wave C items are candidates: confirm each with the maintainer before starting.
 - [ ] AN-11 Origin load distribution (total 16).
 - [ ] AN-12 Endpoint detail Analytics tab (total 16).
 - [ ] AN-13 Origin detail Analytics tab (total 16).
+- [ ] AN-68 Concurrent connections over time (total 16).
 - [ ] AN-14 Chart click-through to request history (total 16).
-- [ ] AN-15 TCP bytes per TCP endpoint (total 16).
+- [ ] AN-15 TCP throughput in both directions (total 16).
 - [ ] AN-18 Origin health timeline (total 15).
 - [ ] AN-17 Connection churn and peak (total 15).
 - [ ] AN-19 Origin latency by origin (total 15).
@@ -477,6 +620,7 @@ Wave C items are candidates: confirm each with the maintainer before starting.
 - [ ] AN-16 Gateway overhead (total 14).
 - [ ] AN-35 Instance comparison (total 14).
 - [ ] AN-65 Connection setup time (total 14).
+- [ ] AN-69 TCP Sessions tab (total 14).
 - [ ] AN-33 Slow requests (total 14).
 - [ ] AN-34 Affinity and sessions (total 14).
 - [ ] AN-36 Capacity against limits (total 14).
@@ -489,7 +633,7 @@ Wave C items are candidates: confirm each with the maintainer before starting.
 - [ ] AN-38 Shareable links and range control (total 14).
 - [ ] AN-39 ACME certificates (total 14).
 - [ ] AN-42 Process resources (total 13).
-- [ ] AN-45 TCP connection duration (total 13).
+- [ ] AN-45 TCP session duration (total 13).
 - [ ] AN-40 Origin protocol mix (total 13).
 - [ ] AN-41 Shared state store (total 13).
 - [ ] AN-44 Grafana links (total 13).
@@ -513,6 +657,136 @@ Wave C items are candidates: confirm each with the maintainer before starting.
 - [ ] AN-62 Capacity projections (total 8).
 - [ ] AN-63 Client geography (total 7).
 
+## Analytics page contents by protocol
+
+Every KPI card and chart the Analytics page shows, grouped by the kind of listener it describes. Every view has
+the same toolbar (range, filters, auto refresh) above it, and every chart clicks through to the matching history
+tab. Latency cards and charts show p50, p95, p99, p99.9, and average (AD10).
+
+### All listeners (Traffic, Connections, Live, and Instances views)
+
+| Kind | Name | Surface |
+|---|---|---|
+| KPI card | Requests and connections in the window, per listener type | AN-67, AN-66 |
+| KPI card | Active connections now, all listeners (live) | AN-04 |
+| KPI card | Error rate, all listeners | AN-07 |
+| KPI card | Bandwidth in and out | AN-09 |
+| Chart | Requests and connections by listener (stacked area) | AN-01 |
+| Chart | Traffic by protocol: HTTP/1.1, HTTP/2, HTTP/3, WebSocket, SSE, gRPC, TCP, TCP with PROXY v2 (stacked area) | AN-02 |
+| Chart | Throughput by listener and protocol | AN-09 |
+| Chart | Live connections per listener, with the hour's peak | AN-04 |
+| Chart | Concurrent connections over time, peak and average | AN-68 |
+| Chart | Connections opened and closed, and peak | AN-17 |
+| Chart | Capacity against limits (connections and requests against their limits) | AN-36 |
+| Chart | Live now: requests per second over 10 s, active requests, open connections | AN-37 |
+| Chart | Drain monitor: draining origins and the instance, in flight, TCP left, pins held until | AN-25 |
+| Chart | Instance readiness and uptime | AN-32 |
+| Chart | Any chart split by instance | AN-35 |
+| Chart | Process resources per instance | AN-42 |
+| Chart | Shared state store | AN-41 |
+| Chart | History capture (written, sampled out, dropped) | AN-48 |
+| Chart | Period comparison overlay on any time series (wave C) | AN-57 |
+
+### HTTP listeners (Protocols, Latency, Errors, Throughput, Hotspots, Resilience, and Policies views)
+
+| Kind | Name | Surface |
+|---|---|---|
+| KPI card | Requests (window, all-time note) | AN-67 |
+| KPI card | Success rate | AN-67 |
+| KPI card | Active connections (live) | AN-67 |
+| KPI card | p99 time to first byte | AN-67 |
+| KPI card | p99 total time | AN-67 |
+| KPI card | Bandwidth in and out | AN-67 |
+| KPI card | Average origin connection setup | AN-67 |
+| Chart | Error rate over time, client and server errors | AN-07 |
+| Chart | Status codes, origin responses against Switchboard responses | AN-06 |
+| Chart | Gateway rejections (no route, blocked, CORS, IP filter, maintenance, too large) | AN-23 |
+| Chart | Timeouts by kind | AN-28 |
+| Chart | Total time percentiles | AN-08 |
+| Chart | Time to first byte percentiles, origin wait against Switchboard time | AN-64 |
+| Chart | Connection setup: client TLS, accept to first request; origin pool wait, DNS, connect, TLS; new against reused | AN-65 |
+| Chart | Gateway overhead against origin time | AN-16 |
+| Table | Slow requests | AN-33 |
+| Chart | Throughput in and out | AN-09 |
+| Chart | Request and response sizes | AN-46 |
+| Chart | Streamed large bodies (wave C) | AN-59 |
+| Table | Top endpoints by requests, errors, p99, bytes | AN-10 |
+| Table | Top hosts | AN-43 |
+| Table | Top clients by IP, User-Agent, credential | AN-49 |
+| Chart | WebSocket tunnels: open, opened, duration, bytes | AN-24 |
+| Chart | SSE streams | AN-51 |
+| Chart | gRPC status codes | AN-50 |
+| Chart | Origin protocol mix and HTTP/3 downgrades | AN-40 |
+| Chart | Retries, failovers, retry budget | AN-20 |
+| Chart | Affinity and sessions (learned MCP sessions, cookie pins, pins moved by drains) | AN-34 |
+| Chart | Rate limiting | AN-21 |
+| Chart | Authentication failures | AN-30 |
+| Chart | Response cache | AN-22 |
+| Chart | Compression | AN-47 |
+| Chart | Client TLS handshakes, versions, failures | AN-54 |
+| Tab | Request History, with click-through from every HTTP chart | AD6, AN-14 |
+
+### TCP listeners (TCP view and TCP Sessions tab)
+
+| Kind | Name | Surface |
+|---|---|---|
+| KPI card | Active connections (live gauge) | AN-66 |
+| KPI card | Connections accepted (window, all-time note) | AN-66 |
+| KPI card | Connect success rate | AN-66 |
+| KPI card | Failure and reset rate | AN-66 |
+| KPI card | Bandwidth in and out | AN-66 |
+| KPI card | Average dial latency | AN-66 |
+| KPI card | Average session duration | AN-66 |
+| Chart | Connection activity by outcome: clean, dial failure, reset or timeout, rejected, drained (stacked bars), with a close-reason 100% toggle | AN-05 |
+| Chart | Throughput, client to origin against origin to client | AN-15 |
+| Chart | Concurrent connections, peak and average | AN-68 |
+| Chart | Dial latency percentiles (accept to origin connected) | AN-65 |
+| Chart | Session duration distribution and percentiles | AN-45 |
+| Chart | Per-origin distribution: active, total, bytes, error rate, health and ejection | AN-11 |
+| Table | Top TCP endpoints | AN-10 |
+| Chart | PROXY v2 usage | AN-53 |
+| Chart | Capacity against `MaxConnections` | AN-36 |
+| Tab | TCP Sessions: KPI strip, activity chart by outcome, filterable session table, detail modal, live sessions | AN-69 |
+
+### Origins (Origins view, both protocols)
+
+| Kind | Name | Surface |
+|---|---|---|
+| Chart | Origin health timeline | AN-18 |
+| Chart | Load distribution per origin | AN-11 |
+| Chart | Latency by origin, with the EWMA | AN-19 |
+| Chart | Ejections, early returns, backoffs | AN-31 |
+| Chart | Origin connection pressure (active and pending requests) | AN-29 |
+| Chart | DNS instance changes | AN-58 |
+
+### Management listener (Management API tab)
+
+| Kind | Name | Surface |
+|---|---|---|
+| KPI card | Requests, failures, distinct users | F10.4 |
+| Chart | Activity chart with range control | F10.4 |
+| Chart | Management API usage by route group and user, logins | AN-52 |
+| Tab | Management API history: filters, paged table, detail modal | F10 |
+
+### Security and certificates (Security view)
+
+| Kind | Name | Surface |
+|---|---|---|
+| Chart | ACME certificates: days to expiry, renewals, excluded names | AN-39 |
+| Chart | Client TLS (also on the HTTP views) | AN-54 |
+
+### Outside the Analytics page
+
+| Where | Name | Surface |
+|---|---|---|
+| Overview | Listener KPI strip | AN-03 |
+| Overview | Attention items from analytics (wave C) | AN-55 |
+| Overview | Service level objectives (wave C) | AN-60 |
+| Endpoint, origin, TCP endpoint, and listener detail views | Analytics tabs | AN-12, AN-13, AN-26, AN-27 |
+| Every chart | Shareable link and Grafana link | AN-38, AN-44 |
+| SDK and MCP (wave C) | Analytics in the SDK and an MCP tool | AN-56, AN-61 |
+| Not planned for the page | Capacity projections, client geography (wave C) | AN-62, AN-63 |
+
 ## Acceptance criteria
 
 - Against the PepperX compose stack (two PepperX nodes behind Switchboard with the REST, S3, WebSocket, MCP HTTP,
@@ -524,6 +798,9 @@ Wave C items are candidates: confirm each with the maintainer before starting.
 - Two Switchboard instances on one database show merged totals, and `groupBy=instance` splits them (AN-35).
 - The overhead budget in F9.3 holds in the B1 benchmark gate.
 - Every analytics response is bounded as F4.8 says.
+- Every TCP close reason in F11.2 appears in the TCP Sessions tab and the TCP charts from real socket tests.
+- Every provisioned Grafana dashboard (F13) shows data under HTTP and TCP traffic, and every panel query names an
+  exported instrument.
 
 ## Requirements compliance
 
