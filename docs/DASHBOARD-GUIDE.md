@@ -106,8 +106,8 @@ The sidebar groups the pages:
 
 | Group | Pages |
 |-------|-------|
-| Operate | Overview, Request History, Observability |
-| Provision | Origin Servers, API Endpoints, URL Rewrites |
+| Operate | Overview, Analytics, Observability |
+| Provision | Origin Servers, API Endpoints, TCP Endpoints, Listeners, URL Rewrites |
 | Govern | Users, Credentials, Blocked Headers |
 | System | Settings, API Explorer |
 
@@ -161,9 +161,72 @@ The Overview page provides a live summary of your gateway:
 - **Attention** - Unhealthy origins, endpoints with no healthy origin, and failed requests in the selected window
 - **Quick Actions** - Add an origin, create an endpoint, open the API Explorer, view failures
 
+### Analytics
+
+Traffic analytics for every listener, protocol, endpoint, TCP endpoint, and origin, read from the server's
+analytics rollups (see [ANALYTICS.md](../ANALYTICS.md)). Nothing outside Switchboard is needed: no Prometheus or
+Grafana. With `Analytics.Enable` off, stored data stays readable and new traffic is not recorded.
+
+The page address names the view (`/dashboard/analytics/<view>`); the range, custom window, filters, percentile,
+and auto refresh are in the query string, so switching views keeps them and a copied link opens the same view.
+
+#### Toolbar
+
+- **View** - The view selector, grouped as History, Traffic, Performance, TCP and origins, and Operations
+- **Range** - The last hour, day, week, or month. Each range has its bucket size (1, 15, 60, and 360 minutes).
+  Dragging across a chart sets a **custom window**; remove it to return to the range
+- **Filters** - Instance, listener, protocol, endpoint, TCP endpoint, origin, and status class. A filter applies to
+  every chart and tile on the view. Clicking a row of a breakdown table filters to it
+- **Percentile** - P50, P95, P99, P99.9, average, or maximum for the latency tiles and charts
+- **Auto refresh** - Off, or every few seconds or minutes; a reload is skipped while the previous one runs
+- **Share** - Copy a link to this view, or to the exact window on screen. Each chart can also download its values
+  as CSV
+
+Each chart view starts with a row of KPI tiles. Clicking a chart bucket opens the matching history: HTTP charts
+open the Request History tab, TCP charts the TCP Sessions tab, filtered to that bucket.
+
+#### History tabs
+
+- **Request History** - The request history table, chart, filters, details, and cleanup described in
+  [Request History](#request-history)
+- **TCP Sessions** - One row per TCP connection: a KPI strip, an activity chart by outcome (clean, dial failure,
+  reset or timeout, rejected, drained), a filterable table (listener, TCP endpoint, origin, client address, close
+  reason, outcome, minimum duration and bytes), a detail dialog, and the live sessions still open. Needs
+  `TcpSessionHistory.Enable`
+- **Management API** - Calls to the management API: requests, failures, and distinct users, an activity chart,
+  usage by route group and user, sign-ins, and a filterable table with a detail dialog (request bodies only with
+  `ManagementHistory.CaptureWriteRequestBodies`). Administrators only
+
+#### Chart views
+
+| View | What it shows |
+|---|---|
+| **Traffic** | Requests and connections by listener |
+| **Protocols** | Requests by protocol (HTTP/1.1, HTTP/2, HTTP/3, WebSocket, SSE, gRPC, TCP, TCP with PROXY v2), WebSocket tunnels, server-sent event streams, and gRPC status codes |
+| **Throughput** | Bytes in and out by listener and protocol, request and response sizes, body sizes by endpoint, and large bodies |
+| **Connections** | Live connections per listener, connections opened and closed, concurrent connections (peak and average), and capacity against limits |
+| **Live** | This instance read from memory now: requests per second over 10 seconds, requests in flight, open connections, the drain monitor, and the other instances |
+| **Latency** | Total time and time to first byte percentiles, origin time against time in Switchboard, connection setup (origin DNS, connect, TLS, pool wait; new against reused origin connections), and slow requests |
+| **Errors** | Error rate over time, status codes (origin against Switchboard responses), rejected requests by reason, timeouts by kind, and gRPC status codes |
+| **Hotspots** | Top HTTP and TCP endpoints by requests, errors, p99, and bytes; top hosts; top clients by address, user agent, and credential (with `Analytics.CaptureClients`) |
+| **TCP** | Connection activity by outcome, throughput in both directions, dial latency, session duration, and PROXY v2 usage |
+| **Origins** | Origin health timeline, load and latency by origin, origin protocol mix and HTTP/3 downgrades, and DNS instance changes |
+| **Resilience** | Retries, ejections by origin, learned sessions, and affinity hits and misses |
+| **Policies** | Rate limiting, response cache lookups, stores and purges, authentication failures, management sign-ins, and compression |
+| **Instances** | Readiness and uptime of every instance sharing the database, an instance comparison, process resources, the shared state store, and history capture (queue, rows written, sampled out, dropped) |
+| **Security** | Certificate expiry, ACME renewals, and client TLS (requests over TLS by listener and their HTTP versions) |
+
+A chart with nothing in its window says so rather than drawing an empty axis. A range older than a tier keeps, or
+an instance that stopped writing, marks the answer as partial. Client TLS handshakes and the time from accept to
+the first request are not measured; their charts say so.
+
+The endpoint, origin, and TCP endpoint detail views have an **Analytics** tab with the same charts
+filtered to that object, and the Overview page shows a listener KPI strip.
+
 ### Request History
 
-View and analyze proxied requests. History must be enabled (`RequestHistory.Enable`).
+View and analyze proxied requests. History must be enabled (`RequestHistory.Enable`). Request History is the first
+tab of the [Analytics](#analytics) page; its old address opens that tab.
 
 The page shows a request history chart for the selected range (click a bar to filter the table to that time bucket), KPI tiles, and the request table.
 
@@ -500,6 +563,13 @@ Sections:
 - **Database** - Type (SQLite or PostgreSQL) and connection fields
 - **Management** - Enable, base path, admin token, require authentication
 - **Request History** - Enable, body and header capture, retention days, max records, cleanup interval
+- **Management API history** - Enable, retention days, excluded paths, capture of write request bodies, and the
+  largest stored body. Applies live
+- **Analytics** - Enable, instance ID, flush and gauge sample intervals, maximum series, recorder stripes, excluded
+  paths, the retention of each tier (minute, 15-minute, hour, and 6-hour), slow request threshold, per-minute cap,
+  and retention, client capture, and the large body threshold. Out-of-range numbers are flagged before saving.
+  Instance ID and recorder stripes need a restart; the rest apply live
+- **TCP session history** - Enable and retention days. Applies live
 - **OpenAPI & Swagger** - Enable OpenAPI and Swagger UI; title, version, and description
 - **Telemetry & Observability** - Service name, metrics, traces (sampling ratio, propagation to origins), logs, and the OTLP protocol, endpoint, timeout, and headers
 - **Forwarding** - **Trusted proxies** (addresses or CIDR ranges whose forwarding headers are trusted; empty trusts none), whether to trust `X-Forwarded-*` and `Forwarded` from them, and whether to send `X-Forwarded-For`, `-Proto`, `-Host`, and `-Port` upstream

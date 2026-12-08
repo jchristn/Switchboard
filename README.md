@@ -71,6 +71,7 @@ no enterprise edition, and no feature held back: everything in this README, incl
   - [Running the Dashboard](#running-the-dashboard)
   - [Database Configuration](#database-configuration)
   - [Request History](#request-history)
+  - [Analytics](#analytics)
 - [Observability](#observability)
 - [Benchmarks](#benchmarks)
 - [Support](#support)
@@ -1016,6 +1017,8 @@ For standalone deployment, customize `sb.json` with:
 - **ErrorResponses** – Templates for responses Switchboard generates (401, 403, 429, 502, 503, 504, ...)
 - **AffinityCookieSecret** – Secret for signing affinity cookies; set the same value on every instance
 - **SharedState** – Store for state shared between instances (`Memory`, `Redis`, or `PepperX` over RESP): shared rate limit counters and learned affinity
+- **Analytics** – Built-in traffic analytics: recording on or off, flush and sample intervals, retention per tier, `MaxSeries`, slow requests, and client capture; see [Analytics](#analytics)
+- **ManagementHistory** and **TcpSessionHistory** – Records of management API calls and of TCP connections, with their retention; see [ANALYTICS.md](ANALYTICS.md#settings)
 
 Endpoints and origins carry their own policies (header rules, rate limits, authentication, health check
 rules, and more). See [POLICIES.md](POLICIES.md) for every field.
@@ -2237,6 +2240,55 @@ curl -H "Authorization: Bearer your-token" \
   http://localhost:9000/_sb/v1.0/history/stats
 ```
 
+### Analytics
+
+Switchboard records every gateway request and every TCP connection into per-minute rollups, with no telemetry
+stack needed: counts, bytes, status classes, and histograms of total time, time to first byte, origin time,
+gateway overhead, and connection setup, by listener, protocol, endpoint, TCP endpoint, and origin. The rollups are
+kept in four tiers (1, 15, 60, and 360 minutes; 26 hours, 8 days, 35 days, and 90 days by default) in the
+configured database, and several instances on one database merge. Gauges (open connections, origin health,
+queues, process resources) are sampled every minute, slow requests are kept apart, and TCP connections and
+management API calls have their own history. Recording allocates nothing per request and is never sampled.
+
+The dashboard's **Analytics** page reads it: Traffic, Protocols, Latency, Errors, Throughput, Hotspots,
+Connections, TCP, Origins, Resilience, Policies, Security, Instances, and Live, next to the Request History, TCP
+Sessions, and Management API tabs. Every chart clicks through to the matching history.
+
+```json
+{
+  "Analytics": {
+    "Enable": true,
+    "FlushIntervalSeconds": 15,
+    "MaxSeries": 2000,
+    "CaptureClients": true,
+    "SlowRequestThresholdMs": 1000,
+    "ExcludePaths": [ "/healthz" ]
+  }
+}
+```
+
+Every setting applies without a restart except `InstanceId` and `RecorderStripes`; the dashboard's Settings page
+edits them. The database grows with the number of active series: at the default retention about 0.45 GB for 50
+series and 1.6 GB for 200 on one instance (see [storage sizing](ANALYTICS.md#storage-sizing)).
+
+```bash
+# Requests per listener over the last hour
+curl -H "Authorization: Bearer your-token" \
+  "http://localhost:9000/_sb/v1.0/analytics/series?range=hour&metric=requests&groupBy=listener"
+
+# The slowest endpoints of the day by p99 time to first byte
+curl -H "Authorization: Bearer your-token" \
+  "http://localhost:9000/_sb/v1.0/analytics/breakdown?range=day&groupBy=endpoint&latency=ttfb&orderBy=p99"
+
+# What this instance is doing now
+curl -H "Authorization: Bearer your-token" http://localhost:9000/_sb/v1.0/analytics/live
+```
+
+OpenTelemetry instruments about the recorder itself (`switchboard_analytics_*`: series, overflow, stored bytes,
+flushes and their duration, sampler runs, slow requests dropped) feed the **36 Instances and analytics recorder**
+Grafana dashboard. [ANALYTICS.md](ANALYTICS.md) is the full reference: what is recorded, timings per protocol,
+tiers, percentiles, every route and setting, storage sizing, overhead, and troubleshooting.
+
 ---
 
 ## Observability
@@ -2325,7 +2377,7 @@ subdirectory each, so HTTP endpoints and TCP endpoints each have a complete set:
 | | **33 Policies and security** (`sb-policies`) | Per-client rate limiting, built-in API key and JWT auth failures, IP filtering, maintenance `503`s, and CORS. |
 | | **34 Response cache** (`sb-cache`) | Hit ratio, stores, bytes served, not-stored reasons, and purges. |
 | | **35 Traces and logs** (`sb-troubleshooting`) | Failed and slow requests and TCP accept spans from Tempo, warning and error logs and TCP connection logs from Loki, log-derived policy events, and request history records by outcome. |
-| | **36 Instances and analytics recorder** (`sb-instances`) | Instances and versions, configuration size, Watson server state, the shared state store (operations, latency, shared rate limit failures, learned affinity), and request history records. The analytics recorder's own instruments (V7_ANALYTICS_PLAN.md F9.2) are not exported yet. |
+| | **36 Instances and analytics recorder** (`sb-instances`) | Instances and versions, configuration size, Watson server state, the shared state store (operations, latency, shared rate limit failures, learned affinity), request history records, and the analytics recorder (series, overflow, stored and recorder bytes, flushes and flush duration, gauge sampler runs, slow requests dropped). |
 
 Every dashboard has the *Instance*, *Listener* (limited to the folder's protocol), *Endpoint* or *TCP endpoint*,
 and *Origin* variables, and every panel carries a hover description explaining how to read it. The UIDs of the

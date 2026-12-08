@@ -45,6 +45,7 @@ startup, and v6.0.1 can still open the database afterwards (see [Rolling back to
 | Docker image exposes 8000 and checks health every 10 s | The image exposes 8000 and 9000 and checks the management listener's liveness every 5 s |
 | No Layer 4 proxying | `Listeners.Tcp` listeners relay raw TCP to origins of `Type` `Tcp` through TCP endpoints (`TcpEndpoints`, `/tcp-endpoints`) |
 | Nine Grafana dashboards in one `Switchboard` folder | Fifteen dashboards in four folders by protocol (`Switchboard`, `Switchboard / HTTP`, `Switchboard / TCP`, `Switchboard / Shared`); the v6 UIDs still open their dashboards |
+| Request history is the only built-in traffic record | Traffic analytics ([ANALYTICS.md](../ANALYTICS.md)) is on by default: per-minute rollups of every request and TCP connection in four tiers, slow requests, TCP session history, and management API history, in new tables of the same database. `Analytics.Enable` false turns recording off |
 
 ## Breaking changes
 
@@ -551,7 +552,11 @@ v6.0.1 can open a database that v7 has migrated. v7's changes are all additions:
 - new columns, each nullable or with a default: `api_endpoints.listeners`, `api_endpoints.preserve_host`,
   `origin_servers.type` (default `Http`), `origin_servers.health_from`, `origin_servers.draining`,
   `origin_servers.drain_started_utc`, and `request_history.listener_id` (with an index);
-- new tables: `origin_labels` and `tcp_session_history` (v6 does not know TCP and never reads it).
+- new tables: `origin_labels`; the TCP proxy's `tcp_endpoints`, `tcp_endpoint_origins`, `tcp_endpoint_cidrs`,
+  and `tcp_session_history`; `management_history`; and the analytics tables `analytics_rollups`,
+  `analytics_setup_rollups`, `analytics_counters`, `analytics_dimension_counts`, `analytics_samples`,
+  `analytics_slow_requests`, and `analytics_instances`. v6.0.1 never reads them; after a rollback, drop them if
+  you do not plan to return to v7.
 
 No existing column is renamed, retyped, or dropped, and `schema_version` is unchanged. The v6.0.1 drivers read
 every row by column name (`GetOrdinal`), so the extra columns returned by their `SELECT *` queries are ignored,
@@ -635,10 +640,23 @@ Every setting v7 has added so far. Settings marked "restart" are read at startup
 | `Analytics.MaxSeries` | integer | `2000` | Series kept before new ones fold into `(other)` (100 to 100000) |
 | `Analytics.RecorderStripes` | integer | `0` | Recorder stripes per series; 0 is one per core, at most 8 (1 to 64, rounded up to a power of two). Restart |
 | `Analytics.ExcludePaths` | string[] | `[]` | Gateway paths not recorded; `*` globs, case-insensitive, at most 64 |
-| `Analytics.MinuteRetentionHours`, `QuarterHourRetentionDays`, `HourRetentionDays`, `SixHourRetentionDays` | integer | `26`, `8`, `35`, `90` | Retention of each tier. The other `Analytics` settings are listed in [ANALYTICS.md](../ANALYTICS.md#analytics) |
+| `Analytics.MinuteRetentionHours`, `QuarterHourRetentionDays`, `HourRetentionDays`, `SixHourRetentionDays` | integer | `26`, `8`, `35`, `90` | Retention of each tier (1 to 168 hours; 1 to 90, 1 to 400, and 1 to 3650 days) |
+| `Analytics.SampleIntervalSeconds` | integer | `60` | Seconds between gauge samples (10 to 3600) |
+| `Analytics.SlowRequestThresholdMs` | integer | `1000` | Requests at or over this total time are kept as slow requests (1 to 600000; TCP: time to origin connected) |
+| `Analytics.SlowRequestMaxPerMinute` | integer | `60` | Slow requests stored per instance per minute (0 to 10000; 0 turns them off) |
+| `Analytics.SlowRequestRetentionDays` | integer | `7` | Retention of slow requests (1 to 90) |
+| `Analytics.CaptureClients` | bool | `true` | Keep client addresses, user agents, and credentials for the client breakdowns and slow requests |
+| `Analytics.LargeBodyThresholdBytes` | integer | `104857600` | Bodies of at least this size count as large (1048576 to 1099511627776) |
 | `SharedState.Redis`, `SharedState.PepperX` | object | | `Endpoint` (`localhost:6379`), `Password` (masked by the API), `Database` (0, up to 255), `KeyPrefix` (`switchboard-state:`), `TimeoutMs` (500, 50 to 60000). PepperX is reached over RESP. Restart |
 
-`Shutdown` and `ManagementHistory` changes through `PUT /settings` apply without a restart.
+`Shutdown`, `ManagementHistory`, `TcpSessionHistory`, and `Analytics` changes through `PUT /settings` apply
+without a restart, except `Analytics.InstanceId` and `Analytics.RecorderStripes`. Every `Analytics` setting is in
+[ANALYTICS.md](../ANALYTICS.md#analytics), and the Settings page of the dashboard edits them.
+
+Analytics needs database space: at the default retention, about 0.45 GB for 50 active series and 1.6 GB for 200
+on one instance, and more with many clients; the sizing table is in
+[ANALYTICS.md](../ANALYTICS.md#storage-sizing). Lower the tier retentions, turn `Analytics.CaptureClients` off, or
+set `Analytics.Enable` to false before upgrading a deployment with little disk.
 
 ### Endpoint settings
 
