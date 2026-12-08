@@ -8,6 +8,7 @@ namespace Switchboard.Core.Database
     using System.Threading;
     using System.Threading.Tasks;
     using Switchboard.Core.Models;
+    using Switchboard.Core.Models.Analytics;
 
     /// <summary>
     /// Database driver interface.
@@ -84,7 +85,7 @@ namespace Switchboard.Core.Database
         /// <see cref="EnumerationResult{T}.TotalRecords"/>. Every value is parameterized.
         /// </summary>
         /// <typeparam name="T">Record type: UserMaster, Credential, OriginServerConfig, ApiEndpointConfig,
-        /// EndpointOriginMapping, EndpointRoute, UrlRewrite, BlockedHeader, RequestHistory, or TcpEndpointConfig.</typeparam>
+        /// EndpointOriginMapping, EndpointRoute, UrlRewrite, BlockedHeader, RequestHistory, ManagementHistoryRecord, or TcpEndpointConfig.</typeparam>
         /// <param name="query">Query: the base <see cref="EnumerationQuery"/> or the record type's typed subclass.</param>
         /// <param name="token">Cancellation token.</param>
         /// <returns>One page of at most <see cref="EnumerationQuery.MaxResults"/> records.</returns>
@@ -123,6 +124,35 @@ namespace Switchboard.Core.Database
         /// <exception cref="ArgumentNullException">Thrown when records is null or contains null.</exception>
         /// <exception cref="System.Data.Common.DbException">Thrown when the database rejects the batch; nothing is stored.</exception>
         Task<int> InsertRequestHistoryBatchAsync(IReadOnlyList<RequestHistory> records, CancellationToken token = default);
+
+        /// <summary>
+        /// Delete every management history record with a timestamp before a cutoff, in one set-based statement.
+        /// </summary>
+        /// <param name="olderThanUtc">Cutoff (UTC, exclusive).</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Number of records deleted.</returns>
+        Task<int> DeleteManagementHistoryOlderThanAsync(DateTime olderThanUtc, CancellationToken token = default);
+
+        /// <summary>
+        /// Insert management history records in one transaction: either every record is stored or none is. An empty
+        /// list does nothing. The records are stored as given.
+        /// </summary>
+        /// <param name="records">Records to insert. Cannot be null; must not contain null.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Number of records inserted.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when records is null or contains null.</exception>
+        /// <exception cref="System.Data.Common.DbException">Thrown when the database rejects the batch; nothing is stored.</exception>
+        Task<int> InsertManagementHistoryBatchAsync(IReadOnlyList<ManagementHistoryRecord> records, CancellationToken token = default);
+
+        /// <summary>
+        /// Count management history records in a time window: all, failed, and distinct principals, in one set-based
+        /// query.
+        /// </summary>
+        /// <param name="startUtc">Window start (UTC, inclusive); null for no lower bound.</param>
+        /// <param name="endUtc">Window end (UTC, exclusive); null for no upper bound.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Counts.</returns>
+        Task<ManagementHistoryStats> GetManagementHistoryStatsAsync(DateTime? startUtc, DateTime? endUtc, CancellationToken token = default);
 
         /// <summary>
         /// Select a record by its identifier.

@@ -12,6 +12,7 @@ namespace Switchboard.Core.Database.Postgres
     using System.Threading.Tasks;
     using Npgsql;
     using Switchboard.Core.Models;
+    using Switchboard.Core.Models.Analytics;
     using Switchboard.Core.Policies;
 
     /// <summary>
@@ -446,6 +447,17 @@ namespace Switchboard.Core.Database.Postgres
                 await indexCmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
             }
 
+            // v7.0.0 (F10): management API history, and the indexes behind its time window, user, and route filters.
+            // Every statement is IF NOT EXISTS, so it runs on new and existing databases alike.
+            using (NpgsqlCommand managementCmd = _DataSource!.CreateCommand())
+            {
+                managementCmd.CommandText = ManagementHistoryTableSql
+                    + "; CREATE INDEX IF NOT EXISTS idx_mgmt_history_timestamp ON management_history(timestamp_utc)"
+                    + "; CREATE INDEX IF NOT EXISTS idx_mgmt_history_principal ON management_history(principal)"
+                    + "; CREATE INDEX IF NOT EXISTS idx_mgmt_history_route ON management_history(route_template)";
+                await managementCmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+            }
+
             await InitializeAnalyticsSchemaAsync(token).ConfigureAwait(false);
         }
 
@@ -586,6 +598,25 @@ namespace Switchboard.Core.Database.Postgres
             }
         }
 
+        private const string ManagementHistoryTableSql = @"
+            CREATE TABLE IF NOT EXISTS management_history (
+                id BIGSERIAL PRIMARY KEY,
+                guid VARCHAR(36) NOT NULL UNIQUE,
+                timestamp_utc TIMESTAMP(6) NOT NULL,
+                instance_id VARCHAR(255),
+                http_method VARCHAR(10) NOT NULL,
+                route_template VARCHAR(2000) NOT NULL,
+                request_path VARCHAR(2000) NOT NULL,
+                status_code INTEGER NOT NULL,
+                success BOOLEAN NOT NULL DEFAULT FALSE,
+                duration_ms DOUBLE PRECISION NOT NULL DEFAULT 0,
+                principal VARCHAR(255),
+                auth_method VARCHAR(16) NOT NULL DEFAULT 'None',
+                client_ip VARCHAR(45),
+                request_body_size BIGINT NOT NULL DEFAULT 0,
+                request_body TEXT
+            )";
+
         private async Task AddColumnIfNotExistsAsync(string tableName, string columnName, string columnDefinition, CancellationToken token)
         {
             try
@@ -663,6 +694,17 @@ namespace Switchboard.Core.Database.Postgres
         /// <inheritdoc />
         public override async Task<int> InsertRequestHistoryBatchAsync(IReadOnlyList<RequestHistory> records, CancellationToken token = default)
         {
+            return await InsertBatchAsync("request_history", records, token).ConfigureAwait(false);
+        }
+
+        /// <inheritdoc />
+        public override async Task<int> InsertManagementHistoryBatchAsync(IReadOnlyList<ManagementHistoryRecord> records, CancellationToken token = default)
+        {
+            return await InsertBatchAsync("management_history", records, token).ConfigureAwait(false);
+        }
+
+        private async Task<int> InsertBatchAsync<T>(string tableName, IReadOnlyList<T> records, CancellationToken token) where T : class
+        {
             ThrowIfDisposed();
             ThrowIfNotConnected();
             ArgumentNullException.ThrowIfNull(records);
@@ -671,14 +713,14 @@ namespace Switchboard.Core.Database.Postgres
 
             // One INSERT per record, sent together as one batch (one round trip) inside one transaction.
             List<string> columns = GetColumnValues(records[0]).Keys.ToList();
-            string sql = "INSERT INTO request_history (" + String.Join(", ", columns) + ") VALUES ("
+            string sql = "INSERT INTO " + tableName + " (" + String.Join(", ", columns) + ") VALUES ("
                 + String.Join(", ", Enumerable.Range(1, columns.Count).Select(i => "$" + i)) + ")";
 
             await using (NpgsqlConnection connection = await _DataSource!.OpenConnectionAsync(token).ConfigureAwait(false))
             await using (NpgsqlTransaction transaction = await connection.BeginTransactionAsync(token).ConfigureAwait(false))
             await using (NpgsqlBatch batch = new NpgsqlBatch(connection, transaction))
             {
-                foreach (RequestHistory record in records)
+                foreach (T record in records)
                 {
                     Dictionary<string, object?> values = GetColumnValues(record);
                     NpgsqlBatchCommand command = new NpgsqlBatchCommand(sql);
@@ -971,6 +1013,7 @@ namespace Switchboard.Core.Database.Postgres
                 nameof(UrlRewrite) => "url_rewrites",
                 nameof(BlockedHeader) => "blocked_headers",
                 nameof(RequestHistory) => "request_history",
+                nameof(ManagementHistoryRecord) => "management_history",
                 nameof(SchemaVersion) => "schema_version",
                 nameof(AcmeRecord) => "acme_records",
                 nameof(TcpEndpointConfig) => "tcp_endpoints",
@@ -992,6 +1035,7 @@ namespace Switchboard.Core.Database.Postgres
                 nameof(UrlRewrite) => "id",
                 nameof(BlockedHeader) => "id",
                 nameof(RequestHistory) => "request_id",
+                nameof(ManagementHistoryRecord) => "id",
                 nameof(SchemaVersion) => "version",
                 nameof(AcmeRecord) => "id",
                 nameof(TcpEndpointConfig) => "identifier",
@@ -1196,6 +1240,24 @@ namespace Switchboard.Core.Database.Postgres
                     values["was_authenticated"] = rh.WasAuthenticated;
                     values["error_message"] = rh.ErrorMessage;
                     values["success"] = rh.Success;
+                    break;
+
+                case ManagementHistoryRecord mh:
+                    // id is assigned by the database.
+                    values["guid"] = mh.GUID.ToString();
+                    values["timestamp_utc"] = NormalizeUtc(mh.TimestampUtc);
+                    values["instance_id"] = mh.InstanceId;
+                    values["http_method"] = mh.HttpMethod;
+                    values["route_template"] = mh.RouteTemplate;
+                    values["request_path"] = mh.RequestPath;
+                    values["status_code"] = mh.StatusCode;
+                    values["success"] = mh.Success;
+                    values["duration_ms"] = mh.DurationMs;
+                    values["principal"] = mh.Principal;
+                    values["auth_method"] = mh.AuthMethod;
+                    values["client_ip"] = mh.ClientIp;
+                    values["request_body_size"] = mh.RequestBodySize;
+                    values["request_body"] = mh.RequestBody;
                     break;
 
                 case SchemaVersion sv:
@@ -1444,6 +1506,29 @@ namespace Switchboard.Core.Database.Postgres
                 if (!reader.IsDBNull(reader.GetOrdinal("error_message")))
                     rh.ErrorMessage = reader.GetString(reader.GetOrdinal("error_message"));
                 return (rh as T)!;
+            }
+
+            if (type == typeof(ManagementHistoryRecord))
+            {
+                ManagementHistoryRecord mh = new ManagementHistoryRecord
+                {
+                    Id = reader.GetInt64(reader.GetOrdinal("id")),
+                    GUID = Guid.Parse(reader.GetString(reader.GetOrdinal("guid"))),
+                    TimestampUtc = ReadUtc(reader, "timestamp_utc"),
+                    InstanceId = ReadNullableString(reader, "instance_id"),
+                    HttpMethod = reader.GetString(reader.GetOrdinal("http_method")),
+                    RouteTemplate = reader.GetString(reader.GetOrdinal("route_template")),
+                    RequestPath = reader.GetString(reader.GetOrdinal("request_path")),
+                    StatusCode = reader.GetInt32(reader.GetOrdinal("status_code")),
+                    Success = reader.GetBoolean(reader.GetOrdinal("success")),
+                    DurationMs = reader.GetDouble(reader.GetOrdinal("duration_ms")),
+                    Principal = ReadNullableString(reader, "principal"),
+                    AuthMethod = reader.GetString(reader.GetOrdinal("auth_method")),
+                    ClientIp = ReadNullableString(reader, "client_ip"),
+                    RequestBodySize = reader.GetInt64(reader.GetOrdinal("request_body_size")),
+                    RequestBody = ReadNullableString(reader, "request_body")
+                };
+                return (mh as T)!;
             }
 
             if (type == typeof(TcpEndpointConfig))

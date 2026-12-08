@@ -31,6 +31,7 @@ describe('ApiClient', () => {
     ['enumerateUsers', '/users'],
     ['enumerateCredentials', '/credentials'],
     ['enumerateHistory', '/history'],
+    ['enumerateManagementHistory', '/management-history'],
     ['enumerateListeners', '/listeners'],
     ['enumerateTcpEndpoints', '/tcp-endpoints'],
     ['enumerateTcpEndpointStatus', '/tcp-endpoints/status'],
@@ -118,6 +119,28 @@ describe('ApiClient', () => {
     await expect(c.enumerateOrigins()).rejects.toMatchObject({ status: 403 });
     expect(spy).toHaveBeenCalledTimes(1);
     window.removeEventListener('auth:passwordChangeRequired', spy);
+  });
+});
+
+describe('ApiClient management API history', () => {
+  beforeEach(() => {
+    global.fetch = vi.fn();
+  });
+
+  it.each([
+    ['getManagementHistoryDetail', ['42'], 'GET', '/management-history/42', {}],
+    ['getManagementHistoryStats', [], 'GET', '/management-history/stats', {}],
+    ['getManagementHistoryTimeseries', [{ start: 'a', end: 'b', intervalMinutes: 60 }], 'GET', '/management-history/timeseries', { start: 'a', end: 'b', intervalMinutes: '60' }],
+    ['runManagementHistoryCleanup', [7], 'POST', '/management-history/cleanup', { days: '7' }],
+  ])('%s calls %s %s', async (method, args, verb, path, query) => {
+    global.fetch.mockResolvedValue({ ok: true, status: 200, text: async () => '{"distinctPrincipals":3}' });
+    const c = new ApiClient('http://x:8000', 'tok');
+    await c[method](...args);
+    const [url, init] = global.fetch.mock.calls[0];
+    const u = new URL(url);
+    expect(u.pathname).toBe('/_sb/v1.0' + path);
+    expect(Object.fromEntries(u.searchParams)).toEqual(query);
+    expect((init?.method || 'GET').toUpperCase()).toBe(verb);
   });
 });
 

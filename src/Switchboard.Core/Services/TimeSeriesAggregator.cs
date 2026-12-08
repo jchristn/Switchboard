@@ -5,9 +5,10 @@ namespace Switchboard.Core.Services
     using System;
     using System.Collections.Generic;
     using Switchboard.Core.Models;
+    using Switchboard.Core.Models.Analytics;
 
     /// <summary>
-    /// Aggregates request history rows into fixed-width, zero-filled time buckets one row at a time, so a time series
+    /// Aggregates request history (or management history) rows into fixed-width, zero-filled time buckets one row at a time, so a time series
     /// can be built while streaming pages from the database without holding every row of the range in memory.
     /// Not thread-safe; use one instance per aggregation.
     /// </summary>
@@ -42,7 +43,7 @@ namespace Switchboard.Core.Services
 
         private readonly long _IntervalTicks;
         private readonly List<TimeSeriesBucket> _Buckets;
-        private readonly long[] _DurationSums;
+        private readonly double[] _DurationSums;
 
         #endregion
 
@@ -65,7 +66,7 @@ namespace Switchboard.Core.Services
 
             int bucketCount = (int)Math.Min(Int32.MaxValue, CountBuckets(startUtc, endUtc, intervalMinutes));
             _Buckets = new List<TimeSeriesBucket>(bucketCount);
-            _DurationSums = new long[bucketCount];
+            _DurationSums = new double[bucketCount];
             for (int i = 0; i < bucketCount; i++)
             {
                 TimeSeriesBucket bucket = new TimeSeriesBucket();
@@ -101,8 +102,28 @@ namespace Switchboard.Core.Services
         public void Add(RequestHistory? row)
         {
             if (row == null) return;
+            Add(row.TimestampUtc, row.Success, row.DurationMs);
+        }
 
-            DateTime ts = row.TimestampUtc;
+        /// <summary>
+        /// Add one management history row. Rows outside the window are ignored. Timestamps are normalized to UTC.
+        /// </summary>
+        /// <param name="row">Management history row; null is ignored.</param>
+        public void Add(ManagementHistoryRecord? row)
+        {
+            if (row == null) return;
+            Add(row.TimestampUtc, row.Success, row.DurationMs);
+        }
+
+        /// <summary>
+        /// Add one request. Requests outside the window are ignored. Timestamps are normalized to UTC.
+        /// </summary>
+        /// <param name="timestamp">When the request was received.</param>
+        /// <param name="success">True when the request succeeded (2xx or 3xx).</param>
+        /// <param name="durationMs">Request duration in milliseconds.</param>
+        public void Add(DateTime timestamp, bool success, double durationMs)
+        {
+            DateTime ts = timestamp;
             if (ts.Kind == DateTimeKind.Local) ts = ts.ToUniversalTime();
             else if (ts.Kind == DateTimeKind.Unspecified) ts = DateTime.SpecifyKind(ts, DateTimeKind.Utc);
 
@@ -113,9 +134,9 @@ namespace Switchboard.Core.Services
 
             TimeSeriesBucket bucket = _Buckets[(int)index];
             bucket.Total += 1;
-            if (row.Success) bucket.Success += 1;
+            if (success) bucket.Success += 1;
             else bucket.Failure += 1;
-            _DurationSums[index] += row.DurationMs;
+            _DurationSums[index] += durationMs;
         }
 
         /// <summary>
@@ -127,7 +148,7 @@ namespace Switchboard.Core.Services
             for (int i = 0; i < _Buckets.Count; i++)
             {
                 if (_Buckets[i].Total > 0)
-                    _Buckets[i].AvgDurationMs = Math.Round((double)_DurationSums[i] / _Buckets[i].Total, 2);
+                    _Buckets[i].AvgDurationMs = Math.Round(_DurationSums[i] / _Buckets[i].Total, 2);
                 else
                     _Buckets[i].AvgDurationMs = 0;
             }

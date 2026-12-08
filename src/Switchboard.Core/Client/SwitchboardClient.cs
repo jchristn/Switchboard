@@ -64,6 +64,11 @@ namespace Switchboard.Core.Client
         public IRequestHistoryMethods RequestHistory { get; }
 
         /// <summary>
+        /// Management API history operations.
+        /// </summary>
+        public IManagementHistoryMethods ManagementHistory { get; }
+
+        /// <summary>
         /// ACME state operations (account, certificate, pending challenges).
         /// </summary>
         public IAcmeRecordMethods AcmeRecords { get; }
@@ -132,6 +137,7 @@ namespace Switchboard.Core.Client
             Users = new UserMethods(_Database);
             Credentials = new CredentialMethods(_Database, () => _TokenCipher);
             RequestHistory = new RequestHistoryMethods(_Database);
+            ManagementHistory = new ManagementHistoryMethods(_Database);
             AcmeRecords = new AcmeRecordMethods(_Database);
             TcpEndpoints = new TcpEndpointMethods(_Database);
         }

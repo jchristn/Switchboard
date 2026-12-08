@@ -213,6 +213,23 @@
         }
 
         /// <summary>
+        /// Management API history: a record of each request on the management listener (caller, route, status,
+        /// duration), kept apart from gateway request history. On by default. Never null.
+        /// </summary>
+        public ManagementHistorySettings ManagementHistory
+        {
+            get
+            {
+                return _ManagementHistory;
+            }
+            set
+            {
+                if (value == null) value = new ManagementHistorySettings();
+                _ManagementHistory = value;
+            }
+        }
+
+        /// <summary>
         /// Telemetry settings.
         /// Enable to export metrics, traces, and logs via OpenTelemetry.
         /// </summary>
@@ -371,6 +388,7 @@
         private ManagementSettings _Management = new ManagementSettings();
         private RequestHistorySettings _RequestHistory = new RequestHistorySettings();
         private AnalyticsSettings _Analytics = new AnalyticsSettings();
+        private ManagementHistorySettings _ManagementHistory = new ManagementHistorySettings();
         private TelemetrySettings _Telemetry = new TelemetrySettings();
         private ForwardingSettings _Forwarding = new ForwardingSettings();
         private CorsPolicy _Cors = new CorsPolicy();
