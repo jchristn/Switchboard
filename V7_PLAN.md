@@ -68,7 +68,7 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 | R6 | High availability guide for Switchboard itself | E13 | | In progress: R6.5 (G1 done; remaining after S1/O3 review) |
 | U1 | Dashboard data table compliance | | | Done (2026-12-07); U1.5 open |
 | K1 | Defaults from benchmark round 0 | E1, E6 | B1 | In progress: acceptance rerun (B1) open |
-| C2 | Enumeration compliance audit | | | In progress |
+| C2 | Enumeration compliance audit | | | In progress: C2.1 to C2.6 done (2026-12-07); C2.7 to C2.9 open |
 | B1 | Networking benchmarks | E1, E2 | L2, T3 | In progress: HTTP round 0 done (1ce33a3); TCP scenarios open |
 | R4 | Simulated user testing | | R1, R2 | Not started |
 | R5 | Version and artifacts | | all | Not started |
@@ -1134,22 +1134,42 @@ are keyed by a caller's page of identifiers; the SDK exposes only paged calls pl
 endpoint listeners 64, TCP origins 64, listener endpoints 100 with a full count, health history 200 samples, DNS
 instances by `MaxAddresses`); `/history/timeseries` caps buckets at 1000.
 
-- [ ] C2.1 `GET /settings` and the `PUT /settings` response: `SettingsResponse` derives from `SwitchboardSettings`
+- [x] C2.1 `GET /settings` and the `PUT /settings` response: `SettingsResponse` derives from `SwitchboardSettings`
       and returns every settings-file `Endpoints`, `Origins`, `TcpEndpoints`, `BlockedHeaders`, and
       `ErrorResponses` entry, with no cap. Leave the entity lists out of the view (they have their own
       enumeration routes, with `Source`), or replace them with counts; bound any list that stays.
-- [ ] C2.2 `POST /config/validate`: `errors` and `warnings` grow with the number of stored entities. Cap each,
+- [x] C2.2 `POST /config/validate`: `errors` and `warnings` grow with the number of stored entities. Cap each,
       and return the full counts and a truncated flag.
-- [ ] C2.3 `GET /acme`: `HostNames`, `SkippedHostNames`, and `DnsNames` are collected from every endpoint's
+- [x] C2.3 `GET /acme`: `HostNames`, `SkippedHostNames`, and `DnsNames` are collected from every endpoint's
       `Hosts` with no cap. Bound them (ACME CAs also limit names per certificate, 100 at Let's Encrypt), report
       the excess with a count, and decide what happens to names past the limit.
-- [ ] C2.4 `GET /origins/{id}/drain`: `Followers` has one entry per `HealthFrom` follower with no fixed cap. Cap
+- [x] C2.4 `GET /origins/{id}/drain`: `Followers` has one entry per `HealthFrom` follower with no fixed cap. Cap
       it in the response with a full count, or cap followers per source in validation.
-- [ ] C2.5 `/tcp-endpoints/status`: loads every TCP endpoint and pages in memory. Page in the database, then join
+- [x] C2.5 `/tcp-endpoints/status`: loads every TCP endpoint and pages in memory. Page in the database, then join
       the runtime state. (`/origins/health` and `/listeners` page runtime state in memory, which has no table.)
-- [ ] C2.6 Tests for each cap, and `REST_API.md` documents every cap.
+- [x] C2.6 Tests for each cap, and `REST_API.md` documents every cap.
+- [ ] C2.7 ACME with more than 100 names: every wanted name goes into one order, which Let's Encrypt rejects, so
+      issuance fails and retries forever while the old or placeholder certificate is served. Take at most 100
+      names (`Acme.HostNames` first, then endpoint hosts), warn about the rest and report them in `/acme`, and
+      have `PUT /settings` and startup validation reject more than 100 `Acme.HostNames`.
+- [ ] C2.8 `OriginDrainStatus.Instances` (and the health equivalent): bounded by `MaxAddresses` (up to 1024) plus
+      instances still draining after leaving DNS. Cap the response list with a full count.
+- [ ] C2.9 409 messages on `DELETE /origins/{id}` join every `HealthFrom` follower and TCP endpoint user into one
+      string. Name at most a few, then the count.
 
 Log:
+- 2026-12-07: C2.1 to C2.6 done (5f06b31, merged with the O3 drain changes). C2.1 was already met: the settings
+  view leaves out `Endpoints`, `Origins`, `BlockedHeaders`, and `TcpEndpoints`, and `PUT /settings` does not wipe
+  them (now tested); `ErrorResponses` capped at 200 (`PolicyValidator.MaxErrorResponses`, one per status 400 to
+  599). `/config/validate` `errors` and `warnings` capped at 1000 with `errorCount`, `warningCount`, `truncated`
+  (`DuplicateOriginAddress` lists 100 origins with `originCount`). `/acme` name lists capped at 100 with counts.
+  Drain `Followers` capped at 100 with `FollowerCount`. Second pass: `GET /cache` `endpoints` capped at 100 with
+  `endpointCount`. `/tcp-endpoints/status` pages in the database; its Created orderings now sort by creation time.
+  OpenAPI now documents `/config/validate` and `maxItems`. Suites `V7Unit_EnumerationCaps`, `V7Int_EnumerationCaps`.
+  Left as is: settings-view configuration lists (`Acme.HostNames`, `Logging.Servers`, `OpenApi.Servers`, `Tags`,
+  `Listeners`) are bounded only by the settings file; the gateway `/openapi.json` is a document that grows with
+  the configuration; `LoadAllAsync` walks pages into memory for reload and validation and is never returned.
+
 
 ## Phase 6: Release
 
