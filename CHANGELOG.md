@@ -213,6 +213,23 @@ Work on `feature/v7.0`, not yet released. See `V7_PLAN.md`.
   (default 10000) to finish. `Listeners.ShutdownTimeoutMs` is deprecated: it is read as
   `Shutdown.DrainTimeoutMs` when that is not set, with a warning.
 
+#### Keep-alive by default (behavior change)
+
+- **`IO.EnableKeepAlive` defaults to true** on every `Listeners.Http` entry and on the management listener
+  (Watson's default, and so v6's behavior, was `false`: `Connection: close` on every response). With 16 workers
+  the benchmark suite measured 37,053 requests per second with keep-alive against 13,642 without, and clients no
+  longer run out of ephemeral ports under sustained load. It stays configurable per listener; a settings file
+  that sets it keeps its value (`HttpListenerSettings.IO` is filled in place, so an `IO` section that leaves the
+  field out still gets `true`). Set `"IO": { "EnableKeepAlive": false }` on a listener to restore v6 behavior.
+  A deprecated `Webserver` section supplies the management listener's value as written.
+- **Draining and shutdown close keep-alive connections.** While the instance is drained or shutting down, gateway
+  responses carry `Connection: close` and the connection is closed after the response. On shutdown, requests in
+  flight finish with `Connection: close`, and each gateway listener closes its idle connections once nothing is
+  in flight (the management listener after the drain wait). Before, an idle connection stayed open after the
+  listener stopped, for up to Watson's idle timeout (120 s), and could still send requests.
+- Tests: `V7Unit_KeepAlive` and `V7Int_KeepAlive`. Docker and sample settings files set
+  `"IO": { "EnableKeepAlive": true }` explicitly; the benchmark harness's `--keepalive` defaults to true.
+
 #### TCP proxy
 
 - **Listeners and endpoints.** Each `Listeners.Tcp` entry now runs (`TcpListenerHost`: `Backlog`,

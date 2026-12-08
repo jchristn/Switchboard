@@ -185,6 +185,7 @@
         private OpenApiService _OpenApiService = null;
         private Webserver _ManagementWebserver = null;
         private WebserverSettings _ManagementWebserverSettings = null;
+        private readonly CancellationTokenSource _ManagementConnections = new CancellationTokenSource();
         private List<GatewayListener> _Listeners = new List<GatewayListener>();
         private readonly InstanceReadiness _Readiness = new InstanceReadiness();
         private readonly DrainableRegistry _Drainables = new DrainableRegistry();
@@ -299,8 +300,10 @@
                     _TcpProxy?.Dispose();
                     _TcpProxy = null;
 
+                    CloseManagementConnections();
                     _ManagementWebserver?.Dispose();
                     _ManagementWebserver = null;
+                    _ManagementConnections.Dispose();
 
                     _DatabaseDriver?.Dispose();
                     _DatabaseDriver = null;
@@ -838,7 +841,8 @@
                 registerRootSwagger: !gatewayOwnsSwagger);
 
             _ManagementWebserver = server;
-            StartListener(ListenerValidator.ManagementListenerId, serverUrl, () => server.Start());
+            // Connections run on this token so idle keep-alive connections can be closed at shutdown.
+            StartListener(ListenerValidator.ManagementListenerId, serverUrl, () => server.Start(_ManagementConnections.Token));
             _Logging.Info(_Header + "management listener started on " + serverUrl);
         }
 
@@ -926,6 +930,21 @@
                 if (!idle[i])
                     _Logging?.Warn(_Header + drainables[i].Name + " still had " + drainables[i].ActiveCount + " request(s) or connection(s) in flight at shutdown");
             }
+
+            // Gateway listeners close their idle keep-alive connections once idle; the management listener's are closed
+            // here, after the drain wait.
+            CloseManagementConnections();
+        }
+
+        private void CloseManagementConnections()
+        {
+            try
+            {
+                if (!_ManagementConnections.IsCancellationRequested) _ManagementConnections.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
         }
 
         private static async Task<bool> WaitForIdleAsync(IDrainable drainable, TimeSpan timeout, CancellationToken token)
@@ -955,6 +974,9 @@
             if (_AcmeService != null && _ManagementWebserverSettings != null && !_ManagementWebserverSettings.Ssl.Enable
                 && await AcmeChallengeListener.TryAnswerChallengeAsync(ctx, _AcmeService.ChallengeProvider, _Logging).ConfigureAwait(false))
                 return;
+
+            // A shutting-down instance closes management keep-alive connections after their next response.
+            if (_Readiness.State == InstanceStateEnum.ShuttingDown) ctx.Request.Keepalive = false;
 
             // The management API reads its bodies itself, so HTTP/2 and HTTP/3 bodies are read in full whatever their size.
             await GatewayService.BufferRequestBodyAsync(ctx, false).ConfigureAwait(false);

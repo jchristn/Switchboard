@@ -93,7 +93,7 @@ Options common to every command that starts the stack:
 | `--listeners` | 4 | HTTP listeners (1 to 16) |
 | `--origins-per-group` | 2 | Stub origins per group |
 | `--port-base` | 26000 | First port of the block |
-| `--keepalive` | false | `IO.EnableKeepAlive` on the gateway listeners (shipped default false) |
+| `--keepalive` | true | `IO.EnableKeepAlive` on the gateway listeners (shipped default true since v7; `--keepalive false` measures v6's `Connection: close`) |
 | `--history` | true | Request history (shipped default true) |
 | `--max-parallel` | 1024 | Origin `MaxParallelRequests` (shipped default 10) |
 | `--rate-limit-threshold` | 100000 | Origin `RateLimitRequestsThreshold` (shipped default 30) |

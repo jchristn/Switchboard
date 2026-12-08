@@ -1045,6 +1045,10 @@ Upgrading from v6? See [docs/V6_TO_V7_MIGRATION.md](docs/V6_TO_V7_MIGRATION.md).
   `Hostname`, `Port`, `Ssl` (certificate, mTLS), `Protocols` (HTTP/2, HTTP/3, h2c), `IO`, `AccessControl`, and
   the other Watson settings are set per listener. ACME certificates are served on every listener with
   `Ssl.Enable` true and no `PfxCertificateFile`.
+- **`Listeners.Http[].IO.EnableKeepAlive`**: keep client connections open between requests. Default `true`
+  (v7; the management listener too). Set `false` to answer every response with `Connection: close`, as v6 did.
+  A value set in the settings file is kept; an `IO` section that leaves it out still gets `true`. Watson closes
+  an idle connection after `Protocols.IdleTimeoutMs` (120000 by default).
 - **`Listeners.Tcp`**: TCP listener settings (`Id`, `IpAddress`, `Port`, `Backlog` default 512, `MaxConnections`
   default 0 for no limit, `KeepAlive`, `KeepAliveTimeSeconds`, `KeepAliveIntervalSeconds`,
   `KeepAliveRetryCount`, `NoDelay`). Each is served by at most one TCP endpoint; see [TCP Proxy](#tcp-proxy).
@@ -1090,11 +1094,13 @@ On SIGTERM (or `SwitchboardDaemon.StopAsync` when embedded) Switchboard:
    probing readiness stop sending new connections;
 3. stops accepting connections on every listener;
 4. waits up to `Shutdown.DrainTimeoutMs` (default 10000, up to 3600000) for requests in flight and TCP
-   connections to finish, then exits.
+   connections to finish, then exits. Requests in flight finish with `Connection: close`, and idle keep-alive
+   connections are closed as soon as a listener has nothing in flight, so they never hold up the stop.
 
 Give the process manager time for both (`stop_grace_period` in Docker Compose, whose default is 10 seconds;
 `terminationGracePeriodSeconds` in Kubernetes). `POST /_sb/v1.0/instance/drain` turns readiness to `503`
-without stopping anything, and `POST /_sb/v1.0/instance/undrain` turns it back; both need an admin credential
+without stopping anything (gateway responses then carry `Connection: close`, so clients holding keep-alive
+connections reconnect elsewhere), and `POST /_sb/v1.0/instance/undrain` turns it back; both need an admin credential
 with write access. `Shutdown` can be changed through `PUT /settings` without a restart.
 
 ---
