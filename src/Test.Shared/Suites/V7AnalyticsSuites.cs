@@ -510,6 +510,51 @@ namespace Test.Shared
                         second.Dispose();
                         TestDatabaseLease.ClearPools();
                     }
+                }),
+
+                DbCase(s, "SelfTelemetry", "Instruments about analytics itself: series, overflow, stored and recorder bytes, flushes with duration, sampler runs, slow requests dropped (F9.2)", async db =>
+                {
+                    Clock clock = new Clock(_Base);
+                    AnalyticsSettings settings = new AnalyticsSettings { MaxSeries = 100, SlowRequestMaxPerMinute = 1 };
+                    AnalyticsRecorder recorder = new AnalyticsRecorder(settings);
+                    AnalyticsFlushService flush = Flusher(db.Driver, recorder, "node-a", clock);
+                    using (CounterCollector metrics = new CounterCollector())
+                    {
+                        AnalyticsTelemetry.SetSource(flush);
+                        try
+                        {
+                            for (int i = 0; i < 102; i++) recorder.Record(HttpKey("ep" + i, "o1", 200), 2000, 1000, 800, 200, 100, 300);
+                            for (int i = 0; i < 3; i++) recorder.AddSlowRequest(new SlowRequest { CreatedUtc = _Base, InstanceId = "node-a", TotalMs = 5000 }, _Base);
+                            Check.True(await flush.FlushAsync().ConfigureAwait(false), "flushed");
+                            Check.Equal(1.0, metrics.Sum("switchboard_analytics_flushes_total", "outcome", AnalyticsTelemetry.Outcome.Success), "one successful flush");
+                            Check.Equal(0.0, metrics.Sum("switchboard_analytics_flushes_total", "outcome", AnalyticsTelemetry.Outcome.Failure), "no failed flush");
+                            Check.Equal(1.0, metrics.Count("switchboard_analytics_flush_duration_seconds"), "one flush duration");
+
+                            AnalyticsGaugeSampler sampler = new AnalyticsGaugeSampler(new SwitchboardSettings(), db.Driver, "node-a", () => new List<AnalyticsGaugeReading>(), null, clock.Func);
+                            Check.True(await sampler.SampleAsync().ConfigureAwait(false), "sampled");
+                            Check.Equal(1.0, metrics.Sum("switchboard_analytics_sampler_runs_total", "outcome", AnalyticsTelemetry.Outcome.Success), "one sampler run");
+
+                            Check.True(flush.StoredBytes == null, "not measured before a prune");
+                            await flush.PruneAsync().ConfigureAwait(false);
+                            if (TestDatabaseProvider.IsPostgres) Check.True(flush.StoredBytes > 0, "PostgreSQL reports stored bytes");
+                            else Check.True(flush.StoredBytes == null || flush.StoredBytes > 0, "SQLite reports stored bytes when dbstat is available");
+
+                            metrics.Observe();
+                            Check.Equal((double)recorder.SeriesCount, metrics.Sum("switchboard_analytics_series"), "series gauge");
+                            Check.True(recorder.SeriesCount <= 101, "series capped near MaxSeries");
+                            Check.True(metrics.Sum("switchboard_analytics_overflow_total") >= 1, "overflow counted");
+                            Check.Equal((double)recorder.OverflowedSeries, metrics.Sum("switchboard_analytics_overflow_total"), "overflow equals the recorder's count");
+                            Check.True(metrics.Sum("switchboard_analytics_recorder_bytes") > 0, "recorder bytes");
+                            Check.Equal(2.0, metrics.Sum("switchboard_analytics_slow_requests_dropped_total"), "two slow requests over the per-minute cap");
+                            Check.Equal((double)(flush.StoredBytes ?? 0), metrics.Sum("switchboard_analytics_stored_bytes"), "stored bytes gauge");
+                        }
+                        finally
+                        {
+                            AnalyticsTelemetry.ClearSource(flush);
+                        }
+                        metrics.Observe();
+                        Check.Equal((double)recorder.SeriesCount, metrics.Sum("switchboard_analytics_series"), "nothing reported once the source is cleared");
+                    }
                 })
             };
             return new TestSuiteDescriptor(suiteId: s, displayName: "v7 analytics storage, tiers, retention, and instances (" + TestDatabaseProvider.Name + ")", cases: cases);
@@ -717,7 +762,24 @@ namespace Test.Shared
                     foreach (KeyValuePair<string, object?> tag in tags)
                         Add(instrument.Name + "|" + tag.Key + "=" + tag.Value, measurement);
                 });
+                _Listener.SetMeasurementEventCallback<double>((instrument, measurement, tags, state) =>
+                {
+                    Add(instrument.Name, measurement);
+                    Add("#" + instrument.Name, 1);
+                });
                 _Listener.Start();
+            }
+
+            // Number of double measurements (histogram records) of one instrument.
+            public double Count(string name)
+            {
+                return Sum("#" + name);
+            }
+
+            // Take one reading of every observable instrument; the readings are added to the sums.
+            public void Observe()
+            {
+                _Listener.RecordObservableInstruments();
             }
 
             public double Sum(string name)

@@ -372,6 +372,7 @@
                     _AnalyticsSampler = null;
 
                     // After the gateway and the TCP proxy, so their last records are in the final flush.
+                    Switchboard.Core.Telemetry.AnalyticsTelemetry.ClearSource(_AnalyticsFlush);
                     _AnalyticsFlush?.Dispose();
                     _AnalyticsFlush = null;
 
@@ -674,6 +675,7 @@
                 _Logging);
             _AnalyticsReader = new Switchboard.Core.Analytics.AnalyticsReader(_DatabaseDriver, _AnalyticsFlush);
             _AnalyticsFlush.Start();
+            Switchboard.Core.Telemetry.AnalyticsTelemetry.SetSource(_AnalyticsFlush);
             _Logging.Info(_Header + "analytics instance " + _AnalyticsFlush.InstanceId + (_Settings.Analytics.Enable ? "" : " (recording off)"));
 
             // Key for storing credential tokens encrypted at rest so administrators can reveal them. When the management

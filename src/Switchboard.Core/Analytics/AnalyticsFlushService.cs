@@ -70,6 +70,19 @@ namespace Switchboard.Core.Analytics
         }
 
         /// <summary>
+        /// Approximate bytes of the analytics tables and their indexes, measured after the first successful flush and
+        /// after each prune; null until measured or when the database cannot report it.
+        /// </summary>
+        public long? StoredBytes
+        {
+            get
+            {
+                long value = Interlocked.Read(ref _StoredBytes);
+                return value < 0 ? null : value;
+            }
+        }
+
+        /// <summary>
         /// Interval between janitor runs.
         /// </summary>
         public static readonly TimeSpan PruneInterval = TimeSpan.FromMinutes(10);
@@ -98,6 +111,8 @@ namespace Switchboard.Core.Analytics
         private long _FlushFailures = 0;
         private Task? _Loop = null;
         private int _Stopped = 0;
+        private long _StoredBytes = -1;
+        private int _StoredBytesMeasured = 0;
 
         #endregion
 
@@ -157,6 +172,8 @@ namespace Switchboard.Core.Analytics
         public async Task<bool> FlushAsync(CancellationToken token = default)
         {
             await _FlushLock.WaitAsync(token).ConfigureAwait(false);
+            long started = System.Diagnostics.Stopwatch.GetTimestamp();
+            bool success = false;
             try
             {
                 DateTime now = _Clock();
@@ -214,7 +231,8 @@ namespace Switchboard.Core.Analytics
                         _LastFlushUtc = now;
                     }
                     Interlocked.Increment(ref _Flushes);
-                    return await FlushSlowRequestsAsync(token).ConfigureAwait(false);
+                    success = await FlushSlowRequestsAsync(token).ConfigureAwait(false);
+                    return success;
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested)
                 {
@@ -229,6 +247,8 @@ namespace Switchboard.Core.Analytics
             }
             finally
             {
+                if (success || !token.IsCancellationRequested)
+                    Switchboard.Core.Telemetry.AnalyticsTelemetry.RecordFlush(success, System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalSeconds);
                 _FlushLock.Release();
             }
         }
@@ -251,6 +271,7 @@ namespace Switchboard.Core.Analytics
             }
             deleted += await _Driver.DeleteSlowRequestsOlderThanAsync(now.AddDays(-settings.SlowRequestRetentionDays), token).ConfigureAwait(false);
             if (deleted > 0) _Logging?.Debug(_Header + "pruned " + deleted + " analytics rows past retention");
+            await MeasureStoredBytesAsync(token).ConfigureAwait(false);
             return deleted;
         }
 
@@ -365,6 +386,23 @@ namespace Switchboard.Core.Analytics
             }
         }
 
+        private async Task MeasureStoredBytesAsync(CancellationToken token)
+        {
+            try
+            {
+                long? bytes = await _Driver.ReadAnalyticsStoredBytesAsync(token).ConfigureAwait(false);
+                Interlocked.Exchange(ref _StoredBytes, bytes ?? -1);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception e)
+            {
+                _Logging?.Debug(_Header + "stored bytes not measured: " + e.GetType().Name + ": " + e.Message);
+            }
+        }
+
         private async Task<AnalyticsRollupSet> ReadBasisAsync(int tier, DateTime start, CancellationToken token)
         {
             if (_Open.TryGetValue(tier, out AnalyticsStoredBucket? open) && open.BucketStartUtc == start) return open.Rollups.Clone();
@@ -403,8 +441,9 @@ namespace Switchboard.Core.Analytics
                     DateTime now = DateTime.UtcNow;
                     if (now >= nextFlush)
                     {
-                        await FlushAsync(token).ConfigureAwait(false);
+                        bool flushed = await FlushAsync(token).ConfigureAwait(false);
                         nextFlush = NextFlush(DateTime.UtcNow);
+                        if (flushed && Interlocked.Exchange(ref _StoredBytesMeasured, 1) == 0) await MeasureStoredBytesAsync(token).ConfigureAwait(false);
                     }
                     if (now >= nextPrune)
                     {
