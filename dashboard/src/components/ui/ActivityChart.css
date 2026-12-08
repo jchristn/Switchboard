@@ -129,7 +129,8 @@
 }
 
 .sb-chart__bar-group:hover rect[fill='var(--color-success)'],
-.sb-chart__bar-group:hover rect[fill='var(--color-danger)'] {
+.sb-chart__bar-group:hover rect[fill='var(--color-danger)'],
+.sb-chart__bar-group:hover .sb-chart__segment {
   opacity: 0.85;
 }
 

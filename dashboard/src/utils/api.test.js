@@ -34,6 +34,8 @@ describe('ApiClient', () => {
     ['enumerateListeners', '/listeners'],
     ['enumerateTcpEndpoints', '/tcp-endpoints'],
     ['enumerateTcpEndpointStatus', '/tcp-endpoints/status'],
+    ['enumerateTcpSessions', '/tcp-sessions'],
+    ['enumerateActiveTcpSessions', '/tcp-sessions/active'],
   ])('%s calls GET %s with maxResults and skip', async (method, path) => {
     global.fetch.mockResolvedValue({ ok: true, status: 200, text: async () => ENVELOPE });
     const c = new ApiClient('http://x:8000', 'tok');
@@ -118,6 +120,87 @@ describe('ApiClient', () => {
     await expect(c.enumerateOrigins()).rejects.toMatchObject({ status: 403 });
     expect(spy).toHaveBeenCalledTimes(1);
     window.removeEventListener('auth:passwordChangeRequired', spy);
+  });
+});
+
+describe('ApiClient TCP sessions', () => {
+  beforeEach(() => {
+    global.fetch = vi.fn();
+  });
+
+  const reply = (body) => global.fetch.mockResolvedValue({ ok: true, status: 200, text: async () => body });
+  const url = (i = 0) => new URL(global.fetch.mock.calls[i][0]);
+
+  it('sends the TCP session filters, joining lists with commas and leaving out empty values', async () => {
+    reply('{"Success":true,"Objects":[{"Id":7,"ConnectionGUID":"c1","SniHostname":"db.example.com","BytesFromClient":5}],"TotalRecords":1}');
+    const r = await new ApiClient('http://x:8000', 'tok').enumerateTcpSessions({
+      page: 1,
+      pageSize: 50,
+      search: 'db',
+      filters: {
+        listener: 'resp',
+        tcpEndpoint: 'redis',
+        origin: '',
+        clientIp: '192.0.2.10',
+        closeReason: ['ClientRst', 'IdleTimeout'],
+        outcome: [],
+        minDurationMs: 0,
+        minBytes: 1024,
+      },
+    });
+    const q = Object.fromEntries(url().searchParams);
+    expect(url().pathname).toBe('/_sb/v1.0/tcp-sessions');
+    expect(q).toEqual({
+      maxResults: '50',
+      skip: '0',
+      search: 'db',
+      listener: 'resp',
+      tcpEndpoint: 'redis',
+      clientIp: '192.0.2.10',
+      closeReason: 'ClientRst,IdleTimeout',
+      minDurationMs: '0',
+      minBytes: '1024',
+    });
+    expect(r.objects).toEqual([{ id: 7, connectionGuid: 'c1', sniHostname: 'db.example.com', bytesFromClient: 5 }]);
+  });
+
+  it('reads one session by GUID or numeric id', async () => {
+    reply('{"Id":7,"ConnectionGUID":"c1","DnsMs":0.4}');
+    const r = await new ApiClient('http://x:8000', 'tok').getTcpSessionDetail('c1');
+    expect(url().pathname).toBe('/_sb/v1.0/tcp-sessions/c1');
+    expect(r).toEqual({ id: 7, connectionGuid: 'c1', dnsMs: 0.4 });
+    await new ApiClient('http://x:8000', 'tok').getTcpSessionDetail(7);
+    expect(url(1).pathname).toBe('/_sb/v1.0/tcp-sessions/7');
+  });
+
+  it('cleans up with POST /tcp-sessions/cleanup?days=N', async () => {
+    reply('{"deletedRecords":150}');
+    const r = await new ApiClient('http://x:8000', 'tok').runTcpSessionCleanup(30);
+    expect(global.fetch.mock.calls[0][1].method).toBe('POST');
+    expect(url().pathname).toBe('/_sb/v1.0/tcp-sessions/cleanup');
+    expect(url().searchParams.get('days')).toBe('30');
+    expect(r).toEqual({ deletedRecords: 150 });
+  });
+
+  it('reads the stats and the time series', async () => {
+    reply('{"totalSessions":10000,"failedSessions":50,"successRate":99.5,"activeSessions":412}');
+    const c = new ApiClient('http://x:8000', 'tok');
+    expect(await c.getTcpSessionStats()).toEqual({ totalSessions: 10000, failedSessions: 50, successRate: 99.5, activeSessions: 412 });
+    expect(url().pathname).toBe('/_sb/v1.0/tcp-sessions/stats');
+    reply('{"startUtc":"a","endUtc":"b","intervalMinutes":60,"buckets":[{"bucketStartUtc":"a","total":3,"clean":2,"dialFailure":1}]}');
+    const ts = await c.getTcpSessionTimeseries({ start: '2026-12-06T11:00:00Z', end: '2026-12-07T11:00:00Z', intervalMinutes: 60 });
+    expect(url(1).pathname).toBe('/_sb/v1.0/tcp-sessions/timeseries');
+    expect(Object.fromEntries(url(1).searchParams)).toEqual({ start: '2026-12-06T11:00:00Z', end: '2026-12-07T11:00:00Z', intervalMinutes: '60' });
+    expect(ts.buckets[0]).toEqual({ bucketStartUtc: 'a', total: 3, clean: 2, dialFailure: 1 });
+  });
+
+  it('pages the live sessions with the identity filters', async () => {
+    reply('{"Success":true,"Objects":[{"ConnectionGUID":"c2","AgeMs":75012.3,"Draining":true}],"TotalRecords":1}');
+    const r = await new ApiClient('http://x:8000', 'tok').enumerateActiveTcpSessions({ filters: { listener: 'resp', origin: 'redis-1' } });
+    expect(url().pathname).toBe('/_sb/v1.0/tcp-sessions/active');
+    expect(url().searchParams.get('listener')).toBe('resp');
+    expect(url().searchParams.get('origin')).toBe('redis-1');
+    expect(r.objects).toEqual([{ connectionGuid: 'c2', ageMs: 75012.3, draining: true }]);
   });
 });
 

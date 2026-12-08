@@ -1,0 +1,30 @@
+/* TCP sessions reuse the Request History layout (HistoryView.css); these rules cover what it lacks. */
+
+/* Multi-select filters (outcome, close reason) show several rows instead of one control line. */
+.sb-input.tcp-sessions-multi {
+  height: auto;
+  padding-block: var(--spacing-1);
+}
+
+.tcp-sessions-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3);
+}
+
+.tcp-sessions-section__title {
+  margin: 0;
+  font-size: var(--font-size-base);
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.tcp-sessions-cleanup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3);
+}
+
+.tcp-sessions-cleanup p {
+  margin: 0;
+}

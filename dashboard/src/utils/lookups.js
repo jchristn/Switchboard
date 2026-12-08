@@ -83,6 +83,17 @@ export function tcpOriginLookup(apiClient) {
   };
 }
 
+/** TCP endpoint picker plumbing; the value is the TCP endpoint identifier. The TCP endpoint routes are admin-only. */
+export function tcpEndpointLookup(apiClient) {
+  return {
+    fetchPage: (query) => apiClient.enumerateTcpEndpoints(query),
+    resolve: (identifier) =>
+      memo(apiClient, 'tcpEndpoint', identifier, () => findByIdentifier((q) => apiClient.enumerateTcpEndpoints(q), identifier)),
+    getValue: (o) => o.identifier,
+    getLabel: labelWithName,
+  };
+}
+
 /** User picker plumbing; the value is the user GUID. */
 export function userLookup(apiClient) {
   return {
