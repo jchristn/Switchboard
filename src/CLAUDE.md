@@ -601,12 +601,13 @@ waits on the database:
 
 Cleanup: every history cleanup first runs 60 to 90 seconds after startup (`HistoryCleanupSchedule.FirstDelay`,
 jittered and capped by the interval), then every `RequestHistory.CleanupIntervalSeconds` (management history:
-hourly). Retention deletes and the `cleanup` routes delete in statements of at most
-`Constants.HistoryDeleteChunkSize` (5,000) rows, each its own short transaction with a 25 ms pause, so the writers
-sharing the SQLite connection keep writing (`DeleteRequestHistoryOlderThanAsync`,
-`DeleteTcpSessionsOlderThanAsync`, and `DeleteManagementHistoryOlderThanAsync` take a `chunkSize`).
-`RequestHistory.MaxRecords` is enforced by `IRequestHistoryMethods.DeleteOldestBeyondAsync(keep)`
-(`IDatabaseDriver.DeleteRequestHistoryBeyondAsync(keep, chunkSize)`): one indexed read finds the oldest record to
+hourly). Retention deletes and the `cleanup` routes delete in short statements paced by one shared
+`HistoryCleanupPacer` (`Database/`): each statement is sized to take about 75 ms (50 to 5,000 rows, adapting to the
+measured rate), the pacer waits at least twice the statement's time before the next, and starts none while any
+history writer queue (`QueueFill`) is over 25% full (after 10 s it runs one 50-row chunk anyway). The three
+cleanups share the daemon's pacer, so they take turns and the writers sharing the SQLite connection keep writing
+(the driver delete methods take the pacer). `RequestHistory.MaxRecords` is enforced by
+`IRequestHistoryMethods.DeleteOldestBeyondAsync(keep, pacer)`: one indexed read finds the oldest record to
 keep (time, then request ID, on `idx_history_time`) and everything before it is deleted in chunks. On PostgreSQL
 each chunk deletes by `= ANY(ARRAY(...))`. Tests: `V7Unit_History`, `V7Int_History`.
 
