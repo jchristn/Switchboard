@@ -129,11 +129,12 @@ const TILES = {
 const ALL_TIME_HOURS = 2159;
 
 /**
- * The all-time note's request: HTTP requests over everything the coarsest tier keeps (90 days), ending at the
- * next whole hour so the request stays the same between refreshes within an hour.
+ * The all-time note's request: HTTP requests (or TCP connections with `protocols` TCP_PROTOCOLS) over everything
+ * the coarsest tier keeps (90 days), ending at the next whole hour so the request stays the same between refreshes
+ * within an hour.
  */
-function allTimeSeries(params, nowMs = Date.now()) {
-  const protocol = scopedProtocols(params, HTTP_PROTOCOLS);
+function allTimeSeries(params, nowMs = Date.now(), protocols = HTTP_PROTOCOLS) {
+  const protocol = scopedProtocols(params, protocols);
   if (!protocol) return null;
   const toMs = Math.ceil(nowMs / 3600000) * 3600000;
   const window = { ...params, from: new Date(toMs - ALL_TIME_HOURS * 3600000).toISOString(), to: new Date(toMs).toISOString() };
@@ -183,7 +184,8 @@ export const HTTP_TILES = [
 
 /**
  * Per view: `requests(params)` gives the requests by id, `tiles` the tiles in order. A tile is a key of TILES or
- * an inline { key, request(s), read }.
+ * an inline { key, request(s), optional, read }; `optional` names requests whose answers `read` gets when they
+ * arrived but that never blank the tile.
  */
 export const VIEW_KPIS = {
   traffic: {
@@ -276,7 +278,7 @@ export const VIEW_KPIS = {
       {
         key: 'avgConcurrent',
         request: 'concurrency',
-        read: (r, x) => ({ value: x.f.count(totals(r.concurrency)?.averageConcurrent) }),
+        read: (r, x) => ({ value: x.f.decimal(totals(r.concurrency)?.averageConcurrent) }),
       },
       { key: 'opened', request: 'churn', read: (r, x) => ({ value: x.f.count(gaugeTotal((r.churn?.series ?? []).find((s) => s.gauge === 'ConnectionsOpened'))) }) },
       { key: 'closed', request: 'churn', read: (r, x) => ({ value: x.f.count(gaugeTotal((r.churn?.series ?? []).find((s) => s.gauge === 'ConnectionsClosed'))) }) },
@@ -289,8 +291,9 @@ export const VIEW_KPIS = {
         tcp: scopedSeries(params, TCP_PROTOCOLS),
         outcomes: protocol ? breakdown(params, { groupBy: 'outcome', protocol, top: 10 }) : null,
         live: live(),
-        dial: latency(params, 'tcpOriginConnect', ['avg']),
+        dial: protocol ? latency(params, 'tcpOriginConnect', ['avg'], TCP_PROTOCOLS) : null,
         duration: latency(params, 'total', ['avg'], TCP_PROTOCOLS),
+        allTime: allTimeSeries(params, Date.now(), TCP_PROTOCOLS),
       };
     },
     tiles: [
@@ -299,7 +302,16 @@ export const VIEW_KPIS = {
         request: 'live',
         read: (r, x) => ({ value: x.f.exact(sum(liveListeners(r.live, 'Tcp').map((entry) => entry.openConnections))), note: x.t('analytics.kpiNotes.live') }),
       },
-      { key: 'tcpAccepted', request: 'tcp', read: (r, x) => ({ value: x.f.count(totals(r.tcp)?.count), note: x.peak(r.tcp) }) },
+      {
+        key: 'tcpAccepted',
+        request: 'tcp',
+        optional: ['allTime'],
+        // The all-time note, as on the HTTP requests tile (AN-67): connections over everything analytics keeps.
+        read: (r, x) => ({
+          value: x.f.count(totals(r.tcp)?.count),
+          note: r.allTime?.totals ? x.t('analytics.kpiNotes.allTime', { value: x.f.count(r.allTime.totals.count) }) : x.peak(r.tcp),
+        }),
+      },
       {
         key: 'tcpConnectSuccess',
         request: 'outcomes',

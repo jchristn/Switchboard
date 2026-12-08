@@ -24,6 +24,9 @@ export function useAnalyticsFormat() {
     return {
       count,
       exact: (value) => (missing(value) ? MISSING_VALUE : fmt.number(Math.round(value))),
+      // A small level such as an average of open connections: two decimals below 10, one below 100.
+      decimal: (value) =>
+        missing(value) ? MISSING_VALUE : fmt.number(value, { maximumFractionDigits: Math.abs(value) < 10 ? 2 : Math.abs(value) < 100 ? 1 : 0 }),
       rate: (value) =>
         missing(value) ? MISSING_VALUE : t('analytics.units.perSecond', { value: fmt.number(value, { maximumFractionDigits: value < 10 ? 2 : 1 }) }),
       bytes: (value) => (missing(value) ? MISSING_VALUE : fmt.bytes(Math.max(0, value))),

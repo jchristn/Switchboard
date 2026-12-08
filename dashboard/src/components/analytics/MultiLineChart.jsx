@@ -9,7 +9,8 @@ import { ChartCanvas, isReading, linePath, niceTicks } from './chartKit';
 
 /**
  * @param {number[]} times Bucket start times in milliseconds.
- * @param {{key:string,label:string,color:string,dash?:string,values:(number|null)[]}[]} series
+ * @param {{key:string,label:string,color:string,dash?:string,width?:number,values:(number|null)[]}[]} series
+ *   `width` (default 2) draws one line heavier, such as the percentile the toolbar selects.
  * @param {{value:number,label:string}} [reference]
  * @param {number} [openIndex] The bucket still filling, shaded.
  */
@@ -76,7 +77,7 @@ export default function MultiLineChart({
                     d={linePath(item.values, cx, y)}
                     fill="none"
                     stroke={item.color}
-                    strokeWidth={2}
+                    strokeWidth={item.width ?? 2}
                     strokeDasharray={item.dash || 'none'}
                     strokeLinejoin="round"
                     strokeLinecap="round"

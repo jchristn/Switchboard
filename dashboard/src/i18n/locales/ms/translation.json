@@ -3551,7 +3551,7 @@
       },
       "tcpAccepted": {
         "label": "Sambungan diterima",
-        "tip": "Sambungan pada pendengar TCP yang berakhir dalam tetingkap. Nota ialah kadar tersibuk."
+        "tip": "Sambungan pada pendengar TCP yang berakhir dalam tetingkap. Nota ialah jumlah bagi semua yang disimpan oleh analitik (90 hari)."
       },
       "tcpConnectSuccess": {
         "label": "Kejayaan sambungan",
@@ -3888,6 +3888,99 @@
         "protocolTip": "Satu jalur bagi setiap protokol klien.",
         "totalSummary": "{{value}} keseluruhannya",
         "peakSummary": "puncak {{value}}"
+      }
+    },
+    "conn": {
+      "bucket": "Selang",
+      "other": "(lain-lain)",
+      "shareOf": "Bahagian {{name}}",
+      "notTcp": "Penapis protokol hanya menamakan protokol HTTP, jadi carta TCP tidak berkenaan. Tambah TCP atau TCP dengan PROXY v2, atau kosongkan penapis protokol.",
+      "split": "Pisahkan mengikut",
+      "splitTip": "Lukis satu garisan bagi setiap pendengar, protokol, endpoint, endpoint TCP atau pelayan asal dan bukannya satu untuk semua.",
+      "splits": {
+        "none": "Semua bersama",
+        "listener": "Pendengar",
+        "protocol": "Protokol",
+        "endpoint": "Endpoint",
+        "tcpEndpoint": "Endpoint TCP",
+        "origin": "Pelayan asal"
+      },
+      "notNarrowed": "Tidak dipersempit oleh {{filters}}: tolok ini hanya direkodkan mengikut pendengar dan protokol.",
+      "outcomes": {
+        "title": "Aktiviti sambungan mengikut hasil",
+        "help": "Sambungan TCP yang berakhir dalam setiap selang, mengikut cara ia berakhir: penutupan bersih, kegagalan dail, tetapan semula atau tamat masa, ditolak, atau disalir.",
+        "helpReason": "Bahagian setiap sebab penutupan daripada sambungan TCP yang berakhir dalam setiap selang, supaya kenaikan tetapan semula atau tamat masa melahu jelas berbanding penutupan bersih.",
+        "modeLabel": "Tunjukkan sambungan mengikut",
+        "modeOutcome": "Hasil",
+        "modeOutcomeTip": "Bar bertindan: sambungan yang berakhir bagi setiap selang, mengikut kumpulan hasil.",
+        "modeReason": "Sebab penutupan (100%)",
+        "modeReasonTip": "Kawasan bertindan: setiap sebab penutupan sebagai bahagian sambungan yang berakhir dalam selang.",
+        "summary": "{{total}} sambungan berakhir: {{parts}}.",
+        "linksLabel": "Buka dalam Sesi TCP:",
+        "linkLabel": "{{name}} ({{count}})",
+        "linkTip": "Buka sesi TCP yang berakhir dengan cara ini dalam tetingkap, dengan penapis yang sama."
+      },
+      "throughput": {
+        "title": "Truput dalam kedua-dua arah",
+        "help": "Bait sesaat yang disampaikan daripada klien ke pelayan asal dan daripada pelayan asal kembali ke klien, supaya beban kerja yang tidak seimbang jelas kelihatan.",
+        "clientToOrigin": "Klien ke pelayan asal",
+        "originToClient": "Pelayan asal ke klien",
+        "summary": "Klien ke pelayan asal {{in}}, pelayan asal ke klien {{out}} dalam tetingkap."
+      },
+      "dial": {
+        "title": "Kependaman dail",
+        "help": "Masa dari penerimaan sambungan TCP hingga pelayan asal disambungkan, termasuk pengepala PROXY v2 apabila dihantar.",
+        "phases": "Fasa DNS, sambungan dan pengepala PROXY bagi setiap sambungan terdapat dalam Sesi TCP.",
+        "modeLabel": "Tunjukkan kependaman dail sebagai",
+        "modePercentiles": "Persentil",
+        "modePercentilesTip": "P50, P95, P99, P99.9 dan purata dari semasa ke semasa; persentil bar alat dilukis lebih tebal.",
+        "modeOrigin": "{{pct}} mengikut pelayan asal",
+        "modeOriginTip": "Persentil bar alat ({{pct}}) bagi setiap pelayan asal dari semasa ke semasa.",
+        "summary": "{{pct}} {{value}} bagi {{count}} sambungan."
+      },
+      "concurrency": {
+        "title": "Sambungan serentak",
+        "titleTcp": "Sambungan TCP serentak",
+        "help": "Bilangan sambungan terbuka tertinggi pada satu ketika dalam setiap selang, dikira semasa sambung dan putus, serta purata terbuka (saat sambungan dibahagi dengan panjang selang).",
+        "peak": "Puncak",
+        "peakTip": "Bilangan terbuka tertinggi pada satu ketika dalam setiap selang.",
+        "average": "Purata",
+        "averageTip": "Saat sambungan dibahagi dengan panjang selang.",
+        "measureLabel": "Ukuran",
+        "summary": "Puncak {{peak}}, purata {{average}} terbuka sepanjang tetingkap.",
+        "lowerBound": "Puncak dikira bagi setiap endpoint, jadi merentas beberapa endpoint ia ialah puncak endpoint paling sibuk, iaitu had bawah bagi jumlah. Tapis atau pisahkan mengikut endpoint untuk puncak yang tepat."
+      },
+      "live": {
+        "title": "Sambungan langsung bagi setiap pendengar",
+        "help": "Sambungan klien yang terbuka sekarang pada setiap pendengar (HTTP keep-alive, terowong WebSocket, geganti TCP), dengan kiraan tertinggi dalam sejam lepas dan had pendengar.",
+        "colListener": "Pendengar",
+        "colType": "Jenis",
+        "colProtocols": "Terbuka mengikut protokol",
+        "colOpen": "Terbuka sekarang",
+        "colPeak": "Puncak sejam lepas",
+        "colLimit": "Had",
+        "colUse": "Penggunaan had",
+        "unlimited": "Tiada had",
+        "legendOpen": "Terbuka sekarang",
+        "legendPeak": "Puncak sejam lepas",
+        "legendLimit": "MaxConnections",
+        "summary": "Pendengar: {{listeners}}. Terbuka sekarang: {{open}} ({{time}}). Jumlah puncak setiap pendengar dalam sejam lepas: {{peak}}.",
+        "empty": "Tiada pendengar yang sepadan dengan penapis.",
+        "otherInstanceFilter": "Kiraan langsung datang daripada instans yang menjawab ({{id}}), yang ditinggalkan oleh penapis instans.",
+        "otherInstances": "Instans ini sahaja. Instans lain yang melapor: {{instances}}, dengan {{open}} sambungan terbuka pada sampel terakhir mereka.",
+        "barTip": "{{id}}: {{open}} terbuka sekarang, puncak {{peak}} dalam sejam lepas, had {{limit}}.",
+        "openTip": "Buka sejarah pendengar {{id}} untuk tetingkap.",
+        "unbound": "Tidak terikat",
+        "values": "{{open}} terbuka, puncak {{peak}}",
+        "ofLimit": "daripada {{limit}}"
+      },
+      "churn": {
+        "title": "Sambungan dibuka dan ditutup",
+        "help": "Sambungan klien yang dibuka dan ditutup bagi setiap selang, dan bilangan tertinggi terbuka serentak. Penutupan hanya dikira pada pendengar TCP; bagi pendengar HTTP, puncak ialah aras sampel tertinggi.",
+        "opened": "Dibuka",
+        "closed": "Ditutup",
+        "peak": "Puncak terbuka",
+        "summary": "{{opened}} dibuka dan {{closed}} ditutup; paling banyak {{peak}} terbuka serentak."
       }
     }
   },

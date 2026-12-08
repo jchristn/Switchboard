@@ -3551,7 +3551,7 @@
       },
       "tcpAccepted": {
         "label": "已接受嘅連線",
-        "tip": "視窗內結束嘅 TCP 監聽器連線。備註係最繁忙時嘅速率。"
+        "tip": "視窗內結束嘅 TCP 監聽器連線。註記係分析數據保留嘅全部範圍（90 日）入面嘅總數。"
       },
       "tcpConnectSuccess": {
         "label": "連線成功率",
@@ -3888,6 +3888,99 @@
         "protocolTip": "每個用戶端協定一條色帶。",
         "totalSummary": "總共 {{value}}",
         "peakSummary": "峰值 {{value}}"
+      }
+    },
+    "conn": {
+      "bucket": "時段",
+      "other": "(其他)",
+      "shareOf": "{{name}} 佔比",
+      "notTcp": "協定篩選器只包含 HTTP 協定,所以 TCP 圖表唔適用。請加入 TCP 或帶 PROXY v2 嘅 TCP,或者清除協定篩選器。",
+      "split": "拆分方式",
+      "splitTip": "按監聽器、協定、端點、TCP 端點或來源伺服器分別畫一條線,而唔係全部合埋一條。",
+      "splits": {
+        "none": "全部合埋",
+        "listener": "監聽器",
+        "protocol": "協定",
+        "endpoint": "端點",
+        "tcpEndpoint": "TCP 端點",
+        "origin": "來源伺服器"
+      },
+      "notNarrowed": "冇按 {{filters}} 收窄範圍:呢啲指標只按監聽器同協定記錄。",
+      "outcomes": {
+        "title": "按結果劃分嘅連線活動",
+        "help": "每個時段內結束嘅 TCP 連線,按結束方式劃分:正常關閉、建立連線失敗、重設或逾時、已拒絕、已排清。",
+        "helpReason": "每種關閉原因喺各時段內結束嘅 TCP 連線入面所佔嘅比例,方便喺正常關閉當中發現重設或閒置逾時上升。",
+        "modeLabel": "連線顯示方式",
+        "modeOutcome": "結果",
+        "modeOutcomeTip": "堆疊直條圖:每個時段內結束嘅連線,按結果分組。",
+        "modeReason": "關閉原因(100%)",
+        "modeReasonTip": "堆疊面積圖:每種關閉原因佔該時段內結束連線嘅比例。",
+        "summary": "共有 {{total}} 個連線結束:{{parts}}。",
+        "linksLabel": "喺 TCP 工作階段開啟:",
+        "linkLabel": "{{name}}({{count}})",
+        "linkTip": "用相同嘅篩選器,開啟視窗內以呢種方式結束嘅 TCP 工作階段。"
+      },
+      "throughput": {
+        "title": "雙向吞吐量",
+        "help": "每秒由用戶端轉發去來源伺服器,以及由來源伺服器傳返用戶端嘅位元組數,方便發現流量失衡嘅工作負載。",
+        "clientToOrigin": "用戶端到來源伺服器",
+        "originToClient": "來源伺服器到用戶端",
+        "summary": "視窗內用戶端到來源伺服器 {{in}},來源伺服器到用戶端 {{out}}。"
+      },
+      "dial": {
+        "title": "撥號延遲",
+        "help": "由接受 TCP 連線到連上來源伺服器嘅時間,有傳送 PROXY v2 標頭嗰陣會包括該標頭。",
+        "phases": "每個連線嘅 DNS、連線同 PROXY 標頭階段喺 TCP 工作階段入面睇。",
+        "modeLabel": "撥號延遲顯示為",
+        "modePercentiles": "百分位數",
+        "modePercentilesTip": "P50、P95、P99、P99.9 同隨時間變化嘅平均值;工具列揀咗嘅百分位數用較粗嘅線畫。",
+        "modeOrigin": "按來源伺服器嘅 {{pct}}",
+        "modeOriginTip": "工具列揀咗嘅百分位數({{pct}})按來源伺服器隨時間嘅變化。",
+        "summary": "{{count}} 個連線嘅 {{pct}} 係 {{value}}。"
+      },
+      "concurrency": {
+        "title": "並行連線",
+        "titleTcp": "並行 TCP 連線",
+        "help": "每個時段內同一時間開住嘅最多連線數(按連線同斷線計數),以及平均開住數(連線秒數除以時段長度)。",
+        "peak": "峰值",
+        "peakTip": "每個時段內同一時間開住嘅最多連線數。",
+        "average": "平均值",
+        "averageTip": "連線秒數除以時段長度。",
+        "measureLabel": "指標",
+        "summary": "視窗內峰值 {{peak}},平均開住 {{average}}。",
+        "lowerBound": "峰值按端點計數,所以跨多個端點嗰陣顯示嘅係最繁忙端點嘅峰值,係總數嘅下限。按端點篩選或拆分就可以得到準確峰值。"
+      },
+      "live": {
+        "title": "各監聽器嘅即時連線",
+        "help": "每個監聽器而家開住嘅用戶端連線(HTTP keep-alive、WebSocket 通道、TCP 轉發),以及最近一個鐘嘅最高數量同監聽器嘅上限。",
+        "colListener": "監聽器",
+        "colType": "類型",
+        "colProtocols": "按協定開住",
+        "colOpen": "而家開住",
+        "colPeak": "最近一個鐘嘅峰值",
+        "colLimit": "上限",
+        "colUse": "上限使用率",
+        "unlimited": "冇上限",
+        "legendOpen": "而家開住",
+        "legendPeak": "最近一個鐘嘅峰值",
+        "legendLimit": "MaxConnections",
+        "summary": "監聽器:{{listeners}}。而家開住:{{open}}({{time}})。各監聽器最近一個鐘峰值之和:{{peak}}。",
+        "empty": "冇符合篩選條件嘅監聽器。",
+        "otherInstanceFilter": "即時計數來自負責回應嘅實例({{id}}),而實例篩選器將佢排除咗。",
+        "otherInstances": "只限呢個實例。其他有上報嘅實例:{{instances}},最近一次取樣時共有 {{open}} 個連線開住。",
+        "barTip": "{{id}}:而家開住 {{open}} 個,最近一個鐘峰值 {{peak}},上限 {{limit}}。",
+        "openTip": "開啟監聽器 {{id}} 喺呢個視窗內嘅歷史記錄。",
+        "unbound": "未綁定",
+        "values": "開住 {{open}},峰值 {{peak}}",
+        "ofLimit": "/ {{limit}}"
+      },
+      "churn": {
+        "title": "已開啟同已關閉嘅連線",
+        "help": "每個時段內開啟同關閉嘅用戶端連線,以及同時開住嘅最高數量。只會統計 TCP 監聽器上嘅關閉;HTTP 監聽器嘅峰值係取樣到嘅最高水平。",
+        "opened": "已開啟",
+        "closed": "已關閉",
+        "peak": "開住峰值",
+        "summary": "開啟咗 {{opened}} 個,關閉咗 {{closed}} 個;同時開住最多 {{peak}} 個。"
       }
     }
   },

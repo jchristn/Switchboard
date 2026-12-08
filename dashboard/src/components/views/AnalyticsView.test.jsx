@@ -126,6 +126,7 @@ describe('Analytics views', () => {
     expect(row.querySelectorAll('[data-kpi]')).toHaveLength(tiles.length);
     await waitFor(() => expect(within(row).getAllByText((text) => text !== MISSING_VALUE && /\d/.test(text)).length).toBeGreaterThan(0));
     expect(within(row).queryByText(t('analytics.kpiNotes.failed'))).toBeNull();
+    // A view whose panels have landed shows them instead of the placeholder.
     if (VIEW_PANELS[view]) expect(screen.queryByText(t('analytics.placeholder.title'))).toBeNull();
     else expect(screen.getByText(t('analytics.placeholder.title'))).toBeInTheDocument();
   });

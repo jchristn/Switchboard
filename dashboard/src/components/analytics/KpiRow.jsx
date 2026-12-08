@@ -15,7 +15,7 @@ export function useAnalyticsRequests(requests) {
   return useAnalyticsData(async (client) => {
     const entries = Object.entries(requests);
     const settled = await Promise.allSettled(
-      entries.map(([, request]) => (request ? client[request[0]](request[1]) : Promise.resolve(null)))
+      entries.map(([, request]) => (request ? Promise.resolve().then(() => client[request[0]](request[1])) : Promise.resolve(null)))
     );
     const out = {};
     entries.forEach(([id, request], index) => {

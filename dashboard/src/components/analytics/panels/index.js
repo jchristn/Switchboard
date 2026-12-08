@@ -7,6 +7,8 @@ import ProtocolsPanels from './ProtocolsPanels';
 import LatencyPanels from './LatencyPanels';
 import ErrorsPanels from './ErrorsPanels';
 import ThroughputPanels from './ThroughputPanels';
+import ConnectionsPanels from './ConnectionsPanels';
+import TcpPanels from './TcpPanels';
 import './panels.css';
 
 export const VIEW_PANELS = {
@@ -15,4 +17,6 @@ export const VIEW_PANELS = {
   latency: LatencyPanels,
   errors: ErrorsPanels,
   throughput: ThroughputPanels,
+  connections: ConnectionsPanels,
+  tcp: TcpPanels,
 };

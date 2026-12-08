@@ -431,7 +431,7 @@ export const SETUP_FILTERS = {
   originDns: ['instance', 'origin'],
   originConnect: ['instance', 'origin'],
   originTls: ['instance', 'origin'],
-  tcpOriginConnect: ['instance', 'tcpEndpoint', 'origin'],
+  tcpOriginConnect: ['instance', 'listener', 'protocol', 'tcpEndpoint', 'origin'],
 };
 
 /** A latency series query; a setup kind keeps only the filters on its dimensions (others are 400). */
@@ -468,17 +468,20 @@ export function statusFilterFor(statusClass) {
 /**
  * Where a click on a bucket or a bar goes: the history tab for the records it counts, with the matching
  * filters and window, or null when that history does not exist (yet). `selection` narrows the toolbar's
- * params: { fromMs, toMs, listener, endpoint, tcpEndpoint, origin, statusClass, protocol, status }. `status` is
- * Request History's status filter text (statusFilter.js grammar: `404`, `4xx,5xx`, `!404`) and wins over the
- * status class. `available` lists the history tabs that have a panel.
+ * params: { fromMs, toMs, listener, endpoint, tcpEndpoint, origin, statusClass, protocol, status, outcome,
+ * closeReason }. `status` is Request History's status filter text (statusFilter.js grammar: `404`, `4xx,5xx`,
+ * `!404`) and wins over the status class. `available` lists the history tabs that have a panel.
  *
  * HTTP records open Request History (`listener`, `endpoint`, `origin`, `status`, `from`, `to`), TCP records
- * open the TCP Sessions tab (`listener`, `tcpEndpoint`, `origin`, `from`, `to`) once it is registered.
+ * open the TCP Sessions tab (`listener`, `tcpEndpoint`, `origin`, `outcome`, `closeReason`, `from`, `to`) once
+ * it is registered. A selection with an `outcome` or `closeReason` is TCP.
  */
 export function historyLink(params, selection = {}, available = ['requests']) {
   const merged = { ...params, ...Object.fromEntries(Object.entries(selection).filter(([, value]) => value !== undefined)) };
   const protocols = list(merged.protocol);
-  const tcp = Boolean(merged.tcpEndpoint) || (protocols.length > 0 && protocols.every((value) => TCP_PROTOCOLS.includes(value)));
+  const tcp =
+    Boolean(merged.tcpEndpoint || merged.outcome || merged.closeReason) ||
+    (protocols.length > 0 && protocols.every((value) => TCP_PROTOCOLS.includes(value)));
   const tab = tcp ? 'tcp-sessions' : 'requests';
   if (!available.includes(tab)) return null;
   const query = new URLSearchParams();
@@ -494,7 +497,12 @@ export function historyLink(params, selection = {}, available = ['requests']) {
     const value = list(merged[key]);
     if (value.length === 1) query.set(key, value[0]);
   }
-  if (!tcp) {
+  if (tcp) {
+    const outcome = enumList(merged.outcome, TCP_OUTCOMES);
+    const closeReason = enumList(merged.closeReason, TCP_CLOSE_REASONS);
+    if (outcome) query.set('outcome', outcome);
+    if (closeReason) query.set('closeReason', closeReason);
+  } else {
     const status = selection.status || statusFilterFor(merged.statusClass);
     if (status) query.set('status', status);
   }

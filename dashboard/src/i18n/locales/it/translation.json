@@ -3551,7 +3551,7 @@
       },
       "tcpAccepted": {
         "label": "Connessioni accettate",
-        "tip": "Connessioni sui listener TCP terminate nella finestra. La nota indica la frequenza massima."
+        "tip": "Connessioni sui listener TCP terminate nella finestra. La nota indica il totale su tutto ciò che le analisi conservano (90 giorni)."
       },
       "tcpConnectSuccess": {
         "label": "Connessioni riuscite",
@@ -3888,6 +3888,99 @@
         "protocolTip": "Una fascia per protocollo client.",
         "totalSummary": "{{value}} in totale",
         "peakSummary": "picco {{value}}"
+      }
+    },
+    "conn": {
+      "bucket": "Intervallo",
+      "other": "(altri)",
+      "shareOf": "Quota di {{name}}",
+      "notTcp": "Il filtro del protocollo include solo protocolli HTTP, quindi i grafici TCP non si applicano. Aggiungi TCP o TCP con PROXY v2, oppure cancella il filtro del protocollo.",
+      "split": "Dividi per",
+      "splitTip": "Disegna una linea per listener, protocollo, endpoint, endpoint TCP o origine invece di una sola per tutti.",
+      "splits": {
+        "none": "Tutti insieme",
+        "listener": "Listener",
+        "protocol": "Protocollo",
+        "endpoint": "Endpoint",
+        "tcpEndpoint": "Endpoint TCP",
+        "origin": "Origine"
+      },
+      "notNarrowed": "Non ristretto da {{filters}}: questi indicatori sono registrati solo per listener e protocollo.",
+      "outcomes": {
+        "title": "Attività delle connessioni per esito",
+        "help": "Connessioni TCP terminate in ciascun intervallo, in base a come sono terminate: chiusura regolare, errore di connessione, reset o timeout, rifiutata o drenata.",
+        "helpReason": "La quota di ciascun motivo di chiusura sulle connessioni TCP terminate in ciascun intervallo, così un aumento di reset o timeout di inattività risalta rispetto alle chiusure regolari.",
+        "modeLabel": "Mostra le connessioni per",
+        "modeOutcome": "Esiti",
+        "modeOutcomeTip": "Barre impilate: connessioni terminate per intervallo, per gruppo di esito.",
+        "modeReason": "Motivi di chiusura (100%)",
+        "modeReasonTip": "Area impilata: ogni motivo di chiusura come quota delle connessioni terminate nell'intervallo.",
+        "summary": "{{total}} connessioni terminate: {{parts}}.",
+        "linksLabel": "Apri in Sessioni TCP:",
+        "linkLabel": "{{name}} ({{count}})",
+        "linkTip": "Apre le sessioni TCP terminate in questo modo nella finestra, con gli stessi filtri."
+      },
+      "throughput": {
+        "title": "Throughput nelle due direzioni",
+        "help": "Byte al secondo inoltrati dai client alle origini e dalle origini ai client, così i carichi sbilanciati risaltano.",
+        "clientToOrigin": "Client verso origine",
+        "originToClient": "Origine verso client",
+        "summary": "Client verso origine {{in}}, origine verso client {{out}} nella finestra."
+      },
+      "dial": {
+        "title": "Latenza di connessione",
+        "help": "Tempo dall'accettazione di una connessione TCP alla connessione con l'origine, incluso l'header PROXY v2 quando viene inviato.",
+        "phases": "Le fasi DNS, connessione e header PROXY di ogni connessione sono in Sessioni TCP.",
+        "modeLabel": "Mostra la latenza di connessione come",
+        "modePercentiles": "Percentili",
+        "modePercentilesTip": "P50, P95, P99, P99.9 e la media nel tempo; il percentile della barra degli strumenti è disegnato più spesso.",
+        "modeOrigin": "{{pct}} per origine",
+        "modeOriginTip": "Il percentile della barra degli strumenti ({{pct}}) per origine nel tempo.",
+        "summary": "{{pct}} {{value}} su {{count}} connessioni."
+      },
+      "concurrency": {
+        "title": "Connessioni simultanee",
+        "titleTcp": "Connessioni TCP simultanee",
+        "help": "Il massimo di connessioni aperte in un istante in ciascun intervallo, contato a connessione e disconnessione, e la media aperta (secondi di connessione divisi per la durata dell'intervallo).",
+        "peak": "Picco",
+        "peakTip": "Il massimo di connessioni aperte in un istante in ciascun intervallo.",
+        "average": "Media",
+        "averageTip": "Secondi di connessione divisi per la durata dell'intervallo.",
+        "measureLabel": "Misura",
+        "summary": "Picco {{peak}}, media {{average}} aperte nella finestra.",
+        "lowerBound": "Il picco è contato per endpoint, quindi su più endpoint è il picco dell'endpoint più impegnato, un limite inferiore del totale. Filtra o dividi per endpoint per ottenere picchi esatti."
+      },
+      "live": {
+        "title": "Connessioni attive per listener",
+        "help": "Connessioni client aperte in questo momento su ciascun listener (HTTP keep-alive, tunnel WebSocket, relay TCP), con il valore più alto dell'ultima ora e il limite del listener.",
+        "colListener": "Listener",
+        "colType": "Tipo",
+        "colProtocols": "Aperte per protocollo",
+        "colOpen": "Aperte ora",
+        "colPeak": "Picco nell'ultima ora",
+        "colLimit": "Limite",
+        "colUse": "Uso del limite",
+        "unlimited": "Nessun limite",
+        "legendOpen": "Aperte ora",
+        "legendPeak": "Picco nell'ultima ora",
+        "legendLimit": "MaxConnections",
+        "summary": "Listener: {{listeners}}. Aperte ora: {{open}} ({{time}}). Somma del picco di ogni listener nell'ultima ora: {{peak}}.",
+        "empty": "Nessun listener corrisponde ai filtri.",
+        "otherInstanceFilter": "I conteggi in tempo reale provengono dall'istanza che risponde ({{id}}), che il filtro istanza esclude.",
+        "otherInstances": "Solo questa istanza. Altre istanze che riportano dati: {{instances}}, con {{open}} connessioni aperte all'ultimo campione.",
+        "barTip": "{{id}}: {{open}} aperte ora, picco di {{peak}} nell'ultima ora, limite {{limit}}.",
+        "openTip": "Apri la cronologia del listener {{id}} per la finestra.",
+        "unbound": "Non associato",
+        "values": "{{open}} aperte, picco {{peak}}",
+        "ofLimit": "su {{limit}}"
+      },
+      "churn": {
+        "title": "Connessioni aperte e chiuse",
+        "help": "Connessioni client aperte e chiuse per intervallo, e il massimo aperto contemporaneamente. Le chiusure sono contate solo sui listener TCP; per i listener HTTP il picco è il livello campionato più alto.",
+        "opened": "Aperte",
+        "closed": "Chiuse",
+        "peak": "Picco di aperte",
+        "summary": "{{opened}} aperte e {{closed}} chiuse; al massimo {{peak}} aperte contemporaneamente."
       }
     }
   },

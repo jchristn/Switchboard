@@ -560,6 +560,19 @@ limits); the new count fields are additions, and a client that reads only the li
 - The HTTP views open with one KPI row: HTTP requests (with the total over everything analytics keeps), success
   rate, active HTTP connections, time to first byte and total time at the chosen percentile, HTTP bytes in and
   out, and the average setup time of a new origin connection.
+- **TCP view**: KPI tiles (open connections now, connections accepted in the window with the total over
+  everything analytics keeps as a note, connect success, failures and resets, bytes each way, average dial latency, average
+  session duration), connection activity by outcome as stacked bars with a toggle to each close reason's share
+  (100% area) and links to the sessions of each outcome or reason, throughput client to origin against origin to
+  client, concurrent TCP connections (peak and average), and dial latency (`tcpOriginConnect`) as P50, P95, P99,
+  P99.9, and average, or the selected percentile per origin.
+- **Connections view**: live connections per listener with the hour's peak and `MaxConnections`, concurrent
+  connections over time (peak and average, split by listener, protocol, endpoint, TCP endpoint, or origin), and
+  connections opened and closed with the peak open.
+- Every TCP chart opens TCP Sessions for the clicked bucket with the toolbar's listener, TCP endpoint, and origin.
+  TCP Sessions also reads `outcome` and `closeReason` (comma-separated) from the address.
+- The `tcpOriginConnect` latency kind takes the `listener` and `protocol` filters in the dashboard, as the
+  server already did.
 
 #### Analytics recorder and storage
 

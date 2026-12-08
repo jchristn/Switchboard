@@ -105,7 +105,7 @@ const SETUP_DIMENSIONS = {
   originDns: ['instance', 'origin'],
   originConnect: ['instance', 'origin'],
   originTls: ['instance', 'origin', 'originProtocol'],
-  tcpOriginConnect: ['instance', 'tcpEndpoint', 'origin'],
+  tcpOriginConnect: ['instance', 'listener', 'protocol', 'tcpEndpoint', 'origin'],
 };
 
 const PERCENTILE_FACTOR = { p50: 1, p95: 2.8, p99: 5.2, p999: 11, avg: 1.35, max: 24 };

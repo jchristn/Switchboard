@@ -185,6 +185,21 @@ describe('click-through to history (AN-14)', () => {
     expect(historyLink(params, {}, ['requests', 'tcp-sessions'])).toBe('/dashboard/analytics/tcp-sessions?range=day&listener=redis&tcpEndpoint=redis');
   });
 
+  it('carries a TCP outcome or close reason to TCP Sessions, and drops unknown values', () => {
+    const tabs = ['requests', 'tcp-sessions'];
+    const params = parseAnalyticsParams('range=hour&origin=echo-1');
+    const url = new URL(historyLink(params, { outcome: 'DialFailure', fromMs: NOW - MIN, toMs: NOW }, tabs), 'http://x');
+    expect(url.pathname).toBe('/dashboard/analytics/tcp-sessions');
+    expect(url.searchParams.get('outcome')).toBe('DialFailure');
+    expect(url.searchParams.get('origin')).toBe('echo-1');
+    expect(url.searchParams.get('from')).toBe(new Date(NOW - MIN).toISOString());
+    const reasons = new URL(historyLink(params, { closeReason: 'originrst,Bogus,IdleTimeout' }, tabs), 'http://x');
+    expect(reasons.searchParams.get('closeReason')).toBe('OriginRst,IdleTimeout');
+    expect(reasons.searchParams.has('status')).toBe(false);
+    // An HTTP link never carries TCP-only filters.
+    expect(historyLink(parseAnalyticsParams('range=hour'), {}, tabs)).toBe('/dashboard/analytics/requests?range=hour');
+  });
+
   it('reads the window a link opens history with', () => {
     expect(historyWindow('from=2026-12-07T10:00:00Z&to=2026-12-07T11:00:00Z', NOW)).toEqual({
       fromMs: Date.UTC(2026, 11, 7, 10),
