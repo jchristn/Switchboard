@@ -1,8 +1,3 @@
-dotnet "$BENCH" routing --protocol tcp --configuration "$CONFIGURATION" --label "$LABEL" "$@" || STATUS=$?
-dotnet "$BENCH" load --protocol tcp --configuration "$CONFIGURATION" --label "$LABEL" "$@" || STATUS=$?
-dotnet "$BENCH" connect --protocol tcp --configuration "$CONFIGURATION" --label "$LABEL" "$@" || STATUS=$?
-dotnet "$BENCH" failover --protocol tcp --configuration "$CONFIGURATION" --label "$LABEL" "$@" || STATUS=$?
-dotnet "$BENCH" drain --configuration "$CONFIGURATION" --label "$LABEL" "$@" || STATUS=$?
 #!/usr/bin/env bash
 #
 # Switchboard benchmark standard suite (BENCHMARKING.md, "run-baseline").
@@ -43,6 +38,11 @@ dotnet "$BENCH" load --configuration "$CONFIGURATION" --label "$LABEL" "$@" || S
 dotnet "$BENCH" load --configuration "$CONFIGURATION" --label "$LABEL-keepalive" --keepalive "$@" || STATUS=$?
 dotnet "$BENCH" connect --configuration "$CONFIGURATION" --label "$LABEL" "$@" || STATUS=$?
 dotnet "$BENCH" failover --configuration "$CONFIGURATION" --label "$LABEL-keepalive" --keepalive "$@" || STATUS=$?
+dotnet "$BENCH" routing --protocol tcp --configuration "$CONFIGURATION" --label "$LABEL" "$@" || STATUS=$?
+dotnet "$BENCH" load --protocol tcp --configuration "$CONFIGURATION" --label "$LABEL" "$@" || STATUS=$?
+dotnet "$BENCH" connect --protocol tcp --configuration "$CONFIGURATION" --label "$LABEL" "$@" || STATUS=$?
+dotnet "$BENCH" failover --protocol tcp --configuration "$CONFIGURATION" --label "$LABEL" "$@" || STATUS=$?
+dotnet "$BENCH" drain --configuration "$CONFIGURATION" --label "$LABEL" "$@" || STATUS=$?
 
 echo "run-baseline finished with status $STATUS; reports in benchmarks/results/"
 exit $STATUS
