@@ -106,7 +106,7 @@ export default function ProxyV2Panel() {
       <h3 className="sb-an-group__title" id="an-53-title" title={t('analyticsOps.proxy.groupTip')}>
         {t('analyticsOps.proxy.group')}
       </h3>
-      <div className="sb-an-grid sb-an-grid--two">
+      <div className="sb-an-grid">
         <ProxyV2ConnectionsPanel />
         <ProxyV2BytesPanel />
       </div>

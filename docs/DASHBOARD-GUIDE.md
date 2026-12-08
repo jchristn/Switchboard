@@ -192,8 +192,9 @@ and auto refresh are in the query string, so switching views keeps them and a co
 
 Each chart view starts with a row of KPI tiles, the view's own first. Each chart has its data table and share
 icons at its top right, its own controls (measure, split, mode) under its title, and **Open in history** and
-**Open in Grafana** below it. When part of the window is older than the stored history, one note above the KPI
-row says so for the whole view. Clicking a chart bucket opens the matching history: HTTP charts
+**Open in Grafana** below it. Every chart and table is full width, one per row, so no chart is squeezed beside
+another; ranked bar lists keep their bars to a readable width on wide screens. When part of the window is older
+than the stored history, one note above the KPI row says so for the whole view. Clicking a chart bucket opens the matching history: HTTP charts
 open the Request History tab, TCP charts the TCP Sessions tab, filtered to that bucket.
 
 #### History tabs
@@ -212,7 +213,7 @@ open the Request History tab, TCP charts the TCP Sessions tab, filtered to that 
 
 | View | What it shows |
 |---|---|
-| **Traffic** | Requests and connections by listener |
+| **Traffic** | The landing view: requests and connections by listener, then four overview cards, each with a **More on** link to its detail view that keeps the range and filters: status over time (successful, client errors, server errors; More on Errors), latency over time (p50, p95, p99; More on Latency), top endpoints (HTTP by requests and TCP by connections in one ranked list with a protocol tag, top 8; More on Hotspots), and traffic by origin (requests and connections per origin colored by its current state, top 8; More on Origins). The cards have no controls of their own; a protocol filter that rules out HTTP or TCP leaves that part out with a note |
 | **Protocols** | Requests by protocol (HTTP/1.1, HTTP/2, HTTP/3, WebSocket, SSE, gRPC, TCP, TCP with PROXY v2), WebSocket tunnels, server-sent event streams, and gRPC status codes |
 | **Throughput** | Bytes in and out by listener and protocol, request and response sizes, body sizes by endpoint, and large bodies |
 | **Connections** | Live connections per listener, connections opened and closed, concurrent connections (peak and average), and capacity against limits |

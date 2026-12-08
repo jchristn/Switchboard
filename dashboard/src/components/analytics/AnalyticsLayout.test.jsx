@@ -1,19 +1,27 @@
 // The Analytics page layout pass: the chart frame's fixed places (icon actions top right, the chart's own controls
 // on their own row, links out in a footer), the partial-window note said once per page, compact empty charts, the
-// view selector's groups, the KPI row's balanced columns, and the toolbar leaving out what a view does not read.
+// view selector's groups, the KPI row's balanced columns, and the toolbar leaving out what a view does not read; and
+// every card full width, one per row, on every view (charts are never put side by side).
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { readFileSync, readdirSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { render, screen, fireEvent, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import i18n from '../../i18n';
 
+const mocks = vi.hoisted(() => ({ auth: { apiClient: null, serverUrl: 'http://gw.test:8000', isAdmin: true } }));
+
 vi.mock('../../context/AppContext', () => ({ useApp: () => ({ showSuccess: vi.fn(), showError: vi.fn() }) }));
+vi.mock('../../context/AuthContext', () => ({ useAuth: () => mocks.auth }));
 
 import ChartFrame from './ChartFrame';
 import AnalyticsToolbar from './AnalyticsToolbar';
 import { kpiColumns } from './KpiRow';
 import { AnalyticsContext } from './AnalyticsContext';
 import { VIEW_KPIS } from './kpis';
+import AnalyticsView from '../views/AnalyticsView';
+import { ANALYTICS_MOCK_KEY, ApiClient } from '../../utils/api';
 import { ANALYTICS_VIEW_GROUPS, CHART_VIEWS, FILTER_KEYS, HISTORY_TABS, VIEW_HIDDEN_CONTROLS, parseAnalyticsParams } from '../../utils/analytics';
 
 const t = (key, opts) => i18n.t(key, opts);
@@ -57,6 +65,13 @@ describe('chart frame layout', () => {
     frame({ state: { partial: true } }, { params: parseAnalyticsParams(''), window: { fromMs: 0, toMs: 1 }, reportPartial });
     expect(screen.queryByText(t('analytics.empty.partial'))).toBeNull();
     expect(reportPartial).toHaveBeenCalled();
+  });
+
+  it('puts a "More on" link to the detail view in the footer', () => {
+    const { container } = frame({ more: { href: '/dashboard/analytics/errors?range=day', label: 'More on Errors', tip: 'Open Errors' } });
+    const link = within(container.querySelector('.sb-an-frame__footer')).getByRole('link', { name: 'More on Errors' });
+    expect(link).toHaveAttribute('href', '/dashboard/analytics/errors?range=day');
+    expect(link).toHaveClass('sb-an-frame__more');
   });
 
   it('marks an empty chart compact and leaves out its data actions and history link', () => {
@@ -113,6 +128,49 @@ describe('toolbar controls per view', () => {
     for (const key of FILTER_KEYS) {
       if (key === 'listener') expect(screen.getByLabelText(t(`analytics.filters.${key}`))).toBeInTheDocument();
       else expect(screen.queryByLabelText(t(`analytics.filters.${key}`))).toBeNull();
+    }
+  });
+});
+
+describe('full-width cards', () => {
+  const ANALYTICS_DIR = resolve(process.cwd(), 'src/components/analytics');
+  const css = [
+    ...readdirSync(ANALYTICS_DIR).filter((name) => name.endsWith('.css')).map((name) => resolve(ANALYTICS_DIR, name)),
+    ...readdirSync(resolve(ANALYTICS_DIR, 'panels')).filter((name) => name.endsWith('.css')).map((name) => resolve(ANALYTICS_DIR, 'panels', name)),
+  ].map((file) => readFileSync(file, 'utf8'));
+
+  afterEach(() => localStorage.clear());
+
+  it('leaves no two-column card grid in the stylesheets', () => {
+    for (const text of css) {
+      expect(text).not.toMatch(/\.sb-an-grid--two|\.sb-an-conn-grid|\.sb-an-grid2/);
+    }
+    const grid = css.join('\n').match(/\.sb-an-grid \{[^}]*\}/)[0];
+    expect(grid).toContain('grid-template-columns: minmax(0, 1fr);');
+  });
+
+  it('caps the width of ranked bar lists so each value stays near its bar', () => {
+    const text = css.join('\n');
+    for (const list of ['.sb-an-bars', '.sb-an-sharebars', '.sb-an-conn-bars']) {
+      expect(text.match(new RegExp(`\\${list} \\{[^}]*\\}`))[0]).toContain('max-width: 64rem;');
+    }
+  });
+
+  it.each(CHART_VIEWS)('renders the %s view with every card in the one-column grid', async (view) => {
+    localStorage.setItem(ANALYTICS_MOCK_KEY, 'populated');
+    mocks.auth.apiClient = new ApiClient('http://gw.test:8000', 'tok');
+    const { container } = render(
+      <MemoryRouter initialEntries={[`/dashboard/analytics/${view}?range=hour`]}>
+        <Routes>
+          <Route path="/dashboard/analytics/:view" element={<AnalyticsView />} />
+        </Routes>
+      </MemoryRouter>
+    );
+    await screen.findAllByRole('figure');
+    expect(container.querySelectorAll('.sb-an-grid--two, .sb-an-conn-grid, .sb-an-conn-grid__wide, .sb-an-grid2')).toHaveLength(0);
+    // Every card sits in a one-column grid or a section of the view, never in a row of its own making.
+    for (const figure of container.querySelectorAll('.sb-an-view figure.sb-an-frame')) {
+      expect(figure.closest('.sb-an-grid, .sb-an-group')).not.toBeNull();
     }
   });
 });

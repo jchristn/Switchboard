@@ -4943,6 +4943,47 @@
           "requestIdTip": "L'ID della richiesta, condiviso con la cronologia delle richieste."
         }
       }
+    },
+    "traffic": {
+      "more": "Altro in {{view}}",
+      "moreTip": "Apri la vista {{view}} con questo intervallo e questi filtri.",
+      "httpHidden": "Il traffico HTTP è escluso: il filtro protocollo indica solo protocolli TCP.",
+      "tcpHidden": "Il traffico TCP è escluso: il filtro protocollo indica solo protocolli HTTP.",
+      "requests_one": "{{value}} richiesta",
+      "requests_many": "{{value}} richieste",
+      "requests_other": "{{value}} richieste",
+      "connections_one": "{{value}} connessione",
+      "connections_many": "{{value}} connessioni",
+      "connections_other": "{{value}} connessioni",
+      "status": {
+        "title": "Stato nel tempo",
+        "help": "Richieste HTTP per intervallo di {{minutes}} minuti: riuscite, errori client (4xx) ed errori server (5xx). Fai clic su un intervallo per i suoi record; trascina per ingrandire.",
+        "none": "Nessuna richiesta HTTP in questo intervallo.",
+        "successes_one": "{{value}} richiesta riuscita",
+        "successes_many": "{{value}} richieste riuscite",
+        "successes_other": "{{value}} richieste riuscite"
+      },
+      "latency": {
+        "title": "Latenza nel tempo",
+        "help": "Tempo totale delle richieste a p50, p95 e p99 per intervallo di {{minutes}} minuti, solo HTTP. Fai clic su un intervallo per i suoi record; trascina per ingrandire."
+      },
+      "top": {
+        "title": "Endpoint principali",
+        "help": "Gli endpoint HTTP più usati per richieste e gli endpoint TCP per connessioni. Fai clic su una riga per i suoi record.",
+        "none": "Nessun traffico sugli endpoint in questo intervallo.",
+        "summary_one": "{{count}} endpoint, il più attivo {{name}} con {{value}}",
+        "summary_many": "{{count}} endpoint, il più attivo {{name}} con {{value}}",
+        "summary_other": "{{count}} endpoint, il più attivo {{name}} con {{value}}"
+      },
+      "origins": {
+        "title": "Traffico per origine",
+        "help": "Richieste e connessioni servite da ogni origine, colorate secondo il suo stato attuale. Fai clic su una riga per i suoi record.",
+        "none": "Nessun traffico verso le origini in questo intervallo.",
+        "unknown": "Stato sconosciuto",
+        "summary_one": "{{count}} origine, la più attiva {{name}} con {{value}}",
+        "summary_many": "{{count}} origini, la più attiva {{name}} con {{value}}",
+        "summary_other": "{{count}} origini, la più attiva {{name}} con {{value}}"
+      }
     }
   },
   "tcpSessions": {

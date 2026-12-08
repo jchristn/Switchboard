@@ -5003,6 +5003,62 @@
           "requestIdTip": "معرّف الطلب، المشترك مع سجل الطلبات."
         }
       }
+    },
+    "traffic": {
+      "more": "المزيد في {{view}}",
+      "moreTip": "افتح عرض {{view}} بهذا النطاق وهذه المرشحات.",
+      "httpHidden": "تم استبعاد حركة HTTP: يحدد مرشح البروتوكول بروتوكولات TCP فقط.",
+      "tcpHidden": "تم استبعاد حركة TCP: يحدد مرشح البروتوكول بروتوكولات HTTP فقط.",
+      "requests_zero": "{{value}} طلب",
+      "requests_one": "طلب واحد ({{value}})",
+      "requests_two": "طلبان ({{value}})",
+      "requests_few": "{{value}} طلبات",
+      "requests_many": "{{value}} طلبًا",
+      "requests_other": "{{value}} طلب",
+      "connections_zero": "{{value}} اتصال",
+      "connections_one": "اتصال واحد ({{value}})",
+      "connections_two": "اتصالان ({{value}})",
+      "connections_few": "{{value}} اتصالات",
+      "connections_many": "{{value}} اتصالًا",
+      "connections_other": "{{value}} اتصال",
+      "status": {
+        "title": "الحالة عبر الزمن",
+        "help": "طلبات HTTP لكل فترة من {{minutes}} دقيقة: الناجحة وأخطاء العميل (4xx) وأخطاء الخادم (5xx). انقر فترة لعرض سجلاتها؛ اسحب للتكبير.",
+        "none": "لا توجد طلبات HTTP في هذه الفترة.",
+        "successes_zero": "{{value}} طلب ناجح",
+        "successes_one": "طلب ناجح واحد ({{value}})",
+        "successes_two": "طلبان ناجحان ({{value}})",
+        "successes_few": "{{value}} طلبات ناجحة",
+        "successes_many": "{{value}} طلبًا ناجحًا",
+        "successes_other": "{{value}} طلب ناجح"
+      },
+      "latency": {
+        "title": "زمن الاستجابة عبر الزمن",
+        "help": "إجمالي وقت الطلب عند p50 وp95 وp99 لكل فترة من {{minutes}} دقيقة، HTTP فقط. انقر فترة لعرض سجلاتها؛ اسحب للتكبير."
+      },
+      "top": {
+        "title": "أكثر نقاط النهاية نشاطًا",
+        "help": "نقاط نهاية HTTP الأكثر طلبات ونقاط نهاية TCP الأكثر اتصالات. انقر صفًا لعرض سجلاته.",
+        "none": "لا توجد حركة على نقاط النهاية في هذه الفترة.",
+        "summary_zero": "{{count}} نقطة نهاية، الأكثر نشاطًا {{name}} بـ {{value}}",
+        "summary_one": "نقطة نهاية واحدة ({{count}})، الأكثر نشاطًا {{name}} بـ {{value}}",
+        "summary_two": "نقطتا نهاية ({{count}})، الأكثر نشاطًا {{name}} بـ {{value}}",
+        "summary_few": "{{count}} نقاط نهاية، الأكثر نشاطًا {{name}} بـ {{value}}",
+        "summary_many": "{{count}} نقطة نهاية، الأكثر نشاطًا {{name}} بـ {{value}}",
+        "summary_other": "{{count}} نقطة نهاية، الأكثر نشاطًا {{name}} بـ {{value}}"
+      },
+      "origins": {
+        "title": "الحركة حسب الأصل",
+        "help": "الطلبات والاتصالات التي خدمها كل أصل، ملونة حسب حالته الآن. انقر صفًا لعرض سجلاته.",
+        "none": "لا توجد حركة إلى الأصول في هذه الفترة.",
+        "unknown": "الحالة غير معروفة",
+        "summary_zero": "{{count}} أصل، الأكثر نشاطًا {{name}} بـ {{value}}",
+        "summary_one": "أصل واحد ({{count}})، الأكثر نشاطًا {{name}} بـ {{value}}",
+        "summary_two": "أصلان ({{count}})، الأكثر نشاطًا {{name}} بـ {{value}}",
+        "summary_few": "{{count}} أصول، الأكثر نشاطًا {{name}} بـ {{value}}",
+        "summary_many": "{{count}} أصلًا، الأكثر نشاطًا {{name}} بـ {{value}}",
+        "summary_other": "{{count}} أصل، الأكثر نشاطًا {{name}} بـ {{value}}"
+      }
     }
   },
   "tcpSessions": {

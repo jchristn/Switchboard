@@ -81,7 +81,7 @@
   min-width: 0;
 }
 
-/* Sizes stay on one line; headers and tier names wrap so five columns fit the half-width card. */
+/* Sizes stay on one line; headers and tier names wrap so five columns fit a narrow screen. */
 .sb-an-storage__tiers td {
   white-space: nowrap;
 }

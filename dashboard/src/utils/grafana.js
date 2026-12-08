@@ -75,6 +75,10 @@ export function grafanaDashboardUrl(uid, { vars = {}, from, to, panel, baseUrl =
 export const GRAFANA_PANELS = {
   // Traffic, protocols, errors, throughput.
   'requests-by-listener': { uid: 'sb-traffic', panel: 27 },
+  'traffic-status': { uid: 'sb-traffic', panel: 14 },
+  'traffic-latency': { uid: 'sb-http-latency', panel: 8 },
+  'traffic-top-endpoints': { uid: 'sb-traffic', panel: 11 },
+  'traffic-origins': { uid: 'sb-origins', panel: 20 },
   'requests-by-protocol': { uid: 'sb-traffic', panel: null },
   'requests-by-status': { uid: 'sb-traffic', panel: 14 },
   'error-rate': { uid: 'sb-overview', panel: 42 },

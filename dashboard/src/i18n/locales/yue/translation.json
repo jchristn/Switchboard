@@ -4903,6 +4903,37 @@
           "requestIdTip": "請求 ID，同請求記錄共用。"
         }
       }
+    },
+    "traffic": {
+      "more": "喺{{view}}睇更多",
+      "moreTip": "用呢個時間範圍同呢啲篩選打開{{view}}檢視。",
+      "httpHidden": "HTTP 流量已排除：協定篩選只指定咗 TCP 協定。",
+      "tcpHidden": "TCP 流量已排除：協定篩選只指定咗 HTTP 協定。",
+      "requests_other": "{{value}} 個請求",
+      "connections_other": "{{value}} 個連線",
+      "status": {
+        "title": "狀態趨勢",
+        "help": "每 {{minutes}} 分鐘區間嘅 HTTP 請求：成功、用戶端錯誤（4xx）同伺服器錯誤（5xx）。撳區間睇佢嘅記錄；拖動可以縮放。",
+        "none": "呢個時間範圍冇 HTTP 請求。",
+        "successes_other": "{{value}} 個成功請求"
+      },
+      "latency": {
+        "title": "延遲趨勢",
+        "help": "每 {{minutes}} 分鐘區間 p50、p95 同 p99 嘅請求總時間，只限 HTTP。撳區間睇佢嘅記錄；拖動可以縮放。"
+      },
+      "top": {
+        "title": "熱門端點",
+        "help": "按請求數最繁忙嘅 HTTP 端點同按連線數嘅 TCP 端點。撳一行睇佢嘅記錄。",
+        "none": "呢個時間範圍冇端點流量。",
+        "summary_other": "{{count}} 個端點，最繁忙係 {{name}}（{{value}}）"
+      },
+      "origins": {
+        "title": "按源站嘅流量",
+        "help": "每個源站處理嘅請求同連線，按佢而家嘅狀態著色。撳一行睇佢嘅記錄。",
+        "none": "呢個時間範圍冇源站流量。",
+        "unknown": "狀態未知",
+        "summary_other": "{{count}} 個源站，最繁忙係 {{name}}（{{value}}）"
+      }
     }
   },
   "tcpSessions": {

@@ -87,7 +87,7 @@ export function CompressionPanel() {
       <h3 className="sb-an-group__title" id="an-47-title" title={t('analyticsBreakdowns.compression.groupTip')}>
         {t('analyticsBreakdowns.compression.group')}
       </h3>
-      <div className="sb-an-grid sb-an-grid--two">
+      <div className="sb-an-grid">
         <CounterChart
           id="an-47-time"
           title={t('analyticsBreakdowns.compression.title')}

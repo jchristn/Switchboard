@@ -425,7 +425,7 @@ function EntityCharts({ kind, identifier }) {
         <EntityKpis kind={kind} identifier={identifier} />
         <ActivityPanel protocols={HTTP_PROTOCOLS} />
         <PercentilesPanel kind="total" protocols={HTTP_PROTOCOLS} />
-        <div className="sb-an-grid2">
+        <div className="sb-an-grid">
           <SharePanel groupBy="statusCode" titleKey="analyticsSurfaces.entity.statusCodesTitle" protocols={HTTP_PROTOCOLS} />
           <SharePanel groupBy="protocol" titleKey="analyticsSurfaces.entity.protocolsTitle" protocols={HTTP_PROTOCOLS} />
         </div>
@@ -439,12 +439,12 @@ function EntityCharts({ kind, identifier }) {
         <EntityKpis kind={kind} identifier={identifier} />
         <ActivityPanel protocols={HTTP_PROTOCOLS} />
         <PercentilesPanel kind="total" protocols={HTTP_PROTOCOLS} />
-        <div className="sb-an-grid2">
+        <div className="sb-an-grid">
           <SharePanel groupBy="protocol" titleKey="analyticsSurfaces.entity.protocolsTitle" protocols={HTTP_PROTOCOLS} />
           <SharePanel groupBy="statusCode" titleKey="analyticsSurfaces.entity.statusCodesTitle" protocols={HTTP_PROTOCOLS} />
         </div>
         <SharePanel groupBy="endpoint" titleKey="analyticsSurfaces.entity.endpointsTitle" protocols={HTTP_PROTOCOLS} />
-        <div className="sb-an-grid2">
+        <div className="sb-an-grid">
           <ConcurrencyPanel scope="all" />
           <ChurnPanel />
         </div>
@@ -457,12 +457,12 @@ function EntityCharts({ kind, identifier }) {
         <EntityKpis kind={kind} identifier={identifier} />
         <ActivityPanel protocols={TCP_PROTOCOLS} byOutcome />
         <PercentilesPanel kind="total" helpKind="duration" protocols={TCP_PROTOCOLS} titleKey="analyticsSurfaces.entity.durationTitle" />
-        <div className="sb-an-grid2">
+        <div className="sb-an-grid">
           <SharePanel groupBy="closeReason" titleKey="analyticsSurfaces.entity.closeReasonsTitle" protocols={TCP_PROTOCOLS} />
           <PercentilesPanel kind="tcpOriginConnect" titleKey="analyticsSurfaces.entity.dialTitle" />
         </div>
         <OriginLoadPanel kind="tcp" />
-        <div className="sb-an-grid2">
+        <div className="sb-an-grid">
           <ConcurrencyPanel scope="tcp" />
           <ChurnPanel />
         </div>
@@ -475,7 +475,7 @@ function EntityCharts({ kind, identifier }) {
         <EntityKpis kind={kind} identifier={identifier} />
         <ActivityPanel protocols={TCP_PROTOCOLS} byOutcome />
         <PercentilesPanel kind="total" helpKind="duration" protocols={TCP_PROTOCOLS} titleKey="analyticsSurfaces.entity.durationTitle" />
-        <div className="sb-an-grid2">
+        <div className="sb-an-grid">
           <SharePanel groupBy="closeReason" titleKey="analyticsSurfaces.entity.closeReasonsTitle" protocols={TCP_PROTOCOLS} />
           <PercentilesPanel kind="tcpOriginConnect" titleKey="analyticsSurfaces.entity.dialTitle" />
         </div>
@@ -489,7 +489,7 @@ function EntityCharts({ kind, identifier }) {
       <OriginHealthTimelinePanel />
       <ActivityPanel />
       <OriginLatencyPanel />
-      <div className="sb-an-grid2">
+      <div className="sb-an-grid">
         <SharePanel groupBy="endpoint" titleKey="analyticsSurfaces.entity.endpointsTitle" protocols={HTTP_PROTOCOLS} />
         <SharePanel groupBy="tcpEndpoint" titleKey="analyticsSurfaces.entity.tcpEndpointsTitle" protocols={TCP_PROTOCOLS} />
       </div>

@@ -7,34 +7,8 @@
   min-width: 0;
 }
 
-@media (min-width: 1100px) {
-  .sb-an-grid--two {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-/* Two charts side by side are one row: each card fills the row's height, so a short breakdown beside a tall time
-   series does not leave a ragged gap under it (its footer links sit at the bottom, level with its neighbour's). */
-.sb-an-grid--two > .sb-an-slot,
-.sb-an-conn-grid > .sb-an-slot,
-.sb-an-conn-grid > div:not(.sb-an-conn-grid__wide) {
-  display: flex;
-  flex-direction: column;
-}
-
-.sb-an-grid--two > .sb-an-slot > .sb-an-frame,
-.sb-an-conn-grid > .sb-an-slot > .sb-an-frame,
-.sb-an-conn-grid > div:not(.sb-an-conn-grid__wide) > .sb-an-frame {
-  flex: 1 1 auto;
-}
-
-/* An empty chart stretched beside a full one centres its one-line state in the space. */
-.sb-an-frame--empty > .sb-an-frame__body {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  justify-content: center;
-}
+/* Every card is full width, one per row: charts are never put side by side. Ranked bar lists (.sb-an-bars,
+   .sb-an-sharebars, .sb-an-conn-bars) cap their width so each value stays near its bar on a wide screen. */
 
 .sb-an-slot {
   min-width: 0;
@@ -91,12 +65,6 @@
   gap: var(--spacing-5);
 }
 
-@media (min-width: 1100px) {
-  .sb-an-status {
-    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-  }
-}
-
 .sb-an-status__heading {
   margin-bottom: var(--spacing-2);
   font-size: var(--font-size-sm);
@@ -108,6 +76,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--spacing-2);
+  max-width: 64rem;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -115,7 +84,8 @@
 
 .sb-an-bars__row {
   display: grid;
-  grid-template-columns: minmax(6rem, 13rem) minmax(0, 1fr) auto;
+  /* The value column keeps one width down the list (it grows only for a long note), so the tracks line up. */
+  grid-template-columns: minmax(6rem, 13rem) minmax(0, 1fr) minmax(10rem, max-content);
   align-items: center;
   gap: var(--spacing-3);
   font-size: var(--font-size-sm);
@@ -153,6 +123,20 @@
 }
 
 .sb-an-bars__note {
+  color: var(--color-text-muted);
+}
+
+/* The protocol of a ranked row (Traffic's top endpoints and origins), ahead of its name so it is never cut off. */
+.sb-an-proto-tag {
+  display: inline-block;
+  min-width: 2.5rem;
+  margin-inline-end: var(--spacing-2);
+  padding: 0 var(--spacing-1);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  text-align: center;
   color: var(--color-text-muted);
 }
 

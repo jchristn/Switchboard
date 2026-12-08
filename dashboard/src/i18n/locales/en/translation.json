@@ -4923,6 +4923,42 @@
           "requestIdTip": "The request ID, shared with request history."
         }
       }
+    },
+    "traffic": {
+      "more": "More on {{view}}",
+      "moreTip": "Open the {{view}} view with this range and these filters.",
+      "httpHidden": "HTTP traffic is left out: the protocol filter names only TCP protocols.",
+      "tcpHidden": "TCP traffic is left out: the protocol filter names only HTTP protocols.",
+      "requests_one": "{{value}} request",
+      "requests_other": "{{value}} requests",
+      "connections_one": "{{value}} connection",
+      "connections_other": "{{value}} connections",
+      "status": {
+        "title": "Status over time",
+        "help": "HTTP requests per {{minutes}}-minute bucket: successful, client errors (4xx), and server errors (5xx). Click a bucket for its records; drag to zoom.",
+        "none": "No HTTP requests in this window.",
+        "successes_one": "{{value}} successful request",
+        "successes_other": "{{value}} successful requests"
+      },
+      "latency": {
+        "title": "Latency over time",
+        "help": "Total request time at p50, p95, and p99 per {{minutes}}-minute bucket, HTTP only. Click a bucket for its records; drag to zoom."
+      },
+      "top": {
+        "title": "Top endpoints",
+        "help": "The busiest HTTP endpoints by requests and TCP endpoints by connections. Click a row for its records.",
+        "none": "No endpoint traffic in this window.",
+        "summary_one": "{{count}} endpoint, the busiest {{name}} with {{value}}",
+        "summary_other": "{{count}} endpoints, the busiest {{name}} with {{value}}"
+      },
+      "origins": {
+        "title": "Traffic by origin",
+        "help": "Requests and connections each origin served, colored by its state now. Click a row for its records.",
+        "none": "No origin traffic in this window.",
+        "unknown": "State not known",
+        "summary_one": "{{count}} origin, the busiest {{name}} with {{value}}",
+        "summary_other": "{{count}} origins, the busiest {{name}} with {{value}}"
+      }
     }
   },
   "tcpSessions": {

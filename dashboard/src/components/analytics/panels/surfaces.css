@@ -1,13 +1,6 @@
 /* Origins and Hotspots panels, the detail-view Analytics tabs, and the Overview listener strip (AN-03, AN-10 to
    AN-13, AN-18, AN-19). Colors come only from theme tokens. */
 
-.sb-an-grid2 {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
-  gap: var(--spacing-5);
-  min-width: 0;
-}
-
 .sb-an-mono {
   font-family: var(--font-mono, monospace);
   overflow-wrap: anywhere;
@@ -62,6 +55,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--spacing-2);
+  max-width: 64rem;
   margin: 0;
   padding: 0;
   list-style: none;

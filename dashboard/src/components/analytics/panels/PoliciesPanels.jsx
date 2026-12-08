@@ -107,7 +107,7 @@ export function RateLimitPanel() {
       <h3 className="sb-an-group__title" id="an-21-title" title={t('analytics.policies.rateLimit.groupTip')}>
         {t('analytics.policies.rateLimit.group')}
       </h3>
-      <div className="sb-an-grid sb-an-grid--two">
+      <div className="sb-an-grid">
         <AllowedVsLimited />
         <CounterBars
           id="an-21-groups"
@@ -209,7 +209,7 @@ export function CachePanel() {
       <h3 className="sb-an-group__title" id="an-22-title" title={t('analytics.policies.cache.groupTip')}>
         {t('analytics.policies.cache.group')}
       </h3>
-      <div className="sb-an-grid sb-an-grid--two">
+      <div className="sb-an-grid">
         <CacheResults />
         <CounterChart
           id="an-22-stores"
@@ -234,7 +234,7 @@ export function AuthFailuresPanel() {
       <h3 className="sb-an-group__title" id="an-30-title" title={t('analytics.policies.auth.groupTip')}>
         {t('analytics.policies.auth.group')}
       </h3>
-      <div className="sb-an-grid sb-an-grid--two">
+      <div className="sb-an-grid">
         <CounterChart
           id="an-30-time"
           title={t('analytics.policies.auth.title')}

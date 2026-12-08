@@ -545,9 +545,14 @@ limits); the new count fields are additions, and a client that reads only the li
   Errors, and Policies; HTTP endpoint on TCP; the range and every filter but the listener on Live). Each view's
   KPI row is one row of at most six tiles, the view's own first. Every chart keeps its data table and share
   icons at the top right, its own controls on a row under the title, and Open in history and Open in Grafana
-  below it; two charts side by side are the same height; an empty chart is a compact one-line state; and
-  "part of this window is older than the stored history" shows once above the KPI row instead of on every
-  chart. The management sign-ins chart moved from Policies to Security.
+  below it; every chart and table is full width, one per row (no charts side by side), with ranked bar lists
+  capped to a readable width; an empty chart is a compact one-line state; and "part of this window is older
+  than the stored history" shows once above the KPI row instead of on every chart. The management sign-ins
+  chart moved from Policies to Security.
+- Traffic is an at-a-glance landing view: under the KPI row and requests by listener, four cards (status over
+  time, latency p50/p95/p99 over time, top HTTP and TCP endpoints, traffic by origin with each origin's state),
+  each with a "More on" link to Errors, Latency, Hotspots, or Origins that keeps the range and filters. The cards
+  send the same requests as the KPI row and those views, so identical requests in flight are shared.
 - `/dashboard/history`, `/dashboard/tcp-sessions`, and `/dashboard/management-history` redirect to their Analytics
   tabs, keeping the query string, so existing links and bookmarks keep working. Request History also reads
   `listener`, `endpoint`, `origin`, `status`, `from`, `to`, and `range` from the address; TCP Sessions reads

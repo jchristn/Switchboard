@@ -36,7 +36,7 @@ export function RetriesPanel() {
       <h3 className="sb-an-group__title" id="an-20-title" title={t('analytics.resilience.retries.groupTip')}>
         {t('analytics.resilience.retries.group')}
       </h3>
-      <div className="sb-an-grid sb-an-grid--two">
+      <div className="sb-an-grid">
         <CounterChart
           id="an-20-time"
           title={t('analytics.resilience.retries.title')}
@@ -74,7 +74,7 @@ export function EjectionsPanel() {
       <h3 className="sb-an-group__title" id="an-31-title" title={t('analytics.resilience.ejections.groupTip')}>
         {t('analytics.resilience.ejections.group')}
       </h3>
-      <div className="sb-an-grid sb-an-grid--two">
+      <div className="sb-an-grid">
         <CounterChart
           id="an-31-time"
           title={t('analytics.resilience.ejections.title')}
@@ -155,7 +155,7 @@ export function AffinityPanel() {
       <h3 className="sb-an-group__title" id="an-34-title" title={t('analytics.resilience.affinity.groupTip')}>
         {t('analytics.resilience.affinity.group')}
       </h3>
-      <div className="sb-an-grid sb-an-grid--two">
+      <div className="sb-an-grid">
         <CounterChart
           id="an-34-pins"
           title={t('analytics.resilience.affinity.title')}

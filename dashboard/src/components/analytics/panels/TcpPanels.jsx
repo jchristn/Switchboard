@@ -320,18 +320,12 @@ export function TcpDialLatencyPanel() {
 /** The TCP view below its KPI row. */
 export default function TcpPanels() {
   return (
-    <div className="sb-an-conn-grid" data-testid="analytics-tcp-panels">
-      <div className="sb-an-conn-grid__wide">
-        <TcpOutcomesPanel />
-      </div>
+    <div className="sb-an-grid" data-testid="analytics-tcp-panels">
+      <TcpOutcomesPanel />
       <TcpThroughputPanel />
       <ConcurrencyPanel scope="tcp" />
-      <div className="sb-an-conn-grid__wide">
-        <TcpDialLatencyPanel />
-      </div>
-      <div className="sb-an-conn-grid__wide">
-        <SessionDurationPanel />
-      </div>
+      <TcpDialLatencyPanel />
+      <SessionDurationPanel />
     </div>
   );
 }

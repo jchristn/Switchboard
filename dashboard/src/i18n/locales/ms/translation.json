@@ -4903,6 +4903,37 @@
           "requestIdTip": "ID permintaan, dikongsi dengan sejarah permintaan."
         }
       }
+    },
+    "traffic": {
+      "more": "Lagi dalam {{view}}",
+      "moreTip": "Buka paparan {{view}} dengan julat dan penapis ini.",
+      "httpHidden": "Trafik HTTP dikecualikan: penapis protokol hanya menamakan protokol TCP.",
+      "tcpHidden": "Trafik TCP dikecualikan: penapis protokol hanya menamakan protokol HTTP.",
+      "requests_other": "{{value}} permintaan",
+      "connections_other": "{{value}} sambungan",
+      "status": {
+        "title": "Status mengikut masa",
+        "help": "Permintaan HTTP setiap baldi {{minutes}} minit: berjaya, ralat klien (4xx) dan ralat pelayan (5xx). Klik baldi untuk rekodnya; seret untuk zum.",
+        "none": "Tiada permintaan HTTP dalam tempoh ini.",
+        "successes_other": "{{value}} permintaan berjaya"
+      },
+      "latency": {
+        "title": "Kependaman mengikut masa",
+        "help": "Jumlah masa permintaan pada p50, p95 dan p99 setiap baldi {{minutes}} minit, HTTP sahaja. Klik baldi untuk rekodnya; seret untuk zum."
+      },
+      "top": {
+        "title": "Titik akhir teratas",
+        "help": "Titik akhir HTTP tersibuk mengikut permintaan dan titik akhir TCP mengikut sambungan. Klik baris untuk rekodnya.",
+        "none": "Tiada trafik titik akhir dalam tempoh ini.",
+        "summary_other": "{{count}} titik akhir, tersibuk {{name}} dengan {{value}}"
+      },
+      "origins": {
+        "title": "Trafik mengikut asal",
+        "help": "Permintaan dan sambungan yang dilayan setiap asal, diwarnakan mengikut keadaannya sekarang. Klik baris untuk rekodnya.",
+        "none": "Tiada trafik asal dalam tempoh ini.",
+        "unknown": "Keadaan tidak diketahui",
+        "summary_other": "{{count}} asal, tersibuk {{name}} dengan {{value}}"
+      }
     }
   },
   "tcpSessions": {

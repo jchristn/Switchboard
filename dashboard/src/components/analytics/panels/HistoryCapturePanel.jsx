@@ -94,7 +94,7 @@ export default function HistoryCapturePanel() {
       <h3 className="sb-an-group__title" id="an-48-title" title={t('analyticsOps.history.groupTip')}>
         {t('analyticsOps.history.group')}
       </h3>
-      <div className="sb-an-grid sb-an-grid--two">
+      <div className="sb-an-grid">
         <CounterChart
           id="an-48-time"
           title={t('analyticsOps.history.title')}

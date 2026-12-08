@@ -400,6 +400,15 @@ export function writeAnalyticsParams(search, patch) {
   return next;
 }
 
+/**
+ * The address of another Analytics view with the same range or custom window, filters, auto refresh, and
+ * percentile (the "More on" links of the Traffic view's cards). A view's own panel settings stay behind.
+ */
+export function viewLink(view, params) {
+  const query = writeAnalyticsParams('', params).toString();
+  return `${ANALYTICS_BASE}/${view}${query ? `?${query}` : ''}`;
+}
+
 /** Whether any toolbar filter is set. */
 export function hasFilters(params) {
   return FILTER_KEYS.some((key) => Boolean(params[key]));

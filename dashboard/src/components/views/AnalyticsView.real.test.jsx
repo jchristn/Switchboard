@@ -21,6 +21,7 @@ vi.mock('../../context/AppContext', () => ({ useApp: () => mocks.app }));
 import AnalyticsView from './AnalyticsView';
 import { ApiClient, ApiError, analyticsMockScenario } from '../../utils/api';
 import { HTTP_PROTOCOLS, TCP_PROTOCOLS } from '../../utils/analytics';
+import { isTrafficCardRequest } from '../../test/trafficCardRequests';
 
 const t = (key, opts) => i18n.t(key, opts);
 const fixture = (name) => readFileSync(resolve(process.cwd(), 'src/test/fixtures/analytics', name), 'utf8');
@@ -64,7 +65,8 @@ function installFetch() {
       return new Response(fixture('bad-range.json'), { status: 400, headers: { 'Content-Type': 'application/json' } });
     }
     if (!body) {
-      unanswered.push(url);
+      // The Traffic view's overview cards are covered by panels/TrafficCards.real.test.jsx.
+      if (!isTrafficCardRequest(path, parsed.searchParams)) unanswered.push(url);
       return new Response('{"Error":"NotFound","StatusCode":404}', { status: 404, headers: { 'Content-Type': 'application/json' } });
     }
     return new Response(body, { status: 200, headers: { 'Content-Type': 'application/json' } });

@@ -4903,6 +4903,37 @@
           "requestIdTip": "请求 ID，与请求历史共用。"
         }
       }
+    },
+    "traffic": {
+      "more": "在{{view}}中查看更多",
+      "moreTip": "以此时间范围和这些筛选条件打开{{view}}视图。",
+      "httpHidden": "已排除 HTTP 流量：协议筛选只指定了 TCP 协议。",
+      "tcpHidden": "已排除 TCP 流量：协议筛选只指定了 HTTP 协议。",
+      "requests_other": "{{value}} 个请求",
+      "connections_other": "{{value}} 个连接",
+      "status": {
+        "title": "状态趋势",
+        "help": "每 {{minutes}} 分钟区间的 HTTP 请求：成功、客户端错误（4xx）和服务器错误（5xx）。点击区间查看其记录；拖动可缩放。",
+        "none": "此时间范围内没有 HTTP 请求。",
+        "successes_other": "{{value}} 个成功请求"
+      },
+      "latency": {
+        "title": "延迟趋势",
+        "help": "每 {{minutes}} 分钟区间 p50、p95 和 p99 的请求总时间，仅 HTTP。点击区间查看其记录；拖动可缩放。"
+      },
+      "top": {
+        "title": "热门端点",
+        "help": "按请求数排列的最繁忙 HTTP 端点和按连接数排列的 TCP 端点。点击一行查看其记录。",
+        "none": "此时间范围内没有端点流量。",
+        "summary_other": "{{count}} 个端点，最繁忙的是 {{name}}（{{value}}）"
+      },
+      "origins": {
+        "title": "按源站的流量",
+        "help": "每个源站处理的请求和连接，按其当前状态着色。点击一行查看其记录。",
+        "none": "此时间范围内没有源站流量。",
+        "unknown": "状态未知",
+        "summary_other": "{{count}} 个源站，最繁忙的是 {{name}}（{{value}}）"
+      }
     }
   },
   "tcpSessions": {

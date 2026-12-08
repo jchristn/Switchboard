@@ -661,20 +661,11 @@ export function SharedStorePanel() {
 /** The Instances view below its KPI row. */
 export default function InstancesPanels() {
   return (
-    <div className="sb-an-conn-grid" data-testid="analytics-instances-panels">
-      <div className="sb-an-conn-grid__wide">
-        <InstanceStatusPanel />
-      </div>
-      <div className="sb-an-conn-grid__wide">
-        <InstanceComparisonPanel />
-      </div>
-      {/* Full width: the latest-readings table carries seven columns and wraps instance IDs at half width. */}
-      <div className="sb-an-conn-grid__wide">
-        <ProcessResourcesPanel />
-      </div>
-      <div className="sb-an-conn-grid__wide">
-        <SharedStorePanel />
-      </div>
+    <div className="sb-an-grid" data-testid="analytics-instances-panels">
+      <InstanceStatusPanel />
+      <InstanceComparisonPanel />
+      <ProcessResourcesPanel />
+      <SharedStorePanel />
     </div>
   );
 }

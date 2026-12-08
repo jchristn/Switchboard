@@ -500,13 +500,9 @@ export default function LivePanels() {
   const [paused, setPaused] = useLivePolling();
   const history = useLiveHistory(result.data);
   return (
-    <div className="sb-an-conn-grid" data-testid="analytics-live-panels">
-      <div className="sb-an-conn-grid__wide">
-        <LiveNowPanel result={result} history={history} paused={paused} onPause={setPaused} />
-      </div>
-      <div className="sb-an-conn-grid__wide">
-        <DrainMonitorPanel result={result} history={history} />
-      </div>
+    <div className="sb-an-grid" data-testid="analytics-live-panels">
+      <LiveNowPanel result={result} history={history} paused={paused} onPause={setPaused} />
+      <DrainMonitorPanel result={result} history={history} />
     </div>
   );
 }

@@ -220,10 +220,10 @@ export function GrpcStatusPanel() {
   );
 }
 
-/** The wave C Protocols panels, after AN-24: server-sent event streams beside their duration. */
+/** The wave C Protocols panels, after AN-24: server-sent event streams, then their duration. */
 export default function StreamPanels() {
   return (
-    <div className="sb-an-grid sb-an-grid--two">
+    <div className="sb-an-grid">
       <SseStreamsPanel />
       <SseDurationPanel />
     </div>
