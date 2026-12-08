@@ -45,6 +45,7 @@ export default function ColumnSelector({ options = [], onChange, onReset }) {
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
+        aria-label={t('table.columns')}
         title={hiddenCount ? t('table.columnsHiddenTip', { count: hiddenCount }) : t('table.columnsTip')}
         onClick={() => setOpen((v) => !v)}
       >

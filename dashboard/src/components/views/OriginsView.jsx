@@ -535,6 +535,8 @@ export default function OriginsView() {
       label: t('origins.healthFrom'),
       tooltip: t('origins.colHealthFromTip'),
       mono: true,
+      // The health cell already says "health from <id>", so this column starts hidden.
+      defaultHidden: true,
       render: (r) =>
         r.healthFrom ? (
           <span title={t('origins.healthFromCellTip', { id: r.healthFrom })}>{r.healthFrom}</span>
@@ -553,6 +555,7 @@ export default function OriginsView() {
       label: t('origins.maxParallel'),
       tooltip: t('origins.colMaxParallelTip'),
       align: 'end',
+      defaultHidden: true,
       render: (r) => (
         <span title={t('origins.maxParallelCellTip', { count: r.maxParallelRequests })}>{r.maxParallelRequests}</span>
       ),
