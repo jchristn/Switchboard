@@ -9,6 +9,7 @@ namespace Switchboard.Core.Services
     using System.Threading.Tasks;
     using SyslogLogging;
     using Switchboard.Core.Client;
+    using Switchboard.Core.Database;
     using Switchboard.Core.Models;
     using Switchboard.Core.Models.Analytics;
     using Switchboard.Core.Security;
@@ -112,6 +113,28 @@ namespace Switchboard.Core.Services
         }
 
         /// <summary>
+        /// Fill of the write queue: records queued or being written over the queue capacity, 0 to 1 (can briefly
+        /// exceed 1 while a batch is written).
+        /// </summary>
+        public double QueueFill
+        {
+            get => (double)Interlocked.Read(ref _Pending) / QueueCapacity;
+        }
+
+        /// <summary>
+        /// Paces this service's retention cleanup so it yields to the history writers. The default pacer watches this
+        /// service's own queue (<see cref="QueueFill"/>); <see cref="SwitchboardDaemon"/> gives the request, TCP
+        /// session, and management history services one shared pacer that watches all three queues, since they share
+        /// the database, so their cleanups also take turns.
+        /// </summary>
+        /// <exception cref="ArgumentNullException">Thrown when set to null.</exception>
+        public HistoryCleanupPacer CleanupPacer
+        {
+            get => _CleanupPacer;
+            set => _CleanupPacer = value ?? throw new ArgumentNullException(nameof(CleanupPacer));
+        }
+
+        /// <summary>
         /// Logging module.
         /// </summary>
         public LoggingModule Logging
@@ -133,6 +156,7 @@ namespace Switchboard.Core.Services
         private readonly CancellationTokenSource _TokenSource;
         private readonly Task _CleanupTask;
         private readonly Channel<ManagementHistoryRecord> _Queue;
+        private HistoryCleanupPacer _CleanupPacer = new HistoryCleanupPacer();
         private readonly Task _WriterTask;
         private long _Written = 0;
         private long _Excluded = 0;
@@ -167,6 +191,7 @@ namespace Switchboard.Core.Services
             _Logging = logging ?? throw new ArgumentNullException(nameof(logging));
 
             _TokenSource = new CancellationTokenSource();
+            _CleanupPacer.PressureSource = () => QueueFill;
 
             // Wait mode is never waited on: Submit uses TryWrite, which fails at once when the queue is full.
             _Queue = Channel.CreateBounded<ManagementHistoryRecord>(new BoundedChannelOptions(QueueCapacity)
@@ -262,8 +287,9 @@ namespace Switchboard.Core.Services
 
             try
             {
-                int deleted = await _Client.ManagementHistory.DeleteOlderThanAsync(DateTime.UtcNow.AddDays(-days), token).ConfigureAwait(false);
-                if (deleted > 0) _Logging.Info(_Header + "deleted " + deleted + " records older than " + days + " days");
+                CleanupProgress progress = new CleanupProgress(_CleanupPacer);
+                int deleted = await _Client.ManagementHistory.DeleteOlderThanAsync(DateTime.UtcNow.AddDays(-days), _CleanupPacer, token).ConfigureAwait(false);
+                if (deleted > 0) _Logging.Info(_Header + "deleted " + deleted + " records older than " + days + " days" + progress.Describe());
                 return deleted;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)

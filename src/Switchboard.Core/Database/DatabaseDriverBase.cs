@@ -202,18 +202,18 @@ namespace Switchboard.Core.Database
         }
 
         /// <inheritdoc />
-        public virtual async Task<int> DeleteRequestHistoryOlderThanAsync(DateTime olderThanUtc, int chunkSize = Constants.HistoryDeleteChunkSize, CancellationToken token = default)
+        public virtual async Task<int> DeleteRequestHistoryOlderThanAsync(DateTime olderThanUtc, HistoryCleanupPacer? pacer = null, CancellationToken token = default)
         {
             ThrowIfDisposed();
             ThrowIfNotConnected();
 
             List<KeyValuePair<string, object>> parameters = new List<KeyValuePair<string, object>>();
             string cutoff = AddParameter(parameters, ToDateTimeParameter(NormalizeUtc(olderThanUtc)));
-            return await DeleteInChunksAsync("request_history", "request_id", "timestamp_utc", "timestamp_utc < " + cutoff, parameters, chunkSize, token).ConfigureAwait(false);
+            return await DeleteInChunksAsync("request_history", "request_id", "timestamp_utc", "timestamp_utc < " + cutoff, parameters, pacer, token).ConfigureAwait(false);
         }
 
         /// <inheritdoc />
-        public virtual async Task<int> DeleteRequestHistoryBeyondAsync(long keep, int chunkSize = Constants.HistoryDeleteChunkSize, CancellationToken token = default)
+        public virtual async Task<int> DeleteRequestHistoryBeyondAsync(long keep, HistoryCleanupPacer? pacer = null, CancellationToken token = default)
         {
             ThrowIfDisposed();
             ThrowIfNotConnected();
@@ -241,21 +241,21 @@ namespace Switchboard.Core.Database
             List<KeyValuePair<string, object>> parameters = new List<KeyValuePair<string, object>>();
             string anchorName = AddParameter(parameters, anchor);
             string where = "(timestamp_utc, request_id) < (SELECT timestamp_utc, request_id FROM request_history WHERE request_id = " + anchorName + ")";
-            return await DeleteInChunksAsync("request_history", "request_id", "timestamp_utc", where, parameters, chunkSize, token).ConfigureAwait(false);
+            return await DeleteInChunksAsync("request_history", "request_id", "timestamp_utc", where, parameters, pacer, token).ConfigureAwait(false);
         }
 
         /// <inheritdoc />
         public abstract Task<int> InsertRequestHistoryBatchAsync(IReadOnlyList<RequestHistory> records, CancellationToken token = default);
 
         /// <inheritdoc />
-        public virtual async Task<int> DeleteManagementHistoryOlderThanAsync(DateTime olderThanUtc, int chunkSize = Constants.HistoryDeleteChunkSize, CancellationToken token = default)
+        public virtual async Task<int> DeleteManagementHistoryOlderThanAsync(DateTime olderThanUtc, HistoryCleanupPacer? pacer = null, CancellationToken token = default)
         {
             ThrowIfDisposed();
             ThrowIfNotConnected();
 
             List<KeyValuePair<string, object>> parameters = new List<KeyValuePair<string, object>>();
             string cutoff = AddParameter(parameters, ToDateTimeParameter(NormalizeUtc(olderThanUtc)));
-            return await DeleteInChunksAsync("management_history", "id", "timestamp_utc", "timestamp_utc < " + cutoff, parameters, chunkSize, token).ConfigureAwait(false);
+            return await DeleteInChunksAsync("management_history", "id", "timestamp_utc", "timestamp_utc < " + cutoff, parameters, pacer, token).ConfigureAwait(false);
         }
 
         /// <inheritdoc />
@@ -327,14 +327,14 @@ namespace Switchboard.Core.Database
         }
 
         /// <inheritdoc />
-        public virtual async Task<int> DeleteTcpSessionsOlderThanAsync(DateTime olderThanUtc, int chunkSize = Constants.HistoryDeleteChunkSize, CancellationToken token = default)
+        public virtual async Task<int> DeleteTcpSessionsOlderThanAsync(DateTime olderThanUtc, HistoryCleanupPacer? pacer = null, CancellationToken token = default)
         {
             ThrowIfDisposed();
             ThrowIfNotConnected();
 
             List<KeyValuePair<string, object>> parameters = new List<KeyValuePair<string, object>>();
             string cutoff = AddParameter(parameters, ToDateTimeParameter(NormalizeUtc(olderThanUtc)));
-            return await DeleteInChunksAsync("tcp_session_history", "id", "closed_utc", "closed_utc < " + cutoff, parameters, chunkSize, token).ConfigureAwait(false);
+            return await DeleteInChunksAsync("tcp_session_history", "id", "closed_utc", "closed_utc < " + cutoff, parameters, pacer, token).ConfigureAwait(false);
         }
 
         /// <inheritdoc />
@@ -1619,39 +1619,33 @@ namespace Switchboard.Core.Database
         }
 
         // Deletes the rows matching the WHERE clause, oldest first (time column, then primary key: the order of the
-        // composite history indexes, so each chunk is an index range scan), at most chunkSize per statement. Each
-        // statement commits on its own; between them the loop pauses briefly so queued writes (the history writers
-        // share the SQLite connection) run in between. Stops when a statement deletes fewer than chunkSize rows.
+        // composite history indexes, so each chunk is an index range scan), one statement per chunk, each committing on
+        // its own. The pacer chooses each chunk's size and the waits between statements, so the history writers (which
+        // share the SQLite connection) get the database most of the time; it stops when a statement deletes fewer rows
+        // than asked. Null uses a new default pacer (time-budgeted chunks and pauses, no writer queue to watch).
         private async Task<int> DeleteInChunksAsync(
             string table,
             string primaryKey,
             string timeColumn,
             string where,
             List<KeyValuePair<string, object>> parameters,
-            int chunkSize,
+            HistoryCleanupPacer? pacer,
             CancellationToken token)
         {
-            if (chunkSize < 1) chunkSize = 1;
-            List<KeyValuePair<string, object>> chunkParameters = new List<KeyValuePair<string, object>>(parameters);
-            string limit = AddParameter(chunkParameters, chunkSize);
-            string sql = ChunkDeleteStatement(table, primaryKey, "SELECT " + primaryKey + " FROM " + table
-                + " WHERE " + where + " ORDER BY " + timeColumn + ", " + primaryKey + " LIMIT " + limit);
-
-            int total = 0;
-            while (true)
+            HistoryCleanupPacer effective = pacer ?? new HistoryCleanupPacer();
+            return await effective.RunAsync(async (chunkSize, chunkToken) =>
             {
-                int deleted;
-                using (DbCommand cmd = await CreateEnumerationCommandAsync(token).ConfigureAwait(false))
+                List<KeyValuePair<string, object>> chunkParameters = new List<KeyValuePair<string, object>>(parameters);
+                string limit = AddParameter(chunkParameters, chunkSize);
+                string sql = ChunkDeleteStatement(table, primaryKey, "SELECT " + primaryKey + " FROM " + table
+                    + " WHERE " + where + " ORDER BY " + timeColumn + ", " + primaryKey + " LIMIT " + limit);
+                using (DbCommand cmd = await CreateEnumerationCommandAsync(chunkToken).ConfigureAwait(false))
                 {
                     cmd.CommandText = sql;
                     ApplyParameters(cmd, chunkParameters);
-                    deleted = await cmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+                    return await cmd.ExecuteNonQueryAsync(chunkToken).ConfigureAwait(false);
                 }
-
-                total += deleted;
-                if (deleted < chunkSize) return total;
-                await Task.Delay(Constants.HistoryDeletePauseMs, token).ConfigureAwait(false);
-            }
+            }, token).ConfigureAwait(false);
         }
 
         // Rows strictly after the record whose primary key is in keyParameter, in the given order. The record's sort

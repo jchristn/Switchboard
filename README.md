@@ -2239,9 +2239,14 @@ and `switchboard_history_records_total` counts records by outcome. A listener's 
 `ListenerId` of the HTTP listener that received it. See [POLICIES.md](POLICIES.md#history).
 
 A cleanup deletes records older than `RetentionDays` and then the oldest records beyond `MaxRecords` (0 turns either
-off), 60 to 90 seconds after startup and then every `CleanupIntervalSeconds` (60 to 86400). It deletes in
-statements of at most 5,000 rows, each its own short transaction, so history writes are not held up while it runs.
-Between runs the table can grow by one interval's worth of records over `MaxRecords`.
+off), 60 to 90 seconds after startup and then every `CleanupIntervalSeconds` (60 to 86400). It yields to the
+history writers: each delete statement is sized to take about 75 ms (50 to 5,000 rows, adapted to the measured
+rate) and is its own short transaction, after each one the cleanup waits at least twice as long as the statement
+took, and it pauses while any history writer queue (request, TCP session, or management history) is more than a
+quarter full. Recording history therefore comes first, and a large backlog can take a while to trim: on a SQLite
+database bind-mounted into Docker Desktop on macOS it deletes about 700 rows a second, so two million excess rows
+took about 70 minutes while 300 requests a second kept arriving. Between runs the table can grow by one interval's worth of
+records over `MaxRecords`.
 
 Query history via API:
 

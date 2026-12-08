@@ -298,7 +298,7 @@ Click any row to see full request details:
 
 #### Cleanup
 
-The server deletes old history on its own: records older than `RequestHistory.RetentionDays`, and the oldest records past `RequestHistory.MaxRecords`. The first run is 60 to 90 seconds after startup, then every `RequestHistory.CleanupIntervalSeconds`. Deletes run in batches of at most 5,000 rows, so new history keeps being written while they run.
+The server deletes old history on its own: records older than `RequestHistory.RetentionDays`, and the oldest records past `RequestHistory.MaxRecords`. The first run is 60 to 90 seconds after startup, then every `RequestHistory.CleanupIntervalSeconds`. Deletes run in small batches with pauses between them, and wait while new history is queued for writing, so recording new history always comes first; a large backlog can take a while to trim.
 
 To purge old history by hand:
 1. Click **Clean up**

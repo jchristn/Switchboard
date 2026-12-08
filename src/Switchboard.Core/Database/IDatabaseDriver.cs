@@ -107,29 +107,33 @@ namespace Switchboard.Core.Database
         Task<T?> SelectFirstAsync<T>(Expression<Func<T, bool>> predicate, CancellationToken token = default) where T : class;
 
         /// <summary>
-        /// Delete every request history record with a timestamp before a cutoff, in set-based statements of at most
-        /// <paramref name="chunkSize"/> rows each (oldest first, each its own transaction, with a short pause between
-        /// them so other writes are not blocked for long).
+        /// Delete every request history record with a timestamp before a cutoff, in short set-based statements paced
+        /// by <paramref name="pacer"/> (oldest first, each its own transaction, with a pause after each so other writes
+        /// are not held up).
         /// </summary>
         /// <param name="olderThanUtc">Cutoff (UTC, exclusive).</param>
-        /// <param name="chunkSize">Most rows one statement deletes. Values below 1 use 1.</param>
+        /// <param name="pacer">Chooses each statement's size and the waits between statements
+        /// (<see cref="HistoryCleanupPacer"/>), so the history writers keep the database; null uses a new default
+        /// pacer.</param>
         /// <param name="token">Cancellation token.</param>
         /// <returns>Number of records deleted.</returns>
-        Task<int> DeleteRequestHistoryOlderThanAsync(DateTime olderThanUtc, int chunkSize = Constants.HistoryDeleteChunkSize, CancellationToken token = default);
+        Task<int> DeleteRequestHistoryOlderThanAsync(DateTime olderThanUtc, HistoryCleanupPacer? pacer = null, CancellationToken token = default);
 
         /// <summary>
         /// Delete the oldest request history records beyond the newest <paramref name="keep"/>, in the order the history
         /// is listed (timestamp, then request ID). The oldest record to keep is found with one indexed query; every
-        /// record before it is deleted in set-based statements of at most <paramref name="chunkSize"/> rows each (each
-        /// its own transaction, with a short pause between them). Nothing is deleted when there are at most
+        /// record before it is deleted in short set-based statements paced by <paramref name="pacer"/> (each its own
+        /// transaction, with a pause after each). Nothing is deleted when there are at most
         /// <paramref name="keep"/> records.
         /// </summary>
         /// <param name="keep">Records to keep. Minimum 1.</param>
-        /// <param name="chunkSize">Most rows one statement deletes. Values below 1 use 1.</param>
+        /// <param name="pacer">Chooses each statement's size and the waits between statements
+        /// (<see cref="HistoryCleanupPacer"/>), so the history writers keep the database; null uses a new default
+        /// pacer.</param>
         /// <param name="token">Cancellation token.</param>
         /// <returns>Number of records deleted.</returns>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when keep is below 1.</exception>
-        Task<int> DeleteRequestHistoryBeyondAsync(long keep, int chunkSize = Constants.HistoryDeleteChunkSize, CancellationToken token = default);
+        Task<int> DeleteRequestHistoryBeyondAsync(long keep, HistoryCleanupPacer? pacer = null, CancellationToken token = default);
 
         /// <summary>
         /// Insert request history records in one transaction: either every record is stored or none is. An empty
@@ -143,15 +147,16 @@ namespace Switchboard.Core.Database
         Task<int> InsertRequestHistoryBatchAsync(IReadOnlyList<RequestHistory> records, CancellationToken token = default);
 
         /// <summary>
-        /// Delete every management history record with a timestamp before a cutoff, in set-based statements of at most
-        /// <paramref name="chunkSize"/> rows each (oldest first, each its own transaction, with a short pause between
-        /// them).
+        /// Delete every management history record with a timestamp before a cutoff, in short set-based statements paced
+        /// by <paramref name="pacer"/> (oldest first, each its own transaction, with a pause after each).
         /// </summary>
         /// <param name="olderThanUtc">Cutoff (UTC, exclusive).</param>
-        /// <param name="chunkSize">Most rows one statement deletes. Values below 1 use 1.</param>
+        /// <param name="pacer">Chooses each statement's size and the waits between statements
+        /// (<see cref="HistoryCleanupPacer"/>), so the history writers keep the database; null uses a new default
+        /// pacer.</param>
         /// <param name="token">Cancellation token.</param>
         /// <returns>Number of records deleted.</returns>
-        Task<int> DeleteManagementHistoryOlderThanAsync(DateTime olderThanUtc, int chunkSize = Constants.HistoryDeleteChunkSize, CancellationToken token = default);
+        Task<int> DeleteManagementHistoryOlderThanAsync(DateTime olderThanUtc, HistoryCleanupPacer? pacer = null, CancellationToken token = default);
 
         /// <summary>
         /// Insert management history records in one transaction: either every record is stored or none is. An empty
@@ -194,15 +199,16 @@ namespace Switchboard.Core.Database
         Task<TcpSessionRecord?> SelectTcpSessionAsync(long? id, Guid? connectionGuid, CancellationToken token = default);
 
         /// <summary>
-        /// Delete every TCP session history record that closed before a cutoff, in set-based statements of at most
-        /// <paramref name="chunkSize"/> rows each (oldest first, each its own transaction, with a short pause between
-        /// them).
+        /// Delete every TCP session history record that closed before a cutoff, in short set-based statements paced by
+        /// <paramref name="pacer"/> (oldest first, each its own transaction, with a pause after each).
         /// </summary>
         /// <param name="olderThanUtc">Cutoff (UTC).</param>
-        /// <param name="chunkSize">Most rows one statement deletes. Values below 1 use 1.</param>
+        /// <param name="pacer">Chooses each statement's size and the waits between statements
+        /// (<see cref="HistoryCleanupPacer"/>), so the history writers keep the database; null uses a new default
+        /// pacer.</param>
         /// <param name="token">Cancellation token.</param>
         /// <returns>Number of records deleted.</returns>
-        Task<int> DeleteTcpSessionsOlderThanAsync(DateTime olderThanUtc, int chunkSize = Constants.HistoryDeleteChunkSize, CancellationToken token = default);
+        Task<int> DeleteTcpSessionsOlderThanAsync(DateTime olderThanUtc, HistoryCleanupPacer? pacer = null, CancellationToken token = default);
 
         /// <summary>
         /// Count TCP session history records per outcome group, in one grouped query.

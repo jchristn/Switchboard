@@ -9,6 +9,7 @@ namespace Switchboard.Core.Services
     using System.Threading.Tasks;
     using SyslogLogging;
     using Switchboard.Core.Client;
+    using Switchboard.Core.Database;
     using Switchboard.Core.Models.Analytics;
     using Switchboard.Core.Policies;
     using Switchboard.Core.Settings;
@@ -72,6 +73,28 @@ namespace Switchboard.Core.Services
         }
 
         /// <summary>
+        /// Fill of the write queue: records queued or being written over the queue capacity, 0 to 1 (can briefly
+        /// exceed 1 while a batch is written).
+        /// </summary>
+        public double QueueFill
+        {
+            get => _QueueCapacity < 1 ? 0 : (double)Interlocked.Read(ref _Pending) / _QueueCapacity;
+        }
+
+        /// <summary>
+        /// Paces this service's retention cleanup so it yields to the history writers. The default pacer watches this
+        /// service's own queue (<see cref="QueueFill"/>); <see cref="SwitchboardDaemon"/> gives the request, TCP
+        /// session, and management history services one shared pacer that watches all three queues, since they share
+        /// the database, so their cleanups also take turns.
+        /// </summary>
+        /// <exception cref="ArgumentNullException">Thrown when set to null.</exception>
+        public HistoryCleanupPacer CleanupPacer
+        {
+            get => _CleanupPacer;
+            set => _CleanupPacer = value ?? throw new ArgumentNullException(nameof(CleanupPacer));
+        }
+
+        /// <summary>
         /// True when TCP session history is enabled now (<see cref="TcpSessionHistorySettings.Enable"/>).
         /// </summary>
         public bool Enabled => !_Disposed && (_Settings.TcpSessionHistory?.Enable ?? false);
@@ -98,6 +121,8 @@ namespace Switchboard.Core.Services
         private readonly int _BatchSize;
         private readonly int _BatchMaxWaitMs;
         private readonly int _CleanupIntervalSeconds;
+        private readonly int _QueueCapacity;
+        private HistoryCleanupPacer _CleanupPacer = new HistoryCleanupPacer();
         private long _Written = 0;
         private long _SampledOut = 0;
         private long _Disabled = 0;
@@ -129,6 +154,8 @@ namespace Switchboard.Core.Services
             _BatchSize = batching.BatchSize;
             _BatchMaxWaitMs = batching.BatchMaxWaitMs;
             _CleanupIntervalSeconds = batching.CleanupIntervalSeconds;
+            _QueueCapacity = batching.QueueCapacity;
+            _CleanupPacer.PressureSource = () => QueueFill;
 
             _TokenSource = new CancellationTokenSource();
 
@@ -220,8 +247,9 @@ namespace Switchboard.Core.Services
                 if (retentionDays <= 0) return 0;
 
                 DateTime cutoff = DateTime.UtcNow.AddDays(-retentionDays);
-                int deleted = await _Client.TcpSessions.DeleteOlderThanAsync(cutoff, token).ConfigureAwait(false);
-                if (deleted > 0) _Logging.Info(_Header + "deleted " + deleted + " records older than " + retentionDays + " days");
+                CleanupProgress progress = new CleanupProgress(_CleanupPacer);
+                int deleted = await _Client.TcpSessions.DeleteOlderThanAsync(cutoff, _CleanupPacer, token).ConfigureAwait(false);
+                if (deleted > 0) _Logging.Info(_Header + "deleted " + deleted + " records older than " + retentionDays + " days" + progress.Describe());
                 return deleted;
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)

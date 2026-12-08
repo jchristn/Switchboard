@@ -106,13 +106,19 @@ namespace Switchboard.Core.Client.Implementations
         /// <inheritdoc />
         public async Task<int> DeleteOlderThanAsync(DateTime olderThanUtc, CancellationToken token = default)
         {
-            return await _Database.DeleteRequestHistoryOlderThanAsync(olderThanUtc, Constants.HistoryDeleteChunkSize, token).ConfigureAwait(false);
+            return await DeleteOlderThanAsync(olderThanUtc, null, token).ConfigureAwait(false);
         }
 
         /// <inheritdoc />
-        public async Task<int> DeleteOldestBeyondAsync(long keep, CancellationToken token = default)
+        public async Task<int> DeleteOlderThanAsync(DateTime olderThanUtc, HistoryCleanupPacer? pacer, CancellationToken token = default)
         {
-            return await _Database.DeleteRequestHistoryBeyondAsync(keep, Constants.HistoryDeleteChunkSize, token).ConfigureAwait(false);
+            return await _Database.DeleteRequestHistoryOlderThanAsync(olderThanUtc, pacer, token).ConfigureAwait(false);
+        }
+
+        /// <inheritdoc />
+        public async Task<int> DeleteOldestBeyondAsync(long keep, HistoryCleanupPacer? pacer = null, CancellationToken token = default)
+        {
+            return await _Database.DeleteRequestHistoryBeyondAsync(keep, pacer, token).ConfigureAwait(false);
         }
 
         /// <inheritdoc />

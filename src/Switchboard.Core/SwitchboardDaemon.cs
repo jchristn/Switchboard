@@ -285,6 +285,7 @@
         private Switchboard.Core.Tcp.TcpProxyService _TcpProxy = null;
         private readonly ListenerAliasMap _ListenerAliases = new ListenerAliasMap();
         private TcpSessionCaptureService _TcpSessionService = null;
+        private readonly HistoryCleanupPacer _HistoryCleanupPacer = new HistoryCleanupPacer();
         private List<Switchboard.Core.Tcp.TcpListenerHost> _TcpListeners = new List<Switchboard.Core.Tcp.TcpListenerHost>();
 
         private bool _IsDisposed = false;
@@ -304,6 +305,7 @@
         public SwitchboardDaemon(SwitchboardSettings settings)
         {
             _Settings = settings ?? throw new ArgumentNullException(nameof(settings));
+            _HistoryCleanupPacer.PressureSource = HistoryWriterQueueFill;
 
             try
             {
@@ -479,6 +481,20 @@
         #endregion
 
         #region Private-Methods
+
+        // Fill of the fullest history writer queue (request, TCP session, management history). The writers share the
+        // database, so the history cleanups (which share _HistoryCleanupPacer) yield to all of them.
+        private double HistoryWriterQueueFill()
+        {
+            double fill = 0;
+            RequestHistoryCaptureService requests = _RequestHistoryService;
+            TcpSessionCaptureService sessions = _TcpSessionService;
+            ManagementHistoryCaptureService calls = _ManagementHistoryService;
+            if (requests != null) fill = Math.Max(fill, requests.QueueFill);
+            if (sessions != null) fill = Math.Max(fill, sessions.QueueFill);
+            if (calls != null) fill = Math.Max(fill, calls.QueueFill);
+            return fill;
+        }
 
         // Learned sessions by origin for the AffinitySessions gauge: a DNS instance's sessions roll up to its origin.
         internal static IReadOnlyDictionary<string, long> AffinitySessionsByOrigin(IReadOnlyDictionary<string, long> sessions, List<OriginServer> origins)
@@ -841,6 +857,7 @@
 
                     _GatewayService.RequestHistoryService = _RequestHistoryService;
                     _RequestHistoryService.Analytics = _AnalyticsRecorder;
+                    _RequestHistoryService.CleanupPacer = _HistoryCleanupPacer;
 
                     _Logging.Info(_Header + "request history capture enabled");
                 }
@@ -876,6 +893,7 @@
                         _Settings.Management.BasePath);
                     _ManagementService.ManagementHistoryCapture = _ManagementHistoryService;
                     _ManagementHistoryService.Analytics = _AnalyticsRecorder;
+                    _ManagementHistoryService.CleanupPacer = _HistoryCleanupPacer;
 
                     _Logging.Info(_Header + "management API enabled at " + _Settings.Management.BasePath);
                 }
@@ -919,6 +937,7 @@
                 {
                     _TcpSessionService = new TcpSessionCaptureService(_Settings, _Client, _Logging, _Settings.Analytics.ResolveInstanceId(_Settings.Management.Port));
                     _TcpSessionService.Analytics = _AnalyticsRecorder;
+                    _TcpSessionService.CleanupPacer = _HistoryCleanupPacer;
                 }
                 _TcpProxy = new Switchboard.Core.Tcp.TcpProxyService(_Settings, _Logging, _TcpSessionService);
                 _TcpProxy.Analytics = _AnalyticsRecorder;

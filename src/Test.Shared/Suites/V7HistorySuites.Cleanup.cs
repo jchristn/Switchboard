@@ -7,6 +7,7 @@ namespace Test.Shared
     using System.Linq;
     using System.Threading.Tasks;
     using Switchboard.Core;
+    using Switchboard.Core.Database;
     using Switchboard.Core.Models;
     using Switchboard.Core.Models.Analytics;
     using Switchboard.Core.Services;
@@ -71,10 +72,10 @@ namespace Test.Shared
                 DbCase(s, "MaxRecordsAtOrBelowCap", "MaxRecords cleanup deletes nothing at or below the cap, and keep must be at least 1", async db =>
                 {
                     List<RequestHistory> rows = await InsertTiedRowsAsync(db).ConfigureAwait(false);
-                    Check.Equal(0, await db.Driver.DeleteRequestHistoryBeyondAsync(rows.Count, 4).ConfigureAwait(false), "at the cap");
-                    Check.Equal(0, await db.Driver.DeleteRequestHistoryBeyondAsync(rows.Count + 100, 4).ConfigureAwait(false), "below the cap");
+                    Check.Equal(0, await db.Driver.DeleteRequestHistoryBeyondAsync(rows.Count, HistoryCleanupPacer.Fixed(4)).ConfigureAwait(false), "at the cap");
+                    Check.Equal(0, await db.Driver.DeleteRequestHistoryBeyondAsync(rows.Count + 100, HistoryCleanupPacer.Fixed(4)).ConfigureAwait(false), "below the cap");
                     Check.Equal((long)rows.Count, await db.Client.RequestHistory.CountAsync().ConfigureAwait(false), "nothing deleted");
-                    await Check.ThrowsAsync<ArgumentOutOfRangeException>(() => db.Driver.DeleteRequestHistoryBeyondAsync(0, 4), "keep 0").ConfigureAwait(false);
+                    await Check.ThrowsAsync<ArgumentOutOfRangeException>(() => db.Driver.DeleteRequestHistoryBeyondAsync(0, HistoryCleanupPacer.Fixed(4)), "keep 0").ConfigureAwait(false);
                 }),
                 DbCase(s, "MaxRecordsChunked", "The MaxRecords trim runs in several bounded statements and still keeps exactly the newest rows", async db =>
                 {
@@ -82,15 +83,15 @@ namespace Test.Shared
                     List<Guid> newestFirst = await NewestFirstAsync(db).ConfigureAwait(false);
 
                     // 30 rows, keep 22: 8 to delete in chunks of 4 (two full chunks, then an empty one).
-                    Check.Equal(8, await db.Driver.DeleteRequestHistoryBeyondAsync(22, 4).ConfigureAwait(false), "exact multiple of the chunk");
+                    Check.Equal(8, await db.Driver.DeleteRequestHistoryBeyondAsync(22, HistoryCleanupPacer.Fixed(4)).ConfigureAwait(false), "exact multiple of the chunk");
                     Check.Equal(String.Join(",", newestFirst.Take(22)), String.Join(",", await NewestFirstAsync(db).ConfigureAwait(false)), "newest 22 kept");
 
                     // Keep 7: 15 more in chunks of 4 (three full chunks and a partial one).
-                    Check.Equal(15, await db.Driver.DeleteRequestHistoryBeyondAsync(7, 4).ConfigureAwait(false), "several chunks");
+                    Check.Equal(15, await db.Driver.DeleteRequestHistoryBeyondAsync(7, HistoryCleanupPacer.Fixed(4)).ConfigureAwait(false), "several chunks");
                     Check.Equal(String.Join(",", newestFirst.Take(7)), String.Join(",", await NewestFirstAsync(db).ConfigureAwait(false)), "newest 7 kept");
 
                     // Keep 1 with one row per statement.
-                    Check.Equal(6, await db.Driver.DeleteRequestHistoryBeyondAsync(1, 1).ConfigureAwait(false), "chunks of one");
+                    Check.Equal(6, await db.Driver.DeleteRequestHistoryBeyondAsync(1, HistoryCleanupPacer.Fixed(1)).ConfigureAwait(false), "chunks of one");
                     Check.Equal(String.Join(",", newestFirst.Take(1)), String.Join(",", await NewestFirstAsync(db).ConfigureAwait(false)), "newest kept");
                 }),
                 DbCase(s, "RetentionChunked", "Retention deletes for request, TCP session, and management history run in bounded statements and keep newer rows", async db =>
@@ -102,7 +103,7 @@ namespace Test.Shared
                     for (int i = 0; i < 11; i++) history.Add(Row(old.AddMinutes(i)));
                     for (int i = 0; i < 4; i++) history.Add(Row(DateTime.UtcNow.AddMinutes(-i)));
                     await db.Driver.InsertRequestHistoryBatchAsync(history).ConfigureAwait(false);
-                    Check.Equal(11, await db.Driver.DeleteRequestHistoryOlderThanAsync(cutoff, 3).ConfigureAwait(false), "request history in chunks of 3");
+                    Check.Equal(11, await db.Driver.DeleteRequestHistoryOlderThanAsync(cutoff, HistoryCleanupPacer.Fixed(3)).ConfigureAwait(false), "request history in chunks of 3");
                     Check.Equal(4L, await db.Client.RequestHistory.CountAsync().ConfigureAwait(false), "recent request history kept");
                     Check.Equal(0, await db.Client.RequestHistory.DeleteOlderThanAsync(cutoff).ConfigureAwait(false), "client: nothing left to delete");
 
@@ -110,14 +111,14 @@ namespace Test.Shared
                     for (int i = 0; i < 7; i++) sessions.Add(Session(old.AddMinutes(i), i));
                     for (int i = 0; i < 2; i++) sessions.Add(Session(DateTime.UtcNow.AddMinutes(-i), 100 + i));
                     await db.Client.TcpSessions.CreateManyAsync(sessions).ConfigureAwait(false);
-                    Check.Equal(7, await db.Driver.DeleteTcpSessionsOlderThanAsync(cutoff, 2).ConfigureAwait(false), "TCP sessions in chunks of 2");
+                    Check.Equal(7, await db.Driver.DeleteTcpSessionsOlderThanAsync(cutoff, HistoryCleanupPacer.Fixed(2)).ConfigureAwait(false), "TCP sessions in chunks of 2");
                     Check.Equal(2L, await db.Client.TcpSessions.CountAsync().ConfigureAwait(false), "recent TCP sessions kept");
 
                     List<ManagementHistoryRecord> calls = new List<ManagementHistoryRecord>();
                     for (int i = 0; i < 5; i++) calls.Add(Call(old.AddMinutes(i)));
                     for (int i = 0; i < 2; i++) calls.Add(Call(DateTime.UtcNow.AddMinutes(-i)));
                     await db.Client.ManagementHistory.CreateManyAsync(calls).ConfigureAwait(false);
-                    Check.Equal(5, await db.Driver.DeleteManagementHistoryOlderThanAsync(cutoff, 2).ConfigureAwait(false), "management history in chunks of 2");
+                    Check.Equal(5, await db.Driver.DeleteManagementHistoryOlderThanAsync(cutoff, HistoryCleanupPacer.Fixed(2)).ConfigureAwait(false), "management history in chunks of 2");
                     Check.Equal(2L, await db.Client.ManagementHistory.CountAsync().ConfigureAwait(false), "recent management history kept");
                 }),
                 DbCase(s, "RetentionThenMaxRecords", "One cleanup run applies RetentionDays, then MaxRecords to what is left", async db =>

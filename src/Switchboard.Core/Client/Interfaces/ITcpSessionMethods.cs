@@ -6,6 +6,7 @@ namespace Switchboard.Core.Client.Interfaces
     using System.Collections.Generic;
     using System.Threading;
     using System.Threading.Tasks;
+    using Switchboard.Core.Database;
     using Switchboard.Core.Models;
     using Switchboard.Core.Models.Analytics;
 
@@ -68,6 +69,17 @@ namespace Switchboard.Core.Client.Interfaces
         /// <param name="token">Cancellation token.</param>
         /// <returns>Number of records deleted.</returns>
         Task<int> DeleteOlderThanAsync(DateTime olderThanUtc, CancellationToken token = default);
+
+        /// <summary>
+        /// Delete TCP session history that closed before a time, in short set-based statements paced by
+        /// <paramref name="pacer"/>.
+        /// </summary>
+        /// <param name="olderThanUtc">Cutoff (UTC).</param>
+        /// <param name="pacer">Chooses each statement's size and the waits between statements, so the history writers
+        /// keep the database; null uses a new default <see cref="HistoryCleanupPacer"/>.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Number of records deleted.</returns>
+        Task<int> DeleteOlderThanAsync(DateTime olderThanUtc, HistoryCleanupPacer? pacer, CancellationToken token = default);
 
         /// <summary>
         /// Get the total count of TCP session history records.
