@@ -414,6 +414,20 @@ namespace Switchboard.Core.Database
         Task ReplaceTcpEndpointListsAsync(string endpointIdentifier, IReadOnlyList<string>? origins, IReadOnlyList<string>? cidrs, CancellationToken token = default);
 
         /// <summary>
+        /// Record which rows of a configuration table come from the settings file, in one transaction: the rows whose key
+        /// is in <paramref name="keys"/> get <c>settings_file</c> set, and every other row that had it set has it
+        /// cleared. Keys with no row are ignored. Blocked header names are compared without regard to case, identifiers
+        /// exactly.
+        /// </summary>
+        /// <param name="table">Table.</param>
+        /// <param name="keys">Keys of the rows the settings file defines; null or empty entries are skipped. Cannot be
+        /// null. An empty collection clears every mark.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Keys of the rows whose mark was cleared, as stored, in ordinal order. Never null.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="keys"/> is null.</exception>
+        Task<List<string>> MarkSettingsFileRowsAsync(SettingsFileTableEnum table, IReadOnlyCollection<string> keys, CancellationToken token = default);
+
+        /// <summary>
         /// Rename listeners in the stored configuration, in one transaction: every HTTP endpoint whose <c>Listeners</c>
         /// list names a rename's <see cref="ListenerRename.From"/> (compared without regard to case) gets
         /// <see cref="ListenerRename.To"/> in its place (once, keeping the list's order), and every TCP endpoint whose

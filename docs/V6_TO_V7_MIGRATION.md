@@ -194,8 +194,14 @@ return `409`:
 ```
 
 A script that edits or deletes these endpoints through the API now fails where it used to appear to succeed.
-Change the endpoint in the settings file and restart, or remove it from the file and create it through the API
-to manage it there. `ApiEndpointConfig.Source` (`SettingsFile` or `Database`) tells the two apart, and the
+Change the endpoint in the settings file and restart. At every start, the stored copy of each resource the
+settings file defines is refreshed from the file: changed fields are updated and the routes, origin mappings, and
+rewrites replaced, while the GUID, the created time, and an origin's drain state are kept. The API and the
+dashboard therefore show what the instance runs (in v6 the stored copy kept the values of the first import, and
+only wiping the database corrected it). To manage an endpoint through the API instead, remove it from the file
+and restart: it stays in the database as an ordinary endpoint that the API can change or delete, and a warning
+names it. Instances that share a database with different settings files each run their own file; the stored copy
+is the last starter's, and that instance logs a warning naming the fields that differed. `ApiEndpointConfig.Source` (`SettingsFile` or `Database`) tells the two apart, and the
 dashboard marks such endpoints with a **Configuration file** badge and opens them read-only.
 
 The other resources from the settings file follow the same rule, each with its own code and the same message

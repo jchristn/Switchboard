@@ -110,6 +110,7 @@ namespace Test.Shared
                 suites.AddRange(V7SettingsFileEndpointSuites.Integration);
                 suites.AddRange(V7SettingsFileResourceSuites.Unit);
                 suites.AddRange(V7SettingsFileResourceSuites.Integration);
+                suites.AddRange(V7SettingsSyncSuites.Integration);
                 suites.AddRange(V7TcpHistorySuites.Unit);
                 suites.AddRange(V7TcpHistorySuites.Integration);
                 suites.AddRange(V7TcpSessionSuites.Unit);

@@ -4,6 +4,8 @@ namespace Switchboard.Core.Services
 {
     using System;
     using System.Collections.Generic;
+    using System.Linq;
+    using System.Text.Json.Nodes;
     using System.Threading;
     using System.Threading.Tasks;
     using Switchboard.Core.Client;
@@ -17,27 +19,27 @@ namespace Switchboard.Core.Services
     public class ImportResult
     {
         /// <summary>
-        /// Number of endpoints imported.
+        /// Number of endpoints imported (not stored before).
         /// </summary>
         public int EndpointsImported { get; set; } = 0;
 
         /// <summary>
-        /// Number of origins imported.
+        /// Number of origins imported (not stored before).
         /// </summary>
         public int OriginsImported { get; set; } = 0;
 
         /// <summary>
-        /// Number of routes imported.
+        /// Number of routes written, for imported endpoints and for stored endpoints whose routes changed.
         /// </summary>
         public int RoutesImported { get; set; } = 0;
 
         /// <summary>
-        /// Number of endpoint-origin mappings imported.
+        /// Number of endpoint-origin mappings written, for imported endpoints and for stored endpoints whose mappings changed.
         /// </summary>
         public int MappingsImported { get; set; } = 0;
 
         /// <summary>
-        /// Number of URL rewrites imported.
+        /// Number of URL rewrites written, for imported endpoints and for stored endpoints whose rewrites changed.
         /// </summary>
         public int RewritesImported { get; set; } = 0;
 
@@ -47,14 +49,24 @@ namespace Switchboard.Core.Services
         public int BlockedHeadersImported { get; set; } = 0;
 
         /// <summary>
-        /// Number of endpoints skipped (already exist).
+        /// Number of endpoints already stored exactly as the settings file defines them (nothing written).
         /// </summary>
         public int EndpointsSkipped { get; set; } = 0;
 
         /// <summary>
-        /// Number of origins skipped (already exist).
+        /// Number of origins already stored exactly as the settings file defines them (nothing written).
         /// </summary>
         public int OriginsSkipped { get; set; } = 0;
+
+        /// <summary>
+        /// Number of stored endpoints refreshed from the settings file because their stored copy differed.
+        /// </summary>
+        public int EndpointsUpdated { get; set; } = 0;
+
+        /// <summary>
+        /// Number of stored origins refreshed from the settings file because their stored copy differed.
+        /// </summary>
+        public int OriginsUpdated { get; set; } = 0;
 
         /// <summary>
         /// Number of routes and URL rewrites skipped because their pattern is invalid, for example a
@@ -68,13 +80,37 @@ namespace Switchboard.Core.Services
         public int TcpEndpointsImported { get; set; } = 0;
 
         /// <summary>
-        /// Number of TCP endpoints skipped (already exist).
+        /// Number of TCP endpoints already stored exactly as the settings file defines them (nothing written).
         /// </summary>
         public int TcpEndpointsSkipped { get; set; } = 0;
+
+        /// <summary>
+        /// Number of stored TCP endpoints refreshed from the settings file because their stored copy differed.
+        /// </summary>
+        public int TcpEndpointsUpdated { get; set; } = 0;
+
+        /// <summary>
+        /// Resources a settings file defined at an earlier import and this settings file no longer defines, as
+        /// <c>kind 'identifier'</c> (for example <c>endpoint 'api'</c>). They are kept in the database as API-managed
+        /// resources, and each is logged as a warning. Never null.
+        /// </summary>
+        public List<string> NoLongerInSettingsFile
+        {
+            get => _NoLongerInSettingsFile;
+            set => _NoLongerInSettingsFile = value ?? new List<string>();
+        }
+
+        private List<string> _NoLongerInSettingsFile = new List<string>();
     }
 
     /// <summary>
-    /// Service to import configuration from SwitchboardSettings (sb.json) into the database.
+    /// Service that keeps the database copy of the settings file's resources (origins, HTTP endpoints with their
+    /// routes, origin mappings, and URL rewrites, TCP endpoints, and blocked headers) equal to the settings file.
+    /// The settings file is the source of truth for every resource it defines: a missing resource is created, and a
+    /// stored one whose copy differs is updated in place (same identifier, so the same GUID; created time and an
+    /// origin's drain state are kept), with each difference logged as a warning that names the fields. A resource that
+    /// an earlier settings file defined and this one does not is kept as an API-managed resource, with a warning.
+    /// Not thread-safe; run once at startup.
     /// </summary>
     public class SettingsImportService
     {
@@ -85,6 +121,11 @@ namespace Switchboard.Core.Services
         #region Private-Members
 
         private static string _Header = "[SettingsImportService] ";
+        private static readonly string[] _IgnoredFields = new string[]
+        {
+            "GUID", "CreatedUtc", "ModifiedUtc", "Source", "Draining", "DrainStartedUtc"
+        };
+
         private readonly SwitchboardSettings _Settings;
         private readonly SwitchboardClient _Client;
         private readonly LoggingModule _Logging;
@@ -126,11 +167,13 @@ namespace Switchboard.Core.Services
         }
 
         /// <summary>
-        /// Import configuration from settings to database.
-        /// Only imports items that don't already exist in the database.
+        /// Bring the database copy of the settings file's resources up to date: create what is missing, update what
+        /// differs (keeping identifiers, created times, and origin drain state), and release resources an earlier
+        /// settings file defined and this one does not. Runs even when the settings file defines nothing, so removed
+        /// resources are released.
         /// </summary>
         /// <param name="token">Cancellation token.</param>
-        /// <returns>Import result with counts of imported items.</returns>
+        /// <returns>Import result with counts of imported, updated, and unchanged items.</returns>
         public async Task<ImportResult> ImportAsync(CancellationToken token = default)
         {
             ImportResult result = new ImportResult();
@@ -141,6 +184,7 @@ namespace Switchboard.Core.Services
                 foreach (OriginServer origin in _Settings.Origins)
                 {
                     token.ThrowIfCancellationRequested();
+                    if (origin == null) continue;
                     await ImportOriginAsync(origin, result, token).ConfigureAwait(false);
                 }
             }
@@ -151,6 +195,7 @@ namespace Switchboard.Core.Services
                 foreach (ApiEndpoint endpoint in _Settings.Endpoints)
                 {
                     token.ThrowIfCancellationRequested();
+                    if (endpoint == null) continue;
                     await ImportEndpointAsync(endpoint, result, token).ConfigureAwait(false);
                 }
             }
@@ -176,6 +221,7 @@ namespace Switchboard.Core.Services
                 }
             }
 
+            await MarkSettingsFileRowsAsync(result, token).ConfigureAwait(false);
             return result;
         }
 
@@ -191,23 +237,32 @@ namespace Switchboard.Core.Services
                 return;
             }
 
-            // Check if already exists
+            OriginServerConfig config = MapOriginToConfig(origin);
             OriginServerConfig? existing = await _Client.OriginServers
                 .GetByIdentifierAsync(origin.Identifier, token).ConfigureAwait(false);
 
-            if (existing != null)
+            if (existing == null)
             {
-                _Logging.Debug(_Header + "origin '" + origin.Identifier + "' already exists, skipping");
+                await _Client.OriginServers.CreateAsync(config, token).ConfigureAwait(false);
+                result.OriginsImported++;
+                _Logging.Debug(_Header + "imported origin '" + origin.Identifier + "'");
+                return;
+            }
+
+            List<string> changed = ChangedFields(existing, config);
+            if (changed.Count == 0)
+            {
                 result.OriginsSkipped++;
                 return;
             }
 
-            // Create new origin
-            OriginServerConfig config = MapOriginToConfig(origin);
-            await _Client.OriginServers.CreateAsync(config, token).ConfigureAwait(false);
-            result.OriginsImported++;
-
-            _Logging.Debug(_Header + "imported origin '" + origin.Identifier + "'");
+            // Drain state and the created time are runtime state, not configuration.
+            config.CreatedUtc = existing.CreatedUtc;
+            config.Draining = existing.Draining;
+            config.DrainStartedUtc = existing.DrainStartedUtc;
+            await _Client.OriginServers.UpdateAsync(config, token).ConfigureAwait(false);
+            result.OriginsUpdated++;
+            WarnUpdated("origin", origin.Identifier, changed);
         }
 
         private async Task ImportTcpEndpointAsync(TcpEndpoint endpoint, ImportResult result, CancellationToken token)
@@ -218,27 +273,48 @@ namespace Switchboard.Core.Services
                 return;
             }
 
-            if (await _Client.TcpEndpoints.ExistsByIdentifierAsync(endpoint.Identifier, token).ConfigureAwait(false))
+            // Stored lists drop duplicate origins and blank entries, so the comparison uses the same form.
+            TcpEndpointConfig config = TcpEndpointConfig.FromEndpoint(endpoint);
+            config.OriginServers = config.OriginServers.Where(o => !String.IsNullOrEmpty(o)).Distinct(StringComparer.Ordinal).ToList();
+            config.IpFilter.Cidrs = config.IpFilter.Cidrs.Where(c => !String.IsNullOrWhiteSpace(c)).Select(c => c.Trim()).ToList();
+
+            TcpEndpointConfig? existing = await _Client.TcpEndpoints.GetByIdentifierAsync(endpoint.Identifier, token).ConfigureAwait(false);
+            List<string> changed = existing != null ? ChangedFields(existing, config) : new List<string>();
+            if (existing != null && changed.Count == 0)
             {
-                _Logging.Debug(_Header + "TCP endpoint '" + endpoint.Identifier + "' already exists, skipping");
                 result.TcpEndpointsSkipped++;
                 return;
             }
 
             // The listener_id column is unique; a second settings-file endpoint on the same listener is reported by
             // validation and not stored.
-            TcpEndpointConfig config = TcpEndpointConfig.FromEndpoint(endpoint);
             try
             {
-                await _Client.TcpEndpoints.CreateAsync(config, token).ConfigureAwait(false);
+                if (existing == null)
+                {
+                    await _Client.TcpEndpoints.CreateAsync(config, token).ConfigureAwait(false);
+                }
+                else
+                {
+                    await _Client.TcpEndpoints.UpdateAsync(config, token).ConfigureAwait(false);
+                }
             }
             catch (System.Data.Common.DbException e)
             {
-                _Logging.Warn(_Header + "TCP endpoint '" + endpoint.Identifier + "' was not imported: " + e.Message);
+                _Logging.Warn(_Header + "TCP endpoint '" + endpoint.Identifier + "' was not " + (existing == null ? "imported" : "updated") + ": " + e.Message);
                 return;
             }
-            result.TcpEndpointsImported++;
-            _Logging.Debug(_Header + "imported TCP endpoint '" + endpoint.Identifier + "'");
+
+            if (existing == null)
+            {
+                result.TcpEndpointsImported++;
+                _Logging.Debug(_Header + "imported TCP endpoint '" + endpoint.Identifier + "'");
+            }
+            else
+            {
+                result.TcpEndpointsUpdated++;
+                WarnUpdated("TCP endpoint", endpoint.Identifier, changed);
+            }
         }
 
         private async Task ImportEndpointAsync(ApiEndpoint endpoint, ImportResult result, CancellationToken token)
@@ -249,154 +325,215 @@ namespace Switchboard.Core.Services
                 return;
             }
 
-            // Check if already exists
+            ApiEndpointConfig config = MapEndpointToConfig(endpoint);
+            List<EndpointRoute> routes = BuildRoutes(endpoint, config.GUID, result);
+            List<UrlRewrite> rewrites = BuildRewrites(endpoint, config.GUID, result);
+            List<EndpointOriginMapping> mappings = await BuildMappingsAsync(endpoint, config.GUID, token).ConfigureAwait(false);
+
             ApiEndpointConfig? existing = await _Client.ApiEndpoints
                 .GetByIdentifierAsync(endpoint.Identifier, token).ConfigureAwait(false);
 
-            if (existing != null)
+            if (existing == null)
             {
-                _Logging.Debug(_Header + "endpoint '" + endpoint.Identifier + "' already exists, skipping");
+                await _Client.ApiEndpoints.CreateAsync(config, token).ConfigureAwait(false);
+                result.EndpointsImported++;
+                _Logging.Debug(_Header + "imported endpoint '" + endpoint.Identifier + "'");
+                await WriteRoutesAsync(routes, result, token).ConfigureAwait(false);
+                await WriteRewritesAsync(rewrites, result, token).ConfigureAwait(false);
+                await WriteMappingsAsync(mappings, result, token).ConfigureAwait(false);
+                return;
+            }
+
+            List<string> changed = ChangedFields(existing, config);
+            bool configChanged = changed.Count > 0;
+
+            RouteEnumerationQuery routeQuery = EnumerationPager.CreationOrder<RouteEnumerationQuery>();
+            routeQuery.EndpointIdentifier = endpoint.Identifier;
+            List<EndpointRoute> storedRoutes = await LoadAllAsync(_Client.EndpointRoutes.EnumerateAsync, routeQuery, token).ConfigureAwait(false);
+            bool routesChanged = !RouteKeys(storedRoutes).SequenceEqual(RouteKeys(routes), StringComparer.Ordinal);
+            if (routesChanged) changed.Add("Routes");
+
+            RewriteEnumerationQuery rewriteQuery = EnumerationPager.CreationOrder<RewriteEnumerationQuery>();
+            rewriteQuery.EndpointIdentifier = endpoint.Identifier;
+            List<UrlRewrite> storedRewrites = await LoadAllAsync(_Client.UrlRewrites.EnumerateAsync, rewriteQuery, token).ConfigureAwait(false);
+            bool rewritesChanged = !RewriteKeys(storedRewrites).SequenceEqual(RewriteKeys(rewrites), StringComparer.Ordinal);
+            if (rewritesChanged) changed.Add("RewriteUrls");
+
+            MappingEnumerationQuery mappingQuery = EnumerationPager.CreationOrder<MappingEnumerationQuery>();
+            mappingQuery.EndpointIdentifier = endpoint.Identifier;
+            List<EndpointOriginMapping> storedMappings = await LoadAllAsync(_Client.EndpointOriginMappings.EnumerateAsync, mappingQuery, token).ConfigureAwait(false);
+            bool mappingsChanged = !MappingKeys(storedMappings).SequenceEqual(MappingKeys(mappings), StringComparer.Ordinal);
+            if (mappingsChanged) changed.Add("OriginServers");
+
+            if (changed.Count == 0)
+            {
                 result.EndpointsSkipped++;
                 return;
             }
 
-            // Create new endpoint
-            ApiEndpointConfig config = MapEndpointToConfig(endpoint);
-            ApiEndpointConfig created = await _Client.ApiEndpoints.CreateAsync(config, token).ConfigureAwait(false);
-            result.EndpointsImported++;
-
-            _Logging.Debug(_Header + "imported endpoint '" + endpoint.Identifier + "'");
-
-            // Import unauthenticated routes
-            if (endpoint.Unauthenticated?.ParameterizedUrls != null)
+            if (configChanged)
             {
-                foreach (KeyValuePair<string, List<string>> methodRoutes in endpoint.Unauthenticated.ParameterizedUrls)
-                {
-                    string httpMethod = methodRoutes.Key;
-                    foreach (string urlPattern in methodRoutes.Value)
-                    {
-                        if (!RouteMatcher.TryParsePattern(urlPattern, out _, out string patternError))
-                        {
-                            _Logging.Warn(_Header + "endpoint '" + endpoint.Identifier + "' route " + httpMethod
-                                + " '" + urlPattern + "' has an invalid pattern, skipping: " + patternError);
-                            result.InvalidPatternsSkipped++;
-                            continue;
-                        }
-
-                        EndpointRoute route = new EndpointRoute(
-                            endpoint.Identifier,
-                            httpMethod,
-                            urlPattern,
-                            requiresAuthentication: false)
-                        {
-                            EndpointGUID = created.GUID
-                        };
-                        await _Client.EndpointRoutes.CreateAsync(route, token).ConfigureAwait(false);
-                        result.RoutesImported++;
-                    }
-                }
+                config.CreatedUtc = existing.CreatedUtc;
+                await _Client.ApiEndpoints.UpdateAsync(config, token).ConfigureAwait(false);
             }
 
-            // Import authenticated routes
-            if (endpoint.Authenticated?.ParameterizedUrls != null)
+            // Child rows are replaced as a whole, in settings-file order (the order the gateway evaluates them in).
+            if (routesChanged)
             {
-                foreach (KeyValuePair<string, List<string>> methodRoutes in endpoint.Authenticated.ParameterizedUrls)
-                {
-                    string httpMethod = methodRoutes.Key;
-                    foreach (string urlPattern in methodRoutes.Value)
-                    {
-                        if (!RouteMatcher.TryParsePattern(urlPattern, out _, out string patternError))
-                        {
-                            _Logging.Warn(_Header + "endpoint '" + endpoint.Identifier + "' route " + httpMethod
-                                + " '" + urlPattern + "' has an invalid pattern, skipping: " + patternError);
-                            result.InvalidPatternsSkipped++;
-                            continue;
-                        }
-
-                        EndpointRoute route = new EndpointRoute(
-                            endpoint.Identifier,
-                            httpMethod,
-                            urlPattern,
-                            requiresAuthentication: true)
-                        {
-                            EndpointGUID = created.GUID
-                        };
-                        await _Client.EndpointRoutes.CreateAsync(route, token).ConfigureAwait(false);
-                        result.RoutesImported++;
-                    }
-                }
+                await _Client.EndpointRoutes.DeleteByEndpointGuidAsync(config.GUID, token).ConfigureAwait(false);
+                await WriteRoutesAsync(routes, result, token).ConfigureAwait(false);
             }
 
-            // Import URL rewrites. SortOrder records each rule's position in the settings file so the
-            // database copy is evaluated in the same order as the file (lower SortOrder first).
-            if (endpoint.RewriteUrls != null)
+            if (rewritesChanged)
             {
-                int rewriteSortOrder = 0;
-                foreach (KeyValuePair<string, Dictionary<string, string>> methodRewrites in endpoint.RewriteUrls)
-                {
-                    string httpMethod = methodRewrites.Key;
-                    foreach (KeyValuePair<string, string> rewrite in methodRewrites.Value)
-                    {
-                        if (!RouteMatcher.TryParsePattern(rewrite.Key, out _, out string rewriteError))
-                        {
-                            _Logging.Warn(_Header + "endpoint '" + endpoint.Identifier + "' rewrite source '"
-                                + rewrite.Key + "' has an invalid pattern, skipping: " + rewriteError);
-                            result.InvalidPatternsSkipped++;
-                            continue;
-                        }
-
-                        UrlRewrite urlRewrite = new UrlRewrite(
-                            endpoint.Identifier,
-                            httpMethod,
-                            rewrite.Key,
-                            rewrite.Value)
-                        {
-                            EndpointGUID = created.GUID,
-                            SortOrder = rewriteSortOrder++
-                        };
-                        await _Client.UrlRewrites.CreateAsync(urlRewrite, token).ConfigureAwait(false);
-                        result.RewritesImported++;
-                    }
-                }
+                await _Client.UrlRewrites.DeleteByEndpointGuidAsync(config.GUID, token).ConfigureAwait(false);
+                await WriteRewritesAsync(rewrites, result, token).ConfigureAwait(false);
             }
 
-            // Import origin server mappings
-            if (endpoint.OriginServers != null)
+            if (mappingsChanged)
             {
-                int sortOrder = 0;
-                foreach (OriginBinding binding in endpoint.OriginServerEntries)
+                await _Client.EndpointOriginMappings.DeleteByEndpointGuidAsync(config.GUID, token).ConfigureAwait(false);
+                await WriteMappingsAsync(mappings, result, token).ConfigureAwait(false);
+            }
+
+            result.EndpointsUpdated++;
+            WarnUpdated("endpoint", endpoint.Identifier, changed);
+        }
+
+        private List<EndpointRoute> BuildRoutes(ApiEndpoint endpoint, Guid endpointGuid, ImportResult result)
+        {
+            List<EndpointRoute> routes = new List<EndpointRoute>();
+            AddRoutes(endpoint, endpoint.Unauthenticated?.ParameterizedUrls, false, endpointGuid, routes, result);
+            AddRoutes(endpoint, endpoint.Authenticated?.ParameterizedUrls, true, endpointGuid, routes, result);
+            return routes;
+        }
+
+        private void AddRoutes(
+            ApiEndpoint endpoint,
+            Dictionary<string, List<string>>? parameterizedUrls,
+            bool requiresAuthentication,
+            Guid endpointGuid,
+            List<EndpointRoute> routes,
+            ImportResult result)
+        {
+            if (parameterizedUrls == null) return;
+            foreach (KeyValuePair<string, List<string>> methodRoutes in parameterizedUrls)
+            {
+                string httpMethod = methodRoutes.Key;
+                if (methodRoutes.Value == null) continue;
+                foreach (string urlPattern in methodRoutes.Value)
                 {
-                    string originIdentifier = binding.Identifier;
-                    if (String.IsNullOrEmpty(originIdentifier))
-                        continue;
-
-                    // Look up the origin to get its GUID
-                    OriginServerConfig? originConfig = await _Client.OriginServers
-                        .GetByIdentifierAsync(originIdentifier, token).ConfigureAwait(false);
-
-                    if (originConfig == null)
+                    if (!RouteMatcher.TryParsePattern(urlPattern, out _, out string patternError))
                     {
-                        _Logging.Warn(_Header + "endpoint '" + endpoint.Identifier
-                            + "' references unknown origin '" + originIdentifier + "', skipping mapping");
+                        _Logging.Warn(_Header + "endpoint '" + endpoint.Identifier + "' route " + httpMethod
+                            + " '" + urlPattern + "' has an invalid pattern, skipping: " + patternError);
+                        result.InvalidPatternsSkipped++;
                         continue;
                     }
 
-                    EndpointOriginMapping mapping = new EndpointOriginMapping(
-                        endpoint.Identifier,
-                        originIdentifier,
-                        sortOrder)
+                    routes.Add(new EndpointRoute(endpoint.Identifier, httpMethod, urlPattern, requiresAuthentication)
                     {
-                        EndpointGUID = created.GUID,
-                        OriginGUID = originConfig.GUID,
-                        Weight = binding.Weight,
-                        Priority = binding.Priority,
-                        CanaryHeader = binding.CanaryHeader,
-                        CanaryValue = binding.CanaryValue
-                    };
-                    await _Client.EndpointOriginMappings.CreateAsync(mapping, token).ConfigureAwait(false);
-                    result.MappingsImported++;
-                    sortOrder++;
+                        EndpointGUID = endpointGuid
+                    });
                 }
+            }
+        }
+
+        private List<UrlRewrite> BuildRewrites(ApiEndpoint endpoint, Guid endpointGuid, ImportResult result)
+        {
+            // SortOrder records each rule's position in the settings file so the database copy is evaluated in the
+            // same order as the file (lower SortOrder first).
+            List<UrlRewrite> rewrites = new List<UrlRewrite>();
+            if (endpoint.RewriteUrls == null) return rewrites;
+
+            int rewriteSortOrder = 0;
+            foreach (KeyValuePair<string, Dictionary<string, string>> methodRewrites in endpoint.RewriteUrls)
+            {
+                string httpMethod = methodRewrites.Key;
+                if (methodRewrites.Value == null) continue;
+                foreach (KeyValuePair<string, string> rewrite in methodRewrites.Value)
+                {
+                    if (!RouteMatcher.TryParsePattern(rewrite.Key, out _, out string rewriteError))
+                    {
+                        _Logging.Warn(_Header + "endpoint '" + endpoint.Identifier + "' rewrite source '"
+                            + rewrite.Key + "' has an invalid pattern, skipping: " + rewriteError);
+                        result.InvalidPatternsSkipped++;
+                        continue;
+                    }
+
+                    rewrites.Add(new UrlRewrite(endpoint.Identifier, httpMethod, rewrite.Key, rewrite.Value)
+                    {
+                        EndpointGUID = endpointGuid,
+                        SortOrder = rewriteSortOrder++
+                    });
+                }
+            }
+
+            return rewrites;
+        }
+
+        private async Task<List<EndpointOriginMapping>> BuildMappingsAsync(ApiEndpoint endpoint, Guid endpointGuid, CancellationToken token)
+        {
+            List<EndpointOriginMapping> mappings = new List<EndpointOriginMapping>();
+            if (endpoint.OriginServers == null) return mappings;
+
+            int sortOrder = 0;
+            foreach (OriginBinding binding in endpoint.OriginServerEntries)
+            {
+                string originIdentifier = binding.Identifier;
+                if (String.IsNullOrEmpty(originIdentifier))
+                    continue;
+
+                // Look up the origin to get its GUID
+                OriginServerConfig? originConfig = await _Client.OriginServers
+                    .GetByIdentifierAsync(originIdentifier, token).ConfigureAwait(false);
+
+                if (originConfig == null)
+                {
+                    _Logging.Warn(_Header + "endpoint '" + endpoint.Identifier
+                        + "' references unknown origin '" + originIdentifier + "', skipping mapping");
+                    continue;
+                }
+
+                mappings.Add(new EndpointOriginMapping(endpoint.Identifier, originIdentifier, sortOrder)
+                {
+                    EndpointGUID = endpointGuid,
+                    OriginGUID = originConfig.GUID,
+                    Weight = binding.Weight,
+                    Priority = binding.Priority,
+                    CanaryHeader = binding.CanaryHeader,
+                    CanaryValue = binding.CanaryValue
+                });
+                sortOrder++;
+            }
+
+            return mappings;
+        }
+
+        private async Task WriteRoutesAsync(List<EndpointRoute> routes, ImportResult result, CancellationToken token)
+        {
+            foreach (EndpointRoute route in routes)
+            {
+                await _Client.EndpointRoutes.CreateAsync(route, token).ConfigureAwait(false);
+                result.RoutesImported++;
+            }
+        }
+
+        private async Task WriteRewritesAsync(List<UrlRewrite> rewrites, ImportResult result, CancellationToken token)
+        {
+            foreach (UrlRewrite rewrite in rewrites)
+            {
+                await _Client.UrlRewrites.CreateAsync(rewrite, token).ConfigureAwait(false);
+                result.RewritesImported++;
+            }
+        }
+
+        private async Task WriteMappingsAsync(List<EndpointOriginMapping> mappings, ImportResult result, CancellationToken token)
+        {
+            foreach (EndpointOriginMapping mapping in mappings)
+            {
+                await _Client.EndpointOriginMappings.CreateAsync(mapping, token).ConfigureAwait(false);
+                result.MappingsImported++;
             }
         }
 
@@ -413,6 +550,99 @@ namespace Switchboard.Core.Services
             BlockedHeader header = new BlockedHeader(headerName);
             await _Client.BlockedHeaders.CreateAsync(header, token).ConfigureAwait(false);
             result.BlockedHeadersImported++;
+        }
+
+        private async Task MarkSettingsFileRowsAsync(ImportResult result, CancellationToken token)
+        {
+            List<string> origins = (_Settings.Origins ?? new List<OriginServer>()).Where(o => o != null).Select(o => o.Identifier).ToList();
+            List<string> endpoints = (_Settings.Endpoints ?? new List<ApiEndpoint>()).Where(e => e != null).Select(e => e.Identifier).ToList();
+            List<string> tcpEndpoints = (_Settings.TcpEndpoints ?? new List<TcpEndpoint>()).Where(t => t != null).Select(t => t.Identifier).ToList();
+            List<string> headers = _Settings.BlockedHeaders != null ? new List<string>(_Settings.BlockedHeaders) : new List<string>();
+
+            WarnReleased("origin", await _Client.OriginServers.MarkSettingsFileAsync(origins, token).ConfigureAwait(false), result);
+            WarnReleased("endpoint", await _Client.ApiEndpoints.MarkSettingsFileAsync(endpoints, token).ConfigureAwait(false), result);
+            WarnReleased("TCP endpoint", await _Client.TcpEndpoints.MarkSettingsFileAsync(tcpEndpoints, token).ConfigureAwait(false), result);
+            WarnReleased("blocked header", await _Client.BlockedHeaders.MarkSettingsFileAsync(headers, token).ConfigureAwait(false), result);
+        }
+
+        private void WarnReleased(string kind, List<string> identifiers, ImportResult result)
+        {
+            foreach (string identifier in identifiers)
+            {
+                result.NoLongerInSettingsFile.Add(kind + " '" + identifier + "'");
+                _Logging.Warn(_Header + kind + " '" + identifier + "' is no longer in this instance's settings file; its stored copy "
+                    + "is kept and can now be changed or deleted through the management API");
+            }
+        }
+
+        private void WarnUpdated(string kind, string identifier, List<string> fields)
+        {
+            // Field names only: values can hold secrets.
+            _Logging.Warn(_Header + "the stored copy of " + kind + " '" + identifier + "' differed from this instance's settings file ("
+                + String.Join(", ", fields) + ") and was updated from it; when instances sharing this database define '"
+                + identifier + "' differently, the last one to start sets the stored copy");
+        }
+
+        private static List<string> ChangedFields(object stored, object desired)
+        {
+            JsonObject storedJson = ToJsonObject(stored);
+            JsonObject desiredJson = ToJsonObject(desired);
+
+            SortedSet<string> names = new SortedSet<string>(StringComparer.Ordinal);
+            foreach (KeyValuePair<string, JsonNode?> property in storedJson) names.Add(property.Key);
+            foreach (KeyValuePair<string, JsonNode?> property in desiredJson) names.Add(property.Key);
+
+            List<string> changed = new List<string>();
+            foreach (string name in names)
+            {
+                if (_IgnoredFields.Contains(name, StringComparer.Ordinal)) continue;
+                storedJson.TryGetPropertyValue(name, out JsonNode? a);
+                desiredJson.TryGetPropertyValue(name, out JsonNode? b);
+                if (!JsonNode.DeepEquals(a, b)) changed.Add(name);
+            }
+
+            return changed;
+        }
+
+        private static JsonObject ToJsonObject(object value)
+        {
+            JsonNode? node = System.Text.Json.JsonSerializer.SerializeToNode(value, value.GetType(), PolicyCloner.JsonOptions);
+            return node as JsonObject ?? new JsonObject();
+        }
+
+        private static List<string> RouteKeys(List<EndpointRoute> routes)
+        {
+            return routes.Select(r => r.HttpMethod + "|" + r.UrlPattern + "|" + (r.RequiresAuthentication ? "1" : "0")).ToList();
+        }
+
+        private static List<string> RewriteKeys(List<UrlRewrite> rewrites)
+        {
+            return rewrites
+                .OrderBy(r => r.SortOrder)
+                .Select(r => r.SortOrder.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|" + r.HttpMethod + "|" + r.SourcePattern + "|" + r.TargetPattern)
+                .ToList();
+        }
+
+        private static List<string> MappingKeys(List<EndpointOriginMapping> mappings)
+        {
+            return mappings
+                .OrderBy(m => m.SortOrder)
+                .Select(m => m.SortOrder.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|" + m.OriginIdentifier
+                    + "|" + m.Weight.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    + "|" + m.Priority.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    + "|" + (m.CanaryHeader ?? "") + "|" + (m.CanaryValue ?? ""))
+                .ToList();
+        }
+
+        private static async Task<List<T>> LoadAllAsync<TQuery, T>(
+            Func<TQuery, CancellationToken, Task<EnumerationResult<T>>> fetch,
+            TQuery query,
+            CancellationToken token) where TQuery : EnumerationQuery
+        {
+            List<T> items = new List<T>();
+            await foreach (T item in EnumerationPager.WalkAsync(fetch, query, token).ConfigureAwait(false))
+                items.Add(item);
+            return items;
         }
 
         private OriginServerConfig MapOriginToConfig(OriginServer origin)

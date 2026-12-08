@@ -3,6 +3,7 @@
 namespace Switchboard.Core.Client.Interfaces
 {
     using System;
+    using System.Collections.Generic;
     using System.Threading;
     using System.Threading.Tasks;
     using Switchboard.Core.Models;
@@ -84,5 +85,14 @@ namespace Switchboard.Core.Client.Interfaces
         /// <param name="token">Cancellation token.</param>
         /// <returns>Count.</returns>
         Task<int> CountAsync(CancellationToken token = default);
+
+        /// <summary>
+        /// Record which TCP endpoints the settings file defines: those named get the stored settings-file mark, and any
+        /// other that had it loses it (it is then an ordinary API-managed row). Used by the settings import.
+        /// </summary>
+        /// <param name="identifiers">The settings file's TCP endpoint identifiers. Cannot be null.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>The keys whose mark was removed: rows the settings file defined before and no longer does. Never null.</returns>
+        Task<List<string>> MarkSettingsFileAsync(IReadOnlyCollection<string> identifiers, CancellationToken token = default);
     }
 }

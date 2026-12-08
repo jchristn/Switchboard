@@ -93,5 +93,14 @@ namespace Switchboard.Core.Client.Interfaces
         /// <param name="token">Cancellation token.</param>
         /// <returns>Total count.</returns>
         Task<int> CountAsync(CancellationToken token = default);
+
+        /// <summary>
+        /// Record which origin servers the settings file defines: those named get the stored settings-file mark, and any
+        /// other that had it loses it (it is then an ordinary API-managed row). Used by the settings import.
+        /// </summary>
+        /// <param name="identifiers">The settings file's origin identifiers. Cannot be null.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>The keys whose mark was removed: rows the settings file defined before and no longer does. Never null.</returns>
+        Task<List<string>> MarkSettingsFileAsync(IReadOnlyCollection<string> identifiers, CancellationToken token = default);
     }
 }
