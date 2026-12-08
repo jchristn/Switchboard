@@ -45,7 +45,7 @@ namespace Switchboard.Core.Services
                 {
                     ["allOf"] = new List<object> { new Dictionary<string, object> { ["$ref"] = "#/components/schemas/HistoryPolicy" } },
                     ["nullable"] = true,
-                    ["description"] = "Connection log volume controls (TCP connections have no history table): Enabled false writes no open or close line, SampleRate keeps that fraction of connections (both lines or neither), AlwaysRecordErrors keeps the close line of a connection that ended with a reset. Null (default) inherits Listeners.Tcp[].History, else every connection is logged."
+                    ["description"] = "TCP history policy for TCP session history records and the open and close log lines: Enabled false records and logs nothing, SampleRate keeps that fraction of connections (one roll per connection, shared by the record and both lines), AlwaysRecordErrors keeps every connection whose outcome is not Clean. Null (default) inherits Listeners.Tcp[].History, else every connection is recorded and logged."
                 },
                 ["CreatedUtc"] = Prop("string", "Creation time (UTC).", format: "date-time", readOnly: true),
                 ["ModifiedUtc"] = Prop("string", "Last change (UTC).", format: "date-time", nullable: true, readOnly: true)

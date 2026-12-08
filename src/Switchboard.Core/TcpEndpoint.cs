@@ -126,13 +126,14 @@ namespace Switchboard.Core
         public TcpProxyProtocolEnum ProxyProtocol { get; set; } = TcpProxyProtocolEnum.None;
 
         /// <summary>
-        /// Volume controls for this endpoint's connection log lines (the open and close lines written at Info), the
-        /// same policy that governs request history on HTTP endpoints: <c>Enabled</c> false writes neither line,
-        /// <c>SampleRate</c> keeps that fraction of connections (decided once per connection, so a connection logs
-        /// both lines or neither), and <c>AlwaysRecordErrors</c> keeps the close line of a connection that ends with a
-        /// reset even when the connection was sampled out. TCP connections have no history table (Q3); this does not
-        /// change metrics, spans, or the rejection and failure lines. Default is null: inherit the listener's
-        /// <c>History</c> (<c>Listeners.Tcp[].History</c>), else log every connection (see
+        /// Volume controls for this endpoint's TCP session history records and connection log lines (the open and
+        /// close lines written at Info), the same policy that governs request history on HTTP endpoints: <c>Enabled</c>
+        /// false writes no record and neither line, <c>SampleRate</c> keeps that fraction of connections (decided once
+        /// per connection, so a connection gets its record and both lines or none of them), and
+        /// <c>AlwaysRecordErrors</c> keeps the record and the close line of a connection whose outcome is not
+        /// <see cref="Models.Analytics.TcpOutcomeEnum.Clean"/> even when the connection was sampled out. This does not change metrics,
+        /// spans, or the rejection and failure lines. Default is null: inherit the listener's <c>History</c>
+        /// (<c>Listeners.Tcp[].History</c>), else record and log every connection (see
         /// <see cref="HistoryPolicyResolver"/>).
         /// </summary>
         public HistoryPolicy? History { get; set; } = null;

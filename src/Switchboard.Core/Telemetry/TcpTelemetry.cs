@@ -28,8 +28,13 @@ namespace Switchboard.Core.Telemetry
         /// </summary>
         public static class Outcome
         {
-            /// <summary>The connection reached an origin and is being relayed.</summary>
+            /// <summary>The connection reached an origin and is being relayed. Each relayed connection is counted again
+            /// when it closes, as <see cref="Clean"/>, <see cref="ResetOrTimeout"/>, or <see cref="Drained"/>.</summary>
             public const string Relayed = "relayed";
+            /// <summary>A relayed connection closed cleanly (client or origin FIN).</summary>
+            public const string Clean = "clean";
+            /// <summary>A relayed connection closed by a reset, an idle timeout, or its lifetime limit.</summary>
+            public const string ResetOrTimeout = "reset_or_timeout";
             /// <summary>The listener was at <c>MaxConnections</c>; the connection was closed at once.</summary>
             public const string RejectedLimit = "rejected_limit";
             /// <summary>The endpoint's IP filter rejected the client.</summary>
@@ -38,26 +43,50 @@ namespace Switchboard.Core.Telemetry
             public const string NoOrigin = "no_origin";
             /// <summary>No TCP endpoint serves the listener (none configured, or it is being deleted).</summary>
             public const string NoEndpoint = "no_endpoint";
-            /// <summary>An open connection was closed by a drain: its endpoint was deleted or changed, the daemon
-            /// stopped, or its origin is draining. Counted in addition to <see cref="Relayed"/>.</summary>
+            /// <summary>A relayed connection was closed by a drain or by shutdown: its endpoint was deleted or changed,
+            /// its listener stopped, the daemon stopped, or its origin is draining.</summary>
             public const string Drained = "drained";
         }
 
         /// <summary>
-        /// Values of the <c>reason</c> label on <c>switchboard_tcp_connection_duration_seconds</c>.
+        /// Values of the <c>reason</c> label on <c>switchboard_tcp_connection_duration_seconds</c>: the close reasons of
+        /// relayed connections (<see cref="Models.Analytics.TcpCloseReasons.LabelOf"/>).
         /// </summary>
         public static class CloseReason
         {
-            /// <summary>Both sides finished sending (end of stream in each direction).</summary>
-            public const string Completed = "completed";
-            /// <summary>Either side reset the connection or a socket error occurred.</summary>
-            public const string Reset = "reset";
+            /// <summary>The client closed first, cleanly.</summary>
+            public const string ClientFin = "client_fin";
+            /// <summary>The origin closed first, cleanly.</summary>
+            public const string OriginFin = "origin_fin";
+            /// <summary>The client reset the connection.</summary>
+            public const string ClientRst = "client_rst";
+            /// <summary>The origin reset the connection.</summary>
+            public const string OriginRst = "origin_rst";
             /// <summary>No byte in either direction for <c>IdleTimeoutMs</c>.</summary>
             public const string IdleTimeout = "idle_timeout";
             /// <summary>Open for <c>MaxConnectionLifetimeMs</c>.</summary>
             public const string Lifetime = "lifetime";
-            /// <summary>Closed by a drain.</summary>
+            /// <summary>Closed by a drain of its endpoint or origin.</summary>
             public const string Drained = "drained";
+            /// <summary>Closed because its listener stopped or the instance shut down.</summary>
+            public const string ShutDown = "shut_down";
+        }
+
+        /// <summary>
+        /// Values of the <c>outcome</c> label on <c>switchboard_tcp_connect_duration_seconds</c>.
+        /// </summary>
+        public static class ConnectOutcome
+        {
+            /// <summary>An origin was connected (and the PROXY v2 header sent).</summary>
+            public const string Connected = "connected";
+            /// <summary>Every origin tried refused the connection (or failed with another socket error).</summary>
+            public const string ConnectRefused = "connect_refused";
+            /// <summary>Every origin tried timed out.</summary>
+            public const string ConnectTimeout = "connect_timeout";
+            /// <summary>The origin host name did not resolve.</summary>
+            public const string DnsError = "dns_error";
+            /// <summary>No origin was healthy, available, or under its connection cap.</summary>
+            public const string NoHealthyOrigin = "no_healthy_origin";
         }
 
         /// <summary>
@@ -91,15 +120,21 @@ namespace Switchboard.Core.Telemetry
         #region Private-Members
 
         private static readonly Counter<long> _ConnectionsTotal = SwitchboardTelemetry.Meter.CreateCounter<long>(
-            "switchboard_tcp_connections_total", "connections", "TCP connections accepted on TCP listeners, by listener, endpoint, origin, and outcome (relayed, rejected_limit, rejected_filter, no_origin, no_endpoint, drained).");
+            "switchboard_tcp_connections_total", "connections", "TCP connections accepted on TCP listeners, by listener, endpoint, origin, and outcome (relayed, rejected_limit, rejected_filter, no_origin, no_endpoint at accept; clean, reset_or_timeout, drained when a relayed connection closes).");
         private static readonly UpDownCounter<long> _ActiveConnections = SwitchboardTelemetry.Meter.CreateUpDownCounter<long>(
             "switchboard_tcp_active_connections", "connections", "TCP connections being relayed, by listener, endpoint, and origin.");
         private static readonly Histogram<double> _ConnectionDurationSeconds = SwitchboardTelemetry.Meter.CreateHistogram<double>(
-            "switchboard_tcp_connection_duration_seconds", "s", "Lifetime of relayed TCP connections in seconds, recorded when they close, by listener, endpoint, origin, and reason (completed, reset, idle_timeout, lifetime, drained).");
+            "switchboard_tcp_connection_duration_seconds", "s", "Lifetime of relayed TCP connections in seconds, recorded when they close, by listener, endpoint, origin, and reason (client_fin, origin_fin, client_rst, origin_rst, idle_timeout, lifetime, drained, shut_down).");
         private static readonly Counter<long> _BytesTotal = SwitchboardTelemetry.Meter.CreateCounter<long>(
             "switchboard_tcp_bytes_total", "By", "Bytes relayed over TCP connections as they flow, by listener, endpoint, origin, and direction (client_to_origin, origin_to_client).");
         private static readonly Counter<long> _ConnectFailuresTotal = SwitchboardTelemetry.Meter.CreateCounter<long>(
             "switchboard_tcp_connect_failures_total", "connections", "Failed connection attempts to TCP origins, by listener, endpoint, origin, and reason (refused, timeout, dns_error, error).");
+        private static readonly Histogram<double> _ConnectDurationSeconds = SwitchboardTelemetry.Meter.CreateHistogram<double>(
+            "switchboard_tcp_connect_duration_seconds", "s", "Time from accept until an origin was connected (and the PROXY v2 header sent), or until the last dial failed, including failover, by listener, endpoint, origin, and outcome (connected, connect_refused, connect_timeout, dns_error, no_healthy_origin).");
+        private static readonly Histogram<long> _ConnectionBytes = SwitchboardTelemetry.Meter.CreateHistogram<long>(
+            "switchboard_tcp_connection_bytes", "By", "Bytes relayed over one TCP connection in one direction, recorded when it closes, by direction (client_to_origin, origin_to_client).");
+        private static readonly Counter<long> _FailoversTotal = SwitchboardTelemetry.Meter.CreateCounter<long>(
+            "switchboard_tcp_failovers_total", "connections", "TCP connections that connected to another origin after a dial failure, by listener, endpoint, from_origin (the first that failed), and to_origin.");
 
         #endregion
 
@@ -220,6 +255,69 @@ namespace Switchboard.Core.Telemetry
                 TagList tags = Tags(listener, endpoint, origin);
                 tags.Add("reason", reason);
                 _ConnectFailuresTotal.Add(1, in tags);
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        /// <summary>
+        /// Record the connect time of one connection on <c>switchboard_tcp_connect_duration_seconds</c>.
+        /// </summary>
+        /// <param name="listener">Listener identifier.</param>
+        /// <param name="endpoint">Endpoint identifier.</param>
+        /// <param name="origin">Origin identifier (the connected one, or the last tried); null records <c>none</c>.</param>
+        /// <param name="seconds">Seconds from accept.</param>
+        /// <param name="outcome">Outcome; see <see cref="ConnectOutcome"/>.</param>
+        public static void RecordConnectDuration(string? listener, string? endpoint, string? origin, double seconds, string outcome)
+        {
+            try
+            {
+                TagList tags = Tags(listener, endpoint, origin);
+                tags.Add("outcome", outcome);
+                _ConnectDurationSeconds.Record(Math.Max(0, seconds), in tags);
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        /// <summary>
+        /// Record the bytes one closed connection relayed in each direction on <c>switchboard_tcp_connection_bytes</c>.
+        /// </summary>
+        /// <param name="bytesClientToOrigin">Bytes from the client to the origin.</param>
+        /// <param name="bytesOriginToClient">Bytes from the origin to the client.</param>
+        public static void RecordConnectionBytes(long bytesClientToOrigin, long bytesOriginToClient)
+        {
+            try
+            {
+                _ConnectionBytes.Record(Math.Max(0, bytesClientToOrigin), new KeyValuePair<string, object?>("direction", Direction.ClientToOrigin));
+                _ConnectionBytes.Record(Math.Max(0, bytesOriginToClient), new KeyValuePair<string, object?>("direction", Direction.OriginToClient));
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        /// <summary>
+        /// Count a connection that connected to an origin after a dial failure on <c>switchboard_tcp_failovers_total</c>.
+        /// </summary>
+        /// <param name="listener">Listener identifier.</param>
+        /// <param name="endpoint">Endpoint identifier.</param>
+        /// <param name="fromOrigin">The first origin that failed.</param>
+        /// <param name="toOrigin">The origin that was connected.</param>
+        public static void RecordFailover(string? listener, string? endpoint, string? fromOrigin, string? toOrigin)
+        {
+            try
+            {
+                TagList tags = new TagList
+                {
+                    { "listener", String.IsNullOrEmpty(listener) ? None : listener },
+                    { "endpoint", String.IsNullOrEmpty(endpoint) ? None : endpoint },
+                    { "from_origin", String.IsNullOrEmpty(fromOrigin) ? None : fromOrigin },
+                    { "to_origin", String.IsNullOrEmpty(toOrigin) ? None : toOrigin }
+                };
+                _FailoversTotal.Add(1, in tags);
             }
             catch (Exception)
             {

@@ -9,8 +9,8 @@ export const ANALYTICS_BASE = '/dashboard/analytics';
 
 /**
  * History tabs: per-record histories shown inside Analytics. `requests` is Request History (AD6), the first
- * tab. `tcp-sessions` (F11.6, AN-69) and `management` (F10.4) are hooks for the standalone pages built in
- * parallel: they join the view selector when AnalyticsView registers a panel for them.
+ * tab, then TCP Sessions (`tcp-sessions`, F11.6, AN-69) and the Management API (`management`, F10.4). A tab joins
+ * the view selector through the panel AnalyticsView registers for it.
  */
 export const HISTORY_TABS = ['requests', 'tcp-sessions', 'management'];
 

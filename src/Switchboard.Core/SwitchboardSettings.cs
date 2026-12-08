@@ -197,6 +197,22 @@
         }
 
         /// <summary>
+        /// Traffic analytics settings (ANALYTICS.md).
+        /// </summary>
+        public AnalyticsSettings Analytics
+        {
+            get
+            {
+                return _Analytics;
+            }
+            set
+            {
+                if (value == null) value = new AnalyticsSettings();
+                _Analytics = value;
+            }
+        }
+
+        /// <summary>
         /// Management API history: a record of each request on the management listener (caller, route, status,
         /// duration), kept apart from gateway request history. On by default. Never null.
         /// </summary>
@@ -210,6 +226,23 @@
             {
                 if (value == null) value = new ManagementHistorySettings();
                 _ManagementHistory = value;
+            }
+        }
+
+        /// <summary>
+        /// TCP session history settings (v7): one record per connection accepted on a TCP listener, written when it
+        /// closes, kept as the TCP history policy decides.
+        /// </summary>
+        public TcpSessionHistorySettings TcpSessionHistory
+        {
+            get
+            {
+                return _TcpSessionHistory;
+            }
+            set
+            {
+                if (value == null) value = new TcpSessionHistorySettings();
+                _TcpSessionHistory = value;
             }
         }
 
@@ -371,7 +404,9 @@
         private DatabaseSettings _Database = new DatabaseSettings();
         private ManagementSettings _Management = new ManagementSettings();
         private RequestHistorySettings _RequestHistory = new RequestHistorySettings();
+        private AnalyticsSettings _Analytics = new AnalyticsSettings();
         private ManagementHistorySettings _ManagementHistory = new ManagementHistorySettings();
+        private TcpSessionHistorySettings _TcpSessionHistory = new TcpSessionHistorySettings();
         private TelemetrySettings _Telemetry = new TelemetrySettings();
         private ForwardingSettings _Forwarding = new ForwardingSettings();
         private CorsPolicy _Cors = new CorsPolicy();

@@ -109,6 +109,30 @@
         }
 
         /// <summary>
+        /// The analytics recorder (ANALYTICS.md). Null before the database is initialized.
+        /// </summary>
+        public Switchboard.Core.Analytics.AnalyticsRecorder AnalyticsRecorder
+        {
+            get => _AnalyticsRecorder;
+        }
+
+        /// <summary>
+        /// The analytics flush service, which writes this instance's buckets. Null before the database is initialized.
+        /// </summary>
+        public Switchboard.Core.Analytics.AnalyticsFlushService AnalyticsFlush
+        {
+            get => _AnalyticsFlush;
+        }
+
+        /// <summary>
+        /// The analytics read side used by the analytics API. Null before the database is initialized.
+        /// </summary>
+        public Switchboard.Core.Analytics.AnalyticsReader AnalyticsReader
+        {
+            get => _AnalyticsReader;
+        }
+
+        /// <summary>
         /// What shutdown drains besides the HTTP listeners. TCP listener hosts register here (as
         /// <see cref="IListenerHost"/>, which the listener API also reads for <c>Bound</c>); at shutdown each one is told
         /// to stop accepting and is waited for, together with the HTTP listeners, up to <c>Shutdown.DrainTimeoutMs</c>.
@@ -209,6 +233,9 @@
         private ManagementService _ManagementService = null;
         private RequestHistoryCaptureService _RequestHistoryService = null;
         private ManagementHistoryCaptureService _ManagementHistoryService = null;
+        private Switchboard.Core.Analytics.AnalyticsRecorder _AnalyticsRecorder = null;
+        private Switchboard.Core.Analytics.AnalyticsFlushService _AnalyticsFlush = null;
+        private Switchboard.Core.Analytics.AnalyticsReader _AnalyticsReader = null;
         private ResponseCacheService _ResponseCache = null;
         private Switchboard.Core.SharedState.ISharedStateStore _SharedState = null;
         private AcmeCertificateService _AcmeService = null;
@@ -216,6 +243,7 @@
         private ConfigurationReloadService _ConfigurationReloadService = null;
         private OriginAddressExpansionService _OriginExpansion = null;
         private Switchboard.Core.Tcp.TcpProxyService _TcpProxy = null;
+        private TcpSessionCaptureService _TcpSessionService = null;
         private List<Switchboard.Core.Tcp.TcpListenerHost> _TcpListeners = new List<Switchboard.Core.Tcp.TcpListenerHost>();
 
         private bool _IsDisposed = false;
@@ -315,6 +343,14 @@
                     _TcpListeners.Clear();
                     _TcpProxy?.Dispose();
                     _TcpProxy = null;
+
+                    // After the proxy, so the sessions it closed at shutdown are written.
+                    _TcpSessionService?.Dispose();
+                    _TcpSessionService = null;
+
+                    // After the gateway and the TCP proxy, so their last records are in the final flush.
+                    _AnalyticsFlush?.Dispose();
+                    _AnalyticsFlush = null;
 
                     CloseManagementConnections();
                     _ManagementWebserver?.Dispose();
@@ -579,6 +615,20 @@
 
             _Client = SwitchboardClient.CreateAsync(_DatabaseDriver).GetAwaiter().GetResult();
 
+            // Analytics (F1, F2, F7): the recorder is created even when Analytics.Enable is off, so it can be switched
+            // on without a restart; off, every record call is one volatile read.
+            _AnalyticsRecorder = new Switchboard.Core.Analytics.AnalyticsRecorder(_Settings.Analytics);
+            _AnalyticsFlush = new Switchboard.Core.Analytics.AnalyticsFlushService(
+                _Settings,
+                _AnalyticsRecorder,
+                _DatabaseDriver,
+                _Settings.Analytics.ResolveInstanceId(_Settings.Management.Port),
+                Constants.SoftwareVersion,
+                _Logging);
+            _AnalyticsReader = new Switchboard.Core.Analytics.AnalyticsReader(_DatabaseDriver, _AnalyticsFlush);
+            _AnalyticsFlush.Start();
+            _Logging.Info(_Header + "analytics instance " + _AnalyticsFlush.InstanceId + (_Settings.Analytics.Enable ? "" : " (recording off)"));
+
             // Key for storing credential tokens encrypted at rest so administrators can reveal them. When the management
             // API is enabled and no key is configured, one is generated and saved to the settings file.
             // ACME needs one as well, for the account key and the certificate's private key.
@@ -656,6 +706,7 @@
                 _Callbacks,
                 _Logging,
                 _Serializer);
+            _GatewayService.Analytics = _AnalyticsRecorder;
 
             // Origins expanded from DNS (Connection.ExpandAddresses): one instance per address, refreshed in the background.
             _OriginExpansion = new OriginAddressExpansionService(_Settings, _Logging);
@@ -731,7 +782,7 @@
                         _Settings.ManagementHistory,
                         _Client,
                         _Logging,
-                        Environment.MachineName + ":" + _Settings.Management.Port,
+                        _Settings.Analytics.ResolveInstanceId(_Settings.Management.Port),
                         _Settings.Management.BasePath);
                     _ManagementService.ManagementHistoryCapture = _ManagementHistoryService;
 
@@ -771,7 +822,11 @@
                 }
 
                 // TCP listeners (v7): one socket per Listeners.Tcp entry; connections go to the TCP proxy.
-                _TcpProxy = new Switchboard.Core.Tcp.TcpProxyService(_Settings, _Logging);
+                // TCP session history (v7, F11): written by its own background writer when a database is open.
+                if (_Client != null)
+                    _TcpSessionService = new TcpSessionCaptureService(_Settings, _Client, _Logging, _Settings.Analytics.ResolveInstanceId(_Settings.Management.Port));
+                _TcpProxy = new Switchboard.Core.Tcp.TcpProxyService(_Settings, _Logging, _TcpSessionService);
+                _TcpProxy.Analytics = _AnalyticsRecorder;
                 foreach (TcpListenerSettings tcpSettings in _Settings.Listeners.Tcp.Where(t => t != null))
                 {
                     Switchboard.Core.Tcp.TcpListenerHost tcpListener = new Switchboard.Core.Tcp.TcpListenerHost(tcpSettings, _TcpProxy, _Logging);

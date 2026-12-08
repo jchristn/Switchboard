@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { TIME_RANGES, rangeWindow, generateBuckets, mergeBuckets } from './ActivityChart';
+import { TIME_RANGES, rangeWindow, generateBuckets, mergeBuckets, stackSeries } from './ActivityChart';
 
 // 2026-09-29T14:52:37.123Z: deliberately not on any bucket boundary.
 const NOW = Date.UTC(2026, 8, 29, 14, 52, 37, 123);
@@ -48,5 +48,28 @@ describe('rangeWindow', () => {
     }));
     const merged = mergeBuckets(generateBuckets('hour', NOW), server);
     expect(merged.reduce((sum, b) => sum + b.total, 0)).toBeLessThan(buckets);
+  });
+});
+
+describe('series', () => {
+  it('accumulates the series keys when merging and leaves them out otherwise', () => {
+    const win = rangeWindow('hour', NOW);
+    const server = [{ bucketStartUtc: new Date(win.startMs).toISOString(), total: 5, success: 3, failure: 2, clean: 3, dialFailure: 2 }];
+    const merged = mergeBuckets(generateBuckets('hour', NOW), server, ['clean', 'dialFailure', 'drained']);
+    expect(merged[0]).toMatchObject({ total: 5, clean: 3, dialFailure: 2, drained: 0 });
+    expect(merged[1]).toMatchObject({ total: 0, clean: 0, dialFailure: 0, drained: 0 });
+    expect(mergeBuckets(generateBuckets('hour', NOW), server)[0]).not.toHaveProperty('clean');
+  });
+
+  it('stacks the non-zero series in order, first at the bottom', () => {
+    const series = [
+      { key: 'clean', color: 'green' },
+      { key: 'dialFailure', color: 'red' },
+      { key: 'drained', color: 'blue' },
+    ];
+    expect(stackSeries(series, { clean: 3, dialFailure: 0, drained: 2 })).toEqual([
+      { key: 'clean', color: 'green', value: 3, offset: 0 },
+      { key: 'drained', color: 'blue', value: 2, offset: 3 },
+    ]);
   });
 });

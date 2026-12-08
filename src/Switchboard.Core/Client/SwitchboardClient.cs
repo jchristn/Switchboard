@@ -79,6 +79,11 @@ namespace Switchboard.Core.Client
         public ITcpEndpointMethods TcpEndpoints { get; }
 
         /// <summary>
+        /// TCP session history operations (<c>tcp_session_history</c>).
+        /// </summary>
+        public ITcpSessionMethods TcpSessions { get; }
+
+        /// <summary>
         /// Gets the underlying database driver.
         /// </summary>
         public IDatabaseDriver Database => _Database;
@@ -140,6 +145,7 @@ namespace Switchboard.Core.Client
             ManagementHistory = new ManagementHistoryMethods(_Database);
             AcmeRecords = new AcmeRecordMethods(_Database);
             TcpEndpoints = new TcpEndpointMethods(_Database);
+            TcpSessions = new TcpSessionMethods(_Database);
         }
 
         /// <summary>

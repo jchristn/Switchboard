@@ -324,6 +324,8 @@ Settings are configured via JSON files (typically `sb.json`) or programmatically
 - **Shutdown** (`Settings/ShutdownSettings.cs`): `ReadinessGraceMs` (0), `DrainTimeoutMs` (10000); applies
   immediately
 - **TcpEndpoints**: TCP endpoints (`TcpEndpoint`); see TCP proxy below
+- **TcpSessionHistory** (`Settings/TcpSessionHistorySettings.cs`): `Enable` (true), `RetentionDays` (7, 0-3650);
+  applies immediately (runtime-editable in `PUT /settings`)
 - **Management**: the management API and its listener (`Hostname` `*`, `Port` 9000, `Ssl`); the deprecated
   `Webserver` section is applied to it by `SwitchboardSettings.ApplyLegacyWebserver()` (fields `Management` sets win)
 - **Logging**: Syslog and file logging configuration
@@ -442,20 +444,45 @@ Layer 4 relay from `Listeners.Tcp` to origins of `Type` `Tcp`, one `TcpEndpoint`
   buffers. A FIN on one side shuts down sending on the other socket and the opposite direction continues; a
   reset or error resets both (linger 0). Connect results go to `TcpOriginSelector.RecordConnectResult`.
 - `ProxyProtocolV2`: binary PROXY v2 header (`PROXY`, `TCP4`/`TCP6`) plus TLV `0xE0` with the listener Id.
-- `Telemetry/TcpTelemetry`: `switchboard_tcp_connections_total` (`outcome`), `switchboard_tcp_active_connections`,
-  `switchboard_tcp_connection_duration_seconds` (`reason`), `switchboard_tcp_bytes_total` (`direction`),
-  `switchboard_tcp_connect_failures_total` (`reason`), with origin labels; accept and connect spans. The client
-  address goes into logs and spans only when `RequestHistory.Enable` is true. No connection history table.
+- Close reasons (`Models/Analytics/TcpCloseReasonEnum`, 15 values, and `TcpOutcomeEnum` groups through
+  `TcpCloseReasons.ToOutcome`): the relay classifies each pump (`TcpPumpResultEnum`; `ClassifyPump`), the side whose
+  FIN was read first (`TcpProxyConnection.NoteFin`, recorded before the FIN is passed on) decides `ClientFin` or
+  `OriginFin`, and a close the proxy asks for keeps its reason (`RequestClose(reason)`: idle, lifetime, drain
+  `DrainReason`, `ShutDown`). Sockets close with RST unless the outcome is `Clean`. Dial phases (`TcpDialAttempt`:
+  DNS, TCP connect; then the PROXY header) and `ConnectAttempts` are kept on the connection.
+- `Telemetry/TcpTelemetry`: `switchboard_tcp_connections_total` (`outcome`; relayed connections are counted again
+  at close as `clean`, `reset_or_timeout`, or `drained`), `switchboard_tcp_active_connections`,
+  `switchboard_tcp_connection_duration_seconds` (`reason` = `TcpCloseReasons.LabelOf`: `client_fin` ...
+  `shut_down`), `switchboard_tcp_connect_duration_seconds` (`outcome` `connected` or a dial failure label),
+  `switchboard_tcp_bytes_total` and `switchboard_tcp_connection_bytes` (`direction`; the latter has power-of-two
+  buckets, `SwitchboardTelemetry.ConnectionBytesHistogramNames`), `switchboard_tcp_connect_failures_total`
+  (`reason`), `switchboard_tcp_failovers_total` (`from_origin`, `to_origin`), with origin labels; accept and
+  connect spans. The client address goes into logs and spans only when `RequestHistory.Enable` is true.
+- TCP session history (F11; contract in `ANALYTICS.md`): `TcpProxyService.HandleAsync` submits one
+  `TcpSessionRecord` per connection (rejections and dial failures too) to `TcpSessionCaptureService`
+  (`TcpProxyService.Sessions`; bounded queue and batched writer using the `RequestHistory` batch settings,
+  retention cleanup from `TcpSessionHistory.RetentionDays`, `Enabled` is the live `TcpSessionHistory.Enable`).
+  Stored in `tcp_session_history` (`IDatabaseDriver.InsertTcpSessionBatchAsync`, enumeration through
+  `EnumerationTable` with the filters in `DatabaseDriverBase`), read through `SwitchboardClient.TcpSessions`.
+  Routes in `ManagementService.TcpSessions.cs` (`/tcp-sessions`, `{id}` GUID or numeric Id, `stats`,
+  `timeseries` via `TcpSessionTimeSeriesAggregator`, `cleanup`, and `active`, paged in memory from
+  `TcpProxyService.ActiveSessions()`). Nullable record fields are always serialized (`JsonIgnoreCondition.Never`).
+- SNI (`Listeners.Tcp[].CaptureSni`, default true): the client-to-origin pump shows its first reads to
+  `TlsSniCapture` (a read-only copy; at most `MaxBytes` 16389 within `TimeoutMs` 250 of accept), which runs
+  `TlsClientHelloParser.TryReadServerName`. Nothing is held back or changed, so server-first protocols are not
+  delayed.
 - Connection log volume (H2.4): `TcpEndpoint.History` (stored in `tcp_endpoints.history_enabled`,
   `history_sample_rate`, `history_always_record_errors`, all NULL to inherit), then `TcpListenerSettings.History`,
-  resolved by `HistoryPolicyResolver.Resolve` in `TcpProxyService.RelayAsync`. One roll per connection decides the
-  open and close Info lines (`Decide(policy, error, roll)`); a reset counts as an error, so `AlwaysRecordErrors`
-  keeps its close line. Counters `ConnectionLogsWritten`, `ConnectionLogsSampledOut`, `ConnectionLogsDisabled`.
+  resolved by `HistoryPolicyResolver.Resolve` in `TcpProxyService`. One roll per connection decides the
+  open and close Info lines and the TCP session row (`Decide(policy, error, roll)`); every outcome other than
+  `Clean` counts as an error (`TcpCloseReasons.IsError`), so `AlwaysRecordErrors` keeps it. Counters `ConnectionLogsWritten`, `ConnectionLogsSampledOut`, `ConnectionLogsDisabled`.
   Tests: `V7TcpHistorySuites.cs` (`V7Unit_TcpHistory`, `V7Int_TcpHistory`).
 - Management: `ManagementService.TcpEndpoints.cs` (`/tcp-endpoints` CRUD and enumerate, `/tcp-endpoints/status`;
   admin only, `{id}` accepts a GUID or identifier). `OriginServerHealthStatus.TcpConnections`.
 - Tests: `V7TcpSuites.cs` (`V7Unit_Tcp`) and `V7TcpSuites.Integration.cs` (`V7Int_Tcp`, real sockets through
-  `Harness/TcpProxyHarness` and `Harness/TcpTestOrigin`).
+  `Harness/TcpProxyHarness` and `Harness/TcpTestOrigin`); `V7TcpSessionSuites.cs` (`V7Unit_TcpSessions`: the
+  ClientHello parser on real captures, `Harness/HelloCaptureStream`, mappings, storage) and
+  `V7TcpSessionSuites.Integration.cs` (`V7Int_TcpSessions`: every close reason over real sockets, the routes).
 
 ### Client Disconnects
 

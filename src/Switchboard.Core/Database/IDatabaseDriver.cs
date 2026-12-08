@@ -85,7 +85,7 @@ namespace Switchboard.Core.Database
         /// <see cref="EnumerationResult{T}.TotalRecords"/>. Every value is parameterized.
         /// </summary>
         /// <typeparam name="T">Record type: UserMaster, Credential, OriginServerConfig, ApiEndpointConfig,
-        /// EndpointOriginMapping, EndpointRoute, UrlRewrite, BlockedHeader, RequestHistory, ManagementHistoryRecord, or TcpEndpointConfig.</typeparam>
+        /// EndpointOriginMapping, EndpointRoute, UrlRewrite, BlockedHeader, RequestHistory, ManagementHistoryRecord, TcpEndpointConfig, or TcpSessionRecord.</typeparam>
         /// <param name="query">Query: the base <see cref="EnumerationQuery"/> or the record type's typed subclass.</param>
         /// <param name="token">Cancellation token.</param>
         /// <returns>One page of at most <see cref="EnumerationQuery.MaxResults"/> records.</returns>
@@ -153,6 +153,40 @@ namespace Switchboard.Core.Database
         /// <param name="token">Cancellation token.</param>
         /// <returns>Counts.</returns>
         Task<ManagementHistoryStats> GetManagementHistoryStatsAsync(DateTime? startUtc, DateTime? endUtc, CancellationToken token = default);
+
+        /// <summary>
+        /// Insert TCP session history records in one transaction: either every record is stored or none is. An empty
+        /// list does nothing. Each record's <see cref="TcpSessionRecord.Id"/> is assigned by the database and not read back.
+        /// </summary>
+        /// <param name="records">Records. Cannot be null; must not contain null.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Number of records inserted.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when records is null or contains null.</exception>
+        Task<int> InsertTcpSessionBatchAsync(IReadOnlyList<TcpSessionRecord> records, CancellationToken token = default);
+
+        /// <summary>
+        /// Read one TCP session history record by its database identifier or its connection GUID.
+        /// </summary>
+        /// <param name="id">Database identifier; ignored when null.</param>
+        /// <param name="connectionGuid">Connection GUID; ignored when null.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>The record, or null when none matches (or both keys are null).</returns>
+        Task<TcpSessionRecord?> SelectTcpSessionAsync(long? id, Guid? connectionGuid, CancellationToken token = default);
+
+        /// <summary>
+        /// Delete every TCP session history record that closed before a cutoff, in one set-based statement.
+        /// </summary>
+        /// <param name="olderThanUtc">Cutoff (UTC).</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Number of records deleted.</returns>
+        Task<int> DeleteTcpSessionsOlderThanAsync(DateTime olderThanUtc, CancellationToken token = default);
+
+        /// <summary>
+        /// Count TCP session history records per outcome group, in one grouped query.
+        /// </summary>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>A count for every <see cref="TcpOutcomeEnum"/> value (0 when none). Never null.</returns>
+        Task<Dictionary<TcpOutcomeEnum, long>> CountTcpSessionsByOutcomeAsync(CancellationToken token = default);
 
         /// <summary>
         /// Select a record by its identifier.
@@ -305,6 +339,61 @@ namespace Switchboard.Core.Database
         /// <returns>Task.</returns>
         /// <exception cref="ArgumentNullException">Thrown when <paramref name="endpointIdentifier"/> is null or empty.</exception>
         Task ReplaceTcpEndpointListsAsync(string endpointIdentifier, IReadOnlyList<string>? origins, IReadOnlyList<string>? cidrs, CancellationToken token = default);
+
+        /// <summary>
+        /// Replace this instance's rows of each analytics bucket and record the flush in <c>analytics_instances</c>, in
+        /// one transaction. Each bucket's rows (rollups, setup rollups, counters, dimension counts) of the given tier,
+        /// bucket start, and instance are deleted and the bucket's rollups inserted.
+        /// </summary>
+        /// <param name="instanceId">Instance identifier. Cannot be null or empty.</param>
+        /// <param name="version">Switchboard version of the instance; may be null.</param>
+        /// <param name="flushIntervalSeconds">The instance's flush interval in seconds.</param>
+        /// <param name="flushUtc">Time of the flush, UTC.</param>
+        /// <param name="buckets">Buckets to write, each holding the instance's whole bucket. Cannot be null.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Task.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="instanceId"/> or <paramref name="buckets"/> is null.</exception>
+        Task WriteAnalyticsAsync(string instanceId, string? version, int flushIntervalSeconds, DateTime flushUtc, IReadOnlyList<Analytics.AnalyticsStoredBucket> buckets, CancellationToken token = default);
+
+        /// <summary>
+        /// Read stored analytics buckets, one per bucket start and instance, ordered by bucket start and instance.
+        /// </summary>
+        /// <param name="query">Tier, window, and filters. Cannot be null.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Buckets.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="query"/> is null.</exception>
+        Task<List<Analytics.AnalyticsStoredBucket>> ReadAnalyticsBucketsAsync(Analytics.AnalyticsBucketQuery query, CancellationToken token = default);
+
+        /// <summary>
+        /// Read every instance that has written analytics, with its last flush.
+        /// </summary>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Instances, ordered by identifier.</returns>
+        Task<List<Analytics.AnalyticsInstanceInfo>> ReadAnalyticsInstancesAsync(CancellationToken token = default);
+
+        /// <summary>
+        /// The oldest stored analytics bucket start of a tier.
+        /// </summary>
+        /// <param name="bucketMinutes">Tier.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Oldest bucket start, UTC, or null when the tier is empty.</returns>
+        Task<DateTime?> ReadAnalyticsOldestBucketAsync(int bucketMinutes, CancellationToken token = default);
+
+        /// <summary>
+        /// Delete the analytics buckets of a tier that start before a cutoff, for every instance.
+        /// </summary>
+        /// <param name="bucketMinutes">Tier.</param>
+        /// <param name="cutoffUtc">Buckets starting before this are deleted.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Rows deleted.</returns>
+        Task<int> DeleteAnalyticsOlderThanAsync(int bucketMinutes, DateTime cutoffUtc, CancellationToken token = default);
+
+        /// <summary>
+        /// Delete every analytics row of every instance.
+        /// </summary>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Task.</returns>
+        Task DeleteAllAnalyticsAsync(CancellationToken token = default);
 
         #endregion
     }

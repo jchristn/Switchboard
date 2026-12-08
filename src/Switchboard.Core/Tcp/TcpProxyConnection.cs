@@ -7,11 +7,12 @@ namespace Switchboard.Core.Tcp
     using System.Net;
     using System.Net.Sockets;
     using System.Threading;
+    using Switchboard.Core.Models.Analytics;
 
     /// <summary>
     /// One connection accepted on a TCP listener, from accept to close: its sockets, the endpoint and origin it uses, its
-    /// byte counts, and the reason it is closed. Owned by <see cref="TcpProxyService"/>. Counters and the close request
-    /// are thread-safe; the sockets are used by the relay only.
+    /// connect timings, byte counts, server name, and the reason it is closed. Owned by <see cref="TcpProxyService"/>.
+    /// Counters, timings, and the close request are thread-safe; the sockets are used by the relay only.
     /// </summary>
     public sealed class TcpProxyConnection : IDisposable
     {
@@ -21,6 +22,11 @@ namespace Switchboard.Core.Tcp
         /// Connection number, unique within the process.
         /// </summary>
         public long Id { get; }
+
+        /// <summary>
+        /// Connection GUID: the correlation id on the connection's log lines and its TCP session history record.
+        /// </summary>
+        public Guid ConnectionGUID { get; } = Guid.NewGuid();
 
         /// <summary>
         /// Listener the connection arrived on.
@@ -48,9 +54,71 @@ namespace Switchboard.Core.Tcp
         public OriginServer? Origin { get; internal set; }
 
         /// <summary>
+        /// The origin address and port connected to, or null before one is connected.
+        /// </summary>
+        public IPEndPoint? OriginEndPoint { get; internal set; }
+
+        /// <summary>
         /// When the connection was accepted (UTC).
         /// </summary>
         public DateTime AcceptedUtc { get; }
+
+        /// <summary>
+        /// When the connection was accepted, as a <see cref="Stopwatch.GetTimestamp"/> value.
+        /// </summary>
+        public long AcceptedTimestamp { get; }
+
+        /// <summary>
+        /// When the origin was connected and the PROXY v2 header sent (UTC), or null before then.
+        /// </summary>
+        public DateTime? OriginConnectedUtc { get; internal set; }
+
+        /// <summary>
+        /// Milliseconds from accept until the origin was connected and the PROXY v2 header sent, including failed
+        /// attempts, or null before then.
+        /// </summary>
+        public double? ConnectLatencyMs { get; internal set; }
+
+        /// <summary>
+        /// Milliseconds spent resolving the connected origin's host name, or null when no lookup was made.
+        /// </summary>
+        public double? DnsMs { get; internal set; }
+
+        /// <summary>
+        /// Milliseconds of the successful TCP handshake with the origin, or null before then.
+        /// </summary>
+        public double? TcpConnectMs { get; internal set; }
+
+        /// <summary>
+        /// Milliseconds spent writing the PROXY v2 header, or null when none was sent.
+        /// </summary>
+        public double? ProxyHeaderMs { get; internal set; }
+
+        /// <summary>
+        /// Origins dialed (successful and failed attempts).
+        /// </summary>
+        public int ConnectAttempts { get; internal set; }
+
+        /// <summary>
+        /// True when a PROXY v2 header was sent to the origin.
+        /// </summary>
+        public bool ProxyProtocolSent { get; internal set; }
+
+        /// <summary>
+        /// Server name capture, or null when <c>CaptureSni</c> is off for the listener.
+        /// </summary>
+        public TlsSniCapture? Sni { get; internal set; }
+
+        /// <summary>
+        /// When the dial to the serving origin started (<see cref="Stopwatch"/> timestamp, host name lookup included), or 0.
+        /// Each dial attempt overwrites it, so after a connect it belongs to the connected origin.
+        /// </summary>
+        public long OriginConnectStartTimestamp { get; internal set; } = 0;
+
+        /// <summary>
+        /// When the serving origin was connected and the PROXY v2 header sent (<see cref="Stopwatch"/> timestamp), or 0.
+        /// </summary>
+        public long OriginConnectedTimestamp { get; internal set; } = 0;
 
         /// <summary>
         /// Bytes read from the client and written to the origin.
@@ -63,10 +131,16 @@ namespace Switchboard.Core.Tcp
         public long BytesOriginToClient => Interlocked.Read(ref _BytesOriginToClient);
 
         /// <summary>
-        /// The reason the service asked the connection to close (a <see cref="Telemetry.TcpTelemetry.CloseReason"/>
-        /// value), or null while it is open or when it ended by itself.
+        /// The reason the service asked the connection to close, or null while it is open or when it ended by itself.
         /// </summary>
-        public string? CloseRequestedReason => Volatile.Read(ref _CloseReason);
+        public TcpCloseReasonEnum? CloseRequestedReason
+        {
+            get
+            {
+                int value = Volatile.Read(ref _CloseReason);
+                return value < 0 ? null : (TcpCloseReasonEnum)value;
+            }
+        }
 
         /// <summary>
         /// When a drain will close the connection (UTC), or null when it is not draining.
@@ -79,6 +153,12 @@ namespace Switchboard.Core.Tcp
                 return ticks == 0 ? null : new DateTime(ticks, DateTimeKind.Utc);
             }
         }
+
+        /// <summary>
+        /// The close reason a drain deadline applies: <see cref="TcpCloseReasonEnum.ShutDown"/> when the listener stopped
+        /// or the instance is shutting down, otherwise <see cref="TcpCloseReasonEnum.Drained"/>.
+        /// </summary>
+        public TcpCloseReasonEnum DrainReason => (TcpCloseReasonEnum)Volatile.Read(ref _DrainReason);
 
         /// <summary>
         /// Cancelled when the connection must close. Never null until disposed.
@@ -95,6 +175,11 @@ namespace Switchboard.Core.Tcp
 
         internal Activity? RelaySpan { get; set; }
 
+        // Why no origin was connected (the last dial failure, or NoHealthyOrigin), and the last origin tried.
+        internal TcpCloseReasonEnum? DialFailure { get; set; }
+
+        internal string? LastTriedOrigin { get; set; }
+
         #endregion
 
         #region Private-Members
@@ -104,7 +189,9 @@ namespace Switchboard.Core.Tcp
         private long _BytesOriginToClient = 0;
         private long _LastActivityTicks;
         private long _DrainDeadlineTicks = 0;
-        private string? _CloseReason = null;
+        private int _DrainReason = (int)TcpCloseReasonEnum.Drained;
+        private int _CloseReason = -1;
+        private int _FirstFin = 0;
         private int _Disposed = 0;
 
         #endregion
@@ -125,6 +212,7 @@ namespace Switchboard.Core.Tcp
             ListenerId = listenerId ?? throw new ArgumentNullException(nameof(listenerId));
             Client = client ?? throw new ArgumentNullException(nameof(client));
             AcceptedUtc = DateTime.UtcNow;
+            AcceptedTimestamp = Stopwatch.GetTimestamp();
             _LastActivityTicks = AcceptedUtc.Ticks;
             _Cts = CancellationTokenSource.CreateLinkedTokenSource(parentToken);
             try { ClientEndPoint = client.RemoteEndPoint as IPEndPoint; } catch (SocketException) { } catch (ObjectDisposedException) { }
@@ -138,10 +226,10 @@ namespace Switchboard.Core.Tcp
         /// <summary>
         /// Ask the connection to close. The first reason given is kept. Thread-safe; does nothing after disposal.
         /// </summary>
-        /// <param name="reason">Close reason (a <see cref="Telemetry.TcpTelemetry.CloseReason"/> value).</param>
-        public void RequestClose(string reason)
+        /// <param name="reason">Close reason.</param>
+        public void RequestClose(TcpCloseReasonEnum reason)
         {
-            Interlocked.CompareExchange(ref _CloseReason, reason, null);
+            Interlocked.CompareExchange(ref _CloseReason, (int)reason, -1);
             try
             {
                 _Cts.Cancel();
@@ -178,13 +266,29 @@ namespace Switchboard.Core.Tcp
             Interlocked.Exchange(ref _LastActivityTicks, DateTime.UtcNow.Ticks);
         }
 
+        // Records the first side to end its stream (1 client, 2 origin), when its FIN is read and before it is passed on.
+        internal void NoteFin(bool client)
+        {
+            Interlocked.CompareExchange(ref _FirstFin, client ? 1 : 2, 0);
+        }
+
+        // True when the client ended its stream first.
+        internal bool ClientFinFirst => Volatile.Read(ref _FirstFin) == 1;
+
         internal DateTime LastActivityUtc => new DateTime(Interlocked.Read(ref _LastActivityTicks), DateTimeKind.Utc);
 
-        // Start draining: the connection closes at the deadline unless it ends first. A drain already started keeps its
-        // earlier deadline.
-        internal void BeginDrain(DateTime deadlineUtc)
+        // Milliseconds since accept, at full timer resolution.
+        internal double ElapsedMs(long nowTimestamp)
         {
-            Interlocked.CompareExchange(ref _DrainDeadlineTicks, deadlineUtc.Ticks, 0);
+            return Stopwatch.GetElapsedTime(AcceptedTimestamp, nowTimestamp).TotalMilliseconds;
+        }
+
+        // Start draining: the connection closes at the deadline unless it ends first, with the given reason. A drain
+        // already started keeps its earlier deadline and reason.
+        internal void BeginDrain(DateTime deadlineUtc, TcpCloseReasonEnum reason)
+        {
+            if (Interlocked.CompareExchange(ref _DrainDeadlineTicks, deadlineUtc.Ticks, 0) == 0)
+                Volatile.Write(ref _DrainReason, (int)reason);
         }
 
         // Close with a reset (RST) instead of a normal close, so the peer learns that the other side failed.

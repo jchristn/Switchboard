@@ -1387,7 +1387,10 @@ POST /_sb/v1.0/tcp-sessions/active/enumerate
 
 **Response:** [EnumerationResult](#response) of `TcpSessionRecord` or `TcpActiveSession`; `{ "deletedRecords": n }`
 for cleanup. Close reasons and outcome groups are listed in
-[ANALYTICS.md](ANALYTICS.md#tcp-close-reasons-and-outcomes).
+[ANALYTICS.md](ANALYTICS.md#tcp-close-reasons-and-outcomes). Besides the fields listed there, a `TcpSessionRecord`
+carries the dial phases: `DnsMs` (null when the origin is an address), `TcpConnectMs` (the successful connect),
+`ProxyHeaderMs` (null without a PROXY v2 header), and `ConnectAttempts` (origins dialed, failover included; 0 when
+none was).
 
 ---
 
@@ -1543,7 +1546,7 @@ Returns the full server configuration with secrets (`Database.Password`, `Manage
 `Management.SecretEncryptionKey`, `Telemetry.Otlp.Headers`, `AffinityCookieSecret`, and the certificate password
 `Ssl.PfxCertificatePassword` of `Management`, `Webserver`, and every `Listeners.Http` entry) masked as `"********"`. The top-level configuration objects
 are **PascalCase** (`Logging`, `Listeners`, `Shutdown`, `OpenApi`, `Database`, `Management`, `RequestHistory`,
-`Telemetry`, `Forwarding`, `Cors`, `ErrorResponses`, `AffinityCookieSecret`, `ResponseCache`, `Acme`,
+`TcpSessionHistory`, `Telemetry`, `Forwarding`, `Cors`, `ErrorResponses`, `AffinityCookieSecret`, `ResponseCache`, `Acme`,
 `SharedState`, and the deprecated `Webserver`, null unless the settings file has one), plus two **camelCase**
 metadata arrays.
 
@@ -1603,10 +1606,19 @@ The `Listeners` block (restart required; see the README, [Listeners](README.md#l
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `Listeners.Http` | array | `[]` | HTTP listeners: Watson `WebserverSettings` (`Hostname`, `Port`, `Ssl`, `Protocols`, `IO`, ...) plus `Id` (letters, digits, `-`, `_`, up to 64; unique across HTTP and TCP) |
-| `Listeners.Tcp` | array | `[]` | TCP listeners: `Id`, `IpAddress` (`"0.0.0.0"`), `Port`, `Backlog` (512, 1-65535), `MaxConnections` (0 for no limit), `KeepAlive` (true), `KeepAliveTimeSeconds` (60), `KeepAliveIntervalSeconds` (10), `KeepAliveRetryCount` (5), `NoDelay` (true). Each is served by at most one [TCP endpoint](#tcp-endpoints) |
+| `Listeners.Tcp` | array | `[]` | TCP listeners: `Id`, `IpAddress` (`"0.0.0.0"`), `Port`, `Backlog` (512, 1-65535), `MaxConnections` (0 for no limit), `KeepAlive` (true), `KeepAliveTimeSeconds` (60), `KeepAliveIntervalSeconds` (10), `KeepAliveRetryCount` (5), `NoDelay` (true), `CaptureSni` (true: record the TLS server name of each connection in its [TCP session](#tcp-sessions); see [ANALYTICS.md](ANALYTICS.md#privacy)). Each is served by at most one [TCP endpoint](#tcp-endpoints) |
 | `Listeners.Http[].History` | object | null | Request history default (`Enabled`, `SampleRate`, `AlwaysRecordErrors`; see [POLICIES.md](POLICIES.md#history)) for endpoints served on this listener that set no `History`. Endpoint, then listener, then the built-in default |
-| `Listeners.Tcp[].History` | object | null | Connection log default (same fields) for the TCP endpoint on this listener when it sets no `History`. Endpoint, then listener, then log every connection |
+| `Listeners.Tcp[].History` | object | null | Connection log and [TCP session](#tcp-sessions) default (same fields) for the TCP endpoint on this listener when it sets no `History`. Endpoint, then listener, then record every connection |
 | `Listeners.ShutdownTimeoutMs` | integer | absent | Deprecated: read as `Shutdown.DrainTimeoutMs` when that is not set, with a warning. Not written when absent |
+
+The `TcpSessionHistory` block (v7; applies immediately; replaced by `PUT /settings` only when the body includes it).
+Rows are written in batches with the `RequestHistory` `BatchSize`, `BatchMaxWaitMs`, and `QueueCapacity`, and old
+rows are removed on the `RequestHistory.CleanupIntervalSeconds` schedule:
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `TcpSessionHistory.Enable` | boolean | true | Store a [TCP session](#tcp-sessions) for each closed connection the TCP history policy keeps. False stores none; the live table (`/tcp-sessions/active`) still works |
+| `TcpSessionHistory.RetentionDays` | integer | 7 | Days to keep TCP sessions (0-3650, clamped); 0 keeps them until `POST /tcp-sessions/cleanup` |
 
 The `Shutdown` block (applies immediately; replaced by `PUT /settings` only when the body includes it):
 
@@ -2484,7 +2496,7 @@ The password hash is never returned and is ignored in request bodies.
 | `DrainTimeoutMs` | integer | No | 30000 | How long open connections continue after the endpoint is changed or deleted, an origin drains, or the listener stops (0 to 3600000; at shutdown at most `Shutdown.DrainTimeoutMs`) |
 | `IpFilter` | object | No | disabled | `Enabled`, `Mode` (`Allow` or `Deny`), `Cidrs`; checked before an origin is chosen, and a denied client is closed |
 | `ProxyProtocol` | string | No | `"None"` | `V2` sends the PROXY protocol v2 binary header, with TLV `0xE0` carrying the listener `Id` in UTF-8, before the first byte; `None` sends nothing |
-| `History` | object | No | null | Connection log volume (`Enabled`, `SampleRate`, `AlwaysRecordErrors`; see [POLICIES.md](POLICIES.md#history)) for the open and close log lines; `AlwaysRecordErrors` keeps the close line of a connection that ended with a reset. Null inherits `Listeners.Tcp[].History`, else every connection is logged. TCP connections have no history table |
+| `History` | object | No | null | Connection volume (`Enabled`, `SampleRate`, `AlwaysRecordErrors`; see [POLICIES.md](POLICIES.md#history)) for the open and close log lines and the [TCP session](#tcp-sessions) row, decided once per connection; `AlwaysRecordErrors` keeps every connection whose outcome is not `Clean` (resets, timeouts, dial failures, rejections, drains). Null inherits `Listeners.Tcp[].History`, else every connection is recorded. Rows are stored only while `TcpSessionHistory.Enable` is true |
 | `CreatedUtc` | datetime | No | now | Creation time; read only |
 | `ModifiedUtc` | datetime | No | null | Last update; read only |
 

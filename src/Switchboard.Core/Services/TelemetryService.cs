@@ -140,6 +140,9 @@ namespace Switchboard.Core.Services
             if (SwitchboardTelemetry.TunnelDurationHistogramNames.Contains(instrumentName))
                 return new ExplicitBucketHistogramConfiguration { Boundaries = SwitchboardTelemetry.TunnelDurationBucketBoundariesSeconds };
 
+            if (SwitchboardTelemetry.ConnectionBytesHistogramNames.Contains(instrumentName))
+                return new ExplicitBucketHistogramConfiguration { Boundaries = SwitchboardTelemetry.ConnectionBytesBucketBoundaries };
+
             return null;
         }
 

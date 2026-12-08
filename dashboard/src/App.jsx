@@ -50,6 +50,12 @@ export function ManagementHistoryRedirect() {
   return <Navigate to={`/dashboard/analytics/management${location.search}`} replace />;
 }
 
+// The TCP Sessions page moved into Analytics as a history tab; the old address keeps working, query string included.
+export function TcpSessionsRedirect() {
+  const location = useLocation();
+  return <Navigate to={`/dashboard/analytics/tcp-sessions${location.search}`} replace />;
+}
+
 function App() {
   return (
     <Routes>
@@ -72,6 +78,7 @@ function App() {
         <Route path="analytics/:view" element={<AnalyticsView />} />
         <Route path="history" element={<HistoryRedirect />} />
         <Route path="management-history" element={<ManagementHistoryRedirect />} />
+        <Route path="tcp-sessions" element={<TcpSessionsRedirect />} />
         <Route path="observability" element={<ObservabilityView />} />
         <Route path="users" element={<UsersView />} />
         <Route path="credentials" element={<CredentialsView />} />
