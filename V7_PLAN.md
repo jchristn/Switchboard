@@ -68,6 +68,7 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 | R6 | High availability guide for Switchboard itself | E13 | | In progress: R6.5 (G1 done; remaining after S1/O3 review) |
 | U1 | Dashboard data table compliance | | | Done (2026-12-07); U1.5 open |
 | K1 | Defaults from benchmark round 0 | E1, E6 | B1 | Not started |
+| C2 | Enumeration compliance audit | | | In progress |
 | B1 | Networking benchmarks | E1, E2 | L2, T3 | In progress: HTTP round 0 done (1ce33a3); TCP scenarios open |
 | R4 | Simulated user testing | | R1, R2 | Not started |
 | R5 | Version and artifacts | | all | Not started |
@@ -1082,6 +1083,35 @@ B1 round 0 found that the shipped defaults cost throughput and slow failback. De
 
 Acceptance criteria: a B1 rerun with default settings shows no client port exhaustion, and a restarted origin
 returns within a few health check intervals.
+
+Log:
+
+### C2. Enumeration compliance audit
+
+Status: In progress · Depends on: none
+
+Audit on 2026-12-07 against `BACKEND_ARCHITECTURE.md` Retrieval and Enumeration (no unbounded collection in any
+response, SDK method, or driver method). Compliant: all 13 collection routes (`GET` and `POST .../enumerate`) return
+`EnumerationResult<T>`; the driver interface enumerates only through `EnumerateAsync`, and its two dictionary reads
+are keyed by a caller's page of identifiers; the SDK exposes only paged calls plus the client-side
+`EnumerationPager`; the dashboard pages; embedded child lists are capped by validation (policy lists, labels 4,
+endpoint listeners 64, TCP origins 64, listener endpoints 100 with a full count, health history 200 samples, DNS
+instances by `MaxAddresses`); `/history/timeseries` caps buckets at 1000.
+
+- [ ] C2.1 `GET /settings` and the `PUT /settings` response: `SettingsResponse` derives from `SwitchboardSettings`
+      and returns every settings-file `Endpoints`, `Origins`, `TcpEndpoints`, `BlockedHeaders`, and
+      `ErrorResponses` entry, with no cap. Leave the entity lists out of the view (they have their own
+      enumeration routes, with `Source`), or replace them with counts; bound any list that stays.
+- [ ] C2.2 `POST /config/validate`: `errors` and `warnings` grow with the number of stored entities. Cap each,
+      and return the full counts and a truncated flag.
+- [ ] C2.3 `GET /acme`: `HostNames`, `SkippedHostNames`, and `DnsNames` are collected from every endpoint's
+      `Hosts` with no cap. Bound them (ACME CAs also limit names per certificate, 100 at Let's Encrypt), report
+      the excess with a count, and decide what happens to names past the limit.
+- [ ] C2.4 `GET /origins/{id}/drain`: `Followers` has one entry per `HealthFrom` follower with no fixed cap. Cap
+      it in the response with a full count, or cap followers per source in validation.
+- [ ] C2.5 `/tcp-endpoints/status`: loads every TCP endpoint and pages in memory. Page in the database, then join
+      the runtime state. (`/origins/health` and `/listeners` page runtime state in memory, which has no table.)
+- [ ] C2.6 Tests for each cap, and `REST_API.md` documents every cap.
 
 Log:
 
