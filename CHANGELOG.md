@@ -21,6 +21,10 @@ Work on `feature/v7.0`, not yet released. See `V7_PLAN.md`.
   history timestamps read back without a UTC kind. The driver also pins its session time zone to UTC (unless
   the connection string sets `Timezone`): every timestamp column holds UTC, and on a server whose `TimeZone`
   was not UTC, timestamps were stored and filtered as local wall-clock times.
+- Timestamps read back the same on both drivers: every stored timestamp is returned as UTC (`DateTimeKind.Utc`),
+  so the management API writes them with a `Z` suffix on both providers. Before, SQLite returned most of them in
+  the server's local time (with an offset such as `-08:00`) and PostgreSQL with no zone at all. Both drivers also
+  convert a local time to UTC before storing it, and take a time with no zone to be UTC already.
 - The README records that native AOT is not supported, and why, under `AOT support`.
 - Dashboard i18n checks run in CI: `npm run i18n:check` (every locale has the English key set and placeholders,
   and every key is used), an ESLint rule against hard-coded UI text, and render tests in the `en-XA` and `ar-XB`

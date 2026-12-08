@@ -999,12 +999,12 @@ namespace Switchboard.Core.Database.Sqlite
                     values["last_name"] = u.LastName;
                     values["active"] = u.Active ? 1 : 0;
                     values["is_admin"] = u.IsAdmin ? 1 : 0;
-                    values["created_utc"] = u.CreatedUtc.ToString("o");
-                    values["modified_utc"] = u.ModifiedUtc?.ToString("o");
-                    values["last_login_utc"] = u.LastLoginUtc?.ToString("o");
+                    values["created_utc"] = NormalizeUtc(u.CreatedUtc).ToString("o");
+                    values["modified_utc"] = NormalizeUtc(u.ModifiedUtc)?.ToString("o");
+                    values["last_login_utc"] = NormalizeUtc(u.LastLoginUtc)?.ToString("o");
                     values["password_hash"] = u.PasswordHash;
                     values["must_change_password"] = u.MustChangePassword ? 1 : 0;
-                    values["password_changed_utc"] = u.PasswordChangedUtc?.ToString("o");
+                    values["password_changed_utc"] = NormalizeUtc(u.PasswordChangedUtc)?.ToString("o");
                     break;
 
                 case Credential c:
@@ -1016,9 +1016,9 @@ namespace Switchboard.Core.Database.Sqlite
                     values["active"] = c.Active ? 1 : 0;
                     values["is_read_only"] = c.IsReadOnly ? 1 : 0;
                     values["api_key_endpoints"] = PolicyCloner.Serialize(c.ApiKeyEndpoints);
-                    values["created_utc"] = c.CreatedUtc.ToString("o");
-                    values["expires_utc"] = c.ExpiresUtc?.ToString("o");
-                    values["last_used_utc"] = c.LastUsedUtc?.ToString("o");
+                    values["created_utc"] = NormalizeUtc(c.CreatedUtc).ToString("o");
+                    values["expires_utc"] = NormalizeUtc(c.ExpiresUtc)?.ToString("o");
+                    values["last_used_utc"] = NormalizeUtc(c.LastUsedUtc)?.ToString("o");
                     values["bearer_token_encrypted"] = c.BearerTokenEncrypted;
                     break;
 
@@ -1051,10 +1051,10 @@ namespace Switchboard.Core.Database.Sqlite
                     values["type"] = o.Type.ToString();
                     values["health_from"] = o.HealthFrom;
                     values["draining"] = o.Draining ? 1 : 0;
-                    values["drain_started_utc"] = o.DrainStartedUtc?.ToUniversalTime().ToString("o");
+                    values["drain_started_utc"] = NormalizeUtc(o.DrainStartedUtc)?.ToString("o");
                     values["policies_json"] = OriginPolicySet.ToJson(o);
-                    values["created_utc"] = o.CreatedUtc.ToString("o");
-                    values["modified_utc"] = o.ModifiedUtc?.ToString("o");
+                    values["created_utc"] = NormalizeUtc(o.CreatedUtc).ToString("o");
+                    values["modified_utc"] = NormalizeUtc(o.ModifiedUtc)?.ToString("o");
                     break;
 
                 case ApiEndpointConfig e:
@@ -1083,8 +1083,8 @@ namespace Switchboard.Core.Database.Sqlite
                     values["retry_on_5xx"] = e.RetryOn5xx ? 1 : 0;
                     values["listeners"] = PolicyCloner.Serialize(e.Listeners);
                     values["policies_json"] = EndpointPolicySet.ToJson(e);
-                    values["created_utc"] = e.CreatedUtc.ToString("o");
-                    values["modified_utc"] = e.ModifiedUtc?.ToString("o");
+                    values["created_utc"] = NormalizeUtc(e.CreatedUtc).ToString("o");
+                    values["modified_utc"] = NormalizeUtc(e.ModifiedUtc)?.ToString("o");
                     break;
 
                 case EndpointOriginMapping m:
@@ -1124,7 +1124,7 @@ namespace Switchboard.Core.Database.Sqlite
                 case AcmeRecord ar:
                     values["id"] = ar.Id;
                     values["value"] = ar.Value;
-                    values["updated_utc"] = ar.UpdatedUtc.ToString("o");
+                    values["updated_utc"] = NormalizeUtc(ar.UpdatedUtc).ToString("o");
                     break;
 
                 case TcpEndpointConfig t:
@@ -1140,13 +1140,13 @@ namespace Switchboard.Core.Database.Sqlite
                     values["ip_filter_enabled"] = t.IpFilter.Enabled ? 1 : 0;
                     values["ip_filter_mode"] = t.IpFilter.Mode.ToString();
                     values["proxy_protocol"] = t.ProxyProtocol.ToString();
-                    values["created_utc"] = t.CreatedUtc.ToString("o");
-                    values["modified_utc"] = t.ModifiedUtc?.ToString("o");
+                    values["created_utc"] = NormalizeUtc(t.CreatedUtc).ToString("o");
+                    values["modified_utc"] = NormalizeUtc(t.ModifiedUtc)?.ToString("o");
                     break;
 
                 case RequestHistory rh:
                     values["request_id"] = rh.RequestId.ToString();
-                    values["timestamp_utc"] = rh.TimestampUtc.ToString("o");
+                    values["timestamp_utc"] = NormalizeUtc(rh.TimestampUtc).ToString("o");
                     values["http_method"] = rh.HttpMethod;
                     values["request_path"] = rh.RequestPath;
                     values["query_string"] = rh.QueryString;
@@ -1169,7 +1169,7 @@ namespace Switchboard.Core.Database.Sqlite
 
                 case SchemaVersion sv:
                     values["version"] = sv.Version;
-                    values["applied_utc"] = sv.AppliedUtc.ToString("o");
+                    values["applied_utc"] = NormalizeUtc(sv.AppliedUtc).ToString("o");
                     values["description"] = sv.Description;
                     break;
 
@@ -1192,7 +1192,7 @@ namespace Switchboard.Core.Database.Sqlite
                     Username = reader.GetString(reader.GetOrdinal("username")),
                     Active = reader.GetInt32(reader.GetOrdinal("active")) == 1,
                     IsAdmin = reader.GetInt32(reader.GetOrdinal("is_admin")) == 1,
-                    CreatedUtc = DateTime.Parse(reader.GetString(reader.GetOrdinal("created_utc")))
+                    CreatedUtc = ReadUtc(reader, "created_utc")
                 };
                 if (!reader.IsDBNull(reader.GetOrdinal("email")))
                     u.Email = reader.GetString(reader.GetOrdinal("email"));
@@ -1201,14 +1201,14 @@ namespace Switchboard.Core.Database.Sqlite
                 if (!reader.IsDBNull(reader.GetOrdinal("last_name")))
                     u.LastName = reader.GetString(reader.GetOrdinal("last_name"));
                 if (!reader.IsDBNull(reader.GetOrdinal("modified_utc")))
-                    u.ModifiedUtc = DateTime.Parse(reader.GetString(reader.GetOrdinal("modified_utc")));
+                    u.ModifiedUtc = ReadUtc(reader, "modified_utc");
                 if (!reader.IsDBNull(reader.GetOrdinal("last_login_utc")))
-                    u.LastLoginUtc = DateTime.Parse(reader.GetString(reader.GetOrdinal("last_login_utc")));
+                    u.LastLoginUtc = ReadUtc(reader, "last_login_utc");
                 u.PasswordHash = ReadNullableString(reader, "password_hash");
                 u.MustChangePassword = reader.GetInt32(reader.GetOrdinal("must_change_password")) == 1;
                 string? passwordChanged = ReadNullableString(reader, "password_changed_utc");
                 if (!String.IsNullOrEmpty(passwordChanged))
-                    u.PasswordChangedUtc = DateTime.Parse(passwordChanged, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind);
+                    u.PasswordChangedUtc = ParseUtc(passwordChanged);
                 return (u as T)!;
             }
 
@@ -1220,7 +1220,7 @@ namespace Switchboard.Core.Database.Sqlite
                     UserGUID = Guid.Parse(reader.GetString(reader.GetOrdinal("user_guid"))),
                     Active = reader.GetInt32(reader.GetOrdinal("active")) == 1,
                     IsReadOnly = reader.GetInt32(reader.GetOrdinal("is_read_only")) == 1,
-                    CreatedUtc = DateTime.Parse(reader.GetString(reader.GetOrdinal("created_utc")))
+                    CreatedUtc = ReadUtc(reader, "created_utc")
                 };
                 c.BearerTokenHash = reader.GetString(reader.GetOrdinal("bearer_token_hash"));
                 if (!reader.IsDBNull(reader.GetOrdinal("name")))
@@ -1228,9 +1228,9 @@ namespace Switchboard.Core.Database.Sqlite
                 if (!reader.IsDBNull(reader.GetOrdinal("description")))
                     c.Description = reader.GetString(reader.GetOrdinal("description"));
                 if (!reader.IsDBNull(reader.GetOrdinal("expires_utc")))
-                    c.ExpiresUtc = DateTime.Parse(reader.GetString(reader.GetOrdinal("expires_utc")));
+                    c.ExpiresUtc = ReadUtc(reader, "expires_utc");
                 if (!reader.IsDBNull(reader.GetOrdinal("last_used_utc")))
-                    c.LastUsedUtc = DateTime.Parse(reader.GetString(reader.GetOrdinal("last_used_utc")));
+                    c.LastUsedUtc = ReadUtc(reader, "last_used_utc");
                 c.ApiKeyEndpoints = PolicyCloner.Deserialize<List<string>>(ReadNullableString(reader, "api_key_endpoints")) ?? new List<string>();
                 c.BearerTokenEncrypted = ReadNullableString(reader, "bearer_token_encrypted");
                 return (c as T)!;
@@ -1264,18 +1264,18 @@ namespace Switchboard.Core.Database.Sqlite
                     SlowStartMs = reader.GetInt32(reader.GetOrdinal("slow_start_ms")),
                     MaxFailures = reader.GetInt32(reader.GetOrdinal("max_failures")),
                     EjectionDurationMs = reader.GetInt32(reader.GetOrdinal("ejection_duration_ms")),
-                    CreatedUtc = DateTime.Parse(reader.GetString(reader.GetOrdinal("created_utc")))
+                    CreatedUtc = ReadUtc(reader, "created_utc")
                 };
                 if (!reader.IsDBNull(reader.GetOrdinal("name")))
                     o.Name = reader.GetString(reader.GetOrdinal("name"));
                 if (!reader.IsDBNull(reader.GetOrdinal("modified_utc")))
-                    o.ModifiedUtc = DateTime.Parse(reader.GetString(reader.GetOrdinal("modified_utc")));
+                    o.ModifiedUtc = ReadUtc(reader, "modified_utc");
                 o.Type = ParseOriginType(ReadNullableString(reader, "type"));
                 o.HealthFrom = ReadNullableString(reader, "health_from");
                 o.Draining = reader.GetInt32(reader.GetOrdinal("draining")) == 1;
                 string? drainStarted = ReadNullableString(reader, "drain_started_utc");
                 if (!String.IsNullOrEmpty(drainStarted))
-                    o.DrainStartedUtc = DateTime.Parse(drainStarted, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind);
+                    o.DrainStartedUtc = ParseUtc(drainStarted);
                 OriginPolicySet.ApplyJson(ReadNullableString(reader, "policies_json"), o);
                 return (o as T)!;
             }
@@ -1304,7 +1304,7 @@ namespace Switchboard.Core.Database.Sqlite
                     MaxRetries = reader.GetInt32(reader.GetOrdinal("max_retries")),
                     RetryOn5xx = reader.GetInt32(reader.GetOrdinal("retry_on_5xx")) == 1,
                     StickySessionEnabled = reader.GetInt32(reader.GetOrdinal("sticky_session_enabled")) == 1,
-                    CreatedUtc = DateTime.Parse(reader.GetString(reader.GetOrdinal("created_utc")))
+                    CreatedUtc = ReadUtc(reader, "created_utc")
                 };
                 if (!reader.IsDBNull(reader.GetOrdinal("name")))
                     e.Name = reader.GetString(reader.GetOrdinal("name"));
@@ -1313,7 +1313,7 @@ namespace Switchboard.Core.Database.Sqlite
                 if (!reader.IsDBNull(reader.GetOrdinal("sticky_session_header")))
                     e.StickySessionHeader = reader.GetString(reader.GetOrdinal("sticky_session_header"));
                 if (!reader.IsDBNull(reader.GetOrdinal("modified_utc")))
-                    e.ModifiedUtc = DateTime.Parse(reader.GetString(reader.GetOrdinal("modified_utc")));
+                    e.ModifiedUtc = ReadUtc(reader, "modified_utc");
                 EndpointPolicySet.ApplyJson(ReadNullableString(reader, "policies_json"), e);
                 e.Listeners = PolicyCloner.Deserialize<List<string>>(ReadNullableString(reader, "listeners")) ?? new List<string>();
                 return (e as T)!;
@@ -1384,10 +1384,7 @@ namespace Switchboard.Core.Database.Sqlite
                     // mirror it into GUID rather than leaving the model's random default. This keeps a
                     // record's identity stable across reads and lets it be looked up by either value.
                     GUID = Guid.Parse(reader.GetString(reader.GetOrdinal("request_id"))),
-                    TimestampUtc = DateTime.Parse(
-                        reader.GetString(reader.GetOrdinal("timestamp_utc")),
-                        System.Globalization.CultureInfo.InvariantCulture,
-                        System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal),
+                    TimestampUtc = ReadUtc(reader, "timestamp_utc"),
                     HttpMethod = reader.GetString(reader.GetOrdinal("http_method")),
                     RequestPath = reader.GetString(reader.GetOrdinal("request_path")),
                     StatusCode = reader.GetInt32(reader.GetOrdinal("status_code")),
@@ -1425,10 +1422,7 @@ namespace Switchboard.Core.Database.Sqlite
                 {
                     Id = reader.GetString(reader.GetOrdinal("id")),
                     Value = reader.GetString(reader.GetOrdinal("value")),
-                    UpdatedUtc = DateTime.Parse(
-                        reader.GetString(reader.GetOrdinal("updated_utc")),
-                        System.Globalization.CultureInfo.InvariantCulture,
-                        System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal)
+                    UpdatedUtc = ReadUtc(reader, "updated_utc")
                 };
                 return (ar as T)!;
             }
@@ -1446,13 +1440,13 @@ namespace Switchboard.Core.Database.Sqlite
                     MaxConnectionLifetimeMs = reader.GetInt64(reader.GetOrdinal("max_connection_lifetime_ms")),
                     DrainTimeoutMs = reader.GetInt32(reader.GetOrdinal("drain_timeout_ms")),
                     ProxyProtocol = ParseProxyProtocol(reader.GetString(reader.GetOrdinal("proxy_protocol"))),
-                    CreatedUtc = DateTime.Parse(reader.GetString(reader.GetOrdinal("created_utc")), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal)
+                    CreatedUtc = ReadUtc(reader, "created_utc")
                 };
                 t.IpFilter.Enabled = reader.GetInt32(reader.GetOrdinal("ip_filter_enabled")) == 1;
                 t.IpFilter.Mode = ParseIpFilterMode(reader.GetString(reader.GetOrdinal("ip_filter_mode")));
                 string? modified = ReadNullableString(reader, "modified_utc");
                 if (!String.IsNullOrEmpty(modified))
-                    t.ModifiedUtc = DateTime.Parse(modified, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal);
+                    t.ModifiedUtc = ParseUtc(modified);
                 return (t as T)!;
             }
 
@@ -1461,7 +1455,7 @@ namespace Switchboard.Core.Database.Sqlite
                 SchemaVersion sv = new SchemaVersion
                 {
                     Version = reader.GetInt32(reader.GetOrdinal("version")),
-                    AppliedUtc = DateTime.Parse(reader.GetString(reader.GetOrdinal("applied_utc")))
+                    AppliedUtc = ReadUtc(reader, "applied_utc")
                 };
                 if (!reader.IsDBNull(reader.GetOrdinal("description")))
                     sv.Description = reader.GetString(reader.GetOrdinal("description"));
@@ -1484,6 +1478,21 @@ namespace Switchboard.Core.Database.Sqlite
             }
             if (reader.IsDBNull(ordinal)) return null;
             return reader.GetString(ordinal);
+        }
+
+        private static DateTime ReadUtc(SqliteDataReader reader, string column)
+        {
+            return ParseUtc(reader.GetString(reader.GetOrdinal(column)));
+        }
+
+        private static DateTime ParseUtc(string value)
+        {
+            // Timestamps are stored as round-trip ("o") UTC text; older rows and datetime('now') may carry no
+            // zone, which is UTC as well. Always return DateTimeKind.Utc so every provider returns the same kind.
+            return DateTime.Parse(
+                value,
+                System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal);
         }
 
         #endregion

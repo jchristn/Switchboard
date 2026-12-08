@@ -705,11 +705,28 @@ namespace Switchboard.Core.Database
             return query;
         }
 
-        private static DateTime NormalizeUtc(DateTime value)
+        /// <summary>
+        /// Normalize a timestamp to UTC before it is stored or compared. A local time is converted; an
+        /// unspecified time is taken to be UTC already.
+        /// </summary>
+        /// <param name="value">Timestamp.</param>
+        /// <returns>The same instant with <see cref="DateTimeKind.Utc"/>.</returns>
+        protected static DateTime NormalizeUtc(DateTime value)
         {
             if (value.Kind == DateTimeKind.Local) return value.ToUniversalTime();
             if (value.Kind == DateTimeKind.Unspecified) return DateTime.SpecifyKind(value, DateTimeKind.Utc);
             return value;
+        }
+
+        /// <summary>
+        /// Normalize an optional timestamp to UTC before it is stored or compared.
+        /// </summary>
+        /// <param name="value">Timestamp, or null.</param>
+        /// <returns>The same instant with <see cref="DateTimeKind.Utc"/>, or null.</returns>
+        protected static DateTime? NormalizeUtc(DateTime? value)
+        {
+            if (value == null) return null;
+            return NormalizeUtc(value.Value);
         }
 
         private static string AddParameter(List<KeyValuePair<string, object>> parameters, object value)
