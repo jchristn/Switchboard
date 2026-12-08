@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import { useTranslation } from 'react-i18next';
 import { Copy, Check } from './Icons';
+import Tooltip from './Tooltip';
 import './CopyButton.css';
 
 // Copies text to the clipboard. Prefers the async clipboard API and falls back to
@@ -56,17 +57,18 @@ export default function CopyButton({ value, size = 16, className = '', title, ..
   const label = copied ? t('common.copied') : title || t('common.copyTip');
 
   return (
-    <button
-      type="button"
-      className={`sb-copy-btn ${copied ? 'sb-copy-btn--copied' : ''} ${className}`.trim()}
-      onClick={handleClick}
-      aria-label={label}
-      title={label}
-      data-row-click-ignore=""
-      {...props}
-    >
-      {copied ? <Check size={size} /> : <Copy size={size} />}
-    </button>
+    <Tooltip tip={label}>
+      <button
+        type="button"
+        className={`sb-copy-btn ${copied ? 'sb-copy-btn--copied' : ''} ${className}`.trim()}
+        onClick={handleClick}
+        aria-label={label}
+        data-row-click-ignore=""
+        {...props}
+      >
+        {copied ? <Check size={size} /> : <Copy size={size} />}
+      </button>
+    </Tooltip>
   );
 }
 

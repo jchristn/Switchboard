@@ -452,6 +452,17 @@ limits); the new count fields are additions, and a client that reads only the li
   pre-v7 dashboard is moved to the same host on port 9000 once, with a dismissible notice on the sign-in form
   (local storage key `switchboard_storage_version` records that the move ran). A network or CORS failure at
   sign-in adds that the dashboard connects to the management listener, not a gateway listener.
+- **Tooltips on icon-only buttons.** Icon-only controls show a styled tooltip in place of the browser's native
+  one, which appeared only after about a second of still hover and never on keyboard focus. The tooltip shows
+  300 ms after the pointer enters and at once when Tab moves focus to the control. It hides on leave, blur,
+  Escape, scroll, and when the control opens a menu. It sits above the control and flips or shifts to stay
+  inside the window (left to right and right to left). It uses the light or dark theme and is not clipped by
+  cards. Only one shows at a time. Screen readers hear the tip as the control's description, next to its
+  existing name, and the native `title` is removed so only one tooltip shows. This covers the Analytics chart
+  table and share buttons, the page share button, refresh buttons, copy buttons, row action menus, the top bar
+  (sidebar toggle, server URL copy, GitHub, Discord, theme, log out), modal and toast close buttons, the pager,
+  search and lookup clear buttons, password show/hide, filter chip remove buttons, policy row move and remove
+  buttons, and sidebar items when the sidebar is collapsed. No new dependencies.
 
 #### Benchmarks
 

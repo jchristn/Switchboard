@@ -7,7 +7,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Metric, Segmented } from '../../ui';
+import { Metric, Segmented, Tooltip } from '../../ui';
 import { Close, Refresh } from '../../ui/Icons';
 import ChartFrame from '../ChartFrame';
 import MultiLineChart from '../MultiLineChart';
@@ -183,9 +183,11 @@ function EntityToolbar({ kind, identifier, state }) {
               to: fmt.dateTime(params.to, { dateStyle: 'short', timeStyle: 'short' }),
             })}
           </span>
-          <button type="button" onClick={state.clearWindow} aria-label={t('analytics.toolbar.clearWindow')} title={t('analytics.toolbar.clearWindow')}>
-            <Close size={12} />
-          </button>
+          <Tooltip tip={t('analytics.toolbar.clearWindow')}>
+            <button type="button" onClick={state.clearWindow} aria-label={t('analytics.toolbar.clearWindow')}>
+              <Close size={12} />
+            </button>
+          </Tooltip>
         </span>
       ) : null}
       <label className="sb-an-entity__pct" title={t('analytics.toolbar.percentileTip')}>
@@ -199,16 +201,17 @@ function EntityToolbar({ kind, identifier, state }) {
         </select>
       </label>
       <span className="sb-an-toolbar__spacer" />
-      <button
-        type="button"
-        className="sb-an-icon-btn"
-        onClick={state.refresh}
-        disabled={state.busy}
-        aria-label={t('analytics.toolbar.refreshTip')}
-        title={t('analytics.toolbar.refreshTip')}
-      >
-        <Refresh size={16} />
-      </button>
+      <Tooltip tip={t('analytics.toolbar.refreshTip')}>
+        <button
+          type="button"
+          className="sb-an-icon-btn"
+          onClick={state.refresh}
+          disabled={state.busy}
+          aria-label={t('analytics.toolbar.refreshTip')}
+        >
+          <Refresh size={16} />
+        </button>
+      </Tooltip>
       <Link className="sb-an-link" to={href} title={t('analyticsSurfaces.entity.openPageTip')}>
         {t('analyticsSurfaces.entity.openPage')}
       </Link>

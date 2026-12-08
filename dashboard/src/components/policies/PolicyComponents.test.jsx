@@ -19,6 +19,7 @@ import ApiKeyEndpointsPicker from './ApiKeyEndpointsPicker';
 import { ForwardingSettingsEditor, GlobalCorsEditor, ErrorResponsesEditor, AffinitySecretEditor } from './GlobalPolicySettings';
 import { SECRET_MASK, buildOriginPayload } from '../../utils/policies';
 import { pagedFrom } from '../../test/enumeration';
+import { tipOf } from '../../test/tooltip';
 
 // Endpoint lookup backed by an in-memory list, with the same shape as utils/lookups endpointLookup().
 function fakeEndpointLookup(endpoints) {
@@ -464,7 +465,7 @@ describe('AffinitySecretEditor masked secret handling', () => {
 describe('policy tooltips', () => {
   const untitled = (root) =>
     [...root.querySelectorAll('input, select, textarea, button, label.form-label, legend')].filter(
-      (el) => !(el.getAttribute('title') || '').trim()
+      (el) => !tipOf(el)
     );
 
   it('titles every policy badge with what it means', () => {

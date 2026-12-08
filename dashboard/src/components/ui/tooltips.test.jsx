@@ -10,6 +10,7 @@ import CopyButton from './CopyButton';
 import ActionMenu from './ActionMenu';
 import EmptyState from './EmptyState';
 import { StatusBadge, HealthBadge } from './Badge';
+import { tipOf } from '../../test/tooltip';
 
 const NOW = Date.UTC(2026, 8, 29, 14, 52, 37, 123);
 
@@ -47,9 +48,9 @@ describe('TablePagination tooltips', () => {
   it('every control has a descriptive title', () => {
     const { container } = render(<TablePagination total={120} pageNumber={2} pageSize={25} onRefresh={() => {}} />);
     container.querySelectorAll('button, select, input').forEach((el) => {
-      expect(el.getAttribute('title')).toBeTruthy();
+      expect(tipOf(el)).toBeTruthy();
     });
-    expect(screen.getByLabelText('Next page').title).toMatch(/page 2 of 5/);
+    expect(tipOf(screen.getByLabelText('Next page'))).toMatch(/page 2 of 5/);
   });
 });
 
@@ -66,7 +67,7 @@ describe('ActivityChart', () => {
     expect(container.querySelector('.sb-chart__title').title).toBeTruthy();
     container.querySelectorAll('.sb-segmented__option').forEach((el) => expect(el.title).toBeTruthy());
     container.querySelectorAll('.sb-chart__legend-item').forEach((el) => expect(el.title).toBeTruthy());
-    expect(container.querySelector('.sb-chart__refresh').title).toBeTruthy();
+    expect(tipOf(container.querySelector('.sb-chart__refresh'))).toBeTruthy();
     expect(container.querySelector('.sb-chart__toggle').title).toBeTruthy();
     expect(container.querySelector('[data-testid="chart-y-axis"] title').textContent).toBeTruthy();
     expect(container.querySelector('.sb-chart__axis-text title')).toBeTruthy();
@@ -158,7 +159,7 @@ describe('misc control tooltips', () => {
     render(
       <ConfirmModal open title="Delete?" message="m" onCancel={() => {}} onConfirm={() => {}} />
     );
-    expect(screen.getByLabelText('Close').title).toMatch(/Escape/);
+    expect(tipOf(screen.getByLabelText('Close'))).toMatch(/Escape/);
     expect(screen.getByText('Confirm').closest('button').title).toMatch(/cannot be undone/);
     expect(screen.getByText('Cancel').closest('button').title).toBeTruthy();
 
@@ -172,8 +173,8 @@ describe('misc control tooltips', () => {
         <Modal open={false} />
       </div>
     );
-    expect(container.querySelector('.sb-copy-btn').title).toMatch(/clipboard/);
-    expect(container.querySelector('.sb-action-menu__trigger').title).toMatch(/actions/i);
+    expect(tipOf(container.querySelector('.sb-copy-btn'))).toMatch(/clipboard/);
+    expect(tipOf(container.querySelector('.sb-action-menu__trigger'))).toMatch(/actions/i);
     expect(container.querySelector('.sb-empty').title).toBeTruthy();
     expect(container.querySelector('.sb-badge--danger').title).toMatch(/server error/);
     expect(container.querySelector('.sb-badge--success').title).toMatch(/health checks/);

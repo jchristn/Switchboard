@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import PropTypes from 'prop-types';
 import { useTranslation } from 'react-i18next';
-import { Badge, Icons } from '../ui';
+import { Badge, Icons, Tooltip } from '../ui';
 import {
   KEY_SOURCES,
   KEY_SOURCES_NEEDING_NAME,
@@ -998,26 +998,28 @@ function CompressionSection({ p, set, readOnly, t }) {
         <span className="pol-compress__moves">
           {on && !readOnly && offered.length > 1 && (
             <>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                aria-label={t('policies.moveUp')}
-                title={t('policies.compression.moveUpTip')}
-                disabled={index === 0}
-                onClick={() => setEncodings(moveItem(offered, index, index - 1))}
-              >
-                <Icons.ChevronUp size={14} />
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                aria-label={t('policies.moveDown')}
-                title={t('policies.compression.moveDownTip')}
-                disabled={index === offered.length - 1}
-                onClick={() => setEncodings(moveItem(offered, index, index + 1))}
-              >
-                <Icons.ChevronDown size={14} />
-              </button>
+              <Tooltip tip={t('policies.compression.moveUpTip')}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  aria-label={t('policies.moveUp')}
+                  disabled={index === 0}
+                  onClick={() => setEncodings(moveItem(offered, index, index - 1))}
+                >
+                  <Icons.ChevronUp size={14} />
+                </button>
+              </Tooltip>
+              <Tooltip tip={t('policies.compression.moveDownTip')}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  aria-label={t('policies.moveDown')}
+                  disabled={index === offered.length - 1}
+                  onClick={() => setEncodings(moveItem(offered, index, index + 1))}
+                >
+                  <Icons.ChevronDown size={14} />
+                </button>
+              </Tooltip>
             </>
           )}
         </span>

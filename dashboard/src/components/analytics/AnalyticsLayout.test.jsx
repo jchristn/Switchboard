@@ -19,6 +19,7 @@ import ChartFrame from './ChartFrame';
 import AnalyticsToolbar from './AnalyticsToolbar';
 import { kpiColumns } from './KpiRow';
 import { AnalyticsContext } from './AnalyticsContext';
+import { tipOf } from '../../test/tooltip';
 import { VIEW_KPIS } from './kpis';
 import AnalyticsView from '../views/AnalyticsView';
 import { ANALYTICS_MOCK_KEY, ApiClient } from '../../utils/api';
@@ -46,7 +47,8 @@ describe('chart frame layout', () => {
     const { container } = frame({ actions: <button type="button">Split</button> });
     const actions = container.querySelector('.sb-an-frame__actions');
     const toggle = within(actions).getByRole('button', { name: t('analytics.chart.showTable') });
-    expect(toggle).toHaveAttribute('title', t('analytics.chart.tableTip'));
+    expect(toggle).not.toHaveAttribute('title');
+    expect(tipOf(toggle)).toBe(t('analytics.chart.tableTip'));
     expect(within(actions).getByRole('button', { name: t('analytics.share.chartLabel', { title: 'Requests' }) })).toBeInTheDocument();
     expect(within(container.querySelector('.sb-an-frame__controls')).getByRole('button', { name: 'Split' })).toBeInTheDocument();
     expect(within(container.querySelector('.sb-an-frame__footer')).getByRole('link', { name: t('analytics.chart.openHistory') })).toBeInTheDocument();

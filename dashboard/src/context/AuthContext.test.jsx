@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { AuthProvider, useAuth } from './AuthContext';
 import { ForcedPasswordChange, DefaultPasswordPrompt, ChangePasswordForm } from '../components/ChangePassword';
+import { tipOf } from '../test/tooltip';
 
 // Routes fetch calls by "METHOD /path" (path after /_sb/v1.0) to canned responses.
 function routeFetch(routes) {
@@ -168,7 +169,7 @@ describe('forced password change', () => {
     expect(auth.mustChangePassword).toBe(true);
     expect(screen.getByText('Choose a new password')).toBeInTheDocument();
     // Every control on the screen explains itself.
-    const untitled = [...document.querySelectorAll('input, button, label')].filter((el) => !(el.getAttribute('title') || '').trim());
+    const untitled = [...document.querySelectorAll('input, button, label')].filter((el) => !tipOf(el));
     expect(untitled.map((el) => el.outerHTML.slice(0, 80))).toEqual([]);
   });
 
@@ -203,7 +204,7 @@ describe('default password prompt', () => {
     expect(screen.getByText('Change the default password')).toBeInTheDocument();
     expect(screen.getByLabelText('Current password')).toHaveValue('password');
     expect(auth.mustChangePassword).toBe(false);
-    const untitled = [...document.querySelectorAll('input, button, label')].filter((el) => !(el.getAttribute('title') || '').trim());
+    const untitled = [...document.querySelectorAll('input, button, label')].filter((el) => !tipOf(el));
     expect(untitled.map((el) => el.outerHTML.slice(0, 80))).toEqual([]);
 
     fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }));

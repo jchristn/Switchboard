@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
 import { useTranslation } from 'react-i18next';
 import { Kebab } from './Icons';
+import Tooltip from './Tooltip';
 import './ActionMenu.css';
 
 const MENU_WIDTH = 200;
@@ -124,22 +125,23 @@ export default function ActionMenu({ items = [], label, triggerTip, buttonClassN
 
   return (
     <>
-      <button
-        ref={triggerRef}
-        type="button"
-        className={`sb-action-menu__trigger ${buttonClassName}`.trim()}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label={triggerLabel}
-        title={triggerTip || t('actions.menuTip')}
-        data-row-click-ignore=""
-        onClick={(e) => {
-          e.stopPropagation();
-          setOpen((v) => !v);
-        }}
-      >
-        {trigger || <Kebab size={18} />}
-      </button>
+      <Tooltip tip={triggerTip || t('actions.menuTip')}>
+        <button
+          ref={triggerRef}
+          type="button"
+          className={`sb-action-menu__trigger ${buttonClassName}`.trim()}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          aria-label={triggerLabel}
+          data-row-click-ignore=""
+          onClick={(e) => {
+            e.stopPropagation();
+            setOpen((v) => !v);
+          }}
+        >
+          {trigger || <Kebab size={18} />}
+        </button>
+      </Tooltip>
       {open &&
         createPortal(
           <div

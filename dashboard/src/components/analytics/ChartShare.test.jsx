@@ -11,6 +11,7 @@ vi.mock('../../context/AppContext', () => ({ useApp: () => mocks.app }));
 
 import ChartFrame from './ChartFrame';
 import ActivityChart from '../ui/ActivityChart';
+import { tipOf } from '../../test/tooltip';
 
 const t = (key, opts) => i18n.t(key, opts);
 const T0 = Date.UTC(2026, 11, 8, 7, 0);
@@ -102,7 +103,8 @@ describe('chart share menu', () => {
   it('is one icon-only button with a name and a tooltip, and a menu of four items', () => {
     frame();
     const button = screen.getByRole('button', { name: 'Share chart: Requests' });
-    expect(button).toHaveAttribute('title', t('analytics.share.chartTip'));
+    expect(button).not.toHaveAttribute('title');
+    expect(tipOf(button)).toBe(t('analytics.share.chartTip'));
     expect(button).toHaveAttribute('aria-haspopup', 'menu');
     expect(button.textContent).toBe('');
     fireEvent.click(button);
