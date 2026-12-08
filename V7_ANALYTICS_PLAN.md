@@ -45,7 +45,7 @@ Version numbers are not changed by any item here.
 | F6 | Analytics page shell | F4 | Done (c798051) |
 | F7 | Several instances on one database | F2 | Done (a76ffb5) |
 | F8 | Slow request store | F1 | Done (604459e) |
-| F9 | Settings, self-telemetry, overhead budget, and documentation | F1 to F8 | Done except F9.3 benchmark run (e0ee969) |
+| F9 | Settings, self-telemetry, overhead budget, and documentation | F1 to F8 | Done (e0ee969; F9.3 measured 2026-12-08) |
 | F10 | Management API history tab | F6 | Done (fcd2603); page moves into Analytics with F6 |
 | F11 | TCP session history | F1 | Done (a76ffb5) |
 | F12 | TCP telemetry additions | F11.2 | Done (a76ffb5) |
@@ -364,7 +364,7 @@ Status: Not started · Depends on: F1 to F8
       retentions, `MaxSeries`, `ExcludePaths`, slow request settings, `CaptureClients`), editable on the Settings
       page with the restart-required pattern where a change needs a restart.
 - [x] F9.2 Instruments about analytics itself: series, stored bytes, flushes, flush duration, overflow.
-- [ ] F9.3 Overhead budget, enforced by B1: with analytics on, HTTP throughput at 64 workers drops by at most 3%
+- [x] F9.3 Overhead budget, enforced by B1: with analytics on, HTTP throughput at 64 workers drops by at most 3%
       and p99 rises by at most 5% against analytics off; TCP relay throughput by at most 2%. Recording allocates
       nothing per request.
 - [x] F9.4 A test that analytics counts agree with `switchboard_requests_total` and
@@ -374,6 +374,8 @@ Status: Not started · Depends on: F1 to F8
       guide.
 
 Log:
+
+- 2026-12-08: F9.3 closed. The round 2 open-loop failure was the laptop entering idle sleep during that level (pmset log), not Switchboard; the harness now holds a sleep assertion and marks runs that span a sleep or freeze incomplete (v7-b1-stall 5729368, merged e437fb0). The overhead result stands. Caveat: two stray traffic generators from the review stack (connection-refused loops against stopped ports) were running on the machine during the overhead and round 2 runs; they ran through both arms of each pair, so the on/off comparison is fair, but absolute numbers may be slightly low.
 
 - 2026-12-08: F9.3 overhead run at d7050f2 (`run-analytics-overhead.sh round2-d7050f2 --duration 30`), closed loop at 64, analytics on against off: HTTP 34,535 against 34,909 req/s (-1.1%), p99 4.925 against 4.838 ms (+1.8%); TCP 55,627 against 55,105 round trips/s (+0.9%), p99 1.327 against 1.338 ms. Within budget (3%, 5%, 2%). The same day's B1 round 2 found open-loop 5,000 req/s failing (502s, p99 seconds); under investigation, so F9.3 stays open until it is explained.
 
