@@ -13,6 +13,7 @@ namespace Switchboard.Core.Tcp
     using System.Threading;
     using System.Threading.Tasks;
     using Switchboard.Core.Policies;
+    using Switchboard.Core.Settings;
     using Switchboard.Core.Telemetry;
     using SyslogLogging;
 
@@ -54,6 +55,24 @@ namespace Switchboard.Core.Tcp
         /// </summary>
         public int OpenConnections => _Connections.Count;
 
+        /// <summary>
+        /// Relayed connections whose close log line was written (and whose open line was too, unless only the close
+        /// line was kept because the connection ended with a reset), since startup. Thread-safe.
+        /// </summary>
+        public long ConnectionLogsWritten => Interlocked.Read(ref _LogsWritten);
+
+        /// <summary>
+        /// Relayed connections whose open and close log lines were not written because the connection fell outside
+        /// its <c>History</c> sample, since startup. Thread-safe.
+        /// </summary>
+        public long ConnectionLogsSampledOut => Interlocked.Read(ref _LogsSampledOut);
+
+        /// <summary>
+        /// Relayed connections whose open and close log lines were not written because their <c>History</c> policy is
+        /// disabled, since startup. Thread-safe.
+        /// </summary>
+        public long ConnectionLogsDisabled => Interlocked.Read(ref _LogsDisabled);
+
         #endregion
 
         #region Private-Members
@@ -66,6 +85,9 @@ namespace Switchboard.Core.Tcp
         private readonly CancellationTokenSource _Cts = new CancellationTokenSource();
         private readonly Task _SweepTask;
         private long _NextId = 0;
+        private long _LogsWritten = 0;
+        private long _LogsSampledOut = 0;
+        private long _LogsDisabled = 0;
         private int _Disposed = 0;
 
         #endregion
@@ -305,6 +327,25 @@ namespace Switchboard.Core.Tcp
         // Client addresses go to logs and spans only where request history would record them.
         private bool IncludeClientAddress => _Settings.RequestHistory != null && _Settings.RequestHistory.Enable;
 
+        // The connection log policy: the endpoint's History, then the listener's, then the default (log everything).
+        private HistoryPolicy ResolveLogPolicy(TcpEndpoint endpoint, string listenerId)
+        {
+            HistoryPolicy? listenerDefault = null;
+            List<TcpListenerSettings>? listeners = _Settings.Listeners?.Tcp;
+            if (listeners != null)
+            {
+                foreach (TcpListenerSettings l in listeners)
+                {
+                    if (l != null && String.Equals(l.Id, listenerId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        listenerDefault = l.History;
+                        break;
+                    }
+                }
+            }
+            return HistoryPolicyResolver.Resolve(endpoint.History, listenerDefault);
+        }
+
         private bool IsClientAllowed(TcpEndpoint endpoint, IPEndPoint? client)
         {
             IpFilterPolicy filter = endpoint.IpFilter;
@@ -428,9 +469,17 @@ namespace Switchboard.Core.Tcp
 
             TcpTelemetry.RecordConnection(listenerId, endpoint.Identifier, origin.Identifier, TcpTelemetry.Outcome.Relayed);
             TcpTelemetry.RecordActive(listenerId, endpoint.Identifier, origin.Identifier, 1);
-            _Logging?.Info(_Header + "connection " + connection.Id + " opened: listener " + listenerId + ", endpoint " + endpoint.Identifier
-                + ", origin " + origin.Identifier
-                + (IncludeClientAddress && connection.ClientEndPoint != null ? ", client " + connection.ClientEndPoint : ""));
+
+            // One roll per connection, so a sampled connection logs both lines; a reset can still keep the close line.
+            HistoryPolicy logPolicy = ResolveLogPolicy(endpoint, listenerId);
+            double logRoll = Random.Shared.NextDouble();
+            HistoryDecisionEnum openDecision = HistoryPolicyResolver.Decide(logPolicy, false, logRoll);
+            if (openDecision == HistoryDecisionEnum.Record)
+            {
+                _Logging?.Info(_Header + "connection " + connection.Id + " opened: listener " + listenerId + ", endpoint " + endpoint.Identifier
+                    + ", origin " + origin.Identifier
+                    + (IncludeClientAddress && connection.ClientEndPoint != null ? ", client " + connection.ClientEndPoint : ""));
+            }
 
             bool clientEnded = false;
             bool originEnded = false;
@@ -479,9 +528,24 @@ namespace Switchboard.Core.Tcp
                 if (reason == TcpTelemetry.CloseReason.Drained)
                     TcpTelemetry.RecordConnection(listenerId, endpoint.Identifier, origin.Identifier, TcpTelemetry.Outcome.Drained);
 
-                _Logging?.Info(_Header + "connection " + connection.Id + " closed (" + reason + "): endpoint " + endpoint.Identifier
-                    + ", origin " + origin.Identifier + ", duration " + seconds.ToString("0.###") + "s, bytes client to origin "
-                    + connection.BytesClientToOrigin + ", origin to client " + connection.BytesOriginToClient);
+                HistoryDecisionEnum closeDecision = openDecision == HistoryDecisionEnum.SampledOut
+                    ? HistoryPolicyResolver.Decide(logPolicy, reason == TcpTelemetry.CloseReason.Reset, logRoll)
+                    : openDecision;
+                if (closeDecision == HistoryDecisionEnum.Record)
+                {
+                    Interlocked.Increment(ref _LogsWritten);
+                    _Logging?.Info(_Header + "connection " + connection.Id + " closed (" + reason + "): endpoint " + endpoint.Identifier
+                        + ", origin " + origin.Identifier + ", duration " + seconds.ToString("0.###") + "s, bytes client to origin "
+                        + connection.BytesClientToOrigin + ", origin to client " + connection.BytesOriginToClient);
+                }
+                else if (closeDecision == HistoryDecisionEnum.Disabled)
+                {
+                    Interlocked.Increment(ref _LogsDisabled);
+                }
+                else
+                {
+                    Interlocked.Increment(ref _LogsSampledOut);
+                }
             }
         }
 

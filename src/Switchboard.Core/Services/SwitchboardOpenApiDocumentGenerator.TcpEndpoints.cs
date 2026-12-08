@@ -41,6 +41,12 @@ namespace Switchboard.Core.Services
                     ["enum"] = new List<string> { "None", "V2" },
                     ["description"] = "V2 sends the binary PROXY protocol v2 header (client and listener addresses, plus TLV 0xE0 with the listener Id) to the origin before the first relayed byte. Default None."
                 },
+                ["History"] = new Dictionary<string, object>
+                {
+                    ["allOf"] = new List<object> { new Dictionary<string, object> { ["$ref"] = "#/components/schemas/HistoryPolicy" } },
+                    ["nullable"] = true,
+                    ["description"] = "Connection log volume controls (TCP connections have no history table): Enabled false writes no open or close line, SampleRate keeps that fraction of connections (both lines or neither), AlwaysRecordErrors keeps the close line of a connection that ended with a reset. Null (default) inherits Listeners.Tcp[].History, else every connection is logged."
+                },
                 ["CreatedUtc"] = Prop("string", "Creation time (UTC).", format: "date-time", readOnly: true),
                 ["ModifiedUtc"] = Prop("string", "Last change (UTC).", format: "date-time", nullable: true, readOnly: true)
             }, "Identifier", "Listener", "OriginServers");

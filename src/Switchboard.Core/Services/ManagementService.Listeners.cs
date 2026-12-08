@@ -176,7 +176,8 @@ namespace Switchboard.Core.Services
                     Tls = false,
                     Bound = host != null && host.IsBound,
                     EndpointCount = host?.EndpointCount ?? 0,
-                    InFlight = host?.ActiveCount ?? 0
+                    InFlight = host?.ActiveCount ?? 0,
+                    History = tcp.History
                 });
             }
 

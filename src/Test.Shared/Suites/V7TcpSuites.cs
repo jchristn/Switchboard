@@ -119,9 +119,10 @@ namespace Test.Shared
                         e => e.IpFilter.Enabled = true,
                         e => e.IpFilter.Mode = IpFilterModeEnum.Deny,
                         e => e.IpFilter.Cidrs = new List<string> { "10.0.0.1" },
-                        e => e.ProxyProtocol = TcpProxyProtocolEnum.V2
+                        e => e.ProxyProtocol = TcpProxyProtocolEnum.V2,
+                        e => e.History = new HistoryPolicy { SampleRate = 0.5 }
                     };
-                    Check.Equal(12, edits.Count, "one edit per configurable field besides Identifier");
+                    Check.Equal(13, edits.Count, "one edit per configurable field besides Identifier");
                     foreach (Action<TcpEndpoint> edit in edits)
                     {
                         TcpEndpoint a = Endpoint("ep", "tcp1", "a", "b");

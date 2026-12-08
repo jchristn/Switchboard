@@ -100,6 +100,8 @@ namespace Test.Shared
                 suites.AddRange(V7ReadinessSuites.Integration);
                 suites.AddRange(V7TcpSuites.Unit);
                 suites.AddRange(V7TcpSuites.Integration);
+                suites.AddRange(V7TcpHistorySuites.Unit);
+                suites.AddRange(V7TcpHistorySuites.Integration);
                 return suites;
             }
         }
@@ -148,6 +150,7 @@ namespace Test.Shared
                     .Concat(V7ListenerUnitSuites.All)
                     .Concat(V7DrainSuites.Unit)
                     .Concat(V7TcpSuites.Unit)
+                    .Concat(V7TcpHistorySuites.Unit)
                     .Concat(V7DnsExpansionSuites.Unit)
                     .Concat(V7ListenerApiSuites.Unit)
                     .Concat(V7ReadinessSuites.Unit)

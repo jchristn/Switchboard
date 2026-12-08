@@ -3,6 +3,7 @@
 namespace Switchboard.Core.Settings
 {
     using System;
+    using Switchboard.Core.Policies;
 
     /// <summary>
     /// One TCP listener for Layer 4 traffic (for example RESP or MCP over TCP). It describes the socket only; the TCP
@@ -100,6 +101,15 @@ namespace Switchboard.Core.Settings
         /// Disable Nagle's algorithm on accepted connections, so small writes are sent at once. Default is true.
         /// </summary>
         public bool NoDelay { get; set; } = true;
+
+        /// <summary>
+        /// Connection log default for connections accepted on this listener, used when the TCP endpoint does not set
+        /// its own <c>History</c> policy. It governs the connection open and close log lines (TCP connections have no
+        /// history table; see <see cref="TcpEndpoint.History"/>). Resolution order: the endpoint's <c>History</c>, then
+        /// this value, then the built-in default (every connection logged). Default is null (no listener default).
+        /// Read at startup.
+        /// </summary>
+        public HistoryPolicy? History { get; set; } = null;
 
         #endregion
 

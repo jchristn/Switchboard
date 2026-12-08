@@ -8,7 +8,8 @@ namespace Switchboard.Core.Policies
     /// Resolves the <see cref="HistoryPolicy"/> that applies to a request and decides whether the request is
     /// recorded. Resolution order: the endpoint's own <c>History</c>, then a default supplied by the listener the
     /// request arrived on, then <see cref="Default"/>. The global <c>RequestHistory.Enable</c> switch is applied by
-    /// the capture service before any of this. Stateless and thread-safe.
+    /// the capture service before any of this. TCP endpoints and listeners use the same policy and resolution for
+    /// their connection log lines (TCP connections have no history table). Stateless and thread-safe.
     /// </summary>
     public static class HistoryPolicyResolver
     {
@@ -49,9 +50,23 @@ namespace Switchboard.Core.Policies
         /// <returns>The decision.</returns>
         public static HistoryDecisionEnum Decide(HistoryPolicy? policy, int statusCode, double roll)
         {
+            return Decide(policy, statusCode >= 400 && statusCode <= 599, roll);
+        }
+
+        /// <summary>
+        /// Decide whether a record (a request, or a TCP connection's log lines) is kept, given whether it is an error.
+        /// </summary>
+        /// <param name="policy">Effective policy; null is <see cref="Default"/>.</param>
+        /// <param name="error">True when the record is an error: a 4xx or 5xx response, or a TCP connection that ended
+        /// with a reset. <see cref="HistoryPolicy.AlwaysRecordErrors"/> keeps errors whatever the sample.</param>
+        /// <param name="roll">A random number from 0.0 (inclusive) to 1.0 (exclusive). The record is in the sample when
+        /// it is below <see cref="HistoryPolicy.SampleRate"/>.</param>
+        /// <returns>The decision.</returns>
+        public static HistoryDecisionEnum Decide(HistoryPolicy? policy, bool error, double roll)
+        {
             policy ??= Default;
             if (!policy.Enabled) return HistoryDecisionEnum.Disabled;
-            if (policy.AlwaysRecordErrors && statusCode >= 400 && statusCode <= 599) return HistoryDecisionEnum.Record;
+            if (policy.AlwaysRecordErrors && error) return HistoryDecisionEnum.Record;
             if (policy.SampleRate >= 1.0) return HistoryDecisionEnum.Record;
             if (policy.SampleRate <= 0.0) return HistoryDecisionEnum.SampledOut;
             return roll < policy.SampleRate ? HistoryDecisionEnum.Record : HistoryDecisionEnum.SampledOut;

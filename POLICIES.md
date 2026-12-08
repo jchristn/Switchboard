@@ -1116,6 +1116,14 @@ still fail are dropped. When the queue is full the record is dropped, never the 
 "History": { "Enabled": true, "SampleRate": 0.1, "AlwaysRecordErrors": true }
 ```
 
+TCP endpoints (`TcpEndpoints[].History`) and TCP listeners (`Listeners.Tcp[].History`) take the same policy for
+their connection log lines, since TCP connections are recorded only in metrics and logs. `Enabled` false writes
+no open or close line, `SampleRate` keeps that fraction of connections (decided once when the connection opens,
+so a connection logs both lines or neither), and `AlwaysRecordErrors` keeps the close line of a connection that
+ended with a reset even when it was sampled out. Resolution is the same: endpoint, then listener, then log every
+connection. Metrics, spans, and the lines for rejected connections and failed origin connects are not affected,
+and `RequestHistory.Enable` does not turn connection logs off. See [README.md](README.md#tcp-proxy).
+
 ---
 
 ## Origin policies

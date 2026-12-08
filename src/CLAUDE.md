@@ -308,8 +308,9 @@ Settings are configured via JSON files (typically `sb.json`) or programmatically
 - **Origins**: Backend server definitions with health check and rate limiting parameters
 - **Listeners** (`Settings/ListenersSettings.cs`): `Http` (`HttpListenerSettings`: Watson `WebserverSettings` plus
   `Id`; SSL/mTLS, `Protocols`, headers, access control per listener), `Tcp` (`TcpListenerSettings`, served by
-  `Tcp/TcpListenerHost`), `Http[].History` (listener history default); restart required. `ShutdownTimeoutMs` is a
-  deprecated nullable alias applied to `Shutdown.DrainTimeoutMs` by `SwitchboardSettings.ApplyLegacyShutdownTimeout()`
+  `Tcp/TcpListenerHost`), `Http[].History` (listener history default), `Tcp[].History` (listener connection log
+  default); restart required. `ShutdownTimeoutMs` is a deprecated nullable alias applied to
+  `Shutdown.DrainTimeoutMs` by `SwitchboardSettings.ApplyLegacyShutdownTimeout()`
 - **Shutdown** (`Settings/ShutdownSettings.cs`): `ReadinessGraceMs` (0), `DrainTimeoutMs` (10000); applies
   immediately
 - **TcpEndpoints**: TCP endpoints (`TcpEndpoint`); see TCP proxy below
@@ -428,6 +429,12 @@ Layer 4 relay from `Listeners.Tcp` to origins of `Type` `Tcp`, one `TcpEndpoint`
   `switchboard_tcp_connection_duration_seconds` (`reason`), `switchboard_tcp_bytes_total` (`direction`),
   `switchboard_tcp_connect_failures_total` (`reason`), with origin labels; accept and connect spans. The client
   address goes into logs and spans only when `RequestHistory.Enable` is true. No connection history table.
+- Connection log volume (H2.4): `TcpEndpoint.History` (stored in `tcp_endpoints.history_enabled`,
+  `history_sample_rate`, `history_always_record_errors`, all NULL to inherit), then `TcpListenerSettings.History`,
+  resolved by `HistoryPolicyResolver.Resolve` in `TcpProxyService.RelayAsync`. One roll per connection decides the
+  open and close Info lines (`Decide(policy, error, roll)`); a reset counts as an error, so `AlwaysRecordErrors`
+  keeps its close line. Counters `ConnectionLogsWritten`, `ConnectionLogsSampledOut`, `ConnectionLogsDisabled`.
+  Tests: `V7TcpHistorySuites.cs` (`V7Unit_TcpHistory`, `V7Int_TcpHistory`).
 - Management: `ManagementService.TcpEndpoints.cs` (`/tcp-endpoints` CRUD and enumerate, `/tcp-endpoints/status`;
   admin only, `{id}` accepts a GUID or identifier). `OriginServerHealthStatus.TcpConnections`.
 - Tests: `V7TcpSuites.cs` (`V7Unit_Tcp`) and `V7TcpSuites.Integration.cs` (`V7Int_Tcp`, real sockets through
