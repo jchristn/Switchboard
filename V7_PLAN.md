@@ -1413,6 +1413,8 @@ Follows `SIMULATED_USER_TESTING.md`.
       maintainer's approval, and each accepted fix is recorded in the affected item's log.
 
 Log:
+- 2026-12-08: R4 report merged (v7-r4 66e7ccc, 3d9dc9a): user-testing/2026-12-08-v7.md, 24 findings (S1 1, S2 2, S3 5, S4 16). Maintainer decisions: fix before release UT-01 (a Settings save writes only the settings it owns; the file's own Origins, Endpoints, TcpEndpoints, BlockedHeaders are written back as they were, and a rename updates references inside them), UT-02 (renamed listener shown Listening with a rename note), UT-03 (Instances table separates HTTP and TCP), UT-04 (Attention lists drained instance, draining origins, validation warnings; header shows Draining), UT-06, UT-07 (404 naming the management port), UT-15 (remove the storage forecast), UT-16 (fail startup on a port taken on another address), UT-18 (FIN on TCP drain), UT-08 to UT-14, UT-17, guide wording UT-M1, M2, M4, M5. UT-05 left as is (health stays healthy while the shared store is down); the maintainer asked that PepperX in memory mode be a supported shared state store alongside Redis (validation running). UT-M3 fixed in the report commit; UT-M6 fixed by R5.1.
+
 
 ### R5. Version and artifacts
 
