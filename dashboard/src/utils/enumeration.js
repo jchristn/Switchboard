@@ -154,3 +154,12 @@ export function normalizeEnumerationResult(payload) {
     objects,
   };
 }
+
+/**
+ * The full count of a capped list in a single-object response: the server's count field when it sends one
+ * (instanceCount, followerCount, ...), else the list's length. The list holds at most its cap; the count is the total.
+ */
+export function cappedListTotal(list, count) {
+  const listed = Array.isArray(list) ? list.length : 0;
+  return Number.isFinite(count) && count >= listed ? count : listed;
+}

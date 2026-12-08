@@ -5,6 +5,7 @@ namespace Switchboard.Core.Policies
     using System;
     using System.Collections.Generic;
     using System.Linq;
+    using Switchboard.Core.Settings;
 
     /// <summary>
     /// Validates endpoint, origin, and global policies. Used by the management API (invalid input is rejected
@@ -350,6 +351,19 @@ namespace Switchboard.Core.Policies
                 }
             }
 
+            return errors;
+        }
+
+        /// <summary>
+        /// Validate the automatic TLS settings: <c>Acme.HostNames</c> holds at most <see cref="AcmeSettings.MaxHostNames"/>
+        /// (100) entries, the most names one certificate order takes.
+        /// </summary>
+        /// <param name="acme">ACME settings; may be null.</param>
+        /// <returns>Error messages; empty when valid.</returns>
+        public static List<string> ValidateAcme(AcmeSettings? acme)
+        {
+            List<string> errors = new List<string>();
+            if (acme != null) CheckCount(errors, "Acme.HostNames", acme.HostNames.Count, AcmeSettings.MaxHostNames);
             return errors;
         }
 

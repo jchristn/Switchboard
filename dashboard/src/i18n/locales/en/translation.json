@@ -1652,7 +1652,8 @@
     "lastUnhealthyTip": "The last time the origin was marked unhealthy.",
     "instances": "Instances ({{count}})",
     "instancesTip": "One instance per address the origin's hostname resolves to (Connection.ExpandAddresses). Each has its own health checks, ejection, drain state, and connections; an address that leaves DNS drains, then disappears.",
-    "instancesEmpty": "No addresses resolved yet."
+    "instancesEmpty": "No addresses resolved yet.",
+    "instancesMore": "{{extra}} more not shown (the server lists at most 100)."
   },
   "status": {
     "healthy": "Healthy",

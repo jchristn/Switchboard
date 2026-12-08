@@ -40,8 +40,10 @@ namespace Switchboard.Core.Services
                     ["type"] = "array",
                     ["nullable"] = true,
                     ["items"] = new Dictionary<string, object> { ["$ref"] = "#/components/schemas/OriginDrainStatus" },
-                    ["description"] = "For an origin expanded from DNS, each instance's state (at most Connection.MaxAddresses plus instances still draining)."
-                }
+                    ["maxItems"] = Switchboard.Core.Models.OriginDrainStatus.MaxInstances,
+                    ["description"] = "For an origin expanded from DNS, each instance's state, ordered by identifier, at most 100; InstanceCount is the full count. Null for other origins."
+                },
+                ["InstanceCount"] = Prop("integer", "For an origin expanded from DNS, the number of instances (up to Connection.MaxAddresses plus instances still draining), including any left out of Instances; 0 for other origins.")
             });
             schemas["OriginDrainStatus"] = drainStatus;
 
@@ -68,8 +70,10 @@ namespace Switchboard.Core.Services
                     ["type"] = "array",
                     ["nullable"] = true,
                     ["items"] = new Dictionary<string, object> { ["$ref"] = "#/components/schemas/OriginServerHealthStatus" },
-                    ["description"] = "For an origin expanded from DNS (Connection.ExpandAddresses), the health of each instance (origin@address), ordered by identifier. Null for other origins."
+                    ["maxItems"] = Switchboard.Core.Models.OriginServerHealthStatus.MaxInstances,
+                    ["description"] = "For an origin expanded from DNS (Connection.ExpandAddresses), the health of each instance (origin@address), ordered by identifier, at most 100; InstanceCount is the full count. Null for other origins."
                 };
+                hprops["InstanceCount"] = Prop("integer", "For an origin expanded from DNS, the number of instances, including any left out of Instances; 0 for other origins.");
             }
         }
 

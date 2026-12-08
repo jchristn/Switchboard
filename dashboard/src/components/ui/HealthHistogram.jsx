@@ -2,6 +2,7 @@ import PropTypes from 'prop-types';
 import { useTranslation } from 'react-i18next';
 import Modal from './Modal';
 import Badge, { HealthBadge } from './Badge';
+import { cappedListTotal } from '../../utils/enumeration';
 import './HealthHistogram.css';
 
 // Format a duration in milliseconds as a compact "Nh Nm" / "Nm" string.
@@ -84,6 +85,8 @@ export function HealthDetailModal({ open, onClose, health }) {
 
   const uptimePct = health.uptimePercentage != null ? `${health.uptimePercentage.toFixed(2)}%` : t('health.notAvailable');
   const history = health.history || [];
+  // The server lists at most 100 instances; instanceCount is the full count.
+  const instanceTotal = cappedListTotal(health.instances, health.instanceCount);
   let spanStr = t('health.noData');
   if (history.length > 0) {
     const oldest = [...history].sort((a, b) => new Date(a.timestampUtc) - new Date(b.timestampUtc))[0];
@@ -150,7 +153,7 @@ export function HealthDetailModal({ open, onClose, health }) {
         {Array.isArray(health.instances) && (
           <div className="sb-health-section">
             <div className="sb-health-section__label" title={t('health.instancesTip')}>
-              {t('health.instances', { count: health.instances.length })}
+              {t('health.instances', { count: instanceTotal })}
             </div>
             {health.instances.length === 0 ? (
               <div className="sb-health-instances__empty" title={t('health.instancesTip')}>
@@ -176,6 +179,11 @@ export function HealthDetailModal({ open, onClose, health }) {
                     )}
                   </li>
                 ))}
+                {instanceTotal > health.instances.length && (
+                  <li className="sb-health-instances__empty" data-testid="health-instances-more" title={t('health.instancesTip')}>
+                    {t('health.instancesMore', { extra: instanceTotal - health.instances.length })}
+                  </li>
+                )}
               </ul>
             )}
           </div>

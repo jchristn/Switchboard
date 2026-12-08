@@ -341,6 +341,19 @@ limits); the new count fields are additions, and a client that reads only the li
   `ErrorResponses` is limited to 200 templates (one per status code), validated by `PUT /settings`.
 - **OpenAPI.** `POST /config/validate` is described (`ConfigValidationResult`), and the capped lists carry
   `maxItems` and their count fields. Postman notes the validation caps.
+- **ACME with more than 100 names.** An order used to carry every wanted name, which Let's Encrypt rejects above
+  100, so issuance failed and retried forever. An order now takes at most 100: `Acme.HostNames` first, then
+  endpoint host names, each in name order. The rest are left off the certificate, logged once per change with
+  their count, and reported in `GET /acme` as `ExcludedHostNames` (at most 100) with `ExcludedHostNameCount`.
+  `PUT /settings` rejects more than 100 `Acme.HostNames` with `400`; at startup the same check is logged as a
+  settings warning and the first 100 in name order are used.
+- **DNS instances.** `Instances` in `OriginDrainStatus` and `OriginServerHealthStatus` holds at most 100 entries,
+  ordered by identifier, with the new `InstanceCount`; the origin's in-flight and TCP connection totals still
+  cover every instance. The dashboard health details show `Instances (N)` from `InstanceCount` and note how
+  many are not listed.
+- **Origin delete conflicts.** The `409` messages of `DELETE /origins/{id}` (`OriginHasHealthFollowers`,
+  `OriginInUseByTcpEndpoint`) and the `HealthFrom` validation message name at most 10 origins or TCP endpoints,
+  then `and N more`.
 - **Tests.** `V7Unit_EnumerationCaps` and `V7Int_EnumerationCaps`.
 
 #### Dashboard

@@ -22,7 +22,8 @@ namespace Switchboard.Core.Acme
 
         /// <summary>
         /// Host names being certified, sorted, capped at <see cref="MaxListedNames"/> (100); <see cref="HostNameCount"/>
-        /// is the full count. Never null.
+        /// is the full count. An order takes at most <c>AcmeSettings.MaxHostNames</c> (100) names, so the list is never
+        /// cut; names past that are in <see cref="ExcludedHostNames"/>. Never null.
         /// </summary>
         public List<string> HostNames { get; set; } = new List<string>();
 
@@ -41,6 +42,18 @@ namespace Switchboard.Core.Acme
         /// Number of configured names that cannot be certified, including any left out of <see cref="SkippedHostNames"/>.
         /// </summary>
         public int SkippedHostNameCount { get; set; } = 0;
+
+        /// <summary>
+        /// Certifiable names left out of the certificate because the order already holds <c>AcmeSettings.MaxHostNames</c>
+        /// (100) names (<c>Acme.HostNames</c> first, then endpoint host names, each in name order). Sorted, capped at
+        /// <see cref="MaxListedNames"/> (100); <see cref="ExcludedHostNameCount"/> is the full count. Never null.
+        /// </summary>
+        public List<string> ExcludedHostNames { get; set; } = new List<string>();
+
+        /// <summary>
+        /// Number of certifiable names left out of the certificate, including any left out of <see cref="ExcludedHostNames"/>.
+        /// </summary>
+        public int ExcludedHostNameCount { get; set; } = 0;
 
         /// <summary>
         /// Days before expiry that renewal starts.
@@ -98,8 +111,8 @@ namespace Switchboard.Core.Acme
         public long Failures { get; set; } = 0;
 
         /// <summary>
-        /// The most names listed in <see cref="HostNames"/>, <see cref="SkippedHostNames"/>, and
-        /// <see cref="AcmeCertificateInfo.DnsNames"/>.
+        /// The most names listed in <see cref="HostNames"/>, <see cref="SkippedHostNames"/>, <see cref="ExcludedHostNames"/>,
+        /// and <see cref="AcmeCertificateInfo.DnsNames"/>.
         /// </summary>
         public const int MaxListedNames = 100;
     }

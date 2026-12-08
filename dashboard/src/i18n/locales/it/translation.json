@@ -1652,7 +1652,8 @@
     "lastUnhealthyTip": "L'ultima volta in cui l'origine è stata contrassegnata come non operativa.",
     "instances": "Istanze ({{count}})",
     "instancesTip": "Un'istanza per ogni indirizzo a cui si risolve il nome host dell'origine (Connection.ExpandAddresses). Ognuna ha i propri controlli di stato, espulsione, stato di drenaggio e connessioni; un indirizzo che esce dal DNS viene drenato e poi rimosso.",
-    "instancesEmpty": "Nessun indirizzo ancora risolto."
+    "instancesEmpty": "Nessun indirizzo ancora risolto.",
+    "instancesMore": "Altre {{extra}} non mostrate (il server ne elenca al massimo 100)."
   },
   "status": {
     "healthy": "Operativa",

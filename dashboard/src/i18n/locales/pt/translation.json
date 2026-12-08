@@ -1652,7 +1652,8 @@
     "lastUnhealthyTip": "A última vez que a origem foi marcada como não saudável.",
     "instances": "Instâncias ({{count}})",
     "instancesTip": "Uma instância por endereço para o qual o nome de host da origem é resolvido (Connection.ExpandAddresses). Cada uma tem suas próprias verificações de integridade, ejeção, estado de drenagem e conexões; um endereço que sai do DNS é drenado e depois removido.",
-    "instancesEmpty": "Nenhum endereço resolvido ainda."
+    "instancesEmpty": "Nenhum endereço resolvido ainda.",
+    "instancesMore": "Mais {{extra}} não mostradas (o servidor lista no máximo 100)."
   },
   "status": {
     "healthy": "Saudável",

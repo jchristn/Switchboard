@@ -800,7 +800,7 @@ namespace Switchboard.Core.Services
                 {
                     await SendError(ctx, 409, ApiErrorEnum.Conflict,
                         OriginValidator.OriginHasHealthFollowersCode + ": origin '" + existing.Identifier + "' is the HealthFrom source of "
-                        + String.Join(", ", followers) + "; change or clear their HealthFrom first.").ConfigureAwait(false);
+                        + OriginValidator.NameSome(followers) + "; change or clear their HealthFrom first.").ConfigureAwait(false);
                     return;
                 }
 
@@ -809,7 +809,7 @@ namespace Switchboard.Core.Services
                 {
                     await SendError(ctx, 409, ApiErrorEnum.Conflict,
                         TcpEndpointValidator.CodeOriginInUse + ": origin '" + existing.Identifier + "' is used by TCP endpoint(s) "
-                        + String.Join(", ", tcpUsers) + "; remove it from their OriginServers first.").ConfigureAwait(false);
+                        + OriginValidator.NameSome(tcpUsers) + "; remove it from their OriginServers first.").ConfigureAwait(false);
                     return;
                 }
 
@@ -1943,6 +1943,7 @@ namespace Switchboard.Core.Services
                 bool replaceBlockedHeaders = BodyHasProperty(ctx, "BlockedHeaders");
 
                 List<string> settingsProblems = PolicyValidator.ValidateGlobal(incoming.Forwarding, incoming.Cors, incoming.ErrorResponses);
+                settingsProblems.AddRange(PolicyValidator.ValidateAcme(incoming.Acme));
 
                 // Listener changes take effect at the next restart, so an invalid set is rejected now rather than at startup,
                 // with the same rules (and, for a replaced list, the same "endpoints but no HTTP listener" check) as startup.

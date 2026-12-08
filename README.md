@@ -1831,7 +1831,9 @@ How it works:
 - **Which names.** `HostNames`, plus the exact host names your endpoints route on when
   `IncludeEndpointHosts` is on (the default). All names go on one certificate. Wildcards (`*.example.com`)
   and IP addresses need other challenge types, and no ACME service issues for single-label names such as
-  `localhost`; all of these are skipped, with a warning in the status.
+  `localhost`; all of these are skipped, with a warning in the status. One certificate takes at most 100 names
+  (Let's Encrypt's limit): `HostNames` (at most 100) come first, then endpoint host names in name order, and
+  any past the 100th are left off with a warning and listed in `GET /acme` as `ExcludedHostNames`.
 - **Renewal.** A certificate is renewed `RenewBeforeDays` (default 30) before it expires, or with a third of its
   lifetime left if that is sooner. The check runs every `CheckIntervalSeconds` (default 12 hours), and again
   soon after endpoint host names change. A failed attempt is retried after `RetryAfterFailureSeconds`
@@ -1866,7 +1868,7 @@ Status and renewing on demand are in the management API (`GET /_sb/v1.0/acme`,
 | `DirectoryUrl` | Let's Encrypt production | ACME directory URL |
 | `AcceptTermsOfService` | `false` | Must be `true` to create the account |
 | `Email` | none | Contact for expiry notices |
-| `HostNames` | `[]` | Names to certify |
+| `HostNames` | `[]` | Names to certify, at most 100 |
 | `IncludeEndpointHosts` | `true` | Also certify endpoints' exact host names |
 | `RenewBeforeDays` | `30` | 1 to 89 |
 | `CheckIntervalSeconds` | `43200` | 10 to 86400 |

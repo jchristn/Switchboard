@@ -1652,7 +1652,8 @@
     "lastUnhealthyTip": "來源最後一次被標記為異常嘅時間。",
     "instances": "實例 ({{count}})",
     "instancesTip": "來源主機名解析出嘅每個地址對應一個實例 (Connection.ExpandAddresses)。每個實例都有自己嘅健康檢查、剔除、排空狀態同連線；喺 DNS 消失嘅地址會先排空，之後移除。",
-    "instancesEmpty": "仲未解析到任何地址。"
+    "instancesEmpty": "仲未解析到任何地址。",
+    "instancesMore": "仲有 {{extra}} 個冇顯示（伺服器最多列出 100 個）。"
   },
   "status": {
     "healthy": "正常",

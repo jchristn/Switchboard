@@ -1652,7 +1652,8 @@
     "lastUnhealthyTip": "Kali terakhir pelayan asal ditandakan tidak sihat.",
     "instances": "Instans ({{count}})",
     "instancesTip": "Satu instans bagi setiap alamat yang diselesaikan oleh nama hos pelayan asal (Connection.ExpandAddresses). Setiap instans mempunyai semakan kesihatan, penyingkiran, keadaan penyaliran dan sambungan sendiri; alamat yang hilang daripada DNS disalirkan, kemudian dibuang.",
-    "instancesEmpty": "Belum ada alamat yang diselesaikan."
+    "instancesEmpty": "Belum ada alamat yang diselesaikan.",
+    "instancesMore": "{{extra}} lagi tidak ditunjukkan (pelayan menyenaraikan paling banyak 100)."
   },
   "status": {
     "healthy": "Sihat",

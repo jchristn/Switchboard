@@ -41,6 +41,8 @@ namespace Switchboard.Core.Services
                 ["HostNameCount"] = Prop("integer", "Number of host names being certified."),
                 ["SkippedHostNames"] = stringArray("Configured names that cannot be certified with HTTP-01 (wildcards, IP addresses, malformed names), sorted, at most 100; SkippedHostNameCount is the full count."),
                 ["SkippedHostNameCount"] = Prop("integer", "Number of configured names that cannot be certified."),
+                ["ExcludedHostNames"] = stringArray("Certifiable names left out of the certificate because one order takes at most 100 names (Acme.HostNames first, then endpoint host names, each in name order), sorted, at most 100; ExcludedHostNameCount is the full count."),
+                ["ExcludedHostNameCount"] = Prop("integer", "Number of certifiable names left out of the certificate."),
                 ["RenewBeforeDays"] = Prop("integer", "Days before expiry that renewal starts."),
                 ["Certificate"] = new Dictionary<string, object> { ["$ref"] = "#/components/schemas/AcmeCertificateInfo" },
                 ["RenewalDueUtc"] = Prop("string", "When the served certificate is due for renewal (UTC); absent for a placeholder.", nullable: true, format: "date-time"),
