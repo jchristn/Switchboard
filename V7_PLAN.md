@@ -56,7 +56,7 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 | S1 | Shared state store | E3, E9 | | Done (2026-12-07, 744ab34; S1.5 documented) |
 | S2 | Distributed rate limits | E9 | S1 | Done (2026-12-07, 744ab34) |
 | A1 | Affinity learned from a response header | E3 | S1 | Done (2026-12-07, 744ab34) |
-| D1 | Origins expanded from DNS | E4 | O2 | Merged (93bff64), verifying |
+| D1 | Origins expanded from DNS | E4 | O2 | Done (2026-12-07, 5d0ec4e) |
 | R1 | `V6_TO_V7_MIGRATION.md` | | M1, L3 | In progress: R1.1 to R1.4 merged (1b9ed07); R1.5 open |
 | R2 | Documentation | | all | Not started |
 | R3 | PepperX validation | E1, E2 | L4, T6 | Not started |
@@ -835,24 +835,30 @@ Log:
 
 ### D1. Origins expanded from DNS
 
-Status: In progress · Depends on: O2
+Status: Done · Depends on: O2
 
 Completes the part of v6 item 21 that was deferred.
 
-- [ ] D1.1 `Connection.ExpandAddresses` on an origin: on each DNS refresh (`DnsRefreshSeconds`), one virtual
+- [x] D1.1 `Connection.ExpandAddresses` on an origin: on each DNS refresh (`DnsRefreshSeconds`), one virtual
       instance per A/AAAA address, named `<origin>@<address>`. Each instance has its own health, ejection,
       drain, and connection counts.
-- [ ] D1.2 `HealthFrom` between expanded origins pairs instances by address, so a node's RESP instance follows
+- [x] D1.2 `HealthFrom` between expanded origins pairs instances by address, so a node's RESP instance follows
       the same node's REST instance.
-- [ ] D1.3 Addresses that disappear drain (O3) instead of being cut. New addresses start in slow start.
-- [ ] D1.4 The health API and dashboard list instances under their origin. Telemetry labels use the instance
+- [x] D1.3 Addresses that disappear drain (O3) instead of being cut. New addresses start in slow start.
+- [x] D1.4 The health API and dashboard list instances under their origin. Telemetry labels use the instance
       name.
-- [ ] D1.5 Tests with a test DNS resolver: scale up, scale down, address change, and `HealthFrom` pairing.
+- [x] D1.5 Tests with a test DNS resolver: scale up, scale down, address change, and `HealthFrom` pairing.
 
 Acceptance criteria: `docker compose up --scale node=3` in PepperX adds the third node to every endpoint
 with no Switchboard configuration change.
 
 Log:
+- 2026-12-07: verified (ecfe1a7, merged 5d0ec4e). The 93bff64 code meets D1.1 to D1.4. Added tests for the refresh
+  interval, new-address slow start, and TCP `HealthFrom` pairing by address; health details in the dashboard list
+  each instance with health, `HealthFrom` partner, and drain state. Follow-ups: an expanded origin's own
+  `LastHealthyUtc` is never set, so a non-expanded follower of it gets no slow start, and a new instance paired
+  with a long-healthy source skips slow start; `DnsRefreshSeconds` defaults to 300, so PepperX scale-up takes up
+  to 5 minutes unless lowered (R3 should set it); the `--scale node=3` acceptance run belongs to R3.
 
 ## Phase 5b: PepperX additions
 
