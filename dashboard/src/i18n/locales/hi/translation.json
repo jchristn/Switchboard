@@ -3616,8 +3616,9 @@
     "viewGroups": {
       "history": "इतिहास",
       "traffic": "ट्रैफ़िक",
-      "performance": "प्रदर्शन",
-      "tcpOrigins": "TCP और ऑरिजिन",
+      "http": "HTTP",
+      "tcp": "TCP",
+      "origins": "ऑरिजिन सर्वर",
       "operations": "संचालन"
     },
     "views": {
@@ -3733,7 +3734,8 @@
       "filterChip": "{{name}}: {{value}}",
       "removeFilter": "फ़िल्टर {{name}}: {{value}} हटाएँ",
       "clearFilters": "फ़िल्टर साफ़ करें",
-      "clearFiltersTip": "समय-सीमा रखते हुए सभी फ़िल्टर हटाएँ।"
+      "clearFiltersTip": "समय-सीमा रखते हुए सभी फ़िल्टर हटाएँ।",
+      "liveNote": "लाइव इस इंस्टेंस को अभी की स्थिति में दिखाता है, इसलिए समय सीमा और अधिकांश फ़िल्टर लागू नहीं होते।"
     },
     "filters": {
       "any": "कोई भी",

@@ -36,6 +36,7 @@ export function RetriesPanel() {
       <h3 className="sb-an-group__title" id="an-20-title" title={t('analytics.resilience.retries.groupTip')}>
         {t('analytics.resilience.retries.group')}
       </h3>
+      <div className="sb-an-grid sb-an-grid--two">
       <CounterChart
         id="an-20-time"
         title={t('analytics.resilience.retries.title')}
@@ -59,6 +60,7 @@ export function RetriesPanel() {
         emptyMessage={t('analytics.resilience.retries.none')}
         exportName="retries-by-group"
       />
+      </div>
     </section>
   );
 }

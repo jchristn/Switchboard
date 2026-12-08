@@ -173,8 +173,8 @@ describe('wave B panels', () => {
     expect(query()).toMatchObject({ status: '401' });
   });
 
-  it('AN-30 management logins ignore every toolbar filter', async () => {
-    renderAt('/dashboard/analytics/policies?range=month&listener=web');
+  it('AN-30 management logins, on the Security view, ignore every toolbar filter', async () => {
+    renderAt('/dashboard/analytics/security?range=month&listener=web');
     const figure = await chart(t('analytics.policies.auth.loginsTitle'));
     expect(seriesCalls()).toContainEqual(counterCall('ManagementLogins'));
     expect(seriesCalls().find((call) => call.counter === 'ManagementLogins').listener).toBeUndefined();

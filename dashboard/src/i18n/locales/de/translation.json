@@ -3616,8 +3616,9 @@
     "viewGroups": {
       "history": "Verlauf",
       "traffic": "Datenverkehr",
-      "performance": "Leistung",
-      "tcpOrigins": "TCP und Ursprungsserver",
+      "http": "HTTP",
+      "tcp": "TCP",
+      "origins": "Ursprungsserver",
       "operations": "Betrieb"
     },
     "views": {
@@ -3733,7 +3734,8 @@
       "filterChip": "{{name}}: {{value}}",
       "removeFilter": "Filter entfernen {{name}}: {{value}}",
       "clearFilters": "Filter zurücksetzen",
-      "clearFiltersTip": "Alle Filter entfernen und den Zeitraum beibehalten."
+      "clearFiltersTip": "Alle Filter entfernen und den Zeitraum beibehalten.",
+      "liveNote": "Live zeigt diese Instanz im Moment, daher gelten der Zeitraum und die meisten Filter nicht."
     },
     "filters": {
       "any": "Alle",

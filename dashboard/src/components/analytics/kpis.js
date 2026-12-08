@@ -170,7 +170,11 @@ function httpRequests(params) {
   };
 }
 
-/** AN-67: the top row of every HTTP view. */
+/**
+ * AN-67: the HTTP headline tiles. Each HTTP view shows at most six tiles in one row: its own question's tiles
+ * first (latency percentiles on Latency, error counts on Errors, bytes on Throughput), then the request count for
+ * scale, rather than this whole set ahead of them on every view.
+ */
 export const HTTP_TILES = [
   'requestsHttp',
   'successRate',
@@ -201,7 +205,7 @@ export const VIEW_KPIS = {
   protocols: {
     requests: (params) => ({ ...httpRequests(params), protocols: breakdown(params, { groupBy: 'protocol', top: 8 }) }),
     tiles: [
-      ...HTTP_TILES,
+      'requestsHttp',
       {
         key: 'busiestProtocol',
         request: 'protocols',
@@ -228,12 +232,12 @@ export const VIEW_KPIS = {
       origin: latency(params, 'origin', [params.pct], HTTP_PROTOCOLS),
       overhead: latency(params, 'overhead', [params.pct], HTTP_PROTOCOLS),
     }),
-    tiles: [...HTTP_TILES, 'originPct', 'overheadPct'],
+    tiles: ['ttfbPct', 'totalPct', 'originPct', 'overheadPct', 'originSetup', 'requestsHttp'],
   },
   errors: {
     requests: (params) => ({ ...httpRequests(params), sources: breakdown(params, { groupBy: 'source', top: 20 }) }),
     tiles: [
-      ...HTTP_TILES,
+      'successRate',
       { key: 'clientErrors', request: 'http', read: (r, x) => ({ value: x.f.count(totals(r.http)?.clientErrorCount), tone: 'warning' }) },
       { key: 'serverErrors', request: 'http', read: (r, x) => ({ value: x.f.count(totals(r.http)?.serverErrorCount), tone: totals(r.http)?.serverErrorCount ? 'danger' : 'neutral' }) },
       {
@@ -244,12 +248,14 @@ export const VIEW_KPIS = {
         }),
       },
       { key: 'timeouts', request: 'sources', read: (r, x) => ({ value: x.f.count(rowValue(r.sources, 'Timeout')?.count ?? 0) }) },
+      'requestsHttp',
     ],
   },
   throughput: {
     requests: (params) => ({ ...httpRequests(params), tcp: scopedSeries(params, TCP_PROTOCOLS) }),
     tiles: [
-      ...HTTP_TILES,
+      'httpBandwidthIn',
+      'httpBandwidthOut',
       { key: 'tcpBytes', request: 'tcp', read: (r, x) => ({ value: x.f.bytes(sum([totals(r.tcp)?.bytesIn, totals(r.tcp)?.bytesOut])) }) },
       {
         key: 'avgResponseSize',
@@ -259,6 +265,7 @@ export const VIEW_KPIS = {
           return { value: data?.count ? x.f.bytes(data.bytesOut / data.count) : MISSING_VALUE };
         },
       },
+      'requestsHttp',
     ],
   },
   connections: {

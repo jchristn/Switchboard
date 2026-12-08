@@ -3616,8 +3616,9 @@
     "viewGroups": {
       "history": "تاریخچه",
       "traffic": "ترافیک",
-      "performance": "کارایی",
-      "tcpOrigins": "TCP و سرورهای مبدأ",
+      "http": "HTTP",
+      "tcp": "TCP",
+      "origins": "سرورهای مبدأ",
       "operations": "عملیات"
     },
     "views": {
@@ -3733,7 +3734,8 @@
       "filterChip": "{{name}}: {{value}}",
       "removeFilter": "حذف فیلتر {{name}}: {{value}}",
       "clearFilters": "پاک کردن فیلترها",
-      "clearFiltersTip": "حذف همه فیلترها و حفظ بازه."
+      "clearFiltersTip": "حذف همه فیلترها و حفظ بازه.",
+      "liveNote": "نمای زنده این نمونه را در همین لحظه نشان می‌دهد، بنابراین بازه و بیشتر فیلترها اعمال نمی‌شوند."
     },
     "filters": {
       "any": "همه",

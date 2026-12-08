@@ -38,6 +38,15 @@
   min-width: 0;
 }
 
+/* Live: the note that stands where the range control is on the other views. */
+.sb-an-toolbar__note {
+  align-self: flex-end;
+  max-width: 48ch;
+  padding-bottom: var(--spacing-2);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
 .sb-an-field {
   display: flex;
   flex-direction: column;
@@ -153,6 +162,13 @@
   font-size: var(--font-size-sm);
 }
 
+/* A page-wide note (part of the window is older than the stored history): said once, quieter than a warning. */
+.sb-an-banner--note {
+  border-color: var(--color-border);
+  background: var(--color-surface-sunken);
+  color: var(--color-text-muted);
+}
+
 .sb-an-link {
   color: var(--color-accent);
   font-size: var(--font-size-sm);
@@ -183,6 +199,18 @@
 .sb-an-kpi {
   display: flex;
   min-width: 0;
+}
+
+@media (min-width: 900px) {
+  .sb-an-kpis {
+    grid-template-columns: repeat(var(--sb-an-kpi-cols-medium, 3), minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1360px) {
+  .sb-an-kpis {
+    grid-template-columns: repeat(var(--sb-an-kpi-cols-wide, 6), minmax(0, 1fr));
+  }
 }
 
 .sb-an-kpi .sb-metric__value {

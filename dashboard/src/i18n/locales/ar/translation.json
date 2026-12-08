@@ -3628,8 +3628,9 @@
     "viewGroups": {
       "history": "السجل",
       "traffic": "حركة المرور",
-      "performance": "الأداء",
-      "tcpOrigins": "TCP وخوادم المصدر",
+      "http": "HTTP",
+      "tcp": "TCP",
+      "origins": "خوادم المصدر",
       "operations": "العمليات"
     },
     "views": {
@@ -3745,7 +3746,8 @@
       "filterChip": "{{name}}: {{value}}",
       "removeFilter": "إزالة المرشح {{name}}: {{value}}",
       "clearFilters": "مسح المرشحات",
-      "clearFiltersTip": "إزالة كل المرشحات مع الإبقاء على النطاق."
+      "clearFiltersTip": "إزالة كل المرشحات مع الإبقاء على النطاق.",
+      "liveNote": "يعرض العرض المباشر هذا المثيل الآن، لذا لا ينطبق النطاق ومعظم عوامل التصفية."
     },
     "filters": {
       "any": "أي",

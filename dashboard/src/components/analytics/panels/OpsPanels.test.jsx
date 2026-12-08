@@ -51,8 +51,9 @@ let unanswered;
 const realFetch = global.fetch;
 
 // The wave C operations panels (AN-48, AN-53, AN-58) ask for answers recorded after this file; WaveCOpsPanels.real.test.jsx
-// covers them, so their requests are not counted as unanswered here.
-const WAVE_C_OPS = /counter=(History|Dns|ProxyV2)|metric=HistoryQueueDepth|protocol=TcpProxyV2/;
+// covers them, so their requests are not counted as unanswered here. So does the management logins chart (AN-30),
+// now on the Security view: WaveBPanels.real.test.jsx has its recorded answer.
+const WAVE_C_OPS = /counter=(History|Dns|ProxyV2|ManagementLogins&)|metric=HistoryQueueDepth|protocol=TcpProxyV2/;
 
 function installFetch() {
   unanswered = [];

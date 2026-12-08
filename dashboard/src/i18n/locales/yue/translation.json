@@ -3613,8 +3613,9 @@
     "viewGroups": {
       "history": "記錄",
       "traffic": "流量",
-      "performance": "效能",
-      "tcpOrigins": "TCP 同來源伺服器",
+      "http": "HTTP",
+      "tcp": "TCP",
+      "origins": "來源伺服器",
       "operations": "營運"
     },
     "views": {
@@ -3730,7 +3731,8 @@
       "filterChip": "{{name}}：{{value}}",
       "removeFilter": "移除篩選條件 {{name}}：{{value}}",
       "clearFilters": "清除篩選條件",
-      "clearFiltersTip": "移除所有篩選條件，保留範圍。"
+      "clearFiltersTip": "移除所有篩選條件，保留範圍。",
+      "liveNote": "即時視圖顯示呢個實例而家嘅狀態，所以時間範圍同大部分篩選條件都唔適用。"
     },
     "filters": {
       "any": "任何",

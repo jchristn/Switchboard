@@ -27,6 +27,16 @@ export function useAnalyticsRequests(requests) {
   }, requests);
 }
 
+/**
+ * Column counts that fill every row of the tile grid: one row of up to six on a wide screen (two even rows past
+ * six), and rows of three or four on a medium one, so no lone tile sits beside an empty row.
+ */
+export function kpiColumns(count) {
+  const wide = count <= 6 ? count : Math.ceil(count / 2);
+  const medium = count <= 4 ? count : count <= 6 ? 3 : 4;
+  return { '--sb-an-kpi-cols-wide': Math.max(1, wide), '--sb-an-kpi-cols-medium': Math.max(1, medium) };
+}
+
 export default function KpiRow({ view }) {
   const { t } = useTranslation();
   const f = useAnalyticsFormat();
@@ -58,7 +68,7 @@ export default function KpiRow({ view }) {
   if (unavailable) return null;
 
   return (
-    <div className="sb-an-kpis" data-testid="analytics-kpis">
+    <div className="sb-an-kpis" data-testid="analytics-kpis" style={kpiColumns(tiles.length)}>
       {tiles.map((tile) => {
         const label = t(`analytics.kpi.${tile.key}.label`, { pct: pctLabel });
         const tip = t(`analytics.kpi.${tile.key}.tip`, { pct: pctLabel });

@@ -229,7 +229,6 @@ export function CachePanel() {
 export function AuthFailuresPanel() {
   const { t } = useTranslation();
   const counters = useCounterLabels(AUTH_COUNTERS);
-  const logins = useCounterLabels(LOGIN_COUNTERS);
   return (
     <section id="an-30" className="sb-an-group" aria-labelledby="an-30-title">
       <h3 className="sb-an-group__title" id="an-30-title" title={t('analytics.policies.auth.groupTip')}>
@@ -257,18 +256,29 @@ export function AuthFailuresPanel() {
           exportName="auth-failures-by-group"
         />
       </div>
-      <CounterChart
-        id="an-30-logins"
-        title={t('analytics.policies.auth.loginsTitle')}
-        help={t('analytics.policies.auth.loginsHelp')}
-        counters={logins}
-        colors={{ ManagementLogins: 'var(--color-success)', ManagementLoginFailures: 'var(--color-danger)' }}
-        kind="bar"
-        splits={[]}
-        emptyMessage={t('analytics.policies.auth.loginsNone')}
-        exportName="management-logins"
-      />
     </section>
+  );
+}
+
+/**
+ * AN-30 management sign-ins: logins and failed logins to the management API and dashboard. Shown on the Security
+ * view, beside the certificates, since it is about the gateway's own management plane rather than proxied traffic.
+ */
+export function ManagementLoginsPanel() {
+  const { t } = useTranslation();
+  const logins = useCounterLabels(LOGIN_COUNTERS);
+  return (
+    <CounterChart
+      id="an-30-logins"
+      title={t('analytics.policies.auth.loginsTitle')}
+      help={t('analytics.policies.auth.loginsHelp')}
+      counters={logins}
+      colors={{ ManagementLogins: 'var(--color-success)', ManagementLoginFailures: 'var(--color-danger)' }}
+      kind="bar"
+      splits={[]}
+      emptyMessage={t('analytics.policies.auth.loginsNone')}
+      exportName="management-logins"
+    />
   );
 }
 

@@ -3613,8 +3613,9 @@
     "viewGroups": {
       "history": "履歴",
       "traffic": "トラフィック",
-      "performance": "パフォーマンス",
-      "tcpOrigins": "TCPとオリジン",
+      "http": "HTTP",
+      "tcp": "TCP",
+      "origins": "オリジン",
       "operations": "運用"
     },
     "views": {
@@ -3730,7 +3731,8 @@
       "filterChip": "{{name}}: {{value}}",
       "removeFilter": "フィルター {{name}}: {{value}} を削除",
       "clearFilters": "フィルターをクリア",
-      "clearFiltersTip": "範囲は維持したまま、すべてのフィルターを削除します。"
+      "clearFiltersTip": "範囲は維持したまま、すべてのフィルターを削除します。",
+      "liveNote": "ライブはこのインスタンスの現在の状態を表示するため、期間とほとんどのフィルターは適用されません。"
     },
     "filters": {
       "any": "すべて",
