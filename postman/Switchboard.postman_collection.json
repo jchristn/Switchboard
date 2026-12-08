@@ -573,7 +573,7 @@
                                 "{{guid}}"
                             ]
                         },
-                        "description": "One endpoint by GUID, with Source (SettingsFile or Database)."
+                        "description": "One endpoint by GUID or URL-encoded identifier, with Source (SettingsFile or Database). 404 when no endpoint matches."
                     }
                 },
                 {
@@ -605,7 +605,7 @@
                                 }
                             }
                         },
-                        "description": "Endpoints defined in the settings file (Source SettingsFile) cannot be updated through the API: 409 with Error SettingsFileEndpoint and the message \"The specified endpoint is hard-coded in the system's configuration file and cannot be edited via the API.\" Edit the settings file and restart instead."
+                        "description": "Endpoints defined in the settings file (Source SettingsFile) cannot be updated through the API (addressed by GUID or URL-encoded identifier; 404 when no endpoint matches): 409 with Error SettingsFileEndpoint and the message \"The specified endpoint is hard-coded in the system's configuration file and cannot be edited via the API.\" Edit the settings file and restart instead."
                     }
                 },
                 {
@@ -623,7 +623,7 @@
                                 "{{guid}}"
                             ]
                         },
-                        "description": "Endpoints defined in the settings file (Source SettingsFile) cannot be deleted through the API: 409 with Error SettingsFileEndpoint and the message \"The specified endpoint is hard-coded in the system's configuration file and cannot be edited via the API.\" Edit the settings file and restart instead."
+                        "description": "Endpoints defined in the settings file (Source SettingsFile) cannot be deleted through the API (addressed by GUID or URL-encoded identifier; 404 when no endpoint matches): 409 with Error SettingsFileEndpoint and the message \"The specified endpoint is hard-coded in the system's configuration file and cannot be edited via the API.\" Edit the settings file and restart instead."
                     }
                 }
             ],

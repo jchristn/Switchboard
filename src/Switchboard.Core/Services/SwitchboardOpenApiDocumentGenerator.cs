@@ -1020,6 +1020,7 @@ namespace Switchboard.Core.Services
             // Endpoints
             AddCrudPaths(paths, basePath, "/endpoints", "Endpoints", "ApiEndpointConfig", "API endpoint", "guid");
             Dictionary<string, object> endpointItem = (Dictionary<string, object>)paths[basePath + "/endpoints/{guid}"];
+            AcceptIdentifier(endpointItem, "API endpoint", "The endpoint's GUID or identifier (URL-encoded).");
             AddErrorResponse(endpointItem["put"], "409", "SettingsFileEndpoint: the endpoint is defined in the configuration file and cannot be updated through the API");
             AddErrorResponse(endpointItem["delete"], "409", "SettingsFileEndpoint: the endpoint is defined in the configuration file and cannot be deleted through the API");
 

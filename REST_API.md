@@ -917,7 +917,8 @@ PUT    /_sb/v1.0/endpoints/{guid}
 DELETE /_sb/v1.0/endpoints/{guid}
 ```
 
-Deleting an endpoint also deletes its routes, origin mappings, and URL rewrites. `PUT` returns `400` when a
+`{guid}` is the endpoint's GUID or its identifier (URL-encoded), as on the origin and TCP endpoint routes; `404`
+when no endpoint matches. Deleting an endpoint also deletes its routes, origin mappings, and URL rewrites. `PUT` returns `400` when a
 policy is invalid. On update, pinning rules are also checked against the origins
 mapped to the endpoint: a rule whose `Origin` is not mapped is rejected. Policy changes take effect on the
 next request.

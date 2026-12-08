@@ -549,6 +549,41 @@ namespace Test.Shared
                         Check.Equal(404, nf, "get after delete");
                     }),
 
+                    Case("EndpointCrudByIdentifier", "GET, PUT, and DELETE /endpoints/{id} accept the identifier, as the origin and TCP endpoint routes do", async (h, ct) =>
+                    {
+                        (int cs, string cb) = await Send(h, HttpMethod.Post, "/endpoints",
+                            new { Identifier = "crud-endpoint.byid", Name = "CRUD Endpoint By Identifier", LoadBalancingMode = "RoundRobin", TimeoutMs = 60000, MaxRequestBodySize = 1048576 });
+                        Check.Equal(201, cs, "create endpoint");
+                        string guid = GuidOf(cb);
+                        string path = "/endpoints/" + Uri.EscapeDataString("crud-endpoint.byid");
+
+                        (int gs, string gb) = await Send(h, HttpMethod.Get, path);
+                        Check.Equal(200, gs, "get endpoint by identifier");
+                        Check.Contains(gb, guid, "get by identifier names the same endpoint as its GUID");
+
+                        (int us, _) = await Send(h, HttpMethod.Put, path,
+                            new { Identifier = "crud-endpoint.byid", Name = "CRUD Endpoint By Identifier Edited", LoadBalancingMode = "Random", TimeoutMs = 30000, MaxRequestBodySize = 1048576 });
+                        Check.Equal(200, us, "update endpoint by identifier");
+                        (_, string gb2) = await Send(h, HttpMethod.Get, "/endpoints/" + guid);
+                        Check.Contains(gb2, "Edited", "update by identifier persisted");
+
+                        (int ds, _) = await Send(h, HttpMethod.Delete, path);
+                        Check.Equal(204, ds, "delete endpoint by identifier");
+                        (int nf, _) = await Send(h, HttpMethod.Get, "/endpoints/" + guid);
+                        Check.Equal(404, nf, "get after delete");
+                    }),
+
+                    Case("EndpointUnknownIdentifier", "GET, PUT, and DELETE /endpoints/{id} for an identifier that names no endpoint return 404", async (h, ct) =>
+                    {
+                        (int gs, _) = await Send(h, HttpMethod.Get, "/endpoints/no-such-endpoint");
+                        Check.Equal(404, gs, "get unknown identifier");
+                        (int us, _) = await Send(h, HttpMethod.Put, "/endpoints/no-such-endpoint",
+                            new { Identifier = "no-such-endpoint", LoadBalancingMode = "RoundRobin" });
+                        Check.Equal(404, us, "put unknown identifier");
+                        (int ds, _) = await Send(h, HttpMethod.Delete, "/endpoints/no-such-endpoint");
+                        Check.Equal(404, ds, "delete unknown identifier");
+                    }),
+
                     // ---- Routes CRUD ----
                     Case("RouteCrud", "Route create, get, update, and delete", async (h, ct) =>
                     {
