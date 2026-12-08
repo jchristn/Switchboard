@@ -27,7 +27,7 @@ namespace Test.Shared
     /// kept), its resolution order, the bounded write queue that drops records rather than slowing requests, and the
     /// <c>switchboard_history_records_total</c> counter.
     /// </summary>
-    public static class V7HistorySuites
+    public static partial class V7HistorySuites
     {
         #region Public-Members
 
@@ -409,6 +409,7 @@ namespace Test.Shared
                     Check.Equal(0L, await CountIndexesAsync(db, _SupersededIndexes).ConfigureAwait(false), "superseded indexes");
                 }),
             };
+            cases.AddRange(CleanupUnitCases(s));
             return new TestSuiteDescriptor(suiteId: s, displayName: "v7 Request history volume (unit)", cases: cases);
         }
 
@@ -557,6 +558,7 @@ namespace Test.Shared
                     Check.Equal(25L, svc.Written, "all written");
                 }),
             };
+            cases.AddRange(CleanupIntegrationCases(s));
             return new TestSuiteDescriptor(suiteId: s, displayName: "v7 Request history volume (integration)", cases: cases);
         }
 

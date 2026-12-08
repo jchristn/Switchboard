@@ -1649,7 +1649,7 @@ The `Listeners` block (restart required; see the README, [Listeners](README.md#l
 
 The `TcpSessionHistory` block (v7; applies immediately; replaced by `PUT /settings` only when the body includes it).
 Rows are written in batches with the `RequestHistory` `BatchSize`, `BatchMaxWaitMs`, and `QueueCapacity`, and old
-rows are removed on the `RequestHistory.CleanupIntervalSeconds` schedule:
+rows are removed about a minute after startup, then on the `RequestHistory.CleanupIntervalSeconds` schedule:
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|

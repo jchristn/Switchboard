@@ -1274,7 +1274,7 @@ curl -H "Authorization: Bearer sbadmin" 'http://localhost:9000/_sb/v1.0/analytic
 | `Groups[].RowsPerDay`, `GrowthBytesPerDay` | integer | Rows and bytes added per day at the current rate. History and slow requests: the rows of the last 24 hours (scaled up when the oldest row is younger). Bucketed groups: each tier's rows per bucket times its buckets per day |
 | `Groups[].RetentionDays` | integer or null | The history's or the slow requests' `RetentionDays` (0 keeps rows until deleted); null for the bucketed groups (see `Tiers`) and `Other` |
 | `Groups[].MaxRows` | integer or null | `RequestHistory.MaxRecords` when it is above 0, else null |
-| `Groups[].ProjectedRows`, `ProjectedBytes` | integer | Steady state: bucketed groups per tier as in `Tiers`; history and slow requests `RowsPerDay * RetentionDays`, at most `MaxRows` plus one `RequestHistory.CleanupIntervalSeconds` of rows (the cleanup enforces the cap periodically, so this is the peak the disk holds); `Other` stays at its size |
+| `Groups[].ProjectedRows`, `ProjectedBytes` | integer | Steady state: bucketed groups per tier as in `Tiers`; history and slow requests `RowsPerDay * RetentionDays`, at most `MaxRows` plus one `RequestHistory.CleanupIntervalSeconds` of rows (the cleanup enforces the cap periodically, first about a minute after startup, so this is the peak the disk holds); `Other` stays at its size |
 | `Groups[].Unbounded` | boolean | See `Unbounded` |
 | `Tips[]` | array | At most 12, largest saving first; only tips that would save something (see below) |
 

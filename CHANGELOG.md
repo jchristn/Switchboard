@@ -934,6 +934,35 @@ The management routes over the rollups ([ANALYTICS.md](ANALYTICS.md#rest-api)); 
   `TcpTimeSeriesQueryMatchesRows` (database results equal the per-row results at bucket edges and in a window
   that is not aligned), and `QueryIndexesIdempotent` (both providers).
 
+#### History cleanup
+
+- **`MaxRecords` in set-based deletes.** The request history cleanup found the excess by counting rows, then
+  deleted the oldest one row at a time (a page read and two statements per row). It now reads the oldest record
+  to keep with one indexed query (the `MaxRecords`-th newest in list order: time, then request ID, walking
+  `idx_history_time` with no sort) and deletes everything before it in statements of at most 5,000 rows, each its
+  own short transaction, with a 25 ms pause between them so the history and TCP session writers, which share the
+  SQLite connection, keep writing. The result is exact: the newest `MaxRecords` rows stay, ties on the timestamp
+  included, and the `deleted N excess records` log line reports the rows actually deleted. On a copy of the
+  review database trimmed to 720,000 rows (620,000 over a `MaxRecords` of 100,000, about one hourly interval at
+  300 requests a second), the trim took 22 s in 126 statements instead of 116 s in about 1.24 million; the
+  longest single delete held the write lock for about 0.5 s, and a concurrent writer storing 100 records every
+  333 ms waited at most 0.3 s (median 18 ms). On PostgreSQL each chunk deletes by `= ANY(ARRAY(...))`, so it is
+  an index range scan plus primary key lookups instead of a hash join over the whole table.
+- **Retention deletes in chunks.** `RetentionDays` for request history, TCP session history, and management
+  history, and the `cleanup` routes of `/history`, `/tcp-sessions`, and `/management-history`, delete in the same
+  bounded statements instead of one unbounded `DELETE`.
+- **First cleanup soon after startup.** The request history, TCP session history, and management history
+  cleanups first run 60 to 90 seconds after startup (jittered so instances started together do not clean up at
+  once), then every `RequestHistory.CleanupIntervalSeconds` (management history: hourly). Before, the first run
+  came a whole interval later, so a restarted instance with a large backlog kept it for up to 24 hours.
+- **Library.** `IDatabaseDriver.DeleteRequestHistoryBeyondAsync(keep, chunkSize)` and
+  `IRequestHistoryMethods.DeleteOldestBeyondAsync(keep)`; `DeleteRequestHistoryOlderThanAsync`,
+  `DeleteTcpSessionsOlderThanAsync`, and `DeleteManagementHistoryOlderThanAsync` take a `chunkSize` (default
+  `Constants.HistoryDeleteChunkSize`, 5,000). `HistoryCleanupSchedule` holds the first-run delay.
+- **Tests.** `V7Unit_History`: `CleanupFirstDelay`, `MaxRecordsTrimsToCap` (ties on the timestamp across the
+  boundary), `MaxRecordsAtOrBelowCap`, `MaxRecordsChunked`, `RetentionChunked` (all three history tables),
+  `RetentionThenMaxRecords`, and `CleanupRunsAtStartup`; `V7Int_History`: `MaxRecordsCleanup` (both providers).
+
 ## Current Version
 
 v6.0.1

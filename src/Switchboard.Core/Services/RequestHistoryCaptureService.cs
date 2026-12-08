@@ -96,6 +96,7 @@ namespace Switchboard.Core.Services
         private readonly string _Header = "[RequestHistoryCaptureService] ";
         private readonly CancellationTokenSource _TokenSource;
         private readonly Task _CleanupTask;
+        private readonly TimeSpan _FirstCleanupDelay;
         private readonly Channel<RequestCaptureContext> _Queue;
         private readonly Task _WriterTask;
         private long _Written = 0;
@@ -124,10 +125,27 @@ namespace Switchboard.Core.Services
             RequestHistorySettings settings,
             SwitchboardClient client,
             LoggingModule logging)
+            : this(settings, client, logging, HistoryCleanupSchedule.FirstDelay(TimeSpan.FromSeconds(settings?.CleanupIntervalSeconds ?? 0)))
+        {
+        }
+
+        /// <summary>
+        /// Instantiate request history capture service with a given delay before the first cleanup (tests).
+        /// </summary>
+        /// <param name="settings">Request history settings.</param>
+        /// <param name="client">Switchboard client.</param>
+        /// <param name="logging">Logging module.</param>
+        /// <param name="firstCleanupDelay">Delay before the first cleanup; later cleanups follow the cleanup interval.</param>
+        internal RequestHistoryCaptureService(
+            RequestHistorySettings settings,
+            SwitchboardClient client,
+            LoggingModule logging,
+            TimeSpan firstCleanupDelay)
         {
             _Settings = settings ?? throw new ArgumentNullException(nameof(settings));
             _Client = client ?? throw new ArgumentNullException(nameof(client));
             _Logging = logging ?? throw new ArgumentNullException(nameof(logging));
+            _FirstCleanupDelay = firstCleanupDelay < TimeSpan.Zero ? TimeSpan.Zero : firstCleanupDelay;
 
             _TokenSource = new CancellationTokenSource();
 
@@ -141,7 +159,7 @@ namespace Switchboard.Core.Services
 
             if (_Settings.Enable)
             {
-                _Logging.Info(_Header + "starting cleanup task with interval " + _Settings.CleanupIntervalSeconds + " seconds");
+                _Logging.Info(_Header + "starting cleanup task: first run in " + (int)_FirstCleanupDelay.TotalSeconds + " seconds, then every " + _Settings.CleanupIntervalSeconds + " seconds");
                 _CleanupTask = Task.Run(() => CleanupLoopAsync(_TokenSource.Token));
                 _WriterTask = Task.Run(() => WriterLoopAsync(_TokenSource.Token));
             }
@@ -256,7 +274,9 @@ namespace Switchboard.Core.Services
         }
 
         /// <summary>
-        /// Run retention cleanup immediately.
+        /// Run retention cleanup immediately: delete records older than <see cref="RequestHistorySettings.RetentionDays"/>,
+        /// then the oldest records beyond <see cref="RequestHistorySettings.MaxRecords"/> (newest kept, in list order).
+        /// Both deletes are set-based, in statements of at most <see cref="Constants.HistoryDeleteChunkSize"/> rows.
         /// </summary>
         /// <param name="token">Cancellation token.</param>
         /// <returns>Number of records deleted.</returns>
@@ -279,38 +299,21 @@ namespace Switchboard.Core.Services
                     }
                 }
 
-                // Delete excess records if over max
+                // Delete the oldest records beyond the newest MaxRecords.
                 if (_Settings.MaxRecords > 0)
                 {
-                    long currentCount = await _Client.RequestHistory.CountAsync(token).ConfigureAwait(false);
-                    if (currentCount > _Settings.MaxRecords)
+                    int deleted = await _Client.RequestHistory.DeleteOldestBeyondAsync(_Settings.MaxRecords, token).ConfigureAwait(false);
+                    totalDeleted += deleted;
+
+                    if (deleted > 0)
                     {
-                        int toDelete = (int)(currentCount - _Settings.MaxRecords);
-
-                        // Delete the oldest records, one bounded page (at most 1000) at a time.
-                        int remaining = toDelete;
-                        while (remaining > 0)
-                        {
-                            RequestHistoryEnumerationQuery oldestQuery = new RequestHistoryEnumerationQuery();
-                            oldestQuery.Ordering = EnumerationOrderEnum.CreatedAscending;
-                            oldestQuery.MaxResults = remaining;
-                            EnumerationResult<RequestHistory> oldest = await _Client.RequestHistory.EnumerateAsync(oldestQuery, token).ConfigureAwait(false);
-                            if (oldest.Objects.Count == 0) break;
-
-                            foreach (RequestHistory record in oldest.Objects)
-                            {
-                                await _Client.RequestHistory.DeleteByGuidAsync(record.RequestId, token).ConfigureAwait(false);
-                                totalDeleted++;
-                                remaining--;
-                            }
-                        }
-
-                        if (toDelete > 0)
-                        {
-                            _Logging.Info(_Header + "deleted " + toDelete + " excess records (max: " + _Settings.MaxRecords + ")");
-                        }
+                        _Logging.Info(_Header + "deleted " + deleted + " excess records (max: " + _Settings.MaxRecords + ")");
                     }
                 }
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                throw;
             }
             catch (Exception ex)
             {
@@ -582,11 +585,13 @@ namespace Switchboard.Core.Services
 
         private async Task CleanupLoopAsync(CancellationToken token)
         {
+            TimeSpan delay = _FirstCleanupDelay;
             while (!token.IsCancellationRequested)
             {
                 try
                 {
-                    await Task.Delay(TimeSpan.FromSeconds(_Settings.CleanupIntervalSeconds), token).ConfigureAwait(false);
+                    await Task.Delay(delay, token).ConfigureAwait(false);
+                    delay = TimeSpan.FromSeconds(_Settings.CleanupIntervalSeconds);
                     await RunCleanupAsync(token).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)
