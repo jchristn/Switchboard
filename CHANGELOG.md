@@ -50,6 +50,11 @@ Work on `feature/v7.0`, not yet released. See `V7_PLAN.md`.
   (servers such as Kestrel reject `http` over TLS), `ProtocolFallback` falls back from HTTP/2 to HTTP/1.1
   through ALPN, an `Http3` origin is reached over HTTP/2, and connections are pooled per `Host` value. See
   [POLICIES.md](POLICIES.md#origin-host-header-and-preservehost).
+- A `Host` (from `PreserveHost` or a rule) whose host name is the origin's own TLS name
+  (`Connection.Tls.ServerName`, else `Hostname`) uses the origin's usual connection pool, so an `Http3` origin is
+  reached over HTTP/3 with that `Host` as `:authority`. Any other `Host` still sends HTTP/3 requests as HTTP/2,
+  because .NET takes the QUIC server name from the `Host` header; such requests are counted in the new
+  `switchboard_origin_http3_downgrades_total{origin}` and logged as a warning at most once an hour per origin.
 
 #### Request history volume
 

@@ -44,6 +44,31 @@ namespace Switchboard.Core.Policies
         }
 
         /// <summary>
+        /// Fit a request for the own-TLS connection pool (<see cref="OriginHttpClientCache.GetOwnTls"/>), whose
+        /// connections are TCP and TLS connections made by Switchboard: HTTP/3 runs over QUIC, which the handler
+        /// connects itself and takes the TLS server name from the <c>Host</c> header for, so an HTTP/3 request is
+        /// sent as HTTP/2, and <see cref="HttpVersionPolicy.RequestVersionOrHigher"/> becomes
+        /// <see cref="HttpVersionPolicy.RequestVersionOrLower"/>. The policy otherwise stays: with
+        /// <c>ProtocolFallback</c> (<see cref="HttpVersionPolicy.RequestVersionOrLower"/>) HTTP/2 or HTTP/1.1 is
+        /// negotiated with ALPN, without it (<see cref="HttpVersionPolicy.RequestVersionExact"/>) HTTP/2 is required.
+        /// </summary>
+        /// <param name="request">Request. Cannot be null.</param>
+        /// <returns>True when an HTTP/3 request was lowered to HTTP/2.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when request is null.</exception>
+        public static bool FitOwnTls(HttpRequestMessage request)
+        {
+            ArgumentNullException.ThrowIfNull(request);
+            bool lowered = false;
+            if (request.Version.Major >= 3)
+            {
+                request.Version = HttpVersion.Version20;
+                lowered = true;
+            }
+            if (request.VersionPolicy == HttpVersionPolicy.RequestVersionOrHigher) request.VersionPolicy = HttpVersionPolicy.RequestVersionOrLower;
+            return lowered;
+        }
+
+        /// <summary>
         /// Map a protocol string such as "HTTP/2", "HTTP/2.0", "HTTP/3", or "HTTP/1.0" to a request version.
         /// HTTP/1.0 and anything unrecognized map to HTTP/1.1.
         /// </summary>

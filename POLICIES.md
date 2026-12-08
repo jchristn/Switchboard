@@ -1255,16 +1255,26 @@ The same order applies to proxied requests, gRPC calls, and WebSocket upgrades. 
 carries the client's host in every case.
 
 A TLS origin keeps its own name for SNI and certificate validation when the `Host` comes from steps 1 or 2:
-`Connection.Tls.ServerName`, else `Hostname`. .NET's HTTP client takes the TLS server name from the `Host`
-header, so Switchboard opens these connections itself (TCP connect and TLS handshake with the origin's
-TLS settings, in a separate connection pool per origin) and sends the request over them. The request keeps
-its `https` scheme, so HTTP/2 requests carry `:scheme https`. HTTP/2 is negotiated with ALPN on that
-connection, and with `ProtocolFallback` an `Http2` origin that offers only `http/1.1` is reached over
-HTTP/1.1. Limits of this path:
+`Connection.Tls.ServerName`, else `Hostname`. HTTP/1.1 sends the `Host` header; HTTP/2 and HTTP/3 send it as
+`:authority`.
 
-- `Connection.Protocol` `Http3` is sent as HTTP/2 (with `ProtocolFallback`, HTTP/2 or HTTP/1.1).
-- Connections are pooled per `Host` value, so with `PreserveHost` each distinct client host opens its own
-  connections to the origin.
+- **The `Host` names the origin's own server** (its host name, ignoring the port and case, is the TLS name):
+  the request uses the origin's usual connection pool, since SNI and the certificate check come out the same.
+  Every `Connection.Protocol` works as usual, `Http3` included.
+- **The `Host` names another server**: .NET's HTTP client takes the TLS server name from the `Host` header, so
+  Switchboard opens these connections itself (TCP connect and TLS handshake with the origin's TLS settings, in
+  a separate connection pool per origin) and sends the request over them. The request keeps its `https`
+  scheme, so HTTP/2 requests carry `:scheme https`. HTTP/2 is negotiated with ALPN on that connection, and with
+  `ProtocolFallback` an `Http2` origin that offers only `http/1.1` is reached over HTTP/1.1. Limits of this
+  path:
+  - `Connection.Protocol` `Http3` is sent as HTTP/2 (with `ProtocolFallback`, HTTP/2 or HTTP/1.1; without it,
+    HTTP/2 is required). .NET opens QUIC connections itself, with no hook to make them, and takes their TLS
+    server name (and `:authority`) from the `Host` header, so HTTP/3 cannot carry one name in `:authority` and
+    another in SNI. Each such request is counted in `switchboard_origin_http3_downgrades_total{origin}`, and a
+    warning is logged at most once an hour per origin. To keep HTTP/3, send a `Host` that names the origin's
+    TLS server (set `Connection.Tls.ServerName` to the name clients use, if the origin's certificate covers it).
+  - Connections are pooled per `Host` value, so with `PreserveHost` each distinct client host opens its own
+    connections to the origin.
 
 ---
 

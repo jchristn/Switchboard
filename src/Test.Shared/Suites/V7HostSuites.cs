@@ -14,6 +14,7 @@ namespace Test.Shared
     using Switchboard.Core.Models;
     using Switchboard.Core.Policies;
     using Switchboard.Core.Services;
+    using Switchboard.Core.Telemetry;
     using SyslogLogging;
     using Test.Shared.Harness;
     using Touchstone.Core;
@@ -46,6 +47,12 @@ namespace Test.Shared
         private const string UnitSuiteId = "V7Unit_PreserveHost";
         private const string IntSuiteId = "V7Int_PreserveHost";
         private const string ClientHost = "client.example:8443";
+        private const string OwnNameHost = "origin.test:8443";
+
+        private static readonly bool QuicSupported = System.Net.Quic.QuicConnection.IsSupported && System.Net.Quic.QuicListener.IsSupported;
+        private static readonly string? QuicSkip = QuicSupported
+            ? null
+            : "QUIC is not available on this machine (HTTP/3 needs libmsquic on Linux, or Windows 11)";
 
         #endregion
 
@@ -114,6 +121,104 @@ namespace Test.Shared
                     HttpClient own = cache.GetOwnTls(o, 0);
                     Check.True(!ReferenceEquals(normal, own), "separate pool");
                     Check.True(ReferenceEquals(own, cache.GetOwnTls(o, 0)), "reused");
+                }),
+                PolicyTestKit.Case(s, "HostNamesServer", "A Host names the origin's TLS server when its host name (port, brackets, and case ignored) is ServerName, else Hostname", () =>
+                {
+                    OriginServer named = new OriginServer { Identifier = "o", Hostname = "127.0.0.1", Port = 8443, Ssl = true };
+                    named.Connection.Tls.ServerName = "origin.test";
+                    Check.True(OriginTls.HostNamesServer(named, "origin.test"), "bare name");
+                    Check.True(OriginTls.HostNamesServer(named, "ORIGIN.test:8443"), "port and case ignored");
+                    Check.True(OriginTls.HostNamesServer(named, "origin.test:9999"), "any port");
+                    Check.False(OriginTls.HostNamesServer(named, ClientHost), "another name");
+                    Check.False(OriginTls.HostNamesServer(named, "127.0.0.1:8443"), "the hostname is not the server name when ServerName is set");
+                    Check.False(OriginTls.HostNamesServer(named, "origin.test.evil"), "no prefix match");
+                    Check.False(OriginTls.HostNamesServer(named, ""), "empty");
+                    Check.False(OriginTls.HostNamesServer(named, null), "null");
+                    Check.Equal("origin.test", OriginTls.ServerName(named), "server name");
+
+                    OriginServer plain = new OriginServer { Identifier = "p", Hostname = "api.internal", Port = 443, Ssl = true };
+                    Check.True(OriginTls.HostNamesServer(plain, "api.internal:443"), "hostname without ServerName");
+                    Check.Equal("api.internal", OriginTls.ServerName(plain), "hostname as server name");
+
+                    OriginServer v6 = new OriginServer { Identifier = "v6", Hostname = "::1", Port = 8443, Ssl = true };
+                    Check.True(OriginTls.HostNamesServer(v6, "[::1]:8443"), "bracketed IPv6 with port");
+                    Check.True(OriginTls.HostNamesServer(v6, "[::1]"), "bracketed IPv6");
+                    Check.True(OriginTls.HostNamesServer(v6, "::1"), "bare IPv6");
+                    Check.False(OriginTls.HostNamesServer(v6, "[::2]:8443"), "another address");
+                }),
+                PolicyTestKit.Case(s, "FitOwnTlsHttp3", "On the own-TLS pool an HTTP/3 request is sent as HTTP/2 and keeps its policy (fallback or exact)", () =>
+                {
+                    OriginConnectionSettings exact = new OriginConnectionSettings { Protocol = OriginProtocolEnum.Http3, ProtocolFallback = false };
+                    OriginConnectionSettings fallback = new OriginConnectionSettings { Protocol = OriginProtocolEnum.Http3, ProtocolFallback = true };
+                    foreach (OriginConnectionSettings c in new OriginConnectionSettings[] { exact, fallback })
+                    {
+                        using HttpRequestMessage req = Http3Request(c, ClientHost);
+                        HttpVersionPolicy policy = req.VersionPolicy;
+                        Check.True(OriginProtocolSelector.FitOwnTls(req), "lowered");
+                        Check.Equal(HttpVersion.Version20, req.Version, "HTTP/2");
+                        Check.Equal(policy, req.VersionPolicy, "policy kept");
+                        Check.Equal(ClientHost, req.Headers.Host, "Host, sent as :authority, unchanged");
+                        Check.Equal("https", req.RequestUri!.Scheme, "https URI kept");
+                    }
+                }),
+                PolicyTestKit.Case(s, "FitOwnTlsOthers", "HTTP/2 and HTTP/1.1 requests are not lowered; RequestVersionOrHigher becomes RequestVersionOrLower", () =>
+                {
+                    using HttpRequestMessage h2 = new HttpRequestMessage(System.Net.Http.HttpMethod.Get, "https://127.0.0.1/") { Version = HttpVersion.Version20, VersionPolicy = HttpVersionPolicy.RequestVersionExact };
+                    Check.False(OriginProtocolSelector.FitOwnTls(h2), "HTTP/2 not lowered");
+                    Check.Equal(HttpVersion.Version20, h2.Version, "HTTP/2 kept");
+                    Check.Equal(HttpVersionPolicy.RequestVersionExact, h2.VersionPolicy, "exact kept");
+                    using HttpRequestMessage h1 = new HttpRequestMessage(System.Net.Http.HttpMethod.Get, "https://127.0.0.1/") { Version = HttpVersion.Version11, VersionPolicy = HttpVersionPolicy.RequestVersionOrHigher };
+                    Check.False(OriginProtocolSelector.FitOwnTls(h1), "HTTP/1.1 not lowered");
+                    Check.Equal(HttpVersion.Version11, h1.Version, "HTTP/1.1 kept");
+                    Check.Equal(HttpVersionPolicy.RequestVersionOrLower, h1.VersionPolicy, "never higher, so never HTTP/3");
+                }),
+                PolicyTestKit.Case(s, "Http3RequestConstruction", "An Http3 origin request with the origin's own name as Host stays HTTP/3 on the default pool; another name goes to the own-TLS pool as HTTP/2", () =>
+                {
+                    OriginServer o = new OriginServer { Identifier = "o", Hostname = "127.0.0.1", Port = 8443, Ssl = true };
+                    o.Connection.Protocol = OriginProtocolEnum.Http3;
+                    o.Connection.ProtocolFallback = false;
+                    o.Connection.Tls.ServerName = "origin.test";
+
+                    // Same decision as GatewayService.ProxyRequest: the own-TLS pool only when the Host names another server.
+                    using HttpRequestMessage same = Http3Request(o.Connection, "origin.test:8443");
+                    Check.True(OriginTls.HostNamesServer(o, same.Headers.Host), "default pool");
+                    Check.Equal(HttpVersion.Version30, same.Version, "HTTP/3 to the origin");
+                    Check.Equal(HttpVersionPolicy.RequestVersionExact, same.VersionPolicy, "no fallback");
+                    Check.Equal("origin.test:8443", same.Headers.Host, "Host, sent as :authority and taken for SNI");
+
+                    using HttpRequestMessage other = Http3Request(o.Connection, ClientHost);
+                    Check.False(OriginTls.HostNamesServer(o, other.Headers.Host), "own-TLS pool");
+                    Check.True(OriginProtocolSelector.FitOwnTls(other), "lowered");
+                    Check.Equal(HttpVersion.Version20, other.Version, "HTTP/2 to the origin");
+                    Check.Equal(ClientHost, other.Headers.Host, "client Host as :authority");
+                }),
+                PolicyTestKit.Case(s, "Http3DowngradeMetric", "switchboard_origin_http3_downgrades_total counts by origin", () =>
+                {
+                    long total = 0;
+                    string? origin = null;
+                    using (System.Diagnostics.Metrics.MeterListener listener = new System.Diagnostics.Metrics.MeterListener())
+                    {
+                        listener.InstrumentPublished = (instrument, l) =>
+                        {
+                            if (instrument.Meter.Name == SwitchboardTelemetry.SourceName && instrument.Name == "switchboard_origin_http3_downgrades_total") l.EnableMeasurementEvents(instrument);
+                        };
+                        listener.SetMeasurementEventCallback<long>((instrument, measurement, tags, state) =>
+                        {
+                            foreach (KeyValuePair<string, object?> tag in tags)
+                            {
+                                if (tag.Key == "origin" && (tag.Value?.ToString() ?? "") == "h3-metric-origin")
+                                {
+                                    Interlocked.Add(ref total, measurement);
+                                    origin = tag.Value?.ToString();
+                                }
+                            }
+                        });
+                        listener.Start();
+                        SwitchboardTelemetry.RecordOriginHttp3Downgrade("h3-metric-origin");
+                        SwitchboardTelemetry.RecordOriginHttp3Downgrade("h3-metric-origin");
+                    }
+                    Check.Equal(2L, Interlocked.Read(ref total), "counted");
+                    Check.Equal("h3-metric-origin", origin, "origin tag");
                 }),
             };
             return new TestSuiteDescriptor(suiteId: s, displayName: "v7 PreserveHost (unit)", cases: cases);
@@ -203,6 +308,20 @@ namespace Test.Shared
                         Check.Equal("sni=origin.test;host=" + ClientHost, r.Body, "sni and host");
                     },
                     connection: c => { c.Protocol = OriginProtocolEnum.Http2; c.ProtocolFallback = true; }),
+                ProtocolCase(s, "Http3PreserveHostOtherName", "PreserveHost to an Http3 origin (no fallback) with a client Host that names another server: sent as HTTP/2 over the origin's own TLS name, counted as a downgrade",
+                    OriginProtocolEnum.Http3, false, ep => ep.PreserveHost = true, ClientHost, "HTTP/2", ClientHost, true, null),
+                ProtocolCase(s, "Http3HostRuleOtherName", "A Host rule naming another server on an Http3 origin with fallback: sent as HTTP/2 over the origin's own TLS name, counted as a downgrade",
+                    OriginProtocolEnum.Http3, true, ep => ep.HeaderRules.Add(new HeaderRule { Phase = HeaderRulePhaseEnum.Request, Action = HeaderRuleActionEnum.Set, Name = "Host", Value = "rule.example" }),
+                    ClientHost, "HTTP/2", "rule.example", true, null),
+                ProtocolCase(s, "Http2PreserveHostOwnName", "PreserveHost to an Http2 origin with a client Host that names the origin's ServerName: the default pool, HTTP/2, certificate checked against origin.test",
+                    OriginProtocolEnum.Http2, false, ep => ep.PreserveHost = true, OwnNameHost, "HTTP/2", OwnNameHost, false, null),
+                ProtocolCase(s, "Http3PreserveHostOwnName", "PreserveHost to an Http3 origin with a client Host that names the origin's ServerName: HTTP/3 over QUIC, the Host as :authority, SNI and the certificate check on origin.test",
+                    OriginProtocolEnum.Http3, false, ep => ep.PreserveHost = true, OwnNameHost, "HTTP/3", OwnNameHost, false, QuicSkip),
+                ProtocolCase(s, "Http3HostRuleOwnName", "A Host rule naming the origin's ServerName on an Http3 origin: HTTP/3 over QUIC with the rule's Host as :authority",
+                    OriginProtocolEnum.Http3, false, ep => ep.HeaderRules.Add(new HeaderRule { Phase = HeaderRulePhaseEnum.Request, Action = HeaderRuleActionEnum.Set, Name = "Host", Value = "origin.test" }),
+                    ClientHost, "HTTP/3", "origin.test", false, QuicSkip),
+                ProtocolCase(s, "Http3OwnNameStillValidated", "HTTP/3 with the origin's own name as Host still validates the certificate: a CA nobody trusts is refused",
+                    OriginProtocolEnum.Http3, false, ep => ep.PreserveHost = true, OwnNameHost, null, null, false, QuicSkip, trustCa: false),
                 WebSocketCase(s, "WebSocketPreserveHost", true),
                 WebSocketCase(s, "WebSocketDefaultHost", false),
             };
@@ -350,6 +469,95 @@ namespace Test.Shared
                 });
         }
 
+        private static TestCaseDescriptor ProtocolCase(
+            string suiteId,
+            string caseId,
+            string name,
+            OriginProtocolEnum protocol,
+            bool fallback,
+            Action<ApiEndpoint> endpoint,
+            string clientHost,
+            string? expectedProtocol,
+            string? expectedAuthority,
+            bool expectDowngrade,
+            string? skipReason,
+            bool trustCa = true)
+        {
+            return new TestCaseDescriptor(
+                suiteId: suiteId,
+                caseId: caseId,
+                displayName: name,
+                skipReason: skipReason,
+                executeAsync: async ct =>
+                {
+                    // The origin's certificate names origin.test only and the origin is reached by address, so a request
+                    // only succeeds when SNI and the certificate check use Tls.ServerName.
+                    int port = TestPorts.Next();
+                    WebserverSettings ws = new WebserverSettings { Hostname = "127.0.0.1", Port = port };
+                    ws.Ssl.Enable = true;
+                    ws.Ssl.SslCertificate = V7TestPki.Instance.NamedCert;
+                    ws.Protocols.EnableHttp2 = true;
+                    ws.Protocols.EnableHttp3 = QuicSupported;
+                    using Webserver server = new Webserver(ws, async ctx =>
+                    {
+                        ctx.Response.ContentType = "text/plain";
+                        await ctx.Response.Send((ctx.Request.ProtocolVersion ?? "unknown") + ";authority=" + ctx.Request.Url?.Host + ":" + ctx.Request.Url?.Port).ConfigureAwait(false);
+                    });
+                    server.Start();
+                    ProxyHarness harness = new ProxyHarness(new List<string> { "Server 1" }, configure: settings =>
+                    {
+                        ApiEndpoint ep = V6IntKit.Endpoint("tls", "tlsorigin", "/api/users");
+                        endpoint(ep);
+                        settings.Endpoints.Clear();
+                        settings.Endpoints.Add(ep);
+                        OriginServer o = TlsOrigin("127.0.0.1", port, false);
+                        o.Connection.Protocol = protocol;
+                        o.Connection.ProtocolFallback = fallback;
+                        if (trustCa) o.Connection.Tls.TrustedCaCertificateFile = V7TestPki.Instance.CaFile;
+                        o.Connection.Tls.ServerName = "origin.test";
+                        settings.Origins.Add(o);
+                    }, waitForHealthy: false);
+                    long downgrades = 0;
+                    using System.Diagnostics.Metrics.MeterListener listener = new System.Diagnostics.Metrics.MeterListener();
+                    listener.InstrumentPublished = (instrument, l) =>
+                    {
+                        if (instrument.Meter.Name == SwitchboardTelemetry.SourceName && instrument.Name == "switchboard_origin_http3_downgrades_total") l.EnableMeasurementEvents(instrument);
+                    };
+                    listener.SetMeasurementEventCallback<long>((instrument, measurement, tags, state) =>
+                    {
+                        foreach (KeyValuePair<string, object?> tag in tags)
+                            if (tag.Key == "origin" && (tag.Value?.ToString() ?? "") == "tlsorigin") Interlocked.Add(ref downgrades, measurement);
+                    });
+                    listener.Start();
+                    try
+                    {
+                        await harness.StartAsync(ct).ConfigureAwait(false);
+                        // Health checks of an Http3 origin without fallback cannot pass without QUIC; the origin is marked
+                        // up by hand after the first probe, and probes are rare, so it is not marked down again.
+                        await Task.Delay(1500, ct).ConfigureAwait(false);
+                        OriginServer live = harness.Settings.Origins.Single(x => x.Identifier == "tlsorigin");
+                        live.Healthy = true;
+                        V6Response r = await V6IntKit.GetHostAsync(harness, clientHost, "/api/users").ConfigureAwait(false);
+                        if (expectedProtocol == null)
+                        {
+                            Check.Equal(502, r.Status, "refused " + r);
+                            return;
+                        }
+                        Check.Equal(200, r.Status, "status " + r);
+                        Check.True(r.Body.StartsWith(expectedProtocol, StringComparison.Ordinal), expectedProtocol + " to the origin: " + r.Body);
+                        string authority = expectedAuthority!.Contains(':') ? expectedAuthority : expectedAuthority + ":";
+                        Check.Contains(r.Body, "authority=" + authority, "Host as :authority in " + r.Body);
+                        if (expectDowngrade) Check.True(Interlocked.Read(ref downgrades) > 0, "downgrade counted");
+                        else Check.Equal(0L, Interlocked.Read(ref downgrades), "no downgrade counted");
+                    }
+                    finally
+                    {
+                        harness.Dispose();
+                        try { server.Stop(); } catch (Exception) { }
+                    }
+                });
+        }
+
         private static TestCaseDescriptor TlsSchemeCase(string suiteId, string caseId, bool preserveHost)
         {
             return new TestCaseDescriptor(
@@ -443,6 +651,18 @@ namespace Test.Shared
                 MaxParallelRequests = 100,
                 RateLimitRequestsThreshold = 1000
             };
+        }
+
+        private static HttpRequestMessage Http3Request(OriginConnectionSettings connection, string host)
+        {
+            (Version version, HttpVersionPolicy policy) = OriginProtocolSelector.Select(connection, true, null);
+            HttpRequestMessage req = new HttpRequestMessage(System.Net.Http.HttpMethod.Get, "https://127.0.0.1:8443/api/users")
+            {
+                Version = version,
+                VersionPolicy = policy
+            };
+            req.Headers.TryAddWithoutValidation("Host", host);
+            return req;
         }
 
         private static LoggingModule QuietLogging()

@@ -143,6 +143,7 @@
         private Func<string, CancellationToken, Task<Credential>> _CredentialLookup = null;
         private CachedCredentialLookup _CachedCredentials = null;
         private readonly ConcurrentDictionary<string, IpAddressMatcher> _IpMatchers = new ConcurrentDictionary<string, IpAddressMatcher>(StringComparer.Ordinal);
+        private readonly ConcurrentDictionary<string, long> _Http3DowngradeWarningTicks = new ConcurrentDictionary<string, long>(StringComparer.Ordinal);
         private AffinityCookieCodec _CookieCodec = null;
         private string _CookieSecret = null;
         private readonly object _CookieLock = new object();
@@ -2543,6 +2544,20 @@
         // Record a proxied-request outcome onto the origin for passive health checking and latency-aware
         // load balancing. A null response or a 5xx status is a failure; enough consecutive failures ejects
         // the origin from routing for its ejection window. Successful latencies feed the EWMA.
+        private void RecordHttp3Downgrade(OriginServer origin)
+        {
+            SwitchboardTelemetry.RecordOriginHttp3Downgrade(origin.Identifier);
+            long now = DateTime.UtcNow.Ticks;
+            long last = _Http3DowngradeWarningTicks.GetOrAdd(origin.Identifier, 0);
+            if (now - last < TimeSpan.TicksPerHour) return;
+            if (!_Http3DowngradeWarningTicks.TryUpdate(origin.Identifier, now, last)) return;
+            _Logging.Warn(_Header + "origin " + origin.Identifier + " uses HTTP/3, but requests whose Host names another server than "
+                + OriginTls.ServerName(origin) + " (PreserveHost or a Host header rule) are sent over HTTP/2"
+                + (origin.Connection.ProtocolFallback ? " or HTTP/1.1" : "")
+                + ", so that TLS keeps the origin's own name (.NET takes the QUIC server name from the Host header);"
+                + " counted in switchboard_origin_http3_downgrades_total, warned at most once an hour per origin");
+        }
+
         private void RecordProxyOutcome(OriginServer origin, string endpointId, string listenerId, int statusCode, bool hadResponse, double latencyMs, string protocol = "1.1")
         {
             bool failure = !hadResponse || statusCode >= 500;
@@ -2965,16 +2980,19 @@
                         else
                         {
                             req.Headers.TryAddWithoutValidation("Host", hostOverride);
-                            if (String.Equals(originUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+                            if (String.Equals(originUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
+                                && !OriginTls.HostNamesServer(origin, hostOverride))
                             {
                                 // The handler would take SNI and the certificate check from this Host, so the TLS
                                 // connection is made by OriginHttpClientCache.GetOwnTls with the origin's own server
                                 // name and handed to the handler, which keeps the https URI (HTTP/2 sends :scheme
                                 // https). HTTP/2 and the HTTP/1.1 fallback are negotiated with ALPN on that
-                                // connection; HTTP/3 would bypass it, so it becomes HTTP/2.
+                                // connection. HTTP/3 cannot be sent this way: the handler makes QUIC connections
+                                // itself, with no callback, and takes their server name (and :authority) from the
+                                // Host header, so it becomes HTTP/2. A Host that names the origin's own server needs
+                                // none of this and stays on the default pool, HTTP/3 included.
                                 client = _HttpClients.GetOwnTls(origin, ep.Timeouts.ConnectTimeoutMs);
-                                if (req.Version.Major >= 3) req.Version = System.Net.HttpVersion.Version20;
-                                if (req.VersionPolicy == HttpVersionPolicy.RequestVersionOrHigher) req.VersionPolicy = HttpVersionPolicy.RequestVersionOrLower;
+                                if (OriginProtocolSelector.FitOwnTls(req)) RecordHttp3Downgrade(origin);
                                 requestVersion = req.Version;
                                 versionPolicy = req.VersionPolicy;
                             }

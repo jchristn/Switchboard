@@ -170,11 +170,14 @@ v6 request policies. The source files are the spec; `POLICIES.md` at the repo ro
   `OriginTls` applies origin `Connection.Tls` (validation, private CA, server name, client certificate) to the
   proxy handler, the health check handler, and WebSocket tunnels; `ServerName` is also sent as `Host`, because
   the handler takes SNI from the Host header. When the origin `Host` differs (a request `HeaderRules` Host rule,
-  else endpoint `PreserveHost`; `GatewayService.OriginHostOverride`, also used by WebSocket tunnels), an https
-  origin goes through `OriginHttpClientCache.GetOwnTls`: a separate pool whose `ConnectCallback` does the TLS
-  handshake with the origin's own name (`ServerName` or `Hostname`) and returns the `SslStream`, which the handler
-  uses as is for the `https` URI (so HTTP/2 sends `:scheme https`; ALPN decides h2 or http/1.1; HTTP/3 becomes
-  HTTP/2, since QUIC would bypass the callback; the handler pools per `Host`). Test origin: `SchemeEchoHttp2Origin`. `ClientBodyContent` enforces endpoint `MaxRequestBodySize` (a `long`;
+  else endpoint `PreserveHost`; `GatewayService.OriginHostOverride`, also used by WebSocket tunnels) and does not
+  name the origin's own server (`OriginTls.HostNamesServer`; when it does, the default pool is used, HTTP/3
+  included), an https origin goes through `OriginHttpClientCache.GetOwnTls`: a separate pool whose
+  `ConnectCallback` does the TLS handshake with the origin's own name (`OriginTls.ServerName`) and returns the
+  `SslStream`, which the handler uses as is for the `https` URI (so HTTP/2 sends `:scheme https`; ALPN decides h2
+  or http/1.1; the handler pools per `Host`). HTTP/3 becomes HTTP/2 there (`OriginProtocolSelector.FitOwnTls`;
+  .NET makes QUIC connections with no callback and takes their SNI and `:authority` from `Host`), counted in
+  `switchboard_origin_http3_downgrades_total` with a warning at most hourly per origin. Test origin: `SchemeEchoHttp2Origin`. `ClientBodyContent` enforces endpoint `MaxRequestBodySize` (a `long`;
   0 is no limit) on streamed bodies (`RequestBodyTooLargeException`; the gateway answers 413, `RESOURCE_EXHAUSTED`
   on gRPC); with a known length it sends `Content-Length`, and `OnStarted`/`OnCompleted` pause and restart the
   response headers timer around a streamed upload (not gRPC).
