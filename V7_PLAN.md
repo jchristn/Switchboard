@@ -66,7 +66,7 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 | O4 | Origin labels in telemetry | E10 | | Done (2026-12-07, 45163c0) |
 | P1 | PROXY protocol v2 to origins | E5 | T3 | In progress: TCP part done (P1.1, P1.3, P1.4); P1.2 waits on Q10; P1.5 PepperX |
 | R6 | High availability guide for Switchboard itself | E13 | | In progress: R6.5 (G1 done; remaining after S1/O3 review) |
-| U1 | Dashboard data table compliance | | | Done (2026-12-07, 03ae240); TCP page moves to it in U1.4 |
+| U1 | Dashboard data table compliance | | | Done (2026-12-07); U1.5 open |
 | B1 | Networking benchmarks | E1, E2 | L2, T3 | In progress: HTTP scenarios first, TCP after T3 |
 | R4 | Simulated user testing | | R1, R2 | Not started |
 | R5 | Version and artifacts | | all | Not started |
@@ -988,6 +988,10 @@ Found while building L4: the dashboard has no column selector on any table, whic
 - [x] U1.3 Playwright visual QA at 1280, 768, and 390 px in light and dark themes.
 
 Log:
+- 2026-12-07: U1.4, T6.4, T3.7 merged (v7-followups-2). TCP Endpoints page on `ServerDataTable`; unused
+  `ConfirmModal`/`Modal` removed. `GET /origins?type=Tcp|Http` and `Type` in `POST /origins/enumerate`
+  (`OriginEnumerationQuery`, filtered and counted in SQL in the shared driver base; bad values 400); the TCP origin
+  picker uses it. `TcpProxyService.BeginShutdown` removed.
 - 2026-12-07: merged (03ae240). Audit before the change: every list was server-paged with the pager above, none had
   a column selector, Duplicate existed nowhere, routes and origin mappings had thin row menus; no view used the
   browser's confirm. `ServerDataTable` now backs origins, endpoints, routes, origin mappings, rewrites, blocked
