@@ -2,7 +2,8 @@
 rem Switchboard benchmark CI gate (BENCHMARKING.md, "CI gate").
 rem
 rem Builds Switchboard.Server and the harness, then runs the deterministic subset: correct routes across every HTTP
-rem listener and payload integrity (buffered and streamed bodies, both directions), compared against the committed
+rem listener and payload integrity (buffered and streamed bodies, both directions), then the same for every TCP
+rem listener (greeting route, PROXY v2 header, echo, upload, and download), each compared against its committed
 rem baseline in benchmarks\baselines\. Any failed probe fails the gate.
 rem
 rem Usage:

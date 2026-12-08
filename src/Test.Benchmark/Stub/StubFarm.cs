@@ -34,7 +34,8 @@ namespace Test.Benchmark.Stub
         #region Constructors-and-Factories
 
         /// <summary>
-        /// Create one HTTP stub per origin in the topology. Nothing is bound until <see cref="StartAsync"/>.
+        /// Create one HTTP stub per HTTP origin and one TCP stub per TCP origin in the topology (the stubs of a PROXY v2
+        /// listener's group expect the header). Nothing is bound until <see cref="StartAsync"/>.
         /// </summary>
         /// <param name="topology">Topology.</param>
         /// <exception cref="ArgumentNullException">Thrown when <paramref name="topology"/> is null.</exception>
@@ -43,6 +44,11 @@ namespace Test.Benchmark.Stub
             if (topology == null) throw new ArgumentNullException(nameof(topology));
             foreach (TopologyOrigin origin in topology.AllOrigins())
                 _Stubs.Add(new HttpStubOrigin(origin.Id, origin.GroupId, origin.Port));
+            foreach (TopologyTcpListener listener in topology.TcpListeners.Where(l => l.HasEndpoint))
+            {
+                foreach (TopologyOrigin origin in topology.TcpGroup(listener.GroupId).Origins)
+                    _Stubs.Add(new TcpStubOrigin(origin.Id, origin.GroupId, origin.Port, listener.ProxyProtocolV2));
+            }
         }
 
         #endregion

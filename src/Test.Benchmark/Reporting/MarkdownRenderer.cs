@@ -49,6 +49,7 @@ namespace Test.Benchmark.Reporting
             if (report.Load.Count > 0) RenderLoad(sb, report);
             if (report.Connect.Count > 0) RenderConnect(sb, report);
             if (report.Failover.Count > 0) RenderFailover(sb, report);
+            if (report.Drain.Count > 0) RenderDrain(sb, report);
             return sb.ToString();
         }
 
@@ -221,6 +222,27 @@ namespace Test.Benchmark.Reporting
             sb.AppendLine();
             foreach (FailoverResult f in report.Failover.Where(f => f.Errors.Count > 0))
                 sb.AppendLine("- " + f.Scenario + " errors: " + String.Join(", ", f.Errors.Select(kv => kv.Key + " " + kv.Value)));
+            sb.AppendLine();
+        }
+
+        private static void RenderDrain(StringBuilder sb, BenchReport report)
+        {
+            sb.AppendLine("## Drain");
+            sb.AppendLine();
+            sb.AppendLine("Connections are held open on every origin of a TCP endpoint, one origin is drained through the management API, then undrained. Times are milliseconds after the drain call returned. Held connections on the drained origin must keep working until DrainTimeoutMs and then close; new connections must go elsewhere at once.");
+            sb.AppendLine();
+            sb.AppendLine("| Scenario | Listener | Drained origin | DrainTimeoutMs | Held (drained / others) | Round trips during drain | Closed early | Still open | First close ms | Last close ms | Others closed | New conns during drain | To drained | New conn errors | Undrain recovery ms | Result |");
+            sb.AppendLine("|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|");
+            foreach (DrainResult d in report.Drain)
+            {
+                sb.AppendLine("| " + d.Scenario + " | " + d.Listener + " | " + d.DrainedOrigin + " | " + d.DrainTimeoutMs + " | " + d.HeldOnDrained + " / " + d.HeldOnOthers
+                    + " | " + d.DrainedRoundTripsDuringDrain + " | " + d.DrainedClosedEarly + " | " + d.DrainedStillOpen + " | " + F(d.DrainedFirstCloseMs, "0") + " | "
+                    + F(d.DrainedLastCloseMs, "0") + " | " + d.OthersClosed + " | " + d.NewConnectionsDuringDrain + " | " + d.NewConnectionsToDrained + " | " + d.NewConnectionErrors
+                    + " | " + (d.UndrainRecoveryMs < 0 ? "not recovered" : F(d.UndrainRecoveryMs, "0")) + " | " + (d.Passed ? "passed" : "FAILED") + " |");
+            }
+            sb.AppendLine();
+            foreach (DrainResult d in report.Drain.Where(d => d.DrainedCloseKinds.Count > 0))
+                sb.AppendLine("- " + d.Scenario + " drained connections ended with: " + String.Join(", ", d.DrainedCloseKinds.Select(kv => kv.Key + " " + kv.Value)));
             sb.AppendLine();
         }
 

@@ -1,6 +1,7 @@
 # Switchboard Benchmarking Plan
 
-Status: **round 0 recorded 2026-12-08** for HTTP. TCP scenarios wait for the TCP proxy (`V7_PLAN.md` T1 to T3).
+Status: **round 0 recorded 2026-12-08** for HTTP. TCP scenarios are implemented and in the CI gate; the TCP
+measurement round is not recorded yet.
 This plan follows `~/Code/Agents/requirements/BENCHMARKING.md` and is item B1 of [`V7_PLAN.md`](V7_PLAN.md).
 How to run the suite is in [`benchmarks/README.md`](benchmarks/README.md); the curated numbers are in
 [`benchmarks/RESULTS.md`](benchmarks/RESULTS.md); the changes they point to are in
@@ -93,6 +94,12 @@ trusts a checksum from the stub or the proxy.
   held connection is the growth after opening N keep-alive connections, divided by the connections still open.
 - **Failover time:** time from stopping an origin to the last client-visible error. **Recovery time:** time from
   restarting it to its first successful response.
+- **TCP:** every TCP stub greets a new connection with `SBTCP {origin} {group} {proxy}`, so the harness knows which
+  origin a relayed connection reached and what PROXY v2 header (if any) it received. A TCP round trip is a seeded
+  payload echoed back and compared byte for byte; TCP throughput is round trips per second on open connections. A
+  new TCP connection (`connect`) is connect, greeting, and one echo, with the stub closing first. Drain: held
+  connections on the drained origin must keep relaying until `DrainTimeoutMs` and then close, the other origin's
+  connections must stay open, and no new connection may reach the drained origin.
 
 ## Method
 
@@ -101,7 +108,9 @@ trusts a checksum from the stub or the proxy.
 - Closed loop finds the ceiling; open loop backs latency claims. The open-loop scheduler runs on its own thread
   (sleeping until 2 ms before a send, then spinning), so sends leave on time instead of in timer-tick bursts.
 - One pooled `HttpClient` per run, HTTP/1.1, connection limit and timeout recorded in the report.
-- Every default URL uses `127.0.0.1`. The port block is 26000 to 26209.
+- Every default URL uses `127.0.0.1`. The port block is 26000 to 26299: HTTP listeners from +0, TCP listeners from
+  +50 (`tcp-none`, the listener with no endpoint, at +59), management at +90, HTTP stubs from +100, TCP stubs from
+  +250. `--port-base` moves the whole block.
 - The harness, the stubs, and Switchboard share the machine. The direct arm carries the same harness and stub
   cost, so the arm difference is the proxy's; absolute numbers are this machine's.
 - Latency regressions are compared only between reports with the same machine fingerprint.
@@ -122,6 +131,19 @@ noted rather than hidden.
 | H7 | Without retries, errors stop within the health check window (2 failed checks at 1 s) | Confirmed: errors are limited to requests in flight at the stop, because passive ejection removes the origin first |
 | H8 | A restarted origin is back in rotation within about 3 s (2 passing checks at 1 s) | **Refuted**: about 22 s, because the passive ejection runs its full 30 s `EjectionDurationMs` |
 | H9 | An idle keep-alive connection costs Switchboard under 16 KiB of memory | Confirmed: about 1.7 KiB per held connection (1,000 held), indicative |
+
+TCP hypotheses, written before the TCP round. Smoke runs while building the TCP scenarios already showed one
+outcome, noted here.
+
+| # | Hypothesis | Outcome |
+|---|---|---|
+| T-H1 | Every TCP listener reaches only its own group, the listener with no endpoint closes connections, and `RoundRobin` uses every origin | **Refuted, then fixed** (seen in smoke runs): every new connection went to the first origin; `TcpProxyService` selected on a cloned endpoint whose round-robin cursor always started at -1. Fixed in the same change; 6/6 origins since |
+| T-H2 | Bytes arrive intact at every size from 1 B to 64 MiB in both directions, with half-close | Pending the TCP round (passes in the gate) |
+| T-H3 | The PROXY v2 header costs under 0.05 ms per new connection at p50 | Pending |
+| T-H4 | The relay adds well under 1 ms at p50 per round trip at low concurrency | Pending |
+| T-H5 | A relayed TCP connection costs Switchboard under 32 KiB of memory (two sockets, two pump buffers) | Pending |
+| T-H6 | Stopping one of two TCP origins fails only connections open on it; new connections go to the other at once (connect-time failover) | Pending |
+| T-H7 | Draining an origin closes its connections within `DrainTimeoutMs` plus one 200 ms sweep, and no new connection reaches it | Pending |
 
 ## Round 0 baseline
 
@@ -163,14 +185,16 @@ None were needed for HTTP. The stubs identify themselves in response headers, so
 Switchboard's own `x-sb-origin-id` header, and `/_sb/ready` on every listener tells the harness when the server is
 up. Hooks to consider later:
 
-- a Prometheus scrape endpoint (or an OTLP collector in a bench stack) for server-side stage attribution;
-- for TCP, a way to learn which origin a relayed connection reached, unless the TCP stub's greeting is enough.
+- a Prometheus scrape endpoint (or an OTLP collector in a bench stack) for server-side stage attribution.
+
+None were needed for TCP either: the TCP stub's greeting names the origin, and the drain scenario uses the
+existing management API.
 
 ## Phases
 
 1. **Phase 0, hooks:** none needed for HTTP (done).
 2. **Phase 1, HTTP harness:** routing, load, connect, failover, compare, gate, CI job (done, round 0 recorded).
-3. **Phase 2, TCP:** TCP stubs and scenarios once T1 to T3 land (see the checklist).
+3. **Phase 2, TCP:** TCP stubs and scenarios (done; the TCP round is still to be recorded).
 4. **Phase 3, improvement rounds:** take `IMPROVEMENTS.md` in order, one change per round, compared with
    `compare` against the previous round on the same machine.
 5. **Phase 4, depth:** TLS and HTTP/2 arms, request history on and off, an OTLP collector for stage attribution,
@@ -199,19 +223,22 @@ HTTP:
 - [ ] Request history on and off as a standard arm
 - [ ] Server-side stage attribution
 
-TCP (each item is a TODO until the TCP proxy lands; the extension points are named):
+TCP (`--protocol tcp` on `routing`, `load`, `connect`, and `failover`, plus the `drain` command):
 
-- [ ] TODO TCP topology: `Listeners.Tcp` and `TcpEndpoints` in `BenchTopology` and `ServerListenersSection` /
-      `ServerSettingsDocument` (both carry a TODO comment), modeled on PepperX's `resp` and `mcp-tcp` listeners
-- [ ] TODO TCP stub: an `IStubOrigin` that echoes bytes and greets with its id, so a connection's origin is known
-- [ ] TODO TCP connections per second and connect time: `connect` with a TCP `IConnectionExchange` (write seeded
-      bytes, read them back)
-- [ ] TODO TCP memory per connection: `connect --hold` with the TCP exchange
-- [ ] TODO TCP byte integrity: seeded payloads of 1 B to 64 MiB, half-close, checksum both directions
-- [ ] TODO TCP failover: `failover` with the TCP stub stopped mid-run (new connections go to the other origin;
-      existing ones close)
-- [ ] TODO TCP drain: connections finish during `DrainTimeoutMs`, new ones go elsewhere
-- [ ] TODO TCP routing correctness: each TCP listener reaches only its own origins, added to the CI gate
+- [x] TCP topology: `Listeners.Tcp` and `TcpEndpoints`, modeled on PepperX's `resp` and `mcp-tcp` listeners, plus
+      `resp-pp2` (PROXY v2) and `tcp-none` (no endpoint); two `Tcp` origins per group (`--tcp-listeners`)
+- [x] TCP stub (`TcpStubOrigin`): greets with its origin, group, and the PROXY v2 header it read; `ECHO`, `ONCE`,
+      `UPLOAD`, `DOWNLOAD`
+- [x] TCP throughput and latency: `load --protocol tcp`, closed and open loop, echo round trips
+- [x] TCP connections per second and connect time: `connect --protocol tcp` (`TcpEchoExchange`)
+- [x] TCP memory per connection: `connect --protocol tcp --hold`
+- [x] PROXY v2 overhead: the `switchboard-pp2` arm in `load` and `connect`; header contents checked in `routing`
+- [x] TCP byte integrity: seeded payloads of 1 B to 64 MiB, half-close, checksum both directions
+- [x] TCP failover: `failover --protocol tcp`, new connection per operation and persistent connections
+- [x] TCP drain: `drain`, held connections finish during `DrainTimeoutMs`, new ones go elsewhere, recovery after
+      undrain
+- [x] TCP routing correctness: each TCP listener reaches only its own origins, in the CI gate (its own baseline)
+- [ ] TCP round recorded in `benchmarks/RESULTS.md`
 
 ## Where the implementation departs from this plan
 
@@ -230,4 +257,6 @@ Departures from `BENCHMARKING.md` (the requirements) and from `V7_PLAN.md` B1, w
 | Harness defaults | Measure what ships | `MaxParallelRequests` 1024 and `RateLimitRequestsThreshold` 100000 on bench origins | Keeps per-origin limits out of the proxy measurement. With the shipped values (10 and 30) and keep-alive, 64 workers spread over 8 origins gave 37,926 req/s and no 429s (`round0-origin-defaults`), so round 0 is not distorted by this choice. Both are options |
 | Listener keep-alive | Measure what ships | `load` and `failover` run both ways; `failover` numbers use `--keepalive` | With the shipped setting the client runs out of ephemeral ports within seconds at full rate, and the run measures the harness's port table, not failover |
 | Load mix | Request size, status, and latency mix from realistic stubs | 1 KiB responses, all 200, no added stub latency | Round 0 measures the proxy's own cost; mixed sizes and slow origins are Phase 4 |
+| TCP drain timeout | Measure what ships | TCP endpoints get `DrainTimeoutMs` 5000 (`--tcp-drain-timeout`; shipped default 30000) | Keeps the `drain` run short; the measured quantity is how closely the deadline is kept, not its length |
+| TCP failover retries | Retries on and off, like HTTP | `connect` and `persistent` scenarios instead | TCP endpoints have no `MaxRetries`: they fail over at connect time. What differs for a client is whether it opens new connections or holds one |
 | CI | Three operating systems where the stack runs | `ubuntu-latest` only | Matches the existing test job; the gate uses no OS-specific code paths in the product |

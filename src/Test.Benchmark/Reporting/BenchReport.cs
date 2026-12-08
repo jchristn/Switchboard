@@ -9,7 +9,7 @@ namespace Test.Benchmark.Reporting
     public class BenchReport
     {
         /// <summary>
-        /// Report kind: <c>routing</c>, <c>load</c>, <c>connect</c>, or <c>failover</c>. Never null.
+        /// Report kind: <c>routing</c>, <c>load</c>, <c>connect</c>, <c>failover</c>, or <c>drain</c>. Never null.
         /// </summary>
         public string Kind { get; set; } = "";
 
@@ -82,5 +82,10 @@ namespace Test.Benchmark.Reporting
         /// Failover scenarios. Never null.
         /// </summary>
         public List<FailoverResult> Failover { get; set; } = new List<FailoverResult>();
+
+        /// <summary>
+        /// Drain scenarios. Never null.
+        /// </summary>
+        public List<DrainResult> Drain { get; set; } = new List<DrainResult>();
     }
 }

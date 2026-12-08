@@ -40,7 +40,7 @@ namespace Test.Benchmark.Runners
             {
                 await stack.Stubs.StartAsync(context.Token).ConfigureAwait(false);
                 foreach (IStubOrigin stub in stack.Stubs.Stubs)
-                    Console.WriteLine(stub.Id.PadRight(12) + " group " + stub.GroupId.PadRight(8) + " http://127.0.0.1:" + stub.Port);
+                    Console.WriteLine(stub.Id.PadRight(12) + " group " + stub.GroupId.PadRight(8) + (stub is TcpStubOrigin ? " tcp://127.0.0.1:" : " http://127.0.0.1:") + stub.Port);
                 Console.WriteLine("Stubs running. Ctrl+C to stop.");
                 try
                 {

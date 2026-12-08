@@ -2,9 +2,12 @@ namespace Test.Benchmark.Runners
 {
     using System;
     using System.Collections.Generic;
+    using System.Linq;
     using System.Threading.Tasks;
+    using Test.Benchmark.Client;
     using Test.Benchmark.Reporting;
     using Test.Benchmark.Sut;
+    using Test.Benchmark.Topology;
 
     /// <summary>
     /// Helpers shared by the command runners.
@@ -64,8 +67,8 @@ namespace Test.Benchmark.Runners
         /// <returns>True when the stack is complete.</returns>
         public static async Task<bool> StartStackAsync(BenchmarkContext context, BenchStack stack, System.Net.Http.HttpClient client, BenchReport report)
         {
-            Console.WriteLine("Starting " + stack.Topology.AllOrigins().Count + " stub origins and Switchboard ("
-                + stack.Topology.HttpListeners.Count + " listeners from port " + stack.Options.PortBase + ")...");
+            Console.WriteLine("Starting " + stack.Topology.AllOrigins().Count + " HTTP and " + stack.Topology.AllTcpOrigins().Count + " TCP stub origins and Switchboard ("
+                + stack.Topology.HttpListeners.Count + " HTTP and " + stack.Topology.TcpListeners.Count + " TCP listeners from port " + stack.Options.PortBase + ")...");
             bool ok = await stack.StartAsync(context, client, true, context.Token).ConfigureAwait(false);
             if (!ok)
             {
@@ -78,6 +81,106 @@ namespace Test.Benchmark.Runners
             report.ServerReadyMs = stack.ServerReadyMs;
             report.ServerIdleBytes = stack.Server != null ? stack.Server.ResidentBytes() : 0;
             Console.WriteLine("Stack ready in " + MarkdownRenderer.F(stack.ServerReadyMs, "0") + " ms; server memory " + MarkdownRenderer.MiB(report.ServerIdleBytes) + ".");
+            return true;
+        }
+
+        /// <summary>
+        /// Read <c>--protocol</c>: <c>http</c> (default) or <c>tcp</c>. Anything else is a usage error.
+        /// </summary>
+        /// <param name="context">Context.</param>
+        /// <returns><see cref="ProtocolHttp"/> or <see cref="ProtocolTcp"/>. Never null.</returns>
+        public static string Protocol(BenchmarkContext context)
+        {
+            string protocol = (context.Arguments.GetString("protocol", ProtocolHttp) ?? ProtocolHttp).ToLowerInvariant();
+            if (protocol != ProtocolHttp && protocol != ProtocolTcp)
+            {
+                Console.Error.WriteLine("Usage error: --protocol expects http or tcp, got '" + protocol + "'.");
+                return "";
+            }
+            return protocol;
+        }
+
+        /// <summary>
+        /// The HTTP protocol name for <c>--protocol</c>.
+        /// </summary>
+        public const string ProtocolHttp = "http";
+
+        /// <summary>
+        /// The TCP protocol name for <c>--protocol</c>.
+        /// </summary>
+        public const string ProtocolTcp = "tcp";
+
+        /// <summary>
+        /// Report name of an arm.
+        /// </summary>
+        /// <param name="arm">Arm.</param>
+        /// <returns><c>switchboard</c>, <c>switchboard-pp2</c>, or <c>direct</c>. Never null.</returns>
+        public static string ArmName(ArmEnum arm)
+        {
+            if (arm == ArmEnum.SwitchboardProxyV2) return "switchboard-pp2";
+            return arm == ArmEnum.Switchboard ? "switchboard" : "direct";
+        }
+
+        /// <summary>
+        /// Create a report with provenance for a TCP run. The dataset is the topology name with <c>-tcp</c>, so TCP
+        /// reports and baselines never pair with HTTP ones.
+        /// </summary>
+        /// <param name="context">Context.</param>
+        /// <param name="kind">Report kind.</param>
+        /// <param name="stack">Stack (must have TCP listeners).</param>
+        /// <param name="label">Run label.</param>
+        /// <param name="client">Client description.</param>
+        /// <returns>Report. Never null.</returns>
+        public static BenchReport NewTcpReport(BenchmarkContext context, string kind, BenchStack stack, string label, string client)
+        {
+            BenchReport report = new BenchReport();
+            report.Kind = kind;
+            report.Dataset = TcpDatasetName(stack.Topology);
+            report.Label = label;
+            string sut = stack.Topology.TcpListeners.Count > 0 ? "tcp://127.0.0.1:" + stack.Topology.TcpListeners[0].Port : "(no TCP listeners)";
+            report.Provenance = ProvenanceCollector.Capture(context, stack.Options, sut, report.Dataset, stack.Topology.Sha256(), client);
+            return report;
+        }
+
+        /// <summary>
+        /// Dataset name of TCP reports for a topology.
+        /// </summary>
+        /// <param name="topology">Topology.</param>
+        /// <returns>Name. Never null.</returns>
+        public static string TcpDatasetName(BenchTopology topology)
+        {
+            return topology.Name + "-tcp";
+        }
+
+        /// <summary>
+        /// Start the stack, then wait for every TCP listener (<see cref="BenchStack.WaitForTcpAsync"/>). On failure the
+        /// report is marked incomplete.
+        /// </summary>
+        /// <param name="context">Context.</param>
+        /// <param name="stack">Stack.</param>
+        /// <param name="client">HTTP client for the HTTP readiness checks.</param>
+        /// <param name="report">Report.</param>
+        /// <returns>True when the stack is complete.</returns>
+        public static async Task<bool> StartTcpStackAsync(BenchmarkContext context, BenchStack stack, System.Net.Http.HttpClient client, BenchReport report)
+        {
+            if (stack.Topology.TcpListeners.Count == 0)
+            {
+                report.Incomplete = true;
+                report.IncompleteReason = "The topology has no TCP listeners (--tcp-listeners 0).";
+                Console.Error.WriteLine("Incomplete: " + report.IncompleteReason);
+                return false;
+            }
+            if (!await StartStackAsync(context, stack, client, report).ConfigureAwait(false)) return false;
+            string? missing = await stack.WaitForTcpAsync(context.Token).ConfigureAwait(false);
+            if (missing != null)
+            {
+                report.Incomplete = true;
+                report.IncompleteReason = missing;
+                report.Passed = false;
+                Console.Error.WriteLine("Incomplete: " + missing);
+                return false;
+            }
+            Console.WriteLine("TCP listeners ready: " + String.Join(", ", stack.Topology.TcpListeners.Select(l => l.Id + " " + l.Port)) + ".");
             return true;
         }
 

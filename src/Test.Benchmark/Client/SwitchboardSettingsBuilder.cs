@@ -18,6 +18,9 @@ namespace Test.Benchmark.Client
     /// <item><c>bench-G-noretry</c> (bound to <c>L</c>): <c>/noretry/{*path}</c>, no retries, same origins.</item>
     /// </list>
     /// Plus <c>bench-shared</c> with no listener binding: <c>/shared/{*path}</c>.
+    /// Each TCP listener with a group gets a TCP endpoint of the same identifier relaying to that group's <c>Tcp</c>
+    /// origins round robin (<c>ProxyProtocol</c> <c>V2</c> on the PROXY v2 listener); the listener with no group gets no
+    /// endpoint.
     /// </remarks>
     public static class SwitchboardSettingsBuilder
     {
@@ -72,6 +75,37 @@ namespace Test.Benchmark.Client
                     MaxParallelRequests = options.MaxParallelRequests,
                     RateLimitRequestsThreshold = options.RateLimitRequestsThreshold
                 });
+            }
+
+            foreach (TopologyTcpListener listener in topology.TcpListeners)
+            {
+                doc.Listeners.Tcp.Add(new ServerTcpListener { Id = listener.Id, Port = listener.Port });
+                if (!listener.HasEndpoint) continue;
+
+                TopologyGroup group = topology.TcpGroup(listener.GroupId);
+                doc.TcpEndpoints.Add(new ServerTcpEndpoint
+                {
+                    Identifier = listener.Id,
+                    Name = listener.Id,
+                    Listener = listener.Id,
+                    OriginServers = group.Origins.Select(o => o.Id).ToList(),
+                    DrainTimeoutMs = options.TcpDrainTimeoutMs,
+                    ProxyProtocol = listener.ProxyProtocolV2 ? "V2" : "None"
+                });
+                foreach (TopologyOrigin origin in group.Origins)
+                {
+                    // For a TCP origin, MaxParallelRequests caps open connections; the health check is a TCP connect.
+                    doc.Origins.Add(new ServerOrigin
+                    {
+                        Identifier = origin.Id,
+                        Name = origin.Id,
+                        Type = "Tcp",
+                        Port = origin.Port,
+                        HealthCheckUrl = "/",
+                        MaxParallelRequests = options.MaxParallelRequests,
+                        RateLimitRequestsThreshold = options.RateLimitRequestsThreshold
+                    });
+                }
             }
 
             return doc;

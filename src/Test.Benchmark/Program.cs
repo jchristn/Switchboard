@@ -21,6 +21,7 @@ namespace Test.Benchmark
             new LoadRunner(),
             new ConnectRunner(),
             new FailoverRunner(),
+            new DrainRunner(),
             new CompareRunner(),
             new GateRunner(),
             new StubRunner()

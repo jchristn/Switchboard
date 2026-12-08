@@ -3,6 +3,7 @@ namespace Test.Benchmark.Runners
     using System;
     using System.Collections.Generic;
     using System.Linq;
+    using System.Net;
     using System.Net.Http;
     using System.Threading.Tasks;
     using Test.Benchmark.Client;
@@ -17,7 +18,8 @@ namespace Test.Benchmark.Runners
     /// <c>load</c>: requests per second and latency percentiles per concurrency (closed loop) and per arrival rate (open
     /// loop), through Switchboard and straight to the stubs. Requests spread round robin over every listener's
     /// <c>/api/</c> route; every response is checked for status, route, and length, so a misroute under load is an error.
-    /// Server memory is sampled throughout.
+    /// Server memory is sampled throughout. With <c>--protocol tcp</c>, the same levels run as TCP echo round trips through
+    /// the TCP listeners (and the PROXY v2 listener as its own arm) and straight to the TCP stubs.
     /// </summary>
     public class LoadRunner : ICommandRunner
     {
@@ -44,21 +46,25 @@ namespace Test.Benchmark.Runners
         {
             BenchmarkArguments a = context.Arguments;
             StackOptions stackOptions = StackOptions.FromArguments(context);
+            string protocol = RunnerSupport.Protocol(context);
+            bool tcp = protocol == RunnerSupport.ProtocolTcp;
             string label = a.GetString("label", "") ?? "";
             List<int> concurrency = a.GetIntList("concurrency", "1,16,64");
             List<int> rates = a.GetIntList("rates", "1000,5000,10000");
             List<string> modes = RunnerSupport.Names(a.GetString("modes", "closed,open"));
-            int size = a.GetInt("size", 1024, 0, 64 * 1024 * 1024);
+            int size = a.GetInt("size", 1024, tcp ? 1 : 0, 64 * 1024 * 1024);
             double duration = a.GetDouble("duration", 10);
             double warmup = a.GetDouble("warmup", 5);
             int maxOutstanding = a.GetInt("max-outstanding", 10000, 1, 1000000);
-            int connections = a.GetInt("connections", 1024, 1, 100000);
+            int connections = tcp ? 0 : a.GetInt("connections", 1024, 1, 100000);
+            bool proxyV2 = tcp && a.GetBool("proxy-v2", true);
             bool direct = a.GetBool("direct", true);
             bool scrub = a.GetBool("scrub", false);
-            if (!RunnerSupport.UsageOk(context)) return ExitCodes.Usage;
+            if (protocol.Length == 0 || !RunnerSupport.UsageOk(context)) return ExitCodes.Usage;
 
-            BenchReport report = await ExecuteAsync(context, stackOptions, label, concurrency, rates, modes, size, duration, warmup, maxOutstanding, connections, direct)
-                .ConfigureAwait(false);
+            BenchReport report = tcp
+                ? await ExecuteTcpAsync(context, stackOptions, label, concurrency, rates, modes, size, duration, warmup, maxOutstanding, direct, proxyV2).ConfigureAwait(false)
+                : await ExecuteAsync(context, stackOptions, label, concurrency, rates, modes, size, duration, warmup, maxOutstanding, connections, direct).ConfigureAwait(false);
             await RunnerSupport.WriteAsync(context, report, scrub).ConfigureAwait(false);
             return report.Incomplete ? ExitCodes.Incomplete : (report.Passed ? ExitCodes.Success : ExitCodes.Failure);
         }
@@ -153,6 +159,96 @@ namespace Test.Benchmark.Runners
             return targets;
         }
 
+        /// <summary>
+        /// Run TCP echo load levels (<see cref="TcpEchoDriver"/>) and build the report (not written). Arms: through
+        /// Switchboard's plain TCP listeners, through the PROXY v2 listener (when <paramref name="proxyV2"/>), and straight
+        /// to the plain listeners' stubs. One operation is a round trip of <paramref name="size"/> bytes on an open
+        /// connection.
+        /// </summary>
+        /// <param name="context">Context.</param>
+        /// <param name="stackOptions">Stack options.</param>
+        /// <param name="label">Run label.</param>
+        /// <param name="concurrency">Closed-loop worker counts (one connection each).</param>
+        /// <param name="rates">Open-loop round trips per second.</param>
+        /// <param name="modes"><c>closed</c> and/or <c>open</c>.</param>
+        /// <param name="size">Bytes per round trip. Minimum 1.</param>
+        /// <param name="duration">Measured seconds per level.</param>
+        /// <param name="warmup">Untimed warmup seconds before each level.</param>
+        /// <param name="maxOutstanding">Open-loop in-flight cap.</param>
+        /// <param name="direct">True to run the reference arm.</param>
+        /// <param name="proxyV2">True to run the PROXY v2 arm.</param>
+        /// <returns>Report. Never null.</returns>
+        public static async Task<BenchReport> ExecuteTcpAsync(BenchmarkContext context, StackOptions stackOptions, string label, List<int> concurrency, List<int> rates,
+            List<string> modes, int size, double duration, double warmup, int maxOutstanding, bool direct, bool proxyV2)
+        {
+            using (HttpClient client = SwitchboardClient.CreateHttpClient(16, 30))
+            {
+                BenchStack stack = new BenchStack(stackOptions);
+                await using (stack.ConfigureAwait(false))
+                {
+                    BenchReport report = RunnerSupport.NewTcpReport(context, "load", stack, label, "raw sockets, one connection per closed-loop worker, pooled connections in open loop");
+                    if (!await RunnerSupport.StartTcpStackAsync(context, stack, client, report).ConfigureAwait(false)) return report;
+
+                    ServerProcess server = stack.Server!;
+                    MemorySampler sampler = new MemorySampler(server.ResidentBytes, 200);
+                    await using (sampler.ConfigureAwait(false))
+                    {
+                        sampler.Start();
+                        List<ArmEnum> arms = new List<ArmEnum> { ArmEnum.Switchboard };
+                        if (proxyV2) arms.Add(ArmEnum.SwitchboardProxyV2);
+                        if (direct) arms.Add(ArmEnum.Direct);
+
+                        foreach (ArmEnum arm in arms)
+                        {
+                            List<TcpLoadTarget> targets = TcpTargets(stack.Topology, arm);
+                            if (modes.Contains("closed"))
+                            {
+                                foreach (int c in concurrency)
+                                    report.Load.Add(await RunTcpLevelAsync(context, targets, arm, "closed", c, size, duration, warmup, maxOutstanding, sampler).ConfigureAwait(false));
+                            }
+                            if (modes.Contains("open"))
+                            {
+                                foreach (int r in rates)
+                                    report.Load.Add(await RunTcpLevelAsync(context, targets, arm, "open", r, size, duration, warmup, maxOutstanding, sampler).ConfigureAwait(false));
+                            }
+                        }
+                    }
+
+                    report.Passed = report.Load.All(l => l.Summary.Failed == 0);
+                    report.Notes.Add("TCP echo: one operation is a round trip of " + size + " seeded bytes on an open connection, checked byte for byte; Req/s is round trips per second. Closed loop holds one connection per worker; open loop draws connections from a pool and opens more as needed (connection setup then counts in that round trip's latency).");
+                    report.Notes.Add("Arms: switchboard spreads over the plain TCP listeners (" + String.Join(", ", stack.Topology.PlainTcpListeners().Select(l => l.Id))
+                        + "); switchboard-pp2 uses " + BenchTopology.ProxyV2ListenerId + ", whose endpoint sends a PROXY v2 header once per connection (its cost per round trip is near zero; the connect command shows it per connection); direct goes straight to the plain listeners' stubs.");
+                    report.Notes.Add("Server memory is the Switchboard process's resident set; the direct arm's columns show the idle server for reference.");
+                    return report;
+                }
+            }
+        }
+
+        /// <summary>
+        /// TCP targets for an arm.
+        /// </summary>
+        /// <param name="topology">Topology.</param>
+        /// <param name="arm">Arm.</param>
+        /// <returns>Targets. Never null.</returns>
+        public static List<TcpLoadTarget> TcpTargets(BenchTopology topology, ArmEnum arm)
+        {
+            List<TcpLoadTarget> targets = new List<TcpLoadTarget>();
+            List<TopologyTcpListener> listeners = arm == ArmEnum.SwitchboardProxyV2 ? topology.ProxyV2TcpListeners() : topology.PlainTcpListeners();
+            foreach (TopologyTcpListener listener in listeners)
+            {
+                if (arm == ArmEnum.Direct)
+                {
+                    foreach (TopologyOrigin origin in topology.TcpGroup(listener.GroupId).Origins)
+                        targets.Add(new TcpLoadTarget { Endpoint = new IPEndPoint(IPAddress.Loopback, origin.Port), ExpectedGroup = listener.GroupId });
+                }
+                else
+                {
+                    targets.Add(new TcpLoadTarget { Endpoint = new IPEndPoint(IPAddress.Loopback, listener.Port), ExpectedGroup = listener.GroupId });
+                }
+            }
+            return targets;
+        }
+
         #endregion
 
         #region Private-Methods
@@ -178,6 +274,39 @@ namespace Test.Benchmark.Runners
                 + MarkdownRenderer.F(result.Summary.P95Ms, "0.000") + " ms, p99 " + MarkdownRenderer.F(result.Summary.P99Ms, "0.000") + " ms, errors " + result.Summary.Failed
                 + ", server peak " + MarkdownRenderer.MiB(result.ServerMemoryPeakBytes));
             return result;
+        }
+
+        private static async Task<LoadLevelResult> RunTcpLevelAsync(BenchmarkContext context, List<TcpLoadTarget> targets, ArmEnum arm, string mode, int level, int size,
+            double duration, double warmup, int maxOutstanding, MemorySampler sampler)
+        {
+            string armName = RunnerSupport.ArmName(arm);
+            Console.Write(armName + " " + mode + " " + level + ": ");
+
+            LoadLevelResult result = new LoadLevelResult { Arm = armName, Mode = mode, Level = level };
+            sampler.Reset();
+            using (TcpConnectionPool pool = new TcpConnectionPool(targets, context.Token))
+            {
+                if (warmup > 0) await RunTcpWindowAsync(pool, targets, mode, level, size, warmup, maxOutstanding, new LatencyRecorder(), context).ConfigureAwait(false);
+
+                result.ServerMemoryStartBytes = sampler.Sample();
+                LatencyRecorder recorder = new LatencyRecorder();
+                double seconds = await RunTcpWindowAsync(pool, targets, mode, level, size, duration, maxOutstanding, recorder, context).ConfigureAwait(false);
+                result.ServerMemoryPeakBytes = Math.Max(sampler.PeakBytes, sampler.Sample());
+                result.Summary = recorder.Summarize(seconds);
+                result.Errors = recorder.ErrorsByKind();
+            }
+
+            Console.WriteLine(MarkdownRenderer.F(result.Summary.PerSecond, "0") + " round trips/s, p50 " + MarkdownRenderer.F(result.Summary.P50Ms, "0.000") + " ms, p95 "
+                + MarkdownRenderer.F(result.Summary.P95Ms, "0.000") + " ms, p99 " + MarkdownRenderer.F(result.Summary.P99Ms, "0.000") + " ms, errors " + result.Summary.Failed
+                + ", server peak " + MarkdownRenderer.MiB(result.ServerMemoryPeakBytes));
+            return result;
+        }
+
+        private static Task<double> RunTcpWindowAsync(TcpConnectionPool pool, List<TcpLoadTarget> targets, string mode, int level, int size, double seconds, int maxOutstanding,
+            LatencyRecorder recorder, BenchmarkContext context)
+        {
+            if (mode == "open") return TcpEchoDriver.RunOpenAsync(pool, targets.Count, level, seconds, size, maxOutstanding, recorder, context.Token);
+            return TcpEchoDriver.RunClosedAsync(targets, level, seconds, size, recorder, context.Token);
         }
 
         private static Task<double> RunWindowAsync(HttpClient client, List<LoadTarget> targets, string mode, int level, double seconds, int maxOutstanding,

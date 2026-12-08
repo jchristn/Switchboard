@@ -26,9 +26,15 @@ namespace Test.Benchmark.Client.ServerSettings
         public ServerSslSection Ssl { get; set; } = new ServerSslSection();
 
         /// <summary>
+        /// The bench admin token: a fixed value that says what it is, used by the drain scenario to call the management
+        /// API of the bench server it started.
+        /// </summary>
+        public const string BenchAdminToken = "switchboard-benchmark-admin-token-not-for-production";
+
+        /// <summary>
         /// Admin bearer token. A bench value that says what it is. Never null.
         /// </summary>
-        public string AdminToken { get; set; } = "switchboard-benchmark-admin-token-not-for-production";
+        public string AdminToken { get; set; } = BenchAdminToken;
 
         /// <summary>
         /// Require authentication on the management API. Default true.

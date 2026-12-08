@@ -30,10 +30,34 @@ namespace Test.Benchmark.Load
         /// <param name="token">Cancellation token.</param>
         /// <returns>Measured duration in seconds (to the end of the drain).</returns>
         /// <exception cref="ArgumentException">Thrown when <paramref name="targets"/> is empty.</exception>
-        public static async Task<double> RunAsync(HttpClient client, IReadOnlyList<LoadTarget> targets, int ratePerSecond, double seconds, int maxOutstanding,
+        public static Task<double> RunAsync(HttpClient client, IReadOnlyList<LoadTarget> targets, int ratePerSecond, double seconds, int maxOutstanding,
             LatencyRecorder recorder, CancellationToken token)
         {
             if (targets == null || targets.Count == 0) throw new ArgumentException("At least one target is required.", nameof(targets));
+            return RunAsync(async (long i) =>
+            {
+                LoadResponse response = await LoadRequest.ExecuteAsync(client, targets[(int)(i % targets.Count)], token).ConfigureAwait(false);
+                return response.Error;
+            }, ratePerSecond, seconds, maxOutstanding, recorder, token);
+        }
+
+        /// <summary>
+        /// Run one timed window of any operation at a fixed arrival rate, then wait for in-flight operations to finish.
+        /// Used by the HTTP overload and by the TCP echo load.
+        /// </summary>
+        /// <param name="operation">The operation for send number i (starting at 0): returns null on success, else the
+        /// failure kind. Must not throw.</param>
+        /// <param name="ratePerSecond">Arrival rate. Minimum 1.</param>
+        /// <param name="seconds">Window length in seconds.</param>
+        /// <param name="maxOutstanding">Most operations in flight at once. Minimum 1.</param>
+        /// <param name="recorder">Recorder for the window.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Measured duration in seconds (to the end of the drain).</returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="operation"/> is null.</exception>
+        public static async Task<double> RunAsync(Func<long, Task<string?>> operation, int ratePerSecond, double seconds, int maxOutstanding,
+            LatencyRecorder recorder, CancellationToken token)
+        {
+            ArgumentNullException.ThrowIfNull(operation);
             double interval = (double)Stopwatch.Frequency / Math.Max(1, ratePerSecond);
             long windowTicks = (long)(seconds * Stopwatch.Frequency);
             long origin = Stopwatch.GetTimestamp();
@@ -54,7 +78,7 @@ namespace Test.Benchmark.Load
                         if (scheduled - origin >= windowTicks) break;
                         WaitUntil(scheduled, token);
 
-                        LoadTarget target = targets[(int)(issued % targets.Count)];
+                        long index = issued;
                         issued++;
                         if (Volatile.Read(ref outstanding) >= maxOutstanding)
                         {
@@ -67,9 +91,9 @@ namespace Test.Benchmark.Load
                         {
                             try
                             {
-                                LoadResponse response = await LoadRequest.ExecuteAsync(client, target, token).ConfigureAwait(false);
-                                if (response.Error == null) recorder.Success(TicksToMs(Stopwatch.GetTimestamp() - scheduled));
-                                else recorder.Failure(response.Error);
+                                string? error = await operation(index).ConfigureAwait(false);
+                                if (error == null) recorder.Success(TicksToMs(Stopwatch.GetTimestamp() - scheduled));
+                                else recorder.Failure(error);
                             }
                             finally
                             {

@@ -305,7 +305,11 @@ Work on `feature/v7.0`, not yet released. See `V7_PLAN.md`.
 - **Tests.** `V7Unit_Tcp` (selection, PROXY v2 bytes for IPv4 and IPv6, validation, enumeration, OpenAPI) and
   `V7Int_Tcp` on real sockets (1 GiB each way, half-close both ways, failover, least-connections spread, idle and
   lifetime limits, 1,000 concurrent connections, `MaxConnections`, `IpFilter`, delete drains, reload, a
-  long-idle subscriber).
+  long-idle subscriber), plus `RoundRobinSpread`.
+- **Round robin fix (found by the benchmark suite).** TCP endpoints chose origins on a copy of the endpoint whose
+  round-robin position started over for every connection, so `RoundRobin` (and ties under `LeastConnections`)
+  sent every new connection to the first available origin. `TcpProxyService` now chooses on the live endpoint, so
+  connections take turns.
 
 #### Enumeration compliance
 
@@ -357,8 +361,14 @@ limits); the new count fields are additions, and a client that reads only the li
   `failover` (an origin stopped and restarted mid-run), `compare`, and `gate`. The plan is in `BENCHMARKING.md`,
   the operator guide in `benchmarks/README.md`, baseline numbers in `benchmarks/RESULTS.md`, and the changes they
   point to in `IMPROVEMENTS.md`. `src/LoadGenerator` stays as a demo tool.
+- **TCP scenarios.** TCP listeners `resp`, `mcp-tcp`, `resp-pp2` (PROXY v2), and `tcp-none` (no endpoint) with
+  TCP stub origins that greet each connection with their origin and the PROXY v2 header they read. `routing`,
+  `load`, `connect`, and `failover` take `--protocol tcp` (route and PROXY v2 header checks, byte integrity from
+  1 B to 64 MiB with half-close, echo round trips, connection rate and memory per relayed connection, connect-time
+  and persistent-connection failover), with a `switchboard-pp2` arm for the PROXY v2 cost; the new `drain`
+  command checks that a drained origin's connections close at `DrainTimeoutMs` while new ones go elsewhere.
 - **CI gate.** `benchmarks/ci-gate.sh` and `ci-gate.bat` run the deterministic subset (routing and payload
-  integrity) against `benchmarks/baselines/` and fail on any failed probe. The `bench-gate` job in
+  integrity, HTTP and TCP) against `benchmarks/baselines/` and fail on any failed probe. The `bench-gate` job in
   `.github/workflows/tests.yaml` runs it on every push and pull request. Latency is compared only against a
   baseline from the same machine (`--latency-tolerance`), never in CI.
 - **Found by the benchmark suite, since changed.** Gateway listeners answered every request with

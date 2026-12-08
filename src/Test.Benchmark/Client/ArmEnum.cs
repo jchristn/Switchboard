@@ -14,6 +14,12 @@ namespace Test.Benchmark.Client
         /// Reference arm: client straight to the stub origin the route would reach, with no proxy. The difference
         /// between the arms is Switchboard's own cost.
         /// </summary>
-        Direct
+        Direct,
+
+        /// <summary>
+        /// TCP only: through Switchboard on the listener whose endpoint sends a PROXY protocol v2 header to the origin.
+        /// Next to <see cref="Switchboard"/>, it shows what the header costs.
+        /// </summary>
+        SwitchboardProxyV2
     }
 }
