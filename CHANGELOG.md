@@ -20,7 +20,10 @@ Each change is described in full, with the startup error or symptom and the fix,
   `Listeners.Http` entry refuses to start (`HttpListenersRequired`, naming the upgrade guide), and so does a
   management port that equals a listener port (`ManagementPortConflict`).
 - **Management paths are free on gateway ports.** `/_sb/v1.0/...`, `/openapi.json`, and `/swagger` on a gateway
-  listener are routed like any other path. `/_sb/health` and the new `/_sb/ready` still answer on every listener.
+  listener are routed like any other path. When no endpoint matches one of them, the answer is `404` with
+  `The management API is served on port 9000, not on this gateway port.` (naming `Management.Port`; unless
+  `Management.Enable` is false), so a v6 script still calling the gateway port learns where the API moved. Other
+  unmatched paths keep the `400`. `/_sb/health` and the new `/_sb/ready` still answer on every listener.
 - **Settings renamed.** `Webserver` is deprecated: it now sets the management listener's `Hostname`, `Port`, and
   `Ssl` (fields `Management` sets itself win) and logs a warning. `Listeners.ShutdownTimeoutMs` from early v7
   builds is read as `Shutdown.DrainTimeoutMs`, with a warning.
@@ -1072,6 +1075,21 @@ limits); the new count fields are additions, and a client that reads only the li
   identifier that names no origin is `404` (it was `400`). The same script could also put an origin back in
   rotation before it was up: after a fast restart, `IsHealthy` still described the old process until the next
   check. It now waits for a passing check made after the restart (`LastCheckUtc`).
+- `GET`, `PUT`, and `DELETE /origins/{guid}` took only a GUID (`400 Invalid GUID` for an identifier), while the
+  neighbouring health and drain routes also take the identifier (found by R4 user testing). They now take the
+  GUID or the identifier (URL-encoded); an identifier that names no origin is `404`. The management OpenAPI
+  document describes `{guid}` on these routes and on `/tcp-endpoints/{guid}` (which already took an identifier)
+  as a GUID or identifier.
+- Health of an origin expanded from DNS (`Connection.ExpandAddresses`) on `GET /origins/health` and
+  `GET /origins/{id}/health` reported the parent's own state, which no check updates after expansion: a single
+  passing check at creation time (`ConsecutiveSuccesses` 1, first and last check equal), and after a restart
+  `ConsecutiveSuccesses` 0 with no check times (found by R4 user testing). The parent now summarizes its
+  instances: `IsHealthy` while any instance still in DNS is healthy, the new `HealthyInstanceCount` next to
+  `InstanceCount`, the earliest `FirstCheckUtc` and the latest `LastCheckUtc` and transition times, uptime and
+  downtime summed, `History` merged from the instances (the most recent 200), and no `ConsecutiveSuccesses`,
+  `ConsecutiveFailures`, or `LastError` (now nullable in `OriginServerHealthStatus`, and omitted for such an
+  origin). The dashboard's health details for an expanded origin show healthy instances out of the total in place
+  of the consecutive counters, and say that the summary comes from the instances listed below.
 - The drain status of an instance expanded from DNS (`GET`/`POST /origins/{origin@address}/drain`) counted the
   connections of the follower instances paired with it by address in `TcpConnections` and `Idle`, but listed none
   of them in `Followers` (found by the D1 scale run, PepperX behind v7). `Followers` and `FollowerCount` now list

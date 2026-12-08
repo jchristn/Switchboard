@@ -1816,7 +1816,11 @@
     "instances": "インスタンス ({{count}})",
     "instancesTip": "オリジンのホスト名が解決されるアドレスごとに 1 つのインスタンスです (Connection.ExpandAddresses)。各インスタンスは独自のヘルスチェック、排除、ドレイン状態、接続を持ちます。DNS から消えたアドレスはドレインされ、その後削除されます。",
     "instancesEmpty": "まだアドレスが解決されていません。",
-    "instancesMore": "ほかに {{extra}} 件は表示されていません（サーバーが一覧に含めるのは最大 100 件です）。"
+    "instancesMore": "ほかに {{extra}} 件は表示されていません（サーバーが一覧に含めるのは最大 100 件です）。",
+    "healthyInstances": "正常なインスタンス",
+    "healthyInstancesValue": "{{total}} 件中 {{healthy}} 件",
+    "healthyInstancesTip": "ヘルスチェックに合格し、アドレスがまだ DNS にあるインスタンスの数（全インスタンス中）。DNS から外れたアドレスは、ドレイン中は合計に含まれます。",
+    "expandedSummary": "このオリジン自体はヘルスチェックを行いません。状態、稼働率、履歴、チェック時刻はインスタンスの集計です。各インスタンスは下の「インスタンス」を参照してください。"
   },
   "status": {
     "healthy": "正常",

@@ -1816,7 +1816,11 @@
     "instances": "Instans ({{count}})",
     "instancesTip": "Satu instans bagi setiap alamat yang diselesaikan oleh nama hos pelayan asal (Connection.ExpandAddresses). Setiap instans mempunyai semakan kesihatan, penyingkiran, keadaan penyaliran dan sambungan sendiri; alamat yang hilang daripada DNS disalirkan, kemudian dibuang.",
     "instancesEmpty": "Belum ada alamat yang diselesaikan.",
-    "instancesMore": "{{extra}} lagi tidak ditunjukkan (pelayan menyenaraikan paling banyak 100)."
+    "instancesMore": "{{extra}} lagi tidak ditunjukkan (pelayan menyenaraikan paling banyak 100).",
+    "healthyInstances": "Instans sihat",
+    "healthyInstancesValue": "{{healthy}} daripada {{total}}",
+    "healthyInstancesTip": "Instans yang lulus semakan kesihatan dan alamatnya masih dalam DNS, daripada semua instans. Alamat yang telah keluar dari DNS dikira dalam jumlah semasa ia disalirkan.",
+    "expandedSummary": "Origin ini tidak menjalankan semakan kesihatannya sendiri. Status, masa operasi, sejarah dan masa semakan meringkaskan instansnya; lihat setiap instans di bawah Instans."
   },
   "status": {
     "healthy": "Sihat",

@@ -144,6 +144,32 @@ describe('HealthDetailModal instances', () => {
     expect(screen.getByTestId('health-instances-more').textContent).toContain('30 more not shown');
   });
 
+  it('shows an expanded origin as a summary of its instances, with healthy instances in place of the check counters', () => {
+    const health = {
+      identifier: 'pool',
+      isHealthy: true,
+      history: [],
+      healthyInstanceCount: 1,
+      instanceCount: 2,
+      instances: [
+        { identifier: 'pool@10.0.0.1', isHealthy: true, draining: false },
+        { identifier: 'pool@10.0.0.2', isHealthy: false, draining: false },
+      ],
+    };
+    const { unmount } = render(<HealthDetailModal open onClose={() => {}} health={health} />);
+    expect(screen.getByTestId('health-healthy-instances').textContent).toContain('1 of 2');
+    expect(screen.getByTestId('health-healthy-instances').title).toMatch(/still in DNS/);
+    expect(screen.getByTestId('health-expanded-summary').textContent).toMatch(/summarize its instances/);
+    expect(screen.queryByText('Consecutive OK')).toBeNull();
+    expect(screen.queryByText('Consecutive Fail')).toBeNull();
+    unmount();
+
+    render(<HealthDetailModal open onClose={() => {}} health={{ identifier: 'plain', history: [], consecutiveSuccesses: 4, consecutiveFailures: 0 }} />);
+    expect(screen.getByText('Consecutive OK')).toBeTruthy();
+    expect(screen.queryByTestId('health-healthy-instances')).toBeNull();
+    expect(screen.queryByTestId('health-expanded-summary')).toBeNull();
+  });
+
   it('says so when no address has resolved yet, and shows nothing for an origin that is not expanded', () => {
     const { unmount } = render(<HealthDetailModal open onClose={() => {}} health={{ identifier: 'x', history: [], instances: [] }} />);
     expect(screen.getByText('No addresses resolved yet.')).toBeTruthy();

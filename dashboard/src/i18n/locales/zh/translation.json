@@ -1816,7 +1816,11 @@
     "instances": "实例 ({{count}})",
     "instancesTip": "源服务器主机名解析出的每个地址对应一个实例 (Connection.ExpandAddresses)。每个实例都有自己的健康检查、驱逐、排空状态和连接；从 DNS 中消失的地址会先排空，然后移除。",
     "instancesEmpty": "尚未解析到任何地址。",
-    "instancesMore": "另有 {{extra}} 个未显示（服务器最多列出 100 个）。"
+    "instancesMore": "另有 {{extra}} 个未显示（服务器最多列出 100 个）。",
+    "healthyInstances": "健康实例",
+    "healthyInstancesValue": "{{healthy}} / {{total}}",
+    "healthyInstancesTip": "健康检查通过且地址仍在 DNS 中的实例数（占全部实例）。已离开 DNS 的地址在排空期间仍计入总数。",
+    "expandedSummary": "此源站本身不运行健康检查。状态、正常运行率、历史和检查时间均为其实例的汇总；请在下方“实例”中查看每个实例。"
   },
   "status": {
     "healthy": "健康",

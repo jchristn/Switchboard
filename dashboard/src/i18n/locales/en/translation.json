@@ -1816,7 +1816,11 @@
     "instances": "Instances ({{count}})",
     "instancesTip": "One instance per address the origin's hostname resolves to (Connection.ExpandAddresses). Each has its own health checks, ejection, drain state, and connections; an address that leaves DNS drains, then disappears.",
     "instancesEmpty": "No addresses resolved yet.",
-    "instancesMore": "{{extra}} more not shown (the server lists at most 100)."
+    "instancesMore": "{{extra}} more not shown (the server lists at most 100).",
+    "healthyInstances": "Healthy instances",
+    "healthyInstancesValue": "{{healthy}} of {{total}}",
+    "healthyInstancesTip": "Instances whose health checks pass and whose address is still in DNS, out of all instances. An address that left DNS counts in the total while it drains.",
+    "expandedSummary": "This origin runs no health check of its own. Status, uptime, history, and check times summarize its instances; see each instance under Instances below."
   },
   "status": {
     "healthy": "Healthy",

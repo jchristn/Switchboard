@@ -764,7 +764,9 @@ PUT    /_sb/v1.0/origins/{guid}
 DELETE /_sb/v1.0/origins/{guid}
 ```
 
-`GET`/`PUT` return the [OriginServerConfig](#originserverconfig); `DELETE` returns `204 No Content`. `PUT`
+`{guid}` is the origin's GUID or its identifier (URL-encoded), as on the [drain](#drain-an-origin-server) and
+[health](#get-origin-server-health) routes; `404` when no origin matches. `GET`/`PUT` return the
+[OriginServerConfig](#originserverconfig); `DELETE` returns `204 No Content`. `PUT`
 returns `400` when the origin's policies, `Labels`, or `HealthFrom` are invalid, or when it changes `Type` to
 `Tcp` while an HTTP endpoint maps the origin (`HttpEndpointRequiresHttpOrigin`). Deleting an origin also deletes
 its endpoint mappings. `DELETE` returns `409 Conflict` (`OriginHasHealthFollowers`) while other origins name it
@@ -852,7 +854,11 @@ used for its configuration or by its identifier (URL-encoded), as on the [drain 
 An identifier that names no origin is `404`. For an origin with a `HealthFrom`, `HealthFrom` names the source and every health
 field is the source's, read live. For an origin with `Connection.ExpandAddresses`, `Instances` lists each
 instance (`origin@address`), at most 100 by identifier, and `InstanceCount` is the full count; the GUID of an
-instance's name returns that instance.
+instance's name returns that instance. Such an origin runs no check of its own, so its health fields summarize
+its instances: `IsHealthy` while any instance still in DNS is healthy, `HealthyInstanceCount` healthy instances
+out of `InstanceCount`, the earliest `FirstCheckUtc`, the latest `LastCheckUtc` and transition times, uptime and
+downtime summed over the instances, `History` merged from the instances' checks (the most recent 200), and no
+`ConsecutiveSuccesses`, `ConsecutiveFailures`, or `LastError` (read them on each instance).
 
 **Response:** [OriginServerHealthStatus](#originserverhealthstatus); `404` when no origin matches the GUID or
 identifier.
@@ -2247,21 +2253,22 @@ as input. All timestamps are UTC. Uptime and downtime include the current in-pro
 | `Address` | string | For an instance expanded from DNS, the address it connects to (null otherwise) |
 | `Instances` | array | For an origin with `Connection.ExpandAddresses`, an `OriginServerHealthStatus` per instance, ordered by identifier, at most 100 (empty until the host name resolves); null for any other origin |
 | `InstanceCount` | integer | For an origin with `Connection.ExpandAddresses`, the number of instances, including any left out of `Instances`; 0 for any other origin |
+| `HealthyInstanceCount` | integer | For an origin with `Connection.ExpandAddresses`, the number of instances that are healthy and still in DNS (an instance whose address left DNS counts in `InstanceCount` while it drains, never here); 0 for any other origin |
 | `LatencyEwmaMs` | number (double) | Exponentially weighted moving average of proxied response latency in milliseconds, the value `LatencyBased` load balancing compares; per origin (not shared with a `HealthFrom` source), this instance only. Null until a successful proxied response. For an expanded origin, the average over its instances that have one |
 | `EjectedUntilUtc` | datetime | When passive ejection of the origin (its state owner) ends; null when not ejected |
 | `IsHealthy` | boolean | Whether the origin is currently considered healthy. For an expanded origin: whether any instance still in DNS is |
-| `FirstCheckUtc` | datetime | First health check since startup (null if none yet) |
-| `LastCheckUtc` | datetime | Most recent health check (null if none yet) |
+| `FirstCheckUtc` | datetime | First health check since startup (null if none yet). For an expanded origin, the earliest over its instances |
+| `LastCheckUtc` | datetime | Most recent health check (null if none yet). For an expanded origin, the latest over its instances, as are the three transition times below |
 | `LastHealthyUtc` | datetime | Most recent transition to healthy (null if never healthy) |
 | `LastUnhealthyUtc` | datetime | Most recent transition to unhealthy (null if never unhealthy) |
 | `LastStateChangeUtc` | datetime | Most recent transition in either direction (null if none) |
-| `TotalUptimeMs` | integer (int64) | Cumulative healthy time in milliseconds |
-| `TotalDowntimeMs` | integer (int64) | Cumulative unhealthy time in milliseconds |
+| `TotalUptimeMs` | integer (int64) | Cumulative healthy time in milliseconds (for an expanded origin, the sum over its instances) |
+| `TotalDowntimeMs` | integer (int64) | Cumulative unhealthy time in milliseconds (for an expanded origin, the sum over its instances) |
 | `UptimePercentage` | number (double) | Uptime percentage (0–100) |
-| `ConsecutiveSuccesses` | integer | Consecutive successful checks |
-| `ConsecutiveFailures` | integer | Consecutive failed checks |
-| `LastError` | string | Error from the most recent failed check (null when the last check succeeded) |
-| `History` | array | Rolling 24-hour window of [HealthCheckRecord](#healthcheckrecord) entries, at most 200 (oldest dropped first) |
+| `ConsecutiveSuccesses` | integer | Consecutive successful checks. Omitted for an expanded origin, which runs no check of its own |
+| `ConsecutiveFailures` | integer | Consecutive failed checks. Omitted for an expanded origin |
+| `LastError` | string | Error from the most recent failed check (null when the last check succeeded, and for an expanded origin) |
+| `History` | array | Rolling 24-hour window of [HealthCheckRecord](#healthcheckrecord) entries, at most 200 (oldest dropped first). For an expanded origin, its instances' checks merged in time order, the most recent 200 |
 | `TcpConnections` | integer (int64) | Open TCP connections relayed to the origin on this instance (for an expanded origin, the sum over its instances) |
 
 ---

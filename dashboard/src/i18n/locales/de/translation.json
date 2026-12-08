@@ -1816,7 +1816,11 @@
     "instances": "Instanzen ({{count}})",
     "instancesTip": "Eine Instanz pro Adresse, in die der Hostname des Ursprungsservers aufgelöst wird (Connection.ExpandAddresses). Jede hat eigene Integritätsprüfungen, Auswurf, Drain-Status und Verbindungen; eine Adresse, die aus dem DNS verschwindet, wird geleert und dann entfernt.",
     "instancesEmpty": "Noch keine Adressen aufgelöst.",
-    "instancesMore": "{{extra}} weitere nicht angezeigt (der Server listet höchstens 100)."
+    "instancesMore": "{{extra}} weitere nicht angezeigt (der Server listet höchstens 100).",
+    "healthyInstances": "Gesunde Instanzen",
+    "healthyInstancesValue": "{{healthy}} von {{total}}",
+    "healthyInstancesTip": "Instanzen, deren Health Checks bestehen und deren Adresse noch im DNS steht, von allen Instanzen. Eine Adresse, die das DNS verlassen hat, zählt zur Gesamtzahl, solange sie entleert wird.",
+    "expandedSummary": "Dieser Origin führt keinen eigenen Health Check aus. Status, Verfügbarkeit, Verlauf und Prüfzeiten fassen seine Instanzen zusammen; jede Instanz steht unten unter Instanzen."
   },
   "status": {
     "healthy": "Fehlerfrei",
