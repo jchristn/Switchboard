@@ -762,6 +762,86 @@ namespace Switchboard.Core.Database
         }
 
         /// <inheritdoc />
+        public virtual async Task<List<ListenerRenameResult>> RenameListenerReferencesAsync(IReadOnlyList<ListenerRename> renames, Action? beforeCommit = null, CancellationToken token = default)
+        {
+            ThrowIfDisposed();
+            ThrowIfNotConnected();
+            ArgumentNullException.ThrowIfNull(renames);
+
+            List<ListenerRenameResult> results = new List<ListenerRenameResult>();
+            object modified = ToDateTimeParameter(NormalizeUtc(DateTime.UtcNow));
+
+            await RunInTransactionAsync(async cmd =>
+            {
+                foreach (ListenerRename rename in renames)
+                {
+                    if (rename == null || String.IsNullOrEmpty(rename.From) || String.IsNullOrEmpty(rename.To)) continue;
+                    ListenerRenameResult result = new ListenerRenameResult { From = rename.From, To = rename.To };
+
+                    // HTTP endpoints: the list is JSON, so candidates are found with LIKE and checked exactly here.
+                    List<KeyValuePair<string, object>> parameters = new List<KeyValuePair<string, object>>();
+                    string pattern = AddParameter(parameters, "%\"" + EscapeLikeLiteral(rename.From.ToLowerInvariant()) + "\"%");
+                    cmd.CommandText = "SELECT identifier, listeners FROM api_endpoints WHERE listeners IS NOT NULL AND LOWER(listeners) LIKE " + pattern + " ESCAPE '!'";
+                    cmd.Parameters.Clear();
+                    ApplyParameters(cmd, parameters);
+                    List<KeyValuePair<string, List<string>>> changed = new List<KeyValuePair<string, List<string>>>();
+                    using (DbDataReader reader = await cmd.ExecuteReaderAsync(token).ConfigureAwait(false))
+                    {
+                        while (await reader.ReadAsync(token).ConfigureAwait(false))
+                        {
+                            string identifier = reader.GetString(0);
+                            List<string>? listeners = Policies.PolicyCloner.Deserialize<List<string>>(reader.IsDBNull(1) ? null : reader.GetString(1));
+                            List<string>? renamed = RenameInList(listeners, rename.From, rename.To);
+                            if (renamed != null) changed.Add(new KeyValuePair<string, List<string>>(identifier, renamed));
+                        }
+                    }
+
+                    changed.Sort((a, b) => String.CompareOrdinal(a.Key, b.Key));
+                    foreach (KeyValuePair<string, List<string>> row in changed)
+                    {
+                        parameters = new List<KeyValuePair<string, object>>();
+                        cmd.CommandText = "UPDATE api_endpoints SET listeners = " + AddParameter(parameters, Policies.PolicyCloner.Serialize(row.Value) ?? "[]")
+                            + ", modified_utc = " + AddParameter(parameters, modified)
+                            + " WHERE identifier = " + AddParameter(parameters, row.Key);
+                        cmd.Parameters.Clear();
+                        ApplyParameters(cmd, parameters);
+                        await cmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+                        result.Endpoints.Add(row.Key);
+                    }
+
+                    // TCP endpoints: one listener each.
+                    parameters = new List<KeyValuePair<string, object>>();
+                    string from = AddParameter(parameters, rename.From.ToLowerInvariant());
+                    cmd.CommandText = "SELECT identifier FROM tcp_endpoints WHERE LOWER(listener_id) = " + from;
+                    cmd.Parameters.Clear();
+                    ApplyParameters(cmd, parameters);
+                    using (DbDataReader reader = await cmd.ExecuteReaderAsync(token).ConfigureAwait(false))
+                    {
+                        while (await reader.ReadAsync(token).ConfigureAwait(false))
+                            result.TcpEndpoints.Add(reader.GetString(0));
+                    }
+                    result.TcpEndpoints.Sort(StringComparer.Ordinal);
+
+                    if (result.TcpEndpoints.Count > 0)
+                    {
+                        cmd.CommandText = "UPDATE tcp_endpoints SET listener_id = " + AddParameter(parameters, rename.To)
+                            + ", modified_utc = " + AddParameter(parameters, modified)
+                            + " WHERE LOWER(listener_id) = " + from;
+                        cmd.Parameters.Clear();
+                        ApplyParameters(cmd, parameters);
+                        await cmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+                    }
+
+                    results.Add(result);
+                }
+
+                beforeCommit?.Invoke();
+            }, token).ConfigureAwait(false);
+
+            return results;
+        }
+
+        /// <inheritdoc />
         public virtual async Task WriteAnalyticsAsync(string instanceId, string? version, int flushIntervalSeconds, DateTime flushUtc, IReadOnlyList<Analytics.AnalyticsStoredBucket> buckets, CancellationToken token = default)
         {
             ThrowIfDisposed();
@@ -1389,6 +1469,33 @@ namespace Switchboard.Core.Database
         {
             return column + " >= " + AddParameter(parameters, ToDateTimeParameter(NormalizeUtc(startUtc)))
                 + " AND " + column + " < " + AddParameter(parameters, ToDateTimeParameter(NormalizeUtc(endUtc)));
+        }
+
+        // The list with the first entry naming from (or to) replaced by to and later ones dropped, so to appears once;
+        // null when the list does not name from.
+        private static List<string>? RenameInList(List<string>? listeners, string from, string to)
+        {
+            if (listeners == null) return null;
+            bool names = false;
+            foreach (string id in listeners)
+            {
+                if (String.Equals(id, from, StringComparison.OrdinalIgnoreCase)) names = true;
+            }
+            if (!names) return null;
+
+            List<string> result = new List<string>();
+            bool placed = false;
+            foreach (string id in listeners)
+            {
+                if (String.Equals(id, from, StringComparison.OrdinalIgnoreCase) || String.Equals(id, to, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!placed) result.Add(to);
+                    placed = true;
+                    continue;
+                }
+                result.Add(id);
+            }
+            return result;
         }
 
         private static string AddParameter(List<KeyValuePair<string, object>> parameters, object value)

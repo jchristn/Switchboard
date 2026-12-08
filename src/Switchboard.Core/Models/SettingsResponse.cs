@@ -32,6 +32,15 @@ namespace Switchboard.Core.Models
         [JsonPropertyOrder(1001)]
         public string[] RuntimeEditableSettings { get; set; } = Array.Empty<string>();
 
+        /// <summary>
+        /// The listener renames a <c>PUT /settings</c> applied (its <c>ListenerRenames</c>), each with the endpoints and
+        /// TCP endpoints whose stored reference was updated. Null (and omitted) otherwise.
+        /// </summary>
+        [JsonPropertyName("listenerRenames")]
+        [JsonPropertyOrder(1002)]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public System.Collections.Generic.List<ListenerRenameResult> ListenerRenames { get; set; } = null;
+
         #endregion
     }
 }

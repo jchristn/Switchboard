@@ -25,7 +25,14 @@ import ResponseCachePanel from '../policies/ResponseCachePanel';
 import AcmePanel from '../policies/AcmePanel';
 import InstancePanel from './InstancePanel';
 import ListenersEditor from './ListenersEditor';
-import { validateListeners, issuesFromError, issuesByField, issueSummaries } from '../../utils/listeners';
+import {
+  validateListeners,
+  issuesFromError,
+  issuesByField,
+  issueSummaries,
+  listenerIds,
+  listenerRenames,
+} from '../../utils/listeners';
 import { STORAGE_SETTING_PATHS, settingAnchor, storageEffect } from '../../utils/storage';
 import { useScrollToHash } from '../../hooks/useScrollToHash';
 import { useFormatters } from '../../hooks/useFormatters';
@@ -372,6 +379,10 @@ function SettingsView() {
 
   const [validationErrors, setValidationErrors] = useState([]);
   const [listenerIssues, setListenerIssues] = useState([]);
+  // Each listener's ID as loaded, so a changed ID is sent as a rename (ListenerRenames).
+  const [loadedListenerIds, setLoadedListenerIds] = useState({ http: [], tcp: [] });
+  // A save with renames waits here for confirmation: [{ from, to, endpoints, tcpEndpoints }].
+  const [renamePlan, setRenamePlan] = useState(null);
   const [serverError, setServerError] = useState(null);
   const [jsonOpen, setJsonOpen] = useState(false);
 
@@ -417,6 +428,7 @@ function SettingsView() {
       setOriginal(structuredClone(data));
       setRestartSet(set);
       setListenerIssues([]);
+      setLoadedListenerIds(listenerIds(data?.listeners));
     } catch (err) {
       setError(err.message || t('settings.loadError'));
     } finally {
@@ -455,30 +467,92 @@ function SettingsView() {
   // ---- save ----
   const handleSave = async () => {
     if (!isAdmin || !draft) return;
-    // Count changed fields that require a restart to take effect.
-    const changedRestart = ALL_FIELDS.filter(
-      (f) => !valuesEqual(getPath(draft, f.path), getPath(original, f.path)) && fieldNeedsRestart(f)
-    ).length;
 
     // Listener problems are shown at their fields and listed with the rest; the server checks the same rules again.
-    const listenerProblems = validateListeners(draft.listeners, draft.management, original?.listeners);
+    const listenerProblems = validateListeners(
+      draft.listeners,
+      draft.management,
+      original?.listeners,
+      loadedListenerIds
+    );
     const problems = [...validateGlobalPolicies(draft, t), ...issueSummaries(listenerProblems, t)];
     setListenerIssues(listenerProblems);
     setValidationErrors(problems);
     setServerError(null);
     if (problems.length > 0) return;
 
+    // A renamed listener: the endpoints that name it are renamed with it. Their counts are shown before saving, and
+    // settings-file endpoints (which the API cannot change) stop the save here, as the server would (409).
+    const renames = listenerRenames(draft.listeners, loadedListenerIds);
+    if (renames.length === 0) {
+      await save([]);
+      return;
+    }
+    setSaving(true);
+    try {
+      const plan = [];
+      const blocked = [];
+      for (const rename of renames) {
+        const refs = await apiClient.getListenerReferences(rename.from);
+        const fileRefs = [...(refs?.settingsFileEndpoints || []), ...(refs?.settingsFileTcpEndpoints || [])];
+        if (fileRefs.length > 0) {
+          blocked.push(
+            t('settings.listenerEditor.renameBlocked', { from: rename.from, endpoints: fileRefs.join(', ') })
+          );
+        }
+        plan.push({
+          ...rename,
+          endpoints: (refs?.endpoints || []).length,
+          tcpEndpoints: (refs?.tcpEndpoints || []).length,
+        });
+      }
+      if (!mounted.current) return;
+      if (blocked.length > 0) {
+        setValidationErrors(blocked);
+        return;
+      }
+      setRenamePlan(plan);
+    } catch (err) {
+      if (mounted.current) setServerError(err.message || t('settings.saveError'));
+    } finally {
+      if (mounted.current) setSaving(false);
+    }
+  };
+
+  const confirmRenames = async () => {
+    const plan = renamePlan || [];
+    setRenamePlan(null);
+    await save(plan.map(({ from, to }) => ({ from, to })));
+  };
+
+  const save = async (renames) => {
+    // Count changed fields that require a restart to take effect.
+    const changedRestart = ALL_FIELDS.filter(
+      (f) => !valuesEqual(getPath(draft, f.path), getPath(original, f.path)) && fieldNeedsRestart(f)
+    ).length;
+
     const payload = buildSettingsPayload(draft, META_KEYS);
+    if (renames.length > 0) payload.listenerRenames = renames;
 
     setSaving(true);
     try {
-      await apiClient.updateSettings(payload);
+      const result = await apiClient.updateSettings(payload);
       if (changedRestart > 0) {
         showSuccess(t('settings.savedRestart', { count: changedRestart }));
         setRestartPending(true);
       } else {
         showSuccess(t('settings.savedLive'));
       }
+      (Array.isArray(result?.listenerRenames) ? result.listenerRenames : []).forEach((r) =>
+        showSuccess(
+          t('settings.listenerEditor.renamedSaved', {
+            from: r.from,
+            to: r.to,
+            endpoints: r.endpointsUpdated ?? 0,
+            tcpEndpoints: r.tcpEndpointsUpdated ?? 0,
+          })
+        )
+      );
       await load();
     } catch (err) {
       // A rejected listener change lists each problem with its field, so it is shown in the form like a local one.
@@ -649,9 +723,13 @@ function SettingsView() {
           <ListenersEditor
             value={draft.listeners}
             original={original?.listeners}
+            originalIds={loadedListenerIds}
             readOnly={!isAdmin}
             errors={listenerErrorsByField}
-            onChange={(v) => updateField('listeners', v)}
+            onChange={(v, ids) => {
+              updateField('listeners', v);
+              if (ids) setLoadedListenerIds(ids);
+            }}
           />
         </SettingsSection>
 
@@ -753,6 +831,33 @@ function SettingsView() {
       {jsonOpen && (
         <JsonViewerModal open onClose={() => setJsonOpen(false)} data={draft} title={t('settings.title')} />
       )}
+
+      <ConfirmModal
+        open={!!renamePlan}
+        onCancel={() => setRenamePlan(null)}
+        onConfirm={confirmRenames}
+        title={t('settings.listenerEditor.renameConfirmTitle')}
+        message={
+          <>
+            <ul className="settings-rename-list">
+              {(renamePlan || []).map((r) => (
+                <li key={`${r.from}-${r.to}`}>
+                  {t('settings.listenerEditor.renameConfirmItem', {
+                    from: r.from,
+                    to: r.to,
+                    endpoints: r.endpoints,
+                    tcpEndpoints: r.tcpEndpoints,
+                  })}
+                </li>
+              ))}
+            </ul>
+            <p>{t('settings.listenerEditor.renameConfirmBody')}</p>
+          </>
+        }
+        variant="warning"
+        confirmLabel={t('settings.listenerEditor.renameConfirm')}
+        confirmTip={t('settings.listenerEditor.renameConfirmTip')}
+      />
 
       <ConfirmModal
         open={confirmRestart}

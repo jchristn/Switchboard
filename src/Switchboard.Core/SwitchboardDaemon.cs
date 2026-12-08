@@ -82,6 +82,16 @@
         }
 
         /// <summary>
+        /// New identifiers of running listeners renamed since startup through <c>PUT /settings</c>. The gateway and the TCP
+        /// proxy let a renamed listener answer to its new identifier until a restart binds it under that identifier.
+        /// Never null.
+        /// </summary>
+        public ListenerAliasMap ListenerAliases
+        {
+            get => _ListenerAliases;
+        }
+
+        /// <summary>
         /// The TCP proxy (v7): relays connections accepted on the TCP listeners. Never null after construction.
         /// </summary>
         public Switchboard.Core.Tcp.TcpProxyService TcpProxy
@@ -273,6 +283,7 @@
         private ConfigurationReloadService _ConfigurationReloadService = null;
         private OriginAddressExpansionService _OriginExpansion = null;
         private Switchboard.Core.Tcp.TcpProxyService _TcpProxy = null;
+        private readonly ListenerAliasMap _ListenerAliases = new ListenerAliasMap();
         private TcpSessionCaptureService _TcpSessionService = null;
         private List<Switchboard.Core.Tcp.TcpListenerHost> _TcpListeners = new List<Switchboard.Core.Tcp.TcpListenerHost>();
 
@@ -771,6 +782,7 @@
                 _Serializer);
             _GatewayService.Analytics = _AnalyticsRecorder;
             _GatewayService.AnalyticsInstanceId = _AnalyticsFlush.InstanceId;
+            _GatewayService.ListenerAliases = _ListenerAliases;
 
             // Origins expanded from DNS (Connection.ExpandAddresses): one instance per address, refreshed in the background.
             _OriginExpansion = new OriginAddressExpansionService(_Settings, _Logging);
@@ -842,6 +854,7 @@
                     _ManagementService.CredentialsChanged = () => _GatewayService?.ClearCredentialCache();
                     _ManagementService.Readiness = _Readiness;
                     _ManagementService.ListenerSource = DescribeListeners;
+                    _ManagementService.ListenerAliases = _ListenerAliases;
                     _ManagementService.IsSettingsFileEndpoint = _ConfigurationReloadService.IsSettingsFileEndpoint;
                     _ManagementService.IsSettingsFileOrigin = _ConfigurationReloadService.IsSettingsFileOrigin;
                     _ManagementService.IsSettingsFileTcpEndpoint = _ConfigurationReloadService.IsSettingsFileTcpEndpoint;
@@ -903,6 +916,7 @@
                 }
                 _TcpProxy = new Switchboard.Core.Tcp.TcpProxyService(_Settings, _Logging, _TcpSessionService);
                 _TcpProxy.Analytics = _AnalyticsRecorder;
+                _TcpProxy.ListenerAliases = _ListenerAliases;
                 foreach (TcpListenerSettings tcpSettings in _Settings.Listeners.Tcp.Where(t => t != null))
                 {
                     Switchboard.Core.Tcp.TcpListenerHost tcpListener = new Switchboard.Core.Tcp.TcpListenerHost(tcpSettings, _TcpProxy, _Logging);

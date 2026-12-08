@@ -177,6 +177,12 @@ Gateway traffic and the management API are served by separate sockets. `README.m
 - Listeners are read at startup; a change needs a restart. `PUT /settings` accepts listener changes (saved for the
   next start; `Ssl.PfxCertificatePassword` is masked in `GET /settings` and kept by listener `Id`). The listener
   API (`ManagementService.Listeners.cs`, `/listeners`) describes what is bound now.
+- Renames (L4.4c): `PUT /settings` `ListenerRenames` changes stored endpoint and TCP endpoint references in one
+  transaction (`IDatabaseDriver.RenameListenerReferencesAsync`), then records the rename in the daemon's
+  `ListenerAliasMap` (`SwitchboardDaemon.ListenerAliases`, shared with `GatewayService` and `TcpProxyService`): the
+  running listener answers to its new Id too (`RequestFacts.ListenerAlias` in `RouteMatcher`, alias lookup in
+  `TcpProxyService.FindEndpoint` and its drain sweep) until a restart binds it under the new Id. `ListenerId` in
+  facts, history, telemetry, and analytics stays the running Id.
 
 ### Policies (`Switchboard.Core/Policies`, namespace `Switchboard.Core.Policies`)
 

@@ -97,6 +97,18 @@ namespace Switchboard.Core.Tcp
         /// </summary>
         public Switchboard.Core.Analytics.AnalyticsRecorder? Analytics { get; set; } = null;
 
+        /// <summary>
+        /// New identifiers of running listeners renamed since startup (shared with the gateway and the management API). A
+        /// listener's TCP endpoint is the one whose <c>Listener</c> names its running identifier or the one it was renamed
+        /// to; connections, sessions, telemetry, and analytics keep the running identifier. Default is an empty map; null
+        /// is ignored.
+        /// </summary>
+        public ListenerAliasMap ListenerAliases
+        {
+            get => _ListenerAliases;
+            set => _ListenerAliases = value ?? _ListenerAliases;
+        }
+
         #endregion
 
         #region Private-Members
@@ -113,6 +125,7 @@ namespace Switchboard.Core.Tcp
         private long _LogsSampledOut = 0;
         private long _LogsDisabled = 0;
         private int _Disposed = 0;
+        private ListenerAliasMap _ListenerAliases = new ListenerAliasMap();
 
         #endregion
 
@@ -140,7 +153,8 @@ namespace Switchboard.Core.Tcp
         #region Public-Methods
 
         /// <summary>
-        /// The TCP endpoint that serves a listener now, or null. Thread-safe.
+        /// The TCP endpoint that serves a listener now, or null: the one whose <c>Listener</c> names the listener's running
+        /// identifier, else the one that names the identifier it was renamed to (<see cref="ListenerAliases"/>). Thread-safe.
         /// </summary>
         /// <param name="listenerId">Listener identifier; null returns null.</param>
         /// <returns>The endpoint, or null.</returns>
@@ -149,7 +163,11 @@ namespace Switchboard.Core.Tcp
             if (String.IsNullOrEmpty(listenerId)) return null;
             List<TcpEndpoint>? endpoints = _Settings.TcpEndpoints;
             if (endpoints == null) return null;
-            return endpoints.FirstOrDefault(e => e != null && String.Equals(e.Listener, listenerId, StringComparison.OrdinalIgnoreCase));
+            TcpEndpoint? found = endpoints.FirstOrDefault(e => e != null && String.Equals(e.Listener, listenerId, StringComparison.OrdinalIgnoreCase));
+            if (found != null) return found;
+            string? alias = _ListenerAliases.AliasFor(listenerId);
+            if (alias == null) return null;
+            return endpoints.FirstOrDefault(e => e != null && String.Equals(e.Listener, alias, StringComparison.OrdinalIgnoreCase));
         }
 
         /// <summary>
@@ -476,9 +494,12 @@ namespace Switchboard.Core.Tcp
         {
             List<TcpListenerSettings>? listeners = _Settings.Listeners?.Tcp;
             if (listeners == null) return null;
+            string? alias = _ListenerAliases.AliasFor(listenerId);
             foreach (TcpListenerSettings l in listeners)
             {
-                if (l != null && String.Equals(l.Id, listenerId, StringComparison.OrdinalIgnoreCase)) return l;
+                if (l == null) continue;
+                if (String.Equals(l.Id, listenerId, StringComparison.OrdinalIgnoreCase)) return l;
+                if (alias != null && String.Equals(l.Id, alias, StringComparison.OrdinalIgnoreCase)) return l;
             }
             return null;
         }
@@ -1090,7 +1111,7 @@ namespace Switchboard.Core.Tcp
                     {
                         StartDrain(c, now.AddMilliseconds(snapshot.DrainTimeoutMs), TcpCloseReasonEnum.Drained, "its endpoint was deleted");
                     }
-                    else if (!String.Equals(current.Listener, c.ListenerId, StringComparison.OrdinalIgnoreCase))
+                    else if (!_ListenerAliases.Answers(c.ListenerId, current.Listener))
                     {
                         StartDrain(c, now.AddMilliseconds(current.DrainTimeoutMs), TcpCloseReasonEnum.Drained, "its endpoint moved to another listener");
                     }

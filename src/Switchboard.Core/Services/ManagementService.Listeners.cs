@@ -11,6 +11,7 @@ namespace Switchboard.Core.Services
     using WatsonWebserver.Core;
     using Switchboard.Core.Database;
     using Switchboard.Core.Models;
+    using Switchboard.Core.Policies;
     using Switchboard.Core.Settings;
 
     /// <summary>
@@ -29,10 +30,27 @@ namespace Switchboard.Core.Services
         public Func<List<ListenerInfo>>? ListenerSource { get; set; } = null;
 
         /// <summary>
+        /// New identifiers of running listeners renamed since startup, shared with the gateway and the TCP proxy. A rename
+        /// saved through <c>PUT /settings</c> is recorded here once it commits, so the running listener keeps serving the
+        /// endpoints that now name its new identifier until a restart. Default is an empty map; null is ignored.
+        /// </summary>
+        public ListenerAliasMap ListenerAliases
+        {
+            get => _ListenerAliases;
+            set => _ListenerAliases = value ?? _ListenerAliases;
+        }
+
+        /// <summary>
         /// The instance's readiness, read by <c>GET /instance</c> and changed by <c>POST /instance/drain</c> and
         /// <c>POST /instance/undrain</c>. Set by the daemon. When null, those routes answer 409.
         /// </summary>
         public InstanceReadiness? Readiness { get; set; } = null;
+
+        #endregion
+
+        #region Private-Members-ListenerRoutes
+
+        private ListenerAliasMap _ListenerAliases = new ListenerAliasMap();
 
         #endregion
 
@@ -43,6 +61,7 @@ namespace Switchboard.Core.Services
             webserver.Routes.PreAuthentication.Static.Add(HttpMethod.GET, basePath + "/listeners", GetListenersAsync);
             webserver.Routes.PreAuthentication.Static.Add(HttpMethod.POST, basePath + "/listeners/enumerate", GetListenersAsync);
             webserver.Routes.PreAuthentication.Parameter.Add(HttpMethod.GET, basePath + "/listeners/{id}", GetListenerAsync);
+            webserver.Routes.PreAuthentication.Parameter.Add(HttpMethod.GET, basePath + "/listeners/{id}/references", GetListenerReferencesAsync);
 
             webserver.Routes.PreAuthentication.Static.Add(HttpMethod.GET, basePath + "/instance", GetInstanceAsync);
             webserver.Routes.PreAuthentication.Static.Add(HttpMethod.POST, basePath + "/instance/drain", DrainInstanceAsync);
@@ -114,6 +133,121 @@ namespace Switchboard.Core.Services
                 await SendOk(ctx, listener).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
+        }
+
+        // What a rename of the listener would change (and what would block it), for a client to show before saving.
+        private async Task GetListenerReferencesAsync(HttpContextBase ctx)
+        {
+            try
+            {
+                if (!AuthenticateRequest(ctx)) { await SendUnauthorized(ctx).ConfigureAwait(false); return; }
+
+                string? id = ctx.Request.Url.Parameters["id"];
+                List<HttpListenerSettings> http = _SwitchboardSettings?.Listeners?.Http ?? new List<HttpListenerSettings>();
+                List<TcpListenerSettings> tcp = _SwitchboardSettings?.Listeners?.Tcp ?? new List<TcpListenerSettings>();
+                string? listenerId = http.Where(l => l != null).Select(l => l.Id)
+                    .Concat(tcp.Where(l => l != null).Select(l => l.Id))
+                    .FirstOrDefault(l => String.Equals(l, id, StringComparison.OrdinalIgnoreCase));
+                if (listenerId == null) { await SendNotFound(ctx, "Listener not found").ConfigureAwait(false); return; }
+
+                ListenerReferences references = await FindListenerReferencesAsync(listenerId, ctx.Token).ConfigureAwait(false);
+                await SendOk(ctx, references).ConfigureAwait(false);
+            }
+            catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
+        }
+
+        // The endpoints and TCP endpoints that name a listener (compared without regard to case): stored ones, split by
+        // whether they come from the settings file, plus settings-file ones only in the running configuration.
+        private async Task<ListenerReferences> FindListenerReferencesAsync(string listenerId, CancellationToken token)
+        {
+            ListenerReferences references = new ListenerReferences { ListenerId = listenerId };
+            HashSet<string> fileEndpoints = new HashSet<string>(StringComparer.Ordinal);
+            HashSet<string> fileTcpEndpoints = new HashSet<string>(StringComparer.Ordinal);
+
+            List<ApiEndpointConfig> endpoints = await LoadAllAsync<EnumerationQuery, ApiEndpointConfig>(_Client.ApiEndpoints.EnumerateAsync, token).ConfigureAwait(false);
+            foreach (ApiEndpointConfig endpoint in endpoints)
+            {
+                if (String.IsNullOrEmpty(endpoint.Identifier) || !NamesListener(endpoint.Listeners, listenerId)) continue;
+                if (IsFromSettingsFile(IsSettingsFileEndpoint, endpoint.Identifier)) fileEndpoints.Add(endpoint.Identifier);
+                else references.Endpoints.Add(endpoint.Identifier);
+            }
+
+            List<TcpEndpointConfig> tcpEndpoints = await LoadAllAsync<EnumerationQuery, TcpEndpointConfig>(_Client.TcpEndpoints.EnumerateAsync, token).ConfigureAwait(false);
+            foreach (TcpEndpointConfig endpoint in tcpEndpoints)
+            {
+                if (String.IsNullOrEmpty(endpoint.Identifier) || !String.Equals(endpoint.Listener, listenerId, StringComparison.OrdinalIgnoreCase)) continue;
+                if (IsFromSettingsFile(IsSettingsFileTcpEndpoint, endpoint.Identifier)) fileTcpEndpoints.Add(endpoint.Identifier);
+                else references.TcpEndpoints.Add(endpoint.Identifier);
+            }
+
+            if (_SwitchboardSettings != null)
+            {
+                foreach (ApiEndpoint endpoint in (_SwitchboardSettings.Endpoints ?? new List<ApiEndpoint>()).ToList())
+                {
+                    if (endpoint == null || !IsFromSettingsFile(IsSettingsFileEndpoint, endpoint.Identifier)) continue;
+                    if (NamesListener(endpoint.Listeners, listenerId)) fileEndpoints.Add(endpoint.Identifier);
+                }
+                foreach (TcpEndpoint endpoint in (_SwitchboardSettings.TcpEndpoints ?? new List<TcpEndpoint>()).ToList())
+                {
+                    if (endpoint == null || !IsFromSettingsFile(IsSettingsFileTcpEndpoint, endpoint.Identifier)) continue;
+                    if (String.Equals(endpoint.Listener, listenerId, StringComparison.OrdinalIgnoreCase)) fileTcpEndpoints.Add(endpoint.Identifier);
+                }
+            }
+
+            references.Endpoints.Sort(StringComparer.Ordinal);
+            references.TcpEndpoints.Sort(StringComparer.Ordinal);
+            references.SettingsFileEndpoints = fileEndpoints.OrderBy(i => i, StringComparer.Ordinal).ToList();
+            references.SettingsFileTcpEndpoints = fileTcpEndpoints.OrderBy(i => i, StringComparer.Ordinal).ToList();
+            return references;
+        }
+
+        // Renames that cannot be applied through the API (409): a settings-file endpoint or TCP endpoint names the
+        // listener (its file definition wins at runtime, so the rename would silently not reach it), or the listener and
+        // the new identifier both have a stored TCP endpoint (a TCP listener has at most one).
+        private async Task<List<ListenerValidationIssue>> FindListenerRenameConflictsAsync(IReadOnlyList<ListenerRename> renames, CancellationToken token)
+        {
+            List<ListenerValidationIssue> conflicts = new List<ListenerValidationIssue>();
+            foreach (ListenerRename rename in renames)
+            {
+                ListenerReferences references = await FindListenerReferencesAsync(rename.From, token).ConfigureAwait(false);
+                if (references.SettingsFileEndpoints.Count > 0 || references.SettingsFileTcpEndpoints.Count > 0)
+                {
+                    List<string> named = new List<string>();
+                    if (references.SettingsFileEndpoints.Count > 0)
+                        named.Add("endpoint(s) " + OriginValidator.NameSome(references.SettingsFileEndpoints));
+                    if (references.SettingsFileTcpEndpoints.Count > 0)
+                        named.Add("TCP endpoint(s) " + OriginValidator.NameSome(references.SettingsFileTcpEndpoints));
+                    conflicts.Add(new ListenerValidationIssue(
+                        ListenerValidator.CodeRenameSettingsFileReference,
+                        "Listener '" + rename.From + "' cannot be renamed to '" + rename.To + "' through the API: settings-file "
+                            + String.Join(" and ", named) + " name it and cannot be changed through the API. Rename it in the settings file instead.",
+                        rename.From,
+                        null));
+                    continue;
+                }
+
+                if (references.TcpEndpoints.Count > 0 && !String.Equals(rename.From, rename.To, StringComparison.OrdinalIgnoreCase))
+                {
+                    ListenerReferences target = await FindListenerReferencesAsync(rename.To, token).ConfigureAwait(false);
+                    List<string> holders = target.TcpEndpoints.Concat(target.SettingsFileTcpEndpoints).Distinct(StringComparer.Ordinal).ToList();
+                    if (holders.Count > 0)
+                    {
+                        conflicts.Add(new ListenerValidationIssue(
+                            ListenerValidator.CodeRenameTcpEndpointConflict,
+                            "Listener '" + rename.From + "' cannot be renamed to '" + rename.To + "': TCP endpoint(s) "
+                                + OriginValidator.NameSome(references.TcpEndpoints) + " name '" + rename.From + "' and TCP endpoint(s) "
+                                + OriginValidator.NameSome(holders) + " already name '" + rename.To + "'; a TCP listener has at most one TCP endpoint.",
+                            rename.From,
+                            null));
+                    }
+                }
+            }
+            return conflicts;
+        }
+
+        private static bool NamesListener(List<string>? listeners, string listenerId)
+        {
+            return listeners != null && listeners.Any(l => String.Equals(l, listenerId, StringComparison.OrdinalIgnoreCase));
         }
 
         private List<ListenerInfo> DescribeListeners()

@@ -414,6 +414,22 @@ namespace Switchboard.Core.Database
         Task ReplaceTcpEndpointListsAsync(string endpointIdentifier, IReadOnlyList<string>? origins, IReadOnlyList<string>? cidrs, CancellationToken token = default);
 
         /// <summary>
+        /// Rename listeners in the stored configuration, in one transaction: every HTTP endpoint whose <c>Listeners</c>
+        /// list names a rename's <see cref="ListenerRename.From"/> (compared without regard to case) gets
+        /// <see cref="ListenerRename.To"/> in its place (once, keeping the list's order), and every TCP endpoint whose
+        /// <c>Listener</c> is <see cref="ListenerRename.From"/> gets <see cref="ListenerRename.To"/>. Updated rows get a
+        /// new modified time. Renames apply in order. <paramref name="beforeCommit"/> runs after the updates and before
+        /// the commit (the caller writes the settings file there); when it throws, nothing is committed and the
+        /// exception propagates. It must not use this driver. Values are not validated here.
+        /// </summary>
+        /// <param name="renames">Renames; entries with an empty <c>From</c> or <c>To</c> are skipped. Cannot be null.</param>
+        /// <param name="beforeCommit">Runs inside the transaction, after the updates; null for none.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>One result per applied rename, in order. Never null.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="renames"/> is null.</exception>
+        Task<List<ListenerRenameResult>> RenameListenerReferencesAsync(IReadOnlyList<ListenerRename> renames, Action? beforeCommit = null, CancellationToken token = default);
+
+        /// <summary>
         /// Replace this instance's rows of each analytics bucket and record the flush in <c>analytics_instances</c>, in
         /// one transaction. Each bucket's rows (rollups, setup rollups, counters, dimension counts) of the given tier,
         /// bucket start, and instance are deleted and the bucket's rollups inserted.

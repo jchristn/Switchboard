@@ -107,7 +107,8 @@ namespace Switchboard.Core
             foreach (ApiEndpoint ep in endpoints)
             {
                 if (ep == null) continue;
-                if (!ep.ServesListener(facts.ListenerId)) continue;
+                if (!ep.ServesListener(facts.ListenerId)
+                    && (facts.ListenerAlias == null || !ep.ServesListener(facts.ListenerAlias))) continue;
                 int hostScore = HostMatcher.Score(ep.Hosts, facts.Host);
                 if (hostScore == HostMatcher.NoMatch) continue;
                 bool hasConditions = ep.MatchConditions.Count > 0;

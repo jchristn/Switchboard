@@ -544,7 +544,7 @@ Status: Done · Depends on: L3
       (`EnumerationResult`), and `GET /_sb/v1.0/listeners/{id}`. Each entry shows type, address, port, TLS,
       whether it is bound, and its endpoint count.
 - [x] L4.4b Editing listeners in the dashboard's Settings page (today read-only; edited in `sb.json`).
-- [ ] L4.4c Listener form follow-ups: `IO.EnableKeepAlive` (K1) in the form; renaming a listener does not rename
+- [x] L4.4c Listener form follow-ups: `IO.EnableKeepAlive` (K1) in the form; renaming a listener does not rename
       it in the endpoints that name it (the field's tooltip says so; decide whether to rename them or refuse).
 - [x] L4.2 Dashboard: a Listeners view (read only, labeled as coming from the settings file) and a listener picker
       on the endpoint form.
@@ -578,6 +578,7 @@ Log:
   `ListenerPasswordUnknown`. Security fix: `GET /settings` returned `Ssl.PfxCertificatePassword` in plain text for
   the management listener, `Webserver`, and every HTTP listener; it is now masked, and the mask sent back keeps the
   stored password, matched by listener ID. Tests in `V7Int_ListenerApi` (13).
+- 2026-12-08: L4.4c done (v7-l44c 38879a8, 200f472; merged 1b32dab). Renaming a listener renames HTTP endpoint and TCP endpoint references in one database transaction committed after the settings file write (`PUT /settings` `ListenerRenames`; 409 for settings-file references and TCP endpoint conflicts; `GET /listeners/{id}/references` for the counts). The running listener answers to its new Id until restart (ListenerAliasMap), so renamed endpoints keep serving; history and analytics keep the running Id until restart; other instances sharing the database need the same settings-file rename. Keep-alive (`IO.EnableKeepAlive`) switch in the listener form; rename hint and confirm dialog with counts. Fixed: the dashboard sent listener `Id`/`IO` as `ID`/`Io` in `PUT /settings`, so a save with listeners was rejected and keep-alive dropped.
 
 
 ## Phase 2: Origins

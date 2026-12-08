@@ -143,6 +143,24 @@ Each change is described in full, with the startup error or symptom and the fix,
 - **Request history.** A `listener_id` column (added at startup on SQLite and PostgreSQL), `RequestHistory.ListenerId`,
   and the `listener` filter. `Listeners.Http[].History` is the history default for endpoints on that listener
   that set none: endpoint, then listener, then the built-in default.
+- **Renaming a listener renames its references.** `PUT /settings` takes `ListenerRenames` (`[{ "From", "To" }]`,
+  with `Listeners`): every stored HTTP endpoint whose `Listeners` names `From` and every stored TCP endpoint whose
+  `Listener` is `From` gets `To`, in one transaction (SQLite and PostgreSQL) that commits only once the settings
+  file is written; the response lists each rename in `listenerRenames` (`EndpointsUpdated`,
+  `TcpEndpointsUpdated`, and the identifiers). Rename rules are `400` (`ListenerRenameUnknown`,
+  `ListenerRenameTargetMissing`, `ListenerRenameSourceKept`, `ListenerRenameTargetExists`,
+  `ListenerRenameTypeChanged`, `ListenerRenameDuplicate`, `ListenerRenameInvalid`,
+  `ListenerRenameWithoutListeners`); a listener that a settings-file endpoint or TCP endpoint names is `409`
+  `ListenerRenameSettingsFileReference` naming them, and a TCP rename onto an Id another stored TCP endpoint names
+  is `409 ListenerRenameTcpEndpointConflict`. A renamed listener keeps its masked certificate password.
+  `GET /_sb/v1.0/listeners/{id}/references` (`ListenerReferences`) lists what a rename updates and what blocks it.
+  The rename takes effect without a gap on the instance that saves it: the running listener stays bound under its old
+  `Id` until the next restart and answers to the new one as well, so the renamed endpoints and TCP endpoints keep
+  being served (request history, telemetry, and analytics keep reporting the old `Id` until the restart). Other
+  instances sharing the database need the same rename in their settings files.
+- **Listener form.** A **Keep-alive** switch per HTTP listener (`IO.EnableKeepAlive`, on by default). Changing a
+  listener's ID is a rename: the field notes the old ID, and **Save** shows how many endpoints and TCP endpoints
+  follow before saving, or refuses when settings-file endpoints name the listener.
 
 #### Readiness, graceful shutdown, and keep-alive
 
@@ -1026,6 +1044,10 @@ limits); the new count fields are additions, and a client that reads only the li
   settings warning and the first 100 in name order are used. The dashboard's automatic TLS panel lists the
   names left out (with the full count), and the Settings form refuses to save more than 100 host names.
 - Dashboard: the top bar no longer scrolls the page sideways at 390 px.
+- Dashboard Settings page: saving the settings sent every listener's `Id` as `ID` and its `IO` section as `Io`,
+  which the server does not read, so a save that included the listeners was rejected (`ListenerIdRequired`) and
+  `IO` (keep-alive among it) would have been reset; `Analytics.InstanceId` was dropped the same way. Settings are
+  now sent in the server's spelling.
 
 ## Current Version
 

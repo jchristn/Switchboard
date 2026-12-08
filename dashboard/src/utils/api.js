@@ -32,10 +32,14 @@ function toCamelCase(str) {
 // The server spells GUID members in capitals (GUID, EndpointGUID, OriginGUID, UserGUID) but every Url
 // member with a lowercase suffix (HealthCheckUrl, JwksUrl, Url), so only the GUID/ID rewrites apply.
 // Deserialization on the server is case-sensitive: a wrong spelling silently drops the value.
-function toPascalCase(str) {
+// IO (a listener's Watson IOSettings, which holds EnableKeepAlive) comes back as io; it is the only all-capitals
+// member other than GUID and ID. The settings tree spells its identifiers Id (Listeners.Http[].Id,
+// Analytics.InstanceId), so a settings body is converted with keepId.
+function toPascalCase(str, keepId = false) {
+  if (str === 'io') return 'IO';
   let result = str.charAt(0).toUpperCase() + str.slice(1);
   result = result.replace(/Guid$/, 'GUID');
-  result = result.replace(/Id$/, 'ID');
+  if (!keepId) result = result.replace(/Id$/, 'ID');
   return result;
 }
 
@@ -55,15 +59,22 @@ export function keysToCamelCase(obj, parentKey = null) {
   return obj;
 }
 
-export function keysToPascalCase(obj, parentKey = null) {
-  if (Array.isArray(obj)) return obj.map((item) => keysToPascalCase(item, parentKey));
+export function keysToPascalCase(obj, parentKey = null, keepId = false) {
+  if (Array.isArray(obj)) return obj.map((item) => keysToPascalCase(item, parentKey, keepId));
   if (obj !== null && typeof obj === 'object') {
     return Object.keys(obj).reduce((result, key) => {
-      result[toPascalCase(key)] = isOpaque(parentKey, key) ? copyOpaque(obj[key]) : keysToPascalCase(obj[key], key);
+      result[toPascalCase(key, keepId)] = isOpaque(parentKey, key)
+        ? copyOpaque(obj[key])
+        : keysToPascalCase(obj[key], key, keepId);
       return result;
     }, {});
   }
   return obj;
+}
+
+/** A settings tree in the server's spelling: as keysToPascalCase, but identifiers stay Id (Listeners.Http[].Id). */
+export function settingsKeysToPascalCase(obj) {
+  return keysToPascalCase(obj, null, true);
 }
 
 /**
@@ -315,9 +326,9 @@ export class ApiClient {
   // An identical GET already in flight is shared: every caller gets its own copy of the answer (or the same error),
   // so one caller changing its data never changes another's. Only requests in flight are shared, never answers that
   // already arrived, so a refresh always asks the server again.
-  _request(method, path, { query, body, keepSession = false } = {}) {
+  _request(method, path, { query, body, keepSession = false, toServer = keysToPascalCase } = {}) {
     const url = `${this.baseUrl}${this.basePath}${path}${buildQuery(query)}`;
-    if (method !== 'GET' || body !== undefined) return this._send(method, url, { body, keepSession });
+    if (method !== 'GET' || body !== undefined) return this._send(method, url, { body, keepSession, toServer });
     const pending = this._inflight.get(url);
     if (pending) {
       pending.joined += 1;
@@ -332,13 +343,13 @@ export class ApiClient {
     return entry.promise.then((payload) => (entry.joined > 0 ? copyPayload(payload) : payload));
   }
 
-  async _send(method, url, { body, keepSession }) {
+  async _send(method, url, { body, keepSession, toServer = keysToPascalCase }) {
     let response;
     try {
       response = await fetch(url, {
         method,
         headers: this._headers(),
-        body: body !== undefined ? JSON.stringify(keysToPascalCase(body)) : undefined,
+        body: body !== undefined ? JSON.stringify(toServer(body)) : undefined,
       });
     } catch (err) {
       throw new ApiError(0, null, err.message || 'No response from server');
@@ -672,6 +683,10 @@ export class ApiClient {
   getListener(id) {
     return this.get(`/listeners/${encodeURIComponent(id)}`);
   }
+  /** The stored endpoints and TCP endpoints that name a listener: what renaming it updates, and what blocks it. */
+  getListenerReferences(id) {
+    return this.get(`/listeners/${encodeURIComponent(id)}/references`);
+  }
 
   // ---- Request History ----
   // filters: { endpoint, origin, listener, endpointGuid, originGuid, method, status, success }; search matches
@@ -805,8 +820,9 @@ export class ApiClient {
   getSettings() {
     return this.get('/settings');
   }
+  // The settings tree spells identifiers Id, not ID (settingsKeysToPascalCase).
   updateSettings(data) {
-    return this.put('/settings', data);
+    return this._request('PUT', '/settings', { body: data, toServer: settingsKeysToPascalCase });
   }
 
   // ---- Response cache ----

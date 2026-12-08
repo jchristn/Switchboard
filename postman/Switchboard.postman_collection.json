@@ -3655,6 +3655,25 @@
                         },
                         "description": "One listener by Id (case insensitive); set the id variable to a listener Id such as default. 404 when no listener has that Id."
                     }
+                },
+                {
+                    "name": "Get listener references",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/listeners/{{id}}/references",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "listeners",
+                                "{{id}}",
+                                "references"
+                            ]
+                        },
+                        "description": "The stored endpoints and TCP endpoints that name the listener: what a rename (PUT /settings with ListenerRenames) updates, and the settings-file ones that make a rename 409. 404 when no listener has that Id."
+                    }
                 }
             ],
             "description": "The HTTP and TCP listeners this instance runs (v7), read only. Listeners come from the settings file and bind at startup; change them in the file or with PUT /settings, then restart. The paging requests save the continuation token in listenerToken."

@@ -62,6 +62,34 @@ namespace Switchboard.Core.Services
                 ["description"] = "Dotted setting paths that apply immediately (camelCase name)."
             };
 
+            settingsProps["ListenerRenames"] = new Dictionary<string, object>
+            {
+                ["type"] = "array",
+                ["writeOnly"] = true,
+                ["items"] = Obj(new Dictionary<string, object>
+                {
+                    ["From"] = Prop("string", "The listener's current Id."),
+                    ["To"] = Prop("string", "Its new Id, as listed in the body's Listeners (same type).")
+                }),
+                ["description"] = "PUT only, with Listeners: which listeners in the body are renamed ones. Every stored reference to From (HTTP endpoints' Listeners, "
+                    + "TCP endpoints' Listener) is changed to To in one transaction with the settings change."
+            };
+            settingsProps["listenerRenames"] = new Dictionary<string, object>
+            {
+                ["type"] = "array",
+                ["readOnly"] = true,
+                ["items"] = Obj(new Dictionary<string, object>
+                {
+                    ["From"] = Prop("string", "The listener's previous Id."),
+                    ["To"] = Prop("string", "Its new Id."),
+                    ["EndpointsUpdated"] = Prop("integer", "HTTP endpoints whose Listeners list was updated.", format: "int32"),
+                    ["TcpEndpointsUpdated"] = Prop("integer", "TCP endpoints whose Listener was updated.", format: "int32"),
+                    ["Endpoints"] = IdentifierList("Identifiers of the HTTP endpoints updated."),
+                    ["TcpEndpoints"] = IdentifierList("Identifiers of the TCP endpoints updated.")
+                }),
+                ["description"] = "PUT response only, when the body had ListenerRenames: what each rename updated."
+            };
+
             Dictionary<string, object> settings = Obj(settingsProps);
             settings["description"] = "The server configuration with secrets masked as ********. Endpoints, Origins, BlockedHeaders, and TcpEndpoints are left out; "
                 + "read them from /endpoints, /origins, /headers, and /tcp-endpoints. Each section's fields are listed in REST_API.md (Get Settings) and README.md (Configuration).";
@@ -113,7 +141,9 @@ namespace Switchboard.Core.Services
                 "Replace the configuration sections in the body and save the settings file. Runtime-editable fields apply at once; the rest (for example Listeners and the "
                     + "Management bind settings) take effect at the next restart. A masked secret (********) keeps its stored value. BlockedHeaders, Listeners, Webserver, Shutdown, "
                     + "ManagementHistory, and Analytics are replaced only when the body includes them. Invalid listener settings are 400 with one Context entry per issue "
-                    + "({ code, message, listener, field }). Needs write access.",
+                    + "({ code, message, listener, field }). A listener rename is sent as ListenerRenames ({ From, To } per renamed listener); the stored endpoint and TCP "
+                    + "endpoint references follow in one transaction, and the response lists them in listenerRenames. The running listener answers to its "
+                    + "new Id at once (and binds under it at the next restart), so the renamed endpoints keep being served. Needs write access.",
                 secured: true,
                 requestSchema: "SettingsResponse",
                 successCode: "200",
@@ -123,7 +153,9 @@ namespace Switchboard.Core.Services
                 {
                     ["400"] = "Invalid request body or invalid settings",
                     ["401"] = "Unauthorized",
-                    ["403"] = "Read-only credential"
+                    ["403"] = "Read-only credential",
+                    ["409"] = "Conflict: a listener rename that a settings-file endpoint or TCP endpoint depends on (ListenerRenameSettingsFileReference), "
+                        + "or onto an Id another stored TCP endpoint already names (ListenerRenameTcpEndpointConflict)"
                 });
 
             paths[basePath + "/settings"] = new Dictionary<string, object>
