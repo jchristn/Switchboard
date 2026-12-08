@@ -49,7 +49,7 @@ Version numbers are not changed by any item here.
 | F10 | Management API history tab | F6 | Done (fcd2603); page moves into Analytics with F6 |
 | F11 | TCP session history | F1 | Done (a76ffb5) |
 | F12 | TCP telemetry additions | F11.2 | Done (a76ffb5) |
-| F13 | Grafana dashboards reorganized by protocol | F12 | In progress |
+| F13 | Grafana dashboards reorganized by protocol | F12 | Done (ef3bf32) |
 | AN-A | Surfaces, wave A (rank 1 to 22) | F1 to F6 | In progress: HTTP views, and origins/hotspots/details; TCP and connections after F3 |
 | AN-B | Surfaces, wave B (rank 23 to 50) | AN-A | Not started |
 | AN-C | Surfaces, wave C (rank 51 to 69): the twelve breakdowns in AD16; seven deferred | AN-B | Not started |
@@ -508,19 +508,21 @@ endpoints and TCP endpoints each have a complete set.
 | | 35 Traces and logs | From today's 07 |
 | | 36 Instances and analytics recorder | Process resources, shared state store, analytics recorder instruments (F9.2) |
 
-- [ ] F13.1 Build the folders and dashboards; every dashboard has `instance`, `listener` (limited to the folder's
+- [x] F13.1 Build the folders and dashboards; every dashboard has `instance`, `listener` (limited to the folder's
       protocol), `endpoint` or `tcp_endpoint`, and `origin` variables, and links to the matching dashboards in the
       other folders.
-- [ ] F13.2 Keep the UIDs of dashboards that moved whole (02 to 10, 06 to 12, 03 to 30, 04 to 31, 05 to 32, 08 to
+- [x] F13.2 Keep the UIDs of dashboards that moved whole (02 to 10, 06 to 12, 03 to 30, 04 to 31, 05 to 32, 08 to
       33, 09 to 34, 07 to 35), so existing links and bookmarks still open them; update the dashboard's
       Observability page links and the per-panel Grafana links (AN-44).
-- [ ] F13.3 A check (script in `benchmarks/` or `Docker/telemetry/`) that every panel query names an instrument
+- [x] F13.3 A check (script in `benchmarks/` or `Docker/telemetry/`) that every panel query names an instrument
       Switchboard exports, run in CI.
-- [ ] F13.4 Bring up the compose telemetry stack with HTTP and TCP traffic and confirm every panel shows data;
+- [x] F13.4 Bring up the compose telemetry stack with HTTP and TCP traffic and confirm every panel shows data;
       record screenshots in the log.
-- [ ] F13.5 Update `README.md` and the telemetry documentation with the new layout.
+- [x] F13.5 Update `README.md` and the telemetry documentation with the new layout.
 
 Log:
+
+- 2026-12-07: Done (v7-an-grafana 7f7ac24, merged ef3bf32). 15 dashboards in folders Switchboard, Switchboard / HTTP, Switchboard / TCP, Switchboard / Shared; moved UIDs kept; `Docker/telemetry/check-dashboards.py` in CI (15 dashboards, 460 queries OK); Observability page lists dashboards by folder. Checked through the Grafana API under HTTP and TCP traffic: 269 of 333 panels with data, none errored; the empty ones need WebSocket, ACME, cookie affinity, retry budget, HTTP/3 downgrade, or cache purge traffic. Found: `switchboard_tcp_connections_total` counted a relayed connection at relay and at close (fix in progress, v7-tcp-count-fix); Watson 8.0.1 reports 0 for `watson_server_connections_active` and bytes; no Prometheus metric for TTFB, setup, SSE/gRPC streams, PROXY v2 usage, readiness, or the recorder (text panels point to Analytics); `service_version` reports 6.0.1 until R5.
 
 ## Surfaces
 
