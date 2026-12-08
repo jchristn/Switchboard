@@ -45,14 +45,22 @@ Version numbers are not changed by any item here.
 | F6 | Analytics page shell | F4 | Not started |
 | F7 | Several instances on one database | F2 | Not started |
 | F8 | Slow request store | F1 | Not started |
-| F9 | Settings, self-telemetry, overhead budget, and documentation | F1 to F8 | Not started |
-| F10 | Management API history tab | F6 | Not started |
-| F11 | TCP session history | F1 | Not started |
-| F12 | TCP telemetry additions | F11.2 | Not started |
+| F9 | Settings, self-telemetry, overhead budget, and documentation | F1 to F8 | In progress: `ANALYTICS.md` and the API contract (F9.5) written first |
+| F10 | Management API history tab | F6 | In progress (backend and a standalone page; moves into Analytics with F6) |
+| F11 | TCP session history | F1 | In progress |
+| F12 | TCP telemetry additions | F11.2 | In progress |
 | F13 | Grafana dashboards reorganized by protocol | F12 | Not started |
 | AN-A | Surfaces, wave A (rank 1 to 22) | F1 to F6 | Not started |
 | AN-B | Surfaces, wave B (rank 23 to 50) | AN-A | Not started |
 | AN-C | Surfaces, wave C (rank 51 to 69): the twelve breakdowns in AD16; seven deferred | AN-B | Not started |
+
+## Execution order
+
+1. The API contract in `ANALYTICS.md` (part of F9.5), with F10 and F11/F12 in parallel, since they do not depend on
+   the recorder.
+2. Backend core F1, F2, F7 and the page shell F6 against the contract with mocked data, in parallel.
+3. F3, F4, F5, F8 on the core; F13 on F12.
+4. Wave A surfaces by view group, then wave B, then the wave C breakdowns (AD16); F9 overhead budget in B1.
 
 ## Decisions
 
