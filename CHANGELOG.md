@@ -573,6 +573,23 @@ limits); the new count fields are additions, and a client that reads only the li
   TCP Sessions also reads `outcome` and `closeReason` (comma-separated) from the address.
 - The `tcpOriginConnect` latency kind takes the `listener` and `protocol` filters in the dashboard, as the
   server already did.
+- **Origins view.** An origin health timeline (each origin's state per bucket from the state gauges, with marks
+  where health checks failed), HTTP and TCP load by origin (share of requests or connections, requests in flight
+  or connections open now, bytes, error rate, and the live state with when an ejection ends, with a note when one
+  origin carries far more than an even share), and latency by origin (the toolbar percentile over time, and every
+  percentile per origin beside the EWMA that latency-based load balancing compares). Under a listener or endpoint
+  filter the timeline lists the origins that served that traffic.
+- **Hotspots view.** Top HTTP endpoints and top TCP endpoints, sortable on the server by requests or connections,
+  errors, error rate, the toolbar percentile, and bytes. A name narrows the view to it; Records opens its history.
+- **Overview.** A tile per HTTP and TCP listener for the last hour (rate, error rate, P99 or P99 duration, open
+  connections, and a sparkline); a tile opens Analytics filtered to that listener.
+- **Detail views.** An Analytics tab in the endpoint, origin, and TCP endpoint views shows that resource's KPIs and
+  charts (activity, percentiles, status codes or close reasons, the origin split, and for an origin its health
+  timeline, ejections, failed checks, and the endpoints it serves) with its own range and percentile and a link
+  to the Analytics page filtered to it.
+- `GET /origins/health` reports `LatencyEwmaMs` (this instance's moving average of the origin's response time,
+  averaged over the instances of an expanded origin) and `EjectedUntilUtc` (while passive ejection holds the
+  origin out). **Tests.** `V7Unit_Origins` (`HealthStatusEwmaAndEjection`).
 
 #### Analytics recorder and storage
 

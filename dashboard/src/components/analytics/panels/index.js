@@ -9,6 +9,8 @@ import ErrorsPanels from './ErrorsPanels';
 import ThroughputPanels from './ThroughputPanels';
 import ConnectionsPanels from './ConnectionsPanels';
 import TcpPanels from './TcpPanels';
+import OriginsPanels from './OriginsPanels';
+import HotspotsPanels from './HotspotsPanels';
 import './panels.css';
 
 export const VIEW_PANELS = {
@@ -19,4 +21,6 @@ export const VIEW_PANELS = {
   throughput: ThroughputPanels,
   connections: ConnectionsPanels,
   tcp: TcpPanels,
+  origins: OriginsPanels,
+  hotspots: HotspotsPanels,
 };
