@@ -66,9 +66,8 @@ Each change is described in full, with the startup error or symptom and the fix,
     `DeleteRequestHistoryBeyondAsync`, `IRequestHistoryMethods` gains `DeleteOldestBeyondAsync`, and
     `IEndpointPolicies` gains `History`. Your own implementations need them.
   - `IDatabaseDriver.DeleteRequestHistoryOlderThanAsync`, `DeleteTcpSessionsOlderThanAsync`, and
-    `DeleteManagementHistoryOlderThanAsync` take a `chunkSize` argument before the cancellation token (default
-    `Constants.HistoryDeleteChunkSize`, 5,000); a caller that passes the token by position must pass the chunk
-    size too.
+    `DeleteManagementHistoryOlderThanAsync` take a `HistoryCleanupPacer` argument before the cancellation token
+    (null for the default pacing); a caller that passes the token by position must pass `null` first.
   - `SelectionReasonEnum` gains `Learned`, and `ApiErrorEnum` gains the seven `SettingsFile*` codes; exhaustive
     `switch` statements need a case.
   - `new HttpListenerSettings(...)` starts with `IO.EnableKeepAlive` true; assigning a new Watson `IOSettings`
@@ -431,25 +430,51 @@ Each change is described in full, with the startup error or symptom and the fix,
 - **`MaxRecords` in set-based deletes.** The request history cleanup found the excess by counting rows, then
   deleted the oldest one row at a time (a page read and two statements per row). It now reads the oldest record
   to keep with one indexed query (the `MaxRecords`-th newest in list order: time, then request ID, walking
-  `idx_history_time` with no sort) and deletes everything before it in statements of at most 5,000 rows, each its
-  own short transaction, with a 25 ms pause between them so the history and TCP session writers, which share the
-  SQLite connection, keep writing. The result is exact: the newest `MaxRecords` rows stay, ties on the timestamp
-  included, and the `deleted N excess records` log line reports the rows actually deleted. On a copy of the
-  review database trimmed to 720,000 rows (620,000 over a `MaxRecords` of 100,000, about one hourly interval at
-  300 requests a second), the trim took 22 s in 126 statements instead of 116 s in about 1.24 million; the
-  longest single delete held the write lock for about 0.5 s, and a concurrent writer storing 100 records every
-  333 ms waited at most 0.3 s (median 18 ms). On PostgreSQL each chunk deletes by `= ANY(ARRAY(...))`, so it is
-  an index range scan plus primary key lookups instead of a hash join over the whole table.
+  `idx_history_time` with no sort) and deletes everything before it in short statements, each its own
+  transaction, paced so the history writers keep writing (next bullet). The result is exact: the newest
+  `MaxRecords` rows stay, ties on the timestamp included, and the `deleted N excess records` log line reports the
+  rows actually deleted, the statements, the time taken, and the time spent waiting for the writers. On a copy of
+  the review database trimmed to 720,000 rows (620,000 over a `MaxRecords` of 100,000), a trim in 5,000-row
+  statements took 22 s in 126 statements instead of 116 s in about 1.24 million. On PostgreSQL each chunk deletes
+  by `= ANY(ARRAY(...))`, so it is an index range scan plus primary key lookups instead of a hash join over the
+  whole table.
+- **History cleanup yields to the history writers.** Deleting in back-to-back 5,000-row statements with a 25 ms
+  pause still lost history: on a SQLite database bind-mounted into Docker Desktop on macOS, with 300 requests a
+  second plus TCP sessions, each 5,000-row statement took about 1.4 s and held the one SQLite connection, so the
+  request history writer got the database for a moment every 1.4 s, its queue (`QueueCapacity` 10,000) filled,
+  and the startup trim of 1.96 million excess rows (10.5 minutes) dropped 140,610 records while writing about
+  36,000 (13,500 to 15,750 dropped and 2,400 to 4,600 written a minute instead of 18,000 written; the review stack
+  lost 62% of its history for 11 minutes the same way).
+  Every history cleanup delete now runs through a `HistoryCleanupPacer`: each statement is sized to take about
+  75 ms (200 rows first, then the measured rate times 75 ms, at most double or half the previous size, 50 to
+  5,000 rows), the cleanup then waits at least twice as long as the statement took (at least 50 ms), so it holds
+  the database at most a third of the time, and no statement starts while any history writer queue (request, TCP
+  session, or management history) is more than 25% full: the cleanup polls every 100 ms and halves its chunk
+  size, and only after 10 s of waiting runs one 50-row statement anyway, so writers that cannot keep up even
+  alone do not stop the cleanup for good. The three cleanups share one pacer, so they take turns. There is no cap
+  per run: the pacing already gives the writers the database, and a cap would only leave the backlog in place
+  until a later run while new rows keep arriving. The same reproduction (2.04 million rows, 300 requests a second
+  plus 20 TCP sessions a second) dropped nothing (1.46 million records written, none dropped), the trim ran at
+  about 700 rows a second and finished in about 68 minutes (2.8 million rows deleted: the backlog plus what
+  arrived meanwhile), and the gateway's own HTTP p99 stayed mostly at 1.2 to 2.5 ms (1.1 to 1.5 ms with no
+  cleanup). TCP session times still rise while it runs (p99 mostly 18 to 35 ms against 10 to 17 ms, with a few
+  minutes at 120 to 170 ms, which the old deletes caused every minute). A 5,000-row statement deletes no faster per row than a 150-row
+  one on that disk (about 3,000 rows a second either way), so the small statements cost nothing but the pauses.
 - **Retention deletes in chunks.** `RetentionDays` for request history, TCP session history, and management
   history, and the `cleanup` routes of `/history`, `/tcp-sessions`, and `/management-history`, delete in the same
   bounded statements instead of one unbounded `DELETE`.
-- **Library.** `IDatabaseDriver.DeleteRequestHistoryBeyondAsync(keep, chunkSize)` and
-  `IRequestHistoryMethods.DeleteOldestBeyondAsync(keep)`; `DeleteRequestHistoryOlderThanAsync`,
-  `DeleteTcpSessionsOlderThanAsync`, and `DeleteManagementHistoryOlderThanAsync` take a `chunkSize` (default
-  `Constants.HistoryDeleteChunkSize`, 5,000). `HistoryCleanupSchedule` holds the first-run delay.
+- **Library.** `IDatabaseDriver.DeleteRequestHistoryBeyondAsync(keep, pacer)` and
+  `IRequestHistoryMethods.DeleteOldestBeyondAsync(keep, pacer)`; `DeleteRequestHistoryOlderThanAsync`,
+  `DeleteTcpSessionsOlderThanAsync`, and `DeleteManagementHistoryOlderThanAsync` take a `HistoryCleanupPacer`
+  (`Switchboard.Core.Database`; null for a default one), and the client's `DeleteOlderThanAsync` on request, TCP
+  session, and management history has an overload that takes one. The request, TCP session, and management
+  history capture services have `QueueFill` and `CleanupPacer`. `HistoryCleanupSchedule` holds the first-run
+  delay.
 - **Tests.** `V7Unit_History`: `CleanupFirstDelay`, `MaxRecordsTrimsToCap` (ties on the timestamp across the
   boundary), `MaxRecordsAtOrBelowCap`, `MaxRecordsChunked`, `RetentionChunked` (all three history tables),
-  `RetentionThenMaxRecords`, and `CleanupRunsAtStartup`; `V7Int_History`: `MaxRecordsCleanup` (both providers).
+  `RetentionThenMaxRecords`, `CleanupRunsAtStartup`, `PacerAdaptsChunkSize`, `PacerDutyCycle`,
+  `PacerYieldsToWriters`, `PacerMaxPressureWait`, `PacerFixedAndCancel`, `PacerRunsTakeTurns` (manual clock, fake
+  delete), and `CleanupWaitsForWriterQueue`; `V7Int_History`: `MaxRecordsCleanup` (both providers).
 - **Time series in the database.** `/history/timeseries`, `/tcp-sessions/timeseries`, and
   `/management-history/timeseries` read one aggregate per bucket from the database instead of paging every row of
   the window into memory, which re-ran a count and a sort per page. On a copy of a 1.1 GB review database (1.0
