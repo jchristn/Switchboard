@@ -45,7 +45,7 @@ Version numbers are not changed by any item here.
 | F6 | Analytics page shell | F4 | Not started |
 | F7 | Several instances on one database | F2 | Not started |
 | F8 | Slow request store | F1 | Not started |
-| F9 | Settings, self-telemetry, overhead budget, and documentation | F1 to F8 | In progress: `ANALYTICS.md` and the API contract (F9.5) written first |
+| F9 | Settings, self-telemetry, overhead budget, and documentation | F1 to F8 | In progress: `ANALYTICS.md` contract merged (95f9338) |
 | F10 | Management API history tab | F6 | In progress (backend and a standalone page; moves into Analytics with F6) |
 | F11 | TCP session history | F1 | In progress |
 | F12 | TCP telemetry additions | F11.2 | In progress |
@@ -69,7 +69,7 @@ Version numbers are not changed by any item here.
 | AD1 | Analytics is built in and works without OpenTelemetry, Prometheus, or Grafana, as in PepperX. Grafana stays the fleet tool; analytics is the operator's view in the dashboard. | 2026-12-07 |
 | AD2 | Analytics is recorded from pre-aggregated per-minute rollups, never from request history rows. Request history is sampled and per endpoint (H2), and TCP has no history (Q3), so history cannot be the source. | 2026-12-07 |
 | AD3 | Every request and every TCP connection is recorded, whatever the request history policy says. History policy decides which rows are stored; it does not affect analytics. | 2026-12-07 |
-| AD5 | AQ1: analytics is on by default (`Analytics.Enabled` true), inside the F9.3 overhead budget. | 2026-12-07 |
+| AD5 | AQ1: analytics is on by default (`Analytics.Enable` true), inside the F9.3 overhead budget. | 2026-12-07 |
 | AD6 | AQ2: Request History moves into the Analytics page as its first tab; the old route redirects with its query string. | 2026-12-07 |
 | AD7 | AQ3: management API traffic gets its own Management API history tab in Analytics (F10), separate from gateway request history, and is not mixed into the gateway charts. The Analytics page's own polling is excluded from that history by default (`ManagementHistory.ExcludePaths`). | 2026-12-07 |
 | AD8 | AQ4: `Analytics.CaptureClients` defaults to true, as in PepperX, and is documented as personal data; off, Top clients reports not applicable. | 2026-12-07 |
@@ -81,6 +81,7 @@ Version numbers are not changed by any item here.
 | AD15 | The built-in charts reuse the dashboard's existing patterns: KPI tiles as on the Overview, `ActivityChart` and its zero-filled, bucket-aligned grid, and the `/timeseries` bucket shape, extended rather than replaced. | 2026-12-07 |
 | AD16 | Wave C scope for v7.0: the twelve breakdown surfaces are built (AN-43, AN-46, AN-47, AN-48, AN-49, AN-50, AN-51, AN-52, AN-53, AN-54, AN-58, AN-59). Deferred past v7.0: AN-55 attention items, AN-57 period comparison, AN-60 service level objectives, AN-56 analytics in the SDK, AN-61 MCP tool, AN-62 capacity projections, AN-63 client geography. | 2026-12-07 |
 | AD17 | AQ6: SNI capture on TCP listeners (F11.7) is in v7.0, on by default (`CaptureSni` true), and can be turned off per TCP listener. | 2026-12-07 |
+| AD18 | Contract additions accepted (`ANALYTICS.md`): HTTP status code in the series key, response source `NoOrigin`, named event counters read with `metric=counter`, slow TCP connections judged by time to origin connected, settings `Analytics.InstanceId`, `RecorderStripes`, `LargeBodyThresholdBytes`, `ManagementHistory.CaptureWriteRequestBodies`, `MaxRequestBodySize`, `/management-history/stats` and `/timeseries`, SNI peek bounded at 16389 bytes or 250 ms. New top-level settings sections use `Enable` (as `RequestHistory.Enable`, `Telemetry.Enable`, `Acme.Enable`); policy objects keep `Enabled` (as `HistoryPolicy`). | 2026-12-07 |
 | AD9 | AQ5: retention defaults follow PepperX: 1-minute buckets for 26 hours, 15-minute for 8 days, 60-minute for 35 days, 360-minute for 90 days. | 2026-12-07 |
 | AD4 | The scope is every gateway listener (HTTP and TCP; management traffic per AD7), every client protocol, every endpoint and TCP endpoint, and every origin, on every Switchboard instance sharing the database. | 2026-12-07 |
 
@@ -88,7 +89,7 @@ Version numbers are not changed by any item here.
 
 | # | Question | Blocks | Answer |
 |---|---|---|---|
-| AQ1 | Is analytics on by default (`Analytics.Enabled`)? PepperX defaults to on. Recommendation: on, inside the overhead budget in F9. | F9 | Decided 2026-12-07, see AD5. |
+| AQ1 | Is analytics on by default (`Analytics.Enable`)? PepperX defaults to on. Recommendation: on, inside the overhead budget in F9. | F9 | Decided 2026-12-07, see AD5. |
 | AQ2 | Does Request History move into the Analytics page as its first tab, with the old address redirecting, as PepperX did? Recommendation: yes. | F6 | Decided 2026-12-07, see AD6. |
 | AQ3 | Is the management listener's own traffic recorded? PepperX excludes its analytics routes from analytics. Recommendation: record management traffic as its own listener, and exclude `/_sb/v1.0/analytics*` by default. | F1 | Decided 2026-12-07, see AD7. |
 | AQ4 | Are client identities (IP address, User-Agent product token, credential name) captured for AN-49? Recommendation: an `Analytics.CaptureClients` setting, default on, as in PepperX, documented as personal data. | AN-49 | Decided 2026-12-07, see AD8. |
@@ -205,7 +206,7 @@ Modeled on PepperX `AnalyticsRecorder`, `AnalyticsStripe`, `AnalyticsSeriesHandl
 - [ ] F1.3 Record points in the gateway (HTTP, including Switchboard-generated responses with their reason), the
       WebSocket tunnel, the SSE relay, gRPC (status from trailers), and the TCP proxy (one record per connection at
       close). Classify the protocol as in [Protocols](#protocols).
-- [ ] F1.4 With `Analytics.Enabled` off, recording is one volatile read and a return.
+- [ ] F1.4 With `Analytics.Enable` off, recording is one volatile read and a return.
 - [ ] F1.5 Unit tests: series keys, histogram accuracy against exact percentiles, merge exactness, concurrent
       recording from many threads, zero allocation per record (BenchmarkDotNet or allocation counter).
 

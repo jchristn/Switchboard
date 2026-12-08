@@ -18,7 +18,7 @@ What you get:
 - Slow requests, a TCP session history with a live table of open connections, and a history of management API
   calls.
 
-Analytics is on by default (`Analytics.Enabled`). Client identities are captured by default
+Analytics is on by default (`Analytics.Enable`). Client identities are captured by default
 (`Analytics.CaptureClients`), and so is the TLS server name on TCP listeners (`Listeners.Tcp[].CaptureSni`); both
 can be turned off. Request history keeps its own routes and storage and is the first tab of the Analytics page.
 
@@ -445,7 +445,7 @@ range, as for the other Switchboard settings.
 
 | Setting | Type | Default | Range | Applies |
 |---|---|---|---|---|
-| `Enabled` | boolean | `true` | | At once. Off, recording is one volatile read and a return; the routes keep answering from what is stored and the catalog reports `Enabled: false` |
+| `Enable` | boolean | `true` | | At once. Off, recording is one volatile read and a return; the routes keep answering from what is stored and the catalog reports `Enabled: false` |
 | `InstanceId` | string | null (machine name and management port, `host-a:9000`) | 1 to 64 characters: letters, digits, `.`, `-`, `_`, `:` | Restart |
 | `FlushIntervalSeconds` | integer | `15` | 5 to 60 | At once |
 | `SampleIntervalSeconds` | integer | `60` | 10 to 3600 | At once |
@@ -466,7 +466,7 @@ range, as for the other Switchboard settings.
 
 | Setting | Type | Default | Range | Applies |
 |---|---|---|---|---|
-| `Enabled` | boolean | `true` | | At once |
+| `Enable` | boolean | `true` | | At once |
 | `RetentionDays` | integer | `30` | 0 to 3650 (0 keeps rows until deleted) | Next prune |
 | `ExcludePaths` | string[] | `["/_sb/v1.0/analytics*", "/_sb/v1.0/management-history*", "/_sb/health", "/_sb/ready"]` | At most 64 globs, matched against the management request path; the defaults follow `Management.BasePath` | At once |
 | `CaptureWriteRequestBodies` | boolean | `false` | | At once. On, `POST`, `PUT`, and `DELETE` request bodies are stored with secrets masked as `"********"` (the same masking `GET /settings` uses); bodies of `/login`, `/me/password`, `/users/{id}/password`, and credential routes are never stored |
@@ -476,7 +476,7 @@ range, as for the other Switchboard settings.
 
 | Setting | Type | Default | Range | Applies |
 |---|---|---|---|---|
-| `Enabled` | boolean | `true` | | At once. Off, no session rows are written whatever the TCP history policies say; the live table still works |
+| `Enable` | boolean | `true` | | At once. Off, no session rows are written whatever the TCP history policies say; the live table still works |
 | `RetentionDays` | integer | `7` | 0 to 3650 (0 keeps rows until deleted) | Next prune |
 
 Which TCP connections get a row is decided by the TCP history policy (`TcpEndpoints[].History`, then
@@ -499,7 +499,7 @@ protocol has the server speak first (MySQL, SMTP, FTP), where every connection w
 
 ```json
 {
-  "Analytics": { "Enabled": true, "CaptureClients": false, "SlowRequestThresholdMs": 500 },
+  "Analytics": { "Enable": true, "CaptureClients": false, "SlowRequestThresholdMs": 500 },
   "ManagementHistory": { "RetentionDays": 90 },
   "TcpSessionHistory": { "RetentionDays": 14 },
   "Listeners": { "Tcp": [ { "Id": "mysql", "Port": 3306, "CaptureSni": false } ] }
@@ -998,7 +998,7 @@ curl -H "Authorization: Bearer sbadmin" 'http://localhost:9000/_sb/v1.0/analytic
   "Resolution": "QuarterHour",
   "Partial": false,
   "Instances": [ { "InstanceId": "sb-a:9000", "LastFlushUtc": "2026-12-07T11:00:45.0000000Z", "IsAlive": true, "Version": "7.0.0" } ],
-  "Enabled": true,
+  "Enable": true,
   "CaptureClients": true,
   "InstanceId": "sb-a:9000",
   "Protocols": [ "Http11", "Http2", "Http3", "WebSocket", "Sse", "Grpc", "Tcp", "TcpProxyV2" ],
@@ -1021,13 +1021,13 @@ curl -H "Authorization: Bearer sbadmin" 'http://localhost:9000/_sb/v1.0/analytic
   "OverflowedSeries": 0,
   "Gauges": [ { "Name": "ConnectionsOpen", "Dimensions": [ "Listener", "Protocol" ], "Scope": "Instance", "Kind": "Level", "Unit": "Count" } ],
   "Counters": [ { "Name": "Retries", "Dimensions": [ "Listener", "Endpoint", "Origin" ] } ],
-  "Settings": { "Enabled": true, "InstanceId": null, "FlushIntervalSeconds": 15, "SampleIntervalSeconds": 60, "CaptureClients": true }
+  "Settings": { "Enable": true, "InstanceId": null, "FlushIntervalSeconds": 15, "SampleIntervalSeconds": 60, "CaptureClients": true }
 }
 ```
 
 | Field | Type | Meaning |
 |---|---|---|
-| `Enabled`, `CaptureClients` | boolean | The current settings |
+| `Enable`, `CaptureClients` | boolean | The current settings |
 | `InstanceId` | string | The answering instance's id |
 | `Protocols` | string[] | Every protocol value, always all eight, in this order |
 | `Listeners`, `Endpoints`, `TcpEndpoints`, `Origins` | array | Values with records in the window, by `Count` descending, at most 100 each; the configured listeners with no records follow with `Count: 0` while there is room |
@@ -1600,7 +1600,7 @@ Recording is built to cost close to nothing:
 
 - A request resolves its series handle once; recording then updates striped counters with interlocked adds.
   Steady-state recording allocates nothing.
-- With `Analytics.Enabled` off, recording is one volatile read and a return.
+- With `Analytics.Enable` off, recording is one volatile read and a return.
 - A flush writes one transaction per instance. Raise `FlushIntervalSeconds` to write less often.
 - The budget, enforced by the B1 benchmark gate: with analytics on, HTTP throughput at 64 workers drops by at most
   3% and p99 rises by at most 5% against analytics off; TCP relay throughput drops by at most 2%.
@@ -1612,7 +1612,7 @@ under a round trip. Measured numbers are recorded in `BENCHMARKING.md` once B1 h
 
 ## Troubleshooting
 
-**The charts are empty.** Check the catalog: `Enabled` must be `true`. Check that the traffic is not excluded by
+**The charts are empty.** Check the catalog: `Enable` must be `true`. Check that the traffic is not excluded by
 `ExcludePaths`, and that the window is not older than the tier's retention (`Partial: true`, or
 `OldestBucketUtc` later than the window).
 
