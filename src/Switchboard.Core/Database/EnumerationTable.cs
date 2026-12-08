@@ -5,6 +5,7 @@ namespace Switchboard.Core.Database
     using System;
     using System.Collections.Generic;
     using Switchboard.Core.Models;
+    using Switchboard.Core.Models.Analytics;
 
     /// <summary>
     /// Describes how a persisted record type is enumerated in SQL: its table, primary key, creation and name sort
@@ -88,6 +89,9 @@ namespace Switchboard.Core.Database
         private static readonly EnumerationTable _History = new EnumerationTable("request_history", "request_id", false, "timestamp_utc", "request_path",
             new[] { "request_path" }, typeof(RequestHistoryEnumerationQuery), r => ((RequestHistory)r).RequestId.ToString());
 
+        private static readonly EnumerationTable _ManagementHistory = new EnumerationTable("management_history", "id", true, "timestamp_utc", "request_path",
+            new[] { "request_path" }, typeof(ManagementHistoryEnumerationQuery), r => ((ManagementHistoryRecord)r).Id.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
         private static readonly EnumerationTable _TcpEndpoints = new EnumerationTable("tcp_endpoints", "identifier", false, "created_utc", "COALESCE(name, '')",
             new[] { "identifier", "name", "listener_id" }, typeof(EnumerationQuery), r => ((TcpEndpointConfig)r).Identifier);
 
@@ -138,6 +142,7 @@ namespace Switchboard.Core.Database
             if (type == typeof(BlockedHeader)) return _Headers;
             if (type == typeof(RequestHistory)) return _History;
             if (type == typeof(TcpEndpointConfig)) return _TcpEndpoints;
+            if (type == typeof(ManagementHistoryRecord)) return _ManagementHistory;
             throw new NotSupportedException("Type " + type.Name + " cannot be enumerated.");
         }
 

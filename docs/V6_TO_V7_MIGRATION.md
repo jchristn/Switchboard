@@ -580,9 +580,14 @@ Every setting v7 has added so far. Settings marked "restart" are read at startup
 | `RequestHistory.QueueCapacity` | integer | `10000` | History records waiting for the background writer; more are dropped (1 to 1000000). Restart |
 | `SharedState.Store` | `Memory`, `Redis`, `PepperX` | `Memory` | Where shared rate limit counters and learned affinity live. `Memory` is per instance. Restart |
 | `SharedState.MemoryMaxEntries` | integer | `1000000` | Keys held by the memory store (1000 to 100000000). Restart |
+| `ManagementHistory.Enable` | bool | `true` | Record every management API call (caller, route, status, duration) in `management_history` |
+| `ManagementHistory.RetentionDays` | integer | `30` | Rows older than this are deleted hourly (0 to 3650; 0 keeps rows) |
+| `ManagementHistory.ExcludePaths` | string[] | analytics, management history, `/_sb/health`, `/_sb/ready` | Paths not recorded; `*` globs, case-insensitive, at most 64. The defaults follow `Management.BasePath` |
+| `ManagementHistory.CaptureWriteRequestBodies` | bool | `false` | Store `POST`, `PUT`, and `DELETE` JSON bodies with secrets masked; never for sign-in, password, or credential routes |
+| `ManagementHistory.MaxRequestBodySize` | integer | `65536` | Largest stored body in bytes (0 to 1048576) |
 | `SharedState.Redis`, `SharedState.PepperX` | object | | `Endpoint` (`localhost:6379`), `Password` (masked by the API), `Database` (0, up to 255), `KeyPrefix` (`switchboard-state:`), `TimeoutMs` (500, 50 to 60000). PepperX is reached over RESP. Restart |
 
-`Shutdown` changes through `PUT /settings` apply without a restart.
+`Shutdown` and `ManagementHistory` changes through `PUT /settings` apply without a restart.
 
 ### Endpoint settings
 
@@ -673,6 +678,10 @@ Beyond the port change, the API itself grew:
   `OriginServerHealthStatus` has `TcpConnections`. Deleting an origin a TCP endpoint lists is `409`
   (`OriginInUseByTcpEndpoint`). `POST /config/validate` accepts `tcpEndpoints`.
 - New origin drain routes: `GET /origins/{id}/drain`, `POST /origins/{id}/drain`, `POST /origins/{id}/undrain`.
+- New management API history routes (administrators only): `GET /management-history`,
+  `POST /management-history/enumerate`, `GET /management-history/{id}`, `GET /management-history/stats`,
+  `GET /management-history/timeseries`, `POST /management-history/cleanup`. Every management call is recorded
+  (excluding `ManagementHistory.ExcludePaths`); the settings document has a `ManagementHistory` block.
 - `RequestHistory` records have `ListenerId`, and history enumeration filters by `listener` (query string) or
   `ListenerId` (body). Records written before v7 have none.
 - Metrics `switchboard_requests_total`, `switchboard_request_duration_seconds`, `switchboard_request_body_bytes`,

@@ -46,7 +46,7 @@ Version numbers are not changed by any item here.
 | F7 | Several instances on one database | F2 | Not started |
 | F8 | Slow request store | F1 | Not started |
 | F9 | Settings, self-telemetry, overhead budget, and documentation | F1 to F8 | In progress: `ANALYTICS.md` contract merged (95f9338) |
-| F10 | Management API history tab | F6 | In progress (backend and a standalone page; moves into Analytics with F6) |
+| F10 | Management API history tab | F6 | Done (fcd2603); page moves into Analytics with F6 |
 | F11 | TCP session history | F1 | In progress |
 | F12 | TCP telemetry additions | F11.2 | In progress |
 | F13 | Grafana dashboards reorganized by protocol | F12 | Not started |
@@ -365,21 +365,23 @@ Management API requests (dashboard and scripts on the management listener) get a
 Management API tab in Analytics next to the gateway Request History tab. Today management requests are not in
 request history at all.
 
-- [ ] F10.1 A `management_history` table in both drivers (typed columns: time, method, route template, path, status,
+- [x] F10.1 A `management_history` table in both drivers (typed columns: time, method, route template, path, status,
       duration, user or credential name, client address, success), with its own retention
       (`ManagementHistory.RetentionDays`, default 30) and `ManagementHistory.ExcludePaths` (default the analytics
       routes and the liveness and readiness paths, so the dashboard's polling does not fill it).
-- [ ] F10.2 No request or response bodies by default; headers never include `Authorization` or cookies, and
+- [x] F10.2 No request or response bodies by default; headers never include `Authorization` or cookies, and
       secrets in bodies are never stored (`no-secrets-in-logs`). An opt-in for bodies of write requests only, with
       the same masking the settings view uses.
-- [ ] F10.3 `GET /management-history`, `POST /management-history/enumerate` (`EnumerationQuery` and
+- [x] F10.3 `GET /management-history`, `POST /management-history/enumerate` (`EnumerationQuery` and
       `EnumerationResult<T>`, filters by user, route, method, status, time), and `GET /management-history/{id}`.
       Admin credentials only.
-- [ ] F10.4 The Management API tab: KPI strip (requests, failures, distinct users), an activity chart with range
+- [x] F10.4 The Management API tab: KPI strip (requests, failures, distinct users), an activity chart with range
       control, filters, a paged table, and a detail modal, as the Request History tab.
-- [ ] F10.5 Tests on both providers, including exclusion, masking, and retention.
+- [x] F10.5 Tests on both providers, including exclusion, masking, and retention.
 
 Log:
+
+- 2026-12-07: Done (v7-an-mgmt-history, 603fed1, 9e440a3; merged fcd2603). `management_history` on SQLite and PostgreSQL; settings apply at once; batched recording, opt-in write bodies masked, never login or credential bodies; admin-only routes per `ANALYTICS.md`; Management API page and Settings section in 14 locales. V7Unit_ManagementHistory and V7Int_ManagementHistory pass on both databases; unit 1804/1804, dashboard 496/496. Follow-ups: add the cleanup route to the `ANALYTICS.md` route table; use `Analytics.InstanceId` once it exists; move the page into Analytics.
 
 ### F11. TCP session history
 

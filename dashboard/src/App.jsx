@@ -44,6 +44,12 @@ function HistoryRedirect() {
   return <Navigate to={`/dashboard/analytics/requests${location.search}`} replace />;
 }
 
+// The Management API page moved into Analytics as an administrator tab; the old address keeps working too.
+function ManagementHistoryRedirect() {
+  const location = useLocation();
+  return <Navigate to={`/dashboard/analytics/management${location.search}`} replace />;
+}
+
 function App() {
   return (
     <Routes>
@@ -65,6 +71,7 @@ function App() {
         <Route path="analytics" element={<AnalyticsView />} />
         <Route path="analytics/:view" element={<AnalyticsView />} />
         <Route path="history" element={<HistoryRedirect />} />
+        <Route path="management-history" element={<ManagementHistoryRedirect />} />
         <Route path="observability" element={<ObservabilityView />} />
         <Route path="users" element={<UsersView />} />
         <Route path="credentials" element={<CredentialsView />} />

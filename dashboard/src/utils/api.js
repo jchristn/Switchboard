@@ -705,6 +705,27 @@ export class ApiClient {
     return this._enumerate('/analytics/slow-requests', query);
   }
 
+  // ---- Management API history (administrators only) ----
+  // filters: { user, route, method, status, success }; `user` is a user name, credential name, or AdminToken;
+  // search matches the request path; createdAfterUtc/createdBeforeUtc bound the request timestamp.
+  enumerateManagementHistory(query = {}) {
+    return this._enumerate('/management-history', query);
+  }
+  // id: the record GUID or its numeric Id.
+  getManagementHistoryDetail(id) {
+    return this.get(`/management-history/${encodeURIComponent(id)}`);
+  }
+  getManagementHistoryStats() {
+    return this.get('/management-history/stats');
+  }
+  // Same shape as getHistoryTimeseries, plus distinctPrincipals for the window.
+  getManagementHistoryTimeseries({ start, end, intervalMinutes } = {}) {
+    return this.get('/management-history/timeseries', { start, end, intervalMinutes });
+  }
+  runManagementHistoryCleanup(days = 0) {
+    return this.post('/management-history/cleanup', undefined, { days });
+  }
+
   // ---- Settings (B2/B3) ----
   getSettings() {
     return this.get('/settings');
