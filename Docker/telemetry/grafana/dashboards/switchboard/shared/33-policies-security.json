@@ -1,9 +1,10 @@
 {
   "uid": "sb-policies",
-  "title": "Switchboard / Policies & Security",
-  "description": "Per-endpoint request policies: rate limiting, built-in authentication, IP filtering, maintenance mode, and CORS preflights.",
+  "title": "33 Policies and security",
+  "description": "What the HTTP endpoint policies are doing: per-client rate limiting, built-in API key and JWT authentication, IP filtering, maintenance, and CORS. TCP IP filter rejections are on 20 TCP overview.",
   "tags": [
     "switchboard",
+    "switchboard-shared",
     "policies",
     "security"
   ],
@@ -19,10 +20,44 @@
   "timepicker": {},
   "links": [
     {
-      "title": "Switchboard",
+      "title": "Overview",
+      "type": "link",
+      "url": "/d/sb-overview",
+      "tags": [],
+      "asDropdown": false,
+      "includeVars": false,
+      "keepTime": true,
+      "icon": "dashboard",
+      "tooltip": "Switchboard / 00 Overview",
+      "targetBlank": false
+    },
+    {
+      "title": "HTTP",
       "type": "dashboards",
       "tags": [
-        "switchboard"
+        "switchboard-http"
+      ],
+      "asDropdown": true,
+      "includeVars": false,
+      "keepTime": true,
+      "icon": "external link"
+    },
+    {
+      "title": "TCP",
+      "type": "dashboards",
+      "tags": [
+        "switchboard-tcp"
+      ],
+      "asDropdown": true,
+      "includeVars": false,
+      "keepTime": true,
+      "icon": "external link"
+    },
+    {
+      "title": "Shared",
+      "type": "dashboards",
+      "tags": [
+        "switchboard-shared"
       ],
       "asDropdown": true,
       "includeVars": true,
@@ -62,6 +97,35 @@
         "description": "Switchboard process (service.instance.id). Each restart gets a new id."
       },
       {
+        "name": "listener",
+        "label": "Listener",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": {
+          "query": "label_values(switchboard_requests_total{service_instance_id=~\"$instance\"}, listener)",
+          "refId": "q"
+        },
+        "definition": "label_values(switchboard_requests_total{service_instance_id=~\"$instance\"}, listener)",
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "sort": 1,
+        "description": "HTTP listener (Listeners.Http[].Id) that received the request. \"none\" collects requests that did not arrive through a configured listener.",
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
+      },
+      {
         "name": "endpoint",
         "label": "Endpoint",
         "type": "query",
@@ -70,15 +134,44 @@
           "uid": "prometheus"
         },
         "query": {
-          "query": "label_values(switchboard_requests_total{service_instance_id=~\"$instance\"}, endpoint)",
+          "query": "label_values(switchboard_requests_total{service_instance_id=~\"$instance\", listener=~\"$listener\"}, endpoint)",
           "refId": "q"
         },
-        "definition": "label_values(switchboard_requests_total{service_instance_id=~\"$instance\"}, endpoint)",
+        "definition": "label_values(switchboard_requests_total{service_instance_id=~\"$instance\", listener=~\"$listener\"}, endpoint)",
         "refresh": 2,
         "multi": true,
         "includeAll": true,
         "sort": 1,
-        "description": "Gateway endpoint identifier. \"none\" collects requests that matched no endpoint.",
+        "description": "HTTP endpoint identifier. \"none\" collects requests that matched no endpoint.",
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
+      },
+      {
+        "name": "origin",
+        "label": "Origin",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": {
+          "query": "label_values(switchboard_origin_up{service_instance_id=~\"$instance\", origin_type=\"http\"}, origin)",
+          "refId": "q"
+        },
+        "definition": "label_values(switchboard_origin_up{service_instance_id=~\"$instance\", origin_type=\"http\"}, origin)",
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "sort": 1,
+        "description": "HTTP origin (Type Http).",
         "allValue": ".*",
         "current": {
           "selected": true,
@@ -197,7 +290,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum(rate(switchboard_rate_limited_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval])) or vector(0)) / sum(rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval]))",
+          "expr": "(sum(rate(switchboard_rate_limited_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval])) or vector(0)) / sum(rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", listener=~\"$listener\"}[$__rate_interval]))",
           "legendFormat": "",
           "refId": "A",
           "range": false,
@@ -335,7 +428,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum(rate(switchboard_auth_failures_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval])) or vector(0)) / sum(rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval]))",
+          "expr": "(sum(rate(switchboard_auth_failures_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval])) or vector(0)) / sum(rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", listener=~\"$listener\"}[$__rate_interval]))",
           "legendFormat": "",
           "refId": "A",
           "range": false,
@@ -737,7 +830,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (endpoint) (rate(switchboard_rate_limited_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval])) / sum by (endpoint) (rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval]))",
+          "expr": "sum by (endpoint) (rate(switchboard_rate_limited_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval])) / sum by (endpoint) (rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", listener=~\"$listener\"}[$__rate_interval]))",
           "legendFormat": "{{endpoint}}",
           "refId": "A",
           "range": true,
@@ -1032,7 +1125,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (endpoint) (rate(switchboard_auth_failures_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval])) / sum by (endpoint) (rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval]))",
+          "expr": "sum by (endpoint) (rate(switchboard_auth_failures_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval])) / sum by (endpoint) (rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", listener=~\"$listener\"}[$__rate_interval]))",
           "legendFormat": "{{endpoint}}",
           "refId": "A",
           "range": true,
@@ -1605,7 +1698,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (endpoint) (rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", method=\"OPTIONS\"}[$__rate_interval]))",
+          "expr": "sum by (endpoint) (rate(switchboard_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", method=\"OPTIONS\", listener=~\"$listener\"}[$__rate_interval]))",
           "legendFormat": "{{endpoint}}",
           "refId": "A",
           "range": true,

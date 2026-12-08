@@ -44,6 +44,7 @@ startup, and v6.0.1 can still open the database afterwards (see [Rolling back to
 | SIGTERM stops the listeners at once | SIGTERM drains: readiness turns `503`, listeners keep serving for `Shutdown.ReadinessGraceMs`, stop accepting, then requests in flight get up to `Shutdown.DrainTimeoutMs` |
 | Docker image exposes 8000 and checks health every 10 s | The image exposes 8000 and 9000 and checks the management listener's liveness every 5 s |
 | No Layer 4 proxying | `Listeners.Tcp` listeners relay raw TCP to origins of `Type` `Tcp` through TCP endpoints (`TcpEndpoints`, `/tcp-endpoints`) |
+| Nine Grafana dashboards in one `Switchboard` folder | Fifteen dashboards in four folders by protocol (`Switchboard`, `Switchboard / HTTP`, `Switchboard / TCP`, `Switchboard / Shared`); the v6 UIDs still open their dashboards |
 
 ## Breaking changes
 
@@ -247,6 +248,22 @@ the repository's compose files now fall back to `http://127.0.0.1:9000/_sb/healt
 SIGTERM now drains (see the next section). Docker's default stop timeout is 10 seconds, the same as the default
 `Shutdown.DrainTimeoutMs`, so set `stop_grace_period` above `ReadinessGraceMs` plus `DrainTimeoutMs` if you raise
 either.
+
+### Grafana dashboards moved into folders
+
+The provisioned dashboards in `Docker/telemetry/grafana/dashboards/switchboard/` are now in four subdirectories,
+one per Grafana folder: `overview/` (`Switchboard`), `http/` (`Switchboard / HTTP`), `tcp/`
+(`Switchboard / TCP`), and `shared/` (`Switchboard / Shared`), with one provider per folder in
+`Docker/telemetry/grafana/provisioning/dashboards/dashboards.yaml`. The compose files mount the whole
+`dashboards` directory, so they need no change; a setup that mounts single dashboard files or copies the old
+`dashboards.yaml` needs the new paths and providers.
+
+Links and bookmarks keep working: every dashboard that moved whole kept its UID (`sb-traffic`, `sb-gateway`,
+`sb-origins`, `sb-origin`, `sb-resilience`, `sb-policies`, `sb-cache`, `sb-troubleshooting`), and the overview
+kept `sb-overview`. Titles changed (for example `Switchboard / Traffic & Endpoints` is now
+`10 HTTP traffic and endpoints`), the WebSockets row moved from the traffic dashboard to
+`13 WebSockets, SSE, and gRPC` (`sb-http-streams`), and the TCP proxy row moved to the new TCP dashboards
+(`sb-tcp-overview`, `sb-tcp-connections`, `sb-tcp-origins`). The README's [Grafana dashboards](../README.md#grafana-dashboards) section lists them all.
 
 ### Graceful shutdown and `Listeners.ShutdownTimeoutMs`
 

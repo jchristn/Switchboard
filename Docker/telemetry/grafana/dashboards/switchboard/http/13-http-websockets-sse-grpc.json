@@ -1,10 +1,12 @@
 {
-  "uid": "sb-cache",
-  "title": "Switchboard / Response Cache",
-  "description": "The response cache: hit ratio, results, what is stored and why not, bytes served from the cache, and purges. Only endpoints with Cache enabled report here.",
+  "uid": "sb-http-streams",
+  "title": "13 WebSockets, SSE, and gRPC",
+  "description": "Long-lived HTTP traffic: WebSocket tunnels, Server-Sent Events, and gRPC streams.",
   "tags": [
     "switchboard",
-    "cache"
+    "switchboard-http",
+    "websockets",
+    "grpc"
   ],
   "editable": true,
   "graphTooltip": 1,
@@ -18,13 +20,47 @@
   "timepicker": {},
   "links": [
     {
-      "title": "Switchboard",
+      "title": "Overview",
+      "type": "link",
+      "url": "/d/sb-overview",
+      "tags": [],
+      "asDropdown": false,
+      "includeVars": false,
+      "keepTime": true,
+      "icon": "dashboard",
+      "tooltip": "Switchboard / 00 Overview",
+      "targetBlank": false
+    },
+    {
+      "title": "HTTP",
       "type": "dashboards",
       "tags": [
-        "switchboard"
+        "switchboard-http"
       ],
       "asDropdown": true,
       "includeVars": true,
+      "keepTime": true,
+      "icon": "external link"
+    },
+    {
+      "title": "TCP",
+      "type": "dashboards",
+      "tags": [
+        "switchboard-tcp"
+      ],
+      "asDropdown": true,
+      "includeVars": false,
+      "keepTime": true,
+      "icon": "external link"
+    },
+    {
+      "title": "Shared",
+      "type": "dashboards",
+      "tags": [
+        "switchboard-shared"
+      ],
+      "asDropdown": true,
+      "includeVars": false,
       "keepTime": true,
       "icon": "external link"
     }
@@ -47,6 +83,8 @@
         "refresh": 2,
         "multi": true,
         "includeAll": true,
+        "sort": 1,
+        "description": "Switchboard process (service.instance.id). Each restart gets a new id.",
         "allValue": ".*",
         "current": {
           "selected": true,
@@ -56,9 +94,36 @@
           "value": [
             "$__all"
           ]
+        }
+      },
+      {
+        "name": "listener",
+        "label": "Listener",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
         },
+        "query": {
+          "query": "label_values(switchboard_requests_total{service_instance_id=~\"$instance\"}, listener)",
+          "refId": "q"
+        },
+        "definition": "label_values(switchboard_requests_total{service_instance_id=~\"$instance\"}, listener)",
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
         "sort": 1,
-        "description": "Switchboard process (service.instance.id). Each restart gets a new id."
+        "description": "HTTP listener (Listeners.Http[].Id) that received the request. \"none\" collects requests that did not arrive through a configured listener.",
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
       },
       {
         "name": "endpoint",
@@ -69,15 +134,44 @@
           "uid": "prometheus"
         },
         "query": {
-          "query": "label_values(switchboard_requests_total{service_instance_id=~\"$instance\"}, endpoint)",
+          "query": "label_values(switchboard_requests_total{service_instance_id=~\"$instance\", listener=~\"$listener\"}, endpoint)",
           "refId": "q"
         },
-        "definition": "label_values(switchboard_requests_total{service_instance_id=~\"$instance\"}, endpoint)",
+        "definition": "label_values(switchboard_requests_total{service_instance_id=~\"$instance\", listener=~\"$listener\"}, endpoint)",
         "refresh": 2,
         "multi": true,
         "includeAll": true,
         "sort": 1,
-        "description": "Gateway endpoint identifier. \"none\" collects requests that matched no endpoint.",
+        "description": "HTTP endpoint identifier. \"none\" collects requests that matched no endpoint.",
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
+      },
+      {
+        "name": "origin",
+        "label": "Origin",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": {
+          "query": "label_values(switchboard_origin_up{service_instance_id=~\"$instance\", origin_type=\"http\"}, origin)",
+          "refId": "q"
+        },
+        "definition": "label_values(switchboard_origin_up{service_instance_id=~\"$instance\", origin_type=\"http\"}, origin)",
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "sort": 1,
+        "description": "HTTP origin (Type Http).",
         "allValue": ".*",
         "current": {
           "selected": true,
@@ -96,112 +190,96 @@
   },
   "panels": [
     {
-      "id": 1,
       "type": "row",
-      "title": "At a glance (selected endpoints)",
+      "title": "At a glance",
       "collapsed": false,
+      "panels": [],
       "gridPos": {
         "x": 0,
         "y": 0,
         "w": 24,
         "h": 1
       },
-      "panels": []
+      "id": 1
     },
     {
-      "id": 2,
       "type": "stat",
-      "title": "Hit ratio",
-      "description": "Share of requests on caching endpoints answered from the cache (HIT plus REVALIDATED), out of all of them, bypasses included.",
+      "title": "Open WebSocket tunnels",
+      "description": "WebSocket tunnels open now.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(switchboard_websocket_connections_active{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", origin=~\"$origin\"}) or vector(0)",
+          "legendFormat": "",
+          "refId": "A",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "decimals": 0
+        },
+        "overrides": []
       },
       "gridPos": {
         "x": 0,
         "y": 1,
-        "w": 4,
+        "w": 6,
         "h": 4
       },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "(sum (rate(switchboard_cache_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", result=~\"hit|revalidated\"}[$__rate_interval])) or vector(0)) / sum (rate(switchboard_cache_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval]))",
-          "legendFormat": "",
-          "refId": "A",
-          "range": false,
-          "instant": true
-        }
-      ],
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "colorMode": "value",
-        "graphMode": "none",
-        "justifyMode": "center",
-        "textMode": "value",
-        "orientation": "auto"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percentunit",
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "red",
-                "value": null
-              },
-              {
-                "color": "orange",
-                "value": 0.2
-              },
-              {
-                "color": "green",
-                "value": 0.5
-              }
-            ]
-          },
-          "color": {
-            "mode": "thresholds"
-          },
-          "mappings": [],
-          "decimals": 1,
-          "noValue": "No data"
-        },
-        "overrides": []
-      }
+      "id": 2
     },
     {
-      "id": 3,
       "type": "stat",
-      "title": "Cache requests / s",
-      "description": "Requests per second on the selected endpoints with caching enabled.",
+      "title": "Upgrades / s",
+      "description": "WebSocket upgrade requests per second that became tunnels.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "gridPos": {
-        "x": 4,
-        "y": 1,
-        "w": 4,
-        "h": 4
-      },
       "targets": [
         {
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum (rate(switchboard_cache_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval])) or vector(0)",
+          "expr": "sum(rate(switchboard_websocket_connections_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", result=\"upgraded\"}[$__rate_interval])) or vector(0)",
           "legendFormat": "",
           "refId": "A",
           "range": false,
@@ -229,7 +307,7 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "text",
                 "value": null
               }
             ]
@@ -238,26 +316,25 @@
             "mode": "thresholds"
           },
           "mappings": [],
-          "decimals": 2,
-          "noValue": "No data"
+          "decimals": 2
         },
         "overrides": []
-      }
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 1,
+        "w": 6,
+        "h": 4
+      },
+      "id": 3
     },
     {
-      "id": 4,
       "type": "stat",
-      "title": "Hits / s",
-      "description": "Requests answered from a fresh entry (X-Cache: HIT).",
+      "title": "Upgrade failures / s",
+      "description": "WebSocket upgrade requests that did not become tunnels: rejected by the origin, error, or denied by a policy.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
-      },
-      "gridPos": {
-        "x": 8,
-        "y": 1,
-        "w": 4,
-        "h": 4
       },
       "targets": [
         {
@@ -265,7 +342,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum (rate(switchboard_cache_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", result=\"hit\"}[$__rate_interval])) or vector(0)",
+          "expr": "sum(rate(switchboard_websocket_connections_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", result!=\"upgraded\"}[$__rate_interval])) or vector(0)",
           "legendFormat": "",
           "refId": "A",
           "range": false,
@@ -293,7 +370,7 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "text",
                 "value": null
               }
             ]
@@ -302,26 +379,25 @@
             "mode": "thresholds"
           },
           "mappings": [],
-          "decimals": 2,
-          "noValue": "No data"
+          "decimals": 2
         },
         "overrides": []
-      }
-    },
-    {
-      "id": 5,
-      "type": "stat",
-      "title": "Origin offload",
-      "description": "Body bytes per second served from the cache instead of fetched from an origin (before compression).",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
       },
       "gridPos": {
         "x": 12,
         "y": 1,
-        "w": 4,
+        "w": 6,
         "h": 4
+      },
+      "id": 4
+    },
+    {
+      "type": "stat",
+      "title": "WebSocket bandwidth",
+      "description": "Bytes relayed per second over WebSocket tunnels, both directions.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
       },
       "targets": [
         {
@@ -329,7 +405,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum (rate(switchboard_cache_bytes_served_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval])) or vector(0)",
+          "expr": "sum(rate(switchboard_websocket_bytes_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval])) or vector(0)",
           "legendFormat": "",
           "refId": "A",
           "range": false,
@@ -357,7 +433,7 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "text",
                 "value": null
               }
             ]
@@ -366,162 +442,36 @@
             "mode": "thresholds"
           },
           "mappings": [],
-          "decimals": 2,
-          "noValue": "No data"
+          "decimals": 1
         },
         "overrides": []
-      }
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 1,
+        "w": 6,
+        "h": 4
+      },
+      "id": 5
     },
     {
       "id": 6,
-      "type": "stat",
-      "title": "Stores / s",
-      "description": "Origin responses written to the cache.",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "gridPos": {
-        "x": 16,
-        "y": 1,
-        "w": 4,
-        "h": 4
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "sum (rate(switchboard_cache_stores_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval])) or vector(0)",
-          "legendFormat": "",
-          "refId": "A",
-          "range": false,
-          "instant": true
-        }
-      ],
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "colorMode": "value",
-        "graphMode": "none",
-        "justifyMode": "center",
-        "textMode": "value",
-        "orientation": "auto"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "ops",
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              }
-            ]
-          },
-          "color": {
-            "mode": "thresholds"
-          },
-          "mappings": [],
-          "decimals": 2,
-          "noValue": "No data"
-        },
-        "overrides": []
-      }
-    },
-    {
-      "id": 7,
-      "type": "stat",
-      "title": "Not stored / s",
-      "description": "Origin responses on caching endpoints that were not stored (reasons below). store_failed usually means the PepperX store is unreachable.",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "gridPos": {
-        "x": 20,
-        "y": 1,
-        "w": 4,
-        "h": 4
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "sum (rate(switchboard_cache_not_stored_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval])) or vector(0)",
-          "legendFormat": "",
-          "refId": "A",
-          "range": false,
-          "instant": true
-        }
-      ],
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "colorMode": "value",
-        "graphMode": "none",
-        "justifyMode": "center",
-        "textMode": "value",
-        "orientation": "auto"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "ops",
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              },
-              {
-                "color": "orange",
-                "value": 0.01
-              }
-            ]
-          },
-          "color": {
-            "mode": "thresholds"
-          },
-          "mappings": [],
-          "decimals": 2,
-          "noValue": "No data"
-        },
-        "overrides": []
-      }
-    },
-    {
-      "id": 8,
       "type": "row",
-      "title": "Results",
-      "collapsed": false,
+      "title": "WebSockets",
       "gridPos": {
         "x": 0,
         "y": 5,
         "w": 24,
         "h": 1
       },
+      "collapsed": false,
       "panels": []
     },
     {
-      "id": 9,
+      "id": 7,
       "type": "timeseries",
-      "title": "Requests / s by result",
-      "description": "Requests on caching endpoints by X-Cache result: hit, miss, revalidated (stale entry confirmed by a 304), bypass (no-store, authenticated, or gRPC), and unavailable (only-if-cached with nothing cached, answered 504).",
+      "title": "Open WebSocket tunnels by endpoint",
+      "description": "WebSocket tunnels open right now per endpoint (switchboard_websocket_connections_active). Each tunnel also counts as an active request on its origin. A line that only climbs can mean clients are not closing connections; set Timeouts.IdleTimeoutMs to reap idle tunnels.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -538,8 +488,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (result) (rate(switchboard_cache_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval]))",
-          "legendFormat": "{{result}}",
+          "expr": "sum by (endpoint) (switchboard_websocket_connections_active{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", origin=~\"$origin\"})",
+          "legendFormat": "{{endpoint}}",
           "refId": "A",
           "range": true,
           "instant": false
@@ -558,7 +508,132 @@
       },
       "fieldConfig": {
         "defaults": {
-          "unit": "reqps",
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "0",
+          "min": 0,
+          "decimals": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "WebSocket tunnels opened / s by endpoint and origin",
+      "description": "Upgrades the origin accepted with 101 per second (switchboard_websocket_connections_total, result upgraded). Rejected, failed, and policy-denied upgrades are in \"WebSocket upgrade outcomes\".",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 6,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (endpoint, origin) (rate(switchboard_websocket_connections_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", result=\"upgraded\", origin=~\"$origin\"}[$__rate_interval]))",
+          "legendFormat": "{{endpoint}} → {{origin}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "cps",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "0",
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "WebSocket throughput by direction",
+      "description": "Bytes relayed through WebSocket tunnels per second (switchboard_websocket_bytes_total). Recorded when a tunnel closes, so long-lived tunnels show up as a burst at close time rather than a steady rate.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 6,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (direction) (rate(switchboard_websocket_bytes_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval]))",
+          "legendFormat": "{{direction}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Bps",
           "custom": {
             "drawStyle": "line",
             "lineWidth": 1,
@@ -582,16 +657,16 @@
     {
       "id": 10,
       "type": "timeseries",
-      "title": "Hit ratio by endpoint",
-      "description": "HIT plus REVALIDATED over all requests, per endpoint.",
+      "title": "WebSocket tunnel lifetime p50 / p95",
+      "description": "How long upgraded tunnels stayed open, from switchboard_websocket_tunnel_duration_seconds (recorded when a tunnel closes, so tunnels still open are not included).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
-        "x": 8,
-        "y": 6,
-        "w": 8,
+        "x": 0,
+        "y": 14,
+        "w": 12,
         "h": 8
       },
       "targets": [
@@ -600,9 +675,20 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (endpoint) (rate(switchboard_cache_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", result=~\"hit|revalidated\"}[$__rate_interval])) / sum by (endpoint) (rate(switchboard_cache_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval]))",
-          "legendFormat": "{{endpoint}}",
+          "expr": "histogram_quantile(0.5, sum by (le, endpoint) (rate(switchboard_websocket_tunnel_duration_seconds_bucket{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval])))",
+          "legendFormat": "{{endpoint}} p50",
           "refId": "A",
+          "range": true,
+          "instant": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le, endpoint) (rate(switchboard_websocket_tunnel_duration_seconds_bucket{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval])))",
+          "legendFormat": "{{endpoint}} p95",
+          "refId": "B",
           "range": true,
           "instant": false
         }
@@ -620,24 +706,19 @@
       },
       "fieldConfig": {
         "defaults": {
-          "unit": "percentunit",
+          "unit": "s",
           "custom": {
             "drawStyle": "line",
             "lineWidth": 1,
             "fillOpacity": 10,
             "showPoints": "never",
-            "spanNulls": true,
-            "stacking": {
-              "mode": "none",
-              "group": "A"
-            }
+            "spanNulls": true
           },
           "color": {
             "mode": "palette-classic"
           },
           "noValue": "0",
-          "min": 0,
-          "max": 1
+          "min": 0
         },
         "overrides": []
       }
@@ -645,91 +726,16 @@
     {
       "id": 11,
       "type": "timeseries",
-      "title": "Bypasses and unavailable / s by endpoint",
-      "description": "Requests that could not use the cache. A steady bypass rate on an endpoint meant to cache usually means clients send Authorization or Cache-Control: no-store.",
+      "title": "WebSocket throughput by endpoint",
+      "description": "Bytes relayed per second through each endpoint's tunnels, both directions combined. Recorded when a tunnel closes.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
-        "x": 16,
-        "y": 6,
-        "w": 8,
-        "h": 8
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "sum by (endpoint, result) (rate(switchboard_cache_requests_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", result=~\"bypass|unavailable\"}[$__rate_interval]))",
-          "legendFormat": "{{endpoint}} · {{result}}",
-          "refId": "A",
-          "range": true,
-          "instant": false
-        }
-      ],
-      "options": {
-        "legend": {
-          "showLegend": true,
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "reqps",
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 1,
-            "fillOpacity": 10,
-            "showPoints": "never",
-            "spanNulls": true,
-            "stacking": {
-              "mode": "normal",
-              "group": "A"
-            }
-          },
-          "color": {
-            "mode": "palette-classic"
-          },
-          "noValue": "0",
-          "min": 0
-        },
-        "overrides": []
-      }
-    },
-    {
-      "id": 12,
-      "type": "row",
-      "title": "Storage",
-      "collapsed": false,
-      "gridPos": {
-        "x": 0,
+        "x": 12,
         "y": 14,
-        "w": 24,
-        "h": 1
-      },
-      "panels": []
-    },
-    {
-      "id": 13,
-      "type": "timeseries",
-      "title": "Stores / s by endpoint",
-      "description": "Origin responses written to the cache per second, by endpoint.",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 15,
-        "w": 8,
+        "w": 12,
         "h": 8
       },
       "targets": [
@@ -738,69 +744,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (endpoint) (rate(switchboard_cache_stores_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval]))",
-          "legendFormat": "{{endpoint}}",
-          "refId": "A",
-          "range": true,
-          "instant": false
-        }
-      ],
-      "options": {
-        "legend": {
-          "showLegend": true,
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "ops",
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 1,
-            "fillOpacity": 10,
-            "showPoints": "never",
-            "spanNulls": true,
-            "stacking": {
-              "mode": "normal",
-              "group": "A"
-            }
-          },
-          "color": {
-            "mode": "palette-classic"
-          },
-          "noValue": "0",
-          "min": 0
-        },
-        "overrides": []
-      }
-    },
-    {
-      "id": 14,
-      "type": "timeseries",
-      "title": "Bytes served from cache / s by endpoint",
-      "description": "Origin bandwidth saved: body bytes per second sent from the cache, by endpoint (before compression).",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "gridPos": {
-        "x": 8,
-        "y": 15,
-        "w": 8,
-        "h": 8
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "sum by (endpoint) (rate(switchboard_cache_bytes_served_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval]))",
+          "expr": "sum by (endpoint) (rate(switchboard_websocket_bytes_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval]))",
           "legendFormat": "{{endpoint}}",
           "refId": "A",
           "range": true,
@@ -842,18 +786,18 @@
       }
     },
     {
-      "id": 15,
+      "id": 12,
       "type": "timeseries",
-      "title": "Not stored / s by reason",
-      "description": "Why origin responses were not stored: status, too_large, streaming, no_store, private, set_cookie, vary_star, authorization, not_fresh, store_failed. See POLICIES.md, Cache.",
+      "title": "WebSocket upgrade outcomes / s",
+      "description": "Every WebSocket upgrade request by result: upgraded (101), rejected_by_origin (origin answered non-101), error (no origin reachable, timeout, or HTTP/2+ connection), policy_denied (IP filter, auth, rate limit, maintenance, and other gateway policies).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
-        "x": 16,
-        "y": 15,
-        "w": 8,
+        "x": 0,
+        "y": 22,
+        "w": 12,
         "h": 8
       },
       "targets": [
@@ -862,8 +806,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (reason) (rate(switchboard_cache_not_stored_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval]))",
-          "legendFormat": "{{reason}}",
+          "expr": "sum by (result) (rate(switchboard_websocket_connections_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", origin=~\"$origin\"}[$__rate_interval]))",
+          "legendFormat": "{{result}}",
           "refId": "A",
           "range": true,
           "instant": false
@@ -882,7 +826,7 @@
       },
       "fieldConfig": {
         "defaults": {
-          "unit": "ops",
+          "unit": "cps",
           "custom": {
             "drawStyle": "line",
             "lineWidth": 1,
@@ -904,84 +848,17 @@
       }
     },
     {
-      "id": 16,
-      "type": "bargauge",
-      "title": "Not stored by endpoint and reason",
-      "description": "Responses not stored over the time range, by endpoint and reason.",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 23,
-        "w": 12,
-        "h": 8
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "sum by (endpoint, reason) (increase(switchboard_cache_not_stored_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__range]))",
-          "legendFormat": "{{endpoint}} · {{reason}}",
-          "refId": "A",
-          "range": false,
-          "instant": true
-        }
-      ],
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "orientation": "horizontal",
-        "displayMode": "basic",
-        "showUnfilled": true,
-        "valueMode": "color",
-        "namePlacement": "auto",
-        "sizing": "auto",
-        "minVizHeight": 16,
-        "maxVizHeight": 24
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "decimals": 0,
-          "min": 0,
-          "color": {
-            "mode": "palette-classic"
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              }
-            ]
-          },
-          "noValue": "None in range"
-        },
-        "overrides": []
-      }
-    },
-    {
-      "id": 17,
+      "id": 13,
       "type": "timeseries",
-      "title": "Keys deleted / s by reason",
-      "description": "Keys deleted by the purge API (purge) and by successful POST, PUT, PATCH, or DELETE requests to cached URLs (invalidation). Not filtered by endpoint.",
+      "title": "Open WebSocket tunnels by origin",
+      "description": "Tunnels currently open per origin (switchboard_websocket_connections_active, origin label). Use it to see whether long-lived connections are skewed toward one origin.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
         "x": 12,
-        "y": 23,
+        "y": 22,
         "w": 12,
         "h": 8
       },
@@ -991,8 +868,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (reason) (rate(switchboard_cache_purged_total{service_instance_id=~\"$instance\"}[$__rate_interval]))",
-          "legendFormat": "{{reason}}",
+          "expr": "sum by (origin) (switchboard_websocket_connections_active{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\", origin=~\"$origin\"})",
+          "legendFormat": "{{origin}}",
           "refId": "A",
           "range": true,
           "instant": false
@@ -1011,7 +888,7 @@
       },
       "fieldConfig": {
         "defaults": {
-          "unit": "ops",
+          "unit": "short",
           "custom": {
             "drawStyle": "line",
             "lineWidth": 1,
@@ -1033,50 +910,33 @@
       }
     },
     {
-      "id": 18,
       "type": "row",
-      "title": "Events",
+      "title": "Server-Sent Events and gRPC",
       "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 30,
+        "w": 24,
+        "h": 1
+      },
+      "id": 14
+    },
+    {
+      "type": "text",
+      "title": "SSE and gRPC streams",
+      "description": "Why there are no SSE or gRPC panels: no instrument carries the stream type or the gRPC status.",
+      "options": {
+        "mode": "markdown",
+        "content": "**Not exported as metrics.** SSE responses and gRPC calls are relayed as streams and counted with every other request in switchboard_requests_total and switchboard_request_duration_seconds (see [10 HTTP traffic and endpoints](/d/sb-traffic?${__url_time_range}) and [11 HTTP latency](/d/sb-http-latency?${__url_time_range})); there is no per-stream metric and no grpc-status label. Stream counts and gRPC status codes come from the request history and analytics (protocol and grpc-status breakdowns) in the Switchboard dashboard."
+      },
       "gridPos": {
         "x": 0,
         "y": 31,
         "w": 24,
-        "h": 1
+        "h": 5
       },
-      "panels": []
-    },
-    {
-      "id": 19,
-      "type": "logs",
-      "title": "Purges and store problems (logs)",
-      "description": "Purge API calls with their scope and count, the store chosen at startup, and PepperX store warnings (logged at most once a minute while the node is unreachable).",
-      "datasource": {
-        "type": "loki",
-        "uid": "loki"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 32,
-        "w": 24,
-        "h": 7
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "loki",
-            "uid": "loki"
-          },
-          "refId": "A",
-          "expr": "{service_name=\"switchboard\"} |~ \"cache purge:|response cache store:|PepperX at \""
-        }
-      ],
-      "options": {
-        "showTime": true,
-        "wrapLogMessage": true,
-        "sortOrder": "Descending",
-        "enableLogDetails": true,
-        "dedupStrategy": "none"
-      }
+      "id": 15
     }
   ]
 }
