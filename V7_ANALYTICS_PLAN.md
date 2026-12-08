@@ -669,7 +669,7 @@ Log:
 - [x] AN-16 Gateway overhead (total 14).
 - [x] AN-35 Instance comparison (total 14).
 - [x] AN-65 Connection setup time (total 14).
-- [ ] AN-69 TCP Sessions tab (total 14).
+- [x] AN-69 TCP Sessions tab (total 14).
 - [x] AN-33 Slow requests (total 14).
 - [x] AN-34 Affinity and sessions (total 14).
 - [x] AN-36 Capacity against limits (total 14).
