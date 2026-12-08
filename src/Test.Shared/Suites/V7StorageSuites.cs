@@ -251,7 +251,7 @@ namespace Test.Shared
                     Check.Equal(1000L * 26 * 60, after - before, "26 more hours of minute buckets at 1000 bytes");
                 }),
 
-                PolicyTestKit.Case(s, "Describe", "The startup line names the size, the projection per area, and the growth; no path", () =>
+                PolicyTestKit.Case(s, "Describe", "The startup line names the size, free disk, and rows per history, with no forecast and no path", () =>
                 {
                     AnalyticsStorageMeasurement m = Measurement();
                     m.DatabaseBytes = 50L * 1024 * 1024;
@@ -260,9 +260,9 @@ namespace Test.Shared
                     m.Groups.Add(History(StorageGroupEnum.RequestHistory, 10, 1000, 500));
                     string text = AnalyticsStorageService.Describe(AnalyticsStorageProjection.Build(m, new SwitchboardSettings(), 0));
                     Check.True(text.StartsWith("storage: database 50.0 MB on SQLite (2.0 GB free on its volume)", StringComparison.Ordinal), text);
-                    Check.True(text.Contains("analytics and history projected at", StringComparison.Ordinal), text);
-                    Check.True(text.Contains("request history 3.3 MB", StringComparison.Ordinal), text);
-                    Check.True(text.Contains("a day", StringComparison.Ordinal), text);
+                    Check.True(text.Contains("rows: request history 10,", StringComparison.Ordinal), text);
+                    Check.False(text.Contains("projected", StringComparison.Ordinal), "no forecast: " + text);
+                    Check.False(text.Contains("a day", StringComparison.Ordinal), "no growth rate: " + text);
                     Check.False(text.Contains("/", StringComparison.Ordinal), "no path: " + text);
                     Check.Equal("512 B", AnalyticsStorageService.FormatBytes(512), "bytes");
                     Check.Equal("1.5 KB", AnalyticsStorageService.FormatBytes(1536), "kilobytes");

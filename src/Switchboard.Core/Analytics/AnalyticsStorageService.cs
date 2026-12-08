@@ -208,26 +208,21 @@ namespace Switchboard.Core.Analytics
         }
 
         /// <summary>
-        /// The startup log line for a response: the database size and the projected steady-state analytics and history
-        /// size at the configured retention. Holds no file paths or secrets.
+        /// The startup log line for a response: the database size, free disk, and current rows per history. The
+        /// forecast fields stay in the API response but are not logged (they extrapolate from a short window). Holds
+        /// no file paths or secrets.
         /// </summary>
         /// <param name="response">Response.</param>
         /// <returns>Text.</returns>
         public static string Describe(AnalyticsStorageResponse response)
         {
             ArgumentNullException.ThrowIfNull(response);
-            long analytics = response.Groups.Where(g => g.Category == StorageCategoryEnum.Analytics).Sum(g => g.ProjectedBytes);
             string text = "storage: database " + FormatBytes(response.DatabaseBytes) + " on " + (response.DatabaseType == "Postgres" ? "PostgreSQL" : "SQLite");
             if (response.FreeDiskBytes.HasValue) text += " (" + FormatBytes(response.FreeDiskBytes.Value) + " free on its volume)";
-            text += "; analytics and history projected at " + FormatBytes(analytics + Projected(response, StorageGroupEnum.RequestHistory)
-                + Projected(response, StorageGroupEnum.TcpSessionHistory) + Projected(response, StorageGroupEnum.ManagementHistory))
-                + " at the configured retention (analytics " + FormatBytes(analytics)
-                + ", request history " + FormatBytes(Projected(response, StorageGroupEnum.RequestHistory))
-                + ", TCP session history " + FormatBytes(Projected(response, StorageGroupEnum.TcpSessionHistory))
-                + ", management history " + FormatBytes(Projected(response, StorageGroupEnum.ManagementHistory)) + ")"
-                + ", growing " + FormatBytes(response.GrowthBytesPerDay) + " a day";
+            text += "; rows: request history " + Rows(response, StorageGroupEnum.RequestHistory)
+                + ", TCP session history " + Rows(response, StorageGroupEnum.TcpSessionHistory)
+                + ", management history " + Rows(response, StorageGroupEnum.ManagementHistory);
             if (response.Unbounded) text += "; a history keeps rows until deleted, so it grows without a limit";
-            if (response.Warnings.Contains(StorageWarningEnum.ProjectedExceedsFreeDisk)) text += "; the projected growth is more than the free disk";
             if (response.Warnings.Contains(StorageWarningEnum.LowFreeDisk)) text += "; the free disk is low";
             return text;
         }
@@ -653,10 +648,10 @@ namespace Switchboard.Core.Analytics
             }
         }
 
-        private static long Projected(AnalyticsStorageResponse response, StorageGroupEnum group)
+        private static string Rows(AnalyticsStorageResponse response, StorageGroupEnum group)
         {
             AnalyticsStorageGroup? g = response.Groups.FirstOrDefault(x => x.Group == group);
-            return g?.ProjectedBytes ?? 0;
+            return (g?.Rows ?? 0).ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
         }
 
         private void ReadDisk(string? filePath, AnalyticsStorageMeasurement m)

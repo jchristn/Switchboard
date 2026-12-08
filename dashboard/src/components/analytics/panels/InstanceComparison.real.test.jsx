@@ -31,7 +31,7 @@ const t = (key, opts) => i18n.t(key, opts);
 const FIXTURE = resolve(process.cwd(), 'src/test/fixtures/analytics/instances/comparison.json');
 const RECORD = process.env.SB_RECORD || '';
 const RECORDED = existsSync(FIXTURE) ? JSON.parse(readFileSync(FIXTURE, 'utf8')) : {};
-const INSTANCE = 'joels-mbp:18600';
+const INSTANCE = 'test-host:18600';
 
 /** The fixture key of a request: path without the base, then the query sorted by name, window times as `*`. */
 const keyOf = (url) => {
@@ -126,7 +126,7 @@ describe('Instance comparison against recorded server responses (UT-03)', () => 
 
     // An instance in the table filters every chart to it.
     fireEvent.click(within(table).getByRole('button', { name: INSTANCE }));
-    await waitFor(() => expect(screen.getByTestId('location').textContent).toContain('instance=joels-mbp%3A18600'));
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toContain('instance=test-host%3A18600'));
   });
 
   it('switches the comparison to HTTP latency at the toolbar percentile', async () => {
