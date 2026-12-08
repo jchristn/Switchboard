@@ -206,7 +206,7 @@ only wiping the database corrected it). To manage an endpoint through the API in
 and restart: it stays in the database as an ordinary endpoint that the API can change or delete, and a warning
 names it. Instances that share a database with different settings files each run their own file; the stored copy
 is the last starter's, and that instance logs a warning naming the fields that differed. `ApiEndpointConfig.Source` (`SettingsFile` or `Database`) tells the two apart, and the
-dashboard marks such endpoints with a **Configuration file** badge and opens them read-only.
+dashboard marks such endpoints with a **Config** pill and opens them read-only.
 
 The other resources from the settings file follow the same rule, each with its own code and the same message
 naming the resource ("The specified origin is hard-coded in the system's configuration file and cannot be edited
@@ -218,7 +218,7 @@ via the API."):
 - routes, origin mappings, and URL rewrites of a settings-file endpoint: creating, updating, deleting, or moving
   one onto such an endpoint returns `409 SettingsFileRoute`, `SettingsFileMapping`, or `SettingsFileRewrite`.
 
-Each of these models has the read-only `Source`, and the dashboard shows them read-only with the same badge.
+Each of these models has the read-only `Source`, and the dashboard shows them read-only with the same pill.
 
 ### Dashboard: server URL and the Settings page
 
