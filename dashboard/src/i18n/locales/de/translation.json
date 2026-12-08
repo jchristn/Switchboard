@@ -107,7 +107,8 @@
     "saving": "Wird gespeichert…",
     "update": "Aktualisieren",
     "regenerate": "Neu generieren",
-    "copyTip": "Kopiert diesen Wert in die Zwischenablage."
+    "copyTip": "Kopiert diesen Wert in die Zwischenablage.",
+    "duplicate": "Duplizieren"
   },
   "table": {
     "empty": "Keine Datensätze",
@@ -146,7 +147,18 @@
     "created": "Erstellt",
     "createdTip": "Zeitpunkt, zu dem der Datensatz erstellt wurde. Klicken Sie, um die gesamte Liste nach Erstellungszeit zu sortieren, älteste oder neueste zuerst.",
     "createdCellTip": "Erstellt {{when}}",
-    "createdNoneTip": "Keine Erstellungszeit erfasst."
+    "createdNoneTip": "Keine Erstellungszeit erfasst.",
+    "columns": "Spalten",
+    "columnsTitle": "Spalten anzeigen",
+    "columnsTip": "Wählen Sie, welche Spalten diese Tabelle zeigt. Die Auswahl wird für diese Tabelle in diesem Browser gespeichert.",
+    "columnsHiddenTip": "Wählen Sie, welche Spalten diese Tabelle zeigt. Derzeit ausgeblendet: {{count}}.",
+    "columnPinned": "Fixiert",
+    "columnPinnedTip": "{{column}} ist fixiert und wird immer angezeigt.",
+    "columnLastTip": "{{column}} ist die letzte verbleibende Spalte und bleibt daher sichtbar.",
+    "columnHideTip": "Spalte {{column}} ausblenden.",
+    "columnShowTip": "Spalte {{column}} einblenden.",
+    "columnsReset": "Zurücksetzen",
+    "columnsResetTip": "Die Standardspalten dieser Tabelle wieder anzeigen."
   },
   "confirm": {
     "cancelTip": "Schließt diesen Dialog, ohne etwas zu ändern.",
@@ -689,7 +701,52 @@
     "listenersColAddress": "Adresse",
     "listenersColAddressTip": "Gebundene Adresse und Port.",
     "listenersEdit": "Listener in sb.json (oder der JSON-Ansicht) bearbeiten und den Server neu starten.",
-    "listenersEditTip": "Listener werden beim Serverstart gelesen; Änderungen erfordern einen Neustart."
+    "listenersEditTip": "Listener werden beim Serverstart gelesen; Änderungen erfordern einen Neustart.",
+    "sectionShutdown": "Herunterfahren",
+    "sectionShutdownTip": "Was diese Instanz bei SIGTERM tut: weiter bedienen, während die Bereitschaft 503 meldet, dann laufender Arbeit Zeit zum Abschließen geben. Gilt ohne Neustart.",
+    "fieldReadinessGrace": "Bereitschafts-Karenz (ms)",
+    "fieldReadinessGraceTip": "Nach SIGTERM, wie lange jeder Listener weiter bedient, während /_sb/ready 503 meldet, damit Load Balancer zuerst keinen Verkehr mehr senden. 0 bis 300000; Standard 0.",
+    "fieldDrainTimeout": "Entleerungs-Timeout (ms)",
+    "fieldDrainTimeoutTip": "Nachdem die Listener nichts mehr annehmen, wie lange laufende Anfragen und TCP-Verbindungen zum Abschließen haben. 0 bis 3600000; Standard 10000.",
+    "stopGraceHint": "Geben Sie dem Prozessmanager Zeit für beide Werte: Setzen Sie in Docker Compose stop_grace_period auf mindestens {{seconds}}s (Docker-Standard ist 10s) und in Kubernetes terminationGracePeriodSeconds auf mindestens {{seconds}}.",
+    "stopGraceHintTip": "Bereitschafts-Karenz plus Entleerungs-Timeout, auf ganze Sekunden aufgerundet. Eine kürzere Stoppzeit beendet den Prozess, bevor die Entleerung fertig ist.",
+    "instance": {
+      "title": "Bereitschaft der Instanz",
+      "titleTip": "Ob die Switchboard-Instanz, die diese Management-API bedient, auf /_sb/ready Bereitschaft meldet. Entleeren nimmt sie aus der Load-Balancer-Rotation, ohne sie zu stoppen.",
+      "help": "Entleeren Sie diese Instanz vor Wartungsarbeiten oder einem Wechsel zwischen aktiv und Standby. Sie bedient weiter die Anfragen, die sie erhält. Der Zustand liegt im Speicher, daher ist sie nach einem Neustart wieder bereit.",
+      "refreshTip": "Den Bereitschaftszustand erneut vom Server lesen.",
+      "loadError": "Der Zustand der Instanz konnte nicht geladen werden",
+      "unavailable": "Dieser Server meldet keine Bereitschaft der Instanz.",
+      "unavailableTip": "GET /instance ist auf diesem Server nicht verfügbar; er ist älter als Switchboard v7.",
+      "state": "Zustand",
+      "stateTip": "Der Bereitschaftszustand, den diese Instanz meldet.",
+      "stateStarting": "Startet",
+      "stateStartingTip": "Die Instanz startet noch. /_sb/ready meldet 503.",
+      "stateReady": "Bereit",
+      "stateReadyTip": "/_sb/ready meldet auf jedem Listener 200, daher senden Load Balancer Verkehr hierher.",
+      "stateDrained": "Entleert",
+      "stateDrainedTip": "/_sb/ready meldet auf jedem Listener 503, daher nehmen Load Balancer diese Instanz aus der Rotation. Sie bedient weiterhin jede Anfrage, die sie erhält.",
+      "stateShuttingDown": "Wird heruntergefahren",
+      "stateShuttingDownTip": "Die Instanz wird heruntergefahren. /_sb/ready meldet 503, Entleeren und Entleerung beenden sind nicht mehr möglich.",
+      "stateUnknownTip": "Der Server hat einen Zustand gemeldet, den dieses Dashboard nicht kennt.",
+      "readiness": "Bereitschaftsprüfung",
+      "readinessTip": "Was /_sb/ready auf jedem Listener dieser Instanz antwortet.",
+      "readinessOk": "200 (bereit)",
+      "readinessNotOk": "503 (nicht bereit)",
+      "changed": "Geändert",
+      "changedTip": "Der Zustand hat sich zuletzt am {{when}} geändert.",
+      "drain": "Instanz entleeren",
+      "drainTip": "Lässt /_sb/ready mit 503 antworten, damit Load Balancer keinen Verkehr mehr hierher senden. Anfragen, die noch eintreffen, werden bedient. Fragt nach einer Bestätigung.",
+      "undrain": "Entleerung der Instanz beenden",
+      "undrainTip": "Lässt /_sb/ready wieder mit 200 antworten, damit Load Balancer Verkehr hierher senden. Fragt nach einer Bestätigung.",
+      "drainConfirmTitle": "Diese Instanz entleeren?",
+      "drainConfirmBody": "/_sb/ready antwortet auf jedem Listener mit 503 und Load Balancer nehmen diese Instanz aus der Rotation. Sie bedient weiter die Anfragen, die sie erhält, bis Sie die Entleerung beenden oder sie neu startet.",
+      "undrainConfirmTitle": "Entleerung dieser Instanz beenden?",
+      "undrainConfirmBody": "/_sb/ready antwortet wieder mit 200 und Load Balancer senden Verkehr an diese Instanz.",
+      "actionError": "Der Zustand der Instanz konnte nicht geändert werden",
+      "readOnlyTip": "Entleeren und Entleerung beenden erfordern Zugangsdaten mit Schreibzugriff.",
+      "shuttingDownTip": "Die Instanz wird heruntergefahren, daher sind Entleeren und Entleerung beenden nicht verfügbar."
+    }
   },
   "wizard": {
     "title": "Einrichtungsassistent",
@@ -965,7 +1022,10 @@
     "colTcpConnectionsTip": "Offene TCP-Verbindungen, die auf dieser Instanz an diesen Ursprungsserver weitergeleitet werden. Nur für TCP-Ursprungsserver angezeigt.",
     "tcpConnectionsCellTip": "{{connections}} offene TCP-Verbindungen werden auf dieser Instanz an diesen Ursprungsserver weitergeleitet.",
     "tcpConnectionsNaTip": "HTTP-Ursprungsserver führen keine weitergeleiteten TCP-Verbindungen.",
-    "tcpConnectionsUnknownTip": "Die aktuelle Verbindungsanzahl ist noch nicht verfügbar."
+    "tcpConnectionsUnknownTip": "Die aktuelle Verbindungsanzahl ist noch nicht verfügbar.",
+    "menuDuplicateTip": "Öffnet ein neues Origin-Formular, vorausgefüllt aus diesem Origin. Geben Sie der Kopie vor dem Speichern eine eigene Kennung.",
+    "healthFromPlaceholder": "Origins suchen",
+    "healthFromOptionTip": "Integritäts-, Auswurf- und Entleerungsstatus von {{name}} übernehmen."
   },
   "endpoints": {
     "title": "API-Endpunkte",
@@ -1213,7 +1273,14 @@
     "listenersNoneKnownTip": "Die Servereinstellungen waren nicht verfügbar, daher müssen Listener per ID eingegeben werden.",
     "listenerAdd": "Listener hinzufügen",
     "listenerAddPlaceholder": "listener-id",
-    "listenerAddTip": "Eine Listener-ID hinzufügen (Buchstaben, Ziffern, - und _, bis zu 64 Zeichen), etwa eine, die auf einer anderen Instanz laeuft."
+    "listenerAddTip": "Eine Listener-ID hinzufügen (Buchstaben, Ziffern, - und _, bis zu 64 Zeichen), etwa eine, die auf einer anderen Instanz laeuft.",
+    "menuDuplicateTip": "Öffnet ein neues Endpoint-Formular, vorausgefüllt mit den Einstellungen und Richtlinien dieses Endpoints. Routen und Origin-Zuordnungen werden nicht kopiert. Geben Sie der Kopie vor dem Speichern eine eigene Kennung.",
+    "menuJsonRouteTip": "Zeigt die Route als rohes JSON, wie es die Management-API liefert.",
+    "menuDuplicateRouteTip": "Füllt das Formular für neue Routen mit Methode, Muster und Authentifizierungseinstellung dieser Route.",
+    "routeJsonTitle": "Route als JSON",
+    "mappingActionsFor": "Aktionen für die Zuordnung zu {{name}}",
+    "menuJsonMappingTip": "Zeigt die Origin-Zuordnung als rohes JSON, wie es die Management-API liefert.",
+    "mappingJsonTitle": "Origin-Zuordnung als JSON"
   },
   "users": {
     "title": "Benutzer",
@@ -1493,7 +1560,8 @@
     "filterMethodTip": "Zeigt nur Umschreibungen für eine bestimmte HTTP-Methode an. Der Server wendet den Filter auf die gesamte Liste an.",
     "filterMethodAny": "Beliebige Methode",
     "endpointPick": "Endpunkte suchen…",
-    "endpointRequired": "Wählen Sie den Endpunkt, zu dem diese Umschreibung gehört."
+    "endpointRequired": "Wählen Sie den Endpunkt, zu dem diese Umschreibung gehört.",
+    "menuDuplicateTip": "Öffnet ein neues Rewrite-Formular, vorausgefüllt aus dieser Regel."
   },
   "health": {
     "titleFor": "Zustand: {{name}}",
@@ -2669,7 +2737,8 @@
     "viewTip": "Öffnet eine schreibgeschützte Ansicht von {{entity}}.",
     "viewJsonTip": "Zeigt {{entity}} als rohes JSON an, wie es die Verwaltungs-API zurückgibt, zum Kopieren oder zur Fehlersuche.",
     "editTip": "Öffnet {{entity}} in einem Editor. Änderungen werden beim Speichern wirksam.",
-    "deleteTip": "Löscht {{entity}} dauerhaft. Sie werden zuvor um Bestätigung gebeten; dies kann nicht rückgängig gemacht werden."
+    "deleteTip": "Löscht {{entity}} dauerhaft. Sie werden zuvor um Bestätigung gebeten; dies kann nicht rückgängig gemacht werden.",
+    "duplicateTip": "Öffnet ein neues Formular, vorausgefüllt aus {{entity}}. Passen Sie es an und speichern Sie, um einen neuen Datensatz anzulegen."
   },
   "collapsible": {
     "expandTip": "Klicken, um diesen Abschnitt auszuklappen.",

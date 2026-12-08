@@ -107,7 +107,8 @@
     "saving": "Menyimpan…",
     "update": "Kemas kini",
     "regenerate": "Jana semula",
-    "copyTip": "Salin nilai ini ke papan keratan."
+    "copyTip": "Salin nilai ini ke papan keratan.",
+    "duplicate": "Pendua"
   },
   "table": {
     "empty": "Tiada rekod",
@@ -146,7 +147,18 @@
     "created": "Dicipta",
     "createdTip": "Masa rekod dicipta. Klik untuk mengisih seluruh senarai mengikut masa penciptaan, yang terlama atau terbaharu dahulu.",
     "createdCellTip": "Dicipta {{when}}",
-    "createdNoneTip": "Tiada masa penciptaan direkodkan."
+    "createdNoneTip": "Tiada masa penciptaan direkodkan.",
+    "columns": "Lajur",
+    "columnsTitle": "Tunjukkan lajur",
+    "columnsTip": "Pilih lajur yang ditunjukkan oleh jadual ini. Pilihan diingati untuk jadual ini dalam pelayar ini.",
+    "columnsHiddenTip": "Pilih lajur yang ditunjukkan oleh jadual ini. Tersembunyi sekarang: {{count}}.",
+    "columnPinned": "Disematkan",
+    "columnPinnedTip": "{{column}} disematkan dan sentiasa ditunjukkan.",
+    "columnLastTip": "{{column}} ialah satu-satunya lajur yang tinggal, jadi ia kekal kelihatan.",
+    "columnHideTip": "Sembunyikan lajur {{column}}.",
+    "columnShowTip": "Tunjukkan lajur {{column}}.",
+    "columnsReset": "Set semula",
+    "columnsResetTip": "Tunjukkan semula lajur lalai jadual ini."
   },
   "confirm": {
     "cancelTip": "Tutup dialog ini tanpa membuat sebarang perubahan.",
@@ -689,7 +701,52 @@
     "listenersColAddress": "Alamat",
     "listenersColAddressTip": "Alamat dan port yang diikat.",
     "listenersEdit": "Sunting pendengar dalam sb.json (atau paparan JSON) dan mulakan semula pelayan.",
-    "listenersEditTip": "Pendengar dibaca semasa pelayan bermula; perubahan memerlukan mula semula."
+    "listenersEditTip": "Pendengar dibaca semasa pelayan bermula; perubahan memerlukan mula semula.",
+    "sectionShutdown": "Penutupan",
+    "sectionShutdownTip": "Apa yang dilakukan instans ini apabila menerima SIGTERM: terus melayan semasa kesediaan menjawab 503, kemudian memberi masa untuk kerja yang sedang berjalan selesai. Berkuat kuasa tanpa mula semula.",
+    "fieldReadinessGrace": "Tempoh tangguh kesediaan (ms)",
+    "fieldReadinessGraceTip": "Selepas SIGTERM, berapa lama setiap listener terus melayan semasa /_sb/ready menjawab 503, supaya pengimbang beban berhenti menghantar trafik dahulu. 0 hingga 300000; lalai 0.",
+    "fieldDrainTimeout": "Had masa salir (ms)",
+    "fieldDrainTimeoutTip": "Selepas listener berhenti menerima, berapa lama permintaan yang sedang berjalan dan sambungan TCP diberi untuk selesai. 0 hingga 3600000; lalai 10000.",
+    "stopGraceHint": "Beri pengurus proses masa untuk kedua-dua nilai: dalam Docker Compose tetapkan stop_grace_period sekurang-kurangnya {{seconds}}s (lalai Docker ialah 10s), dan dalam Kubernetes tetapkan terminationGracePeriodSeconds sekurang-kurangnya {{seconds}}.",
+    "stopGraceHintTip": "Tempoh tangguh kesediaan ditambah had masa salir, dibundarkan ke atas kepada saat penuh. Tempoh henti yang lebih pendek mematikan proses sebelum ia selesai menyalir.",
+    "instance": {
+      "title": "Kesediaan instans",
+      "titleTip": "Sama ada instans Switchboard yang melayan API pengurusan ini melaporkan sedia pada /_sb/ready. Menyalir mengeluarkannya daripada giliran pengimbang beban tanpa menghentikannya.",
+      "help": "Salirkan instans ini sebelum penyelenggaraan atau pertukaran antara aktif dan siap sedia. Ia terus melayan permintaan yang diterimanya. Keadaan disimpan dalam memori, jadi mula semula menjadikannya sedia semula.",
+      "refreshTip": "Baca semula keadaan kesediaan daripada pelayan.",
+      "loadError": "Tidak dapat memuatkan keadaan instans",
+      "unavailable": "Pelayan ini tidak melaporkan kesediaan instans.",
+      "unavailableTip": "GET /instance tidak tersedia pada pelayan ini, yang lebih lama daripada Switchboard v7.",
+      "state": "Keadaan",
+      "stateTip": "Keadaan kesediaan yang dilaporkan oleh instans ini.",
+      "stateStarting": "Bermula",
+      "stateStartingTip": "Instans masih bermula. /_sb/ready menjawab 503.",
+      "stateReady": "Sedia",
+      "stateReadyTip": "/_sb/ready menjawab 200 pada setiap listener, jadi pengimbang beban menghantar trafik ke sini.",
+      "stateDrained": "Disalir",
+      "stateDrainedTip": "/_sb/ready menjawab 503 pada setiap listener, jadi pengimbang beban mengeluarkan instans ini daripada giliran. Ia masih melayan setiap permintaan yang diterimanya.",
+      "stateShuttingDown": "Sedang ditutup",
+      "stateShuttingDownTip": "Instans sedang ditutup. /_sb/ready menjawab 503, dan salir atau henti salir tidak lagi boleh dilakukan.",
+      "stateUnknownTip": "Pelayan melaporkan keadaan yang tidak dikenali oleh papan pemuka ini.",
+      "readiness": "Kuar kesediaan",
+      "readinessTip": "Apa yang dijawab oleh /_sb/ready pada setiap listener instans ini.",
+      "readinessOk": "200 (sedia)",
+      "readinessNotOk": "503 (tidak sedia)",
+      "changed": "Diubah",
+      "changedTip": "Keadaan terakhir berubah pada {{when}}.",
+      "drain": "Salirkan instans",
+      "drainTip": "Jadikan /_sb/ready menjawab 503 supaya pengimbang beban berhenti menghantar trafik ke sini. Permintaan yang masih tiba akan dilayan. Meminta pengesahan.",
+      "undrain": "Henti salir instans",
+      "undrainTip": "Jadikan /_sb/ready menjawab 200 semula supaya pengimbang beban menghantar trafik ke sini. Meminta pengesahan.",
+      "drainConfirmTitle": "Salirkan instans ini?",
+      "drainConfirmBody": "/_sb/ready akan menjawab 503 pada setiap listener dan pengimbang beban akan mengeluarkan instans ini daripada giliran. Ia terus melayan permintaan yang diterimanya sehingga anda menghentikan salir atau ia dimulakan semula.",
+      "undrainConfirmTitle": "Henti salir instans ini?",
+      "undrainConfirmBody": "/_sb/ready akan menjawab 200 semula dan pengimbang beban akan menghantar trafik ke instans ini.",
+      "actionError": "Tidak dapat menukar keadaan instans",
+      "readOnlyTip": "Salir dan henti salir memerlukan kelayakan dengan akses tulis.",
+      "shuttingDownTip": "Instans sedang ditutup, jadi salir dan henti salir tidak tersedia."
+    }
   },
   "wizard": {
     "title": "Wizard Persediaan",
@@ -965,7 +1022,10 @@
     "colTcpConnectionsTip": "Sambungan TCP terbuka yang disampaikan kepada pelayan asal ini pada instans ini. Dipaparkan untuk pelayan asal TCP sahaja.",
     "tcpConnectionsCellTip": "{{connections}} sambungan TCP terbuka disampaikan kepada pelayan asal ini pada instans ini.",
     "tcpConnectionsNaTip": "Pelayan asal HTTP tidak membawa sambungan TCP yang disampaikan.",
-    "tcpConnectionsUnknownTip": "Kiraan sambungan langsung belum tersedia."
+    "tcpConnectionsUnknownTip": "Kiraan sambungan langsung belum tersedia.",
+    "menuDuplicateTip": "Buka borang asal baharu yang diisi daripada asal ini. Beri salinan itu pengecam sendiri sebelum menyimpan.",
+    "healthFromPlaceholder": "Cari asal",
+    "healthFromOptionTip": "Ambil keadaan kesihatan, penyingkiran dan salir daripada {{name}}."
   },
   "endpoints": {
     "title": "Endpoint API",
@@ -1213,7 +1273,14 @@
     "listenersNoneKnownTip": "Tetapan pelayan tidak tersedia, jadi pendengar perlu ditaip mengikut ID.",
     "listenerAdd": "Tambah pendengar",
     "listenerAddPlaceholder": "listener-id",
-    "listenerAddTip": "Tambah ID pendengar (huruf, digit, - dan _, sehingga 64 aksara), contohnya yang berjalan pada instans lain."
+    "listenerAddTip": "Tambah ID pendengar (huruf, digit, - dan _, sehingga 64 aksara), contohnya yang berjalan pada instans lain.",
+    "menuDuplicateTip": "Buka borang titik akhir baharu yang diisi dengan tetapan dan dasar titik akhir ini. Laluan dan pemetaan asal tidak disalin. Beri salinan itu pengecam sendiri sebelum menyimpan.",
+    "menuJsonRouteTip": "Tunjukkan laluan sebagai JSON mentah yang dikembalikan oleh API pengurusan.",
+    "menuDuplicateRouteTip": "Isi borang tambah laluan dengan kaedah, corak dan tetapan pengesahan laluan ini.",
+    "routeJsonTitle": "JSON laluan",
+    "mappingActionsFor": "Tindakan untuk pemetaan ke {{name}}",
+    "menuJsonMappingTip": "Tunjukkan pemetaan asal sebagai JSON mentah yang dikembalikan oleh API pengurusan.",
+    "mappingJsonTitle": "JSON pemetaan asal"
   },
   "users": {
     "title": "Pengguna",
@@ -1493,7 +1560,8 @@
     "filterMethodTip": "Paparkan hanya peraturan tulis semula bagi satu kaedah HTTP. Pelayan menggunakan penapis pada seluruh senarai.",
     "filterMethodAny": "Mana-mana kaedah",
     "endpointPick": "Cari endpoint…",
-    "endpointRequired": "Pilih endpoint yang memiliki peraturan tulis semula ini."
+    "endpointRequired": "Pilih endpoint yang memiliki peraturan tulis semula ini.",
+    "menuDuplicateTip": "Buka borang tulis semula baharu yang diisi daripada peraturan ini."
   },
   "health": {
     "titleFor": "Kesihatan: {{name}}",
@@ -2669,7 +2737,8 @@
     "viewTip": "Buka paparan baca sahaja bagi {{entity}}.",
     "viewJsonTip": "Tunjukkan {{entity}} sebagai JSON mentah yang dikembalikan oleh API pengurusan, untuk disalin atau penyelesaian masalah.",
     "editTip": "Buka {{entity}} dalam editor. Perubahan berkuat kuasa apabila anda menyimpan.",
-    "deleteTip": "Padam {{entity}} secara kekal. Anda diminta mengesahkan dahulu; ini tidak boleh dibuat asal."
+    "deleteTip": "Padam {{entity}} secara kekal. Anda diminta mengesahkan dahulu; ini tidak boleh dibuat asal.",
+    "duplicateTip": "Buka borang baharu yang diisi daripada {{entity}}. Laraskan dan simpan untuk mencipta rekod baharu."
   },
   "collapsible": {
     "expandTip": "Klik untuk mengembangkan bahagian ini.",

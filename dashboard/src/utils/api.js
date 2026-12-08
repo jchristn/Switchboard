@@ -653,6 +653,19 @@ export class ApiClient {
     return this.post('/config/validate', config);
   }
 
+  // ---- Instance readiness (G1) ----
+  // Resolves to { state: 'Starting' | 'Ready' | 'Drained' | 'ShuttingDown', ready, drained, changedUtc }.
+  getInstanceStatus() {
+    return this.get('/instance');
+  }
+  // Drain and undrain need write access and answer 409 once shutdown has started.
+  drainInstance() {
+    return this.post('/instance/drain');
+  }
+  undrainInstance() {
+    return this.post('/instance/undrain');
+  }
+
   // ---- API Explorer ----
   // The management OpenAPI document is served under basePath (v6.0.0 and later), where it never clashes
   // with a gateway OpenAPI document at the root. Older servers only serve it at /openapi.json, so a 404

@@ -1,19 +1,19 @@
 import { createElement } from 'react';
-import { Eye, Code, Pencil, Trash } from './Icons';
+import { Eye, Code, Copy, Pencil, Trash } from './Icons';
 
 // Builds a standard entity action list for <ActionMenu items={...} />.
 // Pass the i18n `t` function so labels are resolved by the caller.
 //
-//   entityActions(t, { onView, onViewJson, onEdit, onDelete, canEdit, canDelete, extra, entity })
+//   entityActions(t, { onView, onViewJson, onEdit, onDuplicate, onDelete, canEdit, canDelete, extra, entity })
 //
 // `entity` (optional, already translated, e.g. "origin server") is named in each item's tooltip;
 // without it the tooltips say "this item".
 //
-// Order: View, ...extra, View JSON, Edit (hidden when !canEdit), divider, Delete
-// (danger, hidden when !canDelete).
+// Order: View, ...extra, View JSON, Edit (hidden when !canEdit), Duplicate (hidden when !canEdit; opens the
+// create form filled from the row), divider, Delete (danger, hidden when !canDelete).
 export function entityActions(
   t,
-  { onView, onViewJson, onEdit, onDelete, canEdit = true, canDelete = true, extra = [], entity } = {}
+  { onView, onViewJson, onEdit, onDuplicate, onDelete, canEdit = true, canDelete = true, extra = [], entity } = {}
 ) {
   const items = [];
   const what = entity || t('actions.thisItem');
@@ -49,6 +49,17 @@ export function entityActions(
       tooltip: t('actions.editTip', { entity: what }),
       icon: createElement(Pencil, { size: 16 }),
       onClick: onEdit,
+      hidden: !canEdit,
+    });
+  }
+
+  if (onDuplicate) {
+    items.push({
+      key: 'duplicate',
+      label: t('common.duplicate'),
+      tooltip: t('actions.duplicateTip', { entity: what }),
+      icon: createElement(Copy, { size: 16 }),
+      onClick: onDuplicate,
       hidden: !canEdit,
     });
   }

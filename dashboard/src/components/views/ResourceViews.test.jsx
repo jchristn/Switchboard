@@ -211,6 +211,28 @@ describe('EndpointsView', () => {
     expect(client.enumerateListeners).toHaveBeenCalledWith({ maxResults: 1000 });
   });
 
+  it('origin mappings have a row menu with View JSON, and Detach only for admins', async () => {
+    const client = endpointClient();
+    client.enumerateMappings = vi.fn().mockResolvedValue(
+      page([{ id: 7, endpointIdentifier: 'ep-one', originIdentifier: 'web-1', weight: 100, priority: 0 }])
+    );
+    client.deleteMapping = vi.fn().mockResolvedValue(null);
+    mocks.auth.apiClient = client;
+    mocks.auth.isAdmin = false;
+    renderEndpoints();
+    fireEvent.click(await screen.findByText('Endpoint One'));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(await within(dialog).findByRole('radio', { name: /Origin Servers/ }));
+    const menu = await within(dialog).findByRole('button', { name: 'Actions for the mapping to web-1' });
+    fireEvent.click(menu);
+    expect(screen.getByRole('menuitem', { name: 'View JSON' })).toBeInTheDocument();
+    // A read-only user cannot detach.
+    expect(screen.queryByRole('menuitem', { name: 'Detach' })).toBeNull();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'View JSON' }));
+    expect(await screen.findByText('Origin mapping JSON')).toBeInTheDocument();
+    expect(client.deleteMapping).not.toHaveBeenCalled();
+  });
+
   it('falls back to typed listener IDs when the listeners cannot be read', async () => {
     const client = { ...endpointClient(), enumerateListeners: vi.fn().mockRejectedValue(new Error('nope')) };
     mocks.auth.apiClient = client;
@@ -361,7 +383,11 @@ describe('OriginsView', () => {
 
   it('edits type, health from, and labels and sends them on save', async () => {
     const c = client();
-    c.enumerateOrigins = vi.fn().mockResolvedValue(page([{ ...origin, labels: { zone: 'a' } }]));
+    const source = { guid: 'sg', identifier: 'src', name: 'Source', hostname: 's', port: 80 };
+    const follower = { guid: 'fg', identifier: 'f1', name: 'Follower', hostname: 'f', port: 80, healthFrom: 'src' };
+    c.enumerateOrigins = vi.fn(async (q = {}) =>
+      q.search !== undefined || q.maxResults ? page([{ ...origin, labels: { zone: 'a' } }, source, follower]) : page([{ ...origin, labels: { zone: 'a' } }])
+    );
     c.enumerateOriginsHealth = vi.fn().mockResolvedValue(
       page([{ guid: 'og', identifier: 'o1', isHealthy: true, healthFrom: 'src', history: [] }])
     );
@@ -374,7 +400,14 @@ describe('OriginsView', () => {
     expectFieldTip('Type', en.origins.typeTip);
     expectFieldTip('Health from', en.origins.healthFromTip);
     type(screen.getByLabelText('Type'), 'Tcp');
-    type(screen.getByLabelText('Health from'), ' src ');
+    // The picker offers existing origins, without the origin itself or origins that follow another one.
+    const picker = screen.getByRole('combobox', { name: 'Health from' });
+    fireEvent.focus(picker);
+    const option = await screen.findByRole('option', { name: /Source \(src\)/ });
+    expect(screen.queryByRole('option', { name: /Origin \(o1\)/ })).toBeNull();
+    expect(screen.queryByRole('option', { name: /Follower/ })).toBeNull();
+    fireEvent.mouseDown(option);
+    fireEvent.click(option);
     fireEvent.click(screen.getByRole('button', { name: /Add label/ }));
     const keys = screen.getAllByLabelText('Label key');
     const values = screen.getAllByLabelText('Label value');
@@ -411,6 +444,23 @@ describe('OriginsView', () => {
     );
     const httpRow = screen.getByText('Origin').closest('tr');
     expect(httpRow.querySelector(`span[title="${en.origins.tcpConnectionsNaTip}"]`)).toBeTruthy();
+  });
+
+  it('duplicates an origin into the create form without its identity', async () => {
+    const c = client();
+    mocks.auth.apiClient = c;
+    render(<OriginsView />);
+    const row = (await screen.findByText('Origin')).closest('tr');
+    fireEvent.click(within(row).getByRole('button', { name: /Actions for/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Duplicate' }));
+    expect(screen.getByLabelText('Identifier')).toHaveValue('');
+    type(screen.getByLabelText('Identifier'), 'o2');
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+    await waitFor(() => expect(c.createOrigin).toHaveBeenCalledTimes(1));
+    const body = c.createOrigin.mock.calls[0][0];
+    expect(body).toMatchObject({ identifier: 'o2', hostname: 'h', port: 8443, logRequest: true, futureOriginField: 3 });
+    expect(body.guid).toBeUndefined();
+    expect(c.updateOrigin).not.toHaveBeenCalled();
   });
 
   it('limits the label editor to four labels and removes them', async () => {

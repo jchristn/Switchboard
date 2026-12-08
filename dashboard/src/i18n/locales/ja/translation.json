@@ -107,7 +107,8 @@
     "saving": "保存中…",
     "update": "更新",
     "regenerate": "再生成",
-    "copyTip": "この値をクリップボードにコピーします。"
+    "copyTip": "この値をクリップボードにコピーします。",
+    "duplicate": "複製"
   },
   "table": {
     "empty": "レコードがありません",
@@ -146,7 +147,18 @@
     "created": "作成日時",
     "createdTip": "レコードが作成された日時です。クリックすると、リスト全体を作成日時の古い順または新しい順に並べ替えます。",
     "createdCellTip": "{{when}} に作成",
-    "createdNoneTip": "作成日時は記録されていません。"
+    "createdNoneTip": "作成日時は記録されていません。",
+    "columns": "列",
+    "columnsTitle": "表示する列",
+    "columnsTip": "このテーブルに表示する列を選びます。選択はこのブラウザーでこのテーブルごとに記憶されます。",
+    "columnsHiddenTip": "このテーブルに表示する列を選びます。現在非表示: {{count}}。",
+    "columnPinned": "固定",
+    "columnPinnedTip": "{{column}} は固定されており、常に表示されます。",
+    "columnLastTip": "{{column}} は残っている唯一の列なので、表示されたままになります。",
+    "columnHideTip": "{{column}} 列を非表示にします。",
+    "columnShowTip": "{{column}} 列を表示します。",
+    "columnsReset": "リセット",
+    "columnsResetTip": "このテーブルの既定の列を再び表示します。"
   },
   "confirm": {
     "cancelTip": "変更を加えずにこのダイアログを閉じます。",
@@ -689,7 +701,52 @@
     "listenersColAddress": "アドレス",
     "listenersColAddressTip": "バインドしたアドレスとポート。",
     "listenersEdit": "リスナーは sb.json (または JSON 表示) で編集し、サーバーを再起動してください。",
-    "listenersEditTip": "リスナーはサーバー起動時に読み込まれるため、変更には再起動が必要です。"
+    "listenersEditTip": "リスナーはサーバー起動時に読み込まれるため、変更には再起動が必要です。",
+    "sectionShutdown": "シャットダウン",
+    "sectionShutdownTip": "SIGTERM を受けたときのこのインスタンスの動作: レディネスが 503 を返す間も処理を続け、その後、処理中の作業に完了する時間を与えます。再起動なしで適用されます。",
+    "fieldReadinessGrace": "レディネス猶予 (ms)",
+    "fieldReadinessGraceTip": "SIGTERM の後、/_sb/ready が 503 を返す間に各 listener が処理を続ける時間です。これによりロードバランサーが先にトラフィックの送信を止めます。0 から 300000、既定値 0。",
+    "fieldDrainTimeout": "ドレインのタイムアウト (ms)",
+    "fieldDrainTimeoutTip": "listener が受け付けを停止した後、処理中のリクエストと TCP 接続が完了するまでに与えられる時間です。0 から 3600000、既定値 10000。",
+    "stopGraceHint": "プロセスマネージャーに両方の値の時間を与えてください。Docker Compose では stop_grace_period を {{seconds}}s 以上 (Docker の既定値は 10s)、Kubernetes では terminationGracePeriodSeconds を {{seconds}} 以上に設定します。",
+    "stopGraceHintTip": "レディネス猶予とドレインのタイムアウトの合計を秒単位に切り上げた値です。停止期間がこれより短いと、ドレインが終わる前にプロセスが強制終了されます。",
+    "instance": {
+      "title": "インスタンスのレディネス",
+      "titleTip": "この管理 API を提供している Switchboard インスタンスが /_sb/ready で準備完了を報告しているかどうか。ドレインすると、停止せずにロードバランサーのローテーションから外れます。",
+      "help": "メンテナンスやアクティブとスタンバイの切り替えの前に、このインスタンスをドレインします。受け取ったリクエストの処理は続けます。状態はメモリ上に保持されるため、再起動すると再び準備完了になります。",
+      "refreshTip": "サーバーからレディネスの状態を再度読み込みます。",
+      "loadError": "インスタンスの状態を読み込めませんでした",
+      "unavailable": "このサーバーはインスタンスのレディネスを報告しません。",
+      "unavailableTip": "このサーバーは Switchboard v7 より古いため、GET /instance を利用できません。",
+      "state": "状態",
+      "stateTip": "このインスタンスが報告しているレディネスの状態。",
+      "stateStarting": "起動中",
+      "stateStartingTip": "インスタンスはまだ起動中です。/_sb/ready は 503 を返します。",
+      "stateReady": "準備完了",
+      "stateReadyTip": "/_sb/ready はすべての listener で 200 を返すため、ロードバランサーはここにトラフィックを送ります。",
+      "stateDrained": "ドレイン済み",
+      "stateDrainedTip": "/_sb/ready はすべての listener で 503 を返すため、ロードバランサーはこのインスタンスをローテーションから外します。受け取ったリクエストはすべて引き続き処理します。",
+      "stateShuttingDown": "シャットダウン中",
+      "stateShuttingDownTip": "インスタンスはシャットダウン中です。/_sb/ready は 503 を返し、ドレインもドレイン解除もできなくなりました。",
+      "stateUnknownTip": "サーバーがこのダッシュボードの知らない状態を報告しました。",
+      "readiness": "レディネスプローブ",
+      "readinessTip": "このインスタンスの各 listener で /_sb/ready が返す応答。",
+      "readinessOk": "200 (準備完了)",
+      "readinessNotOk": "503 (準備未完了)",
+      "changed": "変更日時",
+      "changedTip": "状態が最後に変わったのは {{when}} です。",
+      "drain": "インスタンスをドレイン",
+      "drainTip": "/_sb/ready が 503 を返すようにして、ロードバランサーがここへのトラフィック送信を止めるようにします。届いたリクエストは処理されます。確認を求めます。",
+      "undrain": "インスタンスのドレインを解除",
+      "undrainTip": "/_sb/ready が再び 200 を返すようにして、ロードバランサーがここにトラフィックを送るようにします。確認を求めます。",
+      "drainConfirmTitle": "このインスタンスをドレインしますか?",
+      "drainConfirmBody": "/_sb/ready はすべての listener で 503 を返し、ロードバランサーはこのインスタンスをローテーションから外します。ドレインを解除するか再起動するまで、受け取ったリクエストは引き続き処理します。",
+      "undrainConfirmTitle": "このインスタンスのドレインを解除しますか?",
+      "undrainConfirmBody": "/_sb/ready は再び 200 を返し、ロードバランサーはこのインスタンスにトラフィックを送ります。",
+      "actionError": "インスタンスの状態を変更できませんでした",
+      "readOnlyTip": "ドレインとドレイン解除には書き込み権限のある資格情報が必要です。",
+      "shuttingDownTip": "インスタンスはシャットダウン中のため、ドレインもドレイン解除も利用できません。"
+    }
   },
   "wizard": {
     "title": "セットアップウィザード",
@@ -965,7 +1022,10 @@
     "colTcpConnectionsTip": "このインスタンスでこのオリジンへ中継されている開いた TCP 接続の数です。TCP オリジンにのみ表示されます。",
     "tcpConnectionsCellTip": "このインスタンスでこのオリジンへ中継されている開いた TCP 接続: {{connections}} 件。",
     "tcpConnectionsNaTip": "HTTP オリジンには中継される TCP 接続はありません。",
-    "tcpConnectionsUnknownTip": "ライブの接続数はまだ取得できません。"
+    "tcpConnectionsUnknownTip": "ライブの接続数はまだ取得できません。",
+    "menuDuplicateTip": "このオリジンの内容を入力済みの新しいオリジンフォームを開きます。保存する前にコピーに固有の識別子を付けてください。",
+    "healthFromPlaceholder": "オリジンを検索",
+    "healthFromOptionTip": "{{name}} からヘルス、除外、ドレインの状態を取得します。"
   },
   "endpoints": {
     "title": "APIエンドポイント",
@@ -1213,7 +1273,14 @@
     "listenersNoneKnownTip": "サーバー設定を取得できなかったため、リスナーは ID で入力します。",
     "listenerAdd": "リスナーを追加",
     "listenerAddPlaceholder": "listener-id",
-    "listenerAddTip": "リスナー ID (英数字、- と _、64 文字以内) を追加します。別のインスタンスで動作するリスナーなど。"
+    "listenerAddTip": "リスナー ID (英数字、- と _、64 文字以内) を追加します。別のインスタンスで動作するリスナーなど。",
+    "menuDuplicateTip": "このエンドポイントの設定とポリシーを入力済みの新しいエンドポイントフォームを開きます。ルートとオリジンのマッピングはコピーされません。保存する前にコピーに固有の識別子を付けてください。",
+    "menuJsonRouteTip": "管理 API が返す生の JSON としてルートを表示します。",
+    "menuDuplicateRouteTip": "このルートのメソッド、パターン、認証設定をルート追加フォームに入力します。",
+    "routeJsonTitle": "ルートの JSON",
+    "mappingActionsFor": "{{name}} へのマッピングの操作",
+    "menuJsonMappingTip": "管理 API が返す生の JSON としてオリジンマッピングを表示します。",
+    "mappingJsonTitle": "オリジンマッピングの JSON"
   },
   "users": {
     "title": "ユーザー",
@@ -1493,7 +1560,8 @@
     "filterMethodTip": "特定の HTTP メソッドのリライトのみを表示します。フィルターはサーバーによってリスト全体に適用されます。",
     "filterMethodAny": "すべてのメソッド",
     "endpointPick": "エンドポイントを検索…",
-    "endpointRequired": "このリライトが属するエンドポイントを選択してください。"
+    "endpointRequired": "このリライトが属するエンドポイントを選択してください。",
+    "menuDuplicateTip": "このルールの内容を入力済みの新しいリライトフォームを開きます。"
   },
   "health": {
     "titleFor": "ヘルス: {{name}}",
@@ -2669,7 +2737,8 @@
     "viewTip": "{{entity}} の読み取り専用ビューを開きます。",
     "viewJsonTip": "コピーやトラブルシューティングのために、管理APIが返す生の JSON として {{entity}} を表示します。",
     "editTip": "{{entity}} をエディターで開きます。変更は保存したときに反映されます。",
-    "deleteTip": "{{entity}} を完全に削除します。事前に確認が求められ、この操作は取り消せません。"
+    "deleteTip": "{{entity}} を完全に削除します。事前に確認が求められ、この操作は取り消せません。",
+    "duplicateTip": "{{entity}} の内容を入力済みの新しいフォームを開きます。調整して保存すると新しいレコードが作成されます。"
   },
   "collapsible": {
     "expandTip": "クリックして、このセクションを展開します。",

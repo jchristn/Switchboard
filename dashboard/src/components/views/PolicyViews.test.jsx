@@ -338,6 +338,31 @@ describe('SettingsView with v6 settings', () => {
     expect(mocks.app.showSuccess).toHaveBeenCalledWith(expect.stringMatching(/restart/i));
   });
 
+  it('edits the shutdown timings live and shows the stop period guidance once a grace period is set', async () => {
+    const c = client();
+    mocks.auth.apiClient = c;
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    const grace = await screen.findByLabelText('Readiness grace (ms)');
+    expect(grace.closest('.settings-field')).not.toHaveTextContent('Restart required');
+    expect(screen.queryByText(/stop_grace_period/)).toBeNull();
+    type(grace, '5000');
+    type(screen.getByLabelText('Drain timeout (ms)'), '20000');
+    expect(screen.getByText(/stop_grace_period to at least 25s/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(c.updateSettings).toHaveBeenCalledTimes(1));
+    expect(c.updateSettings.mock.calls[0][0].shutdown).toEqual({ readinessGraceMs: 5000, drainTimeoutMs: 20000 });
+  });
+
+  it('shows the instance readiness panel', async () => {
+    const c = client();
+    c.getInstanceStatus = vi.fn().mockResolvedValue({ state: 'Drained', ready: false, drained: true, changedUtc: '2026-12-07T10:00:00Z' });
+    mocks.auth.apiClient = c;
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    expect(await screen.findByRole('heading', { name: 'Instance readiness' })).toBeInTheDocument();
+    expect(await screen.findByText('Drained')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Undrain instance' })).toBeEnabled();
+  });
+
   it('sends a changed affinity secret', async () => {
     const c = client();
     mocks.auth.apiClient = c;

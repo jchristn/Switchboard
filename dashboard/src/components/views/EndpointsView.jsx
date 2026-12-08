@@ -6,8 +6,7 @@ import { useApp } from '../../context/AppContext';
 import { useTranslation } from 'react-i18next';
 import {
   PageHeader,
-  DataTable,
-  TablePagination,
+  ServerDataTable,
   ActionMenu,
   entityActions,
   Modal,
@@ -17,7 +16,6 @@ import {
   MethodBadge,
   Segmented,
   CopyableId,
-  EmptyState,
   TableSearch,
   EntityLookup,
   Icons,
@@ -445,6 +443,17 @@ function EndpointsView() {
       .catch(() => setFormBoundOrigins(null));
   };
 
+  // Duplicate: the create form filled from an existing endpoint, without its GUID, identifier, or creation
+  // time. Routes and origin mappings belong to the endpoint and are not copied.
+  const openDuplicate = (endpoint) => {
+    const { guid: _guid, id: _id, createdUtc: _created, ...rest } = endpoint;
+    setEditingGuid(null);
+    setForm({ ...endpointToForm(rest), identifier: '' });
+    setFormBoundOrigins(null);
+    resetFormState();
+    setFormOpen(true);
+  };
+
   const submitForm = async (e) => {
     e.preventDefault();
     const generalProblems = validateEndpointGeneral(form, t);
@@ -644,6 +653,7 @@ function EndpointsView() {
     routes: isAdmin ? t('endpoints.menuEditRoutesTip') : t('endpoints.menuViewRoutesTip'),
     viewJson: t('endpoints.menuJsonTip'),
     edit: t('endpoints.menuEditTip'),
+    duplicate: t('endpoints.menuDuplicateTip'),
     delete: t('endpoints.menuDeleteTip'),
   };
 
@@ -653,6 +663,7 @@ function EndpointsView() {
       label: t('endpoints.identifier'),
       tooltip: t('endpoints.colIdentifierTip'),
       mono: true,
+      pinned: true,
       render: (row) => <CopyableId value={row.identifier} />,
     },
     {
@@ -713,6 +724,7 @@ function EndpointsView() {
               onView: () => openDetail(row),
               onViewJson: () => setJsonRow(row),
               onEdit: () => openEdit(row),
+              onDuplicate: () => openDuplicate(row),
               onDelete: () => setDeleteTarget(row),
               canEdit: isAdmin,
               canDelete: isAdmin,
@@ -747,15 +759,12 @@ function EndpointsView() {
         }
       />
 
-      <TablePagination {...table.paginationProps} onRefresh={loadEndpoints}>
-        <TableSearch {...table.searchProps} title={t('endpoints.searchTip')} />
-      </TablePagination>
-
-      <DataTable
+      <ServerDataTable
+        table={table}
+        onRefresh={loadEndpoints}
+        toolbar={<TableSearch {...table.searchProps} title={t('endpoints.searchTip')} />}
         columns={columns}
-        rows={table.rows}
         rowKey={(row) => row.guid}
-        {...table.tableProps}
         onRowClick={(r) => (isAdmin ? openEdit(r) : openDetail(r))}
         emptyMessage={t('endpoints.empty')}
         emptyHint={t('endpoints.emptyHint')}
@@ -1286,6 +1295,7 @@ function RoutesTab({
   onSaveRouteEdit,
   onDeleteRoute,
 }) {
+  const [jsonRoute, setJsonRoute] = useState(null);
   const columns = [
     {
       key: 'httpMethod',
@@ -1316,6 +1326,7 @@ function RoutesTab({
       label: t('endpoints.urlPattern'),
       tooltip: t('endpoints.colUrlPatternTip'),
       mono: true,
+      pinned: true,
       render: (row) =>
         editingRoute && editingRoute.id === row.id ? (
           <input
@@ -1366,7 +1377,6 @@ function RoutesTab({
       align: 'end',
       width: 96,
       render: (row) => {
-        if (!isAdmin) return null;
         if (editingRoute && editingRoute.id === row.id) {
           return (
             <div className="ep-row-actions">
@@ -1389,12 +1399,24 @@ function RoutesTab({
             label={t('endpoints.routeActionsFor', { route: `${row.httpMethod} ${row.urlPattern}` })}
             items={withItemTips(
               entityActions(t, {
+                onViewJson: () => setJsonRoute(row),
                 onEdit: () => setEditingRoute({ ...row }),
+                onDuplicate: () =>
+                  setNewRoute({
+                    httpMethod: row.httpMethod || 'GET',
+                    urlPattern: row.urlPattern || '/',
+                    requiresAuthentication: Boolean(row.requiresAuthentication),
+                  }),
                 onDelete: () => onDeleteRoute(row),
                 canEdit: isAdmin,
                 canDelete: isAdmin,
               }),
-              { edit: t('endpoints.menuEditRouteTip'), delete: t('endpoints.menuDeleteRouteTip') }
+              {
+                viewJson: t('endpoints.menuJsonRouteTip'),
+                edit: t('endpoints.menuEditRouteTip'),
+                duplicate: t('endpoints.menuDuplicateRouteTip'),
+                delete: t('endpoints.menuDeleteRouteTip'),
+              }
             )}
           />
         );
@@ -1446,25 +1468,29 @@ function RoutesTab({
           </div>
         )}
 
-        <TablePagination {...routesTable.paginationProps}>
-          <TableSearch {...routesTable.searchProps} title={t('endpoints.routesSearchTip')} />
-        </TablePagination>
-        <DataTable
+        <ServerDataTable
+          table={routesTable}
+          toolbar={<TableSearch {...routesTable.searchProps} title={t('endpoints.routesSearchTip')} />}
           columns={columns}
-          rows={routesTable.rows}
           rowKey={(row) => row.id}
-          {...routesTable.tableProps}
-          onRowClick={
-            isAdmin
-              ? (row) => {
-                  if (!editingRoute || editingRoute.id !== row.id) setEditingRoute({ ...row });
-                }
-              : undefined
-          }
+          onRowClick={(row) => {
+            // Admins edit the route in place; everyone else sees its JSON.
+            if (!isAdmin) setJsonRoute(row);
+            else if (!editingRoute || editingRoute.id !== row.id) setEditingRoute({ ...row });
+          }}
           emptyMessage={t('endpoints.routesEmpty')}
         />
       </div>
       <PatternLegend t={t} />
+      {jsonRoute && (
+        <JsonViewerModal
+          open
+          onClose={() => setJsonRoute(null)}
+          data={jsonRoute}
+          id={jsonRoute.id != null ? String(jsonRoute.id) : undefined}
+          title={t('endpoints.routeJsonTitle')}
+        />
+      )}
     </div>
   );
 }
@@ -1496,6 +1522,7 @@ function OriginsTab({
   onAttach,
   onDetach,
 }) {
+  const [jsonMapping, setJsonMapping] = useState(null);
   // Per-mapping routing parameters for the origin being attached.
   const [attachWeight, setAttachWeight] = useState(100);
   const [attachPriority, setAttachPriority] = useState(0);
@@ -1595,13 +1622,20 @@ function OriginsTab({
       tooltip: t('endpoints.colMappingActionsTip'),
       isAction: true,
       align: 'end',
-      width: 96,
-      render: (row) =>
-        isAdmin ? (
-          <button type="button" className="btn btn-danger btn-sm" onClick={() => onDetach(row)} title={t('endpoints.detachTip')}>
-            {t('endpoints.detach')}
-          </button>
-        ) : null,
+      width: '56px',
+      render: (row) => (
+        <ActionMenu
+          label={t('endpoints.mappingActionsFor', { name: row.originIdentifier })}
+          items={withItemTips(
+            entityActions(t, {
+              onViewJson: () => setJsonMapping(row),
+              onDelete: () => onDetach(row),
+              canDelete: isAdmin,
+            }).map((item) => (item.key === 'delete' ? { ...item, label: t('endpoints.detach') } : item)),
+            { viewJson: t('endpoints.menuJsonMappingTip'), delete: t('endpoints.detachTip') }
+          )}
+        />
+      ),
     },
   ];
 
@@ -1695,18 +1729,23 @@ function OriginsTab({
         </div>
       )}
 
-      <TablePagination {...mappingsTable.paginationProps} />
-      {mappingsTable.total === 0 && !mappingsTable.loading && !mappingsTable.error ? (
-        <div title={t('endpoints.originsEmptyTip')}>
-          <EmptyState message={t('endpoints.originsEmpty')} hint={t('endpoints.originsEmptyHint')} />
-        </div>
-      ) : (
-        <DataTable
+      <div title={mappingsTable.total === 0 ? t('endpoints.originsEmptyTip') : undefined}>
+        <ServerDataTable
+          table={mappingsTable}
           columns={columns}
-          rows={mappingsTable.rows}
           rowKey={(row) => row.id}
-          {...mappingsTable.tableProps}
+          onRowClick={(row) => setJsonMapping(row)}
           emptyMessage={t('endpoints.originsEmpty')}
+          emptyHint={t('endpoints.originsEmptyHint')}
+        />
+      </div>
+      {jsonMapping && (
+        <JsonViewerModal
+          open
+          onClose={() => setJsonMapping(null)}
+          data={jsonMapping}
+          id={jsonMapping.id != null ? String(jsonMapping.id) : undefined}
+          title={t('endpoints.mappingJsonTitle')}
         />
       )}
     </div>

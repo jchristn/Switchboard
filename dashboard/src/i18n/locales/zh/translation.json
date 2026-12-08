@@ -107,7 +107,8 @@
     "saving": "保存中…",
     "update": "更新",
     "regenerate": "重新生成",
-    "copyTip": "将此值复制到剪贴板。"
+    "copyTip": "将此值复制到剪贴板。",
+    "duplicate": "复制"
   },
   "table": {
     "empty": "无记录",
@@ -146,7 +147,18 @@
     "created": "创建时间",
     "createdTip": "记录的创建时间。点击可按创建时间对整个列表排序，从最早或最新开始。",
     "createdCellTip": "创建于 {{when}}",
-    "createdNoneTip": "未记录创建时间。"
+    "createdNoneTip": "未记录创建时间。",
+    "columns": "列",
+    "columnsTitle": "显示的列",
+    "columnsTip": "选择此表格显示哪些列。此选择会在此浏览器中为此表格保留。",
+    "columnsHiddenTip": "选择此表格显示哪些列。当前隐藏：{{count}}。",
+    "columnPinned": "已固定",
+    "columnPinnedTip": "{{column}} 已固定，始终显示。",
+    "columnLastTip": "{{column}} 是剩下的唯一一列，因此保持显示。",
+    "columnHideTip": "隐藏 {{column}} 列。",
+    "columnShowTip": "显示 {{column}} 列。",
+    "columnsReset": "重置",
+    "columnsResetTip": "重新显示此表格的默认列。"
   },
   "confirm": {
     "cancelTip": "关闭此对话框，不做任何更改。",
@@ -689,7 +701,52 @@
     "listenersColAddress": "地址",
     "listenersColAddressTip": "绑定的地址和端口。",
     "listenersEdit": "在 sb.json (或 JSON 视图) 中编辑监听器，然后重启服务器。",
-    "listenersEditTip": "监听器在服务器启动时读取，修改后需要重启。"
+    "listenersEditTip": "监听器在服务器启动时读取，修改后需要重启。",
+    "sectionShutdown": "关闭",
+    "sectionShutdownTip": "此实例收到 SIGTERM 时的行为：在就绪检查返回 503 期间继续提供服务，然后给进行中的工作留出完成时间。无需重启即可生效。",
+    "fieldReadinessGrace": "就绪宽限期（毫秒）",
+    "fieldReadinessGraceTip": "收到 SIGTERM 后，每个 listener 在 /_sb/ready 返回 503 时继续服务的时长，让负载均衡器先停止发送流量。0 到 300000；默认 0。",
+    "fieldDrainTimeout": "排空超时（毫秒）",
+    "fieldDrainTimeoutTip": "listener 停止接受连接后，进行中的请求和 TCP 连接用于完成的时长。0 到 3600000；默认 10000。",
+    "stopGraceHint": "请给进程管理器留出两个值之和的时间：在 Docker Compose 中将 stop_grace_period 设为至少 {{seconds}}s（Docker 默认值为 10s），在 Kubernetes 中将 terminationGracePeriodSeconds 设为至少 {{seconds}}。",
+    "stopGraceHintTip": "就绪宽限期加排空超时，向上取整到整秒。更短的停止期限会在排空完成前终止进程。",
+    "instance": {
+      "title": "实例就绪状态",
+      "titleTip": "提供此管理 API 的 Switchboard 实例是否在 /_sb/ready 上报告就绪。排空会将其移出负载均衡轮换，但不会停止它。",
+      "help": "在维护或主备切换之前排空此实例。它会继续处理收到的请求。该状态保存在内存中，因此重启后实例会重新就绪。",
+      "refreshTip": "重新从服务器读取就绪状态。",
+      "loadError": "无法加载实例状态",
+      "unavailable": "此服务器不报告实例就绪状态。",
+      "unavailableTip": "此服务器早于 Switchboard v7，不提供 GET /instance。",
+      "state": "状态",
+      "stateTip": "此实例报告的就绪状态。",
+      "stateStarting": "启动中",
+      "stateStartingTip": "实例仍在启动。/_sb/ready 返回 503。",
+      "stateReady": "就绪",
+      "stateReadyTip": "/_sb/ready 在每个 listener 上返回 200，因此负载均衡器会把流量发送到这里。",
+      "stateDrained": "已排空",
+      "stateDrainedTip": "/_sb/ready 在每个 listener 上返回 503，因此负载均衡器会将此实例移出轮换。它仍会处理收到的每个请求。",
+      "stateShuttingDown": "正在关闭",
+      "stateShuttingDownTip": "实例正在关闭。/_sb/ready 返回 503，已无法排空或取消排空。",
+      "stateUnknownTip": "服务器报告了此仪表板不认识的状态。",
+      "readiness": "就绪探针",
+      "readinessTip": "/_sb/ready 在此实例每个 listener 上的响应。",
+      "readinessOk": "200（就绪）",
+      "readinessNotOk": "503（未就绪）",
+      "changed": "变更时间",
+      "changedTip": "状态最后一次变更于 {{when}}。",
+      "drain": "排空实例",
+      "drainTip": "让 /_sb/ready 返回 503，使负载均衡器停止向这里发送流量。仍然到达的请求会被处理。需要确认。",
+      "undrain": "取消排空实例",
+      "undrainTip": "让 /_sb/ready 重新返回 200，使负载均衡器向这里发送流量。需要确认。",
+      "drainConfirmTitle": "排空此实例？",
+      "drainConfirmBody": "/_sb/ready 将在每个 listener 上返回 503，负载均衡器会将此实例移出轮换。在你取消排空或实例重启之前，它会继续处理收到的请求。",
+      "undrainConfirmTitle": "取消排空此实例？",
+      "undrainConfirmBody": "/_sb/ready 将重新返回 200，负载均衡器会向此实例发送流量。",
+      "actionError": "无法更改实例状态",
+      "readOnlyTip": "排空和取消排空需要具有写权限的凭据。",
+      "shuttingDownTip": "实例正在关闭，因此无法排空或取消排空。"
+    }
   },
   "wizard": {
     "title": "设置向导",
@@ -965,7 +1022,10 @@
     "colTcpConnectionsTip": "此实例上转发到此源服务器的已打开 TCP 连接。仅对 TCP 源服务器显示。",
     "tcpConnectionsCellTip": "此实例上有 {{connections}} 个已打开的 TCP 连接转发到此源服务器。",
     "tcpConnectionsNaTip": "HTTP 源服务器不承载转发的 TCP 连接。",
-    "tcpConnectionsUnknownTip": "实时连接数暂不可用。"
+    "tcpConnectionsUnknownTip": "实时连接数暂不可用。",
+    "menuDuplicateTip": "打开一个根据此源站预先填写的新源站表单。保存前请为副本设置自己的标识符。",
+    "healthFromPlaceholder": "搜索源站",
+    "healthFromOptionTip": "从 {{name}} 获取健康、剔除和排空状态。"
   },
   "endpoints": {
     "title": "API 端点",
@@ -1213,7 +1273,14 @@
     "listenersNoneKnownTip": "服务器设置不可用，因此需要按 ID 输入监听器。",
     "listenerAdd": "添加监听器",
     "listenerAddPlaceholder": "listener-id",
-    "listenerAddTip": "添加监听器 ID (字母、数字、- 和 _，最多 64 个字符)，例如在其他实例上运行的监听器。"
+    "listenerAddTip": "添加监听器 ID (字母、数字、- 和 _，最多 64 个字符)，例如在其他实例上运行的监听器。",
+    "menuDuplicateTip": "打开一个根据此端点的设置和策略预先填写的新端点表单。路由和源站映射不会被复制。保存前请为副本设置自己的标识符。",
+    "menuJsonRouteTip": "以管理 API 返回的原始 JSON 显示该路由。",
+    "menuDuplicateRouteTip": "用此路由的方法、模式和认证设置填写添加路由表单。",
+    "routeJsonTitle": "路由 JSON",
+    "mappingActionsFor": "到 {{name}} 的映射的操作",
+    "menuJsonMappingTip": "以管理 API 返回的原始 JSON 显示该源站映射。",
+    "mappingJsonTitle": "源站映射 JSON"
   },
   "users": {
     "title": "用户",
@@ -1493,7 +1560,8 @@
     "filterMethodTip": "仅显示适用于某个 HTTP 方法的重写规则。服务器会将筛选应用于整个列表。",
     "filterMethodAny": "任意方法",
     "endpointPick": "搜索端点…",
-    "endpointRequired": "请选择此重写规则所属的端点。"
+    "endpointRequired": "请选择此重写规则所属的端点。",
+    "menuDuplicateTip": "打开一个根据此规则预先填写的新重写表单。"
   },
   "health": {
     "titleFor": "健康状态：{{name}}",
@@ -2669,7 +2737,8 @@
     "viewTip": "打开{{entity}}的只读视图。",
     "viewJsonTip": "以管理 API 返回的原始 JSON 显示{{entity}}，用于复制或故障排查。",
     "editTip": "在编辑器中打开{{entity}}。更改在您保存时生效。",
-    "deleteTip": "永久删除{{entity}}。系统会先要求您确认；此操作无法撤销。"
+    "deleteTip": "永久删除{{entity}}。系统会先要求您确认；此操作无法撤销。",
+    "duplicateTip": "打开一个根据{{entity}}预先填写的新表单。调整后保存即可创建新记录。"
   },
   "collapsible": {
     "expandTip": "点击可展开此部分。",

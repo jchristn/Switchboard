@@ -10,7 +10,8 @@ server-side of its own — everything it shows comes from the API. The user guid
 
 - Overview with KPI tiles, a request activity chart, health alerts, and quick actions
 - Server-paged tables everywhere: search, sort by name or creation time, page size, first/previous/jump/
-  next/last, and totals all come from the API's `EnumerationResult`
+  next/last, and totals all come from the API's `EnumerationResult`; a column selector with pinned columns
+  (remembered per table), and a row menu with View, Edit, View JSON, Duplicate, and Delete where they apply
 - Request history with a time-bucket chart, method/status/success/endpoint/origin/path/time filters applied
   by the server, request details, replay in the API Explorer, and cleanup
 - Origin servers with health history, health check rules, and connection settings
@@ -24,6 +25,7 @@ server-side of its own — everything it shows comes from the API. The user guid
 - URL rewrites, blocked headers, users (set password, reset password with a one-time temporary password),
   and credentials (API key endpoint scoping, reveal token)
 - Password sign-in, a forced change-password screen, and a change-password item in the account menu
+- Instance readiness with drain and undrain, and the Shutdown timings, on the Settings page
 - Settings on one page, including the v6 global `Forwarding`, `Cors`, `ErrorResponses`, and
   `AffinityCookieSecret`, listener protocols, and restart handling
 - API Explorer driven by the management OpenAPI document
@@ -41,7 +43,14 @@ npm run lint       # eslint, zero-warning gate
 npm run format     # prettier over src/
 npm run test       # vitest unit/component tests (jsdom)
 npm run test:watch # vitest in watch mode
+npm run qa:visual  # Playwright screenshots of every page at 1280/768/390 px, light and dark, into qa/
 ```
+
+`npm run qa:visual` starts its own Vite dev server on `127.0.0.1:5199` and answers the management API from
+fixtures in `scripts/visual-qa.mjs` (no Switchboard server needed), including empty and error states, open
+menus, the column selector, and confirm dialogs. It writes `qa/<theme>-<width>-<page>.png` and `qa/report.json`,
+which lists horizontal page scrolling, a pager that is not above its table, and clipped button or badge text.
+`--pages origins,settings` limits the run. It needs a Chromium for Playwright (`npx playwright install chromium`).
 
 To build the Docker image (nginx serving `dist/`):
 
@@ -85,7 +94,8 @@ src/
 
 ## The component library (`src/components/ui`)
 
-One import surface (`import { ... } from '../ui'`) for every reusable primitive: `DataTable` +
+One import surface (`import { ... } from '../ui'`) for every reusable primitive: `ServerDataTable` (the
+list-view table: `TablePagination` toolbar, `ColumnSelector`, and `DataTable`), `DataTable` +
 `TablePagination`, a portalled `ActionMenu` fed by the `entityActions` factory, `Modal` /
 `ConfirmModal` / `JsonViewerModal`, `ActivityChart`, `Metric` / `PageHeader`, the `Badge` family,
 `CopyButton` / `CopyableId`, `FilterBar`, `Segmented`, `Collapsible`, `EmptyState` / `ErrorBanner`,
@@ -109,8 +119,13 @@ One import surface (`import { ... } from '../ui'`) for every reusable primitive:
 - **Never fetch a whole collection.** Collections are read with the `enumerate*` methods, which take
   `{ page, pageSize, ordering, search, filters, createdAfterUtc, createdBeforeUtc }` and build the query
   string with `buildEnumerationParams` (`skip = (page - 1) * maxResults`, `maxResults` at most 1000).
-  Remote tables use `useServerTable`, which keeps only the current page; `DataTable` switches to server
-  mode when given `onSortChange` (only columns with `sortField: 'Name' | 'Created'` sort). Pickers use
+  Remote tables use `useServerTable`, which keeps only the current page, rendered by `ServerDataTable`
+  (`<ServerDataTable table={table} columns={...} toolbar={<TableSearch .../>} onRowClick={openEdit} />`);
+  `DataTable` switches to server mode when given `onSortChange` (only columns with
+  `sortField: 'Name' | 'Created'` sort). A column with `pinned: true` always shows (without one, the first
+  column is pinned); `defaultHidden: true` starts it hidden. `useColumnVisibility` keeps the choice in
+  `localStorage` under `switchboard_columns_<tableKey>`. Row menus come from `entityActions` (View, View JSON,
+  Edit, Duplicate, Delete); destructive actions confirm in `ConfirmModal`, never the browser's `confirm`. Pickers use
   `EntityLookup` with at most 50 results and resolve the selected value by ID through `utils/lookups.js`.
   Counts read `totalRecords` from a `maxResults=1` request.
 - **Sessions.** `AuthContext` stores the session token from `POST /login` exactly like a pasted token,

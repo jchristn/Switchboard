@@ -107,7 +107,8 @@
     "saving": "A guardar…",
     "update": "Atualizar",
     "regenerate": "Regenerar",
-    "copyTip": "Copia este valor para a área de transferência."
+    "copyTip": "Copia este valor para a área de transferência.",
+    "duplicate": "Duplicar"
   },
   "table": {
     "empty": "Sem registos",
@@ -146,7 +147,18 @@
     "created": "Criação",
     "createdTip": "Quando o registo foi criado. Clique para ordenar toda a lista pela data de criação, do mais antigo ou do mais recente primeiro.",
     "createdCellTip": "Criado {{when}}",
-    "createdNoneTip": "Nenhuma data de criação registada."
+    "createdNoneTip": "Nenhuma data de criação registada.",
+    "columns": "Colunas",
+    "columnsTitle": "Mostrar colunas",
+    "columnsTip": "Escolha quais colunas esta tabela mostra. A escolha é lembrada para esta tabela neste navegador.",
+    "columnsHiddenTip": "Escolha quais colunas esta tabela mostra. Ocultas agora: {{count}}.",
+    "columnPinned": "Fixa",
+    "columnPinnedTip": "{{column}} está fixa e sempre aparece.",
+    "columnLastTip": "{{column}} é a única coluna restante, então continua visível.",
+    "columnHideTip": "Ocultar a coluna {{column}}.",
+    "columnShowTip": "Mostrar a coluna {{column}}.",
+    "columnsReset": "Redefinir",
+    "columnsResetTip": "Mostrar novamente as colunas padrão desta tabela."
   },
   "confirm": {
     "cancelTip": "Fecha esta caixa de diálogo sem efetuar qualquer alteração.",
@@ -689,7 +701,52 @@
     "listenersColAddress": "Endereço",
     "listenersColAddressTip": "Endereço e porta vinculados.",
     "listenersEdit": "Edite os listeners no sb.json (ou na visão JSON) e reinicie o servidor.",
-    "listenersEditTip": "Os listeners são lidos quando o servidor inicia; mudanças exigem reinício."
+    "listenersEditTip": "Os listeners são lidos quando o servidor inicia; mudanças exigem reinício.",
+    "sectionShutdown": "Desligamento",
+    "sectionShutdownTip": "O que esta instância faz ao receber SIGTERM: continua atendendo enquanto a prontidão responde 503 e depois dá tempo para o trabalho em andamento terminar. Aplica-se sem reiniciar.",
+    "fieldReadinessGrace": "Carência de prontidão (ms)",
+    "fieldReadinessGraceTip": "Após SIGTERM, por quanto tempo cada listener continua atendendo enquanto /_sb/ready responde 503, para que os balanceadores parem de enviar tráfego primeiro. De 0 a 300000; padrão 0.",
+    "fieldDrainTimeout": "Tempo de drenagem (ms)",
+    "fieldDrainTimeoutTip": "Depois que os listeners param de aceitar, quanto tempo as requisições em andamento e as conexões TCP têm para terminar. De 0 a 3600000; padrão 10000.",
+    "stopGraceHint": "Dê ao gerenciador de processos tempo para os dois valores: no Docker Compose defina stop_grace_period como pelo menos {{seconds}}s (o padrão do Docker é 10s) e no Kubernetes defina terminationGracePeriodSeconds como pelo menos {{seconds}}.",
+    "stopGraceHintTip": "Carência de prontidão mais tempo de drenagem, arredondado para segundos inteiros. Um período de parada menor mata o processo antes que termine de drenar.",
+    "instance": {
+      "title": "Prontidão da instância",
+      "titleTip": "Se a instância do Switchboard que atende esta API de gerenciamento informa estar pronta em /_sb/ready. Drenar a retira da rotação do balanceador sem pará-la.",
+      "help": "Drene esta instância antes de uma manutenção ou de uma troca entre ativa e reserva. Ela continua atendendo as requisições que recebe. O estado fica em memória, então uma reinicialização a deixa pronta de novo.",
+      "refreshTip": "Ler novamente o estado de prontidão do servidor.",
+      "loadError": "Não foi possível carregar o estado da instância",
+      "unavailable": "Este servidor não informa a prontidão da instância.",
+      "unavailableTip": "GET /instance não está disponível neste servidor, que é anterior ao Switchboard v7.",
+      "state": "Estado",
+      "stateTip": "O estado de prontidão que esta instância informa.",
+      "stateStarting": "Iniciando",
+      "stateStartingTip": "A instância ainda está iniciando. /_sb/ready responde 503.",
+      "stateReady": "Pronta",
+      "stateReadyTip": "/_sb/ready responde 200 em todos os listeners, então os balanceadores enviam tráfego para cá.",
+      "stateDrained": "Drenada",
+      "stateDrainedTip": "/_sb/ready responde 503 em todos os listeners, então os balanceadores retiram esta instância da rotação. Ela ainda atende todas as requisições que recebe.",
+      "stateShuttingDown": "Desligando",
+      "stateShuttingDownTip": "A instância está desligando. /_sb/ready responde 503 e não é mais possível drenar nem parar a drenagem.",
+      "stateUnknownTip": "O servidor informou um estado que este painel não conhece.",
+      "readiness": "Sonda de prontidão",
+      "readinessTip": "O que /_sb/ready responde em cada listener desta instância.",
+      "readinessOk": "200 (pronta)",
+      "readinessNotOk": "503 (não pronta)",
+      "changed": "Alterado",
+      "changedTip": "O estado mudou pela última vez em {{when}}.",
+      "drain": "Drenar instância",
+      "drainTip": "Faz /_sb/ready responder 503 para que os balanceadores parem de enviar tráfego para cá. As requisições que ainda chegarem são atendidas. Pede confirmação.",
+      "undrain": "Parar drenagem da instância",
+      "undrainTip": "Faz /_sb/ready voltar a responder 200 para que os balanceadores enviem tráfego para cá. Pede confirmação.",
+      "drainConfirmTitle": "Drenar esta instância?",
+      "drainConfirmBody": "/_sb/ready responderá 503 em todos os listeners e os balanceadores retirarão esta instância da rotação. Ela continua atendendo as requisições que receber até você parar a drenagem ou ela reiniciar.",
+      "undrainConfirmTitle": "Parar a drenagem desta instância?",
+      "undrainConfirmBody": "/_sb/ready voltará a responder 200 e os balanceadores enviarão tráfego para esta instância.",
+      "actionError": "Não foi possível alterar o estado da instância",
+      "readOnlyTip": "Drenar e parar a drenagem exigem uma credencial com acesso de escrita.",
+      "shuttingDownTip": "A instância está desligando, então drenar e parar a drenagem não estão disponíveis."
+    }
   },
   "wizard": {
     "title": "Assistente de configuração",
@@ -965,7 +1022,10 @@
     "colTcpConnectionsTip": "Ligações TCP abertas reencaminhadas para esta origem nesta instância. Apresentado apenas para origens TCP.",
     "tcpConnectionsCellTip": "{{connections}} ligações TCP abertas reencaminhadas para esta origem nesta instância.",
     "tcpConnectionsNaTip": "As origens HTTP não transportam ligações TCP reencaminhadas.",
-    "tcpConnectionsUnknownTip": "A contagem de ligações em tempo real ainda não está disponível."
+    "tcpConnectionsUnknownTip": "A contagem de ligações em tempo real ainda não está disponível.",
+    "menuDuplicateTip": "Abre um novo formulário de origem preenchido a partir desta origem. Dê à cópia um identificador próprio antes de salvar.",
+    "healthFromPlaceholder": "Pesquisar origens",
+    "healthFromOptionTip": "Usar o estado de integridade, ejeção e drenagem de {{name}}."
   },
   "endpoints": {
     "title": "Endpoints de API",
@@ -1213,7 +1273,14 @@
     "listenersNoneKnownTip": "As configurações do servidor não estavam disponíveis, então os listeners devem ser digitados por ID.",
     "listenerAdd": "Adicionar listener",
     "listenerAddPlaceholder": "listener-id",
-    "listenerAddTip": "Adicione um ID de listener (letras, dígitos, - e _, até 64 caracteres), por exemplo um que roda em outra instância."
+    "listenerAddTip": "Adicione um ID de listener (letras, dígitos, - e _, até 64 caracteres), por exemplo um que roda em outra instância.",
+    "menuDuplicateTip": "Abre um novo formulário de endpoint preenchido com as configurações e políticas deste endpoint. Rotas e mapeamentos de origem não são copiados. Dê à cópia um identificador próprio antes de salvar.",
+    "menuJsonRouteTip": "Mostra a rota como o JSON bruto retornado pela API de gerenciamento.",
+    "menuDuplicateRouteTip": "Preenche o formulário de nova rota com o método, o padrão e a autenticação desta rota.",
+    "routeJsonTitle": "JSON da rota",
+    "mappingActionsFor": "Ações do mapeamento para {{name}}",
+    "menuJsonMappingTip": "Mostra o mapeamento de origem como o JSON bruto retornado pela API de gerenciamento.",
+    "mappingJsonTitle": "JSON do mapeamento de origem"
   },
   "users": {
     "title": "Utilizadores",
@@ -1493,7 +1560,8 @@
     "filterMethodTip": "Mostra apenas as reescritas de um método HTTP. O servidor aplica o filtro a toda a lista.",
     "filterMethodAny": "Qualquer método",
     "endpointPick": "Pesquisar endpoints…",
-    "endpointRequired": "Escolha o endpoint a que esta reescrita pertence."
+    "endpointRequired": "Escolha o endpoint a que esta reescrita pertence.",
+    "menuDuplicateTip": "Abre um novo formulário de reescrita preenchido a partir desta regra."
   },
   "health": {
     "titleFor": "Saúde: {{name}}",
@@ -2669,7 +2737,8 @@
     "viewTip": "Abre uma vista só de leitura de {{entity}}.",
     "viewJsonTip": "Mostra {{entity}} como o JSON bruto devolvido pela API de gestão, para cópia ou resolução de problemas.",
     "editTip": "Abre {{entity}} num editor. As alterações têm efeito quando guardar.",
-    "deleteTip": "Elimina permanentemente {{entity}}. É-lhe pedida confirmação primeiro; não pode ser anulado."
+    "deleteTip": "Elimina permanentemente {{entity}}. É-lhe pedida confirmação primeiro; não pode ser anulado.",
+    "duplicateTip": "Abre um novo formulário preenchido a partir de {{entity}}. Ajuste e salve para criar um novo registro."
   },
   "collapsible": {
     "expandTip": "Clique para expandir esta secção.",

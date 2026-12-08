@@ -4,8 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../context/AuthContext';
 import {
   PageHeader,
-  DataTable,
-  TablePagination,
+  ServerDataTable,
   ActionMenu,
   entityActions,
   Modal,
@@ -183,15 +182,11 @@ export default function ListenersView() {
         {t('listeners.readOnlyNotice')}
       </p>
 
-      <TablePagination {...table.paginationProps}>
-        <TableSearch {...table.searchProps} title={t('listeners.searchTip')} />
-      </TablePagination>
-
-      <DataTable
+      <ServerDataTable
+        table={table}
+        toolbar={<TableSearch {...table.searchProps} title={t('listeners.searchTip')} />}
         columns={columns}
-        rows={table.rows}
         rowKey={(r) => r.id}
-        {...table.tableProps}
         onRowClick={(r) => setViewRow(r)}
         emptyMessage={t('listeners.empty')}
         emptyHint={t('listeners.emptyHint')}

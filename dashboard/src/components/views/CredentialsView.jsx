@@ -5,8 +5,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useApp } from '../../context/AppContext';
 import {
   PageHeader,
-  DataTable,
-  TablePagination,
+  ServerDataTable,
   ActionMenu,
   entityActions,
   Modal,
@@ -377,39 +376,39 @@ export default function CredentialsView() {
         }
       />
 
-      <TablePagination {...table.paginationProps}>
-        <TableSearch {...table.searchProps} title={t('credentials.searchTip')} />
-        <EntityLookup
-          className="rv-toolbar-lookup"
-          value={userFilter}
-          onChange={(guid) => setUserFilter(guid)}
-          fetchPage={users.fetchPage}
-          resolve={users.resolve}
-          getValue={users.getValue}
-          getLabel={users.getLabel}
-          getDetail={users.getDetail}
-          placeholder={t('credentials.filterUser')}
-          ariaLabel={t('credentials.filterUser')}
-          title={t('credentials.filterUserTip')}
-        />
-        <select
-          className="form-input rv-toolbar-select"
-          value={activeFilter}
-          onChange={(e) => setActiveFilter(e.target.value)}
-          aria-label={t('credentials.filterActive')}
-          title={t('credentials.filterActiveTip')}
-        >
-          <option value="">{t('credentials.filterAll')}</option>
-          <option value="true">{t('credentials.filterActiveOnly')}</option>
-          <option value="false">{t('credentials.filterInactiveOnly')}</option>
-        </select>
-      </TablePagination>
-
-      <DataTable
+      <ServerDataTable
+        table={table}
+        toolbar={
+          <>
+            <TableSearch {...table.searchProps} title={t('credentials.searchTip')} />
+            <EntityLookup
+              className="rv-toolbar-lookup"
+              value={userFilter}
+              onChange={(guid) => setUserFilter(guid)}
+              fetchPage={users.fetchPage}
+              resolve={users.resolve}
+              getValue={users.getValue}
+              getLabel={users.getLabel}
+              getDetail={users.getDetail}
+              placeholder={t('credentials.filterUser')}
+              ariaLabel={t('credentials.filterUser')}
+              title={t('credentials.filterUserTip')}
+            />
+            <select
+              className="form-input rv-toolbar-select"
+              value={activeFilter}
+              onChange={(e) => setActiveFilter(e.target.value)}
+              aria-label={t('credentials.filterActive')}
+              title={t('credentials.filterActiveTip')}
+            >
+              <option value="">{t('credentials.filterAll')}</option>
+              <option value="true">{t('credentials.filterActiveOnly')}</option>
+              <option value="false">{t('credentials.filterInactiveOnly')}</option>
+            </select>
+          </>
+        }
         columns={columns}
-        rows={table.rows}
         rowKey={(r) => r.guid}
-        {...table.tableProps}
         onRowClick={(r) => (isAdmin ? openEdit(r) : setViewRow(r))}
         emptyMessage={t('credentials.empty')}
         emptyHint={t('credentials.emptyHint')}

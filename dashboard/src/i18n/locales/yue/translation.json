@@ -107,7 +107,8 @@
     "saving": "儲存中…",
     "update": "更新",
     "regenerate": "重新產生",
-    "copyTip": "將呢個值複製到剪貼簿。"
+    "copyTip": "將呢個值複製到剪貼簿。",
+    "duplicate": "複製"
   },
   "table": {
     "empty": "冇記錄",
@@ -146,7 +147,18 @@
     "created": "建立時間",
     "createdTip": "記錄建立嘅時間。按一下可以按建立時間排序成個列表，由最舊或者最新開始。",
     "createdCellTip": "建立於 {{when}}",
-    "createdNoneTip": "冇記錄建立時間。"
+    "createdNoneTip": "冇記錄建立時間。",
+    "columns": "欄",
+    "columnsTitle": "顯示嘅欄",
+    "columnsTip": "揀呢個表格顯示邊啲欄。呢個選擇會喺呢個瀏覽器入面為呢個表格記住。",
+    "columnsHiddenTip": "揀呢個表格顯示邊啲欄。而家隱藏咗：{{count}}。",
+    "columnPinned": "已固定",
+    "columnPinnedTip": "{{column}} 已經固定，一定會顯示。",
+    "columnLastTip": "{{column}} 係淨低嘅唯一一欄，所以會保持顯示。",
+    "columnHideTip": "隱藏 {{column}} 欄。",
+    "columnShowTip": "顯示 {{column}} 欄。",
+    "columnsReset": "重設",
+    "columnsResetTip": "重新顯示呢個表格嘅預設欄。"
   },
   "confirm": {
     "cancelTip": "關閉此對話框，不作任何更改。",
@@ -689,7 +701,52 @@
     "listenersColAddress": "地址",
     "listenersColAddressTip": "綁定嘅地址同埠。",
     "listenersEdit": "喺 sb.json (或者 JSON 檢視) 編輯監聽器，再重新啟動伺服器。",
-    "listenersEditTip": "監聽器喺伺服器啟動時讀取，改咗要重新啟動。"
+    "listenersEditTip": "監聽器喺伺服器啟動時讀取，改咗要重新啟動。",
+    "sectionShutdown": "關閉",
+    "sectionShutdownTip": "呢個實例收到 SIGTERM 嗰陣會點做：喺就緒檢查回應 503 期間繼續服務，然後俾進行緊嘅工作時間完成。唔使重新啟動就生效。",
+    "fieldReadinessGrace": "就緒寬限期（毫秒）",
+    "fieldReadinessGraceTip": "收到 SIGTERM 之後，每個 listener 喺 /_sb/ready 回應 503 期間繼續服務幾耐，等負載平衡器先停止送流量。0 至 300000；預設 0。",
+    "fieldDrainTimeout": "排清逾時（毫秒）",
+    "fieldDrainTimeoutTip": "listener 停止接受之後，進行緊嘅請求同 TCP 連線有幾耐時間完成。0 至 3600000；預設 10000。",
+    "stopGraceHint": "要俾進程管理器足夠時間應付兩個值：喺 Docker Compose 將 stop_grace_period 設做最少 {{seconds}}s（Docker 預設係 10s），喺 Kubernetes 將 terminationGracePeriodSeconds 設做最少 {{seconds}}。",
+    "stopGraceHintTip": "就緒寬限期加排清逾時，向上捨入到整秒。停止期限再短啲就會喺排清完成之前殺咗個進程。",
+    "instance": {
+      "title": "實例就緒狀態",
+      "titleTip": "提供呢個管理 API 嘅 Switchboard 實例有冇喺 /_sb/ready 報告就緒。排清會將佢移出負載平衡輪替，但唔會停咗佢。",
+      "help": "喺維護或者主備切換之前排清呢個實例。佢會繼續處理收到嘅請求。狀態係儲喺記憶體，所以重新啟動之後會再次就緒。",
+      "refreshTip": "重新由伺服器讀取就緒狀態。",
+      "loadError": "載入唔到實例狀態",
+      "unavailable": "呢部伺服器唔會報告實例就緒狀態。",
+      "unavailableTip": "呢部伺服器早過 Switchboard v7，冇提供 GET /instance。",
+      "state": "狀態",
+      "stateTip": "呢個實例報告嘅就緒狀態。",
+      "stateStarting": "啟動緊",
+      "stateStartingTip": "實例仲啟動緊。/_sb/ready 回應 503。",
+      "stateReady": "就緒",
+      "stateReadyTip": "/_sb/ready 喺每個 listener 都回應 200，所以負載平衡器會將流量送嚟呢度。",
+      "stateDrained": "已排清",
+      "stateDrainedTip": "/_sb/ready 喺每個 listener 都回應 503，所以負載平衡器會將呢個實例移出輪替。佢仍然會處理收到嘅每個請求。",
+      "stateShuttingDown": "關閉緊",
+      "stateShuttingDownTip": "實例關閉緊。/_sb/ready 回應 503，已經唔可以排清或者取消排清。",
+      "stateUnknownTip": "伺服器報告咗一個呢個儀表板唔識嘅狀態。",
+      "readiness": "就緒探測",
+      "readinessTip": "/_sb/ready 喺呢個實例每個 listener 上嘅回應。",
+      "readinessOk": "200（就緒）",
+      "readinessNotOk": "503（未就緒）",
+      "changed": "變更時間",
+      "changedTip": "狀態最後一次變更係 {{when}}。",
+      "drain": "排清實例",
+      "drainTip": "令 /_sb/ready 回應 503，等負載平衡器停止將流量送嚟呢度。仍然到達嘅請求會照樣處理。會要求確認。",
+      "undrain": "取消排清實例",
+      "undrainTip": "令 /_sb/ready 再次回應 200，等負載平衡器將流量送嚟呢度。會要求確認。",
+      "drainConfirmTitle": "排清呢個實例？",
+      "drainConfirmBody": "/_sb/ready 會喺每個 listener 回應 503，負載平衡器會將呢個實例移出輪替。喺你取消排清或者佢重新啟動之前，佢會繼續處理收到嘅請求。",
+      "undrainConfirmTitle": "取消排清呢個實例？",
+      "undrainConfirmBody": "/_sb/ready 會再次回應 200，負載平衡器會將流量送去呢個實例。",
+      "actionError": "改變唔到實例狀態",
+      "readOnlyTip": "排清同取消排清需要有寫入權限嘅憑證。",
+      "shuttingDownTip": "實例關閉緊，所以唔可以排清或者取消排清。"
+    }
   },
   "wizard": {
     "title": "設定精靈",
@@ -965,7 +1022,10 @@
     "colTcpConnectionsTip": "呢個實例上轉發去呢個來源伺服器、仲開緊嘅 TCP 連線。只會喺 TCP 來源伺服器顯示。",
     "tcpConnectionsCellTip": "呢個實例上有 {{connections}} 條開緊嘅 TCP 連線轉發去呢個來源伺服器。",
     "tcpConnectionsNaTip": "HTTP 來源伺服器唔會承載轉發嘅 TCP 連線。",
-    "tcpConnectionsUnknownTip": "暫時未有即時連線數目。"
+    "tcpConnectionsUnknownTip": "暫時未有即時連線數目。",
+    "menuDuplicateTip": "打開一個根據呢個來源伺服器預先填好嘅新表單。儲存之前要俾副本一個自己嘅識別碼。",
+    "healthFromPlaceholder": "搜尋來源伺服器",
+    "healthFromOptionTip": "由 {{name}} 攞健康、剔除同排清狀態。"
   },
   "endpoints": {
     "title": "API 端點",
@@ -1213,7 +1273,14 @@
     "listenersNoneKnownTip": "攞唔到伺服器設定，所以要用 ID 輸入監聽器。",
     "listenerAdd": "加入監聽器",
     "listenerAddPlaceholder": "listener-id",
-    "listenerAddTip": "加入監聽器 ID (字母、數字、- 同 _，最多 64 個字元)，例如喺其他實例運行嘅監聽器。"
+    "listenerAddTip": "加入監聽器 ID (字母、數字、- 同 _，最多 64 個字元)，例如喺其他實例運行嘅監聽器。",
+    "menuDuplicateTip": "打開一個用呢個端點嘅設定同政策預先填好嘅新端點表單。路由同來源對應唔會複製。儲存之前要俾副本一個自己嘅識別碼。",
+    "menuJsonRouteTip": "用管理 API 傳回嘅原始 JSON 顯示呢條路由。",
+    "menuDuplicateRouteTip": "用呢條路由嘅方法、模式同驗證設定填好新增路由表單。",
+    "routeJsonTitle": "路由 JSON",
+    "mappingActionsFor": "去 {{name}} 嘅對應嘅操作",
+    "menuJsonMappingTip": "用管理 API 傳回嘅原始 JSON 顯示呢個來源對應。",
+    "mappingJsonTitle": "來源對應 JSON"
   },
   "users": {
     "title": "用戶",
@@ -1493,7 +1560,8 @@
     "filterMethodTip": "只顯示適用於某個 HTTP 方法嘅重寫規則。伺服器會將篩選套用到成個列表。",
     "filterMethodAny": "任何方法",
     "endpointPick": "搜尋端點…",
-    "endpointRequired": "請揀選此重寫規則所屬嘅端點。"
+    "endpointRequired": "請揀選此重寫規則所屬嘅端點。",
+    "menuDuplicateTip": "打開一個根據呢條規則預先填好嘅新重寫表單。"
   },
   "health": {
     "titleFor": "健康狀態：{{name}}",
@@ -2669,7 +2737,8 @@
     "viewTip": "開啟{{entity}}嘅唯讀檢視。",
     "viewJsonTip": "以管理 API 傳回嘅原始 JSON 顯示{{entity}}，方便複製或疑難排解。",
     "editTip": "喺編輯器開啟{{entity}}。更改會喺你儲存後生效。",
-    "deleteTip": "永久刪除{{entity}}。會先要求你確認；此操作無法復原。"
+    "deleteTip": "永久刪除{{entity}}。會先要求你確認；此操作無法復原。",
+    "duplicateTip": "打開一個根據{{entity}}預先填好嘅新表單。調整好之後儲存就會建立新記錄。"
   },
   "collapsible": {
     "expandTip": "撳一下展開此區段。",

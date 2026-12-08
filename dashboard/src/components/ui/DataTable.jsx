@@ -269,6 +269,8 @@ DataTable.propTypes = {
       isAction: PropTypes.bool,
       width: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
       mono: PropTypes.bool,
+      pinned: PropTypes.bool,
+      defaultHidden: PropTypes.bool,
     })
   ),
   rows: PropTypes.array,
