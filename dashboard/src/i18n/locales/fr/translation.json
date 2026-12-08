@@ -1154,7 +1154,10 @@
     "tcpConnectionsUnknownTip": "Le nombre de connexions en direct n'est pas encore disponible.",
     "menuDuplicateTip": "Ouvre un nouveau formulaire d'origine prérempli à partir de cette origine. Donnez à la copie son propre identifiant avant d'enregistrer.",
     "healthFromPlaceholder": "Rechercher des origines",
-    "healthFromOptionTip": "Prendre l'état de santé, d'éjection et de drainage de {{name}}."
+    "healthFromOptionTip": "Prendre l'état de santé, d'éjection et de drainage de {{name}}.",
+    "sourceSettingsFile": "Fichier de configuration",
+    "sourceSettingsFileTip": "Défini dans le fichier de configuration du serveur, qui reste la référence. Il ne peut pas être modifié ni supprimé ici : modifiez le fichier et redémarrez le serveur.",
+    "settingsFileNotice": "Cette origine est définie dans le fichier de configuration du serveur et est en lecture seule ici ; le drainage reste possible. Pour la modifier ou la supprimer, modifiez le fichier et redémarrez le serveur."
   },
   "endpoints": {
     "title": "Points de terminaison API",
@@ -1632,7 +1635,9 @@
     "addTip": "Bloque {{name}} : le supprime des requêtes transmises aux origines, dans les quelques secondes.",
     "addDisabledTip": "Saisissez d'abord un nom d'en-tête.",
     "pageTip": "Liste globale des en-têtes de requête supprimés avant transmission, utilisée par les points de terminaison pour lesquels « Utiliser les en-têtes bloqués globaux » est activé.",
-    "searchTip": "Recherche des en-têtes bloqués par nom sur toutes les pages."
+    "searchTip": "Recherche des en-têtes bloqués par nom sur toutes les pages.",
+    "sourceSettingsFile": "Fichier de configuration",
+    "sourceSettingsFileTip": "Bloqué par le fichier de configuration du serveur, qui reste la référence. Il ne peut pas être supprimé ici : modifiez le fichier et redémarrez le serveur."
   },
   "rewrites": {
     "title": "Réécritures d'URL",
@@ -1693,7 +1698,10 @@
     "filterMethodAny": "Toute méthode",
     "endpointPick": "Rechercher des points de terminaison…",
     "endpointRequired": "Choisissez le point de terminaison auquel appartient cette réécriture.",
-    "menuDuplicateTip": "Ouvre un nouveau formulaire de réécriture prérempli à partir de cette règle."
+    "menuDuplicateTip": "Ouvre un nouveau formulaire de réécriture prérempli à partir de cette règle.",
+    "sourceSettingsFile": "Fichier de configuration",
+    "sourceSettingsFileTip": "Appartient à un point de terminaison défini dans le fichier de configuration du serveur, qui reste la référence. Elle ne peut pas être modifiée ni supprimée ici : modifiez le fichier et redémarrez le serveur.",
+    "settingsFileNotice": "Cette réécriture appartient à un point de terminaison défini dans le fichier de configuration du serveur et est en lecture seule ici. Pour la modifier ou la supprimer, modifiez le fichier et redémarrez le serveur."
   },
   "health": {
     "titleFor": "Santé : {{name}}",
@@ -2493,7 +2501,7 @@
       "acmeEmail": "E-mail de contact",
       "acmeEmailTip": "Facultatif. Le service y envoie les avis d'expiration et de changement de politique.",
       "acmeHostNames": "Noms d'hôte",
-      "acmeHostNamesTip": "Noms à inscrire sur le certificat, séparés par des virgules ou des espaces. Chacun doit être résolu vers ce serveur. Les jokers nécessitent DNS-01 et ne sont pas pris en charge.",
+      "acmeHostNamesTip": "Noms à inscrire sur le certificat, séparés par des virgules ou des espaces. Chacun doit être résolu vers ce serveur. Les jokers nécessitent DNS-01 et ne sont pas pris en charge. Un certificat contient au plus 100 noms.",
       "acmeIncludeEndpointHosts": "Certifier aussi les noms d'hôte des points de terminaison",
       "acmeIncludeEndpointHostsTip": "Ajoute les noms d'hôte exacts sur lesquels les points de terminaison routent. Lorsque les points de terminaison changent, le certificat est réémis en conséquence.",
       "acmeRenewBeforeDays": "Renouveler N jours avant l'expiration",
@@ -2627,7 +2635,8 @@
       "tlsServerName": "Le nom de serveur TLS de l'origine doit être un nom d'hôte.",
       "tlsKeyWithoutCert": "Le fichier de clé client TLS de l'origine nécessite un fichier de certificat client.",
       "sampleRate": "{{field}} doit être un nombre compris entre 0 et 1.",
-      "learnHeader": "L'en-tête de réponse à apprendre '{{value}}' n'est pas un nom d'en-tête valide."
+      "learnHeader": "L'en-tête de réponse à apprendre '{{value}}' n'est pas un nom d'en-tête valide.",
+      "acmeHostNamesMax": "TLS automatique : une commande de certificat accepte au plus {{max}} noms d'hôte, et {{count}} sont indiqués. Retirez-en {{over}}."
     },
     "showTip": "Affiche le secret en clair pour que vous puissiez le vérifier. Assurez-vous que personne ne peut voir votre écran.",
     "hideTip": "Masque à nouveau le secret.",
@@ -2834,7 +2843,10 @@
         "nextCheckTip": "Date à laquelle cette instance vérifiera de nouveau si un renouvellement est dû.",
         "renewals": "Émis / échecs",
         "renewalsTip": "Certificats obtenus par cette instance, et tentatives échouées, depuis son démarrage."
-      }
+      },
+      "excluded": "Exclus du certificat, car une commande accepte au plus {{max}} noms ({{count}} exclus) : {{list}}",
+      "excludedTip": "Une commande de certificat accepte au plus {{max}} noms : d'abord les noms d'hôte configurés, puis ceux des points de terminaison, chacun par ordre de nom. Les noms au-delà de la limite ne figurent pas sur le certificat.",
+      "excludedMore": "{{count}} de plus"
     },
     "history": {
       "help": "Contrôle combien de requêtes de ce point de terminaison sont enregistrées dans l'historique. Le réglage global de l'historique désactive toujours tout enregistrement.",
@@ -3178,7 +3190,10 @@
     "logSampleRateHint": "Par exemple, 0.01 journalise environ une connexion sur cent.",
     "logsOff": "Désactivé",
     "logsSummary": "Taux d'échantillonnage {{rate}}",
-    "logsSummaryResets": "Taux d'échantillonnage {{rate}}, réinitialisations toujours journalisées"
+    "logsSummaryResets": "Taux d'échantillonnage {{rate}}, réinitialisations toujours journalisées",
+    "sourceSettingsFile": "Fichier de configuration",
+    "sourceSettingsFileTip": "Défini dans le fichier de configuration du serveur, qui reste la référence. Il ne peut pas être modifié ni supprimé ici : modifiez le fichier et redémarrez le serveur.",
+    "settingsFileNotice": "Ce point de terminaison TCP est défini dans le fichier de configuration du serveur et est en lecture seule ici. Pour le modifier ou le supprimer, modifiez le fichier et redémarrez le serveur."
   },
   "analytics": {
     "title": "Analytique",

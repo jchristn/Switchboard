@@ -1154,7 +1154,10 @@
     "tcpConnectionsUnknownTip": "A contagem de ligações em tempo real ainda não está disponível.",
     "menuDuplicateTip": "Abre um novo formulário de origem preenchido a partir desta origem. Dê à cópia um identificador próprio antes de salvar.",
     "healthFromPlaceholder": "Pesquisar origens",
-    "healthFromOptionTip": "Usar o estado de integridade, ejeção e drenagem de {{name}}."
+    "healthFromOptionTip": "Usar o estado de integridade, ejeção e drenagem de {{name}}.",
+    "sourceSettingsFile": "Ficheiro de configuração",
+    "sourceSettingsFileTip": "Definido no ficheiro de configuração do servidor, que continua a ser a referência. Não pode ser editado nem eliminado aqui: altere o ficheiro e reinicie o servidor.",
+    "settingsFileNotice": "Esta origem está definida no ficheiro de configuração do servidor e é só de leitura aqui; o escoamento continua a funcionar. Para a alterar ou remover, edite o ficheiro e reinicie o servidor."
   },
   "endpoints": {
     "title": "Endpoints de API",
@@ -1632,7 +1635,9 @@
     "addTip": "Bloqueia {{name}}: remove-o dos pedidos encaminhados para as origens, com efeito em poucos segundos.",
     "addDisabledTip": "Escreva primeiro um nome de cabeçalho.",
     "pageTip": "Lista global de cabeçalhos de pedido removidos antes do encaminhamento, usada pelos endpoints que têm \"Usar cabeçalhos bloqueados globais\" ativado.",
-    "searchTip": "Pesquisa cabeçalhos bloqueados por nome em todas as páginas."
+    "searchTip": "Pesquisa cabeçalhos bloqueados por nome em todas as páginas.",
+    "sourceSettingsFile": "Ficheiro de configuração",
+    "sourceSettingsFileTip": "Bloqueado pelo ficheiro de configuração do servidor, que continua a ser a referência. Não pode ser eliminado aqui: altere o ficheiro e reinicie o servidor."
   },
   "rewrites": {
     "title": "Reescritas de URL",
@@ -1693,7 +1698,10 @@
     "filterMethodAny": "Qualquer método",
     "endpointPick": "Pesquisar endpoints…",
     "endpointRequired": "Escolha o endpoint a que esta reescrita pertence.",
-    "menuDuplicateTip": "Abre um novo formulário de reescrita preenchido a partir desta regra."
+    "menuDuplicateTip": "Abre um novo formulário de reescrita preenchido a partir desta regra.",
+    "sourceSettingsFile": "Ficheiro de configuração",
+    "sourceSettingsFileTip": "Pertence a um endpoint definido no ficheiro de configuração do servidor, que continua a ser a referência. Não pode ser editada nem eliminada aqui: altere o ficheiro e reinicie o servidor.",
+    "settingsFileNotice": "Esta reescrita pertence a um endpoint definido no ficheiro de configuração do servidor e é só de leitura aqui. Para a alterar ou remover, edite o ficheiro e reinicie o servidor."
   },
   "health": {
     "titleFor": "Saúde: {{name}}",
@@ -2493,7 +2501,7 @@
       "acmeEmail": "Email de contacto",
       "acmeEmailTip": "Opcional. O serviço envia para aqui avisos de expiração e de políticas.",
       "acmeHostNames": "Nomes de anfitrião",
-      "acmeHostNamesTip": "Nomes a incluir no certificado, separados por vírgulas ou espaços. Cada um tem de resolver para este servidor. Os caracteres universais requerem DNS-01 e não são suportados.",
+      "acmeHostNamesTip": "Nomes a incluir no certificado, separados por vírgulas ou espaços. Cada um tem de resolver para este servidor. Os caracteres universais requerem DNS-01 e não são suportados. Um certificado contém no máximo 100 nomes.",
       "acmeIncludeEndpointHosts": "Certificar também os nomes de anfitrião dos endpoints",
       "acmeIncludeEndpointHostsTip": "Adiciona os nomes de anfitrião exatos em que os endpoints encaminham. Quando os endpoints mudam, o certificado é reemitido em conformidade.",
       "acmeRenewBeforeDays": "Renovar dias antes da expiração",
@@ -2627,7 +2635,8 @@
       "tlsServerName": "O nome do servidor TLS da origem tem de ser um nome de anfitrião.",
       "tlsKeyWithoutCert": "O ficheiro da chave de cliente TLS da origem requer um ficheiro de certificado de cliente.",
       "sampleRate": "{{field}} deve ser um número de 0 a 1.",
-      "learnHeader": "O cabeçalho de resposta para aprender '{{value}}' não é um nome de cabeçalho válido."
+      "learnHeader": "O cabeçalho de resposta para aprender '{{value}}' não é um nome de cabeçalho válido.",
+      "acmeHostNamesMax": "TLS automático: uma encomenda de certificado aceita no máximo {{max}} nomes de anfitrião, e há {{count}}. Remova {{over}}."
     },
     "showTip": "Revela o segredo em texto simples para que o possa verificar. Certifique-se de que ninguém consegue ver o seu ecrã.",
     "hideTip": "Volta a ocultar o segredo.",
@@ -2834,7 +2843,10 @@
         "nextCheckTip": "Quando esta instância verifica novamente se a renovação é devida.",
         "renewals": "Emitidos / falhados",
         "renewalsTip": "Certificados obtidos por esta instância, e tentativas falhadas, desde o seu arranque."
-      }
+      },
+      "excluded": "Fora do certificado porque uma encomenda aceita no máximo {{max}} nomes ({{count}} de fora): {{list}}",
+      "excludedTip": "Uma encomenda de certificado aceita no máximo {{max}} nomes: primeiro os nomes de anfitrião configurados, depois os dos endpoints, cada grupo por ordem de nome. Os nomes acima do limite não constam do certificado.",
+      "excludedMore": "mais {{count}}"
     },
     "history": {
       "help": "Controla quantas requisições deste endpoint são registradas no histórico. A configuração global do histórico ainda desativa todo o registro.",
@@ -3178,7 +3190,10 @@
     "logSampleRateHint": "Por exemplo, 0.01 registra cerca de uma conexão em cem.",
     "logsOff": "Desativado",
     "logsSummary": "Taxa de amostragem {{rate}}",
-    "logsSummaryResets": "Taxa de amostragem {{rate}}, resets sempre registrados"
+    "logsSummaryResets": "Taxa de amostragem {{rate}}, resets sempre registrados",
+    "sourceSettingsFile": "Ficheiro de configuração",
+    "sourceSettingsFileTip": "Definido no ficheiro de configuração do servidor, que continua a ser a referência. Não pode ser editado nem eliminado aqui: altere o ficheiro e reinicie o servidor.",
+    "settingsFileNotice": "Este endpoint TCP está definido no ficheiro de configuração do servidor e é só de leitura aqui. Para o alterar ou remover, edite o ficheiro e reinicie o servidor."
   },
   "analytics": {
     "title": "Análises",

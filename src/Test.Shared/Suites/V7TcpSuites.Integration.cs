@@ -442,9 +442,11 @@ namespace Test.Shared
                         Check.Equal(1L, h.Settings.Origins[1].TcpConnections, "second origin after the update");
                     }
 
+                    // The harness origins come from the settings file, so deleting one is refused before the in-use
+                    // check (L3.7); OriginInUseByTcpEndpoint on a database origin is covered by V7Int_EnumerationCaps.
                     Resp inUse = await Api(h, "DELETE", "/origins/" + DeterministicGuid.FromString(TcpProxyHarness.OriginId(1)), null);
-                    Check.Equal(409, inUse.Status, "origin in use");
-                    Check.Contains(inUse.Body, TcpEndpointValidator.CodeOriginInUse, "origin in use code");
+                    Check.Equal(409, inUse.Status, "settings-file origin");
+                    Check.Contains(inUse.Body, "SettingsFileOrigin", "settings-file origin code");
 
                     Resp deleted = await Api(h, "DELETE", "/tcp-endpoints/api-ep", null);
                     Check.Equal(204, deleted.Status, "deleted");

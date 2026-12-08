@@ -1154,7 +1154,10 @@
     "tcpConnectionsUnknownTip": "实时连接数暂不可用。",
     "menuDuplicateTip": "打开一个根据此源站预先填写的新源站表单。保存前请为副本设置自己的标识符。",
     "healthFromPlaceholder": "搜索源站",
-    "healthFromOptionTip": "从 {{name}} 获取健康、剔除和排空状态。"
+    "healthFromOptionTip": "从 {{name}} 获取健康、剔除和排空状态。",
+    "sourceSettingsFile": "配置文件",
+    "sourceSettingsFileTip": "在服务器的配置文件中定义，以配置文件为准。无法在此编辑或删除：请修改该文件并重启服务器。",
+    "settingsFileNotice": "此源站在服务器的配置文件中定义，在此为只读；排空仍可使用。如需更改或删除，请编辑该文件并重启服务器。"
   },
   "endpoints": {
     "title": "API 端点",
@@ -1632,7 +1635,9 @@
     "addTip": "屏蔽 {{name}}：从转发到源服务器的请求中剥离它，几秒内开始生效。",
     "addDisabledTip": "请先输入请求头名称。",
     "pageTip": "转发前被剥离的请求头的全局列表，供开启了“使用全局屏蔽的请求头”的端点使用。",
-    "searchTip": "按名称在所有页面中搜索屏蔽的请求头。"
+    "searchTip": "按名称在所有页面中搜索屏蔽的请求头。",
+    "sourceSettingsFile": "配置文件",
+    "sourceSettingsFileTip": "由服务器的配置文件阻止，以配置文件为准。无法在此删除：请修改该文件并重启服务器。"
   },
   "rewrites": {
     "title": "URL 重写",
@@ -1693,7 +1698,10 @@
     "filterMethodAny": "任意方法",
     "endpointPick": "搜索端点…",
     "endpointRequired": "请选择此重写规则所属的端点。",
-    "menuDuplicateTip": "打开一个根据此规则预先填写的新重写表单。"
+    "menuDuplicateTip": "打开一个根据此规则预先填写的新重写表单。",
+    "sourceSettingsFile": "配置文件",
+    "sourceSettingsFileTip": "属于在服务器配置文件中定义的端点，以配置文件为准。无法在此编辑或删除：请修改该文件并重启服务器。",
+    "settingsFileNotice": "此重写属于在服务器配置文件中定义的端点，在此为只读。如需更改或删除，请编辑该文件并重启服务器。"
   },
   "health": {
     "titleFor": "健康状态：{{name}}",
@@ -2493,7 +2501,7 @@
       "acmeEmail": "联系邮箱",
       "acmeEmailTip": "可选。服务会将到期和政策通知发送到此地址。",
       "acmeHostNames": "主机名",
-      "acmeHostNamesTip": "要写入证书的名称，用逗号或空格分隔。每个名称都必须解析到此服务器。通配符需要 DNS-01，不受支持。",
+      "acmeHostNamesTip": "要写入证书的名称，用逗号或空格分隔。每个名称都必须解析到此服务器。通配符需要 DNS-01，不受支持。每个证书最多容纳 100 个名称。",
       "acmeIncludeEndpointHosts": "同时为端点主机名签发证书",
       "acmeIncludeEndpointHostsTip": "添加端点用于路由的确切主机名。端点发生变化时，证书会重新签发以保持一致。",
       "acmeRenewBeforeDays": "到期前续期天数",
@@ -2627,7 +2635,8 @@
       "tlsServerName": "源服务器 TLS 服务器名称必须是主机名。",
       "tlsKeyWithoutCert": "源服务器 TLS 客户端密钥文件需要配合客户端证书文件。",
       "sampleRate": "{{field}} 必须是 0 到 1 之间的数字。",
-      "learnHeader": "用于学习的响应头 '{{value}}' 不是有效的头名称。"
+      "learnHeader": "用于学习的响应头 '{{value}}' 不是有效的头名称。",
+      "acmeHostNamesMax": "自动 TLS：每个证书订单最多 {{max}} 个主机名，当前列出 {{count}} 个。请删除 {{over}} 个。"
     },
     "showTip": "以明文显示密钥，以便检查。请确保没有人能看到您的屏幕。",
     "hideTip": "再次掩码密钥。",
@@ -2834,7 +2843,10 @@
         "nextCheckTip": "此实例下次检查是否需要续期的时间。",
         "renewals": "已签发 / 失败",
         "renewalsTip": "此实例自启动以来获取的证书数量以及失败的尝试次数。"
-      }
+      },
+      "excluded": "由于每个订单最多 {{max}} 个名称，以下名称未包含在证书中（共 {{count}} 个）：{{list}}",
+      "excludedTip": "每个证书订单最多 {{max}} 个名称：先是配置的主机名，然后是端点的主机名，各自按名称排序。超出上限的名称不在证书中。",
+      "excludedMore": "另外 {{count}} 个"
     },
     "history": {
       "help": "控制此端点有多少请求记录到请求历史中。全局请求历史设置仍可关闭所有记录。",
@@ -3178,7 +3190,10 @@
     "logSampleRateHint": "例如 0.01 大约每一百个连接记录一个。",
     "logsOff": "关闭",
     "logsSummary": "采样率 {{rate}}",
-    "logsSummaryResets": "采样率 {{rate}},始终记录重置"
+    "logsSummaryResets": "采样率 {{rate}},始终记录重置",
+    "sourceSettingsFile": "配置文件",
+    "sourceSettingsFileTip": "在服务器的配置文件中定义，以配置文件为准。无法在此编辑或删除：请修改该文件并重启服务器。",
+    "settingsFileNotice": "此 TCP 端点在服务器的配置文件中定义，在此为只读。如需更改或删除，请编辑该文件并重启服务器。"
   },
   "analytics": {
     "title": "分析",

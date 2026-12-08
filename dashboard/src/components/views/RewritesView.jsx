@@ -18,7 +18,7 @@ import {
   Icons,
 } from '../ui';
 import { routePatternError, routePatternTip } from '../../utils/routePattern';
-import { withItemTips } from './ResourceFormFields';
+import { withItemTips, isSettingsFileResource, SettingsFileBadge } from './ResourceFormFields';
 import './ResourceViews.css';
 import { useServerTable } from '../../hooks/useServerTable';
 import { useResolved } from '../../hooks/useResolved';
@@ -186,7 +186,12 @@ export default function RewritesView() {
       sortField: 'Name',
       mono: true,
       pinned: true,
-      render: (r) => <span title={routePatternTip(t, r.sourcePattern)}>{r.sourcePattern}</span>,
+      render: (r) => (
+        <span className="rv-identifier-cell">
+          <span title={routePatternTip(t, r.sourcePattern)}>{r.sourcePattern}</span>
+          {isSettingsFileResource(r) && <SettingsFileBadge label={t('rewrites.sourceSettingsFile')} tip={t('rewrites.sourceSettingsFileTip')} />}
+        </span>
+      ),
     },
     {
       key: 'targetPattern',
@@ -219,9 +224,11 @@ export default function RewritesView() {
             entityActions(t, {
               onView: () => setViewRow(row),
               onViewJson: () => setJsonRow(row),
-              onEdit: () => openEdit(row),
+              // A rewrite of a configuration-file endpoint offers View instead of Edit and no Delete; Duplicate
+              // still makes an editable copy (for another endpoint).
+              onEdit: isSettingsFileResource(row) ? null : () => openEdit(row),
               onDuplicate: () => openEdit(row, true),
-              onDelete: () => setDeleteRow(row),
+              onDelete: isSettingsFileResource(row) ? null : () => setDeleteRow(row),
             }),
             {
               view: t('rewrites.menuViewTip'),
@@ -284,7 +291,7 @@ export default function RewritesView() {
         }
         columns={columns}
         rowKey={(r) => r.id}
-        onRowClick={(r) => openEdit(r)}
+        onRowClick={(r) => (isSettingsFileResource(r) ? setViewRow(r) : openEdit(r))}
         emptyMessage={t('rewrites.empty')}
         emptyHint={t('rewrites.emptyHint')}
       />
@@ -394,6 +401,11 @@ export default function RewritesView() {
 
       {/* View detail */}
       <Modal open={!!viewRow} onClose={() => setViewRow(null)} size="medium" title={t('rewrites.viewTitle')}>
+        {viewRow && isSettingsFileResource(viewRow) && (
+          <p className="form-hint" role="note" title={t('rewrites.sourceSettingsFileTip')}>
+            {t('rewrites.settingsFileNotice')}
+          </p>
+        )}
         {viewRow && (
           <div className="rv-detail-grid">
             <DetailItem label={t('rewrites.id')} full mono title={t('rewrites.idTip')}>

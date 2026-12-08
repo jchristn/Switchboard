@@ -165,6 +165,15 @@ Work on `feature/v7.0`, not yet released. See `V7_PLAN.md`.
   (`SettingsFile` or `Database`, not stored), also in the OpenAPI document. The dashboard shows a
   **Configuration file** badge on such endpoints and opens them read-only, with **View** instead of **Edit** and
   no **Delete** (**Duplicate** still makes an editable copy).
+- **Other settings-file resources are read-only through the API too.** The same applies to origins (`PUT` and
+  `DELETE`, `409 SettingsFileOrigin`; drain and undrain still work), TCP endpoints (`SettingsFileTcpEndpoint`),
+  blocked headers (`DELETE`, `SettingsFileBlockedHeader`), and the routes (`SettingsFileRoute`), origin mappings
+  (`SettingsFileMapping`), and URL rewrites (`SettingsFileRewrite`) of settings-file endpoints, which are also
+  refused on create and on a move onto such an endpoint. Each message names the resource, for example "The
+  specified origin is hard-coded in the system's configuration file and cannot be edited via the API."
+  `OriginServerConfig`, `TcpEndpointConfig`, `EndpointRoute`, `EndpointOriginMapping`, `UrlRewrite`, and
+  `BlockedHeader` have the read-only `Source`. The dashboard's Origins, TCP Endpoints, URL Rewrites, and Blocked
+  Headers pages show the **Configuration file** badge and offer no **Edit** or **Delete** for them.
 - `Listeners.Tcp` (TCP listener settings and validation; the TCP proxy itself is not in this release yet) and
   `Listeners.ShutdownTimeoutMs` (default 10000; since replaced by `Shutdown.DrainTimeoutMs`, see below).
 - Validation at startup, in `PUT /settings`, and in `POST /config/validate`: `ListenerIdRequired`,
@@ -394,7 +403,8 @@ limits); the new count fields are additions, and a client that reads only the li
   endpoint host names, each in name order. The rest are left off the certificate, logged once per change with
   their count, and reported in `GET /acme` as `ExcludedHostNames` (at most 100) with `ExcludedHostNameCount`.
   `PUT /settings` rejects more than 100 `Acme.HostNames` with `400`; at startup the same check is logged as a
-  settings warning and the first 100 in name order are used.
+  settings warning and the first 100 in name order are used. The dashboard's automatic TLS panel lists the
+  names left out (with the full count), and the Settings form refuses to save more than 100 host names.
 - **DNS instances.** `Instances` in `OriginDrainStatus` and `OriginServerHealthStatus` holds at most 100 entries,
   ordered by identifier, with the new `InstanceCount`; the origin's in-flight and TCP connection totals still
   cover every instance. The dashboard health details show `Instances (N)` from `InstanceCount` and note how

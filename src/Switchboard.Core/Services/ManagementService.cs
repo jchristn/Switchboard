@@ -182,6 +182,33 @@ namespace Switchboard.Core.Services
         /// </summary>
         public Func<string, bool>? IsSettingsFileEndpoint { get; set; } = null;
 
+        /// <summary>
+        /// Tells whether an origin identifier names an origin from this instance's settings file. Set by the daemon
+        /// (<see cref="ConfigurationReloadService.IsSettingsFileOrigin"/>). Such origins are reported with
+        /// <see cref="OriginServerConfig.Source"/> <see cref="ConfigurationSourceEnum.SettingsFile"/>, and updating or
+        /// deleting them is refused with 409 <see cref="ApiErrorEnum.SettingsFileOrigin"/> (drain and undrain still
+        /// work). When null, every origin is treated as a database origin.
+        /// </summary>
+        public Func<string, bool>? IsSettingsFileOrigin { get; set; } = null;
+
+        /// <summary>
+        /// Tells whether a TCP endpoint identifier names a TCP endpoint from this instance's settings file. Set by the
+        /// daemon (<see cref="ConfigurationReloadService.IsSettingsFileTcpEndpoint"/>). Such TCP endpoints are reported
+        /// with <see cref="TcpEndpointConfig.Source"/> <see cref="ConfigurationSourceEnum.SettingsFile"/>, and updating or
+        /// deleting them is refused with 409 <see cref="ApiErrorEnum.SettingsFileTcpEndpoint"/>. When null, every TCP
+        /// endpoint is treated as a database TCP endpoint.
+        /// </summary>
+        public Func<string, bool>? IsSettingsFileTcpEndpoint { get; set; } = null;
+
+        /// <summary>
+        /// Tells whether a header name is a blocked header from this instance's settings file. Set by the daemon
+        /// (<see cref="ConfigurationReloadService.IsSettingsFileBlockedHeader"/>). Such headers are reported with
+        /// <see cref="BlockedHeader.Source"/> <see cref="ConfigurationSourceEnum.SettingsFile"/>, and deleting them is
+        /// refused with 409 <see cref="ApiErrorEnum.SettingsFileBlockedHeader"/>. When null, every blocked header is
+        /// treated as a database blocked header.
+        /// </summary>
+        public Func<string, bool>? IsSettingsFileBlockedHeader { get; set; } = null;
+
         private static readonly JsonSerializerOptions _JsonOptions = new JsonSerializerOptions
         {
             WriteIndented = true,
@@ -713,7 +740,7 @@ namespace Switchboard.Core.Services
 
         private async Task GetOriginsAsync(HttpContextBase ctx)
         {
-            await SendEnumerationAsync<OriginEnumerationQuery, OriginServerConfig>(ctx, _Client.OriginServers.EnumerateAsync).ConfigureAwait(false);
+            await SendEnumerationAsync<OriginEnumerationQuery, OriginServerConfig>(ctx, WithSource<OriginEnumerationQuery, OriginServerConfig>(_Client.OriginServers.EnumerateAsync, c => SetOriginSource(c))).ConfigureAwait(false);
         }
 
         private async Task CreateOriginAsync(HttpContextBase ctx)
@@ -734,7 +761,7 @@ namespace Switchboard.Core.Services
                 OriginServerConfig created = await _Client.OriginServers.CreateAsync(config, ctx.Token).ConfigureAwait(false);
 
                 _Logging.Info(_Header + "created origin server " + created.Identifier);
-                await SendCreated(ctx, created).ConfigureAwait(false);
+                await SendCreated(ctx, SetOriginSource(created)).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
         }
@@ -751,7 +778,7 @@ namespace Switchboard.Core.Services
                 OriginServerConfig? config = await _Client.OriginServers.GetByGuidAsync(guid, ctx.Token).ConfigureAwait(false);
                 if (config == null) { await SendNotFound(ctx, "Origin server not found").ConfigureAwait(false); return; }
 
-                await SendOk(ctx, config).ConfigureAwait(false);
+                await SendOk(ctx, SetOriginSource(config)).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
         }
@@ -772,6 +799,7 @@ namespace Switchboard.Core.Services
 
                 OriginServerConfig? existing = await _Client.OriginServers.GetByGuidAsync(guid, ctx.Token).ConfigureAwait(false);
                 if (existing == null) { await SendNotFound(ctx, "Origin server not found").ConfigureAwait(false); return; }
+                if (await RefuseSettingsFileAsync(ctx, IsSettingsFileOrigin, existing.Identifier, ApiErrorEnum.SettingsFileOrigin).ConfigureAwait(false)) return;
 
                 // The identifier is the primary key; the URL GUID identifies the record to update.
                 config.Identifier = existing.Identifier;
@@ -782,7 +810,7 @@ namespace Switchboard.Core.Services
                 OriginServerConfig updated = await _Client.OriginServers.UpdateAsync(config, ctx.Token).ConfigureAwait(false);
 
                 _Logging.Info(_Header + "updated origin server " + updated.Identifier);
-                await SendOk(ctx, updated).ConfigureAwait(false);
+                await SendOk(ctx, SetOriginSource(updated)).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
         }
@@ -799,6 +827,7 @@ namespace Switchboard.Core.Services
 
                 OriginServerConfig? existing = await _Client.OriginServers.GetByGuidAsync(guid, ctx.Token).ConfigureAwait(false);
                 if (existing == null) { await SendNotFound(ctx, "Origin server not found").ConfigureAwait(false); return; }
+                if (await RefuseSettingsFileAsync(ctx, IsSettingsFileOrigin, existing.Identifier, ApiErrorEnum.SettingsFileOrigin).ConfigureAwait(false)) return;
 
                 List<string> followers = (await LoadAllAsync<EnumerationQuery, OriginServerConfig>(_Client.OriginServers.EnumerateAsync, ctx.Token).ConfigureAwait(false))
                     .Where(o => String.Equals(o.HealthFrom, existing.Identifier, StringComparison.Ordinal))
@@ -945,22 +974,82 @@ namespace Switchboard.Core.Services
         // Reports where an endpoint is defined on this instance (ApiEndpointConfig.Source is not stored).
         private ApiEndpointConfig SetEndpointSource(ApiEndpointConfig config)
         {
-            Func<string, bool>? check = IsSettingsFileEndpoint;
-            config.Source = check != null && check(config.Identifier) ? ConfigurationSourceEnum.SettingsFile : ConfigurationSourceEnum.Database;
+            config.Source = SourceOf(IsSettingsFileEndpoint, config.Identifier);
             return config;
         }
 
         // A settings-file endpoint keeps its file definition at runtime, so a change to its database copy would be
         // stored and silently have no effect. Refuse it (D26). The response never names the settings file.
-        private async Task<bool> RefuseSettingsFileEndpointAsync(HttpContextBase ctx, ApiEndpointConfig existing)
+        private Task<bool> RefuseSettingsFileEndpointAsync(HttpContextBase ctx, ApiEndpointConfig existing)
         {
-            Func<string, bool>? check = IsSettingsFileEndpoint;
-            if (check == null || !check(existing.Identifier)) return false;
-            SwitchboardApiErrorResponse error = new SwitchboardApiErrorResponse(ApiErrorEnum.SettingsFileEndpoint);
+            return RefuseSettingsFileAsync(ctx, IsSettingsFileEndpoint, existing.Identifier, ApiErrorEnum.SettingsFileEndpoint);
+        }
+
+        private static bool IsFromSettingsFile(Func<string, bool>? check, string? identifier)
+        {
+            return check != null && !String.IsNullOrEmpty(identifier) && check(identifier);
+        }
+
+        private static ConfigurationSourceEnum SourceOf(Func<string, bool>? check, string? identifier)
+        {
+            return IsFromSettingsFile(check, identifier) ? ConfigurationSourceEnum.SettingsFile : ConfigurationSourceEnum.Database;
+        }
+
+        // D26 for every settings-file resource (L3.7): 409 with the resource's own code and message, which never names
+        // the settings file. Returns true when the request was refused.
+        private async Task<bool> RefuseSettingsFileAsync(HttpContextBase ctx, Func<string, bool>? check, string? identifier, ApiErrorEnum code)
+        {
+            if (!IsFromSettingsFile(check, identifier)) return false;
+            SwitchboardApiErrorResponse error = new SwitchboardApiErrorResponse(code);
             ctx.Response.StatusCode = error.StatusCode;
             ctx.Response.ContentType = "application/json";
             await ctx.Response.Send(JsonSerializer.Serialize(error, _JsonOptions)).ConfigureAwait(false);
             return true;
+        }
+
+        // Enumerates through fetch and reports each object's Source (not stored) with setSource.
+        private static Func<TQuery, CancellationToken, Task<EnumerationResult<T>>> WithSource<TQuery, T>(
+            Func<TQuery, CancellationToken, Task<EnumerationResult<T>>> fetch,
+            Action<T> setSource) where TQuery : EnumerationQuery
+        {
+            return async (query, token) =>
+            {
+                EnumerationResult<T> result = await fetch(query, token).ConfigureAwait(false);
+                foreach (T item in result.Objects) setSource(item);
+                return result;
+            };
+        }
+
+        private OriginServerConfig SetOriginSource(OriginServerConfig config)
+        {
+            config.Source = SourceOf(IsSettingsFileOrigin, config.Identifier);
+            return config;
+        }
+
+        // Routes, mappings, and rewrites follow their endpoint: those of a settings-file endpoint are part of its file
+        // definition, so a change to them is stored and has no effect on this instance.
+        private EndpointRoute SetRouteSource(EndpointRoute route)
+        {
+            route.Source = SourceOf(IsSettingsFileEndpoint, route.EndpointIdentifier);
+            return route;
+        }
+
+        private EndpointOriginMapping SetMappingSource(EndpointOriginMapping mapping)
+        {
+            mapping.Source = SourceOf(IsSettingsFileEndpoint, mapping.EndpointIdentifier);
+            return mapping;
+        }
+
+        private UrlRewrite SetRewriteSource(UrlRewrite rewrite)
+        {
+            rewrite.Source = SourceOf(IsSettingsFileEndpoint, rewrite.EndpointIdentifier);
+            return rewrite;
+        }
+
+        private BlockedHeader SetBlockedHeaderSource(BlockedHeader header)
+        {
+            header.Source = SourceOf(IsSettingsFileBlockedHeader, header.HeaderName);
+            return header;
         }
 
         private async Task CreateEndpointAsync(HttpContextBase ctx)
@@ -1062,7 +1151,7 @@ namespace Switchboard.Core.Services
 
         private async Task GetRoutesAsync(HttpContextBase ctx)
         {
-            await SendEnumerationAsync<RouteEnumerationQuery, EndpointRoute>(ctx, _Client.EndpointRoutes.EnumerateAsync).ConfigureAwait(false);
+            await SendEnumerationAsync<RouteEnumerationQuery, EndpointRoute>(ctx, WithSource<RouteEnumerationQuery, EndpointRoute>(_Client.EndpointRoutes.EnumerateAsync, r => SetRouteSource(r))).ConfigureAwait(false);
         }
 
         private async Task CreateRouteAsync(HttpContextBase ctx)
@@ -1085,10 +1174,11 @@ namespace Switchboard.Core.Services
                     await SendBadRequest(ctx, "Endpoint '" + route.EndpointIdentifier + "' does not exist").ConfigureAwait(false);
                     return;
                 }
+                if (await RefuseSettingsFileAsync(ctx, IsSettingsFileEndpoint, route.EndpointIdentifier, ApiErrorEnum.SettingsFileRoute).ConfigureAwait(false)) return;
 
                 EndpointRoute created = await _Client.EndpointRoutes.CreateAsync(route, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "created route " + created.Id);
-                await SendCreated(ctx, created).ConfigureAwait(false);
+                await SendCreated(ctx, SetRouteSource(created)).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
         }
@@ -1105,7 +1195,7 @@ namespace Switchboard.Core.Services
                 EndpointRoute? route = await _Client.EndpointRoutes.GetByIdAsync(id, ctx.Token).ConfigureAwait(false);
                 if (route == null) { await SendNotFound(ctx, "Route not found").ConfigureAwait(false); return; }
 
-                await SendOk(ctx, route).ConfigureAwait(false);
+                await SendOk(ctx, SetRouteSource(route)).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
         }
@@ -1135,9 +1225,14 @@ namespace Switchboard.Core.Services
                     return;
                 }
 
+                // Neither the route's current endpoint nor the one it moves to may be a settings-file endpoint.
+                EndpointRoute? existing = await _Client.EndpointRoutes.GetByIdAsync(id, ctx.Token).ConfigureAwait(false);
+                if (existing != null && await RefuseSettingsFileAsync(ctx, IsSettingsFileEndpoint, existing.EndpointIdentifier, ApiErrorEnum.SettingsFileRoute).ConfigureAwait(false)) return;
+                if (await RefuseSettingsFileAsync(ctx, IsSettingsFileEndpoint, route.EndpointIdentifier, ApiErrorEnum.SettingsFileRoute).ConfigureAwait(false)) return;
+
                 EndpointRoute updated = await _Client.EndpointRoutes.UpdateAsync(route, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "updated route " + updated.Id);
-                await SendOk(ctx, updated).ConfigureAwait(false);
+                await SendOk(ctx, SetRouteSource(updated)).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
         }
@@ -1154,6 +1249,7 @@ namespace Switchboard.Core.Services
 
                 EndpointRoute? existing = await _Client.EndpointRoutes.GetByIdAsync(id, ctx.Token).ConfigureAwait(false);
                 if (existing == null) { await SendNotFound(ctx, "Route not found").ConfigureAwait(false); return; }
+                if (await RefuseSettingsFileAsync(ctx, IsSettingsFileEndpoint, existing.EndpointIdentifier, ApiErrorEnum.SettingsFileRoute).ConfigureAwait(false)) return;
 
                 await _Client.EndpointRoutes.DeleteByIdAsync(id, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "deleted route " + existing.Id);
@@ -1168,7 +1264,7 @@ namespace Switchboard.Core.Services
 
         private async Task GetMappingsAsync(HttpContextBase ctx)
         {
-            await SendEnumerationAsync<MappingEnumerationQuery, EndpointOriginMapping>(ctx, _Client.EndpointOriginMappings.EnumerateAsync).ConfigureAwait(false);
+            await SendEnumerationAsync<MappingEnumerationQuery, EndpointOriginMapping>(ctx, WithSource<MappingEnumerationQuery, EndpointOriginMapping>(_Client.EndpointOriginMappings.EnumerateAsync, m => SetMappingSource(m))).ConfigureAwait(false);
         }
 
         private async Task CreateMappingAsync(HttpContextBase ctx)
@@ -1199,10 +1295,11 @@ namespace Switchboard.Core.Services
                     await SendBadRequest(ctx, typeCode + ": " + typeMessage).ConfigureAwait(false);
                     return;
                 }
+                if (await RefuseSettingsFileAsync(ctx, IsSettingsFileEndpoint, mapping.EndpointIdentifier, ApiErrorEnum.SettingsFileMapping).ConfigureAwait(false)) return;
 
                 EndpointOriginMapping created = await _Client.EndpointOriginMappings.CreateAsync(mapping, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "created mapping " + created.Id);
-                await SendCreated(ctx, created).ConfigureAwait(false);
+                await SendCreated(ctx, SetMappingSource(created)).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
         }
@@ -1219,7 +1316,7 @@ namespace Switchboard.Core.Services
                 EndpointOriginMapping? mapping = await _Client.EndpointOriginMappings.GetByIdAsync(id, ctx.Token).ConfigureAwait(false);
                 if (mapping == null) { await SendNotFound(ctx, "Mapping not found").ConfigureAwait(false); return; }
 
-                await SendOk(ctx, mapping).ConfigureAwait(false);
+                await SendOk(ctx, SetMappingSource(mapping)).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
         }
@@ -1236,6 +1333,7 @@ namespace Switchboard.Core.Services
 
                 EndpointOriginMapping? existing = await _Client.EndpointOriginMappings.GetByIdAsync(id, ctx.Token).ConfigureAwait(false);
                 if (existing == null) { await SendNotFound(ctx, "Mapping not found").ConfigureAwait(false); return; }
+                if (await RefuseSettingsFileAsync(ctx, IsSettingsFileEndpoint, existing.EndpointIdentifier, ApiErrorEnum.SettingsFileMapping).ConfigureAwait(false)) return;
 
                 await _Client.EndpointOriginMappings.DeleteByIdAsync(id, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "deleted mapping " + existing.Id);
@@ -1250,7 +1348,7 @@ namespace Switchboard.Core.Services
 
         private async Task GetRewritesAsync(HttpContextBase ctx)
         {
-            await SendEnumerationAsync<RewriteEnumerationQuery, UrlRewrite>(ctx, _Client.UrlRewrites.EnumerateAsync).ConfigureAwait(false);
+            await SendEnumerationAsync<RewriteEnumerationQuery, UrlRewrite>(ctx, WithSource<RewriteEnumerationQuery, UrlRewrite>(_Client.UrlRewrites.EnumerateAsync, r => SetRewriteSource(r))).ConfigureAwait(false);
         }
 
         private async Task CreateRewriteAsync(HttpContextBase ctx)
@@ -1273,10 +1371,11 @@ namespace Switchboard.Core.Services
                     await SendBadRequest(ctx, "Endpoint '" + rewrite.EndpointIdentifier + "' does not exist").ConfigureAwait(false);
                     return;
                 }
+                if (await RefuseSettingsFileAsync(ctx, IsSettingsFileEndpoint, rewrite.EndpointIdentifier, ApiErrorEnum.SettingsFileRewrite).ConfigureAwait(false)) return;
 
                 UrlRewrite created = await _Client.UrlRewrites.CreateAsync(rewrite, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "created rewrite " + created.Id);
-                await SendCreated(ctx, created).ConfigureAwait(false);
+                await SendCreated(ctx, SetRewriteSource(created)).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
         }
@@ -1293,7 +1392,7 @@ namespace Switchboard.Core.Services
                 UrlRewrite? rewrite = await _Client.UrlRewrites.GetByIdAsync(id, ctx.Token).ConfigureAwait(false);
                 if (rewrite == null) { await SendNotFound(ctx, "Rewrite not found").ConfigureAwait(false); return; }
 
-                await SendOk(ctx, rewrite).ConfigureAwait(false);
+                await SendOk(ctx, SetRewriteSource(rewrite)).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
         }
@@ -1323,9 +1422,14 @@ namespace Switchboard.Core.Services
                     return;
                 }
 
+                // Neither the rewrite's current endpoint nor the one it moves to may be a settings-file endpoint.
+                UrlRewrite? existing = await _Client.UrlRewrites.GetByIdAsync(id, ctx.Token).ConfigureAwait(false);
+                if (existing != null && await RefuseSettingsFileAsync(ctx, IsSettingsFileEndpoint, existing.EndpointIdentifier, ApiErrorEnum.SettingsFileRewrite).ConfigureAwait(false)) return;
+                if (await RefuseSettingsFileAsync(ctx, IsSettingsFileEndpoint, rewrite.EndpointIdentifier, ApiErrorEnum.SettingsFileRewrite).ConfigureAwait(false)) return;
+
                 UrlRewrite updated = await _Client.UrlRewrites.UpdateAsync(rewrite, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "updated rewrite " + updated.Id);
-                await SendOk(ctx, updated).ConfigureAwait(false);
+                await SendOk(ctx, SetRewriteSource(updated)).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
         }
@@ -1342,6 +1446,7 @@ namespace Switchboard.Core.Services
 
                 UrlRewrite? existing = await _Client.UrlRewrites.GetByIdAsync(id, ctx.Token).ConfigureAwait(false);
                 if (existing == null) { await SendNotFound(ctx, "Rewrite not found").ConfigureAwait(false); return; }
+                if (await RefuseSettingsFileAsync(ctx, IsSettingsFileEndpoint, existing.EndpointIdentifier, ApiErrorEnum.SettingsFileRewrite).ConfigureAwait(false)) return;
 
                 await _Client.UrlRewrites.DeleteByIdAsync(id, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "deleted rewrite " + existing.Id);
@@ -1356,7 +1461,7 @@ namespace Switchboard.Core.Services
 
         private async Task GetBlockedHeadersAsync(HttpContextBase ctx)
         {
-            await SendEnumerationAsync<EnumerationQuery, BlockedHeader>(ctx, _Client.BlockedHeaders.EnumerateAsync).ConfigureAwait(false);
+            await SendEnumerationAsync<EnumerationQuery, BlockedHeader>(ctx, WithSource<EnumerationQuery, BlockedHeader>(_Client.BlockedHeaders.EnumerateAsync, h => SetBlockedHeaderSource(h))).ConfigureAwait(false);
         }
 
         private async Task CreateBlockedHeaderAsync(HttpContextBase ctx)
@@ -1371,7 +1476,7 @@ namespace Switchboard.Core.Services
 
                 BlockedHeader created = await _Client.BlockedHeaders.CreateAsync(header, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "created blocked header " + created.Id);
-                await SendCreated(ctx, created).ConfigureAwait(false);
+                await SendCreated(ctx, SetBlockedHeaderSource(created)).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
         }
@@ -1388,7 +1493,7 @@ namespace Switchboard.Core.Services
                 BlockedHeader? header = await _Client.BlockedHeaders.GetByIdAsync(id, ctx.Token).ConfigureAwait(false);
                 if (header == null) { await SendNotFound(ctx, "Blocked header not found").ConfigureAwait(false); return; }
 
-                await SendOk(ctx, header).ConfigureAwait(false);
+                await SendOk(ctx, SetBlockedHeaderSource(header)).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
         }
@@ -1405,6 +1510,7 @@ namespace Switchboard.Core.Services
 
                 BlockedHeader? existing = await _Client.BlockedHeaders.GetByIdAsync(id, ctx.Token).ConfigureAwait(false);
                 if (existing == null) { await SendNotFound(ctx, "Blocked header not found").ConfigureAwait(false); return; }
+                if (await RefuseSettingsFileAsync(ctx, IsSettingsFileBlockedHeader, existing.HeaderName, ApiErrorEnum.SettingsFileBlockedHeader).ConfigureAwait(false)) return;
 
                 await _Client.BlockedHeaders.DeleteByIdAsync(id, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "deleted blocked header " + existing.Id);

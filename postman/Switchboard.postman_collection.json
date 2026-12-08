@@ -407,7 +407,8 @@
                                     "language": "json"
                                 }
                             }
-                        }
+                        },
+                        "description": "Origins defined in the settings file (Source SettingsFile) cannot be updated through the API: 409 with Error SettingsFileOrigin and the message \"The specified origin is hard-coded in the system's configuration file and cannot be edited via the API.\" Drain and undrain still work. Edit the settings file and restart instead."
                     }
                 },
                 {
@@ -424,7 +425,8 @@
                                 "origins",
                                 "{{guid}}"
                             ]
-                        }
+                        },
+                        "description": "Origins defined in the settings file (Source SettingsFile) cannot be deleted through the API: 409 with Error SettingsFileOrigin and the message \"The specified origin is hard-coded in the system's configuration file and cannot be edited via the API.\" Edit the settings file and restart instead."
                     }
                 }
             ]
@@ -720,7 +722,8 @@
                                     "language": "json"
                                 }
                             }
-                        }
+                        },
+                        "description": "Routes cannot be created on an endpoint defined in the settings file: 409 with Error SettingsFileRoute and the message \"The specified route is hard-coded in the system's configuration file and cannot be edited via the API.\""
                     }
                 },
                 {
@@ -799,7 +802,8 @@
                                     "language": "json"
                                 }
                             }
-                        }
+                        },
+                        "description": "Routes of an endpoint defined in the settings file (Source SettingsFile), and moves onto such an endpoint, are refused: 409 with Error SettingsFileRoute and the message \"The specified route is hard-coded in the system's configuration file and cannot be edited via the API.\""
                     }
                 },
                 {
@@ -816,7 +820,8 @@
                                 "routes",
                                 "{{id}}"
                             ]
-                        }
+                        },
+                        "description": "Routes of an endpoint defined in the settings file (Source SettingsFile) cannot be deleted through the API: 409 with Error SettingsFileRoute and the message \"The specified route is hard-coded in the system's configuration file and cannot be edited via the API.\""
                     }
                 }
             ],
@@ -921,7 +926,8 @@
                                     "language": "json"
                                 }
                             }
-                        }
+                        },
+                        "description": "Mappings cannot be created on an endpoint defined in the settings file: 409 with Error SettingsFileMapping and the message \"The specified origin mapping is hard-coded in the system's configuration file and cannot be edited via the API.\""
                     }
                 },
                 {
@@ -955,7 +961,8 @@
                                 "mappings",
                                 "{{id}}"
                             ]
-                        }
+                        },
+                        "description": "Mappings of an endpoint defined in the settings file (Source SettingsFile) cannot be deleted through the API: 409 with Error SettingsFileMapping and the message \"The specified origin mapping is hard-coded in the system's configuration file and cannot be edited via the API.\""
                     }
                 }
             ]
@@ -1059,7 +1066,8 @@
                                     "language": "json"
                                 }
                             }
-                        }
+                        },
+                        "description": "Rewrites cannot be created on an endpoint defined in the settings file: 409 with Error SettingsFileRewrite and the message \"The specified URL rewrite is hard-coded in the system's configuration file and cannot be edited via the API.\""
                     }
                 },
                 {
@@ -1138,7 +1146,8 @@
                                     "language": "json"
                                 }
                             }
-                        }
+                        },
+                        "description": "Rewrites of an endpoint defined in the settings file (Source SettingsFile), and moves onto such an endpoint, are refused: 409 with Error SettingsFileRewrite and the message \"The specified URL rewrite is hard-coded in the system's configuration file and cannot be edited via the API.\""
                     }
                 },
                 {
@@ -1155,7 +1164,8 @@
                                 "rewrites",
                                 "{{id}}"
                             ]
-                        }
+                        },
+                        "description": "Rewrites of an endpoint defined in the settings file (Source SettingsFile) cannot be deleted through the API: 409 with Error SettingsFileRewrite and the message \"The specified URL rewrite is hard-coded in the system's configuration file and cannot be edited via the API.\""
                     }
                 }
             ],
@@ -1267,7 +1277,8 @@
                                 "headers",
                                 "{{id}}"
                             ]
-                        }
+                        },
+                        "description": "Headers blocked by the settings file (Source SettingsFile) cannot be deleted through the API: 409 with Error SettingsFileBlockedHeader and the message \"The specified blocked header is hard-coded in the system's configuration file and cannot be edited via the API.\" Edit the settings file and restart instead."
                     }
                 }
             ]
@@ -2663,7 +2674,7 @@
                                 }
                             }
                         },
-                        "description": "Validates like create. Open connections keep running; with a new listener or origin list, connections that no longer fit drain for DrainTimeoutMs. ProxyProtocol V2 sends the PROXY v2 header with TLV 0xE0 (listener Id) to new connections."
+                        "description": "Validates like create. Open connections keep running; with a new listener or origin list, connections that no longer fit drain for DrainTimeoutMs. ProxyProtocol V2 sends the PROXY v2 header with TLV 0xE0 (listener Id) to new connections. TCP endpoints defined in the settings file (Source SettingsFile) cannot be updated: 409 with Error SettingsFileTcpEndpoint and the message \"The specified TCP endpoint is hard-coded in the system's configuration file and cannot be edited via the API.\""
                     }
                 },
                 {
@@ -2737,7 +2748,7 @@
                                 "{{tcpEndpointId}}"
                             ]
                         },
-                        "description": "Returns 204. Open connections drain for the endpoint DrainTimeoutMs and are then closed."
+                        "description": "Returns 204. Open connections drain for the endpoint DrainTimeoutMs and are then closed. TCP endpoints defined in the settings file (Source SettingsFile) cannot be deleted: 409 with Error SettingsFileTcpEndpoint and the message \"The specified TCP endpoint is hard-coded in the system's configuration file and cannot be edited via the API.\""
                     }
                 }
             ]

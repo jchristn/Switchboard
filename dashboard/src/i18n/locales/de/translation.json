@@ -1154,7 +1154,10 @@
     "tcpConnectionsUnknownTip": "Die aktuelle Verbindungsanzahl ist noch nicht verfügbar.",
     "menuDuplicateTip": "Öffnet ein neues Origin-Formular, vorausgefüllt aus diesem Origin. Geben Sie der Kopie vor dem Speichern eine eigene Kennung.",
     "healthFromPlaceholder": "Origins suchen",
-    "healthFromOptionTip": "Integritäts-, Auswurf- und Entleerungsstatus von {{name}} übernehmen."
+    "healthFromOptionTip": "Integritäts-, Auswurf- und Entleerungsstatus von {{name}} übernehmen.",
+    "sourceSettingsFile": "Konfigurationsdatei",
+    "sourceSettingsFileTip": "In der Konfigurationsdatei des Servers definiert, die maßgeblich bleibt. Hier nicht bearbeitbar oder löschbar: Ändern Sie die Datei und starten Sie den Server neu.",
+    "settingsFileNotice": "Dieser Origin ist in der Konfigurationsdatei des Servers definiert und hier schreibgeschützt; Drainen funktioniert weiterhin. Um ihn zu ändern oder zu entfernen, bearbeiten Sie die Datei und starten Sie den Server neu."
   },
   "endpoints": {
     "title": "API-Endpunkte",
@@ -1632,7 +1635,9 @@
     "addTip": "Blockiert {{name}}: entfernt ihn aus an Ursprungsserver weitergeleiteten Anfragen, beginnend innerhalb weniger Sekunden.",
     "addDisabledTip": "Geben Sie zuerst einen Header-Namen ein.",
     "pageTip": "Globale Liste von Anfrage-Headern, die vor der Weiterleitung entfernt werden; wird von Endpunkten verwendet, bei denen „Globale blockierte Header verwenden“ an ist.",
-    "searchTip": "Durchsucht blockierte Header auf allen Seiten nach Name."
+    "searchTip": "Durchsucht blockierte Header auf allen Seiten nach Name.",
+    "sourceSettingsFile": "Konfigurationsdatei",
+    "sourceSettingsFileTip": "Durch die Konfigurationsdatei des Servers blockiert, die maßgeblich bleibt. Hier nicht löschbar: Ändern Sie die Datei und starten Sie den Server neu."
   },
   "rewrites": {
     "title": "URL-Umschreibungen",
@@ -1693,7 +1698,10 @@
     "filterMethodAny": "Beliebige Methode",
     "endpointPick": "Endpunkte suchen…",
     "endpointRequired": "Wählen Sie den Endpunkt, zu dem diese Umschreibung gehört.",
-    "menuDuplicateTip": "Öffnet ein neues Rewrite-Formular, vorausgefüllt aus dieser Regel."
+    "menuDuplicateTip": "Öffnet ein neues Rewrite-Formular, vorausgefüllt aus dieser Regel.",
+    "sourceSettingsFile": "Konfigurationsdatei",
+    "sourceSettingsFileTip": "Gehört zu einem Endpunkt aus der Konfigurationsdatei des Servers, die maßgeblich bleibt. Hier nicht bearbeitbar oder löschbar: Ändern Sie die Datei und starten Sie den Server neu.",
+    "settingsFileNotice": "Diese Umschreibung gehört zu einem Endpunkt aus der Konfigurationsdatei des Servers und ist hier schreibgeschützt. Um sie zu ändern oder zu entfernen, bearbeiten Sie die Datei und starten Sie den Server neu."
   },
   "health": {
     "titleFor": "Zustand: {{name}}",
@@ -2493,7 +2501,7 @@
       "acmeEmail": "Kontakt-E-Mail",
       "acmeEmailTip": "Optional. Der Dienst sendet Ablauf- und Richtlinienhinweise an diese Adresse.",
       "acmeHostNames": "Hostnamen",
-      "acmeHostNamesTip": "Namen, die in das Zertifikat aufgenommen werden, getrennt durch Kommas oder Leerzeichen. Jeder muss auf diesen Server auflösen. Platzhalter erfordern DNS-01 und werden nicht unterstützt.",
+      "acmeHostNamesTip": "Namen, die in das Zertifikat aufgenommen werden, getrennt durch Kommas oder Leerzeichen. Jeder muss auf diesen Server auflösen. Platzhalter erfordern DNS-01 und werden nicht unterstützt. Ein Zertifikat fasst höchstens 100 Namen.",
       "acmeIncludeEndpointHosts": "Auch Hostnamen der Endpunkte zertifizieren",
       "acmeIncludeEndpointHostsTip": "Fügt die exakten Hostnamen hinzu, nach denen Endpunkte routen. Wenn sich Endpunkte ändern, wird das Zertifikat passend neu ausgestellt.",
       "acmeRenewBeforeDays": "Tage vor Ablauf erneuern",
@@ -2627,7 +2635,8 @@
       "tlsServerName": "Der TLS-Servername des Ursprungsservers muss ein Hostname sein.",
       "tlsKeyWithoutCert": "Die TLS-Clientschlüsseldatei des Ursprungsservers erfordert eine Clientzertifikatsdatei.",
       "sampleRate": "{{field}} muss eine Zahl von 0 bis 1 sein.",
-      "learnHeader": "Der Antwort-Header '{{value}}' zum Lernen ist kein gültiger Header-Name."
+      "learnHeader": "Der Antwort-Header '{{value}}' zum Lernen ist kein gültiger Header-Name.",
+      "acmeHostNamesMax": "Automatisches TLS: Eine Zertifikatsbestellung nimmt höchstens {{max}} Hostnamen auf, angegeben sind {{count}}. Entfernen Sie {{over}} davon."
     },
     "showTip": "Zeigt das Geheimnis als Klartext an, damit Sie es überprüfen können. Stellen Sie sicher, dass niemand Ihren Bildschirm sehen kann.",
     "hideTip": "Maskiert das Geheimnis wieder.",
@@ -2834,7 +2843,10 @@
         "nextCheckTip": "Wann diese Instanz als Nächstes prüft, ob eine Erneuerung fällig ist.",
         "renewals": "Ausgestellt / fehlgeschlagen",
         "renewalsTip": "Von dieser Instanz seit ihrem Start bezogene Zertifikate und fehlgeschlagene Versuche."
-      }
+      },
+      "excluded": "Nicht im Zertifikat, weil eine Bestellung höchstens {{max}} Namen aufnimmt ({{count}} ausgelassen): {{list}}",
+      "excludedTip": "Eine Zertifikatsbestellung nimmt höchstens {{max}} Namen auf: zuerst die konfigurierten Hostnamen, dann die Hostnamen der Endpunkte, jeweils nach Namen sortiert. Namen über dem Limit stehen nicht im Zertifikat.",
+      "excludedMore": "{{count}} weitere"
     },
     "history": {
       "help": "Steuert, wie viele Anfragen dieses Endpunkts im Anfrageverlauf gespeichert werden. Die globale Einstellung für den Anfrageverlauf schaltet weiterhin alles aus.",
@@ -3178,7 +3190,10 @@
     "logSampleRateHint": "Zum Beispiel protokolliert 0.01 etwa eine von hundert Verbindungen.",
     "logsOff": "Aus",
     "logsSummary": "Sampling-Rate {{rate}}",
-    "logsSummaryResets": "Sampling-Rate {{rate}}, Resets immer protokolliert"
+    "logsSummaryResets": "Sampling-Rate {{rate}}, Resets immer protokolliert",
+    "sourceSettingsFile": "Konfigurationsdatei",
+    "sourceSettingsFileTip": "In der Konfigurationsdatei des Servers definiert, die maßgeblich bleibt. Hier nicht bearbeitbar oder löschbar: Ändern Sie die Datei und starten Sie den Server neu.",
+    "settingsFileNotice": "Dieser TCP-Endpunkt ist in der Konfigurationsdatei des Servers definiert und hier schreibgeschützt. Um ihn zu ändern oder zu entfernen, bearbeiten Sie die Datei und starten Sie den Server neu."
   },
   "analytics": {
     "title": "Analytics",
