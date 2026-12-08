@@ -83,6 +83,7 @@ Version numbers are not changed by any item here.
 | AD17 | AQ6: SNI capture on TCP listeners (F11.7) is in v7.0, on by default (`CaptureSni` true), and can be turned off per TCP listener. | 2026-12-07 |
 | AD18 | Contract additions accepted (`ANALYTICS.md`): HTTP status code in the series key, response source `NoOrigin`, named event counters read with `metric=counter`, slow TCP connections judged by time to origin connected, settings `Analytics.InstanceId`, `RecorderStripes`, `LargeBodyThresholdBytes`, `ManagementHistory.CaptureWriteRequestBodies`, `MaxRequestBodySize`, `/management-history/stats` and `/timeseries`, SNI peek bounded at 16389 bytes or 250 ms. New top-level settings sections use `Enable` (as `RequestHistory.Enable`, `Telemetry.Enable`, `Acme.Enable`); policy objects keep `Enabled` (as `HistoryPolicy`). | 2026-12-07 |
 | AD19 | Client-side connection setup (`clientTls`, `clientFirstRequest`) is deferred past v7.0: Watson 8.0.1 gives no accept or handshake timestamps and .NET 10 has no TLS metric. The chart says it is not measured. Origin-side setup (pool wait with handler queue time, DNS, connect, TLS) and time to first byte are complete. The Watson change that would enable it is in the F1 log. | 2026-12-07 |
+| AD20 | Defaults stay: `CaptureClients` on and the tier retention unchanged. Storage use becomes first class (AN-70): the dashboard and the analytics API show how much database Switchboard uses (analytics tables, request history, TCP session history, management history), how fast it grows, where it will settle at the configured retention, and tips to reduce it with the estimated saving of each. | 2026-12-08 |
 | AD9 | AQ5: retention defaults follow PepperX: 1-minute buckets for 26 hours, 15-minute for 8 days, 60-minute for 35 days, 360-minute for 90 days. | 2026-12-07 |
 | AD4 | The scope is every gateway listener (HTTP and TCP; management traffic per AD7), every client protocol, every endpoint and TCP endpoint, and every origin, on every Switchboard instance sharing the database. | 2026-12-07 |
 
@@ -672,6 +673,7 @@ Log:
 - [x] AN-35 Instance comparison (total 14).
 - [x] AN-65 Connection setup time (total 14).
 - [x] AN-69 TCP Sessions tab (total 14).
+- [ ] AN-70 Storage utilization (AD20): database size per table group (analytics, request history, TCP session history, management history), rows, growth per day, projected steady state at the configured retention and series, database file and free disk where readable, and tips with estimated savings (CaptureClients off, shorter tier retention, history sampling and retention, MaxSeries). A `GET /analytics/storage` route; a Storage panel on the Instances view; a KPI tile and attention item on the Overview when growth would exceed a threshold; the same figures next to the retention fields on the Settings page; a startup log line with the estimate. Works on bundled SQLite without `dbstat` (page counts and measured row sizes).
 - [x] AN-33 Slow requests (total 14).
 - [x] AN-34 Affinity and sessions (total 14).
 - [x] AN-36 Capacity against limits (total 14).
