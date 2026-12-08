@@ -123,7 +123,7 @@ is 0). A gRPC call's status class follows its HTTP status; its `grpc-status` is 
 | `IpFilter` | Refused by the endpoint IP filter (403) |
 | `Maintenance` | The endpoint is in maintenance |
 | `Blocked` | `BlockHttp10` (505) or a WebSocket upgrade over HTTP/2 (400) |
-| `Cors` | A CORS rejection |
+| `Cors` | A CORS rejection: a preflight from an `Origin` the enabled policy does not allow (answered 204 without CORS headers), or a request from such an `Origin` whose response went out without CORS headers (unless Switchboard refused it for another reason, which keeps that source) |
 | `AuthFailed` | Built-in or callback authentication failed (401) |
 | `RateLimited` | The endpoint rate limit or the origin concurrency threshold (429) |
 | `TooLarge` | The request body exceeded `MaxRequestBodySize` (413) |
@@ -163,8 +163,9 @@ to a second origin and then connected is recorded once, with the origin that ser
 - Management listener traffic. It has its own [management history](#management-history) and is never mixed into
   the gateway charts.
 - Gateway paths matching `Analytics.ExcludePaths` (default empty).
-- CORS preflight `OPTIONS` requests answered by Switchboard. They are counted only in the `CorsPreflights`
-  counter. An `OPTIONS` request proxied to an origin is recorded.
+- CORS preflight `OPTIONS` requests answered by Switchboard from an allowed `Origin`. They are counted only in the
+  `CorsPreflights` counter. A rejected preflight is counted there and also recorded with `Source: Cors`. An
+  `OPTIONS` request proxied to an origin is recorded.
 - Health checks Switchboard sends to origins. They are counted in `HealthChecks` and `HealthCheckFailures`, not as
   traffic.
 - Cache refreshes Switchboard sends on its own (stale-while-revalidate). The client's request, served from the
@@ -417,7 +418,8 @@ writers together.
   `Level`: a reading of the current value.
 - A 0 or 1 gauge's `Average` is the share of samples in that state, which draws an origin health timeline.
 - An `Origin*` state gauge reads `OriginHealthy` 1 when the origin is healthy and none of ejected or draining;
-  exactly one of the four is 1 at each sample.
+  exactly one of the four is 1 at each sample. Before an origin's first completed health check its state is
+  unknown, so none of the four is read (a gap) unless it is draining or ejected.
 - `certificate` is the first DNS name of a certificate Switchboard holds (ACME or a listener's PFX).
 - A point with `SampleCount: 0` had no reading in that bucket. That is a gap, not a zero, and its value fields
   are null.
@@ -1063,6 +1065,7 @@ curl -H "Authorization: Bearer sbadmin" 'http://localhost:9000/_sb/v1.0/analytic
   "Enable": true,
   "CaptureClients": true,
   "InstanceId": "sb-a:9000",
+  "GrafanaUrl": "http://localhost:3001",
   "Protocols": [ "Http11", "Http2", "Http3", "WebSocket", "Sse", "Grpc", "Tcp", "TcpProxyV2" ],
   "Listeners": [ { "Value": "s3", "Type": "Http", "Count": 90000, "MaxConnections": null }, { "Value": "resp", "Type": "Tcp", "Count": 400, "MaxConnections": 1000 } ],
   "ListenerCount": 2,
@@ -1090,6 +1093,7 @@ curl -H "Authorization: Bearer sbadmin" 'http://localhost:9000/_sb/v1.0/analytic
 | Field | Type | Meaning |
 |---|---|---|
 | `Enable`, `CaptureClients` | boolean | The current settings |
+| `GrafanaUrl` | string or null | `Telemetry.GrafanaUrl` while `Telemetry.Enable` and `Telemetry.Metrics.Enable` are on, else null. The dashboard links each chart to its Grafana panel when set |
 | `InstanceId` | string | The answering instance's id |
 | `Protocols` | string[] | Every protocol value, always all eight, in this order |
 | `Listeners`, `Endpoints`, `TcpEndpoints`, `Origins` | array | Values with records in the window, by `Count` descending, at most 100 each; the configured listeners with no records follow with `Count: 0` while there is room |
@@ -1690,6 +1694,13 @@ same error split, except for paths in
 off; analytics total time ends with the last body byte sent, and analytics splits out first byte and origin time.
 So an analytics p99 total is never shorter than the matching telemetry p99, and the gap points at slow clients or
 large bodies.
+
+**The dashboard links the two.** With `Telemetry.GrafanaUrl` set (and telemetry and metrics export on), every
+Analytics chart that has a matching panel in the provisioned dashboards gets an **Open in Grafana** link: the
+panel (`viewPanel`), the same window (a preset range as `now-1h` to `now-30d`, a custom window as epoch
+milliseconds), and the listener, endpoint, TCP endpoint, and origin filters as the dashboard variables. The
+instance filter is not passed on: Grafana's `instance` variable is the OpenTelemetry service instance id, not the
+analytics instance id. Without a Grafana URL the links are hidden.
 
 Analytics adds instruments about itself: `switchboard_analytics_series`, `switchboard_analytics_stored_bytes`,
 `switchboard_analytics_flushes_total`, `switchboard_analytics_flush_duration_seconds`, and

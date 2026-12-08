@@ -103,12 +103,14 @@ export function LiveConnectionsPanel() {
     rowKey: (row) => row.id,
   };
 
+  const otherOpen = otherInstances.reduce((sum, entry) => sum + (entry.openConnections ?? 0), 0);
   const note = notThisInstance
     ? t('analytics.conn.live.otherInstanceFilter', { id: live.instanceId })
     : otherInstances.length
       ? t('analytics.conn.live.otherInstances', {
           instances: f.exact(otherInstances.length),
-          open: f.exact(otherInstances.reduce((sum, entry) => sum + (entry.openConnections ?? 0), 0)),
+          open: f.exact(otherOpen),
+          count: otherOpen,
         })
       : null;
 

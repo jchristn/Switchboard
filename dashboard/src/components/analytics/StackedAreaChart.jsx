@@ -4,7 +4,7 @@
 
 import { useTranslation } from 'react-i18next';
 import { useFormatters } from '../../hooks/useFormatters';
-import { ChartCanvas, isReading, niceTicks, runs } from './chartKit';
+import { ChartCanvas, allIntegers, isReading, niceTicks, runs } from './chartKit';
 
 /** Cumulative tops per bucket (bottom series first), null where the bucket is a gap. */
 export function stackValues(series, count) {
@@ -27,12 +27,15 @@ export default function StackedAreaChart({
   ariaLabel,
   height = 320,
   openIndex = -1,
+  integer = null,
 }) {
   const { t } = useTranslation();
   const fmt = useFormatters();
   const count = times.length;
   const stacked = stackValues(series, count);
-  const { ceiling, ticks } = niceTicks(Math.max(0, ...stacked.map((row) => (row ? row[row.length - 1] ?? 0 : 0))));
+  const { ceiling, ticks } = niceTicks(Math.max(0, ...stacked.map((row) => (row ? row[row.length - 1] ?? 0 : 0))), 4, {
+    integer: integer ?? allIntegers(series.flatMap((item) => item.values)),
+  });
 
   const describe = (index) => ({
     title: `${fmt.dateTime(times[index])}${index === openIndex ? ` (${t('analytics.chart.open')})` : ''}`,

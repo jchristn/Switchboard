@@ -4,7 +4,7 @@
 // view's KpiRow. Every chart reads the rollups (AD2) and clicks through to the TCP Sessions tab with the bucket's
 // window and the toolbar's listener, TCP endpoint, and origin.
 
-import { useCallback, useState } from 'react';
+import { useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Segmented } from '../../ui';
@@ -12,7 +12,7 @@ import ChartFrame from '../ChartFrame';
 import MultiLineChart from '../MultiLineChart';
 import StackedAreaChart from '../StackedAreaChart';
 import StackedBarChart from '../StackedBarChart';
-import { frameState, useAnalytics } from '../AnalyticsContext';
+import { frameState, useAnalytics, usePanelSetting } from '../AnalyticsContext';
 import { useAnalyticsFormat } from '../../../hooks/useAnalyticsFormat';
 import { useFormatters } from '../../../hooks/useFormatters';
 import { OTHER_GROUP, PERCENTILES, TCP_OUTCOMES, styleForSeries } from '../../../utils/analytics';
@@ -46,7 +46,7 @@ export function TcpOutcomesPanel() {
   const fmt = useFormatters();
   const { catalog, window, historyLinkFor } = useAnalytics();
   const protocols = useTcpProtocols();
-  const [mode, setMode] = useState('outcome');
+  const [mode, setMode] = usePanelSetting('tcpOutcomes.mode', ['outcome', 'reason'], 'outcome');
   const reasons = mode === 'reason';
   const result = useSeries(protocols ? { metric: 'requests', protocol: protocols, groupBy: reasons ? 'closeReason' : 'outcome', top: reasons ? 8 : 10 } : null);
   const data = result.data;
@@ -100,6 +100,7 @@ export function TcpOutcomesPanel() {
   const summary = total
     ? t('analytics.conn.outcomes.summary', {
         total: f.count(total),
+        count: total,
         parts: counts.map((item) => `${item.label} ${f.count(item.total)} (${f.share(item.total / total)})`).join(', '),
       })
     : '';
@@ -240,7 +241,7 @@ export function TcpDialLatencyPanel() {
   const fmt = useFormatters();
   const { catalog, window, params } = useAnalytics();
   const protocols = useTcpProtocols();
-  const [mode, setMode] = useState('percentiles');
+  const [mode, setMode] = usePanelSetting('tcpDial.mode', ['percentiles', 'origin'], 'percentiles');
   const byOrigin = mode === 'origin';
   const pct = params.pct;
   const pctLabel = t(`analytics.percentiles.${pct}`);
@@ -273,7 +274,7 @@ export function TcpDialLatencyPanel() {
   const summaryValue = data?.totals?.latency?.[pct];
   const title = t('analytics.conn.dial.title');
   const summary = data?.totals?.latency?.count
-    ? t('analytics.conn.dial.summary', { pct: pctLabel, value: f.latency(summaryValue), count: f.count(data.totals.latency.count) })
+    ? t('analytics.conn.dial.summary', { pct: pctLabel, value: f.latency(summaryValue), connections: f.count(data.totals.latency.count), count: data.totals.latency.count })
     : '';
 
   return (

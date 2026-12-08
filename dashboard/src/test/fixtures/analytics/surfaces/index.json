@@ -18,5 +18,7 @@
   "/analytics/series?groupBy=listener&metric=requests&range=hour&top=50": "series-listener.json",
   "/analytics/series?groupBy=origin&latency=origin&metric=latency&percentiles=p99&protocol=Http11,Http2,Http3,WebSocket,Sse,Grpc&range=hour&top=8": "series-origin-latency.json",
   "/analytics/series?latency=origin&metric=latency&percentiles=p99&range=hour": "series-latency-hour.json",
-  "/origins/health?maxResults=100&ordering=NameAscending&skip=0": "origins-health.json"
+  "/origins/health?maxResults=100&ordering=NameAscending&skip=0": "origins-health.json",
+  "/analytics/gauges?groupBy=origin&metric=OriginActiveRequests,OriginPendingRequests&range=hour&top=50": "../pressure/gauges-pressure.json",
+  "/origins?maxResults=100&skip=0": "../pressure/origins.json"
 }

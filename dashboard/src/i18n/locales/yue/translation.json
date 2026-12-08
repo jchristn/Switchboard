@@ -720,6 +720,8 @@
     "fieldTelemetryEnableTip": "OpenTelemetry 匯出嘅總開關。關閉時，冇任何指標、追蹤或記錄會離開此程序。預設關閉。需要重新啟動。",
     "fieldTelemetryServiceName": "服務名稱",
     "fieldTelemetryServiceNameTip": "作為 service.name 資源屬性回報嘅值，用嚟喺 Grafana 識別此實例。需要重新啟動。",
+    "fieldTelemetryGrafanaUrl": "Grafana 網址",
+    "fieldTelemetryGrafanaUrlTip": "顯示呢啲指標嘅 Grafana 基本網址。可觀測性頁面會連去嗰度,每個 Analytics 圖表都會有一個去佢面板嘅「喺 Grafana 打開」連結。留空就唔顯示圖表連結。即時生效。",
     "fieldTelemetryMetricsEnable": "匯出指標",
     "fieldTelemetryMetricsEnableTip": "透過 OTLP 收集並匯出請求、來源同健康狀態指標。需要重新啟動。",
     "fieldTelemetryExportInterval": "指標匯出間隔（毫秒）",
@@ -2063,7 +2065,7 @@
       "title": "源站健康時間線",
       "help": "每個源站喺時間範圍內嘅狀態。每個時段顯示入面取樣到最嚴重嘅狀態；空白即係冇取樣。",
       "empty": "呢個時間範圍內冇取樣到源站狀態。儀表取樣器會喺每個取樣間隔記錄源站狀態。",
-      "summary": "{{count}} 個源站；最新取樣時唔健康嘅：{{attention}}",
+      "summary_other": "{{count}} 個源站；最新取樣時唔健康嘅：{{attention}}",
       "allHealthy": "冇",
       "failureMark": "健康檢查失敗",
       "failureMarkTip": "色帶下面嘅標記：嗰個時段至少有一次健康檢查失敗。",
@@ -2074,7 +2076,7 @@
       "titleTcp": "按源站嘅 TCP 負載",
       "helpHttp": "每個源站處理嘅請求佔比，連埋錯誤率同狀態。喺工具列揀一個端點，可以睇到入面嘅分配。",
       "helpTcp": "每個源站接收嘅連線佔比、而家開住嘅連線、位元組同狀態。喺工具列揀一個 TCP 端點，可以睇到入面嘅分配。",
-      "summary": "{{count}} 個源站；最忙嘅 {{origin}} 承擔咗 {{share}}",
+      "summary_other": "{{count}} 個源站；最忙嘅 {{origin}} 承擔咗 {{share}}",
       "skewed": "最忙嘅源站承擔咗平均份額嘅 {{value}} 倍。",
       "until": "直到 {{time}}"
     },
@@ -2097,13 +2099,15 @@
       "helpTcp": "按你排序嘅欄（預設係連線）排列嘅 TCP 端點，其餘歸入（其他）。撳名就可以將呢個檢視收窄到佢。",
       "total": "{{pct}} 總時間",
       "duration": "{{pct}} 時長",
-      "summary": "{{count}} 個端點；最忙嘅 {{endpoint}} 承擔咗 {{share}}"
+      "summary_other": "{{count}} 個端點；最忙嘅 {{endpoint}} 承擔咗 {{share}}"
     },
     "entity": {
       "tab": "分析",
       "tabEndpointTip": "呢個端點嘅請求、錯誤、延遲、狀態碼同源站分配。",
       "tabOriginTip": "請求、錯誤、延遲、健康狀態變化、剔除，同呢個源站服務嘅端點。",
       "tabTcpEndpointTip": "呢個 TCP 端點嘅連線、結果、時長、連線時間同源站分配。",
+      "tabListenerTip": "呢個 HTTP 監聽器嘅請求、錯誤、延遲、協定、狀態碼、端點同連線。",
+      "tabTcpListenerTip": "呢個 TCP 監聽器嘅連線、結果、持續時間、關閉原因、撥號時間、源站分佈同開住嘅連線。",
       "details": "詳情",
       "detailsTip": "呢個資源嘅設定。",
       "openPage": "喺分析度開",
@@ -2158,6 +2162,32 @@
       "notBound": "未綁定",
       "spark": "最近一個鐘每分鐘嘅請求或連線，總共 {{count}}",
       "failed": "載入唔到監聽器格。"
+    },
+    "pressure": {
+      "title": "源站連線壓力",
+      "help": "每個 HTTP 源站處理緊嘅請求(活動中)同等緊佢 MaxParallelRequests 位置嘅請求(等候中),取每個區間最高嘅取樣。活動中加等候中超過 RateLimitRequestsThreshold 之後,新請求會收到 429。",
+      "measure": "量度",
+      "active": "活動中",
+      "activeTip": "已經送去源站但未有回應嘅請求(OriginActiveRequests),上限係 MaxParallelRequests。",
+      "pending": "等候中",
+      "pendingTip": "揀咗去呢個源站、等緊 MaxParallelRequests 空位嘅請求(OriginPendingRequests)。",
+      "total": "活動中同等候中",
+      "totalTip": "活動中加等候中,各自取區間最高取樣(上限值),對比 RateLimitRequestsThreshold,超過之後新請求會收到 429。",
+      "maxParallel": "最多並行 {{value}}",
+      "threshold": "超過 {{value}} 就 429",
+      "maxParallelColumn": "最多並行",
+      "maxParallelTip": "源站嘅 MaxParallelRequests:每個實例同一時間最多送畀佢幾多個請求。",
+      "thresholdColumn": "429 門檻",
+      "thresholdTip": "源站嘅 RateLimitRequestsThreshold:一個實例上活動中加等候中超過呢個數,新請求就會收到 429。",
+      "peakActive": "活動中高峰",
+      "peakPending": "等候中高峰",
+      "utilization": "佔門檻",
+      "utilizationTip": "時段內活動中加等候中嘅最高值佔 429 門檻嘅比例。接近 100% 嗰陣源站會開始拒絕請求。",
+      "summary": "最高:{{origin}},高峰時有 {{active}} 個活動中同 {{pending}} 個等候中(佔佢 429 門檻嘅 {{share}})",
+      "summaryNoLimit": "最高:{{origin}},高峰時有 {{active}} 個活動中同 {{pending}} 個等候中",
+      "perInstance": "上限係每個實例各自計,呢度會將實例加埋。喺工具列揀一個實例先可以同佢嘅上限比較。",
+      "empty": "呢個時段冇取樣到源站請求量度。",
+      "aria": "源站連線壓力隨時間變化:{{measure}}"
     }
   },
   "policies": {
@@ -3710,16 +3740,16 @@
       "perSecond": "{{value}}/秒",
       "ms": "{{value}} 毫秒",
       "seconds": "{{value}} 秒",
-      "days": "{{value}} 日"
+      "days_other": "{{value}} 日"
     },
     "kpiNotes": {
       "live": "而家即時",
       "peak": "峰值 {{value}}",
-      "errors": "{{value}} 個錯誤",
+      "errors_other": "{{value}} 個錯誤",
       "average": "平均值",
       "averageRate": "平均 {{value}}",
       "share": "佔總數嘅 {{value}}",
-      "hits": "{{value}} 次命中",
+      "hits_other": "{{value}} 次命中",
       "errorRate": "錯誤率 {{value}}",
       "overflow": "{{value}} 已合併到 (other)",
       "latest": "最新讀數",
@@ -4021,6 +4051,8 @@
       "tableTip": "以表格形式顯示或者隱藏呢個圖表背後嘅數值。",
       "openHistory": "喺記錄入面開啟",
       "openHistoryTip": "喺記錄分頁入面開啟相符嘅記錄，用相同嘅視窗同篩選條件。",
+      "openGrafana": "喺 Grafana 打開",
+      "openGrafanaTip": "用呢個時段同篩選打開對應嘅 Grafana 面板(由 Prometheus 指標建立,新分頁)。",
       "loadingTip": "載入緊圖表資料。",
       "helpSelect": "按 Enter 或者點擊某個時間組，就可以喺記錄入面開啟佢嘅記錄。",
       "helpWindow": "喺時間組上拖曳，或者喺第一個同最後一個時間組上面按空白鍵，就可以縮放到自訂視窗。",
@@ -4073,11 +4105,13 @@
       "summary": {
         "total": "總共 {{value}}",
         "busiest": "最繁忙嘅時段喺 {{time}}，有 {{value}}",
-        "groups": "{{groups}} 個組",
+        "groups_other": "{{groups}} 個組",
         "share": "{{name}} {{value}}",
-        "errors": "{{client}} 個用戶端錯誤，{{server}} 個伺服器錯誤",
+        "errors": "{{client}}，{{server}}",
+        "serverErrors_other": "{{value}} 個伺服器錯誤",
+        "clientErrors_other": "{{value}} 個用戶端錯誤",
         "errorRate": "錯誤率 {{value}}",
-        "samples": "{{value}} 個樣本"
+        "samples_other": "{{value}} 個樣本"
       },
       "byListener": {
         "title": "按監聽器統計請求",
@@ -4144,7 +4178,7 @@
         "partSwitchboard": "喺 Switchboard 入面",
         "allPercentiles": "所有百分位數",
         "splitTip": "顯示所有百分位數，或者按 {{pct}}（工具列嘅百分位數）每組顯示一條線。",
-        "splitSummary": "{{groups}} 個組入面 {{pct}} {{value}}",
+        "splitSummary_other": "{{groups}} 個組入面 {{pct}} {{value}}",
         "showMax": "最大值",
         "showMaxTip": "加入每個時段入面最慢嘅請求。",
         "jumpTtfb": "首位元組時間",
@@ -4166,7 +4200,7 @@
           "originConnect": "TCP 連線",
           "originTls": "來源伺服器 TLS 交握"
         },
-        "kindSummary": "{{name}} {{value}}，共 {{samples}} 次建立",
+        "kindSummary_other": "{{name}} {{value}}，共 {{samples}} 次建立",
         "none": "喺呢個時間範圍，呢啲篩選條件下冇量度到新連線。",
         "notMeasured": "HTTP/3 來源伺服器連線唔包括喺 {{kinds}} 入面：QUIC 打開呢啲連線時冇 Switchboard 可以計時嘅回呼。連線池等候有包括佢哋。",
         "reuseTitle": "新建同重用嘅來源伺服器連線",
@@ -4385,7 +4419,7 @@
       "certificates": {
         "title": "憑證到期",
         "help": "Switchboard 提供嘅每張憑證距離到期嘅日數：監聽器憑證、管理監聽器嘅憑證同 ACME 憑證。少過 {{warning}} 日係警告，少過 {{danger}} 日係緊急。",
-        "summary": "{{count}} 張憑證；{{name}} 最快到期，仲有 {{days}}。",
+        "summary_other": "{{total}} 張憑證；{{name}} 最快到期，仲有 {{days}}。",
         "empty": "冇設定憑證。",
         "barTip": "{{name}}：仲有 {{days}}",
         "sourceAcme": "ACME",
@@ -4433,13 +4467,13 @@
       "tcp": {
         "title": "TCP 工作階段時長",
         "help": "TCP 同 PROXY v2 工作階段由接受到關閉開住幾耐。",
-        "summary": "{{count}} 個工作階段嘅 {{pct}} 係 {{value}}（{{all}}）。",
+        "summary_other": "{{total}} 個工作階段嘅 {{pct}} 係 {{value}}（{{all}}）。",
         "notApplicable": "協定篩選條件冇 TCP 協定。"
       },
       "ws": {
         "title": "WebSocket 隧道時長",
         "help": "WebSocket 隧道由升級到關閉開住幾耐。",
-        "summary": "{{count}} 條隧道嘅 {{pct}} 係 {{value}}（{{all}}）。",
+        "summary_other": "{{total}} 條隧道嘅 {{pct}} 係 {{value}}（{{all}}）。",
         "notApplicable": "協定篩選條件唔包括 WebSocket。"
       }
     },
@@ -4457,7 +4491,7 @@
       "bytesIn": "用戶端到來源伺服器",
       "bytesOut": "來源伺服器到用戶端",
       "summary": "開咗 {{opened}} 條隧道；同時最多開住 {{peak}} 條。",
-      "bytesSummary": "{{count}} 條隧道入面流入 {{in}}，流出 {{out}}。",
+      "bytesSummary_other": "{{total}} 條隧道入面流入 {{in}}，流出 {{out}}。",
       "sampledNote": "開住嘅隧道同其他指標一齊取樣。",
       "notApplicable": "協定篩選條件唔包括 WebSocket。"
     },
@@ -4511,7 +4545,7 @@
         "modeOutcomeTip": "堆疊直條圖:每個時段內結束嘅連線,按結果分組。",
         "modeReason": "關閉原因(100%)",
         "modeReasonTip": "堆疊面積圖:每種關閉原因佔該時段內結束連線嘅比例。",
-        "summary": "共有 {{total}} 個連線結束:{{parts}}。",
+        "summary_other": "共有 {{total}} 個連線結束:{{parts}}。",
         "linksLabel": "喺 TCP 工作階段開啟:",
         "linkLabel": "{{name}}({{count}})",
         "linkTip": "用相同嘅篩選器,開啟視窗內以呢種方式結束嘅 TCP 工作階段。"
@@ -4532,7 +4566,7 @@
         "modePercentilesTip": "P50、P95、P99、P99.9 同隨時間變化嘅平均值;工具列揀咗嘅百分位數用較粗嘅線畫。",
         "modeOrigin": "按來源伺服器嘅 {{pct}}",
         "modeOriginTip": "工具列揀咗嘅百分位數({{pct}})按來源伺服器隨時間嘅變化。",
-        "summary": "{{count}} 個連線嘅 {{pct}} 係 {{value}}。"
+        "summary_other": "{{connections}} 個連線嘅 {{pct}} 係 {{value}}。"
       },
       "concurrency": {
         "title": "並行連線",
@@ -4563,7 +4597,7 @@
         "summary": "監聽器:{{listeners}}。而家開住:{{open}}({{time}})。各監聽器最近一個鐘峰值之和:{{peak}}。",
         "empty": "冇符合篩選條件嘅監聽器。",
         "otherInstanceFilter": "即時計數來自負責回應嘅實例({{id}}),而實例篩選器將佢排除咗。",
-        "otherInstances": "只限呢個實例。其他有上報嘅實例:{{instances}},最近一次取樣時共有 {{open}} 個連線開住。",
+        "otherInstances_other": "只限呢個實例。其他有上報嘅實例:{{instances}},最近一次取樣時共有 {{open}} 個連線開住。",
         "barTip": "{{id}}:而家開住 {{open}} 個,最近一個鐘峰值 {{peak}},上限 {{limit}}。",
         "openTip": "開啟監聽器 {{id}} 喺呢個視窗內嘅歷史記錄。",
         "unbound": "未綁定",
@@ -4647,7 +4681,7 @@
         "hitRate": "命中率 {{value}}",
         "sessionsTitle": "已學習嘅工作階段",
         "sessionsHelp": "每個實例按來源伺服器綁定嘅已學習工作階段（例如 MCP 工作階段 ID）。每個實例計佢學習或者用過嘅工作階段；用共用儲存嘅話，請將各實例加埋。",
-        "sessionsSummary": "視窗結束時有 {{value}} 個工作階段",
+        "sessionsSummary_other": "視窗結束時有 {{value}} 個工作階段",
         "sessionsNone": "呢個視窗內，呢啲篩選條件下冇已學習嘅工作階段。"
       }
     },
@@ -5032,7 +5066,7 @@
       "groupTip": "向來源伺服器傳送咗包含用戶端地址嘅 PROXY protocol v2 標頭嘅 TCP 連線，同埋呢啲標頭嘅開銷。",
       "title": "用 PROXY v2 傳送嘅連線",
       "help": "向來源伺服器傳送咗 PROXY v2 標頭嘅 TCP 連線，按 TCP 端點或來源伺服器統計。撳時段會喺 TCP 工作階段 打開呢啲連線。",
-      "summary": "{{count}} 個連線",
+      "summary_other": "{{total}} 個連線",
       "share": "佔 TCP 連線嘅 {{value}}",
       "none": "呢個時段冇連線傳送 PROXY v2 標頭。",
       "notApplicable": "PROXY v2 適用於 TCP 連線；協定篩選器已將佢哋排除。",
@@ -5085,7 +5119,7 @@
       "none": "呢個範圍冇管理 API 調用。",
       "logins": "登入：{{logins}}，登入失敗：{{failed}}",
       "loginsTip": "呢個範圍內嘅登入同登入失敗次數，來自 analytics。",
-      "summaryTotal": "{{count}} 次調用，{{failed}} 次失敗",
+      "summaryTotal_other": "{{total}} 次調用，{{failed}} 次失敗",
       "summaryLogins": "{{logins}} 次登入，{{failed}} 次失敗",
       "pickTip": "喺下面表格顯示呢啲調用",
       "pickUserTip": "喺下面表格顯示 {{name}} 嘅調用",

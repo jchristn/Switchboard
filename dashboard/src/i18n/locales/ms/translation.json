@@ -720,6 +720,8 @@
     "fieldTelemetryEnableTip": "Suis induk untuk eksport OpenTelemetry. Apabila mati, tiada metrik, jejak atau log keluar daripada proses. Lalai mati. Memerlukan mula semula.",
     "fieldTelemetryServiceName": "Nama perkhidmatan",
     "fieldTelemetryServiceNameTip": "Nilai yang dilaporkan sebagai atribut sumber service.name, digunakan untuk mengenal pasti instans ini dalam Grafana. Memerlukan mula semula.",
+    "fieldTelemetryGrafanaUrl": "URL Grafana",
+    "fieldTelemetryGrafanaUrlTip": "URL asas Grafana yang memaparkan metrik ini. Halaman Kebolehcerapan memaut ke sana, dan setiap carta Analytics mendapat pautan Buka dalam Grafana ke panelnya. Kosong menyembunyikan pautan carta. Berkuat kuasa serta-merta.",
     "fieldTelemetryMetricsEnable": "Eksport metrik",
     "fieldTelemetryMetricsEnableTip": "Kumpul dan eksport metrik permintaan, pelayan asal dan kesihatan melalui OTLP. Memerlukan mula semula.",
     "fieldTelemetryExportInterval": "Selang eksport metrik (ms)",
@@ -2063,7 +2065,7 @@
       "title": "Garis masa kesihatan origin",
       "help": "Keadaan setiap origin sepanjang tempoh. Satu selang menunjukkan keadaan paling teruk yang disampel di dalamnya; kosong bermaksud tiada sampel.",
       "empty": "Tiada keadaan origin disampel dalam tempoh ini. Pensampel tolok merekod keadaan origin pada setiap selang sampel.",
-      "summary": "{{count}} origin; tidak sihat pada sampel terkini: {{attention}}",
+      "summary_other": "{{count}} origin; tidak sihat pada sampel terkini: {{attention}}",
       "allHealthy": "tiada",
       "failureMark": "Semakan kesihatan gagal",
       "failureMarkTip": "Tanda di bawah jalur: sekurang-kurangnya satu semakan kesihatan gagal dalam selang itu.",
@@ -2074,7 +2076,7 @@
       "titleTcp": "Beban TCP mengikut origin",
       "helpHttp": "Bahagian permintaan yang dilayan setiap origin, dengan kadar ralat dan keadaannya. Pilih titik akhir dalam bar alat untuk melihat pembahagian di dalamnya.",
       "helpTcp": "Bahagian sambungan yang diambil setiap origin, sambungan terbuka sekarang, bait dan keadaan. Pilih titik akhir TCP dalam bar alat untuk melihat pembahagian di dalamnya.",
-      "summary": "{{count}} origin; yang paling sibuk, {{origin}}, mengambil {{share}}",
+      "summary_other": "{{count}} origin; yang paling sibuk, {{origin}}, mengambil {{share}}",
       "skewed": "Origin paling sibuk menanggung {{value}} kali bahagian sama rata.",
       "until": "hingga {{time}}"
     },
@@ -2097,13 +2099,15 @@
       "helpTcp": "Titik akhir TCP disusun mengikut lajur yang anda isih (lalai: sambungan), selebihnya sebagai (lain-lain). Klik nama untuk menghadkan paparan ini kepadanya.",
       "total": "{{pct}} masa keseluruhan",
       "duration": "{{pct}} tempoh",
-      "summary": "{{count}} titik akhir; yang paling sibuk, {{endpoint}}, mengambil {{share}}"
+      "summary_other": "{{count}} titik akhir; yang paling sibuk, {{endpoint}}, mengambil {{share}}"
     },
     "entity": {
       "tab": "Analitik",
       "tabEndpointTip": "Permintaan, ralat, kependaman, kod status dan pembahagian origin bagi titik akhir ini.",
       "tabOriginTip": "Permintaan, ralat, kependaman, kesihatan dari masa ke masa, pengeluaran, dan titik akhir yang dilayan origin ini.",
       "tabTcpEndpointTip": "Sambungan, hasil, tempoh, masa sambung dan pembahagian origin bagi titik akhir TCP ini.",
+      "tabListenerTip": "Permintaan, ralat, kependaman, protokol, kod status, titik akhir dan sambungan pendengar HTTP ini.",
+      "tabTcpListenerTip": "Sambungan, hasil, tempoh, sebab penutupan, masa dail, pembahagian origin dan sambungan terbuka pendengar TCP ini.",
       "details": "Butiran",
       "detailsTip": "Konfigurasi sumber ini.",
       "openPage": "Buka dalam Analitik",
@@ -2158,6 +2162,32 @@
       "notBound": "Tidak terikat",
       "spark": "Permintaan atau sambungan seminit dalam sejam lalu, jumlah {{count}}",
       "failed": "Tidak dapat memuatkan jubin pendengar."
+    },
+    "pressure": {
+      "title": "Tekanan sambungan origin",
+      "help": "Permintaan yang sedang dikendalikan oleh setiap origin HTTP (aktif) dan permintaan yang menunggu salah satu slot MaxParallelRequests (belum selesai), pada sampel tertinggi dalam setiap selang. Melebihi RateLimitRequestsThreshold aktif campur belum selesai, permintaan baharu menerima 429.",
+      "measure": "Ukuran",
+      "active": "Aktif",
+      "activeTip": "Permintaan yang dihantar ke origin dan belum dijawab (OriginActiveRequests), dihadkan oleh MaxParallelRequests.",
+      "pending": "Belum selesai",
+      "pendingTip": "Permintaan yang dipilih untuk origin dan menunggu slot MaxParallelRequests yang kosong (OriginPendingRequests).",
+      "total": "Aktif dan belum selesai",
+      "totalTip": "Aktif campur belum selesai, masing-masing pada sampel tertinggi dalam selang (had atas), berbanding RateLimitRequestsThreshold, yang melebihinya permintaan baharu menerima 429.",
+      "maxParallel": "Maks selari {{value}}",
+      "threshold": "429 melebihi {{value}}",
+      "maxParallelColumn": "Maks selari",
+      "maxParallelTip": "MaxParallelRequests origin: bilangan permintaan paling banyak yang dihantar kepadanya serentak pada setiap tika.",
+      "thresholdColumn": "Ambang 429",
+      "thresholdTip": "RateLimitRequestsThreshold origin: melebihi bilangan permintaan aktif campur belum selesai ini pada satu tika, permintaan baharu menerima 429.",
+      "peakActive": "Puncak aktif",
+      "peakPending": "Puncak belum selesai",
+      "utilization": "Daripada ambang",
+      "utilizationTip": "Jumlah tertinggi aktif campur belum selesai dalam tetingkap sebagai bahagian ambang 429. Hampir 100% origin mula menolak permintaan.",
+      "summary": "Tertinggi: {{origin}} dengan {{active}} aktif dan {{pending}} belum selesai pada puncak ({{share}} daripada ambang 429nya)",
+      "summaryNoLimit": "Tertinggi: {{origin}} dengan {{active}} aktif dan {{pending}} belum selesai pada puncak",
+      "perInstance": "Had dikenakan bagi setiap tika, dan tika-tika dijumlahkan di sini. Pilih satu tika dalam bar alat untuk dibandingkan dengan hadnya.",
+      "empty": "Tiada tolok permintaan origin disampel dalam tetingkap ini.",
+      "aria": "Tekanan sambungan origin dari masa ke masa: {{measure}}"
     }
   },
   "policies": {
@@ -3710,16 +3740,16 @@
       "perSecond": "{{value}}/s",
       "ms": "{{value}} ms",
       "seconds": "{{value}} s",
-      "days": "{{value}} hari"
+      "days_other": "{{value}} hari"
     },
     "kpiNotes": {
       "live": "Langsung sekarang",
       "peak": "Puncak {{value}}",
-      "errors": "{{value}} ralat",
+      "errors_other": "{{value}} ralat",
       "average": "Purata",
       "averageRate": "Purata {{value}}",
       "share": "{{value}} daripada jumlah",
-      "hits": "{{value}} hit",
+      "hits_other": "{{value}} hit",
       "errorRate": "Kadar ralat {{value}}",
       "overflow": "{{value}} digabungkan ke dalam (other)",
       "latest": "Bacaan terkini",
@@ -4021,6 +4051,8 @@
       "tableTip": "Tunjukkan atau sembunyikan nilai di sebalik carta ini sebagai jadual.",
       "openHistory": "Buka dalam sejarah",
       "openHistoryTip": "Buka rekod yang sepadan dalam tab sejarah, dengan tetingkap dan penapis yang sama.",
+      "openGrafana": "Buka dalam Grafana",
+      "openGrafanaTip": "Buka panel Grafana yang sepadan, dibina daripada metrik Prometheus, dengan tetingkap dan penapis ini (tab baharu).",
       "loadingTip": "Memuatkan data carta.",
       "helpSelect": "Tekan Enter atau klik baldi untuk membuka rekodnya dalam sejarah.",
       "helpWindow": "Seret merentasi baldi, atau tekan Space pada baldi pertama dan terakhir, untuk zum ke tetingkap tersuai.",
@@ -4073,11 +4105,13 @@
       "summary": {
         "total": "{{value}} keseluruhannya",
         "busiest": "baldi paling sibuk pada {{time}} dengan {{value}}",
-        "groups": "{{groups}} kumpulan",
+        "groups_other": "{{groups}} kumpulan",
         "share": "{{name}} {{value}}",
-        "errors": "{{client}} ralat klien dan {{server}} ralat pelayan",
+        "errors": "{{client}} dan {{server}}",
+        "serverErrors_other": "{{value}} ralat pelayan",
+        "clientErrors_other": "{{value}} ralat klien",
         "errorRate": "kadar ralat {{value}}",
-        "samples": "{{value}} sampel"
+        "samples_other": "{{value}} sampel"
       },
       "byListener": {
         "title": "Permintaan mengikut pendengar",
@@ -4144,7 +4178,7 @@
         "partSwitchboard": "Dalam Switchboard",
         "allPercentiles": "Semua persentil",
         "splitTip": "Tunjukkan semua persentil, atau satu garis bagi setiap kumpulan pada {{pct}} (persentil bar alat).",
-        "splitSummary": "{{pct}} {{value}} merentas {{groups}} kumpulan",
+        "splitSummary_other": "{{pct}} {{value}} merentas {{groups}} kumpulan",
         "showMax": "Maksimum",
         "showMaxTip": "Tambah permintaan paling perlahan bagi setiap baldi.",
         "jumpTtfb": "Masa hingga bait pertama",
@@ -4166,7 +4200,7 @@
           "originConnect": "Sambungan TCP",
           "originTls": "Jabat tangan TLS pelayan asal"
         },
-        "kindSummary": "{{name}} {{value}} bagi {{samples}} penyediaan",
+        "kindSummary_other": "{{name}} {{value}} bagi {{samples}} penyediaan",
         "none": "Tiada sambungan baharu diukur dalam tempoh ini bagi penapis ini.",
         "notMeasured": "Sambungan pelayan asal HTTP/3 tiada dalam {{kinds}}: QUIC membukanya tanpa panggilan balik yang masanya boleh diukur oleh Switchboard. Menunggu kolam termasuk sambungan ini.",
         "reuseTitle": "Sambungan pelayan asal baharu dan diguna semula",
@@ -4385,7 +4419,7 @@
       "certificates": {
         "title": "Tamat tempoh sijil",
         "help": "Hari sehingga setiap sijil yang dilayan Switchboard tamat tempoh: sijil pendengar, sijil pendengar pengurusan dan sijil ACME. Kurang daripada {{warning}} hari ialah amaran dan kurang daripada {{danger}} hari ialah mendesak.",
-        "summary": "{{count}} sijil; {{name}} tamat tempoh paling awal, dalam {{days}}.",
+        "summary_other": "{{total}} sijil; {{name}} tamat tempoh paling awal, dalam {{days}}.",
         "empty": "Tiada sijil dikonfigurasikan.",
         "barTip": "{{name}}: {{days}} berbaki",
         "sourceAcme": "ACME",
@@ -4433,13 +4467,13 @@
       "tcp": {
         "title": "Tempoh sesi TCP",
         "help": "Berapa lama sesi TCP dan PROXY v2 kekal terbuka, daripada terima hingga tutup.",
-        "summary": "{{pct}} {{value}} merentas {{count}} sesi ({{all}}).",
+        "summary_other": "{{pct}} {{value}} merentas {{total}} sesi ({{all}}).",
         "notApplicable": "Penapis protokol tiada protokol TCP."
       },
       "ws": {
         "title": "Tempoh terowong WebSocket",
         "help": "Berapa lama terowong WebSocket kekal terbuka, daripada naik taraf hingga tutup.",
-        "summary": "{{pct}} {{value}} merentas {{count}} terowong ({{all}}).",
+        "summary_other": "{{pct}} {{value}} merentas {{total}} terowong ({{all}}).",
         "notApplicable": "Penapis protokol tidak termasuk WebSocket."
       }
     },
@@ -4457,7 +4491,7 @@
       "bytesIn": "Klien ke pelayan asal",
       "bytesOut": "Pelayan asal ke klien",
       "summary": "{{opened}} terowong dibuka; paling banyak {{peak}} terbuka serentak.",
-      "bytesSummary": "{{in}} masuk dan {{out}} keluar merentas {{count}} terowong.",
+      "bytesSummary_other": "{{in}} masuk dan {{out}} keluar merentas {{total}} terowong.",
       "sampledNote": "Terowong terbuka disampel bersama tolok lain.",
       "notApplicable": "Penapis protokol tidak termasuk WebSocket."
     },
@@ -4511,7 +4545,7 @@
         "modeOutcomeTip": "Bar bertindan: sambungan yang berakhir bagi setiap selang, mengikut kumpulan hasil.",
         "modeReason": "Sebab penutupan (100%)",
         "modeReasonTip": "Kawasan bertindan: setiap sebab penutupan sebagai bahagian sambungan yang berakhir dalam selang.",
-        "summary": "{{total}} sambungan berakhir: {{parts}}.",
+        "summary_other": "{{total}} sambungan berakhir: {{parts}}.",
         "linksLabel": "Buka dalam Sesi TCP:",
         "linkLabel": "{{name}} ({{count}})",
         "linkTip": "Buka sesi TCP yang berakhir dengan cara ini dalam tetingkap, dengan penapis yang sama."
@@ -4532,7 +4566,7 @@
         "modePercentilesTip": "P50, P95, P99, P99.9 dan purata dari semasa ke semasa; persentil bar alat dilukis lebih tebal.",
         "modeOrigin": "{{pct}} mengikut pelayan asal",
         "modeOriginTip": "Persentil bar alat ({{pct}}) bagi setiap pelayan asal dari semasa ke semasa.",
-        "summary": "{{pct}} {{value}} bagi {{count}} sambungan."
+        "summary_other": "{{pct}} {{value}} bagi {{connections}} sambungan."
       },
       "concurrency": {
         "title": "Sambungan serentak",
@@ -4563,7 +4597,7 @@
         "summary": "Pendengar: {{listeners}}. Terbuka sekarang: {{open}} ({{time}}). Jumlah puncak setiap pendengar dalam sejam lepas: {{peak}}.",
         "empty": "Tiada pendengar yang sepadan dengan penapis.",
         "otherInstanceFilter": "Kiraan langsung datang daripada instans yang menjawab ({{id}}), yang ditinggalkan oleh penapis instans.",
-        "otherInstances": "Instans ini sahaja. Instans lain yang melapor: {{instances}}, dengan {{open}} sambungan terbuka pada sampel terakhir mereka.",
+        "otherInstances_other": "Instans ini sahaja. Instans lain yang melapor: {{instances}}, dengan {{open}} sambungan terbuka pada sampel terakhir mereka.",
         "barTip": "{{id}}: {{open}} terbuka sekarang, puncak {{peak}} dalam sejam lepas, had {{limit}}.",
         "openTip": "Buka sejarah pendengar {{id}} untuk tetingkap.",
         "unbound": "Tidak terikat",
@@ -4647,7 +4681,7 @@
         "hitRate": "kadar hit {{value}}",
         "sessionsTitle": "Sesi yang dipelajari",
         "sessionsHelp": "Sesi yang dipelajari (seperti ID sesi MCP) yang dipin oleh setiap instans, bagi setiap pelayan asal. Setiap instans mengira sesi yang dipelajari atau digunakannya; dengan stor kongsi, jumlahkan instans.",
-        "sessionsSummary": "{{value}} sesi pada akhir tetingkap",
+        "sessionsSummary_other": "{{value}} sesi pada akhir tetingkap",
         "sessionsNone": "Tiada sesi yang dipelajari dalam tetingkap ini untuk penapis ini."
       }
     },
@@ -5032,7 +5066,7 @@
       "groupTip": "Sambungan TCP yang pelayan asalnya dihantar pengepala PROXY protocol v2 dengan alamat klien, dan kos pengepala tersebut.",
       "title": "Sambungan dihantar dengan PROXY v2",
       "help": "Sambungan TCP yang pelayan asalnya dihantar pengepala PROXY v2, mengikut endpoint TCP atau pelayan asal. Satu selang membuka sambungan ini dalam Sesi TCP.",
-      "summary": "{{count}} sambungan",
+      "summary_other": "{{total}} sambungan",
       "share": "{{value}} daripada sambungan TCP",
       "none": "Tiada sambungan dihantar pengepala PROXY v2 dalam tetingkap ini.",
       "notApplicable": "PROXY v2 terpakai pada sambungan TCP; penapis protokol mengecualikannya.",
@@ -5085,7 +5119,7 @@
       "none": "Tiada panggilan API pengurusan dalam julat ini.",
       "logins": "Log masuk: {{logins}}, log masuk gagal: {{failed}}",
       "loginsTip": "Log masuk dan log masuk gagal dalam julat ini, daripada analytics.",
-      "summaryTotal": "{{count}} panggilan, {{failed}} gagal",
+      "summaryTotal_other": "{{total}} panggilan, {{failed}} gagal",
       "summaryLogins": "{{logins}} log masuk, {{failed}} gagal",
       "pickTip": "Tunjukkan panggilan ini dalam jadual di bawah",
       "pickUserTip": "Tunjukkan panggilan oleh {{name}} dalam jadual di bawah",

@@ -195,7 +195,7 @@ describe('Security view against recorded server responses', () => {
     const certificates = await waitFor(() => frameOf(t('analytics.acme.certificates.title')));
     const bars = await waitFor(() => within(certificates).getByRole('list', { name: t('analytics.acme.certificates.title') }));
     await waitFor(() => expect(within(bars).getByText('wb2.example.test')).toBeInTheDocument());
-    expect(within(certificates).getAllByText(t('analytics.units.days', { value: '45' })).length).toBeGreaterThan(0);
+    expect(within(certificates).getAllByText(t('analytics.units.days', { value: '45', count: 45 })).length).toBeGreaterThan(0);
     const acme = frameOf(t('analytics.acme.title'));
     await waitFor(() => expect(within(acme).getByText(t('analytics.acme.disabled'))).toBeInTheDocument());
     expect(within(acme).getByText(t('analytics.acme.summary', { renewals: '0', failures: '0' }))).toBeInTheDocument();

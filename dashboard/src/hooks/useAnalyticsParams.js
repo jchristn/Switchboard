@@ -43,10 +43,25 @@ export function useAnalyticsParams() {
   const setRefresh = useCallback((seconds) => update({ refresh: seconds }, { replace: true }), [update]);
   const setPercentile = useCallback((pct) => update({ pct }, { replace: true }), [update]);
 
+  /** A panel's own control (usePanelSetting); null removes it. Replaces history like a filter. */
+  const setPanelSetting = useCallback(
+    (key, value) =>
+      setSearchParams(
+        (previous) => {
+          const next = new URLSearchParams(previous);
+          if (value === null || value === undefined || value === '') next.delete(key);
+          else next.set(key, String(value));
+          return next;
+        },
+        { replace: true }
+      ),
+    [setSearchParams]
+  );
+
   /** The common query parameters for an API call, plus route-specific overrides. */
   const query = useCallback((overrides = {}) => analyticsQuery(params, overrides), [params]);
 
-  return { params, search, update, setRange, setWindow, clearWindow, setFilter, clearFilters, setRefresh, setPercentile, query };
+  return { params, search, update, setRange, setWindow, clearWindow, setFilter, clearFilters, setRefresh, setPercentile, setPanelSetting, query };
 }
 
 export default useAnalyticsParams;

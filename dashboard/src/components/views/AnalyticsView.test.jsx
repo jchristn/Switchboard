@@ -215,6 +215,45 @@ describe('Analytics toolbar and URL', () => {
     expect(mocks.app.showSuccess).toHaveBeenCalledWith(t('analytics.share.copied'));
   });
 
+  it('keeps chart splits and toggles in the URL, so a link opens the charts as shown (AN-38)', async () => {
+    renderAt('/dashboard/analytics/errors?range=hour&errorRate.mode=rate&errorRate.split=endpoint&errorRate.404=0');
+    const figure = await screen.findByRole('figure', { name: t('analytics.http.errorRate.title') });
+    expect(within(figure).getByRole('radio', { name: t('analytics.http.errorRate.rate') }).getAttribute('aria-checked')).toBe('true');
+    expect(within(figure).getByRole('combobox', { name: t('analytics.http.splitBy') }).value).toBe('endpoint');
+    expect(within(figure).getByRole('checkbox', { name: t('analytics.http.errorRate.include404') }).checked).toBe(false);
+
+    // Back to the defaults: each default is dropped from the URL, keeping links short.
+    fireEvent.click(within(figure).getByRole('radio', { name: t('analytics.http.errorRate.counts') }));
+    fireEvent.change(within(figure).getByRole('combobox', { name: t('analytics.http.splitBy') }), { target: { value: 'none' } });
+    fireEvent.click(within(figure).getByRole('checkbox', { name: t('analytics.http.errorRate.include404') }));
+    await waitFor(() => expect(query()).toEqual({ range: 'hour' }));
+
+    // A change is written, and the view switch keeps it.
+    fireEvent.change(within(figure).getByRole('combobox', { name: t('analytics.http.splitBy') }), { target: { value: 'listener' } });
+    await waitFor(() => expect(query()).toEqual({ range: 'hour', 'errorRate.split': 'listener' }));
+  });
+
+  it('ignores a chart setting the chart does not offer', async () => {
+    renderAt('/dashboard/analytics/errors?range=hour&errorRate.split=bogus&errorRate.mode=nope');
+    const figure = await screen.findByRole('figure', { name: t('analytics.http.errorRate.title') });
+    expect(within(figure).getByRole('combobox', { name: t('analytics.http.splitBy') }).value).toBe('none');
+    expect(within(figure).getByRole('radio', { name: t('analytics.http.errorRate.counts') }).getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('puts chart settings in the copied share link', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true });
+    renderAt('/dashboard/analytics/latency?range=day&an-08.split=listener&an-08.max=1');
+    await screen.findByRole('figure', { name: t('analytics.http.latency.totalTitle') });
+    fireEvent.click(screen.getByRole('button', { name: t('analytics.share.pageLabel') }));
+    fireEvent.click(screen.getByRole('menuitem', { name: t('analytics.share.copyLink') }));
+    await waitFor(() => expect(writeText).toHaveBeenCalled());
+    const url = new URL(writeText.mock.calls[0][0]);
+    expect(url.searchParams.get('an-08.split')).toBe('listener');
+    expect(url.searchParams.get('an-08.max')).toBe('1');
+  });
+
   it('links the placeholder to Request History with the toolbar filters (AN-14)', async () => {
     // Every chart view has panels now, so take one view's away to show its placeholder.
     const panels = VIEW_PANELS.security;

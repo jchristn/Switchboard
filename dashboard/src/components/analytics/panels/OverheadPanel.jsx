@@ -3,12 +3,12 @@
 // the origin (`origin`), as two lines at the toolbar's percentile, or every percentile of the overhead (AD10),
 // with the endpoints that spend the most time in Switchboard below. Requests that reached an origin only.
 
-import { useState } from 'react';
+
 import { useTranslation } from 'react-i18next';
 import { useAnalyticsFormat } from '../../../hooks/useAnalyticsFormat';
 import { useFormatters } from '../../../hooks/useFormatters';
 import { HTTP_PROTOCOLS, OTHER_GROUP, analyticsQuery, latencyQuery, scopedProtocols, styleForSeries } from '../../../utils/analytics';
-import { frameState, useAnalytics } from '../AnalyticsContext';
+import { frameState, useAnalytics, usePanelSetting } from '../AnalyticsContext';
 import ChartFrame from '../ChartFrame';
 import { PERCENTILE_LINES, useCombined } from './LatencyPanels';
 import { ChartToggle, SegmentBars, TimeSeriesFrame, noRecords, sentence, seriesTimes, useAnalyticsRequest, useGroupLabel, useWindowText } from './chartPanelKit';
@@ -52,7 +52,7 @@ export function OverheadOverTime() {
   const f = useAnalyticsFormat();
   const { params, catalog, window: timeWindow } = useAnalytics();
   const windowText = useWindowText();
-  const [mode, setMode] = useState('compare');
+  const [mode, setMode] = usePanelSetting('overhead.mode', ['compare', 'percentiles'], 'compare');
   const requests = overheadRequests(params, mode);
   const { results, result } = useCombined(requests);
   const overhead = results.overhead.data;
@@ -79,7 +79,7 @@ export function OverheadOverTime() {
   }
   const title = mode === 'compare' ? t('analytics.latency.overhead.title', { pct: pctLabel(params.pct) }) : t('analytics.latency.overhead.percentilesTitle');
   const samples = overhead?.totals?.latency?.count;
-  const summary = sentence(title, windowText, [...parts, samples ? t('analytics.http.summary.samples', { value: f.count(samples) }) : null]);
+  const summary = sentence(title, windowText, [...parts, samples ? t('analytics.http.summary.samples', { value: f.count(samples), count: samples }) : null]);
   return (
     <TimeSeriesFrame
       id="an-16-time"

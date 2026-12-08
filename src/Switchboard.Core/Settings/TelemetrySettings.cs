@@ -33,6 +33,22 @@ namespace Switchboard.Core.Settings
         }
 
         /// <summary>
+        /// Base URL of the Grafana that shows this deployment's metrics (for example <c>http://localhost:3001</c>), used
+        /// only by the dashboard: the Observability page and the Analytics page's per-chart Grafana links. Null or empty
+        /// hides the per-chart links. Surrounding spaces and a trailing slash are removed. Applies immediately.
+        /// Default is null.
+        /// </summary>
+        public string? GrafanaUrl
+        {
+            get => _GrafanaUrl;
+            set
+            {
+                string? trimmed = value?.Trim().TrimEnd('/');
+                _GrafanaUrl = String.IsNullOrEmpty(trimmed) ? null : trimmed;
+            }
+        }
+
+        /// <summary>
         /// Metric collection and export settings.
         /// </summary>
         public TelemetryMetricsSettings Metrics
@@ -73,6 +89,7 @@ namespace Switchboard.Core.Settings
         #region Private-Members
 
         private string _ServiceName = "switchboard";
+        private string? _GrafanaUrl = null;
         private TelemetryMetricsSettings _Metrics = new TelemetryMetricsSettings();
         private TelemetryTracesSettings _Traces = new TelemetryTracesSettings();
         private TelemetryLogsSettings _Logs = new TelemetryLogsSettings();

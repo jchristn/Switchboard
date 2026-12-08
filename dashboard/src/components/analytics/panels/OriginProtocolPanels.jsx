@@ -4,13 +4,13 @@
 // request answered on a lower major version), per bucket and per origin, from the `Http3Downgrades` and
 // `ProtocolFallbacks` counters.
 
-import { useCallback, useState } from 'react';
+import { useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Segmented } from '../../ui';
 import ChartFrame from '../ChartFrame';
 import MultiLineChart from '../MultiLineChart';
-import { frameState, useAnalytics } from '../AnalyticsContext';
+import { frameState, useAnalytics, usePanelSetting } from '../AnalyticsContext';
 import { useAnalyticsRequests } from '../KpiRow';
 import { useAnalyticsFormat } from '../../../hooks/useAnalyticsFormat';
 import { useFormatters } from '../../../hooks/useFormatters';
@@ -108,7 +108,7 @@ export function ProtocolDowngradesPanel() {
   const f = useAnalyticsFormat();
   const fmt = useFormatters();
   const { catalog, params, window, historyLinkFor } = useAnalytics();
-  const [mode, setMode] = useState('time');
+  const [mode, setMode] = usePanelSetting('protocolDowngrades.mode', ['time', 'origin'], 'time');
   const result = useAnalyticsRequests(downgradeRequests(params));
   const answers = result.data;
   const pick = (id) => answers?.[id]?.data ?? null;

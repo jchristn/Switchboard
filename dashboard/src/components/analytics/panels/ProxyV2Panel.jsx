@@ -3,11 +3,11 @@
 // all TCP connections, and the bytes those headers cost (the `ProxyV2HeaderBytes` counter, by TCP endpoint or
 // origin). Bars and buckets open the TCP Sessions tab with the PROXY v2 connections.
 
-import { useState } from 'react';
+
 import { useTranslation } from 'react-i18next';
 import { useAnalyticsFormat } from '../../../hooks/useAnalyticsFormat';
 import { TCP_PROTOCOLS } from '../../../utils/analytics';
-import { frameState, useAnalytics } from '../AnalyticsContext';
+import { frameState, useAnalytics, usePanelSetting } from '../AnalyticsContext';
 import { ChartToggle, TimeSeriesFrame, groupSeries, sentence, seriesTimes, useGroupLabel, useWindowText } from './chartPanelKit';
 import { CounterChart } from './counterPanelKit';
 import { noRecords } from './connectionKit';
@@ -29,7 +29,7 @@ export function ProxyV2ConnectionsPanel() {
   const { catalog, window: timeWindow } = useAnalytics();
   const labelOf = useGroupLabel();
   const windowText = useWindowText();
-  const [dimension, setDimension] = useState('tcpEndpoint');
+  const [dimension, setDimension] = usePanelSetting('proxyV2.by', PROXY_DIMENSIONS, 'tcpEndpoint');
   const proxied = useSeries({ metric: 'requests', groupBy: dimension, top: 8 }, { protocols: [PROXY_V2] });
   const allTcp = useSeries({ metric: 'requests' }, { protocols: TCP_PROTOCOLS, enabled: !proxied.notApplicable });
   const data = proxied.data;
@@ -39,7 +39,7 @@ export function ProxyV2ConnectionsPanel() {
   const tcpTotal = allTcp.data?.totals?.count ?? 0;
   const title = t('analyticsOps.proxy.title');
   const summary = sentence(title, windowText, [
-    t('analyticsOps.proxy.summary', { count: f.count(total) }),
+    t('analyticsOps.proxy.summary', { total: f.count(total), count: total }),
     ...(tcpTotal ? [t('analyticsOps.proxy.share', { value: f.share(total / tcpTotal) })] : []),
   ]);
   return (

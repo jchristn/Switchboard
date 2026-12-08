@@ -29,12 +29,18 @@ export function plotBox(height, width = WIDTH) {
   };
 }
 
-/** A "nice" axis ceiling with four or five ticks (1, 2, 2.5, or 5 times a power of ten). */
-export function niceTicks(maximum, count = 4) {
+/**
+ * A "nice" axis ceiling with four or five ticks (1, 2, 2.5, or 5 times a power of ten). With `integer` (a count
+ * series) the step is a whole number of at least 1, so a chart that peaks at 1 reads 0 and 1 instead of repeating
+ * rounded labels (0, 0, 1, 1, 1).
+ */
+export function niceTicks(maximum, count = 4, { integer = false } = {}) {
   const max = Number.isFinite(maximum) && maximum > 0 ? maximum : 1;
   const raw = max / count;
   const power = 10 ** Math.floor(Math.log10(raw));
-  const step = [1, 2, 2.5, 5, 10].map((factor) => factor * power).find((candidate) => candidate >= raw) ?? raw;
+  const fits = (candidate) => candidate >= raw && (!integer || (candidate >= 1 && Number.isInteger(Number(candidate.toPrecision(12)))));
+  const fallback = integer ? Math.max(1, Math.ceil(raw)) : raw;
+  const step = Number(([1, 2, 2.5, 5, 10].map((factor) => factor * power).find(fits) ?? fallback).toPrecision(12));
   const ceiling = Math.ceil(max / step - 1e-9) * step;
   const ticks = [];
   for (let value = 0; value <= ceiling + step / 2; value += step) ticks.push(Number(value.toPrecision(12)));
@@ -89,6 +95,11 @@ export function runs(count, present) {
     }
   }
   return out;
+}
+
+/** Whether every reading is a whole number (a count series), which asks for integer axis ticks. */
+export function allIntegers(values) {
+  return values.every((value) => !isReading(value) || Number.isInteger(value));
 }
 
 /** Whether a value is a reading (not a gap). */

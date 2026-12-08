@@ -3,11 +3,11 @@
 // bytes out response bodies (TCP: origin to client), so TCP relay bytes and WebSocket tunnel bytes are in the
 // same bands as HTTP bodies. Modeled on PepperX `views/analytics/ThroughputPanel.jsx`.
 
-import { useState } from 'react';
+
 import { useTranslation } from 'react-i18next';
 import { useAnalyticsFormat } from '../../../hooks/useAnalyticsFormat';
 import { analyticsQuery } from '../../../utils/analytics';
-import { frameState, useAnalytics } from '../AnalyticsContext';
+import { frameState, useAnalytics, usePanelSetting } from '../AnalyticsContext';
 import {
   ChartToggle,
   TimeSeriesFrame,
@@ -52,7 +52,7 @@ function ThroughputChart({ direction, split, actions }) {
   const summary = sentence(title, windowText, [
     t('analytics.http.throughput.totalSummary', { value: f.bytes(total) }),
     t('analytics.http.throughput.peakSummary', { value: f.bytesRate(peak) }),
-    t('analytics.http.summary.groups', { groups: data?.groupCount ?? series.length }),
+    t('analytics.http.summary.groups', { groups: data?.groupCount ?? series.length, count: data?.groupCount ?? series.length }),
   ]);
   return (
     <TimeSeriesFrame
@@ -76,7 +76,7 @@ function ThroughputChart({ direction, split, actions }) {
 /** AN-09 Throughput by listener and protocol. */
 export function Throughput() {
   const { t } = useTranslation();
-  const [split, setSplit] = useState('listener');
+  const [split, setSplit] = usePanelSetting('throughput.split', THROUGHPUT_SPLITS, 'listener');
   const toggle = (
     <ChartToggle
       label={t('analytics.http.throughput.stackBy')}

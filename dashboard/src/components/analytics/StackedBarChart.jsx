@@ -5,12 +5,13 @@
 
 import { useTranslation } from 'react-i18next';
 import { useFormatters } from '../../hooks/useFormatters';
-import { ChartCanvas, isReading, niceTicks } from './chartKit';
+import { ChartCanvas, allIntegers, isReading, niceTicks } from './chartKit';
 
 /**
  * @param {number[]} times Bucket start times in milliseconds.
  * @param {{key:string,label:string,color:string,values:(number|null)[]}[]} series Bottom first.
  * @param {number} [openIndex] The bucket still filling, drawn lighter.
+ * @param {boolean} [integer] Whole-number axis ticks; by default when every reading is a whole number (counts).
  */
 export default function StackedBarChart({
   times,
@@ -21,6 +22,7 @@ export default function StackedBarChart({
   ariaLabel,
   height = 320,
   openIndex = -1,
+  integer = null,
 }) {
   const { t } = useTranslation();
   const fmt = useFormatters();
@@ -29,7 +31,7 @@ export default function StackedBarChart({
   const totals = times.map((_, index) =>
     series.reduce((sum, item) => sum + (isReading(item.values[index]) ? item.values[index] : 0), 0)
   );
-  const { ceiling, ticks } = niceTicks(Math.max(0, ...totals));
+  const { ceiling, ticks } = niceTicks(Math.max(0, ...totals), 4, { integer: integer ?? allIntegers(series.flatMap((item) => item.values)) });
 
   const describe = (index) => ({
     title: `${fmt.dateTime(times[index])}${index === openIndex ? ` (${t('analytics.chart.open')})` : ''}`,

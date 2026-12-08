@@ -4,13 +4,13 @@
 // average, and the same percentiles over the window from the latency series. The toolbar's percentile is drawn
 // heavier and leads the summary.
 
-import { useCallback, useState } from 'react';
+import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Segmented } from '../../ui';
 import ChartFrame from '../ChartFrame';
 import HistogramChart from '../HistogramChart';
 import MultiLineChart from '../MultiLineChart';
-import { frameState, useAnalytics, useAnalyticsData } from '../AnalyticsContext';
+import { frameState, useAnalytics, useAnalyticsData, usePanelSetting } from '../AnalyticsContext';
 import { useAnalyticsFormat } from '../../../hooks/useAnalyticsFormat';
 import { useFormatters } from '../../../hooks/useFormatters';
 import { PERCENTILES, TCP_PROTOCOLS, analyticsQuery, scopedProtocols, styleForSeries } from '../../../utils/analytics';
@@ -39,7 +39,7 @@ export function DurationPanel({ id, allowed, prefix, exportName }) {
   const f = useAnalyticsFormat();
   const fmt = useFormatters();
   const { catalog, params, window } = useAnalytics();
-  const [mode, setMode] = useState('histogram');
+  const [mode, setMode] = usePanelSetting(`${id}.mode`, ['histogram', 'time'], 'histogram');
   const protocols = scopedProtocols(params, allowed);
   const pct = params.pct;
   const pctLabel = t(`analytics.percentiles.${pct}`);
@@ -79,7 +79,8 @@ export function DurationPanel({ id, allowed, prefix, exportName }) {
     ? t(`${prefix}.summary`, {
         pct: pctLabel,
         value: f.latency(summaryData[pct]),
-        count: f.count(summaryData.count),
+        total: f.count(summaryData.count),
+        count: summaryData.count,
         all: lines.map((line) => `${line.label} ${f.latency(line.value)}`).join(', '),
       })
     : '';

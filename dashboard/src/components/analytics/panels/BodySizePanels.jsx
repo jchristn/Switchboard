@@ -7,13 +7,13 @@
 // `LargeRequestBodies` and `LargeResponseBodies` (bodies of at least `Analytics.LargeBodyThresholdBytes`, which
 // v6.0.1 streams instead of buffering), per bucket and per endpoint.
 
-import { useState } from 'react';
+
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { DataTable } from '../../ui';
 import ChartFrame from '../ChartFrame';
 import HistogramChart from '../HistogramChart';
-import { frameState, useAnalytics, useAnalyticsData } from '../AnalyticsContext';
+import { frameState, useAnalytics, useAnalyticsData, usePanelSetting } from '../AnalyticsContext';
 import { useAnalyticsFormat } from '../../../hooks/useAnalyticsFormat';
 import { HTTP_PROTOCOLS, NONE_GROUP, OTHER_GROUP, analyticsQuery, scopedProtocols } from '../../../utils/analytics';
 import { ChartToggle, sentence, useGroupLabel, useWindowText } from './chartPanelKit';
@@ -73,7 +73,7 @@ export function BodySizePanel() {
   const f = useAnalyticsFormat();
   const { params, catalog, historyLinkFor } = useAnalytics();
   const windowText = useWindowText();
-  const [direction, setDirection] = useState('responseBytes');
+  const [direction, setDirection] = usePanelSetting('bodySizes.direction', ['requestBytes', 'responseBytes'], 'responseBytes');
   const query = sizeHistogramQuery(params, direction);
   const histogram = useAnalyticsData((client) => client.getAnalyticsHistogram(query), ['histogram', query], { enabled: Boolean(query) });
   const sums = useBreakdown({ groupBy: 'endpoint', orderBy: 'count', top: 50 }, { protocols: BODY_PROTOCOLS });

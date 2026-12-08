@@ -12,6 +12,7 @@ import { useAuth } from '../../../context/AuthContext';
 import { useAnalyticsFormat } from '../../../hooks/useAnalyticsFormat';
 import { useFormatters } from '../../../hooks/useFormatters';
 import ChartFrame from '../ChartFrame';
+import { usePanelSetting } from '../AnalyticsContext';
 import { ChartToggle, SegmentBars } from './chartPanelKit';
 
 /** The groupings the panel offers. */
@@ -83,7 +84,7 @@ export default function ManagementUsagePanel({ start, end, reloadKey = 0, onPick
   const { t } = useTranslation();
   const fmt = useFormatters();
   const f = useAnalyticsFormat();
-  const [groupBy, setGroupBy] = useState('routeGroup');
+  const [groupBy, setGroupBy] = usePanelSetting('managementUsage.by', USAGE_GROUPS, 'routeGroup');
   const { data, logins, loading, error, reload } = useManagementUsage(groupBy, start, end, reloadKey);
 
   const rows = Array.isArray(data?.rows) ? data.rows : [];
@@ -109,7 +110,7 @@ export default function ManagementUsagePanel({ start, end, reloadKey = 0, onPick
 
   const title = t('analyticsOps.mgmt.title');
   const parts = [
-    t('analyticsOps.mgmt.summaryTotal', { count: fmt.number(total), failed: fmt.number(data?.failedRequests ?? 0) }),
+    t('analyticsOps.mgmt.summaryTotal', { total: fmt.number(total), count: total, failed: fmt.number(data?.failedRequests ?? 0) }),
     ...rows.slice(0, 3).map((row) => `${usageLabel(t, groupBy, row.key)} ${fmt.number(row.total)}`),
     ...(logins ? [t('analyticsOps.mgmt.summaryLogins', { logins: fmt.number(logins.success), failed: fmt.number(logins.failure) })] : []),
   ];

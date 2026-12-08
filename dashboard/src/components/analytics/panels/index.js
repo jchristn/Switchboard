@@ -19,6 +19,7 @@ import RejectionPanels from './RejectionPanels';
 import OverheadPanel from './OverheadPanel';
 import SlowRequestsPanel from './SlowRequestsPanel';
 import OriginsPanels from './OriginsPanels';
+import OriginPressurePanel from './OriginPressurePanel';
 import HotspotsPanels from './HotspotsPanels';
 import TopValuesPanels from './TopValuesPanels';
 import BodySizePanels from './BodySizePanels';
@@ -51,6 +52,6 @@ export const VIEW_PANELS = {
   security: combine(SecurityPanels, ClientTlsPanels),
   resilience: ResiliencePanels,
   policies: combine(PoliciesPanels, CompressionPanels),
-  origins: combine(OriginsPanels, DnsChangesPanel),
+  origins: combine(OriginsPanels, OriginPressurePanel, DnsChangesPanel),
   hotspots: combine(HotspotsPanels, TopValuesPanels),
 };

@@ -43,7 +43,7 @@ export default function KpiRow({ view }) {
     pct: params.pct,
     peak: (data) =>
       data?.totals?.peakRequestsPerSecond ? t('analytics.kpiNotes.peak', { value: f.rate(data.totals.peakRequestsPerSecond) }) : null,
-    errors: (totals) => (totals ? t('analytics.kpiNotes.errors', { value: f.count((totals.clientErrorCount ?? 0) + (totals.serverErrorCount ?? 0)) }) : null),
+    errors: (totals) => (totals ? t('analytics.kpiNotes.errors', { value: f.count((totals.clientErrorCount ?? 0) + (totals.serverErrorCount ?? 0)), count: (totals.clientErrorCount ?? 0) + (totals.serverErrorCount ?? 0) }) : null),
     bandwidth: (data, field) => {
       const total = data?.totals?.[field];
       const seconds = windowSeconds(data);

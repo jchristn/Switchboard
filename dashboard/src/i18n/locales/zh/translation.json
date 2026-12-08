@@ -720,6 +720,8 @@
     "fieldTelemetryEnableTip": "OpenTelemetry 导出的总开关。关闭时，没有指标、跟踪或日志会离开该进程。默认关闭。需要重启。",
     "fieldTelemetryServiceName": "服务名称",
     "fieldTelemetryServiceNameTip": "作为 service.name 资源属性上报的值，用于在 Grafana 中标识此实例。需要重启。",
+    "fieldTelemetryGrafanaUrl": "Grafana 地址",
+    "fieldTelemetryGrafanaUrlTip": "显示这些指标的 Grafana 基础地址。可观测性页面会链接到这里,每个 Analytics 图表都会获得指向其面板的“在 Grafana 中打开”链接。留空则隐藏图表链接。立即生效。",
     "fieldTelemetryMetricsEnable": "导出指标",
     "fieldTelemetryMetricsEnableTip": "通过 OTLP 收集并导出请求、源服务器和健康指标。需要重启。",
     "fieldTelemetryExportInterval": "指标导出间隔（毫秒）",
@@ -2063,7 +2065,7 @@
       "title": "源站健康时间线",
       "help": "每个源站在时间窗口内的状态。每个时间段显示其中采样到的最严重状态；空白表示没有采样。",
       "empty": "此时间窗口内没有采样到源站状态。仪表采样器会在每个采样间隔记录源站状态。",
-      "summary": "{{count}} 个源站；最新采样时不健康的：{{attention}}",
+      "summary_other": "{{count}} 个源站；最新采样时不健康的：{{attention}}",
       "allHealthy": "无",
       "failureMark": "健康检查失败",
       "failureMarkTip": "色带下方的标记：该时间段内至少有一次健康检查失败。",
@@ -2074,7 +2076,7 @@
       "titleTcp": "按源站的 TCP 负载",
       "helpHttp": "每个源站处理的请求占比，以及错误率和状态。在工具栏中选择一个端点，可查看其内部的分配。",
       "helpTcp": "每个源站接收的连接占比、当前打开的连接、字节和状态。在工具栏中选择一个 TCP 端点，可查看其内部的分配。",
-      "summary": "{{count}} 个源站；最繁忙的 {{origin}} 承担了 {{share}}",
+      "summary_other": "{{count}} 个源站；最繁忙的 {{origin}} 承担了 {{share}}",
       "skewed": "最繁忙的源站承担了平均份额的 {{value}} 倍。",
       "until": "直到 {{time}}"
     },
@@ -2097,13 +2099,15 @@
       "helpTcp": "按所排序的列（默认按连接）排列的 TCP 端点，其余归为（其他）。点击名称可将此视图缩小到该端点。",
       "total": "{{pct}} 总时间",
       "duration": "{{pct}} 时长",
-      "summary": "{{count}} 个端点；最繁忙的 {{endpoint}} 承担了 {{share}}"
+      "summary_other": "{{count}} 个端点；最繁忙的 {{endpoint}} 承担了 {{share}}"
     },
     "entity": {
       "tab": "分析",
       "tabEndpointTip": "此端点的请求、错误、延迟、状态码和源站分配。",
       "tabOriginTip": "请求、错误、延迟、健康状态变化、剔除以及此源站服务的端点。",
       "tabTcpEndpointTip": "此 TCP 端点的连接、结果、时长、连接时间和源站分配。",
+      "tabListenerTip": "此 HTTP 监听器的请求、错误、延迟、协议、状态码、端点和连接。",
+      "tabTcpListenerTip": "此 TCP 监听器的连接、结果、持续时间、关闭原因、拨号时间、源站分布和打开的连接。",
       "details": "详情",
       "detailsTip": "此资源的配置。",
       "openPage": "在分析中打开",
@@ -2158,6 +2162,32 @@
       "notBound": "未绑定",
       "spark": "最近一小时每分钟的请求或连接，共 {{count}}",
       "failed": "无法加载监听器磁贴。"
+    },
+    "pressure": {
+      "title": "源站连接压力",
+      "help": "每个 HTTP 源站正在处理的请求(活动)和等待其 MaxParallelRequests 槽位的请求(等待中),取每个区间的最高采样。活动加等待超过 RateLimitRequestsThreshold 后,新请求会收到 429。",
+      "measure": "度量",
+      "active": "活动",
+      "activeTip": "已发送到源站但尚未得到响应的请求(OriginActiveRequests),上限为 MaxParallelRequests。",
+      "pending": "等待中",
+      "pendingTip": "已分配给源站、正在等待空闲 MaxParallelRequests 槽位的请求(OriginPendingRequests)。",
+      "total": "活动与等待中",
+      "totalTip": "活动加等待中,各取区间最高采样(上限值),与 RateLimitRequestsThreshold 对比,超过后新请求会收到 429。",
+      "maxParallel": "最大并行 {{value}}",
+      "threshold": "超过 {{value}} 返回 429",
+      "maxParallelColumn": "最大并行",
+      "maxParallelTip": "源站的 MaxParallelRequests:每个实例同时发送给它的最多请求数。",
+      "thresholdColumn": "429 阈值",
+      "thresholdTip": "源站的 RateLimitRequestsThreshold:某实例上活动加等待中的请求超过此数时,新请求会收到 429。",
+      "peakActive": "活动峰值",
+      "peakPending": "等待中峰值",
+      "utilization": "占阈值",
+      "utilizationTip": "窗口内活动加等待中的最高值占 429 阈值的比例。接近 100% 时源站开始拒绝请求。",
+      "summary": "最高:{{origin}},峰值时活动 {{active}}、等待中 {{pending}}(占其 429 阈值的 {{share}})",
+      "summaryNoLimit": "最高:{{origin}},峰值时活动 {{active}}、等待中 {{pending}}",
+      "perInstance": "上限按实例分别计算,这里会把各实例相加。在工具栏中选择一个实例即可与其上限比较。",
+      "empty": "此时间窗口内没有采样到源站请求指标。",
+      "aria": "源站连接压力随时间变化:{{measure}}"
     }
   },
   "policies": {
@@ -3710,16 +3740,16 @@
       "perSecond": "{{value}}/秒",
       "ms": "{{value}} 毫秒",
       "seconds": "{{value}} 秒",
-      "days": "{{value}} 天"
+      "days_other": "{{value}} 天"
     },
     "kpiNotes": {
       "live": "当前实时",
       "peak": "峰值 {{value}}",
-      "errors": "{{value}} 个错误",
+      "errors_other": "{{value}} 个错误",
       "average": "平均值",
       "averageRate": "平均 {{value}}",
       "share": "占总数的 {{value}}",
-      "hits": "{{value}} 次命中",
+      "hits_other": "{{value}} 次命中",
       "errorRate": "错误率 {{value}}",
       "overflow": "{{value}} 已合并到 (other)",
       "latest": "最新读数",
@@ -4021,6 +4051,8 @@
       "tableTip": "以表格形式显示或隐藏此图表背后的数值。",
       "openHistory": "在历史中打开",
       "openHistoryTip": "在历史选项卡中打开匹配的记录，使用相同的窗口和筛选条件。",
+      "openGrafana": "在 Grafana 中打开",
+      "openGrafanaTip": "以此时间窗口和筛选条件打开对应的 Grafana 面板(基于 Prometheus 指标,新标签页)。",
       "loadingTip": "正在加载图表数据。",
       "helpSelect": "按 Enter 或点击某个时间桶，即可在历史中打开其记录。",
       "helpWindow": "在时间桶上拖动，或在第一个和最后一个时间桶上按空格键，即可缩放到自定义窗口。",
@@ -4073,11 +4105,13 @@
       "summary": {
         "total": "共 {{value}}",
         "busiest": "最繁忙的时间桶为 {{time}}，共 {{value}}",
-        "groups": "{{groups}} 个组",
+        "groups_other": "{{groups}} 个组",
         "share": "{{name}} {{value}}",
-        "errors": "{{client}} 个客户端错误，{{server}} 个服务器错误",
+        "errors": "{{client}}，{{server}}",
+        "serverErrors_other": "{{value}} 个服务器错误",
+        "clientErrors_other": "{{value}} 个客户端错误",
         "errorRate": "错误率 {{value}}",
-        "samples": "{{value}} 个样本"
+        "samples_other": "{{value}} 个样本"
       },
       "byListener": {
         "title": "按监听器统计请求",
@@ -4144,7 +4178,7 @@
         "partSwitchboard": "在 Switchboard 中",
         "allPercentiles": "所有百分位数",
         "splitTip": "显示所有百分位数，或按 {{pct}}（工具栏的百分位数）每组显示一条线。",
-        "splitSummary": "{{groups}} 个组中 {{pct}} {{value}}",
+        "splitSummary_other": "{{groups}} 个组中 {{pct}} {{value}}",
         "showMax": "最大值",
         "showMaxTip": "添加每个时间桶中最慢的请求。",
         "jumpTtfb": "首字节时间",
@@ -4166,7 +4200,7 @@
           "originConnect": "TCP 连接",
           "originTls": "源服务器 TLS 握手"
         },
-        "kindSummary": "{{name}} {{value}}，共 {{samples}} 次建立",
+        "kindSummary_other": "{{name}} {{value}}，共 {{samples}} 次建立",
         "none": "在此时间范围内，这些筛选条件下没有测量到新连接。",
         "notMeasured": "HTTP/3 源服务器连接不在 {{kinds}} 中：QUIC 打开这些连接时没有可供 Switchboard 计时的回调。连接池等待包含它们。",
         "reuseTitle": "新建与复用的源服务器连接",
@@ -4385,7 +4419,7 @@
       "certificates": {
         "title": "证书到期",
         "help": "Switchboard 提供的每个证书距到期的天数：监听器证书、管理监听器的证书和 ACME 证书。少于 {{warning}} 天为警告，少于 {{danger}} 天为紧急。",
-        "summary": "{{count}} 个证书；{{name}} 最先到期，还剩 {{days}}。",
+        "summary_other": "{{total}} 个证书；{{name}} 最先到期，还剩 {{days}}。",
         "empty": "未配置证书。",
         "barTip": "{{name}}：还剩 {{days}}",
         "sourceAcme": "ACME",
@@ -4433,13 +4467,13 @@
       "tcp": {
         "title": "TCP 会话时长",
         "help": "TCP 和 PROXY v2 会话从接受到关闭保持打开的时长。",
-        "summary": "{{count}} 个会话的 {{pct}} 为 {{value}}（{{all}}）。",
+        "summary_other": "{{total}} 个会话的 {{pct}} 为 {{value}}（{{all}}）。",
         "notApplicable": "协议筛选条件中没有 TCP 协议。"
       },
       "ws": {
         "title": "WebSocket 隧道时长",
         "help": "WebSocket 隧道从升级到关闭保持打开的时长。",
-        "summary": "{{count}} 个隧道的 {{pct}} 为 {{value}}（{{all}}）。",
+        "summary_other": "{{total}} 个隧道的 {{pct}} 为 {{value}}（{{all}}）。",
         "notApplicable": "协议筛选条件不包括 WebSocket。"
       }
     },
@@ -4457,7 +4491,7 @@
       "bytesIn": "客户端到源服务器",
       "bytesOut": "源服务器到客户端",
       "summary": "打开了 {{opened}} 个隧道；同时打开最多 {{peak}} 个。",
-      "bytesSummary": "{{count}} 个隧道中入站 {{in}}，出站 {{out}}。",
+      "bytesSummary_other": "{{total}} 个隧道中入站 {{in}}，出站 {{out}}。",
       "sampledNote": "打开的隧道与其他指标一起采样。",
       "notApplicable": "协议筛选条件不包括 WebSocket。"
     },
@@ -4511,7 +4545,7 @@
         "modeOutcomeTip": "堆叠柱状图:每个时间段内结束的连接,按结果分组。",
         "modeReason": "关闭原因(100%)",
         "modeReasonTip": "堆叠面积图:每种关闭原因占该时间段内结束连接的比例。",
-        "summary": "共 {{total}} 个连接结束:{{parts}}。",
+        "summary_other": "共 {{total}} 个连接结束:{{parts}}。",
         "linksLabel": "在 TCP 会话中打开:",
         "linkLabel": "{{name}}({{count}})",
         "linkTip": "使用相同的筛选器,打开窗口内以这种方式结束的 TCP 会话。"
@@ -4532,7 +4566,7 @@
         "modePercentilesTip": "P50、P95、P99、P99.9 以及随时间变化的平均值;工具栏所选的百分位数用较粗的线绘制。",
         "modeOrigin": "按源服务器的 {{pct}}",
         "modeOriginTip": "工具栏所选的百分位数({{pct}})按源服务器随时间的变化。",
-        "summary": "{{count}} 个连接的 {{pct}} 为 {{value}}。"
+        "summary_other": "{{connections}} 个连接的 {{pct}} 为 {{value}}。"
       },
       "concurrency": {
         "title": "并发连接",
@@ -4563,7 +4597,7 @@
         "summary": "监听器:{{listeners}}。当前打开:{{open}}({{time}})。各监听器最近一小时峰值之和:{{peak}}。",
         "empty": "没有符合筛选条件的监听器。",
         "otherInstanceFilter": "实时计数来自响应请求的实例({{id}}),而实例筛选器将其排除在外。",
-        "otherInstances": "仅此实例。其他上报的实例:{{instances}},最近一次采样时共有 {{open}} 个连接打开。",
+        "otherInstances_other": "仅此实例。其他上报的实例:{{instances}},最近一次采样时共有 {{open}} 个连接打开。",
         "barTip": "{{id}}:当前打开 {{open}} 个,最近一小时峰值 {{peak}},上限 {{limit}}。",
         "openTip": "打开监听器 {{id}} 在该窗口内的历史记录。",
         "unbound": "未绑定",
@@ -4647,7 +4681,7 @@
         "hitRate": "命中率 {{value}}",
         "sessionsTitle": "已学习的会话",
         "sessionsHelp": "每个实例按源服务器绑定的已学习会话（例如 MCP 会话 ID）。每个实例统计其学习或使用的会话；使用共享存储时，请将各实例相加。",
-        "sessionsSummary": "窗口结束时有 {{value}} 个会话",
+        "sessionsSummary_other": "窗口结束时有 {{value}} 个会话",
         "sessionsNone": "此窗口内，这些筛选条件下没有已学习的会话。"
       }
     },
@@ -5032,7 +5066,7 @@
       "groupTip": "向源服务器发送了包含客户端地址的 PROXY protocol v2 头的 TCP 连接，以及这些头的开销。",
       "title": "使用 PROXY v2 发送的连接",
       "help": "向源服务器发送了 PROXY v2 头的 TCP 连接，按 TCP 端点或源服务器统计。点击时间段可在 TCP 会话 中打开这些连接。",
-      "summary": "{{count}} 个连接",
+      "summary_other": "{{total}} 个连接",
       "share": "占 TCP 连接的 {{value}}",
       "none": "此窗口内没有连接发送 PROXY v2 头。",
       "notApplicable": "PROXY v2 适用于 TCP 连接；协议筛选器已将其排除。",
@@ -5085,7 +5119,7 @@
       "none": "此范围内没有管理 API 调用。",
       "logins": "登录：{{logins}}，登录失败：{{failed}}",
       "loginsTip": "此范围内的登录和登录失败次数，来自 analytics。",
-      "summaryTotal": "{{count}} 次调用，{{failed}} 次失败",
+      "summaryTotal_other": "{{total}} 次调用，{{failed}} 次失败",
       "summaryLogins": "{{logins}} 次登录，{{failed}} 次失败",
       "pickTip": "在下方表格中显示这些调用",
       "pickUserTip": "在下方表格中显示 {{name}} 的调用",

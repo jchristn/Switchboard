@@ -451,6 +451,28 @@ PolicyTestKit.Case(s, "PeakConcurrent", "A series keeps the highest concurrency 
                     };
                     Check.Equal("node-b", AnalyticsReader.SharedSampler(instances, _Base), "node-a is not alive");
                     Check.True(AnalyticsReader.SharedSampler(instances, _Base.AddHours(1)) == null, "none alive");
+                }),
+
+                PolicyTestKit.Case(s, "OriginStateBeforeFirstCheck", "An origin with no completed health check has no state reading (a gap); after a check, or when draining, it has one", () =>
+                {
+                    OriginServer unchecked1 = new OriginServer { Identifier = "fresh", Name = "fresh", Hostname = "127.0.0.1", Port = 9 };
+                    OriginServer checkedDown = new OriginServer { Identifier = "down", Name = "down", Hostname = "127.0.0.1", Port = 9 };
+                    OriginServer draining = new OriginServer { Identifier = "drain", Name = "drain", Hostname = "127.0.0.1", Port = 9 };
+                    checkedDown.FirstCheckUtc = _Base;
+                    draining.ApplyDrain(true, _Base);
+                    SwitchboardSettings settings = new SwitchboardSettings();
+                    settings.Origins = new List<OriginServer> { unchecked1, checkedDown, draining };
+                    AnalyticsGaugeCollector collector = new AnalyticsGaugeCollector(new AnalyticsRecorder(new AnalyticsSettings()), settings, _Base, () => _Base);
+                    List<AnalyticsGaugeReading> readings = collector.Collect();
+                    string[] states = new string[] { AnalyticsGaugeNames.OriginHealthy, AnalyticsGaugeNames.OriginUnhealthy, AnalyticsGaugeNames.OriginEjected, AnalyticsGaugeNames.OriginDraining };
+                    Check.Equal(0, readings.Count(r => r.Origin == "fresh" && states.Contains(r.Gauge)), "unknown before the first check");
+                    Check.True(readings.Any(r => r.Origin == "fresh" && r.Gauge == AnalyticsGaugeNames.OriginActiveRequests), "load gauges still read");
+                    Check.Equal(1.0, readings.Single(r => r.Origin == "down" && r.Gauge == AnalyticsGaugeNames.OriginUnhealthy).Value, "checked and failing is unhealthy");
+                    Check.Equal(1.0, readings.Single(r => r.Origin == "drain" && r.Gauge == AnalyticsGaugeNames.OriginDraining).Value, "draining is known without a check");
+                    unchecked1.FirstCheckUtc = _Base;
+                    unchecked1.Healthy = true;
+                    readings = collector.Collect();
+                    Check.Equal(1.0, readings.Single(r => r.Origin == "fresh" && r.Gauge == AnalyticsGaugeNames.OriginHealthy).Value, "healthy once checked");
                 })
             };
             return new TestSuiteDescriptor(s, "v7 analytics gauges and slow requests (unit)", cases);

@@ -247,6 +247,7 @@ const SECTIONS = [
     fields: [
       { path: 'telemetry.enable', labelKey: 'settings.fieldTelemetryEnable', tipKey: 'settings.fieldTelemetryEnableTip', type: 'toggle' },
       { path: 'telemetry.serviceName', labelKey: 'settings.fieldTelemetryServiceName', tipKey: 'settings.fieldTelemetryServiceNameTip', type: 'text', placeholder: 'switchboard' },
+      { path: 'telemetry.grafanaUrl', labelKey: 'settings.fieldTelemetryGrafanaUrl', tipKey: 'settings.fieldTelemetryGrafanaUrlTip', type: 'text', placeholder: 'http://localhost:3001' },
       { path: 'telemetry.metrics.enable', labelKey: 'settings.fieldTelemetryMetricsEnable', tipKey: 'settings.fieldTelemetryMetricsEnableTip', type: 'toggle' },
       { path: 'telemetry.metrics.exportIntervalMs', labelKey: 'settings.fieldTelemetryExportInterval', tipKey: 'settings.fieldTelemetryExportIntervalTip', type: 'number', min: 1000, max: 300000 },
       { path: 'telemetry.traces.enable', labelKey: 'settings.fieldTelemetryTracesEnable', tipKey: 'settings.fieldTelemetryTracesEnableTip', type: 'toggle' },

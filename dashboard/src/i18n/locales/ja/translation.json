@@ -720,6 +720,8 @@
     "fieldTelemetryEnableTip": "OpenTelemetry エクスポートのマスタースイッチです。オフの場合、メトリクス、トレース、ログはプロセス外に出力されません。既定値はオフです。再起動が必要です。",
     "fieldTelemetryServiceName": "サービス名",
     "fieldTelemetryServiceNameTip": "リソース属性 service.name として報告される値で、Grafana でこのインスタンスを識別するために使用されます。再起動が必要です。",
+    "fieldTelemetryGrafanaUrl": "Grafana の URL",
+    "fieldTelemetryGrafanaUrlTip": "これらのメトリクスを表示する Grafana のベース URL。オブザーバビリティページからリンクされ、Analytics の各チャートにそのパネルへの「Grafana で開く」リンクが付きます。空にするとチャートのリンクは表示されません。すぐに適用されます。",
     "fieldTelemetryMetricsEnable": "メトリクスをエクスポート",
     "fieldTelemetryMetricsEnableTip": "リクエスト、オリジン、ヘルスのメトリクスを収集し、OTLP でエクスポートします。再起動が必要です。",
     "fieldTelemetryExportInterval": "メトリクスのエクスポート間隔 (ms)",
@@ -2063,7 +2065,7 @@
       "title": "オリジンのヘルスタイムライン",
       "help": "期間中の各オリジンの状態。区間にはその中でサンプルされた最も深刻な状態を表示し、空はサンプルなしを意味します。",
       "empty": "この期間にオリジンの状態はサンプルされていません。ゲージサンプラーはサンプル間隔ごとにオリジンの状態を記録します。",
-      "summary": "オリジン {{count}} 件。最新サンプルで正常でないもの: {{attention}}",
+      "summary_other": "オリジン {{count}} 件。最新サンプルで正常でないもの: {{attention}}",
       "allHealthy": "なし",
       "failureMark": "ヘルスチェック失敗",
       "failureMarkTip": "帯の下の印: その区間で少なくとも 1 回ヘルスチェックが失敗しました。",
@@ -2074,7 +2076,7 @@
       "titleTcp": "オリジン別 TCP 負荷",
       "helpHttp": "各オリジンが処理したリクエストの割合と、エラー率および状態。ツールバーでエンドポイントを選ぶと、その中の配分が表示されます。",
       "helpTcp": "各オリジンが受けた接続の割合、現在開いている接続、バイト、状態。ツールバーで TCP エンドポイントを選ぶと、その中の配分が表示されます。",
-      "summary": "オリジン {{count}} 件。最も多い {{origin}} が {{share}} を処理",
+      "summary_other": "オリジン {{count}} 件。最も多い {{origin}} が {{share}} を処理",
       "skewed": "最も多いオリジンは均等な割合の {{value}} 倍を担っています。",
       "until": "{{time}} まで"
     },
@@ -2097,13 +2099,15 @@
       "helpTcp": "並べ替えた列 (既定は接続) の順の TCP エンドポイント。残りは (その他) です。名前をクリックするとこのビューをそれに絞り込みます。",
       "total": "{{pct}} 合計時間",
       "duration": "{{pct}} 継続時間",
-      "summary": "エンドポイント {{count}} 件。最も多い {{endpoint}} が {{share}} を処理"
+      "summary_other": "エンドポイント {{count}} 件。最も多い {{endpoint}} が {{share}} を処理"
     },
     "entity": {
       "tab": "分析",
       "tabEndpointTip": "このエンドポイントのリクエスト、エラー、レイテンシ、ステータスコード、オリジン別の配分。",
       "tabOriginTip": "リクエスト、エラー、レイテンシ、ヘルスの推移、排除、このオリジンが処理するエンドポイント。",
       "tabTcpEndpointTip": "この TCP エンドポイントの接続、結果、継続時間、接続時間、オリジン別の配分。",
+      "tabListenerTip": "この HTTP リスナーのリクエスト、エラー、レイテンシ、プロトコル、ステータスコード、エンドポイント、接続。",
+      "tabTcpListenerTip": "この TCP リスナーの接続、結果、継続時間、切断理由、接続確立時間、オリジン別の内訳、開いている接続。",
       "details": "詳細",
       "detailsTip": "このリソースの構成。",
       "openPage": "分析で開く",
@@ -2158,6 +2162,32 @@
       "notBound": "未バインド",
       "spark": "直近 1 時間の 1 分あたりのリクエストまたは接続、合計 {{count}}",
       "failed": "リスナーのタイルを読み込めませんでした。"
+    },
+    "pressure": {
+      "title": "オリジンの接続負荷",
+      "help": "各 HTTP オリジンが処理中のリクエスト (アクティブ) と、MaxParallelRequests の枠を待っているリクエスト (保留中)。各区間の最大サンプルの値です。アクティブと保留中の合計が RateLimitRequestsThreshold を超えると、新しいリクエストは 429 になります。",
+      "measure": "指標",
+      "active": "アクティブ",
+      "activeTip": "オリジンに送信され、まだ応答のないリクエスト (OriginActiveRequests)。MaxParallelRequests が上限です。",
+      "pending": "保留中",
+      "pendingTip": "オリジンに割り当てられ、MaxParallelRequests の空きを待っているリクエスト (OriginPendingRequests)。",
+      "total": "アクティブと保留中",
+      "totalTip": "アクティブと保留中の合計 (それぞれ区間内の最大サンプルなので上限値)。RateLimitRequestsThreshold を超えると新しいリクエストは 429 になります。",
+      "maxParallel": "最大並列 {{value}}",
+      "threshold": "{{value}} 超で 429",
+      "maxParallelColumn": "最大並列",
+      "maxParallelTip": "オリジンの MaxParallelRequests: 各インスタンスから同時に送られるリクエストの上限。",
+      "thresholdColumn": "429 のしきい値",
+      "thresholdTip": "オリジンの RateLimitRequestsThreshold: インスタンスでアクティブと保留中の合計がこれを超えると、新しいリクエストは 429 になります。",
+      "peakActive": "アクティブの最大",
+      "peakPending": "保留中の最大",
+      "utilization": "しきい値比",
+      "utilizationTip": "期間内のアクティブと保留中の合計の最大値を 429 のしきい値に対する割合で表したもの。100% に近づくとリクエストの拒否が始まります。",
+      "summary": "最も高い: {{origin}} (最大でアクティブ {{active}}、保留中 {{pending}}、429 のしきい値の {{share}})",
+      "summaryNoLimit": "最も高い: {{origin}} (最大でアクティブ {{active}}、保留中 {{pending}})",
+      "perInstance": "上限はインスタンスごとに適用され、ここではインスタンスの値が合算されます。上限と比べるにはツールバーでインスタンスを 1 つ選んでください。",
+      "empty": "この期間にオリジンのリクエストゲージのサンプルはありません。",
+      "aria": "オリジンの接続負荷の推移: {{measure}}"
     }
   },
   "policies": {
@@ -3710,16 +3740,16 @@
       "perSecond": "{{value}}/秒",
       "ms": "{{value}} ms",
       "seconds": "{{value}}秒",
-      "days": "{{value}}日"
+      "days_other": "{{value}}日"
     },
     "kpiNotes": {
       "live": "現在",
       "peak": "ピーク {{value}}",
-      "errors": "エラー {{value}} 件",
+      "errors_other": "エラー {{value}} 件",
       "average": "平均",
       "averageRate": "平均 {{value}}",
       "share": "全体の {{value}}",
-      "hits": "ヒット {{value}} 件",
+      "hits_other": "ヒット {{value}} 件",
       "errorRate": "エラー率 {{value}}",
       "overflow": "{{value}} 件は (other) にまとめられています",
       "latest": "最新の測定値",
@@ -4021,6 +4051,8 @@
       "tableTip": "このグラフの元になっている値を表として表示または非表示にします。",
       "openHistory": "履歴で開く",
       "openHistoryTip": "同じ期間とフィルターで、一致するレコードを履歴タブで開きます。",
+      "openGrafana": "Grafana で開く",
+      "openGrafanaTip": "Prometheus のメトリクスから作られた対応する Grafana パネルを、この期間とフィルターで開きます (新しいタブ)。",
       "loadingTip": "グラフのデータを読み込んでいます。",
       "helpSelect": "Enter キーを押すか区間をクリックすると、その区間のレコードを履歴で開きます。",
       "helpWindow": "区間をドラッグするか、最初と最後の区間でスペースキーを押すと、カスタム期間にズームします。",
@@ -4073,11 +4105,13 @@
       "summary": {
         "total": "合計 {{value}}",
         "busiest": "最も多い区間は {{time}} で {{value}}",
-        "groups": "{{groups}} グループ",
+        "groups_other": "{{groups}} グループ",
         "share": "{{name}} {{value}}",
-        "errors": "クライアントエラー {{client}} 件、サーバーエラー {{server}} 件",
+        "errors": "{{client}}、{{server}}",
+        "serverErrors_other": "サーバーエラー {{value}} 件",
+        "clientErrors_other": "クライアントエラー {{value}} 件",
         "errorRate": "エラー率 {{value}}",
-        "samples": "{{value}} サンプル"
+        "samples_other": "{{value}} サンプル"
       },
       "byListener": {
         "title": "リスナー別リクエスト",
@@ -4144,7 +4178,7 @@
         "partSwitchboard": "Switchboard内",
         "allPercentiles": "すべてのパーセンタイル",
         "splitTip": "すべてのパーセンタイルを表示するか、{{pct}}(ツールバーのパーセンタイル)でグループごとに1本の線を表示します。",
-        "splitSummary": "{{groups}} グループ全体で {{pct}} {{value}}",
+        "splitSummary_other": "{{groups}} グループ全体で {{pct}} {{value}}",
         "showMax": "最大",
         "showMaxTip": "各区間で最も遅いリクエストを追加します。",
         "jumpTtfb": "最初のバイトまでの時間",
@@ -4166,7 +4200,7 @@
           "originConnect": "TCP接続",
           "originTls": "オリジンTLSハンドシェイク"
         },
-        "kindSummary": "{{name}} {{value}} ({{samples}} 回の接続確立)",
+        "kindSummary_other": "{{name}} {{value}} ({{samples}} 回の接続確立)",
         "none": "この期間、これらのフィルターでは新しい接続は計測されませんでした。",
         "notMeasured": "HTTP/3のオリジン接続は{{kinds}}に含まれません: QUICはSwitchboardが計測できるコールバックなしで接続を開くためです。プール待機には含まれます。",
         "reuseTitle": "新規および再利用のオリジン接続",
@@ -4385,7 +4419,7 @@
       "certificates": {
         "title": "証明書の有効期限",
         "help": "Switchboard が提供する各証明書の有効期限までの日数: リスナーの証明書、管理リスナーの証明書、ACME 証明書。{{warning}} 日未満は警告、{{danger}} 日未満は緊急です。",
-        "summary": "証明書 {{count}} 件。最も早く期限切れになるのは {{name}} で、残り {{days}}。",
+        "summary_other": "証明書 {{total}} 件。最も早く期限切れになるのは {{name}} で、残り {{days}}。",
         "empty": "証明書が構成されていません。",
         "barTip": "{{name}}: 残り {{days}}",
         "sourceAcme": "ACME",
@@ -4433,13 +4467,13 @@
       "tcp": {
         "title": "TCP セッションの継続時間",
         "help": "TCP と PROXY v2 のセッションが受け付けから終了まで開いている時間。",
-        "summary": "{{count}} セッションの {{pct}} {{value}} ({{all}})。",
+        "summary_other": "{{total}} セッションの {{pct}} {{value}} ({{all}})。",
         "notApplicable": "プロトコルフィルターに TCP プロトコルが含まれていません。"
       },
       "ws": {
         "title": "WebSocket トンネルの継続時間",
         "help": "WebSocket トンネルがアップグレードから終了まで開いている時間。",
-        "summary": "{{count}} トンネルの {{pct}} {{value}} ({{all}})。",
+        "summary_other": "{{total}} トンネルの {{pct}} {{value}} ({{all}})。",
         "notApplicable": "プロトコルフィルターに WebSocket が含まれていません。"
       }
     },
@@ -4457,7 +4491,7 @@
       "bytesIn": "クライアントからオリジン",
       "bytesOut": "オリジンからクライアント",
       "summary": "{{opened}} 個のトンネルが開かれ、同時に開いていたのは最大 {{peak}} 個。",
-      "bytesSummary": "{{count}} トンネルで受信 {{in}}、送信 {{out}}。",
+      "bytesSummary_other": "{{total}} トンネルで受信 {{in}}、送信 {{out}}。",
       "sampledNote": "開いているトンネルは他のゲージと一緒にサンプリングされます。",
       "notApplicable": "プロトコルフィルターに WebSocket が含まれていません。"
     },
@@ -4511,7 +4545,7 @@
         "modeOutcomeTip": "積み上げ棒グラフ: バケットごとに終了した接続を結果グループ別に表示します。",
         "modeReason": "クローズ理由 (100%)",
         "modeReasonTip": "積み上げ面グラフ: 各クローズ理由をバケット内で終了した接続に占める割合で表示します。",
-        "summary": "{{total}} 件の接続が終了: {{parts}}。",
+        "summary_other": "{{total}} 件の接続が終了: {{parts}}。",
         "linksLabel": "TCP セッションで開く:",
         "linkLabel": "{{name}} ({{count}})",
         "linkTip": "同じフィルターで、期間内にこの形で終了した TCP セッションを開きます。"
@@ -4532,7 +4566,7 @@
         "modePercentilesTip": "P50、P95、P99、P99.9 と平均の時間推移です。ツールバーで選んだパーセンタイルは太線で描画されます。",
         "modeOrigin": "オリジン別の {{pct}}",
         "modeOriginTip": "ツールバーで選んだパーセンタイル ({{pct}}) のオリジン別の時間推移です。",
-        "summary": "{{count}} 件の接続の {{pct}} は {{value}}。"
+        "summary_other": "{{connections}} 件の接続の {{pct}} は {{value}}。"
       },
       "concurrency": {
         "title": "同時接続",
@@ -4563,7 +4597,7 @@
         "summary": "リスナー: {{listeners}}。現在開いている数: {{open}} ({{time}})。各リスナーの直近 1 時間のピークの合計: {{peak}}。",
         "empty": "フィルターに一致するリスナーはありません。",
         "otherInstanceFilter": "ライブ件数は応答したインスタンス ({{id}}) のもので、インスタンスフィルターでは除外されています。",
-        "otherInstances": "このインスタンスのみです。報告している他のインスタンス: {{instances}}、直近のサンプルで開いていた接続は {{open}} 件です。",
+        "otherInstances_other": "このインスタンスのみです。報告している他のインスタンス: {{instances}}、直近のサンプルで開いていた接続は {{open}} 件です。",
         "barTip": "{{id}}: 現在 {{open}} 件、直近 1 時間のピーク {{peak}}、上限 {{limit}}。",
         "openTip": "リスナー {{id}} の期間内の履歴を開きます。",
         "unbound": "未バインド",
@@ -4647,7 +4681,7 @@
         "hitRate": "ヒット率 {{value}}",
         "sessionsTitle": "学習したセッション",
         "sessionsHelp": "各インスタンスがオリジンごとに固定している、学習したセッション (MCP セッション ID など)。各インスタンスは、学習または使用したセッションを数えます。共有ストアを使う場合は、インスタンスを合計してください。",
-        "sessionsSummary": "期間終了時点で {{value}} セッション",
+        "sessionsSummary_other": "期間終了時点で {{value}} セッション",
         "sessionsNone": "この期間、これらのフィルターでは学習したセッションはありません。"
       }
     },
@@ -5032,7 +5066,7 @@
       "groupTip": "オリジンにクライアントアドレスを含む PROXY protocol v2 ヘッダーを送信した TCP 接続と、そのヘッダーのコストです。",
       "title": "PROXY v2 付きで送信された接続",
       "help": "オリジンに PROXY v2 ヘッダーを送信した TCP 接続を、TCP エンドポイント別またはオリジン別に表示します。区間をクリックすると、これらの接続を TCP セッション で開きます。",
-      "summary": "{{count}} 件の接続",
+      "summary_other": "{{total}} 件の接続",
       "share": "TCP 接続の {{value}}",
       "none": "この期間に PROXY v2 ヘッダーを送信した接続はありません。",
       "notApplicable": "PROXY v2 は TCP 接続に適用されます。プロトコルフィルターにより除外されています。",
@@ -5085,7 +5119,7 @@
       "none": "この範囲に管理 API の呼び出しはありません。",
       "logins": "サインイン: {{logins}}、失敗したサインイン: {{failed}}",
       "loginsTip": "この範囲のサインインと失敗したサインインです (analytics から取得)。",
-      "summaryTotal": "{{count}} 件の呼び出し、{{failed}} 件失敗",
+      "summaryTotal_other": "{{total}} 件の呼び出し、{{failed}} 件失敗",
       "summaryLogins": "{{logins}} 件のサインイン、{{failed}} 件失敗",
       "pickTip": "これらの呼び出しを下の表に表示",
       "pickUserTip": "{{name}} の呼び出しを下の表に表示",

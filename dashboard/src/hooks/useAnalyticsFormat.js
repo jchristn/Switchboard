@@ -38,7 +38,7 @@ export function useAnalyticsFormat() {
         const value = fmt.number(parts.value, { maximumFractionDigits: parts.digits, minimumFractionDigits: 0 });
         return parts.unit === 's' ? t('analytics.units.seconds', { value }) : t('analytics.units.ms', { value });
       },
-      days: (value) => (missing(value) ? MISSING_VALUE : t('analytics.units.days', { value: fmt.number(Math.round(value)) })),
+      days: (value) => (missing(value) ? MISSING_VALUE : t('analytics.units.days', { value: fmt.number(Math.round(value)), count: Math.round(value) })),
       percentValue: (value) => (missing(value) ? MISSING_VALUE : fmt.percent(value, 1)),
     };
   }, [t, fmt]);

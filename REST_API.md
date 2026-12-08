@@ -1429,7 +1429,7 @@ minutes). Responses are **PascalCase**. Any credential may read; reset needs wri
 | `GET /_sb/v1.0/analytics/breakdown` | Totals and latency percentiles per group |
 | `GET /_sb/v1.0/analytics/histogram` | A latency or size distribution |
 | `GET /_sb/v1.0/analytics/gauges` | Sampled gauges over time |
-| `GET /_sb/v1.0/analytics/catalog` | Values seen, tiers, storage, gauge and counter definitions, settings |
+| `GET /_sb/v1.0/analytics/catalog` | Values seen, tiers, storage, gauge and counter definitions, settings, and `GrafanaUrl` |
 | `GET /_sb/v1.0/analytics/live` | This instance now, and the other instances' latest samples |
 | `GET /_sb/v1.0/analytics/slow-requests`, `POST /_sb/v1.0/analytics/slow-requests/enumerate` | [EnumerationResult](#response) of slow requests and connections |
 | `DELETE /_sb/v1.0/analytics?confirm=true` | Clears analytics; `400` without `confirm=true` |
@@ -1596,12 +1596,13 @@ The metadata arrays are:
 
 The `Telemetry` block configures OpenTelemetry export (see the [Observability](README.md#observability)
 section of the README). All of its
-fields require a restart except `Telemetry.Traces.PropagateToOrigin`, which applies immediately:
+fields require a restart except `Telemetry.Traces.PropagateToOrigin` and `Telemetry.GrafanaUrl`, which apply immediately:
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `Telemetry.Enable` | boolean | false | Master switch for all telemetry export |
 | `Telemetry.ServiceName` | string | `"switchboard"` | `service.name` resource attribute |
+| `Telemetry.GrafanaUrl` | string | null | Base URL of the Grafana showing these metrics; the dashboard links the Observability page and each Analytics chart there (null hides the chart links) |
 | `Telemetry.Metrics.Enable` | boolean | true | Export metrics over OTLP |
 | `Telemetry.Metrics.ExportIntervalMs` | integer | 60000 | Metric export interval, ms (1000–300000) |
 | `Telemetry.Traces.Enable` | boolean | true | Export one span per proxied request over OTLP |

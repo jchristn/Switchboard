@@ -1,19 +1,23 @@
 // The frame every Analytics chart sits in: a <figure> with a title, a legend, the chart, and a <figcaption>
 // holding a summary sentence built from the data; the loading, error, and empty states; a "Show data table"
 // toggle that renders the same points in a DataTable, so color never carries meaning alone and every value is
-// reachable without the chart; a share menu with "Download CSV"; and an "Open in history" link (AN-14).
+// reachable without the chart; a share menu with "Download CSV"; an "Open in history" link (AN-14); and a Grafana
+// link to the matching dashboard panel with the same window and filters (AN-44), shown when a Grafana URL is set.
 // Modeled on PepperX `components/analytics/ChartFrame.jsx`.
 //
 // Empty states tell apart: analytics disabled (link to Settings), nothing recorded in this window, part of the
 // window older than retention (`Partial`), not applicable to the filters, and a server without the analytics
 // routes. Gaps (`SampleCount: 0`) are drawn by the charts themselves.
 
-import { useId, useState } from 'react';
+import { useContext, useId, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { DataTable, EmptyState, ErrorBanner } from '../ui';
 import { LegendSwatch } from './chartKit';
 import ShareMenu from './ShareMenu';
+import { AnalyticsContext } from './AnalyticsContext';
+import { useGrafanaBase } from '../../hooks/useGrafanaBase';
+import { grafanaChartUrl } from '../../utils/grafana';
 
 /** CSV text for a table ({ columns: [{ key, label, csv? }], rows }), RFC 4180 quoting. */
 export function tableCsv(table) {
@@ -100,6 +104,9 @@ export default function ChartFrame({
 }) {
   const { t } = useTranslation();
   const [showTable, setShowTable] = useState(false);
+  const analytics = useContext(AnalyticsContext);
+  const grafanaBase = useGrafanaBase();
+  const grafanaHref = analytics ? grafanaChartUrl(exportName, analytics.params, grafanaBase) : null;
   const tableId = useId();
   const titleId = useId();
 
@@ -132,6 +139,11 @@ export default function ChartFrame({
             <Link className="sb-an-link" to={historyHref} title={t('analytics.chart.openHistoryTip')}>
               {t('analytics.chart.openHistory')}
             </Link>
+          ) : null}
+          {grafanaHref && !notApplicable && !state.unavailable ? (
+            <a className="sb-an-link" href={grafanaHref} target="_blank" rel="noopener noreferrer" title={t('analytics.chart.openGrafanaTip')}>
+              {t('analytics.chart.openGrafana')}
+            </a>
           ) : null}
           {table && showData ? (
             <button

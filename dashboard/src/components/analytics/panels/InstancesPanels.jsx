@@ -4,13 +4,13 @@
 // latency, and rate limit decisions taken without it). Every Switchboard instance sharing the database is listed
 // from the catalog and the gauge samples, so no call is made to another instance.
 
-import { useCallback, useState } from 'react';
+import { useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Badge, Segmented } from '../../ui';
 import ChartFrame from '../ChartFrame';
 import MultiLineChart from '../MultiLineChart';
-import { frameState, useAnalytics, useAnalyticsData } from '../AnalyticsContext';
+import { frameState, useAnalytics, useAnalyticsData, usePanelSetting } from '../AnalyticsContext';
 import { useAnalyticsRequests } from '../KpiRow';
 import { useAnalyticsFormat } from '../../../hooks/useAnalyticsFormat';
 import { useFormatters } from '../../../hooks/useFormatters';
@@ -239,7 +239,7 @@ export function InstanceComparisonPanel() {
   const f = useAnalyticsFormat();
   const fmt = useFormatters();
   const { catalog, params, window, setFilter } = useAnalytics();
-  const [metric, setMetric] = useState('requests');
+  const [metric, setMetric] = usePanelSetting('instances.metric', COMPARE_METRICS, 'requests');
   const request = compareRequest(params, metric);
   const result = useAnalyticsData((client) => client[request[0]](request[1]), request);
   const breakdown = useAnalyticsData(
@@ -380,7 +380,7 @@ export function ProcessResourcesPanel() {
   const f = useAnalyticsFormat();
   const fmt = useFormatters();
   const { catalog, window } = useAnalytics();
-  const [gauge, setGauge] = useState('ProcessCpuPercent');
+  const [gauge, setGauge] = usePanelSetting('process.gauge', PROCESS_GAUGES.map((entry) => entry.key), 'ProcessCpuPercent');
   const result = useGauges(
     PROCESS_GAUGES.map((entry) => entry.key),
     { groupBy: 'instance', top: 50 }
@@ -494,7 +494,7 @@ export function SharedStorePanel() {
   const f = useAnalyticsFormat();
   const fmt = useFormatters();
   const { catalog, params, window } = useAnalytics();
-  const [mode, setMode] = useState('operations');
+  const [mode, setMode] = usePanelSetting('sharedStore.mode', ['operations', 'latency', 'up'], 'operations');
   const result = useAnalyticsRequests(storeRequests(params));
   const answers = result.data;
   const failed = answers ? Object.values(answers).find((answer) => answer.error) : null;

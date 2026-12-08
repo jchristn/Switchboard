@@ -29,6 +29,7 @@ vi.mock('../../../context/AppContext', () => ({ useApp: () => mocks.app }));
 import AnalyticsView from '../../views/AnalyticsView';
 import ManagementUsagePanel from './ManagementUsagePanel';
 import { ApiClient, analyticsMockScenario } from '../../../utils/api';
+import { isOriginPressureRequest } from '../../../test/originPressureRequests';
 
 const t = (key, opts) => i18n.t(key, opts);
 const FIXTURE = resolve(process.cwd(), 'src/test/fixtures/analytics/ops/wave-c-ops-hour.json');
@@ -104,6 +105,9 @@ function installFetch() {
       return new Response(text, { status: response.status, headers: { 'Content-Type': 'application/json' } });
     }
     const answer = ANSWERS.get(key);
+    if (!answer && isOriginPressureRequest(path, parsed.searchParams)) {
+      return new Response('{"Error":"NotFound","StatusCode":404}', { status: 404, headers: { 'Content-Type': 'application/json' } });
+    }
     if (!answer) {
       unanswered.push(key);
       return new Response('{"Error":"NotFound","StatusCode":404}', { status: 404, headers: { 'Content-Type': 'application/json' } });

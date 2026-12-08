@@ -3,12 +3,12 @@
 // protocol narrowed to WebSocket). The tunnel gauges are per listener and endpoint; the bytes are the WebSocket
 // records' request and response bytes, which for a tunnel are the frames relayed client to origin and back.
 
-import { useCallback, useState } from 'react';
+import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Segmented } from '../../ui';
 import ChartFrame from '../ChartFrame';
 import MultiLineChart from '../MultiLineChart';
-import { frameState, useAnalytics } from '../AnalyticsContext';
+import { frameState, useAnalytics, usePanelSetting } from '../AnalyticsContext';
 import { useAnalyticsFormat } from '../../../hooks/useAnalyticsFormat';
 import { useFormatters } from '../../../hooks/useFormatters';
 import { scopedProtocols } from '../../../utils/analytics';
@@ -36,7 +36,7 @@ export function WebSocketTunnelsPanel() {
   const f = useAnalyticsFormat();
   const fmt = useFormatters();
   const { catalog, params, window } = useAnalytics();
-  const [mode, setMode] = useState('tunnels');
+  const [mode, setMode] = usePanelSetting('websocket.mode', ['tunnels', 'bytes'], 'tunnels');
   const protocols = scopedProtocols(params, WEBSOCKET);
   const gauges = useGauges(['WebSocketTunnelsOpen', 'WebSocketTunnelsOpened'], { groupBy: 'endpoint', top: 20 });
   const bytes = useSeries(protocols && mode === 'bytes' ? { metric: 'bytesOut', protocol: protocols } : null);
@@ -61,7 +61,7 @@ export function WebSocketTunnelsPanel() {
   const summary =
     mode === 'bytes'
       ? totals
-        ? t('analytics.ws.bytesSummary', { in: f.bytes(totals.bytesIn), out: f.bytes(totals.bytesOut), count: f.count(totals.count) })
+        ? t('analytics.ws.bytesSummary', { in: f.bytes(totals.bytesIn), out: f.bytes(totals.bytesOut), total: f.count(totals.count), count: totals.count })
         : ''
       : gauges.data
         ? t('analytics.ws.summary', { opened: f.count(opened ?? 0), peak: f.exact(peak) })

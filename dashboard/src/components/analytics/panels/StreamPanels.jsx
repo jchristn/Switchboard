@@ -5,12 +5,12 @@
 // `Sse`). gRPC: calls per `grpc-status` value from `breakdown?groupBy=grpcStatus`, which is kept apart from the
 // HTTP status (a failed call is usually HTTP 200). Modeled on WebSocketPanels.jsx (AN-24).
 
-import { useCallback, useState } from 'react';
+import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Segmented } from '../../ui';
 import ChartFrame from '../ChartFrame';
 import MultiLineChart from '../MultiLineChart';
-import { frameState, useAnalytics } from '../AnalyticsContext';
+import { frameState, useAnalytics, usePanelSetting } from '../AnalyticsContext';
 import { useAnalyticsFormat } from '../../../hooks/useAnalyticsFormat';
 import { useFormatters } from '../../../hooks/useFormatters';
 import { OTHER_GROUP, counterQuery, scopedProtocols } from '../../../utils/analytics';
@@ -62,7 +62,7 @@ export function SseStreamsPanel() {
   const f = useAnalyticsFormat();
   const fmt = useFormatters();
   const { catalog, params, window } = useAnalytics();
-  const [mode, setMode] = useState('streams');
+  const [mode, setMode] = usePanelSetting('sse.mode', ['streams', 'events'], 'streams');
   const protocols = scopedProtocols(params, SSE);
   const gauges = useGauges(['SseStreamsOpen'], { groupBy: 'endpoint', top: 20 });
   const ended = useSeries(protocols ? { metric: 'requests', protocol: protocols } : null);

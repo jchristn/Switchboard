@@ -11,7 +11,7 @@ import { useTranslation } from 'react-i18next';
 import { Badge, Segmented } from '../../ui';
 import ChartFrame from '../ChartFrame';
 import MultiLineChart from '../MultiLineChart';
-import { frameState, useAnalytics } from '../AnalyticsContext';
+import { frameState, useAnalytics, usePanelSetting } from '../AnalyticsContext';
 import { useAnalyticsFormat } from '../../../hooks/useAnalyticsFormat';
 import { useFormatters } from '../../../hooks/useFormatters';
 import { PROTOCOLS, TCP_PROTOCOLS, styleForSeries } from '../../../utils/analytics';
@@ -117,7 +117,7 @@ export function LiveNowPanel({ result, history, paused, onPause }) {
   const fmt = useFormatters();
   const navigate = useNavigate();
   const { catalog, params, historyLinkFor } = useAnalytics();
-  const [measure, setMeasure] = useState('rps');
+  const [measure, setMeasure] = usePanelSetting('live.measure', Object.keys(LIVE_MEASURES), 'rps');
   const live = result.data;
   const rows = liveRows(live, params);
   const format = measure === 'rps' ? f.rate : f.exact;

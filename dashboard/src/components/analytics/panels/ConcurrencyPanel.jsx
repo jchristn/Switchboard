@@ -5,12 +5,12 @@
 // covers every listener; on the TCP view (`scope="tcp"`) the TCP protocols only. Split by a dimension, it draws one
 // line per group for the peak or the average.
 
-import { useCallback, useState } from 'react';
+import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Segmented } from '../../ui';
 import ChartFrame from '../ChartFrame';
 import MultiLineChart from '../MultiLineChart';
-import { frameState, useAnalytics } from '../AnalyticsContext';
+import { frameState, useAnalytics, usePanelSetting } from '../AnalyticsContext';
 import { useAnalyticsFormat } from '../../../hooks/useAnalyticsFormat';
 import { useFormatters } from '../../../hooks/useFormatters';
 import { OTHER_GROUP, styleForSeries } from '../../../utils/analytics';
@@ -36,8 +36,8 @@ export default function ConcurrencyPanel({ scope = 'all' }) {
   const { catalog, window, params } = useAnalytics();
   const tcpProtocols = useTcpProtocols();
   const tcp = scope === 'tcp';
-  const [split, setSplit] = useState('none');
-  const [measure, setMeasure] = useState('peak');
+  const [split, setSplit] = usePanelSetting(`concurrency-${scope}.split`, CONCURRENCY_SPLITS[scope === 'tcp' ? 'tcp' : 'all'], 'none');
+  const [measure, setMeasure] = usePanelSetting(`concurrency-${scope}.measure`, ['peak', 'average'], 'peak');
   const applicable = !tcp || Boolean(tcpProtocols);
   const result = useSeries(
     applicable

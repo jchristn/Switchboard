@@ -376,6 +376,23 @@ const PAGES = [
     },
   },
   { name: 'listeners', path: '/dashboard/listeners', table: true },
+  {
+    // The Analytics tab of an HTTP and a TCP listener's detail view (AN-27).
+    name: 'listeners-analytics-tab',
+    path: '/dashboard/listeners',
+    act: async (page) => {
+      await page.getByRole('cell', { name: 'web', exact: true }).click();
+      await page.getByRole('radio', { name: 'Analytics', exact: true }).click();
+    },
+  },
+  {
+    name: 'listeners-tcp-analytics-tab',
+    path: '/dashboard/listeners',
+    act: async (page) => {
+      await page.getByRole('cell', { name: 'redis', exact: true }).click();
+      await page.getByRole('radio', { name: 'Analytics', exact: true }).click();
+    },
+  },
   { name: 'rewrites', path: '/dashboard/rewrites', table: true },
   // Analytics (F6): Request History is its first tab, reached here through the old address's redirect; every
   // chart view runs on the analytics mock (PascalCase answers, camelCased by the real client).

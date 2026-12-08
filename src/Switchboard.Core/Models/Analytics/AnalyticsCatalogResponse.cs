@@ -30,6 +30,12 @@ namespace Switchboard.Core.Models.Analytics
         public string InstanceId { get; set; } = "";
 
         /// <summary>
+        /// <c>Telemetry.GrafanaUrl</c> when telemetry and metrics export are enabled, so the dashboard can link each chart
+        /// to its Grafana panel. Null when no Grafana URL is set or metrics are not exported.
+        /// </summary>
+        public string? GrafanaUrl { get; set; } = null;
+
+        /// <summary>
         /// Every protocol value, all eight, in contract order.
         /// </summary>
         public List<AnalyticsProtocolEnum> Protocols { get; set; } = new List<AnalyticsProtocolEnum>();

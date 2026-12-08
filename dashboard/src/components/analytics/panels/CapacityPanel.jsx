@@ -5,13 +5,13 @@
 // share of the limit over time. Limits are per instance, and the peak of a bucket is the highest single sample, so
 // the share is one instance's use of its own limit.
 
-import { useCallback, useState } from 'react';
+import { useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Badge, Segmented } from '../../ui';
 import ChartFrame from '../ChartFrame';
 import MultiLineChart from '../MultiLineChart';
-import { frameState, useAnalytics, useAnalyticsData } from '../AnalyticsContext';
+import { frameState, useAnalytics, useAnalyticsData, usePanelSetting } from '../AnalyticsContext';
 import { useAnalyticsFormat } from '../../../hooks/useAnalyticsFormat';
 import { useFormatters } from '../../../hooks/useFormatters';
 import { TCP_PROTOCOLS, gaugeValue, styleForSeries } from '../../../utils/analytics';
@@ -68,7 +68,7 @@ export default function CapacityPanel() {
   const f = useAnalyticsFormat();
   const fmt = useFormatters();
   const { catalog, window, historyLinkFor } = useAnalytics();
-  const [mode, setMode] = useState('bars');
+  const [mode, setMode] = usePanelSetting('capacity.mode', ['bars', 'time'], 'bars');
   const live = useLive();
   const gauges = useGauges(['OriginActiveRequests', 'OriginTcpConnections'], { groupBy: 'origin', top: 50 });
   const listenerGauges = useGauges(['ConnectionsOpen'], { groupBy: 'listener', top: 50 });

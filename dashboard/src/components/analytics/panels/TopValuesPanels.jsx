@@ -9,11 +9,11 @@
 // no host or client filter, so a value narrows nothing; the frame opens the window's records. Modeled on PepperX
 // `HotspotsPanel.jsx` (top clients).
 
-import { useState } from 'react';
+
 import { useTranslation } from 'react-i18next';
 import { DataTable } from '../../ui';
 import ChartFrame from '../ChartFrame';
-import { frameState, useAnalytics } from '../AnalyticsContext';
+import { frameState, useAnalytics, usePanelSetting } from '../AnalyticsContext';
 import { useAnalyticsFormat } from '../../../hooks/useAnalyticsFormat';
 import { HTTP_PROTOCOLS, NONE_GROUP, OTHER_GROUP } from '../../../utils/analytics';
 import { ChartToggle, sentence, useWindowText } from './chartPanelKit';
@@ -141,7 +141,7 @@ export function TopHostsPanel() {
 /** AN-49 Top clients, by address, User-Agent product, or credential. */
 export function TopClientsPanel() {
   const { t } = useTranslation();
-  const [dimension, setDimension] = useState(CLIENT_DIMENSIONS[0]);
+  const [dimension, setDimension] = usePanelSetting('topClients.by', CLIENT_DIMENSIONS, CLIENT_DIMENSIONS[0]);
   return (
     <SketchTable
       id="an-49"

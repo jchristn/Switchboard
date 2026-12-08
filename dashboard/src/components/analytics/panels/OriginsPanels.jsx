@@ -4,13 +4,13 @@
 // endpoint or TCP endpoint shows the distribution within it. The panels are also embedded, filtered to one
 // endpoint, TCP endpoint, or origin, in the detail views (AN-12, AN-13, AN-26).
 
-import { useState } from 'react';
+
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Badge, DataTable, Segmented } from '../../ui';
 import ChartFrame from '../ChartFrame';
 import MultiLineChart from '../MultiLineChart';
-import { frameState, useAnalytics, useAnalyticsData } from '../AnalyticsContext';
+import { frameState, useAnalytics, useAnalyticsData, usePanelSetting } from '../AnalyticsContext';
 import { MISSING_VALUE, useAnalyticsFormat } from '../../../hooks/useAnalyticsFormat';
 import { useFormatters } from '../../../hooks/useFormatters';
 import { HTTP_PROTOCOLS, NONE_GROUP, OTHER_GROUP, TCP_PROTOCOLS, latencyQuery, styleForSeries } from '../../../utils/analytics';
@@ -259,7 +259,11 @@ export function OriginLatencyPanel({ allowTcp = true, allowHttp = true }) {
   const f = useAnalyticsFormat();
   const groupLabel = useGroupLabel();
   const { params, catalog } = useAnalytics();
-  const [kind, setKind] = useState(allowHttp ? 'origin' : 'tcpOriginConnect');
+  const [kind, setKind] = usePanelSetting(
+    'originLatency.kind',
+    [allowHttp ? 'origin' : null, allowTcp ? 'tcpOriginConnect' : null].filter(Boolean),
+    allowHttp ? 'origin' : 'tcpOriginConnect'
+  );
   const tcp = kind === 'tcpOriginConnect';
   const pct = params.pct;
   const pctLabel = t(`analytics.percentiles.${pct}`);

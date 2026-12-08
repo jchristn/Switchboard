@@ -9,6 +9,37 @@ import { isAnalyticsUnavailable } from '../../utils/analytics';
 
 export const AnalyticsContext = createContext(null);
 
+/**
+ * A panel's own control (a split, a measure, a mode, a toggle) kept in the query string on the Analytics page
+ * (AN-38), so a shared link opens the chart as it was shown. `key` names the setting in the URL (unique on a
+ * view); `allowed` lists the values it takes (anything else, or a missing key, is `fallback`, which is never
+ * written). Outside the Analytics page (an entity tab in a detail view) the setting is local state.
+ * Returns [value, setValue].
+ */
+export function usePanelSetting(key, allowed, fallback) {
+  const context = useContext(AnalyticsContext);
+  const [local, setLocal] = useState(fallback);
+  const persisted = typeof context?.setPanelSetting === 'function';
+  const raw = persisted ? new URLSearchParams(context.search || '').get(key) : local;
+  const value = raw !== null && raw !== undefined && allowed.includes(raw) ? raw : fallback;
+  const setPanelSetting = context?.setPanelSetting;
+  const setValue = useCallback(
+    (next) => {
+      if (setPanelSetting) setPanelSetting(key, next === fallback ? null : next);
+      else setLocal(next);
+    },
+    [setPanelSetting, key, fallback]
+  );
+  return [value, setValue];
+}
+
+/** A panel's on/off toggle kept like `usePanelSetting` (`1` or `0` in the URL). Returns [boolean, setBoolean]. */
+export function usePanelToggle(key, fallback) {
+  const [value, setValue] = usePanelSetting(key, ['1', '0'], fallback ? '1' : '0');
+  const set = useCallback((next) => setValue(next ? '1' : '0'), [setValue]);
+  return [value === '1', set];
+}
+
 export function useAnalytics() {
   const context = useContext(AnalyticsContext);
   if (!context) throw new Error('useAnalytics must be used inside the Analytics page.');

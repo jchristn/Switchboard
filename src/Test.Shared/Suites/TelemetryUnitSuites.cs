@@ -55,6 +55,16 @@ namespace Test.Shared
                         Check.Equal("grpc", settings.Otlp.Protocol, "default OTLP protocol");
                         Check.Equal(10000, settings.Otlp.TimeoutMs, "default OTLP timeout");
                         Check.True(settings.Otlp.Headers == null, "no OTLP headers by default");
+                        Check.True(settings.GrafanaUrl == null, "no Grafana URL by default");
+                    }),
+
+                    Case("GrafanaUrl", "The Grafana URL is trimmed, loses a trailing slash, and an empty value is null", () =>
+                    {
+                        TelemetrySettings settings = new TelemetrySettings();
+                        settings.GrafanaUrl = "  http://grafana.example:3001/ ";
+                        Check.Equal("http://grafana.example:3001", settings.GrafanaUrl, "trimmed");
+                        settings.GrafanaUrl = "   ";
+                        Check.True(settings.GrafanaUrl == null, "blank is null");
                     }),
 
                     Case("ExportIntervalClamp", "Metric export interval clamps to [1000, 300000]", () =>

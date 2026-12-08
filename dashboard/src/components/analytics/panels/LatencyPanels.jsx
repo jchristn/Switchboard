@@ -5,12 +5,12 @@
 // latency chart shows p50, p95, p99, p99.9, and average, or one line per group at the toolbar's percentile.
 // The TCP dial time (`tcpOriginConnect`) is on the TCP view. Modeled on PepperX `views/analytics/LatencyPanel.jsx`.
 
-import { useState } from 'react';
+
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAnalyticsFormat } from '../../../hooks/useAnalyticsFormat';
 import { HTTP_PROTOCOLS, SETUP_FILTERS, counterQuery, latencyQuery, scopedProtocols, styleForSeries } from '../../../utils/analytics';
-import { frameState, useAnalytics } from '../AnalyticsContext';
+import { frameState, useAnalytics, usePanelSetting, usePanelToggle } from '../AnalyticsContext';
 import ChartFrame from '../ChartFrame';
 import { useAnalyticsRequests } from '../KpiRow';
 import {
@@ -83,8 +83,8 @@ function PercentileChart({ id, kind, title, help, exportName, extraActions = nul
   const { params, catalog, window: timeWindow } = useAnalytics();
   const labelOf = useGroupLabel();
   const windowText = useWindowText();
-  const [split, setSplit] = useState('none');
-  const [withMax, setWithMax] = useState(false);
+  const [split, setSplit] = usePanelSetting(`${id}.split`, LATENCY_SPLITS, 'none');
+  const [withMax, setWithMax] = usePanelToggle(`${id}.max`, false);
   const request = percentileRequest(params, kind, split, withMax);
   const result = useAnalyticsRequest(request);
   const data = result.data;
@@ -108,8 +108,8 @@ function PercentileChart({ id, kind, title, help, exportName, extraActions = nul
   const summary = sentence(title, windowText, [
     split === 'none'
       ? PERCENTILE_LINES.map((pct) => `${pctLabel(pct)} ${f.latency(summaryLatency?.[pct])}`).join(', ')
-      : t('analytics.http.latency.splitSummary', { pct: pctLabel(params.pct), value: f.latency(summaryLatency?.[params.pct]), groups: data?.groupCount ?? series.length }),
-    summaryLatency ? t('analytics.http.summary.samples', { value: f.count(summaryLatency.count) }) : null,
+      : t('analytics.http.latency.splitSummary', { pct: pctLabel(params.pct), value: f.latency(summaryLatency?.[params.pct]), groups: data?.groupCount ?? series.length, count: data?.groupCount ?? series.length }),
+    summaryLatency ? t('analytics.http.summary.samples', { value: f.count(summaryLatency.count), count: summaryLatency.count }) : null,
   ]);
 
   const actions = (
@@ -287,6 +287,7 @@ function SetupChart({ id, kinds, title, help, exportName, applies }) {
         name: t(`analytics.http.setup.kinds.${kind}`),
         value: f.latency(latency?.[params.pct]),
         samples: f.count(latency?.count ?? 0),
+        count: latency?.count ?? 0,
       });
     })
   );

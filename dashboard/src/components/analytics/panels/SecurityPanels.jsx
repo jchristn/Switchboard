@@ -68,7 +68,7 @@ export function CertificatesPanel({ acme }) {
       legend={series.map((item) => ({ key: item.key, label: item.label, color: item.color, dash: item.dash }))}
       summary={
         soonest
-          ? t('analytics.acme.certificates.summary', { count: f.exact(rows.length), name: soonest.name, days: f.days(soonest.days) })
+          ? t('analytics.acme.certificates.summary', { total: f.exact(rows.length), count: rows.length, name: soonest.name, days: f.days(soonest.days) })
           : ''
       }
       state={frameState(result, catalog, noReadings)}

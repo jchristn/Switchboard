@@ -5,30 +5,35 @@
 
 import { useTranslation } from 'react-i18next';
 import { useFormatters } from '../../hooks/useFormatters';
-import { ChartCanvas, isReading, linePath, niceTicks } from './chartKit';
+import { ChartCanvas, allIntegers, isReading, linePath, niceTicks } from './chartKit';
 
 /**
  * @param {number[]} times Bucket start times in milliseconds.
  * @param {{key:string,label:string,color:string,dash?:string,width?:number,values:(number|null)[]}[]} series
  *   `width` (default 2) draws one line heavier, such as the percentile the toolbar selects.
  * @param {{value:number,label:string}} [reference]
+ * @param {{value:number,label:string}[]} [references] More reference lines (limits), each with its label.
  * @param {number} [openIndex] The bucket still filling, shaded.
+ * @param {boolean} [integer] Whole-number axis ticks; by default when every reading is a whole number (counts).
  */
 export default function MultiLineChart({
   times,
   series,
   formatValue,
   reference = null,
+  references = [],
   onSelect = null,
   onWindow = null,
   ariaLabel,
   height = 320,
   openIndex = -1,
+  integer = null,
 }) {
   const { t } = useTranslation();
   const fmt = useFormatters();
   const values = series.flatMap((item) => item.values.filter(isReading));
-  const { ceiling, ticks } = niceTicks(Math.max(0, ...values, reference?.value ?? 0));
+  const lines = [reference, ...references].filter((item) => item && isReading(item.value));
+  const { ceiling, ticks } = niceTicks(Math.max(0, ...values, ...lines.map((item) => item.value)), 4, { integer: integer ?? allIntegers(values) });
 
   const describe = (index) => ({
     title: `${fmt.dateTime(times[index])}${index === openIndex ? ` (${t('analytics.chart.open')})` : ''}`,
@@ -57,14 +62,14 @@ export default function MultiLineChart({
             {openIndex >= 0 ? (
               <rect className="sb-an-chart__open" x={xOf(openIndex)} y={box.top} width={Math.max(1, columnWidth)} height={box.height} />
             ) : null}
-            {reference ? (
-              <g>
-                <line className="sb-an-chart__reference" x1={box.left} x2={box.right} y1={y(reference.value)} y2={y(reference.value)} />
-                <text className="sb-an-chart__label" x={box.right - 4} y={y(reference.value) - 4} textAnchor="end">
-                  {reference.label}
+            {lines.map((line, index) => (
+              <g key={`ref-${index}`}>
+                <line className="sb-an-chart__reference" x1={box.left} x2={box.right} y1={y(line.value)} y2={y(line.value)} />
+                <text className="sb-an-chart__label" x={box.right - 4} y={y(line.value) - 4} textAnchor="end">
+                  {line.label}
                 </text>
               </g>
-            ) : null}
+            ))}
             {series.map((item) => {
               const isolated = item.values
                 .map((value, index) => ({ value, index }))

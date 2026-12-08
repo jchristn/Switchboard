@@ -5,6 +5,8 @@
 // echo-2 were stopped for about three minutes (both unhealthy, echo-2 also ejected by failed dials), then
 // restarted, and stub-2 was drained for the last minutes. Every origin samples unhealthy in the first bucket,
 // before its first health check.
+// The origin connection pressure panel (AN-29) on the Origins view is answered from its own recording
+// (fixtures/analytics/pressure, see OriginPressure.real.test.jsx).
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';

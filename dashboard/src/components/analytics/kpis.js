@@ -413,7 +413,7 @@ export const VIEW_KPIS = {
         read: (r, x) => {
           const hits = counterTotal(r.cacheHits) ?? 0;
           const misses = counterTotal(r.cacheMisses) ?? 0;
-          return { value: hits + misses ? x.f.share(hits / (hits + misses)) : MISSING_VALUE, note: x.t('analytics.kpiNotes.hits', { value: x.f.count(hits) }) };
+          return { value: hits + misses ? x.f.share(hits / (hits + misses)) : MISSING_VALUE, note: x.t('analytics.kpiNotes.hits', { value: x.f.count(hits), count: hits }) };
         },
       },
       {
