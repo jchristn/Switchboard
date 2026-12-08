@@ -7,6 +7,7 @@ namespace Test.Shared
     using System.Diagnostics.Metrics;
     using System.Linq;
     using System.Net.Sockets;
+    using System.Net.WebSockets;
     using System.Text;
     using System.Threading;
     using System.Threading.Tasks;
@@ -510,6 +511,51 @@ namespace Test.Shared
                         second.Dispose();
                         TestDatabaseLease.ClearPools();
                     }
+                }),
+
+                DbCase(s, "SelfTelemetry", "Instruments about analytics itself: series, overflow, stored and recorder bytes, flushes with duration, sampler runs, slow requests dropped (F9.2)", async db =>
+                {
+                    Clock clock = new Clock(_Base);
+                    AnalyticsSettings settings = new AnalyticsSettings { MaxSeries = 100, SlowRequestMaxPerMinute = 1 };
+                    AnalyticsRecorder recorder = new AnalyticsRecorder(settings);
+                    AnalyticsFlushService flush = Flusher(db.Driver, recorder, "node-a", clock);
+                    using (CounterCollector metrics = new CounterCollector())
+                    {
+                        AnalyticsTelemetry.SetSource(flush);
+                        try
+                        {
+                            for (int i = 0; i < 102; i++) recorder.Record(HttpKey("ep" + i, "o1", 200), 2000, 1000, 800, 200, 100, 300);
+                            for (int i = 0; i < 3; i++) recorder.AddSlowRequest(new SlowRequest { CreatedUtc = _Base, InstanceId = "node-a", TotalMs = 5000 }, _Base);
+                            Check.True(await flush.FlushAsync().ConfigureAwait(false), "flushed");
+                            Check.Equal(1.0, metrics.Sum("switchboard_analytics_flushes_total", "outcome", AnalyticsTelemetry.Outcome.Success), "one successful flush");
+                            Check.Equal(0.0, metrics.Sum("switchboard_analytics_flushes_total", "outcome", AnalyticsTelemetry.Outcome.Failure), "no failed flush");
+                            Check.Equal(1.0, metrics.Count("switchboard_analytics_flush_duration_seconds"), "one flush duration");
+
+                            AnalyticsGaugeSampler sampler = new AnalyticsGaugeSampler(new SwitchboardSettings(), db.Driver, "node-a", () => new List<AnalyticsGaugeReading>(), null, clock.Func);
+                            Check.True(await sampler.SampleAsync().ConfigureAwait(false), "sampled");
+                            Check.Equal(1.0, metrics.Sum("switchboard_analytics_sampler_runs_total", "outcome", AnalyticsTelemetry.Outcome.Success), "one sampler run");
+
+                            Check.True(flush.StoredBytes == null, "not measured before a prune");
+                            await flush.PruneAsync().ConfigureAwait(false);
+                            if (TestDatabaseProvider.IsPostgres) Check.True(flush.StoredBytes > 0, "PostgreSQL reports stored bytes");
+                            else Check.True(flush.StoredBytes == null || flush.StoredBytes > 0, "SQLite reports stored bytes when dbstat is available");
+
+                            metrics.Observe();
+                            Check.Equal((double)recorder.SeriesCount, metrics.Sum("switchboard_analytics_series"), "series gauge");
+                            Check.True(recorder.SeriesCount <= 101, "series capped near MaxSeries");
+                            Check.True(metrics.Sum("switchboard_analytics_overflow_total") >= 1, "overflow counted");
+                            Check.Equal((double)recorder.OverflowedSeries, metrics.Sum("switchboard_analytics_overflow_total"), "overflow equals the recorder's count");
+                            Check.True(metrics.Sum("switchboard_analytics_recorder_bytes") > 0, "recorder bytes");
+                            Check.Equal(2.0, metrics.Sum("switchboard_analytics_slow_requests_dropped_total"), "two slow requests over the per-minute cap");
+                            Check.Equal((double)(flush.StoredBytes ?? 0), metrics.Sum("switchboard_analytics_stored_bytes"), "stored bytes gauge");
+                        }
+                        finally
+                        {
+                            AnalyticsTelemetry.ClearSource(flush);
+                        }
+                        metrics.Observe();
+                        Check.Equal((double)recorder.SeriesCount, metrics.Sum("switchboard_analytics_series"), "nothing reported once the source is cleared");
+                    }
                 })
             };
             return new TestSuiteDescriptor(suiteId: s, displayName: "v7 analytics storage, tiers, retention, and instances (" + TestDatabaseProvider.Name + ")", cases: cases);
@@ -576,6 +622,54 @@ namespace Test.Shared
                     h.Daemon.AnalyticsRecorder.ApplySettings(h.Settings.Analytics);
                     V6IntKit.Status(200, await V6IntKit.GetAsync(h, "/api/data").ConfigureAwait(false), "off");
                     Check.Equal(1L, h.Daemon.AnalyticsFlush.SnapshotUnflushed().RecordCount, "one record");
+                }),
+
+                PolicyTestKit.AsyncCase(s, "StreamCountsMatchMetrics", "Server-sent event streams and WebSocket tunnels match switchboard_requests_total, one record each, by protocol (F9.4)", async () =>
+                {
+                    using (CounterCollector metrics = new CounterCollector())
+                    using (V6WebSocketOriginHost wsOrigin = new V6WebSocketOriginHost("ws-a"))
+                    {
+                        wsOrigin.Start();
+                        ProxyHarness h = new ProxyHarness(new List<string> { "Server 1" }, configure: settings =>
+                        {
+                            settings.Origins.Add(V6WebSocketIntegrationSuites.BuildOrigin(wsOrigin));
+                            settings.Endpoints.Add(V6WebSocketIntegrationSuites.BuildEndpoint("ws-ep", new List<V6WebSocketOriginHost> { wsOrigin }));
+                        });
+                        try
+                        {
+                            await h.StartAsync().ConfigureAwait(false);
+                            for (int i = 0; i < 2; i++)
+                            {
+                                V6Response sse = await V6IntKit.GetAsync(h, "/events").ConfigureAwait(false);
+                                V6IntKit.Status(200, sse, "event stream");
+                                Check.True(sse.Body.Contains("Connection closing"), "whole stream relayed");
+                            }
+
+                            using (CancellationTokenSource cts = new CancellationTokenSource(TimeSpan.FromSeconds(15)))
+                            using (ClientWebSocket ws = new ClientWebSocket())
+                            {
+                                await ws.ConnectAsync(new Uri("ws://127.0.0.1:" + h.ProxyPort + "/ws/echo"), cts.Token).ConfigureAwait(false);
+                                byte[] hello = Encoding.UTF8.GetBytes("hello");
+                                await ws.SendAsync(new ArraySegment<byte>(hello), WebSocketMessageType.Text, true, cts.Token).ConfigureAwait(false);
+                                byte[] buffer = new byte[64];
+                                WebSocketReceiveResult echoed = await ws.ReceiveAsync(new ArraySegment<byte>(buffer), cts.Token).ConfigureAwait(false);
+                                Check.Equal(hello.Length, echoed.Count, "echo");
+                                await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "done", cts.Token).ConfigureAwait(false);
+                            }
+
+                            Check.True(await V6IntKit.WaitUntilAsync(() =>
+                                h.Daemon!.AnalyticsFlush.SnapshotUnflushed().RecordCount == 3 && (long)metrics.Sum("switchboard_requests_total") == 3, 10000).ConfigureAwait(false),
+                                "three records and three counted requests");
+                            AnalyticsRollupSet set = h.Daemon!.AnalyticsFlush.SnapshotUnflushed();
+                            Check.Equal((long)metrics.Sum("switchboard_requests_total"), set.RecordCount, "analytics count equals switchboard_requests_total");
+                            Check.Equal(2L, set.Series.Values.Where(r => r.Key.Protocol == AnalyticsProtocolEnum.Sse).Sum(r => r.Count), "two event streams");
+                            Check.Equal(1L, set.Series.Values.Where(r => r.Key.Protocol == AnalyticsProtocolEnum.WebSocket).Sum(r => r.Count), "one tunnel");
+                        }
+                        finally
+                        {
+                            h.Dispose();
+                        }
+                    }
                 }),
 
                 PolicyTestKit.AsyncCase(s, "TcpCountsMatchMetrics", "TCP records match switchboard_tcp_connections_total, one per connection, with the origin connect setup", async () =>
@@ -717,7 +811,24 @@ namespace Test.Shared
                     foreach (KeyValuePair<string, object?> tag in tags)
                         Add(instrument.Name + "|" + tag.Key + "=" + tag.Value, measurement);
                 });
+                _Listener.SetMeasurementEventCallback<double>((instrument, measurement, tags, state) =>
+                {
+                    Add(instrument.Name, measurement);
+                    Add("#" + instrument.Name, 1);
+                });
                 _Listener.Start();
+            }
+
+            // Number of double measurements (histogram records) of one instrument.
+            public double Count(string name)
+            {
+                return Sum("#" + name);
+            }
+
+            // Take one reading of every observable instrument; the readings are added to the sums.
+            public void Observe()
+            {
+                _Listener.RecordObservableInstruments();
             }
 
             public double Sum(string name)

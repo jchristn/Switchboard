@@ -88,7 +88,8 @@ namespace Switchboard.Core.Telemetry
             "http.server.request.duration",
             "switchboard_shared_state_operation_duration_seconds",
             "switchboard_dns_resolution_duration_seconds",
-            "switchboard_tcp_connect_duration_seconds"
+            "switchboard_tcp_connect_duration_seconds",
+            "switchboard_analytics_flush_duration_seconds"
         };
 
         /// <summary>

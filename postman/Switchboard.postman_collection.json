@@ -2945,6 +2945,69 @@
                     "response": []
                 },
                 {
+                    "name": "List slow requests",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/analytics/slow-requests?maxResults=100&ordering=NameDescending",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "analytics",
+                                "slow-requests"
+                            ],
+                            "query": [
+                                {
+                                    "key": "maxResults",
+                                    "value": "100"
+                                },
+                                {
+                                    "key": "ordering",
+                                    "value": "NameDescending"
+                                }
+                            ]
+                        },
+                        "description": "HTTP requests whose total time reached Analytics.SlowRequestThresholdMs, and TCP connections whose time to origin connected reached it, at most SlowRequestMaxPerMinute per instance per minute, kept for SlowRequestRetentionDays. Enumeration parameters (maxResults, skip, continuationToken, ordering, createdAfterUtc, createdBeforeUtc, search on Path and EndpointIdentifier) plus filters: instance, listener (case-insensitive), protocol (comma list), endpoint, tcpEndpoint, origin, statusClass (comma list), source (comma list), excludeStatus (comma list of 400 to 599). Created orderings sort by CreatedUtc (default CreatedDescending); Name orderings sort by TotalMs (NameDescending is slowest first). ClientIp is null while Analytics.CaptureClients is off."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Enumerate slow requests",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/analytics/slow-requests/enumerate",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "analytics",
+                                "slow-requests",
+                                "enumerate"
+                            ]
+                        },
+                        "description": "Same query as the GET list route, sent as a JSON body (PascalCase): InstanceId, ListenerId, Protocol, EndpointIdentifier, TcpEndpointIdentifier, OriginIdentifier, StatusClass, Source, ExcludeStatus, plus the enumeration fields. An unknown value is 400 naming the parameter.",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"MaxResults\": 100,\n  \"Ordering\": \"NameDescending\",\n  \"Protocol\": \"Http11,Http2\",\n  \"StatusClass\": \"ServerError\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    },
+                    "response": []
+                },
+                {
                     "name": "Clear analytics",
                     "request": {
                         "method": "DELETE",

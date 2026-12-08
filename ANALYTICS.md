@@ -32,6 +32,7 @@ what the server sends and accepts.
 - [What is recorded](#what-is-recorded)
 - [Timings per protocol](#timings-per-protocol)
 - [Tiers, retention, and resolution](#tiers-retention-and-resolution)
+  - [Storage sizing](#storage-sizing)
 - [Percentiles and their accuracy](#percentiles-and-their-accuracy)
 - [Counters](#counters)
 - [Gauges](#gauges)
@@ -282,7 +283,8 @@ never disagree.
 - **Every bucket is present.** An empty bucket comes back as zeros (latency `null`), so a chart needs no gap
   filling. The last bucket carries `Open: true` while it is still filling.
 - **`Partial: true`** means some data may be missing: an instance listed as alive has not flushed for more than
-  two flush intervals, or the window starts before the tier's retention (`OldestBucketUtc` in the catalog).
+  two flush intervals, or the window starts before the tier's configured retention (`RetentionHours` in the
+  catalog).
 - **The data lags by at most one flush interval.** The open bucket is read from storage plus this instance's
   unflushed recorder, so a request shows up on the instance that served it at once and on other instances within
   `FlushIntervalSeconds`.
@@ -309,6 +311,58 @@ requests past `Analytics.SlowRequestRetentionDays`. It runs every ten minutes.
 - **Memory.** The recorder keeps up to `RecorderStripes` stripes per active series, each about 9.4 KB, allocated
   when a core first records into the series.
 
+### Storage sizing
+
+How much database the analytics tables take on one instance, measured by writing synthetic rollups through the
+storage layer for N active series (one series is one combination of listener, protocol, endpoint, origin, status,
+and the other series dimensions; `OverflowedSeries` and `switchboard_analytics_series` show the live count). Each
+series carried about 60 requests a minute with skewed traffic and lognormal latency, `CaptureClients` on (up to 32
+client addresses, 8 user agents, and 6 credentials per endpoint), 2 hosts and 4 status codes per endpoint, and
+the gauges of a typical deployment sampled every 60 seconds. "Per hour" and "per day" are what is added while
+traffic runs; "steady state" is the size once every tier holds its default retention (1560 minute, 768
+quarter-hour, 840 hour, and 360 six-hour buckets). Bytes include indexes: SQLite from `dbstat`, PostgreSQL from
+`pg_total_relation_size` after `VACUUM ANALYZE`.
+
+| Database | Active series | Rows per hour | MB per hour | Rows per day | MB per day | Steady-state rows | Steady-state size |
+|---|---|---|---|---|---|---|---|
+| SQLite | 50 | 30,673 | 6.2 | 736,157 | 148 | 2.0 million | 455 MB |
+| SQLite | 200 | 107,093 | 21.9 | 2.6 million | 526 | 7.4 million | 1.7 GB |
+| SQLite | 2000 | 942,631 | 196 | 22.6 million | 4,705 | 70.6 million | 16.1 GB |
+| PostgreSQL | 50 | 30,673 | 5.9 | 736,157 | 141 | 2.0 million | 426 MB |
+| PostgreSQL | 200 | 107,093 | 20.6 | 2.6 million | 495 | 7.4 million | 1.6 GB |
+| PostgreSQL | 2000 | 942,631 | 179 | 22.6 million | 4,307 | 70.6 million | 14.8 GB |
+
+Where the space goes at 2000 series (SQLite / PostgreSQL):
+
+| Table | Rows per hour | MB per hour | Steady-state rows | Steady-state size |
+|---|---|---|---|---|
+| `analytics_rollups` | 130,333 | 73.4 / 64.5 | 7.1 million | 6.2 / 5.6 GB |
+| `analytics_dimension_counts` | 685,483 | 103.4 / 97.3 | 56.7 million | 8.7 / 8.0 GB |
+| `analytics_setup_rollups` | 26,067 | 4.9 / 4.5 | 1.4 million | 386 / 372 MB |
+| `analytics_counters` | 52,133 | 7.1 / 6.1 | 2.8 million | 393 / 342 MB |
+| `analytics_samples` | 48,614 | 7.2 / 7.0 | 2.6 million | 397 / 393 MB |
+
+- **A rollup row** with its indexes takes about 550 bytes in the minute tier on SQLite (480 on PostgreSQL), and
+  1000 to 1500 bytes in the coarser tiers, whose histograms have more non-empty buckets. Counter, sample, and
+  dimension rows take 120 to 170 bytes.
+- **Client capture is the largest lever.** Dimension counts are over half the bytes, most of them client
+  addresses, user agents, and credentials. With `CaptureClients` off that table shrinks by 85 to 89%, so 2000
+  series take about 8 GB instead of 16 (derived from the table sizes, not measured separately).
+- **Retention is the next.** Steady state is linear in each tier's bucket count: the minute tier holds about 44% of
+  the rollup rows at the defaults (1560 of 3528 buckets per series), the six-hour tier about 10%.
+- **Slow requests** take about 405 bytes a row on SQLite and 464 on PostgreSQL. The worst case at the defaults
+  (60 a minute for 7 days, 604,800 rows) is about 234 MB on SQLite and 268 MB on PostgreSQL.
+- **Several instances on one database** each write their own rows, so multiply by the number of instances.
+- **Fewer requests per series** mean smaller histograms and fewer distinct clients, so lower numbers; these
+  figures are an upper guide for the stated traffic, not a promise.
+- **Write volume.** At 2000 series each flush rewrites about 8,000 rollup rows and up to 120,000 dimension rows.
+  On PostgreSQL autovacuum reclaims the deleted rows; SQLite reuses free pages, and its `dbstat` figure counts the
+  free space inside pages.
+
+`StoredBytes` in the catalog and the `switchboard_analytics_stored_bytes` gauge report the live size. PostgreSQL
+always reports it; SQLite reports it only when the SQLite library includes the `dbstat` table, which the
+`SQLitePCLRaw` library bundled with Switchboard does not, so on a default SQLite install both are absent.
+
 ---
 
 ## Percentiles and their accuracy
@@ -331,7 +385,7 @@ A whole `LatencySummary` is null when it has no samples. A field the request did
 `percentiles`) is null.
 
 Latency is kept as a log-linear histogram over microseconds: 16 sub-buckets per power of two, linear below 16
-microseconds, capped at 2^37 microseconds (about 38 hours). A percentile is the midpoint of the bucket it falls
+microseconds, capped at 2^38 - 1 microseconds (about 76 hours). A percentile is the midpoint of the bucket it falls
 in, so it is within 3.2% of the exact value. The average and the maximum are exact: the histogram keeps an exact
 sum and maximum beside the buckets.
 
@@ -376,7 +430,7 @@ case-insensitively in the query and come back as written here.
 | `HistoryWritten`, `HistorySampledOut`, `HistoryDisabled`, `HistoryDropped` | listener, endpoint, tcpEndpoint | Request history, TCP session history, and management history rows by outcome. `HistoryDropped` counts rows lost to a full queue or a failed database write; `HistoryDisabled` counts rows no policy records (history off, or a management path in `ManagementHistory.ExcludePaths`). Management history rows count under the listener `management` |
 | `ProxyV2HeaderBytes` | listener, tcpEndpoint, origin | Bytes of PROXY v2 headers sent (origin: the parent of an expanded instance). Connections sent with PROXY v2 are the requests with protocol `TcpProxyV2` |
 | `TcpFailovers` | listener, tcpEndpoint, origin | TCP connections that moved to another origin after a dial failure (origin is the one that failed) |
-| `TlsHandshakes`, `TlsHandshakeFailures`, `MutualTlsFailures` | listener | Client TLS handshakes |
+| `TlsHandshakes`, `TlsHandshakeFailures`, `MutualTlsFailures` | listener | Client TLS handshakes. Not recorded yet: the web server exposes no handshake hook (as with `clientTls`), so they read 0 |
 | `DnsAddressesAdded`, `DnsAddressesRemoved`, `DnsResolutionFailures` | origin | DNS expansion changes |
 | `LargeRequestBodies`, `LargeResponseBodies` | listener, endpoint | Bodies of at least `Analytics.LargeBodyThresholdBytes` |
 | `SseEventsRelayed` | listener, endpoint | SSE events relayed (counted on blank-line event terminators; the bytes are never changed) |
@@ -420,7 +474,8 @@ writers together.
 - An `Origin*` state gauge reads `OriginHealthy` 1 when the origin is healthy and none of ejected or draining;
   exactly one of the four is 1 at each sample. Before an origin's first completed health check its state is
   unknown, so none of the four is read (a gap) unless it is draining or ejected.
-- `certificate` is the first DNS name of a certificate Switchboard holds (ACME or a listener's PFX).
+- `certificate` is the first DNS name of a certificate Switchboard holds (ACME, a listener's PFX, or the
+  management listener's), or the certificate's simple name when it has no DNS name.
 - A point with `SampleCount: 0` had no reading in that bucket. That is a gap, not a zero, and its value fields
   are null.
 - HTTP listeners: the web server raises no event when a client connection closes, so `ConnectionsOpen` is the
@@ -498,7 +553,7 @@ range, as for the other Switchboard settings.
 
 | Setting | Type | Default | Range | Applies |
 |---|---|---|---|---|
-| `Enable` | boolean | `true` | | At once. Off, recording is one volatile read and a return; the routes keep answering from what is stored and the catalog reports `Enabled: false` |
+| `Enable` | boolean | `true` | | At once. Off, recording is one volatile read and a return; the routes keep answering from what is stored and the catalog reports `Enable: false` |
 | `InstanceId` | string | null (machine name and management port, `host-a:9000`) | 1 to 64 characters: letters, digits, `.`, `-`, `_`, `:` | Restart |
 | `FlushIntervalSeconds` | integer | `15` | 5 to 60 | At once |
 | `SampleIntervalSeconds` | integer | `60` | 10 to 3600 | At once |
@@ -565,7 +620,8 @@ be stored.
 ## REST API
 
 Every route is on the management listener under the base path (`/_sb/v1.0`), requires authentication, and appears
-in the OpenAPI document under the **Analytics** tag.
+in the OpenAPI document: `/analytics/*` and slow requests under the **Analytics** tag, management history under
+**Management History**, and TCP sessions under **TCP sessions**.
 
 | Route | Returns | Credential |
 |---|---|---|
@@ -607,7 +663,7 @@ The windowed routes (`series`, `breakdown`, `histogram`, `gauges`, `catalog`) ta
 | Parameter | Type | Default | Values and bounds | Notes |
 |---|---|---|---|---|
 | `range` | string | `day` | `hour`, `day`, `week`, `month` | Picks the tier. Not allowed with `fromUtc` or `toUtc` |
-| `fromUtc` | ISO 8601 | | Within the coarsest tier's retention | Custom window start; requires `toUtc` |
+| `fromUtc` | ISO 8601 | | Any; a start older than the tier's retention answers `Partial: true` | Custom window start; requires `toUtc` |
 | `toUtc` | ISO 8601 | | Later than `fromUtc`, at most one bucket past now | Custom window end; requires `fromUtc` |
 | `bucketMinutes` | integer | Chosen by the window | `1`, `15`, `60`, `360` | Must be servable by the tier's retention; at most 1000 points |
 | `instance` | string list | all | Instance ids | Comma-separated, exact |
@@ -936,7 +992,8 @@ The merged distribution for the filters.
 | `measure` | string | `total` | A [latency kind](#latency-kinds), `requestBytes`, or `responseBytes` |
 
 At most 120 bins, in ascending order; runs of empty bins are merged into one bin with `Count: 0`, and leading and
-trailing empty bins are dropped.
+trailing empty bins are dropped. When more than 120 remain, adjacent bins are merged in pairs until 120 or fewer
+are left.
 
 ```bash
 curl -H "Authorization: Bearer sbadmin" \
@@ -1109,7 +1166,7 @@ curl -H "Authorization: Bearer sbadmin" 'http://localhost:9000/_sb/v1.0/analytic
 
 ### `DELETE /analytics?confirm=true`
 
-Clears every rollup, counter, gauge sample, dimension count, and slow request, for every instance (they share the
+Clears every rollup, counter, gauge sample, dimension count, slow request, and instance record, for every instance (they share the
 database). This instance's unflushed recorder is discarded too. Other instances may still write up to one flush
 interval of data they recorded before the reset. Without `confirm=true` the server answers `400` and deletes
 nothing. A read-only credential gets `403`. TCP sessions and management history are not touched.
@@ -1283,7 +1340,7 @@ second column):
 ### Management history
 
 Calls to the management API, one row each, written after the response is sent (excluding
-`ManagementHistory.ExcludePaths`). Administrators only.
+`ManagementHistory.ExcludePaths` and CORS preflight `OPTIONS` requests). Administrators only.
 
 #### List
 
@@ -1336,7 +1393,7 @@ Name orderings sort by `RequestPath`. `search` matches `RequestPath`.
 | `HttpMethod`, `RouteTemplate`, `RequestPath` | string | `RouteTemplate` is the registered route with its parameters; `(unmatched)` for a 404 path. `RequestPath` without the query string |
 | `StatusCode`, `Success` | integer, boolean | `Success` is a status below 400 |
 | `DurationMs` | number | Request received to response sent |
-| `Principal` | string or null | The user name of a session, the credential name of a credential, `AdminToken` for the static token, null when unauthenticated |
+| `Principal` | string or null | The user name of a session, the credential name of a credential (its GUID when the name is blank), `AdminToken` for the static token, null when unauthenticated |
 | `AuthMethod` | string | `Session`, `Credential`, `AdminToken`, `None` |
 | `ClientIp` | string | Client address |
 | `RequestBodySize` | integer (int64) | Request body bytes |
@@ -1702,9 +1759,20 @@ milliseconds), and the listener, endpoint, TCP endpoint, and origin filters as t
 instance filter is not passed on: Grafana's `instance` variable is the OpenTelemetry service instance id, not the
 analytics instance id. Without a Grafana URL the links are hidden.
 
-Analytics adds instruments about itself: `switchboard_analytics_series`, `switchboard_analytics_stored_bytes`,
-`switchboard_analytics_flushes_total`, `switchboard_analytics_flush_duration_seconds`, and
-`switchboard_analytics_overflow_total`. It adds no per-request instrument.
+Analytics adds instruments about itself and no per-request instrument:
+
+| Instrument | Kind | Labels | Meaning |
+|---|---|---|---|
+| `switchboard_analytics_series` | gauge | | Active series in the recorder |
+| `switchboard_analytics_overflow_total` | counter | | Records folded into `(other)` because `MaxSeries` was reached |
+| `switchboard_analytics_recorder_bytes` | gauge | | Estimated memory held by the recorder's series |
+| `switchboard_analytics_stored_bytes` | gauge | | Bytes of the analytics tables, measured after the first flush and after each janitor run. Absent on SQLite without `dbstat` (see [Storage sizing](#storage-sizing)) |
+| `switchboard_analytics_flushes_total` | counter | `outcome` (`success`, `failure`) | Flushes of the open buckets |
+| `switchboard_analytics_flush_duration_seconds` | histogram | `outcome` | How long each flush took |
+| `switchboard_analytics_sampler_runs_total` | counter | `outcome` | Gauge sampler runs; a failure is a failed write of the samples |
+| `switchboard_analytics_slow_requests_dropped_total` | counter | | Slow requests not kept: over `SlowRequestMaxPerMinute` in their minute, or overwritten before a flush wrote them |
+
+The Grafana dashboard **36 Instances and analytics recorder** (`sb-instances`) charts them per instance.
 
 ---
 
@@ -1736,11 +1804,15 @@ Recording is built to cost close to nothing:
   Steady-state recording allocates nothing.
 - With `Analytics.Enable` off, recording is one volatile read and a return.
 - A flush writes one transaction per instance. Raise `FlushIntervalSeconds` to write less often.
-- The budget, enforced by the B1 benchmark gate: with analytics on, HTTP throughput at 64 workers drops by at most
-  3% and p99 rises by at most 5% against analytics off; TCP relay throughput drops by at most 2%.
+- The budget, measured by `benchmarks/run-analytics-overhead.sh` in the B1 round (not enforced automatically):
+  with analytics on, HTTP throughput at 64 workers drops by at most 3% and p99 rises by at most 5% against
+  analytics off; TCP relay throughput drops by at most 2%.
 
 SNI capture adds no wait: the parser reads a copy of bytes the relay is already forwarding, at most 16389 bytes
-per connection. Measured numbers are recorded in `BENCHMARKING.md` once B1 has run with analytics.
+per connection. The benchmark harness has an analytics on and off arm (`--analytics true|false`), and
+`benchmarks/run-analytics-overhead.sh` runs both arms for HTTP and TCP and compares them; see
+[BENCHMARKING.md](BENCHMARKING.md#analytics-overhead-budget). Measured numbers are recorded there once B1 has run
+with analytics.
 
 ---
 
@@ -1748,7 +1820,7 @@ per connection. Measured numbers are recorded in `BENCHMARKING.md` once B1 has r
 
 **The charts are empty.** Check the catalog: `Enable` must be `true`. Check that the traffic is not excluded by
 `ExcludePaths`, and that the window is not older than the tier's retention (`Partial: true`, or
-`OldestBucketUtc` later than the window).
+`OldestBucketUtc` in the catalog later than the window).
 
 **The last bucket looks low.** It is still filling (`Open: true`).
 
@@ -1759,6 +1831,10 @@ per connection. Measured numbers are recorded in `BENCHMARKING.md` once B1 has r
 is above zero, `MaxSeries` was reached and new series went to `(other)`; raise it.
 
 **Client breakdowns say `Applicable: false`.** `Analytics.CaptureClients` is off.
+
+**The database grows faster than expected.** Compare the series count (`switchboard_analytics_series`) with
+[Storage sizing](#storage-sizing). Turn `CaptureClients` off, add noisy paths to `ExcludePaths`, or lower the
+minute and quarter-hour retention.
 
 **`SetupMeasured: false`.** Some origins use HTTP/3, whose DNS, connect, and TLS phases cannot be measured. The
 pool wait is still measured.
@@ -1806,7 +1882,8 @@ Serialized as strings, exactly as written.
 
 Query parameter values are the same words in camelCase (`tcpEndpoint`, `clientTls`, `bytesIn`, `p999`), parsed
 case-insensitively. TLS versions are `Tls12` and `Tls13` (strings, not an enum). Gauge and counter names are strings
-held in two static classes of constants, `AnalyticsGaugeNames` and `AnalyticsCounterNames`, one constant per name
+held in two static classes of constants, `AnalyticsGaugeNames` and `AnalyticsCounterNames` (in
+`src/Switchboard.Core/Analytics/`, namespace `Switchboard.Core.Analytics`), one constant per name
 in the [Gauges](#gauges) and [Counters](#counters) tables, plus a read-only list of definitions the catalog
 returns.
 
@@ -1822,8 +1899,8 @@ One class or enum per file, under `src/Switchboard.Core/Models/Analytics/`, name
 | Area | Classes |
 |---|---|
 | Enums | the enums in the table above |
-| Names | `AnalyticsGaugeNames`, `AnalyticsCounterNames`, `TcpCloseReasons` (mapping) |
-| Shared | `LatencySummary`, `AnalyticsInstanceInfo`, `AnalyticsWindowResponse` (base class with the window fields; the windowed responses derive from it), `AnalyticsQuery` (parsed common parameters and filters) |
+| Names | `TcpCloseReasons` (mapping). `AnalyticsGaugeNames` and `AnalyticsCounterNames` are in `src/Switchboard.Core/Analytics/`, and `ManagementAuthMethodEnum` in `src/Switchboard.Core/Security/` |
+| Shared | `LatencySummary`, `AnalyticsInstanceStatus`, `AnalyticsWindowResponse` (base class with the window fields; the windowed responses derive from it), `AnalyticsQuery` (parsed common parameters and filters) |
 | Series | `AnalyticsSeriesResponse`, `AnalyticsSeriesTotals`, `AnalyticsSeries`, `AnalyticsSeriesPoint` |
 | Breakdown | `AnalyticsBreakdownResponse`, `AnalyticsBreakdownRow` |
 | Histogram | `AnalyticsHistogramResponse`, `AnalyticsHistogramBin` |
@@ -1832,7 +1909,7 @@ One class or enum per file, under `src/Switchboard.Core/Models/Analytics/`, name
 | Reset | `AnalyticsResetResponse` |
 | Live | `AnalyticsLiveResponse`, `AnalyticsLiveListener`, `AnalyticsLiveConnection`, `AnalyticsLiveDrainingOrigin`, `AnalyticsLiveInstanceDrain`, `AnalyticsLiveInstance` |
 | Slow requests | `SlowRequest`, `SlowRequestEnumerationQuery` (derives from `EnumerationQuery`) |
-| Management history | `ManagementHistoryRecord`, `ManagementHistoryEnumerationQuery` |
+| Management history | `ManagementHistoryRecord`, `ManagementHistoryEnumerationQuery`, `ManagementHistoryStats`, `ManagementHistoryBreakdownRow` |
 | TCP sessions | `TcpSessionRecord`, `TcpSessionEnumerationQuery`, `TcpActiveSession`, `TcpActiveSessionEnumerationQuery`, `TcpSessionTimeSeriesBucket` |
 | Settings | `Settings/AnalyticsSettings.cs`, `Settings/ManagementHistorySettings.cs`, `Settings/TcpSessionHistorySettings.cs`; `TcpListenerSettings.CaptureSni` |
 

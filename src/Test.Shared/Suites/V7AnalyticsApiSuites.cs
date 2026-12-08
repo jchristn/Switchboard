@@ -621,6 +621,26 @@ namespace Test.Shared
                     long before = h.Daemon!.AnalyticsFlush.SnapshotUnflushed().RecordCount;
                     V6IntKit.Status(200, await V6IntKit.GetAsync(h, "/api/users").ConfigureAwait(false), "excluded at once");
                     Check.Equal(before, h.Daemon.AnalyticsFlush.SnapshotUnflushed().RecordCount, "exclude path applied without waiting for the flush loop");
+
+                    // Out-of-range numbers are clamped and an invalid InstanceId falls back to the default; a valid one is
+                    // stored for the next start while this run keeps its identifier.
+                    string runningId = h.Daemon.AnalyticsFlush.InstanceId;
+                    settings["Analytics"]!["FlushIntervalSeconds"] = 999;
+                    settings["Analytics"]!["MaxSeries"] = 5;
+                    settings["Analytics"]!["LargeBodyThresholdBytes"] = 1;
+                    settings["Analytics"]!["InstanceId"] = "bad id";
+                    put = await Mgmt(h, "PUT", "/settings", settings.ToJsonString()).ConfigureAwait(false);
+                    Check.Equal(200, put.Status, "clamped put: " + put.Body);
+                    Check.Equal(60, live.FlushIntervalSeconds, "flush interval clamped");
+                    Check.Equal(100, live.MaxSeries, "max series clamped");
+                    Check.Equal(1048576L, live.LargeBodyThresholdBytes, "large body threshold clamped");
+                    Check.True(live.InstanceId == null, "invalid instance id falls back");
+                    settings["Analytics"]!["InstanceId"] = "sb-a:9000";
+                    put = await Mgmt(h, "PUT", "/settings", settings.ToJsonString()).ConfigureAwait(false);
+                    Check.Equal(200, put.Status, "instance id put: " + put.Body);
+                    Check.Equal("sb-a:9000", live.InstanceId, "instance id stored");
+                    Check.Equal(runningId, h.Daemon.AnalyticsFlush.InstanceId, "running instance keeps its id until restart");
+                    Check.Equal("sb-a:9000", (string?)JsonNode.Parse(put.Body)!["Analytics"]!["InstanceId"], "returned by the settings view");
                 }),
 
                 HttpCase(s, "OpenApi", "The OpenAPI document describes every analytics route and its response schemas", async h =>

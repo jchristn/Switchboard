@@ -1,7 +1,7 @@
 namespace Test.Benchmark.Client.ServerSettings
 {
     /// <summary>
-    /// A settings section the harness only switches on or off (<c>RequestHistory</c>, <c>Telemetry</c>).
+    /// A settings section the harness only switches on or off (<c>RequestHistory</c>, <c>Analytics</c>, <c>Telemetry</c>).
     /// </summary>
     public class ServerToggleSection
     {

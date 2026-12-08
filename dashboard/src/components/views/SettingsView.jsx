@@ -127,6 +127,41 @@ const SECTIONS = [
     ],
   },
   {
+    // Traffic analytics (ANALYTICS.md, Settings). InstanceId and RecorderStripes are read at startup; the server
+    // lists them in restartRequiredSettings. Ranges match AnalyticsSettings, which clamps out-of-range numbers.
+    key: 'analytics',
+    titleKey: 'settings.sectionAnalytics',
+    tipKey: 'settings.sectionAnalyticsTip',
+    fields: [
+      { path: 'analytics.enable', labelKey: 'settings.fieldAnalyticsEnable', tipKey: 'settings.fieldAnalyticsEnableTip', type: 'toggle' },
+      { path: 'analytics.instanceId', labelKey: 'settings.fieldAnalyticsInstanceId', tipKey: 'settings.fieldAnalyticsInstanceIdTip', type: 'text', placeholder: 'host-a:9000' },
+      { path: 'analytics.flushIntervalSeconds', labelKey: 'settings.fieldAnalyticsFlushInterval', tipKey: 'settings.fieldAnalyticsFlushIntervalTip', type: 'number', min: 5, max: 60 },
+      { path: 'analytics.sampleIntervalSeconds', labelKey: 'settings.fieldAnalyticsSampleInterval', tipKey: 'settings.fieldAnalyticsSampleIntervalTip', type: 'number', min: 10, max: 3600 },
+      { path: 'analytics.minuteRetentionHours', labelKey: 'settings.fieldAnalyticsMinuteRetention', tipKey: 'settings.fieldAnalyticsMinuteRetentionTip', type: 'number', min: 1, max: 168 },
+      { path: 'analytics.quarterHourRetentionDays', labelKey: 'settings.fieldAnalyticsQuarterHourRetention', tipKey: 'settings.fieldAnalyticsQuarterHourRetentionTip', type: 'number', min: 1, max: 90 },
+      { path: 'analytics.hourRetentionDays', labelKey: 'settings.fieldAnalyticsHourRetention', tipKey: 'settings.fieldAnalyticsHourRetentionTip', type: 'number', min: 1, max: 400 },
+      { path: 'analytics.sixHourRetentionDays', labelKey: 'settings.fieldAnalyticsSixHourRetention', tipKey: 'settings.fieldAnalyticsSixHourRetentionTip', type: 'number', min: 1, max: 3650 },
+      { path: 'analytics.maxSeries', labelKey: 'settings.fieldAnalyticsMaxSeries', tipKey: 'settings.fieldAnalyticsMaxSeriesTip', type: 'number', min: 100, max: 100000 },
+      { path: 'analytics.recorderStripes', labelKey: 'settings.fieldAnalyticsRecorderStripes', tipKey: 'settings.fieldAnalyticsRecorderStripesTip', type: 'number', min: 0, max: 64 },
+      { path: 'analytics.excludePaths', labelKey: 'settings.fieldAnalyticsExcludePaths', tipKey: 'settings.fieldAnalyticsExcludePathsTip', type: 'list', placeholder: '/healthz, /metrics*' },
+      { path: 'analytics.slowRequestThresholdMs', labelKey: 'settings.fieldAnalyticsSlowThreshold', tipKey: 'settings.fieldAnalyticsSlowThresholdTip', type: 'number', min: 1, max: 600000 },
+      { path: 'analytics.slowRequestMaxPerMinute', labelKey: 'settings.fieldAnalyticsSlowMaxPerMinute', tipKey: 'settings.fieldAnalyticsSlowMaxPerMinuteTip', type: 'number', min: 0, max: 10000 },
+      { path: 'analytics.slowRequestRetentionDays', labelKey: 'settings.fieldAnalyticsSlowRetention', tipKey: 'settings.fieldAnalyticsSlowRetentionTip', type: 'number', min: 1, max: 90 },
+      { path: 'analytics.captureClients', labelKey: 'settings.fieldAnalyticsCaptureClients', tipKey: 'settings.fieldAnalyticsCaptureClientsTip', type: 'toggle' },
+      { path: 'analytics.largeBodyThresholdBytes', labelKey: 'settings.fieldAnalyticsLargeBody', tipKey: 'settings.fieldAnalyticsLargeBodyTip', type: 'number', min: 1048576, max: 1099511627776 },
+    ],
+  },
+  {
+    // TCP session history: both fields apply without a restart.
+    key: 'tcpSessionHistory',
+    titleKey: 'settings.sectionTcpSessionHistory',
+    tipKey: 'settings.sectionTcpSessionHistoryTip',
+    fields: [
+      { path: 'tcpSessionHistory.enable', labelKey: 'settings.fieldTcpSessionHistEnable', tipKey: 'settings.fieldTcpSessionHistEnableTip', type: 'toggle' },
+      { path: 'tcpSessionHistory.retentionDays', labelKey: 'settings.fieldTcpSessionHistRetentionDays', tipKey: 'settings.fieldTcpSessionHistRetentionDaysTip', type: 'number', min: 0, max: 3650 },
+    ],
+  },
+  {
     // Applies without a restart; the stop period guidance below the fields adds the two values up.
     key: 'shutdown',
     titleKey: 'settings.sectionShutdown',

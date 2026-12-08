@@ -173,6 +173,7 @@ namespace Switchboard.Core.Analytics
                     await _Driver.WriteAnalyticsSamplesAsync(write, token).ConfigureAwait(false);
                     _Unwritten.Clear();
                     _LastWriteFailed = false;
+                    Switchboard.Core.Telemetry.AnalyticsTelemetry.RecordSamplerRun(true);
                     return true;
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -183,6 +184,7 @@ namespace Switchboard.Core.Analytics
                 {
                     Interlocked.Increment(ref _WriteFailures);
                     _LastWriteFailed = true;
+                    Switchboard.Core.Telemetry.AnalyticsTelemetry.RecordSamplerRun(false);
                     _Logging?.Warn(_Header + "sample write failed, kept for the next write: " + e.GetType().Name + ": " + e.Message);
                     return false;
                 }

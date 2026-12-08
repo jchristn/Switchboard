@@ -836,6 +836,31 @@ The management routes over the rollups ([ANALYTICS.md](ANALYTICS.md#rest-api)); 
   close outcome, and the variables and links; the new `Grafana dashboards (instrument names)` CI job runs it.
 - **Dashboard.** The Observability page lists the Grafana dashboards by folder, each linking to its UID.
 
+#### Analytics recorder telemetry, settings, sizing, and overhead
+
+- OpenTelemetry instruments about analytics itself: `switchboard_analytics_series`,
+  `switchboard_analytics_overflow_total`, `switchboard_analytics_recorder_bytes`,
+  `switchboard_analytics_stored_bytes` (PostgreSQL, and SQLite builds with `dbstat`),
+  `switchboard_analytics_flushes_total` and `switchboard_analytics_flush_duration_seconds` (`outcome`),
+  `switchboard_analytics_sampler_runs_total` (`outcome`), and `switchboard_analytics_slow_requests_dropped_total`.
+  The catalog's `StoredBytes` is measured after the first flush and after each janitor run.
+- Grafana dashboard 36 (Instances and analytics recorder) charts them: series, stored and recorder bytes,
+  overflow, flush rate and failures, flush duration p50 to p99, sampler runs, and slow requests dropped. The text
+  panel that said these were not exported is gone.
+- **Dashboard.** The Settings page has Analytics (every `Analytics` setting, with the ranges checked before saving
+  and the restart-only fields marked) and TCP session history sections, in all 14 languages.
+- **Benchmarks.** `--analytics true|false` runs the stack with analytics on or off, and
+  `benchmarks/run-analytics-overhead.sh` (and `.bat`) runs both arms for HTTP and TCP at 64 workers and compares
+  them. BENCHMARKING.md states the budget: with analytics on, HTTP throughput at most 3% lower and p99 at most 5%
+  higher, TCP throughput at most 2% lower.
+- **Docs.** ANALYTICS.md has a storage sizing table (rows and bytes per hour, per day, and at steady state for
+  50, 200, and 2000 series on SQLite and PostgreSQL). The README has an Analytics section, the dashboard guide
+  describes every Analytics view and tab, Postman has the slow request routes, and the v6 to v7 upgrade guide lists
+  the new tables and settings.
+- **Tests.** `V7Int_AnalyticsStorage` (`SelfTelemetry`, both providers), `V7Int_AnalyticsRecordPoints`
+  (`StreamCountsMatchMetrics`: SSE and WebSocket counts match `switchboard_requests_total`), and
+  `V7Int_AnalyticsApi` (`SettingsHotApply` now checks clamping and the stored `InstanceId`).
+
 ## Current Version
 
 v6.0.1

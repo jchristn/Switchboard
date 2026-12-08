@@ -36,6 +36,8 @@ import {
   DEFAULT_COMPRESSION_CONTENT_TYPES,
   validateResponseCacheSettings,
   validateAcmeSettings,
+  validateAnalyticsSettings,
+  isValidAnalyticsInstanceId,
   ACME_MAX_HOST_NAMES,
   isCertifiableHostName,
   negotiateEncoding,
@@ -868,6 +870,25 @@ describe('cache', () => {
     expect(keysOf(validateAcmeSettings({ renewBeforeDays: 90, httpChallengePort: 0 }, t))).toEqual(['policies.v.range', 'policies.v.range']);
     expect(validateAcmeSettings({ httpsRedirectPort: 0 }, t)).toEqual([]);
     expect(keysOf(validateAcmeSettings({ httpsRedirectPort: 70000 }, t))).toEqual(['policies.v.range']);
+  });
+
+  it('validates analytics and TCP session history settings against the server ranges', () => {
+    expect(validateAnalyticsSettings(undefined, t)).toEqual([]);
+    expect(validateAnalyticsSettings({ analytics: { flushIntervalSeconds: 15, maxSeries: 2000, recorderStripes: 0, instanceId: null } }, t)).toEqual([]);
+    expect(validateAnalyticsSettings({ analytics: { instanceId: '' } }, t)).toEqual([]);
+    expect(keysOf(validateAnalyticsSettings({ analytics: { instanceId: 'bad id' } }, t))).toEqual(['policies.v.analyticsInstanceId']);
+    expect(keysOf(validateAnalyticsSettings({ analytics: { flushIntervalSeconds: 4, maxSeries: 99, recorderStripes: 65, largeBodyThresholdBytes: 1048575 } }, t))).toEqual([
+      'policies.v.range', 'policies.v.range', 'policies.v.range', 'policies.v.range',
+    ]);
+    expect(validateAnalyticsSettings({ analytics: { slowRequestMaxPerMinute: 0, largeBodyThresholdBytes: 1099511627776 } }, t)).toEqual([]);
+    const paths = Array.from({ length: 65 }, (_, i) => `/p${i}`);
+    expect(validateAnalyticsSettings({ analytics: { excludePaths: paths } }, t)).toEqual([
+      `policies.v.analyticsExcludePathsMax|${JSON.stringify({ count: 65, max: 64 })}`,
+    ]);
+    expect(keysOf(validateAnalyticsSettings({ tcpSessionHistory: { retentionDays: 3651 } }, t))).toEqual(['policies.v.range']);
+    expect(validateAnalyticsSettings({ tcpSessionHistory: { retentionDays: 0 } }, t)).toEqual([]);
+    for (const ok of ['host-a:9000', 'a', 'sb_1.prod', 'x'.repeat(64)]) expect(isValidAnalyticsInstanceId(ok)).toBe(true);
+    for (const bad of ['', 'a b', 'x'.repeat(65), 'h/1', null]) expect(isValidAnalyticsInstanceId(bad)).toBe(false);
   });
 
   it('checks the 100-name limit of one ACME order before saving', () => {

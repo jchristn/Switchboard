@@ -812,6 +812,41 @@ describe('SettingsView with v6 settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText(/CORS origin must include a scheme/)).toBeInTheDocument();
   });
+
+  it('edits the analytics and TCP session history settings, marking InstanceId and RecorderStripes restart-required', async () => {
+    const c = client();
+    const base = settings();
+    c.getSettings.mockImplementation(async () => ({
+      ...base,
+      analytics: { enable: true, instanceId: null, flushIntervalSeconds: 15, sampleIntervalSeconds: 60, minuteRetentionHours: 26, quarterHourRetentionDays: 8, hourRetentionDays: 35, sixHourRetentionDays: 90, maxSeries: 2000, recorderStripes: 0, excludePaths: [], slowRequestThresholdMs: 1000, slowRequestMaxPerMinute: 60, slowRequestRetentionDays: 7, captureClients: true, largeBodyThresholdBytes: 104857600 },
+      tcpSessionHistory: { enable: true, retentionDays: 7 },
+      restartRequiredSettings: [...base.restartRequiredSettings, 'Analytics.InstanceId', 'Analytics.RecorderStripes'],
+    }));
+    mocks.auth.apiClient = c;
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    const analytics = within(await screen.findByRole('region', { name: 'Analytics' }));
+    expect(analytics.getByLabelText('Instance ID').closest('.settings-field')).toHaveTextContent('Restart required');
+    expect(analytics.getByLabelText('Recorder stripes').closest('.settings-field')).toHaveTextContent('Restart required');
+    expect(analytics.getByLabelText('Flush interval (seconds)').closest('.settings-field')).toHaveTextContent('Applies live');
+    expect(analytics.getByLabelText('Most series')).toHaveValue(2000);
+
+    type(analytics.getByLabelText('Flush interval (seconds)'), '90');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Flush interval (seconds) must be between 5 and 60.');
+    expect(c.updateSettings).not.toHaveBeenCalled();
+
+    type(analytics.getByLabelText('Flush interval (seconds)'), '30');
+    type(analytics.getByLabelText('Instance ID'), 'sb-a:9000');
+    const tcp = within(screen.getByRole('region', { name: 'TCP session history' }));
+    type(tcp.getByLabelText('Retention (days)'), '14');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(c.updateSettings).toHaveBeenCalledTimes(1));
+    const body = c.updateSettings.mock.calls[0][0];
+    expect(body.analytics.flushIntervalSeconds).toBe(30);
+    expect(body.analytics.instanceId).toBe('sb-a:9000');
+    expect(body.tcpSessionHistory.retentionDays).toBe(14);
+    expect(await screen.findByText('Changes pending restart')).toBeInTheDocument();
+  });
 });
 
 describe('CredentialsView API key endpoints', () => {

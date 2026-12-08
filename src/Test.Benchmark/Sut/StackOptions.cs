@@ -39,6 +39,12 @@ namespace Test.Benchmark.Sut
         public bool History { get; set; } = true;
 
         /// <summary>
+        /// Traffic analytics on the server (<c>Analytics.Enable</c>). Default true, the shipped default.
+        /// <c>--analytics false</c> is the reference arm of the analytics overhead budget (BENCHMARKING.md).
+        /// </summary>
+        public bool Analytics { get; set; } = true;
+
+        /// <summary>
         /// Keep-alive on the gateway listeners (<c>IO.EnableKeepAlive</c>). Default true, the shipped default since v7
         /// (<c>--keepalive false</c> measures the v6 behavior, <c>Connection: close</c> on every response).
         /// </summary>
@@ -100,6 +106,7 @@ namespace Test.Benchmark.Sut
             options.ServerAssembly = Path.GetFullPath(a.GetString("server", defaultServer) ?? defaultServer);
             a.Record("server", context.Relative(options.ServerAssembly));
             options.History = a.GetBool("history", options.History);
+            options.Analytics = a.GetBool("analytics", options.Analytics);
             options.KeepAlive = a.GetBool("keepalive", options.KeepAlive);
             options.MaxParallelRequests = a.GetInt("max-parallel", options.MaxParallelRequests, 1, 1000000);
             options.RateLimitRequestsThreshold = a.GetInt("rate-limit-threshold", options.RateLimitRequestsThreshold, 1, Int32.MaxValue);

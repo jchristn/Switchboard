@@ -98,6 +98,7 @@ $BENCH routing --label round1
 $BENCH load --label round1 --concurrency 1,16,64 --rates 1000,5000,10000 --duration 10 --warmup 5
 $BENCH load --label round1-keepalive --keepalive
 $BENCH load --label history-off --history false --modes closed --concurrency 64
+$BENCH load --label analytics-off --analytics false --keepalive --modes closed --concurrency 64 --direct false
 $BENCH connect --label round1 --connections 500 --hold 1000
 $BENCH failover --label round1 --keepalive
 $BENCH routing --protocol tcp --label round1
@@ -107,6 +108,7 @@ $BENCH failover --protocol tcp --label round1
 $BENCH drain --label round1
 $BENCH compare --baseline benchmarks/results/A.json --candidate benchmarks/results/B.json --latency-tolerance 0.2
 benchmarks/run-baseline.sh round1
+benchmarks/run-analytics-overhead.sh round1
 benchmarks/ci-gate.sh
 benchmarks/ci-gate.sh --update
 benchmarks/ci-gate.sh --latency-tolerance 0.2
@@ -126,6 +128,7 @@ Options common to every command that starts the stack:
 | `--port-base` | 26000 | First port of the block |
 | `--keepalive` | true | `IO.EnableKeepAlive` on the gateway listeners (shipped default true since v7; `--keepalive false` measures v6's `Connection: close`) |
 | `--history` | true | Request history (shipped default true) |
+| `--analytics` | true | Traffic analytics, `Analytics.Enable` (shipped default true); `false` is the reference arm of the analytics overhead budget |
 | `--max-parallel` | 1024 | Origin `MaxParallelRequests` (shipped default 10) |
 | `--rate-limit-threshold` | 100000 | Origin `RateLimitRequestsThreshold` (shipped default 30) |
 | `--max-retries` | 1 | Endpoint `MaxRetries` on the main routes |
@@ -180,6 +183,7 @@ build, then call the harness. `BENCH_CONFIGURATION` overrides the build configur
 |---|---|
 | `ci-gate.sh` / `.bat` | Builds, runs `gate`. Arguments go to the harness (`--update`, `--latency-tolerance 0.2`). Deletes the previous gate outputs from `results/` first |
 | `run-baseline.sh` / `.bat <label>` | Builds, then runs `routing`, `load` (shipped listener settings), `load --keepalive`, `connect`, and `failover --keepalive`, then the TCP round: `routing`, `load`, `connect`, and `failover` with `--protocol tcp`, and `drain`. Further arguments go to every command |
+| `run-analytics-overhead.sh` / `.bat <label>` | Builds, then runs `load` closed loop at 64 workers with keep-alive, HTTP and TCP, each with analytics on and off, and compares each pair. Further arguments go to every run. The budget is in [`BENCHMARKING.md`](../BENCHMARKING.md#analytics-overhead-budget) |
 
 There is no `start-bench-server` script: every command starts its own Switchboard with a generated settings file
 and stops it afterwards. To poke at the stack by hand, run `stub` and start `Switchboard.Server` with a copy of
