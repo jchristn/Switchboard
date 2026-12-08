@@ -3802,7 +3802,8 @@
       "failed": "Tidak dapat dimuatkan",
       "allTime": "{{value}} sepanjang masa",
       "perNewConnection": "Purata bagi setiap sambungan baharu",
-      "http3NotMeasured": "Pelayan asal HTTP/3 tidak diukur"
+      "http3NotMeasured": "Pelayan asal HTTP/3 tidak diukur",
+      "estimated": "Anggaran"
     },
     "kpi": {
       "requestsHttp": {
@@ -4389,6 +4390,7 @@
         "title": "Kesediaan dan masa aktif instans",
         "help": "Setiap instans Switchboard yang menulis ke pangkalan data ini: keadaannya (daripada sampel kesediaan terkini; keadaan instans ini adalah langsung), masa aktif, simpanan analitik terakhir dan versi. Instans yang tidak menyimpan selama dua minit dianggap tidak melapor.",
         "summary": "{{ready}} daripada {{instances}} instans sedia.",
+        "summaryStale": "{{ready}} daripada {{reporting}} instans yang melapor sedia, {{stale}} tidak melapor.",
         "empty": "Belum ada instans yang menulis analitik.",
         "chartTitle": "Sedia sepanjang tempoh (bahagian sampel)"
       },

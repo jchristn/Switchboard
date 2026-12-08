@@ -3814,7 +3814,8 @@
       "failed": "Impossibile caricare",
       "allTime": "{{value}} da sempre",
       "perNewConnection": "Media per nuova connessione",
-      "http3NotMeasured": "Origini HTTP/3 non misurate"
+      "http3NotMeasured": "Origini HTTP/3 non misurate",
+      "estimated": "Stima"
     },
     "kpi": {
       "requestsHttp": {
@@ -4413,6 +4414,7 @@
         "title": "Disponibilità e tempo di attività delle istanze",
         "help": "Ogni istanza di Switchboard che scrive in questo database: il suo stato (dagli ultimi campioni di disponibilità; quello di questa istanza è in tempo reale), tempo di attività, ultima scrittura dei dati analitici e versione. Un'istanza che non scrive da due minuti non sta segnalando.",
         "summary": "{{ready}} istanze pronte su {{instances}}.",
+        "summaryStale": "{{ready}} istanze pronte su {{reporting}} attive, {{stale}} non segnalano.",
         "empty": "Nessuna istanza ha ancora scritto dati analitici.",
         "chartTitle": "Pronta nella finestra (quota di campioni)"
       },

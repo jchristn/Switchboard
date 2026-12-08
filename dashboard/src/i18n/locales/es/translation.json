@@ -3814,7 +3814,8 @@
       "failed": "No se pudo cargar",
       "allTime": "{{value}} en todo el historial",
       "perNewConnection": "Promedio por conexión nueva",
-      "http3NotMeasured": "Servidores de origen HTTP/3 no medidos"
+      "http3NotMeasured": "Servidores de origen HTTP/3 no medidos",
+      "estimated": "Estimado"
     },
     "kpi": {
       "requestsHttp": {
@@ -4413,6 +4414,7 @@
         "title": "Disponibilidad y tiempo activo de las instancias",
         "help": "Cada instancia de Switchboard que escribe en esta base de datos: su estado (de las últimas muestras de disponibilidad; el de esta instancia es en directo), tiempo activo, última escritura de analíticas y versión. Una instancia que no ha escrito en dos minutos no está informando.",
         "summary": "{{ready}} de {{instances}} instancias listas.",
+        "summaryStale": "{{ready}} de {{reporting}} instancias que reportan listas, {{stale}} sin informes.",
         "empty": "Ninguna instancia ha escrito analíticas todavía.",
         "chartTitle": "Lista durante la ventana (proporción de muestras)"
       },

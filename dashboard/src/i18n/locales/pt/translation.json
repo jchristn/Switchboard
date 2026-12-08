@@ -3814,7 +3814,8 @@
       "failed": "Não foi possível carregar",
       "allTime": "{{value}} desde sempre",
       "perNewConnection": "Média por nova ligação",
-      "http3NotMeasured": "Origens HTTP/3 não medidas"
+      "http3NotMeasured": "Origens HTTP/3 não medidas",
+      "estimated": "Estimado"
     },
     "kpi": {
       "requestsHttp": {
@@ -4413,6 +4414,7 @@
         "title": "Prontidão e tempo ativo das instâncias",
         "help": "Cada instância do Switchboard que escreve nesta base de dados: o seu estado (a partir das amostras de prontidão mais recentes; o desta instância é em direto), tempo ativo, última escrita de análises e versão. Uma instância que não escreve há dois minutos não está a reportar.",
         "summary": "{{ready}} de {{instances}} instâncias prontas.",
+        "summaryStale": "{{ready}} de {{reporting}} instâncias a reportar prontas, {{stale}} sem relatórios.",
         "empty": "Nenhuma instância escreveu análises ainda.",
         "chartTitle": "Pronta ao longo da janela (proporção de amostras)"
       },

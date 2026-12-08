@@ -18,6 +18,7 @@ import {
   windowQuery,
 } from '../../utils/analytics';
 import { MISSING_VALUE } from '../../hooks/useAnalyticsFormat';
+import { categoryTotals } from '../../utils/storage';
 
 const PCT_FIELD = { p50: 'p50', p95: 'p95', p99: 'p99', p999: 'p999', avg: 'avg', max: 'max' };
 
@@ -44,6 +45,7 @@ const breakdown = (params, overrides) => ['getAnalyticsBreakdown', analyticsQuer
 const counter = (params, name) => ['getAnalyticsSeries', counterQuery(params, name)];
 const gauges = (params, names, overrides = {}) => ['getAnalyticsGauges', gaugeQuery(params, { metric: names.join(','), ...overrides })];
 const live = () => ['getAnalyticsLive', {}];
+const storage = () => ['getAnalyticsStorage', {}];
 const catalog = (params) => ['getAnalyticsCatalog', windowQuery(params)];
 
 // ---- Readers ----
@@ -66,6 +68,16 @@ function windowSeconds(data) {
 /** Origins with a reading of 1 in their newest bucket of a 0 or 1 gauge. */
 function originsInState(data, gauge) {
   return (data?.series ?? []).filter((entry) => entry.gauge === gauge && lastReading(entry) >= 0.5).length;
+}
+
+/**
+ * Analytics storage: the catalog's measured size of the analytics tables, else the Analytics groups of
+ * `GET /analytics/storage` (AN-70), which SQLite builds without `dbstat` still answer (with an estimated split).
+ */
+export function storedBytesTile(r, x) {
+  if (r.catalog?.storedBytes != null) return { value: x.f.bytes(r.catalog.storedBytes) };
+  if (!r.storage?.groups?.length) return { value: MISSING_VALUE };
+  return { value: x.f.bytes(categoryTotals(r.storage).Analytics), note: r.storage.estimated ? x.t('analytics.kpiNotes.estimated') : null };
 }
 
 // ---- Tile sets ----
@@ -477,7 +489,11 @@ export const VIEW_KPIS = {
     ],
   },
   instances: {
-    requests: (params) => ({ catalog: catalog(params), process: gauges(params, ['ProcessCpuPercent', 'ProcessWorkingSetBytes']) }),
+    requests: (params) => ({
+      catalog: catalog(params),
+      process: gauges(params, ['ProcessCpuPercent', 'ProcessWorkingSetBytes']),
+      storage: storage(),
+    }),
     tiles: [
       { key: 'instances', request: 'catalog', read: (r, x) => ({ value: x.f.exact(r.catalog?.instances?.length) }) },
       {
@@ -499,7 +515,12 @@ export const VIEW_KPIS = {
         request: 'process',
         read: (r, x) => ({ value: x.f.bytes(lastReading((r.process?.series ?? []).find((s) => s.gauge === 'ProcessWorkingSetBytes'))), note: x.t('analytics.kpiNotes.latest') }),
       },
-      { key: 'storedBytes', request: 'catalog', read: (r, x) => ({ value: x.f.bytes(r.catalog?.storedBytes) }) },
+      {
+        key: 'storedBytes',
+        request: 'catalog',
+        optional: ['storage'],
+        read: (r, x) => storedBytesTile(r, x),
+      },
     ],
   },
   security: {

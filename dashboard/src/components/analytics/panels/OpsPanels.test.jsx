@@ -24,7 +24,9 @@ vi.mock('../../../context/AppContext', () => ({ useApp: () => mocks.app }));
 import AnalyticsView from '../../views/AnalyticsView';
 import { ANALYTICS_MOCK_KEY, ApiClient } from '../../../utils/api';
 import { LIVE_HISTORY, appendReading, countdownText, liveRows, secondsUntil } from './LivePanels';
-import { averageLatencyMs, compareLines, instanceRows } from './InstancesPanels';
+import { averageLatencyMs, compareLines, instanceRows, instanceSummary } from './InstancesPanels';
+import { storedBytesTile } from '../kpis';
+import { MISSING_VALUE } from '../../../hooks/useAnalyticsFormat';
 import { certificateRows, expiryTone } from './SecurityPanels';
 import { capacityRows } from './CapacityPanel';
 import { downgradeRows, originProtocolLines } from './OriginProtocolPanels';
@@ -354,6 +356,48 @@ describe('wave B helpers', () => {
       ['b', 'Drained', null],
       ['c', null, 60],
     ]);
+  });
+
+  it('gives an instance that stopped reporting no state and counts ready only among those reporting', () => {
+    // Three container runs: 'live' answers, 'old' and 'older' stopped flushing while their last sample said ready.
+    const catalog = {
+      instances: [
+        { instanceId: 'old', isAlive: true },
+        { instanceId: 'live', isAlive: true },
+        { instanceId: 'older', isAlive: false },
+      ],
+    };
+    const ready = (id) => ({ gauge: 'InstanceReady', value: id, points: [{ sampleCount: 1, last: 1 }] });
+    const gauges = { series: [ready('old'), ready('older'), ready('gone'), { gauge: 'InstanceUptimeSeconds', value: 'gone', points: [{ sampleCount: 1, last: 5 }] }] };
+    // The live route is newer than the catalog: 'old' has stopped since.
+    const live = { instanceId: 'live', state: 'Ready', otherInstances: [{ instanceId: 'old', isAlive: false, state: null }, { instanceId: 'older', isAlive: false, state: null }] };
+    const rows = instanceRows(catalog, gauges, live);
+    expect(rows.map((row) => [row.id, row.reporting, row.state])).toEqual([
+      ['gone', null, 'Ready'],
+      ['live', true, 'Ready'],
+      ['old', false, null],
+      ['older', false, null],
+    ]);
+    const f = { exact: (value) => String(value) };
+    expect(instanceSummary(t, f, rows)).toBe(t('analytics.instance.status.summaryStale', { ready: '2', reporting: '2', stale: '2' }));
+    expect(instanceSummary(t, f, rows.slice(0, 2))).toBe(t('analytics.instance.status.summary', { ready: '2', instances: '2' }));
+    expect(instanceSummary(t, f, [])).toBe('');
+  });
+
+  it('reads analytics storage from the storage route when the catalog cannot measure it', () => {
+    const x = { t, f: { bytes: (value) => `${value} B` } };
+    expect(storedBytesTile({ catalog: { storedBytes: 10 }, storage: null }, x)).toEqual({ value: '10 B' });
+    expect(storedBytesTile({ catalog: { storedBytes: null }, storage: null }, x).value).toBe(MISSING_VALUE);
+    const storage = {
+      estimated: true,
+      groups: [
+        { group: 'AnalyticsRollups', category: 'Analytics', bytes: 100 },
+        { group: 'Samples', category: 'Analytics', bytes: 20 },
+        { group: 'RequestHistory', category: 'History', bytes: 5000 },
+      ],
+    };
+    expect(storedBytesTile({ catalog: { storedBytes: null }, storage }, x)).toEqual({ value: '120 B', note: t('analytics.kpiNotes.estimated') });
+    expect(storedBytesTile({ catalog: {}, storage: { ...storage, estimated: false } }, x)).toEqual({ value: '120 B', note: null });
   });
 
   it('averages shared store time per call and merges connection lines per instance', () => {
