@@ -1004,6 +1004,19 @@ limits); the new count fields are additions, and a client that reads only the li
 
 ### Fixes
 
+- Settings-file resources (found by R3, PepperX behind v7): the database copy of an origin, endpoint, or TCP endpoint
+  from the settings file was written only at the first start, so after a change to the file (for example
+  `MaxRetries` 0 to 1) the instance ran the new value while the management API and the dashboard kept showing the
+  old one, and since the API refuses changes to these resources (`409`), only wiping the database corrected it.
+  The settings file is now the source of truth for every resource it defines: at each start the stored copy is
+  refreshed from the file (changed fields updated; routes, origin mappings, rewrites, labels, TCP origin lists and
+  IP filter entries, and policies replaced), keeping the GUID, the created time, and an origin's drain state. Each
+  refreshed resource is logged as a warning naming the fields that differed (never their values); with instances
+  that share a database and define a resource differently, the stored copy is the last starter's and the warning
+  shows the divergence. A resource that an earlier settings file defined and the current one does not (origins,
+  endpoints, TCP endpoints, blocked headers) stays in the database as an API-managed resource, with a warning
+  naming it. The new `settings_file` column on `origin_servers`, `api_endpoints`, `tcp_endpoints`, and
+  `blocked_headers` records which rows the settings file defined (added on startup on both drivers).
 - `GET /origins/{guid}/health` accepted only a GUID, while the drain routes also take the identifier, so the
   rolling-restart script in `LOAD_BALANCING.md` (which polls health by identifier) never saw the origin healthy
   and waited forever (found by R3, PepperX behind v7). The health route now takes the identifier too; an

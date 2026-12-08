@@ -585,10 +585,10 @@
                 _Client,
                 _Logging);
 
-            if (!importService.HasItemsToImportAsync().GetAwaiter().GetResult())
-                return;
-
-            _Logging.Info(_Header + "checking settings file for configuration to import...");
+            // Runs even when the settings file defines nothing, so resources an earlier settings file defined are
+            // released to the API (each with a warning).
+            if (importService.HasItemsToImportAsync().GetAwaiter().GetResult())
+                _Logging.Info(_Header + "synchronizing the settings file's resources with the database...");
 
             ImportResult result = importService.ImportAsync().GetAwaiter().GetResult();
 
@@ -600,10 +600,16 @@
                     + result.BlockedHeadersImported + " blocked headers, " + result.TcpEndpointsImported + " TCP endpoints imported");
             }
 
-            if (result.EndpointsSkipped > 0 || result.OriginsSkipped > 0)
+            if (result.EndpointsUpdated > 0 || result.OriginsUpdated > 0 || result.TcpEndpointsUpdated > 0)
             {
-                _Logging.Debug(_Header + "skipped existing: " + result.EndpointsSkipped + " endpoints, "
-                    + result.OriginsSkipped + " origins");
+                _Logging.Info(_Header + "updated from the settings file: " + result.EndpointsUpdated + " endpoints, "
+                    + result.OriginsUpdated + " origins, " + result.TcpEndpointsUpdated + " TCP endpoints");
+            }
+
+            if (result.EndpointsSkipped > 0 || result.OriginsSkipped > 0 || result.TcpEndpointsSkipped > 0)
+            {
+                _Logging.Debug(_Header + "already up to date: " + result.EndpointsSkipped + " endpoints, "
+                    + result.OriginsSkipped + " origins, " + result.TcpEndpointsSkipped + " TCP endpoints");
             }
 
             if (result.InvalidPatternsSkipped > 0)

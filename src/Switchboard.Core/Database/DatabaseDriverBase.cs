@@ -762,6 +762,75 @@ namespace Switchboard.Core.Database
         }
 
         /// <inheritdoc />
+        public virtual async Task<List<string>> MarkSettingsFileRowsAsync(SettingsFileTableEnum table, IReadOnlyCollection<string> keys, CancellationToken token = default)
+        {
+            ThrowIfDisposed();
+            ThrowIfNotConnected();
+            ArgumentNullException.ThrowIfNull(keys);
+
+            string tableName;
+            string keyColumn;
+            StringComparer comparer = StringComparer.Ordinal;
+            switch (table)
+            {
+                case SettingsFileTableEnum.Origins:
+                    tableName = "origin_servers";
+                    keyColumn = "identifier";
+                    break;
+                case SettingsFileTableEnum.Endpoints:
+                    tableName = "api_endpoints";
+                    keyColumn = "identifier";
+                    break;
+                case SettingsFileTableEnum.TcpEndpoints:
+                    tableName = "tcp_endpoints";
+                    keyColumn = "identifier";
+                    break;
+                case SettingsFileTableEnum.BlockedHeaders:
+                    tableName = "blocked_headers";
+                    keyColumn = "header_name";
+                    comparer = StringComparer.OrdinalIgnoreCase;
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(table));
+            }
+
+            HashSet<string> wanted = new HashSet<string>(comparer);
+            foreach (string key in keys)
+                if (!String.IsNullOrEmpty(key)) wanted.Add(key);
+
+            List<string> cleared = new List<string>();
+            await RunInTransactionAsync(async cmd =>
+            {
+                // Configuration tables are small, so every row's mark is read and only the rows that change are written.
+                List<string> toMark = new List<string>();
+                List<string> toClear = new List<string>();
+                cmd.CommandText = "SELECT " + keyColumn + ", settings_file FROM " + tableName;
+                cmd.Parameters.Clear();
+                using (DbDataReader reader = await cmd.ExecuteReaderAsync(token).ConfigureAwait(false))
+                {
+                    while (await reader.ReadAsync(token).ConfigureAwait(false))
+                    {
+                        string key = reader.GetString(0);
+                        bool marked = !reader.IsDBNull(1) && Convert.ToBoolean(reader.GetValue(1), System.Globalization.CultureInfo.InvariantCulture);
+                        bool inFile = wanted.Contains(key);
+                        if (inFile && !marked) toMark.Add(key);
+                        else if (!inFile && marked) toClear.Add(key);
+                    }
+                }
+
+                foreach (string key in toMark)
+                    await SetSettingsFileMarkAsync(cmd, tableName, keyColumn, key, true, token).ConfigureAwait(false);
+                foreach (string key in toClear)
+                    await SetSettingsFileMarkAsync(cmd, tableName, keyColumn, key, false, token).ConfigureAwait(false);
+
+                cleared.AddRange(toClear);
+            }, token).ConfigureAwait(false);
+
+            cleared.Sort(StringComparer.Ordinal);
+            return cleared;
+        }
+
+        /// <inheritdoc />
         public virtual async Task<List<ListenerRenameResult>> RenameListenerReferencesAsync(IReadOnlyList<ListenerRename> renames, Action? beforeCommit = null, CancellationToken token = default)
         {
             ThrowIfDisposed();
@@ -1496,6 +1565,16 @@ namespace Switchboard.Core.Database
                 result.Add(id);
             }
             return result;
+        }
+
+        private async Task SetSettingsFileMarkAsync(DbCommand cmd, string tableName, string keyColumn, string key, bool marked, CancellationToken token)
+        {
+            List<KeyValuePair<string, object>> parameters = new List<KeyValuePair<string, object>>();
+            cmd.CommandText = "UPDATE " + tableName + " SET settings_file = " + AddParameter(parameters, ToBooleanParameter(marked))
+                + " WHERE " + keyColumn + " = " + AddParameter(parameters, key);
+            cmd.Parameters.Clear();
+            ApplyParameters(cmd, parameters);
+            await cmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
         }
 
         private static string AddParameter(List<KeyValuePair<string, object>> parameters, object value)

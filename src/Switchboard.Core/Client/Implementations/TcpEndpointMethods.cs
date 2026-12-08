@@ -121,6 +121,13 @@ namespace Switchboard.Core.Client.Implementations
             return (int)await _Database.CountAsync<TcpEndpointConfig>(token).ConfigureAwait(false);
         }
 
+        /// <inheritdoc />
+        public async Task<List<string>> MarkSettingsFileAsync(IReadOnlyCollection<string> identifiers, CancellationToken token = default)
+        {
+            ArgumentNullException.ThrowIfNull(identifiers);
+            return await _Database.MarkSettingsFileRowsAsync(SettingsFileTableEnum.TcpEndpoints, identifiers, token).ConfigureAwait(false);
+        }
+
         #endregion
 
         #region Private-Methods

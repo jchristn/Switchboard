@@ -918,8 +918,11 @@ next request.
 
 #### Settings-file endpoints
 
-Endpoints defined in the settings file are copied to the database at startup, so every instance sharing the
-database lists them, but the instance that defines them keeps using its file definition. Every endpoint the API
+Endpoints defined in the settings file are copied to the database at every start (a stored copy that differs from
+the file is updated, keeping its GUID), so every instance sharing the database lists them, but the instance that
+defines them keeps using its file definition. When instances sharing the database define an endpoint differently,
+the stored copy is the last starter's. An endpoint removed from the settings file stays in the database and is then
+managed through the API. Every endpoint the API
 returns has `Source`: `SettingsFile` for an endpoint in this instance's settings file, `Database` otherwise.
 `PUT` and `DELETE` on a `SettingsFile` endpoint are refused, and nothing is stored:
 
