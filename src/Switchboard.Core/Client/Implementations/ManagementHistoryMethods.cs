@@ -66,7 +66,7 @@ namespace Switchboard.Core.Client.Implementations
         /// <inheritdoc />
         public async Task<int> DeleteOlderThanAsync(DateTime olderThanUtc, CancellationToken token = default)
         {
-            return await _Database.DeleteManagementHistoryOlderThanAsync(olderThanUtc, token).ConfigureAwait(false);
+            return await _Database.DeleteManagementHistoryOlderThanAsync(olderThanUtc, Constants.HistoryDeleteChunkSize, token).ConfigureAwait(false);
         }
 
         /// <inheritdoc />

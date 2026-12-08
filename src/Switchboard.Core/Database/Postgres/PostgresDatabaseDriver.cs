@@ -1086,6 +1086,20 @@ namespace Switchboard.Core.Database.Postgres
                 + intervalSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture) + ") AS BIGINT)";
         }
 
+        /// <summary>
+        /// <c>DELETE FROM {table} WHERE {key} = ANY(ARRAY({select}))</c>: the keys are collected first and deleted
+        /// through the primary key index. PostgreSQL plans the <c>IN (subquery)</c> form as a hash semi join over a
+        /// sequential scan of the whole table, once per chunk.
+        /// </summary>
+        /// <param name="table">Table name.</param>
+        /// <param name="primaryKey">Primary key column.</param>
+        /// <param name="select">SELECT of at most one chunk of primary keys.</param>
+        /// <returns>SQL statement.</returns>
+        protected override string ChunkDeleteStatement(string table, string primaryKey, string select)
+        {
+            return "DELETE FROM " + table + " WHERE " + primaryKey + " = ANY(ARRAY(" + select + "))";
+        }
+
         /// <inheritdoc />
         protected override T MapEnumerationRecord<T>(DbDataReader reader)
         {

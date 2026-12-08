@@ -74,12 +74,24 @@ namespace Switchboard.Core.Client.Interfaces
         Task DeleteByGuidAsync(Guid guid, CancellationToken token = default);
 
         /// <summary>
-        /// Delete request history older than a specified date.
+        /// Delete request history older than a specified date, in set-based statements of at most
+        /// <see cref="Constants.HistoryDeleteChunkSize"/> rows each.
         /// </summary>
         /// <param name="olderThanUtc">Delete records older than this date (UTC).</param>
         /// <param name="token">Cancellation token.</param>
         /// <returns>Number of records deleted.</returns>
         Task<int> DeleteOlderThanAsync(DateTime olderThanUtc, CancellationToken token = default);
+
+        /// <summary>
+        /// Delete the oldest request history records beyond the newest <paramref name="keep"/> (timestamp order, then
+        /// request ID), in set-based statements of at most <see cref="Constants.HistoryDeleteChunkSize"/> rows each.
+        /// Nothing is deleted when there are at most <paramref name="keep"/> records.
+        /// </summary>
+        /// <param name="keep">Records to keep. Minimum 1.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Number of records deleted.</returns>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when keep is below 1.</exception>
+        Task<int> DeleteOldestBeyondAsync(long keep, CancellationToken token = default);
 
         /// <summary>
         /// Delete all request history for an API endpoint.

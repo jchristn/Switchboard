@@ -140,8 +140,9 @@ namespace Switchboard.Core.Services
                 SingleWriter = false
             });
 
-            _Logging.Info(_Header + "starting cleanup task with interval " + _CleanupIntervalSeconds + " seconds");
-            _CleanupTask = Task.Run(() => CleanupLoopAsync(_TokenSource.Token));
+            TimeSpan firstCleanupDelay = HistoryCleanupSchedule.FirstDelay(TimeSpan.FromSeconds(_CleanupIntervalSeconds));
+            _Logging.Info(_Header + "starting cleanup task: first run in " + (int)firstCleanupDelay.TotalSeconds + " seconds, then every " + _CleanupIntervalSeconds + " seconds");
+            _CleanupTask = Task.Run(() => CleanupLoopAsync(firstCleanupDelay, _TokenSource.Token));
             _WriterTask = Task.Run(() => WriterLoopAsync(_TokenSource.Token));
         }
 
@@ -346,13 +347,15 @@ namespace Switchboard.Core.Services
             }
         }
 
-        private async Task CleanupLoopAsync(CancellationToken token)
+        private async Task CleanupLoopAsync(TimeSpan firstDelay, CancellationToken token)
         {
+            TimeSpan delay = firstDelay;
             while (!token.IsCancellationRequested)
             {
                 try
                 {
-                    await Task.Delay(TimeSpan.FromSeconds(_CleanupIntervalSeconds), token).ConfigureAwait(false);
+                    await Task.Delay(delay, token).ConfigureAwait(false);
+                    delay = TimeSpan.FromSeconds(_CleanupIntervalSeconds);
                     await RunCleanupAsync(token).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)

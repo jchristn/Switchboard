@@ -20,8 +20,8 @@ namespace Switchboard.Core.Services
     /// <see cref="ManagementHistorySettings.ExcludePaths"/> and queues the record; a single background writer masks the
     /// request body (<see cref="ManagementBodyMasker"/>) and stores queued records in batches, so database writes never
     /// run on the request path. When the queue (<see cref="QueueCapacity"/>) is full, records are dropped. A second
-    /// task deletes records older than <see cref="ManagementHistorySettings.RetentionDays"/> every
-    /// <see cref="CleanupIntervalSeconds"/>. Settings are read on each call, so changes apply without a restart.
+    /// task deletes records older than <see cref="ManagementHistorySettings.RetentionDays"/> shortly after startup
+    /// (<see cref="HistoryCleanupSchedule"/>), then every <see cref="CleanupIntervalSeconds"/>. Settings are read on each call, so changes apply without a restart.
     /// Thread-safe.
     /// </summary>
     public class ManagementHistoryCaptureService : IDisposable
@@ -177,7 +177,7 @@ namespace Switchboard.Core.Services
             });
 
             _Logging.Info(_Header + "starting; retention " + _Settings.RetentionDays + " days");
-            _CleanupTask = Task.Run(() => CleanupLoopAsync(_TokenSource.Token));
+            _CleanupTask = Task.Run(() => CleanupLoopAsync(HistoryCleanupSchedule.FirstDelay(TimeSpan.FromSeconds(CleanupIntervalSeconds)), _TokenSource.Token));
             _WriterTask = Task.Run(() => WriterLoopAsync(_TokenSource.Token));
         }
 
@@ -409,13 +409,15 @@ namespace Switchboard.Core.Services
             }
         }
 
-        private async Task CleanupLoopAsync(CancellationToken token)
+        private async Task CleanupLoopAsync(TimeSpan firstDelay, CancellationToken token)
         {
+            TimeSpan delay = firstDelay;
             while (!token.IsCancellationRequested)
             {
                 try
                 {
-                    await Task.Delay(TimeSpan.FromSeconds(CleanupIntervalSeconds), token).ConfigureAwait(false);
+                    await Task.Delay(delay, token).ConfigureAwait(false);
+                    delay = TimeSpan.FromSeconds(CleanupIntervalSeconds);
                     await RunCleanupAsync(token).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)

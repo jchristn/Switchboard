@@ -2220,6 +2220,11 @@ and `switchboard_history_records_total` counts records by outcome. A listener's 
 (`Listeners.Http[].History`) is the default for endpoints served on it that set none. Each record has the
 `ListenerId` of the HTTP listener that received it. See [POLICIES.md](POLICIES.md#history).
 
+A cleanup deletes records older than `RetentionDays` and then the oldest records beyond `MaxRecords` (0 turns either
+off), 60 to 90 seconds after startup and then every `CleanupIntervalSeconds` (60 to 86400). It deletes in
+statements of at most 5,000 rows, each its own short transaction, so history writes are not held up while it runs.
+Between runs the table can grow by one interval's worth of records over `MaxRecords`.
+
 Query history via API:
 
 ```bash

@@ -340,8 +340,12 @@ Code that embeds `Switchboard.Core` needs recompiling, and some of it needs edit
 - `GatewayService.DefaultRoute(ctx)`, `OptionsRoute(ctx)`, and `InitializeRoutes(server)` still exist, and have
   overloads that take the `HttpListenerSettings` the request arrived on. Without one, every endpoint is
   considered, whatever its `Listeners`.
-- Interfaces gained members: `IDatabaseDriver` has `ReadOriginLabelsAsync` and `ReplaceOriginLabelsAsync`
-  (implemented in `DatabaseDriverBase`), and `IEndpointPolicies` has `History`. Your own implementations need them.
+- Interfaces gained members: `IDatabaseDriver` has `ReadOriginLabelsAsync`, `ReplaceOriginLabelsAsync`, and
+  `DeleteRequestHistoryBeyondAsync` (implemented in `DatabaseDriverBase`), `IRequestHistoryMethods` has
+  `DeleteOldestBeyondAsync`, and `IEndpointPolicies` has `History`. Your own implementations need them.
+- `IDatabaseDriver.DeleteRequestHistoryOlderThanAsync`, `DeleteTcpSessionsOlderThanAsync`, and
+  `DeleteManagementHistoryOlderThanAsync` take a `chunkSize` before the cancellation token (default
+  `Constants.HistoryDeleteChunkSize`); callers that pass a token by position pass the chunk size too.
 - `SelectionReasonEnum` has a new value, `Learned`, and `ApiErrorEnum` has `SettingsFileEndpoint`,
   `SettingsFileOrigin`, `SettingsFileTcpEndpoint`, `SettingsFileRoute`, `SettingsFileMapping`, `SettingsFileRewrite`,
   and `SettingsFileBlockedHeader`. Exhaustive
@@ -635,7 +639,7 @@ Every setting v7 has added so far. Settings marked "restart" are read at startup
 | `SharedState.Store` | `Memory`, `Redis`, `PepperX` | `Memory` | Where shared rate limit counters and learned affinity live. `Memory` is per instance. Restart |
 | `SharedState.MemoryMaxEntries` | integer | `1000000` | Keys held by the memory store (1000 to 100000000). Restart |
 | `ManagementHistory.Enable` | bool | `true` | Record every management API call (caller, route, status, duration) in `management_history` |
-| `ManagementHistory.RetentionDays` | integer | `30` | Rows older than this are deleted hourly (0 to 3650; 0 keeps rows) |
+| `ManagementHistory.RetentionDays` | integer | `30` | Rows older than this are deleted 60 to 90 seconds after startup, then hourly (0 to 3650; 0 keeps rows) |
 | `ManagementHistory.ExcludePaths` | string[] | analytics, management history, `/_sb/health`, `/_sb/ready` | Paths not recorded; `*` globs, case-insensitive, at most 64. The defaults follow `Management.BasePath` |
 | `ManagementHistory.CaptureWriteRequestBodies` | bool | `false` | Store `POST`, `PUT`, and `DELETE` JSON bodies with secrets masked; never for sign-in, password, or credential routes |
 | `ManagementHistory.MaxRequestBodySize` | integer | `65536` | Largest stored body in bytes (0 to 1048576) |
