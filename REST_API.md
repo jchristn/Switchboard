@@ -26,6 +26,9 @@ below match exactly what the server sends and accepts.
   - [Credentials](#credentials)
   - [Request History](#request-history)
   - [TCP Endpoints](#tcp-endpoints)
+  - [TCP Sessions](#tcp-sessions)
+  - [Analytics](#analytics)
+  - [Management History](#management-history)
   - [Listeners](#listeners)
   - [Instance](#instance)
   - [Settings](#settings)
@@ -160,7 +163,8 @@ Capitalization is **not uniform** across the API, so match these conventions exa
 | **Error responses** | **PascalCase** | `Error`, `Message`, `StatusCode`, `Description` |
 | **Settings config tree** | **PascalCase** | `Logging`, `Listeners`, `Database`, `Management` |
 | **Settings metadata arrays** | **camelCase** | `restartRequiredSettings`, `runtimeEditableSettings` |
-| **Computed endpoints** (`/health`, `/me`, `/history/stats`, `/history/timeseries`, `/history/cleanup`, `/config/validate`) | **camelCase** | `totalRequests`, `bucketStartUtc`, `firstName` |
+| **Computed endpoints** (`/health`, `/me`, `/history/stats`, `/history/timeseries`, `/history/cleanup`, and the `stats`, `timeseries`, and `cleanup` routes of `/tcp-sessions` and `/management-history`, `/config/validate`) | **camelCase** | `totalRequests`, `bucketStartUtc`, `firstName` |
+| **Analytics** (`/analytics/*`) and the TCP session, slow request, and management history records | **PascalCase** | `BucketStartUtc`, `P99`, `ConnectionGUID` |
 | **Query-string parameters** | camelCase | `maxResults`, `skip`, `continuationToken`, `ordering`, `search`, `createdAfterUtc`; `start`, `end`, `intervalMinutes` on `/history/timeseries` |
 
 ### Request bodies
@@ -230,6 +234,10 @@ unbounded array. Each collection can be read in two equivalent ways:
 | `GET /_sb/v1.0/users` | `POST /_sb/v1.0/users/enumerate` | [UserMaster](#usermaster) |
 | `GET /_sb/v1.0/credentials` | `POST /_sb/v1.0/credentials/enumerate` | [Credential](#credential) |
 | `GET /_sb/v1.0/history` | `POST /_sb/v1.0/history/enumerate` | [RequestHistory](#requesthistory) |
+| `GET /_sb/v1.0/tcp-sessions` | `POST /_sb/v1.0/tcp-sessions/enumerate` | [TcpSessionRecord](ANALYTICS.md#list-1) |
+| `GET /_sb/v1.0/tcp-sessions/active` | `POST /_sb/v1.0/tcp-sessions/active/enumerate` | [TcpActiveSession](ANALYTICS.md#live-sessions) |
+| `GET /_sb/v1.0/analytics/slow-requests` | `POST /_sb/v1.0/analytics/slow-requests/enumerate` | [SlowRequest](ANALYTICS.md#slow-requests) |
+| `GET /_sb/v1.0/management-history` | `POST /_sb/v1.0/management-history/enumerate` | [ManagementHistoryRecord](ANALYTICS.md#management-history) |
 
 The same query returns the same page through either form. Both require authentication.
 
@@ -388,6 +396,14 @@ list that hits its cap holds the first entries in the stated order.
 | `POST /config/validate` | `errors`, `warnings` | 1000 each | `errorCount`, `warningCount` (and `truncated`) |
 | `POST /config/validate`, `DuplicateOriginAddress` warning | `origins` | 100 | `originCount` |
 | `GET /history/timeseries` | `buckets` | 1000 (a wider range is rejected with `400`) | - |
+| `GET /tcp-sessions/timeseries`, `GET /management-history/timeseries` | `buckets` | 1000 (a wider range is rejected with `400`) | - |
+| `GET /analytics/series`, `GET /analytics/gauges` | `Points` per series | 1000 (a wider window is rejected with `400`) | - |
+| `GET /analytics/series`, `GET /analytics/breakdown` | `Series`, `Rows` | `top` (1 to 50) plus one `(other)` | `GroupCount` |
+| `GET /analytics/gauges` | `Series` | `top` (1 to 50) per request | `GroupCount` |
+| `GET /analytics/histogram` | `Bins` | 120 | `Count` (samples) |
+| `GET /analytics/catalog` | `Listeners`, `Endpoints`, `TcpEndpoints`, `Origins` | 100 each | `ListenerCount`, `EndpointCount`, `TcpEndpointCount`, `OriginCount` |
+| Windowed `/analytics/*` routes | `Instances` | 100 | - |
+| `GET /analytics/live` | `Listeners`, `Connections`, `DrainingOrigins`, `OtherInstances` | 100, 500, 100, 100 | `ListenerCount`, `ConnectionCount`, `DrainingOriginCount`, `OtherInstanceCount` |
 
 `GET /settings` and the `PUT /settings` response leave out the entity lists (`Endpoints`, `Origins`,
 `TcpEndpoints`, `BlockedHeaders`); read them from their collection routes (see [Settings](#get-settings)).
@@ -1349,6 +1365,78 @@ instance's connection counts.
 
 Per-origin counts are `TcpConnections` in [OriginServerHealthStatus](#originserverhealthstatus) and
 [OriginDrainStatus](#origindrainstatus).
+
+---
+
+### TCP Sessions
+
+One row per closed TCP connection kept by the TCP history policy (`TcpEndpoints[].History`, then
+`Listeners.Tcp[].History`), plus a live table of the connections open on this instance. The full contract (every
+parameter, field, and error) is in [ANALYTICS.md](ANALYTICS.md#tcp-sessions).
+
+```
+GET  /_sb/v1.0/tcp-sessions                      (enumeration parameters; listener, tcpEndpoint, origin, clientIp,
+POST /_sb/v1.0/tcp-sessions/enumerate             closeReason, outcome, minDurationMs, minBytes)
+GET  /_sb/v1.0/tcp-sessions/{id}                 (ConnectionGUID or numeric Id)
+GET  /_sb/v1.0/tcp-sessions/stats                (camelCase)
+GET  /_sb/v1.0/tcp-sessions/timeseries           (start, end, intervalMinutes; camelCase, at most 1000 buckets)
+POST /_sb/v1.0/tcp-sessions/cleanup              (days; write access; camelCase)
+GET  /_sb/v1.0/tcp-sessions/active               (this instance's open connections)
+POST /_sb/v1.0/tcp-sessions/active/enumerate
+```
+
+**Response:** [EnumerationResult](#response) of `TcpSessionRecord` or `TcpActiveSession`; `{ "deletedRecords": n }`
+for cleanup. Close reasons and outcome groups are listed in
+[ANALYTICS.md](ANALYTICS.md#tcp-close-reasons-and-outcomes).
+
+---
+
+### Analytics
+
+Built-in per-minute rollups of every gateway request and TCP connection, kept in four tiers (1, 15, 60, and 360
+minutes). Responses are **PascalCase**. Any credential may read; reset needs write access. The full contract
+(parameters, enum values, every response field, bounds, and errors) is in [ANALYTICS.md](ANALYTICS.md#rest-api).
+
+| Route | Returns |
+|---|---|
+| `GET /_sb/v1.0/analytics/series` | A time series (`metric`: `requests`, `errors`, `bytesIn`, `bytesOut`, `latency`, `concurrency`, `counter`), optionally grouped |
+| `GET /_sb/v1.0/analytics/breakdown` | Totals and latency percentiles per group |
+| `GET /_sb/v1.0/analytics/histogram` | A latency or size distribution |
+| `GET /_sb/v1.0/analytics/gauges` | Sampled gauges over time |
+| `GET /_sb/v1.0/analytics/catalog` | Values seen, tiers, storage, gauge and counter definitions, settings |
+| `GET /_sb/v1.0/analytics/live` | This instance now, and the other instances' latest samples |
+| `GET /_sb/v1.0/analytics/slow-requests`, `POST /_sb/v1.0/analytics/slow-requests/enumerate` | [EnumerationResult](#response) of slow requests and connections |
+| `DELETE /_sb/v1.0/analytics?confirm=true` | Clears analytics; `400` without `confirm=true` |
+
+Common parameters: `range` (`hour`, `day`, `week`, `month`) or `fromUtc` and `toUtc`, `bucketMinutes` (1, 15, 60,
+360; at most 1000 points), filters `instance`, `listener`, `protocol`, `clientHttpVersion`, `endpoint`,
+`tcpEndpoint`, `origin`, `originProtocol`, `statusClass`, `source`, `closeReason`, `outcome`, `excludeStatus`,
+and `groupBy` with `top` (1 to 50, the rest as `(other)`). Latency percentiles are reported as `P50`, `P95`, `P99`,
+`P999`, `Avg`, and `Max`, in milliseconds.
+
+```bash
+curl -H "Authorization: Bearer sbadmin" \
+  'http://localhost:9000/_sb/v1.0/analytics/series?metric=latency&latency=ttfb&range=day&groupBy=listener'
+```
+
+---
+
+### Management History
+
+Calls to the management API, one row each (excluding `ManagementHistory.ExcludePaths`, by default the analytics and
+management history routes and the liveness and readiness paths). Administrators only. Never stores
+`Authorization`, cookies, passwords, or tokens; request bodies only with `ManagementHistory.CaptureWriteRequestBodies`.
+The full contract is in [ANALYTICS.md](ANALYTICS.md#management-history).
+
+```
+GET  /_sb/v1.0/management-history                (enumeration parameters; user, route, method, status, success)
+POST /_sb/v1.0/management-history/enumerate
+GET  /_sb/v1.0/management-history/{id}           (GUID or numeric Id)
+GET  /_sb/v1.0/management-history/stats          (camelCase)
+GET  /_sb/v1.0/management-history/timeseries     (start, end, intervalMinutes; camelCase, at most 1000 buckets)
+```
+
+**Response:** [EnumerationResult](#response) of `ManagementHistoryRecord`.
 
 ---
 
