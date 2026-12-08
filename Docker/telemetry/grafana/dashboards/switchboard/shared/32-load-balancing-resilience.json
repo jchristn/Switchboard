@@ -1,9 +1,10 @@
 {
   "uid": "sb-resilience",
-  "title": "Switchboard / Load Balancing & Resilience",
-  "description": "How traffic is split across origins, and how often the gateway retries, exhausts its retry budget, times out, fails over, pins, or ejects.",
+  "title": "32 Load balancing and resilience",
+  "description": "How traffic is split and how failures are absorbed, for HTTP endpoints (split, retries, failovers, budget, timeouts, pinning, affinity) and TCP endpoints (split, failover, ejections).",
   "tags": [
     "switchboard",
+    "switchboard-shared",
     "load-balancing"
   ],
   "editable": true,
@@ -18,10 +19,44 @@
   "timepicker": {},
   "links": [
     {
-      "title": "Switchboard",
+      "title": "Overview",
+      "type": "link",
+      "url": "/d/sb-overview",
+      "tags": [],
+      "asDropdown": false,
+      "includeVars": false,
+      "keepTime": true,
+      "icon": "dashboard",
+      "tooltip": "Switchboard / 00 Overview",
+      "targetBlank": false
+    },
+    {
+      "title": "HTTP",
       "type": "dashboards",
       "tags": [
-        "switchboard"
+        "switchboard-http"
+      ],
+      "asDropdown": true,
+      "includeVars": false,
+      "keepTime": true,
+      "icon": "external link"
+    },
+    {
+      "title": "TCP",
+      "type": "dashboards",
+      "tags": [
+        "switchboard-tcp"
+      ],
+      "asDropdown": true,
+      "includeVars": false,
+      "keepTime": true,
+      "icon": "external link"
+    },
+    {
+      "title": "Shared",
+      "type": "dashboards",
+      "tags": [
+        "switchboard-shared"
       ],
       "asDropdown": true,
       "includeVars": true,
@@ -47,6 +82,8 @@
         "refresh": 2,
         "multi": true,
         "includeAll": true,
+        "sort": 1,
+        "description": "Switchboard process (service.instance.id). Each restart gets a new id.",
         "allValue": ".*",
         "current": {
           "selected": true,
@@ -56,9 +93,36 @@
           "value": [
             "$__all"
           ]
+        }
+      },
+      {
+        "name": "listener",
+        "label": "Listener",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
         },
+        "query": {
+          "query": "label_values({__name__=~\"switchboard_requests_total|switchboard_tcp_connections_total\", service_instance_id=~\"$instance\"}, listener)",
+          "refId": "q"
+        },
+        "definition": "label_values({__name__=~\"switchboard_requests_total|switchboard_tcp_connections_total\", service_instance_id=~\"$instance\"}, listener)",
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
         "sort": 1,
-        "description": "Switchboard process (service.instance.id). Each restart gets a new id."
+        "description": "HTTP or TCP listener (Listeners.Http[].Id or Listeners.Tcp[].Id). Origin, cache, and policy metrics carry no listener label, so it filters only the request, connection, latency, and byte panels.",
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
       },
       {
         "name": "endpoint",
@@ -69,15 +133,102 @@
           "uid": "prometheus"
         },
         "query": {
-          "query": "label_values(switchboard_requests_total{service_instance_id=~\"$instance\"}, endpoint)",
+          "query": "label_values(switchboard_requests_total{service_instance_id=~\"$instance\", listener=~\"$listener\"}, endpoint)",
           "refId": "q"
         },
-        "definition": "label_values(switchboard_requests_total{service_instance_id=~\"$instance\"}, endpoint)",
+        "definition": "label_values(switchboard_requests_total{service_instance_id=~\"$instance\", listener=~\"$listener\"}, endpoint)",
         "refresh": 2,
         "multi": true,
         "includeAll": true,
         "sort": 1,
-        "description": "Gateway endpoint identifier. \"none\" collects requests that matched no endpoint.",
+        "description": "HTTP endpoint identifier. \"none\" collects requests that matched no endpoint. Applies to HTTP panels.",
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
+      },
+      {
+        "name": "tcp_endpoint",
+        "label": "TCP endpoint",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": {
+          "query": "label_values(switchboard_tcp_connections_total{service_instance_id=~\"$instance\", listener=~\"$listener\"}, endpoint)",
+          "refId": "q"
+        },
+        "definition": "label_values(switchboard_tcp_connections_total{service_instance_id=~\"$instance\", listener=~\"$listener\"}, endpoint)",
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "sort": 1,
+        "description": "TCP endpoint identifier (the endpoint label of the switchboard_tcp_* metrics). \"none\" collects connections that found no endpoint. Applies to TCP panels.",
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
+      },
+      {
+        "name": "origin_type",
+        "label": "Origin type",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": {
+          "query": "label_values(switchboard_origin_up{service_instance_id=~\"$instance\"}, origin_type)",
+          "refId": "q"
+        },
+        "definition": "label_values(switchboard_origin_up{service_instance_id=~\"$instance\"}, origin_type)",
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "sort": 1,
+        "description": "Origin type from the origin_type label on switchboard_origin_up: http or tcp.",
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
+      },
+      {
+        "name": "origin",
+        "label": "Origin",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": {
+          "query": "label_values(switchboard_origin_up{service_instance_id=~\"$instance\", origin_type=~\"$origin_type\"}, origin)",
+          "refId": "q"
+        },
+        "definition": "label_values(switchboard_origin_up{service_instance_id=~\"$instance\", origin_type=~\"$origin_type\"}, origin)",
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "sort": 1,
+        "description": "Origin identifier, limited by the Origin type variable.",
         "allValue": ".*",
         "current": {
           "selected": true,
@@ -98,7 +249,7 @@
     {
       "id": 1,
       "type": "row",
-      "title": "Traffic split",
+      "title": "HTTP: traffic split",
       "gridPos": {
         "x": 0,
         "y": 0,
@@ -292,7 +443,7 @@
     {
       "id": 4,
       "type": "row",
-      "title": "Retries and failovers",
+      "title": "HTTP: retries and failovers",
       "gridPos": {
         "x": 0,
         "y": 11,
@@ -491,7 +642,7 @@
     {
       "id": 8,
       "type": "row",
-      "title": "Ejections",
+      "title": "Ejections (HTTP and TCP origins)",
       "gridPos": {
         "x": 0,
         "y": 20,
@@ -654,7 +805,7 @@
     {
       "id": 11,
       "type": "row",
-      "title": "Retry budget",
+      "title": "HTTP: retry budget",
       "gridPos": {
         "x": 0,
         "y": 29,
@@ -857,7 +1008,7 @@
     {
       "id": 15,
       "type": "row",
-      "title": "Timeouts",
+      "title": "HTTP: timeouts",
       "gridPos": {
         "x": 0,
         "y": 38,
@@ -1206,7 +1357,7 @@
     {
       "id": 21,
       "type": "row",
-      "title": "Pinning and affinity",
+      "title": "HTTP: pinning and affinity",
       "gridPos": {
         "x": 0,
         "y": 55,
@@ -1402,7 +1553,7 @@
     {
       "id": 25,
       "type": "row",
-      "title": "Affinity and retry pacing",
+      "title": "HTTP: affinity and retry pacing",
       "gridPos": {
         "x": 0,
         "y": 64,
@@ -1724,6 +1875,280 @@
         },
         "overrides": []
       }
+    },
+    {
+      "type": "row",
+      "title": "TCP: traffic split and failover",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 81,
+        "w": 24,
+        "h": 1
+      },
+      "id": 31
+    },
+    {
+      "type": "timeseries",
+      "title": "TCP share by origin",
+      "description": "Share of new TCP connections per TCP endpoint and origin (outcome relayed).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (endpoint, origin) (rate(switchboard_tcp_connections_total{service_instance_id=~\"$instance\", listener=~\"$listener\", endpoint=~\"$tcp_endpoint\", origin=~\"$origin\", outcome=\"relayed\"}[$__rate_interval])) / ignoring (origin) group_left sum by (endpoint) (rate(switchboard_tcp_connections_total{service_instance_id=~\"$instance\", listener=~\"$listener\", endpoint=~\"$tcp_endpoint\", origin=~\"$origin\", outcome=\"relayed\"}[$__rate_interval]))",
+          "legendFormat": "{{endpoint}} / {{origin}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0,
+          "max": 1
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 82,
+        "w": 12,
+        "h": 8
+      },
+      "id": 32
+    },
+    {
+      "type": "timeseries",
+      "title": "TCP failovers / s (from, to)",
+      "description": "Connections that moved to another origin after a dial failure.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (from_origin, to_origin) (rate(switchboard_tcp_failovers_total{service_instance_id=~\"$instance\", listener=~\"$listener\", endpoint=~\"$tcp_endpoint\"}[$__rate_interval]))",
+          "legendFormat": "{{from_origin}} to {{to_origin}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "cps",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 82,
+        "w": 12,
+        "h": 8
+      },
+      "id": 33
+    },
+    {
+      "type": "timeseries",
+      "title": "TCP dial failures / s by reason",
+      "description": "Failed connection attempts to TCP origins, by reason.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (reason) (rate(switchboard_tcp_connect_failures_total{service_instance_id=~\"$instance\", listener=~\"$listener\", endpoint=~\"$tcp_endpoint\", origin=~\"$origin\"}[$__rate_interval]))",
+          "legendFormat": "{{reason}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 90,
+        "w": 12,
+        "h": 8
+      },
+      "id": 34
+    },
+    {
+      "type": "timeseries",
+      "title": "TCP closes by drain or shutdown / s",
+      "description": "Relayed connections closed by a drain of their endpoint or origin, or by shutdown (close reasons drained and shut_down).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (reason) (rate(switchboard_tcp_connection_duration_seconds_count{service_instance_id=~\"$instance\", listener=~\"$listener\", endpoint=~\"$tcp_endpoint\", origin=~\"$origin\", reason=~\"drained|shut_down\"}[$__rate_interval]))",
+          "legendFormat": "{{reason}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "cps",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 90,
+        "w": 12,
+        "h": 8
+      },
+      "id": 35
     }
   ]
 }

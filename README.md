@@ -753,7 +753,7 @@ This starts every service in the stack. Default URLs and credentials:
 > encryption key (`Management.SecretEncryptionKey`, which the demo sets to the all-zero placeholder
 > `AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=`) in `sb.json`. Generate a key with `openssl rand -base64 32`,
 > or remove the line and Switchboard generates one on first start. The server logs a warning while the
-> placeholder key is in use. In Grafana, `Dashboards → Switchboard Overview` is
+> placeholder key is in use. In Grafana, `Dashboards → Switchboard → 00 Overview` is
 > pre-provisioned; panels fill once traffic flows through the proxy. See the
 > [Observability](#observability) section for details.
 
@@ -1184,7 +1184,14 @@ v7 relays raw TCP (Redis/RESP, databases, MQTT, any protocol) from a `Listeners.
   - `switchboard_origin_up` has `origin_type` (`http` or `tcp`) for every origin.
 
   Accept and connect spans, and an open and close log line per connection. The client address appears in logs
-  and spans only when `RequestHistory.Enable` is true. The Grafana traffic dashboard has a TCP proxy row.
+  and spans only when `RequestHistory.Enable` is true. The Grafana **Switchboard / TCP** folder has the TCP
+  dashboards (see [Grafana dashboards](#grafana-dashboards)).
+
+  A relayed connection is counted twice in `switchboard_tcp_connections_total`, so always filter on `outcome`:
+  connections accepted are `outcome=~"relayed|rejected_limit|rejected_filter|no_origin|no_endpoint"`, closes
+  of relayed connections are `outcome=~"clean|reset_or_timeout|drained"` (or the count of
+  `switchboard_tcp_connection_duration_seconds` by `reason`), and new connections per origin are
+  `outcome="relayed"`.
 - **TCP session history**: one row per closed connection (`tcp_session_history`; `TcpSessionHistory.Enable`,
   default true, and `RetentionDays`, default 7): listener, endpoint, origin, addresses, times, connect latency and
   its phases, duration, bytes each way, close reason (`ClientFin`, `OriginFin`, `ClientRst`, `OriginRst`,
@@ -2287,9 +2294,9 @@ After `docker compose up -d`, give the containers a few seconds, then:
    access with the Admin role. (If you later disable anonymous access, Grafana's default login is
    `admin` / `admin`.)
 2. The Prometheus, Tempo, and Loki data sources are already wired up — nothing to configure.
-3. Open **Dashboards** → the **Switchboard** folder and start with **Switchboard / Overview**. Every
-   dashboard has a *Switchboard* menu (top right) linking to the others, and they share the time range
-   and the *Instance* variable.
+3. Open **Dashboards** → the **Switchboard** folder and start with **00 Overview**. Every dashboard has an
+   *Overview* link and *HTTP*, *TCP*, and *Shared* menus (top right) to the dashboards in the other folders;
+   the links keep the time range, and links within a folder keep the variables.
 4. **Panels start empty.** They fill once traffic flows through the proxy and the first export/scrape
    interval elapses (~15 s). Generate some traffic — e.g. `curl http://localhost:8000/` a few times, or
    run the `LoadGenerator` project — then refresh.
@@ -2299,23 +2306,41 @@ After `docker compose up -d`, give the containers a few seconds, then:
 
 ### Grafana dashboards
 
-The dashboards are provisioned from `Docker/telemetry/grafana/dashboards/switchboard/` into one
-**Switchboard** folder, split by domain so each one answers a single question:
+The dashboards are provisioned from `Docker/telemetry/grafana/dashboards/switchboard/` into four folders, one
+subdirectory each, so HTTP endpoints and TCP endpoints each have a complete set:
 
-| Dashboard | Answers |
-|---|---|
-| **Overview** | Is the gateway healthy right now? Request rate, success and error ratios, latency quantiles, origin fleet state, rejections, retries, and a per-instance table. Start here. |
-| **Traffic & Endpoints** | Which endpoint is slow or failing? An endpoint scorecard (rate, share, 4xx/5xx ratio, p50/p95/p99, body sizes), top-N panels, and a latency heatmap. |
-| **Origins** | Which backends need attention? Built for large fleets: a *needs attention* table that lists only unhealthy, ejected, erroring, or check-failing origins; a sortable, filterable table of every origin (health, routing, uptime, rate, error ratio, p95, EWMA, active, queued, check failures, ejections); top-N outlier panels; and per-origin health timelines. |
-| **Origin Detail** | Everything about one origin (click any origin in the tables): health, errors including transport failures, latency, saturation, which endpoints route to it and at what share, and its failed and slow traces. |
-| **Load Balancing & Resilience** | How is traffic actually split? Endpoint-to-origin share, retries, failovers, retry ratio, ejections, retry-budget denials, timeouts by phase (connect, response headers, idle), and pinning. |
-| **Gateway & HTTP** | What is the gateway rejecting and why (400/401/403/413/429/500/502/503/504/505), plus Watson's HTTP layer: connections, throughput, and per-route latency for the management API. |
-| **Traces & Logs** | Failed and slow requests from Tempo, warning/error log volume and search from Loki, and log-derived policy events (top rate-limited keys, auth failure reasons, IP denials, health-check failure reasons), and request history records by outcome (`switchboard_history_records_total`). |
-| **Policies & Security** | What are the v6 policies doing? Per-client rate limiting (`switchboard_rate_limited_total`), built-in API key and JWT auth failures (`switchboard_auth_failures_total`), IP allow/deny rejections, maintenance mode and `503`s, and CORS preflights. |
+| Folder | Dashboard (UID) | Answers |
+|---|---|---|
+| **Switchboard** | **00 Overview** (`sb-overview`) | Is everything healthy right now? HTTP requests and TCP connections per listener, errors, bandwidth, latency, origin fleet state, rejections, retries, and instances. Start here. |
+| **Switchboard / HTTP** | **10 HTTP traffic and endpoints** (`sb-traffic`) | Which endpoint is slow or failing? Requests, status codes, latency, and body bytes per listener and endpoint: a scorecard, top-N panels, a latency heatmap, and compression. |
+| | **11 HTTP latency** (`sb-http-latency`) | Total time with p50, p95, p99, p99.9, and average per listener, endpoint, and origin. Time to first byte and connection setup (client TLS, origin DNS, connect, TLS) are measured by analytics only; the panels say where to read them. |
+| | **12 HTTP gateway** (`sb-gateway`) | What is the gateway answering itself and why (400 to 505 by policy), timeouts, retries, origin protocol negotiation, HTTP/3 downgrades, request decompression, Watson's HTTP layer, and ACME. |
+| | **13 WebSockets, SSE, and gRPC** (`sb-http-streams`) | WebSocket tunnels: upgrades, open tunnels, bytes, and lifetimes. SSE and gRPC have no per-stream metric; the dashboard says where to look. |
+| **Switchboard / TCP** | **20 TCP overview** (`sb-tcp-overview`) | Active connections per listener, TCP endpoint, and origin; connections accepted and rejected; connect success rate; close outcomes; bandwidth by direction. |
+| | **21 TCP connections** (`sb-tcp-connections`) | Upstream connect latency (p50, p95, p99, p99.9), close reasons as a 100% stacked area, a session duration heatmap, and the bytes-per-connection distribution. |
+| | **22 TCP origin saturation and failover** (`sb-tcp-origins`) | Per TCP origin: active connections against health, ejection, and drain; dial failures by reason; failovers from one origin to another. |
+| **Switchboard / Shared** | **30 Origins** (`sb-origins`) | Which backends need attention? A *needs attention* table, every origin with health, load, errors, and latency, top-N outliers, per-origin timelines, and TCP origin connections. An *Origin type* variable picks HTTP or TCP origins. |
+| | **31 Origin detail** (`sb-origin`) | Everything about one origin (click any origin in the tables): health, errors, latency, saturation, routing share, failed and slow traces, and its TCP connections. |
+| | **32 Load balancing and resilience** (`sb-resilience`) | How traffic is split and failures absorbed: HTTP split, retries, failovers, retry budget, timeouts, pinning, and affinity; TCP split, failovers, dial failures, and drains. |
+| | **33 Policies and security** (`sb-policies`) | Per-client rate limiting, built-in API key and JWT auth failures, IP filtering, maintenance `503`s, and CORS. |
+| | **34 Response cache** (`sb-cache`) | Hit ratio, stores, bytes served, not-stored reasons, and purges. |
+| | **35 Traces and logs** (`sb-troubleshooting`) | Failed and slow requests and TCP accept spans from Tempo, warning and error logs and TCP connection logs from Loki, log-derived policy events, and request history records by outcome. |
+| | **36 Instances and analytics recorder** (`sb-instances`) | Instances and versions, configuration size, Watson server state, the shared state store (operations, latency, shared rate limit failures, learned affinity), and request history records. The analytics recorder's own instruments (V7_ANALYTICS_PLAN.md F9.2) are not exported yet. |
 
-Traffic & Endpoints also has a WebSockets row (`switchboard_websocket_connections_total`, `_active`,
-`switchboard_websocket_bytes_total`, and `switchboard_websocket_tunnel_duration_seconds`), and every panel
-carries a hover description explaining how to read it.
+Every dashboard has the *Instance*, *Listener* (limited to the folder's protocol), *Endpoint* or *TCP endpoint*,
+and *Origin* variables, and every panel carries a hover description explaining how to read it. The UIDs of the
+dashboards that moved from the v6 layout are unchanged, so existing links and bookmarks still open them.
+The dashboard's **Observability** page links to each one.
+
+`Docker/telemetry/check-dashboards.py` checks that every Prometheus query names an instrument Switchboard exports
+(parsed from `src/Switchboard.Core`, plus Watson's), that `switchboard_tcp_connections_total` is always filtered
+on `outcome`, and that each dashboard has the variables above and links only to provisioned UIDs. CI runs it;
+run it locally with `python3 Docker/telemetry/check-dashboards.py`.
+
+Not exported as metrics, so not in the dashboards: instance readiness (`/_sb/ready`), time to first byte and
+connection setup, SSE and gRPC stream counts and gRPC status, whether a TCP connection sent the PROXY v2 header,
+and process resources (CPU, memory, GC). The analytics pages cover time to first byte, setup, and streams, and the
+TCP session history records the PROXY v2 header.
 
 Every metric label takes values from a fixed list; raw client data (keys, IPs, paths) is never a label.
 `switchboard_gateway_rejections_total{reason,endpoint,policy}` says which policy answered: `no_route`,

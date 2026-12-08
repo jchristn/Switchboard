@@ -544,6 +544,28 @@ them.
 - New `Analytics` settings block (see [ANALYTICS.md](ANALYTICS.md#analytics)).
 - **Tests.** `V7Unit_Analytics`, `V7Int_AnalyticsStorage` (both providers), and `V7Int_AnalyticsRecordPoints`.
 
+#### Grafana dashboards by protocol
+
+- The provisioned Grafana dashboards are in four folders: **Switchboard** (00 Overview, every listener and
+  protocol), **Switchboard / HTTP** (10 traffic and endpoints, 11 latency, 12 gateway, 13 WebSockets, SSE, and
+  gRPC), **Switchboard / TCP** (20 overview, 21 connections, 22 origin saturation and failover), and
+  **Switchboard / Shared** (30 origins, 31 origin detail, 32 load balancing and resilience, 33 policies and
+  security, 34 response cache, 35 traces and logs, 36 instances and analytics recorder). Each folder is a
+  subdirectory of `Docker/telemetry/grafana/dashboards/switchboard/` with its own provider in `dashboards.yaml`.
+- Dashboards that moved whole keep their UIDs (`sb-overview`, `sb-traffic`, `sb-gateway`, `sb-origins`,
+  `sb-origin`, `sb-resilience`, `sb-policies`, `sb-cache`, `sb-troubleshooting`), so existing links still open
+  them. New: `sb-http-latency`, `sb-http-streams`, `sb-tcp-overview`, `sb-tcp-connections`, `sb-tcp-origins`,
+  `sb-instances`.
+- Every dashboard has the `instance`, `listener` (limited to the folder's protocol), `endpoint` or `tcp_endpoint`,
+  and `origin` variables, an Overview link, and HTTP, TCP, and Shared menus. The TCP dashboards use the F12
+  instruments: connect latency p50 to p99.9, close reasons as a 100% stacked area, a session duration heatmap,
+  bytes per connection, and failovers from one origin to another. Panels on `switchboard_tcp_connections_total`
+  always filter on `outcome`, since a relayed connection is counted at relay and again at close.
+- `Docker/telemetry/check-dashboards.py` checks that every Prometheus query names an exported instrument (parsed
+  from `src/Switchboard.Core`, plus Watson's), that `switchboard_tcp_connections_total` is filtered on `outcome`,
+  and the variables and links; the new `Grafana dashboards (instrument names)` CI job runs it.
+- **Dashboard.** The Observability page lists the Grafana dashboards by folder, each linking to its UID.
+
 ## Current Version
 
 v6.0.1
