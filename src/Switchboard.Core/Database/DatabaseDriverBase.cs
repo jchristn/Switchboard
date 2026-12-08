@@ -53,6 +53,7 @@ namespace Switchboard.Core.Database
         #region Private-Members
 
         private readonly Dictionary<string, int> _OrphanRowsRemoved = new Dictionary<string, int>(StringComparer.Ordinal);
+        private AnalyticsTableAccess? _AnalyticsAccess = null;
 
         #endregion
 
@@ -598,6 +599,59 @@ namespace Switchboard.Core.Database
             }
         }
 
+        /// <inheritdoc />
+        public virtual async Task WriteAnalyticsAsync(string instanceId, string? version, int flushIntervalSeconds, DateTime flushUtc, IReadOnlyList<Analytics.AnalyticsStoredBucket> buckets, CancellationToken token = default)
+        {
+            ThrowIfDisposed();
+            ThrowIfNotConnected();
+            if (String.IsNullOrEmpty(instanceId)) throw new ArgumentNullException(nameof(instanceId));
+            ArgumentNullException.ThrowIfNull(buckets);
+
+            AnalyticsTableAccess access = AnalyticsAccess();
+            await RunInTransactionAsync(cmd => access.WriteAsync(cmd, instanceId, version, flushIntervalSeconds, NormalizeUtc(flushUtc), buckets, token), token).ConfigureAwait(false);
+        }
+
+        /// <inheritdoc />
+        public virtual Task<List<Analytics.AnalyticsStoredBucket>> ReadAnalyticsBucketsAsync(Analytics.AnalyticsBucketQuery query, CancellationToken token = default)
+        {
+            ThrowIfDisposed();
+            ThrowIfNotConnected();
+            ArgumentNullException.ThrowIfNull(query);
+            return AnalyticsAccess().ReadAsync(CreateEnumerationCommandAsync, query, token);
+        }
+
+        /// <inheritdoc />
+        public virtual Task<List<Analytics.AnalyticsInstanceInfo>> ReadAnalyticsInstancesAsync(CancellationToken token = default)
+        {
+            ThrowIfDisposed();
+            ThrowIfNotConnected();
+            return AnalyticsAccess().ReadInstancesAsync(CreateEnumerationCommandAsync, token);
+        }
+
+        /// <inheritdoc />
+        public virtual Task<DateTime?> ReadAnalyticsOldestBucketAsync(int bucketMinutes, CancellationToken token = default)
+        {
+            ThrowIfDisposed();
+            ThrowIfNotConnected();
+            return AnalyticsAccess().ReadOldestBucketAsync(CreateEnumerationCommandAsync, bucketMinutes, token);
+        }
+
+        /// <inheritdoc />
+        public virtual Task<int> DeleteAnalyticsOlderThanAsync(int bucketMinutes, DateTime cutoffUtc, CancellationToken token = default)
+        {
+            ThrowIfDisposed();
+            ThrowIfNotConnected();
+            return AnalyticsAccess().PruneAsync(CreateEnumerationCommandAsync, bucketMinutes, NormalizeUtc(cutoffUtc), token);
+        }
+
+        /// <inheritdoc />
+        public virtual Task DeleteAllAnalyticsAsync(CancellationToken token = default)
+        {
+            ThrowIfDisposed();
+            ThrowIfNotConnected();
+            return AnalyticsAccess().DeleteAllAsync(CreateEnumerationCommandAsync, token);
+        }
+
         /// <summary>
         /// Dispose of the database driver.
         /// </summary>
@@ -716,6 +770,16 @@ namespace Switchboard.Core.Database
         /// <param name="token">Cancellation token.</param>
         /// <returns>Command; the caller disposes it.</returns>
         protected abstract Task<DbCommand> CreateEnumerationCommandAsync(CancellationToken token);
+
+        /// <summary>
+        /// Run statements in one transaction: the body gets a command bound to the transaction's connection, may run
+        /// any number of statements on it, and the transaction commits when the body completes (rolls back when it
+        /// throws).
+        /// </summary>
+        /// <param name="body">Statements to run.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Task.</returns>
+        protected abstract Task RunInTransactionAsync(Func<DbCommand, Task> body, CancellationToken token);
 
         /// <summary>
         /// Map the current row of a reader produced by <see cref="CreateEnumerationCommandAsync"/> to a record.
@@ -877,6 +941,17 @@ namespace Switchboard.Core.Database
         {
             if (value == null) return null;
             return NormalizeUtc(value.Value);
+        }
+
+        private AnalyticsTableAccess AnalyticsAccess()
+        {
+            AnalyticsTableAccess? access = _AnalyticsAccess;
+            if (access == null)
+            {
+                access = new AnalyticsTableAccess(ToDateTimeParameter, ConfigureEnumerationParameter);
+                _AnalyticsAccess = access;
+            }
+            return access;
         }
 
         private static string AddParameter(List<KeyValuePair<string, object>> parameters, object value)

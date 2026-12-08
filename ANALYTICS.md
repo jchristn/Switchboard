@@ -272,7 +272,22 @@ Rollups, gauge samples, and slow requests are stored in the configured database 
 tables `analytics_rollups`, `analytics_setup_rollups`, `analytics_counters`, `analytics_samples`,
 `analytics_dimension_counts` (status codes, gRPC status, hosts, clients), and `analytics_slow_requests`. Histograms
 are stored as a fixed-layout binary column. A janitor deletes each tier's buckets past its retention and slow
-requests past `Analytics.SlowRequestRetentionDays`.
+requests past `Analytics.SlowRequestRetentionDays`. It runs every ten minutes.
+
+- **One row per tier, bucket, instance, and series.** Each flush rewrites this instance's rows of its open bucket
+  in every tier (delete, then insert) in one transaction, and records the flush in `analytics_instances`
+  (`instance_id`, `last_flush_utc`, `version`, `flush_interval_seconds`), which `Instances` and `IsAlive` are read
+  from. An instance never writes another instance's rows.
+- **Histogram layout.** A histogram column holds: a format byte (`1`); a kind byte (`1` latency in microseconds,
+  `2` size in bytes); then unsigned LEB128 varints for the exact sum, the exact maximum, the number of non-empty
+  buckets, and for each non-empty bucket the gap since the previous non-empty bucket and its count. Latency
+  histograms have 560 buckets: values 0 to 15 one bucket each, then 16 buckets per power of two up to 2^38 - 1
+  microseconds (about 76 hours); size histograms have 42: 0, then one per power of two, the last holding 2^40
+  bytes and up. A reader refuses an unknown format or kind, a truncated or overlong varint, a bucket out of range,
+  a zero count, and trailing bytes.
+- **Timestamps** are UTC: round-trip text in SQLite, `TIMESTAMP(6)` holding UTC in PostgreSQL.
+- **Memory.** The recorder keeps up to `RecorderStripes` stripes per active series, each about 9.4 KB, allocated
+  when a core first records into the series.
 
 ---
 

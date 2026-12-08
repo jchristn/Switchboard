@@ -114,6 +114,8 @@ namespace Test.Shared
                 suites.AddRange(V7EjectionSuites.Integration);
                 suites.AddRange(V7EnumerationCapSuites.Unit);
                 suites.AddRange(V7EnumerationCapSuites.Integration);
+                suites.AddRange(V7AnalyticsSuites.Unit);
+                suites.AddRange(V7AnalyticsSuites.Integration);
                 return suites;
             }
         }
@@ -172,6 +174,7 @@ namespace Test.Shared
                     .Concat(V7SettingsFileEndpointSuites.Unit)
                     .Concat(V7KeepAliveSuites.Unit)
                     .Concat(V7EnumerationCapSuites.Unit)
+                    .Concat(V7AnalyticsSuites.Unit)
                     .ToList();
             }
         }

@@ -110,6 +110,17 @@ namespace Switchboard.Core.Tcp
         public TlsSniCapture? Sni { get; internal set; }
 
         /// <summary>
+        /// When the dial to the serving origin started (<see cref="Stopwatch"/> timestamp, host name lookup included), or 0.
+        /// Each dial attempt overwrites it, so after a connect it belongs to the connected origin.
+        /// </summary>
+        public long OriginConnectStartTimestamp { get; internal set; } = 0;
+
+        /// <summary>
+        /// When the serving origin was connected and the PROXY v2 header sent (<see cref="Stopwatch"/> timestamp), or 0.
+        /// </summary>
+        public long OriginConnectedTimestamp { get; internal set; } = 0;
+
+        /// <summary>
         /// Bytes read from the client and written to the origin.
         /// </summary>
         public long BytesClientToOrigin => Interlocked.Read(ref _BytesClientToOrigin);

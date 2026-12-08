@@ -197,6 +197,22 @@
         }
 
         /// <summary>
+        /// Traffic analytics settings (ANALYTICS.md).
+        /// </summary>
+        public AnalyticsSettings Analytics
+        {
+            get
+            {
+                return _Analytics;
+            }
+            set
+            {
+                if (value == null) value = new AnalyticsSettings();
+                _Analytics = value;
+            }
+        }
+
+        /// <summary>
         /// Management API history: a record of each request on the management listener (caller, route, status,
         /// duration), kept apart from gateway request history. On by default. Never null.
         /// </summary>
@@ -388,6 +404,7 @@
         private DatabaseSettings _Database = new DatabaseSettings();
         private ManagementSettings _Management = new ManagementSettings();
         private RequestHistorySettings _RequestHistory = new RequestHistorySettings();
+        private AnalyticsSettings _Analytics = new AnalyticsSettings();
         private ManagementHistorySettings _ManagementHistory = new ManagementHistorySettings();
         private TcpSessionHistorySettings _TcpSessionHistory = new TcpSessionHistorySettings();
         private TelemetrySettings _Telemetry = new TelemetrySettings();

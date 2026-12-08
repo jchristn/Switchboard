@@ -57,6 +57,20 @@
         public ResponseCacheService ResponseCache { get; set; } = null;
 
         /// <summary>
+        /// Analytics recorder (ANALYTICS.md): one record per request, written when the request ends, and the origin
+        /// connection setups. Null records nothing.
+        /// </summary>
+        public Switchboard.Core.Analytics.AnalyticsRecorder Analytics
+        {
+            get => _Analytics;
+            set
+            {
+                _Analytics = value;
+                _HttpClients.Analytics = value;
+            }
+        }
+
+        /// <summary>
         /// Limiter for rate limits with <c>Scope</c> <c>Shared</c>, counting in the shared state store. Null makes
         /// such limits count per instance, like <c>Instance</c> scope.
         /// </summary>
@@ -139,6 +153,8 @@
         private readonly RateLimiter _RateLimiter = new RateLimiter();
         private readonly RetryBudget _RetryBudget = new RetryBudget();
         private readonly OriginHttpClientCache _HttpClients = new OriginHttpClientCache();
+        private Switchboard.Core.Analytics.AnalyticsRecorder _Analytics = null;
+        private static readonly string[] _GrpcStatusValues = BuildGrpcStatusValues();
         private readonly JwtAuthenticator _Jwt = new JwtAuthenticator();
         private Func<string, CancellationToken, Task<Credential>> _CredentialLookup = null;
         private CachedCredentialLookup _CachedCredentials = null;
@@ -378,6 +394,10 @@
             RequestCaptureContext captureContext = null;
             RequestFacts facts = BuildFacts(ctx, requestGuid, listener);
             ApiEndpoint endpoint = null;
+            facts.AnalyticsMarks.StartTicks = Stopwatch.GetTimestamp();
+            facts.AnalyticsMarks.BytesOut = -1;
+            facts.AnalyticsMarks.BytesIn = -1;
+            facts.AnalyticsMarks.GrpcStatus = -1;
 
             // Bounded labels for the request-level metrics recorded in the finally block. The endpoint
             // identifier stays "none" until a matching endpoint is found.
@@ -887,6 +907,7 @@
                 // Record the request-level metrics from the final response, regardless of outcome.
                 SwitchboardTelemetry.RecordRequest(telemetryEndpoint, telemetryMethod, ctx.Response.StatusCode, telemetryListener);
                 SwitchboardTelemetry.RecordBodySizes(telemetryEndpoint, ctx.Request.ContentLength, ctx.Response.ContentLength, telemetryListener);
+                RecordAnalytics(ctx, facts, endpoint);
 
                 // End request capture
                 if (captureContext != null && RequestHistoryService != null)
@@ -1200,6 +1221,7 @@
         {
             string endpointId = endpoint?.Identifier ?? "none";
             SwitchboardTelemetry.RecordRejection(statusCode, endpointId, policy);
+            if (facts != null) facts.AnalyticsMarks.Source = Switchboard.Core.Analytics.AnalyticsClassifier.SourceFromPolicy(policy);
 
             if (policy != TelemetryLabels.Policy.Timeout
                 && policy != TelemetryLabels.Policy.NoOrigin
@@ -1697,6 +1719,9 @@
                 long upgradedAt = 0;
                 options.OnResponseStarted = status =>
                 {
+                    long headersAt = Stopwatch.GetTimestamp();
+                    facts.AnalyticsMarks.OriginHeadersTicks = headersAt;
+                    facts.AnalyticsMarks.FirstByteTicks = headersAt;
                     if (status == 101)
                     {
                         upgradedAt = Stopwatch.GetTimestamp();
@@ -1715,6 +1740,8 @@
                 Interlocked.Increment(ref origin.ActiveRequests);
                 TunnelResult result;
                 Stopwatch sw = Stopwatch.StartNew();
+                facts.AnalyticsMarks.OriginSentTicks = Stopwatch.GetTimestamp();
+                facts.AnalyticsMarks.OriginHeadersTicks = 0;
                 try
                 {
                     _Logging.Debug(_Header + "tunneling websocket request " + requestGuid.ToString() + " to origin " + origin.Identifier);
@@ -1745,6 +1772,12 @@
                     ctx.Response.StatusCode = result.StatusCode;
                     ctx.Response.ResponseSent = true;
                     ctx.RouteType = WatsonWebserver.Core.Routing.RouteTypeEnum.WebSocket;
+                    facts.AnalyticsMarks.Source = Switchboard.Core.Models.Analytics.ResponseSourceEnum.Origin;
+                    facts.AnalyticsMarks.Origin = origin.Parent?.Identifier ?? origin.Identifier;
+                    facts.AnalyticsMarks.OriginProtocol = Switchboard.Core.Models.Analytics.ClientHttpVersionEnum.Http11;
+                    if (result.Upgraded) facts.AnalyticsMarks.Special = Switchboard.Core.Models.Analytics.AnalyticsProtocolEnum.WebSocket;
+                    facts.AnalyticsMarks.BytesOut = result.BytesFromOrigin;
+                    facts.AnalyticsMarks.BytesIn = result.BytesFromClient;
                     // A long-lived tunnel's duration says nothing about origin latency, so only non-upgrade
                     // responses feed passive health and latency tracking.
                     if (result.Upgraded) SwitchboardTelemetry.RecordOriginRequest(origin.Identifier, result.StatusCode);
@@ -2261,6 +2294,16 @@
             ctx.Response.Headers = headers;
             ctx.Response.ServerSentEvents = false;
             ctx.Response.ChunkedTransfer = false;
+            if (facts != null)
+            {
+                facts.AnalyticsMarks.Source = Switchboard.Core.Models.Analytics.ResponseSourceEnum.Cache;
+                facts.AnalyticsMarks.Origin = null;
+                facts.AnalyticsMarks.OriginProtocol = null;
+                facts.AnalyticsMarks.OriginSentTicks = 0;
+                facts.AnalyticsMarks.OriginHeadersTicks = 0;
+                facts.AnalyticsMarks.BytesOut = body.Length;
+                facts.AnalyticsMarks.FirstByteTicks = Stopwatch.GetTimestamp();
+            }
             await ctx.Response.Send(body).ConfigureAwait(false);
         }
 
@@ -2502,6 +2545,142 @@
             }
             byte[] body = await ctx.Request.ReadBodyAsync(ctx.Token).ConfigureAwait(false);
             ctx.Request.ContentLength = body?.Length ?? 0;
+        }
+
+        /// <summary>
+        /// Write the request's analytics record (ANALYTICS.md, What is recorded) from what was noted while it ran. With
+        /// analytics off this is one volatile read; with it on, it allocates nothing once the series exists.
+        /// </summary>
+        private void RecordAnalytics(HttpContextBase ctx, RequestFacts facts, ApiEndpoint endpoint)
+        {
+            Switchboard.Core.Analytics.AnalyticsRecorder recorder = _Analytics;
+            if (recorder == null || !recorder.Enabled || facts == null) return;
+            try
+            {
+                if (recorder.PathFilter.IsExcluded(ctx.Request.Url?.RawWithoutQuery)) return;
+
+                long end = Stopwatch.GetTimestamp();
+                Switchboard.Core.Analytics.AnalyticsRequestMarks m = facts.AnalyticsMarks;
+                long totalUs = Switchboard.Core.Analytics.AnalyticsRecorder.TicksToMicroseconds(end - m.StartTicks);
+                long ttfbUs = Switchboard.Core.Analytics.AnalyticsRecorder.TicksToMicroseconds((m.FirstByteTicks != 0 ? m.FirstByteTicks : end) - m.StartTicks);
+                long originUs = m.OriginSentTicks != 0 && m.OriginHeadersTicks >= m.OriginSentTicks
+                    ? Switchboard.Core.Analytics.AnalyticsRecorder.TicksToMicroseconds(m.OriginHeadersTicks - m.OriginSentTicks)
+                    : -1;
+
+                Switchboard.Core.Models.Analytics.AnalyticsProtocolEnum? special = m.Special;
+                if (special == null && Switchboard.Core.Analytics.AnalyticsClassifier.IsGrpc(ctx.Request.ContentType))
+                    special = Switchboard.Core.Models.Analytics.AnalyticsProtocolEnum.Grpc;
+                bool upgraded = special == Switchboard.Core.Models.Analytics.AnalyticsProtocolEnum.WebSocket;
+                long overheadUs = originUs >= 0 && !upgraded ? Math.Max(0, ttfbUs - originUs) : -1;
+
+                Switchboard.Core.Models.Analytics.ClientHttpVersionEnum client = Switchboard.Core.Analytics.AnalyticsClassifier.ClientVersion(ctx.Request.ProtocolVersion);
+                int status = ctx.Response.StatusCode;
+                Switchboard.Core.Models.Analytics.ResponseSourceEnum source = m.Source
+                    ?? (m.Origin != null ? Switchboard.Core.Models.Analytics.ResponseSourceEnum.Origin : Switchboard.Core.Models.Analytics.ResponseSourceEnum.NoOrigin);
+                bool fromOrigin = source == Switchboard.Core.Models.Analytics.ResponseSourceEnum.Origin;
+
+                Switchboard.Core.Analytics.AnalyticsSeriesKey key = new Switchboard.Core.Analytics.AnalyticsSeriesKey(
+                    facts.ListenerId,
+                    Switchboard.Core.Analytics.AnalyticsClassifier.Protocol(client, special),
+                    client,
+                    endpoint?.Identifier ?? Switchboard.Core.Analytics.AnalyticsSeriesKey.None,
+                    null,
+                    m.Origin ?? Switchboard.Core.Analytics.AnalyticsSeriesKey.None,
+                    fromOrigin ? m.OriginProtocol : null,
+                    Switchboard.Core.Analytics.AnalyticsClassifier.StatusClass(status),
+                    status,
+                    source,
+                    null);
+
+                long bytesIn = m.BytesIn >= 0 ? m.BytesIn : Math.Max(0, ctx.Request.ContentLength);
+                long bytesOut = m.BytesOut >= 0 ? m.BytesOut : Math.Max(0, ctx.Response.ContentLength);
+                recorder.Record(key, totalUs, ttfbUs, originUs, overheadUs, bytesIn, bytesOut);
+
+                if (m.GrpcStatus >= 0)
+                {
+                    string value = m.GrpcStatus < _GrpcStatusValues.Length ? _GrpcStatusValues[m.GrpcStatus] : m.GrpcStatus.ToString(CultureInfo.InvariantCulture);
+                    recorder.AddDimension(new Switchboard.Core.Analytics.AnalyticsCounterKey(
+                        Switchboard.Core.Analytics.AnalyticsDimensionKinds.GrpcStatus,
+                        facts.ListenerId,
+                        endpoint?.Identifier ?? Switchboard.Core.Analytics.AnalyticsSeriesKey.None,
+                        null,
+                        null,
+                        value));
+                }
+            }
+            catch (Exception e)
+            {
+                // Analytics never fails a request.
+                _Logging.Debug(_Header + "analytics record skipped: " + e.GetType().Name + ": " + e.Message);
+            }
+        }
+
+        /// <summary>
+        /// Note an origin's response headers for the analytics record, and record the origin pool wait and whether the
+        /// request opened a new origin connection.
+        /// </summary>
+        private void NoteOriginResponse(RequestFacts facts, OriginServer origin, HttpResponseMessage resp, long sentTicks, long poolWaitTicks)
+        {
+            facts.AnalyticsMarks.OriginSentTicks = sentTicks;
+            facts.AnalyticsMarks.OriginHeadersTicks = Stopwatch.GetTimestamp();
+            string originId = origin.Parent?.Identifier ?? origin.Identifier;
+            Switchboard.Core.Models.Analytics.ClientHttpVersionEnum version = Switchboard.Core.Analytics.AnalyticsClassifier.OriginVersion(resp.Version);
+            facts.AnalyticsMarks.Origin = originId;
+            facts.AnalyticsMarks.OriginProtocol = version;
+            facts.AnalyticsMarks.Source = Switchboard.Core.Models.Analytics.ResponseSourceEnum.Origin;
+            facts.AnalyticsMarks.Special = IsEventStream(resp.Content?.Headers.ContentType?.MediaType)
+                ? Switchboard.Core.Models.Analytics.AnalyticsProtocolEnum.Sse
+                : (Switchboard.Core.Models.Analytics.AnalyticsProtocolEnum?)null;
+
+            Switchboard.Core.Analytics.AnalyticsRecorder recorder = _Analytics;
+            if (recorder == null || !recorder.Enabled) return;
+            string versionName = version == Switchboard.Core.Models.Analytics.ClientHttpVersionEnum.Http3
+                ? nameof(Switchboard.Core.Models.Analytics.ClientHttpVersionEnum.Http3)
+                : version == Switchboard.Core.Models.Analytics.ClientHttpVersionEnum.Http2
+                    ? nameof(Switchboard.Core.Models.Analytics.ClientHttpVersionEnum.Http2)
+                    : nameof(Switchboard.Core.Models.Analytics.ClientHttpVersionEnum.Http11);
+            recorder.RecordSetup(
+                new Switchboard.Core.Analytics.AnalyticsSetupKey(Switchboard.Core.Models.Analytics.LatencyKindEnum.OriginPoolWait, null, null, originId, versionName, null, null),
+                Switchboard.Core.Analytics.AnalyticsRecorder.TicksToMicroseconds(poolWaitTicks));
+            if (version == Switchboard.Core.Models.Analytics.ClientHttpVersionEnum.Http3)
+            {
+                // QUIC connections open without a ConnectCallback, so their setup cannot be measured.
+                recorder.RecordSetupUnmeasured(new Switchboard.Core.Analytics.AnalyticsSetupKey(Switchboard.Core.Models.Analytics.LatencyKindEnum.OriginConnect, null, null, originId, null, null, null));
+                return;
+            }
+            bool opened = _HttpClients.Observer(origin).ClaimNew();
+            recorder.AddCounter(new Switchboard.Core.Analytics.AnalyticsCounterKey(
+                opened ? Switchboard.Core.Analytics.AnalyticsCounterNames.OriginConnectionsNew : Switchboard.Core.Analytics.AnalyticsCounterNames.OriginConnectionsReused,
+                null,
+                null,
+                null,
+                originId));
+        }
+
+        /// <summary>
+        /// The grpc-status of an origin response, from its trailers or, for a Trailers-Only response, its headers.
+        /// </summary>
+        /// <returns>Status, or -1 when there is none.</returns>
+        private static int ReadGrpcStatus(HttpResponseMessage resp)
+        {
+            if (resp == null) return -1;
+            IEnumerable<string> values;
+            if ((resp.TrailingHeaders != null && resp.TrailingHeaders.TryGetValues("grpc-status", out values))
+                || resp.Headers.TryGetValues("grpc-status", out values))
+            {
+                foreach (string value in values)
+                {
+                    if (Int32.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int status)) return status;
+                }
+            }
+            return -1;
+        }
+
+        private static string[] BuildGrpcStatusValues()
+        {
+            string[] values = new string[17];
+            for (int i = 0; i < values.Length; i++) values[i] = i.ToString(CultureInfo.InvariantCulture);
+            return values;
         }
 
         /// <summary>
@@ -2803,7 +2982,9 @@
 
                     #region Enter-Semaphore
 
+                    long poolWaitStart = Stopwatch.GetTimestamp();
                     await origin.Semaphore.WaitAsync(clientToken).ConfigureAwait(false);
+                    long poolWaitTicks = Stopwatch.GetTimestamp() - poolWaitStart;
                     enteredSemaphore = true;
                     Interlocked.Increment(ref origin.ActiveRequests);
                     Interlocked.Decrement(ref origin.PendingRequests);
@@ -3022,10 +3203,12 @@
 
                         _Logging.Debug(_Header + "request transfer encoding: " + ctx.Request.Headers.Get("Transfer-Encoding") + ", chunked: " + ctx.Request.ChunkedTransfer + ", origin version " + requestVersion + " (" + versionPolicy + ")");
 
+                        long originSentTicks = Stopwatch.GetTimestamp();
                         try
                         {
                             resp = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, sendToken).ConfigureAwait(false);
                             lock (timerLock) headersArrived = true;
+                            if (facts != null && !refreshOnly) NoteOriginResponse(facts, origin, resp, originSentTicks, poolWaitTicks);
                         }
                         catch (Exception sendError) when (streamedBody == null || !streamedBody.Started)
                         {
@@ -3306,6 +3489,7 @@
                         await InvalidateAfterUnsafeRequestAsync(ctx, statusCode).ConfigureAwait(false);
 
                         responseStarted = true;
+                        if (facts != null && !refreshOnly) facts.AnalyticsMarks.FirstByteTicks = Stopwatch.GetTimestamp();
                         streamed = isStreamingResponse || largeResponse;
                         relayedBytes = streamed ? 0 : body.Length;
 
@@ -3515,6 +3699,13 @@
                     // A client that left before the origin answered says nothing about the origin.
                     if (resp != null || !clientDisconnected)
                         RecordProxyOutcome(origin, ep.Identifier, facts?.ListenerId, resp != null ? (int)resp.StatusCode : 0, resp != null, (double)ts.TotalMs, resp != null ? OriginProtocolSelector.Label(resp.Version) : "unknown");
+
+                    if (facts != null && !refreshOnly && resp != null)
+                    {
+                        if (relayedBytes >= 0) facts.AnalyticsMarks.BytesOut = relayedBytes;
+                        int grpcStatus = ReadGrpcStatus(resp);
+                        if (grpcStatus >= 0) facts.AnalyticsMarks.GrpcStatus = grpcStatus;
+                    }
 
                     if (resp != null) resp.Dispose();
                     headersCts.Dispose();

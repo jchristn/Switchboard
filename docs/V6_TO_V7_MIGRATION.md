@@ -585,6 +585,13 @@ Every setting v7 has added so far. Settings marked "restart" are read at startup
 | `ManagementHistory.ExcludePaths` | string[] | analytics, management history, `/_sb/health`, `/_sb/ready` | Paths not recorded; `*` globs, case-insensitive, at most 64. The defaults follow `Management.BasePath` |
 | `ManagementHistory.CaptureWriteRequestBodies` | bool | `false` | Store `POST`, `PUT`, and `DELETE` JSON bodies with secrets masked; never for sign-in, password, or credential routes |
 | `ManagementHistory.MaxRequestBodySize` | integer | `65536` | Largest stored body in bytes (0 to 1048576) |
+| `Analytics.Enable` | bool | `true` | Record traffic analytics. Off, recording is one volatile read; stored data stays readable |
+| `Analytics.InstanceId` | string or null | `null` | This instance's name in the analytics tables and management history; null is the machine name and management port (`host-a:9000`). 1 to 64 letters, digits, `.`, `-`, `_`, `:`. Restart |
+| `Analytics.FlushIntervalSeconds` | integer | `15` | Seconds between writes of the open buckets (5 to 60) |
+| `Analytics.MaxSeries` | integer | `2000` | Series kept before new ones fold into `(other)` (100 to 100000) |
+| `Analytics.RecorderStripes` | integer | `0` | Recorder stripes per series; 0 is one per core, at most 8 (1 to 64, rounded up to a power of two). Restart |
+| `Analytics.ExcludePaths` | string[] | `[]` | Gateway paths not recorded; `*` globs, case-insensitive, at most 64 |
+| `Analytics.MinuteRetentionHours`, `QuarterHourRetentionDays`, `HourRetentionDays`, `SixHourRetentionDays` | integer | `26`, `8`, `35`, `90` | Retention of each tier. The other `Analytics` settings are listed in [ANALYTICS.md](../ANALYTICS.md#analytics) |
 | `SharedState.Redis`, `SharedState.PepperX` | object | | `Endpoint` (`localhost:6379`), `Password` (masked by the API), `Database` (0, up to 255), `KeyPrefix` (`switchboard-state:`), `TimeoutMs` (500, 50 to 60000). PepperX is reached over RESP. Restart |
 
 `Shutdown` and `ManagementHistory` changes through `PUT /settings` apply without a restart.
