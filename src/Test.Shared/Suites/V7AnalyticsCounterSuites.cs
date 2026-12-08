@@ -24,7 +24,7 @@ namespace Test.Shared
     /// Named analytics counters and the learned sessions gauge wired at their sources for the wave B surfaces
     /// (V7_ANALYTICS_PLAN.md AN-21, AN-22, AN-28, AN-31, AN-34): rate limit store fallbacks, cache keys purged,
     /// endpoint timeouts, backoff doublings, affinity hits, misses, cookie pins, pins moved by drains, and learned
-    /// affinity sessions per origin.
+    /// affinity sessions per origin; and for wave C (AN-51), server-sent events relayed.
     /// </summary>
     public static class V7AnalyticsCounterSuites
     {
@@ -161,6 +161,41 @@ namespace Test.Shared
                     Check.Equal(2L, byOrigin["api"], "origin kept");
                     Check.Equal(1L, byOrigin["other"], "unknown identifiers kept as they are");
                     Check.Equal(0, SwitchboardDaemon.AffinitySessionsByOrigin(new Dictionary<string, long>(), null).Count, "nothing learned");
+                }),
+
+                PolicyTestKit.Case(s, "SseEventCounterLineEndings", "SSE events are counted on blank lines after LF, CRLF, and CR line endings; leading blank lines are not events", () =>
+                {
+                    Check.Equal(2L, CountEvents("data: a\n\ndata: b\n\n"), "LF");
+                    Check.Equal(2L, CountEvents("data: a\r\n\r\nevent: x\r\ndata: b\r\n\r\n"), "CRLF, a two-line event");
+                    Check.Equal(2L, CountEvents("data: a\r\rdata: b\r\r"), "CR");
+                    Check.Equal(1L, CountEvents("\n\n\r\ndata: a\n\n\n\n"), "blank lines before and after are not events");
+                    Check.Equal(1L, CountEvents(": keepalive\n\n"), "a comment block ends at its blank line");
+                    Check.Equal(0L, CountEvents("data: unterminated\n"), "an event without its blank line is not counted");
+                    Check.Equal(0L, CountEvents(""), "empty");
+                }),
+
+                PolicyTestKit.Case(s, "SseEventCounterSplitReads", "An SSE event count does not depend on where the reads split the stream, CRLF pairs included", () =>
+                {
+                    byte[] stream = System.Text.Encoding.UTF8.GetBytes("id: 1\r\ndata: one\r\n\r\n: c\n\ndata: two\r\rdata: three\n\n");
+                    for (int size = 1; size <= stream.Length; size++)
+                    {
+                        SseEventCounter counter = default;
+                        for (int offset = 0; offset < stream.Length; offset += size)
+                            counter.Observe(new ReadOnlySpan<byte>(stream, offset, Math.Min(size, stream.Length - offset)));
+                        Check.Equal(4L, counter.Events, "reads of " + size + " bytes");
+                    }
+                }),
+
+                PolicyTestKit.Case(s, "SseEventCounterNoAllocation", "Counting SSE events allocates nothing per read", () =>
+                {
+                    byte[] chunk = System.Text.Encoding.UTF8.GetBytes("data: payload\r\n\r\n");
+                    SseEventCounter counter = default;
+                    counter.Observe(chunk);
+                    long before = GC.GetAllocatedBytesForCurrentThread();
+                    for (int i = 0; i < 1000; i++) counter.Observe(chunk);
+                    long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+                    Check.Equal(0L, allocated, "bytes allocated over 1000 reads");
+                    Check.Equal(1001L, counter.Events, "every event counted");
                 })
             };
             return new TestSuiteDescriptor(s, "v7 analytics counters at their sources (unit)", cases);
@@ -267,6 +302,23 @@ namespace Test.Shared
                     Check.True(post.Status >= 200 && post.Status < 400, "post succeeded");
                     AnalyticsRollupSet set = h.Daemon!.AnalyticsFlush.SnapshotUnflushed();
                     Check.True(set.Counters.Where(k => k.Key.Name == AnalyticsCounterNames.CacheKeysPurged && k.Key.Endpoint == "ep1" && k.Key.Listener == "default").Sum(k => k.Value) >= 1, "keys purged");
+                }),
+
+                V6IntKit.Case(s, "SseEventsRelayed", "An SSE stream relayed through the gateway counts SseEventsRelayed per listener and endpoint, one per event", 1, settings =>
+                {
+                    V6IntKit.Single(ep => V6IntKit.Routes(ep, "GET", "/api/events"))(settings);
+                }, async h =>
+                {
+                    V6Response resp = await V6IntKit.GetAsync(h, "/api/events").ConfigureAwait(false);
+                    V6IntKit.Status(200, resp, "stream");
+                    int events = System.Text.RegularExpressions.Regex.Matches(resp.Body, "^data:", System.Text.RegularExpressions.RegexOptions.Multiline).Count;
+                    Check.Equal(5, events, "the origin sends five events");
+                    AnalyticsRollupSet set = h.Daemon!.AnalyticsFlush.SnapshotUnflushed();
+                    Check.Equal(5L, CounterSum(set, AnalyticsCounterNames.SseEventsRelayed, null), "five events counted");
+                    Check.True(set.Counters.Keys.Where(k => k.Name == AnalyticsCounterNames.SseEventsRelayed).All(k => k.Endpoint == "ep1" && k.Listener == "default"), "endpoint and listener");
+
+                    V6IntKit.Status(200, await V6IntKit.GetAsync(h, "/api/users").ConfigureAwait(false), "plain response");
+                    Check.Equal(5L, CounterSum(h.Daemon.AnalyticsFlush.SnapshotUnflushed(), AnalyticsCounterNames.SseEventsRelayed, null), "a response that is not an event stream counts nothing");
                 })
             };
             return new TestSuiteDescriptor(s, "v7 analytics counters at their sources (integration)", cases);
@@ -275,6 +327,13 @@ namespace Test.Shared
         #endregion
 
         #region Private-Methods
+
+        private static long CountEvents(string text)
+        {
+            SseEventCounter counter = default;
+            counter.Observe(System.Text.Encoding.UTF8.GetBytes(text));
+            return counter.Events;
+        }
 
         private static long CounterSum(AnalyticsRollupSet set, string name, string? origin)
         {
