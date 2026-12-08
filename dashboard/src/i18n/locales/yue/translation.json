@@ -77,7 +77,9 @@
     "userMenuSessionTip": "已用密碼以 {{name}} 身分登入。開啟選單可以更改密碼或者登出。",
     "userMenuTokenTip": "已用 bearer token 以 {{name}} 身分登入。開啟選單可以登出。",
     "changePassword": "更改密碼",
-    "changePasswordTip": "為你自己嘅帳戶設定新密碼。你需要提供目前嘅密碼。"
+    "changePasswordTip": "為你自己嘅帳戶設定新密碼。你需要提供目前嘅密碼。",
+    "draining": "排空中",
+    "drainingTip": "呢個實例已排空：/_sb/ready 喺每個監聽器都回應 503，所以負載平衡器唔會再傳新流量畀佢。喺設定嘅實例就緒狀態解除排空。"
   },
   "common": {
     "create": "建立",
@@ -288,7 +290,22 @@
     "attnFailuresTip": "所揀圖表範圍內傳回 4xx 或 5xx，或者冇回應嘅請求。撳一下開啟已篩選失敗請求嘅請求記錄。",
     "lastUpdatedTip": "此頁資料每 30 秒自動重新整理。上次重新整理：{{time}}。",
     "chartTip": "所揀範圍內每個時段嘅請求數，分為成功（2xx/3xx）同失敗。上方嘅請求 KPI 方塊跟隨此範圍。撳一條直條可開啟請求記錄。",
-    "kpiOriginsNoteSampled": "首 {{checked}} 個之中有 {{healthy}} 個健康（共 {{total}} 個）"
+    "kpiOriginsNoteSampled": "首 {{checked}} 個之中有 {{healthy}} 個健康（共 {{total}} 個）",
+    "attnInstanceDrained": "呢個實例已排空：就緒檢查喺每個監聽器都回應 503",
+    "attnInstanceDrainedTip": "檢查 /_sb/ready 嘅負載平衡器喺解除排空之前唔會再傳新流量畀呢個實例。撳一下開啟設定入面嘅實例就緒狀態。",
+    "attnOriginDraining": "來源 {{name}} 排空緊",
+    "attnInstanceDraining": "來源 {{origin}} 嘅地址 {{name}} 排空緊",
+    "attnOriginDrainingTip": "排空緊嘅來源唔會收新請求或者連線；進行緊嘅工作會完成。撳一下開啟來源，喺嗰度可以解除排空。",
+    "attnConfig": {
+      "EndpointListenersNotFound": "端點 {{endpoint}} 喺呢度冇啟用：佢嘅監聽器冇一個喺呢個實例運行",
+      "EndpointListenerNotFound": "端點 {{endpoint}} 指明監聽器 {{listener}}，但佢唔喺呢個實例運行",
+      "ListenerWithoutEndpoints": "監聽器 {{listener}} 冇服務任何端點；所有請求都會收到 400"
+    },
+    "attnConfigWarning": "設定警告：{{message}}",
+    "attnConfigError": "設定錯誤：{{message}}",
+    "attnConfigMore": "未喺呢度列出嘅設定問題：{{number}}",
+    "attnConfigTip": "來自已儲存設定嘅檢查（POST /config/validate）。撳一下開啟可以修正嘅頁面。",
+    "kpiSuccessRateNone": "冇請求"
   },
   "chart": {
     "title": "請求活動",
@@ -641,7 +658,7 @@
     "restartTimeout": "伺服器未有重新上線。請檢查伺服器並重試。",
     "readOnly": "你只有唯讀權限。設定無法變更。",
     "unsaved": "未儲存變更",
-    "secretSet": "已設定 — 留空即保留",
+    "secretSet": "已設定；留空即保留",
     "fieldSslEnable": "啟用 SSL/TLS",
     "fieldMinimumSeverity": "最低嚴重性（0–7）",
     "fieldConsoleLogging": "主控台記錄",
@@ -1005,7 +1022,7 @@
     "step": "第 {{current}} 項，共 {{total}} 項",
     "done": "完成",
     "overviewTitle": "概覽",
-    "overviewBody": "你嘅大本營 — 一眼睇晒即時代理狀態、流量同快捷操作。",
+    "overviewBody": "你嘅大本營：一眼睇晒即時代理狀態、流量同快捷操作。",
     "originsTitle": "來源伺服器",
     "originsBody": "註冊 Switchboard 代理嘅後端伺服器並監察佢哋嘅狀態。",
     "endpointsTitle": "API 端點",
@@ -2814,7 +2831,9 @@
       "dnsRefreshTcpHint": "開咗「展開 DNS 地址」嘅時候，幾耐重新解析一次主機名。",
       "dnsRefreshSecondsTcpTip": "開咗「展開 DNS 地址」嘅時候，兩次解析主機名之間嘅秒數；0 即係淨係解析一次，主機名改咗先再解析。唔展開嘅話，每個中繼連線會自己解析主機名，所以呢個值冇效。預設 300。範圍 0 至 86,400。",
       "expandAddressesTcpTip": "每次 DNS 重新整理都解析主機名，再中繼去每個 A/AAAA 地址對應嘅一個實例（origin@address），每個實例有自己嘅健康檢查、逐出、排空狀態同連線數。消失咗嘅地址會排空；新地址會加入。",
-      "expandAddressesHttp3": "展開 DNS 地址唔可以同 HTTP/3 一齊用。"
+      "expandAddressesHttp3": "展開 DNS 地址唔可以同 HTTP/3 一齊用。",
+      "dnsRefreshExpandHint": "主機名稱幾耐再解析一次；0 即係只解析一次。Docker Compose 適合用 5 至 10。",
+      "dnsRefreshSecondsExpandTip": "開咗展開 DNS 地址時，查詢主機名稱之間嘅秒數，用嚟發現新增同移除嘅地址；0 即係只解析一次，主機名稱改變時再解析。HTTP 實例亦會按呢個間隔更換連線池入面嘅連線。用 Docker Compose 時，5 至 10 可以令新副本喺幾秒內加入。預設 300。範圍 0 至 86,400。"
     },
     "settings": {
       "forwarding": "轉發",
@@ -4407,11 +4426,11 @@
       },
       "compare": {
         "title": "實例比較",
-        "help": "視窗內每個實例嘅一項指標，同每個實例嘅總計。其他檢視入面大部分圖表都可以用拆分選單按實例拆分。",
+        "help": "時段內每個實例一個度量，同埋每個實例嘅總數。請求、錯誤率同延遲只計 HTTP 請求，同流量同延遲檢視一致；TCP 連線同佢哋嘅持續時間有自己嘅欄。其他檢視大部分圖表都可以喺分拆選單按實例分拆。",
         "metricLabel": "指標",
         "metricTip": "按實例繪製嘅指標。",
         "metrics": {
-          "requests": "請求",
+          "requests": "HTTP 請求",
           "errorRate": "錯誤率",
           "latency": "延遲 {{pct}}",
           "throughput": "每秒流出位元組",
@@ -4422,13 +4441,19 @@
         "summary": "{{instances}} 個實例嘅{{metric}}。",
         "splitNote": "請求記錄冇實例篩選條件，所以時段只會開啟嗰段時間嘅記錄。",
         "tableCaption": "視窗內嘅實例",
-        "colRequests": "請求",
+        "colRequests": "HTTP 請求",
         "colShare": "佔比",
         "colErrors": "錯誤率",
         "colLatency": "延遲 {{pct}}",
         "colBytesIn": "流入位元組",
         "colBytesOut": "流出位元組",
-        "filterTip": "將所有圖表篩選到實例 {{id}}"
+        "filterTip": "將所有圖表篩選到實例 {{id}}",
+        "colRequestsTip": "呢個實例喺時段內處理嘅 HTTP 請求（HTTP/1.1、HTTP/2、HTTP/3、WebSocket、SSE、gRPC）。TCP 連線另外計。",
+        "colLatencyTip": "所揀百分位數嘅 HTTP 請求總時間，同延遲檢視一致。",
+        "colTcpConnections": "TCP 連線",
+        "colTcpConnectionsTip": "呢個實例喺時段內喺佢嘅 TCP 監聽器接受嘅 TCP 連線。",
+        "colTcpDuration": "TCP 工作階段 {{pct}}",
+        "colTcpDurationTip": "TCP 連線喺所揀百分位數保持開啟幾耐，同 TCP 檢視一致。"
       },
       "process": {
         "title": "處理程序資源",
@@ -5241,7 +5266,7 @@
   },
   "storage": {
     "group": "儲存",
-    "groupTip": "Switchboard 用幾多數據庫空間做分析同歷史、增長幾快、喺設定嘅保留期下穩定喺幾大，同埋點樣減細。共用呢個數據庫嘅所有實例都計埋。",
+    "groupTip": "Switchboard 用幾多數據庫空間做分析同記錄、磁碟剩幾多空間，同埋點樣減細。共用數據庫嘅每個實例都計埋。",
     "none": "暫時未有儲存任何嘢。",
     "estimated": "SQLite：數據庫大細係實測；佢喺各表組之間嘅分配係按抽樣行大細估算。",
     "measured": "{{type}}，喺 {{time}} 量度",
@@ -5249,9 +5274,6 @@
       "Sqlite": "SQLite",
       "Postgres": "PostgreSQL"
     },
-    "perDay": "每日 {{value}}",
-    "projectedNote": "穩定後 {{value}}",
-    "projectedUnbounded": "一年後 {{value}}，冇上限",
     "retentionTiers": "按層級",
     "retentionForever": "直至刪除",
     "retentionCapped": "直至刪除，最多 {{rows}} 行",
@@ -5282,8 +5304,8 @@
     },
     "size": {
       "title": "按表組嘅數據庫大細",
-      "help": "每個表組而家佔用嘅位元組（包括索引），同埋喺設定嘅保留期同而家嘅速率下穩定喺幾大。",
-      "summary": "數據庫 {{size}}：分析 {{analytics}}，歷史 {{history}}；每日增長 {{growth}}，穩定後 {{projected}}",
+      "help": "每個資料表組而家佔用嘅位元組（包括索引），同埋限制佢嘅保留期。",
+      "summary": "數據庫 {{size}}：分析 {{analytics}}，記錄 {{history}}",
       "barsLabel": "每個表組嘅位元組"
     },
     "stats": {
@@ -5294,28 +5316,20 @@
       "unusedTip": "SQLite 檔入面嘅空閒頁，檔案變大之前會再用。VACUUM 會將佢哋還返俾磁碟。",
       "rows": "行數",
       "rowsTip": "所有表嘅行數。",
-      "growth": "增長",
-      "growthTip": "按而家速率每日新增嘅位元組，未計保留期刪除。",
-      "projected": "穩定大細",
-      "projectedTip": "每個組按而家速率去到佢設定嘅保留期時嘅大細。",
-      "projectedUnboundedTip": "每個組按而家速率去到佢設定嘅保留期時嘅大細；保留到刪除嘅組按再過一年後嘅大細計。",
       "free": "可用磁碟",
       "freeOf": "{{free}} / {{disk}}",
       "freeTip": "放 SQLite 檔嗰個磁碟區嘅可用空間。"
     },
     "warnings": {
-      "ProjectedExceedsFreeDisk": "喺設定嘅保留期下數據庫會增長 {{growth}}，多過佢磁碟區嘅可用空間 {{free}}。請縮短某項保留期或者騰出空間。",
-      "ProjectedNearFreeDisk": "喺設定嘅保留期下數據庫會增長 {{growth}}，會用晒佢磁碟區大部分可用空間 {{free}}。",
-      "UnboundedGrowth": "有項歷史保留到刪除為止，所以會無限增長。請設定佢嘅保留期。"
+      "UnboundedGrowth": "有項歷史保留到刪除為止，所以會無限增長。請設定佢嘅保留期。",
+      "LowFreeDisk": "放數據庫嘅磁碟區只剩 {{free}}。請釋放磁碟空間或者縮短保留期。"
     },
     "colGroup": "表組",
     "colCategory": "類別",
     "colRows": "行數",
     "colBytes": "大細",
     "colBytesPerRow": "每行",
-    "colGrowth": "每日增長",
     "colRetention": "保留期",
-    "colProjected": "穩定大細",
     "colTier": "層級",
     "colPerBucket": "每個時段",
     "colTip": "建議",
@@ -5334,8 +5348,8 @@
       "none": "呢個時間窗暫時未有數據庫大細讀數。"
     },
     "tiersTitle": "分析層級",
-    "tiersHelp": "每個層級嘅匯總、計數器、維度計數同取樣合計：而家嘅行數同位元組、按而家速率嘅一個時段，同埋該層級保留期下嘅穩定大細。",
-    "tiersSummary": "穩定後佔用最多嘅係 {{tier}} 層級：{{value}}",
+    "tiersHelp": "每個層級嘅彙總、計數器、維度計數同樣本合埋：而家嘅行數同位元組，同埋以目前速度一個時段裝幾多。",
+    "tiersSummary": "{{tier}} 層級佔用最多：{{value}}",
     "tips": {
       "title": "減少儲存嘅方法",
       "help": "每條建議列出一項設定、建議值同穩定後估計節省，按已儲存嘅表計算。",
@@ -5377,22 +5391,18 @@
     },
     "kpi": {
       "label": "數據庫",
-      "tip": "Switchboard 用緊嘅數據庫大細、每日增長同設定保留期下嘅穩定大細。打開儲存面板。",
-      "note": "每日 +{{growth}}，穩定後 {{projected}}"
+      "tip": "Switchboard 用緊嘅數據庫大小，同埋佢所在磁碟區嘅剩餘空間。會開啟儲存面板。",
+      "note": "磁碟剩餘 {{free}}"
     },
     "attention": {
-      "ProjectedExceedsFreeDisk": "數據庫會增長 {{growth}}，多過可用磁碟 {{free}}",
-      "ProjectedNearFreeDisk": "數據庫會增長 {{growth}}，會用晒大部分可用磁碟 {{free}}",
       "UnboundedGrowth": "有項歷史保留到刪除為止並會無限增長",
-      "tip": "打開儲存面板睇大細同減細佢哋嘅建議。"
+      "tip": "打開儲存面板睇大細同減細佢哋嘅建議。",
+      "LowFreeDisk": "磁碟空間不足：數據庫磁碟區只剩 {{free}}"
     },
     "settings": {
-      "now": "而家 {{current}}，穩定後 {{projected}}。",
-      "more": "呢個值：多 {{value}}。",
-      "less": "呢個值：少 {{value}}。",
-      "unbounded": "呢個值：無限增長。",
-      "unknown": "呢個值：未有數據儲存之前估唔到。",
-      "tip": "嚟自儲存面板：呢項設定嘅數據而家佔幾多、穩定後幾大，同埋改咗嘅值會帶嚟嘅變化。"
+      "now": "而家 {{current}}。",
+      "unbounded": "呢個值會保留資料行直到刪除，冇上限。",
+      "tip": "來自儲存面板：呢個設定嘅資料而家佔用幾多。"
     }
   }
 }

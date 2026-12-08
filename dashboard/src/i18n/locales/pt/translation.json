@@ -77,7 +77,9 @@
     "userMenuSessionTip": "Sessão iniciada como {{name}} com palavra-passe. Abra para alterar a sua palavra-passe ou terminar sessão.",
     "userMenuTokenTip": "Sessão iniciada como {{name}} com um token bearer. Abra para terminar sessão.",
     "changePassword": "Alterar palavra-passe",
-    "changePasswordTip": "Escolha uma nova palavra-passe para a sua própria conta. Precisa da sua palavra-passe atual."
+    "changePasswordTip": "Escolha uma nova palavra-passe para a sua própria conta. Precisa da sua palavra-passe atual.",
+    "draining": "Drenada",
+    "drainingTip": "Esta instância está drenada: /_sb/ready responde 503 em todos os listeners, por isso os balanceadores de carga não lhe enviam tráfego novo. Anule a drenagem em Definições, Prontidão da instância."
   },
   "common": {
     "create": "Criar",
@@ -288,7 +290,22 @@
     "attnFailuresTip": "Pedidos no intervalo selecionado do gráfico que devolveram 4xx ou 5xx ou não obtiveram resposta. Clique para abrir o Histórico de pedidos filtrado por falhas.",
     "lastUpdatedTip": "Os dados desta página são atualizados automaticamente a cada 30 segundos. Última atualização: {{time}}.\n",
     "chartTip": "Pedidos por intervalo de tempo para o período selecionado, divididos em sucessos (2xx/3xx) e falhas. Os indicadores de pedidos acima seguem este período. Clique numa barra para abrir o Histórico de pedidos.",
-    "kpiOriginsNoteSampled": "{{healthy}} saudáveis dos primeiros {{checked}} ({{total}} no total)"
+    "kpiOriginsNoteSampled": "{{healthy}} saudáveis dos primeiros {{checked}} ({{total}} no total)",
+    "attnInstanceDrained": "Esta instância está drenada: a verificação de prontidão responde 503 em todos os listeners",
+    "attnInstanceDrainedTip": "Os balanceadores de carga que verificam /_sb/ready não enviam tráfego novo para esta instância até que a drenagem seja anulada. Clique para abrir a prontidão da instância nas Definições.",
+    "attnOriginDraining": "A origem {{name}} está a ser drenada",
+    "attnInstanceDraining": "O endereço {{name}} da origem {{origin}} está a ser drenado",
+    "attnOriginDrainingTip": "Uma origem em drenagem não recebe pedidos nem ligações novas; o trabalho em curso termina. Clique para abrir Origens, onde a drenagem é anulada.",
+    "attnConfig": {
+      "EndpointListenersNotFound": "O endpoint {{endpoint}} está inativo aqui: nenhum dos seus listeners corre nesta instância",
+      "EndpointListenerNotFound": "O endpoint {{endpoint}} indica o listener {{listener}}, que não corre nesta instância",
+      "ListenerWithoutEndpoints": "O listener {{listener}} não serve nenhum endpoint; todos os pedidos recebem 400"
+    },
+    "attnConfigWarning": "Aviso de configuração: {{message}}",
+    "attnConfigError": "Erro de configuração: {{message}}",
+    "attnConfigMore": "Problemas de configuração não listados aqui: {{number}}",
+    "attnConfigTip": "Da verificação da configuração guardada (POST /config/validate). Clique para abrir a página onde se corrige.",
+    "kpiSuccessRateNone": "Sem pedidos"
   },
   "chart": {
     "title": "Atividade de pedidos",
@@ -641,7 +658,7 @@
     "restartTimeout": "O servidor não voltou a ficar online. Verifique o servidor e tente novamente.",
     "readOnly": "Tem acesso apenas de leitura. As definições não podem ser alteradas.",
     "unsaved": "Alterações não guardadas",
-    "secretSet": "Definido — deixe em branco para manter",
+    "secretSet": "Definido; deixe em branco para manter",
     "fieldSslEnable": "Ativar SSL/TLS",
     "fieldMinimumSeverity": "Gravidade mínima (0–7)",
     "fieldConsoleLogging": "Registo na consola",
@@ -1005,7 +1022,7 @@
     "step": "{{current}} de {{total}}",
     "done": "Concluído",
     "overviewTitle": "Visão geral",
-    "overviewBody": "A sua base — estado do proxy em tempo real, tráfego e ações rápidas num relance.",
+    "overviewBody": "A sua base: estado do proxy em tempo real, tráfego e ações rápidas num relance.",
     "originsTitle": "Servidores de origem",
     "originsBody": "Registe os servidores backend para os quais o Switchboard encaminha e monitorize o respetivo estado.",
     "endpointsTitle": "Endpoints de API",
@@ -2820,7 +2837,9 @@
       "dnsRefreshTcpHint": "Com Expandir endereços DNS, com que frequência o nome de anfitrião é resolvido de novo.",
       "dnsRefreshSecondsTcpTip": "Com Expandir endereços DNS ativo, segundos entre resoluções do nome de anfitrião; 0 resolve-o uma vez e de novo quando o nome de anfitrião muda. Sem expansão, cada conexão reencaminhada resolve o nome de anfitrião por si, pelo que o valor não tem efeito. Predefinição 300. Intervalo de 0 a 86 400.",
       "expandAddressesTcpTip": "Resolver o nome de anfitrião em cada atualização de DNS e reencaminhar para uma instância por endereço A/AAAA (origem@endereço), cada uma com a sua verificação de estado, ejeção, estado de drenagem e contagem de conexões. Os endereços que desaparecem são drenados; os novos juntam-se.",
-      "expandAddressesHttp3": "Expandir endereços DNS não pode ser usado com HTTP/3."
+      "expandAddressesHttp3": "Expandir endereços DNS não pode ser usado com HTTP/3.",
+      "dnsRefreshExpandHint": "Com que frequência o nome do anfitrião é resolvido de novo; 0 resolve-o uma vez. De 5 a 10 adequa-se ao Docker Compose.",
+      "dnsRefreshSecondsExpandTip": "Com Expandir endereços DNS ativado, segundos entre consultas do nome do anfitrião, para detetar endereços adicionados e removidos; 0 resolve-o uma vez, e de novo quando o nome do anfitrião muda. As instâncias HTTP também renovam as ligações em pool com este intervalo. Com Docker Compose, de 5 a 10 permite que uma nova réplica se junte em segundos. Predefinição 300. Intervalo de 0 a 86 400."
     },
     "settings": {
       "forwarding": "Reencaminhamento",
@@ -4431,11 +4450,11 @@
       },
       "compare": {
         "title": "Comparação de instâncias",
-        "help": "Uma medida por instância ao longo da janela, e os totais de cada instância. A maioria dos gráficos noutras vistas também pode ser dividida por instância a partir do respetivo menu Dividir por.",
+        "help": "Uma medida por instância ao longo da janela e os totais de cada instância. Pedidos, taxa de erros e latência contam apenas pedidos HTTP, como nas vistas Tráfego e Latência; as ligações TCP e a sua duração têm colunas próprias. A maioria dos gráficos das outras vistas também pode ser dividida por instância a partir do menu Dividir.",
         "metricLabel": "Medida",
         "metricTip": "A medida apresentada por instância.",
         "metrics": {
-          "requests": "Pedidos",
+          "requests": "Pedidos HTTP",
           "errorRate": "Taxa de erros",
           "latency": "Latência {{pct}}",
           "throughput": "Bytes de saída por segundo",
@@ -4446,13 +4465,19 @@
         "summary": "{{metric}} em {{instances}} instâncias.",
         "splitNote": "O Histórico de pedidos não tem filtro de instância, pelo que um intervalo abre o histórico apenas para o respetivo período.",
         "tableCaption": "Instâncias ao longo da janela",
-        "colRequests": "Pedidos",
+        "colRequests": "Pedidos HTTP",
         "colShare": "Proporção",
         "colErrors": "Taxa de erros",
         "colLatency": "Latência {{pct}}",
         "colBytesIn": "Bytes de entrada",
         "colBytesOut": "Bytes de saída",
-        "filterTip": "Filtrar todos os gráficos pela instância {{id}}"
+        "filterTip": "Filtrar todos os gráficos pela instância {{id}}",
+        "colRequestsTip": "Pedidos HTTP (HTTP/1.1, HTTP/2, HTTP/3, WebSocket, SSE, gRPC) servidos por esta instância na janela. As ligações TCP são contadas à parte.",
+        "colLatencyTip": "Tempo total dos pedidos HTTP no percentil escolhido, como na vista Latência.",
+        "colTcpConnections": "Ligações TCP",
+        "colTcpConnectionsTip": "Ligações TCP aceites por esta instância nos seus listeners TCP na janela.",
+        "colTcpDuration": "Sessão TCP {{pct}}",
+        "colTcpDurationTip": "Quanto tempo as ligações TCP ficaram abertas, no percentil escolhido, como na vista TCP."
       },
       "process": {
         "title": "Recursos do processo",
@@ -5295,7 +5320,7 @@
   },
   "storage": {
     "group": "Armazenamento",
-    "groupTip": "Quanto banco de dados o Switchboard usa para análises e histórico, quão rápido cresce, onde se estabiliza com a retenção configurada e como reduzi-lo. Todas as instâncias que compartilham o banco são contadas.",
+    "groupTip": "Quanto da base de dados o Switchboard usa para análises e histórico, o disco livre e como a reduzir. Todas as instâncias que partilham a base de dados são contadas.",
     "none": "Nada armazenado ainda.",
     "estimated": "SQLite: o tamanho do banco é medido; sua divisão entre os grupos de tabelas é estimada a partir de tamanhos de linha amostrados.",
     "measured": "{{type}}, medido {{time}}",
@@ -5303,9 +5328,6 @@
       "Sqlite": "SQLite",
       "Postgres": "PostgreSQL"
     },
-    "perDay": "{{value}} por dia",
-    "projectedNote": "estável {{value}}",
-    "projectedUnbounded": "{{value}} em um ano, sem limite",
     "retentionTiers": "Por nível",
     "retentionForever": "Até ser excluído",
     "retentionCapped": "Até ser excluído, no máximo {{rows}} linhas",
@@ -5338,8 +5360,8 @@
     },
     "size": {
       "title": "Tamanho do banco por grupo de tabelas",
-      "help": "Bytes que cada grupo de tabelas ocupa agora, com índices, e onde se estabiliza com a retenção configurada e o ritmo atual.",
-      "summary": "Banco de dados {{size}}: análise {{analytics}}, histórico {{history}}; cresce {{growth}} por dia, estável {{projected}}",
+      "help": "Bytes que cada grupo de tabelas ocupa agora, índices incluídos, e a retenção que o limita.",
+      "summary": "Base de dados {{size}}: análises {{analytics}}, histórico {{history}}",
       "barsLabel": "Bytes por grupo de tabelas"
     },
     "stats": {
@@ -5350,28 +5372,20 @@
       "unusedTip": "Páginas livres dentro do arquivo SQLite, reutilizadas antes que o arquivo cresça. VACUUM as devolve ao disco.",
       "rows": "Linhas",
       "rowsTip": "Linhas de todas as tabelas.",
-      "growth": "Crescimento",
-      "growthTip": "Bytes adicionados por dia no ritmo atual, antes de a retenção excluir algo.",
-      "projected": "Estado estável",
-      "projectedTip": "Tamanho quando cada grupo atingir sua retenção configurada no ritmo atual.",
-      "projectedUnboundedTip": "Tamanho quando cada grupo atingir sua retenção configurada no ritmo atual; um grupo mantido até ser excluído conta seu tamanho daqui a um ano.",
       "free": "Disco livre",
       "freeOf": "{{free}} de {{disk}}",
       "freeTip": "Espaço livre no volume que contém o arquivo SQLite."
     },
     "warnings": {
-      "ProjectedExceedsFreeDisk": "O banco crescerá {{growth}} com a retenção configurada, mais que os {{free}} livres no volume. Reduza uma retenção ou libere espaço.",
-      "ProjectedNearFreeDisk": "O banco crescerá {{growth}} com a retenção configurada, quase todos os {{free}} livres no volume.",
-      "UnboundedGrowth": "Um histórico é mantido até ser excluído, então cresce sem limite. Defina sua retenção."
+      "UnboundedGrowth": "Um histórico é mantido até ser excluído, então cresce sem limite. Defina sua retenção.",
+      "LowFreeDisk": "Só restam {{free}} livres no volume da base de dados. Liberte espaço em disco ou encurte uma retenção."
     },
     "colGroup": "Grupo de tabelas",
     "colCategory": "Categoria",
     "colRows": "Linhas",
     "colBytes": "Tamanho",
     "colBytesPerRow": "Por linha",
-    "colGrowth": "Crescimento diário",
     "colRetention": "Retenção",
-    "colProjected": "Estado estável",
     "colTier": "Nível",
     "colPerBucket": "Por intervalo",
     "colTip": "Dica",
@@ -5390,8 +5404,8 @@
       "none": "Ainda não há leituras do tamanho do banco neste período."
     },
     "tiersTitle": "Níveis de análise",
-    "tiersHelp": "Os agregados, contadores, contagens por dimensão e amostras de cada nível juntos: linhas e bytes atuais, um intervalo no ritmo atual e o estado estável com a retenção do nível.",
-    "tiersSummary": "O nível {{tier}} ocupa mais no estado estável: {{value}}",
+    "tiersHelp": "Os agregados, contadores, contagens de dimensões e amostras de cada nível em conjunto: linhas e bytes atuais e o que um intervalo contém ao ritmo atual.",
+    "tiersSummary": "O nível {{tier}} ocupa mais: {{value}}",
     "tips": {
       "title": "Formas de usar menos armazenamento",
       "help": "Cada dica indica uma configuração, o valor sugerido e a economia estimada no estado estável, calculada a partir das tabelas armazenadas.",
@@ -5435,22 +5449,18 @@
     },
     "kpi": {
       "label": "Banco de dados",
-      "tip": "Tamanho do banco que o Switchboard usa, quanto cresce por dia e seu estado estável com a retenção configurada. Abre o painel Armazenamento.",
-      "note": "+{{growth}} por dia, estável {{projected}}"
+      "tip": "Tamanho da base de dados que o Switchboard usa e o disco livre no seu volume. Abre o painel de armazenamento.",
+      "note": "{{free}} de disco livre"
     },
     "attention": {
-      "ProjectedExceedsFreeDisk": "O banco crescerá {{growth}}, mais que os {{free}} de disco livre",
-      "ProjectedNearFreeDisk": "O banco crescerá {{growth}}, quase todos os {{free}} de disco livre",
       "UnboundedGrowth": "Um histórico é mantido até ser excluído e cresce sem limite",
-      "tip": "Abra o painel Armazenamento para ver os tamanhos e as dicas para reduzi-los."
+      "tip": "Abra o painel Armazenamento para ver os tamanhos e as dicas para reduzi-los.",
+      "LowFreeDisk": "Pouco disco livre: restam {{free}} no volume da base de dados"
     },
     "settings": {
-      "now": "Agora {{current}}, {{projected}} no estado estável.",
-      "more": "Este valor: {{value}} a mais.",
-      "less": "Este valor: {{value}} a menos.",
-      "unbounded": "Este valor: cresce sem limite.",
-      "unknown": "Este valor: sem estimativa até haver dados armazenados.",
-      "tip": "Do painel Armazenamento: o que os dados desta configuração ocupam agora, seu estado estável e a mudança que o valor editado faria."
+      "now": "Agora {{current}}.",
+      "unbounded": "Este valor mantém as linhas até serem eliminadas, sem limite.",
+      "tip": "Do painel de armazenamento: o que os dados desta definição ocupam agora."
     }
   }
 }

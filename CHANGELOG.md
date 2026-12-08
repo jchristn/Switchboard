@@ -978,6 +978,29 @@ limits); the new count fields are additions, and a client that reads only the li
   (sidebar toggle, server URL copy, GitHub, Discord, theme, log out), modal and toast close buttons, the pager,
   search and lookup clear buttons, password show/hide, filter chip remove buttons, policy row move and remove
   buttons, and sidebar items when the sidebar is collapsed. No new dependencies.
+- **Overview Attention lists what needs an operator.** A drained instance (readiness answers 503 on every
+  listener), draining origins and draining addresses of DNS-expanded origins, and the warnings and errors of the
+  stored configuration from `POST /config/validate` (an endpoint inactive here because none of its listeners runs
+  on this instance, a listener that serves no endpoint; at most five, the rest counted), each linking to the page
+  that fixes it.
+- **Draining badge.** The top bar's health indicator shows **Draining** in amber, with a tooltip, while this
+  instance is drained, and updates at once after **Drain instance** or **Undrain instance** on Settings.
+- **Instance comparison split by protocol.** On Analytics, Instances, the comparison's requests, error rate, and
+  latency (chart and table) count HTTP requests only, so they agree with the Traffic and Latency views; before,
+  held TCP connections were counted as requests and their duration raised the latency percentile to seconds. The
+  table adds **TCP connections** and **TCP session** duration at the toolbar percentile; bytes count both. No API
+  change: the dashboard passes `protocol` to `GET /analytics/series` and `GET /analytics/breakdown`.
+- **No storage forecast in the dashboard.** The Overview Database tile, the Storage panel, and the Settings notes
+  show sizes as they are now, the free disk, rows per group, and the tips, and no longer show growth a day or the
+  steady state, which extrapolated a few minutes of traffic on a new or idle install into misleading figures.
+  `GET /analytics/storage` keeps those fields and the `ProjectedExceedsFreeDisk` and `ProjectedNearFreeDisk`
+  warnings for API clients; the dashboard shows `UnboundedGrowth` and a new measured warning, `LowFreeDisk` (less
+  than 1 GiB free, or less than 5% of the volume).
+- **Smaller dashboard fixes.** The origin form's DNS refresh help explains the re-resolve interval when **Expand
+  DNS addresses** is on (0 resolves once; 5 to 10 seconds suits Docker Compose). The endpoint Origin Servers tab
+  labels **Weight**, **Priority**, **Canary Header**, and **Canary Value** above their inputs. Success rate shows
+  **No requests** when the range has none, in place of a dash over 0%. The saved-secret hint reads "Set; leave
+  blank to keep" in every language, and the dashboard's text and comments no longer use em dashes.
 
 #### Benchmarks
 

@@ -1065,35 +1065,21 @@ function SettingField({ field, value, restartRequired, readOnly, onChange, stora
 }
 
 /**
- * Under a retention, CaptureClients, or MaxSeries field (AN-70): what the setting's data takes now, its steady
- * state, and the change at the edited value, from `GET /analytics/storage` ("Editing a setting" in ANALYTICS.md).
+ * Under a retention, CaptureClients, or MaxSeries field (AN-70): what the setting's data takes now, from
+ * `GET /analytics/storage` ("Editing a setting" in ANALYTICS.md), and a note when the edited value keeps history
+ * until deleted with no row cap. No growth forecast is shown (UT-15).
  */
 function StorageEffectNote({ storage, path, value, t }) {
   const fmt = useFormatters();
   const effect = storageEffect(storage, path, value);
   if (!effect) return null;
-  const base = t('storage.settings.now', { current: fmt.bytes(effect.current), projected: fmt.bytes(effect.projected) });
-  let change = null;
-  let tone = '';
-  if (effect.unbounded) {
-    change = t('storage.settings.unbounded');
-    tone = 'more';
-  } else if (effect.delta === null) {
-    change = t('storage.settings.unknown');
-  } else if (effect.delta > 0) {
-    change = t('storage.settings.more', { value: fmt.bytes(effect.delta) });
-    tone = 'more';
-  } else if (effect.delta < 0) {
-    change = t('storage.settings.less', { value: fmt.bytes(-effect.delta) });
-    tone = 'less';
-  }
   return (
     <p className="settings-storage" title={t('storage.settings.tip')} data-testid={`storage-effect-${path}`}>
-      {base}
-      {change ? (
+      {t('storage.settings.now', { current: fmt.bytes(effect.current) })}
+      {effect.unbounded ? (
         <>
           {' '}
-          <span className={tone ? `settings-storage__delta--${tone}` : undefined}>{change}</span>
+          <span className="settings-storage__delta--more">{t('storage.settings.unbounded')}</span>
         </>
       ) : null}
     </p>

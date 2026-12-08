@@ -15,7 +15,8 @@
   "MaxSeries": 2000,
   "CaptureClients": true,
   "Warnings": [
-    "ProjectedExceedsFreeDisk"
+    "ProjectedExceedsFreeDisk",
+    "LowFreeDisk"
   ],
   "Tiers": [
     {

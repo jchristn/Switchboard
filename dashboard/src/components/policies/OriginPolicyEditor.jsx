@@ -94,8 +94,22 @@ export default function OriginPolicyEditor({ form, setForm, readOnly = false }) 
             label={t('policies.origin.dnsRefreshSeconds')}
             value={c.dnsRefreshSeconds}
             range={RANGES['connection.dnsRefreshSeconds']}
-            hint={tcp ? t('policies.origin.dnsRefreshTcpHint') : t('policies.origin.dnsRefreshHint')}
-            tip={tcp ? t('policies.origin.dnsRefreshSecondsTcpTip') : t('policies.origin.dnsRefreshSecondsTip')}
+            // UT-08: with Expand DNS addresses on, the value is the re-resolve interval (0 resolves once); each
+            // instance's pool also recycles connections at it (OriginAddressExpansionService, OriginHttpClientCache).
+            hint={
+              c.expandAddresses === true
+                ? t('policies.origin.dnsRefreshExpandHint')
+                : tcp
+                  ? t('policies.origin.dnsRefreshTcpHint')
+                  : t('policies.origin.dnsRefreshHint')
+            }
+            tip={
+              c.expandAddresses === true
+                ? t('policies.origin.dnsRefreshSecondsExpandTip')
+                : tcp
+                  ? t('policies.origin.dnsRefreshSecondsTcpTip')
+                  : t('policies.origin.dnsRefreshSecondsTip')
+            }
             readOnly={readOnly}
             onChange={(v) => set('connection.dnsRefreshSeconds', v)}
           />

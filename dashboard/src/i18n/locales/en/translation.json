@@ -77,7 +77,9 @@
     "userMenuSessionTip": "Signed in as {{name}} with a password. Open to change your password or sign out.",
     "userMenuTokenTip": "Signed in as {{name}} with a bearer token. Open to sign out.",
     "changePassword": "Change Password",
-    "changePasswordTip": "Choose a new password for your own account. You need your current password."
+    "changePasswordTip": "Choose a new password for your own account. You need your current password.",
+    "draining": "Draining",
+    "drainingTip": "This instance is drained: /_sb/ready answers 503 on every listener, so load balancers send it no new traffic. Undrain it in Settings, Instance readiness."
   },
   "common": {
     "create": "Create",
@@ -288,7 +290,22 @@
     "attnFailuresTip": "Requests in the selected chart range that returned 4xx or 5xx or got no response. Click to open Request History filtered to failures.",
     "lastUpdatedTip": "Data on this page refreshes automatically every 30 seconds. Last refresh: {{time}}.",
     "chartTip": "Requests per time bucket for the selected range, split into successes (2xx/3xx) and failures. The request KPI tiles above follow this range. Click a bar to open Request History.",
-    "kpiOriginsNoteSampled": "{{healthy}} of the first {{checked}} healthy ({{total}} in all)"
+    "kpiOriginsNoteSampled": "{{healthy}} of the first {{checked}} healthy ({{total}} in all)",
+    "attnInstanceDrained": "This instance is drained: readiness answers 503 on every listener",
+    "attnInstanceDrainedTip": "Load balancers that check /_sb/ready send this instance no new traffic until it is undrained. Click to open Instance readiness in Settings.",
+    "attnOriginDraining": "Origin {{name}} is draining",
+    "attnInstanceDraining": "Address {{name}} of origin {{origin}} is draining",
+    "attnOriginDrainingTip": "A draining origin gets no new requests or connections; work in flight finishes. Click to open Origins, where it is undrained.",
+    "attnConfig": {
+      "EndpointListenersNotFound": "Endpoint {{endpoint}} is inactive here: none of its listeners runs on this instance",
+      "EndpointListenerNotFound": "Endpoint {{endpoint}} names listener {{listener}}, which does not run on this instance",
+      "ListenerWithoutEndpoints": "Listener {{listener}} serves no endpoint; every request to it is answered 400"
+    },
+    "attnConfigWarning": "Configuration warning: {{message}}",
+    "attnConfigError": "Configuration error: {{message}}",
+    "attnConfigMore": "Configuration issues not listed here: {{number}}",
+    "attnConfigTip": "From the check of the stored configuration (POST /config/validate). Click to open the page where it is fixed.",
+    "kpiSuccessRateNone": "No requests"
   },
   "chart": {
     "title": "Request Activity",
@@ -641,7 +658,7 @@
     "restartTimeout": "The server did not come back online. Check the server and retry.",
     "readOnly": "You have read-only access. Settings cannot be changed.",
     "unsaved": "Unsaved changes",
-    "secretSet": "Set — leave blank to keep",
+    "secretSet": "Set; leave blank to keep",
     "fieldSslEnable": "Enable SSL/TLS",
     "fieldMinimumSeverity": "Minimum Severity (0–7)",
     "fieldConsoleLogging": "Console Logging",
@@ -1005,7 +1022,7 @@
     "step": "{{current}} of {{total}}",
     "done": "Done",
     "overviewTitle": "Overview",
-    "overviewBody": "Your home base — live proxy health, traffic, and quick actions at a glance.",
+    "overviewBody": "Your home base: live proxy health, traffic, and quick actions at a glance.",
     "originsTitle": "Origin Servers",
     "originsBody": "Register the backend servers Switchboard proxies to and monitor their health.",
     "endpointsTitle": "API Endpoints",
@@ -2817,7 +2834,9 @@
       "dnsRefreshTcpHint": "With Expand DNS addresses, how often the hostname is resolved again.",
       "dnsRefreshSecondsTcpTip": "With Expand DNS addresses on, seconds between lookups of the hostname; 0 resolves it once, and again when the hostname changes. Without expansion each relayed connection resolves the hostname itself, so this has no effect. Default 300. Range 0 to 86,400.",
       "expandAddressesTcpTip": "Resolve the hostname on every DNS refresh and relay to one instance per A/AAAA address (origin@address), each with its own health check, ejection, drain state, and connection count. Addresses that disappear drain; new ones join.",
-      "expandAddressesHttp3": "Expand DNS addresses cannot be used with HTTP/3."
+      "expandAddressesHttp3": "Expand DNS addresses cannot be used with HTTP/3.",
+      "dnsRefreshExpandHint": "How often the host name is resolved again; 0 resolves it once. 5 to 10 suits Docker Compose.",
+      "dnsRefreshSecondsExpandTip": "With Expand DNS addresses on, seconds between lookups of the host name, so added and removed addresses are picked up; 0 resolves it once, and again when the host name changes. HTTP instances also recycle pooled connections at this interval. With Docker Compose, 5 to 10 lets a new replica join within seconds. Default 300. Range 0 to 86,400."
     },
     "settings": {
       "forwarding": "Forwarding",
@@ -4419,11 +4438,11 @@
       },
       "compare": {
         "title": "Instance comparison",
-        "help": "One measure per instance over the window, and each instance's totals. Most charts on other views can also be split by instance from their Split menu.",
+        "help": "One measure per instance over the window, and each instance's totals. Requests, error rate, and latency count HTTP requests only, as on the Traffic and Latency views; TCP connections and their duration have their own columns. Most charts on other views can also be split by instance from their Split menu.",
         "metricLabel": "Measure",
         "metricTip": "The measure drawn per instance.",
         "metrics": {
-          "requests": "Requests",
+          "requests": "HTTP requests",
           "errorRate": "Error rate",
           "latency": "Latency {{pct}}",
           "throughput": "Bytes out per second",
@@ -4434,13 +4453,19 @@
         "summary": "{{metric}} across {{instances}} instances.",
         "splitNote": "Request History has no instance filter, so a bucket opens history for its time only.",
         "tableCaption": "Instances over the window",
-        "colRequests": "Requests",
+        "colRequests": "HTTP requests",
         "colShare": "Share",
         "colErrors": "Error rate",
         "colLatency": "Latency {{pct}}",
         "colBytesIn": "Bytes in",
         "colBytesOut": "Bytes out",
-        "filterTip": "Filter every chart to instance {{id}}"
+        "filterTip": "Filter every chart to instance {{id}}",
+        "colRequestsTip": "HTTP requests (HTTP/1.1, HTTP/2, HTTP/3, WebSocket, SSE, gRPC) this instance served in the window. TCP connections are counted separately.",
+        "colLatencyTip": "Total time of HTTP requests at the chosen percentile, as on the Latency view.",
+        "colTcpConnections": "TCP connections",
+        "colTcpConnectionsTip": "TCP connections this instance accepted on its TCP listeners in the window.",
+        "colTcpDuration": "TCP session {{pct}}",
+        "colTcpDurationTip": "How long TCP connections stayed open, at the chosen percentile, as on the TCP view."
       },
       "process": {
         "title": "Process resources",
@@ -5268,7 +5293,7 @@
   },
   "storage": {
     "group": "Storage",
-    "groupTip": "How much database Switchboard uses for analytics and history, how fast it grows, where it settles at the configured retention, and how to make it smaller. Every instance sharing the database is counted.",
+    "groupTip": "How much database Switchboard uses for analytics and history, the free disk, and how to make it smaller. Every instance sharing the database is counted.",
     "none": "Nothing is stored yet.",
     "estimated": "SQLite: the database size is measured; its split over the table groups is estimated from sampled row sizes.",
     "measured": "{{type}}, measured {{time}}",
@@ -5276,9 +5301,6 @@
       "Sqlite": "SQLite",
       "Postgres": "PostgreSQL"
     },
-    "perDay": "{{value}} a day",
-    "projectedNote": "steady state {{value}}",
-    "projectedUnbounded": "{{value}} after a year, no limit",
     "retentionTiers": "Per tier",
     "retentionForever": "Until deleted",
     "retentionCapped": "Until deleted, at most {{rows}} rows",
@@ -5310,8 +5332,8 @@
     },
     "size": {
       "title": "Database size by table group",
-      "help": "Bytes each table group takes now, indexes included, and where it settles at the configured retention and the current rate.",
-      "summary": "Database {{size}}: analytics {{analytics}}, history {{history}}; growing {{growth}} a day, steady state {{projected}}",
+      "help": "Bytes each table group takes now, indexes included, and the retention that keeps it in check.",
+      "summary": "Database {{size}}: analytics {{analytics}}, history {{history}}",
       "barsLabel": "Bytes per table group"
     },
     "stats": {
@@ -5322,28 +5344,20 @@
       "unusedTip": "Free pages inside the SQLite file, reused before the file grows. VACUUM returns them to the disk.",
       "rows": "Rows",
       "rowsTip": "Rows in every table.",
-      "growth": "Growth",
-      "growthTip": "Bytes added per day at the current rate, before retention deletes anything.",
-      "projected": "Steady state",
-      "projectedTip": "Size once every group holds its configured retention at the current rate.",
-      "projectedUnboundedTip": "Size once every group holds its configured retention at the current rate; a group kept until deleted counts its size after one more year.",
       "free": "Free disk",
       "freeOf": "{{free}} of {{disk}}",
       "freeTip": "Free space on the volume that holds the SQLite file."
     },
     "warnings": {
-      "ProjectedExceedsFreeDisk": "The database will grow by {{growth}} at the configured retention, more than the {{free}} free on its volume. Shorten a retention or free disk space.",
-      "ProjectedNearFreeDisk": "The database will grow by {{growth}} at the configured retention, most of the {{free}} free on its volume.",
-      "UnboundedGrowth": "A history is kept until deleted, so it grows without a limit. Set its retention."
+      "UnboundedGrowth": "A history is kept until deleted, so it grows without a limit. Set its retention.",
+      "LowFreeDisk": "Only {{free}} is free on the volume that holds the database. Free disk space or shorten a retention."
     },
     "colGroup": "Table group",
     "colCategory": "Category",
     "colRows": "Rows",
     "colBytes": "Size",
     "colBytesPerRow": "Per row",
-    "colGrowth": "Growth a day",
     "colRetention": "Retention",
-    "colProjected": "Steady state",
     "colTier": "Tier",
     "colPerBucket": "Per bucket",
     "colTip": "Tip",
@@ -5362,8 +5376,8 @@
       "none": "No database size readings in this window yet."
     },
     "tiersTitle": "Analytics tiers",
-    "tiersHelp": "The rollups, counters, dimension counts, and samples of each tier together: rows and bytes now, one bucket at the current rate, and the steady state at the tier's retention.",
-    "tiersSummary": "The {{tier}} tier takes the most at steady state: {{value}}",
+    "tiersHelp": "The rollups, counters, dimension counts, and samples of each tier together: rows and bytes now, and what one bucket holds at the current rate.",
+    "tiersSummary": "The {{tier}} tier takes the most: {{value}}",
     "tips": {
       "title": "Ways to use less storage",
       "help": "Each tip names a setting, the suggested value, and the estimated saving at steady state, computed from the stored tables.",
@@ -5406,22 +5420,18 @@
     },
     "kpi": {
       "label": "Database",
-      "tip": "Size of the database Switchboard uses, how much it grows a day, and its steady state at the configured retention. Opens the Storage panel.",
-      "note": "+{{growth}} a day, steady state {{projected}}"
+      "tip": "Size of the database Switchboard uses and the free disk on its volume. Opens the Storage panel.",
+      "note": "{{free}} free disk"
     },
     "attention": {
-      "ProjectedExceedsFreeDisk": "The database will grow by {{growth}}, more than the {{free}} free disk",
-      "ProjectedNearFreeDisk": "The database will grow by {{growth}}, most of the {{free}} free disk",
       "UnboundedGrowth": "A history is kept until deleted and grows without a limit",
-      "tip": "Open the Storage panel for the sizes and the tips that reduce them."
+      "tip": "Open the Storage panel for the sizes and the tips that reduce them.",
+      "LowFreeDisk": "Low free disk: {{free}} left on the database volume"
     },
     "settings": {
-      "now": "Now {{current}}, {{projected}} at steady state.",
-      "more": "This value: {{value}} more.",
-      "less": "This value: {{value}} less.",
-      "unbounded": "This value: grows without a limit.",
-      "unknown": "This value: no estimate until data is stored.",
-      "tip": "From the Storage panel: what this setting's data takes now, its steady state, and the change the edited value would make."
+      "now": "Now {{current}}.",
+      "unbounded": "This value keeps rows until deleted, with no limit.",
+      "tip": "From the Storage panel: what this setting's data takes now."
     }
   }
 }

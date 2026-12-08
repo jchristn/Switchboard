@@ -94,6 +94,8 @@ namespace Switchboard.Core.Models.Analytics
 
         /// <summary>
         /// Conditions worth attention; at most 4.
+        /// One of each at most: <c>ProjectedExceedsFreeDisk</c> or <c>ProjectedNearFreeDisk</c>, <c>UnboundedGrowth</c>, and
+        /// <c>LowFreeDisk</c>.
         /// </summary>
         public List<StorageWarningEnum> Warnings { get; set; } = new List<StorageWarningEnum>();
 

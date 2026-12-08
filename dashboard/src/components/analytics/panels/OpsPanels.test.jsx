@@ -32,6 +32,7 @@ import { capacityRows } from './CapacityPanel';
 import { downgradeRows, originProtocolLines } from './OriginProtocolPanels';
 import { stateFromGauges, uptimeText } from './opsKit';
 import { isStorageRequest } from '../../../test/storageRequests';
+import { isInstanceComparisonRequest } from '../../../test/instanceComparisonRequests';
 
 const t = (key, opts) => i18n.t(key, opts);
 const FIXTURE = resolve(process.cwd(), 'src/test/fixtures/analytics/ops.json');
@@ -71,6 +72,7 @@ function installFetch() {
     }
     if (!(key in RECORDED)) {
       const parsed = new URL(url);
+      if (isInstanceComparisonRequest(parsed.pathname.replace('/_sb/v1.0', ''), parsed.searchParams)) return new Response('{"Error":"NotFound","StatusCode":404}', { status: 404, headers: { 'Content-Type': 'application/json' } });
       if (isStorageRequest(parsed.pathname.replace('/_sb/v1.0', ''), parsed.searchParams)) return new Response('{"Error":"NotFound","StatusCode":404}', { status: 404, headers: { 'Content-Type': 'application/json' } });
       if (isWaveCHttpRequest(parsed.pathname.replace('/_sb/v1.0', ''), parsed.searchParams)) return new Response('{"Error":"NotFound","StatusCode":404}', { status: 404, headers: { 'Content-Type': 'application/json' } });
       if (!WAVE_C_OPS.test(key)) unanswered.push(key);
@@ -156,7 +158,8 @@ describe('Live view against recorded server responses', () => {
 });
 
 describe('Instances view against recorded server responses', () => {
-  it('lists both instances with state, compares them, and shows process and shared store figures (AN-32, AN-35, AN-41, AN-42)', async () => {
+  // The instance comparison (AN-35) is covered by InstanceComparison.real.test.jsx since it splits HTTP from TCP.
+  it('lists both instances with state, and shows process and shared store figures (AN-32, AN-41, AN-42)', async () => {
     renderAt('/dashboard/analytics/instances?range=hour');
     const status = await waitFor(() => frameOf(t('analytics.instance.status.title')));
     await waitFor(() => expect(within(status).getByRole('table')).toBeInTheDocument());
@@ -164,9 +167,6 @@ describe('Instances view against recorded server responses', () => {
     expect(within(status).getByText(t('analytics.instance.states.Drained'))).toBeInTheDocument();
     expect(within(status).getByText(t('analytics.instance.states.Ready'))).toBeInTheDocument();
     expect(within(status).getByText(t('analytics.instance.status.summary', { ready: '1', instances: '2' }))).toBeInTheDocument();
-
-    const compare = frameOf(t('analytics.instance.compare.title'));
-    await waitFor(() => expect(within(compare).getByRole('button', { name: 'Joels-MacBook-Pro:29100' })).toBeInTheDocument());
 
     const store = frameOf(t('analytics.instance.store.title'));
     await waitFor(() =>
@@ -176,20 +176,6 @@ describe('Instances view against recorded server responses', () => {
     );
     const process = frameOf(t('analytics.instance.process.title'));
     expect(within(process).getAllByText(/Joels-MacBook-Pro:2910[01]/).length).toBeGreaterThanOrEqual(2);
-    expect(unanswered).toEqual([]);
-    // An instance in the table filters every chart to it.
-    fireEvent.click(within(compare).getByRole('button', { name: 'Joels-MacBook-Pro:29100' }));
-    await waitFor(() => expect(screen.getByTestId('location').textContent).toContain('instance=Joels-MacBook-Pro%3A29100'));
-  });
-
-  it('switches the comparison to latency at the toolbar percentile', async () => {
-    renderAt('/dashboard/analytics/instances?range=hour&pct=p95');
-    const compare = await waitFor(() => frameOf(t('analytics.instance.compare.title')));
-    const select = within(compare).getByRole('combobox');
-    fireEvent.change(select, { target: { value: 'latency' } });
-    await waitFor(() => expect(within(compare).getByText(t('analytics.instance.compare.summary', { metric: 'Latency P95', instances: '2' }))).toBeInTheDocument());
-    expect(within(compare).getByRole('columnheader', { name: t('analytics.instance.compare.colLatency', { pct: 'P95' }) })).toBeInTheDocument();
-    await waitFor(() => expect(within(within(compare).getByRole('list', { name: t('analytics.chart.legend') })).getAllByRole('listitem')).toHaveLength(2));
     expect(unanswered).toEqual([]);
   });
 });

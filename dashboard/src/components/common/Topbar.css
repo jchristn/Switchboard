@@ -104,6 +104,15 @@
   background-color: var(--color-success);
 }
 
+.sb-health--draining .sb-health-dot {
+  background-color: var(--color-warning);
+}
+
+.sb-health--draining .sb-health-label {
+  color: var(--tone-warning-fg);
+  font-weight: 600;
+}
+
 .sb-health--unreachable .sb-health-dot {
   background-color: var(--color-danger);
 }

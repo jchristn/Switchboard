@@ -77,7 +77,9 @@
     "userMenuSessionTip": "{{name}} としてパスワードでサインインしています。パスワードを変更するかログアウトするには、このメニューを開きます。",
     "userMenuTokenTip": "{{name}} としてベアラートークンでサインインしています。ログアウトするには、このメニューを開きます。",
     "changePassword": "パスワードを変更",
-    "changePasswordTip": "自分のアカウントの新しいパスワードを設定します。現在のパスワードが必要です。"
+    "changePasswordTip": "自分のアカウントの新しいパスワードを設定します。現在のパスワードが必要です。",
+    "draining": "ドレイン中",
+    "drainingTip": "このインスタンスはドレイン済みです: /_sb/ready はすべてのリスナーで 503 を返すため、ロードバランサーは新しいトラフィックを送りません。設定の「インスタンスのレディネス」でドレインを解除します。"
   },
   "common": {
     "create": "作成",
@@ -288,7 +290,22 @@
     "attnFailuresTip": "選択したチャート範囲内で、4xx または 5xx を返したか、応答がなかったリクエストです。クリックすると、失敗のみに絞り込んだリクエスト履歴を開きます。",
     "lastUpdatedTip": "このページのデータは 30 秒ごとに自動更新されます。最終更新: {{time}}。",
     "chartTip": "選択した範囲の時間バケットごとのリクエスト数を、成功 (2xx/3xx) と失敗に分けて表示します。上のリクエスト KPI タイルはこの範囲に連動します。棒をクリックするとリクエスト履歴を開きます。",
-    "kpiOriginsNoteSampled": "最初の {{checked}} 件中 {{healthy}} 件が正常 (全 {{total}} 件)"
+    "kpiOriginsNoteSampled": "最初の {{checked}} 件中 {{healthy}} 件が正常 (全 {{total}} 件)",
+    "attnInstanceDrained": "このインスタンスはドレイン済みです: レディネスはすべてのリスナーで 503 を返します",
+    "attnInstanceDrainedTip": "/_sb/ready を確認するロードバランサーは、ドレインが解除されるまでこのインスタンスに新しいトラフィックを送りません。クリックすると、設定のインスタンスのレディネスを開きます。",
+    "attnOriginDraining": "オリジン {{name}} はドレイン中です",
+    "attnInstanceDraining": "オリジン {{origin}} のアドレス {{name}} はドレイン中です",
+    "attnOriginDrainingTip": "ドレイン中のオリジンは新しいリクエストや接続を受けません。処理中の作業は完了します。クリックすると、ドレインを解除できるオリジンを開きます。",
+    "attnConfig": {
+      "EndpointListenersNotFound": "エンドポイント {{endpoint}} はここでは無効です: そのリスナーはどれもこのインスタンスで動作していません",
+      "EndpointListenerNotFound": "エンドポイント {{endpoint}} はリスナー {{listener}} を指定していますが、このインスタンスでは動作していません",
+      "ListenerWithoutEndpoints": "リスナー {{listener}} はどのエンドポイントも提供していません。すべてのリクエストに 400 を返します"
+    },
+    "attnConfigWarning": "構成の警告: {{message}}",
+    "attnConfigError": "構成のエラー: {{message}}",
+    "attnConfigMore": "ここに表示されていない構成の問題: {{number}}",
+    "attnConfigTip": "保存された構成のチェック (POST /config/validate) の結果です。クリックすると、修正するページを開きます。",
+    "kpiSuccessRateNone": "リクエストなし"
   },
   "chart": {
     "title": "リクエストアクティビティ",
@@ -641,7 +658,7 @@
     "restartTimeout": "サーバーがオンラインに戻りませんでした。サーバーを確認して再試行してください。",
     "readOnly": "読み取り専用アクセスです。設定を変更できません。",
     "unsaved": "未保存の変更",
-    "secretSet": "設定済み — 変更しない場合は空欄のままにします",
+    "secretSet": "設定済み。変更しない場合は空欄のままにします",
     "fieldSslEnable": "SSL/TLS を有効化",
     "fieldMinimumSeverity": "最小重大度 (0–7)",
     "fieldConsoleLogging": "コンソールログ",
@@ -2814,7 +2831,9 @@
       "dnsRefreshTcpHint": "DNS アドレスを展開 が有効なとき、ホスト名を再解決する間隔。",
       "dnsRefreshSecondsTcpTip": "DNS アドレスを展開 が有効なとき、ホスト名を解決する間隔 (秒)。0 は 1 回だけ解決し、ホスト名が変わったときに再解決します。展開しない場合は中継する接続ごとにホスト名を解決するため、この値は効果がありません。既定値 300。範囲 0 から 86,400。",
       "expandAddressesTcpTip": "DNS 更新のたびにホスト名を解決し、A/AAAA アドレスごとに 1 つのインスタンス (origin@address) へ中継します。各インスタンスは独自のヘルスチェック、排除、ドレイン状態、接続数を持ちます。消えたアドレスはドレインされ、新しいアドレスが加わります。",
-      "expandAddressesHttp3": "DNS アドレスの展開は HTTP/3 と併用できません。"
+      "expandAddressesHttp3": "DNS アドレスの展開は HTTP/3 と併用できません。",
+      "dnsRefreshExpandHint": "ホスト名を再解決する間隔です。0 では 1 回だけ解決します。Docker Compose には 5 から 10 が適しています。",
+      "dnsRefreshSecondsExpandTip": "「DNS アドレスを展開」がオンのとき、ホスト名を検索する間隔 (秒) です。追加・削除されたアドレスを取り込みます。0 では 1 回だけ解決し、ホスト名が変わったときに再度解決します。HTTP インスタンスはこの間隔でプール接続も入れ替えます。Docker Compose では 5 から 10 にすると、新しいレプリカが数秒で参加します。既定値 300。範囲 0 から 86,400。"
     },
     "settings": {
       "forwarding": "転送",
@@ -4407,11 +4426,11 @@
       },
       "compare": {
         "title": "インスタンスの比較",
-        "help": "期間内のインスタンスごとの1つの指標と、各インスタンスの合計。他のビューのほとんどのグラフも、分割メニューからインスタンス別に分割できます。",
+        "help": "ウィンドウ内のインスタンスごとの 1 つの指標と、各インスタンスの合計です。リクエスト、エラー率、レイテンシーは、トラフィックビューやレイテンシービューと同じく HTTP リクエストのみを数えます。TCP 接続とその継続時間は別の列です。ほかのビューのほとんどのグラフも、分割メニューからインスタンス別に分割できます。",
         "metricLabel": "指標",
         "metricTip": "インスタンスごとに表示する指標。",
         "metrics": {
-          "requests": "リクエスト",
+          "requests": "HTTP リクエスト",
           "errorRate": "エラー率",
           "latency": "レイテンシ {{pct}}",
           "throughput": "送信バイト/秒",
@@ -4422,13 +4441,19 @@
         "summary": "{{instances}} 個のインスタンスの{{metric}}。",
         "splitNote": "リクエスト履歴にはインスタンスのフィルターがないため、区間を開くとその時間の履歴のみが開きます。",
         "tableCaption": "期間内のインスタンス",
-        "colRequests": "リクエスト",
+        "colRequests": "HTTP リクエスト",
         "colShare": "割合",
         "colErrors": "エラー率",
         "colLatency": "レイテンシ {{pct}}",
         "colBytesIn": "受信バイト数",
         "colBytesOut": "送信バイト数",
-        "filterTip": "すべてのグラフをインスタンス {{id}} に絞り込む"
+        "filterTip": "すべてのグラフをインスタンス {{id}} に絞り込む",
+        "colRequestsTip": "このインスタンスがウィンドウ内に処理した HTTP リクエスト (HTTP/1.1、HTTP/2、HTTP/3、WebSocket、SSE、gRPC) です。TCP 接続は別に数えます。",
+        "colLatencyTip": "選択したパーセンタイルでの HTTP リクエストの合計時間です。レイテンシービューと同じです。",
+        "colTcpConnections": "TCP 接続",
+        "colTcpConnectionsTip": "このインスタンスがウィンドウ内に TCP リスナーで受け付けた TCP 接続です。",
+        "colTcpDuration": "TCP セッション {{pct}}",
+        "colTcpDurationTip": "選択したパーセンタイルで、TCP 接続が開いていた時間です。TCP ビューと同じです。"
       },
       "process": {
         "title": "プロセスリソース",
@@ -5241,7 +5266,7 @@
   },
   "storage": {
     "group": "ストレージ",
-    "groupTip": "Switchboard が分析と履歴にどれだけのデータベースを使っているか、どれだけ速く増えるか、設定された保持期間でどこに落ち着くか、そしてどう減らせるか。データベースを共有するすべてのインスタンスが含まれます。",
+    "groupTip": "Switchboard が分析と履歴に使うデータベースの量、ディスクの空き容量、そして小さくする方法です。データベースを共有するすべてのインスタンスが含まれます。",
     "none": "まだ何も保存されていません。",
     "estimated": "SQLite: データベースのサイズは実測値です。テーブルグループごとの内訳はサンプリングした行サイズからの推定です。",
     "measured": "{{type}}、{{time}}に測定",
@@ -5249,9 +5274,6 @@
       "Sqlite": "SQLite",
       "Postgres": "PostgreSQL"
     },
-    "perDay": "1日あたり {{value}}",
-    "projectedNote": "定常時 {{value}}",
-    "projectedUnbounded": "1年後 {{value}}、上限なし",
     "retentionTiers": "ティアごと",
     "retentionForever": "削除まで",
     "retentionCapped": "削除まで、最大 {{rows}} 行",
@@ -5282,8 +5304,8 @@
     },
     "size": {
       "title": "テーブルグループ別のデータベースサイズ",
-      "help": "各テーブルグループが現在使っているバイト数（インデックスを含む）と、設定された保持期間と現在のペースで落ち着くサイズ。",
-      "summary": "データベース {{size}}: 分析 {{analytics}}、履歴 {{history}}。1日に {{growth}} 増加、定常時 {{projected}}",
+      "help": "各テーブルグループが現在使っているバイト数 (インデックスを含む) と、それを抑える保持期間です。",
+      "summary": "データベース {{size}}: 分析 {{analytics}}、履歴 {{history}}",
       "barsLabel": "テーブルグループごとのバイト数"
     },
     "stats": {
@@ -5294,28 +5316,20 @@
       "unusedTip": "SQLite ファイル内の空きページ。ファイルが大きくなる前に再利用されます。VACUUM でディスクに返せます。",
       "rows": "行数",
       "rowsTip": "すべてのテーブルの行数。",
-      "growth": "増加",
-      "growthTip": "現在のペースで1日に追加されるバイト数（保持期間による削除前）。",
-      "projected": "定常時",
-      "projectedTip": "各グループが現在のペースで設定された保持期間に達したときのサイズ。",
-      "projectedUnboundedTip": "各グループが現在のペースで設定された保持期間に達したときのサイズ。削除まで保持するグループは1年後のサイズで数えます。",
       "free": "ディスクの空き",
       "freeOf": "{{disk}} 中 {{free}}",
       "freeTip": "SQLite ファイルがあるボリュームの空き容量。"
     },
     "warnings": {
-      "ProjectedExceedsFreeDisk": "設定された保持期間でデータベースは {{growth}} 増え、ボリュームの空き {{free}} を超えます。保持期間を短くするか空き容量を確保してください。",
-      "ProjectedNearFreeDisk": "設定された保持期間でデータベースは {{growth}} 増え、ボリュームの空き {{free}} の大半を使います。",
-      "UnboundedGrowth": "削除まで保持される履歴があるため、上限なく増えます。保持期間を設定してください。"
+      "UnboundedGrowth": "削除まで保持される履歴があるため、上限なく増えます。保持期間を設定してください。",
+      "LowFreeDisk": "データベースのボリュームの空きは {{free}} しかありません。ディスク容量を空けるか、保持期間を短くしてください。"
     },
     "colGroup": "テーブルグループ",
     "colCategory": "カテゴリ",
     "colRows": "行数",
     "colBytes": "サイズ",
     "colBytesPerRow": "1行あたり",
-    "colGrowth": "1日の増加",
     "colRetention": "保持期間",
-    "colProjected": "定常時",
     "colTier": "ティア",
     "colPerBucket": "1区間あたり",
     "colTip": "ヒント",
@@ -5334,8 +5348,8 @@
       "none": "この期間にはまだデータベースサイズの読み取り値がありません。"
     },
     "tiersTitle": "分析ティア",
-    "tiersHelp": "各ティアのロールアップ、カウンター、ディメンション件数、サンプルの合計: 現在の行数とバイト数、現在のペースでの1区間、ティアの保持期間での定常時サイズ。",
-    "tiersSummary": "定常時に最も大きいのは {{tier}} ティア: {{value}}",
+    "tiersHelp": "各ティアのロールアップ、カウンター、ディメンション集計、サンプルの合計です: 現在の行数とバイト数、および現在のペースで 1 バケットに入る量。",
+    "tiersSummary": "最も大きいのは {{tier}} ティアです: {{value}}",
     "tips": {
       "title": "ストレージを減らす方法",
       "help": "各ヒントは設定、推奨値、定常時の推定削減量を示します。保存済みのテーブルから計算しています。",
@@ -5377,22 +5391,18 @@
     },
     "kpi": {
       "label": "データベース",
-      "tip": "Switchboard が使うデータベースのサイズ、1日の増加、設定された保持期間での定常時サイズ。ストレージパネルを開きます。",
-      "note": "1日 +{{growth}}、定常時 {{projected}}"
+      "tip": "Switchboard が使うデータベースのサイズと、そのボリュームのディスク空き容量です。ストレージパネルを開きます。",
+      "note": "ディスク空き {{free}}"
     },
     "attention": {
-      "ProjectedExceedsFreeDisk": "データベースが {{growth}} 増え、ディスクの空き {{free}} を超えます",
-      "ProjectedNearFreeDisk": "データベースが {{growth}} 増え、ディスクの空き {{free}} の大半を使います",
       "UnboundedGrowth": "削除まで保持される履歴が上限なく増えます",
-      "tip": "ストレージパネルでサイズと削減のヒントを確認します。"
+      "tip": "ストレージパネルでサイズと削減のヒントを確認します。",
+      "LowFreeDisk": "ディスクの空きが少なくなっています: データベースのボリュームの残り {{free}}"
     },
     "settings": {
-      "now": "現在 {{current}}、定常時 {{projected}}。",
-      "more": "この値: {{value}} 増加。",
-      "less": "この値: {{value}} 減少。",
-      "unbounded": "この値: 上限なく増加。",
-      "unknown": "この値: データが保存されるまで推定できません。",
-      "tip": "ストレージパネルより: この設定のデータが現在使う量、定常時のサイズ、編集した値による変化。"
+      "now": "現在 {{current}}。",
+      "unbounded": "この値では、行は削除されるまで無制限に保持されます。",
+      "tip": "ストレージパネルより: この設定のデータが現在使っている量です。"
     }
   }
 }

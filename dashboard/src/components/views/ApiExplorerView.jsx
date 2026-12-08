@@ -50,7 +50,7 @@ const operationKey = (method, path) => `${method.toUpperCase()} ${path}`;
 const stripTrailingSlash = (url) => (url || '').replace(/\/+$/, '');
 
 // Resolve a possible { $ref } into the object it points at within the spec.
-// Only the shallow local-reference form (#/components/...) is handled — enough
+// Only the shallow local-reference form (#/components/...) is handled, enough
 // for the management document's parameters and request bodies.
 function resolveRef(node, spec) {
   if (!node || typeof node !== 'object') return node;
@@ -294,7 +294,7 @@ function ApiExplorerView() {
         try {
           localStorage.setItem(historyKey(serverUrl), JSON.stringify(next));
         } catch {
-          /* storage may be unavailable — keep the in-memory list */
+          /* storage may be unavailable; keep the in-memory list */
         }
         return next;
       });
@@ -642,7 +642,7 @@ function ApiExplorerView() {
                 {group.operations.map((op) => (
                   <option key={op.key} value={op.key}>
                     {op.method} {op.path}
-                    {op.summary ? ` — ${op.summary}` : ''}
+                    {op.summary ? `: ${op.summary}` : ''}
                   </option>
                 ))}
               </optgroup>

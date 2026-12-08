@@ -1,5 +1,5 @@
 // Central registry of the locales Switchboard ships. Adding a locale is a matter of adding an entry
-// here and a catalog under ./locales/<code>/ — no application logic changes. Direction metadata drives
+// here and a catalog under ./locales/<code>/, with no application logic changes. Direction metadata drives
 // the document `dir` attribute so RTL locales lay out correctly.
 
 import { PSEUDO_LOCALES } from './pseudo';

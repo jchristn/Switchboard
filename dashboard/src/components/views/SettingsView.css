@@ -1,4 +1,4 @@
-/* Settings — global server configuration editor. */
+/* Settings: global server configuration editor. */
 
 .settings-view {
   /* Leave room for the sticky footer. */
@@ -310,18 +310,13 @@
   border-color: var(--tone-danger-border);
 }
 
-/* The Settings page: what the field's data takes now and the change at the edited value. */
+/* The Settings page: what the field's data takes now, and a note when a value keeps history without a limit. */
 .settings-storage {
   margin: var(--spacing-1) 0 0;
   font-size: var(--font-size-xs);
   color: var(--color-text-muted);
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
-}
-
-.settings-storage__delta--less {
-  color: var(--color-success);
-  font-weight: 600;
 }
 
 .settings-storage__delta--more {

@@ -8,6 +8,9 @@ import '../policies/policies.css';
 // Readiness states the server reports (InstanceStatus.State) and the badge tone for each.
 export const INSTANCE_STATES = { Starting: 'info', Ready: 'success', Drained: 'warning', ShuttingDown: 'danger' };
 
+// Window event sent after a drain or undrain from this panel, so the header's health badge reads the state again.
+export const INSTANCE_STATE_EVENT = 'instance:stateChanged';
+
 // Readiness of the instance serving this management API (GET /instance), with drain and undrain
 // (POST /instance/drain, /instance/undrain) behind the app's confirm dialog. `canDrain` is false for
 // read-only callers, who see the state only. A server without the route (404) shows the "not available" note.
@@ -54,6 +57,8 @@ export default function InstancePanel({ apiClient, canDrain = false }) {
       const next = drain ? await apiClient.drainInstance() : await apiClient.undrainInstance();
       if (next && typeof next === 'object' && next.state) setStatus(next);
       else await load();
+      // The header's health badge shows Draining while this instance is drained; tell it to look again now.
+      window.dispatchEvent(new CustomEvent(INSTANCE_STATE_EVENT));
       setConfirm(null);
     } catch (err) {
       setActionError(`${t('settings.instance.actionError')}: ${err?.message || ''}`.trim());

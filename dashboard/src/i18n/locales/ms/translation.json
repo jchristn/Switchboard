@@ -77,7 +77,9 @@
     "userMenuSessionTip": "Log masuk sebagai {{name}} dengan kata laluan. Buka untuk menukar kata laluan anda atau log keluar.",
     "userMenuTokenTip": "Log masuk sebagai {{name}} dengan token pembawa. Buka untuk log keluar.",
     "changePassword": "Tukar kata laluan",
-    "changePasswordTip": "Pilih kata laluan baharu untuk akaun anda sendiri. Anda memerlukan kata laluan semasa anda."
+    "changePasswordTip": "Pilih kata laluan baharu untuk akaun anda sendiri. Anda memerlukan kata laluan semasa anda.",
+    "draining": "Disalirkan",
+    "drainingTip": "Instans ini telah disalirkan: /_sb/ready menjawab 503 pada setiap pendengar, jadi pengimbang beban tidak menghantar trafik baharu kepadanya. Batalkan salirannya dalam Tetapan, Kesediaan instans."
   },
   "common": {
     "create": "Cipta",
@@ -288,7 +290,22 @@
     "attnFailuresTip": "Permintaan dalam julat carta yang dipilih yang mengembalikan 4xx atau 5xx atau tidak mendapat respons. Klik untuk membuka Sejarah Permintaan yang ditapis kepada kegagalan.",
     "lastUpdatedTip": "Data pada halaman ini dimuat semula secara automatik setiap 30 saat. Muat semula terakhir: {{time}}.",
     "chartTip": "Permintaan bagi setiap baldi masa untuk julat yang dipilih, dibahagikan kepada kejayaan (2xx/3xx) dan kegagalan. Jubin KPI permintaan di atas mengikut julat ini. Klik satu bar untuk membuka Sejarah Permintaan.",
-    "kpiOriginsNoteSampled": "{{healthy}} daripada {{checked}} yang pertama sihat ({{total}} kesemuanya)"
+    "kpiOriginsNoteSampled": "{{healthy}} daripada {{checked}} yang pertama sihat ({{total}} kesemuanya)",
+    "attnInstanceDrained": "Instans ini telah disalirkan: semakan kesediaan menjawab 503 pada setiap pendengar",
+    "attnInstanceDrainedTip": "Pengimbang beban yang menyemak /_sb/ready tidak menghantar trafik baharu ke instans ini sehingga salirannya dibatalkan. Klik untuk membuka kesediaan instans dalam Tetapan.",
+    "attnOriginDraining": "Asal {{name}} sedang disalirkan",
+    "attnInstanceDraining": "Alamat {{name}} bagi asal {{origin}} sedang disalirkan",
+    "attnOriginDrainingTip": "Asal yang sedang disalirkan tidak menerima permintaan atau sambungan baharu; kerja yang sedang berjalan diselesaikan. Klik untuk membuka Asal, tempat salirannya dibatalkan.",
+    "attnConfig": {
+      "EndpointListenersNotFound": "Titik akhir {{endpoint}} tidak aktif di sini: tiada pendengarnya berjalan pada instans ini",
+      "EndpointListenerNotFound": "Titik akhir {{endpoint}} menamakan pendengar {{listener}}, yang tidak berjalan pada instans ini",
+      "ListenerWithoutEndpoints": "Pendengar {{listener}} tidak melayan sebarang titik akhir; setiap permintaan kepadanya dijawab 400"
+    },
+    "attnConfigWarning": "Amaran konfigurasi: {{message}}",
+    "attnConfigError": "Ralat konfigurasi: {{message}}",
+    "attnConfigMore": "Isu konfigurasi yang tidak disenaraikan di sini: {{number}}",
+    "attnConfigTip": "Daripada semakan konfigurasi yang disimpan (POST /config/validate). Klik untuk membuka halaman tempat ia dibetulkan.",
+    "kpiSuccessRateNone": "Tiada permintaan"
   },
   "chart": {
     "title": "Aktiviti Permintaan",
@@ -641,7 +658,7 @@
     "restartTimeout": "Pelayan tidak kembali dalam talian. Semak pelayan dan cuba lagi.",
     "readOnly": "Anda mempunyai akses baca sahaja. Tetapan tidak boleh diubah.",
     "unsaved": "Perubahan belum disimpan",
-    "secretSet": "Ditetapkan — biarkan kosong untuk mengekalkan",
+    "secretSet": "Ditetapkan; biarkan kosong untuk mengekalkan",
     "fieldSslEnable": "Dayakan SSL/TLS",
     "fieldMinimumSeverity": "Keterukan Minimum (0–7)",
     "fieldConsoleLogging": "Pengelogan Konsol",
@@ -1005,7 +1022,7 @@
     "step": "{{current}} daripada {{total}}",
     "done": "Selesai",
     "overviewTitle": "Gambaran Keseluruhan",
-    "overviewBody": "Pangkalan anda — kesihatan proksi langsung, trafik dan tindakan pantas sekali pandang.",
+    "overviewBody": "Pangkalan anda: kesihatan proksi langsung, trafik dan tindakan pantas sekali pandang.",
     "originsTitle": "Pelayan Asal",
     "originsBody": "Daftarkan pelayan bahagian belakang yang diproksi oleh Switchboard dan pantau kesihatannya.",
     "endpointsTitle": "Endpoint API",
@@ -2814,7 +2831,9 @@
       "dnsRefreshTcpHint": "Dengan Kembangkan alamat DNS, kekerapan nama hos dileraikan semula.",
       "dnsRefreshSecondsTcpTip": "Dengan Kembangkan alamat DNS dihidupkan, saat antara peleraian nama hos; 0 meleraikannya sekali, dan sekali lagi apabila nama hos berubah. Tanpa pengembangan setiap sambungan yang digeganti meleraikan nama hos sendiri, jadi nilai ini tiada kesan. Lalai 300. Julat 0 hingga 86,400.",
       "expandAddressesTcpTip": "Leraikan nama hos pada setiap muat semula DNS dan geganti ke satu tika bagi setiap alamat A/AAAA (asal@alamat), masing-masing dengan semakan kesihatan, penyingkiran, keadaan penyaliran dan kiraan sambungan sendiri. Alamat yang hilang disalirkan; alamat baharu menyertai.",
-      "expandAddressesHttp3": "Kembangkan alamat DNS tidak boleh digunakan dengan HTTP/3."
+      "expandAddressesHttp3": "Kembangkan alamat DNS tidak boleh digunakan dengan HTTP/3.",
+      "dnsRefreshExpandHint": "Kekerapan nama hos diselesaikan semula; 0 menyelesaikannya sekali. 5 hingga 10 sesuai untuk Docker Compose.",
+      "dnsRefreshSecondsExpandTip": "Dengan Kembangkan alamat DNS dihidupkan, saat antara carian nama hos, supaya alamat yang ditambah dan dibuang dikesan; 0 menyelesaikannya sekali, dan sekali lagi apabila nama hos berubah. Instans HTTP juga mengitar semula sambungan terkumpul pada selang ini. Dengan Docker Compose, 5 hingga 10 membolehkan replika baharu menyertai dalam beberapa saat. Lalai 300. Julat 0 hingga 86,400."
     },
     "settings": {
       "forwarding": "Forwarding",
@@ -4407,11 +4426,11 @@
       },
       "compare": {
         "title": "Perbandingan instans",
-        "help": "Satu ukuran bagi setiap instans sepanjang tempoh, dan jumlah setiap instans. Kebanyakan carta pada paparan lain juga boleh dipisahkan mengikut instans daripada menu Pisah masing-masing.",
+        "help": "Satu ukuran bagi setiap instans sepanjang tetingkap, dan jumlah setiap instans. Permintaan, kadar ralat dan kependaman mengira permintaan HTTP sahaja, seperti dalam paparan Trafik dan Kependaman; sambungan TCP dan tempohnya mempunyai lajur sendiri. Kebanyakan carta dalam paparan lain juga boleh dipecahkan mengikut instans daripada menu Pecah.",
         "metricLabel": "Ukuran",
         "metricTip": "Ukuran yang dilukis bagi setiap instans.",
         "metrics": {
-          "requests": "Permintaan",
+          "requests": "Permintaan HTTP",
           "errorRate": "Kadar ralat",
           "latency": "Kependaman {{pct}}",
           "throughput": "Bait keluar sesaat",
@@ -4422,13 +4441,19 @@
         "summary": "{{metric}} merentas {{instances}} instans.",
         "splitNote": "Sejarah Permintaan tiada penapis instans, jadi baldi membuka sejarah bagi masanya sahaja.",
         "tableCaption": "Instans sepanjang tempoh",
-        "colRequests": "Permintaan",
+        "colRequests": "Permintaan HTTP",
         "colShare": "Bahagian",
         "colErrors": "Kadar ralat",
         "colLatency": "Kependaman {{pct}}",
         "colBytesIn": "Bait masuk",
         "colBytesOut": "Bait keluar",
-        "filterTip": "Tapis setiap carta kepada instans {{id}}"
+        "filterTip": "Tapis setiap carta kepada instans {{id}}",
+        "colRequestsTip": "Permintaan HTTP (HTTP/1.1, HTTP/2, HTTP/3, WebSocket, SSE, gRPC) yang dilayan instans ini dalam tetingkap. Sambungan TCP dikira berasingan.",
+        "colLatencyTip": "Jumlah masa permintaan HTTP pada persentil yang dipilih, seperti dalam paparan Kependaman.",
+        "colTcpConnections": "Sambungan TCP",
+        "colTcpConnectionsTip": "Sambungan TCP yang diterima instans ini pada pendengar TCP-nya dalam tetingkap.",
+        "colTcpDuration": "Sesi TCP {{pct}}",
+        "colTcpDurationTip": "Berapa lama sambungan TCP kekal terbuka, pada persentil yang dipilih, seperti dalam paparan TCP."
       },
       "process": {
         "title": "Sumber proses",
@@ -5241,7 +5266,7 @@
   },
   "storage": {
     "group": "Storan",
-    "groupTip": "Berapa banyak pangkalan data yang digunakan Switchboard untuk analitik dan sejarah, seberapa cepat ia berkembang, di mana ia stabil pada tempoh simpanan yang dikonfigurasi, dan cara mengecilkannya. Semua instans yang berkongsi pangkalan data dikira.",
+    "groupTip": "Berapa banyak pangkalan data yang digunakan Switchboard untuk analitik dan sejarah, ruang cakera kosong, dan cara mengecilkannya. Setiap instans yang berkongsi pangkalan data dikira.",
     "none": "Belum ada yang disimpan.",
     "estimated": "SQLite: saiz pangkalan data diukur; pembahagiannya antara kumpulan jadual dianggarkan daripada sampel saiz baris.",
     "measured": "{{type}}, diukur {{time}}",
@@ -5249,9 +5274,6 @@
       "Sqlite": "SQLite",
       "Postgres": "PostgreSQL"
     },
-    "perDay": "{{value}} sehari",
-    "projectedNote": "keadaan stabil {{value}}",
-    "projectedUnbounded": "{{value}} selepas setahun, tiada had",
     "retentionTiers": "Mengikut peringkat",
     "retentionForever": "Sehingga dipadam",
     "retentionCapped": "Sehingga dipadam, paling banyak {{rows}} baris",
@@ -5282,8 +5304,8 @@
     },
     "size": {
       "title": "Saiz pangkalan data mengikut kumpulan jadual",
-      "help": "Bait yang digunakan setiap kumpulan jadual sekarang, termasuk indeks, dan di mana ia stabil pada tempoh simpanan yang dikonfigurasi dan kadar semasa.",
-      "summary": "Pangkalan data {{size}}: analitik {{analytics}}, sejarah {{history}}; bertambah {{growth}} sehari, keadaan stabil {{projected}}",
+      "help": "Bait yang diambil oleh setiap kumpulan jadual sekarang, termasuk indeks, dan tempoh simpanan yang mengawalnya.",
+      "summary": "Pangkalan data {{size}}: analitik {{analytics}}, sejarah {{history}}",
       "barsLabel": "Bait setiap kumpulan jadual"
     },
     "stats": {
@@ -5294,28 +5316,20 @@
       "unusedTip": "Halaman kosong dalam fail SQLite, digunakan semula sebelum fail membesar. VACUUM memulangkannya ke cakera.",
       "rows": "Baris",
       "rowsTip": "Baris dalam semua jadual.",
-      "growth": "Pertumbuhan",
-      "growthTip": "Bait yang ditambah sehari pada kadar semasa, sebelum tempoh simpanan memadam apa-apa.",
-      "projected": "Keadaan stabil",
-      "projectedTip": "Saiz apabila setiap kumpulan mencapai tempoh simpanan yang dikonfigurasi pada kadar semasa.",
-      "projectedUnboundedTip": "Saiz apabila setiap kumpulan mencapai tempoh simpanan yang dikonfigurasi pada kadar semasa; kumpulan yang disimpan sehingga dipadam dikira dengan saiznya selepas setahun lagi.",
       "free": "Cakera kosong",
       "freeOf": "{{free}} daripada {{disk}}",
       "freeTip": "Ruang kosong pada volum yang memegang fail SQLite."
     },
     "warnings": {
-      "ProjectedExceedsFreeDisk": "Pangkalan data akan bertambah {{growth}} pada tempoh simpanan yang dikonfigurasi, lebih daripada {{free}} kosong pada volumnya. Pendekkan satu tempoh simpanan atau kosongkan ruang.",
-      "ProjectedNearFreeDisk": "Pangkalan data akan bertambah {{growth}} pada tempoh simpanan yang dikonfigurasi, hampir semua {{free}} kosong pada volumnya.",
-      "UnboundedGrowth": "Satu sejarah disimpan sehingga dipadam, jadi ia bertambah tanpa had. Tetapkan tempoh simpanannya."
+      "UnboundedGrowth": "Satu sejarah disimpan sehingga dipadam, jadi ia bertambah tanpa had. Tetapkan tempoh simpanannya.",
+      "LowFreeDisk": "Hanya {{free}} kosong pada volum yang menyimpan pangkalan data. Kosongkan ruang cakera atau pendekkan tempoh simpanan."
     },
     "colGroup": "Kumpulan jadual",
     "colCategory": "Kategori",
     "colRows": "Baris",
     "colBytes": "Saiz",
     "colBytesPerRow": "Setiap baris",
-    "colGrowth": "Pertumbuhan sehari",
     "colRetention": "Tempoh simpanan",
-    "colProjected": "Keadaan stabil",
     "colTier": "Peringkat",
     "colPerBucket": "Setiap selang",
     "colTip": "Petua",
@@ -5334,8 +5348,8 @@
       "none": "Belum ada bacaan saiz pangkalan data dalam tetingkap ini."
     },
     "tiersTitle": "Peringkat analitik",
-    "tiersHelp": "Agregat, pembilang, kiraan dimensi dan sampel setiap peringkat bersama: baris dan bait sekarang, satu selang pada kadar semasa, dan keadaan stabil pada tempoh simpanan peringkat itu.",
-    "tiersSummary": "Peringkat {{tier}} menggunakan paling banyak dalam keadaan stabil: {{value}}",
+    "tiersHelp": "Ringkasan, pembilang, kiraan dimensi dan sampel setiap peringkat bersama: baris dan bait sekarang, dan isi satu baldi pada kadar semasa.",
+    "tiersSummary": "Peringkat {{tier}} mengambil paling banyak: {{value}}",
     "tips": {
       "title": "Cara menggunakan kurang storan",
       "help": "Setiap petua menamakan tetapan, nilai yang dicadangkan dan anggaran penjimatan dalam keadaan stabil, dikira daripada jadual yang disimpan.",
@@ -5377,22 +5391,18 @@
     },
     "kpi": {
       "label": "Pangkalan data",
-      "tip": "Saiz pangkalan data yang digunakan Switchboard, pertumbuhannya sehari dan keadaan stabilnya pada tempoh simpanan yang dikonfigurasi. Membuka panel Storan.",
-      "note": "+{{growth}} sehari, stabil {{projected}}"
+      "tip": "Saiz pangkalan data yang digunakan Switchboard dan ruang cakera kosong pada volumnya. Membuka panel Storan.",
+      "note": "{{free}} ruang cakera kosong"
     },
     "attention": {
-      "ProjectedExceedsFreeDisk": "Pangkalan data akan bertambah {{growth}}, lebih daripada {{free}} cakera kosong",
-      "ProjectedNearFreeDisk": "Pangkalan data akan bertambah {{growth}}, hampir semua {{free}} cakera kosong",
       "UnboundedGrowth": "Satu sejarah disimpan sehingga dipadam dan bertambah tanpa had",
-      "tip": "Buka panel Storan untuk saiz dan petua untuk mengurangkannya."
+      "tip": "Buka panel Storan untuk saiz dan petua untuk mengurangkannya.",
+      "LowFreeDisk": "Ruang cakera kosong rendah: tinggal {{free}} pada volum pangkalan data"
     },
     "settings": {
-      "now": "Sekarang {{current}}, {{projected}} dalam keadaan stabil.",
-      "more": "Nilai ini: {{value}} lebih.",
-      "less": "Nilai ini: {{value}} kurang.",
-      "unbounded": "Nilai ini: bertambah tanpa had.",
-      "unknown": "Nilai ini: tiada anggaran sehingga data disimpan.",
-      "tip": "Daripada panel Storan: ruang yang digunakan data tetapan ini sekarang, keadaan stabilnya dan perubahan yang dibuat oleh nilai yang disunting."
+      "now": "Sekarang {{current}}.",
+      "unbounded": "Nilai ini menyimpan baris sehingga dipadam, tanpa had.",
+      "tip": "Daripada panel Storan: ruang yang diambil oleh data tetapan ini sekarang."
     }
   }
 }

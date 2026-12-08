@@ -1,5 +1,5 @@
 /* Shared layout styles for the standard resource views (Origins, Users,
-   Credentials, Blocked Headers, URL Rewrites). Layout helpers only — form fields
+   Credentials, Blocked Headers, URL Rewrites). Layout helpers only; form fields
    reuse the global .form-group/.form-label/.form-input/.btn classes. All spacing
    uses logical properties so the layout mirrors correctly under RTL. */
 
