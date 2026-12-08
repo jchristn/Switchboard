@@ -67,7 +67,7 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 | P1 | PROXY protocol v2 to origins | E5 | T3 | In progress: TCP part done (P1.1, P1.3, P1.4); P1.2 Deferred (D28); P1.5 PepperX |
 | R6 | High availability guide for Switchboard itself | E13 | | In progress: R6.5 (G1 done; remaining after S1/O3 review) |
 | U1 | Dashboard data table compliance | | | Done (2026-12-07; U1.5 4444911) |
-| K1 | Defaults from benchmark round 0 | E1, E6 | B1 | In progress: acceptance rerun (B1) open |
+| K1 | Defaults from benchmark round 0 | E1, E6 | B1 | Done (2026-12-07; acceptance in B1 round 1) |
 | C2 | Enumeration compliance audit | | | Done (2026-12-07); C2.10 open |
 | AN | Analytics across every listener and protocol ([`V7_ANALYTICS_PLAN.md`](V7_ANALYTICS_PLAN.md)) | E1, E2 | L4, T5 | Not started |
 | B1 | Networking benchmarks | E1, E2 | L2, T3 | In progress: HTTP round 0 done (1ce33a3); TCP harness done (c832afc); TCP round and K1 rerun open |
@@ -1105,7 +1105,7 @@ Log:
 
 ### K1. Defaults from benchmark round 0
 
-Status: In progress · Depends on: B1 (round 0)
+Status: Done · Depends on: B1 (round 0)
 
 B1 round 0 found that the shipped defaults cost throughput and slow failback. Decisions D24 and D25.
 
@@ -1144,6 +1144,10 @@ Log:
   HTTP/2 gets no GOAWAY. All Docker `sb*.json` set keep-alive explicitly; the benchmark harness defaults to true.
   Suites `V7Unit_KeepAlive`, `V7Int_KeepAlive`. Remaining: the B1 rerun for the acceptance criteria;
   `benchmarks/run-baseline` still runs an extra keep-alive pass that now repeats the default.
+- 2026-12-07: acceptance met in B1 round 1 at c72ddc4 (`benchmarks/results/*round1-c72ddc4*`). With shipped
+  defaults: 36,697 req/s at 64 workers, 0 errors, no client port exhaustion (round 0 with keep-alive off: 13,642
+  req/s and exhaustion). Failover: an origin stopped and restarted mid-run was back in rotation after 1,352 ms with
+  retries (1,842 ms without), against the 30 s ejection window before K1.3.
 
 
 ### C2. Enumeration compliance audit
@@ -1321,6 +1325,12 @@ Log:
   Benchmark endpoints use `DrainTimeoutMs` 5000 (departure listed). Open: the TCP measurement round on a quiet
   machine (record in `benchmarks/RESULTS.md`, fill T-H2 to T-H7), and the K1 acceptance rerun; the failover smoke
   saw `connect` take about 28 s to reach a restarted origin, run on a base without K1.3.
+- 2026-12-07: round 1 HTTP at c72ddc4 (`benchmarks/results/*round1-c72ddc4*`): 64 workers 36,697 req/s (default,
+  now keep-alive) and 37,778 req/s (`--keepalive`, the same setting), p99 5.5 and 4.4 ms; direct 150,237 req/s.
+  Round 0 was 41,108 req/s and p99 3.1 ms on the same machine with fewer listeners; about 8% lower, to be checked
+  for a regression in round 2. Connect: first request p50 0.236 ms, 16,332 connections per second, 62.8 KiB per held
+  connection. Failover recovery 1,352 ms with retries, 0 errors. The TCP round did not run: `run-baseline.sh` had
+  its TCP commands above the shebang, before `BENCH` was set (fixed in 9e768dd); TCP round started separately.
 
 
 ### R6. High availability guide for Switchboard itself
