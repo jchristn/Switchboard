@@ -375,6 +375,8 @@ Status: Not started · Depends on: F1 to F8
 
 Log:
 
+- 2026-12-08: F9.3 overhead run at d7050f2 (`run-analytics-overhead.sh round2-d7050f2 --duration 30`), closed loop at 64, analytics on against off: HTTP 34,535 against 34,909 req/s (-1.1%), p99 4.925 against 4.838 ms (+1.8%); TCP 55,627 against 55,105 round trips/s (+0.9%), p99 1.327 against 1.338 ms. Within budget (3%, 5%, 2%). The same day's B1 round 2 found open-loop 5,000 req/s failing (502s, p99 seconds); under investigation, so F9.3 stays open until it is explained.
+
 - 2026-12-08: (v7-an-f9 f9f7f49..5dc3b3a, merged e0ee969). F9.1 Settings page Analytics and TCP session history sections, client range checks, clamp and InstanceId test. F9.2 eight `switchboard_analytics_*` instruments; Grafana dashboard 36 recorder panels. F9.3 prep: `--analytics true|false` benchmark arms, `benchmarks/run-analytics-overhead.sh`/`.bat`, budget in BENCHMARKING.md; the run is open. F9.4 agreement covers HTTP/1.1, TCP, SSE, WebSocket. F2.5 sizing in ANALYTICS.md: at default retention about 0.45 GB for 50 series, 1.7 GB for 200, 16 GB for 2000; client capture is over half. F9.5 ANALYTICS.md reviewed against the code (16 fixes), README, dashboard guide, Postman (slow-requests routes), CHANGELOG, upgrade guide. Notes: stored bytes not reported on SQLite without `dbstat`; HTTP/2 and gRPC share the HTTP/1.1 agreement path.
 
 ### F10. Management API history tab

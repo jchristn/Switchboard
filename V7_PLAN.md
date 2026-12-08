@@ -1341,6 +1341,7 @@ Log:
   1.1 to 1.9 s with no connection to the stopped origin; drain held 10/10 to the timeout and sent 0 of 242 new
   connections to the drained origin. Open: fill in T-H2 to T-H7 in `BENCHMARKING.md`; round 2 to check the 8% HTTP
   gap.
+- 2026-12-08: Round 2 at d7050f2 (analytics merged). HTTP routing 208/208; closed 64 36,435 req/s (round 1 36,697, round 0 41,108 with HTTP listeners only), so the gap is unchanged since round 1 and not from analytics (analytics on against off: -1.1%). Open 1,000 and 10,000 clean, but open 5,000 failed in both passes (shipped: 13,768 errors, 9,341 of them 502, p99 3.7 s; keep-alive: 7,928 errors, p99 13.3 s). TCP routing 80/80, closed 64 55,105 round trips/s, failover and drain pass. Investigating the 5,000 step (v7-b1-stall), with the SNI cost measurement.
 
 
 ### R6. High availability guide for Switchboard itself
