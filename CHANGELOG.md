@@ -1,10 +1,10 @@
 # Change Log
 
-## v7.0.0 (in progress)
+## Current Version
+
+v7.0.0
 
 Upgrade steps: [docs/V6_TO_V7_MIGRATION.md](docs/V6_TO_V7_MIGRATION.md).
-
-Work on `feature/v7.0`, not yet released. See `V7_PLAN.md`.
 
 ### Breaking changes in v7.0.0
 
@@ -1077,9 +1077,7 @@ limits); the new count fields are additions, and a client that reads only the li
   `Cache-Control: no-cache`, so every load revalidates it; the hashed bundles stay cached for a year. A browser
   that cached the v6 page still needs one reload after the upgrade (see the upgrade guide).
 
-## Current Version
-
-v6.0.1
+## Previous Versions
 
 ### Changes in v6.0.1
 
@@ -1693,8 +1691,6 @@ policy is documented field by field in the new [POLICIES.md](POLICIES.md). Read
    revealable.
 10. To sign in to the dashboard with a password, set one for a user (for example the default `admin`) with
     `PUT /_sb/v1.0/users/{guid}/password` using the admin token.
-
-## Previous Versions
 
 ### Changes in v5.2.3
 

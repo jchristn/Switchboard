@@ -709,7 +709,7 @@ dotnet Switchboard.Server.dll
  (_-< V  V / |  _/ _| ' \| '_ \/ _ \/ _` | '_/ _` |
  /__/\_/\_/|_|\__\__|_||_|_.__/\___/\__,_|_| \__,_|
 
-Switchboard Server v6.0.1
+Switchboard Server v7.0.0
 
 Loading from settings file ./sb.json
 [INFO] listener 'default' started on http://localhost:8000/

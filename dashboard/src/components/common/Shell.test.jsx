@@ -6,6 +6,8 @@ import Sidebar from './Sidebar';
 import Toast from './Toast';
 import { NAV_GROUPS } from './navConfig';
 import { tipOf } from '../../test/tooltip';
+import { APP_VERSION } from '../../version';
+import pkg from '../../../package.json';
 
 const LONG_URL = 'https://a-very-long-switchboard-host-name.internal.example.com:8443';
 
@@ -142,6 +144,16 @@ describe('Sidebar', () => {
     }
     expect(screen.getByText('Setup Wizard').title).toBeTruthy();
     expect(screen.getByText('Take Tour').title).toBeTruthy();
+  });
+
+  it('shows the package version in the footer', () => {
+    render(
+      <MemoryRouter>
+        <Sidebar />
+      </MemoryRouter>
+    );
+    expect(APP_VERSION).toBe(pkg.version);
+    expect(document.querySelector('.sb-footer-version').textContent).toContain(pkg.version);
   });
 });
 

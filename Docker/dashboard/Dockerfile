@@ -6,7 +6,7 @@
 # For standalone builds, use dashboard/Dockerfile instead.
 #
 # Build from repository root:
-#   docker build -f Docker/dashboard/Dockerfile -t jchristn77/switchboard-ui:v6.0.1 .
+#   docker build -f Docker/dashboard/Dockerfile -t jchristn77/switchboard-ui:v7.0.0 .
 #
 
 #
