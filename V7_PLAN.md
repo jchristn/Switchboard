@@ -367,14 +367,13 @@ Log:
   `GUID` was regenerated on every read, history `TimestampUtc` was not marked UTC, and on a server not in UTC
   every timestamp was stored and filtered as local time (the session now sets `Timezone=UTC` unless the
   connection string picks one). Follow-up: C1.5.
-
-## Phase 1: Listeners and the management split
 - 2026-12-07: C1.5 done (20d1e31). Both drivers read every timestamp back as `DateTimeKind.Utc` (SQLite returned
   most as local time, PostgreSQL as unspecified), and both store local values converted to UTC and no-zone values
   as UTC, so API timestamps end in `Z` on either provider (noted in `V6_TO_V7_MIGRATION.md`). New
   `V6Unit_PersistenceFix` cases `TimestampsReadAsUtc` and `TimestampsMatchSqlite` cover all 16 stored timestamp
   fields. SQLite `--unit` 1748/1748; PostgreSQL 17 `--unit` 1740 passed, 8 skipped (SQLite only).
 
+## Phase 1: Listeners and the management split
 
 ### M1. Management API on its own listener
 
