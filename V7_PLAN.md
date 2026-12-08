@@ -46,7 +46,7 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 | L4 | Listeners in the API, dashboard, and telemetry | E1 | L3 | Done (2026-12-07, 1dc84f4); L4.4b open |
 | O1 | Origin `Type` | E2 | | Done (2026-12-07, 45163c0) |
 | O2 | Shared health and drain state (`HealthFrom`) | E2, E6 | O1 | Done (2026-12-07, 45163c0) |
-| O3 | Origin draining through the API | E6 | O2 | Merged (93bff64), verifying |
+| O3 | Origin draining through the API | E6 | O2 | Done (2026-12-07, 89e8296) |
 | T1 | TCP listeners | E2 | L1 | Done (2026-12-07, v7-tcp) |
 | T2 | TCP endpoints (entity, storage, API) | E2 | T1, O1 | Done (2026-12-07, v7-tcp) |
 | T3 | TCP relay | E2 | T2, O2 | Done (2026-12-07, v7-tcp) |
@@ -62,12 +62,12 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 | R3 | PepperX validation | E1, E2 | L4, T6 | Not started |
 | G1 | Readiness and graceful shutdown | E6, E13 | L2 | Done (2026-12-07) |
 | H1 | Keep the client's `Host` header | E12 | | Done (2026-12-07; H1.6 74b62ff) |
-| H2 | Request history volume controls | | L2 (for H2.2 only) | In progress: H2.4 open |
+| H2 | Request history volume controls | | L2 (for H2.2 only) | Done (2026-12-07, a136051) |
 | O4 | Origin labels in telemetry | E10 | | Done (2026-12-07, 45163c0) |
 | P1 | PROXY protocol v2 to origins | E5 | T3 | In progress: TCP part done (P1.1, P1.3, P1.4); P1.2 waits on Q10; P1.5 PepperX |
 | R6 | High availability guide for Switchboard itself | E13 | | In progress: R6.5 (G1 done; remaining after S1/O3 review) |
 | U1 | Dashboard data table compliance | | | Done (2026-12-07); U1.5 open |
-| K1 | Defaults from benchmark round 0 | E1, E6 | B1 | Not started |
+| K1 | Defaults from benchmark round 0 | E1, E6 | B1 | In progress: acceptance rerun (B1) open |
 | C2 | Enumeration compliance audit | | | In progress |
 | B1 | Networking benchmarks | E1, E2 | L2, T3 | In progress: HTTP round 0 done (1ce33a3); TCP scenarios open |
 | R4 | Simulated user testing | | R1, R2 | Not started |
@@ -614,25 +614,36 @@ Log:
 
 ### O3. Origin draining through the API
 
-Status: In progress · Depends on: O2
+Status: Done · Depends on: O2
 
-- [ ] O3.1 A persisted `Draining` state on the origin, with `DrainStartedUtc`. Routes:
+- [x] O3.1 A persisted `Draining` state on the origin, with `DrainStartedUtc`. Routes:
       `POST /_sb/v1.0/origins/{id}/drain` and `POST /_sb/v1.0/origins/{id}/undrain`. Instances sharing a
       database pick up the state on their next configuration reload.
-- [ ] O3.2 A draining origin gets no new HTTP requests and no new TCP connections. Requests in flight finish.
+- [x] O3.2 A draining origin gets no new HTTP requests and no new TCP connections. Requests in flight finish.
       Followers (O2) drain with their source. Affinity-pinned requests follow D23.
-- [ ] O3.3 `GET /_sb/v1.0/origins/{id}/drain` returns the drain state, the requests in flight, and the open TCP
+- [x] O3.3 `GET /_sb/v1.0/origins/{id}/drain` returns the drain state, the requests in flight, and the open TCP
       connections, so a script can wait until the origin is idle before restarting it.
-- [ ] O3.4 Dashboard: drain and undrain actions with a confirmation dialog, and a draining badge in the origin
+- [x] O3.4 Dashboard: drain and undrain actions with a confirmation dialog, and a draining badge in the origin
       list.
-- [ ] O3.5 Telemetry: `switchboard_origin_draining` gauge, and a log entry at the start and end of a drain.
-- [ ] O3.6 Document a rolling-restart script (drain, wait, restart, undrain) in `LOAD_BALANCING.md`.
-- [ ] O3.7 Tests: no new requests reach a draining origin, requests in flight complete, the state is shared
+- [x] O3.5 Telemetry: `switchboard_origin_draining` gauge, and a log entry at the start and end of a drain.
+- [x] O3.6 Document a rolling-restart script (drain, wait, restart, undrain) in `LOAD_BALANCING.md`.
+- [x] O3.7 Tests: no new requests reach a draining origin, requests in flight complete, the state is shared
       between two instances on one database, and undrain restores traffic.
 
 Acceptance criteria: a PepperX node restarts under steady load with no failed HTTP requests, using only the API.
 
 Log:
+- 2026-12-07: verified and D23 implemented (b7f0ea4, aba9444; merged 89e8296). The 93bff64 merge blocked pinned
+  requests too (test `Q4AffinityFallsBack`); D23 replaces that. New endpoint policy `Affinity.DrainTimeoutMs`
+  (default 30000, 0 to 3600000, in `policies_json`, mirrors TCP `DrainTimeoutMs`): learned and cookie pins reach a
+  draining origin until that long after the drain source's `DrainStartedUtc`, while healthy and not ejected; no
+  cookie or learned entry is created for a draining origin; afterwards pins move. Sticky hashing and pinning rules
+  still skip draining origins (no record of past sessions). `OriginDrainStatus.AffinityPinsUntilUtc`; `Idle`
+  stays false until it passes, so the rolling-restart script waits for pinned sessions. Dashboard "Drain hold"
+  field and drain dialog text. Tests `D23*` in `V7Unit_Drain` and `V7Int_Drain`, `TwoGatewaysShareDrain`, dashboard
+  drain actions. Follow-ups: drain suites on PostgreSQL; a log-capture test for drain start and end lines; the 13
+  non-English strings need review (R4).
+
 
 ## Phase 3: TCP proxy
 
@@ -965,7 +976,7 @@ Log:
 
 ### H2. Request history volume controls
 
-Status: In progress · Depends on: L2
+Status: Done · Depends on: L2
 
 One history row per proxied request, written to a database PepperX shares, is too much for S3 traffic.
 
@@ -977,7 +988,7 @@ One history row per proxied request, written to a database PepperX shares, is to
 - [x] H2.3 Writes are batched off the request path, if they are not already, and a full queue drops records
       rather than slowing requests. Metric: `switchboard_history_records_total` (with `outcome`: `written`,
       `sampled_out`, `disabled`, `dropped`).
-- [ ] H2.4 TCP connections follow the Q3 decision with the same controls.
+- [x] H2.4 TCP connections follow the Q3 decision with the same controls.
 - [x] H2.5 Tests: sampling rate within tolerance over 10,000 requests, errors always kept, disabled endpoint
       writes nothing, listener default inherited (the listener part waits for H2.2).
 - [x] H2.6 Batch history inserts. Each record still costs two database lookups and one insert.
@@ -994,6 +1005,14 @@ Log:
   `switchboard_history_records_total`. Extension point for H2.2:
   `HistoryPolicyResolver.Resolve(endpointPolicy, listenerDefault)`, and `RequestHistoryCaptureService.Submit`
   takes the listener default; the gateway passes `null` today. Suites `V7Unit_History`, `V7Int_History`.
+- 2026-12-07: H2.4 done (242dc93, merged a136051). Q3 stands (no connection history table). `TcpEndpoints[].History`,
+  then `Listeners.Tcp[].History`, then log everything, govern the TCP connection open and close lines: `Enabled`,
+  `SampleRate` (one roll per connection, both lines or neither), `AlwaysRecordErrors` (a reset keeps its close
+  line). Metrics, spans, and rejection lines are unaffected. Columns `tcp_endpoints.history_enabled`,
+  `history_sample_rate`, `history_always_record_errors` (NULL inherits). Listener API reports TCP `History`;
+  dashboard form section. Suites `V7Unit_TcpHistory`, `V7Int_TcpHistory`. Follow-ups for R2: Postman TCP examples
+  lack `History`; listener detail tooltips still say "requests".
+
 
 ### O4. Origin labels in telemetry
 
@@ -1062,29 +1081,46 @@ Log:
 
 ### K1. Defaults from benchmark round 0
 
-Status: Not started · Depends on: B1 (round 0)
+Status: In progress · Depends on: B1 (round 0)
 
 B1 round 0 found that the shipped defaults cost throughput and slow failback. Decisions D24 and D25.
 
-- [ ] K1.1 `IO.EnableKeepAlive` defaults to true on every HTTP listener (and on the management listener), and
+- [x] K1.1 `IO.EnableKeepAlive` defaults to true on every HTTP listener (and on the management listener), and
       stays configurable per listener. A settings file that sets it keeps its value.
-- [ ] K1.2 Draining (G1, O3) and shutdown close idle keep-alive connections, and a connection that was open
+- [x] K1.2 Draining (G1, O3) and shutdown close idle keep-alive connections, and a connection that was open
       before a drain does not keep a draining instance from stopping.
-- [ ] K1.3 Early return from passive ejection: once the active health check passes the healthy threshold, the
+- [x] K1.3 Early return from passive ejection: once the active health check passes the healthy threshold, the
       origin returns (through slow start when configured). Only origins with an active health check. A repeat
       ejection within a window doubles the ejection time each time, up to a cap; the settings names and defaults
       are recorded in the log.
-- [ ] K1.4 Telemetry and logs: an early return and a backoff are logged, and counted in a metric.
-- [ ] K1.5 Tests: keep-alive reuse and the `false` opt-out (`Connection: close`); idle connections closed on
+- [x] K1.4 Telemetry and logs: an early return and a backoff are logged, and counted in a metric.
+- [x] K1.5 Tests: keep-alive reuse and the `false` opt-out (`Connection: close`); idle connections closed on
       drain and shutdown; early return after the threshold; no early return without an active check; backoff
       doubling and its cap.
-- [ ] K1.6 `V6_TO_V7_MIGRATION.md` lists the keep-alive default as a behavior change, with `false` as the way
+- [x] K1.6 `V6_TO_V7_MIGRATION.md` lists the keep-alive default as a behavior change, with `false` as the way
       back to v6 behavior; `LOAD_BALANCING.md` describes early return and backoff.
 
 Acceptance criteria: a B1 rerun with default settings shows no client port exhaustion, and a restarted origin
 returns within a few health check intervals.
 
 Log:
+- 2026-12-07: K1.3, K1.4 (a670f78, merged f0d1029). An ejected origin returns after `HealthyThreshold` consecutive
+  passing active checks begun after the ejection, through `SlowStartMs` when set. Backoff settings per origin:
+  `MaxEjectionDurationMs` (default 300000, 1000 to 3600000) and `EjectionBackoffWindowMs` (default 60000, 0
+  disables); columns `max_ejection_duration_ms`, `ejection_backoff_window_ms`. With defaults an origin failing each
+  return is out 30, 60, 120, 240, then 300 s. State on `StateOwner`; HTTP and TCP share `PassiveEjection`. Metrics
+  `switchboard_origin_ejection_early_returns_total`, `switchboard_origin_ejection_backoffs_total`. Suites
+  `V7Unit_Ejection` (14), `V7Int_Ejection` (ejected origin back in 2 to 3 s instead of 60).
+- 2026-12-07: K1.1, K1.2 (2ea20a7, merged f92a70b). `IO.EnableKeepAlive` true on HTTP and management listeners;
+  `HttpListenerSettings.IO` is populated in place from JSON so a partial `IO` section keeps the default and an
+  explicit false survives; a legacy `Webserver` section is taken as written. Bug found and fixed: Watson's `Stop`
+  left idle keep-alive connections open for up to 120 s (its loops use the `Start` token); listeners now run on
+  their own token, cancelled once stopped and idle. Drained or stopping instances answer with `Connection: close`.
+  Limit: during an instance drain without shutdown, a silent connection stays open until Watson's idle timeout;
+  HTTP/2 gets no GOAWAY. All Docker `sb*.json` set keep-alive explicitly; the benchmark harness defaults to true.
+  Suites `V7Unit_KeepAlive`, `V7Int_KeepAlive`. Remaining: the B1 rerun for the acceptance criteria;
+  `benchmarks/run-baseline` still runs an extra keep-alive pass that now repeats the default.
+
 
 ### C2. Enumeration compliance audit
 
