@@ -329,105 +329,7 @@ namespace Switchboard.Core.Services
         {
             try
             {
-                // Load endpoint and origin configs from database to get current capture settings
-                Models.ApiEndpointConfig? endpointConfig = null;
-                Models.OriginServerConfig? originConfig = null;
-
-                if (!String.IsNullOrEmpty(context.EndpointIdentifier))
-                {
-                    try
-                    {
-                        endpointConfig = await _Client.ApiEndpoints.GetByIdentifierAsync(context.EndpointIdentifier, token).ConfigureAwait(false);
-                    }
-                    catch
-                    {
-                        // Ignore errors loading endpoint config
-                    }
-                }
-
-                if (!String.IsNullOrEmpty(context.OriginIdentifier))
-                {
-                    try
-                    {
-                        originConfig = await _Client.OriginServers.GetByIdentifierAsync(context.OriginIdentifier, token).ConfigureAwait(false);
-                    }
-                    catch
-                    {
-                        // Ignore errors loading origin config
-                    }
-                }
-
-                // OR logic: if global OR endpoint OR origin has it enabled, capture
-                bool captureRequestHeaders = _Settings.CaptureRequestHeaders
-                    || (endpointConfig?.CaptureRequestHeaders == true)
-                    || (originConfig?.CaptureRequestHeaders == true);
-                bool captureResponseHeaders = _Settings.CaptureResponseHeaders
-                    || (endpointConfig?.CaptureResponseHeaders == true)
-                    || (originConfig?.CaptureResponseHeaders == true);
-                bool captureRequestBody = _Settings.CaptureRequestBody
-                    || (endpointConfig?.CaptureRequestBody == true)
-                    || (originConfig?.CaptureRequestBody == true);
-                bool captureResponseBody = _Settings.CaptureResponseBody
-                    || (endpointConfig?.CaptureResponseBody == true)
-                    || (originConfig?.CaptureResponseBody == true);
-
-                // Max size: take the largest configured value
-                int maxRequestBodySize = Math.Max(
-                    _Settings.MaxRequestBodySize,
-                    Math.Max(endpointConfig?.MaxCaptureRequestBodySize ?? 0, originConfig?.MaxCaptureRequestBodySize ?? 0));
-                int maxResponseBodySize = Math.Max(
-                    _Settings.MaxResponseBodySize,
-                    Math.Max(endpointConfig?.MaxCaptureResponseBodySize ?? 0, originConfig?.MaxCaptureResponseBodySize ?? 0));
-
-                RequestHistory history = new RequestHistory(context.RequestId)
-                {
-                    TimestampUtc = context.StartTimeUtc,
-                    HttpMethod = context.HttpMethod ?? "GET",
-                    RequestPath = context.RequestPath ?? "/",
-                    QueryString = SecretRedactor.RedactQuery(context.QueryString, context.Endpoint),
-                    EndpointIdentifier = context.EndpointIdentifier,
-                    EndpointGUID = endpointConfig?.GUID,
-                    OriginIdentifier = context.OriginIdentifier,
-                    OriginGUID = originConfig?.GUID,
-                    ClientIp = context.ClientIp,
-                    ListenerId = context.ListenerId,
-                    RequestBodySize = context.RequestBodySize,
-                    StatusCode = context.StatusCode,
-                    ResponseBodySize = context.ResponseBodySize,
-                    DurationMs = context.DurationMs,
-                    WasAuthenticated = context.WasAuthenticated,
-                    ErrorMessage = context.ErrorMessage,
-                    Success = context.StatusCode >= 200 && context.StatusCode < 400
-                };
-
-                // Capture request headers if enabled
-                if (captureRequestHeaders && context.RequestHeaders != null)
-                {
-                    history.RequestHeaders = JsonSerializer.Serialize(SecretRedactor.RedactHeaders(context.RequestHeaders, context.Endpoint), _JsonOptions);
-                }
-
-                // Capture response headers if enabled
-                if (captureResponseHeaders && context.ResponseHeaders != null)
-                {
-                    history.ResponseHeaders = JsonSerializer.Serialize(SecretRedactor.RedactHeaders(context.ResponseHeaders, context.Endpoint), _JsonOptions);
-                }
-
-                // Capture request body if enabled and within size limit
-                if (captureRequestBody &&
-                    context.RequestBody != null &&
-                    context.RequestBodySize <= maxRequestBodySize)
-                {
-                    history.RequestBody = context.RequestBody;
-                }
-
-                // Capture response body if enabled and within size limit
-                if (captureResponseBody &&
-                    context.ResponseBody != null &&
-                    context.ResponseBodySize <= maxResponseBodySize)
-                {
-                    history.ResponseBody = context.ResponseBody;
-                }
-
+                RequestHistory history = await BuildRecordAsync(context, new ConfigLookup(), token).ConfigureAwait(false);
                 RequestHistory saved = await _Client.RequestHistory.CreateAsync(history, token).ConfigureAwait(false);
 
                 Interlocked.Increment(ref _Written);
@@ -443,28 +345,208 @@ namespace Switchboard.Core.Services
             }
         }
 
+        private async Task<RequestHistory> BuildRecordAsync(RequestCaptureContext context, ConfigLookup lookup, CancellationToken token)
+        {
+            // Endpoint and origin configs are read from the database for their current capture settings, once per
+            // identifier per batch.
+            Models.ApiEndpointConfig? endpointConfig = await lookup.EndpointAsync(_Client, context.EndpointIdentifier, token).ConfigureAwait(false);
+            Models.OriginServerConfig? originConfig = await lookup.OriginAsync(_Client, context.OriginIdentifier, token).ConfigureAwait(false);
+
+            // OR logic: if global OR endpoint OR origin has it enabled, capture
+            bool captureRequestHeaders = _Settings.CaptureRequestHeaders
+                || (endpointConfig?.CaptureRequestHeaders == true)
+                || (originConfig?.CaptureRequestHeaders == true);
+            bool captureResponseHeaders = _Settings.CaptureResponseHeaders
+                || (endpointConfig?.CaptureResponseHeaders == true)
+                || (originConfig?.CaptureResponseHeaders == true);
+            bool captureRequestBody = _Settings.CaptureRequestBody
+                || (endpointConfig?.CaptureRequestBody == true)
+                || (originConfig?.CaptureRequestBody == true);
+            bool captureResponseBody = _Settings.CaptureResponseBody
+                || (endpointConfig?.CaptureResponseBody == true)
+                || (originConfig?.CaptureResponseBody == true);
+
+            // Max size: take the largest configured value
+            int maxRequestBodySize = Math.Max(
+                _Settings.MaxRequestBodySize,
+                Math.Max(endpointConfig?.MaxCaptureRequestBodySize ?? 0, originConfig?.MaxCaptureRequestBodySize ?? 0));
+            int maxResponseBodySize = Math.Max(
+                _Settings.MaxResponseBodySize,
+                Math.Max(endpointConfig?.MaxCaptureResponseBodySize ?? 0, originConfig?.MaxCaptureResponseBodySize ?? 0));
+
+            RequestHistory history = new RequestHistory(context.RequestId)
+            {
+                TimestampUtc = context.StartTimeUtc,
+                HttpMethod = context.HttpMethod ?? "GET",
+                RequestPath = context.RequestPath ?? "/",
+                QueryString = SecretRedactor.RedactQuery(context.QueryString, context.Endpoint),
+                EndpointIdentifier = context.EndpointIdentifier,
+                EndpointGUID = endpointConfig?.GUID,
+                OriginIdentifier = context.OriginIdentifier,
+                OriginGUID = originConfig?.GUID,
+                ClientIp = context.ClientIp,
+                ListenerId = context.ListenerId,
+                RequestBodySize = context.RequestBodySize,
+                StatusCode = context.StatusCode,
+                ResponseBodySize = context.ResponseBodySize,
+                DurationMs = context.DurationMs,
+                WasAuthenticated = context.WasAuthenticated,
+                ErrorMessage = context.ErrorMessage,
+                Success = context.StatusCode >= 200 && context.StatusCode < 400
+            };
+
+            // Capture request headers if enabled
+            if (captureRequestHeaders && context.RequestHeaders != null)
+            {
+                history.RequestHeaders = JsonSerializer.Serialize(SecretRedactor.RedactHeaders(context.RequestHeaders, context.Endpoint), _JsonOptions);
+            }
+
+            // Capture response headers if enabled
+            if (captureResponseHeaders && context.ResponseHeaders != null)
+            {
+                history.ResponseHeaders = JsonSerializer.Serialize(SecretRedactor.RedactHeaders(context.ResponseHeaders, context.Endpoint), _JsonOptions);
+            }
+
+            // Capture request body if enabled and within size limit
+            if (captureRequestBody &&
+                context.RequestBody != null &&
+                context.RequestBodySize <= maxRequestBodySize)
+            {
+                history.RequestBody = context.RequestBody;
+            }
+
+            // Capture response body if enabled and within size limit
+            if (captureResponseBody &&
+                context.ResponseBody != null &&
+                context.ResponseBodySize <= maxResponseBodySize)
+            {
+                history.ResponseBody = context.ResponseBody;
+            }
+
+            return history;
+        }
+
+        private async Task WriteBatchAsync(List<RequestCaptureContext> batch, CancellationToken token)
+        {
+            ConfigLookup lookup = new ConfigLookup();
+            List<RequestHistory> records = new List<RequestHistory>(batch.Count);
+            foreach (RequestCaptureContext context in batch)
+            {
+                try
+                {
+                    records.Add(await BuildRecordAsync(context, lookup, token).ConfigureAwait(false));
+                }
+                catch (Exception ex)
+                {
+                    _Logging.Warn(_Header + "failed to capture request: " + ex.Message);
+                    CountDropped(1);
+                }
+            }
+
+            if (records.Count == 0) return;
+
+            try
+            {
+                await _Client.RequestHistory.CreateManyAsync(records, token).ConfigureAwait(false);
+                Interlocked.Add(ref _Written, records.Count);
+                SwitchboardTelemetry.RecordHistoryRecord(TelemetryLabels.HistoryOutcome.Written, records.Count);
+                RaiseCaptured(records);
+                return;
+            }
+            catch (Exception ex) when (!token.IsCancellationRequested && records.Count > 1)
+            {
+                // Nothing of the batch was stored. Store the records one at a time so one bad record does not
+                // cost the rest.
+                _Logging.Warn(_Header + "failed to store a batch of " + records.Count + " records, storing them one at a time: " + ex.Message);
+            }
+            catch (Exception ex)
+            {
+                _Logging.Warn(_Header + "failed to capture " + records.Count + " request(s): " + ex.Message);
+                CountDropped(records.Count);
+                return;
+            }
+
+            foreach (RequestHistory record in records)
+            {
+                try
+                {
+                    RequestHistory saved = await _Client.RequestHistory.CreateAsync(record, token).ConfigureAwait(false);
+                    Interlocked.Increment(ref _Written);
+                    SwitchboardTelemetry.RecordHistoryRecord(TelemetryLabels.HistoryOutcome.Written);
+                    RequestCaptured?.Invoke(this, saved);
+                }
+                catch (Exception ex)
+                {
+                    _Logging.Warn(_Header + "failed to capture request: " + ex.Message);
+                    CountDropped(1);
+                }
+            }
+        }
+
+        private void RaiseCaptured(List<RequestHistory> records)
+        {
+            EventHandler<RequestHistory>? handler = RequestCaptured;
+            if (handler == null) return;
+            foreach (RequestHistory record in records)
+            {
+                try
+                {
+                    handler(this, record);
+                }
+                catch (Exception ex)
+                {
+                    _Logging.Warn(_Header + "request captured handler failed: " + ex.Message);
+                }
+            }
+        }
+
+        private void CountDropped(int count)
+        {
+            Interlocked.Add(ref _Dropped, count);
+            SwitchboardTelemetry.RecordHistoryRecord(TelemetryLabels.HistoryOutcome.Dropped, count);
+        }
+
         private async Task WriterLoopAsync(CancellationToken token)
         {
             ChannelReader<RequestCaptureContext> reader = _Queue.Reader;
+            int batchSize = _Settings.BatchSize;
+            int maxWaitMs = _Settings.BatchMaxWaitMs;
+            List<RequestCaptureContext> batch = new List<RequestCaptureContext>(batchSize);
             try
             {
                 while (await reader.WaitToReadAsync(token).ConfigureAwait(false))
                 {
-                    while (reader.TryRead(out RequestCaptureContext? context))
+                    batch.Clear();
+                    while (batch.Count < batchSize && reader.TryRead(out RequestCaptureContext? context)) batch.Add(context);
+                    if (batch.Count == 0) continue;
+
+                    try
                     {
-                        try
+                        // Wait up to BatchMaxWaitMs for the batch to fill.
+                        if (batch.Count < batchSize && maxWaitMs > 0)
                         {
-                            RequestHistory? saved = await WriteAsync(context, token).ConfigureAwait(false);
-                            if (saved == null)
+                            using (CancellationTokenSource wait = CancellationTokenSource.CreateLinkedTokenSource(token))
                             {
-                                Interlocked.Increment(ref _Dropped);
-                                SwitchboardTelemetry.RecordHistoryRecord(TelemetryLabels.HistoryOutcome.Dropped);
+                                wait.CancelAfter(maxWaitMs);
+                                try
+                                {
+                                    while (batch.Count < batchSize && await reader.WaitToReadAsync(wait.Token).ConfigureAwait(false))
+                                    {
+                                        while (batch.Count < batchSize && reader.TryRead(out RequestCaptureContext? context)) batch.Add(context);
+                                    }
+                                }
+                                catch (OperationCanceledException) when (!token.IsCancellationRequested)
+                                {
+                                    // The wait is over; write what there is.
+                                }
                             }
                         }
-                        finally
-                        {
-                            Interlocked.Decrement(ref _Pending);
-                        }
+
+                        await WriteBatchAsync(batch, token).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        Interlocked.Add(ref _Pending, -batch.Count);
                     }
                 }
             }

@@ -52,6 +52,20 @@ namespace Switchboard.Core.Client.Implementations
         }
 
         /// <inheritdoc />
+        public async Task<int> CreateManyAsync(IReadOnlyList<RequestHistory> records, CancellationToken token = default)
+        {
+            ArgumentNullException.ThrowIfNull(records);
+            foreach (RequestHistory history in records)
+            {
+                if (history == null) throw new ArgumentNullException(nameof(records), "The batch contains a null record.");
+                if (history.GUID == Guid.Empty) history.GUID = Guid.NewGuid();
+                history.TimestampUtc = DateTime.UtcNow;
+            }
+
+            return await _Database.InsertRequestHistoryBatchAsync(records, token).ConfigureAwait(false);
+        }
+
+        /// <inheritdoc />
         public async Task<RequestHistory?> GetByIdAsync(long id, CancellationToken token = default)
         {
             return await _Database.SelectByIdAsync<RequestHistory>((int)id, token).ConfigureAwait(false);

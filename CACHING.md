@@ -490,6 +490,14 @@ normal origin selection. `switchboard_shared_state_up` is 0 while the store is d
 `switchboard_shared_state_operations_total` counts each operation by outcome. Every field is in
 [POLICIES.md](POLICIES.md#sharedstate-store).
 
+A command that times out is not withdrawn: if the server is slow rather than down, a command Switchboard
+already sent can still run once the server catches up. For a shared rate limit, a late increment counts a
+request that `OnStoreFailure` already decided, so the limit is briefly stricter (never looser) until the
+window's counter expires; see [POLICIES.md](POLICIES.md#shared-scope). For learned affinity, a late write
+still records the origin that served the session, and a late delete still removes the entry. Commands not yet
+sent when the connection drops fail at once and are never sent later, and Switchboard does not retry shared
+state commands.
+
 ---
 
 ## Keys and what the store holds

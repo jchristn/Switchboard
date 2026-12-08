@@ -150,8 +150,9 @@ v6 request policies. The source files are the spec; `POLICIES.md` at the repo ro
   the handler takes SNI from the Host header. When the origin `Host` differs (a request `HeaderRules` Host rule,
   else endpoint `PreserveHost`; `GatewayService.OriginHostOverride`, also used by WebSocket tunnels), an https
   origin goes through `OriginHttpClientCache.GetOwnTls`: a separate pool whose `ConnectCallback` does the TLS
-  handshake with the origin's own name (`ServerName` or `Hostname`), the request URI is rewritten to `http`, and
-  HTTP/2 is sent as prior knowledge (no HTTP/3, no fallback). `ClientBodyContent` enforces endpoint `MaxRequestBodySize` (a `long`;
+  handshake with the origin's own name (`ServerName` or `Hostname`) and returns the `SslStream`, which the handler
+  uses as is for the `https` URI (so HTTP/2 sends `:scheme https`; ALPN decides h2 or http/1.1; HTTP/3 becomes
+  HTTP/2, since QUIC would bypass the callback; the handler pools per `Host`). Test origin: `SchemeEchoHttp2Origin`. `ClientBodyContent` enforces endpoint `MaxRequestBodySize` (a `long`;
   0 is no limit) on streamed bodies (`RequestBodyTooLargeException`; the gateway answers 413, `RESOURCE_EXHAUSTED`
   on gRPC); with a known length it sends `Content-Length`, and `OnStarted`/`OnCompleted` pause and restart the
   response headers timer around a streamed upload (not gRPC).
@@ -173,7 +174,10 @@ v6 request policies. The source files are the spec; `POLICIES.md` at the repo ro
   `DefaultRoute`'s finally block, with the request's `HttpListenerSettings.History` as the listener default, and
   records `ListenerId` (`request_history.listener_id`, filter `listener`). It decides with `HistoryPolicyResolver.Decide` (sampling, errors kept) and
   queues the record on a bounded channel (`RequestHistory.QueueCapacity`) read by one background writer; a
-  full queue drops the record. `FlushAsync` waits for the queue to drain (tests). `EndCaptureAsync` still
+  full queue drops the record. The writer takes up to `BatchSize` records (waiting up to `BatchMaxWaitMs`),
+  reads endpoint and origin configs once per batch (`ConfigLookup`), and stores them with
+  `IRequestHistoryMethods.CreateManyAsync` (`IDatabaseDriver.InsertRequestHistoryBatchAsync`: one transaction;
+  SQLite reuses one prepared statement, PostgreSQL sends an `NpgsqlBatch`); a failed batch is retried per record. `FlushAsync` waits for the queue to drain (tests). `EndCaptureAsync` still
   writes directly. Outcomes go to `switchboard_history_records_total`.
 - Large bodies (v6.0.1): `Constants.BufferedBodyLimit` (1 MiB). `GatewayService.IsStreamedRequestBody` is true for
   gRPC, chunked uploads, and a declared `Content-Length` over the limit, unless the body was already read
@@ -240,7 +244,9 @@ or `Redis`; PepperX is reached over RESP), created once at startup by `SharedSta
 - `SharedRateLimiter`: `RateLimit.Scope = Shared`; sliding window counter (epoch-aligned windows, rejected
   requests decremented back, `Burst` ignored). On a store failure, `OnStoreFailure` (`LocalFallback` uses the
   per-instance `RateLimiter`; `FailOpen` returns `RateLimitDecision.Enforced = false`, so no headers), and the store
-  is skipped for `RetryAfterFailureMs`.
+  is skipped for `RetryAfterFailureMs`. A timed-out increment already sent can still run later (over-count, strict
+  only, until the window's counter expires); this is documented (S1.5, POLICIES.md "Shared scope") rather than
+  prevented: there are no retries, so an idempotency marker would not help, and PepperX has no scripting.
 - `LearnedAffinityService`: `Affinity.LearnFromResponseHeader`. Lookup before `FindOriginServer` (step 0b in
   `OriginSelector`, after pinning), `OnSelectedAsync` after the first selection (hit refreshes the TTL, an
   unavailable origin deletes the entry), `LearnAsync` in `ProxyRequest` before the response headers are set,

@@ -37,8 +37,9 @@ Work on `feature/v7.0`, not yet released. See `V7_PLAN.md`.
   then `Hostname:Port`.
 - TLS origins keep their own name for SNI and certificate validation (`Connection.Tls.ServerName`, else
   `Hostname`) when the `Host` comes from a rule or `PreserveHost`. Such requests use a separate connection pool
-  per origin whose connections Switchboard opens itself; on that path an `Http3` origin is reached over HTTP/2,
-  there is no protocol fallback, and HTTP/2 requests carry `:scheme http`. See
+  per origin whose connections Switchboard opens itself. On that path HTTP/2 requests carry `:scheme https`
+  (servers such as Kestrel reject `http` over TLS), `ProtocolFallback` falls back from HTTP/2 to HTTP/1.1
+  through ALPN, an `Http3` origin is reached over HTTP/2, and connections are pooled per `Host` value. See
   [POLICIES.md](POLICIES.md#origin-host-header-and-preservehost).
 
 #### Request history volume
@@ -48,6 +49,11 @@ Work on `feature/v7.0`, not yet released. See `V7_PLAN.md`.
   `RequestHistory.Enable` still turns all recording off.
 - History records are now written off the request path by one background writer from a bounded queue
   (`RequestHistory.QueueCapacity`, default 10000, read at startup). A record that does not fit is dropped.
+- The history writer stores records in batches, one transaction per batch on SQLite and PostgreSQL
+  (`RequestHistory.BatchSize`, default 100; `RequestHistory.BatchMaxWaitMs`, default 50; both read at
+  startup), and reads each endpoint and origin configuration once per batch instead of once per record. A
+  batch the database rejects is retried one record at a time. In a local benchmark of 10,000 records, writing
+  went from about 8,800 to 57,000 records per second on SQLite and from about 880 to 18,000 on PostgreSQL.
 - New metric `switchboard_history_records_total` with `outcome` `written`, `sampled_out`, `disabled`, or
   `dropped`.
 
@@ -84,7 +90,9 @@ Work on `feature/v7.0`, not yet released. See `V7_PLAN.md`.
   sliding window counter in the shared state store, one limit across instances; `Burst` does not apply).
   `RateLimit.OnStoreFailure`: `LocalFallback` (default, count per instance) or `FailOpen` (allow, without
   `RateLimit-*` headers) while the store is unreachable, with a warning and
-  `switchboard_rate_limit_store_failures_total`.
+  `switchboard_rate_limit_store_failures_total`. An increment that times out on a slow store can still run
+  later, which makes the limit slightly stricter (never looser) until that window's counter expires; see
+  [POLICIES.md](POLICIES.md#shared-scope).
 - **Learned affinity.** `Affinity.LearnFromResponseHeader` (for example `Mcp-Session-Id`) records which origin
   issued a value and routes later requests carrying it to that origin while it is available.
   `Affinity.LearnedTtlSeconds` (default 300) restarts on each use; a `DELETE` removes the entry; an unavailable

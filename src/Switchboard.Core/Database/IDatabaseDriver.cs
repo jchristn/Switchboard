@@ -114,6 +114,17 @@ namespace Switchboard.Core.Database
         Task<int> DeleteRequestHistoryOlderThanAsync(DateTime olderThanUtc, CancellationToken token = default);
 
         /// <summary>
+        /// Insert request history records in one transaction: either every record is stored or none is. An empty
+        /// list does nothing. The records are stored as given (no GUID or timestamp is assigned).
+        /// </summary>
+        /// <param name="records">Records to insert. Cannot be null; must not contain null.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Number of records inserted.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when records is null or contains null.</exception>
+        /// <exception cref="System.Data.Common.DbException">Thrown when the database rejects the batch; nothing is stored.</exception>
+        Task<int> InsertRequestHistoryBatchAsync(IReadOnlyList<RequestHistory> records, CancellationToken token = default);
+
+        /// <summary>
         /// Select a record by its identifier.
         /// </summary>
         /// <typeparam name="T">Record type.</typeparam>

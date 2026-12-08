@@ -22,6 +22,17 @@ namespace Switchboard.Core.Client.Interfaces
         Task<RequestHistory> CreateAsync(RequestHistory history, CancellationToken token = default);
 
         /// <summary>
+        /// Create request history records in one database transaction: either all are stored or none is. Like
+        /// <see cref="CreateAsync"/>, each record without a GUID gets one and its timestamp is set to now.
+        /// </summary>
+        /// <param name="records">Records to create. Cannot be null; must not contain null. An empty list does nothing.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Number of records created.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when records is null or contains null.</exception>
+        /// <exception cref="System.Data.Common.DbException">Thrown when the database rejects the batch; nothing is stored.</exception>
+        Task<int> CreateManyAsync(IReadOnlyList<RequestHistory> records, CancellationToken token = default);
+
+        /// <summary>
         /// Get a request history record by ID.
         /// </summary>
         /// <param name="id">Request history ID.</param>

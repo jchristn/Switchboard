@@ -212,6 +212,9 @@ namespace Switchboard.Core.Database
         }
 
         /// <inheritdoc />
+        public abstract Task<int> InsertRequestHistoryBatchAsync(IReadOnlyList<RequestHistory> records, CancellationToken token = default);
+
+        /// <inheritdoc />
         public abstract Task<T?> SelectByIdAsync<T>(string id, CancellationToken token = default) where T : class;
 
         /// <inheritdoc />

@@ -534,6 +534,25 @@ the request, and for the next second requests skip the store, so a store that ti
 request. `/config/validate` warns (`SharedStateNotShared`) when `Shared` scope is used with the `Memory`
 store, which counts per instance.
 
+A command that times out is not withdrawn. If a Redis or PepperX server is slow rather than down, an increment
+that Switchboard already sent can still run after `TimeoutMs`, once the server catches up. By then the request
+has been decided by `OnStoreFailure`, so the shared counter ends up one higher than the requests it admitted.
+What that means in practice:
+
+- The error is always in the strict direction: a late increment can make the limit reject sooner, never allow
+  more. A late give-back of a rejected request's increment only puts the count right.
+- It is bounded by the requests that were waiting on the store when it stalled. After a failure, requests skip
+  the store for a second, so they send nothing that could run late.
+- It lasts no longer than the counters: the extra count belongs to that window and fades out over the next
+  one, and both expire after two windows.
+- Commands that have not been sent when the connection drops fail at once and are never sent later.
+  Switchboard does not retry a shared state command, so nothing is counted twice.
+
+Making the increment idempotent (a marker keyed by request ID) would not help, because a late increment is
+the request's first and only increment, not a repeat. Refusing late commands would need a server-side check
+of a deadline (a script), which PepperX does not support. If a stricter limit for a short time after a store
+stall matters, set `TimeoutMs` well above the store's normal latency so commands rarely time out.
+
 ```json
 "RateLimit": {
   "Enabled": true,
@@ -1086,8 +1105,11 @@ turns all recording off, whatever this policy says.
 | `AlwaysRecordErrors` | bool | `true` | Record every response with a status from 400 to 599 whatever `SampleRate` says |
 
 Records are written off the request path: the gateway puts each record on a bounded queue
-(`RequestHistory.QueueCapacity`, default 10000) and one background writer saves them. When the queue is
-full the record is dropped, never the request. `switchboard_history_records_total` counts each decision by
+(`RequestHistory.QueueCapacity`, default 10000) and one background writer saves them, up to
+`RequestHistory.BatchSize` records (default 100) per database transaction. The writer waits at most
+`RequestHistory.BatchMaxWaitMs` (default 50) for a batch to fill, so a record is stored about that long after
+the request ends. If the database rejects a batch, its records are stored one at a time and only the ones that
+still fail are dropped. When the queue is full the record is dropped, never the request. `switchboard_history_records_total` counts each decision by
 `outcome`: `written`, `sampled_out`, `disabled`, `dropped`.
 
 ```json
@@ -1235,12 +1257,14 @@ carries the client's host in every case.
 A TLS origin keeps its own name for SNI and certificate validation when the `Host` comes from steps 1 or 2:
 `Connection.Tls.ServerName`, else `Hostname`. .NET's HTTP client takes the TLS server name from the `Host`
 header, so Switchboard opens these connections itself (TCP connect and TLS handshake with the origin's
-TLS settings, in a separate connection pool per origin) and sends the request over them. Limits of this path:
+TLS settings, in a separate connection pool per origin) and sends the request over them. The request keeps
+its `https` scheme, so HTTP/2 requests carry `:scheme https`. HTTP/2 is negotiated with ALPN on that
+connection, and with `ProtocolFallback` an `Http2` origin that offers only `http/1.1` is reached over
+HTTP/1.1. Limits of this path:
 
-- `Connection.Protocol` `Http3` is sent as HTTP/2, and there is no protocol fallback: an `Http2` origin must
-  offer `h2` in ALPN.
-- HTTP/2 requests carry `:scheme http` over the TLS connection. Most servers ignore it; servers that check
-  it (Kestrel without `AllowAlternateSchemes`) reject the request.
+- `Connection.Protocol` `Http3` is sent as HTTP/2 (with `ProtocolFallback`, HTTP/2 or HTTP/1.1).
+- Connections are pooled per `Host` value, so with `PreserveHost` each distinct client host opens its own
+  connections to the origin.
 
 ---
 

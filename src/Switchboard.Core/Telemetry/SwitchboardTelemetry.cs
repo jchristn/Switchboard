@@ -992,6 +992,17 @@ namespace Switchboard.Core.Telemetry
             _HistoryRecordsTotal.Add(1, new KeyValuePair<string, object?>("outcome", outcome));
         }
 
+        /// <summary>
+        /// Count several request history records with one outcome (a written batch, for example).
+        /// </summary>
+        /// <param name="outcome">One of <see cref="TelemetryLabels.HistoryOutcome"/>.</param>
+        /// <param name="count">Number of records; zero or less records nothing.</param>
+        public static void RecordHistoryRecord(string outcome, long count)
+        {
+            if (count <= 0) return;
+            _HistoryRecordsTotal.Add(count, new KeyValuePair<string, object?>("outcome", outcome));
+        }
+
         #endregion
 
         #region Private-Methods
