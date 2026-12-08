@@ -110,6 +110,32 @@ namespace Test.Benchmark.Client
         }
 
         /// <summary>
+        /// URL of a management API route.
+        /// </summary>
+        /// <param name="topology">Topology (for the management port).</param>
+        /// <param name="pathAndQuery">Path below <c>/_sb/v1.0/</c>, with any query string, for example <c>analytics/live</c>.</param>
+        /// <returns>URL. Never null.</returns>
+        public static string ManagementUrl(BenchTopology topology, string pathAndQuery)
+        {
+            return "http://127.0.0.1:" + topology.ManagementPort + "/_sb/v1.0/" + pathAndQuery;
+        }
+
+        /// <summary>
+        /// Liveness URL of a listener (<c>/_sb/health</c>, answered by Switchboard itself).
+        /// </summary>
+        /// <param name="listener">Listener.</param>
+        /// <returns>URL. Never null.</returns>
+        public static string LivenessUrl(TopologyListener listener)
+        {
+            return listener.BaseUrl + LivenessPath;
+        }
+
+        /// <summary>
+        /// Liveness path answered on every Switchboard listener.
+        /// </summary>
+        public const string LivenessPath = "/_sb/health";
+
+        /// <summary>
         /// Readiness URL of a listener.
         /// </summary>
         /// <param name="listener">Listener.</param>

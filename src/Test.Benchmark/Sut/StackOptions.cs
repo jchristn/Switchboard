@@ -87,6 +87,13 @@ namespace Test.Benchmark.Sut
         /// </summary>
         public bool CaptureSni { get; set; } = true;
 
+        /// <summary>
+        /// Server <c>Logging.MinimumSeverity</c> (0 debug, 1 info, 2 warning, 3 error, 4 alert). Default 2, so an origin
+        /// marked unhealthy or healthy again is in the log kept with a failed level's evidence; nothing is logged per
+        /// request at that level. Minimum 0, maximum 7.
+        /// </summary>
+        public int ServerLogSeverity { get; set; } = 2;
+
         #endregion
 
         #region Public-Methods
@@ -120,6 +127,7 @@ namespace Test.Benchmark.Sut
             options.TcpListeners = a.GetInt("tcp-listeners", options.TcpListeners, 0, 8);
             options.TcpDrainTimeoutMs = a.GetInt("tcp-drain-timeout", options.TcpDrainTimeoutMs, 0, 3600000);
             options.CaptureSni = a.GetBool("capture-sni", options.CaptureSni);
+            options.ServerLogSeverity = a.GetInt("server-log-severity", options.ServerLogSeverity, 0, 7);
             return options;
         }
 

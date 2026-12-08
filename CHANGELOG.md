@@ -961,6 +961,14 @@ limits); the new count fields are additions, and a client that reads only the li
   integrity, HTTP and TCP) against `benchmarks/baselines/` and fail on any failed probe. The `bench-gate` job in
   `.github/workflows/tests.yaml` runs it on every push and pull request. Latency is compared only against a
   baseline from the same machine (`--latency-tolerance`), never in CI.
+- **Evidence of a failed load level.** HTTP `load` watches every level second by second (`--diagnostics`, on by
+  default): the client, the gateway's liveness and in-flight requests, which origins it holds unhealthy and when it
+  recorded each health check, the health checks as the stubs received them, and the harness's own GC pauses, thread
+  pool queue, and scheduling lag. A level with errors keeps a timeline, the server's data and logs, and the machine's
+  sleep log in `benchmarks/results/<report>/failed-<arm>-<mode>-<level>/`, and its report says whether the harness,
+  the gateway, or the path between them stalled. `benchmarks/repeat-until-failure.sh` (and `.bat`) repeats the open
+  loop at 10,000 requests per second until a run fails. `--server-log-severity` (default 2) keeps origin health
+  changes in the server log.
 - **Found by the benchmark suite, since changed.** Gateway listeners answered every request with
   `Connection: close`, and a passive ejection kept a restarted origin out of rotation for the rest of
   `EjectionDurationMs` even after its health checks passed. Keep-alive is now on by default and an ejected origin

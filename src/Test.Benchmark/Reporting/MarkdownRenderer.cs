@@ -5,6 +5,7 @@ namespace Test.Benchmark.Reporting
     using System.Globalization;
     using System.Linq;
     using System.Text;
+    using Test.Benchmark.Diagnostics;
     using Test.Benchmark.Metrics;
     using Test.Benchmark.Probes;
 
@@ -179,6 +180,20 @@ namespace Test.Benchmark.Reporting
                 foreach (LoadLevelResult r in withErrors)
                     sb.AppendLine("- " + r.Key + ": " + String.Join(", ", r.Errors.Select(kv => kv.Key + " " + kv.Value)));
                 sb.AppendLine();
+            }
+
+            foreach (LoadLevelResult r in report.Load.Where(r => r.Timeline.Count > 0 || r.EvidenceDirectory != null))
+            {
+                sb.AppendLine("### Timeline around the failure: " + r.Key);
+                sb.AppendLine();
+                if (r.EvidenceDirectory != null)
+                {
+                    sb.AppendLine("Evidence (server data and logs, the whole timeline, every health check): `" + r.EvidenceDirectory + "`.");
+                    sb.AppendLine();
+                }
+                foreach (string indicator in r.Indicators) sb.AppendLine("- " + indicator);
+                if (r.Indicators.Count > 0) sb.AppendLine();
+                TimelineRenderer.Render(sb, r.Timeline);
             }
         }
 

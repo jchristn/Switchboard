@@ -26,7 +26,8 @@ namespace Test.Benchmark.Client.ServerSettings
         public bool EnableColors { get; set; } = false;
 
         /// <summary>
-        /// Minimum severity (0 debug to 7 emergency). Default 4 (warning).
+        /// Minimum severity (0 debug, 1 info, 2 warning, 3 error, 4 alert, up to 7). Default 4; the builder sets
+        /// <c>--server-log-severity</c> (default 2).
         /// </summary>
         public int MinimumSeverity { get; set; } = 4;
     }
