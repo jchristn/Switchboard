@@ -69,7 +69,7 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 | U1 | Dashboard data table compliance | | | Done (2026-12-07); U1.5 open |
 | K1 | Defaults from benchmark round 0 | E1, E6 | B1 | In progress: acceptance rerun (B1) open |
 | C2 | Enumeration compliance audit | | | In progress: C2.1 to C2.6 done (2026-12-07); C2.7 to C2.9 open |
-| B1 | Networking benchmarks | E1, E2 | L2, T3 | In progress: HTTP round 0 done (1ce33a3); TCP scenarios open |
+| B1 | Networking benchmarks | E1, E2 | L2, T3 | In progress: HTTP round 0 done (1ce33a3); TCP harness done (c832afc); TCP round and K1 rerun open |
 | R4 | Simulated user testing | | R1, R2 | Not started |
 | R5 | Version and artifacts | | all | Not started |
 
@@ -1278,6 +1278,17 @@ Log:
   400 rather than 404. TCP scenarios (8) listed in BENCHMARKING.md as TODO.
 - 2026-12-07: a full suite run during the load test failed 13 cache, gRPC, and ACME tests with "Can't assign
   requested address"; the same suites rerun alone: 93/93. Do not run load tests next to the full suite.
+- 2026-12-07: TCP harness merged (75305b2, bfa02cd; merge c832afc). TCP stub that greets with its origin, group, and
+  the PROXY v2 header it read; direct arm; `--protocol tcp` on routing, load, connect, and failover; a
+  `switchboard-pp2` arm for the PROXY v2 cost; a `drain` command; TCP routing and integrity (1 B to 64 MiB echo,
+  half-close, checksums, negative probe) in the CI gate with baseline `routing-multilistener-tcp` (HTTP baseline
+  regenerated for the new topology hash; probes unchanged). `run-baseline` now runs the TCP round after HTTP. Smoke
+  runs only, all 0 errors. Bug found and fixed in T3: TCP `RoundRobin` (and `LeastConnections` ties) sent every
+  connection to the first origin, because selection ran on a cloned endpoint; `V7Int_Tcp` `RoundRobinSpread`.
+  Benchmark endpoints use `DrainTimeoutMs` 5000 (departure listed). Open: the TCP measurement round on a quiet
+  machine (record in `benchmarks/RESULTS.md`, fill T-H2 to T-H7), and the K1 acceptance rerun; the failover smoke
+  saw `connect` take about 28 s to reach a restarted origin, run on a base without K1.3.
+
 
 ### R6. High availability guide for Switchboard itself
 
