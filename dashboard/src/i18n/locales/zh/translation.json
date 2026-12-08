@@ -3802,7 +3802,8 @@
       "failed": "无法加载",
       "allTime": "历史总计 {{value}}",
       "perNewConnection": "每个新连接的平均值",
-      "http3NotMeasured": "未测量 HTTP/3 源服务器"
+      "http3NotMeasured": "未测量 HTTP/3 源服务器",
+      "estimated": "估算值"
     },
     "kpi": {
       "requestsHttp": {
@@ -4387,8 +4388,10 @@
       "colVersion": "版本",
       "status": {
         "title": "实例就绪状态和运行时间",
-        "help": "写入此数据库的每个 Switchboard 实例：其状态（来自最新的就绪样本；此实例为实时值）、运行时间、上次分析数据刷写和版本。两分钟未刷写的实例视为未报告。",
+        "help": "写入此数据库的每个 Switchboard 实例：其状态（来自最新的就绪样本；此实例为实时值）、运行时间、上次分析数据刷写和版本。两个刷写间隔内未刷写的实例视为未报告。",
+        "flushWindow": "此处为 {{seconds}} 秒。",
         "summary": "{{instances}} 个实例中有 {{ready}} 个就绪。",
+        "summaryStale": "已上报的 {{reporting}} 个实例中有 {{ready}} 个就绪，{{stale}} 个未报告。",
         "empty": "尚无实例写入分析数据。",
         "chartTitle": "窗口内的就绪情况（样本占比）"
       },

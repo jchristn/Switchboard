@@ -3802,7 +3802,8 @@
       "failed": "無法載入",
       "allTime": "歷來總共 {{value}}",
       "perNewConnection": "每個新連線嘅平均值",
-      "http3NotMeasured": "冇量度 HTTP/3 來源伺服器"
+      "http3NotMeasured": "冇量度 HTTP/3 來源伺服器",
+      "estimated": "估算"
     },
     "kpi": {
       "requestsHttp": {
@@ -4387,8 +4388,10 @@
       "colVersion": "版本",
       "status": {
         "title": "實例就緒狀態同運行時間",
-        "help": "寫入呢個資料庫嘅每個 Switchboard 實例：佢嘅狀態（來自最新嘅就緒樣本；呢個實例係即時值）、運行時間、上次分析數據寫入同版本。兩分鐘冇寫入嘅實例當作冇回報。",
+        "help": "寫入呢個資料庫嘅每個 Switchboard 實例：佢嘅狀態（來自最新嘅就緒樣本；呢個實例係即時值）、運行時間、上次分析數據寫入同版本。兩個寫入間隔冇寫入嘅實例當作冇回報。",
+        "flushWindow": "呢度即係 {{seconds}} 秒。",
         "summary": "{{instances}} 個實例入面有 {{ready}} 個就緒。",
+        "summaryStale": "已回報嘅 {{reporting}} 個實例入面有 {{ready}} 個就緒，{{stale}} 個冇回報。",
         "empty": "仲未有實例寫入分析數據。",
         "chartTitle": "視窗內嘅就緒情況（樣本佔比）"
       },

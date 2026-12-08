@@ -3808,7 +3808,8 @@
       "failed": "Konnte nicht geladen werden",
       "allTime": "{{value}} insgesamt seit Beginn",
       "perNewConnection": "Durchschnitt pro neuer Verbindung",
-      "http3NotMeasured": "HTTP/3-Ursprungsserver nicht gemessen"
+      "http3NotMeasured": "HTTP/3-Ursprungsserver nicht gemessen",
+      "estimated": "Geschätzt"
     },
     "kpi": {
       "requestsHttp": {
@@ -4399,8 +4400,10 @@
       "colVersion": "Version",
       "status": {
         "title": "Bereitschaft und Betriebszeit der Instanzen",
-        "help": "Jede Switchboard-Instanz, die in diese Datenbank schreibt: ihr Zustand (aus den letzten Bereitschaftsstichproben; der dieser Instanz ist live), Betriebszeit, letztes Schreiben der Analysedaten und Version. Eine Instanz, die seit zwei Minuten nicht geschrieben hat, meldet nicht.",
+        "help": "Jede Switchboard-Instanz, die in diese Datenbank schreibt: ihr Zustand (aus den letzten Bereitschaftsstichproben; der dieser Instanz ist live), Betriebszeit, letztes Schreiben der Analysedaten und Version. Eine Instanz, die zwei Schreibintervalle lang nicht geschrieben hat, meldet nicht.",
+        "flushWindow": "Hier sind das {{seconds}} Sekunden.",
         "summary": "{{ready}} von {{instances}} Instanzen bereit.",
+        "summaryStale": "{{ready}} von {{reporting}} meldenden Instanzen bereit, {{stale}} melden nicht.",
         "empty": "Noch keine Instanz hat Analysedaten geschrieben.",
         "chartTitle": "Bereit im Fenster (Anteil der Stichproben)"
       },

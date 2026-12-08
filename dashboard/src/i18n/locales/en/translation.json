@@ -3808,7 +3808,8 @@
       "failed": "Could not load",
       "allTime": "{{value}} all time",
       "perNewConnection": "Average per new connection",
-      "http3NotMeasured": "HTTP/3 origins not measured"
+      "http3NotMeasured": "HTTP/3 origins not measured",
+      "estimated": "Estimated"
     },
     "kpi": {
       "requestsHttp": {
@@ -4399,8 +4400,10 @@
       "colVersion": "Version",
       "status": {
         "title": "Instance readiness and uptime",
-        "help": "Every Switchboard instance writing to this database: its state (from the latest readiness samples; this instance's is live), uptime, last analytics flush, and version. An instance that has not flushed for two minutes is not reporting.",
+        "help": "Every Switchboard instance writing to this database: its state (from the latest readiness samples; this instance's is live), uptime, last analytics flush, and version. An instance that has not flushed for two flush intervals is not reporting.",
+        "flushWindow": "Here that is {{seconds}} seconds.",
         "summary": "{{ready}} of {{instances}} instances ready.",
+        "summaryStale": "{{ready}} of {{reporting}} reporting instances ready, {{stale}} not reporting.",
         "empty": "No instance has written analytics yet.",
         "chartTitle": "Ready over the window (share of samples)"
       },

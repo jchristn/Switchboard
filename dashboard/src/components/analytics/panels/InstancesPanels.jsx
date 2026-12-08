@@ -12,7 +12,7 @@ import ChartFrame from '../ChartFrame';
 import MultiLineChart from '../MultiLineChart';
 import { frameState, useAnalytics, useAnalyticsData, usePanelSetting } from '../AnalyticsContext';
 import { useAnalyticsRequests } from '../KpiRow';
-import { useAnalyticsFormat } from '../../../hooks/useAnalyticsFormat';
+import { MISSING_VALUE, useAnalyticsFormat } from '../../../hooks/useAnalyticsFormat';
 import { useFormatters } from '../../../hooks/useFormatters';
 import { analyticsQuery, counterQuery, gaugeQuery, latencyQuery, styleForSeries } from '../../../utils/analytics';
 import { ChartSelect } from './chartPanelKit';
@@ -59,7 +59,11 @@ function useWindowActions(times, stepMs) {
 
 /**
  * Every instance known from the catalog (with liveness, last flush, and version) and from the state gauges, with its
- * newest state and uptime. The answering instance's state comes from the live route when it is given.
+ * newest state and uptime. The answering instance's state comes from the live route when it is given, and so does
+ * the liveness of the others (`otherInstances`: the catalog's two flush intervals, measured now rather than when the
+ * catalog was read). `reporting` is true for this instance and for one that flushed within that window, false for
+ * one that did not, and null when nothing says. An instance that is not reporting has no state: its newest
+ * readiness sample is from before it stopped, so it says nothing about now. Instances not reporting sort last.
  */
 export function instanceRows(catalog, gauges, live = null) {
   const byId = new Map();
@@ -67,19 +71,55 @@ export function instanceRows(catalog, gauges, live = null) {
   for (const item of seriesOfGauge(gauges, 'InstanceUptimeSeconds')) {
     if (item.value && !byId.has(item.value)) byId.set(item.value, { id: item.value, instanceId: item.value, isAlive: null });
   }
+  const others = new Map((live?.otherInstances ?? []).map((entry) => [entry.instanceId, entry]));
+  const known = (value) => typeof value === 'boolean';
   return [...byId.values()]
     .map((row) => {
-      const state =
-        live?.instanceId === row.id
-          ? live.state
-          : stateFromGauges(
-              groupSeriesOf(gauges, 'InstanceReady', row.id),
-              groupSeriesOf(gauges, 'InstanceDrained', row.id),
-              groupSeriesOf(gauges, 'InstanceShuttingDown', row.id)
-            );
-      return { ...row, state, uptime: newest(groupSeriesOf(gauges, 'InstanceUptimeSeconds', row.id)) };
+      const self = Boolean(live?.instanceId) && live.instanceId === row.id;
+      const other = others.get(row.id);
+      const reporting = self ? true : known(other?.isAlive) ? other.isAlive : known(row.isAlive) ? row.isAlive : null;
+      let state = null;
+      if (self) state = live.state;
+      else if (reporting !== false) {
+        state =
+          other?.state ??
+          stateFromGauges(
+            groupSeriesOf(gauges, 'InstanceReady', row.id),
+            groupSeriesOf(gauges, 'InstanceDrained', row.id),
+            groupSeriesOf(gauges, 'InstanceShuttingDown', row.id)
+          );
+      }
+      return { ...row, reporting, state, uptime: newest(groupSeriesOf(gauges, 'InstanceUptimeSeconds', row.id)) };
     })
-    .sort((a, b) => String(a.id).localeCompare(String(b.id)));
+    .sort((a, b) => Number(a.reporting === false) - Number(b.reporting === false) || String(a.id).localeCompare(String(b.id)));
+}
+
+/** IDs of the catalog's instances that did not flush within two flush intervals. */
+export function staleInstances(catalog) {
+  return new Set((catalog?.instances ?? []).filter((entry) => entry.isAlive === false).map((entry) => entry.instanceId));
+}
+
+/** An instance's uptime cell: none for one not reporting (its newest sample is from before it stopped). */
+export function uptimeCell(t, row) {
+  if (row.reporting === false) return MISSING_VALUE;
+  return uptimeText(t, row.uptime) ?? '-';
+}
+
+/** The readiness help, with the staleness window in seconds when the catalog gives the flush interval. */
+export function statusHelp(t, catalog) {
+  const help = t('analytics.instance.status.help');
+  const interval = catalog?.settings?.flushIntervalSeconds;
+  return interval > 0 ? `${help} ${t('analytics.instance.status.flushWindow', { seconds: interval * 2 })}` : help;
+}
+
+/** The status summary: instances ready among those reporting, and how many are not reporting. */
+export function instanceSummary(t, f, rows) {
+  if (!rows.length) return '';
+  const current = rows.filter((row) => row.reporting !== false);
+  const stale = rows.length - current.length;
+  const ready = current.filter((row) => row.state === 'Ready').length;
+  if (!stale) return t('analytics.instance.status.summary', { instances: f.exact(rows.length), ready: f.exact(ready) });
+  return t('analytics.instance.status.summaryStale', { ready: f.exact(ready), reporting: f.exact(current.length), stale: f.exact(stale) });
 }
 
 /** AN-32: each instance's state, uptime, last flush, and version, and its readiness over the window. */
@@ -97,17 +137,16 @@ export function InstanceStatusPanel() {
   const actions = useWindowActions(times, stepMs);
   const series = gaugeLines(seriesOfGauge(data, 'InstanceReady'), 'average');
   const title = t('analytics.instance.status.title');
-  const ready = rows.filter((row) => row.state === 'Ready').length;
   const stateText = (row) => {
-    if (row.isAlive === false) return t('analytics.instance.states.NotReporting');
+    if (row.reporting === false) return t('analytics.instance.states.NotReporting');
     return t(`analytics.instance.states.${row.state ?? 'Unknown'}`);
   };
 
   const table = {
     columns: [
       { key: 'id', label: t('analytics.instance.colInstance') },
-      { key: 'state', label: t('analytics.instance.colState'), render: stateText, csv: (row) => row.state ?? '' },
-      { key: 'uptime', label: t('analytics.instance.colUptime'), render: (row) => uptimeText(t, row.uptime) ?? '-', csv: (row) => row.uptime ?? '' },
+      { key: 'state', label: t('analytics.instance.colState'), render: stateText, csv: (row) => (row.reporting === false ? 'NotReporting' : row.state ?? '') },
+      { key: 'uptime', label: t('analytics.instance.colUptime'), render: (row) => uptimeCell(t, row), csv: (row) => (row.reporting === false ? '' : row.uptime ?? '') },
       { key: 'flush', label: t('analytics.instance.colFlush'), render: (row) => (row.lastFlushUtc ? fmt.relative(row.lastFlushUtc) : '-'), csv: (row) => row.lastFlushUtc ?? '' },
       { key: 'version', label: t('analytics.instance.colVersion'), render: (row) => row.version ?? '-', csv: (row) => row.version ?? '' },
     ],
@@ -118,9 +157,9 @@ export function InstanceStatusPanel() {
   return (
     <ChartFrame
       title={title}
-      help={t('analytics.instance.status.help')}
+      help={statusHelp(t, catalog)}
       legend={series.map((item) => ({ key: item.key, label: item.label, color: item.color, dash: item.dash }))}
-      summary={rows.length ? t('analytics.instance.status.summary', { instances: f.exact(rows.length), ready: f.exact(ready) }) : ''}
+      summary={instanceSummary(t, f, rows)}
       state={frameState(result, catalog, () => rows.length === 0)}
       emptyMessage={t('analytics.instance.status.empty')}
       table={{ ...table, rows: [...rows] }}
@@ -146,9 +185,9 @@ export function InstanceStatusPanel() {
                     {live.data?.instanceId === row.id ? <span className="sb-an-meter__value"> {t('analytics.instance.thisInstance')}</span> : null}
                   </td>
                   <td>
-                    <Badge tone={row.isAlive === false ? 'danger' : stateTone(row.state)}>{stateText(row)}</Badge>
+                    <Badge tone={row.reporting === false ? 'danger' : stateTone(row.state)}>{stateText(row)}</Badge>
                   </td>
-                  <td>{uptimeText(t, row.uptime) ?? '-'}</td>
+                  <td>{uptimeCell(t, row)}</td>
                   <td title={row.lastFlushUtc ? fmt.dateTime(row.lastFlushUtc) : undefined}>{row.lastFlushUtc ? fmt.relative(row.lastFlushUtc) : '-'}</td>
                   <td>{row.version ?? '-'}</td>
                 </tr>
@@ -267,6 +306,8 @@ export function InstanceComparisonPanel() {
   const isEmpty = (response) =>
     !response?.series?.length || series.every((item) => item.values.every((value) => value === null || value === 0));
   const rows = (breakdown.data?.rows ?? []).filter((row) => !row.other);
+  // Instances that stopped flushing still served the window's traffic, so they stay, marked as not reporting.
+  const stale = staleInstances(catalog);
 
   const table = {
     columns: [
@@ -338,14 +379,18 @@ export function InstanceComparisonPanel() {
                     {table.columns.map((column) => (
                       <td key={column.key} style={{ textAlign: column.align || undefined }}>
                         {column.key === 'value' ? (
-                          <button
-                            type="button"
-                            className="sb-btn sb-btn--ghost sb-an-small-btn sb-an-live__mono"
-                            title={t('analytics.instance.compare.filterTip', { id: row.value })}
-                            onClick={() => setFilter('instance', row.value)}
-                          >
-                            {row.value}
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              className="sb-btn sb-btn--ghost sb-an-small-btn sb-an-live__mono"
+                              title={t('analytics.instance.compare.filterTip', { id: row.value })}
+                              onClick={() => setFilter('instance', row.value)}
+                            >
+                              {row.value}
+                            </button>
+                            {stale.has(row.value) ? ' ' : null}
+                            {stale.has(row.value) ? <Badge tone="danger">{t('analytics.instance.states.NotReporting')}</Badge> : null}
+                          </>
                         ) : (
                           column.render(row)
                         )}
@@ -395,7 +440,9 @@ export function ProcessResourcesPanel() {
   const instances = [...new Set(seriesOfGauge(data, 'ProcessWorkingSetBytes').map((item) => item.value))].filter(Boolean).sort();
   const gaugeLabel = (key) => t(`analytics.instance.process.gauges.${key}`);
   const title = t('analytics.instance.process.title');
-  const current = instances.map((id) => ({
+  // "Now" covers only instances still reporting: a stopped instance's newest sample is from before it stopped.
+  const stale = staleInstances(catalog);
+  const current = instances.filter((id) => !stale.has(id)).map((id) => ({
     id,
     values: Object.fromEntries(PROCESS_GAUGES.map((entry) => [entry.key, newest(groupSeriesOf(data, entry.key, id), entry.field === 'sum' ? 'sum' : 'last')])),
   }));
@@ -508,7 +555,11 @@ export function SharedStorePanel() {
   const fallbacks = counterValues(pick('fallbacks'));
   const latency = averageLatencyMs(operations, counterValues(pick('micros')));
   const upSeries = gaugeLines(seriesOfGauge(pick('up'), 'SharedStoreUp'), 'average');
-  const upNow = seriesOfGauge(pick('up'), 'SharedStoreUp').map((item) => ({ id: item.value, up: newest(item) }));
+  // "Now" covers only instances still reporting, as in the process summary.
+  const stale = staleInstances(catalog);
+  const upNow = seriesOfGauge(pick('up'), 'SharedStoreUp')
+    .filter((item) => !stale.has(item.value))
+    .map((item) => ({ id: item.value, up: newest(item) }));
   const totalOps = counterTotal(operationsData) ?? 0;
   const totalFailures = counterTotal(pick('failures')) ?? 0;
   const totalMicros = counterTotal(pick('micros')) ?? 0;
