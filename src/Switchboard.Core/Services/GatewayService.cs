@@ -2547,6 +2547,8 @@
         {
             bool failure = !hadResponse || statusCode >= 500;
             bool ejectedNow = false;
+            bool backedOff = false;
+            int ejectionMs = 0;
             DateTime now = DateTime.UtcNow;
 
             if (!failure)
@@ -2568,25 +2570,17 @@
             // Passive ejection belongs to the state owner: the HealthFrom source, or the origin itself. A follower's
             // failures count against its source, and ejecting the source takes every follower out of rotation.
             OriginServer owner = origin.StateOwner;
+            // An origin ejected again within EjectionBackoffWindowMs of returning is ejected for longer (PassiveEjection).
             lock (owner.Lock)
             {
-                if (!failure)
-                {
-                    owner.ConsecutiveProxyFailures = 0;
-                    owner.EjectedUntilUtc = null;
-                }
-                else
-                {
-                    owner.ConsecutiveProxyFailures++;
-                    if (owner.MaxFailures > 0 && owner.ConsecutiveProxyFailures >= owner.MaxFailures)
-                    {
-                        owner.EjectedUntilUtc = now.AddMilliseconds(owner.EjectionDurationMs);
-                        owner.ConsecutiveProxyFailures = 0;
-                        ejectedNow = true;
-                        _Logging.Warn(_Header + "origin " + owner.Identifier + " ejected from routing for " + owner.EjectionDurationMs + "ms after " + owner.MaxFailures + " consecutive failures"
-                            + (ReferenceEquals(owner, origin) ? "" : " (last failure on follower " + origin.Identifier + ")"));
-                    }
-                }
+                ejectedNow = PassiveEjection.RecordOutcome(owner, failure, now, out ejectionMs, out backedOff);
+            }
+
+            if (ejectedNow)
+            {
+                _Logging.Warn(_Header + "origin " + owner.Identifier + " ejected from routing for " + ejectionMs + "ms after " + owner.MaxFailures + " consecutive failures"
+                    + (backedOff ? " (backoff: ejected again within " + owner.EjectionBackoffWindowMs + "ms of returning)" : "")
+                    + (ReferenceEquals(owner, origin) ? "" : " (last failure on follower " + origin.Identifier + ")"));
             }
 
             // Emit telemetry outside the origin lock. When there was no response (null), the origin request
@@ -2594,6 +2588,7 @@
             SwitchboardTelemetry.RecordOriginRequest(origin.Identifier, statusCode, hadResponse ? protocol : "unknown");
             SwitchboardTelemetry.RecordDuration(endpointId, origin.Identifier, latencyMs / 1000.0, SwitchboardTelemetry.ListenerLabel(listenerId));
             if (ejectedNow) SwitchboardTelemetry.RecordEjection(owner.Identifier);
+            if (backedOff) SwitchboardTelemetry.RecordEjectionBackoff(owner.Identifier);
         }
 
         // Start a gateway span, continuing the client's trace when an inbound W3C traceparent is present.

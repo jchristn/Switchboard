@@ -114,7 +114,8 @@ namespace Switchboard.Core.Tcp
         /// <summary>
         /// Record the result of a connection attempt for passive health, as an HTTP request outcome is: a success clears
         /// the state owner's consecutive failures and any ejection; a failure counts toward its <c>MaxFailures</c>, and
-        /// reaching it ejects the owner (and every origin that follows it) for <c>EjectionDurationMs</c>. Thread-safe.
+        /// reaching it ejects the owner (and every origin that follows it) for <c>EjectionDurationMs</c>, doubled for a repeat
+        /// ejection within <c>EjectionBackoffWindowMs</c> (up to <c>MaxEjectionDurationMs</c>). Thread-safe.
         /// </summary>
         /// <param name="origin">Origin attempted. Cannot be null.</param>
         /// <param name="success">True when the connection was established.</param>
@@ -125,32 +126,22 @@ namespace Switchboard.Core.Tcp
         {
             ArgumentNullException.ThrowIfNull(origin);
             bool ejectedNow = false;
+            bool backedOff = false;
+            int ejectionMs = 0;
             OriginServer owner = origin.StateOwner;
             lock (owner.Lock)
             {
-                if (success)
-                {
-                    owner.ConsecutiveProxyFailures = 0;
-                    owner.EjectedUntilUtc = null;
-                }
-                else
-                {
-                    owner.ConsecutiveProxyFailures++;
-                    if (owner.MaxFailures > 0 && owner.ConsecutiveProxyFailures >= owner.MaxFailures)
-                    {
-                        owner.EjectedUntilUtc = DateTime.UtcNow.AddMilliseconds(owner.EjectionDurationMs);
-                        owner.ConsecutiveProxyFailures = 0;
-                        ejectedNow = true;
-                    }
-                }
+                ejectedNow = PassiveEjection.RecordOutcome(owner, !success, DateTime.UtcNow, out ejectionMs, out backedOff);
             }
 
             if (ejectedNow)
             {
-                logging?.Warn("[TcpProxyService] origin " + owner.Identifier + " ejected from routing for " + owner.EjectionDurationMs
+                logging?.Warn("[TcpProxyService] origin " + owner.Identifier + " ejected from routing for " + ejectionMs
                     + "ms after " + owner.MaxFailures + " consecutive failures"
+                    + (backedOff ? " (backoff: ejected again within " + owner.EjectionBackoffWindowMs + "ms of returning)" : "")
                     + (ReferenceEquals(owner, origin) ? "" : " (last failure on follower " + origin.Identifier + ")"));
                 SwitchboardTelemetry.RecordEjection(owner.Identifier);
+                if (backedOff) SwitchboardTelemetry.RecordEjectionBackoff(owner.Identifier);
             }
 
             return ejectedNow;

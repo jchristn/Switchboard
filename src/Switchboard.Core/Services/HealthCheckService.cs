@@ -291,6 +291,7 @@
                 while (!token.IsCancellationRequested)
                 {
                     long iterationStartMs = Environment.TickCount64;
+                    DateTime probeStartUtc = DateTime.UtcNow;
 
                     // Defensive: only the monitor currently registered for this key may probe and fan out.
                     // If this monitor was superseded (or ever leaked) it stops here, guaranteeing exactly
@@ -369,8 +370,8 @@
                     // Fan the single probe result out to every origin subscribing to this target.
                     foreach (OriginServer origin in subscribers)
                     {
-                        if (success) RecordSuccess(origin);
-                        else RecordFailure(origin, error, reason);
+                        if (success) RecordSuccess(origin, probeStartUtc);
+                        else RecordFailure(origin, error, reason, probeStartUtc);
                     }
 
                     if (success)
@@ -485,10 +486,12 @@
 
         // Record a successful health check against the origin and flip it healthy once the healthy
         // threshold is reached. Updates the rolling history, timestamps, and banked uptime/downtime
-        // under the origin's lock.
-        private void RecordSuccess(OriginServer origin)
+        // under the origin's lock. A passively ejected origin returns early once HealthyThreshold checks
+        // begun after the ejection pass in a row (PassiveEjection.RecordHealthCheck).
+        private void RecordSuccess(OriginServer origin, DateTime probeStartUtc)
         {
             DateTime now = DateTime.UtcNow;
+            bool returnedEarly = false;
 
             lock (origin.Lock)
             {
@@ -518,14 +521,27 @@
                     origin.LastStateChangeUtc = now;
                     _Logging.Info(_Header + "origin " + origin.Identifier + " is now healthy");
                 }
+
+                // Only the origin's own check counts; a monitored origin owns its state (HealthFrom followers are
+                // not monitored), so an early return also returns every origin that follows it.
+                if (ReferenceEquals(origin.StateOwner, origin))
+                    returnedEarly = PassiveEjection.RecordHealthCheck(origin, true, probeStartUtc, now);
             }
 
             SwitchboardTelemetry.RecordHealthCheck(origin.Identifier, true);
+
+            if (returnedEarly)
+            {
+                _Logging.Info(_Header + "origin " + origin.Identifier + " returned to routing early from passive ejection after "
+                    + origin.HealthyThreshold + " consecutive passing health checks"
+                    + (origin.SlowStartMs > 0 ? ", with slow start over " + origin.SlowStartMs + "ms" : ""));
+                SwitchboardTelemetry.RecordEjectionEarlyReturn(origin.Identifier);
+            }
         }
 
         // Record a failed health check against the origin and flip it unhealthy once the unhealthy
         // threshold is reached. Captures the error message and banks uptime on transition, under lock.
-        private void RecordFailure(OriginServer origin, string errorMessage, string reason)
+        private void RecordFailure(OriginServer origin, string errorMessage, string reason, DateTime probeStartUtc)
         {
             DateTime now = DateTime.UtcNow;
 
@@ -557,6 +573,10 @@
                     origin.LastStateChangeUtc = now;
                     _Logging.Warn(_Header + "origin " + origin.Identifier + " is now unhealthy: " + (errorMessage ?? "check failed"));
                 }
+
+                // A failing check restarts the count toward an early return from passive ejection.
+                if (ReferenceEquals(origin.StateOwner, origin))
+                    PassiveEjection.RecordHealthCheck(origin, false, probeStartUtc, now);
             }
 
             SwitchboardTelemetry.RecordHealthCheck(origin.Identifier, false, reason);

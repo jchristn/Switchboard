@@ -492,6 +492,8 @@ namespace Switchboard.Core.Services
             to.SlowStartMs = from.SlowStartMs;
             to.MaxFailures = from.MaxFailures;
             to.EjectionDurationMs = from.EjectionDurationMs;
+            to.MaxEjectionDurationMs = from.MaxEjectionDurationMs;
+            to.EjectionBackoffWindowMs = from.EjectionBackoffWindowMs;
             to.LogRequest = from.LogRequest;
             to.LogRequestBody = from.LogRequestBody;
             to.LogResponse = from.LogResponse;

@@ -334,7 +334,10 @@ availability/ejection → priority tier → affinity cookie → sticky affinity 
 (origin, `SelectionReasonEnum`, matched pinning rule, `Rejected` for a `Reject` pinning fallback). The `LoadBalancingMode` enum has
 `RoundRobin`, `Random`, `LeastConnections`, `PowerOfTwoChoices`, `Weighted`, and `LatencyBased`. Weight and
 priority are per endpoint-origin mapping; sticky/affinity/pinning/retry/timeouts are per endpoint; slow-start/ejection/connection settings are per origin.
-Passive ejection and EWMA latency are recorded in `GatewayService.RecordProxyOutcome`; retries/failover
+Passive ejection and EWMA latency are recorded in `GatewayService.RecordProxyOutcome` (TCP:
+`TcpOriginSelector.RecordConnectResult`); the ejection state changes live in `PassiveEjection` (called under the
+state owner's `Lock`): ejection with backoff (`MaxEjectionDurationMs`, `EjectionBackoffWindowMs`), and early return,
+which `HealthCheckService` triggers after `HealthyThreshold` passing checks begun after the ejection (K1); retries/failover
 (with `RetryPolicy` backoff, `Retry-After`, and the `RetryBudget`) live in `DefaultRoute`. New DB columns require the three-location change in each of the two drivers (SQLite and PostgreSQL) plus a guarded
 `ALTER TABLE` startup migration. See `LOAD_BALANCING.md` for the full design.
 

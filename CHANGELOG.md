@@ -295,6 +295,23 @@ Work on `feature/v7.0`, not yet released. See `V7_PLAN.md`.
   origin out of rotation for the rest of `EjectionDurationMs` even after its health checks pass. Both are in
   `IMPROVEMENTS.md` with measurements.
 
+#### Passive ejection: early return and backoff
+
+- **Early return.** An origin under passive ejection returns once its active health check passes
+  `HealthyThreshold` checks in a row (counting only checks begun after the ejection), instead of waiting out
+  `EjectionDurationMs`. It ramps up through `SlowStartMs` when that is set. Only the active health check ends an
+  ejection early; without passing checks the origin stays out for the whole window. For a `HealthFrom` group the
+  source's check decides, and the whole group returns.
+- **Backoff.** An origin ejected again within `EjectionBackoffWindowMs` (default 60000, 0 disables) of returning
+  is ejected for twice its previous ejection time, up to `MaxEjectionDurationMs` (default 300000). An ejection
+  after the window uses `EjectionDurationMs` again. Both settings are per origin, stored in the new
+  `origin_servers.max_ejection_duration_ms` and `ejection_backoff_window_ms` columns (added by startup migrations
+  on SQLite and PostgreSQL), and editable in the dashboard. HTTP and TCP origins behave the same.
+- **Telemetry.** Early returns and backoffs are logged and counted in
+  `switchboard_origin_ejection_early_returns_total` and `switchboard_origin_ejection_backoffs_total` (by origin,
+  with origin labels). The ejection log line gives the ejection time applied.
+- **Tests.** `V7Unit_Ejection` and `V7Int_Ejection`.
+
 ## Current Version
 
 v6.0.1
