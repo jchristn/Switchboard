@@ -2924,7 +2924,6 @@
     "menuJsonTip": "Mostra questo endpoint TCP come JSON, così come lo restituisce l'API di gestione.",
     "menuEditTip": "Modifica le impostazioni di questo endpoint TCP.",
     "menuDeleteTip": "Elimina questo endpoint TCP. Le sue connessioni vengono drenate.",
-    "duplicate": "Duplica",
     "identifier": "Identificatore",
     "identifierTip": "ID univoco dell'endpoint TCP. Non può essere modificato dopo la creazione.",
     "colIdentifierTip": "ID univoco dell'endpoint TCP. Fai clic per copiarlo.",

@@ -2924,7 +2924,6 @@
     "menuJsonTip": "Diesen TCP-Endpunkt als JSON anzeigen, so wie die Verwaltungs-API ihn zurückgibt.",
     "menuEditTip": "Die Einstellungen dieses TCP-Endpunkts ändern.",
     "menuDeleteTip": "Diesen TCP-Endpunkt löschen. Seine Verbindungen werden entleert.",
-    "duplicate": "Duplizieren",
     "identifier": "Bezeichner",
     "identifierTip": "Eindeutige ID des TCP-Endpunkts. Sie kann nach dem Erstellen nicht geändert werden.",
     "colIdentifierTip": "Eindeutige ID des TCP-Endpunkts. Zum Kopieren klicken.",

@@ -404,6 +404,7 @@ export class ApiClient {
   }
 
   // ---- Origins ----
+  // filters: { type } ('Http' or 'Tcp'); search matches identifier, name, and hostname.
   enumerateOrigins(query = {}) {
     return this._enumerate('/origins', query);
   }

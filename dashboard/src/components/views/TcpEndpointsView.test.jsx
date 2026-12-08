@@ -61,7 +61,10 @@ function client(records = [record()]) {
       page([{ guid: 'g-redis', identifier: 'redis', listener: 'resp', listenerActive: true, activeConnections: 7, drainingConnections: 2 }])
     ),
     enumerateListeners: vi.fn().mockResolvedValue(page(LISTENERS)),
-    enumerateOrigins: vi.fn(pagedFrom(ORIGINS)),
+    // Serves the type filter like the server does (GET /origins?type=Tcp).
+    enumerateOrigins: vi.fn((query = {}) =>
+      pagedFrom(ORIGINS.filter((o) => !query.filters?.type || o.type === query.filters.type))(query)
+    ),
     createTcpEndpoint: vi.fn().mockResolvedValue(record()),
     updateTcpEndpoint: vi.fn().mockResolvedValue(record()),
     deleteTcpEndpoint: vi.fn().mockResolvedValue(null),
@@ -104,13 +107,30 @@ describe('TcpEndpointsView', () => {
     expect(await screen.findByText('Endpoint 29')).toBeInTheDocument();
   });
 
-  it('offers View, Duplicate, View JSON, Edit, and Delete in the row menu', async () => {
+  it('offers View, View JSON, Edit, Duplicate, and Delete in the row menu', async () => {
     mocks.auth.apiClient = client();
     render(<TcpEndpointsView />);
     const row = (await screen.findByText('Redis cache')).closest('tr');
     fireEvent.click(within(row).getByRole('button', { name: 'Actions for TCP endpoint Redis cache' }));
     const items = screen.getAllByRole('menuitem').map((el) => el.textContent);
-    expect(items).toEqual(['View', 'Duplicate', 'View JSON', 'Edit', 'Delete']);
+    expect(items).toEqual(['View', 'View JSON', 'Edit', 'Duplicate', 'Delete']);
+    fireEvent.click(screen.getByRole('menuitem', { name: /Duplicate/ }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByLabelText(en.tcpEndpoints.identifier)).toHaveValue('redis-copy');
+  });
+
+  it('has a Columns selector in the pager above the table, with Identifier pinned', async () => {
+    mocks.auth.apiClient = client();
+    render(<TcpEndpointsView />);
+    await screen.findByText('Redis cache');
+    const toolbar = document.querySelector('.sb-pagination');
+    expect(toolbar.compareDocumentPosition(screen.getByRole('table')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(within(toolbar).getByRole('button', { name: /Columns/ }));
+    const panel = screen.getByRole('dialog', { name: 'Columns' });
+    expect(within(panel).getByRole('checkbox', { name: en.tcpEndpoints.identifier })).toBeDisabled();
+    fireEvent.click(within(panel).getByRole('checkbox', { name: en.tcpEndpoints.proxyProtocol }));
+    expect(screen.queryByRole('columnheader', { name: en.tcpEndpoints.proxyProtocol })).toBeNull();
+    expect(screen.getByRole('columnheader', { name: en.tcpEndpoints.identifier })).toBeInTheDocument();
   });
 
   it('lists only TCP listeners and only TCP origins in the form', async () => {
@@ -133,6 +153,7 @@ describe('TcpEndpointsView', () => {
     const options = await screen.findAllByRole('option', { name: /Redis/ });
     expect(options.map((o) => o.textContent)).toEqual(['Redis A (redis-a)10.0.0.1:6379', 'Redis C (redis-c)10.0.0.3:6379']);
     expect(screen.queryByText('Web 1 (web-1)')).not.toBeInTheDocument();
+    expect(c.enumerateOrigins.mock.calls.at(-1)[0].filters).toEqual({ type: 'Tcp' });
   });
 
   it('creates an endpoint with the picked listener, origin, and IP filter', async () => {
