@@ -443,7 +443,8 @@ Log:
 ### Surface checklist
 
 Tick each surface when its chart, API support, tests (component test and a visual QA page), tooltips, and 14
-locales are merged. Waves follow the rank: wave A is rank 1 to 20, wave B rank 21 to 47, wave C rank 48 to 65.
+locales are merged. Waves follow the rank: wave A is rank 1 to 20, wave B rank 21 to 47, wave C rank 48 to 65. AN-65 (connection setup time) is pulled into wave A at the maintainer's request (2026-12-07),
+whatever its rank.
 Wave C items are candidates: confirm each with the maintainer before starting.
 
 - [ ] AN-01 Requests by listener (total 18).
