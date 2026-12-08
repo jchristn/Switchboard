@@ -251,6 +251,17 @@ namespace Switchboard.Core.Tcp
             TcpProxyConnection connection = new TcpProxyConnection(Interlocked.Increment(ref _NextId), listenerId, client, _Cts.Token);
             if (CaptureSniFor(listenerId)) connection.Sni = new TlsSniCapture(connection.AcceptedTimestamp);
             _Connections[connection.Id] = connection;
+
+            // Analytics gauges ConnectionsOpen, ConnectionsPeak, ConnectionsOpened, ConnectionsClosed (listener, protocol).
+            TcpEndpoint? acceptEndpoint = FindEndpoint(listenerId);
+            Switchboard.Core.Analytics.AnalyticsOpenCell? openCell = Analytics?.Connections.Cell(
+                listenerId,
+                acceptEndpoint != null && acceptEndpoint.ProxyProtocol == TcpProxyProtocolEnum.V2
+                    ? nameof(AnalyticsProtocolEnum.TcpProxyV2)
+                    : nameof(AnalyticsProtocolEnum.Tcp));
+            openCell?.Open();
+            Switchboard.Core.Analytics.AnalyticsOpenCell? inFlightCell = Analytics?.InFlight.Cell(listenerId, acceptEndpoint?.Identifier);
+            connection.Concurrent = inFlightCell?.Open() ?? 0;
             _ = Task.Run(async () =>
             {
                 try
@@ -264,6 +275,8 @@ namespace Switchboard.Core.Tcp
                 }
                 finally
                 {
+                    openCell?.Close();
+                    inFlightCell?.Close();
                     _Connections.TryRemove(connection.Id, out _);
                     connection.Dispose();
                     release?.Invoke();
@@ -284,7 +297,7 @@ namespace Switchboard.Core.Tcp
             if (recorder != null && recorder.Enabled)
             {
                 long now = Stopwatch.GetTimestamp();
-                RecordAnalytics(recorder, listenerId, FindEndpoint(listenerId), null, TcpCloseReasonEnum.RejectedLimit, now, 0, 0, 0, 0);
+                RecordAnalytics(recorder, listenerId, FindEndpoint(listenerId), null, TcpCloseReasonEnum.RejectedLimit, now, 0, 0, 0, 0, 0);
             }
 
             if (Sessions == null || client == null) return;
@@ -702,7 +715,8 @@ namespace Switchboard.Core.Tcp
                 attempt.TcpConnectMs = null;
                 attempt.RemoteEndPoint = null;
                 TcpTelemetry.RecordConnectFailure(connection.ListenerId, endpoint.Identifier, origin.Identifier, failure);
-                TcpOriginSelector.RecordConnectResult(origin, false, _Logging);
+                if (TcpOriginSelector.RecordConnectResult(origin, false, _Logging))
+                    Analytics?.AddCounter(new Switchboard.Core.Analytics.AnalyticsCounterKey(Switchboard.Core.Analytics.AnalyticsCounterNames.Ejections, null, null, null, origin.StateOwner.Parent?.Identifier ?? origin.StateOwner.Identifier));
                 span?.SetStatus(ActivityStatusCode.Error, failure);
                 span?.SetTag("error.type", failure);
                 span?.Dispose();
@@ -849,7 +863,36 @@ namespace Switchboard.Core.Tcp
                 origin != null ? connection.OriginConnectStartTimestamp : 0,
                 origin != null ? connection.OriginConnectedTimestamp : 0,
                 connection.BytesClientToOrigin,
-                connection.BytesOriginToClient);
+                connection.BytesOriginToClient,
+                connection.Concurrent);
+
+            // A slow TCP connection is judged by its time to origin connected; its duration is not latency.
+            if (origin == null || connection.OriginConnectedTimestamp == 0) return;
+            double ttfbMs = Stopwatch.GetElapsedTime(connection.AcceptedTimestamp, connection.OriginConnectedTimestamp).TotalMilliseconds;
+            if (!recorder.IsSlow(ttfbMs)) return;
+            double totalMs = Stopwatch.GetElapsedTime(connection.AcceptedTimestamp).TotalMilliseconds;
+            SlowRequest slow = new SlowRequest
+            {
+                InstanceId = InstanceId,
+                CreatedUtc = connection.AcceptedUtc,
+                ListenerId = connection.ListenerId,
+                Protocol = endpoint != null && endpoint.ProxyProtocol == TcpProxyProtocolEnum.V2 ? AnalyticsProtocolEnum.TcpProxyV2 : AnalyticsProtocolEnum.Tcp,
+                TcpEndpointIdentifier = endpoint?.Identifier,
+                OriginIdentifier = origin.Parent?.Identifier ?? origin.Identifier,
+                StatusClass = TcpCloseReasons.ToStatusClass(closeReason),
+                CloseReason = closeReason,
+                Outcome = TcpCloseReasons.ToOutcome(closeReason),
+                TtfbMs = ttfbMs,
+                OriginMs = connection.OriginConnectStartTimestamp != 0
+                    ? Stopwatch.GetElapsedTime(connection.OriginConnectStartTimestamp, connection.OriginConnectedTimestamp).TotalMilliseconds
+                    : null,
+                TotalMs = totalMs,
+                BytesIn = connection.BytesClientToOrigin,
+                BytesOut = connection.BytesOriginToClient,
+                ClientIp = connection.ClientEndPoint?.Address.ToString(),
+                ConnectionGUID = connection.ConnectionGUID
+            };
+            recorder.AddSlowRequest(slow, DateTime.UtcNow);
         }
 
         private static void RecordAnalytics(
@@ -862,7 +905,8 @@ namespace Switchboard.Core.Tcp
             long connectStartTicks,
             long connectedTicks,
             long bytesIn,
-            long bytesOut)
+            long bytesOut,
+            long concurrent)
         {
             long end = Stopwatch.GetTimestamp();
             long totalUs = Switchboard.Core.Analytics.AnalyticsRecorder.TicksToMicroseconds(end - acceptedTicks);
@@ -884,7 +928,7 @@ namespace Switchboard.Core.Tcp
                 0,
                 null,
                 closeReason);
-            recorder.Record(key, totalUs, ttfbUs, originUs, -1, bytesIn, bytesOut);
+            recorder.Record(key, totalUs, ttfbUs, originUs, -1, bytesIn, bytesOut, concurrent);
         }
 
         // The TCP origin connect setup: accept to origin connected with the PROXY v2 header sent.

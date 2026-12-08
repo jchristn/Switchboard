@@ -525,7 +525,8 @@ namespace Switchboard.Core.Database.Postgres
                     origin_histogram BYTEA NOT NULL,
                     overhead_histogram BYTEA NOT NULL,
                     request_size_histogram BYTEA NOT NULL,
-                    response_size_histogram BYTEA NOT NULL
+                    response_size_histogram BYTEA NOT NULL,
+                    peak_concurrent BIGINT NOT NULL DEFAULT 0
                 );
 
                 -- Analytics connection setup histograms (v7.0.0, F1.6), by setup kind and the kind's dimensions
@@ -589,6 +590,58 @@ namespace Switchboard.Core.Database.Postgres
                 CREATE INDEX IF NOT EXISTS idx_analytics_setup_bucket ON analytics_setup_rollups(bucket_minutes, bucket_start_utc, instance_id);
                 CREATE INDEX IF NOT EXISTS idx_analytics_counters_bucket ON analytics_counters(bucket_minutes, bucket_start_utc, instance_id);
                 CREATE INDEX IF NOT EXISTS idx_analytics_dimensions_bucket ON analytics_dimension_counts(bucket_minutes, bucket_start_utc, instance_id);
+
+                -- Analytics gauge samples (v7.0.0, F3): readings folded per bucket, gauge, and dimension values
+                CREATE TABLE IF NOT EXISTS analytics_samples (
+                    bucket_minutes INTEGER NOT NULL,
+                    bucket_start_utc TIMESTAMP(6) NOT NULL,
+                    instance_id TEXT NOT NULL,
+                    gauge TEXT NOT NULL,
+                    listener_id TEXT,
+                    protocol TEXT,
+                    endpoint_identifier TEXT,
+                    origin_identifier TEXT,
+                    certificate TEXT,
+                    last_value DOUBLE PRECISION NOT NULL,
+                    min_value DOUBLE PRECISION NOT NULL,
+                    max_value DOUBLE PRECISION NOT NULL,
+                    sum_value DOUBLE PRECISION NOT NULL,
+                    sample_count BIGINT NOT NULL
+                );
+
+                -- Analytics slow requests (v7.0.0, F8)
+                CREATE TABLE IF NOT EXISTS analytics_slow_requests (
+                    id TEXT PRIMARY KEY,
+                    instance_id TEXT NOT NULL,
+                    created_utc TIMESTAMP(6) NOT NULL,
+                    listener_id TEXT NOT NULL,
+                    protocol TEXT NOT NULL,
+                    client_http_version TEXT,
+                    endpoint_identifier TEXT,
+                    tcp_endpoint_identifier TEXT,
+                    origin_identifier TEXT,
+                    origin_protocol TEXT,
+                    http_method TEXT,
+                    path TEXT,
+                    status_code INTEGER,
+                    status_class TEXT NOT NULL,
+                    source TEXT,
+                    grpc_status TEXT,
+                    close_reason TEXT,
+                    outcome TEXT,
+                    ttfb_ms DOUBLE PRECISION,
+                    origin_ms DOUBLE PRECISION,
+                    total_ms DOUBLE PRECISION,
+                    bytes_in BIGINT NOT NULL,
+                    bytes_out BIGINT NOT NULL,
+                    client_ip TEXT,
+                    request_id TEXT,
+                    connection_guid TEXT
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_analytics_samples_bucket ON analytics_samples(bucket_minutes, bucket_start_utc, gauge);
+                CREATE INDEX IF NOT EXISTS idx_analytics_slow_requests_created ON analytics_slow_requests(created_utc);
+                CREATE INDEX IF NOT EXISTS idx_analytics_slow_requests_total ON analytics_slow_requests(total_ms);
             ";
 
             string[] statements = sql.Split(new[] { ";\r\n", ";\n" }, StringSplitOptions.RemoveEmptyEntries);
@@ -603,6 +656,9 @@ namespace Switchboard.Core.Database.Postgres
                     await cmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
                 }
             }
+
+            // Analytics rollups made before peak concurrency was stored (v7.0.0 development databases).
+            await AddColumnIfNotExistsAsync("analytics_rollups", "peak_concurrent", "BIGINT NOT NULL DEFAULT 0", token).ConfigureAwait(false);
         }
 
         /// <inheritdoc />
@@ -1015,6 +1071,7 @@ namespace Switchboard.Core.Database.Postgres
         /// <inheritdoc />
         protected override T MapEnumerationRecord<T>(DbDataReader reader)
         {
+            if (typeof(T) == typeof(SlowRequest)) return (AnalyticsTableAccess.ReadSlowRequest(reader) as T)!;
             return MapReaderToObject<T>((NpgsqlDataReader)reader);
         }
 

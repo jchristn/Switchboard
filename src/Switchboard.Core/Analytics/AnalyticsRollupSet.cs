@@ -139,6 +139,60 @@ namespace Switchboard.Core.Analytics
         }
 
         /// <summary>
+        /// Keep at most <see cref="AnalyticsDimensionKinds.Cap"/> values per dimension kind, listener, endpoint, TCP
+        /// endpoint, and origin: the highest counts stay (ties by value, ordinal), the rest are added to
+        /// <c>(other)</c>, so the counts still add up. A stored bucket is capped before it is written.
+        /// </summary>
+        /// <returns>Number of values folded into <c>(other)</c>.</returns>
+        public int CapDimensions()
+        {
+            Dictionary<AnalyticsCounterKey, List<KeyValuePair<AnalyticsCounterKey, long>>> groups = new Dictionary<AnalyticsCounterKey, List<KeyValuePair<AnalyticsCounterKey, long>>>();
+            foreach (KeyValuePair<AnalyticsCounterKey, long> kvp in Dimensions)
+            {
+                AnalyticsCounterKey k = kvp.Key;
+                AnalyticsCounterKey group = new AnalyticsCounterKey(k.Name, k.Listener, k.Endpoint, k.TcpEndpoint, k.Origin, null);
+                if (!groups.TryGetValue(group, out List<KeyValuePair<AnalyticsCounterKey, long>>? list))
+                {
+                    list = new List<KeyValuePair<AnalyticsCounterKey, long>>();
+                    groups[group] = list;
+                }
+                list.Add(kvp);
+            }
+
+            int folded = 0;
+            foreach (KeyValuePair<AnalyticsCounterKey, List<KeyValuePair<AnalyticsCounterKey, long>>> group in groups)
+            {
+                int cap = AnalyticsDimensionKinds.Cap(group.Key.Name);
+                List<KeyValuePair<AnalyticsCounterKey, long>> values = group.Value;
+                int named = 0;
+                foreach (KeyValuePair<AnalyticsCounterKey, long> v in values)
+                {
+                    if (!String.Equals(v.Key.Value, AnalyticsSeriesKey.Other, StringComparison.Ordinal)) named++;
+                }
+                if (named <= cap) continue;
+
+                values.Sort((a, b) => a.Value != b.Value ? b.Value.CompareTo(a.Value) : String.CompareOrdinal(a.Key.Value, b.Key.Value));
+                long moved = 0;
+                int kept = 0;
+                foreach (KeyValuePair<AnalyticsCounterKey, long> v in values)
+                {
+                    if (String.Equals(v.Key.Value, AnalyticsSeriesKey.Other, StringComparison.Ordinal)) continue;
+                    if (kept < cap)
+                    {
+                        kept++;
+                        continue;
+                    }
+                    Dimensions.Remove(v.Key);
+                    moved += v.Value;
+                    folded++;
+                }
+                AnalyticsCounterKey g = group.Key;
+                AddDimension(new AnalyticsCounterKey(g.Name, g.Listener, g.Endpoint, g.TcpEndpoint, g.Origin, AnalyticsSeriesKey.Other), moved);
+            }
+            return folded;
+        }
+
+        /// <summary>
         /// A deep copy.
         /// </summary>
         /// <returns>Copy.</returns>

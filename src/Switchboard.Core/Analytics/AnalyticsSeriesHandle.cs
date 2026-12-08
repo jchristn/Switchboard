@@ -30,6 +30,7 @@ namespace Switchboard.Core.Analytics
 
         private readonly AnalyticsStripe?[] _Stripes;
         private readonly int _Mask;
+        private long _Peak = 0;
 
         #endregion
 
@@ -103,6 +104,24 @@ namespace Switchboard.Core.Analytics
             Live?.Add();
         }
 
+        /// <summary>
+        /// Record one request or connection with the number in flight in its scope (listener and endpoint, or listener
+        /// and TCP endpoint) when it started, itself included; the series keeps the highest per bucket
+        /// (<see cref="AnalyticsSeriesRollup.PeakConcurrent"/>).
+        /// </summary>
+        /// <param name="totalUs">Total time, microseconds.</param>
+        /// <param name="ttfbUs">Time to first byte, microseconds.</param>
+        /// <param name="originUs">Origin time, microseconds; below 0 when no origin answered.</param>
+        /// <param name="overheadUs">Overhead, microseconds; below 0 when not measured.</param>
+        /// <param name="bytesIn">Request body bytes.</param>
+        /// <param name="bytesOut">Response body bytes.</param>
+        /// <param name="concurrent">In flight at start; 0 when not counted.</param>
+        public void Record(long totalUs, long ttfbUs, long originUs, long overheadUs, long bytesIn, long bytesOut, long concurrent)
+        {
+            if (concurrent > 0) AnalyticsBucketHistogram.UpdateMax(ref _Peak, concurrent);
+            Record(totalUs, ttfbUs, originUs, overheadUs, bytesIn, bytesOut);
+        }
+
         #endregion
 
         #region Internal-Methods
@@ -157,6 +176,7 @@ namespace Switchboard.Core.Analytics
             }
 
             if (rollup != null && rollup.Count == 0 && rollup.Total.Count == 0) return null;
+            if (rollup != null) rollup.PeakConcurrent = reset ? Interlocked.Exchange(ref _Peak, 0) : Interlocked.Read(ref _Peak);
             return rollup;
         }
 

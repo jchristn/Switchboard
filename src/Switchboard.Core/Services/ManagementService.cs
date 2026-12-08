@@ -43,6 +43,11 @@ namespace Switchboard.Core.Services
         }
 
         /// <summary>
+        /// Analytics recorder for the named counters this service counts (ANALYTICS.md, Counters); null counts nothing.
+        /// </summary>
+        public Switchboard.Core.Analytics.AnalyticsRecorder? AnalyticsRecorder { get; set; } = null;
+
+        /// <summary>
         /// Action invoked to trigger a process restart. Overridable so tests can substitute a no-op
         /// in place of the real <see cref="Environment.Exit(int)"/> call.
         /// Never null.
@@ -409,6 +414,7 @@ namespace Switchboard.Core.Services
             InitializeDrainRoutes(webserver, basePath);
             InitializeTcpEndpointRoutes(webserver, basePath);
             InitializeTcpSessionRoutes(webserver, basePath);
+            InitializeSlowRequestRoutes(webserver, basePath);
             InitializeAcmeRoutes(webserver, basePath);
             InitializeListenerRoutes(webserver, basePath);
             InitializeManagementHistoryRoutes(webserver, basePath);

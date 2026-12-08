@@ -241,6 +241,7 @@ namespace Switchboard.Core.Analytics
             if (q.Metric == AnalyticsMetricEnum.Concurrency)
             {
                 p.AverageConcurrent = 0;
+                p.PeakConcurrent = 0;
             }
             if (q.Metric == AnalyticsMetricEnum.Counter)
             {
@@ -259,7 +260,11 @@ namespace Switchboard.Core.Analytics
             p.BytesInPerSecond = Round(a.BytesIn / seconds);
             p.BytesOutPerSecond = Round(a.BytesOut / seconds);
             if (q.Metric == AnalyticsMetricEnum.Latency) p.Latency = a.Summary;
-            if (q.Metric == AnalyticsMetricEnum.Concurrency) p.AverageConcurrent = Round(a.TotalUs / 1000000.0 / seconds);
+            if (q.Metric == AnalyticsMetricEnum.Concurrency)
+            {
+                p.AverageConcurrent = Round(a.TotalUs / 1000000.0 / seconds);
+                p.PeakConcurrent = a.PeakConcurrent;
+            }
             if (q.Metric == AnalyticsMetricEnum.Counter)
             {
                 p.CounterValue = a.CounterValue;
@@ -303,7 +308,11 @@ namespace Switchboard.Core.Analytics
                 t.PeakBucketStartUtc = peakStart;
             }
             if (latency) t.Latency = Summary(all.Latency, q.Percentiles);
-            if (q.Metric == AnalyticsMetricEnum.Concurrency) t.AverageConcurrent = windowSeconds > 0 ? Round(all.TotalUs / 1000000.0 / windowSeconds) : 0;
+            if (q.Metric == AnalyticsMetricEnum.Concurrency)
+            {
+                t.AverageConcurrent = windowSeconds > 0 ? Round(all.TotalUs / 1000000.0 / windowSeconds) : 0;
+                t.PeakConcurrent = all.PeakConcurrent;
+            }
             if (q.Metric == AnalyticsMetricEnum.Counter) t.CounterValue = all.CounterValue;
             return t;
         }

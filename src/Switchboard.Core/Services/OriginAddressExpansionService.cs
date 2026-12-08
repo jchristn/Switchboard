@@ -48,6 +48,11 @@ namespace Switchboard.Core.Services
         public Action<string>? InstanceRemoved { get; set; } = null;
 
         /// <summary>
+        /// Analytics recorder for the named counters this service counts (ANALYTICS.md, Counters); null counts nothing.
+        /// </summary>
+        public Switchboard.Core.Analytics.AnalyticsRecorder? Analytics { get; set; } = null;
+
+        /// <summary>
         /// Milliseconds between passes of the background loop. Each pass resolves the origins whose refresh is due,
         /// copies settings to instances, removes idle drained instances, and updates each expanded origin's health
         /// summary. Default is 1000. Minimum is 100. Maximum is 60,000. Values are clamped.
@@ -285,6 +290,7 @@ namespace Switchboard.Core.Services
                 {
                     double failedSeconds = Stopwatch.GetElapsedTime(started).TotalSeconds;
                     SwitchboardTelemetry.RecordDnsResolution(origin.Identifier, "failure", failedSeconds);
+                    Analytics?.AddCounter(new Switchboard.Core.Analytics.AnalyticsCounterKey(Switchboard.Core.Analytics.AnalyticsCounterNames.DnsResolutionFailures, null, null, null, origin.Identifier));
                     activity?.SetStatus(ActivityStatusCode.Error, e.GetType().Name);
                     if (!state.LastFailed)
                         _Logging.Warn(_Header + "cannot resolve " + hostname + " for origin " + origin.Identifier + ": " + e.Message + "; keeping " + origin.Instances.Count + " instance(s)");
@@ -299,6 +305,7 @@ namespace Switchboard.Core.Services
                     // An empty answer is treated like a failure: cutting every instance on one bad answer would take the
                     // whole service out of rotation.
                     SwitchboardTelemetry.RecordDnsResolution(origin.Identifier, "empty", seconds);
+                    Analytics?.AddCounter(new Switchboard.Core.Analytics.AnalyticsCounterKey(Switchboard.Core.Analytics.AnalyticsCounterNames.DnsResolutionFailures, null, null, null, origin.Identifier));
                     activity?.SetStatus(ActivityStatusCode.Error, "no addresses");
                     if (!state.LastFailed)
                         _Logging.Warn(_Header + hostname + " returned no addresses for origin " + origin.Identifier + "; keeping " + origin.Instances.Count + " instance(s)");
@@ -446,6 +453,8 @@ namespace Switchboard.Core.Services
         private void LogInstance(OriginServer origin, OriginServer instance, string change, string reason)
         {
             SwitchboardTelemetry.RecordOriginInstanceChange(origin.Identifier, change);
+            if (change == "added") Analytics?.AddCounter(new Switchboard.Core.Analytics.AnalyticsCounterKey(Switchboard.Core.Analytics.AnalyticsCounterNames.DnsAddressesAdded, null, null, null, origin.Identifier));
+            else if (change == "removed") Analytics?.AddCounter(new Switchboard.Core.Analytics.AnalyticsCounterKey(Switchboard.Core.Analytics.AnalyticsCounterNames.DnsAddressesRemoved, null, null, null, origin.Identifier));
             if (change == "draining")
                 _Logging.Info(_Header + "instance " + instance.Identifier + " is draining (" + reason + "); " + instance.InFlightRequests + " request(s) in flight");
             else

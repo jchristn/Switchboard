@@ -99,6 +99,9 @@ namespace Switchboard.Core.Database
             new[] { "client_address", "sni_hostname" }, typeof(TcpSessionEnumerationQuery),
             r => ((TcpSessionRecord)r).Id.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
+        private static readonly EnumerationTable _SlowRequests = new EnumerationTable("analytics_slow_requests", "id", false, "created_utc", "COALESCE(total_ms, 0)",
+            new[] { "path", "endpoint_identifier" }, typeof(SlowRequestEnumerationQuery), r => ((SlowRequest)r).Id.ToString("D"));
+
         #endregion
 
         #region Constructors-and-Factories
@@ -148,6 +151,7 @@ namespace Switchboard.Core.Database
             if (type == typeof(TcpEndpointConfig)) return _TcpEndpoints;
             if (type == typeof(ManagementHistoryRecord)) return _ManagementHistory;
             if (type == typeof(TcpSessionRecord)) return _TcpSessions;
+            if (type == typeof(SlowRequest)) return _SlowRequests;
             throw new NotSupportedException("Type " + type.Name + " cannot be enumerated.");
         }
 

@@ -567,6 +567,33 @@ them.
 - New `Analytics` settings block (see [ANALYTICS.md](ANALYTICS.md#analytics)).
 - **Tests.** `V7Unit_Analytics`, `V7Int_AnalyticsStorage` (both providers), and `V7Int_AnalyticsRecordPoints`.
 
+#### Analytics gauges, slow requests, counters, and dimensions
+
+- A gauge sampler reads every gauge in [ANALYTICS.md](ANALYTICS.md#gauges) each `Analytics.SampleIntervalSeconds`
+  and folds the readings into the open bucket of every tier (last, minimum, maximum, sum, count), stored in the new
+  `analytics_samples` table. `Instance` gauges are sampled by every instance; `Shared` gauges (origin state,
+  certificates) by the live instance with the lowest `InstanceId`, so they are never counted twice. A bucket with
+  no reading is a gap (`SampleCount: 0`). HTTP `ConnectionsOpen` is read from the web server's statistics, and
+  `ConnectionsPeak` and `ConnectionsClosed` are TCP only (no close event for HTTP); `AffinitySessions` has no
+  source yet. `GET /analytics/gauges` reads the samples.
+- Slow requests: HTTP requests whose total time reaches `Analytics.SlowRequestThresholdMs` and TCP connections
+  whose time to origin connected reaches it, at most `SlowRequestMaxPerMinute` per instance per minute, written
+  with each flush to the new `analytics_slow_requests` table and kept `SlowRequestRetentionDays`. New routes
+  `GET /analytics/slow-requests` and `POST /analytics/slow-requests/enumerate` (any credential).
+- The named counters in [ANALYTICS.md](ANALYTICS.md#counters) are counted at their sources: CORS preflights, rate
+  limiting, decompression, retries and the retry budget, failovers, authentication failures, timeouts,
+  compression, cache results, ejections, HTTP/3 downgrades, health checks, management sign-ins, DNS expansion,
+  ACME renewals, and history outcomes.
+- Status code, host, user agent, client address, and credential counts per listener and endpoint (top values,
+  the rest in `(other)`); the client kinds only while `Analytics.CaptureClients` is on. The gRPC status is stored
+  by name (`OK`, `UNAVAILABLE`, ...), errors Switchboard sends itself included.
+- `PeakConcurrent` per series and bucket: the most requests (or TCP connections) in flight at once in the
+  listener and endpoint, reported by `metric=concurrency`. New column `analytics_rollups.peak_concurrent`, added
+  at startup to existing databases. The live route's `PeakConnectionsLastHour` and `PeakLastHour` come from the
+  same connection tracking.
+- `DELETE /analytics?confirm=true` also clears gauge samples and slow requests, and the sampler's open buckets.
+- **Tests.** `V7Unit_AnalyticsGauges` and `V7Int_AnalyticsGauges` (both providers).
+
 #### Analytics API
 
 The management routes over the rollups ([ANALYTICS.md](ANALYTICS.md#rest-api)); responses are PascalCase.
@@ -586,7 +613,7 @@ The management routes over the rollups ([ANALYTICS.md](ANALYTICS.md#rest-api)); 
   streams, draining origins, readiness, and the other instances from their stored data.
 - `DELETE /analytics?confirm=true` clears every instance's analytics and this instance's unwritten records
   (`400` without `confirm=true`, `403` for a read-only credential). Reads accept read-only credentials.
-- The gauges route has its full shape; until the gauge sampler runs it answers gaps with `Partial: true`.
+- The gauges route answers from the gauge samples (see below); a bucket with no sample is a gap.
 - `PUT /settings` applies the `Analytics` block: `InstanceId` and `RecorderStripes` after a restart, the rest at
   once.
 - OpenAPI describes every route and schema (with `maxItems`); Postman has an Analytics folder.
