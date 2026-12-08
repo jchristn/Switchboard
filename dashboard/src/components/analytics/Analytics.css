@@ -234,13 +234,13 @@
 
 .sb-an-frame__header {
   display: flex;
-  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--spacing-3);
 }
 
 .sb-an-frame__titles {
+  flex: 1 1 auto;
   min-width: 0;
 }
 
@@ -256,11 +256,44 @@
   color: var(--color-text-muted);
 }
 
+/* The icon actions (data table, share) sit at the top right of every chart and never wrap under the title. */
 .sb-an-frame__actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--spacing-2);
+}
+
+/* The chart's own controls (measure, split, and mode switches), on one row under the title. */
+.sb-an-frame__controls {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--spacing-2);
+  gap: var(--spacing-2) var(--spacing-3);
+}
+
+/* Links out of the chart, below it; pushed to the bottom when a card is stretched to its neighbour's height. */
+.sb-an-frame__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-2) var(--spacing-4);
+  margin-top: auto;
+  padding-top: var(--spacing-2);
+  border-top: 1px solid var(--color-border);
+}
+
+.sb-an-frame__footer .sb-an-link {
+  font-size: var(--font-size-xs);
+}
+
+/* An empty or not-applicable chart: a compact one-line state instead of a chart-sized blank. */
+.sb-an-frame--empty .sb-an-frame__body .sb-empty {
+  padding: var(--spacing-3) var(--spacing-2);
+}
+
+.sb-an-frame--empty .sb-an-frame__body .sb-empty__message {
+  font-size: var(--font-size-sm);
 }
 
 .sb-an-frame__body {
