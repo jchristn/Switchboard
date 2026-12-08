@@ -281,6 +281,33 @@ namespace Switchboard.Core.Analytics
         }
 
         /// <summary>
+        /// Clear analytics (<c>DELETE /analytics?confirm=true</c>): delete every instance's rows, and discard what this
+        /// instance recorded and has not written yet, its open buckets, and minutes kept from a failed flush. Runs under
+        /// the flush lock, so no flush writes this instance's old records back afterwards.
+        /// </summary>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Rows deleted.</returns>
+        public async Task<int> ResetAsync(CancellationToken token = default)
+        {
+            await _FlushLock.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                int deleted = await _Driver.DeleteAllAnalyticsAsync(token).ConfigureAwait(false);
+                _Open.Clear();
+                Recorder.Drain();
+                lock (_PendingLock)
+                {
+                    _Pending.Clear();
+                }
+                return deleted;
+            }
+            finally
+            {
+                _FlushLock.Release();
+            }
+        }
+
+        /// <summary>
         /// Stop the loop and flush once more, so the open minute is written. Idempotent.
         /// </summary>
         /// <returns>Task.</returns>

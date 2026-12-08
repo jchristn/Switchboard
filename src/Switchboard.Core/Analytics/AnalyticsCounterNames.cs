@@ -4,6 +4,7 @@ namespace Switchboard.Core.Analytics
 {
     using System;
     using System.Collections.Generic;
+    using Switchboard.Core.Models.Analytics;
 
     /// <summary>
     /// The named counters of the catalog (ANALYTICS.md, Counters), with the dimensions each is kept by. Names match
@@ -368,6 +369,71 @@ namespace Switchboard.Core.Analytics
             AcmeRenewalFailures
         };
 
+        /// <summary>
+        /// Every counter definition, in catalog order: the name and the dimensions it is kept by (instance always).
+        /// </summary>
+        public static IReadOnlyList<AnalyticsCounterDefinition> Definitions { get; } = new List<AnalyticsCounterDefinition>
+        {
+            Define(Retries, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint, AnalyticsDimensionEnum.Origin),
+            Define(Failovers, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint, AnalyticsDimensionEnum.Origin),
+            Define(RetryAfterHonored, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint, AnalyticsDimensionEnum.Origin),
+            Define(RetryBudgetExhausted, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint),
+            Define(RateLimited, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint),
+            Define(RateLimitStoreFallbacks, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint),
+            Define(CacheHits, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint),
+            Define(CacheMisses, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint),
+            Define(CacheStaleHits, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint),
+            Define(CacheRevalidations, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint),
+            Define(CacheStores, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint),
+            Define(CacheNotStored, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint),
+            Define(CacheBytesServed, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint),
+            Define(CorsPreflights, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint),
+            Define(TimeoutsConnect, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint, AnalyticsDimensionEnum.Origin),
+            Define(TimeoutsFirstByte, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint, AnalyticsDimensionEnum.Origin),
+            Define(TimeoutsIdle, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint, AnalyticsDimensionEnum.Origin),
+            Define(TimeoutsTotal, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint, AnalyticsDimensionEnum.Origin),
+            Define(AuthFailuresApiKey, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint),
+            Define(AuthFailuresJwt, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint),
+            Define(AuthFailuresCallback, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint),
+            Define(ManagementLogins),
+            Define(ManagementLoginFailures),
+            Define(Ejections, AnalyticsDimensionEnum.Origin),
+            Define(EarlyReturns, AnalyticsDimensionEnum.Origin),
+            Define(BackoffDoublings, AnalyticsDimensionEnum.Origin),
+            Define(HealthChecks, AnalyticsDimensionEnum.Origin),
+            Define(HealthCheckFailures, AnalyticsDimensionEnum.Origin),
+            Define(AffinityHits, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint, AnalyticsDimensionEnum.Origin),
+            Define(AffinityMisses, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint, AnalyticsDimensionEnum.Origin),
+            Define(AffinityCookiePins, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint, AnalyticsDimensionEnum.Origin),
+            Define(AffinityPinsMovedByDrain, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint, AnalyticsDimensionEnum.Origin),
+            Define(OriginConnectionsNew, AnalyticsDimensionEnum.Origin),
+            Define(OriginConnectionsReused, AnalyticsDimensionEnum.Origin),
+            Define(Http3Downgrades, AnalyticsDimensionEnum.Origin),
+            Define(ProtocolFallbacks, AnalyticsDimensionEnum.Origin),
+            Define(SharedStoreOperations),
+            Define(SharedStoreFailures),
+            Define(ResponsesCompressed, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint),
+            Define(CompressionBytesSaved, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint),
+            Define(RequestsDecompressed, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint),
+            Define(HistoryWritten, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint, AnalyticsDimensionEnum.TcpEndpoint),
+            Define(HistorySampledOut, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint, AnalyticsDimensionEnum.TcpEndpoint),
+            Define(HistoryDisabled, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint, AnalyticsDimensionEnum.TcpEndpoint),
+            Define(HistoryDropped, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint, AnalyticsDimensionEnum.TcpEndpoint),
+            Define(ProxyV2HeaderBytes, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.TcpEndpoint, AnalyticsDimensionEnum.Origin),
+            Define(TcpFailovers, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.TcpEndpoint, AnalyticsDimensionEnum.Origin),
+            Define(TlsHandshakes, AnalyticsDimensionEnum.Listener),
+            Define(TlsHandshakeFailures, AnalyticsDimensionEnum.Listener),
+            Define(MutualTlsFailures, AnalyticsDimensionEnum.Listener),
+            Define(DnsAddressesAdded, AnalyticsDimensionEnum.Origin),
+            Define(DnsAddressesRemoved, AnalyticsDimensionEnum.Origin),
+            Define(DnsResolutionFailures, AnalyticsDimensionEnum.Origin),
+            Define(LargeRequestBodies, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint),
+            Define(LargeResponseBodies, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint),
+            Define(SseEventsRelayed, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint),
+            Define(AcmeRenewals),
+            Define(AcmeRenewalFailures)
+        };
+
         #endregion
 
         #region Public-Methods
@@ -385,6 +451,31 @@ namespace Switchboard.Core.Analytics
                 if (String.Equals(candidate, name, StringComparison.OrdinalIgnoreCase)) return candidate;
             }
             return null;
+        }
+
+        /// <summary>
+        /// The definition of a counter, matched case-insensitively.
+        /// </summary>
+        /// <param name="name">Name to look up.</param>
+        /// <returns>Definition, or null when unknown.</returns>
+        public static AnalyticsCounterDefinition? FindDefinition(string? name)
+        {
+            string? found = Find(name);
+            if (found == null) return null;
+            foreach (AnalyticsCounterDefinition definition in Definitions)
+            {
+                if (String.Equals(definition.Name, found, StringComparison.Ordinal)) return definition;
+            }
+            return null;
+        }
+
+        #endregion
+
+        #region Private-Methods
+
+        private static AnalyticsCounterDefinition Define(string name, params AnalyticsDimensionEnum[] dimensions)
+        {
+            return new AnalyticsCounterDefinition { Name = name, Dimensions = new List<AnalyticsDimensionEnum>(dimensions) };
         }
 
         #endregion

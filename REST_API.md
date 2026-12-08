@@ -1440,6 +1440,12 @@ Common parameters: `range` (`hour`, `day`, `week`, `month`) or `fromUtc` and `to
 and `groupBy` with `top` (1 to 50, the rest as `(other)`). Latency percentiles are reported as `P50`, `P95`, `P99`,
 `P999`, `Avg`, and `Max`, in milliseconds.
 
+Parameter values may be percent-encoded (a browser's `URLSearchParams` sends `protocol=Http11%2CHttp2`). An invalid
+parameter is `400` naming it (`Invalid 'range': 'year' is not one of hour, day, week, month.`). Reads accept
+read-only credentials; `DELETE /analytics` with a read-only credential is `403`. A management service hosted
+without the daemon (no analytics) answers `404` on these routes. Until the gauge sampler runs, `/analytics/gauges`
+answers every requested gauge as gaps (`SampleCount: 0`) with `Partial: true`.
+
 ```bash
 curl -H "Authorization: Bearer sbadmin" \
   'http://localhost:9000/_sb/v1.0/analytics/series?metric=latency&latency=ttfb&range=day&groupBy=listener'
@@ -1569,7 +1575,7 @@ Returns the full server configuration with secrets (`Database.Password`, `Manage
 `Management.SecretEncryptionKey`, `Telemetry.Otlp.Headers`, `AffinityCookieSecret`, and the certificate password
 `Ssl.PfxCertificatePassword` of `Management`, `Webserver`, and every `Listeners.Http` entry) masked as `"********"`. The top-level configuration objects
 are **PascalCase** (`Logging`, `Listeners`, `Shutdown`, `OpenApi`, `Database`, `Management`, `RequestHistory`,
-`TcpSessionHistory`, `Telemetry`, `Forwarding`, `Cors`, `ErrorResponses`, `AffinityCookieSecret`, `ResponseCache`, `Acme`,
+`TcpSessionHistory`, `Analytics`, `Telemetry`, `Forwarding`, `Cors`, `ErrorResponses`, `AffinityCookieSecret`, `ResponseCache`, `Acme`,
 `SharedState`, and the deprecated `Webserver`, null unless the settings file has one), plus two **camelCase**
 metadata arrays.
 
@@ -1642,6 +1648,11 @@ rows are removed on the `RequestHistory.CleanupIntervalSeconds` schedule:
 |-------|------|---------|-------------|
 | `TcpSessionHistory.Enable` | boolean | true | Store a [TCP session](#tcp-sessions) for each closed connection the TCP history policy keeps. False stores none; the live table (`/tcp-sessions/active`) still works |
 | `TcpSessionHistory.RetentionDays` | integer | 7 | Days to keep TCP sessions (0-3650, clamped); 0 keeps them until `POST /tcp-sessions/cleanup` |
+
+The `Analytics` block (v7; replaced by `PUT /settings` only when the body includes it, and copied onto the live
+settings, so the recorder applies `Enable`, `ExcludePaths`, `MaxSeries`, and `CaptureClients` at once).
+`Analytics.InstanceId` and `Analytics.RecorderStripes` are listed in `restartRequiredSettings`, every other field
+in `runtimeEditableSettings`. Fields, defaults, and ranges: [ANALYTICS.md](ANALYTICS.md#settings).
 
 The `Shutdown` block (applies immediately; replaced by `PUT /settings` only when the body includes it):
 

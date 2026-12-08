@@ -2404,6 +2404,545 @@
             ]
         },
         {
+            "name": "Analytics",
+            "description": "Traffic analytics (ANALYTICS.md): series, breakdowns, histograms, gauges, the catalog, the live view, and the reset.",
+            "item": [
+                {
+                    "name": "Analytics series",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/analytics/series?range=day&metric=requests&groupBy=none",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "analytics",
+                                "series"
+                            ],
+                            "query": [
+                                {
+                                    "key": "range",
+                                    "value": "day"
+                                },
+                                {
+                                    "key": "metric",
+                                    "value": "requests"
+                                },
+                                {
+                                    "key": "groupBy",
+                                    "value": "none"
+                                },
+                                {
+                                    "key": "top",
+                                    "value": "8",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "latency",
+                                    "value": "total",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "percentiles",
+                                    "value": "p50,p95,p99,p999,avg",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "counter",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "fromUtc",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "toUtc",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "bucketMinutes",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "instance",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "listener",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "protocol",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "clientHttpVersion",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "endpoint",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "tcpEndpoint",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "origin",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "originProtocol",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "statusClass",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "source",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "closeReason",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "outcome",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "excludeStatus",
+                                    "value": "",
+                                    "disabled": true
+                                }
+                            ]
+                        },
+                        "description": "A time series over the window, every bucket present (the open one marked Open), optionally grouped; groups past top (1 to 50, default 8) merge into (other). metric: requests, errors, bytesIn, bytesOut, latency (latency kind and percentiles), concurrency, counter (counter name). Common parameters: range (hour, day, week, month; default day) or fromUtc and toUtc, bucketMinutes (1, 15, 60, 360; at most 1000 points), and the comma-separated filters instance, listener, protocol, clientHttpVersion, endpoint, tcpEndpoint, origin, originProtocol, statusClass, source, closeReason, outcome, excludeStatus. Responses are PascalCase and carry FromUtc, ToUtc, BucketSeconds, BucketMinutes, Resolution, Partial, and Instances. Any credential may read. Full contract: ANALYTICS.md, REST API."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Analytics breakdown",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/analytics/breakdown?range=day&groupBy=endpoint",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "analytics",
+                                "breakdown"
+                            ],
+                            "query": [
+                                {
+                                    "key": "range",
+                                    "value": "day"
+                                },
+                                {
+                                    "key": "groupBy",
+                                    "value": "endpoint"
+                                },
+                                {
+                                    "key": "orderBy",
+                                    "value": "count",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "latency",
+                                    "value": "total",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "top",
+                                    "value": "20",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "fromUtc",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "toUtc",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "bucketMinutes",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "instance",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "listener",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "protocol",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "clientHttpVersion",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "endpoint",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "tcpEndpoint",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "origin",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "originProtocol",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "statusClass",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "source",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "closeReason",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "outcome",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "excludeStatus",
+                                    "value": "",
+                                    "disabled": true
+                                }
+                            ]
+                        },
+                        "description": "Totals and latency summaries per group, ordered (descending; value ascending), with one (other) row past top (1 to 50, default 20). groupBy grpcStatus, host, clientIp, userAgent, credential read the per-listener counts. Common parameters: range (hour, day, week, month; default day) or fromUtc and toUtc, bucketMinutes (1, 15, 60, 360; at most 1000 points), and the comma-separated filters instance, listener, protocol, clientHttpVersion, endpoint, tcpEndpoint, origin, originProtocol, statusClass, source, closeReason, outcome, excludeStatus. Responses are PascalCase and carry FromUtc, ToUtc, BucketSeconds, BucketMinutes, Resolution, Partial, and Instances. Any credential may read. Full contract: ANALYTICS.md, REST API."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Analytics histogram",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/analytics/histogram?range=day&measure=total",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "analytics",
+                                "histogram"
+                            ],
+                            "query": [
+                                {
+                                    "key": "range",
+                                    "value": "day"
+                                },
+                                {
+                                    "key": "measure",
+                                    "value": "total"
+                                },
+                                {
+                                    "key": "fromUtc",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "toUtc",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "bucketMinutes",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "instance",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "listener",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "protocol",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "clientHttpVersion",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "endpoint",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "tcpEndpoint",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "origin",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "originProtocol",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "statusClass",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "source",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "closeReason",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "outcome",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "excludeStatus",
+                                    "value": "",
+                                    "disabled": true
+                                }
+                            ]
+                        },
+                        "description": "The merged latency (ms) or size (bytes) distribution in at most 120 bins. measure: a latency kind, requestBytes, or responseBytes. groupBy and top are 400. Common parameters: range (hour, day, week, month; default day) or fromUtc and toUtc, bucketMinutes (1, 15, 60, 360; at most 1000 points), and the comma-separated filters instance, listener, protocol, clientHttpVersion, endpoint, tcpEndpoint, origin, originProtocol, statusClass, source, closeReason, outcome, excludeStatus. Responses are PascalCase and carry FromUtc, ToUtc, BucketSeconds, BucketMinutes, Resolution, Partial, and Instances. Any credential may read. Full contract: ANALYTICS.md, REST API."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Analytics gauges",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/analytics/gauges?range=hour&metric=ConnectionsOpen",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "analytics",
+                                "gauges"
+                            ],
+                            "query": [
+                                {
+                                    "key": "range",
+                                    "value": "hour"
+                                },
+                                {
+                                    "key": "metric",
+                                    "value": "ConnectionsOpen"
+                                },
+                                {
+                                    "key": "groupBy",
+                                    "value": "none",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "top",
+                                    "value": "10",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "fromUtc",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "toUtc",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "bucketMinutes",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "instance",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "listener",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "protocol",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "endpoint",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "origin",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "certificate",
+                                    "value": "",
+                                    "disabled": true
+                                }
+                            ]
+                        },
+                        "description": "Sampled gauges over time (metric: 1 to 10 gauge names). A point with SampleCount 0 is a gap. Filters other than instance, listener, protocol, endpoint, origin, certificate are 400. Until the gauge sampler is running every point is a gap and Partial is true."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Analytics catalog",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/analytics/catalog?range=day",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "analytics",
+                                "catalog"
+                            ],
+                            "query": [
+                                {
+                                    "key": "range",
+                                    "value": "day"
+                                },
+                                {
+                                    "key": "fromUtc",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "toUtc",
+                                    "value": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "bucketMinutes",
+                                    "value": "",
+                                    "disabled": true
+                                }
+                            ]
+                        },
+                        "description": "Values seen in the window (listeners, endpoints, TCP endpoints, origins, at most 100 each with full counts), instances, the four tiers, StoredBytes, gauge and counter definitions, and the Analytics settings."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Analytics live",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/analytics/live",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "analytics",
+                                "live"
+                            ]
+                        },
+                        "description": "This instance read from memory now: requests per second over the last 10 seconds, requests in flight, open connections per listener and protocol, WebSocket tunnels and SSE streams, draining origins, readiness, and the other instances from their stored data. No parameters."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Clear analytics",
+                    "request": {
+                        "method": "DELETE",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/analytics?confirm=true",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "analytics"
+                            ],
+                            "query": [
+                                {
+                                    "key": "confirm",
+                                    "value": "true"
+                                }
+                            ]
+                        },
+                        "description": "Deletes every instance's rollups, counters, and dimension counts and discards this instance's unflushed records. 400 without confirm=true; 403 for a read-only credential. Responds { DeletedRows }."
+                    },
+                    "response": []
+                }
+            ]
+        },
+        {
             "name": "TCP Endpoints",
             "description": "TCP endpoints (v7): one per Listeners.Tcp listener, relaying raw TCP to origins of Type Tcp. Every request needs an admin credential. {id} is the GUID or the URL-encoded Identifier; Create saves it in the tcpEndpointId collection variable.",
             "item": [

@@ -86,6 +86,19 @@ namespace Switchboard.Core.Analytics
             get { return Volatile.Read(ref _PathFilter); }
         }
 
+        /// <summary>
+        /// Records ended per second over the last <see cref="AnalyticsLiveRate.WindowSeconds"/> seconds, all listeners (F5).
+        /// </summary>
+        public double LiveRequestsPerSecond
+        {
+            get
+            {
+                double total = 0;
+                foreach (AnalyticsLiveRate rate in _LiveRates.Values) total += rate.PerSecond();
+                return total;
+            }
+        }
+
         #endregion
 
         #region Private-Members
@@ -107,6 +120,7 @@ namespace Switchboard.Core.Analytics
         private readonly ConcurrentDictionary<AnalyticsCounterKey, AnalyticsCounterHandle> _Counters = new ConcurrentDictionary<AnalyticsCounterKey, AnalyticsCounterHandle>();
         private readonly ConcurrentDictionary<AnalyticsCounterKey, AnalyticsCounterHandle> _CounterAliases = new ConcurrentDictionary<AnalyticsCounterKey, AnalyticsCounterHandle>();
         private readonly ConcurrentDictionary<AnalyticsCounterKey, AnalyticsCounterHandle> _Dimensions = new ConcurrentDictionary<AnalyticsCounterKey, AnalyticsCounterHandle>();
+        private readonly ConcurrentDictionary<string, AnalyticsLiveRate> _LiveRates = new ConcurrentDictionary<string, AnalyticsLiveRate>(StringComparer.OrdinalIgnoreCase);
 
         #endregion
 
@@ -254,6 +268,17 @@ namespace Switchboard.Core.Analytics
             return Collect(false);
         }
 
+        /// <summary>
+        /// Records ended per second on one listener over the last <see cref="AnalyticsLiveRate.WindowSeconds"/> seconds (F5).
+        /// </summary>
+        /// <param name="listenerId">Listener identifier (case-insensitive).</param>
+        /// <returns>Records per second; 0 for a listener with no records.</returns>
+        public double LiveListenerRequestsPerSecond(string listenerId)
+        {
+            if (String.IsNullOrEmpty(listenerId)) return 0;
+            return _LiveRates.TryGetValue(listenerId, out AnalyticsLiveRate? rate) ? rate.PerSecond() : 0;
+        }
+
         #endregion
 
         #region Private-Methods
@@ -267,7 +292,7 @@ namespace Switchboard.Core.Analytics
 
                 if (_Series.Count < MaxSeries)
                 {
-                    handle = new AnalyticsSeriesHandle(key, _Stripes);
+                    handle = new AnalyticsSeriesHandle(key, _Stripes) { Live = LiveRateFor(key.Listener) };
                     _Series[key] = handle;
                     return handle;
                 }
@@ -275,7 +300,7 @@ namespace Switchboard.Core.Analytics
                 AnalyticsSeriesKey folded = key.Fold();
                 if (!_Series.TryGetValue(folded, out handle))
                 {
-                    handle = new AnalyticsSeriesHandle(folded, _Stripes);
+                    handle = new AnalyticsSeriesHandle(folded, _Stripes) { Live = LiveRateFor(folded.Listener) };
                     _Series[folded] = handle;
                 }
                 if (!folded.Equals(key))
@@ -285,6 +310,12 @@ namespace Switchboard.Core.Analytics
                 }
                 return handle;
             }
+        }
+
+        // One live rate per listener; a series handle counts into its listener's rate.
+        private AnalyticsLiveRate LiveRateFor(string listener)
+        {
+            return _LiveRates.GetOrAdd(listener ?? AnalyticsSeriesKey.None, l => new AnalyticsLiveRate());
         }
 
         private AnalyticsSetupHandle ResolveSetup(AnalyticsSetupKey key)

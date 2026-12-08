@@ -130,7 +130,9 @@ namespace Switchboard.Core.Services
             "Telemetry.Otlp.Headers",
             "ResponseCache",
             "Acme",
-            "SharedState"
+            "SharedState",
+            "Analytics.InstanceId",
+            "Analytics.RecorderStripes"
         };
 
         /// <summary>
@@ -153,6 +155,20 @@ namespace Switchboard.Core.Services
             "ManagementHistory.MaxRequestBodySize",
             "TcpSessionHistory.Enable",
             "TcpSessionHistory.RetentionDays",
+            "Analytics.Enable",
+            "Analytics.FlushIntervalSeconds",
+            "Analytics.SampleIntervalSeconds",
+            "Analytics.MinuteRetentionHours",
+            "Analytics.QuarterHourRetentionDays",
+            "Analytics.HourRetentionDays",
+            "Analytics.SixHourRetentionDays",
+            "Analytics.MaxSeries",
+            "Analytics.ExcludePaths",
+            "Analytics.SlowRequestThresholdMs",
+            "Analytics.SlowRequestMaxPerMinute",
+            "Analytics.SlowRequestRetentionDays",
+            "Analytics.CaptureClients",
+            "Analytics.LargeBodyThresholdBytes",
             "BlockedHeaders",
             "Management.AdminToken",
             "Management.RequireAuthentication",
@@ -396,6 +412,7 @@ namespace Switchboard.Core.Services
             InitializeAcmeRoutes(webserver, basePath);
             InitializeListenerRoutes(webserver, basePath);
             InitializeManagementHistoryRoutes(webserver, basePath);
+            InitializeAnalyticsRoutes(webserver, basePath);
 
             // OpenAPI and Swagger UI for the management API. They are always served under the management base path,
             // which can never clash with gateway routes, and also at the root paths for discoverability unless the
@@ -2123,6 +2140,9 @@ namespace Switchboard.Core.Services
                 // Management history settings are read on every management request, so they apply at once. They are
                 // copied onto the live object the recorder holds, and only when the body includes them.
                 if (BodyHasProperty(ctx, "ManagementHistory")) ApplyManagementHistory(incoming.ManagementHistory);
+                // Analytics settings are copied onto the live object the recorder, flush loop, and query service hold;
+                // InstanceId and RecorderStripes are stored for the next start.
+                if (BodyHasProperty(ctx, "Analytics")) ApplyAnalytics(incoming.Analytics);
                 PersistSettings();
 
                 _Logging.Info(_Header + "settings updated");
@@ -2221,6 +2241,28 @@ namespace Switchboard.Core.Services
             view.RestartRequiredSettings = _RestartRequiredSettings;
             view.RuntimeEditableSettings = _RuntimeEditableSettings;
             return view;
+        }
+
+        private void ApplyAnalytics(AnalyticsSettings incoming)
+        {
+            AnalyticsSettings live = _SwitchboardSettings!.Analytics;
+            live.Enable = incoming.Enable;
+            live.InstanceId = incoming.InstanceId;
+            live.FlushIntervalSeconds = incoming.FlushIntervalSeconds;
+            live.SampleIntervalSeconds = incoming.SampleIntervalSeconds;
+            live.MinuteRetentionHours = incoming.MinuteRetentionHours;
+            live.QuarterHourRetentionDays = incoming.QuarterHourRetentionDays;
+            live.HourRetentionDays = incoming.HourRetentionDays;
+            live.SixHourRetentionDays = incoming.SixHourRetentionDays;
+            live.MaxSeries = incoming.MaxSeries;
+            live.RecorderStripes = incoming.RecorderStripes;
+            live.ExcludePaths = new List<string>(incoming.ExcludePaths);
+            live.SlowRequestThresholdMs = incoming.SlowRequestThresholdMs;
+            live.SlowRequestMaxPerMinute = incoming.SlowRequestMaxPerMinute;
+            live.SlowRequestRetentionDays = incoming.SlowRequestRetentionDays;
+            live.CaptureClients = incoming.CaptureClients;
+            live.LargeBodyThresholdBytes = incoming.LargeBodyThresholdBytes;
+            Analytics?.ApplySettings();
         }
 
         private void ApplyManagementHistory(ManagementHistorySettings incoming)

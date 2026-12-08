@@ -19,6 +19,11 @@ namespace Switchboard.Core.Analytics
         /// </summary>
         public AnalyticsSeriesKey Key { get; }
 
+        /// <summary>
+        /// The live rate of the series' listener (F5), counted with every record; null when none is kept.
+        /// </summary>
+        public AnalyticsLiveRate? Live { get; internal set; } = null;
+
         #endregion
 
         #region Private-Members
@@ -95,6 +100,7 @@ namespace Switchboard.Core.Analytics
             Interlocked.Add(ref t[AnalyticsStripe.BytesOutCell], bytesOut);
             Interlocked.Increment(ref t[AnalyticsStripe.CountCell]);
             Volatile.Write(ref stripe.Dirty, 1);
+            Live?.Add();
         }
 
         #endregion

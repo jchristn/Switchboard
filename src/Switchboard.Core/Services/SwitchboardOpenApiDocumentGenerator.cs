@@ -626,6 +626,7 @@ namespace Switchboard.Core.Services
                 new Dictionary<string, object> { ["name"] = "Session", ["description"] = "Password sign-in, sign-out, and changing your own password" },
                 new Dictionary<string, object> { ["name"] = "History", ["description"] = "Request history and statistics" },
                 new Dictionary<string, object> { ["name"] = "Management History", ["description"] = "Requests received on the management listener: caller, route, status, and duration (administrators only)" },
+                new Dictionary<string, object> { ["name"] = "Analytics", ["description"] = "Traffic analytics: time series, breakdowns, histograms, gauges, the catalog, and the live view" },
                 new Dictionary<string, object> { ["name"] = "Cache", ["description"] = "Response cache statistics and purging" },
                 new Dictionary<string, object> { ["name"] = "TLS", ["description"] = "Automatic TLS certificates (ACME)" },
                 new Dictionary<string, object> { ["name"] = "Listeners", ["description"] = "Configured HTTP and TCP listeners (read only; defined in the settings file)" },
@@ -683,6 +684,7 @@ namespace Switchboard.Core.Services
             AddListenerSchemas(schemas);
             AddTcpEndpointSchemas(schemas);
             AddTcpSessionSchemas(schemas);
+            AddAnalyticsSchemas(schemas);
             AddConfigValidationSchemas(schemas);
             AddSourceProperty(schemas, "OriginServerConfig", "origin", "PUT and DELETE return 409 SettingsFileOrigin; drain and undrain still work.");
             AddSourceProperty(schemas, "EndpointRoute", "route", "the route belongs to a settings-file endpoint: POST, PUT, and DELETE return 409 SettingsFileRoute.");
@@ -1108,6 +1110,7 @@ namespace Switchboard.Core.Services
             AddListenerPaths(paths, basePath);
             AddTcpEndpointPaths(paths, basePath);
             AddTcpSessionPaths(paths, basePath);
+            AddAnalyticsPaths(paths, basePath);
             AddConfigValidationPaths(paths, basePath);
 
             return paths;

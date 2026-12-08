@@ -322,17 +322,55 @@ namespace Switchboard.Core.Database
         /// <summary>
         /// Delete every analytics row, every instance's.
         /// </summary>
-        internal async Task DeleteAllAsync(Func<CancellationToken, Task<DbCommand>> createCommand, CancellationToken token)
+        internal async Task<int> DeleteAllAsync(Func<CancellationToken, Task<DbCommand>> createCommand, CancellationToken token)
         {
             List<string> tables = new List<string>(_Tables);
             tables.Add("analytics_instances");
+            int deleted = 0;
             foreach (string table in tables)
             {
                 using (DbCommand cmd = await createCommand(token).ConfigureAwait(false))
                 {
                     Prepare(cmd, "DELETE FROM " + table, new List<KeyValuePair<string, object>>());
-                    await cmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+                    deleted += await cmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
                 }
+            }
+            return deleted;
+        }
+
+        /// <summary>
+        /// Approximate bytes of the analytics tables and their indexes: the <c>dbstat</c> virtual table on SQLite,
+        /// <c>pg_total_relation_size</c> on PostgreSQL. Null when the database cannot report it.
+        /// </summary>
+        internal async Task<long?> ReadStoredBytesAsync(Func<CancellationToken, Task<DbCommand>> createCommand, DatabaseTypeEnum type, CancellationToken token)
+        {
+            string sql;
+            switch (type)
+            {
+                case DatabaseTypeEnum.Sqlite:
+                    sql = "SELECT SUM(d.pgsize) FROM dbstat d JOIN sqlite_master m ON m.name = d.name WHERE m.tbl_name LIKE 'analytics%'";
+                    break;
+                case DatabaseTypeEnum.Postgres:
+                    sql = "SELECT SUM(pg_total_relation_size(c.oid)) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+                        + "WHERE c.relkind = 'r' AND c.relname LIKE 'analytics%' AND n.nspname = current_schema()";
+                    break;
+                default:
+                    return null;
+            }
+            try
+            {
+                using (DbCommand cmd = await createCommand(token).ConfigureAwait(false))
+                {
+                    Prepare(cmd, sql, new List<KeyValuePair<string, object>>());
+                    object? value = await cmd.ExecuteScalarAsync(token).ConfigureAwait(false);
+                    if (value == null || value is DBNull) return 0;
+                    return Convert.ToInt64(value, CultureInfo.InvariantCulture);
+                }
+            }
+            catch (DbException)
+            {
+                // SQLite builds without the dbstat virtual table cannot report it.
+                return null;
             }
         }
 
