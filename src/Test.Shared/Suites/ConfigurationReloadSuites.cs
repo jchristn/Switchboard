@@ -2,7 +2,6 @@ namespace Test.Shared
 {
     using System;
     using System.Collections.Generic;
-    using System.IO;
     using System.Linq;
     using System.Threading;
     using System.Threading.Tasks;
@@ -13,12 +12,13 @@ namespace Test.Shared
     using Switchboard.Core.Models;
     using Switchboard.Core.Services;
     using SyslogLogging;
+    using Test.Shared.Harness;
     using Touchstone.Core;
 
     /// <summary>
     /// Exercises the deterministic-GUID resolution for origins/endpoints and the
     /// <see cref="ConfigurationReloadService"/> projection of database-managed configuration into
-    /// live settings. Each case is self-contained (its own temporary SQLite database) and binds no
+    /// live settings. Each case is self-contained (its own temporary database on the selected provider) and binds no
     /// ports, so it runs as part of the network-free unit set.
     /// </summary>
     public static class ConfigurationReloadSuites
@@ -242,20 +242,20 @@ namespace Test.Shared
 
         private sealed class ReloadContext
         {
-            public string DbPath { get; private set; } = string.Empty;
+            public TestDatabaseLease Lease { get; private set; } = null!;
             public IDatabaseDriver Driver { get; private set; } = null!;
             public SwitchboardClient Client { get; private set; } = null!;
 
             public static async Task<ReloadContext> CreateAsync(CancellationToken token)
             {
-                string dbPath = Path.Combine(Path.GetTempPath(), "switchboard_test_" + Guid.NewGuid().ToString("N") + ".db");
-                IDatabaseDriver driver = DatabaseDriverFactory.Create(DatabaseTypeEnum.Sqlite, "Data Source=" + dbPath);
+                TestDatabaseLease lease = await TestDatabaseLease.CreateAsync(null, token).ConfigureAwait(false);
+                IDatabaseDriver driver = lease.CreateDriver();
                 await driver.OpenAsync(token).ConfigureAwait(false);
                 await driver.InitializeSchemaAsync(token).ConfigureAwait(false);
 
                 return new ReloadContext
                 {
-                    DbPath = dbPath,
+                    Lease = lease,
                     Driver = driver,
                     Client = new SwitchboardClient(driver)
                 };
@@ -273,11 +273,7 @@ namespace Test.Shared
                 }
                 catch (Exception) { /* ignore */ }
 
-                try
-                {
-                    if (File.Exists(DbPath)) File.Delete(DbPath);
-                }
-                catch (Exception) { /* best-effort */ }
+                Lease?.Dispose();
             }
         }
     }

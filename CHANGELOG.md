@@ -10,8 +10,17 @@ Work on `feature/v7.0`, not yet released. See `V7_PLAN.md`.
 
 - The test workflow runs on every push to every branch and on every pull request. It runs `Test.Automated`
   once instead of also running the xUnit and NUnit hosts (the build still compiles them), and uploads backend
-  and dashboard results even when a step fails. There is no PostgreSQL provider job yet, because the shared
-  test suites always use SQLite.
+  and dashboard results even when a step fails.
+- The shared test suites run against PostgreSQL as well as SQLite: `Test.Automated --provider postgresql`, with
+  the server in `SWITCHBOARD_TEST_POSTGRES`, gives every test its own database and drops it afterwards (see
+  `src/CLAUDE.md`, Run Tests). The `Provider matrix (postgresql)` CI job runs the full suite against a
+  PostgreSQL 17 service container. The few SQLite-only cases (the `foreign_keys` pragma and the SQLite
+  orphan-row repair) report themselves as skipped there.
+- PostgreSQL fixes found by those runs: request history records read back with a random `GUID` on every read
+  (it now mirrors `RequestId`, as on SQLite, so the GET and POST enumerate routes return the same page), and
+  history timestamps read back without a UTC kind. The driver also pins its session time zone to UTC (unless
+  the connection string sets `Timezone`): every timestamp column holds UTC, and on a server whose `TimeZone`
+  was not UTC, timestamps were stored and filtered as local wall-clock times.
 - The README records that native AOT is not supported, and why, under `AOT support`.
 - Dashboard i18n checks run in CI: `npm run i18n:check` (every locale has the English key set and placeholders,
   and every key is used), an ESLint rule against hard-coded UI text, and render tests in the `en-XA` and `ar-XB`

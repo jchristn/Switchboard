@@ -2,7 +2,6 @@ namespace Test.Shared
 {
     using System;
     using System.Collections.Generic;
-    using System.IO;
     using System.Linq;
     using System.Text.Json;
     using System.Threading.Tasks;
@@ -19,7 +18,7 @@ namespace Test.Shared
     /// <summary>
     /// v7 listener model (L1), the management listener's bind settings (M1), and endpoint listener bindings (L3):
     /// validation rules, JSON round trips, the legacy <c>Webserver</c> alias, route matching by listener, and persistence.
-    /// Network-free (database suites use a temporary SQLite file).
+    /// Network-free (database suites use a temporary database on the selected provider).
     /// </summary>
     public static class V7ListenerUnitSuites
     {
@@ -325,25 +324,19 @@ namespace Test.Shared
                 }),
                 PolicyTestKit.AsyncCase(s, "MigrationAddsColumn", "A database created before v7 (no listeners column) gains the column at startup and its rows read back empty", async () =>
                 {
-                    string path = Path.Combine(Path.GetTempPath(), "switchboard_v7mig_" + Guid.NewGuid().ToString("N") + ".db");
+                    TestDatabaseLease lease = await TestDatabaseLease.CreateAsync().ConfigureAwait(false);
                     try
                     {
-                        IDatabaseDriver first = DatabaseDriverFactory.Create(DatabaseTypeEnum.Sqlite, "Data Source=" + path);
+                        IDatabaseDriver first = lease.CreateDriver();
                         await first.OpenAsync().ConfigureAwait(false);
                         await first.InitializeSchemaAsync().ConfigureAwait(false);
                         Switchboard.Core.Client.SwitchboardClient c1 = new Switchboard.Core.Client.SwitchboardClient(first);
                         await c1.ApiEndpoints.CreateAsync(new ApiEndpointConfig("old")).ConfigureAwait(false);
-                        using (Microsoft.Data.Sqlite.SqliteConnection raw = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=" + path))
-                        {
-                            raw.Open();
-                            using Microsoft.Data.Sqlite.SqliteCommand drop = raw.CreateCommand();
-                            drop.CommandText = "ALTER TABLE api_endpoints DROP COLUMN listeners";
-                            drop.ExecuteNonQuery();
-                        }
+                        await lease.ExecuteRawAsync("ALTER TABLE api_endpoints DROP COLUMN listeners").ConfigureAwait(false);
                         first.Dispose();
-                        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+                        TestDatabaseLease.ClearPools();
 
-                        IDatabaseDriver second = DatabaseDriverFactory.Create(DatabaseTypeEnum.Sqlite, "Data Source=" + path);
+                        IDatabaseDriver second = lease.CreateDriver();
                         await second.OpenAsync().ConfigureAwait(false);
                         await second.InitializeSchemaAsync().ConfigureAwait(false);
                         await second.InitializeSchemaAsync().ConfigureAwait(false);
@@ -351,11 +344,12 @@ namespace Test.Shared
                         ApiEndpointConfig? old = await c2.ApiEndpoints.GetByIdentifierAsync("old").ConfigureAwait(false);
                         Check.True(old != null && old.Listeners.Count == 0, "existing row reads back with an empty list");
                         second.Dispose();
+                        Check.Equal(1L, await lease.CountColumnsAsync("api_endpoints", "listeners").ConfigureAwait(false), "column added once");
                     }
                     finally
                     {
-                        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-                        try { File.Delete(path); } catch (IOException) { }
+                        TestDatabaseLease.ClearPools();
+                        lease.Dispose();
                     }
                 }),
                 PolicyTestKit.AsyncCase(s, "ImportAndReload", "Settings import writes an endpoint's Listeners, and configuration reload projects them onto the live endpoint", async () =>

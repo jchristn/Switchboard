@@ -11,7 +11,6 @@ namespace Test.Shared
     using System.Threading;
     using System.Threading.Tasks;
 
-    using Microsoft.Data.Sqlite;
     using Switchboard.Core;
     using Switchboard.Core.Database;
     using Switchboard.Core.Models;
@@ -231,11 +230,11 @@ namespace Test.Shared
                 {
                     await db.Client.OriginServers.CreateAsync(new OriginServerConfig("old") { Hostname = "h", Port = 3 });
                     await db.Driver.CloseAsync();
-                    SqliteConnection.ClearAllPools();
-                    await ExecRawAsync(db.DbPath, "ALTER TABLE origin_servers DROP COLUMN draining");
-                    await ExecRawAsync(db.DbPath, "ALTER TABLE origin_servers DROP COLUMN drain_started_utc");
+                    TestDatabaseLease.ClearPools();
+                    await ExecRawAsync(db, "ALTER TABLE origin_servers DROP COLUMN draining");
+                    await ExecRawAsync(db, "ALTER TABLE origin_servers DROP COLUMN drain_started_utc");
 
-                    IDatabaseDriver driver = DatabaseDriverFactory.Create(DatabaseTypeEnum.Sqlite, "Data Source=" + db.DbPath);
+                    IDatabaseDriver driver = db.Lease.CreateDriver();
                     try
                     {
                         await driver.OpenAsync();
@@ -251,9 +250,9 @@ namespace Test.Shared
                     {
                         await driver.CloseAsync();
                         driver.Dispose();
-                        SqliteConnection.ClearAllPools();
+                        TestDatabaseLease.ClearPools();
                     }
-                    Check.Equal(2L, await ScalarRawAsync(db.DbPath, "SELECT COUNT(*) FROM pragma_table_info('origin_servers') WHERE name IN ('draining','drain_started_utc')"), "columns added once");
+                    Check.Equal(2L, await db.CountColumnsAsync("origin_servers", "draining", "drain_started_utc"), "columns added once");
                 }),
 
                 Db("SharedAcrossInstances", "Two instances on one database pick up a drain and an undrain on their next reload, settings-file origins included", async db =>
@@ -609,30 +608,9 @@ namespace Test.Shared
             }
         }
 
-        private static async Task ExecRawAsync(string dbPath, string sql)
+        private static async Task ExecRawAsync(TempDatabase db, string sql)
         {
-            using (SqliteConnection conn = new SqliteConnection("Data Source=" + dbPath + ";Pooling=False"))
-            {
-                await conn.OpenAsync().ConfigureAwait(false);
-                using (SqliteCommand cmd = conn.CreateCommand())
-                {
-                    cmd.CommandText = sql;
-                    await cmd.ExecuteNonQueryAsync().ConfigureAwait(false);
-                }
-            }
-        }
-
-        private static async Task<long> ScalarRawAsync(string dbPath, string sql)
-        {
-            using (SqliteConnection conn = new SqliteConnection("Data Source=" + dbPath + ";Pooling=False"))
-            {
-                await conn.OpenAsync().ConfigureAwait(false);
-                using (SqliteCommand cmd = conn.CreateCommand())
-                {
-                    cmd.CommandText = sql;
-                    return Convert.ToInt64(await cmd.ExecuteScalarAsync().ConfigureAwait(false));
-                }
-            }
+            await db.ExecuteRawAsync(sql).ConfigureAwait(false);
         }
 
         private static Task<Resp> Mgmt(ProxyHarness h, string method, string path, object? body = null)

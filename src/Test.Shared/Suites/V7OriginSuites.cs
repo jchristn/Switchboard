@@ -14,7 +14,6 @@ namespace Test.Shared
     using System.Threading;
     using System.Threading.Tasks;
 
-    using Microsoft.Data.Sqlite;
     using Switchboard.Core;
     using Switchboard.Core.Database;
     using Switchboard.Core.Models;
@@ -28,7 +27,7 @@ namespace Test.Shared
     /// <summary>
     /// v7 origin items O1 (origin <c>Type</c> and the TCP connect health check), O2 (<c>HealthFrom</c>: shared
     /// health, passive ejection, and the state owner), and O4 (origin <c>Labels</c> on metrics and spans). The
-    /// unit suite is network-free (validation, resolution, selection, SQLite persistence and migration, import,
+    /// unit suite is network-free (validation, resolution, selection, persistence and migration, import,
     /// reload, and telemetry); the integration suite runs real health checks, proxying, and management calls.
     /// </summary>
     public static class V7OriginSuites
@@ -332,13 +331,13 @@ namespace Test.Shared
                 {
                     await db.Client.OriginServers.CreateAsync(new OriginServerConfig("old") { Hostname = "h", Port = 3 });
                     await db.Driver.CloseAsync();
-                    SqliteConnection.ClearAllPools();
-                    await ExecRawAsync(db.DbPath, "DROP TABLE origin_labels");
-                    await ExecRawAsync(db.DbPath, "ALTER TABLE origin_servers DROP COLUMN type");
-                    await ExecRawAsync(db.DbPath, "ALTER TABLE origin_servers DROP COLUMN health_from");
-                    Check.Equal(0L, await ScalarRawAsync(db.DbPath, "SELECT COUNT(*) FROM pragma_table_info('origin_servers') WHERE name IN ('type','health_from')"), "v6 schema");
+                    TestDatabaseLease.ClearPools();
+                    await ExecRawAsync(db, "DROP TABLE origin_labels");
+                    await ExecRawAsync(db, "ALTER TABLE origin_servers DROP COLUMN type");
+                    await ExecRawAsync(db, "ALTER TABLE origin_servers DROP COLUMN health_from");
+                    Check.Equal(0L, await db.CountColumnsAsync("origin_servers", "type", "health_from"), "v6 schema");
 
-                    IDatabaseDriver driver = DatabaseDriverFactory.Create(DatabaseTypeEnum.Sqlite, "Data Source=" + db.DbPath);
+                    IDatabaseDriver driver = db.Lease.CreateDriver();
                     try
                     {
                         await driver.OpenAsync();
@@ -362,9 +361,9 @@ namespace Test.Shared
                     {
                         await driver.CloseAsync();
                         driver.Dispose();
-                        SqliteConnection.ClearAllPools();
+                        TestDatabaseLease.ClearPools();
                     }
-                    Check.Equal(2L, await ScalarRawAsync(db.DbPath, "SELECT COUNT(*) FROM pragma_table_info('origin_servers') WHERE name IN ('type','health_from')"), "columns added once");
+                    Check.Equal(2L, await db.CountColumnsAsync("origin_servers", "type", "health_from"), "columns added once");
                 }),
 
                 Db("ImportAndReload", "Settings import copies the fields; reload projects them onto live origins and re-resolves the owner", async db =>
@@ -781,43 +780,14 @@ namespace Test.Shared
             }
         }
 
-        private static async Task<long> ScalarAsync(TempDatabase db, string sql)
+        private static Task<long> ScalarAsync(TempDatabase db, string sql)
         {
-            using (SqliteConnection conn = new SqliteConnection("Data Source=" + db.DbPath + ";Pooling=False"))
-            {
-                await conn.OpenAsync().ConfigureAwait(false);
-                using (SqliteCommand cmd = conn.CreateCommand())
-                {
-                    cmd.CommandText = sql;
-                    return Convert.ToInt64(await cmd.ExecuteScalarAsync().ConfigureAwait(false));
-                }
-            }
+            return db.ScalarRawAsync(sql);
         }
 
-        private static async Task ExecRawAsync(string dbPath, string sql)
+        private static async Task ExecRawAsync(TempDatabase db, string sql)
         {
-            using (SqliteConnection conn = new SqliteConnection("Data Source=" + dbPath + ";Pooling=False"))
-            {
-                await conn.OpenAsync().ConfigureAwait(false);
-                using (SqliteCommand cmd = conn.CreateCommand())
-                {
-                    cmd.CommandText = sql;
-                    await cmd.ExecuteNonQueryAsync().ConfigureAwait(false);
-                }
-            }
-        }
-
-        private static async Task<long> ScalarRawAsync(string dbPath, string sql)
-        {
-            using (SqliteConnection conn = new SqliteConnection("Data Source=" + dbPath + ";Pooling=False"))
-            {
-                await conn.OpenAsync().ConfigureAwait(false);
-                using (SqliteCommand cmd = conn.CreateCommand())
-                {
-                    cmd.CommandText = sql;
-                    return Convert.ToInt64(await cmd.ExecuteScalarAsync().ConfigureAwait(false));
-                }
-            }
+            await db.ExecuteRawAsync(sql).ConfigureAwait(false);
         }
 
         private static List<Sample> Capture(bool pullObservable, Action? record)

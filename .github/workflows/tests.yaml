@@ -70,6 +70,59 @@ jobs:
           path: benchmarks/results/
           if-no-files-found: warn
 
+  providers:
+    # The same suites against PostgreSQL. Service containers only run on Linux runners, so the provider job runs
+    # on ubuntu-latest; the test job above covers SQLite. Every TempDatabase and ProxyHarness creates its own
+    # database on this server and drops it afterwards. The credentials are throwaway values for a container that
+    # only listens on the runner's loopback address.
+    name: Provider matrix (${{ matrix.provider }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        provider: [postgresql]
+    services:
+      postgresql:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: Test_Passw0rd
+          POSTGRES_DB: switchboard_test
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 10s --health-timeout 5s --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore
+        run: dotnet restore src/Switchboard.sln
+
+      - name: Build
+        run: dotnet build src/Switchboard.sln --configuration Debug --no-restore
+
+      # --provider removes nothing from the run: cases that only apply to SQLite report themselves as skipped
+      # with a reason. The connection string names a database the user can connect to; the user needs CREATEDB.
+      - name: Run shared suites against ${{ matrix.provider }}
+        env:
+          SWITCHBOARD_TEST_POSTGRES: Host=127.0.0.1;Port=5432;Username=postgres;Password=Test_Passw0rd;Database=switchboard_test
+        run: dotnet run --project src/Test.Automated --configuration Debug --no-build -- --provider ${{ matrix.provider }} --results results-provider-${{ matrix.provider }}.json
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-provider-${{ matrix.provider }}
+          path: results-provider-${{ matrix.provider }}.json
+          if-no-files-found: warn
+
   dashboard:
     name: Dashboard (lint, i18n, tests, build)
     runs-on: ubuntu-latest

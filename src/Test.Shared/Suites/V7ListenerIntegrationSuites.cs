@@ -105,7 +105,7 @@ namespace Test.Shared
                 }, management: true),
                 Case(s, "GatewayOnlyPollsDatabase", "With the management API off, an endpoint added to the database is picked up by the poll (M1.11)", 1, st => st.Endpoints.Clear(), async h =>
                 {
-                    SwitchboardClient client = OpenClient(h.Settings.Database.Filename, out IDatabaseDriver driver);
+                    SwitchboardClient client = OpenClient(h.Database, out IDatabaseDriver driver);
                     try
                     {
                         OriginServerConfig? origin = await client.OriginServers.GetByIdentifierAsync("o1").ConfigureAwait(false);
@@ -317,7 +317,7 @@ namespace Test.Shared
                 }, async h =>
                 {
                     // Endpoints from the settings file keep their file definition at runtime, so the endpoint lives in the database.
-                    SwitchboardClient client = OpenClient(h.Settings.Database.Filename, out IDatabaseDriver driver);
+                    SwitchboardClient client = OpenClient(h.Database, out IDatabaseDriver driver);
                     try
                     {
                         OriginServerConfig? origin = await client.OriginServers.GetByIdentifierAsync("o1").ConfigureAwait(false);
@@ -359,13 +359,12 @@ namespace Test.Shared
                     try
                     {
                         await a.StartAsync(ct).ConfigureAwait(false);
-                        string db = a.Settings.Database.Filename;
+                        TestDatabaseLease db = a.Database;
                         b = new ProxyHarness(new List<string> { "b1" }, configure: st =>
                         {
                             st.Endpoints.Clear();
-                            st.Database.Filename = db;
                             st.Listeners.Http[0].Id = "s3";
-                        });
+                        }, database: db);
                         await b.StartAsync(ct).ConfigureAwait(false);
 
                         SwitchboardClient client = OpenClient(db, out IDatabaseDriver driver);
@@ -485,9 +484,9 @@ namespace Test.Shared
             return null;
         }
 
-        private static SwitchboardClient OpenClient(string path, out IDatabaseDriver driver)
+        private static SwitchboardClient OpenClient(TestDatabaseLease database, out IDatabaseDriver driver)
         {
-            driver = DatabaseDriverFactory.Create(DatabaseTypeEnum.Sqlite, "Data Source=" + path);
+            driver = database.CreateDriver();
             driver.OpenAsync().GetAwaiter().GetResult();
             return new SwitchboardClient(driver);
         }
