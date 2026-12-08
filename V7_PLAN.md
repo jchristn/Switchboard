@@ -1071,6 +1071,8 @@ Status: Not started · Depends on: T3 · PepperX: E5 (PepperX must accept the he
 
 Log:
 - 2026-12-07: P1.1, P1.3, P1.4 merged (v7-tcp). TLV `0xE0` carries the listener `Id` in UTF-8.
+- 2026-12-08: P1.5: matching item H-08 added to PepperX's HA_PLAN.md (branch `switchboard-v7-coordination` 66e5db6). The `CLIENT LIST` check is blocked on PepperX: v0.2.0 closes a RESP connection that starts with a PROXY v2 header, so `CLIENT LIST` shows Switchboard's address. Stays open until PepperX accepts PROXY v2.
+
 
 ### U1. Dashboard data table compliance
 
@@ -1278,15 +1280,17 @@ Status: Not started · Depends on: L4, T6
 Run PepperX's `HA_PLAN.md` H-05 smoke tests through v7, with listeners matching PepperX's port layout (its
 H-07).
 
-- [ ] R3.1 A compose stack: two PepperX nodes (Durable mode), Switchboard v7 with the
+- [x] R3.1 A compose stack: two PepperX nodes (Durable mode), Switchboard v7 with the
       [target configuration](#target-configuration), the shared PostgreSQL, and the telemetry stack.
-- [ ] R3.2 REST CRUD, S3 single and multipart uploads of at least 1 GiB, a WebSocket round trip, MCP over HTTP
+- [x] R3.2 REST CRUD, S3 single and multipart uploads of at least 1 GiB, a WebSocket round trip, MCP over HTTP
       (`initialize`, then `tools/call`), MCP over TCP, and RESP (`SET`/`GET`, `SUBSCRIBE`, `BLPOP`).
-- [ ] R3.3 Stop a node during the run: confirm failover on every surface, and reconnection for TCP clients.
-- [ ] R3.4 Rolling restart of both nodes through the drain API, with no failed HTTP requests.
-- [ ] R3.5 Record the results in this plan's log, and give PepperX the compose file and `sb.json` for its H-07.
+- [x] R3.3 Stop a node during the run: confirm failover on every surface, and reconnection for TCP clients.
+- [x] R3.4 Rolling restart of both nodes through the drain API, with no failed HTTP requests.
+- [x] R3.5 Record the results in this plan's log, and give PepperX the compose file and `sb.json` for its H-07.
 
 Log:
+- 2026-12-08: R3.1 to R3.5 done (v7-r3 6445ada, 9c2022a; merged 96a868b). `Docker/pepperx-ha/` (compose, sb.json, `smoke/smoke.py`, `rolling-restart.sh`, README): two Durable PepperX v0.2.0 nodes, Switchboard on 8000-8004, 6379 and 9000, shared PostgreSQL, telemetry. Smoke: every surface ok (REST CRUD, 1 GiB REST PUT and 1 GiB S3 multipart verified by SHA-256, S3 single at 128 MiB because PepperX caps single PutObject there, WebSocket, MCP over HTTP and TCP, RESP SET/GET, SUBSCRIBE, BLPOP). Stopping either node: 0 failed HTTP requests over about 5.6k operations each; RESP and MCP TCP clients reconnected through Switchboard. Rolling restart through the drain API: 0 failed HTTP requests over 9.8k after two fixes (origin health route accepts the identifier; the restart script waits for a check after the restart, `LastCheckUtc`); the first run had 142 failures. Target configuration: `MaxRetries` 1 on HTTP endpoints, origins `MaxParallelRequests` 256, `HealthyThreshold` 2, labels. PepperX findings recorded in its HA_PLAN.md H-08 (branch `switchboard-v7-coordination` 66e5db6, not pushed). Follow-ups: settings-file rows go stale in the database (fix in progress); D1's `--scale node=3` run with `ExpandAddresses`.
+
 
 ### B1. Networking benchmarks
 
