@@ -1,5 +1,5 @@
 // A share menu (AN-38): an icon button (aria-haspopup="menu") that opens a role="menu" with its items, such as
-// "Copy link to this view", "Copy link to this exact window", and a chart's "Download CSV". Focus moves to the
+// "Copy link to this view", "Copy link to this exact window", and a chart's "Copy CSV" and "Copy PNG". Focus moves to the
 // first item on open; Up/Down/Home/End move between items; Escape closes and returns focus to the button; Tab or
 // a click outside closes. The menu is fixed-positioned from the button so a card's overflow never clips it.
 // Modeled on PepperX `components/analytics/ShareMenu.jsx`.
@@ -10,7 +10,7 @@ import { Share } from '../ui/Icons';
 
 const MENU_WIDTH = 240;
 
-export default function ShareMenu({ items, label = null }) {
+export default function ShareMenu({ items, label = null, tip = null, buttonClassName = 'sb-an-icon-btn' }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState({ top: 0, left: 0 });
@@ -83,9 +83,9 @@ export default function ShareMenu({ items, label = null }) {
       <button
         ref={buttonRef}
         type="button"
-        className="sb-an-icon-btn"
+        className={buttonClassName}
         aria-label={name}
-        title={name}
+        title={tip || name}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}

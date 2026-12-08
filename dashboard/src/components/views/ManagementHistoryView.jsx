@@ -433,6 +433,7 @@ function ManagementHistoryView({ embedded = false }) {
 
       <div className="history-chart" title={t('managementHistory.chartTip')}>
         <ActivityChart
+          exportName="management-api-activity"
           data={timeseries}
           rangeId={rangeId}
           onRangeChange={setRangeId}

@@ -179,8 +179,12 @@ and auto refresh are in the query string, so switching views keeps them and a co
   every chart and tile on the view. Clicking a row of a breakdown table filters to it
 - **Percentile** - P50, P95, P99, P99.9, average, or maximum for the latency tiles and charts
 - **Auto refresh** - Off, or every few seconds or minutes; a reload is skipped while the previous one runs
-- **Share** - Copy a link to this view, or to the exact window on screen. Each chart can also download its values
-  as CSV
+- **Share** - Copy a link to this view, or to the exact window on screen. Each chart (and the activity charts on
+  Request History, TCP Sessions, Management API, and Overview) has its own share icon with **Copy CSV**, **Copy
+  PNG**, **Download CSV**, and **Download PNG**. The CSV holds the values as shown, one column per series with its
+  unit, ISO-8601 UTC times, and empty cells for gaps; a table copies its rows. The PNG is the chart with its title,
+  legend, and time window in the current theme. Where the browser has no clipboard (plain http on a host other
+  than localhost), the copy items download the file instead
 
 Each chart view starts with a row of KPI tiles. Clicking a chart bucket opens the matching history: HTTP charts
 open the Request History tab, TCP charts the TCP Sessions tab, filtered to that bucket.
