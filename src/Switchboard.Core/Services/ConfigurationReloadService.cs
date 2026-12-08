@@ -125,6 +125,18 @@ namespace Switchboard.Core.Services
         }
 
         /// <summary>
+        /// True when the endpoint is part of the settings-file baseline. Such an endpoint keeps its settings-file
+        /// definition at runtime, so changes to its database copy have no effect on this instance.
+        /// </summary>
+        /// <param name="identifier">Endpoint identifier.</param>
+        /// <returns>True for a settings-file endpoint; false otherwise, including for a null or empty identifier.</returns>
+        public bool IsSettingsFileEndpoint(string identifier)
+        {
+            if (String.IsNullOrEmpty(identifier)) return false;
+            return _BaselineEndpointIdentifiers.Contains(identifier);
+        }
+
+        /// <summary>
         /// Reload configuration from the database into settings, merging database-only resources on
         /// top of the baseline. No-op (returns false) when the projected configuration is unchanged
         /// since the last reload.

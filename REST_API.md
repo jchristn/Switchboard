@@ -412,6 +412,7 @@ Error responses are **PascalCase**:
 | `NotFound` | 404 | Resource not found |
 | `PasswordChangeRequired` | 403 | A sign-in session must change its password (`PUT /me/password`) before calling this route |
 | `ServiceUnavailable` | 503 | Gateway: endpoint in maintenance, or a pinning rule's origin is unavailable |
+| `SettingsFileEndpoint` | 409 | `PUT` or `DELETE` on an endpoint defined in the settings file (see [Settings-file endpoints](#settings-file-endpoints)) |
 | `SlowDown` | 429 | Rate limit exceeded |
 | `TokenExpired` | 401 | Authentication token has expired |
 | `TooLarge` | 413 | Request body exceeds size limit |
@@ -861,6 +862,25 @@ Deleting an endpoint also deletes its routes, origin mappings, and URL rewrites.
 policy is invalid. On update, pinning rules are also checked against the origins
 mapped to the endpoint: a rule whose `Origin` is not mapped is rejected. Policy changes take effect on the
 next request.
+
+#### Settings-file endpoints
+
+Endpoints defined in the settings file are copied to the database at startup, so every instance sharing the
+database lists them, but the instance that defines them keeps using its file definition. Every endpoint the API
+returns has `Source`: `SettingsFile` for an endpoint in this instance's settings file, `Database` otherwise.
+`PUT` and `DELETE` on a `SettingsFile` endpoint are refused, and nothing is stored:
+
+```json
+{
+  "Error": "SettingsFileEndpoint",
+  "Message": "The specified endpoint is hard-coded in the system's configuration file and cannot be edited via the API.",
+  "StatusCode": 409
+}
+```
+
+To change or remove such an endpoint, edit the settings file and restart. `Source` describes the instance that
+answered: another instance sharing the database whose settings file does not define the endpoint reports
+`Database` and accepts changes, which take effect there only.
 
 **Example: create an endpoint with policies**
 
@@ -1918,6 +1938,7 @@ A single health check result within the rolling history window.
 | `MaxRetries` | integer | No | 0 | Additional origins to try on failure, idempotent methods only (0 disables; max 10) |
 | `RetryOn5xx` | boolean | No | true | Treat an upstream 5xx as a retryable failure |
 | `Listeners` | string[] | No | `[]` | IDs of the HTTP listeners (`Listeners.Http`) this endpoint serves; empty serves every HTTP listener. At most 64; letters, digits, `-`, `_`. An ID this instance does not run is accepted (another instance sharing the database may run it); an endpoint with none of its listeners here is inactive here |
+| `Source` | string | No | `"Database"` | Read-only. `SettingsFile` when the endpoint is defined in the answering instance's settings file (`PUT` and `DELETE` return `409 SettingsFileEndpoint`), else `Database`. Not stored; ignored on create and update (v7.0.0) |
 | `BlockHttp10` | boolean | No | false | Block HTTP/1.0 requests |
 | `PreserveHost` | boolean | No | false | Send the client's `Host` (or `:authority`) to the origin instead of the origin's host and port. A request header rule that sets `Host` wins; TLS origins keep their own name for SNI and certificate checks. See [POLICIES.md](POLICIES.md#origin-host-header-and-preservehost) (v7.0.0) |
 | `MaxRequestBodySize` | integer (int64) | No | 536870912 | Maximum request body size in bytes (512 MiB); `0` for no limit. Values past 2 GiB are accepted |

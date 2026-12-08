@@ -593,7 +593,8 @@
                                     "language": "json"
                                 }
                             }
-                        }
+                        },
+                        "description": "Endpoints defined in the settings file (Source SettingsFile) cannot be updated through the API: 409 with Error SettingsFileEndpoint and the message \"The specified endpoint is hard-coded in the system's configuration file and cannot be edited via the API.\" Edit the settings file and restart instead."
                     }
                 },
                 {
@@ -610,7 +611,8 @@
                                 "endpoints",
                                 "{{guid}}"
                             ]
-                        }
+                        },
+                        "description": "Endpoints defined in the settings file (Source SettingsFile) cannot be deleted through the API: 409 with Error SettingsFileEndpoint and the message \"The specified endpoint is hard-coded in the system's configuration file and cannot be edited via the API.\" Edit the settings file and restart instead."
                     }
                 }
             ]

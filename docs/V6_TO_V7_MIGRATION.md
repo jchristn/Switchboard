@@ -37,6 +37,7 @@ startup, and v6.0.1 can still open the database afterwards (see [Rolling back to
 | A request header rule that sets `Host` is ignored | It applies, and wins over `PreserveHost` |
 | Every endpoint answers on the one port | An endpoint serves the listeners in its `Listeners` list; an empty list (the default) serves every HTTP listener |
 | Database changes made elsewhere are picked up only with `Management.Enable` true | The 3-second database poll always runs |
+| `PUT`/`DELETE` on a settings-file endpoint is stored and has no effect | Refused with `409 SettingsFileEndpoint`; endpoints report `Source` |
 | `/_sb/health` is the only health path | `/_sb/health` is liveness; `/_sb/ready` is readiness (`503` while starting, drained, or shutting down) |
 | SIGTERM stops the listeners at once | SIGTERM drains: readiness turns `503`, listeners keep serving for `Shutdown.ReadinessGraceMs`, stop accepting, then requests in flight get up to `Shutdown.DrainTimeoutMs` |
 | Docker image exposes 8000 and checks health every 10 s | The image exposes 8000 and 9000 and checks the management listener's liveness every 5 s |
@@ -173,6 +174,26 @@ origin is now the first of: the last request rule that sets `Host`, the client's
 keep their own name for SNI and certificate checks. Details and limits are in
 [POLICIES.md](../POLICIES.md#origin-host-header-and-preservehost).
 
+### Settings-file endpoints cannot be changed through the API
+
+An endpoint defined in the settings file keeps its file definition while the instance runs. In v6 the management
+API and the dashboard still accepted changes to it: they were stored in the database and silently had no effect
+(and a deleted endpoint came back at the next start). v7 refuses them. `PUT` and `DELETE` on such an endpoint
+return `409`:
+
+```json
+{
+  "Error": "SettingsFileEndpoint",
+  "Message": "The specified endpoint is hard-coded in the system's configuration file and cannot be edited via the API.",
+  "StatusCode": 409
+}
+```
+
+A script that edits or deletes these endpoints through the API now fails where it used to appear to succeed.
+Change the endpoint in the settings file and restart, or remove it from the file and create it through the API
+to manage it there. `ApiEndpointConfig.Source` (`SettingsFile` or `Database`) tells the two apart, and the
+dashboard marks such endpoints with a **Configuration file** badge and opens them read-only.
+
 ### Dashboard: server URL and the Settings page
 
 The dashboard talks only to the management API, so it needs the management port. Its default server URL is now
@@ -239,7 +260,8 @@ Code that embeds `Switchboard.Core` needs recompiling, and some of it needs edit
   considered, whatever its `Listeners`.
 - Interfaces gained members: `IDatabaseDriver` has `ReadOriginLabelsAsync` and `ReplaceOriginLabelsAsync`
   (implemented in `DatabaseDriverBase`), and `IEndpointPolicies` has `History`. Your own implementations need them.
-- `SelectionReasonEnum` has a new value, `Learned`. Exhaustive `switch` statements over it need a case.
+- `SelectionReasonEnum` has a new value, `Learned`, and `ApiErrorEnum` has `SettingsFileEndpoint`. Exhaustive
+  `switch` statements over them need a case.
 
 New types include `ListenersSettings`, `HttpListenerSettings`, `TcpListenerSettings`, `ShutdownSettings`,
 `SharedStateSettings`, `ListenerValidator`, `InstanceReadiness`, `DrainableRegistry`, `IDrainable`,
@@ -582,8 +604,10 @@ Beyond the port change, the API itself grew:
 - The settings document (`GET /settings`) has `Listeners`, `Shutdown`, `SharedState`, and the management bind
   settings; `Webserver` is null unless the settings file has one. `PUT /settings` replaces `Listeners` and
   `Webserver` only when the body includes them, and validates them (`400`). Both need a restart.
-- `ApiEndpointConfig` has `Listeners`, `PreserveHost`, and `History`. `OriginServerConfig` has `Type`,
-  `HealthFrom`, `Labels`, `Draining`, and `DrainStartedUtc`.
+- `ApiEndpointConfig` has `Listeners`, `PreserveHost`, `History`, and the read-only `Source`.
+  `OriginServerConfig` has `Type`, `HealthFrom`, `Labels`, `Draining`, and `DrainStartedUtc`.
+- `PUT` and `DELETE /endpoints/{guid}` on an endpoint from the settings file return `409`
+  (`SettingsFileEndpoint`); see [Settings-file endpoints cannot be changed through the API](#settings-file-endpoints-cannot-be-changed-through-the-api).
 - New read-only listener routes: `GET /listeners`, `POST /listeners/enumerate`, `GET /listeners/{id}`. Listeners
   still come only from the settings file.
 - New instance routes: `GET /instance`, `POST /instance/drain`, `POST /instance/undrain`.

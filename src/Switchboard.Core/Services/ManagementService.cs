@@ -146,6 +146,15 @@ namespace Switchboard.Core.Services
         /// </summary>
         public Action? CredentialsChanged { get; set; } = null;
 
+        /// <summary>
+        /// Tells whether an endpoint identifier names an endpoint from this instance's settings file. Set by the daemon
+        /// (<see cref="ConfigurationReloadService.IsSettingsFileEndpoint"/>). Such endpoints are reported with
+        /// <see cref="ApiEndpointConfig.Source"/> <see cref="ConfigurationSourceEnum.SettingsFile"/>, and updating or
+        /// deleting them is refused with 409 <see cref="ApiErrorEnum.SettingsFileEndpoint"/>. When null, every endpoint is
+        /// treated as a database endpoint.
+        /// </summary>
+        public Func<string, bool>? IsSettingsFileEndpoint { get; set; } = null;
+
         private static readonly JsonSerializerOptions _JsonOptions = new JsonSerializerOptions
         {
             WriteIndented = true,
@@ -894,7 +903,35 @@ namespace Switchboard.Core.Services
 
         private async Task GetEndpointsAsync(HttpContextBase ctx)
         {
-            await SendEnumerationAsync<EnumerationQuery, ApiEndpointConfig>(ctx, _Client.ApiEndpoints.EnumerateAsync).ConfigureAwait(false);
+            await SendEnumerationAsync<EnumerationQuery, ApiEndpointConfig>(ctx, EnumerateEndpointsAsync).ConfigureAwait(false);
+        }
+
+        private async Task<EnumerationResult<ApiEndpointConfig>> EnumerateEndpointsAsync(EnumerationQuery query, CancellationToken token)
+        {
+            EnumerationResult<ApiEndpointConfig> result = await _Client.ApiEndpoints.EnumerateAsync(query, token).ConfigureAwait(false);
+            foreach (ApiEndpointConfig config in result.Objects) SetEndpointSource(config);
+            return result;
+        }
+
+        // Reports where an endpoint is defined on this instance (ApiEndpointConfig.Source is not stored).
+        private ApiEndpointConfig SetEndpointSource(ApiEndpointConfig config)
+        {
+            Func<string, bool>? check = IsSettingsFileEndpoint;
+            config.Source = check != null && check(config.Identifier) ? ConfigurationSourceEnum.SettingsFile : ConfigurationSourceEnum.Database;
+            return config;
+        }
+
+        // A settings-file endpoint keeps its file definition at runtime, so a change to its database copy would be
+        // stored and silently have no effect. Refuse it (D26). The response never names the settings file.
+        private async Task<bool> RefuseSettingsFileEndpointAsync(HttpContextBase ctx, ApiEndpointConfig existing)
+        {
+            Func<string, bool>? check = IsSettingsFileEndpoint;
+            if (check == null || !check(existing.Identifier)) return false;
+            SwitchboardApiErrorResponse error = new SwitchboardApiErrorResponse(ApiErrorEnum.SettingsFileEndpoint);
+            ctx.Response.StatusCode = error.StatusCode;
+            ctx.Response.ContentType = "application/json";
+            await ctx.Response.Send(JsonSerializer.Serialize(error, _JsonOptions)).ConfigureAwait(false);
+            return true;
         }
 
         private async Task CreateEndpointAsync(HttpContextBase ctx)
@@ -910,7 +947,7 @@ namespace Switchboard.Core.Services
 
                 ApiEndpointConfig created = await _Client.ApiEndpoints.CreateAsync(config, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "created endpoint " + created.Identifier);
-                await SendCreated(ctx, created).ConfigureAwait(false);
+                await SendCreated(ctx, SetEndpointSource(created)).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
         }
@@ -927,7 +964,7 @@ namespace Switchboard.Core.Services
                 ApiEndpointConfig? config = await _Client.ApiEndpoints.GetByGuidAsync(guid, ctx.Token).ConfigureAwait(false);
                 if (config == null) { await SendNotFound(ctx, "Endpoint not found").ConfigureAwait(false); return; }
 
-                await SendOk(ctx, config).ConfigureAwait(false);
+                await SendOk(ctx, SetEndpointSource(config)).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
         }
@@ -947,6 +984,7 @@ namespace Switchboard.Core.Services
 
                 ApiEndpointConfig? existing = await _Client.ApiEndpoints.GetByGuidAsync(guid, ctx.Token).ConfigureAwait(false);
                 if (existing == null) { await SendNotFound(ctx, "Endpoint not found").ConfigureAwait(false); return; }
+                if (await RefuseSettingsFileEndpointAsync(ctx, existing).ConfigureAwait(false)) return;
 
                 // The identifier is the primary key; the URL GUID identifies the record to update.
                 config.Identifier = existing.Identifier;
@@ -963,7 +1001,7 @@ namespace Switchboard.Core.Services
                 if (!await ValidateEndpointPoliciesAsync(ctx, config, bound).ConfigureAwait(false)) return;
                 ApiEndpointConfig updated = await _Client.ApiEndpoints.UpdateAsync(config, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "updated endpoint " + updated.Identifier);
-                await SendOk(ctx, updated).ConfigureAwait(false);
+                await SendOk(ctx, SetEndpointSource(updated)).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
         }
@@ -980,6 +1018,7 @@ namespace Switchboard.Core.Services
 
                 ApiEndpointConfig? existing = await _Client.ApiEndpoints.GetByGuidAsync(guid, ctx.Token).ConfigureAwait(false);
                 if (existing == null) { await SendNotFound(ctx, "Endpoint not found").ConfigureAwait(false); return; }
+                if (await RefuseSettingsFileEndpointAsync(ctx, existing).ConfigureAwait(false)) return;
 
                 await _Client.ApiEndpoints.DeleteByGuidAsync(guid, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "deleted endpoint " + existing.Identifier);

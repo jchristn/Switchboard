@@ -57,6 +57,21 @@ export async function loadBoundOrigins(apiClient, endpointIdentifier) {
   return result.objects.map((m) => m.originIdentifier);
 }
 
+// An endpoint from the server's configuration file (Source "SettingsFile"). The file stays the source of truth,
+// so the management API refuses to update or delete it (409) and the dashboard shows it read-only.
+export function isSettingsFileEndpoint(endpoint) {
+  return endpoint?.source === 'SettingsFile';
+}
+
+function SettingsFileBadge() {
+  const { t } = useTranslation();
+  return (
+    <Badge tone="neutral" title={t('endpoints.sourceSettingsFileTip')}>
+      {t('endpoints.sourceSettingsFile')}
+    </Badge>
+  );
+}
+
 // Marks a route whose pattern ends in a catch-all ({*name}), which only serves requests no other route matches.
 function CatchAllBadge({ pattern }) {
   const { t } = useTranslation();
@@ -664,7 +679,12 @@ function EndpointsView() {
       tooltip: t('endpoints.colIdentifierTip'),
       mono: true,
       pinned: true,
-      render: (row) => <CopyableId value={row.identifier} />,
+      render: (row) => (
+        <span className="ep-identifier-cell">
+          <CopyableId value={row.identifier} />
+          {isSettingsFileEndpoint(row) && <SettingsFileBadge />}
+        </span>
+      ),
     },
     {
       key: 'name',
@@ -716,33 +736,41 @@ function EndpointsView() {
       tooltip: t('endpoints.colActionsTip'),
       isAction: true,
       align: 'end',
-      render: (row) => (
-        <ActionMenu
-          label={t('endpoints.actionsFor', { name: row.name || row.identifier })}
-          items={withItemTips(
-            entityActions(t, {
-              onView: () => openDetail(row),
-              onViewJson: () => setJsonRow(row),
-              onEdit: () => openEdit(row),
-              onDuplicate: () => openDuplicate(row),
-              onDelete: () => setDeleteTarget(row),
-              canEdit: isAdmin,
-              canDelete: isAdmin,
-              extra: [
-                {
-                  key: 'routes',
-                  label: isAdmin ? t('endpoints.editRoutes') : t('endpoints.viewRoutes'),
-                  icon: <Icons.Route size={16} />,
-                  onClick: () => openDetail(row),
-                },
-              ],
-            }),
-            endpointMenuTips
-          )}
-        />
-      ),
+      render: (row) => {
+        // A configuration-file endpoint offers View instead of Edit and no Delete; Duplicate still makes an
+        // editable copy.
+        const editable = isAdmin && !isSettingsFileEndpoint(row);
+        return (
+          <ActionMenu
+            label={t('endpoints.actionsFor', { name: row.name || row.identifier })}
+            items={withItemTips(
+              entityActions(t, {
+                onView: () => openDetail(row),
+                onViewJson: () => setJsonRow(row),
+                onEdit: editable ? () => openEdit(row) : null,
+                onDuplicate: () => openDuplicate(row),
+                onDelete: () => setDeleteTarget(row),
+                canEdit: isAdmin,
+                canDelete: editable,
+                extra: [
+                  {
+                    key: 'routes',
+                    label: editable ? t('endpoints.editRoutes') : t('endpoints.viewRoutes'),
+                    icon: <Icons.Route size={16} />,
+                    onClick: () => openDetail(row),
+                  },
+                ],
+              }),
+              editable || !isAdmin ? endpointMenuTips : { ...endpointMenuTips, routes: t('endpoints.sourceSettingsFileTip') }
+            )}
+          />
+        );
+      },
     },
   ];
+
+  // The detail modal is read-only for a configuration-file endpoint, as for a read-only account.
+  const detailEditable = isAdmin && !isSettingsFileEndpoint(detail);
 
   return (
     <div className="view">
@@ -765,7 +793,7 @@ function EndpointsView() {
         toolbar={<TableSearch {...table.searchProps} title={t('endpoints.searchTip')} />}
         columns={columns}
         rowKey={(row) => row.guid}
-        onRowClick={(r) => (isAdmin ? openEdit(r) : openDetail(r))}
+        onRowClick={(r) => (isAdmin && !isSettingsFileEndpoint(r) ? openEdit(r) : openDetail(r))}
         emptyMessage={t('endpoints.empty')}
         emptyHint={t('endpoints.emptyHint')}
       />
@@ -847,6 +875,7 @@ function EndpointsView() {
           subtitle={
             <span className="ep-detail-subtitle">
               <CopyableId value={detail.identifier} />
+              {isSettingsFileEndpoint(detail) && <SettingsFileBadge />}
               <span className="ep-policies-cell" title={policyBadgesTip(t, detail)}>
                 <PolicyBadges endpoint={detail} />
               </span>
@@ -856,7 +885,7 @@ function EndpointsView() {
             <>
               {/* Settings and policy edits are saved from the footer so Save is always visible; the
                   unsaved-changes notice stays on every tab, because the edits survive tab switches. */}
-              {isAdmin && settingsDirty && (
+              {detailEditable && settingsDirty && (
                 <span className="sb-modal__footer-status" role="status" title={t('endpoints.unsavedChangesTip')}>
                   {t('endpoints.unsavedChanges')}
                 </span>
@@ -870,7 +899,7 @@ function EndpointsView() {
               >
                 {t('common.close')}
               </button>
-              {isAdmin && (settingsDirty || activeTab === 'settings' || activeTab === 'policies') && (
+              {detailEditable && (settingsDirty || activeTab === 'settings' || activeTab === 'policies') && (
                 <>
                   <button
                     type="button"
@@ -895,6 +924,11 @@ function EndpointsView() {
             </>
           }
         >
+          {isSettingsFileEndpoint(detail) && (
+            <p className="form-hint" role="note" title={t('endpoints.sourceSettingsFileTip')}>
+              {t('endpoints.settingsFileNotice')}
+            </p>
+          )}
           <Segmented
             className="ep-tabs"
             ariaLabel={t('endpoints.title')}
@@ -912,7 +946,7 @@ function EndpointsView() {
             {activeTab === 'routes' && (
               <RoutesTab
                 t={t}
-                isAdmin={isAdmin}
+                isAdmin={detailEditable}
                 routesTable={routesTable}
                 newRoute={newRoute}
                 setNewRoute={setNewRoute}
@@ -927,7 +961,7 @@ function EndpointsView() {
             {activeTab === 'origins' && (
               <OriginsTab
                 t={t}
-                isAdmin={isAdmin}
+                isAdmin={detailEditable}
                 mappingsTable={mappingsTable}
                 originByIdentifier={originByIdentifier}
                 originsLookup={originsLookup}
@@ -949,7 +983,7 @@ function EndpointsView() {
                     form={settingsForm}
                     setForm={setSettingsForm}
                     disableIdentifier
-                    readOnly={!isAdmin}
+                    readOnly={!detailEditable}
                     t={t}
                     idPrefix="ep-settings"
                     listeners={httpListeners}
@@ -958,7 +992,7 @@ function EndpointsView() {
                   <EndpointPolicyEditor
                     form={settingsForm}
                     setForm={setSettingsForm}
-                    readOnly={!isAdmin}
+                    readOnly={!detailEditable}
                     boundOrigins={boundOrigins}
                   />
                 )}
