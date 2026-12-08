@@ -69,6 +69,7 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 | U1 | Dashboard data table compliance | | | Done (2026-12-07; U1.5 4444911) |
 | K1 | Defaults from benchmark round 0 | E1, E6 | B1 | In progress: acceptance rerun (B1) open |
 | C2 | Enumeration compliance audit | | | Done (2026-12-07); C2.10 open |
+| AN | Analytics across every listener and protocol ([`V7_ANALYTICS_PLAN.md`](V7_ANALYTICS_PLAN.md)) | E1, E2 | L4, T5 | Not started |
 | B1 | Networking benchmarks | E1, E2 | L2, T3 | In progress: HTTP round 0 done (1ce33a3); TCP harness done (c832afc); TCP round and K1 rerun open |
 | R4 | Simulated user testing | | R1, R2 | Not started |
 | R5 | Version and artifacts | | all | Not started |
@@ -113,6 +114,7 @@ Decisions already made. Change one only by recording the new decision, its date,
 | D28 | Q10: PROXY protocol v2 is for TCP origins only in v7.0; P1.2 is Deferred. HTTP origins get the client address from `X-Forwarded-For` / `Forwarded`. Revisit as an opt-in origin setting with a connection pool per client address if a PROXY-only HTTP origin has to be fronted. | 2026-12-07 |
 | D29 | H1.6: when the `Host` names another server, an `Http3` origin is sent the request as HTTP/2 even with `ProtocolFallback: false`, because the endpoint explicitly asked for that `Host`; counted in `switchboard_origin_http3_downgrades_total` and warned at most hourly per origin. | 2026-12-07 |
 | D30 | C2.7: more than 100 `Acme.HostNames` in the settings file is a startup warning, and the first 100 in name order are used; `PUT /settings` refuses it with 400. | 2026-12-07 |
+| D31 | v7.0 includes built-in analytics across every listener, protocol, endpoint, and origin, modeled on PepperX's Analytics page, planned in `V7_ANALYTICS_PLAN.md` (item AN). | 2026-12-07 |
 | D16 | PepperX additions accepted into v7: keep the client's `Host` (H1), request history volume controls (H2), PROXY protocol v2 (P1), origin labels in telemetry (O4), and a high availability guide for Switchboard itself (R6). | 2026-12-07 |
 
 ## Open questions
