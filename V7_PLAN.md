@@ -43,7 +43,7 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 | L1 | Listener settings model and validation | E1 | M1 | Done (2026-12-07, bf4ae74) |
 | L2 | One web server per HTTP listener | E1 | L1 | Done (2026-12-07, bf4ae74) |
 | L3 | Endpoints bound to listeners | E1 | L2 | Done (2026-12-07, bf4ae74; L3.6 174f090); L3.7 open |
-| L4 | Listeners in the API, dashboard, and telemetry | E1 | L3 | Done (2026-12-07, 1dc84f4); L4.4b open |
+| L4 | Listeners in the API, dashboard, and telemetry | E1 | L3 | Done (2026-12-07, 1dc84f4; L4.4b 4444911); L4.4c open |
 | O1 | Origin `Type` | E2 | | Done (2026-12-07, 45163c0) |
 | O2 | Shared health and drain state (`HealthFrom`) | E2, E6 | O1 | Done (2026-12-07, 45163c0) |
 | O3 | Origin draining through the API | E6 | O2 | Done (2026-12-07, 89e8296) |
@@ -66,7 +66,7 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 | O4 | Origin labels in telemetry | E10 | | Done (2026-12-07, 45163c0) |
 | P1 | PROXY protocol v2 to origins | E5 | T3 | In progress: TCP part done (P1.1, P1.3, P1.4); P1.2 waits on Q10; P1.5 PepperX |
 | R6 | High availability guide for Switchboard itself | E13 | | In progress: R6.5 (G1 done; remaining after S1/O3 review) |
-| U1 | Dashboard data table compliance | | | Done (2026-12-07); U1.5 open |
+| U1 | Dashboard data table compliance | | | Done (2026-12-07; U1.5 4444911) |
 | K1 | Defaults from benchmark round 0 | E1, E6 | B1 | In progress: acceptance rerun (B1) open |
 | C2 | Enumeration compliance audit | | | In progress: C2.1 to C2.6 done (2026-12-07); C2.7 to C2.9 open |
 | B1 | Networking benchmarks | E1, E2 | L2, T3 | In progress: HTTP round 0 done (1ce33a3); TCP harness done (c832afc); TCP round and K1 rerun open |
@@ -535,7 +535,9 @@ Status: Done · Depends on: L3
 - [x] L4.1 Read-only API: `GET /_sb/v1.0/listeners` and `POST /_sb/v1.0/listeners/enumerate`
       (`EnumerationResult`), and `GET /_sb/v1.0/listeners/{id}`. Each entry shows type, address, port, TLS,
       whether it is bound, and its endpoint count.
-- [ ] L4.4b Editing listeners in the dashboard's Settings page (today read-only; edited in `sb.json`).
+- [x] L4.4b Editing listeners in the dashboard's Settings page (today read-only; edited in `sb.json`).
+- [ ] L4.4c Listener form follow-ups: `IO.EnableKeepAlive` (K1) in the form; renaming a listener does not rename
+      it in the endpoints that name it (the field's tooltip says so; decide whether to rename them or refuse).
 - [x] L4.2 Dashboard: a Listeners view (read only, labeled as coming from the settings file) and a listener picker
       on the endpoint form.
 - [x] L4.3 Telemetry: add a `listener` label to `switchboard_requests_total`,
@@ -560,6 +562,15 @@ Log:
   index; history filter `listener` / `ListenerId`. Dashboard: read-only Listeners page under Provision, Listener
   column and filter in history, and the endpoint form's picker reads `/listeners`. Suites `V7Unit_ListenerApi`,
   `V7Int_ListenerApi`.
+- 2026-12-07: L4.4b (4444911, merged 0bbc44e). The Settings page's gateway listeners section is a form (HTTP: ID,
+  address, port, TLS, certificate file and password, mutual TLS; TCP: ID, address, port, max connections; other
+  options kept), restart required, remove behind an in-app confirm. The client mirrors `ListenerValidator`
+  (`utils/listeners.js`). `PUT /settings` returns listener issues in the error `Context` (`code`, `message`,
+  `listener`, `field`), rejects an empty `Listeners.Http` while endpoints exist (`HttpListenersRequired`), and adds
+  `ListenerPasswordUnknown`. Security fix: `GET /settings` returned `Ssl.PfxCertificatePassword` in plain text for
+  the management listener, `Webserver`, and every HTTP listener; it is now masked, and the mask sent back keeps the
+  stored password, matched by listener ID. Tests in `V7Int_ListenerApi` (13).
+
 
 ## Phase 2: Origins
 
@@ -1064,6 +1075,8 @@ Found while building L4: the dashboard has no column selector on any table, whic
       purpose-built add forms, in-app confirm dialogs.
 - [x] U1.2 A shared table component that provides these, and move every list view to it.
 - [x] U1.3 Playwright visual QA at 1280, 768, and 390 px in light and dark themes.
+- [x] U1.5 At 390 px the endpoint detail tabs overflow the dialog, and long origin names are cut off so similar
+      names look the same: make the tabs fit and wrap origin names.
 
 Log:
 - 2026-12-07: U1.4, T6.4, T3.7 merged (v7-followups-2). TCP Endpoints page on `ServerDataTable`; unused
@@ -1078,6 +1091,11 @@ Log:
   (Playwright, build plus preview with mocked API) saves 114 screenshots to `dashboard/qa/` (gitignored); it found
   and fixed the 390 px top bar overflow, an unnamed Columns button on phones, and an off-screen row menu.
   Mappings have no update route, so weight and priority change by detach and re-attach.
+- 2026-12-07: U1.5 (4444911, merged 0bbc44e). Endpoint detail tabs become a two-column grid at 640 px and below;
+  origin names wrap in the shared `EntityLookup` picker (every page) and in the mapped origins Name column.
+  `qa:visual` checks tab overflow and adds `endpoint-mappings-table` and `endpoint-origin-picker` (144
+  screenshots, 0 findings).
+
 
 ### K1. Defaults from benchmark round 0
 
