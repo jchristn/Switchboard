@@ -44,12 +44,12 @@ namespace Test.Benchmark.Sut
         public bool KeepAlive { get; set; } = false;
 
         /// <summary>
-        /// Origin <c>MaxParallelRequests</c>. Default 1024 (the shipped default of 10 queues at modest concurrency).
+        /// Origin <c>MaxParallelRequests</c>. Default 1024, so per-origin limits stay out of the proxy measurement (shipped default 10).
         /// </summary>
         public int MaxParallelRequests { get; set; } = 1024;
 
         /// <summary>
-        /// Origin <c>RateLimitRequestsThreshold</c>. Default 100000 (the shipped default of 30 answers 429 under load).
+        /// Origin <c>RateLimitRequestsThreshold</c>. Default 100000, so per-origin limits stay out of the proxy measurement (shipped default 30).
         /// </summary>
         public int RateLimitRequestsThreshold { get; set; } = 100000;
 
