@@ -683,9 +683,13 @@ export class ApiClient {
   getListener(id) {
     return this.get(`/listeners/${encodeURIComponent(id)}`);
   }
-  /** The stored endpoints and TCP endpoints that name a listener: what renaming it updates, and what blocks it. */
-  getListenerReferences(id) {
-    return this.get(`/listeners/${encodeURIComponent(id)}/references`);
+  /**
+   * The endpoints and TCP endpoints that name a listener: what renaming it updates, and in renameConflicts what would
+   * refuse the rename. With `to` (the new ID), the conflicts that depend on it are checked too.
+   */
+  getListenerReferences(id, to) {
+    const query = to ? `?to=${encodeURIComponent(to)}` : '';
+    return this.get(`/listeners/${encodeURIComponent(id)}/references${query}`);
   }
 
   // ---- Request History ----

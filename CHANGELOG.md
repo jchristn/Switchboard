@@ -149,17 +149,24 @@ Each change is described in full, with the startup error or symptom and the fix,
   `TcpEndpointsUpdated`, and the identifiers). Rename rules are `400` (`ListenerRenameUnknown`,
   `ListenerRenameTargetMissing`, `ListenerRenameSourceKept`, `ListenerRenameTargetExists`,
   `ListenerRenameTypeChanged`, `ListenerRenameDuplicate`, `ListenerRenameInvalid`,
-  `ListenerRenameWithoutListeners`); a listener that a settings-file endpoint or TCP endpoint names is `409`
-  `ListenerRenameSettingsFileReference` naming them, and a TCP rename onto an Id another stored TCP endpoint names
-  is `409 ListenerRenameTcpEndpointConflict`. A renamed listener keeps its masked certificate password.
-  `GET /_sb/v1.0/listeners/{id}/references` (`ListenerReferences`) lists what a rename updates and what blocks it.
-  The rename takes effect without a gap on the instance that saves it: the running listener stays bound under its old
-  `Id` until the next restart and answers to the new one as well, so the renamed endpoints and TCP endpoints keep
-  being served (request history, telemetry, and analytics keep reporting the old `Id` until the restart). Other
-  instances sharing the database need the same rename in their settings files.
+  `ListenerRenameWithoutListeners`). Endpoints and TCP endpoints defined in the settings file are renamed in the
+  file in the same write (and their stored copies in the transaction). A TCP rename onto an Id another TCP endpoint
+  names is `409 ListenerRenameTcpEndpointConflict`; `409 ListenerRenameSettingsFileReference` remains only for an
+  instance with no settings file on disk (settings given in code) whose configuration endpoints name the listener.
+  A renamed listener keeps its masked certificate password. `GET /_sb/v1.0/listeners/{id}/references`
+  (`ListenerReferences`) lists what a rename updates and, in `RenameConflicts` (with `?to=` for the new Id), why a
+  rename would be refused. The rename takes effect without a gap on the instance that saves it: the running listener
+  stays bound under its old `Id` until the next restart and answers to the new one as well, so the renamed endpoints
+  and TCP endpoints keep being served (request history, telemetry, and analytics keep reporting the old `Id` until
+  the restart). Until then `GET /listeners` describes it under the new `Id` as bound, with `RenamedFrom` naming the
+  old one, and `GET /listeners/{old}` still finds it. Other instances sharing the database need the same rename in
+  their settings files.
 - **Listener form.** A **Keep-alive** switch per HTTP listener (`IO.EnableKeepAlive`, on by default). Changing a
-  listener's ID is a rename: the field notes the old ID, and **Save** shows how many endpoints and TCP endpoints
-  follow before saving, or refuses when settings-file endpoints name the listener.
+  listener's ID is a rename: the field notes the old ID and, from the server's preview, how many endpoints and TCP
+  endpoints follow or why the save would refuse the rename; **Save** shows the counts again before saving.
+- **Listener details.** `ListenerInfo.KeepAlive` (an HTTP listener's `IO.EnableKeepAlive`, a TCP listener's
+  `KeepAlive`), shown in the Listeners page details; a renamed listener shows **Listening** with the note "Renamed from
+  X; restart to apply the new name everywhere".
 
 #### Readiness, graceful shutdown, and keep-alive
 
@@ -1104,6 +1111,19 @@ limits); the new count fields are additions, and a client that reads only the li
   days after an upgrade (heuristic caching from `Last-Modified`). `index.html` is now sent with
   `Cache-Control: no-cache`, so every load revalidates it; the hashed bundles stay cached for a year. A browser
   that cached the v6 page still needs one reload after the upgrade (see the upgrade guide).
+- Settings saves (found by R4 user testing): `PUT /settings` (and the dashboard Settings page) wrote the whole live
+  settings object to the settings file, whose `Origins`, `Endpoints`, `TcpEndpoints`, and `BlockedHeaders` also held
+  the resources created through the API. At the next start they were read back as settings-file resources: read-only
+  in the API and the dashboard (`409`), and refreshed from the file at every start, so a listener rename saved
+  afterwards was undone for them. A settings save now writes only the settings it owns; those four sections are
+  written back exactly as the file has them, and a listener rename updates the references inside them in the same
+  write. A settings file that already holds such copies still needs them removed by hand (each shows the Config pill).
+- A renamed listener was reported `"Bound": false` ("Not listening") until the restart, though it kept serving, and
+  `GET /listeners/{old}` was `404`. It is now described under its new `Id` as bound, with `RenamedFrom`.
+- Each settings save prefixed `Logging.LogFilename` with `Logging.LogDirectory` again (`./logs/./logs/./switchboard.log`),
+  so the log moved one directory deeper after every save and restart. `LogFilename` is now kept as configured (the
+  log path is joined when the logger starts), and a value that earlier saves doubled is repaired at startup with a
+  warning (the next settings save writes the repaired value).
 
 ## Previous Versions
 

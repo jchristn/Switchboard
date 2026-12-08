@@ -377,27 +377,34 @@ describe('SettingsView with v6 settings', () => {
     expect(body.listenerRenames).toBeUndefined();
   });
 
-  it('renames a listener after showing how many endpoints follow, and sends the rename', async () => {
+  it('renames a listener after showing how many endpoints follow (settings-file ones too), and sends the rename', async () => {
     const c = client();
     c.getListenerReferences = vi.fn().mockResolvedValue({
       listenerId: 'rest',
       endpoints: ['orders', 'shop'],
       tcpEndpoints: [],
-      settingsFileEndpoints: [],
+      settingsFileEndpoints: ['legacy'],
       settingsFileTcpEndpoints: [],
+      renameConflicts: [],
     });
-    c.updateSettings.mockResolvedValue({ listenerRenames: [{ from: 'rest', to: 'api', endpointsUpdated: 2, tcpEndpointsUpdated: 0 }] });
+    c.updateSettings.mockResolvedValue({ listenerRenames: [{ from: 'rest', to: 'api', endpointsUpdated: 3, tcpEndpointsUpdated: 0 }] });
     mocks.auth.apiClient = c;
     render(<MemoryRouter><SettingsView /></MemoryRouter>);
     await screen.findByRole('region', { name: 'Gateway listeners' });
     type(listenerCard('rest').getByLabelText('ID'), 'api');
     expect(listenerCard('api').getByText('Renamed from rest. Endpoints that name rest are updated when you save.')).toBeInTheDocument();
+    // The hint then says what the save updates, from the server's preview of this rename.
+    expect(
+      await listenerCard('api').findByText(
+        'Renamed from rest. 3 endpoint(s) and 0 TCP endpoint(s) that name rest are updated when you save.'
+      )
+    ).toBeInTheDocument();
+    expect(c.getListenerReferences).toHaveBeenCalledWith('rest', 'api');
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     const dialog = within(await screen.findByRole('dialog'));
-    expect(c.getListenerReferences).toHaveBeenCalledWith('rest');
     expect(dialog.getByText('Rename listeners?')).toBeInTheDocument();
-    expect(dialog.getByText('rest to api: 2 endpoint(s) and 0 TCP endpoint(s) will be updated.')).toBeInTheDocument();
+    expect(dialog.getByText('rest to api: 3 endpoint(s) and 0 TCP endpoint(s) will be updated.')).toBeInTheDocument();
     expect(c.updateSettings).not.toHaveBeenCalled();
     fireEvent.click(dialog.getByRole('button', { name: 'Save and rename' }));
 
@@ -407,25 +414,27 @@ describe('SettingsView with v6 settings', () => {
     expect(body.listenerRenames).toEqual([{ from: 'rest', to: 'api' }]);
   });
 
-  it('does not rename a listener that settings-file endpoints name', async () => {
+  it('says in the hint why the server would refuse a rename, and does not save it', async () => {
+    const reason =
+      "Listener 'resp' cannot be renamed to 'redis': TCP endpoint(s) cache name 'resp' and TCP endpoint(s) stale already name 'redis'; a TCP listener has at most one TCP endpoint.";
     const c = client();
     c.getListenerReferences = vi.fn().mockResolvedValue({
       listenerId: 'resp',
       endpoints: [],
-      tcpEndpoints: [],
+      tcpEndpoints: ['cache'],
       settingsFileEndpoints: [],
-      settingsFileTcpEndpoints: ['cache'],
+      settingsFileTcpEndpoints: [],
+      renameConflicts: [`ListenerRenameTcpEndpointConflict: ${reason}`],
     });
     mocks.auth.apiClient = c;
     render(<MemoryRouter><SettingsView /></MemoryRouter>);
     await screen.findByRole('region', { name: 'Gateway listeners' });
     type(listenerCard('resp').getByLabelText('ID'), 'redis');
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(
-      await screen.findByText(
-        'Listener resp cannot be renamed here: endpoints in the settings file name it (cache). Rename it in the settings file.'
-      )
+      await listenerCard('redis').findByText(`Renamed from resp, but the save would refuse this rename: ${reason}`)
     ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText(`Listener resp cannot be renamed to redis: ${reason}`)).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(c.updateSettings).not.toHaveBeenCalled();
   });

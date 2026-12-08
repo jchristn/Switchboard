@@ -72,6 +72,29 @@ export function listenerIds(listeners) {
   return { http: http.map((l) => cleanId(l?.id)), tcp: tcp.map((l) => cleanId(l?.id)) };
 }
 
+/**
+ * What a rename updates, from a references response (GET /listeners/{id}/references): database and settings-file
+ * endpoints alike, since a save renames both.
+ */
+export function renameCounts(refs) {
+  return {
+    endpoints: (refs?.endpoints || []).length + (refs?.settingsFileEndpoints || []).length,
+    tcpEndpoints: (refs?.tcpEndpoints || []).length + (refs?.settingsFileTcpEndpoints || []).length,
+  };
+}
+
+/** Why the server would refuse a rename (renameConflicts, each "Code: message"), as the messages alone. */
+export function renameConflicts(refs) {
+  return (Array.isArray(refs?.renameConflicts) ? refs.renameConflicts : [])
+    .map((c) => String(c ?? '').replace(/^[A-Za-z]+:\s*/, ''))
+    .filter(Boolean);
+}
+
+/** Key of one rename in a map of previews: "from>to" (listener IDs never contain ">"). */
+export function renameKey(from, to) {
+  return `${from}>${to}`;
+}
+
 /** Renames to send with the settings (ListenerRenames): loaded listeners whose ID changed. */
 export function listenerRenames(listeners, originalIds) {
   const { http, tcp } = listenerLists(listeners);

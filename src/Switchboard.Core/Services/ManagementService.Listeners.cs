@@ -125,9 +125,11 @@ namespace Switchboard.Core.Services
             {
                 if (!AuthenticateRequest(ctx)) { await SendUnauthorized(ctx).ConfigureAwait(false); return; }
 
+                // A listener renamed since startup is also found by the identifier it runs under, until the restart.
                 string? id = ctx.Request.Url.Parameters["id"];
-                ListenerInfo? listener = DescribeListeners()
-                    .FirstOrDefault(l => String.Equals(l.Id, id, StringComparison.OrdinalIgnoreCase));
+                List<ListenerInfo> listeners = DescribeListeners();
+                ListenerInfo? listener = listeners.FirstOrDefault(l => String.Equals(l.Id, id, StringComparison.OrdinalIgnoreCase))
+                    ?? listeners.FirstOrDefault(l => l.RenamedFrom != null && String.Equals(l.RenamedFrom, id, StringComparison.OrdinalIgnoreCase));
                 if (listener == null) { await SendNotFound(ctx, "Listener not found").ConfigureAwait(false); return; }
 
                 await SendOk(ctx, listener).ConfigureAwait(false);
@@ -150,7 +152,12 @@ namespace Switchboard.Core.Services
                     .FirstOrDefault(l => String.Equals(l, id, StringComparison.OrdinalIgnoreCase));
                 if (listenerId == null) { await SendNotFound(ctx, "Listener not found").ConfigureAwait(false); return; }
 
+                // With ?to=, the conflicts reported are those a rename to that Id would meet; without it, those that do
+                // not depend on the new Id.
+                string? to = ctx.Request.Query.Elements["to"];
                 ListenerReferences references = await FindListenerReferencesAsync(listenerId, ctx.Token).ConfigureAwait(false);
+                ListenerValidationIssue? conflict = await FindListenerRenameConflictAsync(references, String.IsNullOrWhiteSpace(to) ? null : to.Trim(), ctx.Token).ConfigureAwait(false);
+                if (conflict != null) references.RenameConflicts.Add(conflict.Code + ": " + conflict.Message);
                 await SendOk(ctx, references).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
@@ -201,48 +208,60 @@ namespace Switchboard.Core.Services
             return references;
         }
 
-        // Renames that cannot be applied through the API (409): a settings-file endpoint or TCP endpoint names the
-        // listener (its file definition wins at runtime, so the rename would silently not reach it), or the listener and
-        // the new identifier both have a stored TCP endpoint (a TCP listener has at most one).
+        // Renames that cannot be applied through the API (409). A settings-file endpoint or TCP endpoint that names the
+        // listener is renamed in the settings file in the same write, so it blocks a rename only when this instance has no
+        // settings file it can write (settings given in code). A TCP listener has at most one TCP endpoint, so a rename
+        // onto an Id another TCP endpoint names is refused.
         private async Task<List<ListenerValidationIssue>> FindListenerRenameConflictsAsync(IReadOnlyList<ListenerRename> renames, CancellationToken token)
         {
             List<ListenerValidationIssue> conflicts = new List<ListenerValidationIssue>();
             foreach (ListenerRename rename in renames)
             {
                 ListenerReferences references = await FindListenerReferencesAsync(rename.From, token).ConfigureAwait(false);
-                if (references.SettingsFileEndpoints.Count > 0 || references.SettingsFileTcpEndpoints.Count > 0)
-                {
-                    List<string> named = new List<string>();
-                    if (references.SettingsFileEndpoints.Count > 0)
-                        named.Add("endpoint(s) " + OriginValidator.NameSome(references.SettingsFileEndpoints));
-                    if (references.SettingsFileTcpEndpoints.Count > 0)
-                        named.Add("TCP endpoint(s) " + OriginValidator.NameSome(references.SettingsFileTcpEndpoints));
-                    conflicts.Add(new ListenerValidationIssue(
-                        ListenerValidator.CodeRenameSettingsFileReference,
-                        "Listener '" + rename.From + "' cannot be renamed to '" + rename.To + "' through the API: settings-file "
-                            + String.Join(" and ", named) + " name it and cannot be changed through the API. Rename it in the settings file instead.",
-                        rename.From,
-                        null));
-                    continue;
-                }
-
-                if (references.TcpEndpoints.Count > 0 && !String.Equals(rename.From, rename.To, StringComparison.OrdinalIgnoreCase))
-                {
-                    ListenerReferences target = await FindListenerReferencesAsync(rename.To, token).ConfigureAwait(false);
-                    List<string> holders = target.TcpEndpoints.Concat(target.SettingsFileTcpEndpoints).Distinct(StringComparer.Ordinal).ToList();
-                    if (holders.Count > 0)
-                    {
-                        conflicts.Add(new ListenerValidationIssue(
-                            ListenerValidator.CodeRenameTcpEndpointConflict,
-                            "Listener '" + rename.From + "' cannot be renamed to '" + rename.To + "': TCP endpoint(s) "
-                                + OriginValidator.NameSome(references.TcpEndpoints) + " name '" + rename.From + "' and TCP endpoint(s) "
-                                + OriginValidator.NameSome(holders) + " already name '" + rename.To + "'; a TCP listener has at most one TCP endpoint.",
-                            rename.From,
-                            null));
-                    }
-                }
+                ListenerValidationIssue? conflict = await FindListenerRenameConflictAsync(references, rename.To, token).ConfigureAwait(false);
+                if (conflict != null) conflicts.Add(conflict);
             }
             return conflicts;
+        }
+
+        // The reason one rename of the listener the references describe would be refused, or null. With a null or empty
+        // newId, only the reasons that do not depend on the new Id are checked.
+        private async Task<ListenerValidationIssue?> FindListenerRenameConflictAsync(ListenerReferences references, string? newId, CancellationToken token)
+        {
+            string from = references.ListenerId;
+            string to = String.IsNullOrEmpty(newId) ? "?" : newId;
+            if ((references.SettingsFileEndpoints.Count > 0 || references.SettingsFileTcpEndpoints.Count > 0) && !HasSettingsFile())
+            {
+                List<string> named = new List<string>();
+                if (references.SettingsFileEndpoints.Count > 0)
+                    named.Add("endpoint(s) " + OriginValidator.NameSome(references.SettingsFileEndpoints));
+                if (references.SettingsFileTcpEndpoints.Count > 0)
+                    named.Add("TCP endpoint(s) " + OriginValidator.NameSome(references.SettingsFileTcpEndpoints));
+                return new ListenerValidationIssue(
+                    ListenerValidator.CodeRenameSettingsFileReference,
+                    "Listener '" + from + "' cannot be renamed to '" + to + "' through the API: configuration "
+                        + String.Join(" and ", named) + " name it, and this instance has no settings file to rename them in.",
+                    from,
+                    null);
+            }
+
+            List<string> tcpEndpoints = references.TcpEndpoints.Concat(references.SettingsFileTcpEndpoints).Distinct(StringComparer.Ordinal).ToList();
+            if (!String.IsNullOrEmpty(newId) && tcpEndpoints.Count > 0 && !String.Equals(from, newId, StringComparison.OrdinalIgnoreCase))
+            {
+                ListenerReferences target = await FindListenerReferencesAsync(newId, token).ConfigureAwait(false);
+                List<string> holders = target.TcpEndpoints.Concat(target.SettingsFileTcpEndpoints).Distinct(StringComparer.Ordinal).ToList();
+                if (holders.Count > 0)
+                {
+                    return new ListenerValidationIssue(
+                        ListenerValidator.CodeRenameTcpEndpointConflict,
+                        "Listener '" + from + "' cannot be renamed to '" + newId + "': TCP endpoint(s) "
+                            + OriginValidator.NameSome(tcpEndpoints) + " name '" + from + "' and TCP endpoint(s) "
+                            + OriginValidator.NameSome(holders) + " already name '" + newId + "'; a TCP listener has at most one TCP endpoint.",
+                        from,
+                        null);
+                }
+            }
+            return null;
         }
 
         private static bool NamesListener(List<string>? listeners, string listenerId)
@@ -254,7 +273,7 @@ namespace Switchboard.Core.Services
         {
             Func<List<ListenerInfo>>? source = ListenerSource;
             if (source != null) return source() ?? new List<ListenerInfo>();
-            return DescribeListeners(_SwitchboardSettings, null, null);
+            return DescribeListeners(_SwitchboardSettings, null, null, _ListenerAliases);
         }
 
         /// <summary>
@@ -271,6 +290,27 @@ namespace Switchboard.Core.Services
             IReadOnlyList<GatewayListener>? httpListeners,
             DrainableRegistry? drainables)
         {
+            return DescribeListeners(settings, httpListeners, drainables, null);
+        }
+
+        /// <summary>
+        /// Describe the configured listeners in configuration order (HTTP listeners, then TCP listeners). A listener
+        /// renamed since startup is matched to the running listener it was renamed from through the alias map and
+        /// reported with that listener's state and <see cref="ListenerInfo.RenamedFrom"/>.
+        /// </summary>
+        /// <param name="settings">Live settings; null returns an empty list.</param>
+        /// <param name="httpListeners">The running HTTP listeners, matched to the settings by identifier; null or a
+        /// missing entry reports the listener as not bound.</param>
+        /// <param name="drainables">Registered drainables, searched for an <see cref="IListenerHost"/> per TCP listener;
+        /// may be null.</param>
+        /// <param name="aliases">Renames since startup; null when there are none.</param>
+        /// <returns>Listeners. Never null.</returns>
+        public static List<ListenerInfo> DescribeListeners(
+            SwitchboardSettings? settings,
+            IReadOnlyList<GatewayListener>? httpListeners,
+            DrainableRegistry? drainables,
+            ListenerAliasMap? aliases)
+        {
             List<ListenerInfo> result = new List<ListenerInfo>();
             if (settings?.Listeners == null) return result;
 
@@ -279,8 +319,14 @@ namespace Switchboard.Core.Services
             {
                 if (http == null) continue;
                 string id = http.Id ?? "";
-                List<string> served = endpoints.Where(e => e.ServesListener(id)).Select(e => e.Identifier).ToList();
-                GatewayListener? running = httpListeners?.FirstOrDefault(l => String.Equals(l.Id, id, StringComparison.OrdinalIgnoreCase));
+                string? runningId = RunningIdOf(aliases, id);
+                string? renamedFrom = RenamedFromOf(runningId, id);
+                List<string> served = endpoints
+                    .Where(e => e.ServesListener(id) || (renamedFrom != null && e.ServesListener(renamedFrom)))
+                    .Select(e => e.Identifier).ToList();
+                GatewayListener? running = runningId == null
+                    ? null
+                    : httpListeners?.FirstOrDefault(l => String.Equals(l.Id, runningId, StringComparison.OrdinalIgnoreCase));
                 result.Add(new ListenerInfo
                 {
                     Id = id,
@@ -289,6 +335,8 @@ namespace Switchboard.Core.Services
                     Port = http.Port,
                     Tls = http.Ssl != null && http.Ssl.Enable,
                     Bound = running != null && running.IsBound,
+                    RenamedFrom = renamedFrom,
+                    KeepAlive = http.IO == null || http.IO.EnableKeepAlive,
                     EndpointCount = served.Count,
                     Endpoints = served.Take(ListenerInfo.MaxEndpoints).ToList(),
                     InFlight = running?.InFlightRequests ?? 0,
@@ -300,7 +348,8 @@ namespace Switchboard.Core.Services
             {
                 if (tcp == null) continue;
                 string id = tcp.Id ?? "";
-                IListenerHost? host = drainables?.FindListenerHost(id);
+                string? runningId = RunningIdOf(aliases, id);
+                IListenerHost? host = runningId == null ? null : drainables?.FindListenerHost(runningId);
                 result.Add(new ListenerInfo
                 {
                     Id = id,
@@ -309,6 +358,8 @@ namespace Switchboard.Core.Services
                     Port = tcp.Port,
                     Tls = false,
                     Bound = host != null && host.IsBound,
+                    RenamedFrom = RenamedFromOf(runningId, id),
+                    KeepAlive = tcp.KeepAlive,
                     EndpointCount = host?.EndpointCount ?? 0,
                     InFlight = host?.ActiveCount ?? 0,
                     History = tcp.History
@@ -316,6 +367,19 @@ namespace Switchboard.Core.Services
             }
 
             return result;
+        }
+
+        // The running listener a configured identifier now refers to (itself when nothing was renamed).
+        private static string? RunningIdOf(ListenerAliasMap? aliases, string id)
+        {
+            return aliases == null ? id : aliases.RunningIdFor(id);
+        }
+
+        // The running identifier when it differs from the configured one (a rename since startup), else null.
+        private static string? RenamedFromOf(string? runningId, string id)
+        {
+            if (runningId == null || String.Equals(runningId, id, StringComparison.Ordinal)) return null;
+            return runningId;
         }
 
         private async Task GetInstanceAsync(HttpContextBase ctx)

@@ -10,6 +10,9 @@ import {
   newHttpListener,
   newTcpListener,
   issueMessage,
+  renameCounts,
+  renameConflicts,
+  renameKey,
 } from '../../utils/listeners';
 
 // Example IDs shown as placeholders (identifiers, not prose, so they are not translated).
@@ -23,8 +26,9 @@ const EXAMPLE_TCP_ID = 'resp';
 //
 // originalIds (listenerIds) holds each listener's ID as loaded, by kind and position, so a changed ID is a rename
 // (the endpoints that name it follow on save) and not a new listener. onChange(value, originalIds) passes it back
-// whenever a listener is added or removed.
-export default function ListenersEditor({ value, original, originalIds, readOnly, errors = {}, onChange }) {
+// whenever a listener is added or removed. renamePreviews holds the server's preview of each rename (references, by
+// renameKey(from, to)), so a renamed listener's hint says what a save updates or why it would refuse the rename.
+export default function ListenersEditor({ value, original, originalIds, renamePreviews, readOnly, errors = {}, onChange }) {
   const { t } = useTranslation();
   const { http, tcp } = listenerLists(value);
   const ids = {
@@ -49,6 +53,17 @@ export default function ListenersEditor({ value, original, originalIds, readOnly
     const from = ids[kind][index];
     const to = String(id ?? '').trim();
     return from && to && from !== to ? from : null;
+  };
+
+  // The hint under a renamed listener's ID: what the save updates, or why the save would refuse the rename.
+  const renameHint = (kind, index, id) => {
+    const from = renamedFrom(kind, index, id);
+    if (!from) return null;
+    const refs = renamePreviews?.[renameKey(from, String(id ?? '').trim())];
+    if (!refs) return t('settings.listenerEditor.renameHint', { from });
+    const reasons = renameConflicts(refs);
+    if (reasons.length > 0) return t('settings.listenerEditor.renameHintBlocked', { from, reason: reasons.join(' ') });
+    return t('settings.listenerEditor.renameHintCounts', { from, ...renameCounts(refs) });
   };
 
   const updateSsl = (index, patch) => {
@@ -127,11 +142,7 @@ export default function ListenersEditor({ value, original, originalIds, readOnly
                 mono
                 readOnly={readOnly}
                 errors={fieldErrors(`${path}.Id`)}
-                hint={
-                  renamedFrom('http', i, l?.id)
-                    ? t('settings.listenerEditor.renameHint', { from: renamedFrom('http', i, l?.id) })
-                    : null
-                }
+                hint={renameHint('http', i, l?.id)}
                 onChange={(v) => update('http', i, { id: v })}
               />
               <TextField
@@ -238,11 +249,7 @@ export default function ListenersEditor({ value, original, originalIds, readOnly
                 mono
                 readOnly={readOnly}
                 errors={fieldErrors(`${path}.Id`)}
-                hint={
-                  renamedFrom('tcp', i, l?.id)
-                    ? t('settings.listenerEditor.renameHint', { from: renamedFrom('tcp', i, l?.id) })
-                    : null
-                }
+                hint={renameHint('tcp', i, l?.id)}
                 onChange={(v) => update('tcp', i, { id: v })}
               />
               <TextField
@@ -306,6 +313,7 @@ ListenersEditor.propTypes = {
     http: PropTypes.arrayOf(PropTypes.string),
     tcp: PropTypes.arrayOf(PropTypes.string),
   }),
+  renamePreviews: PropTypes.object,
   readOnly: PropTypes.bool,
   errors: PropTypes.object,
   onChange: PropTypes.func.isRequired,

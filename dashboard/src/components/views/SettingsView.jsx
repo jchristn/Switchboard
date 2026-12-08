@@ -32,6 +32,9 @@ import {
   issueSummaries,
   listenerIds,
   listenerRenames,
+  renameCounts,
+  renameConflicts,
+  renameKey,
 } from '../../utils/listeners';
 import { STORAGE_SETTING_PATHS, settingAnchor, storageEffect } from '../../utils/storage';
 import { useScrollToHash } from '../../hooks/useScrollToHash';
@@ -383,6 +386,8 @@ function SettingsView() {
   const [loadedListenerIds, setLoadedListenerIds] = useState({ http: [], tcp: [] });
   // A save with renames waits here for confirmation: [{ from, to, endpoints, tcpEndpoints }].
   const [renamePlan, setRenamePlan] = useState(null);
+  // What each rename in the form would update and what would refuse it, from the server, by renameKey(from, to).
+  const [renamePreviews, setRenamePreviews] = useState({});
   const [serverError, setServerError] = useState(null);
   const [jsonOpen, setJsonOpen] = useState(false);
 
@@ -436,6 +441,34 @@ function SettingsView() {
     }
   }, [apiClient, t, loadStorage]);
 
+  // Each rename typed in the listener form is previewed (GET /listeners/{id}/references?to=), so its hint can say
+  // what a save updates or why the save would refuse it. Listener IDs never contain ">" or "|".
+  const pendingRenameKeys = draft
+    ? listenerRenames(draft.listeners, loadedListenerIds)
+        .map((r) => renameKey(r.from, r.to))
+        .join('|')
+    : '';
+  useEffect(() => {
+    if (!pendingRenameKeys) return undefined;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      for (const key of pendingRenameKeys.split('|')) {
+        const [from, to] = key.split('>');
+        try {
+          const refs = await apiClient.getListenerReferences(from, to);
+          if (cancelled || !mounted.current) return;
+          setRenamePreviews((previews) => ({ ...previews, [key]: refs }));
+        } catch {
+          // Without a preview the hint stays general; the save checks again.
+        }
+      }
+    }, 400);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [pendingRenameKeys, apiClient]);
+
   useEffect(() => {
     load();
   }, [load]);
@@ -481,8 +514,8 @@ function SettingsView() {
     setServerError(null);
     if (problems.length > 0) return;
 
-    // A renamed listener: the endpoints that name it are renamed with it. Their counts are shown before saving, and
-    // settings-file endpoints (which the API cannot change) stop the save here, as the server would (409).
+    // A renamed listener: the endpoints that name it (database and settings-file ones) are renamed with it. Their
+    // counts are shown before saving, and a rename the server would refuse (409) stops the save here.
     const renames = listenerRenames(draft.listeners, loadedListenerIds);
     if (renames.length === 0) {
       await save([]);
@@ -493,18 +526,14 @@ function SettingsView() {
       const plan = [];
       const blocked = [];
       for (const rename of renames) {
-        const refs = await apiClient.getListenerReferences(rename.from);
-        const fileRefs = [...(refs?.settingsFileEndpoints || []), ...(refs?.settingsFileTcpEndpoints || [])];
-        if (fileRefs.length > 0) {
+        const refs = await apiClient.getListenerReferences(rename.from, rename.to);
+        const reasons = renameConflicts(refs);
+        if (reasons.length > 0) {
           blocked.push(
-            t('settings.listenerEditor.renameBlocked', { from: rename.from, endpoints: fileRefs.join(', ') })
+            t('settings.listenerEditor.renameBlocked', { from: rename.from, to: rename.to, reason: reasons.join(' ') })
           );
         }
-        plan.push({
-          ...rename,
-          endpoints: (refs?.endpoints || []).length,
-          tcpEndpoints: (refs?.tcpEndpoints || []).length,
-        });
+        plan.push({ ...rename, ...renameCounts(refs) });
       }
       if (!mounted.current) return;
       if (blocked.length > 0) {
@@ -724,6 +753,7 @@ function SettingsView() {
             value={draft.listeners}
             original={original?.listeners}
             originalIds={loadedListenerIds}
+            renamePreviews={renamePreviews}
             readOnly={!isAdmin}
             errors={listenerErrorsByField}
             onChange={(v, ids) => {

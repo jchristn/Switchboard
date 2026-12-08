@@ -182,7 +182,11 @@ Gateway traffic and the management API are served by separate sockets. `README.m
   `ListenerAliasMap` (`SwitchboardDaemon.ListenerAliases`, shared with `GatewayService` and `TcpProxyService`): the
   running listener answers to its new Id too (`RequestFacts.ListenerAlias` in `RouteMatcher`, alias lookup in
   `TcpProxyService.FindEndpoint` and its drain sweep) until a restart binds it under the new Id. `ListenerId` in
-  facts, history, telemetry, and analytics stays the running Id.
+  facts, history, telemetry, and analytics stays the running Id. Settings-file endpoints and TCP endpoints that name
+  the listener are renamed in the file in the same write (`SettingsFileComposer`); the `409`
+  `ListenerRenameSettingsFileReference` remains only without a settings file on disk. `DescribeListeners` resolves a
+  configured Id to its running listener through `ListenerAliasMap.RunningIdFor` (`ListenerInfo.RenamedFrom`, `Bound`
+  from the running listener), and `GET /listeners/{id}/references?to=` reports `RenameConflicts` for the dashboard hint.
 
 ### Policies (`Switchboard.Core/Policies`, namespace `Switchboard.Core.Policies`)
 
@@ -354,8 +358,15 @@ stored copy differs (compared field by field through `PolicyCloner.JsonOptions`;
 time, and origin drain state kept) with a warning naming the fields, then records the file's rows in the
 `settings_file` column (`MarkSettingsFileAsync` on the four clients, `IDatabaseDriver.MarkSettingsFileRowsAsync`)
 and warns about rows that lost the mark (kept as API-managed). The runtime baseline and the `409` refusals come
-from `ConfigurationReloadService.IsSettingsFile*` (this instance's file), not from the column. Tests:
-`SettingsImport` (unit) and `V7Int_SettingsSync` (restart, drain, removal, two instances on one database).
+from `ConfigurationReloadService.IsSettingsFile*` (this instance's file), not from the column. A settings save
+(`PUT /settings`, `ManagementService.PersistSettings`) never writes the live merged lists: `SettingsFileComposer`
+writes the settings the save owns and copies `Origins`, `Endpoints`, `TcpEndpoints`, and `BlockedHeaders` from the
+file on disk as they are (absent stays absent), applying `ListenerRenames` to the references inside them in the same
+write. Every new path that writes the settings file must go through it. `Logging.LogFilename` stays as configured
+(`LoggingSettings.ResolveLogFilename` joins the directory for the logger; `RepairLogFilename` collapses copies of the
+directory that pre-fix saves prepended). Tests: `SettingsImport` (unit), `V7Int_SettingsSync` (restart, drain,
+removal, two instances on one database, a settings save leaving the file's resources alone; `SettingsFileFixture`
+gives a harness a settings file on disk), and `V7Unit_ListenerRename` (`ComposeSettingsFile`).
 
 Key configuration areas:
 

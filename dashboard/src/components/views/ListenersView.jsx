@@ -72,6 +72,21 @@ export default function ListenersView() {
       <Badge tone="warning" title={t('listeners.notBoundTip', { id: r.id })}>{t('listeners.notBound')}</Badge>
     );
 
+  // A listener renamed since startup is the same running listener under its new ID until the restart (RenamedFrom).
+  const renamedNote = (r) =>
+    r.renamedFrom ? (
+      <span className="rv-listener-renamed" title={t('listeners.renamedNoteTip', { from: r.renamedFrom, id: r.id })}>
+        {t('listeners.renamedNote', { from: r.renamedFrom })}
+      </span>
+    ) : null;
+
+  const statusCell = (r) => (
+    <span className="rv-listener-status">
+      {boundBadge(r)}
+      {renamedNote(r)}
+    </span>
+  );
+
   const tlsBadge = (r) =>
     r.tls ? (
       <Badge tone="success" title={t('listeners.tlsYesTip')}>{t('common.yes')}</Badge>
@@ -128,7 +143,7 @@ export default function ListenersView() {
       key: 'bound',
       label: t('listeners.colBound'),
       tooltip: t('listeners.colBoundTip'),
-      render: boundBadge,
+      render: statusCell,
     },
     {
       key: 'endpointCount',
@@ -223,7 +238,10 @@ export default function ListenersView() {
             <DetailItem label={t('listeners.colAddress')} title={t('listeners.colAddressTip')} mono>{viewRow.address}</DetailItem>
             <DetailItem label={t('listeners.colPort')} title={t('listeners.colPortTip')}>{viewRow.port}</DetailItem>
             <DetailItem label={t('listeners.colTls')} title={t('listeners.colTlsTip')}>{tlsBadge(viewRow)}</DetailItem>
-            <DetailItem label={t('listeners.colBound')} title={t('listeners.colBoundTip')}>{boundBadge(viewRow)}</DetailItem>
+            <DetailItem label={t('listeners.colBound')} title={t('listeners.colBoundTip')}>{statusCell(viewRow)}</DetailItem>
+            <DetailItem label={t('listeners.keepAlive')} title={t('listeners.keepAliveTip')}>
+              {yesNo(viewRow.keepAlive ?? true)}
+            </DetailItem>
             <DetailItem label={t('listeners.colInFlight')} title={inFlightTip(viewRow)}>{fmt.number(viewRow.inFlight ?? 0)}</DetailItem>
             <DetailItem label={t('listeners.source')} title={t('listeners.sourceTip')}>
               {isSettingsFileResource(viewRow) ? <ConfigFilePill tip={t('listeners.configPillTip')} /> : String(viewRow.source ?? '')}

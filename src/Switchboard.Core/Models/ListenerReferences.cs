@@ -6,8 +6,8 @@ namespace Switchboard.Core.Models
     using System.Collections.Generic;
 
     /// <summary>
-    /// The stored configuration that names one listener (<c>GET /listeners/{id}/references</c>): what a rename of the
-    /// listener changes, and the settings-file endpoints that keep it from being renamed through the API. Endpoints
+    /// The configuration that names one listener (<c>GET /listeners/{id}/references</c>): what a rename of the listener
+    /// changes, and why a rename would be refused (<see cref="RenameConflicts"/>). Endpoints
     /// with an empty <c>Listeners</c> list serve every HTTP listener without naming one, so they are not listed. Not
     /// thread safe; a snapshot.
     /// </summary>
@@ -45,8 +45,8 @@ namespace Switchboard.Core.Models
         }
 
         /// <summary>
-        /// Identifiers of the settings-file HTTP endpoints that name the listener, in identifier order. While any is
-        /// listed, a rename is refused with 409. Never null.
+        /// Identifiers of the settings-file HTTP endpoints that name the listener, in identifier order. A rename updates
+        /// them in the settings file (and their stored copies) in the same save. Never null.
         /// </summary>
         public List<string> SettingsFileEndpoints
         {
@@ -55,13 +55,25 @@ namespace Switchboard.Core.Models
         }
 
         /// <summary>
-        /// Identifiers of the settings-file TCP endpoints that name the listener, in identifier order. While any is
-        /// listed, a rename is refused with 409. Never null.
+        /// Identifiers of the settings-file TCP endpoints that name the listener, in identifier order. A rename updates
+        /// them in the settings file (and their stored copies) in the same save. Never null.
         /// </summary>
         public List<string> SettingsFileTcpEndpoints
         {
             get => _SettingsFileTcpEndpoints;
             set => _SettingsFileTcpEndpoints = value ?? new List<string>();
+        }
+
+        /// <summary>
+        /// Why a rename of the listener would be refused with 409, each as the refusal's code, a colon, and its message
+        /// (<c>ListenerRenameTcpEndpointConflict</c> when the request names the new identifier with <c>?to=</c>;
+        /// <c>ListenerRenameSettingsFileReference</c> when settings-file endpoints name the listener and the instance has
+        /// no settings file to rename them in). Empty when a rename can be saved. Never null.
+        /// </summary>
+        public List<string> RenameConflicts
+        {
+            get => _RenameConflicts;
+            set => _RenameConflicts = value ?? new List<string>();
         }
 
         #endregion
@@ -73,6 +85,7 @@ namespace Switchboard.Core.Models
         private List<string> _TcpEndpoints = new List<string>();
         private List<string> _SettingsFileEndpoints = new List<string>();
         private List<string> _SettingsFileTcpEndpoints = new List<string>();
+        private List<string> _RenameConflicts = new List<string>();
 
         #endregion
 
