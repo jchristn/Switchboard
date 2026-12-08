@@ -1061,6 +1061,11 @@ limits); the new count fields are additions, and a client that reads only the li
   which the server does not read, so a save that included the listeners was rejected (`ListenerIdRequired`) and
   `IO` (keep-alive among it) would have been reset; `Analytics.InstanceId` was dropped the same way. Settings are
   now sent in the server's spelling.
+- Dashboard image (found by upgrading a v6.0.1 Docker installation): nginx served `index.html` with no
+  `Cache-Control`, so a browser could keep running the previous image's dashboard from its cache for hours or
+  days after an upgrade (heuristic caching from `Last-Modified`). `index.html` is now sent with
+  `Cache-Control: no-cache`, so every load revalidates it; the hashed bundles stay cached for a year. A browser
+  that cached the v6 page still needs one reload after the upgrade (see the upgrade guide).
 
 ## Current Version
 
