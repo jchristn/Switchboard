@@ -38,6 +38,15 @@
   min-width: 0;
 }
 
+/* Live: the note that stands where the range control is on the other views. */
+.sb-an-toolbar__note {
+  align-self: flex-end;
+  max-width: 48ch;
+  padding-bottom: var(--spacing-2);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
 .sb-an-field {
   display: flex;
   flex-direction: column;
@@ -153,6 +162,13 @@
   font-size: var(--font-size-sm);
 }
 
+/* A page-wide note (part of the window is older than the stored history): said once, quieter than a warning. */
+.sb-an-banner--note {
+  border-color: var(--color-border);
+  background: var(--color-surface-sunken);
+  color: var(--color-text-muted);
+}
+
 .sb-an-link {
   color: var(--color-accent);
   font-size: var(--font-size-sm);
@@ -183,6 +199,18 @@
 .sb-an-kpi {
   display: flex;
   min-width: 0;
+}
+
+@media (min-width: 900px) {
+  .sb-an-kpis {
+    grid-template-columns: repeat(var(--sb-an-kpi-cols-medium, 3), minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1360px) {
+  .sb-an-kpis {
+    grid-template-columns: repeat(var(--sb-an-kpi-cols-wide, 6), minmax(0, 1fr));
+  }
 }
 
 .sb-an-kpi .sb-metric__value {
@@ -234,13 +262,13 @@
 
 .sb-an-frame__header {
   display: flex;
-  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--spacing-3);
 }
 
 .sb-an-frame__titles {
+  flex: 1 1 auto;
   min-width: 0;
 }
 
@@ -256,11 +284,44 @@
   color: var(--color-text-muted);
 }
 
+/* The icon actions (data table, share) sit at the top right of every chart and never wrap under the title. */
 .sb-an-frame__actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--spacing-2);
+}
+
+/* The chart's own controls (measure, split, and mode switches), on one row under the title. */
+.sb-an-frame__controls {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--spacing-2);
+  gap: var(--spacing-2) var(--spacing-3);
+}
+
+/* Links out of the chart, below it; pushed to the bottom when a card is stretched to its neighbour's height. */
+.sb-an-frame__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-2) var(--spacing-4);
+  margin-top: auto;
+  padding-top: var(--spacing-2);
+  border-top: 1px solid var(--color-border);
+}
+
+.sb-an-frame__footer .sb-an-link {
+  font-size: var(--font-size-xs);
+}
+
+/* An empty or not-applicable chart: a compact one-line state instead of a chart-sized blank. */
+.sb-an-frame--empty .sb-an-frame__body .sb-empty {
+  padding: var(--spacing-3) var(--spacing-2);
+}
+
+.sb-an-frame--empty .sb-an-frame__body .sb-empty__message {
+  font-size: var(--font-size-sm);
 }
 
 .sb-an-frame__body {

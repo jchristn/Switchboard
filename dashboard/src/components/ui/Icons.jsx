@@ -398,6 +398,17 @@ export function Columns({ size = 18, ...props }) {
   );
 }
 
+export function Table({ size = 18, ...props }) {
+  return (
+    <Svg size={size} {...props}>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M3 10h18" />
+      <path d="M3 15h18" />
+      <path d="M10 10v10" />
+    </Svg>
+  );
+}
+
 export function Analytics({ size = 18, ...props }) {
   return (
     <Svg size={size} {...props}>

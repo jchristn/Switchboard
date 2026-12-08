@@ -14,7 +14,7 @@ import LivePanels from './LivePanels';
 import InstancesPanels from './InstancesPanels';
 import SecurityPanels from './SecurityPanels';
 import ResiliencePanels from './ResiliencePanels';
-import PoliciesPanels from './PoliciesPanels';
+import PoliciesPanels, { ManagementLoginsPanel } from './PoliciesPanels';
 import RejectionPanels from './RejectionPanels';
 import OverheadPanel from './OverheadPanel';
 import SlowRequestsPanel from './SlowRequestsPanel';
@@ -50,7 +50,7 @@ export const VIEW_PANELS = {
   tcp: combine(TcpPanels, ProxyV2Panel),
   live: LivePanels,
   instances: combine(InstancesPanels, HistoryCapturePanel, StoragePanel),
-  security: combine(SecurityPanels, ClientTlsPanels),
+  security: combine(SecurityPanels, ManagementLoginsPanel, ClientTlsPanels),
   resilience: ResiliencePanels,
   policies: combine(PoliciesPanels, CompressionPanels),
   origins: combine(OriginsPanels, OriginPressurePanel, DnsChangesPanel),

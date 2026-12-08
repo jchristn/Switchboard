@@ -3,7 +3,9 @@
 // view shows percentiles, the filters filled from /analytics/catalog (instance, listener, protocol, endpoint, TCP
 // endpoint, origin, status class), auto refresh, and a refresh button. Below it, every filter that is set shows
 // as a removable chip, with "Clear filters". All of it lives in the URL (AN-38). On a history tab only the view
-// selector shows: the history has its own range and filters. Modeled on PepperX `AnalyticsToolbar.jsx`.
+// selector shows: the history has its own range and filters. `hidden` leaves out the controls the view's charts
+// do not read (VIEW_HIDDEN_CONTROLS); on Live a note says why the range is gone. Modeled on PepperX
+// `AnalyticsToolbar.jsx`.
 
 import { useTranslation } from 'react-i18next';
 import { Segmented } from '../ui';
@@ -68,6 +70,7 @@ export function filterLabel(name, value, t) {
 export default function AnalyticsToolbar({
   view = null,
   history = false,
+  hidden = [],
   showPercentile = false,
   params,
   catalog,
@@ -95,20 +98,26 @@ export default function AnalyticsToolbar({
         {view}
         {history ? null : (
           <>
-            <div className="sb-an-field sb-an-field--range" title={t('analytics.toolbar.rangeTip')}>
-              <span className="sb-an-field__label">{t('analytics.toolbar.range')}</span>
-              <Segmented
-                size="sm"
-                options={RANGE_KEYS.map((key) => ({
-                  value: key,
-                  label: t(`chart.range${key.charAt(0).toUpperCase()}${key.slice(1)}`),
-                  title: t(`analytics.toolbar.range${key.charAt(0).toUpperCase()}${key.slice(1)}Tip`, { minutes: RANGES[key].bucketMinutes }),
-                }))}
-                value={custom ? null : params.range}
-                onChange={onRange}
-                ariaLabel={t('analytics.toolbar.range')}
-              />
-            </div>
+            {hidden.includes('range') ? (
+              <p className="sb-an-toolbar__note" role="note">
+                {t('analytics.toolbar.liveNote')}
+              </p>
+            ) : (
+              <div className="sb-an-field sb-an-field--range" title={t('analytics.toolbar.rangeTip')}>
+                <span className="sb-an-field__label">{t('analytics.toolbar.range')}</span>
+                <Segmented
+                  size="sm"
+                  options={RANGE_KEYS.map((key) => ({
+                    value: key,
+                    label: t(`chart.range${key.charAt(0).toUpperCase()}${key.slice(1)}`),
+                    title: t(`analytics.toolbar.range${key.charAt(0).toUpperCase()}${key.slice(1)}Tip`, { minutes: RANGES[key].bucketMinutes }),
+                  }))}
+                  value={custom ? null : params.range}
+                  onChange={onRange}
+                  ariaLabel={t('analytics.toolbar.range')}
+                />
+              </div>
+            )}
             {custom ? (
               <span className="sb-an-chip sb-an-chip--window" title={t('analytics.toolbar.windowTip')}>
                 <span>{windowText}</span>
@@ -131,7 +140,7 @@ export default function AnalyticsToolbar({
                 </select>
               </label>
             ) : null}
-            {FILTER_KEYS.map((key) => (
+            {FILTER_KEYS.filter((key) => !hidden.includes(key)).map((key) => (
               <FilterSelect
                 key={key}
                 id={`analytics-filter-${key}`}

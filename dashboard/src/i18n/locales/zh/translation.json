@@ -3613,8 +3613,9 @@
     "viewGroups": {
       "history": "历史",
       "traffic": "流量",
-      "performance": "性能",
-      "tcpOrigins": "TCP 和源服务器",
+      "http": "HTTP",
+      "tcp": "TCP",
+      "origins": "源服务器",
       "operations": "运维"
     },
     "views": {
@@ -3730,7 +3731,8 @@
       "filterChip": "{{name}}：{{value}}",
       "removeFilter": "移除筛选条件 {{name}}：{{value}}",
       "clearFilters": "清除筛选条件",
-      "clearFiltersTip": "移除所有筛选条件并保留范围。"
+      "clearFiltersTip": "移除所有筛选条件并保留范围。",
+      "liveNote": "实时视图显示此实例当前的状态，因此时间范围和大多数筛选条件不适用。"
     },
     "filters": {
       "any": "任意",

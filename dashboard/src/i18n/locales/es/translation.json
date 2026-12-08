@@ -3619,8 +3619,9 @@
     "viewGroups": {
       "history": "Historial",
       "traffic": "Tráfico",
-      "performance": "Rendimiento",
-      "tcpOrigins": "TCP y servidores de origen",
+      "http": "HTTP",
+      "tcp": "TCP",
+      "origins": "Servidores de origen",
       "operations": "Operaciones"
     },
     "views": {
@@ -3736,7 +3737,8 @@
       "filterChip": "{{name}}: {{value}}",
       "removeFilter": "Quitar el filtro {{name}}: {{value}}",
       "clearFilters": "Borrar filtros",
-      "clearFiltersTip": "Quitar todos los filtros y mantener el rango."
+      "clearFiltersTip": "Quitar todos los filtros y mantener el rango.",
+      "liveNote": "En vivo muestra esta instancia en este momento, así que el intervalo y la mayoría de los filtros no se aplican."
     },
     "filters": {
       "any": "Cualquiera",

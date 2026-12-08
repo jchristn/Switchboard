@@ -13,6 +13,8 @@ export const PNG_EXCLUDE = [
   '[role="tooltip"]',
   '[role="menu"]',
   '.sb-an-frame__actions',
+  '.sb-an-frame__controls',
+  '.sb-an-frame__footer',
   '.sb-an-frame__table',
   '.sb-chart__controls',
   '.sb-chart__tooltip',

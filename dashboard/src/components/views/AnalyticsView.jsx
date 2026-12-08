@@ -32,6 +32,7 @@ import {
   ANALYTICS_BASE,
   CHART_VIEWS,
   DEFAULT_VIEW,
+  VIEW_HIDDEN_CONTROLS,
   VIEW_SURFACES,
   historyLink,
   isAnalyticsUnavailable,
@@ -163,9 +164,18 @@ function AnalyticsPage({ view }) {
 
   const historyLinkFor = useCallback((selection = {}) => historyLink(params, selection, CLICK_THROUGH_TABS), [params]);
 
+  // "Part of this window is older than the stored history" is said once for the page, above the KPI row, when any
+  // chart's answer is partial (ChartFrame reports it), instead of on every chart. It is keyed to the view and the
+  // window, so it clears when either changes.
+  const partialKey = `${view}|${JSON.stringify(windowQuery(params))}`;
+  const partialKeyRef = useRef(partialKey);
+  partialKeyRef.current = partialKey;
+  const [partialFor, setPartialFor] = useState(null);
+  const reportPartial = useCallback(() => setPartialFor(partialKeyRef.current), []);
+
   const context = useMemo(
-    () => ({ view, params, query, search, setPanelSetting, window: timeWindow, refreshKey, refresh, track, catalog, setWindow, setFilter, setRange, historyLinkFor }),
-    [view, params, query, search, setPanelSetting, timeWindow, refreshKey, refresh, track, catalog, setWindow, setFilter, setRange, historyLinkFor]
+    () => ({ view, params, query, search, setPanelSetting, window: timeWindow, refreshKey, refresh, track, catalog, setWindow, setFilter, setRange, historyLinkFor, reportPartial }),
+    [view, params, query, search, setPanelSetting, timeWindow, refreshKey, refresh, track, catalog, setWindow, setFilter, setRange, historyLinkFor, reportPartial]
   );
 
   const mock = analyticsMockScenario();
@@ -223,6 +233,7 @@ function AnalyticsPage({ view }) {
               />
             }
             history={history}
+            hidden={VIEW_HIDDEN_CONTROLS[view] ?? []}
             showPercentile={viewUsesPercentile(view)}
             params={params}
             catalog={catalog}
@@ -254,6 +265,11 @@ function AnalyticsPage({ view }) {
               </div>
             ) : (
               <div key={view} className="sb-an-view">
+                {partialFor === partialKey ? (
+                  <p className="sb-an-banner sb-an-banner--note" role="note" data-testid="analytics-partial">
+                    {t('analytics.empty.partial')}
+                  </p>
+                ) : null}
                 <KpiRow view={view} />
                 {ViewPanels ? <ViewPanels /> : <ViewPlaceholder view={view} historyHref={historyLinkFor()} />}
               </div>

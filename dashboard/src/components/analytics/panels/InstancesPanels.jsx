@@ -617,8 +617,13 @@ export default function InstancesPanels() {
       <div className="sb-an-conn-grid__wide">
         <InstanceComparisonPanel />
       </div>
-      <ProcessResourcesPanel />
-      <SharedStorePanel />
+      {/* Full width: the latest-readings table carries seven columns and wraps instance IDs at half width. */}
+      <div className="sb-an-conn-grid__wide">
+        <ProcessResourcesPanel />
+      </div>
+      <div className="sb-an-conn-grid__wide">
+        <SharedStorePanel />
+      </div>
     </div>
   );
 }

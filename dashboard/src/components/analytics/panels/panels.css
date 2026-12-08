@@ -13,6 +13,29 @@
   }
 }
 
+/* Two charts side by side are one row: each card fills the row's height, so a short breakdown beside a tall time
+   series does not leave a ragged gap under it (its footer links sit at the bottom, level with its neighbour's). */
+.sb-an-grid--two > .sb-an-slot,
+.sb-an-conn-grid > .sb-an-slot,
+.sb-an-conn-grid > div:not(.sb-an-conn-grid__wide) {
+  display: flex;
+  flex-direction: column;
+}
+
+.sb-an-grid--two > .sb-an-slot > .sb-an-frame,
+.sb-an-conn-grid > .sb-an-slot > .sb-an-frame,
+.sb-an-conn-grid > div:not(.sb-an-conn-grid__wide) > .sb-an-frame {
+  flex: 1 1 auto;
+}
+
+/* An empty chart stretched beside a full one centres its one-line state in the space. */
+.sb-an-frame--empty > .sb-an-frame__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  justify-content: center;
+}
+
 .sb-an-slot {
   min-width: 0;
   scroll-margin-top: var(--spacing-5);

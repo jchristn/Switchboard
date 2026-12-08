@@ -3613,8 +3613,9 @@
     "viewGroups": {
       "history": "Sejarah",
       "traffic": "Trafik",
-      "performance": "Prestasi",
-      "tcpOrigins": "TCP dan pelayan asal",
+      "http": "HTTP",
+      "tcp": "TCP",
+      "origins": "Pelayan Asal",
       "operations": "Operasi"
     },
     "views": {
@@ -3730,7 +3731,8 @@
       "filterChip": "{{name}}: {{value}}",
       "removeFilter": "Alih keluar penapis {{name}}: {{value}}",
       "clearFilters": "Kosongkan penapis",
-      "clearFiltersTip": "Alih keluar setiap penapis dan kekalkan julat."
+      "clearFiltersTip": "Alih keluar setiap penapis dan kekalkan julat.",
+      "liveNote": "Langsung menunjukkan instans ini sekarang, jadi julat dan kebanyakan penapis tidak terpakai."
     },
     "filters": {
       "any": "Mana-mana",

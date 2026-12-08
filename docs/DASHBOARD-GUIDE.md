@@ -172,11 +172,15 @@ and auto refresh are in the query string, so switching views keeps them and a co
 
 #### Toolbar
 
-- **View** - The view selector, grouped as History, Traffic, Performance, TCP and origins, and Operations
+- **View** - The view selector, grouped as History, Traffic (Traffic, Live, Connections, Throughput), HTTP
+  (Latency, Errors, Protocols, Hotspots, Policies), TCP, Origins (Origins, Resilience), and Operations (Instances,
+  Security)
 - **Range** - The last hour, day, week, or month. Each range has its bucket size (1, 15, 60, and 360 minutes).
   Dragging across a chart sets a **custom window**; remove it to return to the range
 - **Filters** - Instance, listener, protocol, endpoint, TCP endpoint, origin, and status class. A filter applies to
-  every chart and tile on the view. Clicking a row of a breakdown table filters to it
+  every chart and tile on the view. Clicking a row of a breakdown table filters to it. A view leaves out the
+  filters its charts do not read: TCP endpoint on Latency, Errors, and Policies, endpoint on TCP, and on Live the
+  range and every filter but the listener
 - **Percentile** - P50, P95, P99, P99.9, average, or maximum for the latency tiles and charts
 - **Auto refresh** - Off, or every few seconds or minutes; a reload is skipped while the previous one runs
 - **Share** - Copy a link to this view, or to the exact window on screen. Each chart (and the activity charts on
@@ -186,7 +190,10 @@ and auto refresh are in the query string, so switching views keeps them and a co
   legend, and time window in the current theme. Where the browser has no clipboard (plain http on a host other
   than localhost), the copy items download the file instead
 
-Each chart view starts with a row of KPI tiles. Clicking a chart bucket opens the matching history: HTTP charts
+Each chart view starts with a row of KPI tiles, the view's own first. Each chart has its data table and share
+icons at its top right, its own controls (measure, split, mode) under its title, and **Open in history** and
+**Open in Grafana** below it. When part of the window is older than the stored history, one note above the KPI
+row says so for the whole view. Clicking a chart bucket opens the matching history: HTTP charts
 open the Request History tab, TCP charts the TCP Sessions tab, filtered to that bucket.
 
 #### History tabs
@@ -216,9 +223,9 @@ open the Request History tab, TCP charts the TCP Sessions tab, filtered to that 
 | **TCP** | Connection activity by outcome, throughput in both directions, dial latency, session duration, and PROXY v2 usage |
 | **Origins** | Origin health timeline, load and latency by origin, origin protocol mix and HTTP/3 downgrades, and DNS instance changes |
 | **Resilience** | Retries, ejections by origin, learned sessions, and affinity hits and misses |
-| **Policies** | Rate limiting, response cache lookups, stores and purges, authentication failures, management sign-ins, and compression |
+| **Policies** | Rate limiting, response cache lookups, stores and purges, authentication failures, and compression |
 | **Instances** | Readiness and uptime of every instance sharing the database, an instance comparison, process resources, the shared state store, and history capture (queue, rows written, sampled out, dropped) |
-| **Security** | Certificate expiry, ACME renewals, and client TLS (requests over TLS by listener and their HTTP versions) |
+| **Security** | Certificate expiry, ACME renewals, management sign-ins, and client TLS (requests over TLS by listener and their HTTP versions) |
 
 A chart with nothing in its window says so rather than drawing an empty axis. A range older than a tier keeps, or
 an instance that stopped writing, marks the answer as partial. Client TLS handshakes and the time from accept to

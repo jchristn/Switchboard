@@ -3622,8 +3622,9 @@
     "viewGroups": {
       "history": "История",
       "traffic": "Трафик",
-      "performance": "Производительность",
-      "tcpOrigins": "TCP и origin-серверы",
+      "http": "HTTP",
+      "tcp": "TCP",
+      "origins": "Origin-серверы",
       "operations": "Операции"
     },
     "views": {
@@ -3739,7 +3740,8 @@
       "filterChip": "{{name}}: {{value}}",
       "removeFilter": "Убрать фильтр {{name}}: {{value}}",
       "clearFilters": "Сбросить фильтры",
-      "clearFiltersTip": "Убрать все фильтры и оставить диапазон."
+      "clearFiltersTip": "Убрать все фильтры и оставить диапазон.",
+      "liveNote": "Режим «в реальном времени» показывает этот экземпляр прямо сейчас, поэтому диапазон и большинство фильтров не применяются."
     },
     "filters": {
       "any": "Любой",

@@ -14,34 +14,39 @@ export const ANALYTICS_BASE = '/dashboard/analytics';
  */
 export const HISTORY_TABS = ['requests', 'tcp-sessions', 'management'];
 
-/** Chart views, in the order of "Analytics page contents by protocol". */
+/** Chart views, in the view selector's order (ANALYTICS_VIEW_GROUPS). */
 export const CHART_VIEWS = [
   'traffic',
-  'protocols',
+  'live',
+  'connections',
+  'throughput',
   'latency',
   'errors',
-  'throughput',
-  'connections',
+  'protocols',
+  'hotspots',
+  'policies',
   'tcp',
   'origins',
   'resilience',
-  'policies',
-  'hotspots',
   'instances',
   'security',
-  'live',
 ];
 
 /** Every view key the route accepts (a pending history tab only once it has a panel). */
 export const ANALYTICS_VIEWS = [...HISTORY_TABS, ...CHART_VIEWS];
 
-/** The view selector's groups (a grouped native select, as PepperX `AnalyticsViewSelect`). */
+/**
+ * The view selector's groups (a grouped native select, as PepperX `AnalyticsViewSelect`): the history tabs, then
+ * the views about every listener, the HTTP views, the TCP view, the origin views, and the gateway's own health,
+ * each group with its most used view first.
+ */
 export const ANALYTICS_VIEW_GROUPS = [
   { key: 'history', views: ['requests', 'tcp-sessions', 'management'] },
-  { key: 'traffic', views: ['traffic', 'protocols', 'throughput', 'connections', 'live'] },
-  { key: 'performance', views: ['latency', 'errors', 'hotspots'] },
-  { key: 'tcpOrigins', views: ['tcp', 'origins'] },
-  { key: 'operations', views: ['resilience', 'policies', 'instances', 'security'] },
+  { key: 'traffic', views: ['traffic', 'live', 'connections', 'throughput'] },
+  { key: 'http', views: ['latency', 'errors', 'protocols', 'hotspots', 'policies'] },
+  { key: 'tcp', views: ['tcp'] },
+  { key: 'origins', views: ['origins', 'resilience'] },
+  { key: 'operations', views: ['instances', 'security'] },
 ];
 
 /** Where `/analytics` and an unknown view land. */
@@ -195,6 +200,19 @@ export const GAUGE_FILTERS = ['instance', 'listener', 'protocol', 'endpoint', 'o
 
 /** Toolbar filters, in toolbar order; each is a query parameter of the same name. */
 export const FILTER_KEYS = ['instance', 'listener', 'protocol', 'endpoint', 'tcpEndpoint', 'origin', 'statusClass'];
+
+/**
+ * Toolbar controls a view leaves out because none of its charts reads them: the TCP endpoint on the HTTP-only views,
+ * the HTTP endpoint on the TCP view, and on Live (this instance's memory, read every few seconds) the range and
+ * every filter but the listener. A filter set elsewhere stays in the URL and shows as a removable chip.
+ */
+export const VIEW_HIDDEN_CONTROLS = {
+  latency: ['tcpEndpoint'],
+  errors: ['tcpEndpoint'],
+  policies: ['tcpEndpoint'],
+  tcp: ['endpoint'],
+  live: ['range', 'instance', 'protocol', 'endpoint', 'tcpEndpoint', 'origin', 'statusClass'],
+};
 
 /** Auto refresh choices in seconds; 0 is off. */
 export const REFRESH_INTERVALS = [0, 10, 30, 60, 300];
