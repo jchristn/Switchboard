@@ -38,7 +38,7 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 
 | ID | Item | PepperX | Depends on | Status |
 |---|---|---|---|---|
-| C1 | CI and repository baseline | | | In progress: C1.4 (PostgreSQL test provider) |
+| C1 | CI and repository baseline | | | Done (2026-12-07, 61dc550); C1.5 open |
 | M1 | Management API on its own listener | | | Done (2026-12-07, bf4ae74) |
 | L1 | Listener settings model and validation | E1 | M1 | Done (2026-12-07, bf4ae74) |
 | L2 | One web server per HTTP listener | E1 | L1 | Done (2026-12-07, bf4ae74) |
@@ -319,7 +319,7 @@ from these requirements on purpose, and v7 keeps each divergence. New v7 code mu
 
 ### C1. CI and repository baseline
 
-Status: In progress · Depends on: none
+Status: Done (2026-12-07, 61dc550) · Depends on: none
 
 Gaps against `REPOSITORY_REQUIREMENTS.md` 15 and `BACKEND_TEST_ARCHITECTURE.md` (Continuous Integration) that
 v7 work should not be built on top of.
@@ -333,8 +333,13 @@ v7 work should not be built on top of.
       README. If it does, add `Test.Aot` and run it on Linux, Windows, and macOS.
 - [x] C1.3 Add the dashboard's i18n checks (missing keys, orphan keys, hard-coded strings, pseudo-locale) to CI.
 
-- [ ] C1.4 A PostgreSQL provider job. Needs a `--provider` switch in `Test.Automated`, `TempDatabase`, and
+- [x] C1.4 A PostgreSQL provider job. Needs a `--provider` switch in `Test.Automated`, `TempDatabase`, and
       `ProxyHarness`, and about 50 places in the suites that open SQLite files or run SQLite-only SQL.
+
+- [ ] C1.5 Make timestamp kinds agree between drivers. The SQLite driver reads most timestamps back as local
+      time and the PostgreSQL driver as unspecified (history, ACME, and drain start are already UTC), so API
+      responses can differ by provider. Read every timestamp as UTC in both drivers and add a provider-run
+      case that compares them.
 
 Acceptance criteria: a push to `feature/v7.0` runs the full backend and dashboard suites.
 
@@ -347,6 +352,16 @@ Log:
   `AOT support` in the README; no `Test.Aot`. i18n: `npm run i18n:check` (key parity, placeholders, unused keys),
   an ESLint rule for hard-coded JSX text, and `en-XA` and `ar-XB` pseudo-locales in dev and test builds. 41
   unused keys and two dead components were removed. Windows and macOS CI runs are a follow-up.
+- 2026-12-07: C1.4 merged (61dc550). `Test.Automated --provider sqlite|postgresql` (other runners read
+  `SWITCHBOARD_TEST_PROVIDER`); PostgreSQL needs `SWITCHBOARD_TEST_POSTGRES`, a connection string whose user can
+  create databases. Every `TempDatabase` and `ProxyHarness` gets its own `sbtest_<guid>` database, dropped
+  afterwards. A missing setting or unreachable server exits with code 3 rather than falling back to SQLite. 15
+  suite files moved to the provider-aware `TestDatabaseLease`. New CI job `Provider matrix (postgresql)` on a
+  `postgres:17` service container (about 22 minutes). PostgreSQL 17: 2894 passed, 0 failed, 11 skipped (8
+  SQLite-only foreign key and orphan cases, 3 HTTP/3 on macOS). Three PostgreSQL driver bugs fixed: history
+  `GUID` was regenerated on every read, history `TimestampUtc` was not marked UTC, and on a server not in UTC
+  every timestamp was stored and filtered as local time (the session now sets `Timezone=UTC` unless the
+  connection string picks one). Follow-up: C1.5.
 
 ## Phase 1: Listeners and the management split
 
