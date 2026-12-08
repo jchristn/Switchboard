@@ -2,7 +2,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import i18n from '../../i18n';
-import { ApiError } from '../../utils/api';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { ApiError, keysToCamelCase } from '../../utils/api';
+import { formatBytes } from '../../i18n/formatters';
 
 const mocks = vi.hoisted(() => ({
   auth: { apiClient: null, serverUrl: 'http://gw.test:8000', isAdmin: true },
@@ -102,6 +105,29 @@ describe('OverviewView', () => {
     const failures = screen.getByText(t('overview.attnFailures', { count: 2 }));
     expect(failures.closest('button')).toHaveAttribute('title', t('overview.attnFailuresTip'));
     expect(failures.closest('section')).not.toHaveClass('ov-panel--attention-empty');
+  });
+
+  it('shows the Database tile and a storage attention item from GET /analytics/storage (AN-70)', async () => {
+    const storage = keysToCamelCase(JSON.parse(readFileSync(resolve(process.cwd(), 'src/test/fixtures/analytics/storage/storage-full-disk.json'), 'utf8')));
+    const c = overviewClient();
+    c.getAnalyticsStorage = vi.fn().mockResolvedValue(storage);
+    mocks.auth.apiClient = c;
+    const { container } = inRouter(<OverviewView />);
+    const growth = formatBytes(storage.projectedBytes - storage.databaseBytes, 'en');
+    const item = await screen.findByText(t('storage.attention.ProjectedExceedsFreeDisk', { growth, free: formatBytes(storage.freeDiskBytes, 'en') }));
+    expect(item.closest('button')).toHaveAttribute('title', t('storage.attention.tip'));
+    const tile = [...container.querySelectorAll('.ov-kpi')].find((el) => el.getAttribute('title') === t('storage.kpi.tip'));
+    expect(tile).toBeTruthy();
+    expect(tile).toHaveTextContent(formatBytes(storage.databaseBytes, 'en'));
+  });
+
+  it('leaves the Database tile out when the storage route is unavailable', async () => {
+    const c = overviewClient();
+    c.getAnalyticsStorage = vi.fn().mockRejectedValue(new ApiError(404, { description: 'Not found' }));
+    mocks.auth.apiClient = c;
+    const { container } = inRouter(<OverviewView />);
+    await screen.findByText(t('overview.attentionNone'));
+    expect(container.querySelectorAll('.ov-kpi')).toHaveLength(7);
   });
 });
 

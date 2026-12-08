@@ -12,7 +12,7 @@ namespace Switchboard.Core.Services
     /// <summary>
     /// Management API: analytics (v7, F4 and F5; ANALYTICS.md is the contract). Reads accept read-only credentials:
     /// <c>GET /analytics/series</c>, <c>/analytics/breakdown</c>, <c>/analytics/histogram</c>, <c>/analytics/gauges</c>,
-    /// <c>/analytics/catalog</c>, and <c>/analytics/live</c>. <c>DELETE /analytics?confirm=true</c> needs write access.
+    /// <c>/analytics/catalog</c>, <c>/analytics/live</c>, and <c>/analytics/storage</c>.<c>DELETE /analytics?confirm=true</c> needs write access.
     /// An invalid parameter is <c>400</c> naming it.
     /// </summary>
     public partial class ManagementService
@@ -37,6 +37,7 @@ namespace Switchboard.Core.Services
             webserver.Routes.PreAuthentication.Static.Add(HttpMethod.GET, basePath + "/analytics/gauges", GetAnalyticsGaugesAsync);
             webserver.Routes.PreAuthentication.Static.Add(HttpMethod.GET, basePath + "/analytics/catalog", GetAnalyticsCatalogAsync);
             webserver.Routes.PreAuthentication.Static.Add(HttpMethod.GET, basePath + "/analytics/live", GetAnalyticsLiveAsync);
+            webserver.Routes.PreAuthentication.Static.Add(HttpMethod.GET, basePath + "/analytics/storage", GetAnalyticsStorageAsync);
             webserver.Routes.PreAuthentication.Static.Add(HttpMethod.DELETE, basePath + "/analytics", ResetAnalyticsAsync);
         }
 
@@ -73,6 +74,18 @@ namespace Switchboard.Core.Services
                 AnalyticsQueryService? service = Analytics;
                 if (service == null) { await SendNotFound(ctx, "Analytics is not available").ConfigureAwait(false); return; }
                 await SendOk(ctx, await service.LiveAsync(ctx.Token).ConfigureAwait(false)).ConfigureAwait(false);
+            }
+            catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
+        }
+
+        private async Task GetAnalyticsStorageAsync(HttpContextBase ctx)
+        {
+            try
+            {
+                if (!AuthenticateRequest(ctx)) { await SendUnauthorized(ctx).ConfigureAwait(false); return; }
+                AnalyticsStorageService? storage = Analytics?.Storage;
+                if (storage == null) { await SendNotFound(ctx, "Storage utilization is not available").ConfigureAwait(false); return; }
+                await SendOk(ctx, await storage.GetAsync(ctx.Token).ConfigureAwait(false)).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
         }

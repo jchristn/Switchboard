@@ -29,6 +29,7 @@ import { certificateRows, expiryTone } from './SecurityPanels';
 import { capacityRows } from './CapacityPanel';
 import { downgradeRows, originProtocolLines } from './OriginProtocolPanels';
 import { stateFromGauges, uptimeText } from './opsKit';
+import { isStorageRequest } from '../../../test/storageRequests';
 
 const t = (key, opts) => i18n.t(key, opts);
 const FIXTURE = resolve(process.cwd(), 'src/test/fixtures/analytics/ops.json');
@@ -68,6 +69,7 @@ function installFetch() {
     }
     if (!(key in RECORDED)) {
       const parsed = new URL(url);
+      if (isStorageRequest(parsed.pathname.replace('/_sb/v1.0', ''), parsed.searchParams)) return new Response('{"Error":"NotFound","StatusCode":404}', { status: 404, headers: { 'Content-Type': 'application/json' } });
       if (isWaveCHttpRequest(parsed.pathname.replace('/_sb/v1.0', ''), parsed.searchParams)) return new Response('{"Error":"NotFound","StatusCode":404}', { status: 404, headers: { 'Content-Type': 'application/json' } });
       if (!WAVE_C_OPS.test(key)) unanswered.push(key);
       return new Response('{"Error":"NotFound","StatusCode":404}', { status: 404, headers: { 'Content-Type': 'application/json' } });

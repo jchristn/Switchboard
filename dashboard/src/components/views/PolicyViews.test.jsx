@@ -1,7 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, within, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { ApiError } from '../../utils/api';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import i18n from '../../i18n';
+import { ApiError, keysToCamelCase } from '../../utils/api';
+import { formatBytes } from '../../i18n/formatters';
 
 const mocks = vi.hoisted(() => ({
   auth: { apiClient: null, isAdmin: true },
@@ -846,6 +850,40 @@ describe('SettingsView with v6 settings', () => {
     expect(body.analytics.instanceId).toBe('sb-a:9000');
     expect(body.tcpSessionHistory.retentionDays).toBe(14);
     expect(await screen.findByText('Changes pending restart')).toBeInTheDocument();
+  });
+
+  it('shows the storage size and the projected change under a retention field (AN-70), and nothing when storage fails', async () => {
+    const storage = keysToCamelCase(JSON.parse(readFileSync(resolve(process.cwd(), 'src/test/fixtures/analytics/storage/storage-sqlite.json'), 'utf8')));
+    const minute = storage.tiers.find((tier) => tier.bucketMinutes === 1);
+    const c = client();
+    const base = settings();
+    c.getSettings.mockImplementation(async () => ({
+      ...base,
+      analytics: { enable: true, minuteRetentionHours: 26, quarterHourRetentionDays: 8, hourRetentionDays: 35, sixHourRetentionDays: 90, maxSeries: 2000, captureClients: true },
+      tcpSessionHistory: { enable: true, retentionDays: 0 },
+    }));
+    c.getAnalyticsStorage = vi.fn().mockResolvedValue(storage);
+    mocks.auth.apiClient = c;
+    const { unmount } = render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    const analytics = within(await screen.findByRole('region', { name: 'Analytics' }));
+    const field = analytics.getByLabelText('One-minute tier retention (hours)').closest('.settings-field');
+    expect(field).toHaveAttribute('id', 'setting-analytics-minuteRetentionHours');
+    const note = await within(field).findByTestId('storage-effect-analytics.minuteRetentionHours');
+    expect(note).toHaveTextContent(i18n.t('storage.settings.now', { current: formatBytes(minute.bytes, 'en'), projected: formatBytes(minute.projectedBytes, 'en') }));
+
+    type(analytics.getByLabelText('One-minute tier retention (hours)'), '13');
+    const saved = Math.round(minute.bytesPerBucket * 13 * 60);
+    expect(note).toHaveTextContent(i18n.t('storage.settings.less', { value: formatBytes(saved, 'en') }));
+
+    const tcp = within(screen.getByRole('region', { name: 'TCP session history' }));
+    expect(tcp.getByTestId('storage-effect-tcpSessionHistory.retentionDays')).toHaveTextContent(i18n.t('storage.settings.unbounded'));
+    unmount();
+
+    c.getAnalyticsStorage = vi.fn().mockRejectedValue(new ApiError(404, { description: 'Not found' }));
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    await screen.findByRole('region', { name: 'Analytics' });
+    await waitFor(() => expect(c.getAnalyticsStorage).toHaveBeenCalled());
+    expect(screen.queryByTestId('storage-effect-analytics.minuteRetentionHours')).toBeNull();
   });
 });
 

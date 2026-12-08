@@ -27,6 +27,7 @@ import StreamPanels, { GrpcStatusPanel } from './StreamPanels';
 import CompressionPanels from './CompressionPanels';
 import ClientTlsPanels from './ClientTlsPanels';
 import HistoryCapturePanel from './HistoryCapturePanel';
+import StoragePanel from './StoragePanel';
 import ProxyV2Panel from './ProxyV2Panel';
 import DnsChangesPanel from './DnsChangesPanel';
 import './panels.css';
@@ -48,7 +49,7 @@ export const VIEW_PANELS = {
   connections: ConnectionsPanels,
   tcp: combine(TcpPanels, ProxyV2Panel),
   live: LivePanels,
-  instances: combine(InstancesPanels, HistoryCapturePanel),
+  instances: combine(InstancesPanels, HistoryCapturePanel, StoragePanel),
   security: combine(SecurityPanels, ManagementLoginsPanel, ClientTlsPanels),
   resilience: ResiliencePanels,
   policies: combine(PoliciesPanels, CompressionPanels),

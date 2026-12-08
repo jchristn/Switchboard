@@ -5216,5 +5216,163 @@
       "pickUserTip": "Die Aufrufe von {{name}} in der Tabelle unten anzeigen",
       "pickRouteTip": "Die Aufrufe an {{name}} in der Tabelle unten anzeigen"
     }
+  },
+  "storage": {
+    "group": "Speicher",
+    "groupTip": "Wie viel Datenbank Switchboard für Analysen und Verlauf belegt, wie schnell sie wächst, wo sie sich bei der konfigurierten Aufbewahrung einpendelt und wie sie kleiner wird. Alle Instanzen, die die Datenbank teilen, werden gezählt.",
+    "none": "Noch ist nichts gespeichert.",
+    "estimated": "SQLite: Die Datenbankgröße ist gemessen; ihre Aufteilung auf die Tabellengruppen wird aus Stichproben der Zeilengrößen geschätzt.",
+    "measured": "{{type}}, gemessen {{time}}",
+    "databaseTypes": {
+      "Sqlite": "SQLite",
+      "Postgres": "PostgreSQL"
+    },
+    "perDay": "{{value}} pro Tag",
+    "projectedNote": "Endstand {{value}}",
+    "projectedUnbounded": "{{value}} nach einem Jahr, ohne Grenze",
+    "retentionTiers": "Je Stufe",
+    "retentionForever": "Bis zum Löschen",
+    "retentionCapped": "Bis zum Löschen, höchstens {{rows}} Zeilen",
+    "retentionDaysCapped": "{{days}}, höchstens {{rows}} Zeilen",
+    "hours_one": "{{value}} Stunde",
+    "hours_other": "{{value}} Stunden",
+    "groups": {
+      "AnalyticsRollups": "Analyse-Aggregate",
+      "SetupRollups": "Aggregate des Verbindungsaufbaus",
+      "Counters": "Zähler",
+      "DimensionCounts": "Dimensionszählungen",
+      "Samples": "Messwertproben",
+      "SlowRequests": "Langsame Anfragen",
+      "RequestHistory": "Anfrageverlauf",
+      "TcpSessionHistory": "TCP-Sitzungsverlauf",
+      "ManagementHistory": "Verwaltungsverlauf",
+      "Other": "Alles andere"
+    },
+    "categories": {
+      "Analytics": "Analyse",
+      "History": "Verlauf",
+      "Other": "Sonstiges"
+    },
+    "tiers": {
+      "Minute": "Minute",
+      "QuarterHour": "15 Minuten",
+      "Hour": "Stunde",
+      "SixHour": "6 Stunden"
+    },
+    "size": {
+      "title": "Datenbankgröße nach Tabellengruppe",
+      "help": "Bytes, die jede Tabellengruppe jetzt belegt, einschließlich Indizes, und wo sie sich bei der konfigurierten Aufbewahrung und der aktuellen Rate einpendelt.",
+      "summary": "Datenbank {{size}}: Analyse {{analytics}}, Verlauf {{history}}; wächst {{growth}} pro Tag, Endstand {{projected}}",
+      "barsLabel": "Bytes je Tabellengruppe"
+    },
+    "stats": {
+      "label": "Datenbanksummen",
+      "database": "Datenbank",
+      "databaseTip": "Größe der gesamten Datenbank: die SQLite-Datei ohne ihre -wal-Datei oder die PostgreSQL-Datenbank.",
+      "unused": "Freie Seiten",
+      "unusedTip": "Freie Seiten in der SQLite-Datei, die wiederverwendet werden, bevor die Datei wächst. VACUUM gibt sie an die Festplatte zurück.",
+      "rows": "Zeilen",
+      "rowsTip": "Zeilen in allen Tabellen.",
+      "growth": "Wachstum",
+      "growthTip": "Pro Tag hinzukommende Bytes bei der aktuellen Rate, bevor die Aufbewahrung etwas löscht.",
+      "projected": "Endstand",
+      "projectedTip": "Größe, sobald jede Gruppe ihre konfigurierte Aufbewahrung bei der aktuellen Rate erreicht hat.",
+      "projectedUnboundedTip": "Größe, sobald jede Gruppe ihre konfigurierte Aufbewahrung bei der aktuellen Rate erreicht hat; eine bis zum Löschen aufbewahrte Gruppe zählt mit ihrer Größe nach einem weiteren Jahr.",
+      "free": "Freier Speicher",
+      "freeOf": "{{free}} von {{disk}}",
+      "freeTip": "Freier Platz auf dem Volume mit der SQLite-Datei."
+    },
+    "warnings": {
+      "ProjectedExceedsFreeDisk": "Die Datenbank wächst bei der konfigurierten Aufbewahrung um {{growth}}, mehr als die {{free}} frei auf ihrem Volume. Kürzen Sie eine Aufbewahrung oder schaffen Sie Platz.",
+      "ProjectedNearFreeDisk": "Die Datenbank wächst bei der konfigurierten Aufbewahrung um {{growth}}, fast die gesamten {{free}} frei auf ihrem Volume.",
+      "UnboundedGrowth": "Ein Verlauf wird bis zum Löschen aufbewahrt und wächst daher ohne Grenze. Legen Sie seine Aufbewahrung fest."
+    },
+    "colGroup": "Tabellengruppe",
+    "colCategory": "Kategorie",
+    "colRows": "Zeilen",
+    "colBytes": "Größe",
+    "colBytesPerRow": "Je Zeile",
+    "colGrowth": "Wachstum pro Tag",
+    "colRetention": "Aufbewahrung",
+    "colProjected": "Endstand",
+    "colTier": "Stufe",
+    "colPerBucket": "Je Intervall",
+    "colTip": "Tipp",
+    "colSetting": "Änderung",
+    "colSuggested": "Vorschlag",
+    "colSavings": "Ersparnis",
+    "colSavingsPercent": "Anteil am Endstand",
+    "growth": {
+      "title": "Datenbankgröße im Zeitverlauf",
+      "help": "Die zuletzt gemessene Datenbankgröße, mit den Messwerten erfasst. Höchster und niedrigster Wert je Intervall.",
+      "max": "Höchster",
+      "min": "Niedrigster",
+      "summary": "{{value}} beim letzten Messwert",
+      "grew": "im Zeitraum um {{value}} gewachsen",
+      "shrank": "im Zeitraum um {{value}} geschrumpft",
+      "none": "In diesem Zeitraum gibt es noch keine Messwerte der Datenbankgröße."
+    },
+    "tiersTitle": "Analysestufen",
+    "tiersHelp": "Aggregate, Zähler, Dimensionszählungen und Proben jeder Stufe zusammen: Zeilen und Bytes jetzt, ein Intervall bei der aktuellen Rate und der Endstand bei der Aufbewahrung der Stufe.",
+    "tiersSummary": "Die Stufe {{tier}} belegt im Endstand am meisten: {{value}}",
+    "tips": {
+      "title": "Wege zu weniger Speicher",
+      "help": "Jeder Tipp nennt eine Einstellung, den vorgeschlagenen Wert und die geschätzte Ersparnis im Endstand, berechnet aus den gespeicherten Tabellen.",
+      "summary_one": "{{total}} Tipp; der größte, {{name}}, spart {{value}}",
+      "summary_other": "{{total}} Tipps; der größte, {{name}}, spart {{value}}",
+      "none": "Bei den aktuellen Einstellungen würde kein Tipp Platz sparen.",
+      "savings": "spart {{value}} ({{percent}})",
+      "savingsTip": "Geschätzte gesparte Bytes im Endstand und ihr Anteil an der projizierten Größe.",
+      "change": "{{setting}}: {{from}} auf {{to}}",
+      "changeTo": "{{setting}}: {{to}}",
+      "openSetting": "Einstellung öffnen",
+      "openSettingTip": "{{setting}} auf der Einstellungsseite öffnen",
+      "openEndpoints": "Endpunkte öffnen",
+      "openEndpointsTip": "Die Stichprobe des Anfrageverlaufs ist die History-Richtlinie jedes Endpunkts (oder Listeners oder der globale Standard).",
+      "openLabel": "Einstellung öffnen für: {{name}}",
+      "names": {
+        "CaptureClients": "Clients nicht mehr erfassen",
+        "MinuteRetentionHours": "Minutenstufe kürzer aufbewahren",
+        "QuarterHourRetentionDays": "15-Minuten-Stufe kürzer aufbewahren",
+        "HourRetentionDays": "Stundenstufe kürzer aufbewahren",
+        "SixHourRetentionDays": "6-Stunden-Stufe kürzer aufbewahren",
+        "RequestHistorySampleRate": "Anfrageverlauf stichprobenartig erfassen",
+        "RequestHistoryRetentionDays": "Anfrageverlauf kürzer aufbewahren",
+        "TcpSessionHistoryRetentionDays": "TCP-Sitzungsverlauf kürzer aufbewahren",
+        "ManagementHistoryRetentionDays": "Verwaltungsverlauf kürzer aufbewahren",
+        "MaxSeries": "Serienobergrenze senken"
+      },
+      "text": {
+        "CaptureClients": "Client-Adressen, User-Agents und Anmeldedaten belegen den Großteil der Dimensionszählungen. Ausgeschaltet bleiben die Aufschlüsselungen der wichtigsten Clients leer.",
+        "MinuteRetentionHours": "Die Minutenstufe bedient die letzte Stunde und kurze eigene Zeiträume.",
+        "QuarterHourRetentionDays": "Die 15-Minuten-Stufe bedient den letzten Tag.",
+        "HourRetentionDays": "Die Stundenstufe bedient die letzte Woche.",
+        "SixHourRetentionDays": "Die 6-Stunden-Stufe bedient den letzten Monat und längere Zeiträume.",
+        "RequestHistorySampleRate": "Ein Zehntel der erfolgreichen Anfragen aufzeichnen; jeder Fehler bleibt erhalten.",
+        "RequestHistoryRetentionDays": "Ältere Anfrageeinträge werden früher gelöscht.",
+        "TcpSessionHistoryRetentionDays": "Ältere TCP-Sitzungen werden früher gelöscht.",
+        "ManagementHistoryRetentionDays": "Ältere Aufrufe der Verwaltungs-API werden früher gelöscht.",
+        "MaxSeries": "Neue Serien über der Grenze fallen unter (other), sodass die neuesten Serien ihre Details verlieren."
+      }
+    },
+    "kpi": {
+      "label": "Datenbank",
+      "tip": "Größe der von Switchboard genutzten Datenbank, ihr tägliches Wachstum und ihr Endstand bei der konfigurierten Aufbewahrung. Öffnet das Speicher-Panel.",
+      "note": "+{{growth}} pro Tag, Endstand {{projected}}"
+    },
+    "attention": {
+      "ProjectedExceedsFreeDisk": "Die Datenbank wächst um {{growth}}, mehr als die {{free}} freier Speicher",
+      "ProjectedNearFreeDisk": "Die Datenbank wächst um {{growth}}, fast die gesamten {{free}} freier Speicher",
+      "UnboundedGrowth": "Ein Verlauf wird bis zum Löschen aufbewahrt und wächst ohne Grenze",
+      "tip": "Öffnen Sie das Speicher-Panel für die Größen und die Tipps, sie zu verringern."
+    },
+    "settings": {
+      "now": "Jetzt {{current}}, {{projected}} im Endstand.",
+      "more": "Dieser Wert: {{value}} mehr.",
+      "less": "Dieser Wert: {{value}} weniger.",
+      "unbounded": "Dieser Wert: wächst ohne Grenze.",
+      "unknown": "Dieser Wert: keine Schätzung, bis Daten gespeichert sind.",
+      "tip": "Aus dem Speicher-Panel: was die Daten dieser Einstellung jetzt belegen, ihr Endstand und die Änderung durch den bearbeiteten Wert."
+    }
   }
 }

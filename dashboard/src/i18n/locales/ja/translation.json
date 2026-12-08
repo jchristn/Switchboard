@@ -5194,5 +5194,161 @@
       "pickUserTip": "{{name}} の呼び出しを下の表に表示",
       "pickRouteTip": "{{name}} への呼び出しを下の表に表示"
     }
+  },
+  "storage": {
+    "group": "ストレージ",
+    "groupTip": "Switchboard が分析と履歴にどれだけのデータベースを使っているか、どれだけ速く増えるか、設定された保持期間でどこに落ち着くか、そしてどう減らせるか。データベースを共有するすべてのインスタンスが含まれます。",
+    "none": "まだ何も保存されていません。",
+    "estimated": "SQLite: データベースのサイズは実測値です。テーブルグループごとの内訳はサンプリングした行サイズからの推定です。",
+    "measured": "{{type}}、{{time}}に測定",
+    "databaseTypes": {
+      "Sqlite": "SQLite",
+      "Postgres": "PostgreSQL"
+    },
+    "perDay": "1日あたり {{value}}",
+    "projectedNote": "定常時 {{value}}",
+    "projectedUnbounded": "1年後 {{value}}、上限なし",
+    "retentionTiers": "ティアごと",
+    "retentionForever": "削除まで",
+    "retentionCapped": "削除まで、最大 {{rows}} 行",
+    "retentionDaysCapped": "{{days}}、最大 {{rows}} 行",
+    "hours_other": "{{value}}時間",
+    "groups": {
+      "AnalyticsRollups": "分析ロールアップ",
+      "SetupRollups": "接続確立ロールアップ",
+      "Counters": "カウンター",
+      "DimensionCounts": "ディメンション件数",
+      "Samples": "ゲージのサンプル",
+      "SlowRequests": "低速リクエスト",
+      "RequestHistory": "リクエスト履歴",
+      "TcpSessionHistory": "TCP セッション履歴",
+      "ManagementHistory": "管理履歴",
+      "Other": "その他すべて"
+    },
+    "categories": {
+      "Analytics": "分析",
+      "History": "履歴",
+      "Other": "その他"
+    },
+    "tiers": {
+      "Minute": "分",
+      "QuarterHour": "15分",
+      "Hour": "時間",
+      "SixHour": "6時間"
+    },
+    "size": {
+      "title": "テーブルグループ別のデータベースサイズ",
+      "help": "各テーブルグループが現在使っているバイト数（インデックスを含む）と、設定された保持期間と現在のペースで落ち着くサイズ。",
+      "summary": "データベース {{size}}: 分析 {{analytics}}、履歴 {{history}}。1日に {{growth}} 増加、定常時 {{projected}}",
+      "barsLabel": "テーブルグループごとのバイト数"
+    },
+    "stats": {
+      "label": "データベースの合計",
+      "database": "データベース",
+      "databaseTip": "データベース全体のサイズ: -wal ファイルを除く SQLite ファイル、または PostgreSQL データベース。",
+      "unused": "空きページ",
+      "unusedTip": "SQLite ファイル内の空きページ。ファイルが大きくなる前に再利用されます。VACUUM でディスクに返せます。",
+      "rows": "行数",
+      "rowsTip": "すべてのテーブルの行数。",
+      "growth": "増加",
+      "growthTip": "現在のペースで1日に追加されるバイト数（保持期間による削除前）。",
+      "projected": "定常時",
+      "projectedTip": "各グループが現在のペースで設定された保持期間に達したときのサイズ。",
+      "projectedUnboundedTip": "各グループが現在のペースで設定された保持期間に達したときのサイズ。削除まで保持するグループは1年後のサイズで数えます。",
+      "free": "ディスクの空き",
+      "freeOf": "{{disk}} 中 {{free}}",
+      "freeTip": "SQLite ファイルがあるボリュームの空き容量。"
+    },
+    "warnings": {
+      "ProjectedExceedsFreeDisk": "設定された保持期間でデータベースは {{growth}} 増え、ボリュームの空き {{free}} を超えます。保持期間を短くするか空き容量を確保してください。",
+      "ProjectedNearFreeDisk": "設定された保持期間でデータベースは {{growth}} 増え、ボリュームの空き {{free}} の大半を使います。",
+      "UnboundedGrowth": "削除まで保持される履歴があるため、上限なく増えます。保持期間を設定してください。"
+    },
+    "colGroup": "テーブルグループ",
+    "colCategory": "カテゴリ",
+    "colRows": "行数",
+    "colBytes": "サイズ",
+    "colBytesPerRow": "1行あたり",
+    "colGrowth": "1日の増加",
+    "colRetention": "保持期間",
+    "colProjected": "定常時",
+    "colTier": "ティア",
+    "colPerBucket": "1区間あたり",
+    "colTip": "ヒント",
+    "colSetting": "変更",
+    "colSuggested": "推奨値",
+    "colSavings": "削減量",
+    "colSavingsPercent": "定常時に占める割合",
+    "growth": {
+      "title": "データベースサイズの推移",
+      "help": "最後に測定したデータベースサイズを、ゲージと一緒にサンプリングしたもの。区間ごとの最大と最小の読み取り値。",
+      "max": "最大",
+      "min": "最小",
+      "summary": "最新の読み取り値は {{value}}",
+      "grew": "期間内に {{value}} 増加",
+      "shrank": "期間内に {{value}} 減少",
+      "none": "この期間にはまだデータベースサイズの読み取り値がありません。"
+    },
+    "tiersTitle": "分析ティア",
+    "tiersHelp": "各ティアのロールアップ、カウンター、ディメンション件数、サンプルの合計: 現在の行数とバイト数、現在のペースでの1区間、ティアの保持期間での定常時サイズ。",
+    "tiersSummary": "定常時に最も大きいのは {{tier}} ティア: {{value}}",
+    "tips": {
+      "title": "ストレージを減らす方法",
+      "help": "各ヒントは設定、推奨値、定常時の推定削減量を示します。保存済みのテーブルから計算しています。",
+      "summary_other": "ヒント {{total}} 件。最大は「{{name}}」で {{value}} 削減",
+      "none": "現在の設定では容量を減らせるヒントはありません。",
+      "savings": "{{value}} 削減（{{percent}}）",
+      "savingsTip": "定常時に削減できる推定バイト数と、予測サイズに占める割合。",
+      "change": "{{setting}}: {{from}} から {{to}}",
+      "changeTo": "{{setting}}: {{to}}",
+      "openSetting": "設定を開く",
+      "openSettingTip": "設定ページで {{setting}} を開く",
+      "openEndpoints": "エンドポイントを開く",
+      "openEndpointsTip": "リクエスト履歴のサンプリングは各エンドポイント（またはリスナー、グローバル既定）の History ポリシーです。",
+      "openLabel": "設定を開く: {{name}}",
+      "names": {
+        "CaptureClients": "クライアントの記録をやめる",
+        "MinuteRetentionHours": "分ティアの保持を短くする",
+        "QuarterHourRetentionDays": "15分ティアの保持を短くする",
+        "HourRetentionDays": "時間ティアの保持を短くする",
+        "SixHourRetentionDays": "6時間ティアの保持を短くする",
+        "RequestHistorySampleRate": "リクエスト履歴をサンプリングする",
+        "RequestHistoryRetentionDays": "リクエスト履歴の保持を短くする",
+        "TcpSessionHistoryRetentionDays": "TCP セッション履歴の保持を短くする",
+        "ManagementHistoryRetentionDays": "管理履歴の保持を短くする",
+        "MaxSeries": "系列の上限を下げる"
+      },
+      "text": {
+        "CaptureClients": "クライアントアドレス、ユーザーエージェント、資格情報がディメンション件数の大半を占めます。オフにすると上位クライアントの内訳は空になります。",
+        "MinuteRetentionHours": "分ティアは直近1時間と短いカスタム期間に使われます。",
+        "QuarterHourRetentionDays": "15分ティアは直近1日に使われます。",
+        "HourRetentionDays": "時間ティアは直近1週間に使われます。",
+        "SixHourRetentionDays": "6時間ティアは直近1か月とそれより長い期間に使われます。",
+        "RequestHistorySampleRate": "成功したリクエストの10分の1を記録し、エラーはすべて残します。",
+        "RequestHistoryRetentionDays": "古いリクエスト記録が早く削除されます。",
+        "TcpSessionHistoryRetentionDays": "古い TCP セッションが早く削除されます。",
+        "ManagementHistoryRetentionDays": "古い管理 API 呼び出しが早く削除されます。",
+        "MaxSeries": "上限を超えた新しい系列は (other) にまとめられ、最新の系列の詳細が失われます。"
+      }
+    },
+    "kpi": {
+      "label": "データベース",
+      "tip": "Switchboard が使うデータベースのサイズ、1日の増加、設定された保持期間での定常時サイズ。ストレージパネルを開きます。",
+      "note": "1日 +{{growth}}、定常時 {{projected}}"
+    },
+    "attention": {
+      "ProjectedExceedsFreeDisk": "データベースが {{growth}} 増え、ディスクの空き {{free}} を超えます",
+      "ProjectedNearFreeDisk": "データベースが {{growth}} 増え、ディスクの空き {{free}} の大半を使います",
+      "UnboundedGrowth": "削除まで保持される履歴が上限なく増えます",
+      "tip": "ストレージパネルでサイズと削減のヒントを確認します。"
+    },
+    "settings": {
+      "now": "現在 {{current}}、定常時 {{projected}}。",
+      "more": "この値: {{value}} 増加。",
+      "less": "この値: {{value}} 減少。",
+      "unbounded": "この値: 上限なく増加。",
+      "unknown": "この値: データが保存されるまで推定できません。",
+      "tip": "ストレージパネルより: この設定のデータが現在使う量、定常時のサイズ、編集した値による変化。"
+    }
   }
 }

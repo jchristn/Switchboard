@@ -60,8 +60,8 @@ namespace Test.Shared
             {
                 PolicyTestKit.Case(s, "Catalog", "Every gauge has one definition, and names are found case-insensitively", () =>
                 {
-                    Check.Equal(30, AnalyticsGaugeNames.Definitions.Count, "gauges");
-                    Check.Equal(30, AnalyticsGaugeNames.Definitions.Select(d => d.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count(), "unique");
+                    Check.Equal(31, AnalyticsGaugeNames.Definitions.Count, "gauges");
+                    Check.Equal(31, AnalyticsGaugeNames.Definitions.Select(d => d.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count(), "unique");
                     Check.Equal(AnalyticsGaugeNames.ConnectionsOpen, AnalyticsGaugeNames.Find("connectionsopen")!.Name, "case-insensitive");
                     Check.True(AnalyticsGaugeNames.Find("NoSuchGauge") == null, "unknown");
                     AnalyticsGaugeDefinition open = AnalyticsGaugeNames.Find(AnalyticsGaugeNames.ConnectionsOpen)!;

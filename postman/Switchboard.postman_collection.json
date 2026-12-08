@@ -2945,6 +2945,25 @@
                     "response": []
                 },
                 {
+                    "name": "Analytics storage",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/analytics/storage",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "analytics",
+                                "storage"
+                            ]
+                        },
+                        "description": "Storage utilization: the database size, rows and bytes per table group (analytics rollups, setup rollups, counters, dimension counts, samples, slow requests, request history, TCP session history, management history, other), growth per day, the steady-state projection at the configured retention, free disk on SQLite, warnings, and tips with estimated savings. Measured in the background at most every five minutes. No parameters; read-only credentials may read."
+                    },
+                    "response": []
+                },
+                {
                     "name": "List slow requests",
                     "request": {
                         "method": "GET",

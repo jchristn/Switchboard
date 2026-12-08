@@ -54,6 +54,7 @@ namespace Switchboard.Core.Database
 
         private readonly Dictionary<string, int> _OrphanRowsRemoved = new Dictionary<string, int>(StringComparer.Ordinal);
         private AnalyticsTableAccess? _AnalyticsAccess = null;
+        private StorageTableAccess? _StorageAccess = null;
 
         #endregion
 
@@ -713,6 +714,41 @@ namespace Switchboard.Core.Database
             return AnalyticsAccess().ReadStoredBytesAsync(CreateEnumerationCommandAsync, DatabaseType, token);
         }
 
+        /// <inheritdoc />
+        public virtual Task<Analytics.StorageDatabaseInfo> ReadStorageDatabaseAsync(CancellationToken token = default)
+        {
+            ThrowIfDisposed();
+            ThrowIfNotConnected();
+            return StorageAccess().ReadDatabaseAsync(CreateEnumerationCommandAsync, DatabaseType, token);
+        }
+
+        /// <inheritdoc />
+        public virtual Task<long> CountStorageRowsAsync(Analytics.StorageRowQuery query, CancellationToken token = default)
+        {
+            ThrowIfDisposed();
+            ThrowIfNotConnected();
+            ArgumentNullException.ThrowIfNull(query);
+            return StorageAccess().CountAsync(CreateEnumerationCommandAsync, query, token);
+        }
+
+        /// <inheritdoc />
+        public virtual Task<DateTime?> ReadStorageOldestAsync(Analytics.StorageRowQuery query, CancellationToken token = default)
+        {
+            ThrowIfDisposed();
+            ThrowIfNotConnected();
+            ArgumentNullException.ThrowIfNull(query);
+            return StorageAccess().OldestAsync(CreateEnumerationCommandAsync, query, token);
+        }
+
+        /// <inheritdoc />
+        public virtual Task<double?> SampleStorageRowBytesAsync(Analytics.StorageRowQuery query, CancellationToken token = default)
+        {
+            ThrowIfDisposed();
+            ThrowIfNotConnected();
+            ArgumentNullException.ThrowIfNull(query);
+            return StorageAccess().SampleRowBytesAsync(CreateEnumerationCommandAsync, DatabaseType, query, token);
+        }
+
         /// <summary>
         /// Dispose of the database driver.
         /// </summary>
@@ -1002,6 +1038,17 @@ namespace Switchboard.Core.Database
         {
             if (value == null) return null;
             return NormalizeUtc(value.Value);
+        }
+
+        private StorageTableAccess StorageAccess()
+        {
+            StorageTableAccess? access = _StorageAccess;
+            if (access == null)
+            {
+                access = new StorageTableAccess(ToDateTimeParameter, ConfigureEnumerationParameter);
+                _StorageAccess = access;
+            }
+            return access;
         }
 
         private AnalyticsTableAccess AnalyticsAccess()

@@ -1,0 +1,92 @@
+/* AN-70 Storage on the Instances view, the Database KPI tile on the Overview, and the storage effect under the
+   Settings page's retention fields. Theme tokens only. */
+
+.sb-an-storage__warnings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sb-an-storage__warning {
+  padding: var(--spacing-2) var(--spacing-3);
+  border: 1px solid var(--color-warning);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-alt);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+}
+
+.sb-an-storage__measured {
+  margin: 0;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+.sb-an-storage__tips {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sb-an-storage__tip {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-1);
+  padding: var(--spacing-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-alt);
+  min-width: 0;
+}
+
+.sb-an-storage__tip-head,
+.sb-an-storage__tip-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--spacing-1) var(--spacing-3);
+  min-width: 0;
+}
+
+.sb-an-storage__tip-name {
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.sb-an-storage__tip-savings {
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-success);
+  font-variant-numeric: tabular-nums;
+}
+
+.sb-an-storage__tip-text {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+  line-height: 1.5;
+}
+
+.sb-an-storage__tip-foot code {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+  min-width: 0;
+}
+
+/* Sizes stay on one line; headers and tier names wrap so five columns fit the half-width card. */
+.sb-an-storage__tiers td {
+  white-space: nowrap;
+}
+
+.sb-an-storage__tiers th,
+.sb-an-storage__tiers td:first-child {
+  white-space: normal;
+}
