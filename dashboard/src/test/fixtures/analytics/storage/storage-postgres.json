@@ -1,0 +1,326 @@
+{
+  "MeasuredUtc": "2026-12-08T10:15:02.1000000Z",
+  "MeasureMs": 184,
+  "DatabaseType": "Postgres",
+  "DatabaseBytes": 229879308,
+  "UnusedBytes": null,
+  "FreeDiskBytes": null,
+  "DiskBytes": null,
+  "Estimated": false,
+  "Rows": 765320,
+  "GrowthBytesPerDay": 114845660,
+  "ProjectedBytes": 458818620,
+  "Unbounded": true,
+  "ActiveSeries": 516,
+  "MaxSeries": 2000,
+  "CaptureClients": true,
+  "Warnings": [
+    "UnboundedGrowth"
+  ],
+  "Tiers": [
+    {
+      "Resolution": "Minute",
+      "BucketMinutes": 1,
+      "RetentionHours": 26,
+      "Rows": 439920,
+      "Bytes": 97905600,
+      "RowsPerBucket": 282,
+      "BytesPerBucket": 62760,
+      "ProjectedRows": 439920,
+      "ProjectedBytes": 97905600
+    },
+    {
+      "Resolution": "QuarterHour",
+      "BucketMinutes": 15,
+      "RetentionHours": 192,
+      "Rows": 164160,
+      "Bytes": 49939200,
+      "RowsPerBucket": 342,
+      "BytesPerBucket": 104040,
+      "ProjectedRows": 262656,
+      "ProjectedBytes": 79902720
+    },
+    {
+      "Resolution": "Hour",
+      "BucketMinutes": 60,
+      "RetentionHours": 840,
+      "Rows": 44880,
+      "Bytes": 16192800,
+      "RowsPerBucket": 374,
+      "BytesPerBucket": 134940,
+      "ProjectedRows": 314160,
+      "ProjectedBytes": 113349600
+    },
+    {
+      "Resolution": "SixHour",
+      "BucketMinutes": 360,
+      "RetentionHours": 2160,
+      "Rows": 8120,
+      "Bytes": 3416800,
+      "RowsPerBucket": 406,
+      "BytesPerBucket": 170840,
+      "ProjectedRows": 146160,
+      "ProjectedBytes": 61502400
+    }
+  ],
+  "Groups": [
+    {
+      "Group": "AnalyticsRollups",
+      "Category": "Analytics",
+      "Tables": [
+        "analytics_rollups"
+      ],
+      "Rows": 113680,
+      "Bytes": 82884000,
+      "RowsPerDay": 76880,
+      "GrowthBytesPerDay": 46356000,
+      "RetentionDays": null,
+      "MaxRows": null,
+      "ProjectedRows": 208560,
+      "ProjectedBytes": 203964000,
+      "BytesPerRow": 729,
+      "Unbounded": false
+    },
+    {
+      "Group": "SetupRollups",
+      "Category": "Analytics",
+      "Tables": [
+        "analytics_setup_rollups"
+      ],
+      "Rows": 23040,
+      "Bytes": 7080000,
+      "RowsPerDay": 15888,
+      "GrowthBytesPerDay": 4800000,
+      "RetentionDays": null,
+      "MaxRows": null,
+      "ProjectedRows": 39216,
+      "ProjectedBytes": 12424320,
+      "BytesPerRow": 307,
+      "Unbounded": false
+    },
+    {
+      "Group": "Counters",
+      "Category": "Analytics",
+      "Tables": [
+        "analytics_counters"
+      ],
+      "Rows": 56360,
+      "Bytes": 7890400,
+      "RowsPerDay": 38344,
+      "GrowthBytesPerDay": 5368160,
+      "RetentionDays": null,
+      "MaxRows": null,
+      "ProjectedRows": 99600,
+      "ProjectedBytes": 13944000,
+      "BytesPerRow": 140,
+      "Unbounded": false
+    },
+    {
+      "Group": "DimensionCounts",
+      "Category": "Analytics",
+      "Tables": [
+        "analytics_dimension_counts"
+      ],
+      "Rows": 376800,
+      "Bytes": 56520000,
+      "RowsPerDay": 255840,
+      "GrowthBytesPerDay": 38376000,
+      "RetentionDays": null,
+      "MaxRows": null,
+      "ProjectedRows": 674400,
+      "ProjectedBytes": 101160000,
+      "BytesPerRow": 150,
+      "Unbounded": false
+    },
+    {
+      "Group": "Samples",
+      "Category": "Analytics",
+      "Tables": [
+        "analytics_samples"
+      ],
+      "Rows": 87200,
+      "Bytes": 13080000,
+      "RowsPerDay": 62560,
+      "GrowthBytesPerDay": 9384000,
+      "RetentionDays": null,
+      "MaxRows": null,
+      "ProjectedRows": 141120,
+      "ProjectedBytes": 21168000,
+      "BytesPerRow": 150,
+      "Unbounded": false
+    },
+    {
+      "Group": "SlowRequests",
+      "Category": "Analytics",
+      "Tables": [
+        "analytics_slow_requests"
+      ],
+      "Rows": 4500,
+      "Bytes": 1822500,
+      "RowsPerDay": 900,
+      "GrowthBytesPerDay": 364500,
+      "RetentionDays": 7,
+      "MaxRows": null,
+      "ProjectedRows": 6300,
+      "ProjectedBytes": 2551500,
+      "BytesPerRow": 405,
+      "Unbounded": false
+    },
+    {
+      "Group": "RequestHistory",
+      "Category": "History",
+      "Tables": [
+        "request_history"
+      ],
+      "Rows": 90000,
+      "Bytes": 47250000,
+      "RowsPerDay": 18000,
+      "GrowthBytesPerDay": 9450000,
+      "RetentionDays": 7,
+      "MaxRows": 100000,
+      "ProjectedRows": 100000,
+      "ProjectedBytes": 52500000,
+      "BytesPerRow": 525,
+      "Unbounded": false
+    },
+    {
+      "Group": "TcpSessionHistory",
+      "Category": "History",
+      "Tables": [
+        "tcp_session_history"
+      ],
+      "Rows": 12000,
+      "Bytes": 3120000,
+      "RowsPerDay": 2400,
+      "GrowthBytesPerDay": 624000,
+      "RetentionDays": 7,
+      "MaxRows": null,
+      "ProjectedRows": 16800,
+      "ProjectedBytes": 4368000,
+      "BytesPerRow": 260,
+      "Unbounded": false
+    },
+    {
+      "Group": "ManagementHistory",
+      "Category": "History",
+      "Tables": [
+        "management_history"
+      ],
+      "Rows": 1500,
+      "Bytes": 615000,
+      "RowsPerDay": 300,
+      "GrowthBytesPerDay": 123000,
+      "RetentionDays": 0,
+      "MaxRows": null,
+      "ProjectedRows": 111000,
+      "ProjectedBytes": 45510000,
+      "BytesPerRow": 410,
+      "Unbounded": true
+    },
+    {
+      "Group": "Other",
+      "Category": "Other",
+      "Tables": [
+        "acme_records",
+        "analytics_instances",
+        "api_endpoints",
+        "blocked_headers",
+        "credentials",
+        "endpoint_origin_mappings",
+        "endpoint_routes",
+        "origin_labels",
+        "origin_servers",
+        "schema_version",
+        "tcp_endpoint_cidrs",
+        "tcp_endpoint_origins",
+        "tcp_endpoints",
+        "url_rewrites",
+        "user_master"
+      ],
+      "Rows": 240,
+      "Bytes": 1228800,
+      "RowsPerDay": 0,
+      "GrowthBytesPerDay": 0,
+      "RetentionDays": null,
+      "MaxRows": null,
+      "ProjectedRows": 240,
+      "ProjectedBytes": 1228800,
+      "BytesPerRow": 5120,
+      "Unbounded": false
+    }
+  ],
+  "Tips": [
+    {
+      "Tip": "CaptureClients",
+      "Setting": "Analytics.CaptureClients",
+      "CurrentValue": "true",
+      "SuggestedValue": "false",
+      "SavingsBytes": 85986000,
+      "SavingsPercent": 18.7
+    },
+    {
+      "Tip": "HourRetentionDays",
+      "Setting": "Analytics.HourRetentionDays",
+      "CurrentValue": "35",
+      "SuggestedValue": "17",
+      "SavingsBytes": 58294080,
+      "SavingsPercent": 12.7
+    },
+    {
+      "Tip": "MinuteRetentionHours",
+      "Setting": "Analytics.MinuteRetentionHours",
+      "CurrentValue": "26",
+      "SuggestedValue": "13",
+      "SavingsBytes": 48952800,
+      "SavingsPercent": 10.7
+    },
+    {
+      "Tip": "ManagementHistoryRetentionDays",
+      "Setting": "ManagementHistory.RetentionDays",
+      "CurrentValue": "0",
+      "SuggestedValue": "30",
+      "SavingsBytes": 41820000,
+      "SavingsPercent": 9.1
+    },
+    {
+      "Tip": "RequestHistorySampleRate",
+      "Setting": "History.SampleRate",
+      "CurrentValue": null,
+      "SuggestedValue": "0.1",
+      "SavingsBytes": 41122200,
+      "SavingsPercent": 9
+    },
+    {
+      "Tip": "QuarterHourRetentionDays",
+      "Setting": "Analytics.QuarterHourRetentionDays",
+      "CurrentValue": "8",
+      "SuggestedValue": "4",
+      "SavingsBytes": 39951360,
+      "SavingsPercent": 8.7
+    },
+    {
+      "Tip": "SixHourRetentionDays",
+      "Setting": "Analytics.SixHourRetentionDays",
+      "CurrentValue": "90",
+      "SuggestedValue": "45",
+      "SavingsBytes": 30751200,
+      "SavingsPercent": 6.7
+    },
+    {
+      "Tip": "RequestHistoryRetentionDays",
+      "Setting": "RequestHistory.RetentionDays",
+      "CurrentValue": "7",
+      "SuggestedValue": "3",
+      "SavingsBytes": 24150000,
+      "SavingsPercent": 5.3
+    },
+    {
+      "Tip": "TcpSessionHistoryRetentionDays",
+      "Setting": "TcpSessionHistory.RetentionDays",
+      "CurrentValue": "7",
+      "SuggestedValue": "3",
+      "SavingsBytes": 2496000,
+      "SavingsPercent": 0.5
+    }
+  ]
+}

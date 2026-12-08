@@ -363,6 +363,17 @@ Where the space goes at 2000 series (SQLite / PostgreSQL):
 always reports it; SQLite reports it only when the SQLite library includes the `dbstat` table, which the
 `SQLitePCLRaw` library bundled with Switchboard does not, so on a default SQLite install both are absent.
 
+[`GET /analytics/storage`](#get-analyticsstorage) reports the live figures on every install, bundled SQLite
+included: the database size, rows and bytes per table group (analytics, request history, TCP session history,
+management history, and the rest), growth per day, the steady state at the configured retention and the series
+active now, the free disk, and tips with the saving of each. The dashboard shows them in the Storage panel of the
+Analytics Instances view, a Database tile on the Overview, and next to the retention fields on the Settings page,
+and the server logs the projection once after start:
+
+```
+[AnalyticsStorageService] storage: database 414.1 MB on SQLite (2.1 TB free on its volume); analytics and history projected at 1.8 GB at the configured retention (analytics 17.1 MB, request history 1.8 GB, TCP session history 0 B, management history 138.5 KB), growing 66.3 MB a day
+```
+
 ---
 
 ## Percentiles and their accuracy
@@ -462,9 +473,12 @@ the open bucket of every tier as last, minimum, maximum, sum, and count. Nothing
 | `GcPauseMs` | | Instance | Delta | Ms |
 | `GcCollections` | | Instance | Delta (collections of any generation) | Count |
 | `ThreadPoolQueueLength`, `ThreadPoolThreads`, `ProcessHandles`, `HistoryQueueDepth` | | Instance | Level | Count |
+| `DatabaseBytes` | | Shared | Level | Bytes |
 
 `HistoryQueueDepth` is the rows waiting in the request history, TCP session history, and management history
 writers together.
+`DatabaseBytes` is the size of the whole database as `GET /analytics/storage` last measured it (at most every five
+minutes), so its line shows how the database grows.
 
 - **Scope** `Instance`: every instance samples its own. `Shared`: one instance samples for all (the live instance
   with the lowest `InstanceId`), so the value is never double counted.
@@ -631,6 +645,7 @@ in the OpenAPI document: `/analytics/*` and slow requests under the **Analytics*
 | `GET /analytics/gauges` | Sampled gauges over time | Any |
 | `GET /analytics/catalog` | What analytics holds, and its settings | Any |
 | `GET /analytics/live` | This instance now, and the other instances' latest samples | Any |
+| `GET /analytics/storage` | Database size by table group, growth, projection at the configured retention, and tips | Any |
 | `GET /analytics/slow-requests`, `POST /analytics/slow-requests/enumerate` | Slow requests and connections, paged | Any |
 | `DELETE /analytics?confirm=true` | Clears analytics | Write access |
 | `GET /management-history`, `POST /management-history/enumerate` | Management API calls, paged | Administrator |
@@ -1163,6 +1178,149 @@ curl -H "Authorization: Bearer sbadmin" 'http://localhost:9000/_sb/v1.0/analytic
 | `OverflowedSeries` | integer | Series folded into `(other)` because `MaxSeries` was reached, in the window |
 | `Gauges[]`, `Counters[]` | array | Every gauge and counter definition (fixed lists) |
 | `Settings` | object | The whole `Analytics` block (the example shows five fields) |
+
+### `GET /analytics/storage`
+
+How much database Switchboard uses, how fast it grows, where it will settle at the configured retention, and what
+would make it smaller. No parameters. Not windowed: it carries `MeasuredUtc` instead of the window fields. Any
+credential may read it, read-only included.
+
+```bash
+curl -H "Authorization: Bearer sbadmin" 'http://localhost:9000/_sb/v1.0/analytics/storage'
+```
+
+```json
+{
+  "MeasuredUtc": "2026-12-08T10:15:02.1000000Z",
+  "MeasureMs": 184,
+  "DatabaseType": "Sqlite",
+  "DatabaseBytes": 52428800,
+  "UnusedBytes": 1048576,
+  "FreeDiskBytes": 120034123776,
+  "DiskBytes": 494384795648,
+  "Estimated": true,
+  "Rows": 412093,
+  "GrowthBytesPerDay": 30146560,
+  "ProjectedBytes": 181403648,
+  "Unbounded": false,
+  "ActiveSeries": 48,
+  "MaxSeries": 2000,
+  "CaptureClients": true,
+  "Warnings": [],
+  "Tiers": [
+    { "Resolution": "Minute", "BucketMinutes": 1, "RetentionHours": 26, "Rows": 74880, "Bytes": 17222400, "RowsPerBucket": 48, "BytesPerBucket": 11040, "ProjectedRows": 74880, "ProjectedBytes": 17222400 }
+  ],
+  "Groups": [
+    {
+      "Group": "AnalyticsRollups",
+      "Category": "Analytics",
+      "Tables": [ "analytics_rollups" ],
+      "Rows": 120412,
+      "Bytes": 30103000,
+      "BytesPerRow": 250,
+      "RowsPerDay": 70272,
+      "GrowthBytesPerDay": 17568000,
+      "RetentionDays": null,
+      "MaxRows": null,
+      "ProjectedRows": 160128,
+      "ProjectedBytes": 40032000,
+      "Unbounded": false
+    },
+    {
+      "Group": "RequestHistory",
+      "Category": "History",
+      "Tables": [ "request_history" ],
+      "Rows": 40210,
+      "Bytes": 21107200,
+      "BytesPerRow": 525,
+      "RowsPerDay": 18000,
+      "GrowthBytesPerDay": 9450000,
+      "RetentionDays": 7,
+      "MaxRows": 100000,
+      "ProjectedRows": 100000,
+      "ProjectedBytes": 52500000,
+      "Unbounded": false
+    }
+  ],
+  "Tips": [
+    { "Tip": "CaptureClients", "Setting": "Analytics.CaptureClients", "CurrentValue": "true", "SuggestedValue": "false", "SavingsBytes": 21004800, "SavingsPercent": 11.6 },
+    { "Tip": "MinuteRetentionHours", "Setting": "Analytics.MinuteRetentionHours", "CurrentValue": "26", "SuggestedValue": "13", "SavingsBytes": 8611200, "SavingsPercent": 4.7 }
+  ]
+}
+```
+
+| Field | Type | Meaning |
+|---|---|---|
+| `MeasuredUtc` | string | When the figures were measured. The server measures in the background at most every five minutes (less often when a measurement takes long), so this may be a few minutes old |
+| `MeasureMs` | integer | How long the measurement took |
+| `DatabaseType` | string | `Sqlite` or `Postgres` |
+| `DatabaseBytes` | integer | Size of the whole database: SQLite `page_count` times `page_size` (the main file, without the `-wal` file), PostgreSQL `pg_database_size` |
+| `UnusedBytes` | integer or null | SQLite: free pages inside the file, reused before the file grows (`VACUUM` returns them to the disk). Null on PostgreSQL |
+| `FreeDiskBytes`, `DiskBytes` | integer or null | Free space available to Switchboard, and the size, of the volume holding the SQLite file. Null on PostgreSQL, for an in-memory database, and when the volume cannot be read |
+| `Estimated` | boolean | True when the bytes per group are estimated (SQLite, see below); the database size is always measured |
+| `Rows` | integer | Rows in every table |
+| `GrowthBytesPerDay` | integer | Bytes added per day at the current rate, every group together, before retention deletes anything |
+| `ProjectedBytes` | integer | Steady-state size of the whole database at the configured retention and the current rate: the groups' `ProjectedBytes` summed |
+| `Unbounded` | boolean | True when some group grows without a limit (a history `RetentionDays` of 0 without a row cap); that group's projection is then its size after 365 more days |
+| `ActiveSeries`, `MaxSeries` | integer | Series this instance holds in memory now, and `Analytics.MaxSeries` |
+| `CaptureClients` | boolean | `Analytics.CaptureClients` now |
+| `Warnings` | string[] | At most 4: `ProjectedExceedsFreeDisk` (the projected growth is more than the free disk), `ProjectedNearFreeDisk` (it would take more than 80% of the free disk), `UnboundedGrowth` (see `Unbounded`) |
+| `Tiers[]` | array | Always four, finest first: the bucketed analytics groups (rollups, setup rollups, counters, dimension counts, samples) together per tier. `RowsPerBucket` and `BytesPerBucket` are what one bucket holds at the current rate; `ProjectedRows` and `ProjectedBytes` are that times the buckets the tier keeps (`RetentionHours * 60 / BucketMinutes`) |
+| `Groups[]` | array | At most 10, in the order below. `Bytes` includes indexes |
+| `Groups[].Group` | string | `AnalyticsRollups`, `SetupRollups`, `Counters`, `DimensionCounts`, `Samples`, `SlowRequests`, `RequestHistory`, `TcpSessionHistory`, `ManagementHistory`, `Other` (every other table: configuration, users, credentials, ACME, analytics instances) |
+| `Groups[].Category` | string | `Analytics`, `History`, or `Other` |
+| `Groups[].Tables` | string[] | The tables in the group, at most 64 |
+| `Groups[].BytesPerRow` | integer | What one more row takes, indexes included: the sampled row size scaled to the measured bytes, so a nearly empty table's first pages do not inflate it. When the group is empty, the sizing figure of [Storage sizing](#storage-sizing) (request history 1000, TCP sessions 350, management history 400 bytes) |
+| `Groups[].RowsPerDay`, `GrowthBytesPerDay` | integer | Rows and bytes added per day at the current rate. History and slow requests: the rows of the last 24 hours (scaled up when the oldest row is younger). Bucketed groups: each tier's rows per bucket times its buckets per day |
+| `Groups[].RetentionDays` | integer or null | The history's or the slow requests' `RetentionDays` (0 keeps rows until deleted); null for the bucketed groups (see `Tiers`) and `Other` |
+| `Groups[].MaxRows` | integer or null | `RequestHistory.MaxRecords` when it is above 0, else null |
+| `Groups[].ProjectedRows`, `ProjectedBytes` | integer | Steady state: bucketed groups per tier as in `Tiers`; history and slow requests `RowsPerDay * RetentionDays`, at most `MaxRows`; `Other` stays at its size |
+| `Groups[].Unbounded` | boolean | See `Unbounded` |
+| `Tips[]` | array | At most 12, largest saving first; only tips that would save something (see below) |
+
+**How the figures are measured.** Row counts are exact, counted in short queries over time ranges so a large table
+never holds the database for long (SQLite runs every statement on one shared connection). Rates come from recent
+rows: the rows of the last 24 hours for history and slow requests, and for the bucketed groups the rows per bucket
+of the last 15 minute, 4 quarter-hour, 6 hour, and 2 six-hour buckets that hold data, so a projection follows the
+series active now. Bytes: PostgreSQL measures each table with `pg_total_relation_size` (indexes and TOAST
+included). The SQLite bundled with Switchboard has no `dbstat`, so it measures the whole file (`page_count` and
+`freelist_count`) and splits the used pages over the tables by their rows times an average row size taken from up
+to 200 recent rows (the column lengths plus each index's columns); the split is an estimate (`Estimated: true`),
+the total is not. The figures cover every instance sharing the database.
+
+**Tips.** Each tip names a setting, its current value, a suggested value as written in `sb.json`, and the
+estimated saving at steady state, computed from the tables:
+
+| `Tip` | `Setting` | Suggested | Saving |
+|---|---|---|---|
+| `CaptureClients` | `Analytics.CaptureClients` | `false` | Per tier, the share of dimension count rows that hold client addresses, user agents, and credentials, of the projected dimension counts |
+| `MinuteRetentionHours`, `QuarterHourRetentionDays`, `HourRetentionDays`, `SixHourRetentionDays` | `Analytics.<Tip>` | The default when above it, else half (at least 1) | The tier's `BytesPerBucket` times the buckets no longer kept |
+| `RequestHistorySampleRate` | `History.SampleRate` (endpoint, listener, or global history policy; see POLICIES.md) | `0.1` with `AlwaysRecordErrors` | The request history projection at a tenth of the rows that are not errors (status 400 to 599 stay) |
+| `RequestHistoryRetentionDays`, `TcpSessionHistoryRetentionDays`, `ManagementHistoryRetentionDays` | `RequestHistory.RetentionDays`, `TcpSessionHistory.RetentionDays`, `ManagementHistory.RetentionDays` | The default (7, 7, 30) when unlimited or above it, else half (at least 1) | The projection at the suggested retention |
+| `MaxSeries` | `Analytics.MaxSeries` | Half the active series rounded down to a hundred, at least 100; only while more than 200 series are active | The series-proportional groups (rollups, setup rollups, counters, dimension counts) in proportion. New series past the cap fold into `(other)`, so the newest series lose their detail |
+
+| Tip field | Type | Meaning |
+|---|---|---|
+| `Tip` | string | One of the names above |
+| `Setting` | string | The setting to change |
+| `CurrentValue` | string or null | The value now, as written in `sb.json` (`"true"`, `"26"`); null for `RequestHistorySampleRate`, which is set per policy |
+| `SuggestedValue` | string | The suggested value (`"false"`, `"13"`, `"0.1"`) |
+| `SavingsBytes` | integer | Estimated bytes saved at steady state |
+| `SavingsPercent` | number | `SavingsBytes` as a percentage of `ProjectedBytes`, one decimal |
+
+**Editing a setting.** The figures let a client show the effect of a new value before it is saved, as the
+dashboard's Settings page does:
+
+- A tier retention: `Tiers[t].BytesPerBucket * (newHours - RetentionHours) * 60 / BucketMinutes` bytes more (fewer
+  when negative).
+- A history retention: the group's new projection is `GrowthBytesPerDay * newDays`, at most `MaxRows * BytesPerRow`
+  when `MaxRows` is set; `0` days grows without a limit unless `MaxRows` is set.
+- `CaptureClients` off: the `CaptureClients` tip's `SavingsBytes` (no tip means no client rows are stored).
+
+The projection and the tips are computed on each request from the stored measurement and the live settings, so a
+change made with `PUT /settings` shows at once; row counts and sizes refresh with the next measurement.
+`DELETE /analytics?confirm=true` starts a new measurement. The gauge `DatabaseBytes` samples `DatabaseBytes` over
+time (see [Gauges](#gauges)).
 
 ### `DELETE /analytics?confirm=true`
 

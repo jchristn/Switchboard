@@ -403,6 +403,42 @@ namespace Switchboard.Core.Database
         Task<long?> ReadAnalyticsStoredBytesAsync(CancellationToken token = default);
 
         /// <summary>
+        /// The size of the whole database and of its tables, for <c>GET /analytics/storage</c>: SQLite page counts (no
+        /// per-table bytes), PostgreSQL <c>pg_database_size</c> and <c>pg_total_relation_size</c> per table.
+        /// </summary>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Database and tables.</returns>
+        Task<Analytics.StorageDatabaseInfo> ReadStorageDatabaseAsync(CancellationToken token = default);
+
+        /// <summary>
+        /// Count the rows of a storage query in one statement.
+        /// </summary>
+        /// <param name="query">Table, time column, tier, window, and filter.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Rows.</returns>
+        /// <exception cref="ArgumentException">Thrown when the table, column, or filter is not a known combination.</exception>
+        Task<long> CountStorageRowsAsync(Analytics.StorageRowQuery query, CancellationToken token = default);
+
+        /// <summary>
+        /// The oldest value of a storage query's time column (its window ignored); null when no rows match.
+        /// </summary>
+        /// <param name="query">Table, time column, tier, and filter.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Oldest time, UTC, or null.</returns>
+        /// <exception cref="ArgumentException">Thrown when the table, column, or filter is not a known combination.</exception>
+        Task<DateTime?> ReadStorageOldestAsync(Analytics.StorageRowQuery query, CancellationToken token = default);
+
+        /// <summary>
+        /// Average bytes of a row of a storage query from up to 200 rows (its window ignored): SQLite column lengths
+        /// plus the indexed columns, PostgreSQL <c>pg_column_size</c>. Null when no rows match.
+        /// </summary>
+        /// <param name="query">Table, tier, and filter.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Bytes, or null.</returns>
+        /// <exception cref="ArgumentException">Thrown when the table, column, or filter is not a known combination.</exception>
+        Task<double?> SampleStorageRowBytesAsync(Analytics.StorageRowQuery query, CancellationToken token = default);
+
+        /// <summary>
         /// Replace the gauge sample rows (<c>analytics_samples</c>) of every tier, bucket, and instance present in
         /// <paramref name="rows"/> with those rows, in one transaction.
         /// </summary>

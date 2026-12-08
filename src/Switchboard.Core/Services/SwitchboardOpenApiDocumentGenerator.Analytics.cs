@@ -266,6 +266,69 @@ namespace Switchboard.Core.Services
                 ["DeletedRows"] = Prop("integer", "Rows deleted.", format: "int64")
             });
 
+            schemas["AnalyticsStorageTier"] = Obj(new Dictionary<string, object>
+            {
+                ["Resolution"] = EnumSchema<AnalyticsResolutionEnum>("Tier name.", false),
+                ["BucketMinutes"] = Prop("integer", "1, 15, 60, or 360.", format: "int32"),
+                ["RetentionHours"] = Prop("integer", "The tier's retention.", format: "int32"),
+                ["Rows"] = Prop("integer", "Rows stored now, the bucketed groups together.", format: "int64"),
+                ["Bytes"] = Prop("integer", "Bytes stored now.", format: "int64"),
+                ["RowsPerBucket"] = Prop("number", "Rows one bucket holds at the current rate.", format: "double"),
+                ["BytesPerBucket"] = Prop("integer", "Bytes one bucket holds at the current rate.", format: "int64"),
+                ["ProjectedRows"] = Prop("integer", "RowsPerBucket times the buckets the tier keeps.", format: "int64"),
+                ["ProjectedBytes"] = Prop("integer", "BytesPerBucket times the buckets the tier keeps.", format: "int64")
+            });
+
+            schemas["AnalyticsStorageGroup"] = Obj(new Dictionary<string, object>
+            {
+                ["Group"] = EnumSchema<StorageGroupEnum>("Table group.", false),
+                ["Category"] = EnumSchema<StorageCategoryEnum>("Analytics, History, or Other.", false),
+                ["Tables"] = ArrayOf(Prop("string", "Table name.", null), 64, "Tables in the group."),
+                ["Rows"] = Prop("integer", "Rows stored.", format: "int64"),
+                ["Bytes"] = Prop("integer", "Bytes stored, indexes included (estimated on SQLite).", format: "int64"),
+                ["BytesPerRow"] = Prop("integer", "Bytes / Rows; the sizing figure when empty.", format: "int64"),
+                ["RowsPerDay"] = Prop("integer", "Rows added per day at the current rate.", format: "int64"),
+                ["GrowthBytesPerDay"] = Prop("integer", "Bytes added per day at the current rate.", format: "int64"),
+                ["RetentionDays"] = Prop("integer", "History or slow request retention (0 keeps rows until deleted); null for bucketed groups and Other.", format: "int32", nullable: true),
+                ["MaxRows"] = Prop("integer", "RequestHistory.MaxRecords when above 0; else null.", format: "int64", nullable: true),
+                ["ProjectedRows"] = Prop("integer", "Rows at steady state.", format: "int64"),
+                ["ProjectedBytes"] = Prop("integer", "Bytes at steady state.", format: "int64"),
+                ["Unbounded"] = Prop("boolean", "Grows without a limit; the projection is the size after 365 more days.")
+            });
+
+            schemas["AnalyticsStorageTip"] = Obj(new Dictionary<string, object>
+            {
+                ["Tip"] = EnumSchema<StorageTipEnum>("The tip.", false),
+                ["Setting"] = Prop("string", "Setting to change, as its sb.json path."),
+                ["CurrentValue"] = Prop("string", "Value now as written in sb.json; null when set per policy.", nullable: true),
+                ["SuggestedValue"] = Prop("string", "Suggested value as written in sb.json."),
+                ["SavingsBytes"] = Prop("integer", "Estimated bytes saved at steady state.", format: "int64"),
+                ["SavingsPercent"] = Prop("number", "Of ProjectedBytes, one decimal.", format: "double")
+            });
+
+            schemas["AnalyticsStorageResponse"] = Obj(new Dictionary<string, object>
+            {
+                ["MeasuredUtc"] = Prop("string", "When the row counts and sizes were measured (at most every five minutes).", format: "date-time"),
+                ["MeasureMs"] = Prop("integer", "How long the measurement took.", format: "int64"),
+                ["DatabaseType"] = Prop("string", "Sqlite or Postgres."),
+                ["DatabaseBytes"] = Prop("integer", "Whole database: SQLite page_count times page_size, PostgreSQL pg_database_size.", format: "int64"),
+                ["UnusedBytes"] = Prop("integer", "SQLite free pages inside the file; null on PostgreSQL.", format: "int64", nullable: true),
+                ["FreeDiskBytes"] = Prop("integer", "Free space on the SQLite file's volume; null when unknown and on PostgreSQL.", format: "int64", nullable: true),
+                ["DiskBytes"] = Prop("integer", "Size of the SQLite file's volume; null when unknown and on PostgreSQL.", format: "int64", nullable: true),
+                ["Estimated"] = Prop("boolean", "Bytes per group are estimated (SQLite without dbstat)."),
+                ["Rows"] = Prop("integer", "Rows in every table.", format: "int64"),
+                ["GrowthBytesPerDay"] = Prop("integer", "Bytes added per day at the current rate, all groups.", format: "int64"),
+                ["ProjectedBytes"] = Prop("integer", "Steady-state size at the configured retention.", format: "int64"),
+                ["Unbounded"] = Prop("boolean", "Some group grows without a limit."),
+                ["ActiveSeries"] = Prop("integer", "Series this instance holds in memory.", format: "int32"),
+                ["MaxSeries"] = Prop("integer", "Analytics.MaxSeries.", format: "int32"),
+                ["CaptureClients"] = Prop("boolean", "Analytics.CaptureClients."),
+                ["Warnings"] = ArrayOf(EnumSchema<StorageWarningEnum>("Warning.", false), 4, "Conditions worth attention."),
+                ["Tiers"] = ArrayOf(SchemaRef("AnalyticsStorageTier"), 4, "The bucketed groups together per tier, finest first."),
+                ["Groups"] = ArrayOf(SchemaRef("AnalyticsStorageGroup"), 10, "Table groups in a fixed order."),
+                ["Tips"] = ArrayOf(SchemaRef("AnalyticsStorageTip"), AnalyticsStorageProjection.MaxTips, "Ways to reduce storage, largest saving first.")
+            });
+
             schemas["AnalyticsLiveListener"] = Obj(new Dictionary<string, object>
             {
                 ["ListenerId"] = Prop("string", "Listener id."),
@@ -398,6 +461,13 @@ namespace Switchboard.Core.Services
                 ["get"] = BuildSimpleOperation(tag, "Get live analytics",
                     "This instance read from memory now: the last 10 seconds, open connections, draining origins, and readiness; other instances from their stored data. No parameters. Read-only credentials may read.",
                     "AnalyticsLiveResponse", null)
+            };
+
+            paths[basePath + "/analytics/storage"] = new Dictionary<string, object>
+            {
+                ["get"] = BuildSimpleOperation(tag, "Get storage utilization",
+                    "Database size by table group (analytics, request history, TCP session history, management history, other), growth per day, the steady-state projection at the configured retention, free disk where readable, and tips with estimated savings. Measured in the background at most every five minutes; the projection and tips follow the live settings. No parameters. Read-only credentials may read.",
+                    "AnalyticsStorageResponse", null)
             };
 
             Dictionary<string, object> reset = BuildSimpleOperation(tag, "Clear analytics",

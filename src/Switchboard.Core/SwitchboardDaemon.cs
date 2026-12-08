@@ -141,6 +141,15 @@
         }
 
         /// <summary>
+        /// The storage measurement behind <c>GET /analytics/storage</c> (ANALYTICS.md). Null before the listeners are
+        /// started.
+        /// </summary>
+        public Switchboard.Core.Analytics.AnalyticsStorageService AnalyticsStorage
+        {
+            get => _AnalyticsStorage;
+        }
+
+        /// <summary>
         /// Answers the analytics API (series, breakdowns, histograms, gauges, the catalog, the reset, and the live
         /// route). Null before the listeners are started.
         /// </summary>
@@ -254,6 +263,7 @@
         private Switchboard.Core.Analytics.AnalyticsFlushService _AnalyticsFlush = null;
         private Switchboard.Core.Analytics.AnalyticsReader _AnalyticsReader = null;
         private Switchboard.Core.Analytics.AnalyticsGaugeSampler _AnalyticsSampler = null;
+        private Switchboard.Core.Analytics.AnalyticsStorageService _AnalyticsStorage = null;
         private readonly DateTime _StartedUtc = DateTime.UtcNow;
         private Switchboard.Core.Analytics.AnalyticsQueryService _AnalyticsQuery = null;
         private ResponseCacheService _ResponseCache = null;
@@ -367,6 +377,9 @@
                     // After the proxy, so the sessions it closed at shutdown are written.
                     _TcpSessionService?.Dispose();
                     _TcpSessionService = null;
+
+                    _AnalyticsStorage?.Dispose();
+                    _AnalyticsStorage = null;
 
                     _AnalyticsSampler?.Dispose();
                     _AnalyticsSampler = null;
@@ -939,8 +952,15 @@
             #endregion
 
             // Gauges (F3): sampled from existing state every Analytics.SampleIntervalSeconds.
+            // Storage utilization (AN-70): measured in the background, logged once after start, sampled as DatabaseBytes.
+            Switchboard.Core.Analytics.AnalyticsRecorder storageRecorder = _AnalyticsRecorder;
+            Switchboard.Core.Analytics.AnalyticsStorageService storage = new Switchboard.Core.Analytics.AnalyticsStorageService(_DatabaseDriver, _Settings, _Logging);
+            storage.ActiveSeries = () => storageRecorder?.SeriesCount ?? 0;
+            _AnalyticsStorage = storage;
+
             Switchboard.Core.Analytics.AnalyticsGaugeCollector collector = new Switchboard.Core.Analytics.AnalyticsGaugeCollector(_AnalyticsRecorder, _Settings, _StartedUtc);
             collector.Readiness = _Readiness;
+            collector.DatabaseBytes = () => storage.DatabaseBytes;
             collector.HttpListeners = () => _Listeners.ToList();
             Switchboard.Core.SharedState.ISharedStateStore sharedState = _SharedState;
             if (sharedState != null) collector.SharedStoreUp = () => sharedState.IsAvailable;
@@ -958,10 +978,14 @@
             _AnalyticsSampler = new Switchboard.Core.Analytics.AnalyticsGaugeSampler(
                 _Settings, _DatabaseDriver, _AnalyticsFlush.InstanceId, collector.Collect, _Logging);
             _AnalyticsSampler.Start();
+            Switchboard.Core.Analytics.AnalyticsGaugeSampler storageSampler = _AnalyticsSampler;
+            storage.MeasureInBackground = () => storageSampler.IsSharedSampler;
+            storage.Start();
             if (_AnalyticsQuery != null)
             {
                 _AnalyticsQuery.GaugeSamples = _AnalyticsReader.ReadGaugeSamplesAsync;
                 _AnalyticsQuery.Sampler = _AnalyticsSampler;
+                _AnalyticsQuery.Storage = storage;
             }
 
             // Every listener is up: readiness answers 200 from now on (unless drained).

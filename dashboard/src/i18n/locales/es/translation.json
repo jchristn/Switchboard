@@ -5236,5 +5236,165 @@
       "pickUserTip": "Mostrar las llamadas de {{name}} en la tabla de abajo",
       "pickRouteTip": "Mostrar las llamadas a {{name}} en la tabla de abajo"
     }
+  },
+  "storage": {
+    "group": "Almacenamiento",
+    "groupTip": "Cuánta base de datos usa Switchboard para analítica e historial, a qué ritmo crece, dónde se estabiliza con la retención configurada y cómo reducirla. Se cuentan todas las instancias que comparten la base de datos.",
+    "none": "Todavía no hay nada almacenado.",
+    "estimated": "SQLite: el tamaño de la base de datos es medido; su reparto entre los grupos de tablas se estima a partir de tamaños de fila muestreados.",
+    "measured": "{{type}}, medido {{time}}",
+    "databaseTypes": {
+      "Sqlite": "SQLite",
+      "Postgres": "PostgreSQL"
+    },
+    "perDay": "{{value}} al día",
+    "projectedNote": "estable {{value}}",
+    "projectedUnbounded": "{{value}} en un año, sin límite",
+    "retentionTiers": "Por nivel",
+    "retentionForever": "Hasta borrarse",
+    "retentionCapped": "Hasta borrarse, como máximo {{rows}} filas",
+    "retentionDaysCapped": "{{days}}, como máximo {{rows}} filas",
+    "hours_one": "{{value}} hora",
+    "hours_many": "{{value}} horas",
+    "hours_other": "{{value}} horas",
+    "groups": {
+      "AnalyticsRollups": "Agregados de analítica",
+      "SetupRollups": "Agregados de establecimiento de conexión",
+      "Counters": "Contadores",
+      "DimensionCounts": "Recuentos por dimensión",
+      "Samples": "Muestras de indicadores",
+      "SlowRequests": "Solicitudes lentas",
+      "RequestHistory": "Historial de solicitudes",
+      "TcpSessionHistory": "Historial de sesiones TCP",
+      "ManagementHistory": "Historial de gestión",
+      "Other": "Todo lo demás"
+    },
+    "categories": {
+      "Analytics": "Analítica",
+      "History": "Historial",
+      "Other": "Otros"
+    },
+    "tiers": {
+      "Minute": "Minuto",
+      "QuarterHour": "15 minutos",
+      "Hour": "Hora",
+      "SixHour": "6 horas"
+    },
+    "size": {
+      "title": "Tamaño de la base de datos por grupo de tablas",
+      "help": "Bytes que ocupa ahora cada grupo de tablas, índices incluidos, y dónde se estabiliza con la retención configurada y el ritmo actual.",
+      "summary": "Base de datos {{size}}: analítica {{analytics}}, historial {{history}}; crece {{growth}} al día, estable {{projected}}",
+      "barsLabel": "Bytes por grupo de tablas"
+    },
+    "stats": {
+      "label": "Totales de la base de datos",
+      "database": "Base de datos",
+      "databaseTip": "Tamaño de toda la base de datos: el archivo SQLite sin su archivo -wal, o la base de datos PostgreSQL.",
+      "unused": "Páginas libres",
+      "unusedTip": "Páginas libres dentro del archivo SQLite, que se reutilizan antes de que el archivo crezca. VACUUM las devuelve al disco.",
+      "rows": "Filas",
+      "rowsTip": "Filas de todas las tablas.",
+      "growth": "Crecimiento",
+      "growthTip": "Bytes añadidos al día al ritmo actual, antes de que la retención borre nada.",
+      "projected": "Estado estable",
+      "projectedTip": "Tamaño cuando cada grupo alcance su retención configurada al ritmo actual.",
+      "projectedUnboundedTip": "Tamaño cuando cada grupo alcance su retención configurada al ritmo actual; un grupo que se guarda hasta borrarse cuenta su tamaño dentro de un año.",
+      "free": "Disco libre",
+      "freeOf": "{{free}} de {{disk}}",
+      "freeTip": "Espacio libre en el volumen que contiene el archivo SQLite."
+    },
+    "warnings": {
+      "ProjectedExceedsFreeDisk": "La base de datos crecerá {{growth}} con la retención configurada, más que los {{free}} libres en su volumen. Acorte una retención o libere espacio.",
+      "ProjectedNearFreeDisk": "La base de datos crecerá {{growth}} con la retención configurada, casi todos los {{free}} libres en su volumen.",
+      "UnboundedGrowth": "Un historial se guarda hasta borrarse, así que crece sin límite. Configure su retención."
+    },
+    "colGroup": "Grupo de tablas",
+    "colCategory": "Categoría",
+    "colRows": "Filas",
+    "colBytes": "Tamaño",
+    "colBytesPerRow": "Por fila",
+    "colGrowth": "Crecimiento diario",
+    "colRetention": "Retención",
+    "colProjected": "Estado estable",
+    "colTier": "Nivel",
+    "colPerBucket": "Por intervalo",
+    "colTip": "Consejo",
+    "colSetting": "Cambio",
+    "colSuggested": "Sugerido",
+    "colSavings": "Ahorro",
+    "colSavingsPercent": "Parte del estado estable",
+    "growth": {
+      "title": "Tamaño de la base de datos en el tiempo",
+      "help": "El tamaño de la base de datos según la última medición, muestreado con los indicadores. La lectura más alta y la más baja por intervalo.",
+      "max": "Más alta",
+      "min": "Más baja",
+      "summary": "{{value}} en la última lectura",
+      "grew": "creció {{value}} en la ventana",
+      "shrank": "se redujo {{value}} en la ventana",
+      "none": "Aún no hay lecturas del tamaño de la base de datos en esta ventana."
+    },
+    "tiersTitle": "Niveles de analítica",
+    "tiersHelp": "Los agregados, contadores, recuentos por dimensión y muestras de cada nivel juntos: filas y bytes actuales, un intervalo al ritmo actual y el estado estable con la retención del nivel.",
+    "tiersSummary": "El nivel {{tier}} es el que más ocupa en estado estable: {{value}}",
+    "tips": {
+      "title": "Formas de usar menos almacenamiento",
+      "help": "Cada consejo indica un ajuste, el valor sugerido y el ahorro estimado en estado estable, calculado a partir de las tablas almacenadas.",
+      "summary_one": "{{total}} consejo; el mayor, {{name}}, ahorra {{value}}",
+      "summary_many": "{{total}} consejos; el mayor, {{name}}, ahorra {{value}}",
+      "summary_other": "{{total}} consejos; el mayor, {{name}}, ahorra {{value}}",
+      "none": "Ningún consejo ahorraría espacio con los ajustes actuales.",
+      "savings": "ahorra {{value}} ({{percent}})",
+      "savingsTip": "Bytes estimados que se ahorran en estado estable y su parte del tamaño proyectado.",
+      "change": "{{setting}}: de {{from}} a {{to}}",
+      "changeTo": "{{setting}}: {{to}}",
+      "openSetting": "Abrir ajuste",
+      "openSettingTip": "Abrir {{setting}} en la página de ajustes",
+      "openEndpoints": "Abrir endpoints",
+      "openEndpointsTip": "El muestreo del historial de solicitudes es la política History de cada endpoint (o listener, o la predeterminada global).",
+      "openLabel": "Abrir el ajuste de: {{name}}",
+      "names": {
+        "CaptureClients": "Dejar de capturar clientes",
+        "MinuteRetentionHours": "Conservar menos el nivel de minuto",
+        "QuarterHourRetentionDays": "Conservar menos el nivel de 15 minutos",
+        "HourRetentionDays": "Conservar menos el nivel de hora",
+        "SixHourRetentionDays": "Conservar menos el nivel de 6 horas",
+        "RequestHistorySampleRate": "Muestrear el historial de solicitudes",
+        "RequestHistoryRetentionDays": "Conservar menos el historial de solicitudes",
+        "TcpSessionHistoryRetentionDays": "Conservar menos el historial de sesiones TCP",
+        "ManagementHistoryRetentionDays": "Conservar menos el historial de gestión",
+        "MaxSeries": "Bajar el límite de series"
+      },
+      "text": {
+        "CaptureClients": "Las direcciones de cliente, los agentes de usuario y las credenciales ocupan la mayor parte de los recuentos por dimensión. Desactivado, los desgloses de clientes principales quedan vacíos.",
+        "MinuteRetentionHours": "El nivel de minuto sirve la última hora y las ventanas personalizadas cortas.",
+        "QuarterHourRetentionDays": "El nivel de 15 minutos sirve el último día.",
+        "HourRetentionDays": "El nivel de hora sirve la última semana.",
+        "SixHourRetentionDays": "El nivel de 6 horas sirve el último mes y las ventanas más largas.",
+        "RequestHistorySampleRate": "Registrar una décima parte de las solicitudes correctas; todos los errores se conservan.",
+        "RequestHistoryRetentionDays": "Los registros de solicitudes antiguos se borran antes.",
+        "TcpSessionHistoryRetentionDays": "Las sesiones TCP antiguas se borran antes.",
+        "ManagementHistoryRetentionDays": "Las llamadas antiguas a la API de gestión se borran antes.",
+        "MaxSeries": "Las series nuevas por encima del límite se agrupan en (other), así que las más recientes pierden su detalle."
+      }
+    },
+    "kpi": {
+      "label": "Base de datos",
+      "tip": "Tamaño de la base de datos que usa Switchboard, cuánto crece al día y su estado estable con la retención configurada. Abre el panel Almacenamiento.",
+      "note": "+{{growth}} al día, estable {{projected}}"
+    },
+    "attention": {
+      "ProjectedExceedsFreeDisk": "La base de datos crecerá {{growth}}, más que los {{free}} de disco libre",
+      "ProjectedNearFreeDisk": "La base de datos crecerá {{growth}}, casi todos los {{free}} de disco libre",
+      "UnboundedGrowth": "Un historial se guarda hasta borrarse y crece sin límite",
+      "tip": "Abra el panel Almacenamiento para ver los tamaños y los consejos para reducirlos."
+    },
+    "settings": {
+      "now": "Ahora {{current}}, {{projected}} en estado estable.",
+      "more": "Este valor: {{value}} más.",
+      "less": "Este valor: {{value}} menos.",
+      "unbounded": "Este valor: crece sin límite.",
+      "unknown": "Este valor: sin estimación hasta que haya datos almacenados.",
+      "tip": "Del panel Almacenamiento: lo que ocupan ahora los datos de este ajuste, su estado estable y el cambio que haría el valor editado."
+    }
   }
 }

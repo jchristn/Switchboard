@@ -704,6 +704,10 @@ export class ApiClient {
   getAnalyticsLive() {
     return this._analytics('GET', '/analytics/live', {});
   }
+  // Database size by table group, growth, steady-state projection, and tips (AN-70). Not windowed.
+  getAnalyticsStorage() {
+    return this._analytics('GET', '/analytics/storage', {});
+  }
   resetAnalytics() {
     return this._analytics('DELETE', '/analytics', { confirm: true });
   }

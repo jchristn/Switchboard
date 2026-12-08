@@ -303,3 +303,22 @@
 .settings-field .form-input[aria-invalid='true'] {
   border-color: var(--tone-danger-border);
 }
+
+/* The Settings page: what the field's data takes now and the change at the edited value. */
+.settings-storage {
+  margin: var(--spacing-1) 0 0;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.settings-storage__delta--less {
+  color: var(--color-success);
+  font-weight: 600;
+}
+
+.settings-storage__delta--more {
+  color: var(--color-warning);
+  font-weight: 600;
+}

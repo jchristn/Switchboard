@@ -41,6 +41,11 @@ namespace Switchboard.Core.Analytics
         public Func<long>? HistoryQueueDepth { get; set; } = null;
 
         /// <summary>
+        /// Size of the whole database as last measured (null until measured); null leaves out <c>DatabaseBytes</c>.
+        /// </summary>
+        public Func<long?>? DatabaseBytes { get; set; } = null;
+
+        /// <summary>
         /// Learned affinity sessions by origin; null leaves out <c>AffinitySessions</c>.
         /// </summary>
         public Func<IReadOnlyDictionary<string, long>>? AffinitySessions { get; set; } = null;
@@ -164,6 +169,9 @@ namespace Switchboard.Core.Analytics
 
             Func<long>? historyDepth = HistoryQueueDepth;
             if (historyDepth != null) readings.Add(new AnalyticsGaugeReading(AnalyticsGaugeNames.HistoryQueueDepth, historyDepth()));
+
+            long? databaseBytes = DatabaseBytes?.Invoke();
+            if (databaseBytes.HasValue) readings.Add(new AnalyticsGaugeReading(AnalyticsGaugeNames.DatabaseBytes, databaseBytes.Value));
 
             _Primed = true;
             return readings;
