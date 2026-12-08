@@ -182,6 +182,24 @@ describe('Hotspots view (AN-10)', () => {
       expect(calls(mocks.auth.apiClient.getAnalyticsBreakdown)).toEqual(expect.arrayContaining([expect.objectContaining({ groupBy: 'tcpEndpoint', orderBy: 'p95' })]))
     );
   });
+
+  it('keeps the sorted column in the URL and opens a link with it sorted (AN-38)', async () => {
+    renderAt('/dashboard/analytics/hotspots?range=day');
+    const http = await frame('analyticsSurfaces.top.titleHttp');
+    fireEvent.click(await within(http).findByRole('button', { name: new RegExp(t('analyticsSurfaces.columns.errors')) }));
+    await waitFor(() => expect(query()['top-http.sort']).toBe('errors'));
+    await waitFor(() =>
+      expect(calls(mocks.auth.apiClient.getAnalyticsBreakdown)).toEqual(expect.arrayContaining([expect.objectContaining({ groupBy: 'endpoint', orderBy: 'errors' })]))
+    );
+  });
+
+  it('opens a link sorted by the latency column at the toolbar percentile', async () => {
+    renderAt('/dashboard/analytics/hotspots?range=day&pct=p50&top-tcp.sort=latency');
+    await frame('analyticsSurfaces.top.titleTcp');
+    await waitFor(() =>
+      expect(calls(mocks.auth.apiClient.getAnalyticsBreakdown)).toEqual(expect.arrayContaining([expect.objectContaining({ groupBy: 'tcpEndpoint', orderBy: 'p50' })]))
+    );
+  });
 });
 
 describe('Entity Analytics tabs (AN-12, AN-13, AN-26)', () => {

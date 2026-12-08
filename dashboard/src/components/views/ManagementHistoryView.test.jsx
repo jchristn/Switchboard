@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import i18n from '../../i18n';
 
@@ -50,6 +50,16 @@ function client(records = [record]) {
     }),
     enumerateManagementHistory: vi.fn().mockResolvedValue(page(records, { maxResults: 50, totalRecords: 1 })),
     getManagementHistoryDetail: vi.fn().mockResolvedValue(record),
+    getManagementHistoryBreakdown: vi.fn().mockImplementation(async ({ groupBy }) => ({
+      groupBy,
+      totalRequests: 6,
+      failedRequests: 1,
+      rows:
+        groupBy === 'principal'
+          ? [{ key: 'deploy-bot', total: 6, success: 5, failure: 1, avgDurationMs: 2, lastUtc: '2026-12-07T10:00:00Z' }]
+          : [{ key: 'origins', total: 6, success: 5, failure: 1, avgDurationMs: 2, lastUtc: '2026-12-07T10:00:00Z' }],
+    })),
+    getAnalyticsSeries: vi.fn().mockResolvedValue({ totals: { counterValue: 2 } }),
   };
 }
 
@@ -115,6 +125,25 @@ describe('ManagementHistoryView', () => {
     await waitFor(() => expect(c.getManagementHistoryDetail).toHaveBeenCalledWith(record.guid));
     expect(await screen.findByText(t('managementHistory.detailTitle'))).toBeInTheDocument();
     expect(screen.getByText(/"Password": "\*\*\*\*\*\*\*\*"/)).toBeInTheDocument();
+  });
+
+  it('shows the Management API usage (AN-52) for the chart range, and a bar filters the table', async () => {
+    const c = client();
+    mocks.auth.apiClient = c;
+    inRouter(<ManagementHistoryView />);
+    const usage = await screen.findByRole('figure', { name: t('analyticsOps.mgmt.title') });
+    await waitFor(() => expect(c.getManagementHistoryBreakdown).toHaveBeenCalledWith(expect.objectContaining({ groupBy: 'routeGroup', top: 10 })));
+    const { start, end } = c.getManagementHistoryBreakdown.mock.calls[0][0];
+    const { start: chartStart } = c.getManagementHistoryTimeseries.mock.calls[0][0];
+    expect(start).toBe(chartStart);
+    expect(Date.parse(end)).toBeGreaterThan(Date.parse(start));
+    fireEvent.click(await within(usage).findByRole('button', { name: 'origins' }));
+    await waitFor(() =>
+      expect(c.enumerateManagementHistory).toHaveBeenLastCalledWith(expect.objectContaining({ filters: expect.objectContaining({ search: '/_sb/v1.0/origins' }) }))
+    );
+    fireEvent.click(within(usage).getByRole('radio', { name: t('analyticsOps.mgmt.groupBy.principal') }));
+    fireEvent.click(await within(usage).findByRole('button', { name: 'deploy-bot' }));
+    await waitFor(() => expect(c.enumerateManagementHistory).toHaveBeenLastCalledWith(expect.objectContaining({ filters: expect.objectContaining({ user: 'deploy-bot' }) })));
   });
 
   it('asks a non-administrator to sign in as one and calls nothing', () => {

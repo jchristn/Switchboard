@@ -97,6 +97,13 @@ namespace Switchboard.Core.Services
         }
 
         /// <summary>
+        /// Analytics recorder for the history counters (<c>HistoryWritten</c>, <c>HistoryDisabled</c> for an excluded
+        /// path, <c>HistoryDropped</c>) under the listener <see cref="ListenerValidator.ManagementListenerId"/>
+        /// (ANALYTICS.md, Counters); null counts nothing.
+        /// </summary>
+        public Switchboard.Core.Analytics.AnalyticsRecorder? Analytics { get; set; } = null;
+
+        /// <summary>
         /// The settings the service reads. Never null.
         /// </summary>
         public ManagementHistorySettings Settings
@@ -189,6 +196,7 @@ namespace Switchboard.Core.Services
             if (!_Settings.Enable || _Disposed) return false;
             if (!_Settings.IsExcluded(path, _BasePath)) return true;
             Interlocked.Increment(ref _Excluded);
+            CountHistory(Switchboard.Core.Analytics.AnalyticsCounterNames.HistoryDisabled, 1);
             return false;
         }
 
@@ -208,6 +216,7 @@ namespace Switchboard.Core.Services
             if (_Settings.IsExcluded(record.RequestPath, _BasePath))
             {
                 Interlocked.Increment(ref _Excluded);
+                CountHistory(Switchboard.Core.Analytics.AnalyticsCounterNames.HistoryDisabled, 1);
                 return false;
             }
 
@@ -217,6 +226,7 @@ namespace Switchboard.Core.Services
 
             Interlocked.Decrement(ref _Pending);
             Interlocked.Increment(ref _Dropped);
+            CountHistory(Switchboard.Core.Analytics.AnalyticsCounterNames.HistoryDropped, 1);
             return false;
         }
 
@@ -307,6 +317,7 @@ namespace Switchboard.Core.Services
             {
                 await _Client.ManagementHistory.CreateManyAsync(batch, token).ConfigureAwait(false);
                 Interlocked.Add(ref _Written, batch.Count);
+                CountHistory(Switchboard.Core.Analytics.AnalyticsCounterNames.HistoryWritten, batch.Count);
                 return;
             }
             catch (Exception ex) when (!token.IsCancellationRequested && batch.Count > 1)
@@ -318,6 +329,7 @@ namespace Switchboard.Core.Services
             {
                 _Logging.Warn(_Header + "failed to store " + batch.Count + " record(s): " + ex.Message);
                 Interlocked.Add(ref _Dropped, batch.Count);
+                CountHistory(Switchboard.Core.Analytics.AnalyticsCounterNames.HistoryDropped, batch.Count);
                 return;
             }
 
@@ -327,13 +339,22 @@ namespace Switchboard.Core.Services
                 {
                     await _Client.ManagementHistory.CreateManyAsync(new List<ManagementHistoryRecord> { record }, token).ConfigureAwait(false);
                     Interlocked.Increment(ref _Written);
+                    CountHistory(Switchboard.Core.Analytics.AnalyticsCounterNames.HistoryWritten, 1);
                 }
                 catch (Exception ex)
                 {
                     _Logging.Warn(_Header + "failed to store a record: " + ex.Message);
                     Interlocked.Increment(ref _Dropped);
+                    CountHistory(Switchboard.Core.Analytics.AnalyticsCounterNames.HistoryDropped, 1);
                 }
             }
+        }
+
+        private void CountHistory(string name, long count)
+        {
+            Switchboard.Core.Analytics.AnalyticsRecorder? recorder = Analytics;
+            if (recorder == null || !recorder.Enabled) return;
+            recorder.AddCounter(new Switchboard.Core.Analytics.AnalyticsCounterKey(name, ListenerValidator.ManagementListenerId, null, null, null), count);
         }
 
         private async Task WriterLoopAsync(CancellationToken token)

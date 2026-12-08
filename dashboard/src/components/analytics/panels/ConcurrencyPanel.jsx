@@ -18,8 +18,8 @@ import { listenerSelection, responseTimes, stepOf, tcpSelection, timeTable, useB
 
 /** The dimensions each scope can split by, in selector order. */
 export const CONCURRENCY_SPLITS = {
-  all: ['none', 'listener', 'protocol', 'endpoint', 'tcpEndpoint', 'origin'],
-  tcp: ['none', 'listener', 'tcpEndpoint', 'origin'],
+  all: ['none', 'listener', 'protocol', 'endpoint', 'tcpEndpoint', 'origin', 'instance'],
+  tcp: ['none', 'listener', 'tcpEndpoint', 'origin', 'instance'],
 };
 
 /** Whether the peak may be a lower bound: several endpoints (or TCP endpoints) fold into each point. */

@@ -10,6 +10,9 @@ import ErrorsPanels from './ErrorsPanels';
 import ThroughputPanels from './ThroughputPanels';
 import ConnectionsPanels from './ConnectionsPanels';
 import TcpPanels from './TcpPanels';
+import LivePanels from './LivePanels';
+import InstancesPanels from './InstancesPanels';
+import SecurityPanels from './SecurityPanels';
 import ResiliencePanels from './ResiliencePanels';
 import PoliciesPanels from './PoliciesPanels';
 import RejectionPanels from './RejectionPanels';
@@ -18,6 +21,14 @@ import SlowRequestsPanel from './SlowRequestsPanel';
 import OriginsPanels from './OriginsPanels';
 import OriginPressurePanel from './OriginPressurePanel';
 import HotspotsPanels from './HotspotsPanels';
+import TopValuesPanels from './TopValuesPanels';
+import BodySizePanels from './BodySizePanels';
+import StreamPanels, { GrpcStatusPanel } from './StreamPanels';
+import CompressionPanels from './CompressionPanels';
+import ClientTlsPanels from './ClientTlsPanels';
+import HistoryCapturePanel from './HistoryCapturePanel';
+import ProxyV2Panel from './ProxyV2Panel';
+import DnsChangesPanel from './DnsChangesPanel';
 import './panels.css';
 
 /** A view made of several panel files, shown in order in one grid (wave B adds to wave A's views this way). */
@@ -30,14 +41,17 @@ function combine(...parts) {
 
 export const VIEW_PANELS = {
   traffic: TrafficPanels,
-  protocols: ProtocolsPanels,
+  protocols: combine(ProtocolsPanels, StreamPanels),
   latency: combine(LatencyPanels, OverheadPanel, SlowRequestsPanel),
-  errors: combine(ErrorsPanels, RejectionPanels),
-  throughput: ThroughputPanels,
+  errors: combine(ErrorsPanels, RejectionPanels, GrpcStatusPanel),
+  throughput: combine(ThroughputPanels, BodySizePanels),
   connections: ConnectionsPanels,
-  tcp: TcpPanels,
+  tcp: combine(TcpPanels, ProxyV2Panel),
+  live: LivePanels,
+  instances: combine(InstancesPanels, HistoryCapturePanel),
+  security: combine(SecurityPanels, ClientTlsPanels),
   resilience: ResiliencePanels,
-  policies: PoliciesPanels,
-  origins: combine(OriginsPanels, OriginPressurePanel),
-  hotspots: HotspotsPanels,
+  policies: combine(PoliciesPanels, CompressionPanels),
+  origins: combine(OriginsPanels, OriginPressurePanel, DnsChangesPanel),
+  hotspots: combine(HotspotsPanels, TopValuesPanels),
 };

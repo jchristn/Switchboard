@@ -2068,6 +2068,34 @@
                     }
                 },
                 {
+                    "name": "Management API usage breakdown",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/management-history/breakdown?groupBy=routeGroup&top=10",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "management-history",
+                                "breakdown"
+                            ],
+                            "query": [
+                                {
+                                    "key": "groupBy",
+                                    "value": "routeGroup"
+                                },
+                                {
+                                    "key": "top",
+                                    "value": "10"
+                                }
+                            ]
+                        },
+                        "description": "Calls by routeGroup, route, or principal over start..end (default 24 hours), succeeded and failed, rest folded into (other). Administrator."
+                    }
+                },
+                {
                     "name": "Get management API history entry",
                     "request": {
                         "method": "GET",

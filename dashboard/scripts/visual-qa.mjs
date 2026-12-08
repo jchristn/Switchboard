@@ -60,7 +60,34 @@ const originHealth = origins.map((o, i) => ({
   draining: i === 2,
   healthFrom: o.healthFrom,
   history: Array.from({ length: 10 }, (_, j) => ({ success: (i + j) % 5 !== 0, timestampUtc: iso(j * 10000) })),
+  // AN-58: two origins expanded from DNS, with their live instances.
+  ...(i === 3 || i === 8
+    ? { hostname: `pool-${i}.internal`, instanceCount: i === 3 ? 3 : 2, instances: Array.from({ length: i === 3 ? 3 : 2 }, (_, j) => ({ isHealthy: j !== 2 })) }
+    : {}),
 }));
+
+// AN-52: the Management API usage breakdown by route group or principal.
+function managementBreakdown(url) {
+  const principal = url.searchParams.get('groupBy') === 'principal';
+  const rows = principal
+    ? [
+        { key: 'deploy-bot', total: 412, success: 409, failure: 3, avgDurationMs: 4.1, lastUtc: iso(60000) },
+        { key: 'admin', total: 128, success: 120, failure: 8, avgDurationMs: 6.3, lastUtc: iso(120000) },
+        { key: 'audit-readonly-credential-with-a-long-name', total: 64, success: 40, failure: 24, avgDurationMs: 2.2, lastUtc: iso(300000) },
+        { key: '(none)', total: 9, success: 0, failure: 9, avgDurationMs: 0.8, lastUtc: iso(400000) },
+      ]
+    : [
+        { key: 'origins', total: 301, success: 298, failure: 3, avgDurationMs: 3.9, lastUtc: iso(60000) },
+        { key: 'endpoints', total: 140, success: 139, failure: 1, avgDurationMs: 4.4, lastUtc: iso(90000) },
+        { key: 'login', total: 52, success: 40, failure: 12, avgDurationMs: 48.2, lastUtc: iso(120000) },
+        { key: 'tcp-endpoints', total: 41, success: 41, failure: 0, avgDurationMs: 3.1, lastUtc: iso(200000) },
+        { key: '(unmatched)', total: 9, success: 0, failure: 9, avgDurationMs: 0.8, lastUtc: iso(400000) },
+        { key: '(other)', total: 70, success: 52, failure: 18, avgDurationMs: 5.5, lastUtc: iso(500000) },
+      ];
+  const total = rows.reduce((sum, row) => sum + row.total, 0);
+  const failed = rows.reduce((sum, row) => sum + row.failure, 0);
+  return { groupBy: principal ? 'principal' : 'routeGroup', totalRequests: total, failedRequests: failed, distinctPrincipals: 3, rows };
+}
 
 const endpoints = Array.from({ length: 12 }, (_, i) => ({
   guid: `10000000-0000-0000-0000-${String(i + 1).padStart(12, '0')}`,
@@ -194,6 +221,8 @@ function api(path, url, state) {
     case '/history/timeseries':
     case '/management-history/timeseries':
       return { status: 200, body: { buckets: [] } };
+    case '/management-history/breakdown':
+      return { status: 200, body: state === 'empty' ? { totalRequests: 0, failedRequests: 0, rows: [] } : managementBreakdown(url) };
     case '/management-history/stats':
       return { status: 200, body: { totalRequests: 0, failedRequests: 0, successRate: 100 } };
     case '/cache':

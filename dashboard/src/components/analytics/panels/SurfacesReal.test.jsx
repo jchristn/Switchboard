@@ -14,6 +14,7 @@ import { resolve } from 'node:path';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import i18n from '../../../i18n';
+import { isWaveCHttpRequest } from '../../../test/waveCHttpRequests';
 
 const mocks = vi.hoisted(() => ({
   auth: { apiClient: null, serverUrl: 'http://gw.test:8000', isAdmin: true },
@@ -38,6 +39,10 @@ const keyOf = (path, params) =>
     .sort()
     .join('&')}`;
 
+// The wave C operations panels (AN-48, AN-53, AN-58) ask for answers recorded after this file; WaveCOpsPanels.real.test.jsx
+// covers them, so their requests are not counted as unanswered here.
+const WAVE_C_OPS = /counter=(History|Dns|ProxyV2)|metric=HistoryQueueDepth|protocol=TcpProxyV2/;
+
 function installFetch() {
   const unanswered = [];
   global.fetch = vi.fn(async (url) => {
@@ -45,7 +50,8 @@ function installFetch() {
     const path = parsed.pathname.replace('/_sb/v1.0', '');
     const file = INDEX[keyOf(path, parsed.searchParams)];
     if (!file) {
-      unanswered.push(url);
+      if (isWaveCHttpRequest(path, parsed.searchParams)) return new Response('{"Error":"NotFound","StatusCode":404}', { status: 404, headers: { 'Content-Type': 'application/json' } });
+      if (!WAVE_C_OPS.test(url)) unanswered.push(url);
       return new Response('{"Error":"NotFound","StatusCode":404}', { status: 404, headers: { 'Content-Type': 'application/json' } });
     }
     return new Response(readFileSync(resolve(DIR, file), 'utf8'), { status: 200, headers: { 'Content-Type': 'application/json' } });

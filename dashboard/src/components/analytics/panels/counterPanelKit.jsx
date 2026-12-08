@@ -111,7 +111,8 @@ export function groupRows(results, counters) {
 /**
  * A counter chart. `counters` lists { name, label, color? }; unsplit, it draws one series per counter (`kind`
  * `line` or `bar`); split, it draws the sum of the counters per group as stacked areas. `selection` narrows the
- * click-through to history (a status, say). `extraSummary(results)` adds parts to the summary sentence.
+ * click-through to history (a status, say). `extraSummary(results)` adds parts to the summary sentence. `format`
+ * formats values (counts by default; bytes for a byte counter).
  */
 export function CounterChart({
   id,
@@ -126,9 +127,11 @@ export function CounterChart({
   extraActions = null,
   splits = null,
   colors = null,
+  format = null,
 }) {
   const { t } = useTranslation();
   const f = useAnalyticsFormat();
+  const formatValue = format ?? f.count;
   const { params, catalog, window: timeWindow } = useAnalytics();
   const labelOf = useGroupLabel();
   const windowText = useWindowText();
@@ -159,7 +162,7 @@ export function CounterChart({
   const note = [leftOutNote, ignored].filter(Boolean).join(' ') || null;
 
   const summary = sentence(title, windowText, [
-    ...counters.map((counter) => `${counter.label} ${f.count(totals[counter.name])}`),
+    ...counters.map((counter) => `${counter.label} ${formatValue(totals[counter.name])}`),
     ...(extraSummary ? extraSummary(results, totals) : []),
   ]);
 
@@ -189,7 +192,7 @@ export function CounterChart({
       openIndex={openIndex}
       stepMs={stepMs}
       series={series}
-      format={f.count}
+      format={formatValue}
       summary={summary}
       selection={selection}
       actions={actions}
@@ -202,12 +205,15 @@ export function CounterChart({
 
 /**
  * Counter totals per endpoint, origin, or listener as horizontal bars, one segment per counter, each row a link
- * to the matching history (AN-14). `dimensions` lists the groupings offered.
+ * to the matching history (AN-14). `dimensions` lists the groupings offered; `format` formats values (counts by
+ * default); `unlinked` lists values with no history to open (the management listener); `selectionOf(dimension,
+ * value)` adds filters to one row's link (the TCP protocols for a TCP listener, so it opens TCP Sessions).
  */
-export function CounterBars({ id, title, help, counters, dimensions, selection = {}, emptyMessage, exportName }) {
+export function CounterBars({ id, title, help, counters, dimensions, selection = {}, emptyMessage, exportName, format = null, unlinked = [], selectionOf = null }) {
   const { t } = useTranslation();
   const fmt = useFormatters();
   const f = useAnalyticsFormat();
+  const formatValue = format ?? ((value) => fmt.number(value));
   const { params, catalog, historyLinkFor } = useAnalytics();
   const labelOf = useGroupLabel();
   const windowText = useWindowText();
@@ -225,18 +231,18 @@ export function CounterBars({ id, title, help, counters, dimensions, selection =
   const bars = rows.map((row) => ({
     key: row.key,
     label: nameOf(row),
-    href: row.key === OTHER_GROUP || row.key === '(none)' ? null : historyLinkFor({ ...selection, [dimension]: row.key }),
+    href: row.key === OTHER_GROUP || row.key === '(none)' || unlinked.includes(row.key) ? null : historyLinkFor({ ...selection, ...(selectionOf ? selectionOf(dimension, row.key) : {}), [dimension]: row.key }),
     total: row.total,
     note: total ? `(${f.share(row.total / total)})` : null,
     segments: shown.map((counter) => ({ key: counter.name, value: row.values[counter.name] ?? 0 })),
   }));
   const ignored = useIgnoredFilterNote(counterFilters(names));
-  const summary = sentence(title, windowText, rows.slice(0, 5).map((row) => `${nameOf(row)} ${fmt.number(row.total)}`));
+  const summary = sentence(title, windowText, rows.slice(0, 5).map((row) => `${nameOf(row)} ${formatValue(row.total)}`));
   const table = {
     columns: [
       { key: 'label', label: t(`analytics.filters.${dimension}`) },
-      ...shown.map((counter) => ({ key: counter.name, label: counter.label, align: 'right', render: (row) => fmt.number(row.values[counter.name] ?? 0), csv: (row) => row.values[counter.name] ?? 0 })),
-      { key: 'total', label: t('analytics.chart.total'), align: 'right', render: (row) => fmt.number(row.total) },
+      ...shown.map((counter) => ({ key: counter.name, label: counter.label, align: 'right', render: (row) => formatValue(row.values[counter.name] ?? 0), csv: (row) => row.values[counter.name] ?? 0 })),
+      { key: 'total', label: t('analytics.chart.total'), align: 'right', render: (row) => formatValue(row.total) },
     ],
     rows: rows.map((row) => ({ id: row.key, label: nameOf(row), values: row.values, total: row.total })),
     rowKey: (row) => row.id,
@@ -266,7 +272,7 @@ export function CounterBars({ id, title, help, counters, dimensions, selection =
           ) : null
         }
       >
-        <SegmentBars rows={bars} segments={segments} label={title} formatValue={f.count} linkTip={t('analytics.counters.linkTip')} />
+        <SegmentBars rows={bars} segments={segments} label={title} formatValue={format ?? f.count} linkTip={t('analytics.counters.linkTip')} />
       </ChartFrame>
     </div>
   );

@@ -27,7 +27,7 @@ import {
 } from './chartPanelKit';
 
 /** Dimensions the error chart can split by. */
-export const ERROR_SPLITS = ['none', 'listener', 'endpoint', 'origin'];
+export const ERROR_SPLITS = ['none', 'listener', 'endpoint', 'origin', 'instance'];
 
 /** Sources Switchboard answers itself: every source but the origin's own response. */
 export const SWITCHBOARD_SOURCES = RESPONSE_SOURCES.filter((source) => source !== 'Origin');
@@ -104,7 +104,10 @@ export function ErrorRateOverTime() {
   const errors = totals ? totals.clientErrorCount + totals.serverErrorCount : 0;
   const title = t('analytics.http.errorRate.title');
   const summary = sentence(title, windowText, [
-    totals ? t('analytics.http.summary.errors', { client: f.count(totals.clientErrorCount), server: f.count(totals.serverErrorCount) }) : null,
+    totals ? t('analytics.http.summary.errors', {
+          client: t('analytics.http.summary.clientErrors', { value: f.count(totals.clientErrorCount), count: totals.clientErrorCount }),
+          server: t('analytics.http.summary.serverErrors', { value: f.count(totals.serverErrorCount), count: totals.serverErrorCount }),
+        }) : null,
     totals ? t('analytics.http.summary.errorRate', { value: f.share(totals.errorRate) }) : null,
     include404 ? null : t('analytics.http.errorRate.without404'),
   ]);

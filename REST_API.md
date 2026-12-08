@@ -1466,6 +1466,7 @@ POST /_sb/v1.0/management-history/enumerate
 GET  /_sb/v1.0/management-history/{id}           (GUID or numeric Id)
 GET  /_sb/v1.0/management-history/stats          (camelCase)
 GET  /_sb/v1.0/management-history/timeseries     (start, end, intervalMinutes; camelCase, at most 1000 buckets)
+GET  /_sb/v1.0/management-history/breakdown      (groupBy=routeGroup|route|principal, top 1-50, start, end; camelCase)
 POST /_sb/v1.0/management-history/cleanup?days=N (camelCase { deletedRecords }; 0 when days is missing)
 ```
 
@@ -1473,6 +1474,9 @@ POST /_sb/v1.0/management-history/cleanup?days=N (camelCase { deletedRecords }; 
 
 `stats` returns `{ totalRequests, failedRequests, successRate }` over every retained record. `timeseries` returns
 the `/history/timeseries` object plus `distinctPrincipals`, the number of distinct callers in the window.
+`breakdown` returns `{ startUtc, endUtc, groupBy, totalRequests, failedRequests, distinctPrincipals, rows }`, each row
+`{ key, total, success, failure, avgDurationMs, lastUtc }`, most calls first, the rest past `top` in an `(other)` row
+(see [ANALYTICS.md](ANALYTICS.md#usage-breakdown)).
 `cleanup` deletes records older than `days` days; the hourly prune applies `ManagementHistory.RetentionDays` on
 its own.
 

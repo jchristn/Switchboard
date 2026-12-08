@@ -4,12 +4,12 @@
 // than reordering one page. An endpoint name narrows the whole view to it; "Records" opens its history.
 // Modeled on PepperX `HotspotsPanel.jsx` (top containers).
 
-import { useState } from 'react';
+
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { DataTable } from '../../ui';
 import ChartFrame from '../ChartFrame';
-import { frameState, useAnalytics } from '../AnalyticsContext';
+import { frameState, useAnalytics, usePanelSetting } from '../AnalyticsContext';
 import { useAnalyticsFormat } from '../../../hooks/useAnalyticsFormat';
 import { HTTP_PROTOCOLS, NONE_GROUP, OTHER_GROUP, TCP_PROTOCOLS } from '../../../utils/analytics';
 import { useBreakdown } from './surfaceHooks';
@@ -45,8 +45,10 @@ export function TopEndpointsPanel({ kind = 'http' }) {
   const dimension = tcp ? 'tcpEndpoint' : 'endpoint';
   const pctLabel = t(`analytics.percentiles.${params.pct}`);
   // Default order: busiest first. A sorted column holds its server ordering in `field` ('p99' follows the toolbar).
-  const [sort, setSort] = useState(null);
-  const orderBy = sort?.key === 'latency' ? params.pct : sort?.field ?? 'count';
+  // The sorted column is kept in the URL (AN-38), so a shared link keeps the ordering.
+  const [sortKey, setSortKey] = usePanelSetting(`top-${kind}.sort`, ['count', 'errors', 'errorRate', 'latency', 'bytesIn', 'bytesOut'], '');
+  const sort = sortKey ? { key: sortKey, field: sortKey === 'latency' ? params.pct : sortKey } : null;
+  const orderBy = sort?.field ?? 'count';
   const breakdown = useBreakdown({ groupBy: dimension, orderBy, latency: 'total', top: 20 }, { protocols: tcp ? TCP_PROTOCOLS : HTTP_PROTOCOLS });
   const rows = endpointRows(breakdown.data);
   const title = t(tcp ? 'analyticsSurfaces.top.titleTcp' : 'analyticsSurfaces.top.titleHttp');
@@ -55,7 +57,7 @@ export function TopEndpointsPanel({ kind = 'http' }) {
   const named = rows.filter((row) => row.named);
 
   // The server sorts descending only; a click on a sorted column returns to the default (requests).
-  const onSortChange = (next) => setSort(next ? { key: next.key, field: next.field, dir: 'desc' } : null);
+  const onSortChange = (next) => setSortKey(next ? next.key : '');
 
   const columns = [
     {

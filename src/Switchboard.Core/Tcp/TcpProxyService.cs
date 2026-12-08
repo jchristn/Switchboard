@@ -760,6 +760,12 @@ namespace Switchboard.Core.Tcp
                     await SendAllAsync(server, header, header.Length, connection.Token).ConfigureAwait(false);
                     connection.ProxyHeaderMs = Stopwatch.GetElapsedTime(headerStart).TotalMilliseconds;
                     connection.ProxyProtocolSent = true;
+                    Analytics?.AddCounter(new Switchboard.Core.Analytics.AnalyticsCounterKey(
+                        Switchboard.Core.Analytics.AnalyticsCounterNames.ProxyV2HeaderBytes,
+                        listenerId,
+                        null,
+                        endpoint.Identifier,
+                        origin.Parent?.Identifier ?? origin.Identifier), header.Length);
                 }
 
                 // Connected: origin connected and the PROXY v2 header sent.

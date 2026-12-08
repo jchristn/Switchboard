@@ -20,7 +20,7 @@ import {
 } from './chartPanelKit';
 
 /** Dimensions the throughput charts stack by. */
-export const THROUGHPUT_SPLITS = ['listener', 'protocol'];
+export const THROUGHPUT_SPLITS = ['listener', 'protocol', 'instance'];
 
 /** An AN-09 request: `bytesIn` or `bytesOut` per bucket, grouped by listener or protocol (ranked by those bytes). */
 export function throughputRequest(params, direction, split) {

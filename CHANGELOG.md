@@ -573,6 +573,24 @@ limits); the new count fields are additions, and a client that reads only the li
   TCP Sessions also reads `outcome` and `closeReason` (comma-separated) from the address.
 - The `tcpOriginConnect` latency kind takes the `listener` and `protocol` filters in the dashboard, as the
   server already did.
+- **Live view**: live now (requests per second over the last 10 seconds, requests in flight, and open connections
+  per listener and protocol, WebSocket tunnels, SSE streams, and the other instances with their state), reloaded
+  every 5 seconds while the tab is visible (with a pause, or the toolbar's auto refresh), drawn from the readings
+  collected since the view opened; and a drain monitor (this instance's drain and every draining origin with
+  requests in flight, TCP connections left, and a countdown to when its affinity pins are released).
+- **Instances view**: readiness and uptime of every instance sharing the database, instance comparison (requests,
+  error rate, latency at the toolbar percentile, bytes out, open connections, CPU, or memory per instance, and
+  each instance's totals, a click filtering every chart to it), process resources per instance (CPU, working set,
+  GC heap, pauses, and collections, thread pool queue and threads, handles), and the shared state store (up per
+  instance, calls, failures, average call time, and rate limit fallbacks).
+- **Security view**: days to expiry of each certificate, now and over the window, and automatic TLS renewals and
+  failures with the names certified, left off past 100, and not certifiable.
+- **Protocols view** also shows the origin protocol mix, HTTP/3 downgrades and protocol fallbacks over time or
+  by origin, WebSocket tunnels (open, opened, and bytes each way), and WebSocket tunnel duration. The **TCP view**
+  adds TCP session duration and the **Connections view** capacity against limits (TCP listener `MaxConnections`,
+  origin `MaxParallelRequests`, and origin `Connection.MaxConnections`, now and at the window's peak). Durations
+  show a histogram or P50, P95, P99, P99.9, and average over time, led by the toolbar's percentile.
+- The error, latency, throughput, and concurrency charts can be split by instance.
 - **Origins view.** An origin health timeline (each origin's state per bucket from the state gauges, with marks
   where health checks failed), HTTP and TCP load by origin (share of requests or connections, requests in flight
   or connections open now, bytes, error rate, and the live state with when an ejection ends, with a note when one
@@ -599,14 +617,16 @@ limits); the new count fields are additions, and a client that reads only the li
 - **Shareable chart settings** (AN-38): chart splits, measures, modes, and toggles (concurrency split and measure,
   throughput split, error rate mode, split, and 404, status codes by class, latency split and max, overhead mode,
   TCP outcome and dial modes, origin latency kind, origin pressure measure, rejection split, rate limit and cache
-  modes, counter splits and groupings) live in the query string (`errorRate.split=endpoint`, `an-08.max=1`), so
+  modes, counter splits and groupings, the Hotspots sorted column, and the live, instance, WebSocket, SSE, body
+  size, session duration, capacity, PROXY v2, top clients, and management usage controls) live in the query
+  string (`errorRate.split=endpoint`, `an-08.max=1`, `top-http.sort=errors`), so
   Copy link reopens the charts as shown. Defaults are not written; an unknown value falls back to the default.
   In a detail view's Analytics tab they stay local.
 - **Open in Grafana** (AN-44): each chart with a matching panel in the provisioned Grafana dashboards links to it
   with the same window and the listener, endpoint, TCP endpoint, and origin filters. New setting
   `Telemetry.GrafanaUrl` (applies immediately, editable in Settings); the catalog reports it as `GrafanaUrl` while
   telemetry and metrics export are on, and the links are hidden when it is not set. The Observability page uses it
-  too, in place of the build-time Grafana address.
+  too, in place of the build-time Grafana address. The Docker settings files set it to `http://localhost:3001`, the bundled Grafana.
 - **Fixes.** Count sentences use plural forms in every locale (`1 origin`, Russian `2 дня`, `5 дней`; the i18n
   check now requires each locale's own plural categories). Count charts put ticks on whole numbers only. An
   origin's state gauges have no reading until its first health check completes (a gap, where it used to read
@@ -647,6 +667,49 @@ limits); the new count fields are additions, and a client that reads only the li
   the store.
 - **Tests.** `V7Unit_AnalyticsCounters` and `V7Int_AnalyticsCounters`; dashboard `WaveBPanels.test.jsx` (mock) and
   `WaveBPanels.real.test.jsx` (answers recorded from a real server).
+
+#### Analytics HTTP breakdowns (dashboard, wave C)
+
+- **Hotspots view** adds top hosts (the `Host` header without the port) and top clients by address, User-Agent
+  product, or credential, both marked as estimated (bounded sketch). With `Analytics.CaptureClients` off, top
+  clients says capture is off. Error columns appear only when the server counted status per value.
+- **Throughput view** adds request and response body sizes: the power-of-two distribution, p50 to p99.9 read from
+  the buckets (upper bounds) with the toolbar's percentile highlighted, the exact average, and average and p95 per
+  endpoint; and streamed large bodies (requests and responses of at least `Analytics.LargeBodyThresholdBytes`) per
+  bucket and per endpoint or listener.
+- **Protocols view** adds server-sent event streams (open, peak, ended, and events relayed per stream) and stream
+  duration. **Errors view** adds gRPC calls by `grpc-status`. **Policies view** adds compression: responses
+  compressed, requests decompressed, bytes saved (and their share of response bytes), per endpoint or listener.
+- **Security view** adds client TLS: requests per HTTP listener marked TLS or plain, and the HTTP version clients
+  negotiated (ALPN) on TLS listeners. TLS handshakes, handshake failures, TLS versions, cipher suites, and mutual
+  TLS failures are not measured (Watson 8.0.1 has no handshake hook); the panel and the Security KPI tiles say so
+  instead of showing zeros.
+- Server: `SseEventsRelayed` is now counted when a server-sent event stream is relayed, on the blank lines that end
+  events (LF, CRLF, or CR, across reads), without changing or copying the bytes.
+- **Tests.** `V7Unit_AnalyticsCounters` (`SseEventCounter*`) and `V7Int_AnalyticsCounters` (`SseEventsRelayed`);
+  dashboard `WaveCHttpPanels.test.jsx` (mock) and `WaveCHttpPanels.real.test.jsx` (answers recorded from a real
+  server).
+
+#### Analytics history capture, management API usage, PROXY v2, and DNS changes (dashboard)
+
+- **Instances view, History capture**: request history, TCP session history, and management history rows
+  written, sampled out, dropped, and not recorded, over time or per listener, HTTP endpoint, or TCP endpoint (a
+  bar opens the matching history tab), and the history writer queue.
+- **Management API tab, usage**: calls by route group or by user and credential, succeeded and failed, with
+  sign-ins and failed sign-ins for the same range; a bar filters the table below. New route
+  `GET /management-history/breakdown` (`groupBy` `routeGroup`, `route`, or `principal`; `top`; `start`, `end`).
+- **TCP view, PROXY v2 usage**: connections sent with a PROXY v2 header per TCP endpoint or origin, with their
+  share of TCP connections, and header bytes with the average per connection.
+- **Origins view, DNS instance changes**: addresses added and removed and failed lookups per bucket, and each
+  expanded origin with its host name, instances and healthy instances now, and its changes in the window.
+- Server: `ProxyV2HeaderBytes` is now counted when the header is sent. TCP session history and management history
+  now count `HistoryWritten`, `HistorySampledOut`, `HistoryDisabled`, and `HistoryDropped` (management history under
+  the listener `management`; excluded paths are `HistoryDisabled`), and request history counts a failed database
+  write as `HistoryDropped`. `HistoryQueueDepth` now sums the request history, TCP session history, and management
+  history queues.
+- **Tests.** `V7Unit_ManagementHistory`, `V7Int_ManagementHistory` (`UsageBreakdown`), `V7Unit_AnalyticsCounters`,
+  `V7Int_Tcp` (`ProxyV2AndHistoryCounters`); dashboard `WaveCOpsPanels.test.jsx` (mock) and
+  `WaveCOpsPanels.real.test.jsx` (answers recorded from a real server).
 
 #### Analytics recorder and storage
 
@@ -709,6 +772,12 @@ them.
   at startup to existing databases. The live route's `PeakConnectionsLastHour` and `PeakLastHour` come from the
   same connection tracking.
 - `DELETE /analytics?confirm=true` also clears gauge samples and slow requests, and the sampler's open buckets.
+- New gauges `WebSocketTunnelsOpened`, `GcCollections` (both per sample interval), and `ThreadPoolThreads`, and a
+  new counter `SharedStoreMicroseconds` (time spent in shared state store calls). `ProtocolFallbacks` (an HTTP/2
+  or HTTP/3 request answered on a lower version), `SharedStoreOperations`, and `SharedStoreFailures`
+  are now counted.
+- `GET /analytics/live` fills `OtherInstances[].State` and `OpenConnections` from the other instances' samples of
+  the last 3 minutes (they were always null).
 - **Tests.** `V7Unit_AnalyticsGauges` and `V7Int_AnalyticsGauges` (both providers).
 
 #### Analytics API

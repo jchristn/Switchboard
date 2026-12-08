@@ -369,11 +369,12 @@ case-insensitively in the query and come back as written here.
 | `HealthChecks`, `HealthCheckFailures` | origin | Active health checks |
 | `AffinityHits`, `AffinityMisses`, `AffinityCookiePins`, `AffinityPinsMovedByDrain` | listener, endpoint, origin | Affinity events. A request that carried a learned session or a valid affinity cookie is a hit when the first attempt went to that origin and a miss otherwise (origin: the pinned one); a miss whose pinned origin was draining is also a pin moved by drain. `AffinityCookiePins` counts `Set-Cookie` headers issued (origin: the one named) |
 | `OriginConnectionsNew`, `OriginConnectionsReused` | origin | Requests that opened a new origin connection, or reused one |
-| `Http3Downgrades`, `ProtocolFallbacks` | origin | Origin protocol downgrades and fallbacks |
-| `SharedStoreOperations`, `SharedStoreFailures` | | Shared state store calls |
+| `Http3Downgrades`, `ProtocolFallbacks` | origin | Origin protocol downgrades (HTTP/3 sent as HTTP/2 because of the `Host`), and responses whose HTTP version is lower than the one asked for (`ProtocolFallback` let ALPN or the handler fall back) |
+| `SharedStoreOperations`, `SharedStoreFailures` | | Shared state store calls, and those that failed (a cancelled call is not a failure) |
+| `SharedStoreMicroseconds` | | Total time of shared state store calls in microseconds; divided by `SharedStoreOperations` it is the average call latency |
 | `ResponsesCompressed`, `CompressionBytesSaved`, `RequestsDecompressed` | listener, endpoint | Compression |
-| `HistoryWritten`, `HistorySampledOut`, `HistoryDisabled`, `HistoryDropped` | listener, endpoint, tcpEndpoint | Request history and TCP session history rows by outcome |
-| `ProxyV2HeaderBytes` | listener, tcpEndpoint, origin | Bytes of PROXY v2 headers sent |
+| `HistoryWritten`, `HistorySampledOut`, `HistoryDisabled`, `HistoryDropped` | listener, endpoint, tcpEndpoint | Request history, TCP session history, and management history rows by outcome. `HistoryDropped` counts rows lost to a full queue or a failed database write; `HistoryDisabled` counts rows no policy records (history off, or a management path in `ManagementHistory.ExcludePaths`). Management history rows count under the listener `management` |
+| `ProxyV2HeaderBytes` | listener, tcpEndpoint, origin | Bytes of PROXY v2 headers sent (origin: the parent of an expanded instance). Connections sent with PROXY v2 are the requests with protocol `TcpProxyV2` |
 | `TcpFailovers` | listener, tcpEndpoint, origin | TCP connections that moved to another origin after a dial failure (origin is the one that failed) |
 | `TlsHandshakes`, `TlsHandshakeFailures`, `MutualTlsFailures` | listener | Client TLS handshakes |
 | `DnsAddressesAdded`, `DnsAddressesRemoved`, `DnsResolutionFailures` | origin | DNS expansion changes |
@@ -394,6 +395,7 @@ the open bucket of every tier as last, minimum, maximum, sum, and count. Nothing
 | `ConnectionsPeak` | listener, protocol | Instance | Level (exact peak since the last sample, counted on connect and disconnect) | Count |
 | `ConnectionsOpened`, `ConnectionsClosed` | listener, protocol | Instance | Delta | Count |
 | `WebSocketTunnelsOpen`, `SseStreamsOpen` | listener, endpoint | Instance | Level | Count |
+| `WebSocketTunnelsOpened` | listener, endpoint | Instance | Delta | Count |
 | `OriginHealthy`, `OriginUnhealthy`, `OriginEjected`, `OriginDraining` | origin | Shared | Level (1 or 0) | Boolean |
 | `OriginActiveRequests`, `OriginPendingRequests`, `OriginTcpConnections` | origin | Instance | Level | Count |
 | `AffinitySessions` | origin | Instance | Level | Count |
@@ -404,7 +406,11 @@ the open bucket of every tier as last, minimum, maximum, sum, and count. Nothing
 | `ProcessCpuPercent` | | Instance | Level | Percent |
 | `ProcessWorkingSetBytes`, `GcHeapBytes` | | Instance | Level | Bytes |
 | `GcPauseMs` | | Instance | Delta | Ms |
-| `ThreadPoolQueueLength`, `ProcessHandles`, `HistoryQueueDepth` | | Instance | Level | Count |
+| `GcCollections` | | Instance | Delta (collections of any generation) | Count |
+| `ThreadPoolQueueLength`, `ThreadPoolThreads`, `ProcessHandles`, `HistoryQueueDepth` | | Instance | Level | Count |
+
+`HistoryQueueDepth` is the rows waiting in the request history, TCP session history, and management history
+writers together.
 
 - **Scope** `Instance`: every instance samples its own. `Shared`: one instance samples for all (the live instance
   with the lowest `InstanceId`), so the value is never double counted.
@@ -575,6 +581,7 @@ in the OpenAPI document under the **Analytics** tag.
 | `GET /management-history/{id}` | One management API call | Administrator |
 | `GET /management-history/stats` | All-time counts | Administrator |
 | `GET /management-history/timeseries` | Bucketed activity | Administrator |
+| `GET /management-history/breakdown` | Calls by route group, route, or caller | Administrator |
 | `POST /management-history/cleanup` | Deletes old management API calls | Administrator |
 | `GET /tcp-sessions`, `POST /tcp-sessions/enumerate` | Closed TCP sessions, paged | Any |
 | `GET /tcp-sessions/{id}` | One TCP session | Any |
@@ -1169,7 +1176,8 @@ curl -H "Authorization: Bearer sbadmin" 'http://localhost:9000/_sb/v1.0/analytic
 | `DrainingOrigins[]` | array | Origins draining on this instance, by identifier, at most 100 (`DrainingOriginCount`). Fields as [OriginDrainStatus](REST_API.md#origindrainstatus) |
 | `InstanceDrain` | object | This instance's readiness and what it still has in flight |
 | `OtherInstances[]` | array | Other instances from their latest gauge samples, at most 100 (`OtherInstanceCount`); no call is made to them |
-| `OtherInstances[].State` | string or null | From the `Instance*` gauges; null when unknown |
+| `OtherInstances[].State` | string or null | From the newest `InstanceShuttingDown`, `InstanceDrained`, and `InstanceReady` samples of the last 3 minutes (in that order; `Starting` when none is set); null when unknown or not alive |
+| `OtherInstances[].OpenConnections` | integer or null | Sum of the newest `ConnectionsOpen` samples of the last 3 minutes; null when unknown or not alive |
 
 ### Slow requests
 
@@ -1369,6 +1377,38 @@ values in the window):
   "distinctPrincipals": 3,
   "buckets": [
     { "bucketStartUtc": "2026-12-06T11:00:00.0000000Z", "total": 14, "success": 13, "failure": 1, "avgDurationMs": 9.8 }
+  ]
+}
+```
+
+#### Usage breakdown
+
+```
+GET /_sb/v1.0/management-history/breakdown?groupBy=routeGroup&top=10&start={iso8601}&end={iso8601}
+```
+
+Management API calls in a window, grouped, with the succeeded and failed split. Administrator.
+
+| Parameter | Default | Rules |
+|---|---|---|
+| `groupBy` | `routeGroup` | `routeGroup` (the first segment of the route template after the base path, such as `origins`), `route` (the route template), or `principal` (the user or credential name). Anything else is `400` |
+| `top` | 10 | 1 to 50, otherwise `400`. Groups past `top` fold into one `(other)` row |
+| `start`, `end` | 24 hours before `end`, now | ISO 8601; a bad value or `start` not before `end` is `400` |
+
+Calls with no principal group under `(none)`; calls that matched no route have the route group and route
+`(unmatched)`. Rows are ordered by calls, most first. camelCase:
+
+```json
+{
+  "startUtc": "2026-12-06T11:00:00.0000000Z",
+  "endUtc": "2026-12-07T11:00:00.0000000Z",
+  "groupBy": "principal",
+  "totalRequests": 22,
+  "failedRequests": 4,
+  "distinctPrincipals": 3,
+  "rows": [
+    { "key": "deploy-bot", "total": 9, "success": 9, "failure": 0, "avgDurationMs": 2.4, "lastUtc": "2026-12-07T10:58:12.0000000Z" },
+    { "key": "(none)", "total": 3, "success": 1, "failure": 2, "avgDurationMs": 0.9, "lastUtc": "2026-12-07T10:59:40.0000000Z" }
   ]
 }
 ```
@@ -1676,6 +1716,10 @@ In the dashboard, Request History is the first tab of Analytics, with TCP Sessio
 it. The old `/dashboard/history` page address redirects to `/dashboard/analytics/requests` with its query
 string. Every analytics chart clicks through to the matching history tab with the window and dimension as filters.
 
+How much each history keeps is on the Instances view (History capture): rows written, sampled out, dropped, and not
+recorded per listener, HTTP endpoint, or TCP endpoint, and the writer queue. The Management API tab shows usage by
+route group or by caller (`/management-history/breakdown`) with sign-ins; a bar filters the table.
+
 ---
 
 ## Overhead
@@ -1813,6 +1857,7 @@ the client, so the dashboard reads `latency.p50`, `latency.p999`, `latency.avg`,
 | `getManagementHistoryDetail(id)` | `GET /management-history/{id}` |
 | `getManagementHistoryStats()` | `GET /management-history/stats` |
 | `getManagementHistoryTimeseries({ start, end, intervalMinutes })` | `GET /management-history/timeseries` |
+| `getManagementHistoryBreakdown({ groupBy, top, start, end })` | `GET /management-history/breakdown` |
 | `runManagementHistoryCleanup(days)` | `POST /management-history/cleanup` |
 | `enumerateTcpSessions(query)` | `GET /tcp-sessions` |
 | `getTcpSessionDetail(id)` | `GET /tcp-sessions/{id}` |

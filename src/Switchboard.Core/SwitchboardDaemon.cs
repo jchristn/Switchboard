@@ -841,6 +841,7 @@
                         _Settings.Analytics.ResolveInstanceId(_Settings.Management.Port),
                         _Settings.Management.BasePath);
                     _ManagementService.ManagementHistoryCapture = _ManagementHistoryService;
+                    _ManagementHistoryService.Analytics = _AnalyticsRecorder;
 
                     _Logging.Info(_Header + "management API enabled at " + _Settings.Management.BasePath);
                 }
@@ -881,7 +882,10 @@
                 // TCP listeners (v7): one socket per Listeners.Tcp entry; connections go to the TCP proxy.
                 // TCP session history (v7, F11): written by its own background writer when a database is open.
                 if (_Client != null)
+                {
                     _TcpSessionService = new TcpSessionCaptureService(_Settings, _Client, _Logging, _Settings.Analytics.ResolveInstanceId(_Settings.Management.Port));
+                    _TcpSessionService.Analytics = _AnalyticsRecorder;
+                }
                 _TcpProxy = new Switchboard.Core.Tcp.TcpProxyService(_Settings, _Logging, _TcpSessionService);
                 _TcpProxy.Analytics = _AnalyticsRecorder;
                 foreach (TcpListenerSettings tcpSettings in _Settings.Listeners.Tcp.Where(t => t != null))
@@ -939,7 +943,14 @@
             Switchboard.Core.SharedState.ISharedStateStore sharedState = _SharedState;
             if (sharedState != null) collector.SharedStoreUp = () => sharedState.IsAvailable;
             RequestHistoryCaptureService historyService = _RequestHistoryService;
-            if (historyService != null) collector.HistoryQueueDepth = () => historyService.Pending;
+            TcpSessionCaptureService tcpSessionService = _TcpSessionService;
+            ManagementHistoryCaptureService managementHistoryService = _ManagementHistoryService;
+            if (historyService != null || tcpSessionService != null || managementHistoryService != null)
+            {
+                // Rows queued for all three history writers: request history, TCP session history, management history.
+                collector.HistoryQueueDepth = () =>
+                    (historyService?.Pending ?? 0) + (tcpSessionService?.Pending ?? 0) + (managementHistoryService?.Pending ?? 0);
+            }
             Switchboard.Core.SharedState.LearnedAffinityService learned = _GatewayService?.LearnedAffinity;
             if (learned != null) collector.AffinitySessions = () => AffinitySessionsByOrigin(learned.CountSessionsByOrigin(), _Settings.Origins);
             _AnalyticsSampler = new Switchboard.Core.Analytics.AnalyticsGaugeSampler(

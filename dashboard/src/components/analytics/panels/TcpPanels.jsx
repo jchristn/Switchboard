@@ -18,6 +18,7 @@ import { useFormatters } from '../../../hooks/useFormatters';
 import { OTHER_GROUP, PERCENTILES, TCP_OUTCOMES, styleForSeries } from '../../../utils/analytics';
 import { closeReasonLabel, closeReasonTip, outcomeLabel } from '../../views/TcpSessionDetailsModal';
 import ConcurrencyPanel from './ConcurrencyPanel';
+import SessionDurationPanel from './SessionDurationPanel';
 import {
   OUTCOME_STYLE,
   noRecords,
@@ -327,6 +328,9 @@ export default function TcpPanels() {
       <ConcurrencyPanel scope="tcp" />
       <div className="sb-an-conn-grid__wide">
         <TcpDialLatencyPanel />
+      </div>
+      <div className="sb-an-conn-grid__wide">
+        <SessionDurationPanel />
       </div>
     </div>
   );

@@ -448,6 +448,7 @@ namespace Switchboard.Core.Services
                 {
                     _Logging.Warn(_Header + "failed to capture request: " + ex.Message);
                     CountDropped(1);
+                    CountHistory(Switchboard.Core.Analytics.AnalyticsCounterNames.HistoryDropped, context.ListenerId, context.EndpointIdentifier, 1);
                 }
             }
 
@@ -472,6 +473,7 @@ namespace Switchboard.Core.Services
             {
                 _Logging.Warn(_Header + "failed to capture " + records.Count + " request(s): " + ex.Message);
                 CountDropped(records.Count);
+                foreach (RequestHistory record in records) CountHistory(Switchboard.Core.Analytics.AnalyticsCounterNames.HistoryDropped, record.ListenerId, record.EndpointIdentifier, 1);
                 return;
             }
 
@@ -489,6 +491,7 @@ namespace Switchboard.Core.Services
                 {
                     _Logging.Warn(_Header + "failed to capture request: " + ex.Message);
                     CountDropped(1);
+                    CountHistory(Switchboard.Core.Analytics.AnalyticsCounterNames.HistoryDropped, record.ListenerId, record.EndpointIdentifier, 1);
                 }
             }
         }

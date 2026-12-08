@@ -13,7 +13,9 @@ namespace Test.Shared
     using Switchboard.Core.Database;
     using Switchboard.Core.Models;
     using Switchboard.Core.Models.Analytics;
+    using Switchboard.Core.Services;
     using Switchboard.Core.Settings;
+    using Switchboard.Core.SharedState;
     using Test.Shared.Harness;
     using Touchstone.Core;
 
@@ -58,8 +60,8 @@ namespace Test.Shared
             {
                 PolicyTestKit.Case(s, "Catalog", "Every gauge has one definition, and names are found case-insensitively", () =>
                 {
-                    Check.Equal(27, AnalyticsGaugeNames.Definitions.Count, "gauges");
-                    Check.Equal(27, AnalyticsGaugeNames.Definitions.Select(d => d.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count(), "unique");
+                    Check.Equal(30, AnalyticsGaugeNames.Definitions.Count, "gauges");
+                    Check.Equal(30, AnalyticsGaugeNames.Definitions.Select(d => d.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count(), "unique");
                     Check.Equal(AnalyticsGaugeNames.ConnectionsOpen, AnalyticsGaugeNames.Find("connectionsopen")!.Name, "case-insensitive");
                     Check.True(AnalyticsGaugeNames.Find("NoSuchGauge") == null, "unknown");
                     AnalyticsGaugeDefinition open = AnalyticsGaugeNames.Find(AnalyticsGaugeNames.ConnectionsOpen)!;
@@ -69,6 +71,9 @@ namespace Test.Shared
                     Check.Equal(GaugeScopeEnum.Shared, healthy.Scope, "shared");
                     Check.Equal(AnalyticsUnitEnum.Boolean, healthy.Unit, "boolean");
                     Check.Equal(GaugeKindEnum.Delta, AnalyticsGaugeNames.Find(AnalyticsGaugeNames.GcPauseMs)!.Kind, "GC pause is a delta");
+                    Check.Equal(GaugeKindEnum.Delta, AnalyticsGaugeNames.Find(AnalyticsGaugeNames.GcCollections)!.Kind, "GC collections are a delta");
+                    Check.Equal(GaugeKindEnum.Delta, AnalyticsGaugeNames.Find(AnalyticsGaugeNames.WebSocketTunnelsOpened)!.Kind, "tunnels opened are a delta");
+                    Check.Equal(GaugeKindEnum.Level, AnalyticsGaugeNames.Find(AnalyticsGaugeNames.ThreadPoolThreads)!.Kind, "threads are a level");
                 }),
 
                 PolicyTestKit.Case(s, "SampleRowAddMerge", "A sample row keeps last, min, max, sum, and count; merging equals adding every reading", () =>
@@ -309,7 +314,92 @@ namespace Test.Shared
                     Check.Equal(1L, set.Series[key].PeakConcurrent, "one at a time");
                 }),
 
-                PolicyTestKit.Case(s, "PeakConcurrent", "A series keeps the highest concurrency per drain; merging keeps the higher", () =>
+PolicyTestKit.Case(s, "CollectorProcessAndTunnels", "The collector reads thread pool threads, GC collections since the last sample, and WebSocket tunnels opened since the last sample", () =>
+                {
+                    AnalyticsRecorder recorder = new AnalyticsRecorder(new AnalyticsSettings());
+                    AnalyticsGaugeCollector collector = new AnalyticsGaugeCollector(recorder, new SwitchboardSettings(), _Base.AddHours(-1), () => _Base);
+                    AnalyticsOpenCell tunnels = recorder.WebSocketTunnels.Cell("default", "chat");
+                    tunnels.Open();
+                    tunnels.Open();
+                    tunnels.Close();
+                    List<AnalyticsGaugeReading> first = collector.Collect();
+                    Check.True(first.Single(r => r.Gauge == AnalyticsGaugeNames.ThreadPoolThreads).Value >= 1, "thread pool threads");
+                    Check.False(first.Any(r => r.Gauge == AnalyticsGaugeNames.GcCollections), "no GC delta before a previous sample");
+                    AnalyticsGaugeReading opened = first.Single(r => r.Gauge == AnalyticsGaugeNames.WebSocketTunnelsOpened);
+                    Check.Equal(2.0, opened.Value, "two tunnels opened");
+                    Check.Equal("default", opened.Listener, "listener");
+                    Check.Equal("chat", opened.Endpoint, "endpoint");
+                    Check.Equal(1.0, first.Single(r => r.Gauge == AnalyticsGaugeNames.WebSocketTunnelsOpen).Value, "one open");
+                    GC.Collect(0);
+                    List<AnalyticsGaugeReading> second = collector.Collect();
+                    Check.True(second.Single(r => r.Gauge == AnalyticsGaugeNames.GcCollections).Value >= 1, "a collection since the last sample");
+                    Check.Equal(0.0, second.Single(r => r.Gauge == AnalyticsGaugeNames.WebSocketTunnelsOpened).Value, "opened resets");
+                    Check.Equal(3600.0, second.Single(r => r.Gauge == AnalyticsGaugeNames.InstanceUptimeSeconds).Value, "uptime");
+                }),
+
+                PolicyTestKit.AsyncCase(s, "SharedStoreCounters", "Shared store operations are counted with their total time, and failures apart; cancelled calls are not failures", async () =>
+                {
+                    AnalyticsRecorder recorder = new AnalyticsRecorder(new AnalyticsSettings());
+                    FaultySharedStateStore faulty = new FaultySharedStateStore();
+                    InstrumentedSharedStateStore store = new InstrumentedSharedStateStore(faulty) { Analytics = recorder };
+                    await store.SetAsync("k", "v", TimeSpan.FromMinutes(1)).ConfigureAwait(false);
+                    Check.Equal("v", await store.GetAsync("k").ConfigureAwait(false), "read back");
+                    faulty.Fail = true;
+                    try
+                    {
+                        await store.IncrementAsync("n", 1, TimeSpan.FromMinutes(1)).ConfigureAwait(false);
+                        Check.True(false, "the store failed");
+                    }
+                    catch (SharedStateStoreException)
+                    {
+                    }
+                    AnalyticsRollupSet set = recorder.Drain();
+                    Check.Equal(3L, set.Counters[Counter(AnalyticsCounterNames.SharedStoreOperations)], "operations");
+                    Check.Equal(1L, set.Counters[Counter(AnalyticsCounterNames.SharedStoreFailures)], "failures");
+                    Check.True(set.Counters.ContainsKey(Counter(AnalyticsCounterNames.SharedStoreMicroseconds)), "time counted");
+                    store.Analytics = null;
+                    faulty.Fail = false;
+                    await store.SetAsync("k", "v", TimeSpan.FromMinutes(1)).ConfigureAwait(false);
+                    Check.False(recorder.Drain().Counters.ContainsKey(Counter(AnalyticsCounterNames.SharedStoreOperations)), "no recorder, nothing counted");
+                }),
+
+                PolicyTestKit.Case(s, "OtherInstanceState", "The live route reads another instance's state and open connections from its newest samples", () =>
+                {
+                    DateTime older = AnalyticsTiers.Floor(_Base, 1).AddMinutes(-2);
+                    DateTime newer = older.AddMinutes(1);
+                    Func<string, DateTime, double, string?, AnalyticsGaugeSample> sample = (gauge, bucket, last, listener) =>
+                        new AnalyticsGaugeSample { InstanceId = "node-b", Gauge = gauge, BucketStartUtc = bucket, Last = last, Count = 1, Listener = listener };
+                    List<AnalyticsGaugeSample> samples = new List<AnalyticsGaugeSample>
+                    {
+                        sample(AnalyticsGaugeNames.InstanceReady, older, 1, null),
+                        sample(AnalyticsGaugeNames.InstanceDrained, older, 0, null),
+                        sample(AnalyticsGaugeNames.InstanceReady, newer, 0, null),
+                        sample(AnalyticsGaugeNames.InstanceDrained, newer, 1, null),
+                        sample(AnalyticsGaugeNames.InstanceShuttingDown, newer, 0, null),
+                        sample(AnalyticsGaugeNames.ConnectionsOpen, older, 50, "web"),
+                        sample(AnalyticsGaugeNames.ConnectionsOpen, newer, 7, "web"),
+                        sample(AnalyticsGaugeNames.ConnectionsOpen, newer, 3, "echo")
+                    };
+                    Check.Equal(InstanceStateEnum.Drained, AnalyticsQueryService.StateFromSamples(samples), "newest bucket says drained");
+                    Check.Equal(10L, AnalyticsQueryService.OpenFromSamples(samples), "newest bucket, every listener");
+                    samples.Add(sample(AnalyticsGaugeNames.InstanceShuttingDown, newer.AddMinutes(1), 1, null));
+                    Check.Equal(InstanceStateEnum.ShuttingDown, AnalyticsQueryService.StateFromSamples(samples), "shutting down wins");
+                    List<AnalyticsGaugeSample> starting = new List<AnalyticsGaugeSample> { sample(AnalyticsGaugeNames.InstanceReady, newer, 0, null) };
+                    Check.Equal(InstanceStateEnum.Starting, AnalyticsQueryService.StateFromSamples(starting), "sampled but not ready");
+                    Check.True(AnalyticsQueryService.StateFromSamples(new List<AnalyticsGaugeSample>()) == null, "no samples, no state");
+                    Check.True(AnalyticsQueryService.OpenFromSamples(starting) == null, "no connection samples");
+                }),
+
+                PolicyTestKit.Case(s, "ProtocolFallback", "A response with a lower major HTTP version than requested is a protocol fallback", () =>
+                {
+                    Check.True(Switchboard.Core.Services.GatewayService.IsProtocolFallback(System.Net.HttpVersion.Version20, System.Net.HttpVersion.Version11), "HTTP/2 to HTTP/1.1");
+                    Check.True(Switchboard.Core.Services.GatewayService.IsProtocolFallback(System.Net.HttpVersion.Version30, System.Net.HttpVersion.Version20), "HTTP/3 to HTTP/2");
+                    Check.False(Switchboard.Core.Services.GatewayService.IsProtocolFallback(System.Net.HttpVersion.Version11, System.Net.HttpVersion.Version10), "HTTP/1.1 and HTTP/1.0 are one version");
+                    Check.False(Switchboard.Core.Services.GatewayService.IsProtocolFallback(System.Net.HttpVersion.Version20, System.Net.HttpVersion.Version20), "same version");
+                    Check.False(Switchboard.Core.Services.GatewayService.IsProtocolFallback(null!, System.Net.HttpVersion.Version11), "unknown request version");
+                }),
+
+PolicyTestKit.Case(s, "PeakConcurrent", "A series keeps the highest concurrency per drain; merging keeps the higher", () =>
                 {
                     AnalyticsRecorder recorder = new AnalyticsRecorder(new AnalyticsSettings());
                     AnalyticsSeriesKey key = new AnalyticsSeriesKey("default", AnalyticsProtocolEnum.Http11, ClientHttpVersionEnum.Http11, "ep", null, "o1",
@@ -709,6 +799,11 @@ namespace Test.Shared
         #endregion
 
         #region Private-Methods
+
+        private static AnalyticsCounterKey Counter(string name)
+        {
+            return new AnalyticsCounterKey(name, null, null, null, null);
+        }
 
         private static AnalyticsSampleRow Row(string instance, string gauge, DateTime start, string? listener, params double[] values)
         {

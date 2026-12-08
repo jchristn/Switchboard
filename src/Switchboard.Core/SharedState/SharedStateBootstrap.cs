@@ -33,6 +33,7 @@ namespace Switchboard.Core.SharedState
 
             ISharedStateStore store = SharedStateStoreFactory.Create(settings.SharedState, logging);
             SharedStateTelemetry.SetStore(store);
+            if (store is InstrumentedSharedStateStore instrumented) instrumented.Analytics = gateway.Analytics;
             gateway.SharedRateLimiter = new SharedRateLimiter(store, gateway.RateLimiter, logging);
             gateway.LearnedAffinity = new LearnedAffinityService(store, logging);
             logging?.Info("[SwitchboardDaemon] shared state store: " + store.Name);

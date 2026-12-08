@@ -206,9 +206,15 @@ namespace Switchboard.Core.Analytics
         public const string SharedStoreOperations = "SharedStoreOperations";
 
         /// <summary>
-        /// Shared state store calls. Dimensions: none.
+        /// Shared state store calls that failed (the store could not be reached, timed out, or refused the command). Dimensions: none.
         /// </summary>
         public const string SharedStoreFailures = "SharedStoreFailures";
+
+        /// <summary>
+        /// Total time of shared state store calls in microseconds; divided by <see cref="SharedStoreOperations"/> it is the
+        /// average call latency. Dimensions: none.
+        /// </summary>
+        public const string SharedStoreMicroseconds = "SharedStoreMicroseconds";
 
         /// <summary>
         /// Compression. Dimensions: listener, endpoint.
@@ -354,6 +360,7 @@ namespace Switchboard.Core.Analytics
             ProtocolFallbacks,
             SharedStoreOperations,
             SharedStoreFailures,
+            SharedStoreMicroseconds,
             ResponsesCompressed,
             CompressionBytesSaved,
             RequestsDecompressed,
@@ -420,6 +427,7 @@ namespace Switchboard.Core.Analytics
             Define(ProtocolFallbacks, AnalyticsDimensionEnum.Origin),
             Define(SharedStoreOperations),
             Define(SharedStoreFailures),
+            Define(SharedStoreMicroseconds),
             Define(ResponsesCompressed, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint),
             Define(CompressionBytesSaved, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint),
             Define(RequestsDecompressed, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint),

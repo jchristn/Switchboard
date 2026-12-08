@@ -14,6 +14,7 @@ import { useAnalyticsFormat } from '../../../hooks/useAnalyticsFormat';
 import { useFormatters } from '../../../hooks/useFormatters';
 import { PROTOCOLS, TCP_PROTOCOLS } from '../../../utils/analytics';
 import ConcurrencyPanel from './ConcurrencyPanel';
+import CapacityPanel from './CapacityPanel';
 import {
   gaugeSeriesOf,
   listenerSelection,
@@ -102,12 +103,14 @@ export function LiveConnectionsPanel() {
     rowKey: (row) => row.id,
   };
 
+  const otherOpen = otherInstances.reduce((sum, entry) => sum + (entry.openConnections ?? 0), 0);
   const note = notThisInstance
     ? t('analytics.conn.live.otherInstanceFilter', { id: live.instanceId })
     : otherInstances.length
       ? t('analytics.conn.live.otherInstances', {
           instances: f.exact(otherInstances.length),
-          open: f.exact(otherInstances.reduce((sum, entry) => sum + (entry.openConnections ?? 0), 0)),
+          open: f.exact(otherOpen),
+          count: otherOpen,
         })
       : null;
 
@@ -241,6 +244,9 @@ export default function ConnectionsPanels() {
       </div>
       <ConcurrencyPanel scope="all" />
       <ChurnPanel />
+      <div className="sb-an-conn-grid__wide">
+        <CapacityPanel />
+      </div>
     </div>
   );
 }
