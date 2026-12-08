@@ -148,6 +148,13 @@ Work on `feature/v7.0`, not yet released. See `V7_PLAN.md`.
   file, editable in the dashboard's endpoint form, and validated by the management API (`400`). Route matching
   considers only the endpoints bound to the request's listener. An endpoint whose listeners are all absent on an
   instance is inactive there, not invalid.
+- **Settings-file endpoints are read-only through the API.** An endpoint defined in the settings file keeps its
+  file definition at runtime, so in v6 an API change to it was stored and silently had no effect. `PUT` and
+  `DELETE` on such an endpoint now return `409` with the new error code `SettingsFileEndpoint` and the message
+  "The specified endpoint is hard-coded in the system's configuration file and cannot be edited via the API." Endpoints returned by the API have a read-only `Source`
+  (`SettingsFile` or `Database`, not stored), also in the OpenAPI document. The dashboard shows a
+  **Configuration file** badge on such endpoints and opens them read-only, with **View** instead of **Edit** and
+  no **Delete** (**Duplicate** still makes an editable copy).
 - `Listeners.Tcp` (TCP listener settings and validation; the TCP proxy itself is not in this release yet) and
   `Listeners.ShutdownTimeoutMs` (default 10000; since replaced by `Shutdown.DrainTimeoutMs`, see below).
 - Validation at startup, in `PUT /settings`, and in `POST /config/validate`: `ListenerIdRequired`,

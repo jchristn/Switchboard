@@ -95,6 +95,11 @@
         [EnumMember(Value = "ServiceUnavailable")]
         ServiceUnavailable,
         /// <summary>
+        /// The endpoint is defined in the settings file and cannot be updated or deleted through the management API.
+        /// </summary>
+        [EnumMember(Value = "SettingsFileEndpoint")]
+        SettingsFileEndpoint,
+        /// <summary>
         /// Token expired.
         /// </summary>
         [EnumMember(Value = "TokenExpired")]

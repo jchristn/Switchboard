@@ -256,6 +256,50 @@ describe('EndpointsView', () => {
     expect(screen.getByLabelText('Max Retries')).toBeInTheDocument();
     expect(client.updateEndpoint).not.toHaveBeenCalled();
   });
+
+  it('shows a configuration-file endpoint read-only with a badge, View instead of Edit, and no Delete', async () => {
+    const client = endpointClient(endpointRecord({ source: 'SettingsFile' }));
+    client.deleteEndpoint = vi.fn();
+    mocks.auth.apiClient = client;
+    renderEndpoints();
+    const row = (await screen.findByText('Endpoint One')).closest('tr');
+    expect(within(row).getByText(en.endpoints.sourceSettingsFile)).toHaveAttribute('title', en.endpoints.sourceSettingsFileTip);
+
+    fireEvent.click(within(row).getByRole('button', { name: 'Actions for endpoint Endpoint One' }));
+    expect(screen.getByRole('menuitem', { name: 'View' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Duplicate' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Edit' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Delete' })).toBeNull();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'View' }));
+
+    // The detail view is read-only: a notice, disabled fields, and no Save.
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(en.endpoints.settingsFileNotice)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('radio', { name: en.endpoints.tabSettings }));
+    expect(within(dialog).getByLabelText('Timeout (ms)')).toBeDisabled();
+    expect(within(dialog).queryByRole('button', { name: 'Save' })).toBeNull();
+    expect(client.updateEndpoint).not.toHaveBeenCalled();
+    expect(client.deleteEndpoint).not.toHaveBeenCalled();
+  });
+
+  it('opens a configuration-file endpoint in the read-only detail view on row click', async () => {
+    mocks.auth.apiClient = endpointClient(endpointRecord({ source: 'SettingsFile' }));
+    renderEndpoints();
+    fireEvent.click(await screen.findByText('Endpoint One'));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(en.endpoints.settingsFileNotice)).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Update' })).toBeNull();
+  });
+
+  it('keeps Edit and Delete for a database endpoint, without the badge', async () => {
+    mocks.auth.apiClient = endpointClient(endpointRecord({ source: 'Database' }));
+    renderEndpoints();
+    const row = (await screen.findByText('Endpoint One')).closest('tr');
+    expect(within(row).queryByText(en.endpoints.sourceSettingsFile)).toBeNull();
+    fireEvent.click(within(row).getByRole('button', { name: 'Actions for endpoint Endpoint One' }));
+    expect(screen.getByRole('menuitem', { name: 'Edit' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeInTheDocument();
+  });
 });
 
 describe('OriginsView', () => {

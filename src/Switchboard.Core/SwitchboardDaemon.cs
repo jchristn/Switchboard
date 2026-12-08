@@ -702,6 +702,7 @@
                     _ManagementService.CredentialsChanged = () => _GatewayService?.ClearCredentialCache();
                     _ManagementService.Readiness = _Readiness;
                     _ManagementService.ListenerSource = DescribeListeners;
+                    _ManagementService.IsSettingsFileEndpoint = _ConfigurationReloadService.IsSettingsFileEndpoint;
 
                     _Logging.Info(_Header + "management API enabled at " + _Settings.Management.BasePath);
                 }

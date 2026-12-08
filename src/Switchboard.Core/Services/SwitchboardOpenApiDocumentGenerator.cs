@@ -808,6 +808,13 @@ namespace Switchboard.Core.Services
                             ["maxItems"] = Switchboard.Core.Policies.PolicyValidator.MaxListeners,
                             ["items"] = new Dictionary<string, object> { ["type"] = "string", ["pattern"] = "^[A-Za-z0-9_-]{1,64}$" },
                             ["description"] = "Identifiers of the HTTP listeners (Listeners.Http[].Id) this endpoint serves. Empty serves every HTTP listener. A listener this instance does not have makes the endpoint inactive here, not invalid. At most 64 entries."
+                        },
+                        ["Source"] = new Dictionary<string, object>
+                        {
+                            ["type"] = "string",
+                            ["enum"] = new List<string> { "Database", "SettingsFile" },
+                            ["readOnly"] = true,
+                            ["description"] = "Where the endpoint is defined on the instance that answered. SettingsFile endpoints come from the configuration file, which stays the source of truth: PUT and DELETE return 409 SettingsFileEndpoint. Not stored; ignored on create and update."
                         }
                     }
                 },
@@ -964,6 +971,9 @@ namespace Switchboard.Core.Services
 
             // Endpoints
             AddCrudPaths(paths, basePath, "/endpoints", "Endpoints", "ApiEndpointConfig", "API endpoint", "guid");
+            Dictionary<string, object> endpointItem = (Dictionary<string, object>)paths[basePath + "/endpoints/{guid}"];
+            AddErrorResponse(endpointItem["put"], "409", "SettingsFileEndpoint: the endpoint is defined in the configuration file and cannot be updated through the API");
+            AddErrorResponse(endpointItem["delete"], "409", "SettingsFileEndpoint: the endpoint is defined in the configuration file and cannot be deleted through the API");
 
             // Routes
             AddCrudPaths(paths, basePath, "/routes", "Routes", "EndpointRoute", "Endpoint route", "id");
@@ -1551,6 +1561,12 @@ namespace Switchboard.Core.Services
                     ["404"] = new Dictionary<string, object> { ["description"] = "Not found", ["content"] = new Dictionary<string, object> { ["application/json"] = new Dictionary<string, object> { ["schema"] = new Dictionary<string, object> { ["$ref"] = "#/components/schemas/ApiErrorResponse" } } } }
                 }
             };
+        }
+
+        private static void AddErrorResponse(object operation, string status, string description)
+        {
+            Dictionary<string, object> responses = (Dictionary<string, object>)((Dictionary<string, object>)operation)["responses"];
+            responses[status] = new Dictionary<string, object> { ["description"] = description, ["content"] = new Dictionary<string, object> { ["application/json"] = new Dictionary<string, object> { ["schema"] = new Dictionary<string, object> { ["$ref"] = "#/components/schemas/ApiErrorResponse" } } } };
         }
 
         private Dictionary<string, object> BuildRegenerateOperation()
