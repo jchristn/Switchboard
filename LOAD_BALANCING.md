@@ -527,7 +527,18 @@ A/AAAA address, named `<origin>@<address>` (for example `api@10.0.0.7` or `api@f
   the follower follows the source's summary (healthy while any instance is).
 - Draining the origin drains every instance. An instance can be drained by its own name
   (`POST /origins/api%4010.0.0.7/drain`); that drain is held by this Switchboard instance only and is not
-  stored, because instances themselves are never stored.
+  stored, because instances themselves are never stored. Draining an instance drains the follower instances paired
+  with it by address; its drain status lists them in `Followers` and counts their connections in
+  `TcpConnections`.
+- An address leaves the answer only when the name server drops it. Docker's DNS (a compose service name resolves
+  to every replica) and a headless Kubernetes service drop an address once its container is stopping or gone, so
+  by then there is nothing left to drain: requests sent to the stopping node in the meantime fail, and the
+  endpoint's retry policy decides whether they are retried. For a scale-down with no failed attempts, drain the
+  instance by name first, wait until its drain status shows `InFlightRequests` 0 and `AffinityPinsUntilUtc` has
+  passed, then remove the node. Long-lived TCP connections to it are cut when the node stops (or by the TCP
+  endpoint's `DrainTimeoutMs`, if that comes first), and their clients reconnect to another instance. With Docker
+  Compose, set `DnsRefreshSeconds` low (5 to 10) so a new replica joins within seconds; the default 300 can delay it
+  by up to 5 minutes. `Docker/pepperx-ha` shows the whole setup.
 - The health API returns the origin with its instances in `Instances` (the origin is healthy while any
   instance is), and the dashboard shows the instance count in the health cell and lists each instance (health,
   `HealthFrom` partner, drain state) in the origin's health details. Origin metrics use the

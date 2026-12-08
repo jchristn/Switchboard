@@ -91,7 +91,8 @@ namespace Switchboard.Core.Models
 
         /// <summary>
         /// Identifiers of the origins that drain with this one (<c>HealthFrom</c> followers), in ordinal order, capped at
-        /// <see cref="MaxFollowers"/> (100); <see cref="FollowerCount"/> is the full count. Never null.
+        /// <see cref="MaxFollowers"/> (100); <see cref="FollowerCount"/> is the full count. For an instance expanded from
+        /// DNS, the follower instances paired with it by address. Never null.
         /// </summary>
         public List<string> Followers { get; set; } = new List<string>();
 
@@ -183,7 +184,9 @@ namespace Switchboard.Core.Models
                 inFlight += o.InFlightRequests;
                 tcp += o.TcpConnections;
                 AddBindingNames(bound, o);
-                if (o.Parent == null && !ReferenceEquals(o, origin) && ReferenceEquals(o.StateOwner, origin)) followers.Add(o.Identifier);
+                // An origin lists the origins that follow it; an instance lists the instances paired with it by address.
+                bool sameLevel = (o.Parent == null) == (origin.Parent == null);
+                if (sameLevel && !ReferenceEquals(o, origin) && ReferenceEquals(o.StateOwner, origin)) followers.Add(o.Identifier);
             }
             if (!live.Contains(origin))
             {
