@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
 import { useTranslation } from 'react-i18next';
 import { Close } from './Icons';
+import Tooltip from './Tooltip';
 import './Modal.css';
 
 const SIZES = ['small', 'medium', 'large', 'xl', 'full'];
@@ -95,15 +96,11 @@ export default function Modal({
             {title != null && <h2 className="sb-modal__title">{title}</h2>}
             {subtitle != null && <div className="sb-modal__subtitle">{subtitle}</div>}
           </div>
-          <button
-            type="button"
-            className="sb-modal__close"
-            onClick={onClose}
-            aria-label={t('common.close')}
-            title={t('modal.closeTip')}
-          >
-            <Close size={18} />
-          </button>
+          <Tooltip tip={t('modal.closeTip')}>
+            <button type="button" className="sb-modal__close" onClick={onClose} aria-label={t('common.close')}>
+              <Close size={18} />
+            </button>
+          </Tooltip>
         </header>
         <div className="sb-modal__body">{children}</div>
         {footer != null && <footer className="sb-modal__footer">{footer}</footer>}

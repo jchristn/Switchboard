@@ -27,6 +27,16 @@
   flex: 1 1 auto;
 }
 
+/* The sidebar toggle never shrinks, so the right-hand group cannot slide over it on a narrow screen. */
+.sb-topbar-left > * {
+  flex-shrink: 0;
+}
+
+.sb-topbar-left > .sb-topbar-chip {
+  flex-shrink: 1;
+  min-width: 0;
+}
+
 .sb-topbar-right {
   flex: 0 0 auto;
 }
@@ -184,5 +194,11 @@
 
   .sb-topbar .language-selector select {
     max-inline-size: 6.5rem;
+  }
+
+  /* The GitHub and Discord links are the least needed controls, so they are hidden on phones to keep the
+     sidebar toggle and the status controls on one line. */
+  .sb-topbar-community {
+    display: none;
   }
 }

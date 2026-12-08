@@ -241,7 +241,8 @@
                                 "{{guid}}",
                                 "health"
                             ]
-                        }
+                        },
+                        "description": "Live health of one origin: uptime, rolling check history, and the last error. 400 for a malformed GUID, 404 when no origin matches."
                     }
                 },
                 {
@@ -328,7 +329,8 @@
                                     "language": "json"
                                 }
                             }
-                        }
+                        },
+                        "description": "Create an origin. GUID is derived from Identifier. Type is Http (the default) or Tcp; HealthFrom names another origin whose health and drain state this one follows."
                     }
                 },
                 {
@@ -376,7 +378,8 @@
                                 "origins",
                                 "{{guid}}"
                             ]
-                        }
+                        },
+                        "description": "One origin by GUID, with Source (SettingsFile or Database)."
                     }
                 },
                 {
@@ -520,7 +523,8 @@
                                     "language": "json"
                                 }
                             }
-                        }
+                        },
+                        "description": "Create an HTTP endpoint. Listeners lists the HTTP listener IDs it serves; omit it or leave it empty for every HTTP listener."
                     }
                 },
                 {
@@ -568,7 +572,8 @@
                                 "endpoints",
                                 "{{guid}}"
                             ]
-                        }
+                        },
+                        "description": "One endpoint by GUID, with Source (SettingsFile or Database)."
                     }
                 },
                 {
@@ -621,7 +626,8 @@
                         "description": "Endpoints defined in the settings file (Source SettingsFile) cannot be deleted through the API: 409 with Error SettingsFileEndpoint and the message \"The specified endpoint is hard-coded in the system's configuration file and cannot be edited via the API.\" Edit the settings file and restart instead."
                     }
                 }
-            ]
+            ],
+            "description": "HTTP endpoints: routing, load balancing, and every endpoint policy (see POLICIES.md). Endpoints defined in the settings file are read-only through the API (409 SettingsFileEndpoint). Listeners names the HTTP listeners an endpoint serves; empty serves every HTTP listener. List routes return an EnumerationResult."
         },
         {
             "name": "Routes",
@@ -771,7 +777,8 @@
                                 "routes",
                                 "{{id}}"
                             ]
-                        }
+                        },
+                        "description": "One route by its integer ID."
                     }
                 },
                 {
@@ -944,7 +951,8 @@
                                 "mappings",
                                 "{{id}}"
                             ]
-                        }
+                        },
+                        "description": "One endpoint-origin mapping by its integer ID."
                     }
                 },
                 {
@@ -965,7 +973,8 @@
                         "description": "Mappings of an endpoint defined in the settings file (Source SettingsFile) cannot be deleted through the API: 409 with Error SettingsFileMapping and the message \"The specified origin mapping is hard-coded in the system's configuration file and cannot be edited via the API.\""
                     }
                 }
-            ]
+            ],
+            "description": "Endpoint-to-origin mappings, with the per-mapping Weight and Priority used by load balancing. There is no PUT: delete and create again. Mappings of settings-file endpoints are read-only (409 SettingsFileMapping)."
         },
         {
             "name": "URL Rewrites",
@@ -1115,7 +1124,8 @@
                                 "rewrites",
                                 "{{id}}"
                             ]
-                        }
+                        },
+                        "description": "One URL rewrite by its integer ID."
                     }
                 },
                 {
@@ -1260,7 +1270,26 @@
                                     "language": "json"
                                 }
                             }
-                        }
+                        },
+                        "description": "Block a request header from being forwarded to origins."
+                    }
+                },
+                {
+                    "name": "Get blocked header",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/headers/{{id}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "headers",
+                                "{{id}}"
+                            ]
+                        },
+                        "description": "One blocked header by its integer ID, with Source (SettingsFile or Database)."
                     }
                 },
                 {
@@ -1281,7 +1310,8 @@
                         "description": "Headers blocked by the settings file (Source SettingsFile) cannot be deleted through the API: 409 with Error SettingsFileBlockedHeader and the message \"The specified blocked header is hard-coded in the system's configuration file and cannot be edited via the API.\" Edit the settings file and restart instead."
                     }
                 }
-            ]
+            ],
+            "description": "Request headers that are never forwarded to origins. Headers from the settings file cannot be deleted through the API (409 SettingsFileBlockedHeader). There is no PUT."
         },
         {
             "name": "Users",
@@ -1377,7 +1407,8 @@
                                     "language": "json"
                                 }
                             }
-                        }
+                        },
+                        "description": "Create a management user. The GUID is generated. The password is not set here: use Set user password."
                     }
                 },
                 {
@@ -1394,7 +1425,8 @@
                                 "users",
                                 "{{guid}}"
                             ]
-                        }
+                        },
+                        "description": "One user by GUID. The password hash is never returned."
                     }
                 },
                 {
@@ -1425,7 +1457,8 @@
                                     "language": "json"
                                 }
                             }
-                        }
+                        },
+                        "description": "Update a user's profile and flags. A PasswordHash field is ignored; Active false ends the user's sessions."
                     }
                 },
                 {
@@ -1442,7 +1475,8 @@
                                 "users",
                                 "{{guid}}"
                             ]
-                        }
+                        },
+                        "description": "Delete a user, their credentials, and their sessions. Returns 204."
                     }
                 },
                 {
@@ -1498,7 +1532,8 @@
                         "description": "Administrators only. Returns { UserGUID, TemporaryPassword, MustChangePassword: true } and ends the user's sessions."
                     }
                 }
-            ]
+            ],
+            "description": "Management API user accounts. Create and update never change a password; use Set user password and Reset user password. Deleting or deactivating a user ends their sessions."
         },
         {
             "name": "Credentials",
@@ -1598,7 +1633,8 @@
                                     "language": "json"
                                 }
                             }
-                        }
+                        },
+                        "description": "Create a bearer token credential for a user. The response includes the token."
                     }
                 },
                 {
@@ -1647,7 +1683,8 @@
                                 "credentials",
                                 "{{guid}}"
                             ]
-                        }
+                        },
+                        "description": "One credential by GUID. Use Reveal bearer token to read its token."
                     }
                 },
                 {
@@ -1678,7 +1715,8 @@
                                     "language": "json"
                                 }
                             }
-                        }
+                        },
+                        "description": "Update a credential's name, flags, and ApiKeyEndpoints. The token does not change."
                     }
                 },
                 {
@@ -1696,7 +1734,8 @@
                                 "{{guid}}",
                                 "regenerate"
                             ]
-                        }
+                        },
+                        "description": "Issue a new token for the credential and return it. The old token stops working at once."
                     }
                 },
                 {
@@ -1713,7 +1752,8 @@
                                 "credentials",
                                 "{{guid}}"
                             ]
-                        }
+                        },
+                        "description": "Delete a credential. Returns 204."
                     }
                 },
                 {
@@ -1735,7 +1775,8 @@
                         "description": "Administrators only. Returns { CredentialGUID, BearerToken, RevealedUtc }. 409 for credentials created before tokens were stored encrypted (regenerate them)."
                     }
                 }
-            ]
+            ],
+            "description": "Bearer tokens for the management API, and API keys for gateway endpoints (ApiKeyEndpoints; the management API refuses such credentials). The token is returned on create and regenerate, and through Reveal bearer token."
         },
         {
             "name": "Request History",
@@ -1860,7 +1901,8 @@
                                 "history",
                                 "stats"
                             ]
-                        }
+                        },
+                        "description": "All-time request counts: { totalRequests, failedRequests, successRate } (camelCase)."
                     }
                 },
                 {
@@ -1883,7 +1925,8 @@
                                     "value": "60"
                                 }
                             ]
-                        }
+                        },
+                        "description": "Requests in fixed-width, zero-filled buckets: { startUtc, endUtc, intervalMinutes, buckets } (camelCase). start and end default to the last 24 hours; at most 1000 buckets."
                     }
                 },
                 {
@@ -1900,7 +1943,8 @@
                                 "history",
                                 "{{id}}"
                             ]
-                        }
+                        },
+                        "description": "One request history record by numeric ID or GUID."
                     }
                 },
                 {
@@ -1917,7 +1961,8 @@
                                 "history",
                                 "{{id}}"
                             ]
-                        }
+                        },
+                        "description": "Delete one request history record. Returns 204."
                     }
                 },
                 {
@@ -1934,10 +1979,12 @@
                                 "history",
                                 "cleanup"
                             ]
-                        }
+                        },
+                        "description": "Delete records older than the days query parameter now, instead of waiting for the periodic cleanup. Returns { deletedRecords } (camelCase)."
                     }
                 }
-            ]
+            ],
+            "description": "Requests proxied through the HTTP listeners, as kept by the history policy (endpoint History, then the listener default). List routes return an EnumerationResult; stats and timeseries responses are camelCase."
         },
         {
             "name": "Management API History",
@@ -2040,7 +2087,8 @@
                                 "management-history",
                                 "stats"
                             ]
-                        }
+                        },
+                        "description": "All-time management API calls: { totalRequests, failedRequests, successRate } (camelCase). Administrators only."
                     }
                 },
                 {
@@ -2133,10 +2181,12 @@
                                     "value": "30"
                                 }
                             ]
-                        }
+                        },
+                        "description": "Delete management history records older than days days. Returns { deletedRecords }; 0 when days is missing. Administrators only."
                     }
                 }
-            ]
+            ],
+            "description": "Calls received on the management listener, one row each (administrators only). Authorization headers, cookies, passwords, and tokens are never stored. See ANALYTICS.md, Management history."
         },
         {
             "name": "TCP Sessions",
@@ -3291,7 +3341,8 @@
                                 "tcp-endpoints",
                                 "{{tcpEndpointId}}"
                             ]
-                        }
+                        },
+                        "description": "One TCP endpoint by GUID or identifier, with Source (SettingsFile or Database)."
                     }
                 },
                 {
@@ -3379,7 +3430,8 @@
                                     "language": "json"
                                 }
                             }
-                        }
+                        },
+                        "description": "The live state of TCP endpoints with an EnumerationQuery body; returns the same page as the GET."
                     }
                 },
                 {
@@ -3604,7 +3656,8 @@
                         "description": "One listener by Id (case insensitive); set the id variable to a listener Id such as default. 404 when no listener has that Id."
                     }
                 }
-            ]
+            ],
+            "description": "The HTTP and TCP listeners this instance runs (v7), read only. Listeners come from the settings file and bind at startup; change them in the file or with PUT /settings, then restart. The paging requests save the continuation token in listenerToken."
         },
         {
             "name": "Instance",
@@ -3662,7 +3715,8 @@
                         "description": "Makes /_sb/ready answer 200 again. Needs write access (403 for a read-only credential); 409 once the instance is shutting down."
                     }
                 }
-            ]
+            ],
+            "description": "Readiness of the instance whose management API you call (v7). Drain makes /_sb/ready answer 503 on every listener so load balancers take the instance out of rotation, while it keeps serving the requests it receives; Undrain reverses it. In memory, per instance."
         },
         {
             "name": "Settings",
@@ -3680,7 +3734,8 @@
                             "path": [
                                 "settings"
                             ]
-                        }
+                        },
+                        "description": "Read the configuration with secrets masked as ********, plus restartRequiredSettings and runtimeEditableSettings."
                     }
                 },
                 {
@@ -3710,7 +3765,8 @@
                                     "language": "json"
                                 }
                             }
-                        }
+                        },
+                        "description": "Replace the sections in the body. Runtime-editable fields apply at once; Listeners and the Management bind settings take effect at the next restart. A masked secret keeps its stored value. Needs write access."
                     }
                 },
                 {
@@ -3744,7 +3800,8 @@
                         "description": "v6.0.0: Forwarding, Cors, ErrorResponses, and AffinityCookieSecret apply immediately. Merge these blocks into the full object from GET /settings before sending; omitted sections reset to defaults. Invalid values return 400 (Invalid settings: ...)."
                     }
                 }
-            ]
+            ],
+            "description": "The server configuration with secrets masked, plus restartRequiredSettings and runtimeEditableSettings. Endpoints, Origins, BlockedHeaders, and TcpEndpoints are not included; read them from their own collections."
         },
         {
             "name": "Response Cache",
@@ -3762,7 +3819,8 @@
                             "path": [
                                 "cache"
                             ]
-                        }
+                        },
+                        "description": "Store, entry and byte counts (memory store only), and hit, miss, revalidation, stale, bypass, and store counts since startup, for this instance."
                     }
                 },
                 {
@@ -3788,7 +3846,8 @@
                         "body": {
                             "mode": "raw",
                             "raw": "{\n  \"EndpointIdentifier\": \"my-endpoint\",\n  \"Path\": \"/api/items?page=2\"\n}"
-                        }
+                        },
+                        "description": "Delete the cached entries for one path and query, every host and vary variant included. Returns { deletedKeys }."
                     }
                 },
                 {
@@ -3814,7 +3873,8 @@
                         "body": {
                             "mode": "raw",
                             "raw": "{\n  \"EndpointIdentifier\": \"my-endpoint\",\n  \"Prefix\": \"/api/items/\"\n}"
-                        }
+                        },
+                        "description": "Delete the cached entries whose path starts with Prefix. End the prefix with / to stop at a segment. Returns { deletedKeys }."
                     }
                 },
                 {
@@ -3840,7 +3900,50 @@
                         "body": {
                             "mode": "raw",
                             "raw": "{}"
-                        }
+                        },
+                        "description": "An empty body deletes every cached entry. With the Memory store only this instance is cleared; with PepperX or Redis the shared cache is."
+                    }
+                }
+            ],
+            "description": "Statistics for, and purging of, the gateway's response cache (see CACHING.md). Responses are camelCase. Purging needs write access."
+        },
+        {
+            "name": "Automatic TLS (ACME)",
+            "description": "Status of, and renewing, the listener certificate obtained through ACME (see the README, Automatic TLS). Renewing needs write access. ACME services rate-limit issuance, so do not call Renew certificate now in a loop.",
+            "item": [
+                {
+                    "name": "Get certificate status",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/acme",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "acme"
+                            ]
+                        },
+                        "description": "The names being certified, skipped and excluded names, the current certificate, renewal timing, and this instance's attempt counts. With automatic TLS off, only Enabled (false), DirectoryUrl, and RenewBeforeDays."
+                    }
+                },
+                {
+                    "name": "Renew certificate now",
+                    "request": {
+                        "method": "POST",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/acme/renew",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "acme",
+                                "renew"
+                            ]
+                        },
+                        "description": "Order a new certificate now, wait for it, and return the new status (200). 409 when automatic TLS is not enabled; 502 with the ACME service's reason when the order fails."
                     }
                 }
             ]
@@ -3991,7 +4094,8 @@
                         }
                     ]
                 }
-            ]
+            ],
+            "description": "Password sign-in. Login stores the session token in sessionToken; Logout and Change my password send it."
         },
         {
             "name": "System",
@@ -4009,7 +4113,8 @@
                             "path": [
                                 "health"
                             ]
-                        }
+                        },
+                        "description": "Management API health: { status, timestamp, version }. Switchboard's own liveness and readiness are /_sb/health and /_sb/ready on every listener."
                     }
                 },
                 {
@@ -4025,7 +4130,8 @@
                             "path": [
                                 "me"
                             ]
-                        }
+                        },
+                        "description": "The caller: the user or credential, how it authenticated, and for sessions whether a password change is required."
                     }
                 },
                 {
@@ -4047,6 +4153,40 @@
                     }
                 },
                 {
+                    "name": "Management OpenAPI document",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/openapi.json",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "openapi.json"
+                            ]
+                        },
+                        "description": "The management API's OpenAPI 3.0.3 document. Also served at /openapi.json on the management listener unless the gateway OpenAPI document uses that path."
+                    }
+                },
+                {
+                    "name": "Management Swagger UI",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/swagger",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "swagger"
+                            ]
+                        },
+                        "description": "Swagger UI for the management API (HTML). Also served at /swagger on the management listener unless the gateway Swagger UI uses that path."
+                    }
+                },
+                {
                     "name": "Restart server",
                     "request": {
                         "method": "POST",
@@ -4060,10 +4200,12 @@
                                 "system",
                                 "restart"
                             ]
-                        }
+                        },
+                        "description": "Answer 202, then shut down gracefully and exit so a supervisor (for example Docker's restart: unless-stopped) starts the process again. Needs write access."
                     }
                 }
-            ]
+            ],
+            "description": "Health, the current caller, configuration validation, the management OpenAPI document and Swagger UI, and restart."
         }
     ]
 }

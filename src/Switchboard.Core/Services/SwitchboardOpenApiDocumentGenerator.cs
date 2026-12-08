@@ -631,6 +631,7 @@ namespace Switchboard.Core.Services
                 new Dictionary<string, object> { ["name"] = "TLS", ["description"] = "Automatic TLS certificates (ACME)" },
                 new Dictionary<string, object> { ["name"] = "Listeners", ["description"] = "Configured HTTP and TCP listeners (read only; defined in the settings file)" },
                 new Dictionary<string, object> { ["name"] = "Instance", ["description"] = "This instance's readiness: drain and undrain" },
+                new Dictionary<string, object> { ["name"] = "Settings", ["description"] = "Server configuration: read, and update with restart-required metadata" },
                 new Dictionary<string, object> { ["name"] = "System", ["description"] = "Health check and system information" },
                 new Dictionary<string, object> { ["name"] = "Documentation", ["description"] = "OpenAPI, Swagger UI, and CORS preflight discovery surfaces" }
             };
@@ -687,6 +688,7 @@ namespace Switchboard.Core.Services
             AddSlowRequestSchemas(schemas);
             AddAnalyticsSchemas(schemas);
             AddConfigValidationSchemas(schemas);
+            AddSystemSchemas(schemas);
             AddSourceProperty(schemas, "OriginServerConfig", "origin", "PUT and DELETE return 409 SettingsFileOrigin; drain and undrain still work.");
             AddSourceProperty(schemas, "EndpointRoute", "route", "the route belongs to a settings-file endpoint: POST, PUT, and DELETE return 409 SettingsFileRoute.");
             AddSourceProperty(schemas, "EndpointOriginMapping", "mapping", "the mapping belongs to a settings-file endpoint: POST and DELETE return 409 SettingsFileMapping.");
@@ -1128,6 +1130,7 @@ namespace Switchboard.Core.Services
             AddSlowRequestPaths(paths, basePath);
             AddAnalyticsPaths(paths, basePath);
             AddConfigValidationPaths(paths, basePath);
+            AddSystemPaths(paths, basePath);
 
             return paths;
         }

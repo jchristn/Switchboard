@@ -20,6 +20,7 @@ import OriginsView from './OriginsView';
 import SettingsView from './SettingsView';
 import CredentialsView from './CredentialsView';
 import { page, pagedFrom } from '../../test/enumeration';
+import { tipOf } from '../../test/tooltip';
 
 const type = (el, value) => fireEvent.change(el, { target: { value } });
 
@@ -495,7 +496,7 @@ describe('SettingsView with v6 settings', () => {
     const { container } = render(<MemoryRouter><SettingsView /></MemoryRouter>);
     await screen.findByLabelText('Management port');
     const untitled = [...container.querySelectorAll('.settings-sections input, .settings-sections select, .settings-sections textarea, .settings-sections button, .settings-sections label, .settings-view .sb-page-header button, .settings-footer button')]
-      .filter((el) => !(el.getAttribute('title') || '').trim())
+      .filter((el) => !tipOf(el))
       .map((el) => el.outerHTML.slice(0, 100));
     expect(untitled).toEqual([]);
     expect((await managementSection()).getByLabelText('Require client certificates (mutual TLS)').getAttribute('title')).toMatch(/client certificate/i);

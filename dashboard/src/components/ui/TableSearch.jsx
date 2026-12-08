@@ -2,6 +2,7 @@ import PropTypes from 'prop-types';
 import { useTranslation } from 'react-i18next';
 import { Search, Close } from './Icons';
 import './TableSearch.css';
+import Tooltip from './Tooltip';
 
 // Search box for a server-paged table toolbar. The value is sent to the server as `search` (debounced by
 // useServerTable), so it searches the whole collection, not just the rows on screen.
@@ -22,15 +23,16 @@ export default function TableSearch({ value, onChange, placeholder, title, ariaL
         title={title || t('table.searchTip')}
       />
       {value ? (
-        <button
-          type="button"
-          className="sb-table-search__clear"
-          onClick={() => onChange('')}
-          aria-label={t('table.clearSearch')}
-          title={t('table.clearSearchTip')}
-        >
-          <Close size={14} />
-        </button>
+        <Tooltip tip={t('table.clearSearchTip')}>
+          <button
+            type="button"
+            className="sb-table-search__clear"
+            onClick={() => onChange('')}
+            aria-label={t('table.clearSearch')}
+          >
+            <Close size={14} />
+          </button>
+        </Tooltip>
       ) : null}
     </div>
   );

@@ -260,6 +260,15 @@ async function openRowMenu(page) {
   await kebab.click();
 }
 
+// The visible styled tooltip must sit wholly inside the viewport.
+async function assertTooltipInViewport(page) {
+  const box = await page.getByRole('tooltip').boundingBox();
+  const viewport = page.viewportSize();
+  if (!box || box.x < 0 || box.y < 0 || box.x + box.width > viewport.width || box.y + box.height > viewport.height) {
+    throw new Error(`tooltip outside the viewport: ${JSON.stringify(box)}`);
+  }
+}
+
 const PAGES = [
   { name: 'overview', path: '/dashboard' },
   { name: 'origins', path: '/dashboard/origins', table: true },
@@ -418,6 +427,40 @@ const PAGES = [
     act: async (page) => page.getByRole('button', { name: /^Share chart: / }).first().click(),
   },
   {
+    // The styled tooltip of an icon-only button (a chart's share button), hovered: above the button, inside the
+    // viewport, in the theme's colors. Fails when the tooltip does not show or spills out of the viewport.
+    name: 'analytics-chart-share-tooltip',
+    path: '/dashboard/analytics/traffic',
+    widths: [1280, 390],
+    act: async (page) => {
+      const share = page.getByRole('button', { name: /^Share chart: / }).first();
+      await share.scrollIntoViewIfNeeded();
+      await settle(page);
+      await share.hover();
+      await page.getByRole('tooltip').waitFor({ state: 'visible' });
+      await assertTooltipInViewport(page);
+    },
+  },
+  {
+    // The same tooltip on keyboard focus: Tab onto the first chart's data table toggle shows it at once.
+    name: 'analytics-chart-table-tooltip-focus',
+    path: '/dashboard/analytics/traffic',
+    widths: [1280, 390],
+    act: async (page) => {
+      const toggle = page.getByRole('button', { name: 'Show data table' }).first();
+      await toggle.scrollIntoViewIfNeeded();
+      await settle(page);
+      // Focus the control before the toggle, then Tab onto it, so the focus comes from the keyboard.
+      await toggle.evaluate((el) => {
+        const focusable = [...document.querySelectorAll('button, a[href], input, select, [tabindex="0"]')];
+        focusable[focusable.indexOf(el) - 1]?.focus();
+      });
+      await page.keyboard.press('Tab');
+      await page.getByRole('tooltip').waitFor({ state: 'visible' });
+      await assertTooltipInViewport(page);
+    },
+  },
+  {
     // The TCP outcome chart switched to close reasons as a 100% area (AN-05).
     name: 'analytics-tcp-reasons',
     path: '/dashboard/analytics/tcp',
@@ -538,6 +581,7 @@ async function main() {
       for (const viewport of VIEWPORTS.filter((vp) => !widths || widths.has(String(vp.width)))) {
         for (const def of PAGES) {
           if (only && !only.has(def.name)) continue;
+          if (def.widths && !def.widths.includes(viewport.width)) continue;
           const context = await browser.newContext({ viewport, locale: 'en-US', reducedMotion: 'reduce' });
           await context.addInitScript(
             ({ origin, theme: th, signedOut, savedServerUrl }) => {

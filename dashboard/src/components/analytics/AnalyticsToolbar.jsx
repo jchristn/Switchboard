@@ -8,7 +8,7 @@
 // `AnalyticsToolbar.jsx`.
 
 import { useTranslation } from 'react-i18next';
-import { Segmented } from '../ui';
+import { Segmented, Tooltip } from '../ui';
 import { Refresh, Close } from '../ui/Icons';
 import { useFormatters } from '../../hooks/useFormatters';
 import { FILTER_KEYS, PERCENTILES, PROTOCOLS, RANGE_KEYS, RANGES, REFRESH_INTERVALS, STATUS_CLASSES } from '../../utils/analytics';
@@ -121,9 +121,11 @@ export default function AnalyticsToolbar({
             {custom ? (
               <span className="sb-an-chip sb-an-chip--window" title={t('analytics.toolbar.windowTip')}>
                 <span>{windowText}</span>
-                <button type="button" onClick={onClearWindow} aria-label={t('analytics.toolbar.clearWindow')} title={t('analytics.toolbar.clearWindow')}>
-                  <Close size={12} />
-                </button>
+                <Tooltip tip={t('analytics.toolbar.clearWindow')}>
+                  <button type="button" onClick={onClearWindow} aria-label={t('analytics.toolbar.clearWindow')}>
+                    <Close size={12} />
+                  </button>
+                </Tooltip>
               </span>
             ) : null}
             {showPercentile ? (
@@ -169,16 +171,17 @@ export default function AnalyticsToolbar({
                 ))}
               </select>
             </label>
-            <button
-              type="button"
-              className={`sb-chart__refresh sb-an-refresh${busy ? ' sb-chart__refresh--spin' : ''}`}
-              onClick={onRefresh}
-              disabled={busy}
-              aria-label={t('common.refresh')}
-              title={busy ? t('chart.refreshingTip') : t('analytics.toolbar.refreshTip')}
-            >
-              <Refresh size={16} />
-            </button>
+            <Tooltip tip={busy ? t('chart.refreshingTip') : t('analytics.toolbar.refreshTip')}>
+              <button
+                type="button"
+                className={`sb-chart__refresh sb-an-refresh${busy ? ' sb-chart__refresh--spin' : ''}`}
+                onClick={onRefresh}
+                disabled={busy}
+                aria-label={t('common.refresh')}
+              >
+                <Refresh size={16} />
+              </button>
+            </Tooltip>
           </>
         )}
       </div>
@@ -191,9 +194,11 @@ export default function AnalyticsToolbar({
                 <span>
                   {t('analytics.toolbar.filterChip', { name: t(`analytics.filters.${name}`), value })}
                 </span>
-                <button type="button" onClick={() => onFilter(name, '')} aria-label={remove} title={remove}>
-                  <Close size={12} />
-                </button>
+                <Tooltip tip={remove}>
+                  <button type="button" onClick={() => onFilter(name, '')} aria-label={remove}>
+                    <Close size={12} />
+                  </button>
+                </Tooltip>
               </span>
             );
           })}

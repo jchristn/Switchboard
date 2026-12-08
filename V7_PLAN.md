@@ -1252,21 +1252,23 @@ Log:
 
 Status: Not started · Depends on: all
 
-- [ ] R2.1 `README.md`:
+- [x] R2.1 `README.md`:
   - a listeners section and a TCP proxy section;
   - remove "Layer 4 (TCP/UDP) proxying" from "What It Doesn't Do" (UDP stays);
   - an `AOT support` heading (`REPOSITORY_REQUIREMENTS.md` 15).
-- [ ] R2.2 `LOAD_BALANCING.md` (TCP selection, `HealthFrom`, draining, DNS expansion), `POLICIES.md` (shared
+- [x] R2.2 `LOAD_BALANCING.md` (TCP selection, `HealthFrom`, draining, DNS expansion), `POLICIES.md` (shared
       rate limits, learned affinity), and `CACHING.md` (shared state next to the cache store).
-- [ ] R2.3 `REST_API.md`, the Postman collection, and the management OpenAPI document cover every new route and
+- [x] R2.3 `REST_API.md`, the Postman collection, and the management OpenAPI document cover every new route and
       model.
-- [ ] R2.4 `DOCKERHUB_README.md`, `docs/DASHBOARD-GUIDE.md`, and `src/CLAUDE.md` (request flow, listener
+- [x] R2.4 `DOCKERHUB_README.md`, `docs/DASHBOARD-GUIDE.md`, and `src/CLAUDE.md` (request flow, listener
       model, TCP relay).
-- [ ] R2.5 `CHANGELOG.md` v7.0.0 entry with breaking changes first.
-- [ ] R2.6 A writing review of every changed document: no em-dashes, a `humanizer` pass, then a manual read.
+- [x] R2.5 `CHANGELOG.md` v7.0.0 entry with breaking changes first.
+- [x] R2.6 A writing review of every changed document: no em-dashes, a `humanizer` pass, then a manual read.
 - [ ] R2.7 Mark this plan's items Done or Deferred, and record the date at the top.
 
 Log:
+- 2026-12-08: R2.1 to R2.6 (v7-r2-docs 13a48c6, merged 294def5). README v7 overview, TCP row in the comparison table, no em-dashes; LOAD_BALANCING and POLICIES gain learned affinity in the selection order, TCP draining, shared rate limits, CACHING shared state; `scripts/check-api-docs.py` compares registered routes and OpenAPI schemas with REST_API.md, Postman, and `/openapi.json` (117 routes, 0 gaps after adding 4 OpenAPI routes, 5 Postman routes, 45 schema entries); DOCKERHUB_README rewritten; DASHBOARD-GUIDE and src/CLAUDE.md current; CHANGELOG v7.0.0 restructured with breaking changes first. Open: the script is not in CI; the migration guide's `#tcp-proxy-in-progress` link (R1.5 agent); Postman info and README banner version at R5.
+
 
 ### R3. PepperX validation
 

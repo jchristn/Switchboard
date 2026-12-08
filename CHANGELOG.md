@@ -6,156 +6,83 @@ Upgrade steps: [docs/V6_TO_V7_MIGRATION.md](docs/V6_TO_V7_MIGRATION.md).
 
 Work on `feature/v7.0`, not yet released. See `V7_PLAN.md`.
 
-#### CI and repository baseline
+### Breaking changes in v7.0.0
 
-- The test workflow runs on every push to every branch and on every pull request. It runs `Test.Automated`
-  once instead of also running the xUnit and NUnit hosts (the build still compiles them), and uploads backend
-  and dashboard results even when a step fails.
-- The shared test suites run against PostgreSQL as well as SQLite: `Test.Automated --provider postgresql`, with
-  the server in `SWITCHBOARD_TEST_POSTGRES`, gives every test its own database and drops it afterwards (see
-  `src/CLAUDE.md`, Run Tests). The `Provider matrix (postgresql)` CI job runs the full suite against a
-  PostgreSQL 17 service container. The few SQLite-only cases (the `foreign_keys` pragma and the SQLite
-  orphan-row repair) report themselves as skipped there.
-- PostgreSQL fixes found by those runs: request history records read back with a random `GUID` on every read
-  (it now mirrors `RequestId`, as on SQLite, so the GET and POST enumerate routes return the same page), and
-  history timestamps read back without a UTC kind. The driver also pins its session time zone to UTC (unless
-  the connection string sets `Timezone`): every timestamp column holds UTC, and on a server whose `TimeZone`
-  was not UTC, timestamps were stored and filtered as local wall-clock times.
-- Timestamps read back the same on both drivers: every stored timestamp is returned as UTC (`DateTimeKind.Utc`),
-  so the management API writes them with a `Z` suffix on both providers. Before, SQLite returned most of them in
-  the server's local time (with an offset such as `-08:00`) and PostgreSQL with no zone at all. Both drivers also
-  convert a local time to UTC before storing it, and take a time with no zone to be UTC already.
-- The README records that native AOT is not supported, and why, under `AOT support`.
-- Dashboard i18n checks run in CI: `npm run i18n:check` (every locale has the English key set and placeholders,
-  and every key is used), an ESLint rule against hard-coded UI text, and render tests in the `en-XA` and `ar-XB`
-  pseudo-locales, which are available in the dev server with `?lang=en-XA` or `?lang=ar-XB`. 41 unused keys were
-  removed from every catalog, the endpoint and origin name placeholders are translated, and the API Explorer
-  formats duration and size for the active locale.
+Each change is described in full, with the startup error or symptom and the fix, in
+[docs/V6_TO_V7_MIGRATION.md](docs/V6_TO_V7_MIGRATION.md#breaking-changes).
 
-#### Documentation
+- **The management API has its own port.** The management API, `/openapi.json`, and `/swagger` (the gateway's
+  document and Swagger UI too) are served only on the management listener: `Management.Hostname`,
+  `Management.Port`, and `Management.Ssl` (defaults `*`, **9000**, TLS off). Scripts, tools, and the dashboard
+  that called port 8000 must call the management port. A gateway port does not serve the management API and
+  sends no CORS headers for it, so a dashboard pointed at a gateway port fails with a network or CORS error.
+- **Gateway traffic moved from `Webserver` to `Listeners.Http`.** A v6 `sb.json` with endpoints and no
+  `Listeners.Http` entry refuses to start (`HttpListenersRequired`, naming the upgrade guide), and so does a
+  management port that equals a listener port (`ManagementPortConflict`).
+- **Management paths are free on gateway ports.** `/_sb/v1.0/...`, `/openapi.json`, and `/swagger` on a gateway
+  listener are routed like any other path. `/_sb/health` and the new `/_sb/ready` still answer on every listener.
+- **Settings renamed.** `Webserver` is deprecated: it now sets the management listener's `Hostname`, `Port`, and
+  `Ssl` (fields `Management` sets itself win) and logs a warning. `Listeners.ShutdownTimeoutMs` from early v7
+  builds is read as `Shutdown.DrainTimeoutMs`, with a warning.
+- **ACME no longer turns TLS on by itself.** The certificate goes to each HTTP listener with `Ssl.Enable` true and
+  no `PfxCertificateFile`, and to the management listener on the same terms. A v6 file that relied on `Acme`
+  switching `Webserver.Ssl` on serves plain HTTP until a listener sets `Ssl.Enable`.
+- **Keep-alive is on by default.** `IO.EnableKeepAlive` defaults to true on every HTTP listener and on the
+  management listener; v6 answered every response with `Connection: close`. Set it to false on a listener to
+  restore v6 behavior.
+- **A request header rule that sets `Host` now applies.** v6 ignored it because `host` is a blocked header. It
+  wins over the new `PreserveHost`.
+- **Settings-file resources are read-only through the API.** `PUT` and `DELETE` on an endpoint, origin, TCP
+  endpoint, or blocked header from the settings file, and changes to the routes, mappings, and rewrites of a
+  settings-file endpoint, return `409` with a code per resource (`SettingsFileEndpoint`, `SettingsFileOrigin`,
+  `SettingsFileTcpEndpoint`, `SettingsFileBlockedHeader`, `SettingsFileRoute`, `SettingsFileMapping`,
+  `SettingsFileRewrite`). In v6 such a change was stored and had no effect. Drain and undrain still work on
+  settings-file origins.
+- **SIGTERM drains.** Readiness turns `503`, listeners keep serving for `Shutdown.ReadinessGraceMs`, stop
+  accepting, and requests in flight get up to `Shutdown.DrainTimeoutMs` (default 10000). Give the process manager
+  at least that long (`stop_grace_period`, `terminationGracePeriodSeconds`).
+- **Docker.** The image exposes 8000 and 9000; publish 9000 for the management API and the dashboard. The health
+  check probes the management listener's liveness every 5 seconds.
+- **Dashboard.** The default server URL is port 9000 on the dashboard's host; a remembered URL on port 8000 is
+  moved to 9000 once. The Settings page's Webserver section is replaced by a Management listener section and a
+  Gateway listeners form.
+- **Telemetry.** `switchboard_requests_total`, `switchboard_request_duration_seconds`,
+  `switchboard_request_body_bytes`, and `switchboard_response_body_bytes` have a `listener` label, so queries
+  that do not aggregate with `sum by` see one series per listener. The Grafana dashboards moved into four folders
+  (UIDs unchanged); a setup that mounts single dashboard files or copies the old `dashboards.yaml` needs the new
+  paths. In early v7 builds only, the TCP `reason` and `outcome` label values changed (see
+  [TCP telemetry label changes](docs/V6_TO_V7_MIGRATION.md#tcp-telemetry-label-changes)).
+- **Library API.**
+  - `SwitchboardSettings.Webserver` is null by default; add a gateway listener with
+    `settings.Listeners.Http.Add(new HttpListenerSettings("default", "*", 8000))`.
+  - `new SwitchboardDaemon(settings)` throws `ListenerConfigurationException` for an invalid listener
+    configuration or a listener that cannot bind.
+  - `SwitchboardDaemon.Webserver` is renamed `ManagementWebserver` (null when `Management.Enable` is false); the
+    gateway's servers are in `SwitchboardDaemon.Listeners`. `SwitchboardDaemon.IsInfrastructurePath` and
+    `GatewayService.IsInfrastructurePath` are removed.
+  - `SwitchboardDaemon.Dispose` drains for up to `Shutdown.DrainTimeoutMs` (0 keeps the v6 behavior); `StopAsync`
+    runs the full shutdown.
+  - `IDatabaseDriver` gains `ReadOriginLabelsAsync`, `ReplaceOriginLabelsAsync`, and
+    `DeleteRequestHistoryBeyondAsync`, `IRequestHistoryMethods` gains `DeleteOldestBeyondAsync`, and
+    `IEndpointPolicies` gains `History`. Your own implementations need them.
+  - `IDatabaseDriver.DeleteRequestHistoryOlderThanAsync`, `DeleteTcpSessionsOlderThanAsync`, and
+    `DeleteManagementHistoryOlderThanAsync` take a `chunkSize` argument before the cancellation token (default
+    `Constants.HistoryDeleteChunkSize`, 5,000); a caller that passes the token by position must pass the chunk
+    size too.
+  - `SelectionReasonEnum` gains `Learned`, and `ApiErrorEnum` gains the seven `SettingsFile*` codes; exhaustive
+    `switch` statements need a case.
+  - `new HttpListenerSettings(...)` starts with `IO.EnableKeepAlive` true; assigning a new Watson `IOSettings`
+    to `IO` brings back Watson's `false`.
 
-- `docs/HIGH_AVAILABILITY.md`: running several Switchboard instances on one database, what must match across
-  them, draining before a restart, active and standby with keepalived, and Kubernetes.
-
-#### Origin Host header
-
-- **Endpoint `PreserveHost`** (default `false`) sends the client's `Host` (or HTTP/2 and HTTP/3 `:authority`)
-  to the origin instead of the origin's `Hostname:Port`. It applies to proxied requests, gRPC calls, and
-  WebSocket upgrades. Stored in a new `preserve_host` column on `api_endpoints` (added by a startup migration on
-  SQLite and PostgreSQL), and available in `sb.json`, the management API, OpenAPI, settings import, and the
-  dashboard. `X-Forwarded-Host` is unchanged.
-- **Behavior change: a request header rule that sets or adds `Host` now applies.** In v6 such a rule was
-  ignored because `host` is a blocked header. The `Host` sent to the origin is, in order: the last request rule
-  that sets `Host`, the client's `Host` when `PreserveHost` is on, the origin's `Connection.Tls.ServerName`,
-  then `Hostname:Port`.
-- TLS origins keep their own name for SNI and certificate validation (`Connection.Tls.ServerName`, else
-  `Hostname`) when the `Host` comes from a rule or `PreserveHost`. Such requests use a separate connection pool
-  per origin whose connections Switchboard opens itself. On that path HTTP/2 requests carry `:scheme https`
-  (servers such as Kestrel reject `http` over TLS), `ProtocolFallback` falls back from HTTP/2 to HTTP/1.1
-  through ALPN, an `Http3` origin is reached over HTTP/2, and connections are pooled per `Host` value. See
-  [POLICIES.md](POLICIES.md#origin-host-header-and-preservehost).
-- A `Host` (from `PreserveHost` or a rule) whose host name is the origin's own TLS name
-  (`Connection.Tls.ServerName`, else `Hostname`) uses the origin's usual connection pool, so an `Http3` origin is
-  reached over HTTP/3 with that `Host` as `:authority`. Any other `Host` still sends HTTP/3 requests as HTTP/2,
-  because .NET takes the QUIC server name from the `Host` header; such requests are counted in the new
-  `switchboard_origin_http3_downgrades_total{origin}` and logged as a warning at most once an hour per origin.
-
-#### Request history volume
-
-- **Endpoint `History` policy** (`Enabled`, `SampleRate` 0.0 to 1.0, `AlwaysRecordErrors`), stored in the
-  endpoint policies. `null` inherits the default, which records every request. The global
-  `RequestHistory.Enable` still turns all recording off.
-- History records are now written off the request path by one background writer from a bounded queue
-  (`RequestHistory.QueueCapacity`, default 10000, read at startup). A record that does not fit is dropped.
-- The history writer stores records in batches, one transaction per batch on SQLite and PostgreSQL
-  (`RequestHistory.BatchSize`, default 100; `RequestHistory.BatchMaxWaitMs`, default 50; both read at
-  startup), and reads each endpoint and origin configuration once per batch instead of once per record. A
-  batch the database rejects is retried one record at a time. In a local benchmark of 10,000 records, writing
-  went from about 8,800 to 57,000 records per second on SQLite and from about 880 to 18,000 on PostgreSQL.
-- New metric `switchboard_history_records_total` with `outcome` `written`, `sampled_out`, `disabled`, or
-  `dropped`.
-- **TCP connection logs use the same controls.** `TcpEndpoints[].History` and the listener default
-  `Listeners.Tcp[].History` govern the open and close log lines (and, since F11, the
-  [TCP session](#tcp-session-history) row): `Enabled` false writes neither, `SampleRate` keeps that fraction of connections
-  (one decision per connection, so both lines or neither), and `AlwaysRecordErrors` keeps the close line of a
-  connection whose outcome is not `Clean` (it was a reset only, before the close reasons below). Endpoint, then listener, then log everything (the v7 default so far).
-  Metrics, spans, and the rejection and connect failure lines are not affected, and `RequestHistory.Enable`
-  does not turn these lines off (it still decides whether the client address is in them). Stored in three new
-  `tcp_endpoints` columns (`history_enabled`, `history_sample_rate`, `history_always_record_errors`, all null
-  to inherit; added at startup on SQLite and PostgreSQL). The listener API reports a TCP listener's `History`,
-  and the dashboard's TCP endpoint form has a Connection logs section.
-
-#### Origins
-
-- **Origin type (`Type`).** Origins are `Http` (the default) or `Tcp`. HTTP endpoints select only `Http`
-  origins; mapping a `Tcp` origin to an HTTP endpoint is rejected with `HttpEndpointRequiresHttpOrigin` (management
-  API, `/config/validate`, and startup/reload warnings). A `Tcp` origin's health check is a TCP connect bounded by
-  `HealthCheckRules.TimeoutMs`; the other rules apply to HTTP checks only. Stored in the new `type` column.
-  `Ssl`, `Connection.Protocol`, and `Connection.Tls` are ignored for a `Tcp` origin: they are not validated, the
-  health check builds no TLS client, and the early-return log line does not mention slow start (TCP selection
-  ignores `SlowStartMs`).
-- **Shared health (`HealthFrom`).** An origin can take its health, passive ejection, and drain state from another
-  origin and then runs no health check of its own. Passive failures on a follower count toward its source's
-  `MaxFailures`, and an ejection removes the source and all its followers. One level only (`InvalidHealthFrom`);
-  deleting a source that others follow returns `409` (`OriginHasHealthFollowers`). The health API and dashboard
-  show the source. Stored in the new `health_from` column.
-- **Origin labels (`Labels`).** Up to 4 telemetry labels per origin (keys `^[a-z][a-z0-9_]{0,31}$`, not a built-in
-  attribute name; values up to 64 characters; `InvalidOriginLabels`), stored in the new `origin_labels` table.
-  They are added as attributes to the `switchboard_origin_*`, `switchboard_lb_*`, and `switchboard_failovers_total`
-  metrics and to proxy spans (`switchboard.origin.label.<key>`). Each label value adds metric series; see the
-  README. The Origins and Origin Detail Grafana dashboards gain a *Node* variable over a `node_id` label.
-- **Dashboard.** The origin form has Type, Health from, and a labels editor; the list shows Type and Health from.
-- **Database.** SQLite and PostgreSQL gain `origin_servers.type` (default `Http`), `origin_servers.health_from`,
-  and the `origin_labels` table, added to existing databases at startup.
-- **Library.** `OriginTypeEnum`, `OriginServer.Type`/`HealthFrom`/`Labels`/`StateOwner`, `OriginValidator`
-  (reusable endpoint/origin type, HealthFrom, and label checks), and `OriginStateResolver`.
-- **Type filter.** `GET /_sb/v1.0/origins?type=Tcp` (or `Http`, case-insensitive) and `"Type"` in the
-  `POST /origins/enumerate` body return only origins of that type, filtered and counted in the database on SQLite
-  and PostgreSQL, so `TotalRecords` and paging cover only that type. Any other value is `400` naming `type`. In
-  OpenAPI (`OriginEnumerationQuery`), REST_API.md, and Postman. Library: pass an `OriginEnumerationQuery` to
-  `SwitchboardClient.OriginServers.EnumerateAsync` (the parameter stays `EnumerationQuery`, so existing callers
-  compile unchanged).
-- **Tests.** `V7Unit_Origins` and `V7Int_Origins`.
-
-#### Shared state, shared rate limits, and learned affinity
-
-- **Shared state store.** A new global `SharedState` setting (`Memory` by default, `Redis`, or `PepperX` over
-  RESP) holds state that instances share. Settings: `Store`, `MemoryMaxEntries`, and for each server store
-  `Endpoint`, `Password` (masked), `Database`, `KeyPrefix` (default `switchboard-state:`), and `TimeoutMs`
-  (default 500). Restart required. Client values are stored only as SHA-256 digests.
-- **Shared rate limits.** `RateLimit.Scope`: `Instance` (default, the token bucket per instance) or `Shared` (a
-  sliding window counter in the shared state store, one limit across instances; `Burst` does not apply).
-  `RateLimit.OnStoreFailure`: `LocalFallback` (default, count per instance) or `FailOpen` (allow, without
-  `RateLimit-*` headers) while the store is unreachable, with a warning and
-  `switchboard_rate_limit_store_failures_total`. An increment that times out on a slow store can still run
-  later, which makes the limit slightly stricter (never looser) until that window's counter expires; see
-  [POLICIES.md](POLICIES.md#shared-scope).
-- **Learned affinity.** `Affinity.LearnFromResponseHeader` (for example `Mcp-Session-Id`) records which origin
-  issued a value and routes later requests carrying it to that origin while it is available.
-  `Affinity.LearnedTtlSeconds` (default 300) restarts on each use; a `DELETE` removes the entry; an unavailable
-  origin removes it and normal selection applies. Values are never logged.
-- `/config/validate` warns with `SharedStateNotShared` when a shared rate limit or learned affinity uses the
-  `Memory` store.
-- Metrics: `switchboard_shared_state_operations_total`, `switchboard_shared_state_operation_duration_seconds`,
-  `switchboard_shared_state_up`, `switchboard_rate_limit_store_failures_total`,
-  `switchboard_affinity_learned_total`, and `switchboard_affinity_learned_hits_total`. Spans
-  `{store} sharedstate.{operation}`.
-- Dashboard: the endpoint editor has the new rate limit and affinity fields, and Settings has a Shared state
-  store section.
+### New features and changes
 
 #### Listeners and the management listener
 
-- **Breaking: the management API has its own listener.** The management API, `/openapi.json`, and `/swagger`
-  (the gateway's document and Swagger UI too) are served on `Management.Hostname`, `Management.Port`, and
-  `Management.Ssl` (defaults `*`, 9000, TLS off), and never on a gateway listener, where those paths are routed
-  like any other. `Management.Enable` false starts no management listener. The dashboard's default server URL
-  is `http://localhost:9000`.
-- **Breaking: gateway traffic is served on `Listeners.Http`.** One web server per entry; each entry is Watson's
+- **Listeners.** Gateway traffic is served on `Listeners.Http`, one web server per entry; each entry is Watson's
   `WebserverSettings` plus an `Id`, so TLS, mTLS, HTTP/2, HTTP/3, and the other listener settings are per
-  listener. Startup refuses to run when endpoints exist and `Listeners.Http` is empty, or when the management
-  port equals a listener port; the error names the setting and the upgrade guide.
-- **`Webserver` is deprecated.** A v6 `Webserver` section sets the management listener's bind settings (fields
-  `Management` sets itself win) and logs one warning.
+  listener. The management API, `/openapi.json`, and `/swagger` are served on the management listener
+  (`Management.Hostname`, `Management.Port`, `Management.Ssl`; defaults `*`, 9000, TLS off), and
+  `Management.Enable` false starts none. `Listeners.Tcp` holds the TCP listeners (see [TCP proxy](#tcp-proxy)).
 - **Endpoints bind to listeners.** `ApiEndpointConfig.Listeners` (IDs; empty serves every HTTP listener) is
   stored in a new `listeners` column (added at startup on SQLite and PostgreSQL), imported from the settings
   file, editable in the dashboard's endpoint form, and validated by the management API (`400`). Route matching
@@ -179,8 +106,6 @@ Work on `feature/v7.0`, not yet released. See `V7_PLAN.md`.
   `BlockedHeader` have the read-only `Source`. The dashboard's Origins, TCP Endpoints, URL Rewrites, and Blocked
   Headers pages show the same **Config** pill, with a tooltip naming the kind of resource, and offer no **Edit**
   or **Delete** for them; the listener details show it as the listener's source.
-- `Listeners.Tcp` (TCP listener settings and validation; the TCP proxy itself is not in this release yet) and
-  `Listeners.ShutdownTimeoutMs` (default 10000; since replaced by `Shutdown.DrainTimeoutMs`, see below).
 - Validation at startup, in `PUT /settings`, and in `POST /config/validate`: `ListenerIdRequired`,
   `ListenerIdInvalid`, `ListenerIdDuplicate`, `ListenerPortInvalid`, `ListenerAddressConflict`,
   `ManagementPortInvalid`, `ManagementPortConflict`, `HttpListenersRequired`, `InvalidEndpointListeners`, and the
@@ -195,47 +120,6 @@ Work on `feature/v7.0`, not yet released. See `V7_PLAN.md`.
   configuration another instance writes to the shared database.
 - Docker: the image exposes 8000 and 9000, the compose files publish 9000, and the health check probes the
   management listener's liveness on 127.0.0.1 every 5 seconds.
-#### Origin draining and DNS expansion
-
-- **Draining.** `POST /_sb/v1.0/origins/{id}/drain` and `/undrain` (admin only) take an origin out of rotation
-  without cutting requests or WebSocket tunnels in flight; `GET /origins/{id}/drain` returns `OriginDrainStatus`
-  (`Draining`, `DrainStartedUtc`, `InFlightRequests`, `TcpConnections`, `AffinityPinsUntilUtc`, `Idle`, followers,
-  instances). `{id}` is a
-  GUID or an identifier. The state is stored (`origin_servers.draining`, `drain_started_utc`), applied to
-  settings-file and database origins alike, and picked up by other instances sharing the database on their next
-  reload. `Draining` is read-only in origin create and update bodies.
-- **Followers and affinity.** `HealthFrom` followers drain with their source (read through `StateOwner`).
-  Requests already pinned to a draining origin by a learned entry or an affinity cookie still reach it until the
-  endpoint's new `Affinity.DrainTimeoutMs` (default 30000, 0 to 3600000) has passed since the drain started, so
-  MCP sessions held in the origin's memory can finish; no new learned entry or cookie names a draining origin, and
-  after the timeout the pins move. Sticky hashing moves at once, and a pinning rule naming a draining origin falls
-  back (`Pool`) or answers `503` (`Reject`). `OriginDrainStatus.AffinityPinsUntilUtc` reports the end of the hold,
-  and `Idle` stays false until it passes.
-- **DNS expansion.** `Connection.ExpandAddresses` (default false) and `Connection.MaxAddresses` (default 64,
-  1 to 1024). The host name is resolved every `DnsRefreshSeconds` into one instance per A/AAAA address,
-  `<origin>@<address>`, each with its own health check, ejection, drain, counters, slow start, and connection pool
-  connected to its address (`Host` and SNI stay the host name; WebSocket tunnels too). New addresses join after
-  their checks pass; removed addresses drain and are dropped when idle; failed or empty answers keep the current
-  instances. Instances inherit the mapping's weight, priority, and canary values; pinning rules naming the origin
-  match its instances. `HealthFrom` between expanded origins pairs instances by address. Not with `Http3`
-  (`PolicyValidator`). Instances are runtime-only and never stored.
-- **Telemetry.** `switchboard_origin_draining`, `switchboard_origin_instances`, `switchboard_dns_resolutions_total`,
-  `switchboard_dns_resolution_duration_seconds`, `switchboard_origin_instance_changes_total`, and a `dns resolve`
-  span. Origin gauges list instances by name with their origin's labels. Drain start and end are logged.
-- **Health API.** `OriginServerHealthStatus` gains `Draining`, `DrainStartedUtc`, `Parent`, `Address`, and
-  `Instances`; an instance's GUID returns that instance.
-- **Dashboard.** Drain and Undrain actions (admins) with a confirmation, a Draining badge and instance count in
-  the origin health cell, the origin's DNS instances (health, `HealthFrom` partner, drain state) in its health
-  details, and an Expand DNS addresses option in the origin's connection settings.
-- **Library.** `OriginServer.Draining`, `DrainStartedUtc`, `IsDraining`, `DrainSource`, `InFlightRequests`,
-  `TcpConnections`, `TcpConnectionOpened()`/`TcpConnectionClosed()` (for the TCP proxy), `Parent`, `Address`, and
-  `Instances`; `OriginDrainStatus`; `OriginAddressExpansionService` (`SwitchboardDaemon.OriginExpansion`) with an
-  injectable `IOriginAddressResolver`; `OriginHttpClientCache.PinAddress` and `Remove`.
-- **Tests.** `V7Unit_Drain`, `V7Int_Drain`, `V7Unit_DnsExpansion`, and `V7Int_DnsExpansion` (skipped where `::1`
-  cannot be bound).
-
-#### Listener API, telemetry, and readiness
-
 - **Listener API.** `GET /_sb/v1.0/listeners`, `POST /_sb/v1.0/listeners/enumerate`, and
   `GET /_sb/v1.0/listeners/{id}` list the HTTP and TCP listeners read only (`ListenerInfo`: `Id`, `Type`,
   `Address`, `Port`, `Tls`, `Bound`, `EndpointCount`, `Endpoints`, `InFlight`, `History`, `Source`), paged like every
@@ -249,9 +133,9 @@ Work on `feature/v7.0`, not yet released. See `V7_PLAN.md`.
   field, including the ones the server reports.
 - **`PUT /settings` and listeners.** Listener problems are also returned in the error's `Context` (`code`,
   `message`, `listener`, `field`). A body with `Listeners` but no HTTP listener while endpoints exist is rejected
-  with `HttpListenersRequired`. `GET /settings` now masks `Ssl.PfxCertificatePassword` on `Management`,
-  `Webserver`, and every HTTP listener (it was returned in plain text); a masked value keeps the stored password, and
-  one that cannot be matched to a stored listener by `Id` is rejected with `ListenerPasswordUnknown`.
+  with `HttpListenersRequired`. A masked `Ssl.PfxCertificatePassword` keeps the stored
+  password, and one that cannot be matched to a stored listener by `Id` is rejected with
+  `ListenerPasswordUnknown`.
 - **Telemetry.** `switchboard_requests_total`, `switchboard_request_duration_seconds`,
   `switchboard_request_body_bytes`, and `switchboard_response_body_bytes` have a `listener` label (`none` when
   there is no listener); server spans have `switchboard.listener.id`. The Grafana traffic dashboard has a
@@ -259,6 +143,9 @@ Work on `feature/v7.0`, not yet released. See `V7_PLAN.md`.
 - **Request history.** A `listener_id` column (added at startup on SQLite and PostgreSQL), `RequestHistory.ListenerId`,
   and the `listener` filter. `Listeners.Http[].History` is the history default for endpoints on that listener
   that set none: endpoint, then listener, then the built-in default.
+
+#### Readiness, graceful shutdown, and keep-alive
+
 - **Readiness.** `GET`/`HEAD /_sb/ready` on every listener: `200 Ready`, or `503` while starting, drained, or
   shutting down. `/_sb/health` stays liveness, and the Docker health check still uses it.
   `GET /_sb/v1.0/instance`, `POST /_sb/v1.0/instance/drain`, and `POST /_sb/v1.0/instance/undrain` (write
@@ -268,10 +155,7 @@ Work on `feature/v7.0`, not yet released. See `V7_PLAN.md`.
   drainables (`SwitchboardDaemon.Drainables`, for the TCP listeners) get up to `Shutdown.DrainTimeoutMs`
   (default 10000) to finish. `Listeners.ShutdownTimeoutMs` is deprecated: it is read as
   `Shutdown.DrainTimeoutMs` when that is not set, with a warning.
-
-#### Keep-alive by default (behavior change)
-
-- **`IO.EnableKeepAlive` defaults to true** on every `Listeners.Http` entry and on the management listener
+- **Keep-alive by default.** `IO.EnableKeepAlive` defaults to true on every `Listeners.Http` entry and on the management listener
   (Watson's default, and so v6's behavior, was `false`: `Connection: close` on every response). With 16 workers
   the benchmark suite measured 37,053 requests per second with keep-alive against 13,642 without, and clients no
   longer run out of ephemeral ports under sustained load. It stays configurable per listener; a settings file
@@ -331,10 +215,6 @@ Work on `feature/v7.0`, not yet released. See `V7_PLAN.md`.
   `V7Int_Tcp` on real sockets (1 GiB each way, half-close both ways, failover, least-connections spread, idle and
   lifetime limits, 1,000 concurrent connections, `MaxConnections`, `IpFilter`, delete drains, reload, a
   long-idle subscriber), plus `RoundRobinSpread`.
-- **Round robin fix (found by the benchmark suite).** TCP endpoints chose origins on a copy of the endpoint whose
-  round-robin position started over for every connection, so `RoundRobin` (and ties under `LeastConnections`)
-  sent every new connection to the first available origin. `TcpProxyService` now chooses on the live endpoint, so
-  connections take turns.
 
 #### TCP session history
 
@@ -386,97 +266,76 @@ Work on `feature/v7.0`, not yet released. See `V7_PLAN.md`.
   storage on both providers) and `V7Int_TcpSessions` (every close reason over real sockets, failover, PROXY
   header timing, SNI on and off, sampling, `Enable` false, and the routes).
 
-#### Enumeration compliance
+#### Origins: type, shared health, and labels
 
-No response carries an unbounded list. Every capped list comes with its full count (REST_API.md, Embedded list
-limits); the new count fields are additions, and a client that reads only the lists sees at most the cap.
+- **Origin type (`Type`).** Origins are `Http` (the default) or `Tcp`. HTTP endpoints select only `Http`
+  origins; mapping a `Tcp` origin to an HTTP endpoint is rejected with `HttpEndpointRequiresHttpOrigin` (management
+  API, `/config/validate`, and startup/reload warnings). A `Tcp` origin's health check is a TCP connect bounded by
+  `HealthCheckRules.TimeoutMs`; the other rules apply to HTTP checks only. Stored in the new `type` column.
+  `Ssl`, `Connection.Protocol`, and `Connection.Tls` are ignored for a `Tcp` origin: they are not validated, the
+  health check builds no TLS client, and the early-return log line does not mention slow start (TCP selection
+  ignores `SlowStartMs`).
+- **Shared health (`HealthFrom`).** An origin can take its health, passive ejection, and drain state from another
+  origin and then runs no health check of its own. Passive failures on a follower count toward its source's
+  `MaxFailures`, and an ejection removes the source and all its followers. One level only (`InvalidHealthFrom`);
+  deleting a source that others follow returns `409` (`OriginHasHealthFollowers`). The health API and dashboard
+  show the source. Stored in the new `health_from` column.
+- **Origin labels (`Labels`).** Up to 4 telemetry labels per origin (keys `^[a-z][a-z0-9_]{0,31}$`, not a built-in
+  attribute name; values up to 64 characters; `InvalidOriginLabels`), stored in the new `origin_labels` table.
+  They are added as attributes to the `switchboard_origin_*`, `switchboard_lb_*`, and `switchboard_failovers_total`
+  metrics and to proxy spans (`switchboard.origin.label.<key>`). Each label value adds metric series; see the
+  README. The Origins and Origin Detail Grafana dashboards gain a *Node* variable over a `node_id` label.
+- **Dashboard.** The origin form has Type, Health from, and a labels editor; the list shows Type and Health from.
+- **Database.** SQLite and PostgreSQL gain `origin_servers.type` (default `Http`), `origin_servers.health_from`,
+  and the `origin_labels` table, added to existing databases at startup.
+- **Library.** `OriginTypeEnum`, `OriginServer.Type`/`HealthFrom`/`Labels`/`StateOwner`, `OriginValidator`
+  (reusable endpoint/origin type, HealthFrom, and label checks), and `OriginStateResolver`.
+- **Type filter.** `GET /_sb/v1.0/origins?type=Tcp` (or `Http`, case-insensitive) and `"Type"` in the
+  `POST /origins/enumerate` body return only origins of that type, filtered and counted in the database on SQLite
+  and PostgreSQL, so `TotalRecords` and paging cover only that type. Any other value is `400` naming `type`. In
+  OpenAPI (`OriginEnumerationQuery`), REST_API.md, and Postman. Library: pass an `OriginEnumerationQuery` to
+  `SwitchboardClient.OriginServers.EnumerateAsync` (the parameter stays `EnumerationQuery`, so existing callers
+  compile unchanged).
+- **Tests.** `V7Unit_Origins` and `V7Int_Origins`.
 
-- **`POST /config/validate`.** `errors` and `warnings` hold at most 1000 entries each. New fields `errorCount`,
-  `warningCount`, and `truncated`; `valid` follows `errorCount`. A `DuplicateOriginAddress` warning lists at most
-  100 `origins`, with `originCount`.
-- **`GET /acme` and `POST /acme/renew`.** `HostNames`, `SkippedHostNames`, and `Certificate.DnsNames` hold at most
-  100 names each, with `HostNameCount`, `SkippedHostNameCount`, and `Certificate.DnsNameCount`.
-- **Origin drain routes.** `OriginDrainStatus.Followers` holds at most 100 identifiers, with `FollowerCount`.
-- **`GET /cache`.** `endpoints` holds at most 100 identifiers, with `endpointCount`.
-- **`/tcp-endpoints/status`.** Pages, searches, and orders in the database (as `GET /tcp-endpoints` does) and joins
-  only the page with this instance's connection counts; it no longer loads every TCP endpoint. The Created
-  orderings now sort by creation time, as on `GET /tcp-endpoints`, instead of by identifier.
-- **Settings.** `GET /settings` and the `PUT /settings` response already left out `Endpoints`, `Origins`,
-  `BlockedHeaders`, and `TcpEndpoints`, and posting the view back keeps them; this is now covered by tests.
-  `ErrorResponses` is limited to 200 templates (one per status code), validated by `PUT /settings`.
-- **OpenAPI.** `POST /config/validate` is described (`ConfigValidationResult`), and the capped lists carry
-  `maxItems` and their count fields. Postman notes the validation caps.
-- **ACME with more than 100 names.** An order used to carry every wanted name, which Let's Encrypt rejects above
-  100, so issuance failed and retried forever. An order now takes at most 100: `Acme.HostNames` first, then
-  endpoint host names, each in name order. The rest are left off the certificate, logged once per change with
-  their count, and reported in `GET /acme` as `ExcludedHostNames` (at most 100) with `ExcludedHostNameCount`.
-  `PUT /settings` rejects more than 100 `Acme.HostNames` with `400`; at startup the same check is logged as a
-  settings warning and the first 100 in name order are used. The dashboard's automatic TLS panel lists the
-  names left out (with the full count), and the Settings form refuses to save more than 100 host names.
-- **DNS instances.** `Instances` in `OriginDrainStatus` and `OriginServerHealthStatus` holds at most 100 entries,
-  ordered by identifier, with the new `InstanceCount`; the origin's in-flight and TCP connection totals still
-  cover every instance. The dashboard health details show `Instances (N)` from `InstanceCount` and note how
-  many are not listed.
-- **Origin delete conflicts.** The `409` messages of `DELETE /origins/{id}` (`OriginHasHealthFollowers`,
-  `OriginInUseByTcpEndpoint`) and the `HealthFrom` validation message name at most 10 origins or TCP endpoints,
-  then `and N more`.
-- **Tests.** `V7Unit_EnumerationCaps` and `V7Int_EnumerationCaps`.
+#### Origin draining and DNS expansion
 
-#### Dashboard
-
-- **Shared data table.** Every list view (origins, endpoints, routes, origin mappings, rewrites, blocked headers,
-  users, credentials, listeners, TCP endpoints, request history) uses one server-paged table with the pager above it, a
-  **Columns** selector (pinned columns always show; the choice is remembered per table in the browser), and a row
-  menu. A row click opens Edit, or the read-only view where editing does not apply.
-- **Duplicate.** Origins, endpoints, TCP endpoints, rewrites, and routes have a **Duplicate** row action that opens the create
-  form filled in from the row. Routes gain **View JSON**; origin mappings get a row menu with **View JSON** and
-  **Detach**.
-- **Health from picker.** The origin form's **Health from** field picks an existing origin, leaving out the
-  origin itself and origins that take their health from another one.
-- **Instance readiness.** Settings shows the instance's readiness state with **Drain instance** and
-  **Undrain instance**, confirmed in the app's dialog, and a **Shutdown** section for `Shutdown.ReadinessGraceMs`
-  and `Shutdown.DrainTimeoutMs` with the matching `stop_grace_period` guidance.
-- **Visual QA.** `npm run qa:visual` captures every page at 1280, 768, and 390 px in light and dark themes
-  against mocked API responses, with automatic overflow checks (screenshots in `dashboard/qa/`, gitignored).
-- **Narrow screens.** The top bar no longer scrolls the page sideways at 390 px.
-- **Type-aware origin form.** With Type `Tcp`, the origin form, view, and list leave out what a TCP origin does
-  not use (SSL/TLS, health check URL, method, and rules, rate limit, slow start, logging, capture, and the HTTP
-  connection, protocol, and TLS settings). They show what it does use: hostname, port, **Max connections**
-  (`MaxParallelRequests`, the cap on relayed connections), health check interval and thresholds with a
-  **Connect timeout** (`HealthCheckRules.TimeoutMs`), passive ejection, Health from, labels, DNS refresh, and
-  address expansion. Hidden HTTP values are kept, since the server ignores them on a `Tcp` origin. Switching to
-  `Tcp` turns `Ssl` off and an `Http3` protocol back to `Http11`, which the server would otherwise validate and
-  can reject, and says so. A type change the server refuses for an origin in use shows the server's message.
-- **Sign-in server URL.** The default server URL is port 9000 on the host the dashboard was opened from (for
-  example `http://myhost:9000` for a dashboard at `http://myhost:3000`). A server URL on port 8000 saved by a
-  pre-v7 dashboard is moved to the same host on port 9000 once, with a dismissible notice on the sign-in form
-  (local storage key `switchboard_storage_version` records that the move ran). A network or CORS failure at
-  sign-in adds that the dashboard connects to the management listener, not a gateway listener.
-
-#### Benchmarks
-
-- **Benchmark suite.** `src/Test.Benchmark` (`Switchboard.Benchmark`) runs `Switchboard.Server` from the working
-  tree against in-process stub origins through four HTTP listeners, and runs the same requests straight to the
-  stubs as a reference arm. Commands: `routing` (correct-route rate across listeners, negative routes, payload
-  checksums for buffered and streamed bodies over 1 MiB), `load` (closed and open loop, p50/p95/p99, requests per
-  second, server memory), `connect` (connection setup, connections per second, memory per held connection),
-  `failover` (an origin stopped and restarted mid-run), `compare`, and `gate`. The plan is in `BENCHMARKING.md`,
-  the operator guide in `benchmarks/README.md`, baseline numbers in `benchmarks/RESULTS.md`, and the changes they
-  point to in `IMPROVEMENTS.md`. `src/LoadGenerator` stays as a demo tool.
-- **TCP scenarios.** TCP listeners `resp`, `mcp-tcp`, `resp-pp2` (PROXY v2), and `tcp-none` (no endpoint) with
-  TCP stub origins that greet each connection with their origin and the PROXY v2 header they read. `routing`,
-  `load`, `connect`, and `failover` take `--protocol tcp` (route and PROXY v2 header checks, byte integrity from
-  1 B to 64 MiB with half-close, echo round trips, connection rate and memory per relayed connection, connect-time
-  and persistent-connection failover), with a `switchboard-pp2` arm for the PROXY v2 cost; the new `drain`
-  command checks that a drained origin's connections close at `DrainTimeoutMs` while new ones go elsewhere.
-- **CI gate.** `benchmarks/ci-gate.sh` and `ci-gate.bat` run the deterministic subset (routing and payload
-  integrity, HTTP and TCP) against `benchmarks/baselines/` and fail on any failed probe. The `bench-gate` job in
-  `.github/workflows/tests.yaml` runs it on every push and pull request. Latency is compared only against a
-  baseline from the same machine (`--latency-tolerance`), never in CI.
-- **Found by the benchmark suite, since changed.** Gateway listeners answered every request with
-  `Connection: close`, and a passive ejection kept a restarted origin out of rotation for the rest of
-  `EjectionDurationMs` even after its health checks passed. Keep-alive is now on by default and an ejected origin
-  returns early once its health checks pass (see the sections below). Measurements are in `IMPROVEMENTS.md`.
+- **Draining.** `POST /_sb/v1.0/origins/{id}/drain` and `/undrain` (admin only) take an origin out of rotation
+  without cutting requests or WebSocket tunnels in flight; `GET /origins/{id}/drain` returns `OriginDrainStatus`
+  (`Draining`, `DrainStartedUtc`, `InFlightRequests`, `TcpConnections`, `AffinityPinsUntilUtc`, `Idle`, followers,
+  instances). `{id}` is a
+  GUID or an identifier. The state is stored (`origin_servers.draining`, `drain_started_utc`), applied to
+  settings-file and database origins alike, and picked up by other instances sharing the database on their next
+  reload. `Draining` is read-only in origin create and update bodies.
+- **Followers and affinity.** `HealthFrom` followers drain with their source (read through `StateOwner`).
+  Requests already pinned to a draining origin by a learned entry or an affinity cookie still reach it until the
+  endpoint's new `Affinity.DrainTimeoutMs` (default 30000, 0 to 3600000) has passed since the drain started, so
+  MCP sessions held in the origin's memory can finish; no new learned entry or cookie names a draining origin, and
+  after the timeout the pins move. Sticky hashing moves at once, and a pinning rule naming a draining origin falls
+  back (`Pool`) or answers `503` (`Reject`). `OriginDrainStatus.AffinityPinsUntilUtc` reports the end of the hold,
+  and `Idle` stays false until it passes.
+- **DNS expansion.** `Connection.ExpandAddresses` (default false) and `Connection.MaxAddresses` (default 64,
+  1 to 1024). The host name is resolved every `DnsRefreshSeconds` into one instance per A/AAAA address,
+  `<origin>@<address>`, each with its own health check, ejection, drain, counters, slow start, and connection pool
+  connected to its address (`Host` and SNI stay the host name; WebSocket tunnels too). New addresses join after
+  their checks pass; removed addresses drain and are dropped when idle; failed or empty answers keep the current
+  instances. Instances inherit the mapping's weight, priority, and canary values; pinning rules naming the origin
+  match its instances. `HealthFrom` between expanded origins pairs instances by address. Not with `Http3`
+  (`PolicyValidator`). Instances are runtime-only and never stored.
+- **Telemetry.** `switchboard_origin_draining`, `switchboard_origin_instances`, `switchboard_dns_resolutions_total`,
+  `switchboard_dns_resolution_duration_seconds`, `switchboard_origin_instance_changes_total`, and a `dns resolve`
+  span. Origin gauges list instances by name with their origin's labels. Drain start and end are logged.
+- **Health API.** `OriginServerHealthStatus` gains `Draining`, `DrainStartedUtc`, `Parent`, `Address`, and
+  `Instances`; an instance's GUID returns that instance.
+- **Dashboard.** Drain and Undrain actions (admins) with a confirmation, a Draining badge and instance count in
+  the origin health cell, the origin's DNS instances (health, `HealthFrom` partner, drain state) in its health
+  details, and an Expand DNS addresses option in the origin's connection settings.
+- **Library.** `OriginServer.Draining`, `DrainStartedUtc`, `IsDraining`, `DrainSource`, `InFlightRequests`,
+  `TcpConnections`, `TcpConnectionOpened()`/`TcpConnectionClosed()` (for the TCP proxy), `Parent`, `Address`, and
+  `Instances`; `OriginDrainStatus`; `OriginAddressExpansionService` (`SwitchboardDaemon.OriginExpansion`) with an
+  injectable `IOriginAddressResolver`; `OriginHttpClientCache.PinAddress` and `Remove`.
+- **Tests.** `V7Unit_Drain`, `V7Int_Drain`, `V7Unit_DnsExpansion`, and `V7Int_DnsExpansion` (skipped where `::1`
+  cannot be bound).
 
 #### Passive ejection: early return and backoff
 
@@ -494,6 +353,125 @@ limits); the new count fields are additions, and a client that reads only the li
   `switchboard_origin_ejection_early_returns_total` and `switchboard_origin_ejection_backoffs_total` (by origin,
   with origin labels). The ejection log line gives the ejection time applied.
 - **Tests.** `V7Unit_Ejection` and `V7Int_Ejection`.
+
+#### Shared state, shared rate limits, and learned affinity
+
+- **Shared state store.** A new global `SharedState` setting (`Memory` by default, `Redis`, or `PepperX` over
+  RESP) holds state that instances share. Settings: `Store`, `MemoryMaxEntries`, and for each server store
+  `Endpoint`, `Password` (masked), `Database`, `KeyPrefix` (default `switchboard-state:`), and `TimeoutMs`
+  (default 500). Restart required. Client values are stored only as SHA-256 digests.
+- **Shared rate limits.** `RateLimit.Scope`: `Instance` (default, the token bucket per instance) or `Shared` (a
+  sliding window counter in the shared state store, one limit across instances; `Burst` does not apply).
+  `RateLimit.OnStoreFailure`: `LocalFallback` (default, count per instance) or `FailOpen` (allow, without
+  `RateLimit-*` headers) while the store is unreachable, with a warning and
+  `switchboard_rate_limit_store_failures_total`. An increment that times out on a slow store can still run
+  later, which makes the limit slightly stricter (never looser) until that window's counter expires; see
+  [POLICIES.md](POLICIES.md#shared-scope).
+- **Learned affinity.** `Affinity.LearnFromResponseHeader` (for example `Mcp-Session-Id`) records which origin
+  issued a value and routes later requests carrying it to that origin while it is available.
+  `Affinity.LearnedTtlSeconds` (default 300) restarts on each use; a `DELETE` removes the entry; an unavailable
+  origin removes it and normal selection applies. Values are never logged.
+- `/config/validate` warns with `SharedStateNotShared` when a shared rate limit or learned affinity uses the
+  `Memory` store.
+- Metrics: `switchboard_shared_state_operations_total`, `switchboard_shared_state_operation_duration_seconds`,
+  `switchboard_shared_state_up`, `switchboard_rate_limit_store_failures_total`,
+  `switchboard_affinity_learned_total`, and `switchboard_affinity_learned_hits_total`. Spans
+  `{store} sharedstate.{operation}`.
+- Dashboard: the endpoint editor has the new rate limit and affinity fields, and Settings has a Shared state
+  store section.
+
+#### Origin Host header
+
+- **Endpoint `PreserveHost`** (default `false`) sends the client's `Host` (or HTTP/2 and HTTP/3 `:authority`)
+  to the origin instead of the origin's `Hostname:Port`. It applies to proxied requests, gRPC calls, and
+  WebSocket upgrades. Stored in a new `preserve_host` column on `api_endpoints` (added by a startup migration on
+  SQLite and PostgreSQL), and available in `sb.json`, the management API, OpenAPI, settings import, and the
+  dashboard. `X-Forwarded-Host` is unchanged.
+- **Behavior change: a request header rule that sets or adds `Host` now applies.** In v6 such a rule was
+  ignored because `host` is a blocked header. The `Host` sent to the origin is, in order: the last request rule
+  that sets `Host`, the client's `Host` when `PreserveHost` is on, the origin's `Connection.Tls.ServerName`,
+  then `Hostname:Port`.
+- TLS origins keep their own name for SNI and certificate validation (`Connection.Tls.ServerName`, else
+  `Hostname`) when the `Host` comes from a rule or `PreserveHost`. Such requests use a separate connection pool
+  per origin whose connections Switchboard opens itself. On that path HTTP/2 requests carry `:scheme https`
+  (servers such as Kestrel reject `http` over TLS), `ProtocolFallback` falls back from HTTP/2 to HTTP/1.1
+  through ALPN, an `Http3` origin is reached over HTTP/2, and connections are pooled per `Host` value. See
+  [POLICIES.md](POLICIES.md#origin-host-header-and-preservehost).
+- A `Host` (from `PreserveHost` or a rule) whose host name is the origin's own TLS name
+  (`Connection.Tls.ServerName`, else `Hostname`) uses the origin's usual connection pool, so an `Http3` origin is
+  reached over HTTP/3 with that `Host` as `:authority`. Any other `Host` still sends HTTP/3 requests as HTTP/2,
+  because .NET takes the QUIC server name from the `Host` header; such requests are counted in the new
+  `switchboard_origin_http3_downgrades_total{origin}` and logged as a warning at most once an hour per origin.
+
+#### Request history volume, cleanup, and query performance
+
+- **Endpoint `History` policy** (`Enabled`, `SampleRate` 0.0 to 1.0, `AlwaysRecordErrors`), stored in the
+  endpoint policies. `null` inherits the default, which records every request. The global
+  `RequestHistory.Enable` still turns all recording off.
+- History records are now written off the request path by one background writer from a bounded queue
+  (`RequestHistory.QueueCapacity`, default 10000, read at startup). A record that does not fit is dropped.
+- The history writer stores records in batches, one transaction per batch on SQLite and PostgreSQL
+  (`RequestHistory.BatchSize`, default 100; `RequestHistory.BatchMaxWaitMs`, default 50; both read at
+  startup), and reads each endpoint and origin configuration once per batch instead of once per record. A
+  batch the database rejects is retried one record at a time. In a local benchmark of 10,000 records, writing
+  went from about 8,800 to 57,000 records per second on SQLite and from about 880 to 18,000 on PostgreSQL.
+- New metric `switchboard_history_records_total` with `outcome` `written`, `sampled_out`, `disabled`, or
+  `dropped`.
+- **TCP connection logs use the same controls.** `TcpEndpoints[].History` and the listener default
+  `Listeners.Tcp[].History` govern the open and close log lines and the
+  [TCP session](#tcp-session-history) row: `Enabled` false writes neither, `SampleRate` keeps that fraction of connections
+  (one decision per connection, so both lines or neither), and `AlwaysRecordErrors` keeps the close line of a
+  connection whose outcome is not `Clean`. The endpoint's policy wins, then the listener's, then every
+  connection is logged.
+  Metrics, spans, and the rejection and connect failure lines are not affected, and `RequestHistory.Enable`
+  does not turn these lines off (it still decides whether the client address is in them). Stored in three new
+  `tcp_endpoints` columns (`history_enabled`, `history_sample_rate`, `history_always_record_errors`, all null
+  to inherit; added at startup on SQLite and PostgreSQL). The listener API reports a TCP listener's `History`,
+  and the dashboard's TCP endpoint form has a Connection logs section.
+- **`MaxRecords` in set-based deletes.** The request history cleanup found the excess by counting rows, then
+  deleted the oldest one row at a time (a page read and two statements per row). It now reads the oldest record
+  to keep with one indexed query (the `MaxRecords`-th newest in list order: time, then request ID, walking
+  `idx_history_time` with no sort) and deletes everything before it in statements of at most 5,000 rows, each its
+  own short transaction, with a 25 ms pause between them so the history and TCP session writers, which share the
+  SQLite connection, keep writing. The result is exact: the newest `MaxRecords` rows stay, ties on the timestamp
+  included, and the `deleted N excess records` log line reports the rows actually deleted. On a copy of the
+  review database trimmed to 720,000 rows (620,000 over a `MaxRecords` of 100,000, about one hourly interval at
+  300 requests a second), the trim took 22 s in 126 statements instead of 116 s in about 1.24 million; the
+  longest single delete held the write lock for about 0.5 s, and a concurrent writer storing 100 records every
+  333 ms waited at most 0.3 s (median 18 ms). On PostgreSQL each chunk deletes by `= ANY(ARRAY(...))`, so it is
+  an index range scan plus primary key lookups instead of a hash join over the whole table.
+- **Retention deletes in chunks.** `RetentionDays` for request history, TCP session history, and management
+  history, and the `cleanup` routes of `/history`, `/tcp-sessions`, and `/management-history`, delete in the same
+  bounded statements instead of one unbounded `DELETE`.
+- **Library.** `IDatabaseDriver.DeleteRequestHistoryBeyondAsync(keep, chunkSize)` and
+  `IRequestHistoryMethods.DeleteOldestBeyondAsync(keep)`; `DeleteRequestHistoryOlderThanAsync`,
+  `DeleteTcpSessionsOlderThanAsync`, and `DeleteManagementHistoryOlderThanAsync` take a `chunkSize` (default
+  `Constants.HistoryDeleteChunkSize`, 5,000). `HistoryCleanupSchedule` holds the first-run delay.
+- **Tests.** `V7Unit_History`: `CleanupFirstDelay`, `MaxRecordsTrimsToCap` (ties on the timestamp across the
+  boundary), `MaxRecordsAtOrBelowCap`, `MaxRecordsChunked`, `RetentionChunked` (all three history tables),
+  `RetentionThenMaxRecords`, and `CleanupRunsAtStartup`; `V7Int_History`: `MaxRecordsCleanup` (both providers).
+- **Time series in the database.** `/history/timeseries`, `/tcp-sessions/timeseries`, and
+  `/management-history/timeseries` read one aggregate per bucket from the database instead of paging every row of
+  the window into memory, which re-ran a count and a sort per page. On a copy of a 1.1 GB review database (1.0
+  million request history rows, 381,000 TCP sessions in a day), a day of request history took 192 s on SQLite and
+  155 s on PostgreSQL, now 46 ms and 33 ms; a day of TCP sessions took 11 to 13 s and 18 s, now 207 ms and 148 ms.
+  The answers are unchanged (compared field by field against the previous build on both databases).
+  `/management-history/breakdown` groups in the database too, and `/history/stats` counts failures with one
+  `COUNT` (454 ms to 14 ms on SQLite).
+- **Indexes.** The history tables get composite indexes that end in the sort's tie-break column, so a filtered,
+  newest-first page reads 25 rows from an index instead of sorting every match: `request_history` by time (covering
+  the time series), success, endpoint, origin, listener, and path; `tcp_session_history` by close time, listener,
+  TCP endpoint, origin, outcome, close reason, and client; `management_history` by time, principal, and route; and
+  `analytics_slow_requests` by created time and total time. The single-column indexes they replace are dropped.
+  Both are guarded, idempotent startup steps on SQLite and PostgreSQL; building them on the copy above took about
+  5 s on SQLite and 4 s on PostgreSQL, once. A failed-requests page went from 610 ms to 12 ms on SQLite.
+- **Dashboard.** Identical GETs in flight are sent once and shared (each caller gets its own copy), so KPI tiles
+  and charts that ask for the same series no longer queue behind each other on the browser's few connections to
+  the server. Request History and the Overview, which waited about 10.5 s for their charts on that copy, load in
+  under 0.3 s; every Analytics view loads in under 0.5 s.
+- **Tests.** `V7Unit_History`: `TimeSeriesQueryMatchesRows`, `ManagementQueriesMatchRows`, and
+  `TcpTimeSeriesQueryMatchesRows` (database results equal the per-row results at bucket edges and in a window
+  that is not aligned), and `QueryIndexesIdempotent` (both providers).
 
 #### Management API history
 
@@ -523,14 +501,163 @@ limits); the new count fields are additions, and a client that reads only the li
   API history section on the Settings page.
 - **Tests.** `V7Unit_ManagementHistory` and `V7Int_ManagementHistory`.
 
+#### Analytics: recorder, storage, and API
+
+Traffic analytics for every listener, protocol, endpoint, and origin, kept in the configured database
+([ANALYTICS.md](ANALYTICS.md)). The analytics routes answer in PascalCase.
+
+- Every gateway request and every TCP connection is recorded once, when it ends, into per-minute accumulators keyed
+  by listener, protocol (`Http11`, `Http2`, `Http3`, `WebSocket`, `Sse`, `Grpc`, `Tcp`, `TcpProxyV2`), client HTTP
+  version, endpoint, TCP endpoint, origin (a DNS instance counts as its origin), origin protocol, status class,
+  status code, response source (`Origin`, `Cache`, or why Switchboard answered itself), and TCP close reason.
+  Each holds the count, bytes in and out, and histograms of total time, time to first byte, origin time, gateway
+  overhead, request size, and response size. The gRPC status (from the trailers) is counted per listener and
+  endpoint.
+- Connection setup is measured once per new connection: origin DNS, connect, and TLS handshake for every HTTP/1.1
+  and HTTP/2 origin, and the TCP proxy's origin connect. Pool wait is measured per request: the
+  `MaxParallelRequests` wait plus the time the request waited in the origin handler's queue for a connection
+  (.NET's `http.client.request.time_in_queue`, read in process). `OriginConnectionsNew` and
+  `OriginConnectionsReused` count whether a request opened an origin connection. The client side (`clientTls`,
+  `clientFirstRequest`) is not recorded yet: the web server does not expose when a connection was accepted (see
+  [ANALYTICS.md](ANALYTICS.md#connection-setup)).
+- Switchboard now makes the TLS connection to every https origin itself, in the connection handler's
+  `ConnectCallback`, with the same TLS options, server name, and ALPN protocols the handler would use, so the
+  handshake can be timed. Nothing changes on the wire, and a TLS failure is still reported as a secure connection
+  error. HTTP/3 connections are still made by the handler.
+- Recording costs one volatile read with `Analytics.Enable` off and allocates nothing in steady state with it on.
+  Past `Analytics.MaxSeries` (2000) new series fold into `(other)`.
+- A flusher writes the open bucket of the 1, 15, 60, and 360-minute tiers every `Analytics.FlushIntervalSeconds`
+  (15) in one transaction per flush, and a restarted instance reads its open buckets back. A janitor applies the
+  per-tier retention. New tables, created at startup on SQLite and PostgreSQL: `analytics_rollups`,
+  `analytics_setup_rollups`, `analytics_counters`, `analytics_dimension_counts`, and `analytics_instances`.
+- Several instances may share one database: each writes only its own rows (`Analytics.InstanceId`, by default the
+  machine name and management port) and reads merge them. Management API history and TCP session history (stored
+  and live sessions) record the same instance identifier.
+- TCP close reasons in the rollups are `TcpCloseReasonEnum` values, the same as on TCP session records.
+- New `Analytics` settings block (see [ANALYTICS.md](ANALYTICS.md#analytics)).
+- **Tests.** `V7Unit_Analytics`, `V7Int_AnalyticsStorage` (both providers), and `V7Int_AnalyticsRecordPoints`.
+- A gauge sampler reads every gauge in [ANALYTICS.md](ANALYTICS.md#gauges) each `Analytics.SampleIntervalSeconds`
+  and folds the readings into the open bucket of every tier (last, minimum, maximum, sum, count), stored in the new
+  `analytics_samples` table. `Instance` gauges are sampled by every instance; `Shared` gauges (origin state,
+  certificates) by the live instance with the lowest `InstanceId`, so they are never counted twice. A bucket with
+  no reading is a gap (`SampleCount: 0`). HTTP `ConnectionsOpen` is read from the web server's statistics, and
+  `ConnectionsPeak` and `ConnectionsClosed` are TCP only (no close event for HTTP); `AffinitySessions` is each
+  instance's count of the learned sessions it holds. `GET /analytics/gauges` reads the samples.
+- Slow requests: HTTP requests whose total time reaches `Analytics.SlowRequestThresholdMs` and TCP connections
+  whose time to origin connected reaches it, at most `SlowRequestMaxPerMinute` per instance per minute, written
+  with each flush to the new `analytics_slow_requests` table and kept `SlowRequestRetentionDays`. New routes
+  `GET /analytics/slow-requests` and `POST /analytics/slow-requests/enumerate` (any credential).
+- The named counters in [ANALYTICS.md](ANALYTICS.md#counters) are counted at their sources: CORS preflights, rate
+  limiting, decompression, retries and the retry budget, failovers, authentication failures, timeouts,
+  compression, cache results, ejections, HTTP/3 downgrades, health checks, management sign-ins, DNS expansion,
+  ACME renewals, and history outcomes.
+- Status code, host, user agent, client address, and credential counts per listener and endpoint (top values,
+  the rest in `(other)`); the client kinds only while `Analytics.CaptureClients` is on. The gRPC status is stored
+  by name (`OK`, `UNAVAILABLE`, ...), errors Switchboard sends itself included. Each value keeps its requests by status class
+  (the request's; for the gRPC status, `OK` is a success and the other codes are client or server errors as
+  `google.rpc.Code` maps them to HTTP), so `groupBy=grpcStatus`, `host`, `clientIp`, `userAgent`, and `credential`
+  fill `SuccessCount`, `ClientErrorCount`, `ServerErrorCount`, and `ErrorRate`, and `orderBy=errors` and
+  `errorRate` work for them. New columns `analytics_dimension_counts.success_count`, `client_error_count`, and
+  `server_error_count`, added at startup to existing databases (rows already stored read 0 in each).
+- `PeakConcurrent` per series and bucket: the most requests (or TCP connections) in flight at once in the
+  listener and endpoint, reported by `metric=concurrency`. New column `analytics_rollups.peak_concurrent`, added
+  at startup to existing databases. The live route's `PeakConnectionsLastHour` and `PeakLastHour` come from the
+  same connection tracking.
+- `DELETE /analytics?confirm=true` also clears gauge samples and slow requests, and the sampler's open buckets.
+- New gauges `WebSocketTunnelsOpened`, `GcCollections` (both per sample interval), and `ThreadPoolThreads`, and a
+  new counter `SharedStoreMicroseconds` (time spent in shared state store calls). `ProtocolFallbacks` (an HTTP/2
+  or HTTP/3 request answered on a lower version), `SharedStoreOperations`, and `SharedStoreFailures`
+  are now counted.
+- **Tests.** `V7Unit_AnalyticsGauges` and `V7Int_AnalyticsGauges` (both providers).
+- `GET /analytics/series`, `/analytics/breakdown`, `/analytics/histogram`, `/analytics/gauges`, and
+  `/analytics/catalog` answer over a named range (`hour`, `day`, `week`, `month`, each with its tier and point
+  count) or a custom window (the finest tier with at most 360 points that its retention still covers). Every
+  answer merges every instance's stored buckets with this instance's unwritten records, and reports the
+  instances and `Partial` (a window older than the tier keeps, or an instance that stopped flushing).
+- Series and breakdowns rank their groups and merge the rest into one `(other)` series or row. Latency summaries
+  (`P50`, `P95`, `P99`, `P999`, `Avg`, `Max`, in milliseconds) come from the merged histograms; the connection setup
+  kinds read the setup rollups, accept only the dimensions they keep, and report `SetupMeasured: false` where
+  HTTP/3 origin connections were left out. Counters, gRPC status names, and the histogram bins (at most 120) follow
+  the contract.
+- `GET /analytics/live` reads this instance from memory: requests per second over the last 10 seconds per
+  listener, requests in flight, open connections per listener and protocol, open WebSocket tunnels and SSE
+  streams, draining origins, readiness, and the other instances from their stored data.
+- `DELETE /analytics?confirm=true` clears every instance's analytics and this instance's unwritten records
+  (`400` without `confirm=true`, `403` for a read-only credential). Reads accept read-only credentials.
+- The gauges route answers from the gauge samples; a bucket with no sample is a gap.
+- `PUT /settings` applies the `Analytics` block: `InstanceId` and `RecorderStripes` after a restart, the rest at
+  once.
+- OpenAPI describes every route and schema (with `maxItems`); Postman has an Analytics folder.
+- Dashboard: the Analytics KPI rows were checked against recorded server responses (a new test replays them with
+  the mock off).
+- **Tests.** `V7Unit_AnalyticsApi` and `V7Int_AnalyticsApi` (both providers).
+- OpenTelemetry instruments about analytics itself: `switchboard_analytics_series`,
+  `switchboard_analytics_overflow_total`, `switchboard_analytics_recorder_bytes`,
+  `switchboard_analytics_stored_bytes` (PostgreSQL, and SQLite builds with `dbstat`),
+  `switchboard_analytics_flushes_total` and `switchboard_analytics_flush_duration_seconds` (`outcome`),
+  `switchboard_analytics_sampler_runs_total` (`outcome`), and `switchboard_analytics_slow_requests_dropped_total`.
+  The catalog's `StoredBytes` is measured after the first flush and after each janitor run.
+- Grafana dashboard 36 (Instances and analytics recorder) charts them: series, stored and recorder bytes,
+  overflow, flush rate and failures, flush duration p50 to p99, sampler runs, and slow requests dropped. The text
+  panel that said these were not exported is gone.
+- **Dashboard.** The Settings page has Analytics (every `Analytics` setting, with the ranges checked before saving
+  and the restart-only fields marked) and TCP session history sections, in all 14 languages.
+- **Benchmarks.** `--analytics true|false` runs the stack with analytics on or off, and
+  `benchmarks/run-analytics-overhead.sh` (and `.bat`) runs both arms for HTTP and TCP at 64 workers and compares
+  them. BENCHMARKING.md states the budget: with analytics on, HTTP throughput at most 3% lower and p99 at most 5%
+  higher, TCP throughput at most 2% lower.
+- **Docs.** ANALYTICS.md has a storage sizing table (rows and bytes per hour, per day, and at steady state for
+  50, 200, and 2000 series on SQLite and PostgreSQL). The README has an Analytics section, the dashboard guide
+  describes every Analytics view and tab, Postman has the slow request routes, and the v6 to v7 upgrade guide lists
+  the new tables and settings.
+- **Tests.** `V7Int_AnalyticsStorage` (`SelfTelemetry`, both providers), `V7Int_AnalyticsRecordPoints`
+  (`StreamCountsMatchMetrics`: SSE and WebSocket counts match `switchboard_requests_total`), and
+  `V7Int_AnalyticsApi` (`SettingsHotApply` now checks clamping and the stored `InstanceId`).
+- **Storage utilization.** `GET /analytics/storage` (any credential, read-only included): the database size (SQLite page count, PostgreSQL
+  `pg_database_size`), free pages and the free disk of the SQLite volume, and per table group (analytics rollups,
+  setup rollups, counters, dimension counts, samples, slow requests, request history, TCP session history,
+  management history, everything else) the rows, bytes, bytes per row, growth per day, and the steady-state size at
+  the configured retention and the series active now. Tips name a setting, a suggested value, and the estimated
+  saving of each: `CaptureClients` off, a shorter retention per tier, request history sampling, shorter history
+  retention, and a lower `MaxSeries`. Warnings flag a projection larger than the free disk (or above 80% of it) and
+  a history that grows without a limit. ANALYTICS.md documents every field and how the figures are measured.
+- Works on the bundled SQLite without `dbstat`: the file size is measured and split over the tables by their rows
+  and a row size sampled from up to 200 recent rows (`Estimated: true`). Row counts are exact, counted in short
+  statements over time ranges of about 50,000 rows, in the background at most every five minutes (only the shared
+  gauge sampler measures on its own when several instances share a database); a request is answered from the last
+  measurement with the live settings, so a retention change shows at once. 1.2 million request history rows on
+  SQLite measure in about 150 ms.
+- The server logs the projected analytics and history size once after start. A new `Shared` gauge,
+  `DatabaseBytes`, samples the measured database size, so the dashboard can chart its growth.
+- **Dashboard.** A Storage panel on the Analytics Instances view, a Database tile and attention item on the
+  Overview, and the current size and projected change next to the retention, `CaptureClients`, and `MaxSeries`
+  fields on the Settings page, in all 14 languages.
+- **Tests.** `V7Unit_Storage` (projection, warnings, tips, live settings, the log line, the gauge) and
+  `V7Int_Storage` (exact counts in small chunks, sizes and rates against the tables, unknown tables refused, the
+  cache, and the route with a read-only credential), on SQLite and PostgreSQL.
+- **Counted at the source.** `RateLimitStoreFallbacks`, `BackoffDoublings` (HTTP and TCP; TCP ejections are now counted by the
+  selector), `TimeoutsTotal` (a response headers timeout where the endpoint `TimeoutMs` was the limit),
+  `AffinityHits`, `AffinityMisses`, `AffinityCookiePins`, and `AffinityPinsMovedByDrain` are now counted. New
+  counter `CacheKeysPurged` (listener, endpoint): keys deleted by `POST /cache/purge` and by unsafe requests.
+  `AffinitySessions` now has readings and is an `Instance` gauge: each instance tracks the learned sessions it
+  learned or used, by origin, up to 100,000. `RateLimitDecision.StoreFallback` marks a shared limit decided without
+  the store.
+- **Counted at the source.** `SseEventsRelayed` is now counted when a server-sent event stream is relayed, on the blank lines that end
+  events (LF, CRLF, or CR, across reads), without changing or copying the bytes.
+- **Counted at the source.** `ProxyV2HeaderBytes` is now counted when the header is sent. TCP session history and management history
+  now count `HistoryWritten`, `HistorySampledOut`, `HistoryDisabled`, and `HistoryDropped` (management history under
+  the listener `management`; excluded paths are `HistoryDisabled`), and request history counts a failed database
+  write as `HistoryDropped`. `HistoryQueueDepth` now sums the request history, TCP session history, and management
+  history queues.
+
 #### Analytics page (dashboard)
 
 - New **Analytics** page (`/dashboard/analytics/<view>`) in place of the Request History navigation entry. Its
-  views are Request History (the first tab), TCP Sessions, Management API (administrators only), Traffic,
+  views are Request History, TCP Sessions, Management API (administrators only), Traffic (where the page opens),
   Protocols, Latency, Errors, Throughput, Connections, TCP, Origins, Resilience, Policies, Hotspots, Instances,
   Security, and Live.
   Each chart view opens with a row of KPI tiles read from the analytics routes in
-  [ANALYTICS.md](ANALYTICS.md), followed by its charts (views without charts yet list the ones to come).
+  [ANALYTICS.md](ANALYTICS.md), followed by its charts.
 - One toolbar above every view: a view selector, the range (last hour, day, week, or month, or a custom window
   set by dragging across a chart), filters filled from `/analytics/catalog` (instance, listener, protocol,
   endpoint, TCP endpoint, origin, status), a percentile selector (P50, P95, P99, P99.9, average, maximum) on
@@ -621,16 +748,16 @@ limits); the new count fields are additions, and a client that reads only the li
   charts (activity, percentiles, status codes or close reasons, the origin split, and for an origin its health
   timeline, ejections, failed checks, and the endpoints it serves) with its own range and percentile and a link
   to the Analytics page filtered to it.
-- **Listener detail Analytics tab** (AN-27): the listener view has Details and Analytics tabs. An HTTP listener
+- **Listener detail Analytics tab**: the listener view has Details and Analytics tabs. An HTTP listener
   shows its KPIs, requests by status, latency percentiles, the protocol, status code, and endpoint split, and
   concurrency and connection churn; a TCP listener shows connections by outcome, duration percentiles, close
   reasons, origin connect time, load by origin, and concurrency and churn. Every request carries `listener`.
-- **Origin connection pressure** (AN-29) on the Origins view: per HTTP origin, active requests
+- **Origin connection pressure** on the Origins view: per HTTP origin, active requests
   (`OriginActiveRequests`) and requests waiting for a `MaxParallelRequests` slot (`OriginPendingRequests`) at the
   highest sample in each bucket, or both added against `RateLimitRequestsThreshold`. With one origin on the chart
   its limits are drawn as lines; a table lists every origin's peaks, its limits, and its peak as a share of the 429
   threshold. Limits are per instance, so the chart says so when several instances are added up.
-- **Shareable chart settings** (AN-38): chart splits, measures, modes, and toggles (concurrency split and measure,
+- **Shareable chart settings**: chart splits, measures, modes, and toggles (concurrency split and measure,
   throughput split, error rate mode, split, and 404, status codes by class, latency split and max, overhead mode,
   TCP outcome and dial modes, origin latency kind, origin pressure measure, rejection split, rate limit and cache
   modes, counter splits and groupings, the Hotspots sorted column, and the live, instance, WebSocket, SSE, body
@@ -638,7 +765,7 @@ limits); the new count fields are additions, and a client that reads only the li
   string (`errorRate.split=endpoint`, `an-08.max=1`, `top-http.sort=errors`), so
   Copy link reopens the charts as shown. Defaults are not written; an unknown value falls back to the default.
   In a detail view's Analytics tab they stay local.
-- **Open in Grafana** (AN-44): each chart with a matching panel in the provisioned Grafana dashboards links to it
+- **Open in Grafana**: each chart with a matching panel in the provisioned Grafana dashboards links to it
   with the same window and the listener, endpoint, TCP endpoint, and origin filters. New setting
   `Telemetry.GrafanaUrl` (applies immediately, editable in Settings); the catalog reports it as `GrafanaUrl` while
   telemetry and metrics export are on, and the links are hidden when it is not set. The Observability page uses it
@@ -650,17 +777,9 @@ limits); the new count fields are additions, and a client that reads only the li
   shown, with its title, legend, and time window, in the current theme. Files are named from the chart and the
   window's end (`live-now-2026-12-08T0745Z.png`). Without a clipboard (plain http away from localhost) a copy
   downloads the file and the toast says so.
-- **Fixes.** Count sentences use plural forms in every locale (`1 origin`, Russian `2 дня`, `5 дней`; the i18n
-  check now requires each locale's own plural categories). Count charts put ticks on whole numbers only. An
-  origin's state gauges have no reading until its first health check completes (a gap, where it used to read
-  unhealthy). A rejected CORS preflight and a simple request from a disallowed `Origin` are recorded with source
-  `Cors` (the preflight was not recorded before, the simple request was recorded as `Origin`).
 - `GET /origins/health` reports `LatencyEwmaMs` (this instance's moving average of the origin's response time,
   averaged over the instances of an expanded origin) and `EjectedUntilUtc` (while passive ejection holds the
   origin out). **Tests.** `V7Unit_Origins` (`HealthStatusEwmaAndEjection`).
-
-#### Analytics resilience, policies, rejections, overhead, and slow requests (dashboard)
-
 - **Resilience view**: retries, failovers, `Retry-After` waits, and retries refused by the retry budget (with the
   refused share), split by listener, endpoint, or origin, and totals per endpoint or origin; ejections, early
   returns, and backoff doublings with totals per origin; affinity hits and misses (with the hit rate), cookie pins
@@ -681,18 +800,8 @@ limits); the new count fields are additions, and a client that reads only the li
   request time are not measured in this version, instead of showing an empty chart.
 - Counter charts keep only the toolbar filters a counter has and say which they ignored; every chart opens its
   requests in Request History (5xx for ejections, 429 for rate limiting, 401 for authentication, 504 for timeouts).
-- Server: `RateLimitStoreFallbacks`, `BackoffDoublings` (HTTP and TCP; TCP ejections are now counted by the
-  selector), `TimeoutsTotal` (a response headers timeout where the endpoint `TimeoutMs` was the limit),
-  `AffinityHits`, `AffinityMisses`, `AffinityCookiePins`, and `AffinityPinsMovedByDrain` are now counted. New
-  counter `CacheKeysPurged` (listener, endpoint): keys deleted by `POST /cache/purge` and by unsafe requests.
-  `AffinitySessions` now has readings and is an `Instance` gauge: each instance tracks the learned sessions it
-  learned or used, by origin, up to 100,000. `RateLimitDecision.StoreFallback` marks a shared limit decided without
-  the store.
 - **Tests.** `V7Unit_AnalyticsCounters` and `V7Int_AnalyticsCounters`; dashboard `WaveBPanels.test.jsx` (mock) and
   `WaveBPanels.real.test.jsx` (answers recorded from a real server).
-
-#### Analytics HTTP breakdowns (dashboard, wave C)
-
 - **Hotspots view** adds top hosts (the `Host` header without the port) and top clients by address, User-Agent
   product, or credential, both marked as estimated (bounded sketch). With `Analytics.CaptureClients` off, top
   clients says capture is off. Error columns appear when the rows carry status per value (rows stored before the
@@ -708,14 +817,9 @@ limits); the new count fields are additions, and a client that reads only the li
   negotiated (ALPN) on TLS listeners. TLS handshakes, handshake failures, TLS versions, cipher suites, and mutual
   TLS failures are not measured (Watson 8.0.1 has no handshake hook); the panel and the Security KPI tiles say so
   instead of showing zeros.
-- Server: `SseEventsRelayed` is now counted when a server-sent event stream is relayed, on the blank lines that end
-  events (LF, CRLF, or CR, across reads), without changing or copying the bytes.
 - **Tests.** `V7Unit_AnalyticsCounters` (`SseEventCounter*`) and `V7Int_AnalyticsCounters` (`SseEventsRelayed`);
   dashboard `WaveCHttpPanels.test.jsx` (mock) and `WaveCHttpPanels.real.test.jsx` (answers recorded from a real
   server).
-
-#### Analytics history capture, management API usage, PROXY v2, and DNS changes (dashboard)
-
 - **Instances view, History capture**: request history, TCP session history, and management history rows
   written, sampled out, dropped, and not recorded, over time or per listener, HTTP endpoint, or TCP endpoint (a
   bar opens the matching history tab), and the history writer queue.
@@ -726,115 +830,9 @@ limits); the new count fields are additions, and a client that reads only the li
   share of TCP connections, and header bytes with the average per connection.
 - **Origins view, DNS instance changes**: addresses added and removed and failed lookups per bucket, and each
   expanded origin with its host name, instances and healthy instances now, and its changes in the window.
-- Server: `ProxyV2HeaderBytes` is now counted when the header is sent. TCP session history and management history
-  now count `HistoryWritten`, `HistorySampledOut`, `HistoryDisabled`, and `HistoryDropped` (management history under
-  the listener `management`; excluded paths are `HistoryDisabled`), and request history counts a failed database
-  write as `HistoryDropped`. `HistoryQueueDepth` now sums the request history, TCP session history, and management
-  history queues.
 - **Tests.** `V7Unit_ManagementHistory`, `V7Int_ManagementHistory` (`UsageBreakdown`), `V7Unit_AnalyticsCounters`,
   `V7Int_Tcp` (`ProxyV2AndHistoryCounters`); dashboard `WaveCOpsPanels.test.jsx` (mock) and
   `WaveCOpsPanels.real.test.jsx` (answers recorded from a real server).
-
-#### Analytics recorder and storage
-
-The foundations of traffic analytics ([ANALYTICS.md](ANALYTICS.md)); the API and the dashboard pages build on
-them.
-
-- Every gateway request and every TCP connection is recorded once, when it ends, into per-minute accumulators keyed
-  by listener, protocol (`Http11`, `Http2`, `Http3`, `WebSocket`, `Sse`, `Grpc`, `Tcp`, `TcpProxyV2`), client HTTP
-  version, endpoint, TCP endpoint, origin (a DNS instance counts as its origin), origin protocol, status class,
-  status code, response source (`Origin`, `Cache`, or why Switchboard answered itself), and TCP close reason.
-  Each holds the count, bytes in and out, and histograms of total time, time to first byte, origin time, gateway
-  overhead, request size, and response size. The gRPC status (from the trailers) is counted per listener and
-  endpoint.
-- Connection setup is measured once per new connection: origin DNS, connect, and TLS handshake for every HTTP/1.1
-  and HTTP/2 origin, and the TCP proxy's origin connect. Pool wait is measured per request: the
-  `MaxParallelRequests` wait plus the time the request waited in the origin handler's queue for a connection
-  (.NET's `http.client.request.time_in_queue`, read in process). `OriginConnectionsNew` and
-  `OriginConnectionsReused` count whether a request opened an origin connection. The client side (`clientTls`,
-  `clientFirstRequest`) is not recorded yet: the web server does not expose when a connection was accepted (see
-  [ANALYTICS.md](ANALYTICS.md#connection-setup)).
-- Switchboard now makes the TLS connection to every https origin itself, in the connection handler's
-  `ConnectCallback`, with the same TLS options, server name, and ALPN protocols the handler would use, so the
-  handshake can be timed. Nothing changes on the wire, and a TLS failure is still reported as a secure connection
-  error. HTTP/3 connections are still made by the handler.
-- Recording costs one volatile read with `Analytics.Enable` off and allocates nothing in steady state with it on.
-  Past `Analytics.MaxSeries` (2000) new series fold into `(other)`.
-- A flusher writes the open bucket of the 1, 15, 60, and 360-minute tiers every `Analytics.FlushIntervalSeconds`
-  (15) in one transaction per flush, and a restarted instance reads its open buckets back. A janitor applies the
-  per-tier retention. New tables, created at startup on SQLite and PostgreSQL: `analytics_rollups`,
-  `analytics_setup_rollups`, `analytics_counters`, `analytics_dimension_counts`, and `analytics_instances`.
-- Several instances may share one database: each writes only its own rows (`Analytics.InstanceId`, by default the
-  machine name and management port) and reads merge them. Management API history and TCP session history (stored
-  and live sessions) record the same instance identifier.
-- TCP close reasons in the rollups are `TcpCloseReasonEnum` values, the same as on TCP session records.
-- New `Analytics` settings block (see [ANALYTICS.md](ANALYTICS.md#analytics)).
-- **Tests.** `V7Unit_Analytics`, `V7Int_AnalyticsStorage` (both providers), and `V7Int_AnalyticsRecordPoints`.
-
-#### Analytics gauges, slow requests, counters, and dimensions
-
-- A gauge sampler reads every gauge in [ANALYTICS.md](ANALYTICS.md#gauges) each `Analytics.SampleIntervalSeconds`
-  and folds the readings into the open bucket of every tier (last, minimum, maximum, sum, count), stored in the new
-  `analytics_samples` table. `Instance` gauges are sampled by every instance; `Shared` gauges (origin state,
-  certificates) by the live instance with the lowest `InstanceId`, so they are never counted twice. A bucket with
-  no reading is a gap (`SampleCount: 0`). HTTP `ConnectionsOpen` is read from the web server's statistics, and
-  `ConnectionsPeak` and `ConnectionsClosed` are TCP only (no close event for HTTP); `AffinitySessions` is each
-  instance's count of the learned sessions it holds (see the wave B entry below). `GET /analytics/gauges` reads the samples.
-- Slow requests: HTTP requests whose total time reaches `Analytics.SlowRequestThresholdMs` and TCP connections
-  whose time to origin connected reaches it, at most `SlowRequestMaxPerMinute` per instance per minute, written
-  with each flush to the new `analytics_slow_requests` table and kept `SlowRequestRetentionDays`. New routes
-  `GET /analytics/slow-requests` and `POST /analytics/slow-requests/enumerate` (any credential).
-- The named counters in [ANALYTICS.md](ANALYTICS.md#counters) are counted at their sources: CORS preflights, rate
-  limiting, decompression, retries and the retry budget, failovers, authentication failures, timeouts,
-  compression, cache results, ejections, HTTP/3 downgrades, health checks, management sign-ins, DNS expansion,
-  ACME renewals, and history outcomes.
-- Status code, host, user agent, client address, and credential counts per listener and endpoint (top values,
-  the rest in `(other)`); the client kinds only while `Analytics.CaptureClients` is on. The gRPC status is stored
-  by name (`OK`, `UNAVAILABLE`, ...), errors Switchboard sends itself included. Each value keeps its requests by status class
-  (the request's; for the gRPC status, `OK` is a success and the other codes are client or server errors as
-  `google.rpc.Code` maps them to HTTP), so `groupBy=grpcStatus`, `host`, `clientIp`, `userAgent`, and `credential`
-  fill `SuccessCount`, `ClientErrorCount`, `ServerErrorCount`, and `ErrorRate`, and `orderBy=errors` and
-  `errorRate` work for them. New columns `analytics_dimension_counts.success_count`, `client_error_count`, and
-  `server_error_count`, added at startup to existing databases (rows already stored read 0 in each).
-- `PeakConcurrent` per series and bucket: the most requests (or TCP connections) in flight at once in the
-  listener and endpoint, reported by `metric=concurrency`. New column `analytics_rollups.peak_concurrent`, added
-  at startup to existing databases. The live route's `PeakConnectionsLastHour` and `PeakLastHour` come from the
-  same connection tracking.
-- `DELETE /analytics?confirm=true` also clears gauge samples and slow requests, and the sampler's open buckets.
-- New gauges `WebSocketTunnelsOpened`, `GcCollections` (both per sample interval), and `ThreadPoolThreads`, and a
-  new counter `SharedStoreMicroseconds` (time spent in shared state store calls). `ProtocolFallbacks` (an HTTP/2
-  or HTTP/3 request answered on a lower version), `SharedStoreOperations`, and `SharedStoreFailures`
-  are now counted.
-- `GET /analytics/live` fills `OtherInstances[].State` and `OpenConnections` from the other instances' samples of
-  the last 3 minutes (they were always null).
-- **Tests.** `V7Unit_AnalyticsGauges` and `V7Int_AnalyticsGauges` (both providers).
-
-#### Analytics API
-
-The management routes over the rollups ([ANALYTICS.md](ANALYTICS.md#rest-api)); responses are PascalCase.
-
-- `GET /analytics/series`, `/analytics/breakdown`, `/analytics/histogram`, `/analytics/gauges`, and
-  `/analytics/catalog` answer over a named range (`hour`, `day`, `week`, `month`, each with its tier and point
-  count) or a custom window (the finest tier with at most 360 points that its retention still covers). Every
-  answer merges every instance's stored buckets with this instance's unwritten records, and reports the
-  instances and `Partial` (a window older than the tier keeps, or an instance that stopped flushing).
-- Series and breakdowns rank their groups and merge the rest into one `(other)` series or row. Latency summaries
-  (`P50`, `P95`, `P99`, `P999`, `Avg`, `Max`, in milliseconds) come from the merged histograms; the connection setup
-  kinds read the setup rollups, accept only the dimensions they keep, and report `SetupMeasured: false` where
-  HTTP/3 origin connections were left out. Counters, gRPC status names, and the histogram bins (at most 120) follow
-  the contract.
-- `GET /analytics/live` reads this instance from memory: requests per second over the last 10 seconds per
-  listener, requests in flight, open connections per listener and protocol, open WebSocket tunnels and SSE
-  streams, draining origins, readiness, and the other instances from their stored data.
-- `DELETE /analytics?confirm=true` clears every instance's analytics and this instance's unwritten records
-  (`400` without `confirm=true`, `403` for a read-only credential). Reads accept read-only credentials.
-- The gauges route answers from the gauge samples (see below); a bucket with no sample is a gap.
-- `PUT /settings` applies the `Analytics` block: `InstanceId` and `RecorderStripes` after a restart, the rest at
-  once.
-- OpenAPI describes every route and schema (with `maxItems`); Postman has an Analytics folder.
-- Dashboard: the Analytics KPI rows were checked against recorded server responses (a new test replays them with
-  the mock off).
-- **Tests.** `V7Unit_AnalyticsApi` and `V7Int_AnalyticsApi` (both providers).
 
 #### Grafana dashboards by protocol
 
@@ -849,7 +847,7 @@ The management routes over the rollups ([ANALYTICS.md](ANALYTICS.md#rest-api)); 
   them. New: `sb-http-latency`, `sb-http-streams`, `sb-tcp-overview`, `sb-tcp-connections`, `sb-tcp-origins`,
   `sb-instances`.
 - Every dashboard has the `instance`, `listener` (limited to the folder's protocol), `endpoint` or `tcp_endpoint`,
-  and `origin` variables, an Overview link, and HTTP, TCP, and Shared menus. The TCP dashboards use the F12
+  and `origin` variables, an Overview link, and HTTP, TCP, and Shared menus. The TCP dashboards use the TCP
   instruments: connect latency p50 to p99.9, close reasons as a 100% stacked area, a session duration heatmap,
   bytes per connection, and failovers from one origin to another. Accepted connections are the sum of
   `switchboard_tcp_connections_total`; closes come from the `switchboard_tcp_connection_duration_seconds` count by
@@ -859,109 +857,157 @@ The management routes over the rollups ([ANALYTICS.md](ANALYTICS.md#rest-api)); 
   close outcome, and the variables and links; the new `Grafana dashboards (instrument names)` CI job runs it.
 - **Dashboard.** The Observability page lists the Grafana dashboards by folder, each linking to its UID.
 
-#### Analytics recorder telemetry, settings, sizing, and overhead
+#### Enumeration compliance
 
-- OpenTelemetry instruments about analytics itself: `switchboard_analytics_series`,
-  `switchboard_analytics_overflow_total`, `switchboard_analytics_recorder_bytes`,
-  `switchboard_analytics_stored_bytes` (PostgreSQL, and SQLite builds with `dbstat`),
-  `switchboard_analytics_flushes_total` and `switchboard_analytics_flush_duration_seconds` (`outcome`),
-  `switchboard_analytics_sampler_runs_total` (`outcome`), and `switchboard_analytics_slow_requests_dropped_total`.
-  The catalog's `StoredBytes` is measured after the first flush and after each janitor run.
-- Grafana dashboard 36 (Instances and analytics recorder) charts them: series, stored and recorder bytes,
-  overflow, flush rate and failures, flush duration p50 to p99, sampler runs, and slow requests dropped. The text
-  panel that said these were not exported is gone.
-- **Dashboard.** The Settings page has Analytics (every `Analytics` setting, with the ranges checked before saving
-  and the restart-only fields marked) and TCP session history sections, in all 14 languages.
-- **Benchmarks.** `--analytics true|false` runs the stack with analytics on or off, and
-  `benchmarks/run-analytics-overhead.sh` (and `.bat`) runs both arms for HTTP and TCP at 64 workers and compares
-  them. BENCHMARKING.md states the budget: with analytics on, HTTP throughput at most 3% lower and p99 at most 5%
-  higher, TCP throughput at most 2% lower.
-- **Docs.** ANALYTICS.md has a storage sizing table (rows and bytes per hour, per day, and at steady state for
-  50, 200, and 2000 series on SQLite and PostgreSQL). The README has an Analytics section, the dashboard guide
-  describes every Analytics view and tab, Postman has the slow request routes, and the v6 to v7 upgrade guide lists
-  the new tables and settings.
-- **Tests.** `V7Int_AnalyticsStorage` (`SelfTelemetry`, both providers), `V7Int_AnalyticsRecordPoints`
-  (`StreamCountsMatchMetrics`: SSE and WebSocket counts match `switchboard_requests_total`), and
-  `V7Int_AnalyticsApi` (`SettingsHotApply` now checks clamping and the stored `InstanceId`).
+No response carries an unbounded list. Every capped list comes with its full count (REST_API.md, Embedded list
+limits); the new count fields are additions, and a client that reads only the lists sees at most the cap.
 
-#### Storage utilization (AN-70)
+- **`POST /config/validate`.** `errors` and `warnings` hold at most 1000 entries each. New fields `errorCount`,
+  `warningCount`, and `truncated`; `valid` follows `errorCount`. A `DuplicateOriginAddress` warning lists at most
+  100 `origins`, with `originCount`.
+- **`GET /acme` and `POST /acme/renew`.** `HostNames`, `SkippedHostNames`, and `Certificate.DnsNames` hold at most
+  100 names each, with `HostNameCount`, `SkippedHostNameCount`, and `Certificate.DnsNameCount`.
+- **Origin drain routes.** `OriginDrainStatus.Followers` holds at most 100 identifiers, with `FollowerCount`.
+- **`GET /cache`.** `endpoints` holds at most 100 identifiers, with `endpointCount`.
+- **`/tcp-endpoints/status`.** Pages, searches, and orders in the database (as `GET /tcp-endpoints` does) and joins
+  only the page with this instance's connection counts; it no longer loads every TCP endpoint. The Created
+  orderings now sort by creation time, as on `GET /tcp-endpoints`, instead of by identifier.
+- **Settings.** `GET /settings` and the `PUT /settings` response already left out `Endpoints`, `Origins`,
+  `BlockedHeaders`, and `TcpEndpoints`, and posting the view back keeps them; this is now covered by tests.
+  `ErrorResponses` is limited to 200 templates (one per status code), validated by `PUT /settings`.
+- **OpenAPI.** `POST /config/validate` is described (`ConfigValidationResult`), and the capped lists carry
+  `maxItems` and their count fields. Postman notes the validation caps.
+- **DNS instances.** `Instances` in `OriginDrainStatus` and `OriginServerHealthStatus` holds at most 100 entries,
+  ordered by identifier, with the new `InstanceCount`; the origin's in-flight and TCP connection totals still
+  cover every instance. The dashboard health details show `Instances (N)` from `InstanceCount` and note how
+  many are not listed.
+- **Origin delete conflicts.** The `409` messages of `DELETE /origins/{id}` (`OriginHasHealthFollowers`,
+  `OriginInUseByTcpEndpoint`) and the `HealthFrom` validation message name at most 10 origins or TCP endpoints,
+  then `and N more`.
+- **Tests.** `V7Unit_EnumerationCaps` and `V7Int_EnumerationCaps`.
 
-- `GET /analytics/storage` (any credential, read-only included): the database size (SQLite page count, PostgreSQL
-  `pg_database_size`), free pages and the free disk of the SQLite volume, and per table group (analytics rollups,
-  setup rollups, counters, dimension counts, samples, slow requests, request history, TCP session history,
-  management history, everything else) the rows, bytes, bytes per row, growth per day, and the steady-state size at
-  the configured retention and the series active now. Tips name a setting, a suggested value, and the estimated
-  saving of each: `CaptureClients` off, a shorter retention per tier, request history sampling, shorter history
-  retention, and a lower `MaxSeries`. Warnings flag a projection larger than the free disk (or above 80% of it) and
-  a history that grows without a limit. ANALYTICS.md documents every field and how the figures are measured.
-- Works on the bundled SQLite without `dbstat`: the file size is measured and split over the tables by their rows
-  and a row size sampled from up to 200 recent rows (`Estimated: true`). Row counts are exact, counted in short
-  statements over time ranges of about 50,000 rows, in the background at most every five minutes (only the shared
-  gauge sampler measures on its own when several instances share a database); a request is answered from the last
-  measurement with the live settings, so a retention change shows at once. 1.2 million request history rows on
-  SQLite measure in about 150 ms.
-- The server logs the projected analytics and history size once after start. A new `Shared` gauge,
-  `DatabaseBytes`, samples the measured database size, so the dashboard can chart its growth.
-- **Dashboard.** A Storage panel on the Analytics Instances view, a Database tile and attention item on the
-  Overview, and the current size and projected change next to the retention, `CaptureClients`, and `MaxSeries`
-  fields on the Settings page, in all 14 languages.
-- **Tests.** `V7Unit_Storage` (projection, warnings, tips, live settings, the log line, the gauge) and
-  `V7Int_Storage` (exact counts in small chunks, sizes and rates against the tables, unknown tables refused, the
-  cache, and the route with a read-only credential), on SQLite and PostgreSQL.
+#### Dashboard
 
-#### History and analytics query performance
+- **Shared data table.** Every list view (origins, endpoints, routes, origin mappings, rewrites, blocked headers,
+  users, credentials, listeners, TCP endpoints, request history) uses one server-paged table with the pager above it, a
+  **Columns** selector (pinned columns always show; the choice is remembered per table in the browser), and a row
+  menu. A row click opens Edit, or the read-only view where editing does not apply.
+- **Duplicate.** Origins, endpoints, TCP endpoints, rewrites, and routes have a **Duplicate** row action that opens the create
+  form filled in from the row. Routes gain **View JSON**; origin mappings get a row menu with **View JSON** and
+  **Detach**.
+- **Health from picker.** The origin form's **Health from** field picks an existing origin, leaving out the
+  origin itself and origins that take their health from another one.
+- **Instance readiness.** Settings shows the instance's readiness state with **Drain instance** and
+  **Undrain instance**, confirmed in the app's dialog, and a **Shutdown** section for `Shutdown.ReadinessGraceMs`
+  and `Shutdown.DrainTimeoutMs` with the matching `stop_grace_period` guidance.
+- **Visual QA.** `npm run qa:visual` captures every page at 1280, 768, and 390 px in light and dark themes
+  against mocked API responses, with automatic overflow checks (screenshots in `dashboard/qa/`, gitignored).
+- **Type-aware origin form.** With Type `Tcp`, the origin form, view, and list leave out what a TCP origin does
+  not use (SSL/TLS, health check URL, method, and rules, rate limit, slow start, logging, capture, and the HTTP
+  connection, protocol, and TLS settings). They show what it does use: hostname, port, **Max connections**
+  (`MaxParallelRequests`, the cap on relayed connections), health check interval and thresholds with a
+  **Connect timeout** (`HealthCheckRules.TimeoutMs`), passive ejection, Health from, labels, DNS refresh, and
+  address expansion. Hidden HTTP values are kept, since the server ignores them on a `Tcp` origin. Switching to
+  `Tcp` turns `Ssl` off and an `Http3` protocol back to `Http11`, which the server would otherwise validate and
+  can reject, and says so. A type change the server refuses for an origin in use shows the server's message.
+- **Sign-in server URL.** The default server URL is port 9000 on the host the dashboard was opened from (for
+  example `http://myhost:9000` for a dashboard at `http://myhost:3000`). A server URL on port 8000 saved by a
+  pre-v7 dashboard is moved to the same host on port 9000 once, with a dismissible notice on the sign-in form
+  (local storage key `switchboard_storage_version` records that the move ran). A network or CORS failure at
+  sign-in adds that the dashboard connects to the management listener, not a gateway listener.
+- **Tooltips on icon-only buttons.** Icon-only controls show a styled tooltip in place of the browser's native
+  one, which appeared only after about a second of still hover and never on keyboard focus. The tooltip shows
+  300 ms after the pointer enters and at once when Tab moves focus to the control. It hides on leave, blur,
+  Escape, scroll, and when the control opens a menu. It sits above the control and flips or shifts to stay
+  inside the window (left to right and right to left). It uses the light or dark theme and is not clipped by
+  cards. Only one shows at a time. Screen readers hear the tip as the control's description, next to its
+  existing name, and the native `title` is removed so only one tooltip shows. This covers the Analytics chart
+  table and share buttons, the page share button, refresh buttons, copy buttons, row action menus, the top bar
+  (sidebar toggle, server URL copy, GitHub, Discord, theme, log out), modal and toast close buttons, the pager,
+  search and lookup clear buttons, password show/hide, filter chip remove buttons, policy row move and remove
+  buttons, and sidebar items when the sidebar is collapsed. No new dependencies.
 
-- **Time series in the database.** `/history/timeseries`, `/tcp-sessions/timeseries`, and
-  `/management-history/timeseries` read one aggregate per bucket from the database instead of paging every row of
-  the window into memory, which re-ran a count and a sort per page. On a copy of a 1.1 GB review database (1.0
-  million request history rows, 381,000 TCP sessions in a day), a day of request history took 192 s on SQLite and
-  155 s on PostgreSQL, now 46 ms and 33 ms; a day of TCP sessions took 11 to 13 s and 18 s, now 207 ms and 148 ms.
-  The answers are unchanged (compared field by field against the previous build on both databases).
-  `/management-history/breakdown` groups in the database too, and `/history/stats` counts failures with one
-  `COUNT` (454 ms to 14 ms on SQLite).
-- **Indexes.** The history tables get composite indexes that end in the sort's tie-break column, so a filtered,
-  newest-first page reads 25 rows from an index instead of sorting every match: `request_history` by time (covering
-  the time series), success, endpoint, origin, listener, and path; `tcp_session_history` by close time, listener,
-  TCP endpoint, origin, outcome, close reason, and client; `management_history` by time, principal, and route; and
-  `analytics_slow_requests` by created time and total time. The single-column indexes they replace are dropped.
-  Both are guarded, idempotent startup steps on SQLite and PostgreSQL; building them on the copy above took about
-  5 s on SQLite and 4 s on PostgreSQL, once. A failed-requests page went from 610 ms to 12 ms on SQLite.
-- **Dashboard.** Identical GETs in flight are sent once and shared (each caller gets its own copy), so KPI tiles
-  and charts that ask for the same series no longer queue behind each other on the browser's few connections to
-  the server. Request History and the Overview, which waited about 10.5 s for their charts on that copy, load in
-  under 0.3 s; every Analytics view loads in under 0.5 s.
-- **Tests.** `V7Unit_History`: `TimeSeriesQueryMatchesRows`, `ManagementQueriesMatchRows`, and
-  `TcpTimeSeriesQueryMatchesRows` (database results equal the per-row results at bucket edges and in a window
-  that is not aligned), and `QueryIndexesIdempotent` (both providers).
+#### Benchmarks
 
-#### History cleanup
+- **Benchmark suite.** `src/Test.Benchmark` (`Switchboard.Benchmark`) runs `Switchboard.Server` from the working
+  tree against in-process stub origins through four HTTP listeners, and runs the same requests straight to the
+  stubs as a reference arm. Commands: `routing` (correct-route rate across listeners, negative routes, payload
+  checksums for buffered and streamed bodies over 1 MiB), `load` (closed and open loop, p50/p95/p99, requests per
+  second, server memory), `connect` (connection setup, connections per second, memory per held connection),
+  `failover` (an origin stopped and restarted mid-run), `compare`, and `gate`. The plan is in `BENCHMARKING.md`,
+  the operator guide in `benchmarks/README.md`, baseline numbers in `benchmarks/RESULTS.md`, and the changes they
+  point to in `IMPROVEMENTS.md`. `src/LoadGenerator` stays as a demo tool.
+- **TCP scenarios.** TCP listeners `resp`, `mcp-tcp`, `resp-pp2` (PROXY v2), and `tcp-none` (no endpoint) with
+  TCP stub origins that greet each connection with their origin and the PROXY v2 header they read. `routing`,
+  `load`, `connect`, and `failover` take `--protocol tcp` (route and PROXY v2 header checks, byte integrity from
+  1 B to 64 MiB with half-close, echo round trips, connection rate and memory per relayed connection, connect-time
+  and persistent-connection failover), with a `switchboard-pp2` arm for the PROXY v2 cost; the new `drain`
+  command checks that a drained origin's connections close at `DrainTimeoutMs` while new ones go elsewhere.
+- **CI gate.** `benchmarks/ci-gate.sh` and `ci-gate.bat` run the deterministic subset (routing and payload
+  integrity, HTTP and TCP) against `benchmarks/baselines/` and fail on any failed probe. The `bench-gate` job in
+  `.github/workflows/tests.yaml` runs it on every push and pull request. Latency is compared only against a
+  baseline from the same machine (`--latency-tolerance`), never in CI.
+- **Found by the benchmark suite, since changed.** Gateway listeners answered every request with
+  `Connection: close`, and a passive ejection kept a restarted origin out of rotation for the rest of
+  `EjectionDurationMs` even after its health checks passed. Keep-alive is now on by default and an ejected origin
+  returns early once its health checks pass (see
+  [Passive ejection](#passive-ejection-early-return-and-backoff)). Measurements are in `IMPROVEMENTS.md`.
 
-- **`MaxRecords` in set-based deletes.** The request history cleanup found the excess by counting rows, then
-  deleted the oldest one row at a time (a page read and two statements per row). It now reads the oldest record
-  to keep with one indexed query (the `MaxRecords`-th newest in list order: time, then request ID, walking
-  `idx_history_time` with no sort) and deletes everything before it in statements of at most 5,000 rows, each its
-  own short transaction, with a 25 ms pause between them so the history and TCP session writers, which share the
-  SQLite connection, keep writing. The result is exact: the newest `MaxRecords` rows stay, ties on the timestamp
-  included, and the `deleted N excess records` log line reports the rows actually deleted. On a copy of the
-  review database trimmed to 720,000 rows (620,000 over a `MaxRecords` of 100,000, about one hourly interval at
-  300 requests a second), the trim took 22 s in 126 statements instead of 116 s in about 1.24 million; the
-  longest single delete held the write lock for about 0.5 s, and a concurrent writer storing 100 records every
-  333 ms waited at most 0.3 s (median 18 ms). On PostgreSQL each chunk deletes by `= ANY(ARRAY(...))`, so it is
-  an index range scan plus primary key lookups instead of a hash join over the whole table.
-- **Retention deletes in chunks.** `RetentionDays` for request history, TCP session history, and management
-  history, and the `cleanup` routes of `/history`, `/tcp-sessions`, and `/management-history`, delete in the same
-  bounded statements instead of one unbounded `DELETE`.
-- **First cleanup soon after startup.** The request history, TCP session history, and management history
+#### CI, tests, and documentation
+
+- The test workflow runs on every push to every branch and on every pull request. It runs `Test.Automated`
+  once instead of also running the xUnit and NUnit hosts (the build still compiles them), and uploads backend
+  and dashboard results even when a step fails.
+- The shared test suites run against PostgreSQL as well as SQLite: `Test.Automated --provider postgresql`, with
+  the server in `SWITCHBOARD_TEST_POSTGRES`, gives every test its own database and drops it afterwards (see
+  `src/CLAUDE.md`, Run Tests). The `Provider matrix (postgresql)` CI job runs the full suite against a
+  PostgreSQL 17 service container. The few SQLite-only cases (the `foreign_keys` pragma and the SQLite
+  orphan-row repair) report themselves as skipped there.
+- The README records that native AOT is not supported, and why, under `AOT support`.
+- Dashboard i18n checks run in CI: `npm run i18n:check` (every locale has the English key set and placeholders,
+  and every key is used), an ESLint rule against hard-coded UI text, and render tests in the `en-XA` and `ar-XB`
+  pseudo-locales, which are available in the dev server with `?lang=en-XA` or `?lang=ar-XB`. 41 unused keys were
+  removed from every catalog, the endpoint and origin name placeholders are translated, and the API Explorer
+  formats duration and size for the active locale.
+- `docs/HIGH_AVAILABILITY.md`: running several Switchboard instances on one database, what must match across
+  them, draining before a restart, active and standby with keepalived, and Kubernetes.
+
+### Fixes
+
+- PostgreSQL, found by the provider matrix runs: request history records read back with a random `GUID` on every read
+  (it now mirrors `RequestId`, as on SQLite, so the GET and POST enumerate routes return the same page), and
+  history timestamps read back without a UTC kind. The driver also pins its session time zone to UTC (unless
+  the connection string sets `Timezone`): every timestamp column holds UTC, and on a server whose `TimeZone`
+  was not UTC, timestamps were stored and filtered as local wall-clock times.
+- Timestamps read back the same on both drivers: every stored timestamp is returned as UTC (`DateTimeKind.Utc`),
+  so the management API writes them with a `Z` suffix on both providers. Before, SQLite returned most of them in
+  the server's local time (with an offset such as `-08:00`) and PostgreSQL with no zone at all. Both drivers also
+  convert a local time to UTC before storing it, and take a time with no zone to be UTC already.
+- `GET /settings` returned `Ssl.PfxCertificatePassword` of `Management`, `Webserver`, and every HTTP listener in
+  plain text. It is now masked.
+- TCP round robin (found by the benchmark suite): TCP endpoints chose origins on a copy of the endpoint whose
+  round-robin position started over for every connection, so `RoundRobin` (and ties under `LeastConnections`)
+  sent every new connection to the first available origin. `TcpProxyService` now chooses on the live endpoint, so
+  connections take turns.
+- History cleanup: the request history, TCP session history, and management history
   cleanups first run 60 to 90 seconds after startup (jittered so instances started together do not clean up at
   once), then every `RequestHistory.CleanupIntervalSeconds` (management history: hourly). Before, the first run
   came a whole interval later, so a restarted instance with a large backlog kept it for up to 24 hours.
-- **Library.** `IDatabaseDriver.DeleteRequestHistoryBeyondAsync(keep, chunkSize)` and
-  `IRequestHistoryMethods.DeleteOldestBeyondAsync(keep)`; `DeleteRequestHistoryOlderThanAsync`,
-  `DeleteTcpSessionsOlderThanAsync`, and `DeleteManagementHistoryOlderThanAsync` take a `chunkSize` (default
-  `Constants.HistoryDeleteChunkSize`, 5,000). `HistoryCleanupSchedule` holds the first-run delay.
-- **Tests.** `V7Unit_History`: `CleanupFirstDelay`, `MaxRecordsTrimsToCap` (ties on the timestamp across the
-  boundary), `MaxRecordsAtOrBelowCap`, `MaxRecordsChunked`, `RetentionChunked` (all three history tables),
-  `RetentionThenMaxRecords`, and `CleanupRunsAtStartup`; `V7Int_History`: `MaxRecordsCleanup` (both providers).
+- `GET /analytics/live` fills `OtherInstances[].State` and `OpenConnections` from the other instances' samples of
+  the last 3 minutes (they were always null).
+- Dashboard and analytics: count sentences use plural forms in every locale (`1 origin`, Russian `2 дня`, `5 дней`; the i18n
+  check now requires each locale's own plural categories). Count charts put ticks on whole numbers only. An
+  origin's state gauges have no reading until its first health check completes (a gap, where it used to read
+  unhealthy). A rejected CORS preflight and a simple request from a disallowed `Origin` are recorded with source
+  `Cors` (the preflight was not recorded before, the simple request was recorded as `Origin`).
+- ACME with more than 100 names: an order used to carry every wanted name, which Let's Encrypt rejects above
+  100, so issuance failed and retried forever. An order now takes at most 100: `Acme.HostNames` first, then
+  endpoint host names, each in name order. The rest are left off the certificate, logged once per change with
+  their count, and reported in `GET /acme` as `ExcludedHostNames` (at most 100) with `ExcludedHostNameCount`.
+  `PUT /settings` rejects more than 100 `Acme.HostNames` with `400`; at startup the same check is logged as a
+  settings warning and the first 100 in name order are used. The dashboard's automatic TLS panel lists the
+  names left out (with the full count), and the Settings form refuses to save more than 100 host names.
+- Dashboard: the top bar no longer scrolls the page sideways at 390 px.
 
 ## Current Version
 
@@ -1717,8 +1763,8 @@ for anyone using the Grafana dashboards or the latency and uptime metrics, which
   stack (Grafana on `:3001` with a pre-provisioned dashboard). See the [Observability](README.md#observability) section
 - Intelligent routing and load balancing. Four new per-endpoint load-balancing modes join round-robin and
   random: **least-connections**, **power-of-two-choices**, **weighted**, and **latency-based** (EWMA). The
-  gateway now applies a layered selection pipeline per request — explicit canary header match → availability
-  (health, passive ejection, drain) → priority tier → sticky-session affinity → mode — documented in the new
+  gateway now applies a layered selection pipeline per request (explicit canary header match → availability
+  (health, passive ejection, drain) → priority tier → sticky-session affinity → mode), documented in the new
   [LOAD_BALANCING.md](LOAD_BALANCING.md)
 - **Passive health checks / outlier ejection**: an origin returning transport errors or 5xx on real traffic is
   ejected from routing after `MaxFailures` consecutive failures for `EjectionDurationMs`, independent of the
@@ -1726,8 +1772,8 @@ for anyone using the Grafana dashboards or the latency and uptime metrics, which
 - **Automatic retries / failover**: a failed idempotent request (transport error or, optionally, a 5xx) is
   retried against another origin up to the endpoint's `MaxRetries`, never after any bytes have been sent
 - **Weight and priority per endpoint-origin mapping**: weights split traffic proportionally (0 drains an
-  origin); priority tiers create backups used only when the primary tier is down — enabling true per-endpoint
-  weighted canary
+  origin); priority tiers create backups used only when the primary tier is down, which enables
+  per-endpoint weighted canary
 - **Canary header routing**: a per-mapping `CanaryHeader`/`CanaryValue` pins matching requests to a specific
   origin for explicit blue-green/canary targeting
 - **Sticky sessions**: consistent-hash affinity by a named header (or client IP) pins a client to one origin
@@ -1741,8 +1787,8 @@ for anyone using the Grafana dashboards or the latency and uptime metrics, which
 - Added positive and negative tests for every capability: deterministic `OriginSelector` unit tests plus
   real-daemon integration tests that boot Switchboard in front of live origins on random ports
 - Exposed origin server health checks through the management API and dashboard. Two new read-only,
-  bearer-authenticated endpoints — `GET /origins/health` (all origins) and `GET /origins/{guid}/health`
-  (single origin) — return live health with uptime percentage, a rolling 24-hour window of individual
+  bearer-authenticated endpoints, `GET /origins/health` (all origins) and `GET /origins/{guid}/health`
+  (single origin), return live health with uptime percentage, a rolling 24-hour window of individual
   check results, first/last-check and last-healthy/unhealthy timestamps, consecutive success/failure
   counts, and the most recent error (`OriginServerHealthStatus` / `HealthCheckRecord` models)
 - The dashboard Origins view now renders a health status badge with a bar histogram of recent checks in
@@ -1768,14 +1814,14 @@ for anyone using the Grafana dashboards or the latency and uptime metrics, which
   probe time was added on top of the interval, so healthy origins showed more bars than unhealthy ones over
   the same period)
 - The default health-check interval is now 10 seconds (was 5), and the per-check timeout is 1 second (was 5)
-- The dashboard Health column now renders a fixed 10-slot histogram — every origin shows the same number of
-  bars, filling from newest (right) to oldest (left) with muted cells for not-yet-collected samples — so
+- The dashboard Health column now renders a fixed 10-slot histogram: every origin shows the same number of
+  bars, filling from newest (right) to oldest (left) with muted cells for not-yet-collected samples, so
   origins added at different times are visually consistent
 - Hardened the shared health monitor so exactly one active check runs per target: each monitor loop
   verifies it is still the one registered for its key before probing, guaranteeing each origin records a
   single sample per interval even if a monitor were ever superseded or leaked. Strengthened the
   shared-target test to assert the sample rate (once per interval, not once per subscriber)
-- Added contextual hover tooltips to every form control across the dashboard — every label, dropdown,
+- Added contextual hover tooltips to every form control across the dashboard: every label, dropdown,
   checkbox, and text/number input (and read-only detail values) in every view and modal now explains what
   the field does, its effect, and valid values, rather than just repeating the label
 
@@ -1784,7 +1830,7 @@ for anyone using the Grafana dashboards or the latency and uptime metrics, which
 - Reworked the management dashboard end to end: grouped navigation, an operator overview with KPI cards and a request-activity chart, a request-history inspector, form-based settings editing with restart-required annotations, a first-run setup wizard, an OpenAPI-driven API Explorer, kebab action menus with consistent View / Edit / View JSON / Delete, an icon topbar with a GitHub link, and full internationalization
 - Database-managed configuration (origins, endpoints, routes, origin mappings, URL rewrites, and blocked headers created via the dashboard or management API) now projects into the running gateway automatically, so it takes effect without a restart; file/programmatic configuration remains an untouched baseline
 - Fixed origin and endpoint retrieval, update, and delete by GUID, which previously returned HTTP `500` (`no such column: guid`); GUIDs are now derived deterministically from the identifier and resolved without a persisted column
-- Expanded the dashboard to nine languages — English, Spanish, German, French, Portuguese, Mandarin, Cantonese, Japanese, and Farsi (Farsi with right-to-left layout); moved the login language selector into the login card
+- Expanded the dashboard to nine languages: English, Spanish, German, French, Portuguese, Mandarin, Cantonese, Japanese, and Farsi (Farsi with right-to-left layout); moved the login language selector into the login card
 - The API Endpoints table now shows each endpoint's HTTP method and URL pattern (its routes) directly in the list
 - Added management API endpoints backing the dashboard: `GET /history/timeseries` (bucketed request activity), `GET`/`PUT /settings` (global configuration with masked secrets and restart-required/runtime-editable metadata), `POST /system/restart` (graceful restart for supervised deployments), and `POST /config/validate` (configuration validation)
 - The default administrator credential is now writable, so the out-of-box admin can actually create, update, and delete resources through the dashboard and management API

@@ -109,7 +109,7 @@ docker compose -f compose.pepperx-disk-resp.yaml up -d
 
 ## Architecture
 
-Switchboard is a lightweight application proxy that combines reverse proxy and API gateway functionality. The solution is structured as follows:
+Switchboard is a lightweight application proxy that combines reverse proxy and API gateway functionality with a Layer 4 TCP proxy. The solution is structured as follows:
 
 ### Core Components
 
@@ -143,7 +143,7 @@ Switchboard is a lightweight application proxy that combines reverse proxy and A
   response). The management listener does the same at shutdown (`_ManagementConnections`, closed after the drain wait)
 - **ListenerValidator** (`Settings/ListenerValidator.cs`): listener and management-port rules (one code per rule,
   `ListenerValidationIssue`); `ListenerConfigurationException` stops startup
-- **SwitchboardSettings**: Configuration object containing endpoints, origin servers, and webserver settings
+- **SwitchboardSettings**: Configuration object containing endpoints, TCP endpoints, origin servers, listeners, and the management listener settings
 - **SwitchboardCallbacks**: Hooks for custom authentication, authorization, and request processing
 - **ApiEndpoint**: Defines API routes with authentication requirements and URL rewriting rules
 - **OriginServer**: Backend server configuration with health checking and rate limiting
@@ -152,6 +152,31 @@ Switchboard is a lightweight application proxy that combines reverse proxy and A
 - **OriginSelector**: The origin selection pipeline (pinning, canary, availability, priority, cookie, sticky rendezvous hash, mode)
 - **HealthCheckService**: Monitors origin server availability (with `HealthProbeEvaluator` for `HealthCheckRules`)
 - **ManagementService**: The management REST API, including policy validation (`400`) and settings hot-apply
+
+### Listeners and the management listener (v7)
+
+Gateway traffic and the management API are served by separate sockets. `README.md` (Listeners) and
+`docs/V6_TO_V7_MIGRATION.md` describe the user-facing rules; the code is the spec.
+
+- `Listeners.Http`: one `GatewayListener` (one Watson server) per entry. Endpoints name the listeners they serve in
+  `ApiEndpoint.Listeners`; an empty list serves every HTTP listener. An endpoint whose listeners are all absent on
+  this instance is inactive here, not invalid (`EndpointListenerNotFound` is a `/config/validate` warning), so
+  instances with different listener sets can share one database.
+- `Listeners.Tcp`: one `Tcp/TcpListenerHost` per entry, each served by exactly one `TcpEndpoint`.
+- The management listener (`Management.Hostname`, `Port` 9000, `Ssl`; `SwitchboardDaemon.ManagementWebserver`)
+  carries the management API under `Management.BasePath`, the management OpenAPI document, the gateway OpenAPI
+  document, and Swagger UI. None of these paths are reserved on gateway listeners. A legacy `Webserver` section is
+  read as the management bind settings with a deprecation warning (`ApplyLegacyWebserver`).
+- `/_sb/health` and `/_sb/ready` answer on every HTTP listener and on the management listener. ACME HTTP-01
+  challenges are answered on every plain-HTTP listener before routing.
+- `ListenerValidator` rules, each with its own code: `ListenerIdRequired`, `ListenerIdInvalid`,
+  `ListenerIdDuplicate`, `ListenerPortInvalid`, `ListenerAddressConflict`, `ManagementPortInvalid`,
+  `ManagementPortConflict` (the management port cannot be a gateway port), `HttpListenersRequired` (endpoints exist
+  but `Listeners.Http` is empty: startup stops with a message pointing at `V6_TO_V7_MIGRATION.md`), and the
+  warnings `ListenerWithoutEndpoints`, `EndpointListenerNotFound`, and `EndpointListenersNotFound`.
+- Listeners are read at startup; a change needs a restart. `PUT /settings` accepts listener changes (saved for the
+  next start; `Ssl.PfxCertificatePassword` is masked in `GET /settings` and kept by listener `Id`). The listener
+  API (`ManagementService.Listeners.cs`, `/listeners`) describes what is bound now.
 
 ### Policies (`Switchboard.Core/Policies`, namespace `Switchboard.Core.Policies`)
 
@@ -343,6 +368,13 @@ Settings are configured via JSON files (typically `sb.json`) or programmatically
 - **ResponseCache**: response cache store (`Memory` with `MemoryMaxBytes`, `PepperX` with `Url`, `Container`,
   `TimeoutMs`, or `Redis` with `Endpoint`, `Password`, `Database`, `KeyPrefix`, `TimeoutMs`); restart required
 - **Acme**: automatic TLS (`Enable`, `DirectoryUrl`, `AcceptTermsOfService`, `HostNames`, ...); restart required
+- **RequestHistory**: capture switches and body limits, `RetentionDays`, `MaxRecords`, `CleanupIntervalSeconds`,
+  `QueueCapacity`, `BatchSize`, `BatchMaxWaitMs`
+- **ManagementHistory** (`Settings/ManagementHistorySettings.cs`): management API call history; applies immediately
+- **Analytics** (`Settings/AnalyticsSettings.cs`): `Enable` (true), `InstanceId`, `FlushIntervalSeconds`,
+  `SampleIntervalSeconds`, the four tier retentions, `MaxSeries`, `RecorderStripes`, `ExcludePaths`, slow request
+  settings, `CaptureClients`, `LargeBodyThresholdBytes`. `InstanceId` and `RecorderStripes` need a restart; the
+  rest apply immediately
 
 ### Load Balancing
 
@@ -489,6 +521,77 @@ Layer 4 relay from `Listeners.Tcp` to origins of `Type` `Tcp`, one `TcpEndpoint`
   ClientHello parser on real captures, `Harness/HelloCaptureStream`, mappings, storage) and
   `V7TcpSessionSuites.Integration.cs` (`V7Int_TcpSessions`: every close reason over real sockets, the routes).
 
+### Analytics (`Switchboard.Core/Analytics`, v7)
+
+Built-in analytics for every listener, protocol, endpoint, TCP endpoint, and origin, stored in the configuration
+database. `ANALYTICS.md` at the repo root is the contract (what is recorded, tiers, the REST API, storage sizing);
+`archive/V7_ANALYTICS_PLAN.md` is the finished plan with the F and AN item IDs used in comments.
+
+- Recording: `AnalyticsRecorder` (`SwitchboardDaemon.AnalyticsRecorder`, set on `GatewayService.Analytics` and the
+  TCP proxy) is created even when `Analytics.Enable` is off, so it can be switched on live; off, a record is one
+  volatile read. The gateway notes times and outcomes in `RequestFacts.AnalyticsMarks` (`AnalyticsRequestMarks`, an
+  inline struct) and calls `GatewayService.RecordAnalytics` once per request when it ends; `TcpProxyService`
+  records once per connection. A record lands in a per-series handle keyed by `AnalyticsSeriesKey` (listener,
+  protocol, client HTTP version, endpoint, TCP endpoint, origin, origin protocol, status class and code, response
+  source, close reason) and is added with `Interlocked` to an `AnalyticsStripe` (log-linear `AnalyticsHistogram`
+  buckets plus totals). Past `Analytics.MaxSeries` a new series folds into `(other)`. Connection setup phases
+  (`AnalyticsSetupKey`: DNS, connect, TLS, pool wait; `OriginConnectObserver`, `OriginQueueTimeListener`), named
+  counters (`AnalyticsCounterNames`), dimension counts kept in bounded `AnalyticsSketch`es (hosts, and clients with
+  `Analytics.CaptureClients`), open counts (`AnalyticsOpenTracker`: connections, tunnels, SSE streams, requests in
+  flight), and slow requests (`AnalyticsSlowRequestRing`, capped per minute) are kept beside the series. Nothing on
+  the request path touches the database. `Analytics.ExcludePaths` (`AnalyticsPathFilter`) skips paths.
+- Storage: `AnalyticsFlushService` drains the recorder every `Analytics.FlushIntervalSeconds` (5 to 60, default 15)
+  and at each minute boundary into four tiers (`AnalyticsTiers`: 1, 15, 60, and 360-minute buckets, each with its
+  own retention setting) and writes this instance's open buckets whole, in one transaction, to
+  `analytics_rollups`, `analytics_setup_rollups`, `analytics_counters`, and `analytics_dimension_counts`, with its
+  last flush in `analytics_instances`. The first write to a bucket after a start reads its own stored rows back, so
+  a restart neither drops nor double counts; a failed write retries with the next flush. A janitor deletes buckets
+  past their tier's retention every ten minutes. `AnalyticsGaugeSampler` samples gauges (`AnalyticsGaugeCollector`,
+  `AnalyticsGaugeNames`) every `Analytics.SampleIntervalSeconds` into `analytics_samples`; `Shared` gauges (such as
+  `DatabaseBytes`) are sampled only by the live instance with the lowest identifier. Slow requests go to
+  `analytics_slow_requests`. Table access for both drivers is in `Database/AnalyticsTableAccess.cs`.
+- Instances: each instance writes under `Analytics.InstanceId` (when unset, the machine name and the management
+  port; `ResolveInstanceId`). An instance is alive when it flushed within two of its flush intervals.
+- Reading: `AnalyticsReader` merges every instance's stored buckets with this instance's unwritten records
+  (histograms add bucket by bucket, so a p99 covers every instance); `AnalyticsQueryService` answers the API.
+  Routes in `ManagementService.Analytics.cs`: `GET /analytics/series`, `breakdown`, `histogram`, `gauges`,
+  `catalog`, `live` (this instance's memory only, `AnalyticsLiveRate`), `storage`, and `DELETE /analytics` (reset);
+  `ManagementService.SlowRequests.cs`: `GET /analytics/slow-requests` and `POST /analytics/slow-requests/enumerate`.
+- Storage sizing: `AnalyticsStorageService` measures table groups in short statements (row counts over ranges of
+  about 50,000 rows, sampled row sizes; `Database/StorageTableAccess.cs`), in the background at most every five
+  minutes, and `AnalyticsStorageProjection` builds `GET /analytics/storage` (steady state at the configured
+  retention, warnings, tips) from the last measurement and the live settings. On SQLite without `dbstat` the split
+  over tables is estimated (`Estimated: true`).
+- Self-telemetry: `Telemetry/AnalyticsTelemetry` (recorder series, stored and recorder bytes, flush outcomes).
+- Tests: `V7Unit_Analytics`, `V7Unit_AnalyticsApi`, `V7Unit_AnalyticsCounters`, `V7Unit_AnalyticsGauges`,
+  `V7Unit_Storage`, and the matching `V7Int_*` suites (`V7Int_AnalyticsStorage`, `V7Int_AnalyticsRecordPoints`,
+  `V7Int_Storage`, ...).
+
+### History tables and cleanup
+
+Three history tables, each written by a bounded queue and one batched background writer, so the request path never
+waits on the database:
+
+- `request_history` (`RequestHistoryCaptureService`; `RequestHistory` settings, and the endpoint and listener
+  `HistoryPolicy` for sampling, see Policies above).
+- `tcp_session_history` (`TcpSessionCaptureService`, see TCP proxy above; `TcpSessionHistory` settings).
+- `management_history` (`ManagementHistoryCaptureService`; `ManagementHistory` settings: `Enable`,
+  `RetentionDays`, `ExcludePaths`, `CaptureWriteRequestBodies`, `MaxRequestBodySize`). The management listener
+  submits each finished call; request bodies are masked (`ManagementBodyMasker`). Routes in
+  `ManagementService.ManagementHistory.cs` (`/management-history`, `enumerate`, `stats`, `timeseries`, `breakdown`,
+  `cleanup`, `{id}`).
+
+Cleanup: every history cleanup first runs 60 to 90 seconds after startup (`HistoryCleanupSchedule.FirstDelay`,
+jittered and capped by the interval), then every `RequestHistory.CleanupIntervalSeconds` (management history:
+hourly). Retention deletes and the `cleanup` routes delete in statements of at most
+`Constants.HistoryDeleteChunkSize` (5,000) rows, each its own short transaction with a 25 ms pause, so the writers
+sharing the SQLite connection keep writing (`DeleteRequestHistoryOlderThanAsync`,
+`DeleteTcpSessionsOlderThanAsync`, and `DeleteManagementHistoryOlderThanAsync` take a `chunkSize`).
+`RequestHistory.MaxRecords` is enforced by `IRequestHistoryMethods.DeleteOldestBeyondAsync(keep)`
+(`IDatabaseDriver.DeleteRequestHistoryBeyondAsync(keep, chunkSize)`): one indexed read finds the oldest record to
+keep (time, then request ID, on `idx_history_time`) and everything before it is deleted in chunks. On PostgreSQL
+each chunk deletes by `= ANY(ARRAY(...))`. Tests: `V7Unit_History`, `V7Int_History`.
+
 ### Client Disconnects
 
 `GatewayService.ProxyRequest` links every origin wait (the `MaxParallelRequests` slot, response headers, each body
@@ -558,6 +661,14 @@ gateway-only (the management API rejects them); credential/user changes through 
     `Set-Cookie`, then response `HeaderRules`, then `Compression` (`ResponseCompressor.Decide`; chunked bodies
     through `StreamingCompressor`, never SSE). Streamed responses (chunked, SSE, or unknown length) are relayed as raw bytes, chunk by chunk as each read completes, nothing held back and nothing re-framed. Responses with a `Content-Length` over the buffered limit are relayed as they arrive with that `Content-Length`. Every error Switchboard
     generates goes through `ErrorResponseRenderer` with `SwitchboardSettings.ErrorResponses`
+16. **Recording**: `DefaultRoute`'s finally block records the request metrics (`SwitchboardTelemetry.RecordRequest`,
+    with the listener label), the analytics record (`RecordAnalytics`; `OptionsRoute` also records a rejected CORS
+    preflight), and queues the history record (`RequestHistoryCaptureService.Submit`)
+
+A TCP connection takes a shorter path: `TcpListenerHost` accepts it (closing the excess over `MaxConnections`),
+`TcpProxyService` finds the listener's TCP endpoint, applies its `IpFilter`, selects and dials an origin (with
+failover and the optional PROXY v2 header), relays both directions until a close, then records telemetry,
+analytics, the TCP session row, and the connection log lines.
 
 ### Special Request Types
 
@@ -742,7 +853,12 @@ Configuration files follow this structure:
   "Cors": { "Enabled": false },
   "ErrorResponses": [],
   "AffinityCookieSecret": null,
-  "ResponseCache": { "Store": "Memory", "MemoryMaxBytes": 67108864 }
+  "ResponseCache": { "Store": "Memory", "MemoryMaxBytes": 67108864 },
+  "SharedState": { "Store": "Memory" },
+  "TcpEndpoints": [],                // { "Identifier", "Listener", "OriginServers", "LoadBalancing", ... }
+  "Analytics": { "Enable": true },
+  "TcpSessionHistory": { "Enable": true, "RetentionDays": 7 },
+  "ManagementHistory": { "Enable": true }
 }
 ```
 

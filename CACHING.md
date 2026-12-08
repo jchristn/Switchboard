@@ -1,4 +1,4 @@
-# Response Caching (v6.0.0)
+# Response Caching
 
 Switchboard can answer repeated requests from a cache instead of sending them to your origins. It is a
 shared HTTP cache under [RFC 9111](https://www.rfc-editor.org/rfc/rfc9111): what is stored, and for how
@@ -17,6 +17,9 @@ The cache keeps its entries in one of three **stores**, chosen once for the whol
 
 Every row in this table is covered by automated tests against PepperX v0.2.0 (both modes) and Redis
 8.12.1 ([Testing](#testing)).
+
+Response caching shipped in v6.0.0. v7.0.0 adds a second store, `SharedState`, for rate limit counters and
+learned affinity; it is configured separately and described in [Shared state store](#shared-state-store).
 
 ---
 
@@ -465,6 +468,21 @@ once at startup, so a change needs a restart.
 | `Redis` | Yes | Any Redis server |
 | `PepperX` | Yes | A PepperX node's RESP port (Memory or Durable mode) |
 
+How the two stores relate:
+
+| | `ResponseCache` | `SharedState` |
+|---|---|---|
+| Holds | Cached responses (vary records and entries) | Shared rate limit counters, learned affinity entries |
+| Used by | Endpoints with `Cache` enabled | Endpoints with `RateLimit.Scope: Shared` or `Affinity.LearnFromResponseHeader` |
+| Stores | `Memory`, `PepperX` (REST), `Redis` | `Memory`, `PepperX` (RESP), `Redis` |
+| Default `KeyPrefix` | `switchboard-cache:` (Redis) | `switchboard-state:` |
+| Default `TimeoutMs` | 2000 | 500 |
+| When unreachable | Lookups miss, writes are skipped | `OnStoreFailure` for rate limits; normal selection for affinity |
+| Applies after | Restart | Restart |
+
+Neither store depends on the other: an instance can share its cache and keep shared state in memory, or the
+other way round. The settings database (SQLite or PostgreSQL) holds neither.
+
 PepperX is reached over RESP for shared state, not over REST, because the store needs atomic increments and
 set-if-absent with an expiry. Both server stores use the same StackExchange.Redis connection code as the
 `Redis` cache store (lazy connect, fail fast while disconnected, reconnect in the background). Only `GET`,
@@ -613,6 +631,12 @@ PepperX RESP on `6379`. PepperX sends its telemetry to the stack's collector.
 
 To use a Redis or PepperX you already run, start `compose.yaml` and set `ResponseCache` in `Docker/sb.json`
 (or in the dashboard), then `docker compose restart switchboard`.
+
+None of the compose files configures `SharedState`, so shared rate limits and learned affinity use the memory
+store. To share them through the store a file already runs, add a `SharedState` section to its `sb.json`, for
+example `{ "Store": "Redis", "Redis": { "Endpoint": "redis:6379" } }` with `compose.redis.yaml`, or
+`{ "Store": "PepperX", "PepperX": { "Endpoint": "pepperx:6379" } }` with either PepperX file, and restart
+Switchboard.
 
 ---
 

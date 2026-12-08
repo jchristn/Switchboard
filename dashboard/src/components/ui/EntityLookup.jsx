@@ -6,6 +6,7 @@ import { Close, ChevronDown } from './Icons';
 import { formatNumber } from '../../i18n/formatters';
 import { LOOKUP_MAX_RESULTS } from '../../utils/enumeration';
 import './EntityLookup.css';
+import Tooltip from './Tooltip';
 
 const DEBOUNCE_MS = 250;
 
@@ -250,15 +251,16 @@ export default function EntityLookup({
         onKeyDown={onKeyDown}
       />
       {clearable && value && !disabled ? (
-        <button
-          type="button"
-          className="sb-lookup__btn"
-          onClick={clear}
-          aria-label={t('lookup.clear')}
-          title={t('lookup.clearTip')}
-        >
-          <Close size={14} />
-        </button>
+        <Tooltip tip={t('lookup.clearTip')}>
+          <button
+            type="button"
+            className="sb-lookup__btn"
+            onClick={clear}
+            aria-label={t('lookup.clear')}
+          >
+            <Close size={14} />
+          </button>
+        </Tooltip>
       ) : (
         <span className="sb-lookup__chevron" aria-hidden="true">
           <ChevronDown size={14} />
