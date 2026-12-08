@@ -63,6 +63,12 @@ namespace Switchboard.Core.Analytics
         /// </summary>
         public AnalyticsGaugeSampler? Sampler { get; set; } = null;
 
+        /// <summary>
+        /// Answers <c>GET /analytics/storage</c>; <see cref="ResetAsync"/> marks its measurement stale. Null when no
+        /// storage measurement is wired, in which case the route answers 404.
+        /// </summary>
+        public AnalyticsStorageService? Storage { get; set; } = null;
+
         #endregion
 
         #region Private-Members
@@ -143,6 +149,7 @@ namespace Switchboard.Core.Analytics
             if (_Flush != null) deleted = await _Flush.ResetAsync(token).ConfigureAwait(false);
             else deleted = await _Driver.DeleteAllAnalyticsAsync(token).ConfigureAwait(false);
             Sampler?.ResetOpenBuckets();
+            Storage?.Invalidate();
             return new AnalyticsResetResponse { DeletedRows = deleted };
         }
 

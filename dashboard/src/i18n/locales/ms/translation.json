@@ -5167,5 +5167,161 @@
       "pickUserTip": "Tunjukkan panggilan oleh {{name}} dalam jadual di bawah",
       "pickRouteTip": "Tunjukkan panggilan ke {{name}} dalam jadual di bawah"
     }
+  },
+  "storage": {
+    "group": "Storan",
+    "groupTip": "Berapa banyak pangkalan data yang digunakan Switchboard untuk analitik dan sejarah, seberapa cepat ia berkembang, di mana ia stabil pada tempoh simpanan yang dikonfigurasi, dan cara mengecilkannya. Semua instans yang berkongsi pangkalan data dikira.",
+    "none": "Belum ada yang disimpan.",
+    "estimated": "SQLite: saiz pangkalan data diukur; pembahagiannya antara kumpulan jadual dianggarkan daripada sampel saiz baris.",
+    "measured": "{{type}}, diukur {{time}}",
+    "databaseTypes": {
+      "Sqlite": "SQLite",
+      "Postgres": "PostgreSQL"
+    },
+    "perDay": "{{value}} sehari",
+    "projectedNote": "keadaan stabil {{value}}",
+    "projectedUnbounded": "{{value}} selepas setahun, tiada had",
+    "retentionTiers": "Mengikut peringkat",
+    "retentionForever": "Sehingga dipadam",
+    "retentionCapped": "Sehingga dipadam, paling banyak {{rows}} baris",
+    "retentionDaysCapped": "{{days}}, paling banyak {{rows}} baris",
+    "hours_other": "{{value}} jam",
+    "groups": {
+      "AnalyticsRollups": "Agregat analitik",
+      "SetupRollups": "Agregat penyediaan sambungan",
+      "Counters": "Pembilang",
+      "DimensionCounts": "Kiraan dimensi",
+      "Samples": "Sampel tolok",
+      "SlowRequests": "Permintaan perlahan",
+      "RequestHistory": "Sejarah permintaan",
+      "TcpSessionHistory": "Sejarah sesi TCP",
+      "ManagementHistory": "Sejarah pengurusan",
+      "Other": "Selebihnya"
+    },
+    "categories": {
+      "Analytics": "Analitik",
+      "History": "Sejarah",
+      "Other": "Lain-lain"
+    },
+    "tiers": {
+      "Minute": "Minit",
+      "QuarterHour": "15 minit",
+      "Hour": "Jam",
+      "SixHour": "6 jam"
+    },
+    "size": {
+      "title": "Saiz pangkalan data mengikut kumpulan jadual",
+      "help": "Bait yang digunakan setiap kumpulan jadual sekarang, termasuk indeks, dan di mana ia stabil pada tempoh simpanan yang dikonfigurasi dan kadar semasa.",
+      "summary": "Pangkalan data {{size}}: analitik {{analytics}}, sejarah {{history}}; bertambah {{growth}} sehari, keadaan stabil {{projected}}",
+      "barsLabel": "Bait setiap kumpulan jadual"
+    },
+    "stats": {
+      "label": "Jumlah pangkalan data",
+      "database": "Pangkalan data",
+      "databaseTip": "Saiz seluruh pangkalan data: fail SQLite tanpa fail -wal, atau pangkalan data PostgreSQL.",
+      "unused": "Halaman kosong",
+      "unusedTip": "Halaman kosong dalam fail SQLite, digunakan semula sebelum fail membesar. VACUUM memulangkannya ke cakera.",
+      "rows": "Baris",
+      "rowsTip": "Baris dalam semua jadual.",
+      "growth": "Pertumbuhan",
+      "growthTip": "Bait yang ditambah sehari pada kadar semasa, sebelum tempoh simpanan memadam apa-apa.",
+      "projected": "Keadaan stabil",
+      "projectedTip": "Saiz apabila setiap kumpulan mencapai tempoh simpanan yang dikonfigurasi pada kadar semasa.",
+      "projectedUnboundedTip": "Saiz apabila setiap kumpulan mencapai tempoh simpanan yang dikonfigurasi pada kadar semasa; kumpulan yang disimpan sehingga dipadam dikira dengan saiznya selepas setahun lagi.",
+      "free": "Cakera kosong",
+      "freeOf": "{{free}} daripada {{disk}}",
+      "freeTip": "Ruang kosong pada volum yang memegang fail SQLite."
+    },
+    "warnings": {
+      "ProjectedExceedsFreeDisk": "Pangkalan data akan bertambah {{growth}} pada tempoh simpanan yang dikonfigurasi, lebih daripada {{free}} kosong pada volumnya. Pendekkan satu tempoh simpanan atau kosongkan ruang.",
+      "ProjectedNearFreeDisk": "Pangkalan data akan bertambah {{growth}} pada tempoh simpanan yang dikonfigurasi, hampir semua {{free}} kosong pada volumnya.",
+      "UnboundedGrowth": "Satu sejarah disimpan sehingga dipadam, jadi ia bertambah tanpa had. Tetapkan tempoh simpanannya."
+    },
+    "colGroup": "Kumpulan jadual",
+    "colCategory": "Kategori",
+    "colRows": "Baris",
+    "colBytes": "Saiz",
+    "colBytesPerRow": "Setiap baris",
+    "colGrowth": "Pertumbuhan sehari",
+    "colRetention": "Tempoh simpanan",
+    "colProjected": "Keadaan stabil",
+    "colTier": "Peringkat",
+    "colPerBucket": "Setiap selang",
+    "colTip": "Petua",
+    "colSetting": "Perubahan",
+    "colSuggested": "Dicadangkan",
+    "colSavings": "Penjimatan",
+    "colSavingsPercent": "Bahagian keadaan stabil",
+    "growth": {
+      "title": "Saiz pangkalan data dari masa ke masa",
+      "help": "Saiz pangkalan data mengikut ukuran terakhir, disampel bersama tolok. Bacaan tertinggi dan terendah setiap selang.",
+      "max": "Tertinggi",
+      "min": "Terendah",
+      "summary": "{{value}} pada bacaan terakhir",
+      "grew": "bertambah {{value}} dalam tetingkap",
+      "shrank": "berkurang {{value}} dalam tetingkap",
+      "none": "Belum ada bacaan saiz pangkalan data dalam tetingkap ini."
+    },
+    "tiersTitle": "Peringkat analitik",
+    "tiersHelp": "Agregat, pembilang, kiraan dimensi dan sampel setiap peringkat bersama: baris dan bait sekarang, satu selang pada kadar semasa, dan keadaan stabil pada tempoh simpanan peringkat itu.",
+    "tiersSummary": "Peringkat {{tier}} menggunakan paling banyak dalam keadaan stabil: {{value}}",
+    "tips": {
+      "title": "Cara menggunakan kurang storan",
+      "help": "Setiap petua menamakan tetapan, nilai yang dicadangkan dan anggaran penjimatan dalam keadaan stabil, dikira daripada jadual yang disimpan.",
+      "summary_other": "{{total}} petua; yang terbesar, {{name}}, menjimatkan {{value}}",
+      "none": "Tiada petua yang akan menjimatkan ruang pada tetapan semasa.",
+      "savings": "menjimatkan {{value}} ({{percent}})",
+      "savingsTip": "Anggaran bait dijimatkan dalam keadaan stabil dan bahagiannya daripada saiz unjuran.",
+      "change": "{{setting}}: {{from}} kepada {{to}}",
+      "changeTo": "{{setting}}: {{to}}",
+      "openSetting": "Buka tetapan",
+      "openSettingTip": "Buka {{setting}} di halaman Tetapan",
+      "openEndpoints": "Buka endpoint",
+      "openEndpointsTip": "Persampelan sejarah permintaan ialah dasar History setiap endpoint (atau listener, atau lalai global).",
+      "openLabel": "Buka tetapan untuk: {{name}}",
+      "names": {
+        "CaptureClients": "Berhenti merekod klien",
+        "MinuteRetentionHours": "Simpan peringkat minit lebih singkat",
+        "QuarterHourRetentionDays": "Simpan peringkat 15 minit lebih singkat",
+        "HourRetentionDays": "Simpan peringkat jam lebih singkat",
+        "SixHourRetentionDays": "Simpan peringkat 6 jam lebih singkat",
+        "RequestHistorySampleRate": "Sampel sejarah permintaan",
+        "RequestHistoryRetentionDays": "Simpan sejarah permintaan lebih singkat",
+        "TcpSessionHistoryRetentionDays": "Simpan sejarah sesi TCP lebih singkat",
+        "ManagementHistoryRetentionDays": "Simpan sejarah pengurusan lebih singkat",
+        "MaxSeries": "Turunkan had siri"
+      },
+      "text": {
+        "CaptureClients": "Alamat klien, ejen pengguna dan kelayakan menggunakan sebahagian besar kiraan dimensi. Jika dimatikan, pecahan klien teratas kosong.",
+        "MinuteRetentionHours": "Peringkat minit melayani jam terakhir dan tetingkap tersuai yang pendek.",
+        "QuarterHourRetentionDays": "Peringkat 15 minit melayani hari terakhir.",
+        "HourRetentionDays": "Peringkat jam melayani minggu terakhir.",
+        "SixHourRetentionDays": "Peringkat 6 jam melayani bulan terakhir dan tetingkap yang lebih panjang.",
+        "RequestHistorySampleRate": "Rekod satu persepuluh permintaan yang berjaya; setiap ralat kekal.",
+        "RequestHistoryRetentionDays": "Rekod permintaan lama dipadam lebih awal.",
+        "TcpSessionHistoryRetentionDays": "Sesi TCP lama dipadam lebih awal.",
+        "ManagementHistoryRetentionDays": "Panggilan API pengurusan lama dipadam lebih awal.",
+        "MaxSeries": "Siri baharu melebihi had digabungkan ke dalam (other), jadi siri terbaharu kehilangan butirannya."
+      }
+    },
+    "kpi": {
+      "label": "Pangkalan data",
+      "tip": "Saiz pangkalan data yang digunakan Switchboard, pertumbuhannya sehari dan keadaan stabilnya pada tempoh simpanan yang dikonfigurasi. Membuka panel Storan.",
+      "note": "+{{growth}} sehari, stabil {{projected}}"
+    },
+    "attention": {
+      "ProjectedExceedsFreeDisk": "Pangkalan data akan bertambah {{growth}}, lebih daripada {{free}} cakera kosong",
+      "ProjectedNearFreeDisk": "Pangkalan data akan bertambah {{growth}}, hampir semua {{free}} cakera kosong",
+      "UnboundedGrowth": "Satu sejarah disimpan sehingga dipadam dan bertambah tanpa had",
+      "tip": "Buka panel Storan untuk saiz dan petua untuk mengurangkannya."
+    },
+    "settings": {
+      "now": "Sekarang {{current}}, {{projected}} dalam keadaan stabil.",
+      "more": "Nilai ini: {{value}} lebih.",
+      "less": "Nilai ini: {{value}} kurang.",
+      "unbounded": "Nilai ini: bertambah tanpa had.",
+      "unknown": "Nilai ini: tiada anggaran sehingga data disimpan.",
+      "tip": "Daripada panel Storan: ruang yang digunakan data tetapan ini sekarang, keadaan stabilnya dan perubahan yang dibuat oleh nilai yang disunting."
+    }
   }
 }

@@ -5167,5 +5167,161 @@
       "pickUserTip": "在下方表格中显示 {{name}} 的调用",
       "pickRouteTip": "在下方表格中显示对 {{name}} 的调用"
     }
+  },
+  "storage": {
+    "group": "存储",
+    "groupTip": "Switchboard 为分析和历史记录使用了多少数据库空间、增长有多快、在配置的保留期下稳定在多大，以及如何减小。共享该数据库的所有实例都计算在内。",
+    "none": "尚未存储任何内容。",
+    "estimated": "SQLite：数据库大小为实测；其在各表组之间的分配根据抽样的行大小估算。",
+    "measured": "{{type}}，测量于 {{time}}",
+    "databaseTypes": {
+      "Sqlite": "SQLite",
+      "Postgres": "PostgreSQL"
+    },
+    "perDay": "每天 {{value}}",
+    "projectedNote": "稳定后 {{value}}",
+    "projectedUnbounded": "一年后 {{value}}，无上限",
+    "retentionTiers": "按层级",
+    "retentionForever": "直到删除",
+    "retentionCapped": "直到删除，最多 {{rows}} 行",
+    "retentionDaysCapped": "{{days}}，最多 {{rows}} 行",
+    "hours_other": "{{value}} 小时",
+    "groups": {
+      "AnalyticsRollups": "分析汇总",
+      "SetupRollups": "连接建立汇总",
+      "Counters": "计数器",
+      "DimensionCounts": "维度计数",
+      "Samples": "指标采样",
+      "SlowRequests": "慢请求",
+      "RequestHistory": "请求历史",
+      "TcpSessionHistory": "TCP 会话历史",
+      "ManagementHistory": "管理历史",
+      "Other": "其他所有"
+    },
+    "categories": {
+      "Analytics": "分析",
+      "History": "历史",
+      "Other": "其他"
+    },
+    "tiers": {
+      "Minute": "分钟",
+      "QuarterHour": "15 分钟",
+      "Hour": "小时",
+      "SixHour": "6 小时"
+    },
+    "size": {
+      "title": "按表组的数据库大小",
+      "help": "每个表组当前占用的字节（含索引），以及在配置的保留期和当前速率下的稳定大小。",
+      "summary": "数据库 {{size}}：分析 {{analytics}}，历史 {{history}}；每天增长 {{growth}}，稳定后 {{projected}}",
+      "barsLabel": "每个表组的字节数"
+    },
+    "stats": {
+      "label": "数据库合计",
+      "database": "数据库",
+      "databaseTip": "整个数据库的大小：不含 -wal 文件的 SQLite 文件，或 PostgreSQL 数据库。",
+      "unused": "空闲页",
+      "unusedTip": "SQLite 文件内的空闲页，在文件增长前会被重用。VACUUM 会把它们还给磁盘。",
+      "rows": "行数",
+      "rowsTip": "所有表的行数。",
+      "growth": "增长",
+      "growthTip": "按当前速率每天新增的字节，未计保留期删除。",
+      "projected": "稳定大小",
+      "projectedTip": "每个组按当前速率达到其配置保留期时的大小。",
+      "projectedUnboundedTip": "每个组按当前速率达到其配置保留期时的大小；保留到删除的组按再过一年后的大小计算。",
+      "free": "可用磁盘",
+      "freeOf": "{{free}} / {{disk}}",
+      "freeTip": "存放 SQLite 文件的卷上的可用空间。"
+    },
+    "warnings": {
+      "ProjectedExceedsFreeDisk": "在配置的保留期下数据库将增长 {{growth}}，超过其所在卷的可用空间 {{free}}。请缩短某项保留期或释放空间。",
+      "ProjectedNearFreeDisk": "在配置的保留期下数据库将增长 {{growth}}，将占用其所在卷大部分可用空间 {{free}}。",
+      "UnboundedGrowth": "某项历史保留到删除为止，因此会无限增长。请设置其保留期。"
+    },
+    "colGroup": "表组",
+    "colCategory": "类别",
+    "colRows": "行数",
+    "colBytes": "大小",
+    "colBytesPerRow": "每行",
+    "colGrowth": "每日增长",
+    "colRetention": "保留期",
+    "colProjected": "稳定大小",
+    "colTier": "层级",
+    "colPerBucket": "每个时段",
+    "colTip": "建议",
+    "colSetting": "更改",
+    "colSuggested": "建议值",
+    "colSavings": "节省",
+    "colSavingsPercent": "占稳定大小比例",
+    "growth": {
+      "title": "数据库大小随时间变化",
+      "help": "最近一次测量的数据库大小，随指标采样。每个时段的最高和最低读数。",
+      "max": "最高",
+      "min": "最低",
+      "summary": "最近读数 {{value}}",
+      "grew": "在此时间窗内增长 {{value}}",
+      "shrank": "在此时间窗内减少 {{value}}",
+      "none": "此时间窗内还没有数据库大小读数。"
+    },
+    "tiersTitle": "分析层级",
+    "tiersHelp": "每个层级的汇总、计数器、维度计数和采样合计：当前行数和字节、按当前速率的一个时段，以及该层级保留期下的稳定大小。",
+    "tiersSummary": "稳定后占用最多的是 {{tier}} 层级：{{value}}",
+    "tips": {
+      "title": "减少存储的方法",
+      "help": "每条建议给出一项设置、建议值以及稳定后的估计节省，根据已存储的表计算。",
+      "summary_other": "{{total}} 条建议；最大的一条“{{name}}”可节省 {{value}}",
+      "none": "按当前设置，没有建议能节省空间。",
+      "savings": "节省 {{value}}（{{percent}}）",
+      "savingsTip": "稳定后估计节省的字节及其占预计大小的比例。",
+      "change": "{{setting}}：{{from}} 改为 {{to}}",
+      "changeTo": "{{setting}}：{{to}}",
+      "openSetting": "打开设置",
+      "openSettingTip": "在设置页打开 {{setting}}",
+      "openEndpoints": "打开端点",
+      "openEndpointsTip": "请求历史采样由每个端点（或监听器，或全局默认）的 History 策略决定。",
+      "openLabel": "打开该建议的设置：{{name}}",
+      "names": {
+        "CaptureClients": "停止采集客户端",
+        "MinuteRetentionHours": "缩短分钟层级保留期",
+        "QuarterHourRetentionDays": "缩短 15 分钟层级保留期",
+        "HourRetentionDays": "缩短小时层级保留期",
+        "SixHourRetentionDays": "缩短 6 小时层级保留期",
+        "RequestHistorySampleRate": "对请求历史采样",
+        "RequestHistoryRetentionDays": "缩短请求历史保留期",
+        "TcpSessionHistoryRetentionDays": "缩短 TCP 会话历史保留期",
+        "ManagementHistoryRetentionDays": "缩短管理历史保留期",
+        "MaxSeries": "降低序列上限"
+      },
+      "text": {
+        "CaptureClients": "客户端地址、用户代理和凭据占用了大部分维度计数。关闭后，主要客户端的细分将为空。",
+        "MinuteRetentionHours": "分钟层级用于最近一小时和较短的自定义时间窗。",
+        "QuarterHourRetentionDays": "15 分钟层级用于最近一天。",
+        "HourRetentionDays": "小时层级用于最近一周。",
+        "SixHourRetentionDays": "6 小时层级用于最近一个月和更长的时间窗。",
+        "RequestHistorySampleRate": "只记录十分之一的成功请求；所有错误都保留。",
+        "RequestHistoryRetentionDays": "较旧的请求记录会更早删除。",
+        "TcpSessionHistoryRetentionDays": "较旧的 TCP 会话会更早删除。",
+        "ManagementHistoryRetentionDays": "较旧的管理 API 调用会更早删除。",
+        "MaxSeries": "超过上限的新序列会并入 (other)，最新序列将失去细节。"
+      }
+    },
+    "kpi": {
+      "label": "数据库",
+      "tip": "Switchboard 使用的数据库大小、每日增长以及配置保留期下的稳定大小。打开存储面板。",
+      "note": "每天 +{{growth}}，稳定后 {{projected}}"
+    },
+    "attention": {
+      "ProjectedExceedsFreeDisk": "数据库将增长 {{growth}}，超过可用磁盘 {{free}}",
+      "ProjectedNearFreeDisk": "数据库将增长 {{growth}}，将占用大部分可用磁盘 {{free}}",
+      "UnboundedGrowth": "某项历史保留到删除为止并会无限增长",
+      "tip": "打开存储面板查看大小及减小它们的建议。"
+    },
+    "settings": {
+      "now": "当前 {{current}}，稳定后 {{projected}}。",
+      "more": "此值：多 {{value}}。",
+      "less": "此值：少 {{value}}。",
+      "unbounded": "此值：无限增长。",
+      "unknown": "此值：存储数据前无法估计。",
+      "tip": "来自存储面板：此设置的数据当前占用、稳定后大小，以及编辑后的值带来的变化。"
+    }
   }
 }

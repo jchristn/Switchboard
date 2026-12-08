@@ -158,6 +158,9 @@ const settings = {
   },
   shutdown: { readinessGraceMs: 10000, drainTimeoutMs: 30000 },
   requestHistory: { enable: true, retentionDays: 7 },
+  tcpSessionHistory: { enable: true, retentionDays: 0 },
+  managementHistory: { enable: true, retentionDays: 30 },
+  analytics: { enable: true, flushIntervalSeconds: 15, sampleIntervalSeconds: 60, minuteRetentionHours: 26, quarterHourRetentionDays: 8, hourRetentionDays: 35, sixHourRetentionDays: 90, maxSeries: 2000, slowRequestRetentionDays: 7, captureClients: true },
   openApi: { enable: true },
   telemetry: { enable: false, otlp: {} },
   forwarding: { trustedProxies: [] },
@@ -413,6 +416,8 @@ const PAGES = [
     act: async (page) => page.getByRole('radio', { name: 'Close reasons (100%)' }).click(),
   },
   { name: 'analytics-tcp-http-only', path: '/dashboard/analytics/tcp?protocol=Http2' },
+  // The storage panel (AN-70), reached the way the Overview attention item and the Database tile link to it.
+  { name: 'analytics-instances-storage', path: '/dashboard/analytics/instances#an-70' },
   { name: 'analytics-empty', path: '/dashboard/analytics/traffic', analytics: 'empty' },
   { name: 'analytics-disabled', path: '/dashboard/analytics/traffic', analytics: 'disabled' },
   { name: 'analytics-unavailable', path: '/dashboard/analytics/traffic', analytics: 'unavailable' },
@@ -420,6 +425,8 @@ const PAGES = [
   { name: 'credentials', path: '/dashboard/credentials', table: true },
   { name: 'blocked-headers', path: '/dashboard/blocked-headers', table: true },
   { name: 'settings', path: '/dashboard/settings' },
+  // A storage tip's link (AN-70): the analytics retention fields with their storage notes.
+  { name: 'settings-storage', path: '/dashboard/settings#setting-analytics-minuteRetentionHours' },
   {
     name: 'settings-drain-confirm',
     path: '/dashboard/settings',

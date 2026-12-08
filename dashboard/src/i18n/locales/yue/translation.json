@@ -5167,5 +5167,161 @@
       "pickUserTip": "喺下面表格顯示 {{name}} 嘅調用",
       "pickRouteTip": "喺下面表格顯示對 {{name}} 嘅調用"
     }
+  },
+  "storage": {
+    "group": "儲存",
+    "groupTip": "Switchboard 用幾多數據庫空間做分析同歷史、增長幾快、喺設定嘅保留期下穩定喺幾大，同埋點樣減細。共用呢個數據庫嘅所有實例都計埋。",
+    "none": "暫時未有儲存任何嘢。",
+    "estimated": "SQLite：數據庫大細係實測；佢喺各表組之間嘅分配係按抽樣行大細估算。",
+    "measured": "{{type}}，喺 {{time}} 量度",
+    "databaseTypes": {
+      "Sqlite": "SQLite",
+      "Postgres": "PostgreSQL"
+    },
+    "perDay": "每日 {{value}}",
+    "projectedNote": "穩定後 {{value}}",
+    "projectedUnbounded": "一年後 {{value}}，冇上限",
+    "retentionTiers": "按層級",
+    "retentionForever": "直至刪除",
+    "retentionCapped": "直至刪除，最多 {{rows}} 行",
+    "retentionDaysCapped": "{{days}}，最多 {{rows}} 行",
+    "hours_other": "{{value}} 個鐘",
+    "groups": {
+      "AnalyticsRollups": "分析匯總",
+      "SetupRollups": "連接建立匯總",
+      "Counters": "計數器",
+      "DimensionCounts": "維度計數",
+      "Samples": "指標取樣",
+      "SlowRequests": "慢請求",
+      "RequestHistory": "請求歷史",
+      "TcpSessionHistory": "TCP 工作階段歷史",
+      "ManagementHistory": "管理歷史",
+      "Other": "其餘所有"
+    },
+    "categories": {
+      "Analytics": "分析",
+      "History": "歷史",
+      "Other": "其他"
+    },
+    "tiers": {
+      "Minute": "分鐘",
+      "QuarterHour": "15 分鐘",
+      "Hour": "小時",
+      "SixHour": "6 小時"
+    },
+    "size": {
+      "title": "按表組嘅數據庫大細",
+      "help": "每個表組而家佔用嘅位元組（包括索引），同埋喺設定嘅保留期同而家嘅速率下穩定喺幾大。",
+      "summary": "數據庫 {{size}}：分析 {{analytics}}，歷史 {{history}}；每日增長 {{growth}}，穩定後 {{projected}}",
+      "barsLabel": "每個表組嘅位元組"
+    },
+    "stats": {
+      "label": "數據庫總計",
+      "database": "數據庫",
+      "databaseTip": "成個數據庫嘅大細：唔計 -wal 檔嘅 SQLite 檔，或者 PostgreSQL 數據庫。",
+      "unused": "空閒頁",
+      "unusedTip": "SQLite 檔入面嘅空閒頁，檔案變大之前會再用。VACUUM 會將佢哋還返俾磁碟。",
+      "rows": "行數",
+      "rowsTip": "所有表嘅行數。",
+      "growth": "增長",
+      "growthTip": "按而家速率每日新增嘅位元組，未計保留期刪除。",
+      "projected": "穩定大細",
+      "projectedTip": "每個組按而家速率去到佢設定嘅保留期時嘅大細。",
+      "projectedUnboundedTip": "每個組按而家速率去到佢設定嘅保留期時嘅大細；保留到刪除嘅組按再過一年後嘅大細計。",
+      "free": "可用磁碟",
+      "freeOf": "{{free}} / {{disk}}",
+      "freeTip": "放 SQLite 檔嗰個磁碟區嘅可用空間。"
+    },
+    "warnings": {
+      "ProjectedExceedsFreeDisk": "喺設定嘅保留期下數據庫會增長 {{growth}}，多過佢磁碟區嘅可用空間 {{free}}。請縮短某項保留期或者騰出空間。",
+      "ProjectedNearFreeDisk": "喺設定嘅保留期下數據庫會增長 {{growth}}，會用晒佢磁碟區大部分可用空間 {{free}}。",
+      "UnboundedGrowth": "有項歷史保留到刪除為止，所以會無限增長。請設定佢嘅保留期。"
+    },
+    "colGroup": "表組",
+    "colCategory": "類別",
+    "colRows": "行數",
+    "colBytes": "大細",
+    "colBytesPerRow": "每行",
+    "colGrowth": "每日增長",
+    "colRetention": "保留期",
+    "colProjected": "穩定大細",
+    "colTier": "層級",
+    "colPerBucket": "每個時段",
+    "colTip": "建議",
+    "colSetting": "更改",
+    "colSuggested": "建議值",
+    "colSavings": "節省",
+    "colSavingsPercent": "佔穩定大細比例",
+    "growth": {
+      "title": "數據庫大細隨時間變化",
+      "help": "最近一次量度嘅數據庫大細，跟指標一齊取樣。每個時段嘅最高同最低讀數。",
+      "max": "最高",
+      "min": "最低",
+      "summary": "最近讀數 {{value}}",
+      "grew": "喺呢個時間窗增長咗 {{value}}",
+      "shrank": "喺呢個時間窗減少咗 {{value}}",
+      "none": "呢個時間窗暫時未有數據庫大細讀數。"
+    },
+    "tiersTitle": "分析層級",
+    "tiersHelp": "每個層級嘅匯總、計數器、維度計數同取樣合計：而家嘅行數同位元組、按而家速率嘅一個時段，同埋該層級保留期下嘅穩定大細。",
+    "tiersSummary": "穩定後佔用最多嘅係 {{tier}} 層級：{{value}}",
+    "tips": {
+      "title": "減少儲存嘅方法",
+      "help": "每條建議列出一項設定、建議值同穩定後估計節省，按已儲存嘅表計算。",
+      "summary_other": "{{total}} 條建議；最大嗰條「{{name}}」可以慳 {{value}}",
+      "none": "按而家嘅設定，冇建議可以慳位。",
+      "savings": "慳 {{value}}（{{percent}}）",
+      "savingsTip": "穩定後估計慳到嘅位元組同佢佔預計大細嘅比例。",
+      "change": "{{setting}}：{{from}} 改做 {{to}}",
+      "changeTo": "{{setting}}：{{to}}",
+      "openSetting": "打開設定",
+      "openSettingTip": "喺設定頁打開 {{setting}}",
+      "openEndpoints": "打開端點",
+      "openEndpointsTip": "請求歷史取樣由每個端點（或者監聽器，或者全局預設）嘅 History 政策決定。",
+      "openLabel": "打開呢條建議嘅設定：{{name}}",
+      "names": {
+        "CaptureClients": "停止收集客戶端",
+        "MinuteRetentionHours": "縮短分鐘層級保留期",
+        "QuarterHourRetentionDays": "縮短 15 分鐘層級保留期",
+        "HourRetentionDays": "縮短小時層級保留期",
+        "SixHourRetentionDays": "縮短 6 小時層級保留期",
+        "RequestHistorySampleRate": "為請求歷史取樣",
+        "RequestHistoryRetentionDays": "縮短請求歷史保留期",
+        "TcpSessionHistoryRetentionDays": "縮短 TCP 工作階段歷史保留期",
+        "ManagementHistoryRetentionDays": "縮短管理歷史保留期",
+        "MaxSeries": "降低序列上限"
+      },
+      "text": {
+        "CaptureClients": "客戶端地址、用戶代理同憑證佔咗大部分維度計數。關閉之後，主要客戶端嘅細分會係空嘅。",
+        "MinuteRetentionHours": "分鐘層級用嚟睇最近一個鐘同較短嘅自訂時間窗。",
+        "QuarterHourRetentionDays": "15 分鐘層級用嚟睇最近一日。",
+        "HourRetentionDays": "小時層級用嚟睇最近一個禮拜。",
+        "SixHourRetentionDays": "6 小時層級用嚟睇最近一個月同更長嘅時間窗。",
+        "RequestHistorySampleRate": "只記錄十分之一成功嘅請求；所有錯誤都保留。",
+        "RequestHistoryRetentionDays": "較舊嘅請求記錄會早啲刪除。",
+        "TcpSessionHistoryRetentionDays": "較舊嘅 TCP 工作階段會早啲刪除。",
+        "ManagementHistoryRetentionDays": "較舊嘅管理 API 呼叫會早啲刪除。",
+        "MaxSeries": "超過上限嘅新序列會併入 (other)，最新嘅序列會冇晒細節。"
+      }
+    },
+    "kpi": {
+      "label": "數據庫",
+      "tip": "Switchboard 用緊嘅數據庫大細、每日增長同設定保留期下嘅穩定大細。打開儲存面板。",
+      "note": "每日 +{{growth}}，穩定後 {{projected}}"
+    },
+    "attention": {
+      "ProjectedExceedsFreeDisk": "數據庫會增長 {{growth}}，多過可用磁碟 {{free}}",
+      "ProjectedNearFreeDisk": "數據庫會增長 {{growth}}，會用晒大部分可用磁碟 {{free}}",
+      "UnboundedGrowth": "有項歷史保留到刪除為止並會無限增長",
+      "tip": "打開儲存面板睇大細同減細佢哋嘅建議。"
+    },
+    "settings": {
+      "now": "而家 {{current}}，穩定後 {{projected}}。",
+      "more": "呢個值：多 {{value}}。",
+      "less": "呢個值：少 {{value}}。",
+      "unbounded": "呢個值：無限增長。",
+      "unknown": "呢個值：未有數據儲存之前估唔到。",
+      "tip": "嚟自儲存面板：呢項設定嘅數據而家佔幾多、穩定後幾大，同埋改咗嘅值會帶嚟嘅變化。"
+    }
   }
 }

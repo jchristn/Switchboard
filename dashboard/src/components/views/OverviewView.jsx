@@ -14,6 +14,7 @@ import {
 import './OverviewView.css';
 import { summarizeBuckets } from '../../utils/timeseries';
 import ListenerKpiStrip from '../analytics/panels/ListenerKpiStrip';
+import { storageWarnings } from '../../utils/storage';
 
 const POLL_MS = 30000;
 
@@ -55,6 +56,7 @@ function OverviewView() {
     credentials: null,
     blockedHeaders: null,
     originHealth: null,
+    storage: null,
   });
 
   // Keep a mounted flag so async completions after unmount don't set state.
@@ -84,11 +86,13 @@ function OverviewView() {
         apiClient.enumerateBlockedHeaders(COUNT_QUERY),
         apiClient.getHistoryTimeseries(timeseriesArgs),
         apiClient.enumerateOriginsHealth({ maxResults: HEALTH_SAMPLE, ordering: 'NameAscending' }),
+        // AN-70: database size and growth; a server without the route leaves the Database tile out.
+        Promise.resolve().then(() => apiClient.getAnalyticsStorage()),
       ]);
 
       if (!mountedRef.current) return;
 
-      const [origins, endpoints, stats, credentials, blockedHeaders, series, originHealth] = results;
+      const [origins, endpoints, stats, credentials, blockedHeaders, series, originHealth, storage] = results;
 
       setData((prev) => ({
         origins: settled(origins) ?? prev.origins,
@@ -97,6 +101,7 @@ function OverviewView() {
         credentials: settled(credentials) ?? prev.credentials,
         blockedHeaders: settled(blockedHeaders) ?? prev.blockedHeaders,
         originHealth: settled(originHealth) ?? prev.originHealth,
+        storage: settled(storage) ?? prev.storage,
       }));
 
       // Timeseries endpoint is new; if it 404s (rejected) show the chart empty
@@ -134,6 +139,7 @@ function OverviewView() {
     credentials,
     blockedHeaders,
     originHealth,
+    storage,
   } = data;
 
   const countOf = (result) => (result && Number.isFinite(result.totalRecords) ? result.totalRecords : null);
@@ -158,7 +164,7 @@ function OverviewView() {
 
   const num = (v) => (v == null ? '—' : fmt.number(v));
 
-  // Attention alerts: known-unhealthy origins and non-zero failures.
+  // Attention alerts: known-unhealthy origins, non-zero failures, and storage warnings (AN-70).
   const alerts = useMemo(() => {
     const list = [];
     unhealthyOrigins.forEach((o) => {
@@ -177,8 +183,19 @@ function OverviewView() {
         to: '/dashboard/analytics/requests?failed=1',
       });
     }
+    storageWarnings(storage).forEach((warning) => {
+      list.push({
+        id: `storage-${warning}`,
+        message: t(`storage.attention.${warning}`, {
+          growth: fmt.bytes(Math.max(0, (storage.projectedBytes ?? 0) - (storage.databaseBytes ?? 0))),
+          free: fmt.bytes(storage.freeDiskBytes ?? 0),
+        }),
+        tip: t('storage.attention.tip'),
+        to: '/dashboard/analytics/instances#an-70',
+      });
+    });
     return list;
-  }, [unhealthyOrigins, failedRequests, t]);
+  }, [unhealthyOrigins, failedRequests, storage, fmt, t]);
 
   const quickActions = [
     {
@@ -301,6 +318,18 @@ function OverviewView() {
             onClick={() => navigate('/dashboard/blocked-headers')}
           />
         </div>
+        {storage ? (
+          <div className="ov-kpi" title={t('storage.kpi.tip')}>
+            <Metric
+              label={t('storage.kpi.label')}
+              value={fmt.bytes(storage.databaseBytes)}
+              note={t('storage.kpi.note', { growth: fmt.bytes(storage.growthBytesPerDay ?? 0), projected: fmt.bytes(storage.projectedBytes ?? 0) })}
+              tone={storageWarnings(storage).some((warning) => warning !== 'UnboundedGrowth') ? 'danger' : storageWarnings(storage).length ? 'warning' : 'neutral'}
+              icon={<Icons.Analytics size={18} />}
+              onClick={() => navigate('/dashboard/analytics/instances#an-70')}
+            />
+          </div>
+        ) : null}
       </div>
 
       {/* One tile per HTTP and TCP listener (AN-03); absent on a server without the analytics routes. */}

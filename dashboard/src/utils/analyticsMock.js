@@ -584,6 +584,7 @@ const GAUGE_DEFINITIONS = [
   ['GcCollections', [], 'Instance', 'Delta', 'Count'],
   ['ProcessHandles', [], 'Instance', 'Level', 'Count'],
   ['HistoryQueueDepth', [], 'Instance', 'Level', 'Count'],
+  ['DatabaseBytes', [], 'Shared', 'Level', 'Bytes'],
 ].map(([Name, Dimensions, Scope, Kind, Unit]) => ({ Name, Dimensions, Scope, Kind, Unit }));
 
 const GAUGE_BY_NAME = Object.fromEntries(GAUGE_DEFINITIONS.map((definition) => [definition.Name.toLowerCase(), definition]));
@@ -676,6 +677,9 @@ function gaugeReading(definition, atom, ms, now) {
       return Math.round(820 + 40 * wave);
     case 'HistoryQueueDepth':
       return Math.round(6 * wave);
+    case 'DatabaseBytes':
+      // The database grows about 30 MB a day toward its steady state; a sample is the last measured size.
+      return Math.round(MOCK_STORAGE_BYTES - ((now - ms) / 86400000) * MOCK_STORAGE_GROWTH);
     default:
       return 0;
   }
@@ -1173,6 +1177,187 @@ function catalog(query, now, scenario) {
   };
 }
 
+// ---------------------------------------------------------------------------------------------------------
+// GET /analytics/storage (AN-70): one SQLite database five days into its retention, with the figures computed the
+// way ANALYTICS.md describes them, so the groups, tiers, projection, and tips agree with each other.
+
+const STORAGE_TIERS = [
+  { minutes: 1, resolution: 'Minute', retentionHours: 26 },
+  { minutes: 15, resolution: 'QuarterHour', retentionHours: 192 },
+  { minutes: 60, resolution: 'Hour', retentionHours: 840 },
+  { minutes: 360, resolution: 'SixHour', retentionHours: 2160 },
+];
+const STORAGE_AGE_HOURS = 5 * 24;
+
+// Bucketed groups: rows per bucket and bytes per row in each tier (finest first).
+const STORAGE_BUCKETED = [
+  { group: 'AnalyticsRollups', table: 'analytics_rollups', perBucket: [48, 60, 70, 80], bytesPerRow: [550, 1000, 1250, 1500] },
+  { group: 'SetupRollups', table: 'analytics_setup_rollups', perBucket: [10, 12, 12, 12], bytesPerRow: [300, 320, 330, 340] },
+  { group: 'Counters', table: 'analytics_counters', perBucket: [24, 30, 32, 34], bytesPerRow: [140, 140, 140, 140] },
+  { group: 'DimensionCounts', table: 'analytics_dimension_counts', perBucket: [160, 200, 220, 240], bytesPerRow: [150, 150, 150, 150], clientShare: 0.85 },
+  { group: 'Samples', table: 'analytics_samples', perBucket: [40, 40, 40, 40], bytesPerRow: [150, 150, 150, 150] },
+];
+
+// Day-based groups: rows per day, bytes per row, retention in days, and a row cap.
+const STORAGE_DAILY = [
+  { group: 'SlowRequests', category: 'Analytics', table: 'analytics_slow_requests', perDay: 900, bytesPerRow: 405, retentionDays: 7, maxRows: null },
+  { group: 'RequestHistory', category: 'History', table: 'request_history', perDay: 18000, bytesPerRow: 525, retentionDays: 7, maxRows: 100000, errorShare: 0.08 },
+  { group: 'TcpSessionHistory', category: 'History', table: 'tcp_session_history', perDay: 2400, bytesPerRow: 260, retentionDays: 7, maxRows: null },
+  { group: 'ManagementHistory', category: 'History', table: 'management_history', perDay: 300, bytesPerRow: 410, retentionDays: 30, maxRows: null },
+];
+
+const STORAGE_OTHER_TABLES = [
+  'acme_records', 'analytics_instances', 'api_endpoints', 'blocked_headers', 'credentials', 'endpoint_origin_mappings', 'endpoint_routes', 'origin_labels',
+  'origin_servers', 'schema_version', 'tcp_endpoint_cidrs', 'tcp_endpoint_origins', 'tcp_endpoints', 'url_rewrites', 'user_master',
+];
+const STORAGE_OTHER = { rows: 240, bytes: 1228800 };
+
+const STORAGE_DEFAULT_RETENTION = { RequestHistory: 7, TcpSessionHistory: 7, ManagementHistory: 30 };
+const STORAGE_TIER_TIPS = ['MinuteRetentionHours', 'QuarterHourRetentionDays', 'HourRetentionDays', 'SixHourRetentionDays'];
+const STORAGE_DEFAULT_TIER = [26, 8, 35, 90];
+
+function storageDailyProjection(entry, perDay, days) {
+  if (days === 0) return entry.maxRows ? entry.maxRows : null;
+  const rows = perDay * days;
+  return entry.maxRows ? Math.min(rows, entry.maxRows) : rows;
+}
+
+function storageModel() {
+  const groups = [];
+  const tiers = STORAGE_TIERS.map((tier) => ({ ...tier, rows: 0, bytes: 0, rowsPerBucket: 0, bytesPerBucket: 0, projectedRows: 0, projectedBytes: 0 }));
+  for (const entry of STORAGE_BUCKETED) {
+    const group = { entry, Group: entry.group, Category: 'Analytics', Tables: [entry.table], Rows: 0, Bytes: 0, RowsPerDay: 0, GrowthBytesPerDay: 0, RetentionDays: null, MaxRows: null, ProjectedRows: 0, ProjectedBytes: 0 };
+    STORAGE_TIERS.forEach((tier, index) => {
+      const kept = (tier.retentionHours * 60) / tier.minutes;
+      const age = Math.min(kept, Math.ceil((STORAGE_AGE_HOURS * 60) / tier.minutes));
+      const perBucket = entry.perBucket[index];
+      const perRow = entry.bytesPerRow[index];
+      group.Rows += perBucket * age;
+      group.Bytes += perBucket * age * perRow;
+      group.ProjectedRows += perBucket * kept;
+      group.ProjectedBytes += perBucket * kept * perRow;
+      group.RowsPerDay += perBucket * (1440 / tier.minutes);
+      group.GrowthBytesPerDay += perBucket * (1440 / tier.minutes) * perRow;
+      const target = tiers[index];
+      target.rows += perBucket * age;
+      target.bytes += perBucket * age * perRow;
+      target.rowsPerBucket += perBucket;
+      target.bytesPerBucket += perBucket * perRow;
+      target.projectedRows += perBucket * kept;
+      target.projectedBytes += perBucket * kept * perRow;
+    });
+    groups.push(group);
+  }
+  for (const entry of STORAGE_DAILY) {
+    const rows = Math.min(entry.perDay * Math.min(STORAGE_AGE_HOURS / 24, entry.retentionDays), entry.maxRows ?? Infinity);
+    const projectedRows = storageDailyProjection(entry, entry.perDay, entry.retentionDays);
+    groups.push({
+      entry,
+      Group: entry.group,
+      Category: entry.category,
+      Tables: [entry.table],
+      Rows: rows,
+      Bytes: rows * entry.bytesPerRow,
+      RowsPerDay: entry.perDay,
+      GrowthBytesPerDay: entry.perDay * entry.bytesPerRow,
+      RetentionDays: entry.retentionDays,
+      MaxRows: entry.maxRows,
+      ProjectedRows: projectedRows,
+      ProjectedBytes: projectedRows * entry.bytesPerRow,
+    });
+  }
+  groups.push({ entry: null, Group: 'Other', Category: 'Other', Tables: STORAGE_OTHER_TABLES, Rows: STORAGE_OTHER.rows, Bytes: STORAGE_OTHER.bytes, RowsPerDay: 0, GrowthBytesPerDay: 0, RetentionDays: null, MaxRows: null, ProjectedRows: STORAGE_OTHER.rows, ProjectedBytes: STORAGE_OTHER.bytes });
+  return { groups, tiers };
+}
+
+const MOCK_STORAGE_MODEL = storageModel();
+const MOCK_STORAGE_UNUSED = 1048576;
+const MOCK_STORAGE_BYTES = MOCK_STORAGE_MODEL.groups.reduce((sum, group) => sum + group.Bytes, 0) + MOCK_STORAGE_UNUSED;
+const MOCK_STORAGE_GROWTH = MOCK_STORAGE_MODEL.groups.reduce((sum, group) => sum + group.GrowthBytesPerDay, 0);
+
+function storageTips(model, projected) {
+  const tips = [];
+  const add = (Tip, Setting, CurrentValue, SuggestedValue, savings) => {
+    const SavingsBytes = Math.round(savings);
+    if (SavingsBytes > 0) tips.push({ Tip, Setting, CurrentValue, SuggestedValue, SavingsBytes, SavingsPercent: Number(((SavingsBytes / projected) * 100).toFixed(1)) });
+  };
+  const dimensions = model.groups.find((group) => group.Group === 'DimensionCounts');
+  add('CaptureClients', 'Analytics.CaptureClients', 'true', 'false', dimensions.ProjectedBytes * dimensions.entry.clientShare);
+  model.tiers.forEach((tier, index) => {
+    const current = index === 0 ? tier.retentionHours : tier.retentionHours / 24;
+    const suggested = current > STORAGE_DEFAULT_TIER[index] ? STORAGE_DEFAULT_TIER[index] : Math.max(1, Math.floor(current / 2));
+    if (suggested >= current) return;
+    const hours = index === 0 ? suggested : suggested * 24;
+    add(STORAGE_TIER_TIPS[index], `Analytics.${STORAGE_TIER_TIPS[index]}`, String(current), String(suggested), (tier.bytesPerBucket * (tier.retentionHours - hours) * 60) / tier.minutes);
+  });
+  const history = model.groups.find((group) => group.Group === 'RequestHistory');
+  const sampledPerDay = history.RowsPerDay * (history.entry.errorShare + (1 - history.entry.errorShare) * 0.1);
+  add('RequestHistorySampleRate', 'History.SampleRate', null, '0.1', history.ProjectedBytes - storageDailyProjection(history.entry, sampledPerDay, history.RetentionDays) * history.entry.bytesPerRow);
+  for (const name of ['RequestHistory', 'TcpSessionHistory', 'ManagementHistory']) {
+    const group = model.groups.find((entry) => entry.Group === name);
+    const current = group.RetentionDays;
+    const fallback = STORAGE_DEFAULT_RETENTION[name];
+    const suggested = current === 0 || current > fallback ? fallback : Math.max(1, Math.floor(current / 2));
+    if (current !== 0 && suggested >= current) continue;
+    add(`${name}RetentionDays`, `${name}.RetentionDays`, String(current), String(suggested), group.ProjectedBytes - storageDailyProjection(group.entry, group.RowsPerDay, suggested) * group.entry.bytesPerRow);
+  }
+  return tips.sort((a, b) => b.SavingsBytes - a.SavingsBytes).slice(0, 12);
+}
+
+function storage(now, scenario) {
+  const empty = scenario === 'empty' || scenario === 'disabled';
+  const model = MOCK_STORAGE_MODEL;
+  const groups = model.groups.map(({ entry, ...group }) => {
+    void entry;
+    const zero = empty && group.Group !== 'Other';
+    const rows = zero ? 0 : group.Rows;
+    const bytes = zero ? 0 : group.Bytes;
+    return {
+      ...group,
+      Rows: rows,
+      Bytes: bytes,
+      BytesPerRow: rows ? Math.round(bytes / rows) : 150,
+      RowsPerDay: zero ? 0 : group.RowsPerDay,
+      GrowthBytesPerDay: zero ? 0 : group.GrowthBytesPerDay,
+      ProjectedRows: zero ? 0 : group.ProjectedRows,
+      ProjectedBytes: zero ? 0 : group.ProjectedBytes,
+      Unbounded: false,
+    };
+  });
+  const projected = groups.reduce((sum, group) => sum + group.ProjectedBytes, 0);
+  return {
+    MeasuredUtc: new Date(Math.floor(now / 300000) * 300000).toISOString(),
+    MeasureMs: 184,
+    DatabaseType: 'Sqlite',
+    DatabaseBytes: empty ? STORAGE_OTHER.bytes + 409600 : MOCK_STORAGE_BYTES,
+    UnusedBytes: empty ? 409600 : MOCK_STORAGE_UNUSED,
+    FreeDiskBytes: 120034123776,
+    DiskBytes: 494384795648,
+    Estimated: true,
+    Rows: groups.reduce((sum, group) => sum + group.Rows, 0),
+    GrowthBytesPerDay: groups.reduce((sum, group) => sum + group.GrowthBytesPerDay, 0),
+    ProjectedBytes: projected,
+    Unbounded: false,
+    ActiveSeries: empty ? 0 : CELLS.length * 6,
+    MaxSeries: 2000,
+    CaptureClients: true,
+    Warnings: [],
+    Tiers: model.tiers.map((tier) => ({
+      Resolution: tier.resolution,
+      BucketMinutes: tier.minutes,
+      RetentionHours: tier.retentionHours,
+      Rows: empty ? 0 : tier.rows,
+      Bytes: empty ? 0 : tier.bytes,
+      RowsPerBucket: empty ? 0 : tier.rowsPerBucket,
+      BytesPerBucket: empty ? 0 : tier.bytesPerBucket,
+      ProjectedRows: empty ? 0 : tier.projectedRows,
+      ProjectedBytes: empty ? 0 : tier.projectedBytes,
+    })),
+    Groups: groups,
+    Tips: empty ? [] : storageTips(model, projected),
+  };
+}
+
 function live(now, scenario) {
   const quiet = scenario === 'empty' || scenario === 'disabled';
   const wave = diurnal(now) * (0.9 + 0.2 * noise(`live|${Math.floor(now / 5000)}`));
@@ -1318,6 +1503,8 @@ export function analyticsMockResponse({ method = 'GET', path, query = '', now = 
         return { status: 200, body: catalog(search, now, scenario) };
       case '/analytics/live':
         return { status: 200, body: live(now, scenario) };
+      case '/analytics/storage':
+        return { status: 200, body: storage(now, scenario) };
       case '/analytics/slow-requests':
       case '/analytics/slow-requests/enumerate':
         return { status: 200, body: slowRequests(search, now, scenario) };

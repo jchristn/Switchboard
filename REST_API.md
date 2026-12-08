@@ -404,6 +404,7 @@ list that hits its cap holds the first entries in the stated order.
 | `GET /analytics/catalog` | `Listeners`, `Endpoints`, `TcpEndpoints`, `Origins` | 100 each | `ListenerCount`, `EndpointCount`, `TcpEndpointCount`, `OriginCount` |
 | Windowed `/analytics/*` routes | `Instances` | 100 | - |
 | `GET /analytics/live` | `Listeners`, `Connections`, `DrainingOrigins`, `OtherInstances` | 100, 500, 100, 100 | `ListenerCount`, `ConnectionCount`, `DrainingOriginCount`, `OtherInstanceCount` |
+| `GET /analytics/storage` | `Groups`, `Tiers`, `Tips`, `Warnings` | 10, 4, 12, 4 | - |
 
 `GET /settings` and the `PUT /settings` response leave out the entity lists (`Endpoints`, `Origins`,
 `TcpEndpoints`, `BlockedHeaders`); read them from their collection routes (see [Settings](#get-settings)).
@@ -1431,6 +1432,7 @@ minutes). Responses are **PascalCase**. Any credential may read; reset needs wri
 | `GET /_sb/v1.0/analytics/gauges` | Sampled gauges over time |
 | `GET /_sb/v1.0/analytics/catalog` | Values seen, tiers, storage, gauge and counter definitions, settings, and `GrafanaUrl` |
 | `GET /_sb/v1.0/analytics/live` | This instance now, and the other instances' latest samples |
+| `GET /_sb/v1.0/analytics/storage` | Database size per table group, growth per day, steady-state projection at the configured retention, free disk (SQLite), warnings, and tips with estimated savings ([ANALYTICS.md](ANALYTICS.md#get-analyticsstorage)) |
 | `GET /_sb/v1.0/analytics/slow-requests`, `POST /_sb/v1.0/analytics/slow-requests/enumerate` | [EnumerationResult](#response) of slow requests and connections |
 | `DELETE /_sb/v1.0/analytics?confirm=true` | Clears analytics; `400` without `confirm=true` |
 

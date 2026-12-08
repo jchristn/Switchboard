@@ -166,6 +166,11 @@ namespace Switchboard.Core.Analytics
         public const string HistoryQueueDepth = "HistoryQueueDepth";
 
         /// <summary>
+        /// Size of the whole database as the storage measurement (<c>GET /analytics/storage</c>) last read it. Dimensions: none.
+        /// </summary>
+        public const string DatabaseBytes = "DatabaseBytes";
+
+        /// <summary>
         /// Every gauge definition, in catalog order.
         /// </summary>
         public static IReadOnlyList<AnalyticsGaugeDefinition> Definitions { get; } = new List<AnalyticsGaugeDefinition>
@@ -199,7 +204,8 @@ namespace Switchboard.Core.Analytics
             Define(ThreadPoolQueueLength, GaugeScopeEnum.Instance, GaugeKindEnum.Level, AnalyticsUnitEnum.Count),
             Define(ThreadPoolThreads, GaugeScopeEnum.Instance, GaugeKindEnum.Level, AnalyticsUnitEnum.Count),
             Define(ProcessHandles, GaugeScopeEnum.Instance, GaugeKindEnum.Level, AnalyticsUnitEnum.Count),
-            Define(HistoryQueueDepth, GaugeScopeEnum.Instance, GaugeKindEnum.Level, AnalyticsUnitEnum.Count)
+            Define(HistoryQueueDepth, GaugeScopeEnum.Instance, GaugeKindEnum.Level, AnalyticsUnitEnum.Count),
+            Define(DatabaseBytes, GaugeScopeEnum.Shared, GaugeKindEnum.Level, AnalyticsUnitEnum.Bytes)
         };
 
         #endregion

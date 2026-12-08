@@ -861,6 +861,31 @@ The management routes over the rollups ([ANALYTICS.md](ANALYTICS.md#rest-api)); 
   (`StreamCountsMatchMetrics`: SSE and WebSocket counts match `switchboard_requests_total`), and
   `V7Int_AnalyticsApi` (`SettingsHotApply` now checks clamping and the stored `InstanceId`).
 
+#### Storage utilization (AN-70)
+
+- `GET /analytics/storage` (any credential, read-only included): the database size (SQLite page count, PostgreSQL
+  `pg_database_size`), free pages and the free disk of the SQLite volume, and per table group (analytics rollups,
+  setup rollups, counters, dimension counts, samples, slow requests, request history, TCP session history,
+  management history, everything else) the rows, bytes, bytes per row, growth per day, and the steady-state size at
+  the configured retention and the series active now. Tips name a setting, a suggested value, and the estimated
+  saving of each: `CaptureClients` off, a shorter retention per tier, request history sampling, shorter history
+  retention, and a lower `MaxSeries`. Warnings flag a projection larger than the free disk (or above 80% of it) and
+  a history that grows without a limit. ANALYTICS.md documents every field and how the figures are measured.
+- Works on the bundled SQLite without `dbstat`: the file size is measured and split over the tables by their rows
+  and a row size sampled from up to 200 recent rows (`Estimated: true`). Row counts are exact, counted in short
+  statements over time ranges of about 50,000 rows, in the background at most every five minutes (only the shared
+  gauge sampler measures on its own when several instances share a database); a request is answered from the last
+  measurement with the live settings, so a retention change shows at once. 1.2 million request history rows on
+  SQLite measure in about 150 ms.
+- The server logs the projected analytics and history size once after start. A new `Shared` gauge,
+  `DatabaseBytes`, samples the measured database size, so the dashboard can chart its growth.
+- **Dashboard.** A Storage panel on the Analytics Instances view, a Database tile and attention item on the
+  Overview, and the current size and projected change next to the retention, `CaptureClients`, and `MaxSeries`
+  fields on the Settings page, in all 14 languages.
+- **Tests.** `V7Unit_Storage` (projection, warnings, tips, live settings, the log line, the gauge) and
+  `V7Int_Storage` (exact counts in small chunks, sizes and rates against the tables, unknown tables refused, the
+  cache, and the route with a read-only credential), on SQLite and PostgreSQL.
+
 ## Current Version
 
 v6.0.1

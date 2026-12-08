@@ -5189,5 +5189,163 @@
       "pickUserTip": "Show the calls of {{name}} in the table below",
       "pickRouteTip": "Show the calls to {{name}} in the table below"
     }
+  },
+  "storage": {
+    "group": "Storage",
+    "groupTip": "How much database Switchboard uses for analytics and history, how fast it grows, where it settles at the configured retention, and how to make it smaller. Every instance sharing the database is counted.",
+    "none": "Nothing is stored yet.",
+    "estimated": "SQLite: the database size is measured; its split over the table groups is estimated from sampled row sizes.",
+    "measured": "{{type}}, measured {{time}}",
+    "databaseTypes": {
+      "Sqlite": "SQLite",
+      "Postgres": "PostgreSQL"
+    },
+    "perDay": "{{value}} a day",
+    "projectedNote": "steady state {{value}}",
+    "projectedUnbounded": "{{value}} after a year, no limit",
+    "retentionTiers": "Per tier",
+    "retentionForever": "Until deleted",
+    "retentionCapped": "Until deleted, at most {{rows}} rows",
+    "retentionDaysCapped": "{{days}}, at most {{rows}} rows",
+    "hours_one": "{{value}} hour",
+    "hours_other": "{{value}} hours",
+    "groups": {
+      "AnalyticsRollups": "Analytics rollups",
+      "SetupRollups": "Connection setup rollups",
+      "Counters": "Counters",
+      "DimensionCounts": "Dimension counts",
+      "Samples": "Gauge samples",
+      "SlowRequests": "Slow requests",
+      "RequestHistory": "Request history",
+      "TcpSessionHistory": "TCP session history",
+      "ManagementHistory": "Management history",
+      "Other": "Everything else"
+    },
+    "categories": {
+      "Analytics": "Analytics",
+      "History": "History",
+      "Other": "Other"
+    },
+    "tiers": {
+      "Minute": "Minute",
+      "QuarterHour": "15 minutes",
+      "Hour": "Hour",
+      "SixHour": "6 hours"
+    },
+    "size": {
+      "title": "Database size by table group",
+      "help": "Bytes each table group takes now, indexes included, and where it settles at the configured retention and the current rate.",
+      "summary": "Database {{size}}: analytics {{analytics}}, history {{history}}; growing {{growth}} a day, steady state {{projected}}",
+      "barsLabel": "Bytes per table group"
+    },
+    "stats": {
+      "label": "Database totals",
+      "database": "Database",
+      "databaseTip": "Size of the whole database: the SQLite file without its -wal file, or the PostgreSQL database.",
+      "unused": "Free pages",
+      "unusedTip": "Free pages inside the SQLite file, reused before the file grows. VACUUM returns them to the disk.",
+      "rows": "Rows",
+      "rowsTip": "Rows in every table.",
+      "growth": "Growth",
+      "growthTip": "Bytes added per day at the current rate, before retention deletes anything.",
+      "projected": "Steady state",
+      "projectedTip": "Size once every group holds its configured retention at the current rate.",
+      "projectedUnboundedTip": "Size once every group holds its configured retention at the current rate; a group kept until deleted counts its size after one more year.",
+      "free": "Free disk",
+      "freeOf": "{{free}} of {{disk}}",
+      "freeTip": "Free space on the volume that holds the SQLite file."
+    },
+    "warnings": {
+      "ProjectedExceedsFreeDisk": "The database will grow by {{growth}} at the configured retention, more than the {{free}} free on its volume. Shorten a retention or free disk space.",
+      "ProjectedNearFreeDisk": "The database will grow by {{growth}} at the configured retention, most of the {{free}} free on its volume.",
+      "UnboundedGrowth": "A history is kept until deleted, so it grows without a limit. Set its retention."
+    },
+    "colGroup": "Table group",
+    "colCategory": "Category",
+    "colRows": "Rows",
+    "colBytes": "Size",
+    "colBytesPerRow": "Per row",
+    "colGrowth": "Growth a day",
+    "colRetention": "Retention",
+    "colProjected": "Steady state",
+    "colTier": "Tier",
+    "colPerBucket": "Per bucket",
+    "colTip": "Tip",
+    "colSetting": "Change",
+    "colSuggested": "Suggested",
+    "colSavings": "Saving",
+    "colSavingsPercent": "Share of steady state",
+    "growth": {
+      "title": "Database size over time",
+      "help": "The database size as last measured, sampled with the gauges. The highest and lowest reading per bucket.",
+      "max": "Highest",
+      "min": "Lowest",
+      "summary": "{{value}} at the last reading",
+      "grew": "grew {{value}} in the window",
+      "shrank": "shrank {{value}} in the window",
+      "none": "No database size readings in this window yet."
+    },
+    "tiersTitle": "Analytics tiers",
+    "tiersHelp": "The rollups, counters, dimension counts, and samples of each tier together: rows and bytes now, one bucket at the current rate, and the steady state at the tier's retention.",
+    "tiersSummary": "The {{tier}} tier takes the most at steady state: {{value}}",
+    "tips": {
+      "title": "Ways to use less storage",
+      "help": "Each tip names a setting, the suggested value, and the estimated saving at steady state, computed from the stored tables.",
+      "summary_one": "{{total}} tip; the largest, {{name}}, saves {{value}}",
+      "summary_other": "{{total}} tips; the largest, {{name}}, saves {{value}}",
+      "none": "No tip would save space at the current settings.",
+      "savings": "saves {{value}} ({{percent}})",
+      "savingsTip": "Estimated bytes saved at steady state, and their share of the projected size.",
+      "change": "{{setting}}: {{from}} to {{to}}",
+      "changeTo": "{{setting}}: {{to}}",
+      "openSetting": "Open setting",
+      "openSettingTip": "Open {{setting}} on the Settings page",
+      "openEndpoints": "Open endpoints",
+      "openEndpointsTip": "Request history sampling is the History policy of each endpoint (or listener, or the global default).",
+      "openLabel": "Open the setting for: {{name}}",
+      "names": {
+        "CaptureClients": "Stop capturing clients",
+        "MinuteRetentionHours": "Keep the minute tier shorter",
+        "QuarterHourRetentionDays": "Keep the 15-minute tier shorter",
+        "HourRetentionDays": "Keep the hour tier shorter",
+        "SixHourRetentionDays": "Keep the 6-hour tier shorter",
+        "RequestHistorySampleRate": "Sample request history",
+        "RequestHistoryRetentionDays": "Keep request history shorter",
+        "TcpSessionHistoryRetentionDays": "Keep TCP session history shorter",
+        "ManagementHistoryRetentionDays": "Keep management history shorter",
+        "MaxSeries": "Lower the series cap"
+      },
+      "text": {
+        "CaptureClients": "Client addresses, user agents, and credentials take most of the dimension counts. Off, the top clients breakdowns are empty.",
+        "MinuteRetentionHours": "The minute tier serves the last hour and short custom windows.",
+        "QuarterHourRetentionDays": "The 15-minute tier serves the last day.",
+        "HourRetentionDays": "The hour tier serves the last week.",
+        "SixHourRetentionDays": "The 6-hour tier serves the last month and longer windows.",
+        "RequestHistorySampleRate": "Record a tenth of the requests that succeed; every error stays.",
+        "RequestHistoryRetentionDays": "Older request records are deleted sooner.",
+        "TcpSessionHistoryRetentionDays": "Older TCP sessions are deleted sooner.",
+        "ManagementHistoryRetentionDays": "Older management API calls are deleted sooner.",
+        "MaxSeries": "New series past the cap fold into (other), so the newest series lose their detail."
+      }
+    },
+    "kpi": {
+      "label": "Database",
+      "tip": "Size of the database Switchboard uses, how much it grows a day, and its steady state at the configured retention. Opens the Storage panel.",
+      "note": "+{{growth}} a day, steady state {{projected}}"
+    },
+    "attention": {
+      "ProjectedExceedsFreeDisk": "The database will grow by {{growth}}, more than the {{free}} free disk",
+      "ProjectedNearFreeDisk": "The database will grow by {{growth}}, most of the {{free}} free disk",
+      "UnboundedGrowth": "A history is kept until deleted and grows without a limit",
+      "tip": "Open the Storage panel for the sizes and the tips that reduce them."
+    },
+    "settings": {
+      "now": "Now {{current}}, {{projected}} at steady state.",
+      "more": "This value: {{value}} more.",
+      "less": "This value: {{value}} less.",
+      "unbounded": "This value: grows without a limit.",
+      "unknown": "This value: no estimate until data is stored.",
+      "tip": "From the Storage panel: what this setting's data takes now, its steady state, and the change the edited value would make."
+    }
   }
 }

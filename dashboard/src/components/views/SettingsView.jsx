@@ -26,6 +26,9 @@ import AcmePanel from '../policies/AcmePanel';
 import InstancePanel from './InstancePanel';
 import ListenersEditor from './ListenersEditor';
 import { validateListeners, issuesFromError, issuesByField, issueSummaries } from '../../utils/listeners';
+import { STORAGE_SETTING_PATHS, settingAnchor, storageEffect } from '../../utils/storage';
+import { useScrollToHash } from '../../hooks/useScrollToHash';
+import { useFormatters } from '../../hooks/useFormatters';
 
 // Metadata arrays the server returns alongside the config tree. They describe the
 // tree but are not part of it, so they must be stripped before PUTting settings back.
@@ -372,6 +375,9 @@ function SettingsView() {
   const [serverError, setServerError] = useState(null);
   const [jsonOpen, setJsonOpen] = useState(false);
 
+  // AN-70: the storage figures shown under the retention fields; null when the server has no storage route.
+  const [storage, setStorage] = useState(null);
+
   const [confirmRestart, setConfirmRestart] = useState(false);
   const [restarting, setRestarting] = useState(false);
   const [restartPending, setRestartPending] = useState(false);
@@ -384,9 +390,22 @@ function SettingsView() {
     };
   }, []);
 
+  // Storage is read beside the settings and never blocks the page: a failure (or an older server) leaves it out.
+  const loadStorage = useCallback(() => {
+    Promise.resolve()
+      .then(() => apiClient.getAnalyticsStorage())
+      .then(
+        (data) => {
+          if (mounted.current) setStorage(data ?? null);
+        },
+        () => {}
+      );
+  }, [apiClient]);
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
+    loadStorage();
     try {
       const data = await apiClient.getSettings();
       const set = new Set(
@@ -403,11 +422,14 @@ function SettingsView() {
     } finally {
       setLoading(false);
     }
-  }, [apiClient, t]);
+  }, [apiClient, t, loadStorage]);
 
   useEffect(() => {
     load();
   }, [load]);
+
+  // A tip on the Analytics page links to its field (#setting-analytics-captureClients).
+  useScrollToHash(!loading && Boolean(draft));
 
   // The lowercased camelCase path is compared against the lowercased server metadata.
   const isRestartRequired = useCallback(
@@ -604,6 +626,7 @@ function SettingsView() {
                   restartRequired={fieldNeedsRestart(field)}
                   readOnly={!isAdmin}
                   onChange={(v) => updateField(field.path, v)}
+                  storage={STORAGE_SETTING_PATHS.includes(field.path) ? storage : null}
                   t={t}
                 />
               ))}
@@ -804,8 +827,9 @@ SettingsSection.propTypes = {
 
 // ---------------------------------------------------------------------------
 // A single labeled setting row with its restart-required / applies-live annotation.
-function SettingField({ field, value, restartRequired, readOnly, onChange, t }) {
+function SettingField({ field, value, restartRequired, readOnly, onChange, storage = null, t }) {
   const id = useId();
+  const storageNote = storage ? <StorageEffectNote storage={storage} path={field.path} value={value} t={t} /> : null;
   const { type } = field;
   const isSecret = !!field.secret;
   const tip = field.tipKey ? t(field.tipKey) : undefined;
@@ -835,7 +859,7 @@ function SettingField({ field, value, restartRequired, readOnly, onChange, t }) 
 
   if (type === 'toggle') {
     return (
-      <div className="settings-field settings-field--toggle">
+      <div className="settings-field settings-field--toggle" id={settingAnchor(field.path)}>
         <div className="settings-field__labelrow">
           <label className="settings-toggle" title={tip}>
             <input
@@ -853,6 +877,7 @@ function SettingField({ field, value, restartRequired, readOnly, onChange, t }) 
           </label>
           {annotation}
         </div>
+        {storageNote}
       </div>
     );
   }
@@ -926,12 +951,56 @@ function SettingField({ field, value, restartRequired, readOnly, onChange, t }) 
   }
 
   return (
-    <div className="settings-field">
+    <div className="settings-field" id={settingAnchor(field.path)}>
       {labelRow}
       {control}
+      {storageNote}
     </div>
   );
 }
+
+/**
+ * Under a retention, CaptureClients, or MaxSeries field (AN-70): what the setting's data takes now, its steady
+ * state, and the change at the edited value, from `GET /analytics/storage` ("Editing a setting" in ANALYTICS.md).
+ */
+function StorageEffectNote({ storage, path, value, t }) {
+  const fmt = useFormatters();
+  const effect = storageEffect(storage, path, value);
+  if (!effect) return null;
+  const base = t('storage.settings.now', { current: fmt.bytes(effect.current), projected: fmt.bytes(effect.projected) });
+  let change = null;
+  let tone = '';
+  if (effect.unbounded) {
+    change = t('storage.settings.unbounded');
+    tone = 'more';
+  } else if (effect.delta === null) {
+    change = t('storage.settings.unknown');
+  } else if (effect.delta > 0) {
+    change = t('storage.settings.more', { value: fmt.bytes(effect.delta) });
+    tone = 'more';
+  } else if (effect.delta < 0) {
+    change = t('storage.settings.less', { value: fmt.bytes(-effect.delta) });
+    tone = 'less';
+  }
+  return (
+    <p className="settings-storage" title={t('storage.settings.tip')} data-testid={`storage-effect-${path}`}>
+      {base}
+      {change ? (
+        <>
+          {' '}
+          <span className={tone ? `settings-storage__delta--${tone}` : undefined}>{change}</span>
+        </>
+      ) : null}
+    </p>
+  );
+}
+
+StorageEffectNote.propTypes = {
+  storage: PropTypes.object.isRequired,
+  path: PropTypes.string.isRequired,
+  value: PropTypes.any,
+  t: PropTypes.func.isRequired,
+};
 
 // A list of strings edited as text separated by commas or spaces. The text is kept as typed, so separators
 // do not vanish mid-word; the parsed list is what changes in the draft.
@@ -976,6 +1045,7 @@ ListInput.propTypes = {
 };
 
 SettingField.propTypes = {
+  storage: PropTypes.object,
   field: PropTypes.shape({
     path: PropTypes.string.isRequired,
     labelKey: PropTypes.string,
