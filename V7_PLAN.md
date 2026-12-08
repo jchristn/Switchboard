@@ -67,7 +67,7 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 | P1 | PROXY protocol v2 to origins | E5 | T3 | In progress: TCP part done (P1.1, P1.3, P1.4); P1.2 waits on Q10; P1.5 PepperX |
 | R6 | High availability guide for Switchboard itself | E13 | | In progress: R6.5 (G1 done; remaining after S1/O3 review) |
 | U1 | Dashboard data table compliance | | | Done (2026-12-07); U1.5 open |
-| B1 | Networking benchmarks | E1, E2 | L2, T3 | In progress: HTTP scenarios first, TCP after T3 |
+| B1 | Networking benchmarks | E1, E2 | L2, T3 | In progress: HTTP round 0 done (1ce33a3); TCP scenarios open |
 | R4 | Simulated user testing | | R1, R2 | Not started |
 | R5 | Version and artifacts | | all | Not started |
 
@@ -121,6 +121,8 @@ Each question records who answered it, when, and the answer, then moves to [Deci
 | Q8 | When the shared store is unreachable, do distributed rate limits fail open, or fall back to per-instance limits? | S2 || Decided 2026-12-07, see D20. |
 | Q9 | Should settings-file endpoints be written to the database? (PepperX `HA_PLAN.md` §6.) Matters once several Switchboard instances with different listeners share a database. | L3 | They are already synced (maintainer, 2026-12-07). See D15. |
 | Q10 | PROXY protocol on HTTP origins: a pooled origin connection carries requests from many clients, but a PROXY header names one client per connection. Use one connection pool per client address, disable pooling for such origins, or support TCP origins only? | P1 | |
+| Q11 | Should `IO.EnableKeepAlive` default to true in v7 (a behavior change for clients, 3x throughput and no port exhaustion under load)? | Lead | |
+| Q12 | Should passing health checks end a passive ejection early, so a restarted origin returns in seconds rather than after the 30 s window? | Lead | |
 
 ## Target configuration
 
@@ -1097,6 +1099,17 @@ name `Switchboard.Benchmark`), scripts and results in `benchmarks/`, and finding
 - [ ] B1.5 Record the v7 baseline numbers in this plan's log.
 
 Log:
+- 2026-12-07: HTTP harness merged (1ce33a3): `src/Test.Benchmark` (`Switchboard.Benchmark`: routing, load, connect,
+  failover, compare, gate, stub), `BENCHMARKING.md`, `IMPROVEMENTS.md`, `benchmarks/` (ci-gate, run-baseline,
+  RESULTS.md), CI job `bench-gate` (routing and integrity only; about 4 s after build). Round 0 on an M5 Max at
+  11486b9: integrity 1.0 through 4 listeners and 10 stubs including 4 MiB streamed bodies; keep-alive on, 64
+  workers: 41,108 req/s through Switchboard vs 146,559 direct, p99 3.1 ms; 1 worker p50 0.131 ms vs 0.030 ms.
+  With the shipped `IO.EnableKeepAlive` false: 13,642 req/s and client port exhaustion under load. Findings for a
+  decision (see Q11, Q12): keep-alive off by default, a restarted origin stays ejected for the full 30 s window
+  even when health checks pass, request history costs 24% of throughput at 64 workers, unmatched paths answer
+  400 rather than 404. TCP scenarios (8) listed in BENCHMARKING.md as TODO.
+- 2026-12-07: a full suite run during the load test failed 13 cache, gRPC, and ACME tests with "Can't assign
+  requested address"; the same suites rerun alone: 93/93. Do not run load tests next to the full suite.
 
 ### R6. High availability guide for Switchboard itself
 
