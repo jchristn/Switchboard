@@ -436,8 +436,7 @@ data. They appear in two places: the client breakdowns (`groupBy=clientIp`, `use
 
 **TCP session history stores client and origin addresses**, and the TLS server name (SNI) when
 `Listeners.Tcp[].CaptureSni` is on (default `true`). SNI is read from the client's TLS ClientHello without
-terminating TLS. Turn it off per TCP listener when the server name is sensitive, or for protocols where the
-origin speaks first (see [Settings](#settings)).
+terminating TLS. Turn it off per TCP listener when the server name is sensitive (see [Settings](#settings)).
 
 **Management history** stores who called the management API (user or credential name), from where, and what,
 never request bodies unless `ManagementHistory.CaptureWriteRequestBodies` is on, and never `Authorization`,
@@ -506,11 +505,12 @@ written in batches by a background writer with the request history batch setting
 |---|---|---|---|
 | `CaptureSni` | boolean | `true` | Restart (like every `Listeners` change) |
 
-On, the listener peeks the first TLS record of each connection, at most 16389 bytes and for at most 250 ms after
-accept, reads the server name, and relays the peeked bytes unchanged. A connection that is not TLS, or whose first
-bytes do not arrive within 250 ms, relays as usual with `SniHostname: null`. Turn it off on listeners whose
-protocol has the server speak first (MySQL, SMTP, FTP), where every connection would otherwise wait the full
-250 ms.
+On, the server name is read inline: as the relay forwards the client's first bytes to the origin, a copy of them
+goes to the ClientHello parser, at most 16389 bytes (one TLS record) and only bytes that arrive within 250 ms of
+accept. Nothing is held back or changed, so no connection waits for the capture, and protocols where the server
+speaks first (MySQL, SMTP, FTP) relay exactly as with the setting off. A connection that is not TLS, or whose first
+bytes arrive later than 250 ms after accept, gets `SniHostname: null`. Turn it off when the server name should not
+be stored.
 
 ```json
 {
@@ -1393,6 +1393,10 @@ unknown close reason or outcome, or a negative minimum, is `400` naming the para
   "OriginConnectedUtc": "2026-12-07T10:00:00.0018000Z",
   "ClosedUtc": "2026-12-07T10:20:34.5000000Z",
   "ConnectLatencyMs": 1.8,
+  "DnsMs": null,
+  "TcpConnectMs": 1.6,
+  "ProxyHeaderMs": null,
+  "ConnectAttempts": 1,
   "DurationMs": 1234500.0,
   "BytesFromClient": 1048576,
   "BytesToClient": 8388608,
@@ -1417,6 +1421,10 @@ unknown close reason or outcome, or a negative minimum, is `400` naming the para
 | `OriginConnectedUtc` | datetime or null | Origin connected and PROXY v2 header sent |
 | `ClosedUtc` | datetime | Both directions closed |
 | `ConnectLatencyMs` | number or null | `OriginConnectedUtc - ConnectedUtc` at full timer resolution |
+| `DnsMs` | number or null | Time resolving the connected origin's host name; null when the origin is an IP address or none was reached |
+| `TcpConnectMs` | number or null | TCP handshake with the connected origin; null when none was reached |
+| `ProxyHeaderMs` | number or null | Time sending the PROXY v2 header; null when none was sent |
+| `ConnectAttempts` | integer | Origins dialed, the one that answered included (more than 1 means it failed over); 0 when none was tried |
 | `DurationMs` | number | `ClosedUtc - ConnectedUtc` |
 | `BytesFromClient`, `BytesToClient` | integer (int64) | Bytes relayed each way (PROXY header not included) |
 | `CloseReason`, `Outcome` | string | See [TCP close reasons](#tcp-close-reasons-and-outcomes) |
@@ -1634,8 +1642,8 @@ Recording is built to cost close to nothing:
 - The budget, enforced by the B1 benchmark gate: with analytics on, HTTP throughput at 64 workers drops by at most
   3% and p99 rises by at most 5% against analytics off; TCP relay throughput drops by at most 2%.
 
-SNI capture adds the time until the client's first bytes arrive to the origin connect, which for TLS clients is
-under a round trip. Measured numbers are recorded in `BENCHMARKING.md` once B1 has run with analytics.
+SNI capture adds no wait: the parser reads a copy of bytes the relay is already forwarding, at most 16389 bytes
+per connection. Measured numbers are recorded in `BENCHMARKING.md` once B1 has run with analytics.
 
 ---
 
@@ -1660,9 +1668,6 @@ pool wait is still measured.
 
 **The TCP Sessions tab and the TCP charts disagree.** The tab reads session rows, which follow the TCP history
 policy's sampling; the charts read the rollups, which count every connection.
-
-**Connections to a TCP listener got slower after upgrading.** The origin speaks first and SNI capture waits for
-the client. Set `CaptureSni` to `false` on that listener.
 
 **Numbers differ from Grafana.** Counts should match; durations differ by definition. See
 [Analytics, Grafana, and OpenTelemetry](#analytics-grafana-and-opentelemetry).

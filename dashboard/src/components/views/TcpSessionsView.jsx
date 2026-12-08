@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import PropTypes from 'prop-types';
+import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../context/AuthContext';
 import { useApp } from '../../context/AppContext';
@@ -39,6 +41,7 @@ import { useServerTable } from '../../hooks/useServerTable';
 import { summarizeBuckets } from '../../utils/timeseries';
 import { tcpEndpointLookup, tcpOriginLookup } from '../../utils/lookups';
 import { MAX_RESULTS_CEILING } from '../../utils/enumeration';
+import { historyWindow } from '../../utils/analytics';
 
 const TEXT_DEBOUNCE_MS = 300;
 
@@ -129,14 +132,52 @@ function localInputToIso(value) {
 
 const selectedValues = (e) => [...e.target.selectedOptions].map((o) => o.value);
 
-function TcpSessionsView() {
+/**
+ * The filters and chart range a link opens TCP Sessions with. Analytics click-through from TCP charts and the old
+ * `/dashboard/tcp-sessions` address both pass them in the query string: `listener`, `tcpEndpoint`, `origin`, a
+ * custom window as `from` and `to` (ISO 8601), or a preset `range`.
+ */
+export function tcpSessionStateFromSearch(searchParams, nowMs = Date.now()) {
+  const single = (name) => {
+    const values = String(searchParams.get(name) || '')
+      .split(',')
+      .map((value) => value.trim())
+      .filter(Boolean);
+    return values.length === 1 ? values[0] : '';
+  };
+  const filters = {
+    ...EMPTY_FILTERS,
+    listener: single('listener'),
+    tcpEndpoint: single('tcpEndpoint'),
+    origin: single('origin'),
+  };
+  let rangeId = TIME_RANGES[String(searchParams.get('range') || '').toLowerCase()] ? String(searchParams.get('range')).toLowerCase() : 'hour';
+  if (searchParams.get('from') && searchParams.get('to')) {
+    const win = historyWindow(searchParams, nowMs);
+    if (win) {
+      filters.from = toLocalInputValue(win.fromMs);
+      filters.to = toLocalInputValue(win.toMs);
+      // The chart shows the narrowest range that still reaches back to the window's start.
+      rangeId = Object.keys(TIME_RANGES).find((id) => nowMs - TIME_RANGES[id].windowMs <= win.fromMs) || 'month';
+    }
+  }
+  return { filters, rangeId };
+}
+
+/**
+ * TCP Sessions. On its own it has a page header; inside Analytics (`embedded`, the `tcp-sessions` tab) the
+ * Analytics page header and toolbar sit above it instead, and the cleanup button moves to a row of its own.
+ */
+function TcpSessionsView({ embedded = false }) {
   const { t } = useTranslation();
   const fmt = useFormatters();
   const { apiClient, isAdmin } = useAuth();
   const { showSuccess, showError } = useApp();
+  const [searchParams] = useSearchParams();
+  const [initial] = useState(() => tcpSessionStateFromSearch(searchParams));
 
   // Chart state.
-  const [rangeId, setRangeId] = useState('hour');
+  const [rangeId, setRangeId] = useState(initial.rangeId);
   const [timeseries, setTimeseries] = useState([]);
   const [chartLoading, setChartLoading] = useState(true);
   const [seriesNowMs, setSeriesNowMs] = useState(null);
@@ -144,7 +185,8 @@ function TcpSessionsView() {
   // KPI stats.
   const [stats, setStats] = useState(null);
 
-  const [filters, setFilters] = useState(() => ({ ...EMPTY_FILTERS }));
+  // Filters, seeded from the address (Analytics click-through filters and window).
+  const [filters, setFilters] = useState(initial.filters);
   const tcpEndpoints = useMemo(() => tcpEndpointLookup(apiClient), [apiClient]);
   const origins = useMemo(() => tcpOriginLookup(apiClient), [apiClient]);
 
@@ -577,22 +619,24 @@ function TcpSessionsView() {
   const failedNote =
     stats ? t('kpi.allTimeCount', { count: fmt.number(stats.failedSessions ?? 0) }) : null;
 
+  const cleanupButton = (
+    <button
+      type="button"
+      className="sb-btn sb-btn--ghost"
+      title={t('tcpSessions.cleanupTip')}
+      onClick={() => setCleanupOpen(true)}
+    >
+      {t('tcpSessions.cleanup')}
+    </button>
+  );
+
   return (
     <div className="view history-view tcp-sessions-view">
-      <PageHeader
-        title={t('tcpSessions.title')}
-        subtitle={t('tcpSessions.subtitle')}
-        actions={
-          <button
-            type="button"
-            className="sb-btn sb-btn--ghost"
-            title={t('tcpSessions.cleanupTip')}
-            onClick={() => setCleanupOpen(true)}
-          >
-            {t('tcpSessions.cleanup')}
-          </button>
-        }
-      />
+      {embedded ? (
+        <div className="tcp-sessions-actions">{cleanupButton}</div>
+      ) : (
+        <PageHeader title={t('tcpSessions.title')} subtitle={t('tcpSessions.subtitle')} actions={cleanupButton} />
+      )}
 
       <div className="history-chart" title={t('tcpSessions.chartTip')}>
         <ActivityChart
@@ -904,5 +948,9 @@ function TcpSessionsView() {
     </div>
   );
 }
+
+TcpSessionsView.propTypes = {
+  embedded: PropTypes.bool,
+};
 
 export default TcpSessionsView;

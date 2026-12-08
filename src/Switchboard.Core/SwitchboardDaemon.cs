@@ -824,7 +824,7 @@
                 // TCP listeners (v7): one socket per Listeners.Tcp entry; connections go to the TCP proxy.
                 // TCP session history (v7, F11): written by its own background writer when a database is open.
                 if (_Client != null)
-                    _TcpSessionService = new TcpSessionCaptureService(_Settings, _Client, _Logging, Environment.MachineName + ":" + _Settings.Management.Port);
+                    _TcpSessionService = new TcpSessionCaptureService(_Settings, _Client, _Logging, _Settings.Analytics.ResolveInstanceId(_Settings.Management.Port));
                 _TcpProxy = new Switchboard.Core.Tcp.TcpProxyService(_Settings, _Logging, _TcpSessionService);
                 _TcpProxy.Analytics = _AnalyticsRecorder;
                 foreach (TcpListenerSettings tcpSettings in _Settings.Listeners.Tcp.Where(t => t != null))

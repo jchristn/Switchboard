@@ -47,9 +47,7 @@
     "tcpEndpoints": "TCP Endpoints",
     "tcpEndpointsTip": "Administrator-only. Layer 4 proxies: each TCP endpoint relays the connections a TCP listener accepts to its TCP origins.",
     "analytics": "Analytics",
-    "analyticsTip": "Traffic, latency, errors, and connections for every listener, protocol, endpoint, and origin, with Request History as the first tab.",
-    "tcpSessions": "TCP Sessions",
-    "tcpSessionsTip": "Closed TCP connections with their close reasons, byte counts, and dial timings, plus the connections open on this instance now."
+    "analyticsTip": "Traffic, latency, errors, and connections for every listener, protocol, endpoint, and origin, with Request History as the first tab."
   },
   "topbar": {
     "roleAdmin": "Admin",

@@ -94,7 +94,7 @@ namespace Switchboard.Core.Database
                     {
                         bucket.BucketMinutes, start, instanceId, k.Listener, k.Protocol.ToString(), Name(k.ClientHttpVersion), k.Endpoint,
                         k.TcpEndpoint, k.Origin, Name(k.OriginProtocol), k.StatusClass.ToString(), k.StatusCode == 0 ? null : (object)k.StatusCode,
-                        k.Source.HasValue ? k.Source.Value.ToString() : null, k.CloseReason, r.Count, r.BytesIn, r.BytesOut,
+                        k.Source.HasValue ? k.Source.Value.ToString() : null, k.CloseReason.HasValue ? k.CloseReason.Value.ToString() : null, r.Count, r.BytesIn, r.BytesOut,
                         AnalyticsHistogramCodec.Encode(r.Total), AnalyticsHistogramCodec.Encode(r.Ttfb), AnalyticsHistogramCodec.Encode(r.Origin),
                         AnalyticsHistogramCodec.Encode(r.Overhead), AnalyticsHistogramCodec.Encode(r.RequestSize), AnalyticsHistogramCodec.Encode(r.ResponseSize)
                     });
@@ -170,7 +170,7 @@ namespace Switchboard.Core.Database
                                 Enum.Parse<StatusClassEnum>(Text(reader, 10) ?? "Success"),
                                 reader.IsDBNull(11) ? 0 : Convert.ToInt32(reader.GetValue(11), CultureInfo.InvariantCulture),
                                 ParseSource(Text(reader, 12)),
-                                Text(reader, 13));
+                                ParseCloseReason(Text(reader, 13)));
                             AnalyticsSeriesRollup rollup = new AnalyticsSeriesRollup(key);
                             rollup.Count = Int64(reader, 14);
                             rollup.BytesIn = Int64(reader, 15);
@@ -479,6 +479,12 @@ namespace Switchboard.Core.Database
         private static ResponseSourceEnum? ParseSource(string? value)
         {
             if (value != null && Enum.TryParse<ResponseSourceEnum>(value, out ResponseSourceEnum parsed)) return parsed;
+            return null;
+        }
+
+        private static TcpCloseReasonEnum? ParseCloseReason(string? value)
+        {
+            if (value != null && Enum.TryParse<TcpCloseReasonEnum>(value, out TcpCloseReasonEnum parsed)) return parsed;
             return null;
         }
 

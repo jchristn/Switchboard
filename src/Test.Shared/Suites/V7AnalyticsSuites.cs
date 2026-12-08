@@ -141,11 +141,11 @@ namespace Test.Shared
                     Check.Equal(ResponseSourceEnum.Blocked, AnalyticsClassifier.SourceFromPolicy(TelemetryLabels.Policy.Http10Blocked), "http/1.0");
                     Check.Equal(ResponseSourceEnum.AuthFailed, AnalyticsClassifier.SourceFromPolicy(TelemetryLabels.Policy.Auth), "auth");
                     Check.Equal(ResponseSourceEnum.NoOrigin, AnalyticsClassifier.SourceFromPolicy(TelemetryLabels.Policy.PinnedUnavailable), "pinned");
-                    Check.Equal(StatusClassEnum.Success, AnalyticsTcpCloseReasons.ToStatusClass(AnalyticsTcpCloseReasons.ShutDown), "shutdown");
-                    Check.Equal(StatusClassEnum.ClientError, AnalyticsTcpCloseReasons.ToStatusClass(AnalyticsTcpCloseReasons.RejectedLimit), "rejected limit");
-                    Check.Equal(StatusClassEnum.ServerError, AnalyticsTcpCloseReasons.ToStatusClass(AnalyticsTcpCloseReasons.DnsError), "dns");
-                    Check.Equal("DialFailure", AnalyticsTcpCloseReasons.ToOutcome(AnalyticsTcpCloseReasons.NoHealthyOrigin), "outcome");
-                    Check.Equal("Clean", AnalyticsTcpCloseReasons.ToOutcome(AnalyticsTcpCloseReasons.OriginFin), "clean");
+                    Check.Equal(StatusClassEnum.Success, TcpCloseReasons.ToStatusClass(TcpCloseReasonEnum.ShutDown), "shutdown");
+                    Check.Equal(StatusClassEnum.ClientError, TcpCloseReasons.ToStatusClass(TcpCloseReasonEnum.RejectedLimit), "rejected limit");
+                    Check.Equal(StatusClassEnum.ServerError, TcpCloseReasons.ToStatusClass(TcpCloseReasonEnum.DnsError), "dns");
+                    Check.Equal(TcpOutcomeEnum.DialFailure, TcpCloseReasons.ToOutcome(TcpCloseReasonEnum.NoHealthyOrigin), "outcome");
+                    Check.Equal(TcpOutcomeEnum.Clean, TcpCloseReasons.ToOutcome(TcpCloseReasonEnum.OriginFin), "clean");
                 }),
 
                 PolicyTestKit.Case(s, "TierAlignment", "Buckets align to UTC multiples of 1, 15, 60, and 360 minutes", () =>
@@ -538,7 +538,7 @@ namespace Test.Shared
                         Check.Equal(AnalyticsProtocolEnum.Tcp, r.Key.Protocol, "protocol");
                         Check.Equal(TcpProxyHarness.EndpointId, r.Key.TcpEndpoint, "TCP endpoint");
                         Check.True(r.Key.Endpoint == null && r.Key.ClientHttpVersion == null && r.Key.Source == null, "HTTP dimensions do not apply");
-                        Check.Equal(AnalyticsTcpCloseReasons.ClientFin, r.Key.CloseReason, "client closed first");
+                        Check.Equal((TcpCloseReasonEnum?)TcpCloseReasonEnum.ClientFin, r.Key.CloseReason, "client closed first");
                         Check.Equal(StatusClassEnum.Success, r.Key.StatusClass, "success");
                         Check.Equal(3L * 7, r.BytesIn, "bytes client to origin");
                         Check.Equal(3L * 7, r.BytesOut, "bytes origin to client");
@@ -559,7 +559,7 @@ namespace Test.Shared
                         }
                         Check.True(await V6IntKit.WaitUntilAsync(() => h.Daemon.AnalyticsFlush.SnapshotUnflushed().RecordCount == 1, 5000).ConfigureAwait(false), "one record");
                         AnalyticsSeriesRollup r = h.Daemon.AnalyticsFlush.SnapshotUnflushed().Series.Values.Single();
-                        Check.Equal(AnalyticsTcpCloseReasons.NoEndpoint, r.Key.CloseReason, "close reason");
+                        Check.Equal((TcpCloseReasonEnum?)TcpCloseReasonEnum.NoEndpoint, r.Key.CloseReason, "close reason");
                         Check.Equal("(none)", r.Key.TcpEndpoint, "no TCP endpoint");
                         Check.Equal(StatusClassEnum.ClientError, r.Key.StatusClass, "client error");
                     }

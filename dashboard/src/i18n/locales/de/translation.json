@@ -47,9 +47,7 @@
     "tcpEndpoints": "TCP-Endpunkte",
     "tcpEndpointsTip": "Nur für Administratoren. Layer-4-Proxys: Jeder TCP-Endpunkt leitet die Verbindungen, die ein TCP-Listener annimmt, an seine TCP-Ursprungsserver weiter.",
     "analytics": "Analytics",
-    "analyticsTip": "Datenverkehr, Latenz, Fehler und Verbindungen für jeden Listener, jedes Protokoll, jeden Endpunkt und jeden Ursprungsserver, mit dem Anfrageverlauf als erstem Tab.",
-    "tcpSessions": "TCP-Sitzungen",
-    "tcpSessionsTip": "Geschlossene TCP-Verbindungen mit Schließgründen, Bytezahlen und Verbindungsaufbauzeiten sowie die derzeit auf dieser Instanz offenen Verbindungen."
+    "analyticsTip": "Datenverkehr, Latenz, Fehler und Verbindungen für jeden Listener, jedes Protokoll, jeden Endpunkt und jeden Ursprungsserver, mit dem Anfrageverlauf als erstem Tab."
   },
   "topbar": {
     "roleAdmin": "Administrator",

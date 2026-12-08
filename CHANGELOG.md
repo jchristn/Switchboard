@@ -360,8 +360,10 @@ Work on `feature/v7.0`, not yet released. See `V7_PLAN.md`.
   `TcpCloseReasonEnum`, `TcpOutcomeEnum`, `TcpCloseReasons`, `TcpSessionTimeSeriesBucket`),
   `SwitchboardClient.TcpSessions` (`ITcpSessionMethods`), `TcpProxyService.Sessions`, `ActiveSessions()`, and
   `Tcp.TlsClientHelloParser`.
-- **Dashboard.** A TCP Sessions page next to Request History: KPIs, activity stacked by outcome group, filters, the
-  closed session table with a detail view, and the live sessions table.
+- **Dashboard.** A TCP Sessions tab in Analytics (`/dashboard/analytics/tcp-sessions`), after Request History: KPIs,
+  activity stacked by outcome group, filters, the closed session table with a detail view, and the live sessions
+  table. `/dashboard/tcp-sessions` redirects to it, keeping the query string, and a TCP chart bucket opens it with
+  the same window and filters.
 - **Tests.** `V7Unit_TcpSessions` (the parser on real OpenSSL and .NET ClientHellos, every prefix, malformed and
   non-TLS input, random damage, the time limit; mappings, labels, aggregator, query parser, settings, OpenAPI,
   storage on both providers) and `V7Int_TcpSessions` (every close reason over real sockets, failover, PROXY
@@ -493,8 +495,9 @@ limits); the new count fields are additions, and a client that reads only the li
 #### Analytics page (dashboard)
 
 - New **Analytics** page (`/dashboard/analytics/<view>`) in place of the Request History navigation entry. Its
-  views are Request History (the first tab), Management API (administrators only), Traffic, Protocols, Latency,
-  Errors, Throughput, Connections, TCP, Origins, Resilience, Policies, Hotspots, Instances, Security, and Live.
+  views are Request History (the first tab), TCP Sessions, Management API (administrators only), Traffic,
+  Protocols, Latency, Errors, Throughput, Connections, TCP, Origins, Resilience, Policies, Hotspots, Instances,
+  Security, and Live.
   Each chart view opens with a row of KPI tiles read from the analytics routes in
   [ANALYTICS.md](ANALYTICS.md); its charts follow in later releases.
 - One toolbar above every view: a view selector, the range (last hour, day, week, or month, or a custom window
@@ -503,10 +506,12 @@ limits); the new count fields are additions, and a client that reads only the li
   views that show latency, auto refresh, and a refresh button. Everything is kept in the address, so the back
   button works and a link reproduces the view. The share menu copies a link to the view or to the exact window
   on screen.
-- A chart bucket opens the matching records in Request History with the same window and filters.
-- `/dashboard/history` and `/dashboard/management-history` redirect to their Analytics tabs, keeping the query
-  string, so existing links and bookmarks keep working. Request History also reads `listener`, `endpoint`,
-  `origin`, `status`, `from`, `to`, and `range` from the address.
+- A chart bucket opens the matching records in Request History (HTTP) or TCP Sessions (TCP) with the same window
+  and filters.
+- `/dashboard/history`, `/dashboard/tcp-sessions`, and `/dashboard/management-history` redirect to their Analytics
+  tabs, keeping the query string, so existing links and bookmarks keep working. Request History also reads
+  `listener`, `endpoint`, `origin`, `status`, `from`, `to`, and `range` from the address; TCP Sessions reads
+  `listener`, `tcpEndpoint`, `origin`, `from`, `to`, and `range`.
 - The charts the views will use share an eight-color series palette checked for 3:1 contrast and color-vision
   separation in both themes (`--color-chart-1` to `--color-chart-8`). They draw missing data as gaps and come
   with a data table, keyboard navigation, and accessible names.
@@ -533,8 +538,9 @@ them.
   per-tier retention. New tables, created at startup on SQLite and PostgreSQL: `analytics_rollups`,
   `analytics_setup_rollups`, `analytics_counters`, `analytics_dimension_counts`, and `analytics_instances`.
 - Several instances may share one database: each writes only its own rows (`Analytics.InstanceId`, by default the
-  machine name and management port) and reads merge them. Management API history now records the same instance
-  identifier.
+  machine name and management port) and reads merge them. Management API history and TCP session history (stored
+  and live sessions) record the same instance identifier.
+- TCP close reasons in the rollups are `TcpCloseReasonEnum` values, the same as on TCP session records.
 - New `Analytics` settings block (see [ANALYTICS.md](ANALYTICS.md#analytics)).
 - **Tests.** `V7Unit_Analytics`, `V7Int_AnalyticsStorage` (both providers), and `V7Int_AnalyticsRecordPoints`.
 

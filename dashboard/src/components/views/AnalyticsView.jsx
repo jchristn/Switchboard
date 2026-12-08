@@ -17,6 +17,7 @@ import { Badge, PageHeader } from '../ui';
 import { copyText } from '../ui/CopyButton';
 import HistoryView from './HistoryView';
 import ManagementHistoryView from './ManagementHistoryView';
+import TcpSessionsView from './TcpSessionsView';
 import AnalyticsToolbar from '../analytics/AnalyticsToolbar';
 import AnalyticsViewSelect from '../analytics/AnalyticsViewSelect';
 import ShareMenu from '../analytics/ShareMenu';
@@ -41,15 +42,20 @@ import '../analytics/Analytics.css';
 
 /**
  * History tabs with a panel. `adminOnly` tabs are left out of the view selector for other users; opening one
- * anyway shows the panel's own administrators-only notice. The TCP Sessions tab (F11.6, `tcp-sessions`) is
- * built as a standalone page first; register it here when it moves in, and the view selector, the route, and
- * the click-through from TCP charts (`historyLink`) pick it up.
+ * anyway shows the panel's own administrators-only notice. Each tab's old standalone address redirects here
+ * (App.jsx). TCP Sessions (F11.6) is also where the click-through from TCP charts (`historyLink`) lands.
  */
 export const HISTORY_PANELS = {
   requests: {
     adminOnly: false,
     Panel: function RequestsPanel() {
       return <HistoryView embedded />;
+    },
+  },
+  'tcp-sessions': {
+    adminOnly: false,
+    Panel: function TcpSessionsPanel() {
+      return <TcpSessionsView embedded />;
     },
   },
   management: {
@@ -70,7 +76,7 @@ export function availableViews(isAdmin) {
   return ROUTED_VIEWS.filter((key) => isAdmin || !HISTORY_PANELS[key]?.adminOnly);
 }
 
-/** History tabs a chart's click-through may open (TCP buckets open `tcp-sessions` once it is registered). */
+/** History tabs a chart's click-through may open (HTTP buckets open `requests`, TCP buckets `tcp-sessions`). */
 const CLICK_THROUGH_TABS = HISTORY_TAB_KEYS.filter((key) => !HISTORY_PANELS[key].adminOnly);
 
 export default function AnalyticsView() {

@@ -59,6 +59,35 @@ namespace Switchboard.Core.Models.Analytics
         }
 
         /// <summary>
+        /// The analytics status class of a close reason (ANALYTICS.md, TCP close reasons and outcomes): clean closes,
+        /// drains, and shutdowns are <see cref="StatusClassEnum.Success"/>; a client reset, an idle or lifetime limit, and
+        /// rejections at accept are <see cref="StatusClassEnum.ClientError"/>; an origin reset and dial failures are
+        /// <see cref="StatusClassEnum.ServerError"/>.
+        /// </summary>
+        /// <param name="reason">Close reason.</param>
+        /// <returns>Status class.</returns>
+        public static StatusClassEnum ToStatusClass(TcpCloseReasonEnum reason)
+        {
+            switch (reason)
+            {
+                case TcpCloseReasonEnum.ClientFin:
+                case TcpCloseReasonEnum.OriginFin:
+                case TcpCloseReasonEnum.Drained:
+                case TcpCloseReasonEnum.ShutDown:
+                    return StatusClassEnum.Success;
+                case TcpCloseReasonEnum.ClientRst:
+                case TcpCloseReasonEnum.IdleTimeout:
+                case TcpCloseReasonEnum.LifetimeExceeded:
+                case TcpCloseReasonEnum.RejectedLimit:
+                case TcpCloseReasonEnum.RejectedFilter:
+                case TcpCloseReasonEnum.NoEndpoint:
+                    return StatusClassEnum.ClientError;
+                default:
+                    return StatusClassEnum.ServerError;
+            }
+        }
+
+        /// <summary>
         /// True for the outcome groups that count as failed sessions (<see cref="TcpOutcomeEnum.DialFailure"/>,
         /// <see cref="TcpOutcomeEnum.ResetOrTimeout"/>, <see cref="TcpOutcomeEnum.Rejected"/>) in the session statistics
         /// and time series. <see cref="TcpOutcomeEnum.Clean"/> and <see cref="TcpOutcomeEnum.Drained"/> are not.

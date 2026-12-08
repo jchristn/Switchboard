@@ -180,8 +180,8 @@ namespace Switchboard.Core.Analytics
                 case AnalyticsDimensionEnum.StatusClass: value = key.StatusClass.ToString(); break;
                 case AnalyticsDimensionEnum.StatusCode: value = key.StatusCode == 0 ? null : key.StatusCode.ToString(CultureInfo.InvariantCulture); break;
                 case AnalyticsDimensionEnum.Source: value = key.Source?.ToString(); break;
-                case AnalyticsDimensionEnum.CloseReason: value = key.CloseReason; break;
-                case AnalyticsDimensionEnum.Outcome: value = key.CloseReason != null ? AnalyticsTcpCloseReasons.ToOutcome(key.CloseReason) : null; break;
+                case AnalyticsDimensionEnum.CloseReason: value = key.CloseReason?.ToString(); break;
+                case AnalyticsDimensionEnum.Outcome: value = key.CloseReason.HasValue ? TcpCloseReasons.ToOutcome(key.CloseReason.Value).ToString() : null; break;
                 default: value = null; break;
             }
             return String.IsNullOrEmpty(value) ? AnalyticsSeriesKey.None : value;

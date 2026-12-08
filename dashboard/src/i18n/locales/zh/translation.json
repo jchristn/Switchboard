@@ -47,9 +47,7 @@
     "tcpEndpoints": "TCP 端点",
     "tcpEndpointsTip": "仅限管理员。第 4 层代理：每个 TCP 端点将 TCP 监听器接受的连接转发到其 TCP 源服务器。",
     "analytics": "分析",
-    "analyticsTip": "每个监听器、协议、端点和源服务器的流量、延迟、错误和连接，第一个选项卡是请求历史。",
-    "tcpSessions": "TCP 会话",
-    "tcpSessionsTip": "已关闭的 TCP 连接及其关闭原因、字节数和建连耗时，以及此实例上当前打开的连接。"
+    "analyticsTip": "每个监听器、协议、端点和源服务器的流量、延迟、错误和连接，第一个选项卡是请求历史。"
   },
   "topbar": {
     "roleAdmin": "管理员",

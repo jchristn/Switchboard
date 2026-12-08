@@ -64,7 +64,7 @@ namespace Switchboard.Core.Tcp
 
         /// <summary>
         /// The instance id on live sessions (<see cref="TcpActiveSession.InstanceId"/>): the session capture service's,
-        /// else the machine name.
+        /// else <c>Analytics.InstanceId</c> as resolved by <see cref="AnalyticsSettings.ResolveInstanceId"/>.
         /// </summary>
         public string InstanceId { get; }
 
@@ -131,7 +131,7 @@ namespace Switchboard.Core.Tcp
             _Settings = settings ?? throw new ArgumentNullException(nameof(settings));
             _Logging = logging;
             Sessions = sessions;
-            InstanceId = sessions?.InstanceId ?? Environment.MachineName;
+            InstanceId = sessions?.InstanceId ?? _Settings.Analytics.ResolveInstanceId(_Settings.Management.Port);
             _SweepTask = Task.Run(() => SweepLoopAsync(_Cts.Token));
         }
 
@@ -284,7 +284,7 @@ namespace Switchboard.Core.Tcp
             if (recorder != null && recorder.Enabled)
             {
                 long now = Stopwatch.GetTimestamp();
-                RecordAnalytics(recorder, listenerId, FindEndpoint(listenerId), null, TcpCloseReasonEnum.RejectedLimit.ToString(), now, 0, 0, 0, 0);
+                RecordAnalytics(recorder, listenerId, FindEndpoint(listenerId), null, TcpCloseReasonEnum.RejectedLimit, now, 0, 0, 0, 0);
             }
 
             if (Sessions == null || client == null) return;
@@ -486,7 +486,7 @@ namespace Switchboard.Core.Tcp
         // Every connection ends here once: its analytics record, then its TCP session record.
         private void SubmitSession(TcpProxyConnection connection, TcpEndpoint? endpoint, TcpCloseReasonEnum reason, double roll)
         {
-            RecordClosed(connection, endpoint, reason.ToString());
+            RecordClosed(connection, endpoint, reason);
 
             TcpSessionCaptureService? sessions = Sessions;
             if (sessions == null) return;
@@ -834,7 +834,7 @@ namespace Switchboard.Core.Tcp
         }
 
         // One analytics record per connection, written when it closes. The origin counts only once it was connected.
-        private void RecordClosed(TcpProxyConnection connection, TcpEndpoint? endpoint, string closeReason)
+        private void RecordClosed(TcpProxyConnection connection, TcpEndpoint? endpoint, TcpCloseReasonEnum closeReason)
         {
             Switchboard.Core.Analytics.AnalyticsRecorder? recorder = Analytics;
             if (recorder == null || !recorder.Enabled) return;
@@ -857,7 +857,7 @@ namespace Switchboard.Core.Tcp
             string listenerId,
             TcpEndpoint? endpoint,
             OriginServer? origin,
-            string closeReason,
+            TcpCloseReasonEnum closeReason,
             long acceptedTicks,
             long connectStartTicks,
             long connectedTicks,
@@ -880,7 +880,7 @@ namespace Switchboard.Core.Tcp
                 endpoint?.Identifier ?? Switchboard.Core.Analytics.AnalyticsSeriesKey.None,
                 origin != null ? (origin.Parent?.Identifier ?? origin.Identifier) : Switchboard.Core.Analytics.AnalyticsSeriesKey.None,
                 null,
-                Switchboard.Core.Analytics.AnalyticsTcpCloseReasons.ToStatusClass(closeReason),
+                TcpCloseReasons.ToStatusClass(closeReason),
                 0,
                 null,
                 closeReason);

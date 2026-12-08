@@ -103,8 +103,8 @@ namespace Switchboard.Core.Models.Analytics
         public double? ConnectLatencyMs { get; set; } = null;
 
         /// <summary>
-        /// Milliseconds spent resolving the connected origin's host name (0 for an IP address). Null when no origin was
-        /// reached.
+        /// Milliseconds spent resolving the connected origin's host name. Null when the origin is an IP address (no
+        /// lookup) or no origin was reached.
         /// </summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
         public double? DnsMs { get; set; } = null;

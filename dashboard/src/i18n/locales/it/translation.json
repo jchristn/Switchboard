@@ -47,9 +47,7 @@
     "tcpEndpoints": "Endpoint TCP",
     "tcpEndpointsTip": "Solo per amministratori. Proxy di livello 4: ogni endpoint TCP inoltra le connessioni accettate da un listener TCP alle proprie origini TCP.",
     "analytics": "Analytics",
-    "analyticsTip": "Traffico, latenza, errori e connessioni di ogni listener, protocollo, endpoint e server di origine, con la cronologia richieste come prima scheda.",
-    "tcpSessions": "Sessioni TCP",
-    "tcpSessionsTip": "Connessioni TCP chiuse con i motivi di chiusura, i conteggi di byte e i tempi di connessione, più le connessioni attualmente aperte su questa istanza."
+    "analyticsTip": "Traffico, latenza, errori e connessioni di ogni listener, protocollo, endpoint e server di origine, con la cronologia richieste come prima scheda."
   },
   "topbar": {
     "roleAdmin": "Amministratore",

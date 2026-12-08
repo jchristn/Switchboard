@@ -28,3 +28,9 @@
 .tcp-sessions-cleanup p {
   margin: 0;
 }
+
+/* Inside Analytics the page header belongs to Analytics, so the cleanup button sits on a row of its own. */
+.tcp-sessions-actions {
+  display: flex;
+  justify-content: flex-end;
+}

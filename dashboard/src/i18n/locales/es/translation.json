@@ -47,9 +47,7 @@
     "tcpEndpoints": "Endpoints TCP",
     "tcpEndpointsTip": "Solo administradores. Proxies de capa 4: cada endpoint TCP retransmite las conexiones que acepta un listener TCP a sus orígenes TCP.",
     "analytics": "Analítica",
-    "analyticsTip": "Tráfico, latencia, errores y conexiones de cada listener, protocolo, endpoint y servidor de origen, con el Historial de solicitudes como primera pestaña.",
-    "tcpSessions": "Sesiones TCP",
-    "tcpSessionsTip": "Conexiones TCP cerradas con sus motivos de cierre, recuentos de bytes y tiempos de conexión, además de las conexiones abiertas ahora en esta instancia."
+    "analyticsTip": "Tráfico, latencia, errores y conexiones de cada listener, protocolo, endpoint y servidor de origen, con el Historial de solicitudes como primera pestaña."
   },
   "topbar": {
     "roleAdmin": "Administrador",

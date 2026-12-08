@@ -14,7 +14,7 @@ vi.mock('../../context/AuthContext', () => ({ useAuth: () => mocks.auth }));
 vi.mock('../../context/AppContext', () => ({ useApp: () => mocks.app }));
 
 import AnalyticsView, { ROUTED_VIEWS, availableViews } from './AnalyticsView';
-import { HistoryRedirect, ManagementHistoryRedirect } from '../../App';
+import { HistoryRedirect, ManagementHistoryRedirect, TcpSessionsRedirect } from '../../App';
 import MultiLineChart from '../analytics/MultiLineChart';
 import { VIEW_KPIS, viewTiles } from '../analytics/kpis';
 import { ANALYTICS_MOCK_KEY, ApiClient } from '../../utils/api';
@@ -41,6 +41,11 @@ function client() {
     getManagementHistoryStats: vi.fn().mockResolvedValue({ totalRequests: 0, failedRequests: 0, successRate: 100 }),
     getManagementHistoryTimeseries: vi.fn().mockResolvedValue({ buckets: [] }),
     enumerateManagementHistory: vi.fn().mockResolvedValue(page([], { maxResults: 50, totalRecords: 0 })),
+    getTcpSessionStats: vi.fn().mockResolvedValue({ totalSessions: 0, failedSessions: 0, successRate: 100, activeSessions: 0 }),
+    getTcpSessionTimeseries: vi.fn().mockResolvedValue({ buckets: [] }),
+    enumerateTcpSessions: vi.fn().mockResolvedValue(page([], { maxResults: 50, totalRecords: 0 })),
+    enumerateActiveTcpSessions: vi.fn().mockResolvedValue(page([], { maxResults: 25, totalRecords: 0 })),
+    enumerateTcpEndpoints: vi.fn().mockResolvedValue(page([])),
   });
 }
 
@@ -52,6 +57,7 @@ function renderAt(url) {
         <Route path="/dashboard/analytics/:view" element={<AnalyticsView />} />
         <Route path="/dashboard/history" element={<HistoryRedirect />} />
         <Route path="/dashboard/management-history" element={<ManagementHistoryRedirect />} />
+        <Route path="/dashboard/tcp-sessions" element={<TcpSessionsRedirect />} />
       </Routes>
       <LocationProbe />
     </MemoryRouter>
@@ -87,6 +93,16 @@ describe('Analytics routes', () => {
     await waitFor(() => expect(mocks.auth.apiClient.enumerateManagementHistory).toHaveBeenCalled());
   });
 
+  it('redirects the old TCP Sessions address to its tab, keeping the query string as filters', async () => {
+    renderAt('/dashboard/tcp-sessions?listener=resp&tcpEndpoint=redis');
+    await waitFor(() => expect(location()).toBe('/dashboard/analytics/tcp-sessions?listener=resp&tcpEndpoint=redis'));
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(t('analytics.views.tcp-sessions.title'));
+    expect(screen.queryByRole('heading', { level: 1, name: t('tcpSessions.title') })).toBeNull();
+    await waitFor(() => expect(mocks.auth.apiClient.enumerateTcpSessions).toHaveBeenCalled());
+    expect(mocks.auth.apiClient.enumerateTcpSessions.mock.calls.at(-1)[0].filters).toMatchObject({ listener: 'resp', tcpEndpoint: 'redis' });
+    expect(screen.getByRole('button', { name: t('tcpSessions.cleanup') })).toBeInTheDocument();
+  });
+
   it('sends an unknown view, or none, to Traffic with the query string', async () => {
     renderAt('/dashboard/analytics/nope?range=week');
     await waitFor(() => expect(location()).toBe('/dashboard/analytics/traffic?range=week'));
@@ -96,7 +112,8 @@ describe('Analytics routes', () => {
     expect(availableViews(true)).toContain('management');
     expect(availableViews(false)).not.toContain('management');
     expect(availableViews(false)).toContain('requests');
-    expect(ROUTED_VIEWS).not.toContain('tcp-sessions');
+    expect(ROUTED_VIEWS).toContain('tcp-sessions');
+    expect(availableViews(false)).toContain('tcp-sessions');
   });
 });
 

@@ -1194,7 +1194,7 @@ v7 relays raw TCP (Redis/RESP, databases, MQTT, any protocol) from a `Listeners.
   (default true) is on. The server name is read from a copy of the client's first bytes (at most 16389 bytes,
   within 250 ms of accept); the relayed bytes are never changed or delayed. Routes: `/tcp-sessions` (list,
   `{id}`, `stats`, `timeseries`, `cleanup`) and `/tcp-sessions/active` for the connections open now; see
-  [ANALYTICS.md](ANALYTICS.md#tcp-sessions). The dashboard's TCP Sessions page shows both.
+  [ANALYTICS.md](ANALYTICS.md#tcp-sessions). The TCP Sessions tab of the dashboard's Analytics page shows both.
 - **Connection log volume**: `History` on the TCP endpoint (or `Listeners.Tcp[].History` on its listener) takes
   the request history policy (`Enabled`, `SampleRate`, `AlwaysRecordErrors`) and applies it to the open and
   close log lines and the TCP session row. `Enabled` false writes none, `SampleRate` keeps that fraction of

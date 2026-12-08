@@ -47,9 +47,7 @@
     "tcpEndpoints": "TCP 端點",
     "tcpEndpointsTip": "只限管理員。第 4 層代理：每個 TCP 端點會將 TCP 監聽器接受嘅連線轉發去佢嘅 TCP 來源伺服器。",
     "analytics": "分析",
-    "analyticsTip": "每個監聽器、協定、端點同來源伺服器嘅流量、延遲、錯誤同連線，第一個分頁係請求記錄。",
-    "tcpSessions": "TCP 工作階段",
-    "tcpSessionsTip": "已關閉嘅 TCP 連線，連同佢哋嘅關閉原因、位元組數同建立連線時間，仲有呢個實例而家開住嘅連線。"
+    "analyticsTip": "每個監聽器、協定、端點同來源伺服器嘅流量、延遲、錯誤同連線，第一個分頁係請求記錄。"
   },
   "topbar": {
     "roleAdmin": "管理員",

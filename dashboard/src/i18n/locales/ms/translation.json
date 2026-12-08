@@ -47,9 +47,7 @@
     "tcpEndpoints": "Endpoint TCP",
     "tcpEndpointsTip": "Pentadbir sahaja. Proksi lapisan 4: setiap endpoint TCP menyampaikan sambungan yang diterima oleh pendengar TCP kepada pelayan asal TCP miliknya.",
     "analytics": "Analitik",
-    "analyticsTip": "Trafik, kependaman, ralat dan sambungan untuk setiap pendengar, protokol, endpoint dan pelayan asal, dengan Sejarah Permintaan sebagai tab pertama.",
-    "tcpSessions": "Sesi TCP",
-    "tcpSessionsTip": "Sambungan TCP yang ditutup beserta sebab penutupan, kiraan bait dan masa dail, serta sambungan yang sedang terbuka pada instans ini."
+    "analyticsTip": "Trafik, kependaman, ralat dan sambungan untuk setiap pendengar, protokol, endpoint dan pelayan asal, dengan Sejarah Permintaan sebagai tab pertama."
   },
   "topbar": {
     "roleAdmin": "Pentadbir",

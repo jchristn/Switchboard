@@ -47,9 +47,7 @@
     "tcpEndpoints": "Points de terminaison TCP",
     "tcpEndpointsTip": "Réservé aux administrateurs. Proxys de couche 4 : chaque point de terminaison TCP relaie les connexions acceptées par un listener TCP vers ses origines TCP.",
     "analytics": "Analytique",
-    "analyticsTip": "Trafic, latence, erreurs et connexions de chaque listener, protocole, point de terminaison et serveur d'origine, avec l'historique des requêtes comme premier onglet.",
-    "tcpSessions": "Sessions TCP",
-    "tcpSessionsTip": "Connexions TCP fermées avec leurs motifs de fermeture, leurs volumes d'octets et leurs temps de connexion, ainsi que les connexions actuellement ouvertes sur cette instance."
+    "analyticsTip": "Trafic, latence, erreurs et connexions de chaque listener, protocole, point de terminaison et serveur d'origine, avec l'historique des requêtes comme premier onglet."
   },
   "topbar": {
     "roleAdmin": "Administrateur",

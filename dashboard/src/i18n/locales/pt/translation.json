@@ -47,9 +47,7 @@
     "tcpEndpoints": "Endpoints TCP",
     "tcpEndpointsTip": "Apenas para administradores. Proxies de camada 4: cada endpoint TCP reencaminha as ligações aceites por um listener TCP para as respetivas origens TCP.",
     "analytics": "Análises",
-    "analyticsTip": "Tráfego, latência, erros e ligações de cada listener, protocolo, endpoint e servidor de origem, com o Histórico de pedidos como primeiro separador.",
-    "tcpSessions": "Sessões TCP",
-    "tcpSessionsTip": "Ligações TCP fechadas com os respetivos motivos de fecho, contagens de bytes e tempos de marcação, além das ligações abertas nesta instância neste momento."
+    "analyticsTip": "Tráfego, latência, erros e ligações de cada listener, protocolo, endpoint e servidor de origem, com o Histórico de pedidos como primeiro separador."
   },
   "topbar": {
     "roleAdmin": "Administrador",

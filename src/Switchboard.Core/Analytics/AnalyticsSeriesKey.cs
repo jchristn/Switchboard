@@ -78,7 +78,7 @@ namespace Switchboard.Core.Analytics
         /// <summary>
         /// TCP close reason; null for HTTP.
         /// </summary>
-        public string? CloseReason { get; }
+        public TcpCloseReasonEnum? CloseReason { get; }
 
         #endregion
 
@@ -109,7 +109,7 @@ namespace Switchboard.Core.Analytics
             StatusClassEnum statusClass,
             int statusCode,
             ResponseSourceEnum? source,
-            string? closeReason)
+            TcpCloseReasonEnum? closeReason)
         {
             Listener = listener ?? None;
             Protocol = protocol;
@@ -158,11 +158,11 @@ namespace Switchboard.Core.Analytics
                 && ClientHttpVersion == other.ClientHttpVersion
                 && OriginProtocol == other.OriginProtocol
                 && Source == other.Source
+                && CloseReason == other.CloseReason
                 && String.Equals(Listener, other.Listener, StringComparison.Ordinal)
                 && String.Equals(Endpoint, other.Endpoint, StringComparison.Ordinal)
                 && String.Equals(TcpEndpoint, other.TcpEndpoint, StringComparison.Ordinal)
-                && String.Equals(Origin, other.Origin, StringComparison.Ordinal)
-                && String.Equals(CloseReason, other.CloseReason, StringComparison.Ordinal);
+                && String.Equals(Origin, other.Origin, StringComparison.Ordinal);
         }
 
         /// <inheritdoc />
@@ -185,7 +185,7 @@ namespace Switchboard.Core.Analytics
             hash.Add((int)StatusClass);
             hash.Add(StatusCode);
             hash.Add(Source.HasValue ? (int)Source.Value : -1);
-            hash.Add(CloseReason ?? "", StringComparer.Ordinal);
+            hash.Add(CloseReason.HasValue ? (int)CloseReason.Value : -1);
             return hash.ToHashCode();
         }
 
@@ -193,7 +193,7 @@ namespace Switchboard.Core.Analytics
         public override string ToString()
         {
             return Listener + "/" + Protocol + "/" + (Endpoint ?? TcpEndpoint ?? "-") + "/" + (Origin ?? "-") + "/" + StatusClass + "/" + StatusCode
-                + "/" + (Source.HasValue ? Source.Value.ToString() : CloseReason ?? "-");
+                + "/" + (Source.HasValue ? Source.Value.ToString() : CloseReason.HasValue ? CloseReason.Value.ToString() : "-");
         }
 
         #endregion
