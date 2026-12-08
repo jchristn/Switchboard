@@ -385,6 +385,14 @@ namespace Switchboard.Core.Models
         public DateTime? ModifiedUtc { get; set; } = null;
 
         /// <summary>
+        /// Where this origin is defined on the instance that answered. Set by the management API on every origin it
+        /// returns; not stored, and ignored on create and update. <see cref="ConfigurationSourceEnum.SettingsFile"/> means
+        /// the origin comes from this instance's settings file, which stays the source of truth, so the management API
+        /// refuses to update or delete it (409 <c>SettingsFileOrigin</c>); drain and undrain still work. Default is <see cref="ConfigurationSourceEnum.Database"/>.
+        /// </summary>
+        public ConfigurationSourceEnum Source { get; set; } = ConfigurationSourceEnum.Database;
+
+        /// <summary>
         /// URL prefix for this origin server.
         /// </summary>
         [JsonIgnore]

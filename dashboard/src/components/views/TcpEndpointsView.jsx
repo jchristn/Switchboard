@@ -25,7 +25,15 @@ import { MAX_RESULTS_CEILING, orderingFor } from '../../utils/enumeration';
 import { clearLookupCache, tcpOriginLookup } from '../../utils/lookups';
 import { createdColumn } from './columns';
 import { ValidationList, FieldHint } from '../policies/PolicyControls';
-import { TextField, NumberField, CheckField, withItemTips, checkIntField } from './ResourceFormFields';
+import {
+  TextField,
+  NumberField,
+  CheckField,
+  withItemTips,
+  checkIntField,
+  isSettingsFileResource,
+  SettingsFileBadge,
+} from './ResourceFormFields';
 import { parseSampleRate } from '../../utils/policies';
 
 // MaxConnectionLifetimeMs is a 64-bit value on the server; this is the largest integer a JavaScript number holds exactly.
@@ -382,7 +390,12 @@ export default function TcpEndpointsView() {
       tooltip: t('tcpEndpoints.colIdentifierTip'),
       mono: true,
       pinned: true,
-      render: (r) => <CopyableId value={r.identifier} />,
+      render: (r) => (
+        <span className="rv-identifier-cell">
+          <CopyableId value={r.identifier} />
+          {isSettingsFileResource(r) && <SettingsFileBadge label={t('tcpEndpoints.sourceSettingsFile')} tip={t('tcpEndpoints.sourceSettingsFileTip')} />}
+        </span>
+      ),
     },
     {
       key: 'name',
@@ -444,11 +457,13 @@ export default function TcpEndpointsView() {
             entityActions(t, {
               onView: () => setViewRow(row),
               onViewJson: () => setJsonRow(row),
-              onEdit: () => openEdit(row),
+              // A configuration-file TCP endpoint offers View instead of Edit and no Delete; Duplicate still makes
+              // an editable copy.
+              onEdit: isSettingsFileResource(row) ? null : () => openEdit(row),
               onDuplicate: () => openDuplicate(row),
               onDelete: () => setDeleteRow(row),
               canEdit: isAdmin,
-              canDelete: isAdmin,
+              canDelete: isAdmin && !isSettingsFileResource(row),
               entity: t('tcpEndpoints.entity'),
             }),
             menuTips
@@ -481,7 +496,7 @@ export default function TcpEndpointsView() {
         toolbar={<TableSearch {...table.searchProps} title={t('tcpEndpoints.searchTip')} />}
         columns={columns}
         rowKey={(r) => r.guid}
-        onRowClick={(r) => (isAdmin ? openEdit(r) : setViewRow(r))}
+        onRowClick={(r) => (isAdmin && !isSettingsFileResource(r) ? openEdit(r) : setViewRow(r))}
         emptyMessage={t('tcpEndpoints.empty')}
         emptyHint={t('tcpEndpoints.emptyHint')}
       />
@@ -533,6 +548,11 @@ export default function TcpEndpointsView() {
 
       {/* View detail */}
       <Modal open={!!viewRow} onClose={() => setViewRow(null)} size="medium" title={t('tcpEndpoints.viewTitle')}>
+        {viewRow && isSettingsFileResource(viewRow) && (
+          <p className="form-hint" role="note" title={t('tcpEndpoints.sourceSettingsFileTip')}>
+            {t('tcpEndpoints.settingsFileNotice')}
+          </p>
+        )}
         {viewRow && (
           <div className="rv-detail-grid">
             <DetailItem label={t('tcpEndpoints.guid')} title={t('tcpEndpoints.guidTip')} full mono>

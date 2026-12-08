@@ -38,6 +38,7 @@ startup, and v6.0.1 can still open the database afterwards (see [Rolling back to
 | Every endpoint answers on the one port | An endpoint serves the listeners in its `Listeners` list; an empty list (the default) serves every HTTP listener |
 | Database changes made elsewhere are picked up only with `Management.Enable` true | The 3-second database poll always runs |
 | `PUT`/`DELETE` on a settings-file endpoint is stored and has no effect | Refused with `409 SettingsFileEndpoint`; endpoints report `Source` |
+| Changes to settings-file origins, TCP endpoints, and blocked headers, and to the routes, mappings, and rewrites of settings-file endpoints, are stored and have no effect | Refused with `409` and a code per resource (`SettingsFileOrigin`, ...); each reports `Source` |
 | `/_sb/health` is the only health path | `/_sb/health` is liveness; `/_sb/ready` is readiness (`503` while starting, drained, or shutting down) |
 | Every response carries `Connection: close` | Listeners keep client connections alive (`IO.EnableKeepAlive` defaults to true on every HTTP listener and on the management listener); `false` restores v6 |
 | SIGTERM stops the listeners at once | SIGTERM drains: readiness turns `503`, listeners keep serving for `Shutdown.ReadinessGraceMs`, stop accepting, then requests in flight get up to `Shutdown.DrainTimeoutMs` |
@@ -195,6 +196,18 @@ Change the endpoint in the settings file and restart, or remove it from the file
 to manage it there. `ApiEndpointConfig.Source` (`SettingsFile` or `Database`) tells the two apart, and the
 dashboard marks such endpoints with a **Configuration file** badge and opens them read-only.
 
+The other resources from the settings file follow the same rule, each with its own code and the same message
+naming the resource ("The specified origin is hard-coded in the system's configuration file and cannot be edited
+via the API."):
+
+- origins: `PUT` and `DELETE` return `409 SettingsFileOrigin` (drain and undrain still work);
+- TCP endpoints: `PUT` and `DELETE` return `409 SettingsFileTcpEndpoint`;
+- blocked headers: `DELETE` returns `409 SettingsFileBlockedHeader`;
+- routes, origin mappings, and URL rewrites of a settings-file endpoint: creating, updating, deleting, or moving
+  one onto such an endpoint returns `409 SettingsFileRoute`, `SettingsFileMapping`, or `SettingsFileRewrite`.
+
+Each of these models has the read-only `Source`, and the dashboard shows them read-only with the same badge.
+
 ### Dashboard: server URL and the Settings page
 
 The dashboard talks only to the management API, so it needs the management port. Its default server URL is now
@@ -299,7 +312,9 @@ Code that embeds `Switchboard.Core` needs recompiling, and some of it needs edit
   considered, whatever its `Listeners`.
 - Interfaces gained members: `IDatabaseDriver` has `ReadOriginLabelsAsync` and `ReplaceOriginLabelsAsync`
   (implemented in `DatabaseDriverBase`), and `IEndpointPolicies` has `History`. Your own implementations need them.
-- `SelectionReasonEnum` has a new value, `Learned`, and `ApiErrorEnum` has `SettingsFileEndpoint`. Exhaustive
+- `SelectionReasonEnum` has a new value, `Learned`, and `ApiErrorEnum` has `SettingsFileEndpoint`,
+  `SettingsFileOrigin`, `SettingsFileTcpEndpoint`, `SettingsFileRoute`, `SettingsFileMapping`, `SettingsFileRewrite`,
+  and `SettingsFileBlockedHeader`. Exhaustive
   `switch` statements over them need a case.
 - `new HttpListenerSettings(...)` starts with `IO.EnableKeepAlive` true. Assigning a new Watson `IOSettings`
   to `IO` replaces that default with Watson's `false`; set `IO.EnableKeepAlive` on the existing object instead.
@@ -669,7 +684,9 @@ Beyond the port change, the API itself grew:
 - `ApiEndpointConfig` has `Listeners`, `PreserveHost`, `History`, and the read-only `Source`.
   `OriginServerConfig` has `Type`, `HealthFrom`, `Labels`, `Draining`, and `DrainStartedUtc`.
 - `PUT` and `DELETE /endpoints/{guid}` on an endpoint from the settings file return `409`
-  (`SettingsFileEndpoint`); see [Settings-file endpoints cannot be changed through the API](#settings-file-endpoints-cannot-be-changed-through-the-api).
+  (`SettingsFileEndpoint`), and so do changes to the other settings-file resources (`SettingsFileOrigin`,
+  `SettingsFileTcpEndpoint`, `SettingsFileRoute`, `SettingsFileMapping`, `SettingsFileRewrite`,
+  `SettingsFileBlockedHeader`); see [Settings-file endpoints cannot be changed through the API](#settings-file-endpoints-cannot-be-changed-through-the-api).
 - New read-only listener routes: `GET /listeners`, `POST /listeners/enumerate`, `GET /listeners/{id}`. Listeners
   still come only from the settings file.
 - New instance routes: `GET /instance`, `POST /instance/drain`, `POST /instance/undrain`.

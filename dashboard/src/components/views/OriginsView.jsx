@@ -29,7 +29,15 @@ import { createdColumn } from './columns';
 import { normalizeOriginPolicies, buildOriginPayload, validateOriginPolicies } from '../../utils/policies';
 import OriginPolicyEditor from '../policies/OriginPolicyEditor';
 import { ValidationList } from '../policies/PolicyControls';
-import { TextField, NumberField, CheckField, withItemTips, checkIntField } from './ResourceFormFields';
+import {
+  TextField,
+  NumberField,
+  CheckField,
+  withItemTips,
+  checkIntField,
+  isSettingsFileResource,
+  SettingsFileBadge,
+} from './ResourceFormFields';
 
 const INT_MAX = 2147483647;
 
@@ -490,7 +498,12 @@ export default function OriginsView() {
       tooltip: t('origins.colIdentifierTip'),
       mono: true,
       pinned: true,
-      render: (r) => <CopyableId value={r.identifier} />,
+      render: (r) => (
+        <span className="rv-identifier-cell">
+          <CopyableId value={r.identifier} />
+          {isSettingsFileResource(r) && <SettingsFileBadge label={t('origins.sourceSettingsFile')} tip={t('origins.sourceSettingsFileTip')} />}
+        </span>
+      ),
     },
     {
       key: 'name',
@@ -597,9 +610,11 @@ export default function OriginsView() {
             entityActions(t, {
               onView: () => setViewRow(row),
               onViewJson: () => setJsonRow(row),
-              onEdit: () => openEdit(row),
+              // A configuration-file origin offers View instead of Edit and no Delete; Duplicate still makes an
+              // editable copy, and drain and undrain still work.
+              onEdit: isSettingsFileResource(row) ? null : () => openEdit(row),
               onDuplicate: () => openDuplicate(row),
-              onDelete: () => setDeleteRow(row),
+              onDelete: isSettingsFileResource(row) ? null : () => setDeleteRow(row),
               extra: isAdmin
                 ? [
                     health[row.guid]?.draining
@@ -646,7 +661,7 @@ export default function OriginsView() {
         toolbar={<TableSearch {...table.searchProps} title={t('origins.searchTip')} />}
         columns={columns}
         rowKey={(r) => r.guid}
-        onRowClick={(r) => openEdit(r)}
+        onRowClick={(r) => (isSettingsFileResource(r) ? setViewRow(r) : openEdit(r))}
         emptyMessage={t('origins.empty')}
         emptyHint={t('origins.emptyHint')}
       />
@@ -1075,6 +1090,11 @@ export default function OriginsView() {
 
       {/* View detail */}
       <Modal open={!!viewRow} onClose={() => setViewRow(null)} size="medium" title={t('origins.viewTitle')}>
+        {viewRow && isSettingsFileResource(viewRow) && (
+          <p className="form-hint" role="note" title={t('origins.sourceSettingsFileTip')}>
+            {t('origins.settingsFileNotice')}
+          </p>
+        )}
         {viewRow && (
           <div className="rv-detail-grid">
             <DetailItem label={t('origins.guid')} title={t('origins.guidTip')} full mono>

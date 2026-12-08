@@ -1144,7 +1144,10 @@
     "tcpConnectionsUnknownTip": "The live connection count is not available yet.",
     "menuDuplicateTip": "Open a new origin form filled in from this origin. Give the copy its own identifier before saving.",
     "healthFromPlaceholder": "Search origins",
-    "healthFromOptionTip": "Take health, ejection, and drain state from {{name}}."
+    "healthFromOptionTip": "Take health, ejection, and drain state from {{name}}.",
+    "sourceSettingsFile": "Configuration file",
+    "sourceSettingsFileTip": "Defined in the server's configuration file, which stays the source of truth. It cannot be edited or deleted here: change the file and restart the server.",
+    "settingsFileNotice": "This origin is defined in the server's configuration file and is read-only here; draining still works. To change or remove it, edit the file and restart the server."
   },
   "endpoints": {
     "title": "API Endpoints",
@@ -1622,7 +1625,9 @@
     "addTip": "Block {{name}}: strip it from requests forwarded to origins, starting within a few seconds.",
     "addDisabledTip": "Type a header name first.",
     "pageTip": "Global list of request headers stripped before forwarding, used by endpoints that have \"Use global blocked headers\" on.",
-    "searchTip": "Search blocked headers by name across every page."
+    "searchTip": "Search blocked headers by name across every page.",
+    "sourceSettingsFile": "Configuration file",
+    "sourceSettingsFileTip": "Blocked by the server's configuration file, which stays the source of truth. It cannot be deleted here: change the file and restart the server."
   },
   "rewrites": {
     "title": "URL Rewrites",
@@ -1683,7 +1688,10 @@
     "filterMethodAny": "Any method",
     "endpointPick": "Search endpoints…",
     "endpointRequired": "Choose the endpoint this rewrite belongs to.",
-    "menuDuplicateTip": "Open a new rewrite form filled in from this rule."
+    "menuDuplicateTip": "Open a new rewrite form filled in from this rule.",
+    "sourceSettingsFile": "Configuration file",
+    "sourceSettingsFileTip": "Belongs to an endpoint defined in the server's configuration file, which stays the source of truth. It cannot be edited or deleted here: change the file and restart the server.",
+    "settingsFileNotice": "This rewrite belongs to an endpoint defined in the server's configuration file and is read-only here. To change or remove it, edit the file and restart the server."
   },
   "health": {
     "titleFor": "Health: {{name}}",
@@ -2483,7 +2491,7 @@
       "acmeEmail": "Contact email",
       "acmeEmailTip": "Optional. The service sends expiry and policy notices here.",
       "acmeHostNames": "Host names",
-      "acmeHostNamesTip": "Names to put on the certificate, separated by commas or spaces. Each must resolve to this server. Wildcards need DNS-01 and are not supported.",
+      "acmeHostNamesTip": "Names to put on the certificate, separated by commas or spaces. Each must resolve to this server. Wildcards need DNS-01 and are not supported. At most 100 names fit in one certificate.",
       "acmeIncludeEndpointHosts": "Also certify endpoint host names",
       "acmeIncludeEndpointHostsTip": "Add the exact host names endpoints route on. When endpoints change, the certificate is reissued to match.",
       "acmeRenewBeforeDays": "Renew days before expiry",
@@ -2617,7 +2625,8 @@
       "tlsServerName": "Origin TLS server name must be a host name.",
       "tlsKeyWithoutCert": "Origin TLS client key file requires a client certificate file.",
       "sampleRate": "{{field}} must be a number from 0 to 1.",
-      "learnHeader": "Learn from response header '{{value}}' is not a valid header name."
+      "learnHeader": "Learn from response header '{{value}}' is not a valid header name.",
+      "acmeHostNamesMax": "Automatic TLS: one certificate order takes at most {{max}} host names, and {{count}} are listed. Remove {{over}} of them."
     },
     "showTip": "Reveal the secret as plain text so you can check it. Make sure nobody can see your screen.",
     "hideTip": "Mask the secret again.",
@@ -2824,7 +2833,10 @@
         "nextCheckTip": "When this instance next checks whether renewal is due.",
         "renewals": "Issued / failed",
         "renewalsTip": "Certificates this instance obtained, and failed attempts, since it started."
-      }
+      },
+      "excluded": "Left out of the certificate because one order takes at most {{max}} names ({{count}} left out): {{list}}",
+      "excludedTip": "A certificate order takes at most {{max}} names: the configured host names first, then endpoint host names, each in name order. Names past the limit are not on the certificate.",
+      "excludedMore": "{{count}} more"
     },
     "history": {
       "help": "Controls how many of this endpoint's requests are recorded in request history. The global request history setting still turns all recording off.",
@@ -3168,7 +3180,10 @@
     "logSampleRateHint": "For example 0.01 logs about one connection in a hundred.",
     "logsOff": "Off",
     "logsSummary": "Sample rate {{rate}}",
-    "logsSummaryResets": "Sample rate {{rate}}, resets always logged"
+    "logsSummaryResets": "Sample rate {{rate}}, resets always logged",
+    "sourceSettingsFile": "Configuration file",
+    "sourceSettingsFileTip": "Defined in the server's configuration file, which stays the source of truth. It cannot be edited or deleted here: change the file and restart the server.",
+    "settingsFileNotice": "This TCP endpoint is defined in the server's configuration file and is read-only here. To change or remove it, edit the file and restart the server."
   },
   "analytics": {
     "title": "Analytics",

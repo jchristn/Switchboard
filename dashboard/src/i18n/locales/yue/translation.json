@@ -1144,7 +1144,10 @@
     "tcpConnectionsUnknownTip": "暫時未有即時連線數目。",
     "menuDuplicateTip": "打開一個根據呢個來源伺服器預先填好嘅新表單。儲存之前要俾副本一個自己嘅識別碼。",
     "healthFromPlaceholder": "搜尋來源伺服器",
-    "healthFromOptionTip": "由 {{name}} 攞健康、剔除同排清狀態。"
+    "healthFromOptionTip": "由 {{name}} 攞健康、剔除同排清狀態。",
+    "sourceSettingsFile": "設定檔",
+    "sourceSettingsFileTip": "喺伺服器嘅設定檔入面定義，以設定檔為準。唔可以喺呢度編輯或者刪除：請修改個檔案再重新啟動伺服器。",
+    "settingsFileNotice": "呢個來源喺伺服器嘅設定檔入面定義，喺呢度係唯讀；排空仍然可以用。如果要更改或者移除，請編輯個檔案再重新啟動伺服器。"
   },
   "endpoints": {
     "title": "API 端點",
@@ -1622,7 +1625,9 @@
     "addTip": "封鎖 {{name}}：從轉發到來源嘅請求中移除，數秒內開始生效。",
     "addDisabledTip": "請先輸入標頭名稱。",
     "pageTip": "轉發之前被移除嘅請求標頭全域清單，供開啟「使用全域封鎖標頭」嘅端點使用。",
-    "searchTip": "按名稱喺所有頁面搜尋封鎖標頭。"
+    "searchTip": "按名稱喺所有頁面搜尋封鎖標頭。",
+    "sourceSettingsFile": "設定檔",
+    "sourceSettingsFileTip": "由伺服器嘅設定檔封鎖，以設定檔為準。唔可以喺呢度刪除：請修改個檔案再重新啟動伺服器。"
   },
   "rewrites": {
     "title": "URL 重寫",
@@ -1683,7 +1688,10 @@
     "filterMethodAny": "任何方法",
     "endpointPick": "搜尋端點…",
     "endpointRequired": "請揀選此重寫規則所屬嘅端點。",
-    "menuDuplicateTip": "打開一個根據呢條規則預先填好嘅新重寫表單。"
+    "menuDuplicateTip": "打開一個根據呢條規則預先填好嘅新重寫表單。",
+    "sourceSettingsFile": "設定檔",
+    "sourceSettingsFileTip": "屬於喺伺服器設定檔入面定義嘅端點，以設定檔為準。唔可以喺呢度編輯或者刪除：請修改個檔案再重新啟動伺服器。",
+    "settingsFileNotice": "呢個改寫屬於喺伺服器設定檔入面定義嘅端點，喺呢度係唯讀。如果要更改或者移除，請編輯個檔案再重新啟動伺服器。"
   },
   "health": {
     "titleFor": "健康狀態：{{name}}",
@@ -2483,7 +2491,7 @@
       "acmeEmail": "聯絡電郵",
       "acmeEmailTip": "選填。服務會將到期同政策通知寄到呢度。",
       "acmeHostNames": "主機名稱",
-      "acmeHostNamesTip": "要放入憑證嘅名稱，用逗號或者空格分隔。每個都必須解析到呢部伺服器。萬用字元需要 DNS-01，所以唔支援。",
+      "acmeHostNamesTip": "要放入憑證嘅名稱，用逗號或者空格分隔。每個都必須解析到呢部伺服器。萬用字元需要 DNS-01，所以唔支援。每張證書最多容納 100 個名稱。",
       "acmeIncludeEndpointHosts": "同時為端點主機名稱簽發憑證",
       "acmeIncludeEndpointHostsTip": "加入端點用嚟路由嘅確切主機名稱。端點有變更時，憑證會重新簽發以配合。",
       "acmeRenewBeforeDays": "到期前幾多日續期",
@@ -2617,7 +2625,8 @@
       "tlsServerName": "來源 TLS 伺服器名稱必須係主機名稱。",
       "tlsKeyWithoutCert": "來源 TLS 客戶端金鑰檔案需要配合客戶端憑證檔案。",
       "sampleRate": "{{field}} 一定要係 0 至 1 之間嘅數字。",
-      "learnHeader": "用嚟學習嘅回應標頭 '{{value}}' 唔係有效嘅標頭名稱。"
+      "learnHeader": "用嚟學習嘅回應標頭 '{{value}}' 唔係有效嘅標頭名稱。",
+      "acmeHostNamesMax": "自動 TLS：每張證書訂單最多 {{max}} 個主機名稱，而家列咗 {{count}} 個。請移除 {{over}} 個。"
     },
     "showTip": "以純文字顯示密鑰，方便你核對。請確保冇人睇到你嘅螢幕。",
     "hideTip": "再次遮蔽密鑰。",
@@ -2824,7 +2833,10 @@
         "nextCheckTip": "呢個實例下次檢查係咪需要續期嘅時間。",
         "renewals": "已簽發 / 失敗",
         "renewalsTip": "呢個實例自啟動以嚟取得嘅憑證數目，以及失敗嘗試次數。"
-      }
+      },
+      "excluded": "因為每張訂單最多 {{max}} 個名稱，以下名稱冇放入證書（共 {{count}} 個）：{{list}}",
+      "excludedTip": "每張證書訂單最多 {{max}} 個名稱：先係設定咗嘅主機名稱，再係端點嘅主機名稱，各自按名稱排序。超出上限嘅名稱唔會喺證書入面。",
+      "excludedMore": "仲有 {{count}} 個"
     },
     "history": {
       "help": "控制呢個端點有幾多請求記錄落請求歷史度。全域請求歷史設定仍然可以關閉所有記錄。",
@@ -3168,7 +3180,10 @@
     "logSampleRateHint": "例如 0.01 大約每一百個連接記錄一個。",
     "logsOff": "關閉",
     "logsSummary": "抽樣率 {{rate}}",
-    "logsSummaryResets": "抽樣率 {{rate}},一定記錄重置"
+    "logsSummaryResets": "抽樣率 {{rate}},一定記錄重置",
+    "sourceSettingsFile": "設定檔",
+    "sourceSettingsFileTip": "喺伺服器嘅設定檔入面定義，以設定檔為準。唔可以喺呢度編輯或者刪除：請修改個檔案再重新啟動伺服器。",
+    "settingsFileNotice": "呢個 TCP 端點喺伺服器嘅設定檔入面定義，喺呢度係唯讀。如果要更改或者移除，請編輯個檔案再重新啟動伺服器。"
   },
   "analytics": {
     "title": "分析",

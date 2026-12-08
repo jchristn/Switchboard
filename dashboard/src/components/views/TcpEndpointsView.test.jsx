@@ -120,6 +120,24 @@ describe('TcpEndpointsView', () => {
     expect(within(dialog).getByLabelText(en.tcpEndpoints.identifier)).toHaveValue('redis-copy');
   });
 
+  it('shows a configuration-file TCP endpoint read-only with a badge, View instead of Edit, and no Delete', async () => {
+    const c = client([record({ source: 'SettingsFile' })]);
+    mocks.auth.apiClient = c;
+    render(<TcpEndpointsView />);
+    const row = (await screen.findByText('Redis cache')).closest('tr');
+    expect(within(row).getByText(en.tcpEndpoints.sourceSettingsFile)).toHaveAttribute('title', en.tcpEndpoints.sourceSettingsFileTip);
+    fireEvent.click(within(row).getByRole('button', { name: 'Actions for TCP endpoint Redis cache' }));
+    expect(screen.getAllByRole('menuitem').map((el) => el.textContent)).toEqual(['View', 'View JSON', 'Duplicate']);
+    fireEvent.keyDown(document, { key: 'Escape' });
+
+    // A row click opens the read-only view, not the edit form.
+    fireEvent.click(within(row).getByText('Redis cache'));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(en.tcpEndpoints.settingsFileNotice)).toBeInTheDocument();
+    expect(c.updateTcpEndpoint).not.toHaveBeenCalled();
+    expect(c.deleteTcpEndpoint).not.toHaveBeenCalled();
+  });
+
   it('has a Columns selector in the pager above the table, with Identifier pinned', async () => {
     mocks.auth.apiClient = client();
     render(<TcpEndpointsView />);

@@ -36,6 +36,7 @@ import {
   DEFAULT_COMPRESSION_CONTENT_TYPES,
   validateResponseCacheSettings,
   validateAcmeSettings,
+  ACME_MAX_HOST_NAMES,
   isCertifiableHostName,
   negotiateEncoding,
   isContentTypePattern,
@@ -867,6 +868,15 @@ describe('cache', () => {
     expect(keysOf(validateAcmeSettings({ renewBeforeDays: 90, httpChallengePort: 0 }, t))).toEqual(['policies.v.range', 'policies.v.range']);
     expect(validateAcmeSettings({ httpsRedirectPort: 0 }, t)).toEqual([]);
     expect(keysOf(validateAcmeSettings({ httpsRedirectPort: 70000 }, t))).toEqual(['policies.v.range']);
+  });
+
+  it('checks the 100-name limit of one ACME order before saving', () => {
+    const names = (n) => Array.from({ length: n }, (_, i) => `h${i}.example.com`);
+    expect(ACME_MAX_HOST_NAMES).toBe(100);
+    expect(validateAcmeSettings({ hostNames: names(100) }, t)).toEqual([]);
+    expect(validateAcmeSettings({ hostNames: names(103) }, t)).toEqual([
+      `policies.v.acmeHostNamesMax|${JSON.stringify({ count: 103, max: 100, over: 3 })}`,
+    ]);
   });
 
   it('validates the global store settings', () => {

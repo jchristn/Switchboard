@@ -724,6 +724,9 @@
                     _ManagementService.Readiness = _Readiness;
                     _ManagementService.ListenerSource = DescribeListeners;
                     _ManagementService.IsSettingsFileEndpoint = _ConfigurationReloadService.IsSettingsFileEndpoint;
+                    _ManagementService.IsSettingsFileOrigin = _ConfigurationReloadService.IsSettingsFileOrigin;
+                    _ManagementService.IsSettingsFileTcpEndpoint = _ConfigurationReloadService.IsSettingsFileTcpEndpoint;
+                    _ManagementService.IsSettingsFileBlockedHeader = _ConfigurationReloadService.IsSettingsFileBlockedHeader;
 
                     // Management API history (F10): always created with the management API, so ManagementHistory.Enable
                     // can be switched on and off without a restart.

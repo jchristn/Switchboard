@@ -32,6 +32,14 @@ namespace Switchboard.Core.Models
         /// </summary>
         public DateTime? ModifiedUtc { get; set; } = null;
 
+        /// <summary>
+        /// Where this TCP endpoint is defined on the instance that answered. Set by the management API on every TCP endpoint it
+        /// returns; not stored, and ignored on create and update. <see cref="ConfigurationSourceEnum.SettingsFile"/> means
+        /// the TCP endpoint comes from this instance's settings file, which stays the source of truth, so the management API
+        /// refuses to update or delete it (409 <c>SettingsFileTcpEndpoint</c>). Default is <see cref="ConfigurationSourceEnum.Database"/>.
+        /// </summary>
+        public ConfigurationSourceEnum Source { get; set; } = ConfigurationSourceEnum.Database;
+
         #endregion
 
         #region Constructors-and-Factories

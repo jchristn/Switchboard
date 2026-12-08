@@ -523,9 +523,17 @@ namespace Test.Shared
                         OriginServerConfig stored = (await h.Daemon!.Client.OriginServers.GetByIdentifierAsync("Server 2"))!;
                         Check.True(stored.Draining && stored.DrainStartedUtc.HasValue, "stored");
 
-                        stored.Draining = false;
-                        stored.Name = "renamed";
-                        Resp put = await Mgmt(h, "PUT", "/origins/" + stored.GUID, stored).ConfigureAwait(false);
+                        // A settings-file origin cannot be updated through the API (L3.7), so the update is checked on a
+                        // database origin whose stored drain was written directly.
+                        OriginServerConfig dbOrigin = new OriginServerConfig("db-drained") { Hostname = "127.0.0.1", Port = 1 };
+                        Check.Equal(201, (await Mgmt(h, "POST", "/origins", dbOrigin).ConfigureAwait(false)).Status, "create database origin");
+                        OriginServerConfig dbStored = (await h.Daemon.Client.OriginServers.GetByIdentifierAsync("db-drained"))!;
+                        dbStored.Draining = true;
+                        dbStored.DrainStartedUtc = DateTime.UtcNow;
+                        await h.Daemon.Client.OriginServers.UpdateAsync(dbStored).ConfigureAwait(false);
+                        dbStored.Draining = false;
+                        dbStored.Name = "renamed";
+                        Resp put = await Mgmt(h, "PUT", "/origins/" + dbStored.GUID, dbStored).ConfigureAwait(false);
                         Check.Equal(200, put.Status, "update: " + put.Body);
                         Check.True(JsonSerializer.Deserialize<OriginServerConfig>(put.Body, _Json)!.Draining, "update keeps the drain");
 

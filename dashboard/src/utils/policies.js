@@ -1073,6 +1073,8 @@ export function validateGlobalPolicies(settings, t) {
 }
 
 export const ACME_KEY_TYPES = ['EcdsaP256', 'Rsa2048'];
+// The most names one ACME order (one certificate) takes (AcmeSettings.MaxHostNames); PUT /settings answers 400 above it.
+export const ACME_MAX_HOST_NAMES = 100;
 export const LETS_ENCRYPT_PRODUCTION = 'https://acme-v02.api.letsencrypt.org/directory';
 export const LETS_ENCRYPT_STAGING = 'https://acme-staging-v02.api.letsencrypt.org/directory';
 
@@ -1100,7 +1102,13 @@ export function validateAcmeSettings(value, t) {
     if (!https) errors.push(t('policies.v.acmeDirectoryUrl'));
     if (!value.acceptTermsOfService) errors.push(t('policies.v.acmeTerms'));
   }
-  arr(value.hostNames).forEach((h) => {
+  const hostNames = arr(value.hostNames);
+  if (hostNames.length > ACME_MAX_HOST_NAMES) {
+    errors.push(
+      t('policies.v.acmeHostNamesMax', { count: hostNames.length, max: ACME_MAX_HOST_NAMES, over: hostNames.length - ACME_MAX_HOST_NAMES })
+    );
+  }
+  hostNames.forEach((h) => {
     if (!isCertifiableHostName(h)) errors.push(t('policies.v.acmeHostName', { value: h }));
   });
   const hasKeyId = String(value.externalAccountKeyId ?? '').trim() !== '';

@@ -15,7 +15,7 @@ import {
 import './ResourceViews.css';
 import { useServerTable } from '../../hooks/useServerTable';
 import { useFormatters } from '../../hooks/useFormatters';
-import { withItemTips } from './ResourceFormFields';
+import { withItemTips, isSettingsFileResource, SettingsFileBadge } from './ResourceFormFields';
 import { createdColumn } from './columns';
 
 export default function BlockedHeadersView() {
@@ -78,7 +78,12 @@ export default function BlockedHeadersView() {
       sortField: 'Name',
       mono: true,
       pinned: true,
-      render: (row) => <span title={t('blockedHeaders.headerCellTip', { name: row.headerName })}>{row.headerName}</span>,
+      render: (row) => (
+        <span className="rv-identifier-cell">
+          <span title={t('blockedHeaders.headerCellTip', { name: row.headerName })}>{row.headerName}</span>
+          {isSettingsFileResource(row) && <SettingsFileBadge label={t('blockedHeaders.sourceSettingsFile')} tip={t('blockedHeaders.sourceSettingsFileTip')} />}
+        </span>
+      ),
     },
     createdColumn(t, fmt),
     {
@@ -94,7 +99,8 @@ export default function BlockedHeadersView() {
           items={withItemTips(
             entityActions(t, {
               onViewJson: () => setJsonRow(row),
-              onDelete: () => setDeleteRow(row),
+              // A header blocked by the configuration file cannot be deleted here.
+              onDelete: isSettingsFileResource(row) ? null : () => setDeleteRow(row),
             }),
             { viewJson: t('blockedHeaders.menuJsonTip'), delete: t('blockedHeaders.menuDeleteTip') }
           )}

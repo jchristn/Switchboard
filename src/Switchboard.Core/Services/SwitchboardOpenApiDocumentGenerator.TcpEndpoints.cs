@@ -74,6 +74,9 @@ namespace Switchboard.Core.Services
         private void AddTcpEndpointPaths(Dictionary<string, object> paths, string basePath)
         {
             AddCrudPaths(paths, basePath, "/tcp-endpoints", "TCP endpoints", "TcpEndpointConfig", "TCP endpoint", "guid");
+            Dictionary<string, object> item = (Dictionary<string, object>)paths[basePath + "/tcp-endpoints/{guid}"];
+            AddErrorResponse(item["put"], "409", "SettingsFileTcpEndpoint: the TCP endpoint is defined in the configuration file and cannot be updated through the API");
+            AddErrorResponse(item["delete"], "409", "SettingsFileTcpEndpoint: the TCP endpoint is defined in the configuration file and cannot be deleted through the API");
             paths[basePath + "/tcp-endpoints/status"] = new Dictionary<string, object>
             {
                 ["get"] = BuildListOperation("TCP endpoints", "TcpEndpointStatus", "List TCP endpoint state", "EnumerationQuery",

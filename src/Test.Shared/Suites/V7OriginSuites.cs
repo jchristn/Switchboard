@@ -636,7 +636,14 @@ namespace Test.Shared
                         Resp r3 = await Mgmt(h, "POST", "/origins", new OriginServerConfig("selfish") { Hostname = "127.0.0.1", Port = 1, HealthFrom = "selfish" }).ConfigureAwait(false);
                         Check.Equal(400, r3.Status, "self source");
 
-                        OriginServerConfig follower = new OriginServerConfig("follower") { Hostname = "127.0.0.1", Port = 2, HealthFrom = "Server 1", Type = OriginTypeEnum.Tcp };
+                        // A database source origin mapped to a database endpoint: settings-file origins cannot be updated or
+                        // deleted through the API (L3.7), so the update and delete rules are checked on it.
+                        OriginServerConfig source = new OriginServerConfig("db-src") { Hostname = "127.0.0.1", Port = h.Settings.Origins[0].Port };
+                        Check.Equal(201, (await Mgmt(h, "POST", "/origins", source).ConfigureAwait(false)).Status, "database source origin");
+                        Check.Equal(201, (await Mgmt(h, "POST", "/endpoints", new ApiEndpointConfig("db-ep") { Name = "db-ep", LoadBalancingMode = "RoundRobin" }).ConfigureAwait(false)).Status, "database endpoint");
+                        Check.Equal(201, (await Mgmt(h, "POST", "/mappings", new EndpointOriginMapping("db-ep", "db-src")).ConfigureAwait(false)).Status, "database mapping");
+
+                        OriginServerConfig follower = new OriginServerConfig("follower") { Hostname = "127.0.0.1", Port = 2, HealthFrom = "db-src", Type = OriginTypeEnum.Tcp };
                         follower.Labels = new Dictionary<string, string> { { "node_id", "n1" } };
                         Resp created = await Mgmt(h, "POST", "/origins", follower).ConfigureAwait(false);
                         Check.Equal(201, created.Status, "valid follower: " + created.Body);
@@ -644,7 +651,7 @@ namespace Test.Shared
                         Resp read = await Mgmt(h, "GET", "/origins/" + follower.GUID, null).ConfigureAwait(false);
                         OriginServerConfig back = JsonSerializer.Deserialize<OriginServerConfig>(read.Body, _Json)!;
                         Check.Equal(OriginTypeEnum.Tcp, back.Type, "type round-trip");
-                        Check.Equal("Server 1", back.HealthFrom, "health from round-trip");
+                        Check.Equal("db-src", back.HealthFrom, "health from round-trip");
                         Check.Equal("n1", back.Labels["node_id"], "labels round-trip");
 
                         Resp chain = await Mgmt(h, "POST", "/origins", new OriginServerConfig("chain") { Hostname = "127.0.0.1", Port = 3, HealthFrom = "follower" }).ConfigureAwait(false);
@@ -655,12 +662,12 @@ namespace Test.Shared
                         Check.Equal(400, map.Status, "tcp origin on an http endpoint");
                         Check.Contains(map.Body, OriginValidator.HttpEndpointRequiresHttpOriginCode, "mapping type code");
 
-                        OriginServerConfig server1 = new OriginServerConfig("Server 1") { Hostname = "127.0.0.1", Port = h.Settings.Origins[0].Port, Type = OriginTypeEnum.Tcp };
-                        Resp retype = await Mgmt(h, "PUT", "/origins/" + server1.GUID, server1).ConfigureAwait(false);
+                        source.Type = OriginTypeEnum.Tcp;
+                        Resp retype = await Mgmt(h, "PUT", "/origins/" + source.GUID, source).ConfigureAwait(false);
                         Check.Equal(400, retype.Status, "mapped origin cannot become Tcp");
                         Check.Contains(retype.Body, OriginValidator.HttpEndpointRequiresHttpOriginCode, "update type code");
 
-                        Resp del = await Mgmt(h, "DELETE", "/origins/" + server1.GUID, null).ConfigureAwait(false);
+                        Resp del = await Mgmt(h, "DELETE", "/origins/" + source.GUID, null).ConfigureAwait(false);
                         Check.Equal(409, del.Status, "source with followers cannot be deleted");
                         Check.Contains(del.Body, OriginValidator.OriginHasHealthFollowersCode, "delete code");
 

@@ -570,6 +570,119 @@ describe('OriginsView', () => {
     await waitFor(() => expect(c.updateOrigin).toHaveBeenCalledTimes(1));
     expect(c.updateOrigin.mock.calls[0][1].labels).toEqual({ b: '2', c: '3', d: '4' });
   });
+
+  it('shows a configuration-file origin read-only with a badge, View instead of Edit, no Delete, and Drain kept', async () => {
+    const c = client();
+    c.enumerateOrigins = vi.fn().mockResolvedValue(page([{ ...origin, source: 'SettingsFile' }]));
+    c.deleteOrigin = vi.fn();
+    mocks.auth.apiClient = c;
+    render(<OriginsView />);
+    const row = (await screen.findByText('Origin')).closest('tr');
+    expect(within(row).getByText(en.origins.sourceSettingsFile)).toHaveAttribute('title', en.origins.sourceSettingsFileTip);
+
+    fireEvent.click(within(row).getByRole('button', { name: /Actions for/ }));
+    expect(screen.getByRole('menuitem', { name: 'View' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Duplicate' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Drain' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Edit' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Delete' })).toBeNull();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'View' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(en.origins.settingsFileNotice)).toBeInTheDocument();
+    expect(c.updateOrigin).not.toHaveBeenCalled();
+    expect(c.deleteOrigin).not.toHaveBeenCalled();
+  });
+
+  it('opens a configuration-file origin in the read-only view on row click', async () => {
+    const c = client();
+    c.enumerateOrigins = vi.fn().mockResolvedValue(page([{ ...origin, source: 'SettingsFile' }]));
+    mocks.auth.apiClient = c;
+    render(<OriginsView />);
+    fireEvent.click(await screen.findByText('Origin'));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(en.origins.settingsFileNotice)).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Update' })).toBeNull();
+  });
+
+  it('keeps Edit and Delete for a database origin, without the badge', async () => {
+    const c = client();
+    c.enumerateOrigins = vi.fn().mockResolvedValue(page([{ ...origin, source: 'Database' }]));
+    mocks.auth.apiClient = c;
+    render(<OriginsView />);
+    const row = (await screen.findByText('Origin')).closest('tr');
+    expect(within(row).queryByText(en.origins.sourceSettingsFile)).toBeNull();
+    fireEvent.click(within(row).getByRole('button', { name: /Actions for/ }));
+    expect(screen.getByRole('menuitem', { name: 'Edit' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeInTheDocument();
+  });
+});
+
+describe('Configuration-file rewrites and blocked headers', () => {
+  const rewrite = { id: 7, endpointIdentifier: 'ep-one', httpMethod: 'GET', sourcePattern: '/old/{id}', targetPattern: '/new/{id}', sortOrder: 0 };
+
+  function rewriteClient(row) {
+    return {
+      enumerateRewrites: vi.fn().mockResolvedValue(page([row])),
+      enumerateEndpoints: vi.fn(pagedFrom([{ guid: 'g', identifier: 'ep-one', name: 'One' }])),
+      updateRewrite: vi.fn(),
+      deleteRewrite: vi.fn(),
+    };
+  }
+
+  it('shows a rewrite of a configuration-file endpoint read-only with a badge and no Edit or Delete', async () => {
+    const c = rewriteClient({ ...rewrite, source: 'SettingsFile' });
+    mocks.auth.apiClient = c;
+    render(<RewritesView />);
+    const row = (await screen.findByText('/old/{id}')).closest('tr');
+    expect(within(row).getByText(en.rewrites.sourceSettingsFile)).toHaveAttribute('title', en.rewrites.sourceSettingsFileTip);
+    fireEvent.click(within(row).getByRole('button', { name: /Actions for/ }));
+    expect(screen.getByRole('menuitem', { name: 'View' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Edit' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Delete' })).toBeNull();
+
+    // A row click opens the read-only view, not the edit form.
+    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.click(within(row).getByText('/old/{id}'));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(en.rewrites.settingsFileNotice)).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Update' })).toBeNull();
+    expect(c.updateRewrite).not.toHaveBeenCalled();
+    expect(c.deleteRewrite).not.toHaveBeenCalled();
+  });
+
+  it('keeps Edit and Delete for a database rewrite, without the badge', async () => {
+    mocks.auth.apiClient = rewriteClient({ ...rewrite, source: 'Database' });
+    render(<RewritesView />);
+    const row = (await screen.findByText('/old/{id}')).closest('tr');
+    expect(within(row).queryByText(en.rewrites.sourceSettingsFile)).toBeNull();
+    fireEvent.click(within(row).getByRole('button', { name: /Actions for/ }));
+    expect(screen.getByRole('menuitem', { name: 'Edit' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeInTheDocument();
+  });
+
+  it('marks a header blocked by the configuration file and offers no Delete for it', async () => {
+    mocks.auth.apiClient = {
+      enumerateBlockedHeaders: vi.fn().mockResolvedValue(
+        page([
+          { id: 1, headerName: 'x-file', source: 'SettingsFile' },
+          { id: 2, headerName: 'x-db', source: 'Database' },
+        ])
+      ),
+      deleteBlockedHeader: vi.fn(),
+    };
+    render(<BlockedHeadersView />);
+    const fileRow = (await screen.findByText('x-file')).closest('tr');
+    expect(within(fileRow).getByText(en.blockedHeaders.sourceSettingsFile)).toHaveAttribute('title', en.blockedHeaders.sourceSettingsFileTip);
+    fireEvent.click(within(fileRow).getByRole('button', { name: /Actions for/ }));
+    expect(screen.getByRole('menuitem', { name: 'View JSON' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Delete' })).toBeNull();
+    fireEvent.keyDown(document, { key: 'Escape' });
+
+    const dbRow = screen.getByText('x-db').closest('tr');
+    expect(within(dbRow).queryByText(en.blockedHeaders.sourceSettingsFile)).toBeNull();
+    fireEvent.click(within(dbRow).getByRole('button', { name: /Actions for/ }));
+    expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeInTheDocument();
+  });
 });
 
 describe('RewritesView and BlockedHeadersView tooltips', () => {

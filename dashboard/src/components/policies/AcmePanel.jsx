@@ -3,6 +3,7 @@ import PropTypes from 'prop-types';
 import { useTranslation } from 'react-i18next';
 import { Badge, ConfirmModal, Icons } from '../ui';
 import { formatDateTime, formatList, formatNumber } from '../../i18n/formatters';
+import { ACME_MAX_HOST_NAMES } from '../../utils/policies';
 import './policies.css';
 
 // Automatic TLS status (GET /acme) and renewing on demand (POST /acme/renew). `apiClient` is the management
@@ -70,6 +71,13 @@ export default function AcmePanel({ apiClient, canRenew = false }) {
   const cert = status?.certificate ?? null;
   const hostNames = Array.isArray(status?.hostNames) ? status.hostNames : [];
   const skipped = Array.isArray(status?.skippedHostNames) ? status.skippedHostNames : [];
+  // Names past the 100 one order takes (C2.7). The server lists at most 100 of them; the count is the full number.
+  const excluded = Array.isArray(status?.excludedHostNames) ? status.excludedHostNames : [];
+  const excludedCount = Math.max(Number(status?.excludedHostNameCount) || 0, excluded.length);
+  const excludedList =
+    excludedCount > excluded.length
+      ? formatList([...excluded, t('policies.acmePanel.excludedMore', { count: formatNumber(excludedCount - excluded.length, locale) })], locale)
+      : formatList(excluded, locale);
 
   const rows = status?.enabled
     ? [
@@ -134,6 +142,15 @@ export default function AcmePanel({ apiClient, canRenew = false }) {
           {skipped.length > 0 && (
             <p className="pol-warning" title={t('policies.acmePanel.skippedTip')}>
               {t('policies.acmePanel.skipped', { list: formatList(skipped, locale) })}
+            </p>
+          )}
+          {excludedCount > 0 && (
+            <p className="pol-warning" title={t('policies.acmePanel.excludedTip', { max: formatNumber(ACME_MAX_HOST_NAMES, locale) })}>
+              {t('policies.acmePanel.excluded', {
+                count: formatNumber(excludedCount, locale),
+                max: formatNumber(ACME_MAX_HOST_NAMES, locale),
+                list: excludedList,
+              })}
             </p>
           )}
           {status.lastError && (

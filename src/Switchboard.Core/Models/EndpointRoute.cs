@@ -80,6 +80,15 @@ namespace Switchboard.Core.Models
         /// </summary>
         public Guid EndpointGUID { get; set; } = Guid.Empty;
 
+        /// <summary>
+        /// Where this route is defined on the instance that answered. Set by the management API on every route it
+        /// returns; not stored, and ignored on create and update. <see cref="ConfigurationSourceEnum.SettingsFile"/> means
+        /// the route belongs to an endpoint from this instance's settings file, which stays the source of truth, so the
+        /// management API refuses to create, update, or delete it (409 <c>SettingsFileRoute</c>). Default is
+        /// <see cref="ConfigurationSourceEnum.Database"/>.
+        /// </summary>
+        public ConfigurationSourceEnum Source { get; set; } = ConfigurationSourceEnum.Database;
+
         #endregion
 
         #region Private-Members
